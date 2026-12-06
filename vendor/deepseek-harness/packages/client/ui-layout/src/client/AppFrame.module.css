@@ -682,7 +682,7 @@
   display: grid;
   background: var(--dsw-alias-bg-base);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-md);
   corner-shape: round;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
   overflow: hidden;

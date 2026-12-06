@@ -418,7 +418,7 @@
 }
 
 .singleRowDivider {
-  width: 1px;
+  width: 0.5px;
   height: 14px;
   flex: none;
   margin: 0 2px;

@@ -562,7 +562,7 @@
   gap: 3px;
   padding: 7px 10px;
   border-inline: none;
-  border-radius: 10px;
+  border-radius: var(--dsw-radius-inset);
 }
 
 .sessionRow.sessionCard.selected {

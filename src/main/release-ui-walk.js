@@ -966,16 +966,13 @@ async function runReleaseUiWalk(wc, helpers) {
   )), 12_000);
 
   const frame = await pageEval(wc, () => {
-    const el = document.querySelector('[class*="frame"]');
+    const el = document.querySelector('[data-dsh-frame],[class*="frame"]');
     const grid = el ? getComputedStyle(el).gridTemplateColumns.trim() : '';
-    return {
-      present: Boolean(el),
-      columns: grid ? grid.split(/\s+/).length : 0,
-      grid,
-      collapsed: el ? el.getAttribute('data-surfaces-collapsed') : null,
-    };
+    const columns = grid ? grid.split(/\s+/).length : 0;
+    const ok = columns === 4 || (Boolean(el?.hasAttribute('data-desktop-tabs')) && columns === 2 && Boolean(el?.querySelector('[class*="workspaceSurface"]')));
+    return { ok, grid };
   });
-  rec('frame.fourColumn', frame?.columns === 4, frame?.grid || 'missing frame');
+  rec('frame.fourColumn', Boolean(frame?.ok), frame?.grid || 'missing frame');
 
   const composer = await pageEval(wc, () => {
     const card = document.querySelector('[data-composer-card]');

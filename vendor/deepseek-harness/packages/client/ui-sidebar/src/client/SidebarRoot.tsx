@@ -498,116 +498,126 @@ export function SidebarRoot({
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}
     >
-      {unifiedChrome ? (
-        <>
-          {!desktopTabs && (wide ? (
-            <div className={darwinDesktop ? css.topStrip : css.logoRow} data-window-drag data-dsh-sidebar-top-strip="true">
+      {(!unifiedChrome || !desktopTabs) && darwinDesktop && (
+        <div
+          className={css.topStrip}
+          data-window-drag
+          data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
+        >
+          {unifiedChrome && wide ? (
+            <div className={css.topActions}>
+              {unifiedSearchBtn}
+              {toggle}
+            </div>
+          ) : toggle}
+        </div>
+      )}
+      {(!unifiedChrome || (!desktopTabs && !darwinDesktop)) && (
+        <div
+          className={css.logoRow}
+          data-window-drag
+          data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
+          data-dsh-sidebar-brand={!unifiedChrome || undefined}
+        >
+          {unifiedChrome ? (
+            wide ? (
               <div className={css.topActions}>
                 {unifiedSearchBtn}
                 {toggle}
               </div>
-            </div>
+            ) : toggle
           ) : (
-            <div className={darwinDesktop ? css.topStrip : css.logoRow} data-window-drag>
-              {toggle}
-            </div>
-          ))}
-          {wide && searchOpen && (
-            <div ref={unifiedSearchRootRef} className={css.unifiedSearchWrap} data-dsh-sidebar-search-bar="true">
-              <div className={css.unifiedSearchBox}>
-                <span className={css.unifiedSearchIcon} aria-hidden="true">
-                  <IconSearchOutlineRegular size={14} />
-                </span>
-                <input
-                  ref={unifiedSearchInputRef}
-                  type="text"
-                  className={css.unifiedSearchInput}
-                  placeholder={t('search.placeholder')}
-                  aria-label={t('search.aria')}
-                  maxLength={500}
-                  value={searchQuery}
-                  onChange={(event) => { setSearchQuery(event.target.value) }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Escape') return
-                    event.preventDefault()
-                    clearUnifiedSearch()
-                    unifiedSearchBtnRef.current?.focus({ preventScroll: true })
-                  }}
-                />
-                {searchQuery !== '' && (
-                  <button
-                    type="button"
-                    className={css.unifiedSearchClear}
-                    aria-label={t('search.clear')}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setSearchQuery('')
-                      unifiedSearchInputRef.current?.focus({ preventScroll: true })
-                    }}
-                  >
-                    <IconCloseFillRegular size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </>
-      ) : (
-        <>
-          {/* macOS hiddenInset titlebar: the strip shares the row with the
-              traffic lights and keeps the toggle at the sidebar's top-right. */}
-          {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
-          <div className={css.logoRow} data-window-drag data-dsh-sidebar-brand>
-            {/* Expanded, the brand doubles as a New Session shortcut while the
-                access snapshot allows `session/create` — except on
-                macOS, where it stays part of the logo row's window-drag surface
-                (the drag-row controls rule would subtract a button);
-                the collapsed rail's logo is the expand toggle below instead.
-                Mouse clicks on the local-build fallbacks copy the version instead. */}
-            {wide && (() => {
-              const identity = (
-                <span className={css.brandIdentity} aria-hidden="true" data-dsh-sidebar-brand-identity>
-                  <span className={css.brandMark}>
-                    {renderSlot('sidebar.brand.mark', { size: 24 }, {
-                      fallback: buildVersion === undefined
-                        ? <FishLogo size={24} />
-                        : <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}><FishLogo size={24} /></span>,
-                    })}
+            <>
+              {/* Expanded, the brand doubles as a New Session shortcut while the
+                  access snapshot allows `session/create` — except on
+                  macOS, where it stays part of the logo row's window-drag surface
+                  (the drag-row controls rule would subtract a button);
+                  the collapsed rail's logo is the expand toggle below instead.
+                  Mouse clicks on the local-build fallbacks copy the version instead. */}
+              {wide && (() => {
+                const identity = (
+                  <span className={css.brandIdentity} aria-hidden="true" data-dsh-sidebar-brand-identity>
+                    <span className={css.brandMark}>
+                      {renderSlot('sidebar.brand.mark', { size: 24 }, {
+                        fallback: buildVersion === undefined
+                          ? <FishLogo size={24} />
+                          : <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}><FishLogo size={24} /></span>,
+                      })}
+                    </span>
+                    <span className={css.brandName}>
+                      {renderSlot('sidebar.brand.name', {}, {
+                        fallback: buildVersion === undefined
+                          ? <span className={css.fallbackBrandName}>{t('brand.localBuild')}</span>
+                          : (
+                            <span className={clsx(css.localBuildBrand, css.copyVersion)} data-copy-version onClick={copyVersion(buildVersion)}>
+                              <span className={css.localBuildTitle}>{t('brand.localBuild')}</span>
+                              <span className={css.buildVersion}>{buildVersion}</span>
+                            </span>
+                          ),
+                      })}
+                    </span>
                   </span>
-                  <span className={css.brandName}>
-                    {renderSlot('sidebar.brand.name', {}, {
-                      fallback: buildVersion === undefined
-                        ? <span className={css.fallbackBrandName}>{t('brand.localBuild')}</span>
-                        : (
-                          <span className={clsx(css.localBuildBrand, css.copyVersion)} data-copy-version onClick={copyVersion(buildVersion)}>
-                            <span className={css.localBuildTitle}>{t('brand.localBuild')}</span>
-                            <span className={css.buildVersion}>{buildVersion}</span>
-                          </span>
-                        ),
-                    })}
-                  </span>
-                </span>
-              )
-              return darwinDesktop || !canStartSession
-                ? <span className={clsx(css.brand, css.wide)}>{identity}</span>
-                : (
-                  <button
-                    type="button"
-                    className={clsx(css.brand, css.wide)}
-                    aria-label={t('session.new.label')}
-                    aria-keyshortcuts={newShortcut?.aria}
-                    onClick={(event) => {
-                      if ((event.target as Element).closest('[data-copy-version]') !== null) return
-                      openNewSession()
-                    }}
-                  >
-                    {identity}
-                  </button>
                 )
-            })()}
-            {!darwinDesktop && toggle}
+                return darwinDesktop || !canStartSession
+                  ? <span className={clsx(css.brand, css.wide)}>{identity}</span>
+                  : (
+                    <button
+                      type="button"
+                      className={clsx(css.brand, css.wide)}
+                      aria-label={t('session.new.label')}
+                      aria-keyshortcuts={newShortcut?.aria}
+                      onClick={(event) => {
+                        if ((event.target as Element).closest('[data-copy-version]') !== null) return
+                        openNewSession()
+                      }}
+                    >
+                      {identity}
+                    </button>
+                  )
+              })()}
+              {!darwinDesktop && toggle}
+            </>
+          )}
+        </div>
+      )}
+      {unifiedChrome && wide && searchOpen && (
+        <div ref={unifiedSearchRootRef} className={css.unifiedSearchWrap} data-dsh-sidebar-search-bar="true">
+          <div className={css.unifiedSearchBox}>
+            <span className={css.unifiedSearchIcon} aria-hidden="true">
+              <IconSearchOutlineRegular size={14} />
+            </span>
+            <input
+              ref={unifiedSearchInputRef}
+              type="text"
+              className={css.unifiedSearchInput}
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.aria')}
+              maxLength={500}
+              value={searchQuery}
+              onChange={(event) => { setSearchQuery(event.target.value) }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return
+                event.preventDefault()
+                clearUnifiedSearch()
+                unifiedSearchBtnRef.current?.focus({ preventScroll: true })
+              }}
+            />
+            {searchQuery !== '' && (
+              <button
+                type="button"
+                className={css.unifiedSearchClear}
+                aria-label={t('search.clear')}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setSearchQuery('')
+                  unifiedSearchInputRef.current?.focus({ preventScroll: true })
+                }}
+              >
+                <IconCloseFillRegular size={14} />
+              </button>
+            )}
           </div>
-        </>
+        </div>
       )}
 
       {navTabs.length > 0 && (
