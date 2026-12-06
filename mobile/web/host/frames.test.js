@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyHostFrame, hostFrameNeedsCatalogRefresh, hostLabel } from './frames.js';
+import { isBlankSession } from '../conversation/title.js';
 
 test('hostLabel uses cwd folder then 已连接', () => {
   assert.equal(hostLabel({ cwd: 'C:\\Ai\\Deepseek-Harness-Desktop' }), 'Deepseek-Harness-Desktop');
@@ -49,12 +50,15 @@ test('session/projection for other keys leaves rows untouched', () => {
   assert.deepEqual(next, rows);
 });
 
-test('session/projection sessionListMetadata drives the blank flag', () => {
-  const rows = [{ sessionId: 'b', blank: true }];
+test('session/projection sessionListMetadata drives the blank flag and projection metadata', () => {
+  const rows = [{ sessionId: 'b', blank: true, projections: { values: { sessionListMetadata: { blank: true } } } }];
+  assert.equal(isBlankSession(rows[0]), true);
   const next = applyHostFrame(rows, { type: 'session/projection', sessionId: 'b', key: 'sessionListMetadata', value: { blank: false } });
   assert.equal(next[0].blank, false);
+  assert.equal(isBlankSession(next[0]), false);
   const back = applyHostFrame(next, { type: 'session/projection', sessionId: 'b', key: 'sessionListMetadata', value: { blank: true } });
   assert.equal(back[0].blank, true);
+  assert.equal(isBlankSession(back[0]), true);
 });
 
 test('hostFrameNeedsCatalogRefresh flags projections for rows the drawer does not hold', () => {
@@ -67,10 +71,11 @@ test('hostFrameNeedsCatalogRefresh flags projections for rows the drawer does no
 });
 
 test('session/event turn/start unblanks and marks running for any session', () => {
-  const rows = [{ sessionId: 'b', blank: true, running: false }];
+  const rows = [{ sessionId: 'b', blank: true, running: false, projections: { values: { sessionListMetadata: { blank: true } } } }];
   const next = applyHostFrame(rows, { type: 'session/event', sessionId: 'b', event: { type: 'turn/start', seq: 1 } });
   assert.equal(next[0].blank, false);
   assert.equal(next[0].running, true);
+  assert.equal(isBlankSession(next[0]), false);
 });
 
 test('session/event other than turn/start does not change rows', () => {

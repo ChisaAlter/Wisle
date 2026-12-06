@@ -100,6 +100,10 @@ function validateEncodedFileData(rawData) {
   if (typeof rawData !== 'string') {
     throw new Error('上传文件数据必须是 Base64 字符串');
   }
+  const maxEncodedChars = Math.ceil((MAX_FILE_UPLOAD_BYTES * 4) / 3) + 64 * 1024;
+  if (rawData.length > maxEncodedChars) {
+    throw new Error('上传文件大小超出允许范围（1 B 至 10 MiB）');
+  }
   const clean = rawData.replace(/\s+/g, '');
   if (!clean || clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) {
     throw new Error('上传文件不是有效的 Base64 编码');
@@ -122,7 +126,7 @@ function sanitizeUploadFileName(rawName) {
   }
   const trimmed = rawName.trim();
   if (!trimmed) return undefined;
-  if (trimmed.length > MAX_UPLOAD_NAME_LENGTH || /[/\\]/.test(trimmed)) {
+  if (trimmed.length > MAX_UPLOAD_NAME_LENGTH || /[/\\]/.test(trimmed) || trimmed === '.' || trimmed === '..') {
     throw new Error('上传文件名不能包含路径分隔符或超过 255 字符');
   }
   for (let i = 0; i < trimmed.length; i += 1) {

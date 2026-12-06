@@ -116,22 +116,20 @@ class Wave2TunnelAndUiStateTest {
     @Test fun parseProjectedContinuedQuestionAndFoldUserReplySeq() {
         val projections = obj(
             "userQuestions" to obj(
-                "questions" to obj(
-                    "active" to listOf(
-                        obj(
-                            "callId" to "call-open-ignored",
-                            "state" to "open",
-                            "questions" to listOf(obj("id" to "q0", "question" to "Ignored")),
-                        ),
-                        obj(
-                            "callId" to "call-cont-42",
-                            "state" to "continued",
-                            "questions" to listOf(
-                                obj(
-                                    "id" to "q1",
-                                    "question" to "Target branch?",
-                                    "options" to listOf(obj("label" to "main"), obj("label" to "dev")),
-                                ),
+                "active" to listOf(
+                    obj(
+                        "callId" to "call-open-ignored",
+                        "state" to "open",
+                        "questions" to listOf(obj("id" to "q0", "question" to "Ignored")),
+                    ),
+                    obj(
+                        "callId" to "call-cont-42",
+                        "state" to "continued",
+                        "questions" to listOf(
+                            obj(
+                                "id" to "q1",
+                                "question" to "Target branch?",
+                                "options" to listOf(obj("label" to "main"), obj("label" to "dev")),
                             ),
                         ),
                     ),

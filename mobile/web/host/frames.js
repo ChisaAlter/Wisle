@@ -52,16 +52,35 @@ function applyHostFrame(sessions, payload) {
       ? payload.value.blank
       : null;
     if (blank === null) return rows;
-    return rows.map((row) => (row.sessionId === payload.sessionId ? { ...row, blank } : row));
+    return rows.map((row) => (row.sessionId === payload.sessionId ? withBlankState(row, blank) : row));
   }
   if (payload.type === 'session/event' && payload.event && payload.event.type === 'turn/start') {
     return rows.map((row) => (
       row.sessionId === payload.sessionId
-        ? { ...row, blank: false, running: true }
+        ? { ...withBlankState(row, false), running: true }
         : row
     ));
   }
   return rows;
+}
+
+function withBlankState(row, blank) {
+  const projections = row.projections && typeof row.projections === 'object' ? row.projections : {};
+  const values = projections.values && typeof projections.values === 'object' ? projections.values : {};
+  const meta = values.sessionListMetadata && typeof values.sessionListMetadata === 'object'
+    ? values.sessionListMetadata
+    : {};
+  return {
+    ...row,
+    blank,
+    projections: {
+      ...projections,
+      values: {
+        ...values,
+        sessionListMetadata: { ...meta, blank },
+      },
+    },
+  };
 }
 
 /**

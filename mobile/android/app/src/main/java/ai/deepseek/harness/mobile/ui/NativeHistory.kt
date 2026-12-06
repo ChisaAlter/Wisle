@@ -418,7 +418,8 @@ internal fun parseUserQuestionItems(rawQuestions: List<JsonElement>): List<Nativ
     }
 
 internal fun parseProjectedContinuedQuestion(sessionId: String, projectionValues: JsonObject): NativeUserQuestion? {
-    val active = projectionValues["userQuestions"].objectValue()["questions"].objectValue().objects("active")
+    val root = projectionValues["userQuestions"].objectValue()
+    val active = root.objects("active").ifEmpty { root["questions"].objectValue().objects("active") }
     val continued = active.firstOrNull { it.string("state") == "continued" } ?: return null
     val callId = continued.string("callId")
     val items = parseUserQuestionItems(continued["questions"].arrayValue())

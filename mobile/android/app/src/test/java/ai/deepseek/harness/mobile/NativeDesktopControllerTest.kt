@@ -221,4 +221,34 @@ class NativeDesktopControllerTest {
         controller.credential("MAGPIE_API_KEY", "secret-val"); runCurrent()
         assertEquals(2, configChanges)
     }
+    @Test fun stageHunkSurfacesPatchErrorAndHandlesAddedDeletedHeaders() = runTest {
+        val addedPatch = buildUnifiedHunkPatch(
+            "src/new.kt",
+            obj("header" to "@@ -0,0 +1,1 @@", "lines" to listOf(obj("kind" to "add", "text" to "val x = 1"))),
+            status = "added",
+        )
+        assertTrue(addedPatch.startsWith("--- /dev/null\n+++ b/src/new.kt\n"))
+        val deletedPatch = buildUnifiedHunkPatch(
+            "src/old.kt",
+            obj("header" to "@@ -1,1 +0,0 @@", "lines" to listOf(obj("kind" to "del", "text" to "val x = 1"))),
+            status = "deleted",
+        )
+        assertTrue(deletedPatch.startsWith("--- a/src/old.kt\n+++ /dev/null\n"))
+
+        val controller = NativeDesktopController(
+            this,
+            { "o" },
+            { "s" },
+            { "/p" },
+            { _, _ -> obj() },
+            { method, _ ->
+                if (method == "git-stage-patch") obj("ok" to false, "message" to "patch does not apply")
+                else obj("files" to emptyList<JsonObject>())
+            },
+        )
+        controller.open("diff"); runCurrent()
+        controller.stageHunk("src/a.kt", obj("header" to "@@ -1,1 +1,1 @@", "lines" to emptyList<JsonObject>())); runCurrent()
+        assertEquals("patch does not apply", controller.state.error)
+        assertTrue(controller.state.notice.isBlank())
+    }
 }

@@ -74,6 +74,16 @@ const SESSION_EMIT_TYPES = Object.freeze({
   'api-session/error': 'host/agent-error',
 });
 
+const PASSTHROUGH_EMIT_EVENTS = Object.freeze(new Set([
+  'llm/adapters-updated',
+  'llm/models-updated',
+  'settings/document-updated',
+  'credentials/record-updated',
+  'credentials/reference-updated',
+  'authorization/settled',
+  'permission-presets/catalog-changed',
+]));
+
 const WORKSPACE_INCREMENT_TYPES = Object.freeze({
   upsert: 'host/workspace-changed',
   remove: 'host/workspace-removed',
@@ -105,6 +115,9 @@ function summaryBlank(summary) {
  */
 function mapEventsStreamItem(item) {
   if (item.type !== 'emit' || typeof item.event !== 'string') return null;
+  if (PASSTHROUGH_EMIT_EVENTS.has(item.event)) {
+    return { type: item.event };
+  }
   if (!Object.hasOwn(SESSION_EMIT_TYPES, item.event)) return null;
   const type = SESSION_EMIT_TYPES[/** @type {keyof typeof SESSION_EMIT_TYPES} */ (item.event)];
   const args = Array.isArray(item.args) ? item.args : [];

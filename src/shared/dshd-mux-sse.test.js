@@ -187,12 +187,23 @@ test('openMuxSse refuses a non-loopback origin without opening a socket', async 
   assert.equal(FakeSocket.instances.length, 0);
 });
 
-test('mapRemoteStreamItem ignores ready/baseline/unknown frames', () => {
+test('mapRemoteStreamItem ignores ready/baseline/unknown frames and forwards config invalidation emits', () => {
   assert.equal(mapRemoteStreamItem('$events', { type: 'ready', clientId: 'c' }), null);
   assert.equal(mapRemoteStreamItem('session/control', { type: 'baseline', value: {} }), null);
   assert.equal(mapRemoteStreamItem('workspace/follow', { type: 'baseline', value: {} }), null);
   assert.equal(mapRemoteStreamItem('$events', { type: 'emit', event: 'something/else', args: [] }), null);
   assert.equal(mapRemoteStreamItem('nope', { type: 'item' }), null);
+  for (const event of [
+    'llm/adapters-updated',
+    'llm/models-updated',
+    'settings/document-updated',
+    'credentials/record-updated',
+    'credentials/reference-updated',
+    'authorization/settled',
+    'permission-presets/catalog-changed',
+  ]) {
+    assert.deepEqual(mapRemoteStreamItem('$events', { type: 'emit', event, args: [] }), { type: event }, event);
+  }
 });
 
 test('shouldForwardMuxEnvelope forwards desktop catalog frames the drawer relies on', () => {

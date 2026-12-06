@@ -128,9 +128,12 @@ internal class NativeDesktopController(
         state.copy(detail = JsonObject(page + obj("path" to path, "image" to image)), offset = offset)
     }
     fun showDiff(file: JsonObject) { state = state.copy(detail = file) }
-    fun stageHunk(path: String, hunk: JsonObject, unstage: Boolean = false) = run {
-        val patch = buildUnifiedHunkPatch(path, hunk)
-        git(if (unstage) "git-unstage-patch" else "git-stage-patch", obj("patchText" to patch))
+    fun stageHunk(path: String, hunk: JsonObject, unstage: Boolean = false, status: String = state.detail.string("status")) = run {
+        val patch = buildUnifiedHunkPatch(path, hunk, status)
+        val result = git(if (unstage) "git-unstage-patch" else "git-stage-patch", obj("patchText" to patch)).objectValue()
+        if (result["ok"] is JsonPrimitive && !result["ok"].flag()) {
+            error(result.string("message").ifBlank { if (unstage) "取消暂存该代码块失败" else "暂存该代码块失败" })
+        }
         val data = readSection()
         val refreshedDetail = data.objects("files").find { it.string("path") == path } ?: obj()
         state.copy(
@@ -450,7 +453,7 @@ internal class NativeDesktopController(
     fun acknowledgeBonus(accountId: String, orderId: String) = reportNotificationEvent(orderId, "dismissed")
 }
 
-internal fun buildUnifiedHunkPatch(path: String, hunk: JsonObject): String {
+internal fun buildUnifiedHunkPatch(path: String, hunk: JsonObject, status: String = ""): String {
     val header = hunk.string("header").trim()
     val lines = hunk.objects("lines").joinToString("\n") { line ->
         val prefix = when (line.string("kind")) {
@@ -460,9 +463,12 @@ internal fun buildUnifiedHunkPatch(path: String, hunk: JsonObject): String {
         }
         prefix + line.string("text")
     }
+    val normalizedStatus = status.trim().lowercase()
+    val fromHeader = if (normalizedStatus == "added" || normalizedStatus == "untracked") "--- /dev/null" else "--- a/$path"
+    val toHeader = if (normalizedStatus == "deleted") "+++ /dev/null" else "+++ b/$path"
     return buildString {
-        append("--- a/").append(path).append('\n')
-        append("+++ b/").append(path).append('\n')
+        append(fromHeader).append('\n')
+        append(toHeader).append('\n')
         append(header).append('\n')
         append(lines).append('\n')
     }
