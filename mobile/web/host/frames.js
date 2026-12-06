@@ -64,6 +64,7 @@ function applyHostFrame(sessions, payload) {
   return rows;
 }
 
+/** @param {any} row @param {boolean} blank */
 function withBlankState(row, blank) {
   const projections = row.projections && typeof row.projections === 'object' ? row.projections : {};
   const values = projections.values && typeof projections.values === 'object' ? projections.values : {};
