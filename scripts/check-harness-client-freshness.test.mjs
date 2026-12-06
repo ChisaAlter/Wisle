@@ -135,6 +135,57 @@ test('CI cache restore with newer src mtime passes via content-digest credential
   await assert.rejects(assertHarnessClientFreshness(root), /npm run setup:harness/);
 });
 
+test('CI partial-stage rebuild (client/web rebuilt with cached host omitted from credentials) passes and still catches web/client drift', async (t) => {
+  const commit = '4b399c3';
+  const version = '0.9.9-test';
+  const environment = {
+    DSH_CLIENT_BUILD_PROFILE: 'official',
+    DSH_CLIENT_TITLE: 'Wisle',
+    DSH_CLIENT_COMMIT_HASH: commit,
+    DSH_CLIENT_VERSION: version,
+  };
+  const root = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': JSON.stringify({ name: 'deepseek-harness', version }),
+    'vendor/deepseek-harness/packages/client/ui-chat/package.json': JSON.stringify({
+      name: 'ui-chat',
+      main: 'lib/index.js',
+      exports: { './client': { default: './lib/client.js' } },
+    }),
+    'vendor/deepseek-harness/packages/client/ui-chat/src/index.ts': 'export const msg = "v1";\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/index.js': 'export const host = "v1";\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/client.js': 'export const built = "v1";\n',
+    'vendor/deepseek-harness/apps/web/dist/index.html': '<!doctype html><html></html>\n',
+    'vendor/deepseek-harness/.dsh-build/client-build-environment.json': JSON.stringify({ environment }),
+  });
+  const harnessDir = join(root, 'vendor/deepseek-harness');
+  const srcFile = join(harnessDir, 'packages/client/ui-chat/src/index.ts');
+  const outFile = join(harnessDir, 'packages/client/ui-chat/lib/client.js');
+  const webDist = join(harnessDir, 'apps/web/dist/index.html');
+
+  // Reproduce upstream build.ts writing only ['client', 'web'] credentials when cached host was omitted.
+  const partialCreds = await buildStageCredentials(harnessDir, environment, ['client', 'web']);
+  assert.equal(partialCreds.stages.host, undefined);
+  await writeStageCredentials(harnessDir, partialCreds);
+
+  utimesSync(outFile, 1_700_000_000, 1_700_000_000);
+  utimesSync(srcFile, 1_700_000_500, 1_700_000_500);
+
+  const prevCommit = process.env.DSH_CLIENT_COMMIT_HASH;
+  process.env.DSH_CLIENT_COMMIT_HASH = commit;
+  t.after(() => {
+    if (prevCommit === undefined) delete process.env.DSH_CLIENT_COMMIT_HASH;
+    else process.env.DSH_CLIENT_COMMIT_HASH = prevCommit;
+  });
+
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  // Drift in web dist must still fail closed.
+  writeFileSync(webDist, '<!doctype html><html>drifted</html>\n', 'utf8');
+  const webDrifted = await checkHarnessClientFreshness(root);
+  assert.equal(webDrifted.length, 1);
+  assert.match(webDrifted[0], /build stages are stale: web/);
+});
+
 test('run-electron-builder enforces freshness for desktop packaging and skips only for launcher or --skip-freshness', () => {
   assert.equal(shouldCheckHarnessFreshness(['--mac', '--publish', 'never']), true);
   assert.equal(shouldCheckHarnessFreshness(['--win', '--publish', 'never']), true);

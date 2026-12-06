@@ -2,14 +2,22 @@
 // Pre-packaging gate: verify vendor/deepseek-harness/packages/client/* built
 // outputs exist and are fresh before `pack`/`dist`/`dist:mac` run.
 // When official build credentials (`.dsh-build/build-stage-credentials.json` +
-// `client-build-environment.json`) are present, freshness is verified by content
-// digests via `officialBuildReason` so CI cache restores (where checkout resets
-// src/ mtimes newer than cached lib/) never false-fail. Without official
+// `client-build-environment.json`) are present, freshness of the `client` and
+// `web` stages is verified directly by content digests via
+// `verifyStageCredential` so CI cache restores and partial-stage rebuilds
+// (where `client-src` emits `.d.ts` into `packages/client/*/lib` and upstream
+// `buildStageCredentials` omits `stages.host`) never false-fail, while any
+// client/web source or artifact drift still fails closed. Without official
 // credentials, falls back to src/ vs lib/ mtime comparison.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { officialBuildReason } from './prestart-ensure.mjs';
+import {
+  createTreeIndex,
+  readStageCredentials,
+  verifyStageCredential,
+} from '../vendor/deepseek-harness/scripts/build-stage-credentials.mjs';
 
 const SCRIPT_DIR = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const DEFAULT_ROOT = resolve(SCRIPT_DIR, '..');
@@ -17,6 +25,7 @@ const IGNORED_DIRS = new Set(['node_modules', '.git', '.tmp', 'tests', '__tests_
 const TEST_FILE_RE = /\.(?:test|spec)\.[^.]+$/i;
 const STAGE_CREDENTIAL_REL = join('.dsh-build', 'build-stage-credentials.json');
 const BUILD_ENV_REL = join('.dsh-build', 'client-build-environment.json');
+const CLIENT_FRESHNESS_STAGES = /** @type {const} */ (['client', 'web']);
 
 /**
  * @param {string} root
@@ -131,6 +140,81 @@ function inspectClientPackages(rootDir, clientRoot, checkMtime, toleranceMs, pro
 }
 
 /**
+ * Derive the expected public official build environment from the checkout.
+ * @param {string} harnessDir
+ * @param {string} rootDir
+ * @returns {Record<string, string>}
+ */
+function expectedOfficialClientEnvironment(harnessDir, rootDir) {
+  const explicit = process.env.DSH_CLIENT_COMMIT_HASH;
+  let commitHash = '';
+  if (explicit !== undefined && explicit !== '') {
+    if (!/^[0-9a-f]{7,40}$/i.test(explicit)) {
+      throw new Error(`DSH_CLIENT_COMMIT_HASH must be a Git commit hash; got ${JSON.stringify(explicit)}`);
+    }
+    commitHash = explicit.slice(0, 7).toLowerCase();
+  } else {
+    const commit = spawnSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      shell: false,
+    });
+    commitHash = commit.status === 0 ? commit.stdout.trim() : '';
+  }
+  const version = JSON.parse(readFileSync(join(harnessDir, 'package.json'), 'utf8')).version;
+  return {
+    DSH_CLIENT_BUILD_PROFILE: 'official',
+    DSH_CLIENT_TITLE: 'Wisle',
+    DSH_CLIENT_COMMIT_HASH: commitHash,
+    DSH_CLIENT_VERSION: version,
+  };
+}
+
+/**
+ * Verify official build environment record and content-digest credentials for
+ * the client-facing stages (`client`, `web`).
+ * @param {string} harnessDir
+ * @param {string} rootDir
+ * @returns {Promise<string>}
+ */
+export async function verifyOfficialClientBuild(harnessDir, rootDir) {
+  const buildRecord = join(harnessDir, BUILD_ENV_REL);
+  if (!existsSync(buildRecord)) return 'official client build record is missing';
+  let record;
+  try {
+    record = JSON.parse(readFileSync(buildRecord, 'utf8'));
+  } catch {
+    return 'official client build record is invalid';
+  }
+  const environment = record?.environment;
+  if (environment?.DSH_CLIENT_BUILD_PROFILE !== 'official') return 'client build is not official';
+  if (environment?.DSH_CLIENT_TITLE !== 'Wisle') return 'client build title is not official';
+  const expected = expectedOfficialClientEnvironment(harnessDir, rootDir);
+  const recordedKeys = Object.keys(environment).sort().join(',');
+  if (recordedKeys !== Object.keys(expected).sort().join(',')) {
+    return 'client build environment has a different set of public values';
+  }
+  for (const [name, value] of Object.entries(expected)) {
+    if (environment[name] !== value) return `client build is stale for ${name}`;
+  }
+  const persisted = readStageCredentials(harnessDir);
+  if (!persisted) return 'build stage credentials are missing or invalid';
+  const index = createTreeIndex(harnessDir);
+  /** @type {string[]} */
+  const stale = [];
+  try {
+    for (const stage of CLIENT_FRESHNESS_STAGES) {
+      const ok = await verifyStageCredential(harnessDir, stage, persisted, expected, {}, index);
+      if (!ok) stale.push(stage);
+    }
+  } catch (error) {
+    return `build credentials could not be verified (${error instanceof Error ? error.message : String(error)})`;
+  }
+  if (stale.length > 0) return `build stages are stale: ${stale.join(', ')}`;
+  return '';
+}
+
+/**
  * Inspect `vendor/deepseek-harness/packages/client/*` and return freshness problems.
  * @param {string} [rootDir]
  * @param {{
@@ -143,7 +227,7 @@ function inspectClientPackages(rootDir, clientRoot, checkMtime, toleranceMs, pro
 export async function checkHarnessClientFreshness(rootDir = DEFAULT_ROOT, options = {}) {
   const harnessDir = options.harnessDir ?? join(rootDir, 'vendor', 'deepseek-harness');
   const toleranceMs = options.toleranceMs ?? 0;
-  const verifyOfficialBuild = options.verifyOfficialBuild ?? officialBuildReason;
+  const verifyOfficialBuild = options.verifyOfficialBuild ?? verifyOfficialClientBuild;
   const clientRoot = join(harnessDir, 'packages', 'client');
   /** @type {string[]} */
   const problems = [];
