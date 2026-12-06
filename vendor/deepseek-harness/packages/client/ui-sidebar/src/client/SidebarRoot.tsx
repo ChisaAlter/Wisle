@@ -283,7 +283,21 @@ export function SidebarRoot({
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [focusSearchOnExpand, setFocusSearchOnExpand] = useState(false)
-  const desktopTabs = !drawer && document.documentElement.dataset.desktopTabs === 'true' && !windowsTitlebar
+  const readDesktopTabs = (): boolean => {
+    if (drawer || windowsTitlebar || document.documentElement.dataset.desktopTabs !== 'true') return false
+    const frameEl = document.querySelector('[data-dsh-frame]')
+    return frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true
+  }
+  const [desktopTabs, setDesktopTabs] = useState(readDesktopTabs)
+  useLayoutEffect(() => {
+    setDesktopTabs(readDesktopTabs())
+    const onDesktopTabsState = (event: Event): void => {
+      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active)
+      setDesktopTabs(!drawer && !windowsTitlebar && active)
+    }
+    window.addEventListener('dsh-desktop-tabs-state', onDesktopTabsState)
+    return () => { window.removeEventListener('dsh-desktop-tabs-state', onDesktopTabsState) }
+  }, [drawer, windowsTitlebar])
   const unifiedSearchBtnRef = useRef<HTMLButtonElement>(null)
   const unifiedSearchRootRef = useRef<HTMLDivElement>(null)
   const unifiedSearchInputRef = useRef<HTMLInputElement>(null)

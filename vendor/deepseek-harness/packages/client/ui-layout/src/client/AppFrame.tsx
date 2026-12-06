@@ -242,6 +242,9 @@ export function AppFrame({
   const desktopTabs = !phone
     && document.documentElement.dataset.desktopTabs === 'true'
     && !document.documentElement.hasAttribute('data-windows-titlebar')
+  useLayoutEffect(() => {
+    window.dispatchEvent(new CustomEvent('dsh-desktop-tabs-state', { detail: { active: desktopTabs } }))
+  }, [desktopTabs])
   const [trailingWidth, setTrailingWidth] = useState(0)
   const publishedTrailingWidth = useRef(0)
   // Transitions running inside the cluster (element → property names). While

@@ -1,5 +1,5 @@
 /** Window-chrome controls for the desktop top tabbar and hidden macOS sidebar (frame shell.leading seat). */
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import clsx from 'clsx'
 import {
   IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
@@ -24,10 +24,23 @@ export type HeaderLeadingControlsProps =
 export function HeaderLeadingControls({
   toggleSidebar, startSession, requestSearch, trackEntryClick, useRemoteAccess, useShortcuts, t,
 }: HeaderLeadingControlsProps) {
-  const frameEl = document.querySelector('[data-dsh-frame]')
-  const desktopTabs = document.documentElement.dataset.desktopTabs === 'true'
-    && !document.documentElement.hasAttribute('data-windows-titlebar')
-    && (frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true)
+  const readDesktopTabs = (): boolean => {
+    if (document.documentElement.dataset.desktopTabs !== 'true' || document.documentElement.hasAttribute('data-windows-titlebar')) {
+      return false
+    }
+    const frameEl = document.querySelector('[data-dsh-frame]')
+    return frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true
+  }
+  const [desktopTabs, setDesktopTabs] = useState(readDesktopTabs)
+  useLayoutEffect(() => {
+    setDesktopTabs(readDesktopTabs())
+    const onDesktopTabsState = (event: Event): void => {
+      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active)
+      setDesktopTabs(active && !document.documentElement.hasAttribute('data-windows-titlebar'))
+    }
+    window.addEventListener('dsh-desktop-tabs-state', onDesktopTabsState)
+    return () => { window.removeEventListener('dsh-desktop-tabs-state', onDesktopTabsState) }
+  }, [])
   const canStartSession = useRemoteAccess('session/create')
   const desktop = document.documentElement.hasAttribute('data-platform')
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))

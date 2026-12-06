@@ -162,11 +162,25 @@ export function ConversationSessionHeader({
   const currentInMore = moreTabs.some(tab => tab.id === active?.id)
   // Wisle's native shell keeps the folder and Git controls, not this menu trigger.
   const whaleDesktop = typeof (globalThis as { shell?: { windowAction?: unknown } }).shell?.windowAction === 'function'
-  const frameEl = typeof document !== 'undefined' ? document.querySelector('[data-dsh-frame]') : null
-  const desktopTabs = typeof document !== 'undefined'
-    && document.documentElement.dataset.desktopTabs === 'true'
-    && !document.documentElement.hasAttribute('data-windows-titlebar')
-    && (frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true)
+  const readDesktopTabs = (): boolean => {
+    if (typeof document === 'undefined'
+      || document.documentElement.dataset.desktopTabs !== 'true'
+      || document.documentElement.hasAttribute('data-windows-titlebar')) {
+      return false
+    }
+    const frameEl = document.querySelector('[data-dsh-frame]')
+    return frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true
+  }
+  const [desktopTabs, setDesktopTabs] = useState(readDesktopTabs)
+  useLayoutEffect(() => {
+    setDesktopTabs(readDesktopTabs())
+    const onDesktopTabsState = (event: Event): void => {
+      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active)
+      setDesktopTabs(active && !document.documentElement.hasAttribute('data-windows-titlebar'))
+    }
+    window.addEventListener('dsh-desktop-tabs-state', onDesktopTabsState)
+    return () => { window.removeEventListener('dsh-desktop-tabs-state', onDesktopTabsState) }
+  }, [])
   if (desktopTabs) {
     const showSubagentCrumbs = ancestry.length > 1
     const singleViewPill = !showTabStrip && !managed ? (tabs[0] ?? active) : undefined
