@@ -537,7 +537,7 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
   assert.ok(rpcCalls.filter((c) => c.method === 'bots.list').length > listBeforeReconnect, 'SSE reconnect ready must trigger bots.list reconciliation');
 
   // Opening Create menu -> New bot from sidebar triggers BotsModalHost portal dialog without legacy fullscreen overlay.
-  const createTrigger = [...dom.window.document.querySelectorAll('.dsh-bots-header-actions button')].at(-1);
+  const createTrigger = dom.window.document.querySelector('.dsh-bots-header-actions button[data-dsh-bots-trigger="create"]');
   assert.ok(createTrigger, 'sidebar header must expose create (+) trigger button');
   await act(async () => { createTrigger.click(); });
   await flush();
