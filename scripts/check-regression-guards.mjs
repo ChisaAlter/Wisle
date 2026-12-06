@@ -8,8 +8,8 @@
 // 4. Every harness-desktop-forks marker carries at least one assertion token.
 // 5. Design-language & motion CSS/HTML invariants stay enforced in code.
 // 6. Retired HTTP RemoteGateway stack and legacy relay URL stay removed.
-// 7. Root AGENTS.md stays concise (<= 2048 B), CLAUDE.md/GEMINI.md remain @AGENTS.md shims,
-//    and unauthorized global agent instruction files stay out.
+// 7. Root AGENTS.md stays concise (<= 256 B), CLAUDE.md/GEMINI.md remain @AGENTS.md shims,
+//    and pruned/unauthorized agent rules or skills stay removed.
 // 8. .nvmrc satisfies package.json#engines.node.
 // 9. No hardcoded personal user paths or real #offer= pairing payloads in host source/docs.
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ import { assertNodeVersion } from './lib/node-version.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 const localRequire = createRequire(import.meta.url);
-const MAX_AGENTS_MD_BYTES = 2048;
+const MAX_AGENTS_MD_BYTES = 256;
 const FORBIDDEN_GLOBAL_AGENT_FILES = [
   '.cursorrules',
   '.windsurfrules',
@@ -30,7 +30,6 @@ const FORBIDDEN_GLOBAL_AGENT_FILES = [
 const LEAK_SCAN_DIRS = ['src', 'scripts', 'tools', 'mobile', 'dsh-acp', '.cursor', '.devin', '.github', 'docs'];
 const LEAK_SCAN_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx|jsx|json|md|mdc|yml|yaml|sh|ps1|py|kt|kts|html|css)$/i;
 const LEAK_TEST_OR_FIXTURE_RE = /(?:^|\/)(?:[^/]+\.(?:test|spec|fixture)\.[^/]+|[^/]+-test-kit\.[^/]+)$/i;
-const PERSONAL_PATH_ARCHIVE_PREFIXES = ['docs/research/', 'tools/mobile-web-qa/results/'];
 const WIN_USER_PATH_RE = /[A-Za-z]:[/\\]Users[/\\]([A-Za-z0-9._-]+)/g;
 const MAC_USER_PATH_RE = /(?:^|[\s'"`(=])\/Users\/([A-Za-z0-9._-]+)(?=\/|$)/gm;
 const OFFER_PAYLOAD_RE = /#offer=[A-Za-z0-9._~%+/=-]{20,}/;
@@ -40,19 +39,6 @@ const GENERIC_USER_NAMES = new Set([
   'default', 'public',
 ]);
 const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
-const RETAINED_VENDOR_FEATURE_POINTERS = new Set([
-  'dshbot.md',
-  'harness-upstream-sync.md',
-  'marketplace-settings.md',
-  'mobile-remote.md',
-  'openui.md',
-  'remote-workspace.md',
-  'session-cost-display.md',
-  'task-protection.md',
-  'transparent-theme.md',
-  'update-center.md',
-  'usage-stats.md',
-]);
 const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
 const BOOT_VAR_ALLOWED = new Set([
   'src/renderer/boot.css',
@@ -155,9 +141,7 @@ function checkFeatureIndex(root, violations) {
   const indexFile = join(featuresDir, 'README.md');
   if (!existsSync(indexFile)) {
     for (const name of cards) {
-      if (!RETAINED_VENDOR_FEATURE_POINTERS.has(name)) {
-        fail(violations, `docs/features/${name}`, 'active feature card requires docs/features/README.md index');
-      }
+      fail(violations, `docs/features/${name}`, 'active feature card requires docs/features/README.md index');
     }
     return;
   }
@@ -182,7 +166,7 @@ function checkFeatureIndex(root, violations) {
     linked.add(cardName);
   }
   for (const name of cards) {
-    if (!RETAINED_VENDOR_FEATURE_POINTERS.has(name) && !linked.has(name)) {
+    if (!linked.has(name)) {
       fail(violations, `docs/features/${name}`, 'active feature card is not indexed in docs/features/README.md');
     }
   }
@@ -349,6 +333,16 @@ function checkAgentContextBudget(root, violations) {
       fail(violations, forbidden, 'unauthorized global agent instruction file must not be added');
     }
   }
+  for (const p of walk(join(root, '.cursor/rules'))) {
+    if (p.endsWith('.mdc')) {
+      fail(violations, rel(root, p), 'pruned .cursor/rules file must not be reintroduced without ablation evidence');
+    }
+  }
+  for (const p of walk(join(root, '.devin/skills'))) {
+    if (p.endsWith('.md')) {
+      fail(violations, rel(root, p), 'pruned .devin/skills file must not be reintroduced without ablation evidence');
+    }
+  }
 }
 
 /**
@@ -429,7 +423,6 @@ function checkNoLeakedSecretsOrUserPaths(root, violations) {
     if (OFFER_PAYLOAD_RE.test(text)) {
       fail(violations, r, 'real #offer= pairing payload must not be committed');
     }
-    if (PERSONAL_PATH_ARCHIVE_PREFIXES.some((prefix) => r.startsWith(prefix))) continue;
     const hit = findPersonalUserPath(text);
     if (hit) {
       fail(violations, r, `hardcoded personal user path "${hit}" must not be committed`);

@@ -371,12 +371,13 @@ export default [
     ignores: ['**/*.test.{js,mjs,cjs}', '**/*.child.cjs', '**/*.fixture.*', '**/*-test-kit.cjs'],
     rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP] },
   },
-  // fs-safe (#432): deletion in update-center and the workspace writer must not
-  // throw or truncate; every call goes through safeRemove/atomicWriteFile.
+  // fs-safe (#432): deletion in update-center, workspace-fs, and usage-panel-preset
+  // must not throw or bypass safeRemoveSync; every call goes through fs-safe.js.
   {
     files: [
       'src/main/update-center/**/*.{js,cjs}',
       'src/main/workspace-fs.js',
+      'src/main/usage-panel-preset.js',
     ],
     ignores: ['**/*.test.{js,mjs,cjs}'],
     rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP, ...RESTRICTED_FS_REMOVE] },
@@ -395,5 +396,22 @@ export default [
       'whaleisle/max-lines': 'error',
       'whaleisle/complexity': 'error',
     },
+  },
+  // Main-process lstatSync calls must never swallow EACCES/EPERM via parameterless catch.
+  {
+    files: ['src/main/**/*.{js,mjs,cjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}', 'src/main/smoke/**'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-silent-lstat-catch': 'error' },
+  },
+  // Negative tests must match concrete error semantics, never the bare Error constructor.
+  {
+    files: [
+      'src/**/*.test.{js,mjs,cjs}',
+      'scripts/**/*.test.{js,mjs,cjs}',
+      'mobile/web/**/*.test.{js,mjs,cjs}',
+    ],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-bare-error-assert': 'error' },
   },
 ];

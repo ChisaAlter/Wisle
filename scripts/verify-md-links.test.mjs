@@ -51,71 +51,67 @@ test('links inside fenced code and comments are not checked', (t) => {
   assert.deepEqual(collect(root), [])
 })
 
-test('github, devin, mobile, and cursor rule dead links fail', (t) => {
+test('github, devin, tools/mobile-web-qa, and cursor rule dead links fail', (t) => {
   const bad = makeFixture(t, {
     '.github/pull_request_template.md': '[bad](../docs/maintenance/README.md)',
     '.devin/skills/dshd-checks/SKILL.md': '[dead](../../../docs/handbook/modules/missing.md)',
-    'mobile/README.md': '[dead](../docs/features/mobile-remote.md)',
+    'tools/mobile-web-qa/README.md': '[dead](../../docs/features/mobile-remote.md)',
     '.cursor/rules/broken.mdc': '[missing](../../docs/features/nope.md)',
   })
   const v = collect(bad).join('\n')
   assert.match(v, /\.github\/pull_request_template\.md: dead link/)
   assert.match(v, /\.devin\/skills\/dshd-checks\/SKILL\.md: dead link/)
-  assert.match(v, /mobile\/README\.md: dead link/)
+  assert.match(v, /tools\/mobile-web-qa\/README\.md: dead link/)
   assert.match(v, /\.cursor\/rules\/broken\.mdc: dead link/)
 })
 
-test('vendor-to-host links are validated while vendor-internal links are ignored', (t) => {
+test('vendor links into active host paths are validated while vendor-internal and retired host doc links are ignored', (t) => {
   const root = makeFixture(t, {
-    'docs/features/ok.md': '# Ok\n\n## valid-sec\n',
-    '.cursor/rules/ok.mdc': '---\nalwaysApply: false\n---\nOk rule.\n',
-    'vendor/README.md': 'Ref `docs/features/ok.md#valid-sec` and `docs/features/gone.md`.\n',
-    'vendor/dsh-usage-panel/docs/billing-development-plan.md': 'See `.cursor/rules/ok.mdc` and `.cursor/rules/gone.mdc`.\n',
+    'AGENTS.md': '# Wisle\n',
+    'src/main/ok.js': '// ok\n',
     'vendor/dsh-remote/DESKTOP-FORK.md': [
-      '[host-ok](../../docs/features/ok.md)',
-      '[host-root-ok](/docs/features/ok.md)',
-      '[host-dead](../../docs/features/missing.md)',
-      '[host-root-dead](/docs/features/desktop-launcher.md)',
-      '[host-root-bad](/docs/features/%ZZ.md)',
-      '[host-enc-root-bad](%2fdocs/features/%ZZ.md)',
-      '[mixed-bad](%2e%2e/%2e%2e/docs/%ZZ.md)',
-      '[slash-bad](%2e%2e%2f%2e%2e%2fdocs%2f%E4.md)',
+      '[host-agents-ok](../../AGENTS.md)',
+      '[host-src-ok](/src/main/ok.js)',
+      '[host-src-dead](../../src/main/missing.js)',
+      '[host-root-dead](/src/main/nope.js)',
+      '[host-root-bad](/src/main/%ZZ.js)',
+      '[host-enc-root-bad](%2fsrc/main/%ZZ.js)',
+      '[mixed-bad](%2e%2e/%2e%2e/src/%ZZ.js)',
+      '[retired-feature](../../docs/features/remote-workspace.md)',
+      '[retired-maint](../../docs/maintenance/README.md)',
       '[vendor-bad](./%ZZ.md)',
       '[vendor-internal-dead](./does-not-exist.md)',
       '[self-anchor](#sec)',
     ].join('\n'),
     'vendor/deepseek-harness/.agents/skills/x/SKILL.md': [
-      '[host-ok](../../../../../docs/features/ok.md)',
+      '[host-ok](../../../../../AGENTS.md)',
       '[upstream-typo](/dsh-session-projection/SKILLmd)',
-      '[host-dead](../../../../../.devin/skills/dshd-checks/SKILL.md)',
-      '[bad-host](../../../../../docs/%ZZ.md)',
+      '[retired-skill](../../../../../.devin/skills/dshd-checks/SKILL.md)',
+      '[retired-rule](../../../../../.cursor/rules/usage-stats-product.mdc)',
+      '[retired-motion](../../../../../docs/motion.md)',
+      '[bad-host](../../../../../src/%ZZ.js)',
       '[bad-vendor](./%ZZ.md)',
-      'Historical motion notes refer to `docs/motion.md` and `docs/features/ok.md#missing-sec`.',
     ].join('\n'),
-    'vendor/deepseek-harness/packages/client/ui-chat/README.md': '[host-ok](../../../../../docs/features/ok.md)\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/README.md': '[retired-whale-ui](../../../../../src/whale-ui/README.md)\n',
   })
   const v = collect(root).join('\n')
-  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link \.\.\/\.\.\/docs\/features\/missing\.md/)
-  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link \/docs\/features\/desktop-launcher\.md/)
-  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link \/docs\/features\/%ZZ\.md/)
-  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link %2fdocs\/features\/%ZZ\.md/)
-  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link %2e%2e\/%2e%2e\/docs\/%ZZ\.md/)
-  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link %2e%2e%2f%2e%2e%2fdocs%2f%E4\.md/)
-  assert.match(v, /vendor\/deepseek-harness\/\.agents\/skills\/x\/SKILL\.md: dead link \.\.\/\.\.\/\.\.\/\.\.\/\.\.\/\.devin\/skills\/dshd-checks\/SKILL\.md/)
-  assert.match(v, /vendor\/deepseek-harness\/\.agents\/skills\/x\/SKILL\.md: dead link \.\.\/\.\.\/\.\.\/\.\.\/\.\.\/docs\/%ZZ\.md/)
-  assert.match(v, /vendor\/README\.md: dead host doc reference docs\/features\/gone\.md/)
-  assert.match(v, /vendor\/dsh-usage-panel\/docs\/billing-development-plan\.md: dead host doc reference \.cursor\/rules\/gone\.mdc/)
-  assert.match(v, /vendor\/deepseek-harness\/\.agents\/skills\/x\/SKILL\.md: dead host doc reference docs\/motion\.md/)
-  assert.match(v, /vendor\/deepseek-harness\/\.agents\/skills\/x\/SKILL\.md: dead host doc reference docs\/features\/ok\.md#missing-sec/)
+  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link \.\.\/\.\.\/src\/main\/missing\.js/)
+  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link \/src\/main\/nope\.js/)
+  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link \/src\/main\/%ZZ\.js/)
+  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link %2fsrc\/main\/%ZZ\.js/)
+  assert.match(v, /vendor\/dsh-remote\/DESKTOP-FORK\.md: dead link %2e%2e\/%2e%2e\/src\/%ZZ\.js/)
+  assert.match(v, /vendor\/deepseek-harness\/\.agents\/skills\/x\/SKILL\.md: dead link \.\.\/\.\.\/\.\.\/\.\.\/\.\.\/src\/%ZZ\.js/)
   assert.doesNotMatch(v, /does-not-exist\.md/)
   assert.doesNotMatch(v, /dsh-session-projection/)
-  assert.doesNotMatch(v, /rules\/ok\.mdc/)
+  assert.doesNotMatch(v, /remote-workspace\.md/)
+  assert.doesNotMatch(v, /maintenance\/README\.md/)
+  assert.doesNotMatch(v, /dshd-checks\/SKILL\.md/)
+  assert.doesNotMatch(v, /usage-stats-product\.mdc/)
+  assert.doesNotMatch(v, /docs\/motion\.md/)
+  assert.doesNotMatch(v, /src\/whale-ui\/README\.md/)
+  assert.doesNotMatch(v, /AGENTS\.md/)
   assert.doesNotMatch(v, /vendor-bad/)
   assert.doesNotMatch(v, /bad-vendor/)
-  assert.doesNotMatch(v, /docs\/%ZZ\.md\)/)
-  assert.doesNotMatch(v, /valid-sec/)
-  assert.doesNotMatch(v, /dead link [^\n]*features\/ok\.md/)
-  assert.doesNotMatch(v, /ui-chat\/README\.md/)
 })
 
 test('query parameters, encoded extensions, and malformed percent fragments are handled safely', (t) => {

@@ -206,7 +206,7 @@ Team 开启时，`list_agents` 返回整队，根代理名为 `lead`，成员使
 - 子代理委派还需要宿主的 `subagents`、`tools`（含 `@deepseek-ai/dsh-tools`）、受管理本地子会话接口，以及主进程桌面确认通道（`DSH_DESKTOP_INSTALL_URL` + 进程内密钥 `DSH_DESKTOP_INSTALL_TOKEN`）；无桌面确认通道的纯 CLI/Web 宿主上 `acp_delegate` 会默认 fail-closed 拒绝，但单会话 Agent 切换不受影响。
 - Agent Teams 需要宿主挂载 Team 服务。Windows 终端登录需要宿主正确释放 ConPTY，单独安装插件不会更新宿主 PTY 模块。
 
-**标准 DSH 0.2.2-rc.2**：已验证原生设置入口和能力驱动的推理选项。带历史的模型切换需要配套的[服务端上下文归属修正](tools/host-compat/README.md)；插件包不会自动修改宿主模块。
+**标准 DSH 0.2.2-rc.2**：已验证原生设置入口和能力驱动的推理选项。带历史的模型切换需要配套的服务端上下文归属修正（见 `dsh-acp/tools/host-compat/`）；插件包不会自动修改宿主模块。
 
 **DSH 0.2.2-rc.3**：此前报告的模型无法选择问题仍待运行验证；其发布源码含未知上下文容量的切换限制，不能套用 rc.2 的服务端修正。
 

@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ensureDirectoryLink } = require('./desktop-plugin-link');
+const { ensureDirectoryLink, linkInfo } = require('./desktop-plugin-link');
 const { pathToFileURL } = require('url');
 const { missingRuntimeFiles } = require('./plugin-runtime-files');
 const { webProfileDir, stripBlockFromFile } = require('./plugins');
@@ -34,12 +34,7 @@ function defaultSourceDir() {
 
 /** @param {string} target */
 function pathExists(target) {
-  try {
-    fs.lstatSync(target);
-    return true;
-  } catch {
-    return false;
-  }
+  return Boolean(linkInfo(target));
 }
 
 /** @param {string} target */

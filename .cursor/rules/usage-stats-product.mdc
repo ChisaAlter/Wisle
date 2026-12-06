@@ -1,9 +1,0 @@
----
-description: 用量统计面板（dsh-usage-panel）实现指针
-globs:
-  - vendor/dsh-usage-panel/**
-  - src/main/usage-panel-preset*
-alwaysApply: false
----
-
-用量统计插件装配、本机前缀状态与测试见 [usage-stats.md](../../docs/features/usage-stats.md)、[usage-panel-preset.js](../../src/main/usage-panel-preset.js) 与 [usage-panel-preset.test.js](../../src/main/usage-panel-preset.test.js)。

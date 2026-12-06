@@ -1,22 +1,17 @@
 #!/usr/bin/env node
 // Gate: relative markdown links resolve — file existence plus `#fragment`
 // anchors against GitHub-style heading slugs. Scope: docs/**, root *.md,
-// .github/*.md, .cursor/rules/*.mdc, and component/QA docs.
+// .github/*.md, .cursor/rules/*.mdc, .devin/**, and tools/mobile-web-qa/**.
+// For read-only vendored trees, links targeting active host paths must resolve
+// while frozen upstream links to host docs retired by ablation pruning are skipped.
 import { join, dirname, relative, resolve, sep, isAbsolute } from 'node:path'
 import { existsSync, readdirSync } from 'node:fs'
 import { repoRoot, runGate, fail, walk, isMain, read } from './lib/gate.mjs'
 
 const SCOPE_DIRS = ['docs', '.github', '.cursor/rules', '.devin', 'tools/mobile-web-qa']
-const SCOPE_FILES = ['mobile/README.md', 'prototypes/boot-page/README.md', 'src/whale-ui/README.md']
 const LINK = /!?\[[^\]]*\]\(([^)\s]+)\)/g
-const VENDOR_HOST_ROOT_RE = /^(?:docs|\.devin|\.cursor)(?:\/|$)/
-const VENDOR_BACKTICK_HOST_PATH_RE = /`((?:docs\/(?:features|handbook|maintenance)\/[A-Za-z0-9_./-]+\.md|docs\/(?:design-language|motion)\.md|\.devin\/skills\/[A-Za-z0-9_./-]+\.md|\.cursor\/rules\/[A-Za-z0-9_./-]+\.mdc)(?:#[^`\s]+)?)`/g
-const EXTRA_VENDOR_BACKTICK_FILES = [
-  'vendor/README.md',
-  'vendor/deepseek-harness/packages/client/ui-primitives/README.md',
-  'vendor/deepseek-harness/packages/client/ui-primitives/README.zh.md',
-  'vendor/dsh-usage-panel/docs/billing-development-plan.md',
-]
+const VENDOR_ACTIVE_HOST_ROOT_RE = /^(?:AGENTS\.md|CONTRIBUTING(?:\.en)?\.md|README(?:\.zh-CN)?\.md|src\/|scripts\/|mobile\/|tools\/|dsh-acp\/)/
+const RETIRED_VENDOR_HOST_TARGET_RE = /^(?:docs\/(?:features|handbook|maintenance)\/|docs\/(?:design-language|motion)\.md$|\.cursor\/rules\/|\.devin\/skills\/|src\/whale-ui\/README\.md$)/
 
 /** @param {string} heading */
 function slugify(heading) {
@@ -58,16 +53,12 @@ function collectMarkdownFiles(root) {
       if (p.endsWith('.md') || p.endsWith('.mdc')) files.push(p)
     }
   }
-  for (const relFile of SCOPE_FILES) {
-    const full = join(root, relFile)
-    if (existsSync(full)) files.push(full)
-  }
   for (const f of readdirSync(root)) if (f.endsWith('.md')) files.push(join(root, f))
   return files
 }
 
 /**
- * Collects vendor docs whose relative links into the host repo must keep resolving.
+ * Collects vendor docs whose relative links into active host paths must keep resolving.
  * @param {string} root
  * @returns {string[]}
  */
@@ -130,22 +121,6 @@ function isVendorInternalOrOut(destRel, escapedRoot) {
 }
 
 /**
- * Collects vendor docs whose inline backtick host references must keep resolving.
- * @param {string} root
- * @param {string[]} vendorHostFiles
- * @returns {string[]}
- */
-function collectVendorBacktickFiles(root, vendorHostFiles) {
-  /** @type {Set<string>} */
-  const files = new Set(vendorHostFiles)
-  for (const relPath of EXTRA_VENDOR_BACKTICK_FILES) {
-    const full = join(root, relPath)
-    if (existsSync(full)) files.add(full)
-  }
-  return [...files]
-}
-
-/**
  * Decodes valid `%XX` runs best-effort while flagging malformed percent sequences.
  * Valid ASCII bytes inside broken sequences are decoded so path structure still normalizes cleanly.
  * @param {string} value
@@ -177,7 +152,7 @@ export function resolveMarkdownTarget(root, filePath, target, vendorHostOnly) {
   const { decoded: decodedTarget, malformed } = decodePathBestEffort(target)
   const rootRelative = decodedTarget.startsWith('/')
   const rootSubpath = rootRelative ? decodedTarget.slice(1) : ''
-  if (vendorHostOnly && rootRelative && !VENDOR_HOST_ROOT_RE.test(rootSubpath)) return null
+  if (vendorHostOnly && rootRelative && !VENDOR_ACTIVE_HOST_ROOT_RE.test(rootSubpath)) return null
   if (rootRelative && isAbsoluteOrDrivePath(rootSubpath)) {
     return { dest: '', escapedRoot: true }
   }
@@ -188,37 +163,8 @@ export function resolveMarkdownTarget(root, filePath, target, vendorHostOnly) {
   const escapedRoot = destRel === '..' || destRel.startsWith('../') || isAbsoluteOrDrivePath(destRel)
   if (vendorHostOnly && isVendorInternalOrOut(destRel, escapedRoot)) return null
   if (malformed) return { dest: '', escapedRoot: true }
+  if (vendorHostOnly && RETIRED_VENDOR_HOST_TARGET_RE.test(destRel)) return null
   return { dest, escapedRoot }
-}
-
-/**
- * @param {string} root
- * @param {string} filePath
- * @param {string[]} violations
- */
-function checkVendorBacktickHostPaths(root, filePath, violations) {
-  const relPath = relative(root, filePath).split(sep).join('/')
-  const normalizedRoot = resolve(root)
-  const stripped = read(filePath).replace(/```[\s\S]*?```/g, '').replace(/<!--[\s\S]*?-->/g, '')
-  for (const m of stripped.matchAll(VENDOR_BACKTICK_HOST_PATH_RE)) {
-    const raw = m[1]
-    const { target, frag } = splitMarkdownLink(raw)
-    if (isAbsoluteOrDrivePath(target) || target.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
-      fail(violations, relPath, `dead host doc reference ${raw}`)
-      continue
-    }
-    const dest = resolve(normalizedRoot, target)
-    if (!existsSync(dest)) {
-      fail(violations, relPath, `dead host doc reference ${raw}`)
-      continue
-    }
-    if (frag) {
-      const decodedFrag = safeDecodeUriComponent(frag)
-      if (decodedFrag === null || !anchorsOf(read(dest)).has(slugify(decodedFrag))) {
-        fail(violations, relPath, `dead host doc reference ${raw}`)
-      }
-    }
-  }
 }
 
 /**
@@ -271,12 +217,8 @@ export function collect(root) {
   for (const p of collectMarkdownFiles(root)) {
     checkFileLinks(root, p, false, violations)
   }
-  const vendorHostFiles = collectVendorHostLinkFiles(root)
-  for (const p of vendorHostFiles) {
+  for (const p of collectVendorHostLinkFiles(root)) {
     checkFileLinks(root, p, true, violations)
-  }
-  for (const p of collectVendorBacktickFiles(root, vendorHostFiles)) {
-    checkVendorBacktickHostPaths(root, p, violations)
   }
   return violations
 }

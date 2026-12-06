@@ -9,6 +9,7 @@ const {
   atomicWriteFileSync,
   atomicWriteFileIfChanged,
   atomicWriteFileIfChangedSync,
+  isTempPathFor,
   renameWithRetry,
   renameWithRetrySync,
   safeRemove,
@@ -352,4 +353,43 @@ test('safeRemove and safeRemoveSync unlink junctions/symlinks without deleting e
   assert.equal((await safeRemove(containerAsync)).ok, true);
   assert.equal(fs.existsSync(containerAsync), false);
   assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do-not-delete');
+});
+
+test('isTempPathFor matches exact atomic temp filenames and rejects lookalikes across random trials', (t) => {
+  const dir = workspace(t);
+  const specialTarget = path.join(dir, 'desktop+usage[1].(v2).patch.yml');
+  const observed = [];
+  t.mock.method(fs, 'renameSync', (from) => {
+    observed.push(path.basename(from));
+    throw new Error('capture-temp-name');
+  });
+  for (let i = 0; i < 32; i += 1) {
+    assert.throws(() => atomicWriteFileSync(specialTarget, `iter-${i}`), /capture-temp-name/);
+  }
+  assert.equal(observed.length, 32);
+  for (const name of observed) {
+    assert.equal(isTempPathFor(specialTarget, name), true, `expected generated temp to match: ${name}`);
+    assert.equal(isTempPathFor(path.join(dir, 'other.patch.yml'), name), false);
+  }
+
+  const target = path.join(dir, 'desktop-usage-panel.patch.yml');
+  assert.equal(isTempPathFor(target, 'desktop-usage-panel.patch.yml.tmp'), false);
+  assert.equal(isTempPathFor(target, 'desktop-usage-panel.patch.yml.tmp', { includeBareTmp: true }), true);
+  for (const bad of [
+    '',
+    null,
+    undefined,
+    123,
+    'desktop-usage-panel.patch.yml',
+    'desktop-usage-panel.patch.yml.bak.tmp',
+    'desktop-usage-panel.patch.yml.123.deadbeef.tmp',
+    'desktop-usage-panel.patch.yml.123.0123456789ABCDEF.tmp',
+    'desktop-usage-panel.patch.yml.123.0123456789abcdef.tmp.bak',
+    'desktop-usage-panel.patch.yml.-1.0123456789abcdef.tmp',
+    'sub/desktop-usage-panel.patch.yml.123.0123456789abcdef.tmp',
+    'sub\\desktop-usage-panel.patch.yml.123.0123456789abcdef.tmp',
+    'desktop-usage-panel.patch.yml.user-notes.tmp',
+  ]) {
+    assert.equal(isTempPathFor(target, bad, { includeBareTmp: true }), false, `must reject: ${String(bad)}`);
+  }
 });

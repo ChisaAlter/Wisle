@@ -284,5 +284,47 @@ describe('eslint.config.mjs webPreferences security & scope guards', () => {
 
     const preloadMsgs = lintFile("ipcRenderer.invoke('shell:not-declared');\n", 'src/preload/example.js');
     assert.ok(preloadMsgs.some((m) => m.ruleId === 'whaleisle/ipc-channel-contract'));
+
+    const usageRmMsgs = lintFile("fs.rmSync(destDir, { recursive: true, force: true });\n", 'src/main/usage-panel-preset.js');
+    assert.ok(usageRmMsgs.some((m) => m.ruleId === 'no-restricted-syntax' && /safeRemove/.test(m.message)));
+
+    const lstatMsgs = lintFile('try { fs.lstatSync(p); } catch { return null; }\n', 'src/main/example.js');
+    assert.ok(lstatMsgs.some((m) => m.ruleId === 'whaleisle/no-silent-lstat-catch'));
+
+    const bareErrMsgs = lintFile('assert.throws(() => run(), Error);\n', 'src/shared/example.test.js');
+    assert.ok(bareErrMsgs.some((m) => m.ruleId === 'whaleisle/no-bare-error-assert'));
   });
+});
+
+const bareErrorTester = new RuleTester({ languageOptions: cjs });
+bareErrorTester.run('whaleisle/no-bare-error-assert', plugin.rules['no-bare-error-assert'], {
+  valid: [
+    'assert.throws(() => run(), /invalid payload/);',
+    'assert.throws(() => run(), { code: "ENOENT" });',
+    'assert.throws(() => run(), TypeError);',
+    'assert.throws(() => run(), RangeError);',
+    'assert.throws(() => run(), (err) => err.message.includes("bad"));',
+    'assert.rejects(() => run(), /denied/);',
+    'assert.rejects(async () => run(), { code: "EACCES" });',
+  ],
+  invalid: [
+    { code: 'assert.throws(() => run(), Error);', errors: [{ messageId: 'bareErrorMatcher' }] },
+    { code: 'assert.rejects(() => run(), Error);', errors: [{ messageId: 'bareErrorMatcher' }] },
+    { code: 'assert.rejects(promise, Error, "msg");', errors: [{ messageId: 'bareErrorMatcher' }] },
+  ],
+});
+
+const silentLstatTester = new RuleTester({ languageOptions: cjs });
+silentLstatTester.run('whaleisle/no-silent-lstat-catch', plugin.rules['no-silent-lstat-catch'], {
+  valid: [
+    'try { fs.lstatSync(target); } catch (err) { if (err.code !== "ENOENT") throw err; return null; }',
+    'try { return linkInfo(target); } catch { return false; }',
+    'try { fs.readFileSync(target, "utf8"); } catch { return ""; }',
+    'try { if (fs.lstatSync(p).isSymbolicLink() || fs.realpathSync(p) !== p) return null; } catch { return null; }',
+  ],
+  invalid: [
+    { code: 'try { return fs.lstatSync(target); } catch { return null; }', errors: [{ messageId: 'silentLstatCatch' }] },
+    { code: 'try { fs.lstatSync(target); return true; } catch { return false; }', errors: [{ messageId: 'silentLstatCatch' }] },
+    { code: 'try { st = lstatSync(dir); } catch { return false; }', errors: [{ messageId: 'silentLstatCatch' }] },
+  ],
 });

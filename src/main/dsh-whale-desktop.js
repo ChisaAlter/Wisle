@@ -9,6 +9,7 @@ const {
   stageDesktopPluginRuntime,
   stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
+const { linkInfo } = require('./desktop-plugin-link');
 const { pathToFileURL } = require('url');
 const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
 const { webProfileDir, stripBlockFromFile } = require('./plugins');
@@ -50,12 +51,7 @@ function defaultHarnessRoot() {
 
 /** @param {string} target */
 function pathExists(target) {
-  try {
-    fs.lstatSync(target);
-    return true;
-  } catch {
-    return false;
-  }
+  return Boolean(linkInfo(target));
 }
 
 /** @param {string} target */
@@ -85,7 +81,12 @@ function removeLinkOrDir(target) {
  */
 function removeLegacyDesktopArtifacts(destDir) {
   let info;
-  try { info = fs.lstatSync(destDir); } catch { return; }
+  try {
+    info = fs.lstatSync(destDir);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error)?.code === 'ENOENT') return;
+    throw error;
+  }
   if (info.isSymbolicLink()) {
     fs.unlinkSync(destDir);
     return;

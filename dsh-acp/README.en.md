@@ -206,7 +206,7 @@ Stop the host and back up the current file before repairing a preserved file and
 - Delegation additionally requires the host's `subagents`, `tools` (including `@deepseek-ai/dsh-tools`), managed local child-session interfaces, and the main-process desktop confirmation channel (`DSH_DESKTOP_INSTALL_URL` + in-process secret `DSH_DESKTOP_INSTALL_TOKEN`). On headless CLI/Web hosts without a desktop confirmation channel, `acp_delegate` fails closed while single-conversation Agent switching remains available.
 - Agent Teams requires a host Team service. Windows terminal sign-in requires correct ConPTY disposal in the host; installing this plugin does not update the host PTY module.
 
-**Standard DSH 0.2.2-rc.2:** the native settings entry and capability-driven reasoning options have been verified. Switching models with conversation history requires the paired [server context-ownership correction](tools/host-compat/README.md). The plugin package does not modify host modules automatically.
+**Standard DSH 0.2.2-rc.2:** the native settings entry and capability-driven reasoning options have been verified. Switching models with conversation history requires the paired server context-ownership correction (see `dsh-acp/tools/host-compat/`). The plugin package does not modify host modules automatically.
 
 **DSH 0.2.2-rc.3:** the previously reported inability to select models still awaits runtime verification. Its published source contains a switching restriction for unknown context capacity; do not apply the rc.2 server correction to it.
 

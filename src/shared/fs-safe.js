@@ -29,6 +29,25 @@ function tempPathFor(file) {
 }
 
 /**
+ * Check whether `entryName` (a sibling filename in `path.dirname(targetFile)`)
+ * matches the exact temporary filename emitted by `tempPathFor`, optionally
+ * also accepting the bare `<basename>.tmp` form.
+ * @param {string} targetFile
+ * @param {unknown} entryName
+ * @param {{ includeBareTmp?: boolean }} [options]
+ * @returns {boolean}
+ */
+function isTempPathFor(targetFile, entryName, options = {}) {
+  const base = path.basename(String(targetFile || ''));
+  if (!base || typeof entryName !== 'string' || !entryName) return false;
+  if (entryName.includes('/') || entryName.includes('\\')) return false;
+  if (options.includeBareTmp === true && entryName === `${base}.tmp`) return true;
+  const prefix = `${base}.`;
+  if (!entryName.startsWith(prefix)) return false;
+  return /^\d+\.[0-9a-f]{16}\.tmp$/.test(entryName.slice(prefix.length));
+}
+
+/**
  * @param {string} file
  * @param {{ mode?: number }} options
  * @returns {number}
@@ -384,6 +403,7 @@ module.exports = {
   atomicWriteFileSync,
   atomicWriteFileIfChanged,
   atomicWriteFileIfChangedSync,
+  isTempPathFor,
   renameWithRetry,
   renameWithRetrySync,
   safeRemove,

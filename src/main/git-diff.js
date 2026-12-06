@@ -186,18 +186,26 @@ function hasGitSegment(/** @type {string} */ relativePath) {
   return relativePath.split(/[\\/]+/).some((/** @type {string} */ seg) => seg.toLowerCase() === '.git');
 }
 
+const IGNORED_UNTRACKED_LSTAT_CODES = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR']);
+
+/** @param {string} target */
+function lstatUntrackedTarget(target) {
+  try {
+    return fs.lstatSync(target);
+  } catch (error) {
+    const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
+    if (typeof code === 'string' && IGNORED_UNTRACKED_LSTAT_CODES.has(code)) return null;
+    throw error;
+  }
+}
+
 function untrackedAsDiff(root, rel) {
   if (typeof rel !== 'string' || rel.trim() === '' || rel.includes('\0')) return null;
   if (!isSafePatchTarget(root, rel)) return null;
   const target = resolveInsideWorkspace(root, rel);
   if (!target) return null;
-  let stat;
-  try {
-    stat = fs.lstatSync(target);
-  } catch {
-    return null;
-  }
-  if (stat.isSymbolicLink() || !stat.isFile()) return null;
+  const stat = lstatUntrackedTarget(target);
+  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
   let realRoot;
   let realTarget;
   try {

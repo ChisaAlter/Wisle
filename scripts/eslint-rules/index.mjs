@@ -567,6 +567,105 @@ const noProcessEnvDshHome = {
   },
 };
 
+const ASSERT_ERROR_METHODS = new Set(['throws', 'rejects']);
+
+/** @type {import('eslint').Rule.RuleModule} */
+const noBareErrorAssert = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'disallow bare Error constructor in assert.throws/assert.rejects',
+    },
+    schema: [],
+    messages: {
+      bareErrorMatcher:
+        '禁止在 assert.{{method}}(..., Error) 中使用裸 Error 构造器弱断言（会放行任意非预期异常）；'
+        + '请改用具体错误消息正则、{ code } 对象、自定义错误子类或断言函数。',
+    },
+  },
+  /** @param {any} context */
+  create(context) {
+    return {
+      /** @param {any} node */
+      CallExpression(node) {
+        const callee = node.callee;
+        if (callee.type !== 'MemberExpression'
+          || callee.object.type !== 'Identifier'
+          || callee.object.name !== 'assert') {
+          return;
+        }
+        const method = memberPropertyName(callee);
+        if (typeof method !== 'string' || !ASSERT_ERROR_METHODS.has(method)) return;
+        const matcher = node.arguments[1];
+        if (matcher?.type === 'Identifier' && matcher.name === 'Error') {
+          context.report({ node: matcher, messageId: 'bareErrorMatcher', data: { method } });
+        }
+      },
+    };
+  },
+};
+
+/** @param {any} node @param {string[]} calls */
+function collectCallNames(node, calls) {
+  if (!node || typeof node.type !== 'string' || /Function/.test(node.type)) return;
+  if (node.type === 'CallExpression') {
+    const callee = node.callee;
+    if (callee.type === 'Identifier') calls.push(callee.name);
+    else if (callee.type === 'MemberExpression') {
+      const prop = memberPropertyName(callee);
+      if (typeof prop === 'string') calls.push(prop);
+    }
+  }
+  for (const key of Object.keys(node)) {
+    if (key === 'parent') continue;
+    const value = node[key];
+    if (Array.isArray(value)) {
+      for (const child of value) collectCallNames(child, calls);
+    } else {
+      collectCallNames(value, calls);
+    }
+  }
+}
+
+/** @param {any} block @returns {boolean} */
+function isPureLstatTryBlock(block) {
+  if (!block || !Array.isArray(block.body) || block.body.length === 0 || block.body.length > 2) {
+    return false;
+  }
+  /** @type {string[]} */
+  const calls = [];
+  collectCallNames(block, calls);
+  return calls.length > 0 && calls.every((name) => name === 'lstatSync');
+}
+
+/** @type {import('eslint').Rule.RuleModule} */
+const noSilentLstatCatch = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'disallow parameterless catch blocks around standalone fs.lstatSync checks that swallow EACCES/EPERM',
+    },
+    schema: [],
+    messages: {
+      silentLstatCatch:
+        '禁止用无参数 catch 吞掉 fs.lstatSync 异常（会把 EACCES/EPERM 误判成不存在）；'
+        + '请显式检查 error.code === \'ENOENT\' 或复用 src/main/desktop-plugin-link.js 的 linkInfo。',
+    },
+  },
+  /** @param {any} context */
+  create(context) {
+    return {
+      /** @param {any} node */
+      TryStatement(node) {
+        if (!node.handler || node.handler.param !== null) return;
+        if (isPureLstatTryBlock(node.block)) {
+          context.report({ node: node.handler, messageId: 'silentLstatCatch' });
+        }
+      },
+    };
+  },
+};
+
 export default {
   rules: {
     'max-lines': maxLines,
@@ -582,5 +681,7 @@ export default {
     'temp-marker-issue': tempMarkerIssue,
     'no-window-confirm': noWindowConfirm,
     'no-process-env-dsh-home': noProcessEnvDshHome,
+    'no-bare-error-assert': noBareErrorAssert,
+    'no-silent-lstat-catch': noSilentLstatCatch,
   },
 };
