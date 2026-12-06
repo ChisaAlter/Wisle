@@ -314,3 +314,42 @@ test('atomicWriteFileIfChangedSync and atomicWriteFileIfChanged skip identical w
   assert.equal(fs.readFileSync(asyncFile, 'utf8'), 'two\n');
   assert.deepEqual(strayTemps(dir), []);
 });
+
+test('safeRemove and safeRemoveSync unlink junctions/symlinks without deleting external targets', async (t) => {
+  const dir = workspace(t);
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const outside = path.join(dir, 'outside-target');
+  fs.mkdirSync(outside);
+  const sentinel = path.join(outside, 'sentinel.txt');
+  fs.writeFileSync(sentinel, 'do-not-delete', 'utf8');
+
+  // Direct junction removal (sync & async)
+  const directSyncLink = path.join(dir, 'link-sync');
+  fs.symlinkSync(outside, directSyncLink, linkType);
+  assert.equal(safeRemoveSync(directSyncLink).ok, true);
+  assert.equal(fs.existsSync(directSyncLink), false);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do-not-delete');
+
+  const directAsyncLink = path.join(dir, 'link-async');
+  fs.symlinkSync(outside, directAsyncLink, linkType);
+  assert.equal((await safeRemove(directAsyncLink)).ok, true);
+  assert.equal(fs.existsSync(directAsyncLink), false);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do-not-delete');
+
+  // Recursive removal of a container directory holding a nested junction
+  const containerSync = path.join(dir, 'container-sync');
+  fs.mkdirSync(containerSync);
+  fs.writeFileSync(path.join(containerSync, 'local.txt'), 'temp', 'utf8');
+  fs.symlinkSync(outside, path.join(containerSync, 'nested-link'), linkType);
+  assert.equal(safeRemoveSync(containerSync).ok, true);
+  assert.equal(fs.existsSync(containerSync), false);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do-not-delete');
+
+  const containerAsync = path.join(dir, 'container-async');
+  fs.mkdirSync(containerAsync);
+  fs.writeFileSync(path.join(containerAsync, 'local.txt'), 'temp', 'utf8');
+  fs.symlinkSync(outside, path.join(containerAsync, 'nested-link'), linkType);
+  assert.equal((await safeRemove(containerAsync)).ok, true);
+  assert.equal(fs.existsSync(containerAsync), false);
+  assert.equal(fs.readFileSync(sentinel, 'utf8'), 'do-not-delete');
+});

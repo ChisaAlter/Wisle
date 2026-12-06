@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cloud-agent / fresh-VM setup. Node pinning has a single source: .nvmrc
-# (engines ^22.19.0 || >=24). The default VM node can lag behind (e.g.
-# 22.14), which breaks the vendor build (tsdown requires a matching engine),
-# so align via nvm before installing dependencies.
+# (validated against package.json#engines.node by check:guards). The default
+# VM node can lag behind, which breaks the vendor build (tsdown requires a
+# matching engine), so align via nvm before installing dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

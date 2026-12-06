@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Apply StrReplace ops from transcript onto existing workspace files."""
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TRANSCRIPT = Path(
-    r"C:\Users\48818\.cursor\projects\c-Ai-Deepseek-Harness-Desktop\agent-transcripts"
-    r"\81c82e85-2055-4a01-8e78-581dfd5b6d44\81c82e85-2055-4a01-8e78-581dfd5b6d44.jsonl"
+    sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DSH_TRANSCRIPT_PATH", "")
 )
 
 TARGETS = [

@@ -109,11 +109,13 @@ function isChannelLiteral(node) {
     && /^[a-z][a-z0-9-]*:[a-z0-9-]+$/u.test(node.value);
 }
 
+const IPC_RENDERER_METHODS = new Set(['invoke', 'send', 'sendSync', 'on', 'once']);
+
 const ipcChannelContract = {
   meta: {
     type: 'problem',
     docs: {
-      description: 'require main-process channel literals to be declared in src/shared/ipc-contract.js',
+      description: 'require main-process and preload channel literals to be declared in src/shared/ipc-contract.js',
     },
     schema: [],
     messages: {
@@ -143,12 +145,21 @@ const ipcChannelContract = {
         if (object?.type !== 'ObjectExpression' || object.parent?.type !== 'CallExpression') return;
         check(node.value, node.value.value);
       },
-      // Lane modules register through a bound handle('ch', listener) seam.
+      // Lane modules register through a bound handle('ch', listener) seam, and
+      // preloads invoke/send/subscribe through ipcRenderer.<method>('ch', ...).
       CallExpression(node) {
         const callee = node.callee;
-        if (callee.type !== 'Identifier' || callee.name !== 'handle') return;
         const first = node.arguments[0];
-        if (isChannelLiteral(first)) check(first, first.value);
+        if (callee.type === 'Identifier' && callee.name === 'handle') {
+          if (isChannelLiteral(first)) check(first, first.value);
+          return;
+        }
+        if (callee.type === 'MemberExpression'
+          && callee.object.type === 'Identifier'
+          && callee.object.name === 'ipcRenderer'
+          && IPC_RENDERER_METHODS.has(memberPropertyName(callee))) {
+          if (isChannelLiteral(first)) check(first, first.value);
+        }
       },
     };
   },

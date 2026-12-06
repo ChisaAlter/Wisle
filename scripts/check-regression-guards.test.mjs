@@ -150,6 +150,60 @@ test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, mis
     'CLAUDE.md': '@AGENTS.md\n',
   });
   assert.match(collect(missingShim).join('\n'), /GEMINI\.md: root agent shim must exist/);
+
+  const unauthorizedGlobal = makeFixture(t, {
+    'package.json': '{}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    '.cursorrules': 'extra rules\n',
+    '.windsurfrules': 'extra rules\n',
+    '.clinerules': 'extra rules\n',
+    '.github/copilot-instructions.md': 'extra rules\n',
+  });
+  const unauthOut = collect(unauthorizedGlobal).join('\n');
+  assert.match(unauthOut, /\.cursorrules: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.windsurfrules: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.clinerules: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.github\/copilot-instructions\.md: unauthorized global agent instruction file/);
+});
+
+test('nvmrc pin guard requires .nvmrc to satisfy package.json engines.node', (t) => {
+  const ok = makeFixture(t, {
+    '.nvmrc': '24.22.3\n',
+    'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+  });
+  assert.deepEqual(collect(ok), []);
+
+  const mismatch = makeFixture(t, {
+    '.nvmrc': '22.19.0\n',
+    'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+  });
+  assert.match(collect(mismatch).join('\n'), /\.nvmrc: \.nvmrc \(22\.19\.0\) does not satisfy package\.json#engines\.node/);
+});
+
+test('personal user path and real #offer= payload guard rejects leaks while allowing placeholders and tests', (t) => {
+  const clean = makeFixture(t, {
+    'docs/guide.md': 'Example: C:/Users/alice/project, /Users/dev/app, and URL fragment #offer=<payload>\n',
+    'src/main/path.test.js': 'const sample = "C:/Users/realperson/work";\n',
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const leaked = makeFixture(t, {
+    'tools/readme.md': 'SDK at C:/Users/jdoe42/AppData/Local/Android/Sdk\n',
+    'scripts/helper.mjs': 'export const mac = "/Users/jdoe42/Desktop";\n',
+    'docs/pair.md': 'https://example.test/#offer=eyJ2IjoyLCJ0b2tlbiI6InNlY3JldC1wYXlsb2FkIn0\n',
+  });
+  const out = collect(leaked).join('\n');
+  assert.match(out, /tools\/readme\.md: hardcoded personal user path/);
+  assert.match(out, /scripts\/helper\.mjs: hardcoded personal user path/);
+  assert.match(out, /docs\/pair\.md: real #offer= pairing payload/);
 });
 
 test('check-regression-guards runs standalone on a clean checkout without node_modules', (t) => {
@@ -158,7 +212,9 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
     'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
-    'package.json': '{}\n',
+    'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
+    '.nvmrc': '24.22.3\n',
+    'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
     'AGENTS.md': '# Wisle\n',
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@AGENTS.md\n',

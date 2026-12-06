@@ -11,7 +11,7 @@ test('desktop IPC changes select product and tools checks', () => {
 })
 
 test('documentation and retired governance records do not build the product', () => {
-  assert.deepEqual(selectChecks(['docs/features/remote.md', 'AGENTS.md', 'README.i18n.yaml', 'vendor/deepseek-harness/docs/testing.md', '.github/pull_request_template.md']),
+  assert.deepEqual(selectChecks(['docs/features/remote.md', 'README.i18n.yaml', 'vendor/deepseek-harness/docs/testing.md', '.github/pull_request_template.md']),
     { product: false, harness: false, vendor_plugins: false, whale_web: false, tools: false, motion: false })
 })
 test('desktop code gets product and typecheck checks without the upstream matrix', () => {
@@ -54,7 +54,7 @@ test('upstream runtime, lock and native window changes select their actual consu
 test('18-row truth table routes harness, vendor_plugins, whale_web, native motion and root manifests accurately', () => {
   const cases = [
     ['docs/** markdown', ['docs/features/remote.md'], { product: false, harness: false, vendor_plugins: false, whale_web: false, tools: false, motion: false }],
-    ['AGENTS.md', ['AGENTS.md'], { product: false, harness: false, vendor_plugins: false, whale_web: false, tools: false, motion: false }],
+    ['AGENTS.md', ['AGENTS.md'], { product: false, harness: false, vendor_plugins: false, whale_web: false, tools: true, motion: false }],
     ['plugin README.md', ['vendor/dsh-whale/README.md'], { product: false, harness: false, vendor_plugins: false, whale_web: false, tools: false, motion: false }],
     ['src/main/update.js', ['src/main/update.js'], { product: true, harness: false, vendor_plugins: false, whale_web: false, tools: true, motion: false }],
     ['src/native/window-acrylic.cpp', ['src/native/window-acrylic.cpp'], { product: true, harness: false, vendor_plugins: false, whale_web: false, tools: false, motion: true }],
@@ -266,8 +266,16 @@ test('CSS static gates run before heavy installs in windows and web jobs', () =>
   assert.equal(webSteps[cornerShapeIdx].if, undefined)
   assert.ok(!webSteps[cornerShapeIdx]['continue-on-error'])
 })
-test('guard helper modules, cursor rules, and knip config stay in the tooling CI lane', () => {
-  for (const file of ['knip.json', '.cursor/rules/example.mdc', 'scripts/check-project-guards.mjs']) {
+test('guard helper modules, cursor rules, agent policy files, and knip config stay in the tooling CI lane', () => {
+  for (const file of [
+    'knip.json',
+    '.cursor/rules/example.mdc',
+    'AGENTS.md',
+    'CLAUDE.md',
+    'GEMINI.md',
+    '.devin/skills/dshd-checks/SKILL.md',
+    'scripts/check-project-guards.mjs',
+  ]) {
     assert.deepEqual(selectChecks([file]),
       { product: false, harness: false, vendor_plugins: false, whale_web: false, tools: true, motion: false }, file)
   }

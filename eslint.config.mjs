@@ -75,6 +75,18 @@ const RESTRICTED_SYNTAX_BASE = [
     message: '渲染进程必须开启 Chromium 沙箱；确有必要时用 eslint-disable-next-line 并在 -- 后写明理由。',
   },
   {
+    selector: 'Property[key.name="nodeIntegration"][value.value=true], Property[key.value="nodeIntegration"][value.value=true]',
+    message: '渲染进程禁止开启 nodeIntegration；确有必要时用 eslint-disable-next-line 并在 -- 后写明理由。',
+  },
+  {
+    selector: 'Property[key.name="contextIsolation"][value.value=false], Property[key.value="contextIsolation"][value.value=false]',
+    message: '渲染进程必须开启 contextIsolation；确有必要时用 eslint-disable-next-line 并在 -- 后写明理由。',
+  },
+  {
+    selector: 'Property[key.name="webSecurity"][value.value=false], Property[key.value="webSecurity"][value.value=false]',
+    message: '渲染进程禁止关闭 webSecurity；确有必要时用 eslint-disable-next-line 并在 -- 后写明理由。',
+  },
+  {
     selector: 'CallExpression[callee.object.name="process"][callee.property.name="kill"][arguments.0.type="UnaryExpression"][arguments.0.operator="-"]',
     message: '按进程组发信号请改用 src/shared/process-tree.js 的 killProcessTree。',
   },
@@ -295,11 +307,16 @@ export default [
     plugins: { whaleisle },
     rules: { 'whaleisle/ipc-via-register': 'error' },
   },
-  // #436: every channel literal a registration call carries must be declared
-  // in src/shared/ipc-contract.js — channel tables (IPC constants passed by
-  // reference) stay test-checked, literals are lint-checked.
+  // #436: every channel literal a registration or preload IPC call carries must
+  // be declared in src/shared/ipc-contract.js — channel tables (IPC constants
+  // passed by reference) stay test-checked, literals are lint-checked.
   {
-    files: ['src/main/**/*.{js,mjs,cjs}', 'src/launcher/**/*.{js,mjs,cjs}'],
+    files: [
+      'src/main/**/*.{js,mjs,cjs}',
+      'src/launcher/**/*.{js,mjs,cjs}',
+      'src/main-launcher/**/*.{js,mjs,cjs}',
+      'src/preload/**/*.{js,mjs,cjs}',
+    ],
     ignores: ['**/*.test.{js,mjs,cjs}', 'src/shared/ipc-contract.js'],
     plugins: { whaleisle },
     rules: { 'whaleisle/ipc-channel-contract': 'error' },
@@ -334,6 +351,7 @@ export default [
       'src/main/**/*.{js,mjs,cjs}',
       'src/launcher/**/*.{js,mjs,cjs}',
       'src/main-launcher/**/*.{js,mjs,cjs}',
+      'src/host/**/*.{js,mjs,cjs}',
       'src/preload/**/*.{js,mjs,cjs}',
       'src/shared/**/*.{js,mjs,cjs}',
     ],
