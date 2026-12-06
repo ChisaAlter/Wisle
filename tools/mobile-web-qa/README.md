@@ -42,7 +42,7 @@ For an already extracted APK, pass `--extracted PATH/TO/assets` instead of `--ap
 
 ```powershell
 node --test tools/mobile-web-qa/server.test.mjs tools/mobile-web-qa/runtime-assets.test.mjs
-$env:ANDROID_HOME = 'C:/Users/48818/AppData/Local/Android/Sdk'
+$env:ANDROID_HOME = '<path-to-android-sdk>'
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 # From mobile/android, with existing JDK 17 JAVA_HOME:
 .\gradlew.bat :protocol:test :app:testDebugUnitTest :app:assembleDebug --console=plain
@@ -50,8 +50,8 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
 The ZIP unit test uses `jar` from `JAVA_HOME` (or PATH). No emulator, device, or browser is launched by these Node tests. Coordinate with the Android/Web workers before the final build, then run the APK audit against the final shared source revision. JVM and packaging checks do not establish Android WebView/IME/camera or production upgrade acceptance.
 
-## Candidate Version And Signing
+## Signing And Upgrade Boundary
 
-Android candidate: `ai.deepseek.harness.mobile`, versionCode `2`, versionName `0.1.1` (previous local APK: `1` / `0.1.0`). The desktop root package version is untouched. `assembleDebug` uses the local debug key; it is not a production-signed update.
+`assembleDebug` uses the local debug key; it is not a production-signed update. Android candidate `versionCode` / `versionName` live in `mobile/android/app/build.gradle.kts` (the desktop root package version is untouched).
 
-The previous local debug APK's SHA-256 signing-certificate fingerprint was `d309640f2dd361550038a172b81a294cb8a7f847cf569eca3d5f650840b7db52` on 2026-09-06. This does **not** verify the installed production package's certificate. Production signature compatibility, authorized same-signature upgrade, pairing/draft retention and real-device behavior remain unverified. Do not uninstall, clear data, downgrade, or substitute the debug key to manufacture an upgrade pass.
+Production signature compatibility, authorized same-signature upgrade, pairing/draft retention and real-device behavior must be verified on device. Do not uninstall, clear data, downgrade, or substitute the debug key to manufacture an upgrade pass.

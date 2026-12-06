@@ -73,18 +73,13 @@ test('unindexed feature card, invalid feature index target, and empty fork marke
   assert.doesNotMatch(out, /window\.md/);
   assert.match(out, /contains an empty assertion string/);
 
-  const noIndexWithPointersOnly = makeFixture(t, {
-    'docs/features/openui.md': '# Pointer\n',
-  });
-  assert.deepEqual(collect(noIndexWithPointersOnly), []);
-
   const noIndexWithActiveCard = makeFixture(t, {
     'docs/features/openui.md': '# Pointer\n',
     'docs/features/new-unindexed.md': '# Unindexed\n',
   });
   const noIndexOut = collect(noIndexWithActiveCard).join('\n');
+  assert.match(noIndexOut, /docs\/features\/openui\.md: active feature card requires docs\/features\/README\.md index/);
   assert.match(noIndexOut, /docs\/features\/new-unindexed\.md: active feature card requires docs\/features\/README\.md index/);
-  assert.doesNotMatch(noIndexOut, /openui\.md/);
 });
 
 test('design invariants guard blocks boot token leaks, parallel palette, fw 650, backdrop animation, and custom scrollbars', (t) => {
@@ -127,14 +122,14 @@ test('retired HTTP RemoteGateway guard rejects resurrected files, legacy URL, an
   assert.doesNotMatch(out, /src\/shared\/lan\.js/);
 });
 
-test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, missing shims, and non-pointer overrides', (t) => {
+test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, missing shims, non-pointer overrides, and pruned rules/skills', (t) => {
   const root = makeFixture(t, {
-    'AGENTS.md': 'x'.repeat(2050),
+    'AGENTS.md': 'x'.repeat(260),
     'CLAUDE.md': '# Custom extra prose\n',
     'GEMINI.md': '@AGENTS.md\n',
   });
   const out = collect(root).join('\n');
-  assert.match(out, /AGENTS\.md: root AGENTS\.md \(\d+ B\) exceeds 2048 B ratchet limit/);
+  assert.match(out, /AGENTS\.md: root AGENTS\.md \(\d+ B\) exceeds 256 B ratchet limit/);
   assert.match(out, /CLAUDE\.md: root agent shim must remain "@AGENTS\.md"/);
   assert.doesNotMatch(out, /GEMINI\.md/);
 
@@ -150,6 +145,64 @@ test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, mis
     'CLAUDE.md': '@AGENTS.md\n',
   });
   assert.match(collect(missingShim).join('\n'), /GEMINI\.md: root agent shim must exist/);
+
+  const unauthorizedGlobal = makeFixture(t, {
+    'package.json': '{}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    '.cursorrules': 'extra rules\n',
+    '.windsurfrules': 'extra rules\n',
+    '.clinerules': 'extra rules\n',
+    '.github/copilot-instructions.md': 'extra rules\n',
+    '.cursor/rules/reintroduced.mdc': '---\nalwaysApply: false\n---\nredirect\n',
+    '.devin/skills/dshd-checks/SKILL.md': '# redirect\n',
+  });
+  const unauthOut = collect(unauthorizedGlobal).join('\n');
+  assert.match(unauthOut, /\.cursorrules: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.windsurfrules: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.clinerules: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.github\/copilot-instructions\.md: unauthorized global agent instruction file/);
+  assert.match(unauthOut, /\.cursor\/rules\/reintroduced\.mdc: pruned \.cursor\/rules file/);
+  assert.match(unauthOut, /\.devin\/skills\/dshd-checks\/SKILL\.md: pruned \.devin\/skills file/);
+});
+
+test('nvmrc pin guard requires .nvmrc to satisfy package.json engines.node', (t) => {
+  const ok = makeFixture(t, {
+    '.nvmrc': '24.22.3\n',
+    'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+  });
+  assert.deepEqual(collect(ok), []);
+
+  const mismatch = makeFixture(t, {
+    '.nvmrc': '22.19.0\n',
+    'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+  });
+  assert.match(collect(mismatch).join('\n'), /\.nvmrc: \.nvmrc \(22\.19\.0\) does not satisfy package\.json#engines\.node/);
+});
+
+test('personal user path and real #offer= payload guard rejects leaks while allowing placeholders and tests', (t) => {
+  const clean = makeFixture(t, {
+    'docs/guide.md': 'Example: C:/Users/alice/project, /Users/dev/app, and URL fragment #offer=<payload>\n',
+    'src/main/path.test.js': 'const sample = "C:/Users/realperson/work";\n',
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const leaked = makeFixture(t, {
+    'tools/readme.md': 'SDK at C:/Users/jdoe42/AppData/Local/Android/Sdk\n',
+    'scripts/helper.mjs': 'export const mac = "/Users/jdoe42/Desktop";\n',
+    'docs/pair.md': 'https://example.test/#offer=eyJ2IjoyLCJ0b2tlbiI6InNlY3JldC1wYXlsb2FkIn0\n',
+  });
+  const out = collect(leaked).join('\n');
+  assert.match(out, /tools\/readme\.md: hardcoded personal user path/);
+  assert.match(out, /scripts\/helper\.mjs: hardcoded personal user path/);
+  assert.match(out, /docs\/pair\.md: real #offer= pairing payload/);
 });
 
 test('check-regression-guards runs standalone on a clean checkout without node_modules', (t) => {
@@ -158,7 +211,9 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
     'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
-    'package.json': '{}\n',
+    'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
+    '.nvmrc': '24.22.3\n',
+    'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
     'AGENTS.md': '# Wisle\n',
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@AGENTS.md\n',

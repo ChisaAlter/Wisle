@@ -160,7 +160,10 @@ test('extractEntryTo rejects forged entry descriptors without partial writes', a
         if (forge.field === 'compressedSize') forged.compressedSize = victim.compressedSize + 1 + forge.value;
         if (forge.field === 'localOffset') forged.localOffset = victim.localOffset + 1 + forge.value;
         const dest = path.join(dir, 'out', 'staged');
-        await assert.rejects(() => zip.extractEntryTo(file, forged, dest), Error);
+        await assert.rejects(
+          () => zip.extractEntryTo(file, forged, dest),
+          /bad local header|entry range out of bounds|unsupported zip method|crc32 mismatch|exceeds declared size/,
+        );
         assert.equal(fs.existsSync(dest), false, 'partial output left behind');
       });
     },
@@ -202,7 +205,7 @@ test('extractEntryTo rejects deflate payloads outgrowing the declared size', asy
         fs.writeFileSync(file, Buffer.concat([local, name, packed, cd, name, eocd]));
         const entry = zip.readZip(file)[0];
         const dest = path.join(dir, 'staged');
-        await assert.rejects(() => zip.extractEntryTo(file, entry, dest), Error);
+        await assert.rejects(() => zip.extractEntryTo(file, entry, dest), /exceeds declared size/);
         assert.equal(fs.existsSync(dest), false);
       });
     },

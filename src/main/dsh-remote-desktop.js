@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ensureDirectoryLink } = require('./desktop-plugin-link');
+const { ensureDirectoryLink, linkInfo } = require('./desktop-plugin-link');
 const { pathToFileURL } = require('url');
 const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
 const { webProfileDir, stripBlockFromFile } = require('./plugins');
@@ -37,12 +37,7 @@ function defaultSourceDir() {
 
 /** @param {string} target */
 function pathExists(target) {
-  try {
-    fs.lstatSync(target);
-    return true;
-  } catch {
-    return false;
-  }
+  return Boolean(linkInfo(target));
 }
 
 /** @param {string} target */
@@ -74,7 +69,12 @@ function removeLinkOrDir(target) {
 function removeStaleDesktopCopy(profileDir) {
   const destDir = path.join(profileDir, 'desktop-plugins', DSH_REMOTE_PACKAGE);
   let info;
-  try { info = fs.lstatSync(destDir); } catch { return; }
+  try {
+    info = fs.lstatSync(destDir);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error)?.code === 'ENOENT') return;
+    throw error;
+  }
   if (info.isSymbolicLink() || !info.isDirectory()) {
     removeLinkOrDir(destDir);
     return;

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
-import { RuleTester } from 'eslint';
+import assert from 'node:assert/strict';
+import { Linter, RuleTester } from 'eslint';
+import eslintConfig from '../../eslint.config.mjs';
 import plugin from './index.mjs';
 
 RuleTester.describe = describe;
@@ -187,12 +189,22 @@ contractTester.run('whaleisle/ipc-channel-contract', plugin.rules['ipc-channel-c
     "handle('not a channel', listener);",
     "obj.handle('shell:not-declared', listener);",
     "win.webContents.send('shell:not-declared', payload);",
+    "ipcRenderer.invoke('shell:get-config');",
+    "ipcRenderer.send('shell:native-theme', value);",
+    "ipcRenderer.sendSync('dsh-welcome:locale');",
+    "ipcRenderer.on('shell:theme', receive);",
+    "ipcRenderer.invoke(CHANNELS.state);",
   ],
   invalid: [
     { code: "register({ channel: 'shell:not-declared', handler });", errors: [{ messageId: 'undeclaredChannel' }] },
     { code: "registerIpc({ channel: 'shell:not-declared', authorize, handler });", errors: [{ messageId: 'undeclaredChannel' }] },
     { code: "handle('shell:not-declared', (event) => work(event));", errors: [{ messageId: 'undeclaredChannel' }] },
     { code: "mount({ channel: 'dsh-platform:not-declared', handler });", errors: [{ messageId: 'undeclaredChannel' }] },
+    { code: "ipcRenderer.invoke('shell:not-declared');", errors: [{ messageId: 'undeclaredChannel' }] },
+    { code: "ipcRenderer.send('magpie:not-declared', arg);", errors: [{ messageId: 'undeclaredChannel' }] },
+    { code: "ipcRenderer.sendSync('dsh-platform:not-declared');", errors: [{ messageId: 'undeclaredChannel' }] },
+    { code: "ipcRenderer.on('shell:not-declared', receive);", errors: [{ messageId: 'undeclaredChannel' }] },
+    { code: "ipcRenderer.once('shell:not-declared', receive);", errors: [{ messageId: 'undeclaredChannel' }] },
   ],
 });
 
@@ -229,5 +241,90 @@ dshHomeEnvTester.run('whaleisle/no-process-env-dsh-home', plugin.rules['no-proce
     { code: 'Object.assign(process.env, { DSH_HOME: "/tmp/a" });', errors: [{ messageId: 'noProcessEnvDshHome' }] },
     { code: 'const { DSH_HOME } = process.env;', errors: [{ messageId: 'noProcessEnvDshHome' }] },
     { code: '({ DSH_HOME: alias } = process.env);', errors: [{ messageId: 'noProcessEnvDshHome' }] },
+  ],
+});
+
+describe('eslint.config.mjs webPreferences security & scope guards', () => {
+  const linter = new Linter({ configType: 'flat' });
+  const lintFile = (code, filename) => linter.verify(code, eslintConfig, { filename });
+
+  it('allows hardened Electron webPreferences', () => {
+    const msgs = lintFile(
+      'const prefs = { sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true };\n',
+      'src/main/window-example.js',
+    );
+    assert.deepEqual(msgs, []);
+  });
+
+  it('rejects sandbox: false, nodeIntegration: true, contextIsolation: false, and webSecurity: false', () => {
+    const cases = [
+      ['const a = { sandbox: false };\n', /沙箱/],
+      ['const b = { "sandbox": false };\n', /沙箱/],
+      ['const c = { nodeIntegration: true };\n', /nodeIntegration/],
+      ['const d = { "nodeIntegration": true };\n', /nodeIntegration/],
+      ['const e = { contextIsolation: false };\n', /contextIsolation/],
+      ['const f = { "contextIsolation": false };\n', /contextIsolation/],
+      ['const g = { webSecurity: false };\n', /webSecurity/],
+      ['const h = { "webSecurity": false };\n', /webSecurity/],
+    ];
+    for (const [code, pattern] of cases) {
+      const msgs = lintFile(code, 'src/main/window-example.js');
+      assert.equal(msgs.length, 1, `expected 1 error for: ${code}`);
+      assert.equal(msgs[0].ruleId, 'no-restricted-syntax');
+      assert.match(msgs[0].message, pattern);
+    }
+  });
+
+  it('enforces no-process-env-dsh-home in src/host/** and ipc-channel-contract in src/main-launcher/** and src/preload/**', () => {
+    const hostMsgs = lintFile('const h = process.env.DSH_HOME;\n', 'src/host/install-example.mjs');
+    assert.ok(hostMsgs.some((m) => m.ruleId === 'whaleisle/no-process-env-dsh-home'));
+
+    const launcherMsgs = lintFile("handle('shell:not-declared', () => {});\n", 'src/main-launcher/ipc-example.js');
+    assert.ok(launcherMsgs.some((m) => m.ruleId === 'whaleisle/ipc-channel-contract'));
+
+    const preloadMsgs = lintFile("ipcRenderer.invoke('shell:not-declared');\n", 'src/preload/example.js');
+    assert.ok(preloadMsgs.some((m) => m.ruleId === 'whaleisle/ipc-channel-contract'));
+
+    const usageRmMsgs = lintFile("fs.rmSync(destDir, { recursive: true, force: true });\n", 'src/main/usage-panel-preset.js');
+    assert.ok(usageRmMsgs.some((m) => m.ruleId === 'no-restricted-syntax' && /safeRemove/.test(m.message)));
+
+    const lstatMsgs = lintFile('try { fs.lstatSync(p); } catch { return null; }\n', 'src/main/example.js');
+    assert.ok(lstatMsgs.some((m) => m.ruleId === 'whaleisle/no-silent-lstat-catch'));
+
+    const bareErrMsgs = lintFile('assert.throws(() => run(), Error);\n', 'src/shared/example.test.js');
+    assert.ok(bareErrMsgs.some((m) => m.ruleId === 'whaleisle/no-bare-error-assert'));
+  });
+});
+
+const bareErrorTester = new RuleTester({ languageOptions: cjs });
+bareErrorTester.run('whaleisle/no-bare-error-assert', plugin.rules['no-bare-error-assert'], {
+  valid: [
+    'assert.throws(() => run(), /invalid payload/);',
+    'assert.throws(() => run(), { code: "ENOENT" });',
+    'assert.throws(() => run(), TypeError);',
+    'assert.throws(() => run(), RangeError);',
+    'assert.throws(() => run(), (err) => err.message.includes("bad"));',
+    'assert.rejects(() => run(), /denied/);',
+    'assert.rejects(async () => run(), { code: "EACCES" });',
+  ],
+  invalid: [
+    { code: 'assert.throws(() => run(), Error);', errors: [{ messageId: 'bareErrorMatcher' }] },
+    { code: 'assert.rejects(() => run(), Error);', errors: [{ messageId: 'bareErrorMatcher' }] },
+    { code: 'assert.rejects(promise, Error, "msg");', errors: [{ messageId: 'bareErrorMatcher' }] },
+  ],
+});
+
+const silentLstatTester = new RuleTester({ languageOptions: cjs });
+silentLstatTester.run('whaleisle/no-silent-lstat-catch', plugin.rules['no-silent-lstat-catch'], {
+  valid: [
+    'try { fs.lstatSync(target); } catch (err) { if (err.code !== "ENOENT") throw err; return null; }',
+    'try { return linkInfo(target); } catch { return false; }',
+    'try { fs.readFileSync(target, "utf8"); } catch { return ""; }',
+    'try { if (fs.lstatSync(p).isSymbolicLink() || fs.realpathSync(p) !== p) return null; } catch { return null; }',
+  ],
+  invalid: [
+    { code: 'try { return fs.lstatSync(target); } catch { return null; }', errors: [{ messageId: 'silentLstatCatch' }] },
+    { code: 'try { fs.lstatSync(target); return true; } catch { return false; }', errors: [{ messageId: 'silentLstatCatch' }] },
+    { code: 'try { st = lstatSync(dir); } catch { return false; }', errors: [{ messageId: 'silentLstatCatch' }] },
   ],
 });

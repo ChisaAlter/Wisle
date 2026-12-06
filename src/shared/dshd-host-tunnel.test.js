@@ -670,3 +670,82 @@ test('forwardHostRespond forwards interactive question answers, always-allow, an
   ]);
   await assert.rejects(() => forwardHostRespond({ origin, rpcId, fetchImpl, value: { bad: true } }), /无效/);
 });
+
+test('dshd-host-rpc-spec and dshd-host-tunnel public export surfaces stay locked to contract', () => {
+  const rpcSpec = require('./dshd-host-rpc-spec');
+  const hostTunnel = require('./dshd-host-tunnel');
+  assert.deepEqual(Object.keys(rpcSpec).sort(), [
+    'DSH_BOTS_RPC_METHODS',
+    'DSH_BOTS_RPC_WIRE_ALIAS',
+    'HOST_RPC_ALIAS',
+    'HOST_RPC_ARG_WIRE',
+    'HOST_RPC_METHODS',
+    'buildRemoteEventOutcome',
+    'validateFileUploadPayload',
+  ]);
+  assert.deepEqual(Object.keys(hostTunnel).sort(), [
+    'DSH_BOTS_RPC_METHODS',
+    'HARNESS_DOWN_MESSAGE',
+    'HOST_RPC_METHODS',
+    'assertLoopbackHarnessOrigin',
+    'forwardDshBotsRpc',
+    'forwardHostRespond',
+    'forwardHostRpc',
+    'forwardRemoteEventResult',
+    'hostRpcPayload',
+    'hostRpcTarget',
+    'isAllowedDshBotsMethod',
+    'isAllowedHostMethod',
+    'resolveDshBotsWireMethod',
+    'sanitizeHarnessCookie',
+    'slimHostRpcValue',
+  ]);
+});
+
+test('fileUploads.upload preserves sanitizeUploadFileName semantics for double dots, whitespace, and control chars', () => {
+  const validB64 = Buffer.from('hello world').toString('base64');
+
+  // Double dots inside a normal filename and leading/trailing whitespace remain accepted.
+  assert.deepEqual(hostRpcPayload('fileUploads.upload', {
+    agentId: 'sess-1',
+    data: validB64,
+    name: 'report..v2.txt',
+  }), {
+    args: { agentId: 'sess-1', request: { data: validB64, name: 'report..v2.txt' } },
+  });
+  assert.deepEqual(hostRpcPayload('fileUploads.upload', {
+    agentId: 'sess-1',
+    data: validB64,
+    name: '  notes.txt\n  ',
+  }), {
+    args: { agentId: 'sess-1', request: { data: validB64, name: 'notes.txt' } },
+  });
+  assert.deepEqual(hostRpcPayload('fileUploads.upload', {
+    agentId: 'sess-1',
+    data: validB64,
+    name: '   ',
+  }), {
+    args: { agentId: 'sess-1', request: { data: validB64 } },
+  });
+
+  // Dot-only segments, path separators, oversize names, non-strings, and inner control chars are rejected.
+  for (const badName of ['.', '..', 'dir/file.txt', 'dir\\file.txt', 'a'.repeat(256)]) {
+    assert.throws(() => hostRpcPayload('fileUploads.upload', {
+      agentId: 'sess-1',
+      data: validB64,
+      name: badName,
+    }), /路径分隔符或超过 255 字符/);
+  }
+  for (const ctrlName of ['bad\x07name.txt', 'bad\x7fname.txt', 'line1\nline2.txt']) {
+    assert.throws(() => hostRpcPayload('fileUploads.upload', {
+      agentId: 'sess-1',
+      data: validB64,
+      name: ctrlName,
+    }), /非法控制字符/);
+  }
+  assert.throws(() => hostRpcPayload('fileUploads.upload', {
+    agentId: 'sess-1',
+    data: validB64,
+    name: 42,
+  }), /上传文件名格式无效/);
+});

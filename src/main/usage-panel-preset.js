@@ -5,7 +5,7 @@ const path = require('path');
 const { linkInfo, directoryLinkMatches, ensureDirectoryLink } = require('./desktop-plugin-link');
 const { missingRuntimeFiles } = require('./plugin-runtime-files');
 const { webProfileDir, stripBlockFromFile } = require('./plugins');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, safeRemoveSync } = require('../shared/fs-safe');
 
 /** npm package name (also used for market/forensics aliases). */
 const USAGE_PANEL_PACKAGE = 'dsh-usage-panel';
@@ -49,11 +49,11 @@ function readPackageName(dir) {
 function isManagedUsagePanelCopy(dir) {
   let st;
   try {
-    st = fs.lstatSync(dir);
+    st = linkInfo(dir);
   } catch {
     return false;
   }
-  if (st.isSymbolicLink() || !st.isDirectory()) return false;
+  if (!st || st.isSymbolicLink() || !st.isDirectory()) return false;
   return readPackageName(dir) === USAGE_PANEL_PACKAGE;
 }
 
@@ -65,11 +65,11 @@ function isManagedUsagePanelCopy(dir) {
 function isManagedOverlayDir(dir) {
   let st;
   try {
-    st = fs.lstatSync(dir);
+    st = linkInfo(dir);
   } catch {
     return false;
   }
-  if (st.isSymbolicLink() || !st.isDirectory()) return false;
+  if (!st || st.isSymbolicLink() || !st.isDirectory()) return false;
   let entries;
   try {
     entries = fs.readdirSync(dir);
@@ -197,6 +197,38 @@ function withoutUsagePanelAliases(list) {
 }
 
 /**
+ * Roll back partial link/overlay changes created during `ensureDesktopUsagePanel`.
+ * @param {string} profileDir
+ * @param {string} destDir
+ * @param {{ relinked?: boolean } | undefined} linked
+ * @param {{ from: string, to: string } | null} destQuarantine
+ * @param {boolean} overlayWritten
+ */
+function rollbackUsagePanelEnsure(profileDir, destDir, linked, destQuarantine, overlayWritten) {
+  try {
+    const linkedPath = path.join(profileDir, 'node_modules', USAGE_PANEL_PACKAGE);
+    if (linked?.relinked === true && linkInfo(linkedPath)?.isSymbolicLink()) {
+      safeRemoveSync(linkedPath);
+    }
+  } catch {
+    // Best effort; the overlay/quarantine restore below still runs.
+  }
+  if (destQuarantine) {
+    // Drop the partial replacement directory (re-verifying it is not a link), then restore the old bundle.
+    try {
+      const destInfo = linkInfo(destDir);
+      if (destInfo && !destInfo.isSymbolicLink()) safeRemoveSync(destDir);
+    } catch {
+      // Best effort.
+    }
+    restoreQuarantinedCopy(destQuarantine);
+  } else if (overlayWritten) {
+    // No previous bundle: remove only the overlay we just wrote.
+    safeRemoveSync(path.join(destDir, USAGE_PANEL_OVERLAY_FILENAME));
+  }
+}
+
+/**
  * Wire the desktop-built-in usage-panel from vendor (or packaged resources):
  * a desktop-owned `--patch` overlay
  * (`desktop-plugins/dsh-usage-panel/desktop-usage-panel.patch.yml`) carries the
@@ -253,7 +285,7 @@ async function ensureDesktopUsagePanel(options = {}) {
   if (pathExists(destDir) && !isManagedUsagePanelCopy(destDir) && !isManagedOverlayDir(destDir)) {
     let linkLike = false;
     try {
-      linkLike = fs.lstatSync(destDir).isSymbolicLink();
+      linkLike = Boolean(linkInfo(destDir)?.isSymbolicLink());
     } catch {
       linkLike = false;
     }
@@ -305,33 +337,7 @@ async function ensureDesktopUsagePanel(options = {}) {
       ...(destQuarantine ? { quarantinedCopy: destQuarantine.to } : {}),
     };
   } catch (error) {
-    // Put the previous state back: the link is ours to remove, and the
-    // quarantined bundle (if any) is renamed back into place.
-    try {
-      const linkedPath = path.join(profileDir, 'node_modules', USAGE_PANEL_PACKAGE);
-      const createdLink = linked?.relinked === true;
-      if (createdLink && pathExists(linkedPath) && fs.lstatSync(linkedPath).isSymbolicLink()) {
-        fs.unlinkSync(linkedPath);
-      }
-    } catch {
-      // Best effort; the overlay/quarantine restore below still runs.
-    }
-    if (destQuarantine) {
-      // Drop the partial replacement directory, then put the old bundle back.
-      try {
-        fs.rmSync(destDir, { recursive: true, force: true });
-      } catch {
-        // Best effort.
-      }
-      restoreQuarantinedCopy(destQuarantine);
-    } else if (overlayWritten) {
-      // No previous bundle: remove only the overlay we just wrote.
-      try {
-        fs.rmSync(path.join(destDir, USAGE_PANEL_OVERLAY_FILENAME), { force: true });
-      } catch {
-        // Best effort.
-      }
-    }
+    rollbackUsagePanelEnsure(profileDir, destDir, linked, destQuarantine, overlayWritten);
     throw error;
   }
 }
