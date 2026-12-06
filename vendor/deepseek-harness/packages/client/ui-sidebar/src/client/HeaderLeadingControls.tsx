@@ -24,7 +24,10 @@ export type HeaderLeadingControlsProps =
 export function HeaderLeadingControls({
   toggleSidebar, startSession, requestSearch, trackEntryClick, useRemoteAccess, useShortcuts, t,
 }: HeaderLeadingControlsProps) {
+  const frameEl = document.querySelector('[data-dsh-frame]')
   const desktopTabs = document.documentElement.dataset.desktopTabs === 'true'
+    && !document.documentElement.hasAttribute('data-windows-titlebar')
+    && (frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true)
   const canStartSession = useRemoteAccess('session/create')
   const desktop = document.documentElement.hasAttribute('data-platform')
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))

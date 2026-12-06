@@ -38,15 +38,18 @@
 
 .dockTrailing {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px 8px;
   min-width: 0;
   margin-left: auto;
 }
 
 .dockLeading:empty,
-.dockTrailing:empty {
+.dockLeading:not(:has(> :not(:global([data-slot])), > :global([data-slot]):not(:empty))),
+.dockTrailing:empty,
+.dockTrailing:not(:has(> :not(:global([data-slot])), > :global([data-slot]):not(:empty))) {
   display: none;
 }
 
@@ -59,7 +62,7 @@
   display: none;
 }
 
-.dock:not(:has(> *:not(:empty))) {
+.dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
   display: none;
 }
 
@@ -67,7 +70,7 @@
   display: none;
 }
 
-.hero .dock:not(:has(> *:not(:empty))) {
+.hero .dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
   display: none;
 }
 

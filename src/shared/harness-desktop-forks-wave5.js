@@ -552,7 +552,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx',
-    includes: ['onOpenWorkspacePicker: () => { setPickerOpen(true) }'],
+    includes: ['onOpenWorkspacePicker: handleOpenWorkspacePicker'],
   },
   {
     file: 'packages/client/ui-settings-general/src/client/SettingsRoot.tsx',
@@ -603,7 +603,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-conversation/src/client/chat/PeakValleyRow.module.css',
-    includes: ['grid-row: auto;'],
+    includes: ['flex: 0 1 auto;'],
     excludes: ['grid-row: 2;', '.placeholder'],
   },
   {

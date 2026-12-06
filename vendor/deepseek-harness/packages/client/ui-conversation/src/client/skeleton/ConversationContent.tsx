@@ -452,6 +452,10 @@ export function ConversationContent(props: ConversationContentProps) {
     ? undefined
     : workspaceDisplayTitle(storedChipTitle, t('workspace.defaultName'))
 
+  const handleOpenWorkspacePicker = useCallback(() => {
+    setPickerOpen(true)
+  }, [])
+
   // Building the row eagerly would still fire the workspace-picker slot for a
   // presentation-owned session, so the JSX only exists while the hero shows.
   const heroWorkspaceRow = !effectiveHero ? null : (
@@ -487,7 +491,7 @@ export function ConversationContent(props: ConversationContentProps) {
       <div className={css.heroOptions}>
         {renderSlot('conversation.hero.options', {
           openWithDraft,
-          onOpenWorkspacePicker: () => { setPickerOpen(true) },
+          onOpenWorkspacePicker: handleOpenWorkspacePicker,
         })}
       </div>
       {renderSlot('conversation.hero.agentPreset', {})}
@@ -515,13 +519,13 @@ export function ConversationContent(props: ConversationContentProps) {
     collapsed: effectiveCollapsed,
     onExpandCollapsed: handleExpandCollapsed,
     openWithDraft,
-    onOpenWorkspacePicker: () => { setPickerOpen(true) },
+    onOpenWorkspacePicker: handleOpenWorkspacePicker,
     ...(inert
       ? {
         disabled: true,
         placeholder: t('placeholder.workspace'),
         workspacePickerOpen: pickerOpen,
-        onRequestWorkspace: () => { setPickerOpen(true) },
+        onRequestWorkspace: handleOpenWorkspacePicker,
       }
       : blocked
         // `blocked`, not `disabled`: the bar refuses input either way, but a

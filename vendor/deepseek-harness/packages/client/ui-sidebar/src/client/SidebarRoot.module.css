@@ -1085,15 +1085,15 @@
   flex-direction: column;
 }
 
-:global(html[data-desktop-tabs='true']) .root:not(.collapsed) {
+.root[data-desktop-tabs-active]:not(.collapsed) {
   padding: 0 var(--dsh-sidebar-inline-padding) 6px;
 }
 
-:global(html[data-desktop-tabs='true']) .root:not(.collapsed) .scrollRegion {
+.root[data-desktop-tabs-active]:not(.collapsed) .scrollRegion {
   margin-top: 0;
 }
 
-:global(html[data-desktop-tabs='true']) .root:not(.collapsed) .scrollArea {
+.root[data-desktop-tabs-active]:not(.collapsed) .scrollArea {
   grid-template-rows: 2px max-content 0px max-content;
 }
 

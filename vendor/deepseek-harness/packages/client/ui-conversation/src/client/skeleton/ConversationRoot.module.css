@@ -363,7 +363,7 @@
 /* =========================================================================
    V6 Single-Row 44px Card Header (H1: Capy view pills + preset on one row)
    ========================================================================= */
-:global(html[data-desktop-tabs='true']) .header {
+.header[data-desktop-single-header='true'] {
   display: flex;
   align-items: center;
   height: 44px;
@@ -374,7 +374,7 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
-:global(html[data-desktop-tabs='true']) .header .header {
+.header[data-desktop-single-header='true'] .header {
   display: contents;
   height: auto;
   min-height: 0;
@@ -383,15 +383,15 @@
   border-bottom: none;
 }
 
-:global(html[data-desktop-tabs='true']) .header::after {
+.header[data-desktop-single-header='true']::after {
   display: none;
 }
 
-:global(html[data-desktop-tabs='true']) .header:where(:not(:has(.tabs))) {
+.header[data-desktop-single-header='true']:where(:not(:has(.tabs))) {
   padding-bottom: 0;
 }
 
-:global(html[data-desktop-tabs='true']) .headerBlank {
+.header[data-desktop-single-header='true'].headerBlank {
   height: 44px;
   min-height: 44px;
   max-height: 44px;
@@ -399,7 +399,7 @@
   border-bottom: 0.5px solid transparent;
 }
 
-:global(html[data-desktop-tabs='true']) .titleRow {
+.header[data-desktop-single-header='true'] .titleRow {
   flex: 1 1 auto;
   min-width: 0;
   height: 44px;
@@ -470,11 +470,12 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
+  corner-shape: round;
   flex: none;
   background: var(--dsw-alias-state-business-primary);
 }
 
-:global(html[data-desktop-tabs='true']) .viewPills .viewsMore {
+.header[data-desktop-single-header='true'] .viewPills .viewsMore {
   width: 28px;
   height: 28px;
   margin-top: 0;

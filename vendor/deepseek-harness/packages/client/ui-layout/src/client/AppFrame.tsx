@@ -238,6 +238,10 @@ export function AppFrame({
   const trailingRef = useRef<HTMLDivElement | null>(null)
   const viewport = layoutInfo.viewportWidth
   const [landscape, setLandscape] = useState(() => readDeviceLandscape())
+  const phone = viewport < PHONE_MAX && !landscape
+  const desktopTabs = !phone
+    && document.documentElement.dataset.desktopTabs === 'true'
+    && !document.documentElement.hasAttribute('data-windows-titlebar')
   const [trailingWidth, setTrailingWidth] = useState(0)
   const publishedTrailingWidth = useRef(0)
   // Transitions running inside the cluster (element → property names). While
@@ -314,7 +318,7 @@ export function AppFrame({
       trailing.removeEventListener('transitionend', onSettle)
       trailing.removeEventListener('transitioncancel', onSettle)
     }
-  }, [activeSession, measureTrailing, trailingIdle])
+  }, [activeSession, desktopTabs, measureTrailing, trailingIdle])
 
   // Session switch on phone/tablet: drop the overlay/re-expanded drawer
   // without rewriting the wide-window width preference.
@@ -417,7 +421,6 @@ export function AppFrame({
   // still determines collapse regardless of the monitor's orientation.
   const desktop = document.documentElement.hasAttribute('data-windows-titlebar')
     || ['win32', 'darwin', 'linux'].includes(document.documentElement.dataset.platform ?? '')
-  const phone = viewport < PHONE_MAX && !landscape
   const narrow = viewport < SIDEBAR_AUTO_COLLAPSE && (desktop || !landscape)
   // Desktop Git actions keep their seat even when the window is narrow.
   // Browser phone drawers retain their separate navigation chrome.
@@ -431,9 +434,6 @@ export function AppFrame({
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
-  const desktopTabs = !phone
-    && document.documentElement.dataset.desktopTabs === 'true'
-    && !document.documentElement.hasAttribute('data-windows-titlebar')
   // Desktop reopen controls occupy the top tabbar, macOS session header, or Windows caption row.
   const collapsedWidth = desktopTabs
     || document.documentElement.dataset.platform === 'darwin'

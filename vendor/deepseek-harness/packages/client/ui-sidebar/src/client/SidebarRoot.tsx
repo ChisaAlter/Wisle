@@ -283,7 +283,7 @@ export function SidebarRoot({
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [focusSearchOnExpand, setFocusSearchOnExpand] = useState(false)
-  const desktopTabs = document.documentElement.dataset.desktopTabs === 'true'
+  const desktopTabs = !drawer && document.documentElement.dataset.desktopTabs === 'true' && !windowsTitlebar
   const unifiedSearchBtnRef = useRef<HTMLButtonElement>(null)
   const unifiedSearchRootRef = useRef<HTMLDivElement>(null)
   const unifiedSearchInputRef = useRef<HTMLInputElement>(null)
@@ -479,6 +479,7 @@ export function SidebarRoot({
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
       data-dsh-sidebar
+      data-desktop-tabs-active={desktopTabs || undefined}
       onPointerEnter={trackPointer}
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}

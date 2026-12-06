@@ -162,10 +162,15 @@ export function ConversationSessionHeader({
   const currentInMore = moreTabs.some(tab => tab.id === active?.id)
   // Wisle's native shell keeps the folder and Git controls, not this menu trigger.
   const whaleDesktop = typeof (globalThis as { shell?: { windowAction?: unknown } }).shell?.windowAction === 'function'
-  const desktopTabs = typeof document !== 'undefined' && document.documentElement.dataset.desktopTabs === 'true'
+  const frameEl = typeof document !== 'undefined' ? document.querySelector('[data-dsh-frame]') : null
+  const desktopTabs = typeof document !== 'undefined'
+    && document.documentElement.dataset.desktopTabs === 'true'
+    && !document.documentElement.hasAttribute('data-windows-titlebar')
+    && (frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true)
   if (desktopTabs) {
     const showSubagentCrumbs = ancestry.length > 1
     const singleViewPill = !showTabStrip && !managed ? (tabs[0] ?? active) : undefined
+    const rootSummary = !showSubagentCrumbs && !managed ? ancestry.at(-1) : undefined
     return (
       <header
         className={clsx(css.header, hideChrome && css.headerBlank, !showTabStrip && css.headerNoTabs)}
@@ -193,10 +198,36 @@ export function ConversationSessionHeader({
                               {summary.displayTitle}
                             </button>
                           )
+                        const lineage = last || summary.subagent
+                        const hideManagedLineage = last && summary.managed
+                        const lineageOwner = {
+                          lineageSessionId: summary.id,
+                          displayTitle: summary.displayTitle,
+                          ...last ? {} : { openTitle: () => { open(summary.id) } },
+                        }
                         return (
                           <span key={summary.id} className={css.crumbSeg} {...getTriggerProps({ kind: 'session', value: { sessionId: summary.id, displayTitle: summary.displayTitle } })}>
                             {index > 0 && <span className={css.crumbSep}>/</span>}
-                            {title}
+                            {hideManagedLineage
+                              ? title
+                              : lineage
+                                ? summary.subagent
+                                  ? renderSlot(
+                                    'conversation.session.header.lineage',
+                                    lineageOwner,
+                                    { fallback: title },
+                                  )
+                                  : (
+                                    <>
+                                      {title}
+                                      {renderSlot(
+                                        'conversation.session.header.lineage',
+                                        lineageOwner,
+                                        { fallback: null },
+                                      )}
+                                    </>
+                                  )
+                                : title}
                           </span>
                         )
                       })}
@@ -208,6 +239,14 @@ export function ConversationSessionHeader({
                   <span className={clsx(css.crumb, css.crumbCurrent)}>
                     {ancestry.at(-1)?.displayTitle ?? sessionId}
                   </span>
+                )}
+                {rootSummary !== undefined && !rootSummary.managed && renderSlot(
+                  'conversation.session.header.lineage',
+                  {
+                    lineageSessionId: rootSummary.id,
+                    displayTitle: rootSummary.displayTitle,
+                  },
+                  { fallback: null },
                 )}
                 {showTabStrip && (
                   <div className={css.viewPills} role="tablist" data-conversation-tabs="">

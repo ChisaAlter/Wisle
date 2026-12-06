@@ -5,15 +5,13 @@
    that carries the per-route consumption and the price-settings path. */
 
 .root {
-  display: flex;
-  grid-column: 1 / -1;
-  grid-row: auto;
+  display: inline-flex;
+  flex: 0 1 auto;
   /* Right-aligned trailing slot inside the shared composer dock strip. */
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  max-width: var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width));
-  width: 100%;
+  min-width: 0;
   min-height: 20px;
   margin: 0;
   box-sizing: border-box;
