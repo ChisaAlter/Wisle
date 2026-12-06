@@ -357,10 +357,25 @@ export async function revealNavigationDrawer(page: Page, locale: 'en' | 'zh' | '
  * @param root - host directory the workspace folder is staged in (the scaffold's `workspaceCwd`).
  * @param name - folder name staged and adopted as the workspace.
  */
+async function clickAddWorkspaceTrigger(page: Page, label: string): Promise<void> {
+  const direct = page.getByRole('button', { name: label, exact: true })
+  if (await direct.isVisible().catch(() => false)) {
+    await direct.click()
+    return
+  }
+  const more = page.locator('[data-dsh-workspace-more="true"]').first()
+  if (await more.isVisible().catch(() => false)) {
+    await more.click()
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+    return
+  }
+  await direct.click()
+}
+
 export async function connectFreshWorkspace(page: Page, root: string, name = 'workspace'): Promise<void> {
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'en')
-  await page.getByRole('button', { name: 'Add workspace', exact: true }).click()
+  await clickAddWorkspaceTrigger(page, 'Add workspace')
   const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: 'Edit path' }).click()
@@ -387,7 +402,7 @@ export async function connectFreshWorkspace(page: Page, root: string, name = 'wo
 export async function connectFreshWorkspaceZh(page: Page, root: string, name = 'workspace', modelAvailable = true): Promise<void> {
   mkdirSync(join(root, name), { recursive: true })
   await revealNavigationDrawer(page, 'zh')
-  await page.getByRole('button', { name: '添加工作区', exact: true }).click()
+  await clickAddWorkspaceTrigger(page, '添加工作区')
   const dialog = page.getByRole('dialog', { name: '选择工作区目录' })
   await dialog.waitFor({ timeout: 10_000 })
   await dialog.getByRole('button', { name: '编辑路径' }).click()

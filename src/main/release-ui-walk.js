@@ -793,7 +793,15 @@ async function connectConfiguredWorkspace(wc, helpers, rec) {
     return false;
   }
 
-  const clicked = await clickNamed(wc, '^add workspace$|^添加工作区$');
+  let clicked = await clickNamed(wc, '^add workspace$|^添加工作区$');
+  if (!clicked) {
+    clicked = await pageScript(wc, `
+      const more = document.querySelector('[data-dsh-workspace-more="true"]');
+      if (!(more instanceof HTMLElement) || !dshShown(more)) return false;
+      more.click();
+      return true;
+    `);
+  }
   rec('workspace.addClicked', Boolean(clicked), '', true);
   await sleep(300);
   await pageEval(wc, () => {
