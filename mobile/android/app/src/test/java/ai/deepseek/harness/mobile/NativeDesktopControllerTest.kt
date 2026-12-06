@@ -151,4 +151,104 @@ class NativeDesktopControllerTest {
         assertEquals("permission denied", controller.state.error)
         assertFalse(controller.state.busy)
     }
+    @Test fun skillHubSearchAndInstallUpdatesHubStateWithoutOpeningLocalDetail() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val hubEntry = obj(
+            "repo" to "deepseek/skills",
+            "path" to "skills/android-debug",
+            "skillName" to "android-debug",
+            "description" to "Debug Android apps",
+            "author" to "deepseek",
+            "installs" to 42,
+            "installationStatus" to "available",
+        )
+        val controller = NativeDesktopController(
+            this,
+            { "o" },
+            { "s" },
+            { "/p" },
+            { method, payload ->
+                calls += method to payload
+                when (method) {
+                    "skillInventory.list" -> obj("skills" to emptyList<JsonObject>())
+                    "skillInventory.searchHub" -> JsonArray(listOf(hubEntry))
+                    "skillInventory.installHub" -> obj("status" to "installed")
+                    else -> obj()
+                }
+            },
+            { _, _ -> obj() },
+        )
+        controller.open("skills"); runCurrent()
+        controller.searchSkillHub("android"); runCurrent()
+        assertEquals("android", controller.skillHubSearchedQuery)
+        assertEquals(1, controller.skillHubResults.size)
+        assertEquals("", controller.state.detail.string("name"))
+
+        controller.installSkillHub(hubEntry, "user-dsh"); runCurrent()
+        assertEquals("installed", controller.skillHubResults.single().string("installationStatus"))
+        assertTrue(controller.state.notice.contains("android-debug"))
+        assertTrue(calls.any { it.first == "skillInventory.installHub" })
+    }
+    @Test fun mcpAuthorizeAndSettingSaveTriggerOnConfigChanged() = runTest {
+        var configChanges = 0
+        val methods = mutableListOf<String>()
+        val controller = NativeDesktopController(
+            this,
+            { "o" },
+            { "s" },
+            { "/p" },
+            { method, _ ->
+                methods += method
+                when (method) {
+                    "mcpServers.list" -> obj("servers" to emptyList<JsonObject>())
+                    "settings.describe" -> obj("namespaces" to emptyList<JsonObject>())
+                    "settings.mutate" -> obj("ns" to "llm-pi-ai", "revision" to 2L, "value" to obj())
+                    "credentials.describe" -> obj("MAGPIE_API_KEY" to obj("configured" to true))
+                    else -> obj()
+                }
+            },
+            { _, _ -> obj() },
+            onConfigChanged = { configChanges++ },
+        )
+        controller.open("mcp"); runCurrent()
+        controller.authorizeMcp("srv-oauth"); runCurrent()
+        assertTrue(methods.contains("mcpServers.authorize"))
+        assertEquals("已在电脑端发起 OAuth 授权", controller.state.notice)
+
+        controller.open("settings"); runCurrent()
+        controller.saveSetting(obj("ns" to "llm-pi-ai", "revision" to 1L), NativeSettingField(listOf("providers"), "providers", "", obj(), JsonNull, false), obj())
+        runCurrent()
+        controller.credential("MAGPIE_API_KEY", "secret-val"); runCurrent()
+        assertEquals(2, configChanges)
+    }
+    @Test fun stageHunkSurfacesPatchErrorAndHandlesAddedDeletedHeaders() = runTest {
+        val addedPatch = buildUnifiedHunkPatch(
+            "src/new.kt",
+            obj("header" to "@@ -0,0 +1,1 @@", "lines" to listOf(obj("kind" to "add", "text" to "val x = 1"))),
+            status = "added",
+        )
+        assertTrue(addedPatch.startsWith("--- /dev/null\n+++ b/src/new.kt\n"))
+        val deletedPatch = buildUnifiedHunkPatch(
+            "src/old.kt",
+            obj("header" to "@@ -1,1 +0,0 @@", "lines" to listOf(obj("kind" to "del", "text" to "val x = 1"))),
+            status = "deleted",
+        )
+        assertTrue(deletedPatch.startsWith("--- a/src/old.kt\n+++ /dev/null\n"))
+
+        val controller = NativeDesktopController(
+            this,
+            { "o" },
+            { "s" },
+            { "/p" },
+            { _, _ -> obj() },
+            { method, _ ->
+                if (method == "git-stage-patch") obj("ok" to false, "message" to "patch does not apply")
+                else obj("files" to emptyList<JsonObject>())
+            },
+        )
+        controller.open("diff"); runCurrent()
+        controller.stageHunk("src/a.kt", obj("header" to "@@ -1,1 +1,1 @@", "lines" to emptyList<JsonObject>())); runCurrent()
+        assertEquals("patch does not apply", controller.state.error)
+        assertTrue(controller.state.notice.isBlank())
+    }
 }
