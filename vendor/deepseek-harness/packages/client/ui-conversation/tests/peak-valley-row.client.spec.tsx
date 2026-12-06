@@ -72,12 +72,12 @@ describe('PeakValleyRow visibility', () => {
     expect(textOf(mount({ peakValley: true, provider: 'deepseek-official' }))).toBe('')
   })
 
-  it('reserves the enabled cost row while provider and usage projections are pending', () => {
+  it('renders nothing without empty placeholder while provider and usage projections are pending', () => {
     const view = mount({ sessionCost: true })
     expect(textOf(view)).toBe('')
-    expect(view.view.container.querySelector('[data-composer-cost-placeholder]')?.getAttribute('aria-hidden')).toBe('true')
-    view.setProvider('deepseek-official')
+    expect(view.view.container.firstChild).toBeNull()
     expect(view.view.container.querySelector('[data-composer-cost-placeholder]')).toBeNull()
+    view.setProvider('deepseek-official')
     expect(view.view.container.querySelector('[data-phase]')).not.toBeNull()
     view.setSessionCost(false)
     expect(view.view.container.firstChild).toBeNull()

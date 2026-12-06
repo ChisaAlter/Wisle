@@ -534,3 +534,41 @@
    ui-web base.css's `body > :not(#root)` subtraction covers it wherever it
    overlaps a chrome row's drag — including above every column, which an in-root
    overlay could not promise once a chrome row declares drag itself. */
+
+:global([data-dsh-sidebar-dock='true']) .root:not(.railRoot) {
+  width: auto;
+}
+
+:global([data-dsh-sidebar-dock='true']) .root:not(.railRoot) .notice {
+  min-width: 244px;
+}
+
+:global([data-dsh-sidebar-dock='true']) .triggerRow:not(.railRow) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 32px;
+  margin: 0;
+}
+
+:global([data-dsh-sidebar-dock='true']) .triggerRow:not(.railRow) .launcherRow {
+  flex: none;
+}
+
+:global([data-dsh-sidebar-dock='true']) .triggerRow:not(.railRow):has(> .statusSeat:not(:empty)) :is(.trigger, .launcherRow button[aria-haspopup='menu']) {
+  padding-right: 0;
+}
+
+:global([data-dsh-sidebar-dock='true']) .triggerRow:not(.railRow) .statusSeat {
+  width: 24px;
+  height: 24px;
+}
+
+:global([data-dsh-sidebar-dock='true']) .trigger:not(.rail) {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--dsw-radius-sm);
+}

@@ -27,7 +27,7 @@ import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conv
 import type { RowToast } from './contract/slots.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
-import type { WorkspaceViewStoreActions } from './stores.ts'
+import type { SessionGroupBy, WorkspaceViewStoreActions } from './stores.ts'
 
 interface MainSelection {
   readonly sessionId?: SessionId
@@ -257,6 +257,14 @@ export interface UiWorkspace {
    * @returns created absolute path.
    */
   createDirectory(path: string, name: string): Promise<string>
+  /** Current sidebar session list grouping mode ('flat' | 'workspace' | 'workspace-tree'). */
+  readonly groupBy: HostObservable<SessionGroupBy>
+  /** Toggle between compact flat session cards ('flat') and grouped workspace tree ('workspace' / 'workspace-tree'). */
+  toggleGroupBy(): void
+  /** Monotonic counter raised whenever the session-search shortcut fires. */
+  readonly searchRequest: HostObservable<number>
+  /** Raise a sidebar search request (for unified search shells). */
+  requestSearch(): void
   /**
    * Keep `callback`'s effects installed while the current Peer may call
    * `action` on one Workspace resource, with the semantics of
@@ -310,6 +318,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   private mainReference: SessionReference | undefined
   private readonly recentViews: RecentSessionViews
   private restorationNavigation: AbortSignal | undefined
+  private readonly groupByStore = createSnapshotStore<SessionGroupBy>('flat')
+  private lastGroupedMode: SessionGroupBy = 'workspace'
+  readonly groupBy: HostObservable<SessionGroupBy> = this.groupByStore
+  private readonly searchRequestStore = createSnapshotStore<number>(0)
+  readonly searchRequest: HostObservable<number> = this.searchRequestStore
 
   /**
    * @param ctx - Client root Context.
@@ -320,22 +333,46 @@ class UiWorkspaceService extends Service implements UiWorkspace {
    * @param notify - show one notice through the Workspace notice channel.
    * @param recentViewLimit - Host-synced count of recently viewed Sessions needing no attention kept
    * besides the main-view Session; absent until a value arrives, and followed while it changes.
+   * @param viewState - optional observable viewing store mirroring `groupBy`.
+   * @param searchControls - optional workspace shortcut controls mirroring `searchRequest`.
    */
   constructor(
     ctx: Context,
     private readonly directoryPicker: ClientRemote['directoryPicker'],
     private readonly workspaces: IWorkspaces,
     private readonly sessions: ISessions,
-    private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder'>,
+    private readonly view: Pick<WorkspaceViewStoreActions, 'pinSessionOrder'> & Partial<Pick<WorkspaceViewStoreActions, 'setGroupBy'>>,
     private readonly notify: (toast: RowToast) => void,
     recentViewLimit: ObservableSnapshot<number | undefined>,
+    private readonly viewState?: HostObservable<{ readonly groupBy: SessionGroupBy }>,
+    private readonly searchControls?: {
+      readonly state: HostObservable<{ readonly searchRequest: number }>
+      readonly search: () => void
+    },
   ) {
     super(ctx, 'uiWorkspace')
     this.recentViews = new RecentSessionViews(sessions, workspaces, ctx.uiSession.sessionStatus, recentViewLimit)
+    const syncGroupBy = (): void => {
+      const next = this.viewState?.getSnapshot().groupBy ?? 'flat'
+      if (next !== 'flat') this.lastGroupedMode = next
+      if (this.groupByStore.getSnapshot() !== next) this.groupByStore.set(next)
+    }
+    const syncSearchRequest = (): void => {
+      const next = this.searchControls?.state.getSnapshot().searchRequest ?? 0
+      if (this.searchRequestStore.getSnapshot() !== next) this.searchRequestStore.set(next)
+    }
+    syncGroupBy()
+    syncSearchRequest()
     ctx.effect(() => {
       const stop = this.watchNavigation()
       const stopRecentViews = this.recentViews.start()
+      const stopViewState = this.viewState?.subscribe(syncGroupBy)
+      const stopSearchState = this.searchControls?.state.subscribe(syncSearchRequest)
+      syncGroupBy()
+      syncSearchRequest()
       return () => {
+        stopSearchState?.()
+        stopViewState?.()
         stop()
         this.lifetime.abort()
         const reference = this.mainReference
@@ -344,6 +381,25 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         stopRecentViews()
       }
     }, 'ui-workspace: Workspace navigation policy')
+  }
+
+  toggleGroupBy(): void {
+    const current = this.groupByStore.getSnapshot()
+    const next: SessionGroupBy = current === 'flat' ? this.lastGroupedMode : 'flat'
+    if (this.view.setGroupBy !== undefined) {
+      this.view.setGroupBy(next)
+    } else {
+      if (next !== 'flat') this.lastGroupedMode = next
+      this.groupByStore.set(next)
+    }
+  }
+
+  requestSearch(): void {
+    if (this.searchControls !== undefined) {
+      this.searchControls.search()
+    } else {
+      this.searchRequestStore.set(this.searchRequestStore.getSnapshot() + 1)
+    }
   }
 
   registerDirectoryAction(action: WorkspaceDirectoryAction): () => void {

@@ -130,6 +130,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'shell.titlebar.trailing': { kind: 'list'; scope: 'root'; owner: TitlebarTrailingOwnerProps }
     /**
+     * Multi-session tab bar hosted in the desktop 40px global top bar between
+     * `shell.leading` and the native window controls.
+     */
+    'shell.titlebar.tabs': { kind: 'single'; scope: 'root' }
+    /**
      * Conversation terminal drawer content. Register one component for the
      * optional current Session; a later registration replaces it. The frame
      * provides the Session scope and mounts an empty drawer track when nobody
@@ -248,6 +253,7 @@ export function apply(ctx: ClientContext): void {
         'shell.bottom': { kind: 'single', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },
         'shell.titlebar.trailing': { kind: 'list', scope: 'root' },
+        'shell.titlebar.tabs': { kind: 'single', scope: 'root' },
         'shell.terminalDrawer': { kind: 'single', scope: 'session-maybe' },
         'shell.leading': { kind: 'single', scope: 'root' },
       },

@@ -646,6 +646,7 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
     locale: NS,
     children: {
       ...inputBarChildren,
+      'conversation.composer.dock.leading': { kind: 'list', scope: 'session-maybe' },
       'conversation.composer.dock': {
         kind: 'list', scope: 'session',
         inject: { hooks: { statsLine: submissionPolicy.statsLine } },

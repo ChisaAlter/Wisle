@@ -703,4 +703,14 @@ test('assertDesktopForks catches regressions in Settings UI overhaul markers', (
   const storePath = path.join(storeRoot, ...'packages/client/ui-settings-models/src/client/store.ts'.split('/'));
   fs.appendFileSync(storePath, "\nthis.schema.hasPath(namespace.base, [...entry.settingsPath, 'models'])\n");
   assert.throws(() => assertDesktopForks(storeRoot, '0.1.0-rc.5'), /store\.ts must not contain/);
+
+  const presetRoot = makeFixture(t);
+  const presetCssPath = path.join(presetRoot, ...'packages/client/ui-agent-preset/src/client/AgentPresetLabel.module.css'.split('/'));
+  fs.writeFileSync(presetCssPath, '.label { background: var(--dsw-alias-interactive-bg-hover); }\n');
+  assert.throws(() => assertDesktopForks(presetRoot, '0.1.0-rc.5'), /AgentPresetLabel\.module\.css/);
+
+  const inputRoot = makeFixture(t);
+  const inputCssPath = path.join(inputRoot, ...'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css'.split('/'));
+  fs.appendFileSync(inputCssPath, '\n.dock[data-composer-footer]:empty { display: grid; }\n');
+  assert.throws(() => assertDesktopForks(inputRoot, '0.1.0-rc.5'), /InputBar\.module\.css must not contain/);
 });

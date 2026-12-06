@@ -793,7 +793,15 @@ async function connectConfiguredWorkspace(wc, helpers, rec) {
     return false;
   }
 
-  const clicked = await clickNamed(wc, '^add workspace$|^添加工作区$');
+  let clicked = await clickNamed(wc, '^add workspace$|^添加工作区$');
+  if (!clicked) {
+    clicked = await pageScript(wc, `
+      const more = document.querySelector('[data-dsh-workspace-more="true"]');
+      if (!(more instanceof HTMLElement) || !dshShown(more)) return false;
+      more.click();
+      return true;
+    `);
+  }
   rec('workspace.addClicked', Boolean(clicked), '', true);
   await sleep(300);
   await pageEval(wc, () => {
@@ -958,16 +966,13 @@ async function runReleaseUiWalk(wc, helpers) {
   )), 12_000);
 
   const frame = await pageEval(wc, () => {
-    const el = document.querySelector('[class*="frame"]');
+    const el = document.querySelector('[data-dsh-frame],[class*="frame"]');
     const grid = el ? getComputedStyle(el).gridTemplateColumns.trim() : '';
-    return {
-      present: Boolean(el),
-      columns: grid ? grid.split(/\s+/).length : 0,
-      grid,
-      collapsed: el ? el.getAttribute('data-surfaces-collapsed') : null,
-    };
+    const columns = grid ? grid.split(/\s+/).length : 0;
+    const ok = columns === 4 || (Boolean(el?.hasAttribute('data-desktop-tabs')) && columns === 2 && Boolean(el?.querySelector('[class*="workspaceSurface"]')));
+    return { ok, grid };
   });
-  rec('frame.fourColumn', frame?.columns === 4, frame?.grid || 'missing frame');
+  rec('frame.fourColumn', Boolean(frame?.ok), frame?.grid || 'missing frame');
 
   const composer = await pageEval(wc, () => {
     const card = document.querySelector('[data-composer-card]');

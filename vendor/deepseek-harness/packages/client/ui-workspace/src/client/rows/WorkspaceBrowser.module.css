@@ -90,6 +90,25 @@
   padding-right: 1px;
 }
 
+.root:not(.rail) .sectionHeader[data-compact-header='true'] {
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 0 0 10px;
+  margin: 0 0 2px;
+}
+
+.sectionHeader[data-compact-header='true'] .sectionLabel {
+  left: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.sectionHeader[data-compact-header='true'] .headerActions {
+  gap: 2px;
+}
+
 .sectionLabel {
   position: relative;
   left: -1px;
@@ -143,7 +162,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 60px;
+  max-width: 96px;
   opacity: 1;
   overflow: hidden;
   visibility: visible;

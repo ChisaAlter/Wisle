@@ -91,7 +91,10 @@ function useLauncherActions(slots, localeService) {
  * Build `<Menu items={...}>` entries preserving the single Settings entry invariant.
  * @param {Record<string, any>} params
  */
-function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBridge, cloudState, deepseekState, t }) {
+function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBridge, cloudState, deepseekState, identity, t }) {
+  const identityHeader = identity?.signedIn
+    ? [{ type: 'label', id: 'identity-header', text: identity.label }]
+    : [];
   const settingsItem = {
     id: 'settings',
     label: t('launcher.settings'),
@@ -112,10 +115,11 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
   const anySignedIn = Boolean(cloudState.signedIn || deepseekState.signedIn);
   const showAccountEntries = Boolean(hasCloudBridge || deepseekState.available || anySignedIn);
   if (!showAccountEntries) {
-    return [settingsItem, ...actionItems];
+    return [...identityHeader, settingsItem, ...actionItems];
   }
 
   return [
+    ...identityHeader,
     settingsItem,
     ...actionItems,
     { type: 'separator', id: 'sep-account' },
@@ -260,13 +264,14 @@ export function createCloudLauncher({
       {
         ref: triggerRef,
         type: 'button',
-        className: 'dshc-launcherTrigger',
+        className: wide ? 'dshc-launcherTrigger dshc-launcherCompact' : 'dshc-launcherTrigger',
         'data-collapsed': !wide,
         'data-signed-out': !identity.signedIn,
         'data-launcher-source': identity.source,
         'aria-haspopup': 'menu',
         'aria-expanded': menuOpen,
-        'aria-label': t('launcher.menu'),
+        'aria-label': identity.signedIn ? `${identity.label} · ${t('launcher.menu')}` : t('launcher.menu'),
+        title: identity.signedIn ? identity.label : t('launcher.settings'),
         'data-cloud-launcher': identity.signedIn ? 'signed-in' : 'signed-out',
         onClick: () => setMenuOpen((prev) => !prev),
       },
@@ -277,9 +282,9 @@ export function createCloudLauncher({
           onImgError: () => setImgFailed(true),
           onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.(),
         })
-        : h(IconSettingsOutlineMedium, { size: 16 }),
-      wide ? h('span', { className: 'dshc-launcherLabel' }, identity.label) : null,
-      wide && identity.dotState ? h(StateDot, { state: identity.dotState }) : null,
+        : wide
+          ? h('span', { className: 'dshc-avatarSignedOut', 'aria-hidden': 'true' }, h(IconUserOutlineRegular, { size: 15 }))
+          : h(IconSettingsOutlineMedium, { size: 16 }),
     );
 
     const menuItems = buildLauncherMenuItems({
@@ -289,6 +294,7 @@ export function createCloudLauncher({
       hasCloudBridge,
       cloudState,
       deepseekState,
+      identity,
       t,
     });
 

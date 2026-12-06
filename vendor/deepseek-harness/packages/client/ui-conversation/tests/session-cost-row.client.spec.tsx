@@ -262,20 +262,15 @@ describe('session cost trigger matrix', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('shows the set-price reminder for an unnamed model on a non-DeepSeek route', () => {
-    // Billed tokens exist but no price record names the route: the row names
-    // the missing price instead of hiding or showing a figure.
+  it('suppresses unpriced cost clutter for an unnamed model on a non-DeepSeek route', () => {
     const view = mount({
       provider: 'anthropic-relay',
       sessionCost: true,
       usage: usageOf(routeRow('anthropic-relay', '', { missInputTokens: 100, cacheReadTokens: 0, outputTokens: 10 })),
     })
-    const reminder = screen.getByText('No price set for the current model')
-    expect(reminder).toBeTruthy()
+    expect(screen.queryByText('No price set for the current model')).toBeNull()
     expect(screen.queryByText(/Session cost:/)).toBeNull()
-    // The reminder is the card's trigger too: the missing price is exactly
-    // where the reader needs the path to the one price editor.
-    expect(triggerOf(view)).toBe(reminder)
+    expect(rowOf(view)).toBeNull()
   })
 
   it('shows the cost for a user-priced model even on a non-DeepSeek route', () => {
@@ -305,32 +300,17 @@ describe('session cost trigger matrix', () => {
     )
   })
 
-  it('names an unpriced default-column model and its card says no price is set', () => {
-    // DeepSeek route, but the billed model is not in the official table and
-    // has no user price: the segment reminds instead of showing a guessed
-    // figure, and the card names the route and says no price is set — while
-    // still printing the tokens that route actually moved, because "this model
-    // ran and is not priced" is the fact the reader needs — and ends with
-    // where the price is set: the usage-stats settings page, not this row.
+  it('keeps peak/valley countdown without unpriced cost pill for an unpriced DeepSeek model', () => {
     const view = mount({
       provider: 'deepseek-official',
       model: 'deepseek-chat',
       sessionCost: true,
       usage: usageOf(routeRow('deepseek-official', 'deepseek-chat', { missInputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 })),
     })
-    expect(screen.getByText('No price set for the current model')).toBeTruthy()
+    expect(rowOf(view)).not.toBeNull()
+    expect(screen.queryByText('No price set for the current model')).toBeNull()
     expect(screen.queryByText(/Session cost:/)).toBeNull()
-    const card = openCard(view)
-    // The total never claims ¥0.00 for tokens nothing could price.
-    expect(card.text).toBe(
-      'Session cost' + en['sessionCost.priceTitle.none']
-      + 'deepseek-official/deepseek-chat'
-      + 'No price set'
-      + 'Peak hit 0 (0%) · miss 1M · output 0'
-      + 'Off-peak hit 0 · miss 0 · output 0'
-      + en['sessionCost.noPriceHint'],
-    )
-    expect(card.text.endsWith(en['sessionCost.noPriceHint'])).toBe(true)
+    expect(view.view.container.querySelector('button')).toBeNull()
   })
 
   it('lists both periods in the card for an official model', () => {
@@ -972,21 +952,28 @@ describe('price entry ownership', () => {
     // Model prices are edited on the usage-stats settings page; the row is a
     // readout, so its only control is the figure that opens the cost card, and
     // no state opens a second window of its own.
-    const states: (Parameters<typeof mount>[0])[] = [
-      { sessionCost: true },
-      { provider: 'deepseek', sessionCost: true },
-      { provider: 'deepseek-official', model: 'deepseek-v4-pro', sessionCost: true },
-      { provider: 'deepseek-official', model: 'deepseek-chat', sessionCost: true },
+    const states: Array<{ state: Parameters<typeof mount>[0]; expectTrigger: boolean }> = [
+      { state: { sessionCost: true }, expectTrigger: false },
+      { state: { provider: 'deepseek', sessionCost: true }, expectTrigger: false },
+      { state: { provider: 'deepseek-official', model: 'deepseek-v4-pro', sessionCost: true }, expectTrigger: true },
+      { state: { provider: 'deepseek-official', model: 'deepseek-chat', sessionCost: true }, expectTrigger: false },
       {
-        provider: 'anthropic-relay',
-        sessionCost: true,
-        prices: { 'my-relay': { inputCacheHit: 1, inputCacheMiss: 2, output: 3 } },
+        state: {
+          provider: 'anthropic-relay',
+          model: 'my-relay',
+          sessionCost: true,
+          prices: { 'my-relay': { inputCacheHit: 1, inputCacheMiss: 2, output: 3 } },
+        },
+        expectTrigger: true,
       },
     ]
-    for (const state of states) {
+    for (const { state, expectTrigger } of states) {
       const view = mount(state)
-      expect(view.view.container.querySelectorAll('button')).toHaveLength(1)
-      expect(triggerOf(view).getAttribute('aria-haspopup')).toBe('dialog')
+      const buttons = view.view.container.querySelectorAll('button')
+      expect(buttons).toHaveLength(expectTrigger ? 1 : 0)
+      if (expectTrigger) {
+        expect(triggerOf(view).getAttribute('aria-haspopup')).toBe('dialog')
+      }
       expect(screen.queryByRole('dialog')).toBeNull()
       cleanup()
     }

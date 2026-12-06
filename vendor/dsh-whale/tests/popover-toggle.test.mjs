@@ -404,8 +404,8 @@ domTest('SidebarBotsSection top action popovers toggle closed on second click, s
   const headerActions = doc.querySelector('.dsh-bots-header-actions');
   assert.ok(headerActions, 'sidebar bots header actions must render');
   const actionButtons = [...headerActions.querySelectorAll(':scope > button.dsh-bots-icon-btn')];
-  assert.equal(actionButtons.length, 3, 'header actions must have search, options, and create buttons');
-  const [searchBtn, optionsBtn, createBtn] = actionButtons;
+  assert.equal(actionButtons.length, 2, 'header actions must have create (+) and options (···) buttons');
+  const [createBtn, optionsBtn] = actionButtons;
   const outsideTarget = doc.querySelector('#outside-target');
 
   const hasEl = (selector) => Boolean(doc.querySelector(selector));
@@ -475,11 +475,19 @@ domTest('SidebarBotsSection top action popovers toggle closed on second click, s
   await pressKey(createBtn, ' ');
   assert.equal(hasEl('[data-dsh-bots-popover="create"]'), false, 'second Space must close CreateMenuPopover');
 
-  // 7. Search toggle opens and closes cleanly on consecutive clicks.
-  await pressAndClick(searchBtn);
-  assert.equal(hasEl('.dsh-bots-search-input'), true, 'search input must open on first click');
-  await pressAndClick(searchBtn);
-  assert.equal(hasEl('.dsh-bots-search-input'), false, 'search input must close on second click');
+  // 7. External unified searchQuery filters bots and hides the section cleanly when zero bots match.
+  assert.equal(doc.querySelector('.dsh-bots-search-input'), null, 'inline bots search box must be absent');
+  await act(async () => {
+    root.render(h('div', null, h(SidebarComp, { wide: true, searchQuery: '鲸鱼娘' }), h(OverlayComp, {})));
+  });
+  await flush();
+  assert.ok(doc.querySelector('.dsh-bots-section'), 'matching unified search must keep bots section visible');
+
+  await act(async () => {
+    root.render(h('div', null, h(SidebarComp, { wide: true, searchQuery: 'definitely-no-bot-match-xyz' }), h(OverlayComp, {})));
+  });
+  await flush();
+  assert.equal(doc.querySelector('.dsh-bots-section'), null, 'zero-match unified search must hide bots section');
 });
 
 domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus toggle closed cleanly on second click', async (t) => {
@@ -608,7 +616,7 @@ domTest('BotSubChatList, BotChatsTab, AvatarPickerPopover, and inline menus togg
   assert.equal(hasEl('[data-dsh-bots-popover="chats-row-menu"]'), false, 'scrolling must close BotChatsTab menu via closeOnScroll');
 
   // 6. NewBotDialog AvatarPickerPopover: open from sidebar '+' -> toggle avatar picker -> Escape closes picker first, then modal.
-  const createBtn = [...doc.querySelectorAll('.dsh-bots-header-actions > button.dsh-bots-icon-btn')][2];
+  const createBtn = doc.querySelector('[data-dsh-bots-trigger="create"]');
   await pressAndClick(createBtn);
   const startFromScratchBtn = doc.querySelector('[data-dsh-bots-popover="create"] button');
   assert.ok(startFromScratchBtn);
@@ -1173,7 +1181,7 @@ domTest('AvatarPicker drag/drop stops bubbling to NewBotDialog and clicking alre
   await flush();
 
   // Open NewBotDialog -> open AvatarPickerPopover.
-  const createBtn = [...doc.querySelectorAll('.dsh-bots-header-actions > button.dsh-bots-icon-btn')][2];
+  const createBtn = doc.querySelector('[data-dsh-bots-trigger="create"]');
   await pressAndClick(createBtn);
   const startFromScratchBtn = doc.querySelector('[data-dsh-bots-popover="create"] button');
   await pressAndClick(startFromScratchBtn);
@@ -1261,7 +1269,7 @@ domTest('BotImportDialog preserves hasExplicitColor across AvatarPickerPopover c
   });
   await flush();
 
-  const createBtn = [...doc.querySelectorAll('.dsh-bots-header-actions > button.dsh-bots-icon-btn')][2];
+  const createBtn = doc.querySelector('[data-dsh-bots-trigger="create"]');
   await pressAndClick(createBtn);
   const createItems = [...doc.querySelectorAll('[data-dsh-bots-popover="create"] button')];
   await pressAndClick(createItems[3]);

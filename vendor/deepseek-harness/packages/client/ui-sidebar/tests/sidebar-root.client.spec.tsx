@@ -16,6 +16,7 @@ import type {
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { HeaderLeadingControls, type HeaderLeadingControlsProps } from '../src/client/HeaderLeadingControls.tsx'
 import { SidebarRoot } from '../src/client/SidebarRoot.tsx'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSidebarNavStore } from '../src/client/stores.ts'
 import { en } from '../src/client/locales.ts'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
@@ -165,10 +166,10 @@ function mountShell({ collapsed = false, width = 300, drawer = false, shortcuts 
 }
 
 describe('SidebarRoot shell', () => {
-  it('puts navigation and workspaces in one viewport without scrolling primary controls or the footer', () => {
+  it('places global navigation in the bottom dock outside the scroll viewport while keeping workspaces inside', () => {
     mountShell({ panels: [{ id: 'notes' as SidebarPanelMetadata['id'], order: 1, label: 'Notes' }] })
     const viewport = document.querySelector('[data-sidebar-scrollport]')!
-    expect(viewport.contains(screen.getByRole('navigation'))).toBe(true)
+    expect(viewport.contains(screen.getByRole('navigation'))).toBe(false)
     const before = screen.getByTestId('sections-before')
     const region = screen.getByTestId('region')
     const after = screen.getByTestId('sections-after')
@@ -206,11 +207,6 @@ describe('SidebarRoot shell', () => {
     for (const button of screen.getAllByRole('button', { name: 'New session' })) {
       expect(button.getAttribute('aria-keyshortcuts')).toBe('Control+N')
     }
-    const expanded = screen.getAllByRole('button', { name: 'New session' }).find(button => button.querySelector('kbd') !== null)!
-    fireEvent.pointerEnter(expanded)
-    fireEvent.focus(expanded)
-    expect(screen.queryByRole('tooltip')).toBeNull()
-    expect(Array.from(expanded.querySelectorAll('kbd'), key => key.textContent)).toEqual(['Ctrl', 'N'])
     cleanup()
     document.documentElement.dataset.platform = 'darwin'
     render(<HeaderLeadingControls toggleSidebar={vi.fn()} startSession={vi.fn()} selectPanel={vi.fn()} trackEntryClick={vi.fn()} t={t}
@@ -225,7 +221,7 @@ describe('SidebarRoot shell', () => {
     fireEvent.focus(button)
     expect(Array.from(screen.getByRole('tooltip').querySelectorAll('kbd'), key => key.textContent)).toEqual(['Ctrl', 'N'])
   })
-  it('routes New Session (capsule + wordmark) and the column toggle', () => {
+  it('routes New Session wordmark and the column toggle', () => {
     // Occupied brand slots keep New Session even when the build carries a version.
     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
     const b = mountShell()
@@ -234,19 +230,17 @@ describe('SidebarRoot shell', () => {
     const expandedToggle = screen.getByRole('button', { name: 'Collapse sidebar' })
     expect(expandedToggle.querySelector('[data-testid="custom-brand-mark"]')).toBeNull()
     expect(expandedToggle.querySelector('svg')).toBeTruthy()
-    // Expanded, both the wordmark and the capsule start a session and report a sidebar New Session click first.
     const starters = screen.getAllByRole('button', { name: 'New session' })
-    expect(starters).toHaveLength(2)
+    expect(starters).toHaveLength(1)
     for (const button of starters) fireEvent.click(button)
-    expect(b.startSession).toHaveBeenCalledTimes(2)
+    expect(b.startSession).toHaveBeenCalledTimes(1)
     expect(b.trackEntryClick.mock.calls).toEqual([
-      [{ menu_name: 'new_session', position: 'sidebar' }],
       [{ menu_name: 'new_session', position: 'sidebar' }],
     ])
     expect(b.trackEntryClick.mock.invocationCallOrder[0]).toBeLessThan(b.startSession.mock.invocationCallOrder[0]!)
     fireEvent.click(expandedToggle)
     expect(b.toggleSidebar).toHaveBeenCalledOnce()
-    expect(b.trackEntryClick).toHaveBeenCalledTimes(2)
+    expect(b.trackEntryClick).toHaveBeenCalledTimes(1)
   })
 
   it('reports the collapsed rail New Session as a sidebar click outside the Windows caption', () => {
@@ -427,12 +421,6 @@ describe('SidebarRoot shell', () => {
     // The settings seat rides the same wide flag (ui-settings renders the row).
     expect(b.settingsOwner().wide).toBe(true)
     expect(b.footerActionOwner().wide).toBe(true)
-    expect(b.sessionActionOwner().wide).toBe(true)
-    // The HOC layer receives the New-session row content as its children.
-    expect(b.sessionActionChildren()).toBeTruthy()
-    // Session actions follow New session inside the same row.
-    const newSession = screen.getAllByRole('button', { name: 'New session' }).at(-1)
-    expect(newSession?.nextElementSibling).toBe(screen.getByTestId('session-action-seat'))
     // Expanded: the request is a no-op (no accidental collapse).
     b.regionOwner().expandSidebar()
     expect(b.toggleSidebar).not.toHaveBeenCalled()
@@ -515,13 +503,9 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
   const shell = mountShell()
   fireEvent.click(screen.getByRole('button', { name: en['toggle.collapse'] }))
   expect(shell.toggleSidebar).toHaveBeenCalledOnce()
-  // The brand stays part of the logo row's window-drag surface: no button
-  // role (the drag-row controls rule would subtract it); only the dedicated
-  // New Session capsule starts a session.
-  expect(screen.getAllByRole('button', { name: 'New session' })).toHaveLength(1)
+  // The brand stays part of the logo row's window-drag surface: no button role.
+  expect(screen.queryAllByRole('button', { name: 'New session' })).toHaveLength(0)
   expect(screen.getByTestId('custom-brand-mark')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-  expect(shell.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
 })
 
 it('wires the shell.leading controls to the shared sidebar actions', () => {
@@ -569,15 +553,14 @@ describe('Windows caption New Session analytics', () => {
     expect(b.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'titlebar' })
   })
 
-  it('reports the expanded brand and New Session button as sidebar clicks', () => {
+  it('reports the expanded brand button as a sidebar click', () => {
     document.documentElement.setAttribute('data-windows-titlebar', '')
     const b = mountShell()
     const starters = screen.getAllByRole('button', { name: 'New session' })
-    expect(starters).toHaveLength(2)
+    expect(starters).toHaveLength(1)
     for (const button of starters) fireEvent.click(button)
-    expect(b.startSession).toHaveBeenCalledTimes(2)
+    expect(b.startSession).toHaveBeenCalledTimes(1)
     expect(b.trackEntryClick.mock.calls).toEqual([
-      [{ menu_name: 'new_session', position: 'sidebar' }],
       [{ menu_name: 'new_session', position: 'sidebar' }],
     ])
   })
@@ -809,4 +792,174 @@ it.each([false, true])('moves hidden sidebar focus only to an available opener (
   const expected = hasOpener ? screen.getByRole('button', { name: 'Open navigation' }) : previous
   expect(document.activeElement).toBe(expected)
   if (hasOpener) expect(expected.hasAttribute('data-dsh-automatic-focus')).toBe(true)
+})
+
+it('tracks flat/workspace grouping state in the dock view toggle from an ObservableSnapshot<string>', () => {
+  const nav = createSidebarNavStore().create()
+  const groupBy = createSnapshotStore('flat')
+  const toggleGroupBy = vi.fn(() => {
+    groupBy.set(groupBy.getSnapshot() === 'flat' ? 'workspace' : 'flat')
+  })
+  render(
+    <SidebarRoot
+      collapsed={false}
+      width={280}
+      drawer={false}
+      useSessions={neverHook}
+      useSessionStatus={useSessionStatus}
+      useSessionRetainInfo={neverHook}
+      usePanelInfo={usePanelInfo}
+      selectPanel={() => {}}
+      usePanels={selector => selector([])}
+      useEntryPins={selector => selector([])}
+      useEntryActions={selector => selector(false)}
+      setPinned={vi.fn()}
+      toggleGroupBy={toggleGroupBy}
+      openSettings={vi.fn()}
+      groupBy={groupBy}
+      useShortcuts={selector => selector([])}
+      useContextMenu={contextMenuHook()}
+      useResource={useResource}
+      useWorkspaces={neverHook}
+      useNavTabs={sel => sel([])}
+      useStore={bindSnapshotSelector(nav.store)}
+      actions={nav.actions}
+      {...allowAllAccess}
+      startSession={vi.fn()}
+      toggleSidebar={vi.fn()}
+      trackEntryClick={vi.fn()}
+      t={t}
+      renderFactorySlot={() => null}
+      renderSlot={() => null}
+    />,
+  )
+  const btn = document.querySelector<HTMLButtonElement>('[data-dsh-dock-view-toggle="true"]')!
+  expect(btn).toBeTruthy()
+  expect(btn.getAttribute('data-group-by')).toBe('flat')
+  expect(btn.hasAttribute('aria-pressed')).toBe(false)
+  expect(btn.className).not.toMatch(/dockBtnActive/)
+  fireEvent.click(btn)
+  expect(toggleGroupBy).toHaveBeenCalledTimes(1)
+  expect(btn.getAttribute('data-group-by')).toBe('workspace')
+  expect(btn.hasAttribute('aria-pressed')).toBe(false)
+  expect(btn.className).not.toMatch(/dockBtnActive/)
+  fireEvent.click(btn)
+  expect(btn.getAttribute('data-group-by')).toBe('flat')
+  expect(btn.className).not.toMatch(/dockBtnActive/)
+})
+
+it('uses 方案 C top strip without brand artwork and forwards unified top search to sections and workspaces', () => {
+  const nav = createSidebarNavStore().create()
+  const groupBy = createSnapshotStore('flat')
+  const searchRequest = createSnapshotStore(0)
+  const receivedBefore: Array<{ searchQuery?: string; clearSearch?: (() => void) | undefined }> = []
+  const receivedWorkspaces: Array<{ searchQuery?: string; clearSearch?: (() => void) | undefined }> = []
+  const view = render(
+    <SidebarRoot
+      collapsed={false}
+      width={280}
+      drawer={false}
+      useSessions={neverHook}
+      useSessionStatus={useSessionStatus}
+      useSessionRetainInfo={neverHook}
+      usePanelInfo={usePanelInfo}
+      selectPanel={() => {}}
+      usePanels={selector => selector([])}
+      useEntryPins={selector => selector([])}
+      useEntryActions={selector => selector(false)}
+      setPinned={vi.fn()}
+      toggleGroupBy={vi.fn()}
+      openSettings={vi.fn()}
+      groupBy={groupBy}
+      searchRequest={searchRequest}
+      useShortcuts={selector => selector([])}
+      useContextMenu={contextMenuHook()}
+      useResource={useResource}
+      useWorkspaces={neverHook}
+      useNavTabs={sel => sel([])}
+      useStore={bindSnapshotSelector(nav.store)}
+      actions={nav.actions}
+      {...allowAllAccess}
+      startSession={vi.fn()}
+      toggleSidebar={vi.fn()}
+      trackEntryClick={vi.fn()}
+      t={t}
+      renderFactorySlot={() => null}
+      renderSlot={((key: string, owner: unknown) => {
+        if (key === 'sidebar.sections.before') {
+          receivedBefore.push(owner as { searchQuery?: string; clearSearch?: () => void })
+        }
+        if (key === 'sidebar.workspaces') {
+          receivedWorkspaces.push(owner as { searchQuery?: string; clearSearch?: () => void })
+        }
+        return null
+      }) as SidebarRootComponentProps['renderSlot']}
+    />,
+  )
+
+  expect(document.querySelector('[data-dsh-sidebar-top-strip="true"]')).toBeTruthy()
+  expect(document.querySelector('[data-dsh-sidebar-brand]')).toBeNull()
+  expect(document.querySelector('[data-dsh-sidebar-brand-identity]')).toBeNull()
+  expect(receivedBefore.at(-1)?.searchQuery).toBe('')
+  expect(receivedWorkspaces.at(-1)?.searchQuery).toBe('')
+
+  const searchBtn = document.querySelector<HTMLButtonElement>('[data-dsh-sidebar-search="true"]')!
+  expect(searchBtn).toBeTruthy()
+  fireEvent.click(searchBtn)
+
+  const input = document.querySelector<HTMLInputElement>('[data-dsh-sidebar-search-bar="true"] input')!
+  expect(input).toBeTruthy()
+  fireEvent.change(input, { target: { value: 'whale' } })
+  expect(receivedBefore.at(-1)?.searchQuery).toBe('whale')
+  expect(receivedWorkspaces.at(-1)?.searchQuery).toBe('whale')
+
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(document.querySelector('[data-dsh-sidebar-search-bar="true"]')).toBeNull()
+  expect(receivedBefore.at(-1)?.searchQuery).toBe('')
+
+  act(() => { searchRequest.set(1) })
+  expect(document.querySelector('[data-dsh-sidebar-search-bar="true"]')).toBeTruthy()
+
+  // Collapsed rail in unifiedChrome omits the brand mark slot completely.
+  view.unmount()
+  render(
+    <SidebarRoot
+      collapsed={true}
+      width={56}
+      drawer={false}
+      useSessions={neverHook}
+      useSessionStatus={useSessionStatus}
+      useSessionRetainInfo={neverHook}
+      usePanelInfo={usePanelInfo}
+      selectPanel={() => {}}
+      usePanels={selector => selector([])}
+      useEntryPins={selector => selector([])}
+      useEntryActions={selector => selector(false)}
+      setPinned={vi.fn()}
+      toggleGroupBy={vi.fn()}
+      openSettings={vi.fn()}
+      groupBy={groupBy}
+      searchRequest={searchRequest}
+      useShortcuts={selector => selector([])}
+      useContextMenu={contextMenuHook()}
+      useResource={useResource}
+      useWorkspaces={neverHook}
+      useNavTabs={sel => sel([])}
+      useStore={bindSnapshotSelector(nav.store)}
+      actions={nav.actions}
+      {...allowAllAccess}
+      startSession={vi.fn()}
+      toggleSidebar={vi.fn()}
+      trackEntryClick={vi.fn()}
+      t={t}
+      renderFactorySlot={() => null}
+      renderSlot={((name: string) => (
+        name === 'sidebar.brand.mark' || name === 'sidebar.brand.name'
+          ? <span data-testid="unexpected-mark">M</span>
+          : null
+      )) as SidebarRootComponentProps['renderSlot']}
+    />,
+  )
+  expect(document.querySelector('[data-dsh-sidebar-toggle="true"]')).toBeTruthy()
+  expect(screen.queryByTestId('unexpected-mark')).toBeNull()
 })

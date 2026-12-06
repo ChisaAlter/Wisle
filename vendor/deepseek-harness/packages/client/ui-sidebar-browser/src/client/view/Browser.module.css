@@ -43,7 +43,8 @@
 }
 
 .tool:disabled {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.5;
   cursor: default;
 }
 

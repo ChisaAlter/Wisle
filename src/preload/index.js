@@ -472,6 +472,7 @@ if (role === 'harness' && isMainFrame) {
     if (typeof document === 'undefined' || document.documentElement === null) return;
     document.documentElement.dataset.platform = process.platform;
     document.documentElement.dataset.shortcutPolicy = 'native-first';
+    document.documentElement.dataset.desktopTabs = 'true';
   };
   if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.documentElement === null) {
     window.addEventListener('DOMContentLoaded', markPlatform, { once: true });

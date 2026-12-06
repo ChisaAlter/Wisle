@@ -28,11 +28,11 @@
 
 .pressed {
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-button-ghost-active-fill);
-  box-shadow: var(--dsw-shadow-lv1);
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .toggle:disabled {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.5;
   cursor: not-allowed;
 }

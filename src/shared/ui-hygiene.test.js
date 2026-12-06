@@ -123,12 +123,12 @@ function scanForbiddenFontWeights(source) {
 function scanBlueSwitches(source) {
   const clean = stripCssComments(source);
   const violations = [];
-  const blockRe = /([^{}]*(?:\.toggle|\.switch|\.dshc-switch|role=["']switch["']|:checked\s*\+\s*\.track)[^}]*)\{([^}]*)\}/gi;
+  const blockRe = /([^{}]*(?:\.toggle|\.switch|\.dshc-switch|\.dsh-bots-switch|\.pj-switch-fallback|\.controlTrack|\.checkbox-row\s+input|role=["']switch["']|:checked\s*\+\s*\.(?:track|switch-ui))[^}]*)\{([^}]*)\}/gi;
   for (const m of clean.matchAll(blockRe)) {
     const selector = m[1].trim();
     const body = m[2];
-    if (!/checked|\[aria-checked=['"]?true|data-checked|is-on/i.test(selector)) continue;
-    if (/(--dsw-alias-state-business-primary|#3b82f6|rgb\(\s*59\s*,\s*130\s*,\s*246\s*\))/i.test(body)) {
+    if (!/checked|\[aria-checked=['"]?true|data-checked|data-on=['"]?true|is-on/i.test(selector)) continue;
+    if (/(--dsw-alias-state-business-primary|--dsw-alias-brand-primary|--dsw-alias-label-primary(?![a-z0-9-])|#3b82f6|rgb\(\s*59\s*,\s*130\s*,\s*246\s*\))/i.test(body)) {
       const line = clean.slice(0, m.index).split('\n').length;
       violations.push(`line ${line}: blue checked switch in "${selector}"`);
     }
@@ -161,7 +161,9 @@ test('CSS hygiene scanners reject planted violations (negative controls)', () =>
   assert.equal(scanForbiddenFontWeights('.x { font-weight: 500; } .y { font-weight: 600; }').length, 0);
   assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: var(--dsw-alias-state-business-primary); }').length, 1);
   assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: #3b82f6; }').length, 1);
-  assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: var(--dsw-alias-brand-primary); }').length, 0);
+  assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: var(--dsw-alias-brand-primary); }').length, 1);
+  assert.equal(scanBlueSwitches(".controlTrack[data-on='true'] { background: var(--dsw-alias-label-primary); }").length, 1);
+  assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: var(--dsw-alias-switch-track-checked); }').length, 0);
 });
 
 test('all --dsw-* tokens referenced by renderer, client package, and plugin stylesheets are defined', () => {
@@ -204,6 +206,7 @@ test('all canonical switch stylesheets keep monochrome checked tracks (no blue r
     'vendor/deepseek-harness/packages/client/ui-primitives/src/Switch.module.css',
     'vendor/deepseek-harness/packages/client/ui-trajectory/src/client/TrajectoryToolbar.module.css',
     'vendor/dsh-project/client/client.js',
+    'vendor/dsh-whale/src/client/styles/bots-panels.css',
   ];
   const violations = [];
   for (const rel of switchFiles) {
@@ -215,4 +218,31 @@ test('all canonical switch stylesheets keep monochrome checked tracks (no blue r
     }
   }
   assert.deepEqual(violations, []);
+});
+
+test('AgentPresetLabel stays transparent static chrome without a pill fill', () => {
+  const css = fs.readFileSync(
+    path.join(ROOT, 'vendor/deepseek-harness/packages/client/ui-agent-preset/src/client/AgentPresetLabel.module.css'),
+    'utf8',
+  );
+  assert.match(css, /background:\s*transparent\s*;/);
+  assert.doesNotMatch(css, /--dsw-alias-interactive-bg-hover/);
+});
+
+test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar local pills', () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, 'vendor/dsh-cloud/client-src/HybridExecutionUi.js'),
+    'utf8',
+  );
+  const badgeStart = src.indexOf('function resolveSessionBadgeKind');
+  assert.ok(badgeStart >= 0, 'resolveSessionBadgeKind present');
+  const badgeEnd = src.indexOf('export function createSessionRowBadge', badgeStart);
+  assert.ok(badgeEnd > badgeStart, 'createSessionRowBadge present');
+  const badgeSlice = src.slice(badgeStart, badgeEnd);
+  assert.doesNotMatch(badgeSlice, /return\s+['"]local['"]/);
+  assert.match(badgeSlice, /if\s*\(!decoded\)\s*return\s+null/);
+  const handoffStart = src.indexOf('export function createSessionHandoffActions');
+  assert.ok(handoffStart >= 0, 'createSessionHandoffActions present');
+  const handoffSlice = src.slice(handoffStart);
+  assert.match(handoffSlice, /if\s*\(!decoded\)\s*return\s+null/);
 });

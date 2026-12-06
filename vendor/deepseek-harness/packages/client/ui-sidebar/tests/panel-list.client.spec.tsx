@@ -214,7 +214,7 @@ describe('sidebar global panels', () => {
     for (const [id, label] of [[BETA, 'Beta panel'], [ALPHA, 'Alpha panel']] as const) {
       const row = within(navigation).getByRole('button', { name: label })
       expect(row.getAttribute('aria-current')).toBeNull()
-      expect(row.textContent).toBe(collapsed ? '' : label)
+      expect(row.textContent).toBe('')
       expect(row.querySelectorAll('svg')).toHaveLength(1)
       const icon = within(row).getByTestId(`${id}-icon`)
       expect(icon.getAttribute('data-active')).toBe('false')
@@ -222,8 +222,7 @@ describe('sidebar global panels', () => {
       expect(icon.querySelector('svg')?.getAttribute('height')).toBe(collapsed ? '18' : '16')
       act(() => { row.focus() })
       expect(document.activeElement).toBe(row)
-      if (collapsed) expect(view.getByRole('tooltip').textContent).toBe(label)
-      else expect(view.queryByRole('tooltip')).toBeNull()
+      expect(view.getByRole('tooltip').textContent).toBe(label)
       act(() => { row.blur() })
       expect(document.activeElement).not.toBe(row)
       expect(view.queryByRole('tooltip')).toBeNull()
@@ -234,7 +233,7 @@ describe('sidebar global panels', () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale, 20)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Alpha panel', 'Beta panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Alpha panel', 'Beta panel'])
   })
 
   it('selects registered main content and keeps a repeated selection active', async () => {
@@ -275,9 +274,9 @@ describe('sidebar global panels', () => {
     const entries = runtime.slots.entries('sidebar.panellist')
     act(() => { locale.setLocale('zh') })
     await waitFor(() => {
-      expect(within(navigation).getByRole('button', { name: '甲面板' }).textContent).toBe('甲面板')
+      expect(within(navigation).getByRole('button', { name: '甲面板' }).getAttribute('aria-label')).toBe('甲面板')
     })
-    expect(within(navigation).getByRole('button', { name: 'Beta panel' }).textContent).toBe('Beta panel')
+    expect(within(navigation).getByRole('button', { name: 'Beta panel' }).getAttribute('aria-label')).toBe('Beta panel')
     expect(runtime.slots.entries('sidebar.panellist')).toBe(entries)
   })
 
@@ -286,7 +285,7 @@ describe('sidebar global panels', () => {
     await mountPanel(runtime, { id: ALPHA, heading: 'Alpha content', label: 'Alpha panel', order: 20 })
     await mountPanel(runtime, { id: BETA, heading: 'Beta content' })
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual([BETA, 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual([BETA, 'Alpha panel'])
     fireEvent.click(within(navigation).getByRole('button', { name: BETA }))
     expect(view.getByRole('heading', { name: 'Beta content' })).toBeTruthy()
   })
@@ -347,10 +346,10 @@ describe('sidebar launcher pins', () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Beta panel', 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel', 'Alpha panel'])
     await mountPanel(runtime, { id: PLUGINS, heading: 'Plugins content', label: 'Plugins', order: 0 })
     await waitFor(() => {
-      expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Plugins', 'Beta panel', 'Alpha panel'])
+      expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Plugins', 'Beta panel', 'Alpha panel'])
     })
     expect(runtime.slots.entries('main').map(entry => entry.options.key)).toEqual(['conversation', ALPHA, BETA, PLUGINS])
   })
@@ -360,7 +359,7 @@ describe('sidebar launcher pins', () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
-    expect(within(navigation).getAllByRole('button').map(row => row.textContent)).toEqual(['Beta panel', 'Alpha panel'])
+    expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel', 'Alpha panel'])
   })
 
   it('shows More and hides unpinned rows only while the actions list has registrations', async () => {
@@ -370,10 +369,11 @@ describe('sidebar launcher pins', () => {
     await mountPanels(runtime, locale)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
     expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label')))
-      .toEqual(['Beta panel', 'Unpin Beta panel from sidebar', 'Alpha panel', 'Unpin Alpha panel from sidebar', 'More'])
-    fireEvent.click(within(navigation).getByRole('button', { name: 'Unpin Alpha panel from sidebar' }))
+      .toEqual(['Beta panel', 'Alpha panel', 'More'])
+    fireEvent.click(within(navigation).getByRole('button', { name: 'More' }))
+    fireEvent.click(within(view.getByRole('menu')).getByRole('menuitem', { name: 'Unpin Alpha panel' }))
     expect(within(navigation).queryByRole('button', { name: 'Alpha panel' })).toBeNull()
-    expect(document.activeElement).toBe(within(navigation).getByRole('button', { name: 'More' }))
+    fireEvent.click(within(view.getByRole('menu')).getByRole('menuitem', { name: 'Dismiss' }))
     await probe.dispose()
     await waitFor(() => { expect(within(navigation).queryByRole('button', { name: 'More' })).toBeNull() })
     expect(within(navigation).getAllByRole('button').map(row => row.getAttribute('aria-label'))).toEqual(['Beta panel', 'Alpha panel'])
@@ -389,7 +389,7 @@ describe('sidebar launcher pins', () => {
     await mountProbeActions(runtime)
     const navigation = await view.findByRole('navigation', { name: 'Global panels' })
     const more = await within(navigation).findByRole('button', { name: 'More' })
-    expect(more.textContent).toBe(collapsed ? '' : 'More')
+    expect(more.textContent).toBe('')
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
     fireEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
@@ -552,7 +552,7 @@ describe('sidebar panel trailing content', () => {
     expect(view.getAllByTestId('count')).toHaveLength(1)
     // The content sits inside the row button after its title; the slot wrappers are inline spans, so nesting stays valid.
     expect(alpha.contains(described)).toBe(true)
-    expect(described?.previousElementSibling?.textContent).toBe('Alpha panel')
+    expect(described?.previousElementSibling).toBeTruthy()
     const wrappers = [...(described?.querySelectorAll('[data-slot]') ?? [])]
     expect(wrappers.length).toBeGreaterThan(0)
     expect(wrappers.every(wrapper => wrapper.tagName === 'SPAN')).toBe(true)

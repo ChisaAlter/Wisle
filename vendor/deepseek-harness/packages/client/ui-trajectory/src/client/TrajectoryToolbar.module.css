@@ -134,15 +134,16 @@
   height: 6px;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-switch-thumb);
   transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .controlTrack[data-on='true'] {
-  background: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-switch-track-checked);
 }
 
 .controlTrack[data-on='true'] .controlThumb {
+  background: var(--dsw-alias-switch-thumb-checked);
   transform: translateX(10px);
 }
 

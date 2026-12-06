@@ -199,8 +199,8 @@
   width: 100%;
   box-sizing: border-box;
   padding: 0;
-  margin-bottom: 2px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  margin-bottom: 6px;
+  border-bottom: none;
   font-family: var(--dsw-font-family);
   color: var(--dsw-alias-label-primary);
   user-select: none;
@@ -261,30 +261,29 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 36px;
-  padding-left: var(--dsh-sidebar-row-padding, 12px);
-  padding-right: 1px;
-  margin-right: -4px;
+  height: 30px;
+  padding: 0 0 0 10px;
+  margin: 0 0 2px;
   box-sizing: border-box;
   min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-primary);
 }
 
 .dsh-bots-header-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 26px;
   padding: 0 6px 0 4px;
   margin-left: -4px;
   border: 0;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-primary);
   font-family: inherit;
   font-size: 13px;
   line-height: 20px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
   transition:
@@ -293,7 +292,7 @@
 }
 
 .dsh-bots-header-toggle:hover {
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
@@ -619,11 +618,11 @@
   width: 100%;
   box-sizing: border-box;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border: 0;
   border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
   background-clip: padding-box;
-  border-radius: var(--dsw-radius-inset);
+  border-radius: 10px;
   background-color: transparent;
   cursor: pointer;
   min-width: 0;
@@ -682,8 +681,8 @@
 }
 
 .dsh-bots-card-time {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 10px;
+  line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
@@ -1576,7 +1575,8 @@
   flex-direction: column;
   border-radius: var(--dsw-radius-dialog);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-panel-solid, var(--dsw-alias-bg-layer-1));
+  background: var(--dsw-alias-bg-layer-2);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
   color: var(--dsw-alias-label-primary);
   box-shadow: var(--dsw-shadow-lv3);
   font-family: var(--dsw-font-family);

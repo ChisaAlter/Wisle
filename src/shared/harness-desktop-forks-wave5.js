@@ -552,7 +552,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx',
-    includes: ['onOpenWorkspacePicker: () => { setPickerOpen(true) }'],
+    includes: ['onOpenWorkspacePicker: handleOpenWorkspacePicker'],
   },
   {
     file: 'packages/client/ui-settings-general/src/client/SettingsRoot.tsx',
@@ -590,6 +590,46 @@ const WAVE5_FORK_FILE_MARKERS = [
   {
     file: 'packages/client/ui-theme/src/client/AppearanceSection.tsx',
     includes: ["<SettingsPageHeader title={t('nav')} />", 'terminalFontSize', "t('type.sizeTerminal')"],
+  },
+  {
+    file: 'packages/client/ui-agent-preset/src/client/AgentPresetLabel.module.css',
+    includes: ['background: transparent;', 'height: 28px;', 'border-radius: var(--dsw-radius-sm);'],
+    excludes: ['--dsw-alias-interactive-bg-hover'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css',
+    includes: ['padding: 0 var(--dsh-composer-side-clearance) 8px;', '.dock:empty {', 'display: none;'],
+    excludes: ['.dock[data-composer-footer]:empty'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/chat/PeakValleyRow.module.css',
+    includes: ['flex: 0 1 auto;'],
+    excludes: ['grid-row: 2;', '.placeholder'],
+  },
+  {
+    file: 'packages/client/ui-titlebar/src/client/PanelToggles.module.css',
+    includes: ['background: var(--dsw-alias-interactive-bg-active);', 'color: var(--dsw-alias-label-tertiary);'],
+    excludes: ['box-shadow'],
+  },
+  {
+    file: 'packages/client/ui-chat/src/client/chat/TurnNavigator.module.css',
+    includes: ['background: var(--dsw-specific-menu);', 'backdrop-filter: var(--dsw-menu-backdrop-filter);'],
+  },
+  {
+    file: 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx',
+    includes: ['data-dsh-sidebar-dock', 'data-dsh-dock-view-toggle', 'data-dsh-dock-settings', 'data-dsh-sidebar-top-strip', 'data-dsh-sidebar-search'],
+  },
+  {
+    file: 'packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx',
+    includes: ['data-dsh-sidebar-new-inline', 'data-dsh-workspace-more'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx',
+    includes: ["renderSlot('conversation.composer.dock.leading'"],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/chat/PeakValleyRow.tsx',
+    includes: ['const showCost = costVisible && priced'],
   },
 ];
 

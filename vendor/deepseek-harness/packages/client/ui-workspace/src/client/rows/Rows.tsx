@@ -29,6 +29,50 @@ import type { GroupNode, SearchResultNode, SessionNode } from '../tree.ts'
 import css from './Rows.module.css'
 import type { SessionRowSelection } from './SessionSelection.tsx'
 
+const MONOGRAM_TONES = [
+  css.monogramTone0,
+  css.monogramTone1,
+  css.monogramTone2,
+  css.monogramTone3,
+  css.monogramTone4,
+] as const
+
+function cwdLeaf(cwd: string | undefined): string | undefined {
+  if (!cwd) return undefined
+  const trimmed = cwd.replace(/[\\/]+$/, '')
+  if (!trimmed) return undefined
+  const idx = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed
+}
+
+function monogramGlyphs(label: string): string {
+  const cleaned = label.trim()
+  if (!cleaned) return 'WS'
+  const first = Array.from(cleaned)[0] ?? 'W'
+  if ((first.codePointAt(0) ?? 0) > 0x7f) return first
+  const words = cleaned.split(/[\s_-]+/).filter(Boolean)
+  const firstWord = words[0] ?? ''
+  const secondWord = words[1] ?? ''
+  if (firstWord !== '' && secondWord !== '') {
+    return `${Array.from(firstWord)[0] ?? ''}${Array.from(secondWord)[0] ?? ''}`.toUpperCase()
+  }
+  return cleaned.slice(0, 2).toUpperCase()
+}
+
+function workspaceMonogram(
+  label: string | undefined,
+  cwd: string | undefined,
+  fallback: string,
+): { label: string; glyphs: string; toneClass: string } {
+  const display = (label?.trim() || cwdLeaf(cwd) || fallback).trim()
+  let hash = 0
+  for (let i = 0; i < display.length; i += 1) {
+    hash = ((hash << 5) - hash + display.charCodeAt(i)) | 0
+  }
+  const toneClass = MONOGRAM_TONES[Math.abs(hash) % MONOGRAM_TONES.length] ?? css.monogramTone0 ?? ''
+  return { label: display, glyphs: monogramGlyphs(display), toneClass }
+}
+
 /** Register a real row for the browser's visible-row selection control. */
 function useRowSelection(id: SessionNode['id'], title: string, blank: boolean, ref: RefObject<HTMLDivElement | null>, selection: SessionRowSelection | undefined) {
   useEffect(() => {
@@ -682,7 +726,7 @@ export function SearchResultItem({
  */
 export function SessionNodeItem({
   node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuTarget,
-  useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, t,
+  useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false, t,
 }: {
   useContextMenu: WorkspaceBrowserProps['useContextMenu']
   renderFactorySlot: WorkspaceBrowserProps['renderFactorySlot']
@@ -698,6 +742,8 @@ export function SessionNodeItem({
   /** Present on reorderable-list rows so every row can remain a drop target. */
   drag?: RowDragProps | undefined
   selection?: SessionRowSelection | undefined
+  /** Render the 2-row Capy card variant used in the default flat session list. */
+  cardLayout?: boolean | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
@@ -739,12 +785,52 @@ export function SessionNodeItem({
     rowRef.current?.scrollIntoView({ block: 'nearest' })
     onReveal()
   }, [onReveal])
+  const monogram = cardLayout ? workspaceMonogram(node.workspaceLabel, row.cwd, t('section.sessions')) : undefined
+  const leadingContent = selection?.enabled && !row.blank
+    ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
+    : !row.archived && !row.blank && (showStatus
+    ? <SessionStatusDots statuses={statuses} />
+    : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))
+  const titleNode = (
+    <MarqueeText
+      ref={titleRef}
+      className={css.title}
+      onMouseDown={(e) => {
+        if (e.detail !== 1) return
+        renameArmed.current = true
+        // One shared function and options: repeated presses add one listener.
+        window.addEventListener('blur', disarmRename, { once: true })
+      }}
+      onDoubleClick={row.blank || selection?.enabled || !renamable
+        ? undefined
+        : (e) => {
+          e.stopPropagation()
+          if (!renameArmed.current) return
+          renameArmed.current = false
+          onRenameRequest(node.id, row.title)
+        }}
+    >
+      {title}
+    </MarqueeText>
+  )
+  const actionsNode = !row.blank && !selection?.enabled ? (
+    <span className={css.rowActions} onClick={(e) => { e.stopPropagation() }}>
+      {renderFactorySlot('contextMenu.button', {
+        target: { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } },
+        label: t('actions.session.aria', { name: title }),
+        className: css.iconButton,
+      })}
+      <span className={css.rowQuickActions}>
+        {renderSlot('sidebar.workspaces.session.row.action', { sessionId: node.id, displayTitle: row.title })}
+      </span>
+    </span>
+  ) : null
   const ownRow = (
     <div
       ref={rowRef}
       data-row-key={`session:${node.id}`}
       className={clsx(
-        css.sessionRow, selected && css.selected, menuOpen && css.menuOpen,
+        css.sessionRow, cardLayout && css.sessionCard, selected && css.selected, menuOpen && css.menuOpen,
         row.archived && css.archived,
         drag?.marker === 'before' && css.dropBefore, drag?.marker === 'after' && css.dropAfter,
       )}
@@ -794,69 +880,70 @@ export function SessionNodeItem({
           drag.drop(rowHalf(e))
         }}
     >
-      {/* Pending interaction and own or descendant activity outrank the
-          unread reminder, which returns after activity stops
-          and clears after the visible content is acknowledged. Archived rows keep the slot
-          blank — the grayed row carries the archived look — and their live
-          status stays on the hover card only. */}
-      <span className={css.slot}>
-        {selection?.enabled && !row.blank
-          ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
-          : !row.archived && !row.blank && (showStatus
-          ? <SessionStatusDots statuses={statuses} />
-          : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))}
-      </span>
-      <MarqueeText
-        ref={titleRef}
-        className={css.title}
-        onMouseDown={(e) => {
-          if (e.detail !== 1) return
-          renameArmed.current = true
-          // One shared function and options: repeated presses add one listener.
-          window.addEventListener('blur', disarmRename, { once: true })
-        }}
-        onDoubleClick={row.blank || selection?.enabled || !renamable
-          ? undefined
-          : (e) => {
-            e.stopPropagation()
-            if (!renameArmed.current) return
-            renameArmed.current = false
-            onRenameRequest(node.id, row.title)
-          }}
-      >
-        {title}
-      </MarqueeText>
-      {/* Pinned-section rows leave their Workspace group, so the row names it. */}
-      {node.context !== undefined && <span className={css.context} title={node.context}>{node.context}</span>}
-      {!row.blank && renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
-      {/* Blank rows have no first prompt, so neither trailing details nor
-          actions for existing content are available. */}
-      {!row.blank && (
-        <span className={css.rowResting}>
-          <span
-            className={clsx(css.time, primaryStatus.trailingLabel === undefined && css.timestamp)}
-            aria-hidden={primaryStatus.trailingLabel === undefined ? undefined : true}
-          >
-            {primaryStatus.trailingLabel ?? timeLabel(row.updatedAt, now, t)}
-          </span>
-          {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
-          {row.pinned && !row.archived && node.context === undefined && <PinnedIndicator t={t} />}
-        </span>
-      )}
-      {/* The strip's clicks stay in the strip: the trigger and every
-          row.action entry act without also opening the row, so an entry's
-          button needs no propagation handling of its own. */}
-      {!row.blank && !selection?.enabled && (
-        <span className={css.rowActions} onClick={(e) => { e.stopPropagation() }}>
-          {renderFactorySlot('contextMenu.button', {
-            target: { kind: 'session', value: { sessionId: node.id, displayTitle: row.title } },
-            label: t('actions.session.aria', { name: title }),
-            className: css.iconButton,
-          })}
-          <span className={css.rowQuickActions}>
-            {renderSlot('sidebar.workspaces.session.row.action', { sessionId: node.id, displayTitle: row.title })}
-          </span>
-        </span>
+      {cardLayout ? (
+        <>
+          <div className={css.cardHeader}>
+            <span className={clsx(css.slot, css.cardSlot)}>{leadingContent}</span>
+            {titleNode}
+            {!row.blank && (
+              <span className={css.rowResting}>
+                <span
+                  className={clsx(css.time, primaryStatus.trailingLabel === undefined && css.timestamp)}
+                  aria-hidden={primaryStatus.trailingLabel === undefined ? undefined : true}
+                >
+                  {primaryStatus.trailingLabel ?? timeLabel(row.updatedAt, now, t)}
+                </span>
+                {row.pinned && !row.archived && <PinnedIndicator t={t} />}
+              </span>
+            )}
+            {actionsNode}
+          </div>
+          {!row.blank && monogram !== undefined && (
+            <div className={css.cardMeta}>
+              <span className={css.cardWorkspace}>
+                <span className={clsx(css.monogram, monogram.toneClass)} aria-hidden="true">
+                  {monogram.glyphs}
+                </span>
+                <span className={css.cardWorkspaceName} title={monogram.label}>{monogram.label}</span>
+              </span>
+              <span className={css.cardMetaTrailing}>
+                {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+                {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
+              </span>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Pending interaction and own or descendant activity outrank the
+              unread reminder, which returns after activity stops
+              and clears after the visible content is acknowledged. Archived rows keep the slot
+              blank — the grayed row carries the archived look — and their live
+              status stays on the hover card only. */}
+          <span className={css.slot}>{leadingContent}</span>
+          {titleNode}
+          {/* Pinned-section rows leave their Workspace group, so the row names it. */}
+          {node.context !== undefined && <span className={css.context} title={node.context}>{node.context}</span>}
+          {/* Blank rows have no first prompt, so neither trailing details nor
+              actions for existing content are available. */}
+          {!row.blank && (
+            <span className={css.rowResting}>
+              {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+              <span
+                className={clsx(css.time, primaryStatus.trailingLabel === undefined && css.timestamp)}
+                aria-hidden={primaryStatus.trailingLabel === undefined ? undefined : true}
+              >
+                {primaryStatus.trailingLabel ?? timeLabel(row.updatedAt, now, t)}
+              </span>
+              {renderSlot('sidebar.session.row.trailing', { sessionId: node.id })}
+              {row.pinned && !row.archived && node.context === undefined && <PinnedIndicator t={t} />}
+            </span>
+          )}
+          {/* The strip's clicks stay in the strip: the trigger and every
+              row.action entry act without also opening the row, so an entry's
+              button needs no propagation handling of its own. */}
+          {actionsNode}
+        </>
       )}
     </div>
   )
@@ -923,7 +1010,7 @@ export function ArchivedSectionHeader({ expanded, onToggle, t }: {
  * @param props.t - the browser root's locale seat.
  * @returns the archived session row.
  */
-export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, home, t }: {
+export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, cardLayout = false, home, t }: {
   node: SessionNode
   currentId: string | undefined
   now: number
@@ -932,6 +1019,8 @@ export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarch
   onDelete: (id: SessionNode['id'], title: string) => void
   renderSlot: RowRenderSlots
   selection?: SessionRowSelection | undefined
+  /** Render the 2-row Capy card variant used in the default flat session list. */
+  cardLayout?: boolean | undefined
   /** Host account home; POSIX home-rooted hover paths display as `~`. */
   home?: string | undefined
   t: RowTranslate
@@ -950,10 +1039,40 @@ export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarch
     { id: 'unarchive', label: t('menu.unarchiveSession'), icon: <IconArchiveOutlineRegular size={16} /> },
     ...(row.owner === undefined ? [{ id: 'delete', label: t('menu.deleteSession'), icon: <IconTrashOutlineRegular size={16} />, danger: true }] : []),
   ]
+  const monogram = cardLayout ? workspaceMonogram(node.workspaceLabel, row.cwd, t('section.sessions')) : undefined
+  const archivedLeading = selection?.enabled && !row.blank
+    ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
+    : showStatus && <SessionStatusDots statuses={statuses} />
+  const archivedActions = !row.blank && !selection?.enabled ? (
+    <span className={css.rowActions} onClick={(event) => { event.stopPropagation() }}>
+      <Menu
+        open={menuOpen}
+        onClose={() => { setMenuOpen(false) }}
+        items={archivedMenuItems}
+        onSelect={(id) => {
+          setMenuOpen(false)
+          if (id === 'unarchive') onUnarchive(node.id)
+          if (id === 'delete') onDelete(node.id, title)
+        }}
+        portal
+        closeOnPointerLeave
+        anchor={(
+          <button
+            type="button"
+            className={css.iconButton}
+            aria-label={t('actions.session.aria', { name: title })}
+            onClick={(e) => { e.stopPropagation(); setMenuOpen(v => !v) }}
+          >
+            <IconEllipsisOutlineRegular size={16} />
+          </button>
+        )}
+      />
+    </span>
+  ) : null
   const ownRow = (
     <div
       ref={rowRef}
-      className={clsx(css.sessionRow, css.archived, selected && css.selected, menuOpen && css.menuOpen)}
+      className={clsx(css.sessionRow, cardLayout && css.sessionCard, css.archived, selected && css.selected, menuOpen && css.menuOpen)}
       data-row-key={`session:${node.id}`}
       role="treeitem"
       aria-selected={selected}
@@ -963,39 +1082,40 @@ export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarch
         else if (node.owner !== undefined) onOpen?.(node.id)
       }}
     >
-      <span className={css.slot}>
-        {selection?.enabled && !row.blank
-          ? <SessionCheckbox id={node.id} title={title} selection={selection} t={t} />
-          : showStatus && <SessionStatusDots statuses={statuses} />}
-      </span>
-      <span className={css.title}>{title}</span>
-      {!row.blank && renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
-      {!row.blank && <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>}
-      {!row.blank && !selection?.enabled && (
-        <span className={css.rowActions} onClick={(event) => { event.stopPropagation() }}>
-          <Menu
-            open={menuOpen}
-            onClose={() => { setMenuOpen(false) }}
-            items={archivedMenuItems}
-            onSelect={(id) => {
-              setMenuOpen(false)
-              if (id === 'unarchive') onUnarchive(node.id)
-              if (id === 'delete') onDelete(node.id, title)
-            }}
-            portal
-            closeOnPointerLeave
-            anchor={(
-              <button
-                type="button"
-                className={css.iconButton}
-                aria-label={t('actions.session.aria', { name: title })}
-                onClick={(e) => { e.stopPropagation(); setMenuOpen(v => !v) }}
-              >
-                <IconEllipsisOutlineRegular size={16} />
-              </button>
+      {cardLayout ? (
+        <>
+          <div className={css.cardHeader}>
+            <span className={clsx(css.slot, css.cardSlot)}>{archivedLeading}</span>
+            <span className={css.title}>{title}</span>
+            {!row.blank && (
+              <span className={css.rowResting}>
+                <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>
+              </span>
             )}
-          />
-        </span>
+            {archivedActions}
+          </div>
+          {!row.blank && monogram !== undefined && (
+            <div className={css.cardMeta}>
+              <span className={css.cardWorkspace}>
+                <span className={clsx(css.monogram, monogram.toneClass)} aria-hidden="true">
+                  {monogram.glyphs}
+                </span>
+                <span className={css.cardWorkspaceName} title={monogram.label}>{monogram.label}</span>
+              </span>
+              <span className={css.cardMetaTrailing}>
+                {renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+              </span>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <span className={css.slot}>{archivedLeading}</span>
+          <span className={css.title}>{title}</span>
+          {!row.blank && renderSlot('sidebar.session.row.badge', { sessionId: node.id })}
+          {!row.blank && <span className={css.time}>{timeLabel(row.updatedAt, now, t)}</span>}
+          {archivedActions}
+        </>
       )}
     </div>
   )

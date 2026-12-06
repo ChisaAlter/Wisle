@@ -7,20 +7,21 @@
      the sides narrow with the shared width axis); the bottom gradient mask
      is owned by the chat scroller. No top pad: the composer stack's gap owns
      the space above; the status strip still carries its own margin. */
-  padding: 0 var(--dsh-composer-side-clearance) 4px;
+  padding: 0 var(--dsh-composer-side-clearance) 8px;
   pointer-events: none;
 }
 
 .dock {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  align-content: start;
-  justify-content: center;
+  justify-content: space-between;
   gap: 4px 12px;
   width: 100%;
+  min-height: 26px;
   max-width: calc(var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width)) - var(--dsh-composer-side-clearance) - var(--dsh-composer-side-clearance));
-  padding-top: 4px;
+  padding: 2px 4px 0;
+  box-sizing: border-box;
   pointer-events: none;
 }
 
@@ -28,25 +29,48 @@
   pointer-events: auto;
 }
 
-/* Statistics share one stable row; late usage figures shrink inside it. */
-.dock[data-composer-footer] {
-  grid-template-rows: minmax(calc(24px + var(--dsh-content-font-delta-secondary, 0px)), auto);
-  min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
+.dockLeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
+.dockTrailing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.dockLeading:empty,
+.dockLeading:not(:has(> :not(:global([data-slot])), > :global([data-slot]):not(:empty))),
+.dockTrailing:empty,
+.dockTrailing:not(:has(> :not(:global([data-slot])), > :global([data-slot]):not(:empty))) {
+  display: none;
+}
+
+/* Statistics occupy the trailing cluster when visible; empty containers collapse cleanly. */
 .dock[data-composer-footer] :global([data-composer-stats]) {
-  grid-row: 1;
-}
-
-.dock[data-composer-footer]:empty {
-  display: grid;
+  order: 0;
 }
 
 .dock:empty {
   display: none;
 }
 
+.dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
+  display: none;
+}
+
 .hero .dock:empty {
+  display: none;
+}
+
+.hero .dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
   display: none;
 }
 

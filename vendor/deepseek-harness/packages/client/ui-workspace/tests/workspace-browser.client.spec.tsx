@@ -35,7 +35,9 @@ afterEach(cleanup)
 const scrollIntoView = vi.fn()
 beforeEach(() => {
   localStorage.clear()
-  createWorkspaceViewStore().create().actions.setOrderBy('manual', {})
+  const initial = createWorkspaceViewStore().create()
+  initial.actions.setGroupBy('workspace')
+  initial.actions.setOrderBy('manual', {})
   Element.prototype.scrollIntoView = scrollIntoView
   scrollIntoView.mockClear()
 })
@@ -122,10 +124,13 @@ const renderDirectoryFlowOnly: WorkspaceBrowserProps['renderSlot'] = (name: stri
 // Mounted outside a sidebar, the browser binds its list area to nothing.
 const SECTION_SCROLLER = { bindScrollerRef: () => {} }
 
-function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
+function mount(overrides: Partial<WorkspaceBrowserProps> = {}, options: { keepDefaultGroupBy?: boolean } = {}) {
   const controls = createWorkspaceShortcutControls()
   const request = createSnapshotStore<WorkspaceActionRequest | null>(null)
   const deleteRequest = createSnapshotStore<SessionDeleteRequest | null>(null)
+  if (options.keepDefaultGroupBy) {
+    localStorage.removeItem('dsh.workspace.view.v5')
+  }
   const store = createWorkspaceViewStore().create()
   const props: WorkspaceBrowserProps = {
     useWorkspaceActionRequest: bindSnapshotSelector(request),
@@ -662,16 +667,19 @@ describe('WorkspaceBrowser', () => {
     }
   })
 
-  it('renders the grouped tree by default and switches to the flat list via Group by', () => {
+  it('renders the flat session cards by default and switches to workspace groups via Group by', () => {
     const sessions = sessionState([summary('alpha-s', 2), summary('beta-s', 1)])
     const b = mount({
       useSessions: hook(sessions),
       useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s']), workspace('beta', ['beta-s'])])),
-    })
-    expect(screen.getByText('工作区')).toBeTruthy()
-    expect(screen.getByText('alpha')).toBeTruthy()
-    // Sessions hidden while their group is folded.
-    expect(screen.queryByText('alpha-s')).toBeNull()
+    }, { keepDefaultGroupBy: true })
+    expect(b.store.getSnapshot().groupBy).toBe('flat')
+    expect(screen.getByText('对话')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '新建会话' })).toBeTruthy()
+    expect(screen.getByText('alpha-s')).toBeTruthy()
+    expect(screen.getByText('beta-s')).toBeTruthy()
+    expect(screen.getByText('AL')).toBeTruthy()
+    expect(screen.queryByRole('treeitem', { name: /^alpha$/ })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
     expect(screen.getByText('分组方式')).toBeTruthy() // the menu heading label
@@ -682,26 +690,25 @@ describe('WorkspaceBrowser', () => {
     ])
     expect(screen.getByRole('menuitem', { name: '按工作区' }).querySelector('svg')).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '手动排序' }).querySelector('svg')).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
-    // Store-driven flip: title changes, rows flatten newest-first, headers gone.
-    expect(b.store.getSnapshot().groupBy).toBe('flat')
-    expect(screen.getByText('会话')).toBeTruthy()
-    expect(screen.queryByText('alpha')).toBeNull()
-    expect(screen.getByText('alpha-s')).toBeTruthy()
-    expect(screen.getByText('beta-s')).toBeTruthy()
-
-    // Back to workspace grouping through the same menu.
-    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    expect(screen.getByRole('menuitem', { name: '手动排序' }).hasAttribute('disabled')).toBe(false)
     fireEvent.click(screen.getByRole('menuitem', { name: '按工作区' }))
+    // Store-driven flip: title changes, workspace group headers render, flat cards collapse.
     expect(b.store.getSnapshot().groupBy).toBe('workspace')
     expect(screen.getByText('工作区')).toBeTruthy()
+    expect(screen.getByRole('treeitem', { name: /^alpha$/ })).toBeTruthy()
+    expect(screen.queryByText('alpha-s')).toBeNull()
+
+    // Back to flat grouping through the same menu.
+    fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
+    expect(screen.getByRole('menuitem', { name: '手动排序' }).hasAttribute('disabled')).toBe(false)
+    fireEvent.click(screen.getByRole('menuitem', { name: '单列表' }))
+    expect(b.store.getSnapshot().groupBy).toBe('flat')
+    expect(screen.getByText('对话')).toBeTruthy()
 
     // Escape closes the menu without picking.
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(b.store.getSnapshot().groupBy).toBe('workspace')
+    expect(b.store.getSnapshot().groupBy).toBe('flat')
   })
 
   it('keeps archived Sessions in their own bottom section across grouping modes', () => {
@@ -1668,7 +1675,7 @@ describe('WorkspaceBrowser', () => {
       expect(screen.getByText('无匹配会话')).toBeTruthy()
       fireEvent.click(screen.getByRole('button', { name: '清除搜索' }))
       expect(input.value).toBe('')
-      expect(screen.getByRole('tree', { name: '会话' })).toBeTruthy()
+      expect(screen.getByRole('tree', { name: '对话' })).toBeTruthy()
       // Clicking the field row focuses the input (wide mode).
       fireEvent.click(input.parentElement as HTMLElement)
       expect(document.activeElement).toBe(input)
@@ -1742,7 +1749,7 @@ describe('WorkspaceBrowser', () => {
       expect(open).toHaveBeenCalledWith(sid('body-hit'))
       expect(input.value).toBe('')
       expect(screen.queryByRole('tree', { name: '搜索结果' })).toBeNull()
-      expect(screen.getByRole('tree', { name: '会话' })).toBeTruthy()
+      expect(screen.getByRole('tree', { name: '对话' })).toBeTruthy()
       expect(b.store.getSnapshot().groupExpansion).toEqual({ root: true, research: true })
       const targetRow = screen.getByText('Research notes').closest('[role="treeitem"]')
       expect(targetRow).toBeTruthy()
@@ -1915,7 +1922,7 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByRole('tree', { name: '搜索结果' })).toBeNull()
     const targetRow = screen.getByText('Needle session').closest('[role="treeitem"]')
     expect(targetRow).toBeTruthy()
-    expect(screen.queryByText('alpha')).toBeNull()
+    expect(screen.queryByRole('treeitem', { name: /^alpha$/ })).toBeNull()
     expect(scrollIntoView.mock.instances.at(-1)).toBe(targetRow)
     expect(b.store.getSnapshot().groupExpansion).toEqual({})
   })
@@ -3385,4 +3392,44 @@ it('feature requests use the composed directory flow without creating a regular 
   act(() => { owner!.onPicked('/selected-project') })
   await expect(result).resolves.toBe('/selected-project')
   expect(createWorkspace).not.toHaveBeenCalled()
+})
+
+it('consolidates the wide section header to + and ··· in external unified-search mode', async () => {
+  const clearSearch = vi.fn()
+  const open = vi.fn()
+  const ws = workspace('alpha', ['alpha-hit', 'beta-other'])
+  const b = mount({
+    searchQuery: '',
+    clearSearch,
+    open,
+    useWorkspaces: hook(workspaceState([ws])),
+    useSessions: hook(sessionState([summary('alpha-hit', 2), summary('beta-other', 1)])),
+    renderSlot: renderDirectoryFlowOnly,
+  })
+  const header = document.querySelector('[data-sidebar-workspace-header]') as HTMLElement
+  expect(header.getAttribute('data-compact-header')).toBe('true')
+  expect(header.querySelectorAll('button')).toHaveLength(2)
+  expect(screen.queryByPlaceholderText('搜索会话名称')).toBeNull()
+  expect(screen.queryByRole('button', { name: '多选会话' })).toBeNull()
+
+  const moreBtn = header.querySelector('[data-dsh-workspace-more="true"]') as HTMLButtonElement
+  expect(moreBtn).toBeTruthy()
+  fireEvent.click(moreBtn)
+  expect(screen.getByRole('menuitem', { name: '多选会话' })).toBeTruthy()
+  expect(screen.getByRole('menuitem', { name: '添加工作区' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('menuitem', { name: '多选会话' }))
+  expect(screen.getByLabelText('会话批量操作')).toBeTruthy()
+  fireEvent.click(moreBtn)
+  fireEvent.click(screen.getByRole('menuitem', { name: '退出多选' }))
+  expect(screen.queryByLabelText('会话批量操作')).toBeNull()
+
+  fireEvent.click(moreBtn)
+  fireEvent.click(screen.getByRole('menuitem', { name: '添加工作区' }))
+  expect(screen.getByTestId('directory-flow')).toBeTruthy()
+
+  rerender(b, { searchQuery: 'alpha' })
+  const matchRow = await screen.findByText('alpha-hit')
+  fireEvent.click(matchRow.closest('[role="treeitem"]') as HTMLElement)
+  expect(clearSearch).toHaveBeenCalledOnce()
+  expect(open).toHaveBeenCalledWith(sid('alpha-hit'))
 })

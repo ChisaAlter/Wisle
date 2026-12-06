@@ -182,7 +182,7 @@ const FULL_READING_TOOLTIP = { side: 'top', portal: true, delayMs: 200, onlyWhen
 /** A static reading: used when the pill has no dialog rows or the mode is Compact. */
 function PlainPill({ stat, icon, label, text }: PillContent) {
   return (
-    <span className={css.anchor} data-composer-stats data-composer-stat={stat}>
+    <span className={css.anchor} data-composer-stats data-composer-stat={stat} data-stats-line="active">
       {/* No dialog carries a static reading, so a tap also pins the full text. */}
       <Tooltip label={text} {...FULL_READING_TOOLTIP} openOnClick>
         <span className={css.pill}>
@@ -206,7 +206,7 @@ function DialogPill({ stat, icon, label, text, title, titleValue, children }: Pi
 }) {
   const { open, setOpen, rootRef, panelRef, anchorName } = useStatDialog()
   return (
-    <span ref={rootRef} style={{ anchorName }} className={css.anchor} data-composer-stats data-composer-stat={stat}>
+    <span ref={rootRef} style={{ anchorName }} className={css.anchor} data-composer-stats data-composer-stat={stat} data-stats-line="active">
       {/* The open dialog already shows every figure; a tooltip would cover it. */}
       <Tooltip label={text} {...FULL_READING_TOOLTIP} disabled={open}>
         <button
@@ -253,8 +253,7 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
   const mode = usePerformanceUsage(value => value)
   const stats = useSessionStats(useChat, useProjection)
   const statsLine = useStatsLine(value => value)
-  if (!statsLine) return <span className={css.placeholder} data-composer-stats data-stats-line="hidden" />
-  if (stats.steps === 0) return <span className={css.placeholder} data-composer-stats data-stats-line="pending" />
+  if (!statsLine || stats.steps === 0) return null
   const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
   const icon = <IconGaugeOutlineRegular />
   if (mode === 'compact') return speed === null ? null : <PlainPill stat="activity" icon={icon} {...reading(speed, null)} />

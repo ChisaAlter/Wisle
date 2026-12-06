@@ -59,6 +59,10 @@ const NS = 'sidebar'
 
 interface WorkspaceNavigation {
   startSession(workspaceId?: Parameters<SidebarRootInjected['startSession']>[0]): void
+  readonly groupBy?: SidebarRootInjected['groupBy']
+  toggleGroupBy?: () => void
+  readonly searchRequest?: SidebarRootInjected['searchRequest']
+  requestSearch?: () => void
 }
 
 /** Services required by the sidebar plugin. */
@@ -108,6 +112,18 @@ export function apply(ctx: ClientContext): void {
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
     setPinned: panelPins.setPinned,
+    toggleGroupBy: workspaceNavigation?.toggleGroupBy !== undefined
+      ? () => { workspaceNavigation.toggleGroupBy?.() }
+      : undefined,
+    openSettings: (sectionId) => {
+      const settingsNav = ctx.get('settingsNavigation' as never) as { open?: (sectionId?: string) => void } | undefined
+      settingsNav?.open?.(sectionId)
+    },
+    groupBy: workspaceNavigation?.groupBy,
+    searchRequest: workspaceNavigation?.searchRequest,
+    requestSearch: workspaceNavigation?.requestSearch !== undefined
+      ? () => { workspaceNavigation.requestSearch?.() }
+      : undefined,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
     hooks: {
       navTabs: {

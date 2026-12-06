@@ -123,29 +123,32 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
         portal: true,
         value: authKind,
         options: [
-          { id: 'api_key', label: 'API Key' },
-          { id: 'oauth', label: 'OAuth Token' },
+          { id: 'api_key', label: t('modelSync.apiKeyOption') },
+          { id: 'oauth', label: t('modelSync.oauthOption') },
         ],
         onChange: (next) => setAuthKind(next),
-        'aria-label': 'Credential Type',
+        'aria-label': t('modelSync.credentialType'),
       }),
     ),
     h(Input, {
+      variant: 'form',
       type: 'password',
       value: credentialInput,
       onChange: (e) => setCredentialInput(e?.target ? e.target.value : String(e || '')),
-      placeholder: authKind === 'oauth' ? 'Access Token' : t('modelSync.secretPlaceholder'),
-      'aria-label': authKind === 'oauth' ? 'Access Token' : t('modelSync.secretLabel'),
+      placeholder: authKind === 'oauth' ? t('modelSync.accessToken') : t('modelSync.secretPlaceholder'),
+      'aria-label': authKind === 'oauth' ? t('modelSync.accessToken') : t('modelSync.secretLabel'),
     }),
     authKind === 'oauth'
       ? h(Input, {
+        variant: 'form',
         type: 'password',
         value: refreshInput,
         onChange: (e) => setRefreshInput(e?.target ? e.target.value : String(e || '')),
-        placeholder: 'Refresh Token',
-        'aria-label': 'Refresh Token',
+        placeholder: t('modelSync.refreshToken'),
+        'aria-label': t('modelSync.refreshToken'),
       })
       : h(Input, {
+        variant: 'form',
         value: baseUrlInput,
         onChange: (e) => setBaseUrlInput(e?.target ? e.target.value : String(e || '')),
         placeholder: t('modelSync.baseUrlPlaceholder'),
@@ -153,10 +156,11 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
       }),
     authKind === 'oauth'
       ? h(Input, {
+        variant: 'form',
         value: expiresAtInput,
         onChange: (e) => setExpiresAtInput(e?.target ? e.target.value : String(e || '')),
-        placeholder: 'expiresAtMs (epoch ms, optional)',
-        'aria-label': 'expiresAtMs',
+        placeholder: t('modelSync.expiresAtMs'),
+        'aria-label': t('modelSync.expiresAtMs'),
       })
       : null,
     h(

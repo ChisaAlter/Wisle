@@ -6,12 +6,12 @@
   gap: 4px;
   min-width: 14px;
   max-width: 180px;
-  padding: 0 2px 0 0;
-  height: 22px;
-  border-radius: var(--dsw-radius-xs);
-  background: var(--dsw-alias-interactive-bg-hover);
+  padding: 0 4px;
+  height: 28px;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
   font-size: 12px;
-  line-height: 22px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
   overflow: hidden;

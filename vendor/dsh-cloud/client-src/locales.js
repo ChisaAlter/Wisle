@@ -211,9 +211,20 @@ export const zh = Object.freeze({
   'modelSync.policyServerFirst': '服务端默认 > 个人连接 > Space 共享',
   'modelSync.policyPersonalNoFallback': '个人连接 > Space 共享（禁止回退服务端默认）',
 
-  'badge.cloudSandbox': '云端沙箱',
-  'badge.cloudLocal': '云端·本机运行',
+  'badge.cloudSandbox': '云端',
+  'badge.cloudSandboxTitle': '云端沙箱',
+  'badge.cloudLocal': '云端·本机',
+  'badge.cloudLocalTitle': '云端 · 本机运行',
   'badge.local': '本地',
+
+  'contextMenu.cloudGroup': '云端协同',
+
+  'modelSync.credentialType': '凭据类型',
+  'modelSync.apiKeyOption': 'API 密钥',
+  'modelSync.oauthOption': 'OAuth 令牌',
+  'modelSync.accessToken': '访问令牌',
+  'modelSync.refreshToken': '刷新令牌',
+  'modelSync.expiresAtMs': '过期时间戳（毫秒，可选）',
 
   'target.label': '执行目标',
   'target.local': '本机',
@@ -235,7 +246,10 @@ export const zh = Object.freeze({
   'account.spaceActive': '当前',
 
   'handoff.toLocal': '在本地编译运行 / 同步到本地 Worktree',
+  'handoff.toLocalShort': '在本地编译运行',
   'handoff.toCloud': '接力到云端沙箱',
+  'handoff.menuAriaSandbox': '云端沙箱操作',
+  'handoff.menuAriaLocal': '云端本机运行操作',
   'handoff.modalLocalTitle': '同步并接力到本地 Worktree',
   'handoff.modalCloudTitle': '接力会话到云端沙箱',
   'handoff.targetRepo': '本地仓库路径',
@@ -251,6 +265,7 @@ export const zh = Object.freeze({
   'bundle.export': '导出迁移上云',
   'bundle.import': '迁移到本地会话',
   'bundle.panelToggle': '会话迁移面板',
+  'bundle.panelAction': '会话迁移面板…',
   'bundle.modalTitle': 'Portable Session Bundle 双向迁移',
   'bundle.modalExportDesc': '将当前本地会话事件与附件打包导出至云端 Space，不拷贝本机 SQLite 库。',
   'bundle.modalImportDesc': '将云端会话或 Bundle 校验 SHA-256 后落盘为本机独立会话。',
@@ -477,9 +492,20 @@ export const en = Object.freeze({
   'modelSync.policyServerFirst': 'Server Default > Personal > Space Shared',
   'modelSync.policyPersonalNoFallback': 'Personal > Space Shared (Block Server Fallback)',
 
-  'badge.cloudSandbox': 'Cloud Sandbox',
-  'badge.cloudLocal': 'Cloud · Local Run',
+  'badge.cloudSandbox': 'Cloud',
+  'badge.cloudSandboxTitle': 'Cloud Sandbox',
+  'badge.cloudLocal': 'Cloud · Local',
+  'badge.cloudLocalTitle': 'Cloud · Local Runner',
   'badge.local': 'Local',
+
+  'contextMenu.cloudGroup': 'Cloud',
+
+  'modelSync.credentialType': 'Credential Type',
+  'modelSync.apiKeyOption': 'API Key',
+  'modelSync.oauthOption': 'OAuth Token',
+  'modelSync.accessToken': 'Access Token',
+  'modelSync.refreshToken': 'Refresh Token',
+  'modelSync.expiresAtMs': 'Expiry timestamp (epoch ms, optional)',
 
   'target.label': 'Execution Target',
   'target.local': 'Local',
@@ -501,7 +527,10 @@ export const en = Object.freeze({
   'account.spaceActive': 'Active',
 
   'handoff.toLocal': 'Run / Sync to Local Worktree',
+  'handoff.toLocalShort': 'Run Locally',
   'handoff.toCloud': 'Handoff to Cloud Sandbox',
+  'handoff.menuAriaSandbox': 'Cloud Sandbox actions',
+  'handoff.menuAriaLocal': 'Cloud Local Runner actions',
   'handoff.modalLocalTitle': 'Sync & Handoff to Local Worktree',
   'handoff.modalCloudTitle': 'Handoff Session to Cloud Sandbox',
   'handoff.targetRepo': 'Local Repo Path',
@@ -517,6 +546,7 @@ export const en = Object.freeze({
   'bundle.export': 'Export to Cloud',
   'bundle.import': 'Import to Local Session',
   'bundle.panelToggle': 'Session Migration',
+  'bundle.panelAction': 'Session Migration…',
   'bundle.modalTitle': 'Portable Session Bundle Migration',
   'bundle.modalExportDesc': 'Export the current local session events and attachments as a Portable Bundle to Wisle Cloud.',
   'bundle.modalImportDesc': 'Verify SHA-256 and materialize a cloud session or bundle as an independent local session.',

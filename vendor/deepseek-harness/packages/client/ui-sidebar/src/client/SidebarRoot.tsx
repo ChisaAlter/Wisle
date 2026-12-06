@@ -18,14 +18,17 @@
  * scrollbar indirection away while it is elsewhere, so a list the user is not
  * pointing at carries no bar.
  */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import clsx from 'clsx'
 import {
-  FishLogo, IconAgentPresetOutlineRegular, IconAppsAddOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
-  IconPanelLeftOutlineRegular, IconPinFillRegular, focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
+  FishLogo, IconAgentPresetOutlineRegular, IconAppsAddOutlineRegular, IconBranchOutlineRegular,
+  IconCloseFillRegular, IconFlatListOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  IconPanelLeftOutlineRegular, IconPinFillRegular, IconSearchOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular,
+  focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   SidebarPanelActionsOwnerProps, SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionHookContext,
@@ -62,6 +65,8 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
   if (id === 'plugins') return 'plugin'
   return id === 'schedules' ? 'cron' : undefined
 }
+
+const noopSubscribe = (): (() => void) => () => {}
 
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({
@@ -111,28 +116,75 @@ function PanelRow({
   )
 }
 
+function DockPanelButton({
+  id, label, usePanelInfo, selectPanel, trackEntryClick, renderFactorySlot,
+}: Pick<PanelRowProps, 'id' | 'label' | 'usePanelInfo' | 'selectPanel' | 'trackEntryClick' | 'renderFactorySlot'>) {
+  const active = usePanelInfo(info => info.activePanelId === id)
+  const trailing = useId()
+  return (
+    <Tooltip label={label} side="top" delayMs={500} portal>
+      <button
+        type="button"
+        className={clsx(css.dockBtn, active && css.dockBtnActive)}
+        aria-label={label}
+        data-dsh-panel={id}
+        data-dsh-sidebar-row
+        aria-describedby={trailing}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => {
+          const entry = officialEntry(id)
+          if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
+          selectPanel(id as MainPanelId)
+        }}
+      >
+        <span className={css.dockGlyph} aria-hidden="true">
+          {renderFactorySlot('sidebar.panel.icon', { id, size: 16, active })}
+        </span>
+        <span id={trailing} className={css.dockBadge}>
+          {renderFactorySlot('sidebar.panel.trailing', { id, wide: true, active })}
+        </span>
+      </button>
+    </Tooltip>
+  )
+}
+
 type PanelMoreMenuProps =
   Pick<SidebarSectionOwnerProps, 'wide'>
   & Omit<SidebarPanelActionsOwnerProps, 'onDismiss'>
   & PropsRenderSlots<'sidebar.panellist.actions'>
   & Pick<InjectFace<SidebarRootInjected>, 'trackEntryClick'>
-  & { readonly label: string }
+  & { readonly label: string; readonly compact?: boolean }
 
-/** The panel list's More launcher: a panel-row button whose menu rows come from `sidebar.panellist.actions`. */
-function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
+/** The panel list's More launcher: a panel-row or dock button whose menu rows come from `sidebar.panellist.actions`. */
+function PanelMoreMenu({ wide, label, compact = false, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false)
   const onDismiss = (): void => { setOpen(false) }
   return (
-    <Menu open={open} onClose={onDismiss} portal autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
+    <Menu
+      open={open}
+      onClose={onDismiss}
+      {...(compact ? { side: 'top' as const, align: 'end' as const } : {})}
+      portal
+      autoFocus
+      className={css.moreAnchor}
+      listClassName={css.moreMenu}
       anchor={(
-        <Tooltip label={label} delayMs={500} disabled={wide}>
-          <button type="button" className={css.panelRow} aria-label={label} aria-haspopup="menu" aria-expanded={open}
+        <Tooltip label={label} {...(compact ? { side: 'top' as const } : {})} delayMs={500} disabled={wide && !compact} portal={compact}>
+          <button
+            type="button"
+            className={compact ? css.dockBtn : css.panelRow}
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={open}
             onClick={() => {
               trackEntryClick({ menu_name: 'more', position: 'sidebar' })
               setOpen(value => !value)
-            }}>
-            <span className={css.panelGlyph} aria-hidden="true"><IconAppsAddOutlineRegular size={wide ? 16 : 18} /></span>
-            {wide && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
+            }}
+          >
+            <span className={compact ? css.dockGlyph : css.panelGlyph} aria-hidden="true">
+              <IconAppsAddOutlineRegular size={compact ? 16 : wide ? 16 : 18} />
+            </span>
+            {wide && !compact && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
           </button>
         </Tooltip>
       )}>
@@ -154,6 +206,10 @@ export function SidebarRoot({
   toggleSidebar,
   selectPanel,
   setPinned,
+  toggleGroupBy,
+  openSettings,
+  groupBy,
+  searchRequest,
   trackEntryClick,
   useRemoteAccess,
   usePanels,
@@ -174,6 +230,8 @@ export function SidebarRoot({
   const hasEntryActions = useEntryActions(registered => registered)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
+  const searchShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.search'))
+  const unifiedChrome = toggleGroupBy !== undefined
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
   const canStartSession = useRemoteAccess('session/create')
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
@@ -191,6 +249,11 @@ export function SidebarRoot({
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
+  )
+  const currentGroupBy = useSyncExternalStore(
+    groupBy?.subscribe ?? noopSubscribe,
+    () => groupBy?.getSnapshot() ?? 'flat',
+    () => groupBy?.getSnapshot() ?? 'flat',
   )
   // The Windows titlebar hosts the New Session controls while the sidebar is collapsed.
   const openNewSession = (): void => {
@@ -216,6 +279,111 @@ export function SidebarRoot({
   const activeTab = navTabs.some(row => row.id === selectedTab) ? selectedTab : SESSIONS_TAB_ID
   const pluginPage = navTabs.length > 0 && activeTab !== SESSIONS_TAB_ID
   const expandSidebar = (): void => { if (collapsed) toggleSidebar() }
+
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [focusSearchOnExpand, setFocusSearchOnExpand] = useState(false)
+  const readDesktopTabs = (): boolean => {
+    if (drawer || windowsTitlebar || document.documentElement.dataset.desktopTabs !== 'true') return false
+    const frameEl = document.querySelector('[data-dsh-frame]')
+    return frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true
+  }
+  const [desktopTabs, setDesktopTabs] = useState(readDesktopTabs)
+  useLayoutEffect(() => {
+    setDesktopTabs(readDesktopTabs())
+    const onDesktopTabsState = (event: Event): void => {
+      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active)
+      setDesktopTabs(!drawer && !windowsTitlebar && active)
+    }
+    window.addEventListener('dsh-desktop-tabs-state', onDesktopTabsState)
+    return () => { window.removeEventListener('dsh-desktop-tabs-state', onDesktopTabsState) }
+  }, [drawer, windowsTitlebar])
+  const unifiedSearchBtnRef = useRef<HTMLButtonElement>(null)
+  const unifiedSearchRootRef = useRef<HTMLDivElement>(null)
+  const unifiedSearchInputRef = useRef<HTMLInputElement>(null)
+  const currentSearchRequest = useSyncExternalStore(
+    searchRequest?.subscribe ?? noopSubscribe,
+    () => searchRequest?.getSnapshot() ?? 0,
+    () => searchRequest?.getSnapshot() ?? 0,
+  )
+  const lastHandledSearchRequest = useRef(currentSearchRequest)
+  if (unifiedChrome && lastHandledSearchRequest.current !== currentSearchRequest) {
+    lastHandledSearchRequest.current = currentSearchRequest
+    if (currentSearchRequest !== 0) {
+      if (!searchOpen) setSearchOpen(true)
+      if (!wide) setFocusSearchOnExpand(true)
+    }
+  }
+  useEffect(() => {
+    if (!unifiedChrome || currentSearchRequest === 0) return
+    if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
+    if (!wide || unifiedSearchInputRef.current?.closest('[inert]') !== null) {
+      setFocusSearchOnExpand(true)
+      if (collapsed) toggleSidebar()
+    } else {
+      unifiedSearchInputRef.current?.focus({ preventScroll: true })
+    }
+  }, [unifiedChrome, currentSearchRequest])
+  useEffect(() => {
+    if (!unifiedChrome || !desktopTabs) return
+    const onToggleSearch = (event: Event): void => {
+      event.preventDefault()
+      if (collapsed || !wide) {
+        if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
+        setSearchOpen(true)
+        setFocusSearchOnExpand(true)
+        if (collapsed) toggleSidebar()
+        return
+      }
+      if (searchOpen) {
+        setSearchQuery('')
+        setSearchOpen(false)
+      } else {
+        if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
+        setSearchOpen(true)
+      }
+    }
+    window.addEventListener('dsh-sidebar-search-toggle', onToggleSearch)
+    return () => { window.removeEventListener('dsh-sidebar-search-toggle', onToggleSearch) }
+  }, [unifiedChrome, desktopTabs, collapsed, wide, searchOpen, pluginPage, actions, toggleSidebar])
+  useEffect(() => {
+    if (!desktopTabs) return
+    window.dispatchEvent(new CustomEvent('dsh-sidebar-search-state', { detail: { open: searchOpen && wide } }))
+  }, [desktopTabs, searchOpen, wide])
+  useEffect(() => {
+    if (!desktopTabs) return
+    window.dispatchEvent(new CustomEvent('dsh-sidebar-collapsed-state', { detail: { collapsed } }))
+  }, [desktopTabs, collapsed])
+  useEffect(() => {
+    if (!unifiedChrome || !wide || !searchOpen) return
+    if (focusSearchOnExpand) {
+      const timer = window.setTimeout(() => {
+        unifiedSearchInputRef.current?.focus({ preventScroll: true })
+        setFocusSearchOnExpand(false)
+      }, 300)
+      return () => { window.clearTimeout(timer) }
+    }
+    unifiedSearchInputRef.current?.focus({ preventScroll: true })
+    return undefined
+  }, [unifiedChrome, wide, searchOpen, focusSearchOnExpand])
+  useEffect(() => {
+    if (!unifiedChrome || !wide || !searchOpen || focusSearchOnExpand) return
+    const onOutsideClick = (event: MouseEvent): void => {
+      if (!(event.target instanceof Node)) return
+      if (unifiedSearchRootRef.current?.contains(event.target) === true) return
+      if (unifiedSearchBtnRef.current?.contains(event.target) === true) return
+      if (event.target instanceof Element && event.target.closest('[data-dsh-sidebar-search]') !== null) return
+      unifiedSearchInputRef.current?.blur()
+      if (searchQuery.trim() !== '') return
+      setSearchOpen(false)
+    }
+    document.addEventListener('click', onOutsideClick)
+    return () => { document.removeEventListener('click', onOutsideClick) }
+  }, [unifiedChrome, wide, searchOpen, focusSearchOnExpand, searchQuery])
+  const clearUnifiedSearch = useCallback((): void => {
+    setSearchQuery('')
+    setSearchOpen(false)
+  }, [])
 
   // Scrollbars in the column follow the pointer: .quietBars rebinds them away
   // whenever the pointer is outside, and its stylesheet owns the delay and
@@ -275,7 +443,7 @@ export function SidebarRoot({
         data-dsh-sidebar-toggle
         onClick={() => { toggleSidebar() }}
       >
-        {!wide && (
+        {!wide && !unifiedChrome && (
           <span className={css.railMark} aria-hidden="true">
             {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
           </span>
@@ -283,6 +451,29 @@ export function SidebarRoot({
         {/* Rail icons render at 18 (figma rail spec); expanded keeps the glyph-native sizes. */}
         <IconPanelLeftOutlineRegular className={css.panelIcon} size={wide || windowsTitlebar ? 16 : 18} />
         {!wide && renderSlot('sidebar.toggle.badge', {})}
+      </button>
+    </Tooltip>
+  )
+  const unifiedSearchBtn = (
+    <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} delayMs={500} side={captionTooltipSide} portal={drawer}>
+      <button
+        ref={unifiedSearchBtnRef}
+        type="button"
+        className={clsx(css.iconButton, searchOpen && css.topBtnOpen)}
+        data-dsh-sidebar-search="true"
+        aria-label={t('search.aria')}
+        aria-keyshortcuts={searchShortcut?.aria}
+        aria-expanded={searchOpen}
+        onClick={() => {
+          if (searchOpen) {
+            clearUnifiedSearch()
+          } else {
+            if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
+            setSearchOpen(true)
+          }
+        }}
+      >
+        <IconSearchOutlineRegular size={16} />
       </button>
     </Tooltip>
   )
@@ -302,63 +493,132 @@ export function SidebarRoot({
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
       data-dsh-sidebar
+      data-desktop-tabs-active={desktopTabs || undefined}
       onPointerEnter={trackPointer}
       onPointerMove={trackPointer}
       onPointerLeave={() => { setPointerInside(false) }}
     >
-      {/* macOS hiddenInset titlebar: the strip shares the row with the
-          traffic lights and keeps the toggle at the sidebar's top-right. */}
-      {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
-      <div className={css.logoRow} data-window-drag data-dsh-sidebar-brand>
-        {/* Expanded, the brand doubles as a New Session shortcut while the
-            access snapshot allows `session/create` — except on
-            macOS, where it stays part of the logo row's window-drag surface
-            (the drag-row controls rule would subtract a button);
-            the collapsed rail's logo is the expand toggle below instead.
-            Mouse clicks on the local-build fallbacks copy the version instead. */}
-        {wide && (() => {
-          const identity = (
-            <span className={css.brandIdentity} aria-hidden="true" data-dsh-sidebar-brand-identity>
-              <span className={css.brandMark}>
-                {renderSlot('sidebar.brand.mark', { size: 24 }, {
-                  fallback: buildVersion === undefined
-                    ? <FishLogo size={24} />
-                    : <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}><FishLogo size={24} /></span>,
-                })}
-              </span>
-              <span className={css.brandName}>
-                {renderSlot('sidebar.brand.name', {}, {
-                  fallback: buildVersion === undefined
-                    ? <span className={css.fallbackBrandName}>{t('brand.localBuild')}</span>
-                    : (
-                      <span className={clsx(css.localBuildBrand, css.copyVersion)} data-copy-version onClick={copyVersion(buildVersion)}>
-                        <span className={css.localBuildTitle}>{t('brand.localBuild')}</span>
-                        <span className={css.buildVersion}>{buildVersion}</span>
-                      </span>
-                    ),
-                })}
-              </span>
+      {(!unifiedChrome || !desktopTabs) && darwinDesktop && (
+        <div
+          className={css.topStrip}
+          data-window-drag
+          data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
+        >
+          {unifiedChrome && wide ? (
+            <div className={css.topActions}>
+              {unifiedSearchBtn}
+              {toggle}
+            </div>
+          ) : toggle}
+        </div>
+      )}
+      {(!unifiedChrome || (!desktopTabs && !darwinDesktop)) && (
+        <div
+          className={css.logoRow}
+          data-window-drag
+          data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
+          data-dsh-sidebar-brand={!unifiedChrome || undefined}
+        >
+          {unifiedChrome ? (
+            wide ? (
+              <div className={css.topActions}>
+                {unifiedSearchBtn}
+                {toggle}
+              </div>
+            ) : toggle
+          ) : (
+            <>
+              {/* Expanded, the brand doubles as a New Session shortcut while the
+                  access snapshot allows `session/create` — except on
+                  macOS, where it stays part of the logo row's window-drag surface
+                  (the drag-row controls rule would subtract a button);
+                  the collapsed rail's logo is the expand toggle below instead.
+                  Mouse clicks on the local-build fallbacks copy the version instead. */}
+              {wide && (() => {
+                const identity = (
+                  <span className={css.brandIdentity} aria-hidden="true" data-dsh-sidebar-brand-identity>
+                    <span className={css.brandMark}>
+                      {renderSlot('sidebar.brand.mark', { size: 24 }, {
+                        fallback: buildVersion === undefined
+                          ? <FishLogo size={24} />
+                          : <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}><FishLogo size={24} /></span>,
+                      })}
+                    </span>
+                    <span className={css.brandName}>
+                      {renderSlot('sidebar.brand.name', {}, {
+                        fallback: buildVersion === undefined
+                          ? <span className={css.fallbackBrandName}>{t('brand.localBuild')}</span>
+                          : (
+                            <span className={clsx(css.localBuildBrand, css.copyVersion)} data-copy-version onClick={copyVersion(buildVersion)}>
+                              <span className={css.localBuildTitle}>{t('brand.localBuild')}</span>
+                              <span className={css.buildVersion}>{buildVersion}</span>
+                            </span>
+                          ),
+                      })}
+                    </span>
+                  </span>
+                )
+                return darwinDesktop || !canStartSession
+                  ? <span className={clsx(css.brand, css.wide)}>{identity}</span>
+                  : (
+                    <button
+                      type="button"
+                      className={clsx(css.brand, css.wide)}
+                      aria-label={t('session.new.label')}
+                      aria-keyshortcuts={newShortcut?.aria}
+                      onClick={(event) => {
+                        if ((event.target as Element).closest('[data-copy-version]') !== null) return
+                        openNewSession()
+                      }}
+                    >
+                      {identity}
+                    </button>
+                  )
+              })()}
+              {!darwinDesktop && toggle}
+            </>
+          )}
+        </div>
+      )}
+      {unifiedChrome && wide && searchOpen && (
+        <div ref={unifiedSearchRootRef} className={css.unifiedSearchWrap} data-dsh-sidebar-search-bar="true">
+          <div className={css.unifiedSearchBox}>
+            <span className={css.unifiedSearchIcon} aria-hidden="true">
+              <IconSearchOutlineRegular size={14} />
             </span>
-          )
-          return darwinDesktop || !canStartSession
-            ? <span className={clsx(css.brand, css.wide)}>{identity}</span>
-            : (
+            <input
+              ref={unifiedSearchInputRef}
+              type="text"
+              className={css.unifiedSearchInput}
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.aria')}
+              maxLength={500}
+              value={searchQuery}
+              onChange={(event) => { setSearchQuery(event.target.value) }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return
+                event.preventDefault()
+                clearUnifiedSearch()
+                unifiedSearchBtnRef.current?.focus({ preventScroll: true })
+              }}
+            />
+            {searchQuery !== '' && (
               <button
                 type="button"
-                className={clsx(css.brand, css.wide)}
-                aria-label={t('session.new.label')}
-                aria-keyshortcuts={newShortcut?.aria}
+                className={css.unifiedSearchClear}
+                aria-label={t('search.clear')}
                 onClick={(event) => {
-                  if ((event.target as Element).closest('[data-copy-version]') !== null) return
-                  openNewSession()
+                  event.stopPropagation()
+                  setSearchQuery('')
+                  unifiedSearchInputRef.current?.focus({ preventScroll: true })
                 }}
               >
-                {identity}
+                <IconCloseFillRegular size={14} />
               </button>
-            )
-        })()}
-        {!darwinDesktop && toggle}
-      </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {navTabs.length > 0 && (
         <div className={css.tabList} role="tablist" aria-label={t('tab.sessions')}>
@@ -390,9 +650,9 @@ export function SidebarRoot({
         </div>
       )}
 
-      {/* The label fades before the hover/focus shortcut, including on translucent backgrounds.
-          Expanded, the button carries its own label — tooltip only on the rail. */}
-      {canStartSession && (
+      {/* Expanded sidebar keeps content-first hierarchy with inline + in Sessions;
+          the collapsed rail and Windows caption host the standalone New Session button. */}
+      {!wide && canStartSession && (
         <div className={css.newSessionRow}>
           {renderSlot('sidebar.session.action', { wide }, {
             children: (
@@ -427,7 +687,7 @@ export function SidebarRoot({
           className={css.scrollArea}
           data-sidebar-scrollport={wide ? '' : undefined}
         >
-          {panels.length > 0 && (
+          {!wide && panels.length > 0 && (
             <nav className={css.panelList} aria-label={t('panels.label')}>
               {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
                 <PanelRow
@@ -468,12 +728,17 @@ export function SidebarRoot({
             {pluginPage ? renderSlot('sidebar.page', { wide, expandSidebar }, { entryKey: activeTab }) : (
               <>
                 <div className={css.sectionsBefore} data-sidebar-sections-before>
-                  {renderSlot('sidebar.sections.before', { wide, expandSidebar })}
+                  {renderSlot('sidebar.sections.before', {
+                    wide,
+                    expandSidebar,
+                    ...(unifiedChrome ? { searchQuery: searchOpen ? searchQuery : '', clearSearch: clearUnifiedSearch } : {}),
+                  })}
                 </div>
                 <div className={css.workspacesSlot} data-sidebar-workspaces>
                   {renderSlot('sidebar.workspaces', {
                     wide,
                     expandSidebar: () => { if (collapsed) toggleSidebar() },
+                    ...(unifiedChrome ? { searchQuery: searchOpen ? searchQuery : '', clearSearch: clearUnifiedSearch } : {}),
                   }, { hookContext: sectionHookContext })}
                 </div>
                 <div className={css.sectionsAfter} data-sidebar-sections-after>
@@ -490,14 +755,163 @@ export function SidebarRoot({
         <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={() => { setCopiedToast(null) }} />
       )}
 
-      {/* Footer actions stack above Settings in both sidebar widths. */}
-      <div className={css.footArea}>
-        <div className={css.footerActions}>
-          {renderSlot('sidebar.footer.action', { wide })}
-        </div>
-        <div className={css.settingsArea}>
-          {renderSlot('sidebar.settings', { wide })}
-        </div>
+      {/* Expanded mode collapses footer navigation into the 48px Capy horizontal dock:
+          left rounded-square avatar launcher + right monochrome utility controls. */}
+      <div className={css.footArea} data-dsh-sidebar-dock={wide ? 'true' : undefined}>
+        {wide ? (
+          <>
+            <div className={css.settingsArea}>
+              {renderSlot('sidebar.settings', { wide, docked: toggleGroupBy !== undefined })}
+            </div>
+            <div className={css.dockStrip}>
+              {toggleGroupBy !== undefined && (
+                <Tooltip
+                  label={currentGroupBy === 'flat' ? t('dock.viewToTree') : t('dock.viewToFlat')}
+                  side="top"
+                  delayMs={500}
+                  portal
+                >
+                  <button
+                    type="button"
+                    className={css.dockBtn}
+                    data-dsh-dock-view-toggle="true"
+                    data-group-by={currentGroupBy}
+                    aria-label={currentGroupBy === 'flat' ? t('dock.viewToTree') : t('dock.viewToFlat')}
+                    onClick={() => { toggleGroupBy() }}
+                  >
+                    <span className={css.dockGlyph} aria-hidden="true">
+                      {currentGroupBy === 'flat'
+                        ? <IconFlatListOutlineRegular size={16} />
+                        : <IconWorkspaceTreeOutlineRegular size={16} />}
+                    </span>
+                  </button>
+                </Tooltip>
+              )}
+              {panels.length > 0 && (() => {
+                const pinnedPanels = panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id))
+                const priorityOrder = ['schedules', 'projects', 'plugins']
+                const sorted = [...pinnedPanels].sort((a, b) => {
+                  const ai = priorityOrder.indexOf(a.id)
+                  const bi = priorityOrder.indexOf(b.id)
+                  if (ai !== -1 || bi !== -1) {
+                    if (ai === -1) return 1
+                    if (bi === -1) return -1
+                    return ai - bi
+                  }
+                  return a.order - b.order
+                })
+                const hasProjectsPanel = sorted.some(p => p.id === 'projects')
+                const schedulesPanel = sorted.find(p => p.id === 'schedules')
+                const restPanels = sorted.filter(p => p.id !== 'schedules')
+                return (
+                  <nav className={css.dockPanels} aria-label={t('panels.label')}>
+                    {schedulesPanel && (
+                      <DockPanelButton
+                        key={schedulesPanel.id}
+                        id={schedulesPanel.id}
+                        label={schedulesPanel.label}
+                        usePanelInfo={usePanelInfo}
+                        selectPanel={selectPanel}
+                        trackEntryClick={trackEntryClick}
+                        renderFactorySlot={renderFactorySlot}
+                      />
+                    )}
+                    {!hasProjectsPanel && openSettings !== undefined && toggleGroupBy !== undefined && (
+                      <Tooltip label={t('dock.projects')} side="top" delayMs={500} portal>
+                        <button
+                          type="button"
+                          className={css.dockBtn}
+                          data-dsh-dock-projects="true"
+                          aria-label={t('dock.projects')}
+                          onClick={() => { openSettings('remote-workspace') }}
+                        >
+                          <span className={css.dockGlyph} aria-hidden="true">
+                            <IconBranchOutlineRegular size={16} />
+                          </span>
+                        </button>
+                      </Tooltip>
+                    )}
+                    {restPanels.map(({ id, label }) => (
+                      <DockPanelButton
+                        key={id}
+                        id={id}
+                        label={label}
+                        usePanelInfo={usePanelInfo}
+                        selectPanel={selectPanel}
+                        trackEntryClick={trackEntryClick}
+                        renderFactorySlot={renderFactorySlot}
+                      />
+                    ))}
+                    {hasEntryActions && (
+                      <PanelMoreMenu
+                        wide={wide}
+                        compact
+                        label={t('panels.more')}
+                        entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
+                          .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+                        onOpen={(id) => {
+                          const entry = officialEntry(id)
+                          if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+                          const panel = panels.find(candidate => candidate.id === id)
+                          if (panel !== undefined) selectPanel(panel.id)
+                        }}
+                        onPinnedChange={setPinned}
+                        trackEntryClick={trackEntryClick}
+                        renderSlot={renderSlot}
+                      />
+                    )}
+                  </nav>
+                )
+              })()}
+              {panels.length === 0 && openSettings !== undefined && toggleGroupBy !== undefined && (
+                <Tooltip label={t('dock.projects')} side="top" delayMs={500} portal>
+                  <button
+                    type="button"
+                    className={css.dockBtn}
+                    data-dsh-dock-projects="true"
+                    aria-label={t('dock.projects')}
+                    onClick={() => { openSettings('remote-workspace') }}
+                  >
+                    <span className={css.dockGlyph} aria-hidden="true">
+                      <IconBranchOutlineRegular size={16} />
+                    </span>
+                  </button>
+                </Tooltip>
+              )}
+              <div className={css.footerActions}>
+                {renderSlot('sidebar.footer.action', { wide })}
+              </div>
+              {toggleGroupBy !== undefined && (
+                <Tooltip label={t('dock.settings')} side="top" delayMs={500} portal>
+                  <button
+                    type="button"
+                    className={css.dockBtn}
+                    data-dsh-dock-settings="true"
+                    aria-label={t('dock.settings')}
+                    onClick={() => {
+                      const trigger = column.current?.querySelector<HTMLButtonElement>('[data-dsh-settings-trigger]')
+                      if (trigger != null) trigger.click()
+                      else openSettings?.()
+                    }}
+                  >
+                    <span className={css.dockGlyph} aria-hidden="true">
+                      <IconSettingsOutlineRegular size={16} />
+                    </span>
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={css.footerActions}>
+              {renderSlot('sidebar.footer.action', { wide })}
+            </div>
+            <div className={css.settingsArea}>
+              {renderSlot('sidebar.settings', { wide })}
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

@@ -4,14 +4,16 @@
     (/** @type {Window & { whaleDom?: import('../shared/dom.js') }} */ (window)).whaleDom);
   const STYLE_ID = 'dshd-shell-integrated-chrome';
   const CONTROLS_ID = 'dshd-shell-controls';
-  const CONTROL_SIZE = 32;
+  const CONTROL_WIDTH = 30;
+  const CONTROL_HEIGHT = 28;
   const CONTROL_GAP = 0;
   const FRAME_CANVAS_ID = 'dshd-frame-canvas';
   const FRAME_RING_ID = 'dshd-frame-ring';
   const EDGE = 8;
+  const EDGE_Y = 6;
   const CLUSTER = 8;
-  /** Full titlebar height so the no-drag plate covers drag padding around the 32px buttons. */
-  const CAPTION_HEIGHT = 48;
+  /** Full top tabbar height (40px) so the no-drag plate covers drag padding around the window controls. */
+  const CAPTION_HEIGHT = 40;
   /** Transparent-window silhouette radius; every injected layer that draws the
       rounded edge shares this value outside the native Windows frame. */
   const FRAME_RADIUS = 20;
@@ -71,7 +73,7 @@
   }
 
   function windowControlsRight() {
-    return NATIVE_MAC_CONTROLS ? EDGE : EDGE + CONTROL_SIZE * 3 + CONTROL_GAP * 2 + CLUSTER;
+    return NATIVE_MAC_CONTROLS ? EDGE : EDGE + CONTROL_WIDTH * 3 + CONTROL_GAP * 2 + CLUSTER;
   }
 
   function ensureStyle() {
@@ -103,22 +105,22 @@
         gap: ${CONTROL_GAP}px;
         width: ${windowControlsRight()}px;
         height: ${CAPTION_HEIGHT}px;
-        padding: ${EDGE}px;
+        padding: ${EDGE_Y}px ${EDGE}px;
         background: transparent;
         pointer-events: auto;
         user-select: none;
         -webkit-app-region: no-drag;
       }
       #${CONTROLS_ID} button {
-        width: ${CONTROL_SIZE}px;
-        height: ${CONTROL_SIZE}px;
+        width: ${CONTROL_WIDTH}px;
+        height: ${CONTROL_HEIGHT}px;
         margin: 0;
         padding: 0;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         border: 0;
-        border-radius: 8px;
+        border-radius: 6px;
         background: transparent;
         color: var(--dsw-alias-label-primary);
         cursor: pointer;
@@ -143,9 +145,14 @@
         outline-offset: -2px;
       }
       /* The conversation-header corner expander (new seat in the rc.1 merge)
-         duplicates the titlebar's own right-panel toggle. */
+         duplicates the titlebar's own right-panel toggle. Collapse the corner
+         wrapper too when its only child is that hidden button so header utilities
+         stay aligned without a 24px ghost shift. */
       [data-sidebar-right-expand] {
         display: none;
+      }
+      [data-conversation-header-corner]:has(> [data-sidebar-right-expand]:only-child) {
+        display: none !important;
       }
       /* Transparent-window silhouette: the page itself draws the rounded
          outer frame. html/body stay transparent so nothing paints the
@@ -293,7 +300,7 @@
     host.style.width = `${windowControlsRight()}px`;
     host.style.height = `${CAPTION_HEIGHT}px`;
     host.style.gap = `${CONTROL_GAP}px`;
-    host.style.padding = `${EDGE}px`;
+    host.style.padding = `${EDGE_Y}px ${EDGE}px`;
   }
 
   function applyControlTheme(host, maximized) {
@@ -311,6 +318,7 @@
   }
 
   function measure() {
+    document.documentElement.dataset.desktopTabs = 'true';
     document.documentElement.style.setProperty('--dsh-window-hairline', `${1 / (window.devicePixelRatio || 1)}px`);
     ensureStyle();
     const host = ensureControls();

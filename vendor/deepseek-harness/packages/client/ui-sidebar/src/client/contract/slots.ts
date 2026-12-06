@@ -208,6 +208,10 @@ export interface SidebarSectionOwnerProps {
   wide: boolean
   /** Ensure the sidebar is visible; safe to call while already expanded. */
   expandSidebar: () => void
+  /** Unified top-bar search query forwarded to sidebar sections when present. */
+  searchQuery?: string
+  /** Clear and close the unified top-bar search after opening a search hit. */
+  clearSearch?: () => void
 }
 
 /** Sidebar viewport capability handed to the `sidebar.workspaces` occupant. */
@@ -263,6 +267,8 @@ export interface SidebarPageOwnerProps {
 export interface SidebarSettingsOwnerProps {
   /** Whether the sidebar renders wide content (false = 56px rail). */
   wide: boolean
+  /** Whether the sidebar dock already supplies the visible Settings gear trigger. */
+  docked?: boolean
 }
 
 /** Owner share of an action rendered beside Settings at the sidebar foot. */
@@ -294,6 +300,16 @@ export type SidebarRootInjected = {
   toggleSidebar: () => void
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
+  /** Toggle workspace/session grouping (`flat` <-> `workspace`) when provided by uiWorkspace. */
+  toggleGroupBy?: (() => void) | undefined
+  /** Open the settings modal, optionally focusing a section id. */
+  openSettings?: ((sectionId?: string) => void) | undefined
+  /** Observable snapshot of the workspace browser's active grouping state. */
+  groupBy?: ObservableSnapshot<string> | undefined
+  /** Observable monotonic search request count raised by session.search commands. */
+  searchRequest?: ObservableSnapshot<number> | undefined
+  /** Trigger the sidebar search flow from external callers. */
+  requestSearch?: (() => void) | undefined
   /**
    * Show or unpin one panel launcher; Plugins is ignored.
    * @param id - Panel id.

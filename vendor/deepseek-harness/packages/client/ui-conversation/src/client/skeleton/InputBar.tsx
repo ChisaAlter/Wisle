@@ -49,7 +49,11 @@ import css from './InputBar.module.css'
 /** File-tree drag payload; kept local so this plugin does not import ui-files. */
 const COMPOSER_MENTION_DRAG_TYPE = 'application/x-dshd-composer-mention'
 
-export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren | 'conversation.composer.dock'>
+export type InputBarProps = ComposerBarProps<
+  | keyof typeof inputBarChildren
+  | 'conversation.composer.dock'
+  | 'conversation.composer.dock.leading'
+>
 
 export const InputBar = memo(function InputBar({
   useSession, useSessions, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
@@ -62,6 +66,7 @@ export const InputBar = memo(function InputBar({
   useAccess,
   useProjection, sessionId, variant, occurrence, disabled: inert = false, blocked,
   workspacePickerOpen = false, onRequestWorkspace,
+  openWithDraft, onOpenWorkspacePicker,
   placeholder, accessory, collapsed = false,
 }: InputBarProps) {
   const input = useInput(s => s)
@@ -839,9 +844,16 @@ export const InputBar = memo(function InputBar({
         </div>
       </div>
       <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
-        {variant === 'composer' && input !== undefined && sessionId !== undefined
-          ? managed ? null : renderSlot('conversation.composer.dock', {})
-          : null}
+        {!managed && (
+          <div className={css.dockLeading}>
+            {renderSlot('conversation.composer.dock.leading', { variant, openWithDraft, onOpenWorkspacePicker })}
+          </div>
+        )}
+        {variant === 'composer' && input !== undefined && sessionId !== undefined && !managed && (
+          <div className={css.dockTrailing}>
+            {renderSlot('conversation.composer.dock', {})}
+          </div>
+        )}
       </div>
     </div>
   )
