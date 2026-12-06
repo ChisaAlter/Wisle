@@ -46,7 +46,12 @@
 
 .seat:disabled {
   cursor: default;
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-tertiary);
+  opacity: 0.5;
+}
+
+.seat:disabled .seatIcon {
+  color: inherit;
 }
 
 .seatIcon {

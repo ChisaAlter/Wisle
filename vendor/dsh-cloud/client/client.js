@@ -38,9 +38,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/id-routing.js
+// src/shared/cloud-multiplexer/id-routing.js
 var require_id_routing = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
     "use strict";
     var CLOUD_ID_PREFIX = "cloud:";
     var CLOUD_EVENT_ID_PREFIX = "cloud::";
@@ -519,9 +519,9 @@ var require_id_routing = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/wire-rewriter.js
+// src/shared/cloud-multiplexer/wire-rewriter.js
 var require_wire_rewriter = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
     "use strict";
     var {
       isPlainRecord,
@@ -750,9 +750,9 @@ var require_wire_rewriter = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/stream-utils.js
+// src/shared/cloud-multiplexer/stream-utils.js
 var require_stream_utils = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     function rpcError(code, message, details = {}) {
@@ -1006,9 +1006,9 @@ var require_stream_utils = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/events-mux.js
+// src/shared/cloud-multiplexer/events-mux.js
 var require_events_mux = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
     "use strict";
     var {
       decodeCloudEventId,
@@ -1472,9 +1472,9 @@ var require_events_mux = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/workspace-aggregator.js
+// src/shared/cloud-multiplexer/workspace-aggregator.js
 var require_workspace_aggregator = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     var { rewriteValueToVirtual } = require_wire_rewriter();
@@ -1752,9 +1752,9 @@ var require_workspace_aggregator = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/aggregators.js
+// src/shared/cloud-multiplexer/aggregators.js
 var require_aggregators = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
     "use strict";
     var {
       extractTargetFromCall,
@@ -2257,9 +2257,9 @@ var require_aggregators = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/transport-mux.js
+// src/shared/cloud-multiplexer/transport-mux.js
 var require_transport_mux = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
     "use strict";
     var {
       createIdRouter,
@@ -2574,9 +2574,9 @@ var require_transport_mux = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/upload-mux.js
+// src/shared/cloud-multiplexer/upload-mux.js
 var require_upload_mux = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
     "use strict";
     var { createIdRouter } = require_id_routing();
     var RELATIVE_DUMMY_ORIGIN = "http://wisle-upload.invalid";
@@ -2684,9 +2684,9 @@ var require_upload_mux = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/index.js
+// src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
-  "../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/src/shared/cloud-multiplexer/index.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/index.js"(exports, module2) {
     "use strict";
     var {
       HOST_GLOBAL_NAMESPACES,
@@ -2787,7 +2787,7 @@ var require_cloud_multiplexer = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/index.js
+// vendor/dsh-cloud/client-src/index.js
 var index_exports = {};
 __export(index_exports, {
   NS: () => NS,
@@ -2797,6 +2797,9 @@ __export(index_exports, {
   createCloudLauncher: () => createCloudLauncher,
   createCloudModelRoutingFooter: () => createCloudModelRoutingFooter,
   createCloudNotices: () => createCloudNotices,
+  createCloudSessionController: () => createCloudSessionController,
+  createCloudSessionMenuContribution: () => createCloudSessionMenuContribution,
+  createCloudSessionOverlayHost: () => createCloudSessionOverlayHost,
   createCloudStore: () => createCloudStore,
   createDeepSeekAccountStore: () => createDeepSeekAccountStore,
   createHeroTargetSelector: () => createHeroTargetSelector,
@@ -2811,7 +2814,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var React8 = __toESM(require("react"), 1);
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/locales.js
+// vendor/dsh-cloud/client-src/locales.js
 var NS = "dsh-cloud";
 var zh = Object.freeze({
   "launcher.menu": "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
@@ -3016,9 +3019,18 @@ var zh = Object.freeze({
   "modelSync.policySpaceFirst": "Space \u5171\u4EAB > \u4E2A\u4EBA\u8FDE\u63A5 > \u670D\u52A1\u7AEF\u9ED8\u8BA4",
   "modelSync.policyServerFirst": "\u670D\u52A1\u7AEF\u9ED8\u8BA4 > \u4E2A\u4EBA\u8FDE\u63A5 > Space \u5171\u4EAB",
   "modelSync.policyPersonalNoFallback": "\u4E2A\u4EBA\u8FDE\u63A5 > Space \u5171\u4EAB\uFF08\u7981\u6B62\u56DE\u9000\u670D\u52A1\u7AEF\u9ED8\u8BA4\uFF09",
-  "badge.cloudSandbox": "\u4E91\u7AEF\u6C99\u7BB1",
-  "badge.cloudLocal": "\u4E91\u7AEF\xB7\u672C\u673A\u8FD0\u884C",
+  "badge.cloudSandbox": "\u4E91\u7AEF",
+  "badge.cloudSandboxTitle": "\u4E91\u7AEF\u6C99\u7BB1",
+  "badge.cloudLocal": "\u4E91\u7AEF\xB7\u672C\u673A",
+  "badge.cloudLocalTitle": "\u4E91\u7AEF \xB7 \u672C\u673A\u8FD0\u884C",
   "badge.local": "\u672C\u5730",
+  "contextMenu.cloudGroup": "\u4E91\u7AEF\u534F\u540C",
+  "modelSync.credentialType": "\u51ED\u636E\u7C7B\u578B",
+  "modelSync.apiKeyOption": "API \u5BC6\u94A5",
+  "modelSync.oauthOption": "OAuth \u4EE4\u724C",
+  "modelSync.accessToken": "\u8BBF\u95EE\u4EE4\u724C",
+  "modelSync.refreshToken": "\u5237\u65B0\u4EE4\u724C",
+  "modelSync.expiresAtMs": "\u8FC7\u671F\u65F6\u95F4\u6233\uFF08\u6BEB\u79D2\uFF0C\u53EF\u9009\uFF09",
   "target.label": "\u6267\u884C\u76EE\u6807",
   "target.local": "\u672C\u673A",
   "target.cloudSandbox": "\u4E91\u7AEF\u6C99\u7BB1",
@@ -3037,7 +3049,10 @@ var zh = Object.freeze({
   "machine.switchFailed": "\u5207\u6362\u6267\u884C\u76EE\u6807\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4E91\u7AEF\u8FDE\u63A5\u540E\u91CD\u8BD5",
   "account.spaceActive": "\u5F53\u524D",
   "handoff.toLocal": "\u5728\u672C\u5730\u7F16\u8BD1\u8FD0\u884C / \u540C\u6B65\u5230\u672C\u5730 Worktree",
+  "handoff.toLocalShort": "\u5728\u672C\u5730\u7F16\u8BD1\u8FD0\u884C",
   "handoff.toCloud": "\u63A5\u529B\u5230\u4E91\u7AEF\u6C99\u7BB1",
+  "handoff.menuAriaSandbox": "\u4E91\u7AEF\u6C99\u7BB1\u64CD\u4F5C",
+  "handoff.menuAriaLocal": "\u4E91\u7AEF\u672C\u673A\u8FD0\u884C\u64CD\u4F5C",
   "handoff.modalLocalTitle": "\u540C\u6B65\u5E76\u63A5\u529B\u5230\u672C\u5730 Worktree",
   "handoff.modalCloudTitle": "\u63A5\u529B\u4F1A\u8BDD\u5230\u4E91\u7AEF\u6C99\u7BB1",
   "handoff.targetRepo": "\u672C\u5730\u4ED3\u5E93\u8DEF\u5F84",
@@ -3052,6 +3067,7 @@ var zh = Object.freeze({
   "bundle.export": "\u5BFC\u51FA\u8FC1\u79FB\u4E0A\u4E91",
   "bundle.import": "\u8FC1\u79FB\u5230\u672C\u5730\u4F1A\u8BDD",
   "bundle.panelToggle": "\u4F1A\u8BDD\u8FC1\u79FB\u9762\u677F",
+  "bundle.panelAction": "\u4F1A\u8BDD\u8FC1\u79FB\u9762\u677F\u2026",
   "bundle.modalTitle": "Portable Session Bundle \u53CC\u5411\u8FC1\u79FB",
   "bundle.modalExportDesc": "\u5C06\u5F53\u524D\u672C\u5730\u4F1A\u8BDD\u4E8B\u4EF6\u4E0E\u9644\u4EF6\u6253\u5305\u5BFC\u51FA\u81F3\u4E91\u7AEF Space\uFF0C\u4E0D\u62F7\u8D1D\u672C\u673A SQLite \u5E93\u3002",
   "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u4F1A\u8BDD\u6216 Bundle \u6821\u9A8C SHA-256 \u540E\u843D\u76D8\u4E3A\u672C\u673A\u72EC\u7ACB\u4F1A\u8BDD\u3002",
@@ -3272,9 +3288,18 @@ var en = Object.freeze({
   "modelSync.policySpaceFirst": "Space Shared > Personal > Server Default",
   "modelSync.policyServerFirst": "Server Default > Personal > Space Shared",
   "modelSync.policyPersonalNoFallback": "Personal > Space Shared (Block Server Fallback)",
-  "badge.cloudSandbox": "Cloud Sandbox",
-  "badge.cloudLocal": "Cloud \xB7 Local Run",
+  "badge.cloudSandbox": "Cloud",
+  "badge.cloudSandboxTitle": "Cloud Sandbox",
+  "badge.cloudLocal": "Cloud \xB7 Local",
+  "badge.cloudLocalTitle": "Cloud \xB7 Local Runner",
   "badge.local": "Local",
+  "contextMenu.cloudGroup": "Cloud",
+  "modelSync.credentialType": "Credential Type",
+  "modelSync.apiKeyOption": "API Key",
+  "modelSync.oauthOption": "OAuth Token",
+  "modelSync.accessToken": "Access Token",
+  "modelSync.refreshToken": "Refresh Token",
+  "modelSync.expiresAtMs": "Expiry timestamp (epoch ms, optional)",
   "target.label": "Execution Target",
   "target.local": "Local",
   "target.cloudSandbox": "Cloud Sandbox",
@@ -3293,7 +3318,10 @@ var en = Object.freeze({
   "machine.switchFailed": "Failed to switch execution target. Check cloud connection and retry.",
   "account.spaceActive": "Active",
   "handoff.toLocal": "Run / Sync to Local Worktree",
+  "handoff.toLocalShort": "Run Locally",
   "handoff.toCloud": "Handoff to Cloud Sandbox",
+  "handoff.menuAriaSandbox": "Cloud Sandbox actions",
+  "handoff.menuAriaLocal": "Cloud Local Runner actions",
   "handoff.modalLocalTitle": "Sync & Handoff to Local Worktree",
   "handoff.modalCloudTitle": "Handoff Session to Cloud Sandbox",
   "handoff.targetRepo": "Local Repo Path",
@@ -3308,6 +3336,7 @@ var en = Object.freeze({
   "bundle.export": "Export to Cloud",
   "bundle.import": "Import to Local Session",
   "bundle.panelToggle": "Session Migration",
+  "bundle.panelAction": "Session Migration\u2026",
   "bundle.modalTitle": "Portable Session Bundle Migration",
   "bundle.modalExportDesc": "Export the current local session events and attachments as a Portable Bundle to Wisle Cloud.",
   "bundle.modalImportDesc": "Verify SHA-256 and materialize a cloud session or bundle as an independent local session.",
@@ -3326,20 +3355,33 @@ var en = Object.freeze({
   "common.retry": "Retry"
 });
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/styles.js
+// vendor/dsh-cloud/client-src/styles.js
 var STYLE_ID = "dsh-cloud";
 var CSS = `
-.dshc-launcherLayer { position: relative; flex: none; display: flex; align-items: center; width: 100%; min-width: 0; }
-.dshc-launcherLayer[data-inset='true'] { padding-inline: 2px; box-sizing: border-box; }
+.dshc-launcherLayer { position: relative; flex: none; display: flex; align-items: center; width: auto; min-width: 0; }
+.dshc-launcherLayer[data-inset='true'] { padding-inline: 0; box-sizing: border-box; }
 .dshc-launcherTrigger {
-  display: flex; align-items: center; gap: 8px; box-sizing: border-box;
-  width: 100%; height: 44px; padding: 6px 8px;
-  border: 0; border-radius: var(--dsw-radius-md);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box;
+  width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: var(--dsw-radius-sm);
   background: transparent; color: var(--dsw-alias-label-primary); font: inherit;
-  font-size: 14px; line-height: 22px; cursor: pointer; overflow: hidden; text-align: left; user-select: none;
+  font-size: 14px; line-height: 22px; cursor: pointer; overflow: visible; text-align: left; user-select: none;
+  -webkit-app-region: no-drag;
 }
-.dshc-launcherTrigger[data-signed-out='true'] { height: 36px; padding-top: 7px; padding-bottom: 7px; color: var(--dsw-alias-label-secondary); }
-.dshc-launcherTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.dshc-launcherTrigger[data-signed-out='true'] { width: 28px; height: 28px; padding: 0; color: var(--dsw-alias-label-secondary); }
+.dshc-launcherTrigger:hover { filter: brightness(0.94); color: var(--dsw-alias-label-primary); }
+.dshc-launcherTrigger:active,
+.dshc-launcherTrigger[aria-expanded='true'] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-launcherTrigger[data-signed-out='true']:hover,
+.dshc-launcherTrigger[data-signed-out='true'][aria-expanded='true'] {
+  filter: none;
+  box-shadow: none;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
 .dshc-launcherTrigger:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
@@ -3350,10 +3392,16 @@ var CSS = `
   width: 36px; height: 36px; justify-content: center; padding: 0; gap: 0;
 }
 .dshc-avatar {
-  flex: none; width: 24px; height: 24px; border-radius: 50%; corner-shape: round; overflow: hidden;
+  flex: none; width: 28px; height: 28px; border-radius: var(--dsw-radius-sm); overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 600;
+  font-size: 12px; font-weight: 600;
   background: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-primary-foreground);
+}
+.dshc-avatarSignedOut {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
 }
 .dshc-avatarDeepSeek {
   background: var(--dsw-alias-bg-skeleton); color: var(--dsw-alias-label-secondary);
@@ -3361,11 +3409,11 @@ var CSS = `
 .dshc-avatarImg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dshc-launcherLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshc-noticeCard {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; margin-bottom: 4px;
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; margin-bottom: 4px;
   box-sizing: border-box; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-state-warn-primary);
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
-  font-size: 12px; line-height: 18px; text-align: left; cursor: pointer; box-shadow: var(--dsw-shadow-lv2);
+  font-size: 12px; line-height: 18px; text-align: left; cursor: pointer;
 }
 
 .dshc-page {
@@ -3400,8 +3448,13 @@ var CSS = `
 .dshc-divider { border-top: 0.5px solid var(--dsw-alias-border-l2); }
 
 .dshc-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.dshc-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dshc-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .dshc-fieldLabel { font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
+.dshc-sectionTopGap { margin-top: 4px; }
+.dshc-checkLabel {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); cursor: pointer;
+}
 .dshc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .dshc-rowBetween { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 32px; }
 .dshc-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -3418,15 +3471,15 @@ var CSS = `
 .dshc-list { display: flex; flex-direction: column; gap: 8px; }
 .dshc-listItem {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+  padding: 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
 }
 .dshc-statusPill {
-  display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px;
+  display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px;
   color: var(--dsw-alias-label-secondary);
 }
 .dshc-link {
   color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px;
-  text-decoration: none; padding: 4px 10px; border-radius: var(--dsw-radius-md);
+  text-decoration: none; padding: 4px 12px; border-radius: var(--dsw-radius-sm);
   border: 0.5px solid var(--dsw-alias-border-l3);
 }
 .dshc-link:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -3489,39 +3542,44 @@ var CSS = `
   align-items: center;
 }
 .dshc-badge {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 14px;
-  font-size: 11px; line-height: 20px; font-weight: 500; white-space: nowrap;
-  border: 0.5px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-1);
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: none; border-radius: 999px;
+  font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; flex: none;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 .dshc-badgeCloud {
-  border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
 }
 .dshc-badgeHybrid {
-  border-color: var(--dsw-alias-state-success-primary); color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
 }
 .dshc-heroTarget { display: inline-flex; align-items: center; min-width: 0; }
 .dshc-machineTrigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  max-width: 240px;
+  gap: 5px;
+  min-width: 0;
+  min-height: 26px;
+  height: 26px;
+  max-width: 300px;
   padding: 0 8px;
   border: none;
-  border-radius: var(--dsw-radius-sm, 6px);
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .dshc-machineTrigger:hover,
 .dshc-machineTrigger[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 .dshc-machineName {
   overflow: hidden;
@@ -3578,8 +3636,8 @@ var CSS = `
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
-  padding: 1px 6px;
-  border-radius: var(--dsw-radius-xs, 4px);
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-xs);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -3601,17 +3659,61 @@ var CSS = `
   gap: 1px;
   min-width: 0;
 }
-.dshc-headerActions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dshc-headerActions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.dshc-headerMenuTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.dshc-headerMenuTrigger:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-headerMenuTrigger[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-headerMenuTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+.dshc-headerMenuLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 560px) {
+  .dshc-headerMenuLabel {
+    display: none;
+  }
+  .dshc-headerMenuTrigger {
+    padding: 0 6px;
+  }
+}
 .dshc-statGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .dshc-statBox {
-  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;
-  border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform);
+  display: flex; flex-direction: column; gap: 4px; padding: 12px;
+  border-radius: var(--dsw-radius-md); border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
 }
-.dshc-bundleFeedbackOk { font-size: 12px; color: var(--dsw-alias-state-success-primary); }
-.dshc-bundleFeedbackErr { font-size: 12px; color: var(--dsw-alias-state-error-primary); }
-.dshc-serverFooter { display: flex; justify-content: flex-end; padding: 2px 4px 0; }
+.dshc-serverFooter { display: flex; justify-content: flex-end; padding: 4px 4px 0; }
 .dshc-serverLink {
-  border: 0; background: transparent; padding: 4px 8px; border-radius: var(--dsw-radius-sm, 6px);
+  border: 0; background: transparent; padding: 4px 8px; border-radius: var(--dsw-radius-sm);
   font: inherit; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary);
   cursor: pointer; transition: color 0.15s ease, background 0.15s ease;
 }
@@ -3635,7 +3737,7 @@ var CSS = `
 .dshc-serverModalContent { overflow-y: auto; min-height: 0; }
 .dshc-serverModal [data-dsh-modal-footer],
 .dshc-modalFooter { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.dshc-modalFieldRow { padding: 6px 0; }
+.dshc-modalFieldRow { padding: 4px 0; }
 .dshc-serverModalBody { padding: 0; box-sizing: border-box; }
 .dshc-subBox {
   display: flex; flex-direction: column; gap: 10px; padding: 12px;
@@ -3652,15 +3754,15 @@ var CSS = `
   transition: width 0.2s ease;
 }
 .dshc-infoBanner {
-  padding: 8px 10px; border-radius: var(--dsw-radius-md);
+  padding: 8px 12px; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-module-platform);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px;
 }
 .dshc-snippetBox {
-  margin: 0; padding: 10px 12px; border-radius: var(--dsw-radius-md);
+  margin: 0; padding: 12px; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-module-platform);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -3680,7 +3782,7 @@ function installCloudStyles() {
   return () => style.remove();
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/cloud-store-normalize.js
+// vendor/dsh-cloud/client-src/cloud-store-normalize.js
 var EXECUTION_TARGETS = Object.freeze([
   "local",
   "cloud-sandbox",
@@ -4244,7 +4346,7 @@ function mergeCloudState(prev, raw) {
   return next;
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/cloud-store.js
+// vendor/dsh-cloud/client-src/cloud-store.js
 var AUTH_OVERRIDE_METHODS = /* @__PURE__ */ new Set(["setServer", "signInPassword", "signOut"]);
 function extractResultErrorMessage(method, result) {
   const rawMsg = typeof result?.error === "string" ? result.error : result?.error?.message || `${method} failed`;
@@ -4942,7 +5044,7 @@ function createCloudStore(options = {}) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/deepseek-account-store.js
+// vendor/dsh-cloud/client-src/deepseek-account-store.js
 var ACTIVE_ATTEMPT_PHASES = /* @__PURE__ */ new Set(["initializing", "waiting-browser", "exchanging", "committing"]);
 function createEmptyDeepSeekState() {
   return {
@@ -5361,10 +5463,10 @@ function createDeepSeekAccountStore(options = {}) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/multiplexer-boot.js
+// vendor/dsh-cloud/client-src/multiplexer-boot.js
 var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/harness-rpc-backend.js
+// vendor/dsh-cloud/client-src/harness-rpc-backend.js
 var nextIdCounter = 0;
 function trimTrailingSlashes(url) {
   return String(url || "").replace(/\/+$/, "");
@@ -5827,7 +5929,7 @@ function createHarnessRpcBackend({
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/multiplexer-boot.js
+// vendor/dsh-cloud/client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId } = import_cloud_multiplexer.default;
 function pickSpaceId(state) {
   if (state.activeSpaceId) return state.activeSpaceId;
@@ -6123,7 +6225,7 @@ function bootstrapCloudMultiplexer(options = {}) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/CloudLauncher.js
+// vendor/dsh-cloud/client-src/CloudLauncher.js
 var React = __toESM(require("react"), 1);
 var Primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -6175,7 +6277,8 @@ function useLauncherActions(slots, localeService) {
   );
   return { entries: sorted, locale: snap.locale };
 }
-function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBridge, cloudState, deepseekState, t }) {
+function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBridge, cloudState, deepseekState, identity, t }) {
+  const identityHeader = identity?.signedIn ? [{ type: "label", id: "identity-header", text: identity.label }] : [];
   const settingsItem = {
     id: "settings",
     label: t("launcher.settings"),
@@ -6193,9 +6296,10 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
   const anySignedIn = Boolean(cloudState.signedIn || deepseekState.signedIn);
   const showAccountEntries = Boolean(hasCloudBridge || deepseekState.available || anySignedIn);
   if (!showAccountEntries) {
-    return [settingsItem, ...actionItems];
+    return [...identityHeader, settingsItem, ...actionItems];
   }
   return [
+    ...identityHeader,
     settingsItem,
     ...actionItems,
     { type: "separator", id: "sep-account" },
@@ -6263,8 +6367,8 @@ function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError
     );
   }
   const FishLogo3 = Primitives.FishLogo;
-  const isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
-  if (isDeepSeek && isComponentType6(FishLogo3) && (!identity.avatarText || identity.avatarText === "\u6DF1")) {
+  const isComponentType7 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+  if (isDeepSeek && isComponentType7(FishLogo3) && (!identity.avatarText || identity.avatarText === "\u6DF1")) {
     return h("span", { className, "aria-hidden": "true" }, h(FishLogo3, { size: 14 }));
   }
   return h("span", { className, "aria-hidden": "true" }, identity.avatarText);
@@ -6319,13 +6423,14 @@ function createCloudLauncher({
       {
         ref: triggerRef,
         type: "button",
-        className: "dshc-launcherTrigger",
+        className: wide ? "dshc-launcherTrigger dshc-launcherCompact" : "dshc-launcherTrigger",
         "data-collapsed": !wide,
         "data-signed-out": !identity.signedIn,
         "data-launcher-source": identity.source,
         "aria-haspopup": "menu",
         "aria-expanded": menuOpen,
-        "aria-label": t("launcher.menu"),
+        "aria-label": identity.signedIn ? `${identity.label} \xB7 ${t("launcher.menu")}` : t("launcher.menu"),
+        title: identity.signedIn ? identity.label : t("launcher.settings"),
         "data-cloud-launcher": identity.signedIn ? "signed-in" : "signed-out",
         onClick: () => setMenuOpen((prev) => !prev)
       },
@@ -6334,9 +6439,7 @@ function createCloudLauncher({
         imgFailed,
         onImgError: () => setImgFailed(true),
         onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.()
-      }) : h(import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size: 16 }),
-      wide ? h("span", { className: "dshc-launcherLabel" }, identity.label) : null,
-      wide && identity.dotState ? h(import_dsh_client_ui_primitives.StateDot, { state: identity.dotState }) : null
+      }) : wide ? h("span", { className: "dshc-avatarSignedOut", "aria-hidden": "true" }, h(import_dsh_client_ui_primitives.IconUserOutlineRegular, { size: 15 })) : h(import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size: 16 })
     );
     const menuItems = buildLauncherMenuItems({
       actions,
@@ -6345,6 +6448,7 @@ function createCloudLauncher({
       hasCloudBridge,
       cloudState,
       deepseekState,
+      identity,
       t
     });
     const handleSelect = (id) => {
@@ -6402,12 +6506,12 @@ function createCloudNotices({ useCloudState }) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/CloudAccountSection.js
+// vendor/dsh-cloud/client-src/CloudAccountSection.js
 var React5 = __toESM(require("react"), 1);
-var Primitives4 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
+// vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
 var React2 = __toESM(require("react"), 1);
 var Primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -6829,10 +6933,37 @@ function CloudServerModal({ open, onClose, state, cloudStore, t }) {
   return h2(CloudServerDialog, { open, onClose, state, cloudStore, t });
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
-var React3 = __toESM(require("react"), 1);
+// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+var React4 = __toESM(require("react"), 1);
+var Primitives4 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
+
+// vendor/dsh-cloud/client-src/SafeToast.js
+var React3 = __toESM(require("react"), 1);
+var Primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var h3 = React3.createElement;
+var isComponentType2 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+function SafeToast({ text, tone, holdMs = 4500, onDone }) {
+  if (!text) return null;
+  const Toast2 = Primitives3.Toast;
+  if (isComponentType2(Toast2)) {
+    return h3(Toast2, { text, tone, holdMs, onDone });
+  }
+  return h3(
+    "div",
+    {
+      role: tone === "error" ? "alert" : "status",
+      className: tone === "error" ? "dshc-error" : "dshc-ok",
+      "data-toast-tone": tone,
+      "data-cloud-toast": tone
+    },
+    text
+  );
+}
+
+// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+var h4 = React4.createElement;
+var isComponentType3 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function copySnippetText(rawText) {
   const nav = typeof globalThis !== "undefined" ? globalThis.navigator : null;
   if (nav?.clipboard && typeof nav.clipboard.writeText === "function") {
@@ -6857,17 +6988,17 @@ function LinkedServerSecretBanner({ secretReceipt, copied, onCopy, onDismiss, t 
   const name2 = secretReceipt?.server?.name || secretReceipt?.server?.serverOrigin || "";
   const snippet = String(secretReceipt?.oidcEnvSnippet || "");
   if (!snippet && !secretReceipt?.oidcClientSecret) return null;
-  return h3(
+  return h4(
     "div",
     { className: "dshc-subBox", "data-linked-server-secret": "true" },
-    h3(
+    h4(
       "div",
       { className: "dshc-rowBetween" },
-      h3("span", { className: "dshc-fieldLabel" }, t("account.linkedSecretTitle", { name: name2 })),
-      h3(
+      h4("span", { className: "dshc-fieldLabel" }, t("account.linkedSecretTitle", { name: name2 })),
+      h4(
         "div",
         { className: "dshc-row" },
-        h3(
+        h4(
           import_dsh_client_ui_primitives3.Button,
           {
             type: "button",
@@ -6878,7 +7009,7 @@ function LinkedServerSecretBanner({ secretReceipt, copied, onCopy, onDismiss, t 
           },
           copied ? t("account.linkedCopied") : t("account.linkedCopySnippet")
         ),
-        h3(
+        h4(
           import_dsh_client_ui_primitives3.Button,
           {
             type: "button",
@@ -6891,32 +7022,32 @@ function LinkedServerSecretBanner({ secretReceipt, copied, onCopy, onDismiss, t 
         )
       )
     ),
-    h3("div", { className: "dshc-caption" }, t("account.linkedSecretHint")),
-    h3("pre", { className: "dshc-snippetBox", "data-linked-server-snippet": "true" }, snippet || secretReceipt.oidcClientSecret)
+    h4("div", { className: "dshc-caption" }, t("account.linkedSecretHint")),
+    h4("pre", { className: "dshc-snippetBox", "data-linked-server-snippet": "true" }, snippet || secretReceipt.oidcClientSecret)
   );
 }
 function LinkedServerRow({ srv, isCurrent, busy, canManage, onConnect, onTogglePolicy, onRotate, onDelete, t }) {
   const allowAny = Boolean(srv.allowAnyWisleUser);
   const policyLabel = allowAny ? t("account.linkedPolicyAny") : t("account.linkedPolicyOwner");
-  return h3(
+  return h4(
     "div",
     { key: srv.id, className: "dshc-listItem", "data-linked-server-item": srv.id },
-    h3(
+    h4(
       "div",
       { className: "dshc-col dshc-grow" },
-      h3(
+      h4(
         "div",
         { className: "dshc-row" },
-        h3("strong", null, srv.name || srv.serverOrigin),
-        h3(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, policyLabel),
-        isCurrent ? h3(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, t("account.linkedCurrentBadge")) : null
+        h4("strong", null, srv.name || srv.serverOrigin),
+        h4(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, policyLabel),
+        isCurrent ? h4(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, t("account.linkedCurrentBadge")) : null
       ),
-      h3("div", { className: "dshc-caption dshc-mono" }, `${srv.serverOrigin} \xB7 ${srv.oidcProviderId || "wisle"}`)
+      h4("div", { className: "dshc-caption dshc-mono" }, `${srv.serverOrigin} \xB7 ${srv.oidcProviderId || "wisle"}`)
     ),
-    h3(
+    h4(
       "div",
       { className: "dshc-row" },
-      h3(
+      h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -6929,7 +7060,7 @@ function LinkedServerRow({ srv, isCurrent, busy, canManage, onConnect, onToggleP
         },
         isCurrent ? t("account.linkedConnected") : t("account.linkedConnect")
       ),
-      canManage ? h3(
+      canManage ? h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -6942,7 +7073,7 @@ function LinkedServerRow({ srv, isCurrent, busy, canManage, onConnect, onToggleP
         },
         t("account.linkedTogglePolicy")
       ) : null,
-      canManage ? h3(
+      canManage ? h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -6955,7 +7086,7 @@ function LinkedServerRow({ srv, isCurrent, busy, canManage, onConnect, onToggleP
         },
         t("account.linkedRotate")
       ) : null,
-      canManage ? h3(
+      canManage ? h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -6974,14 +7105,15 @@ function LinkedServerRow({ srv, isCurrent, busy, canManage, onConnect, onToggleP
 function CreateLinkedServerForm({ name: name2, serverOrigin, allowAny, submitting, disabled, onName, onOrigin, onAllowAny, onSubmit, t }) {
   const safeName = typeof name2 === "string" ? name2 : "";
   const safeOrigin = typeof serverOrigin === "string" ? serverOrigin : "";
-  return h3(
+  return h4(
     "div",
     { className: "dshc-col", "data-linked-server-form": "true" },
-    h3("div", { className: "dshc-fieldLabel" }, t("account.linkedAddTitle")),
-    h3(
+    h4("div", { className: "dshc-fieldLabel" }, t("account.linkedAddTitle")),
+    h4(
       "div",
       { className: "dshc-row" },
-      h3(import_dsh_client_ui_primitives3.Input, {
+      h4(import_dsh_client_ui_primitives3.Input, {
+        variant: "form",
         className: "dshc-grow",
         value: safeName,
         "data-linked-input": "name",
@@ -6989,7 +7121,8 @@ function CreateLinkedServerForm({ name: name2, serverOrigin, allowAny, submittin
         disabled,
         onChange: (e) => onName(e?.target ? e.target.value : String(e || ""))
       }),
-      h3(import_dsh_client_ui_primitives3.Input, {
+      h4(import_dsh_client_ui_primitives3.Input, {
+        variant: "form",
         className: "dshc-grow",
         value: safeOrigin,
         "data-linked-input": "origin",
@@ -6998,22 +7131,28 @@ function CreateLinkedServerForm({ name: name2, serverOrigin, allowAny, submittin
         onChange: (e) => onOrigin(e?.target ? e.target.value : String(e || ""))
       })
     ),
-    h3(
+    h4(
       "div",
       { className: "dshc-rowBetween" },
-      h3(
+      isComponentType3(Primitives4.Checkbox) ? h4(Primitives4.Checkbox, {
+        checked: allowAny === true,
+        disabled,
+        label: t("account.linkedAllowAnyLabel"),
+        "aria-label": t("account.linkedAllowAnyLabel"),
+        onChange: (next) => onAllowAny(Boolean(next))
+      }) : h4(
         "label",
-        { className: "dshc-row dshc-caption", style: { cursor: "pointer" } },
-        h3("input", {
+        { className: "dshc-checkLabel" },
+        h4("input", {
           type: "checkbox",
           checked: allowAny === true,
           disabled,
           "data-linked-input": "allow-any",
           onChange: (e) => onAllowAny(Boolean(e?.target?.checked))
         }),
-        h3("span", null, t("account.linkedAllowAnyLabel"))
+        h4("span", null, t("account.linkedAllowAnyLabel"))
       ),
-      h3(
+      h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -7036,20 +7175,21 @@ var DEFAULT_PANEL_FORM = Object.freeze({
   submitting: false,
   copied: false,
   feedback: (
-    /** @type {{ tone: 'ok' | 'error', text: string } | null} */
+    /** @type {{ id: number, tone: 'ok' | 'error', text: string } | null} */
     null
   )
 });
 function CloudLinkedServersPanel({ state, cloudStore, t }) {
-  const [rawForm, setRawForm] = React3.useState(DEFAULT_PANEL_FORM);
+  const [rawForm, setRawForm] = React4.useState(DEFAULT_PANEL_FORM);
   const form = rawForm && typeof rawForm === "object" ? { ...DEFAULT_PANEL_FORM, ...rawForm } : DEFAULT_PANEL_FORM;
   const patchForm = (patch) => setRawForm((prev) => ({
     ...prev && typeof prev === "object" ? { ...DEFAULT_PANEL_FORM, ...prev } : DEFAULT_PANEL_FORM,
     ...patch
   }));
+  const feedbackSeqRef = React4.useRef(0);
   const currentUserId = String(state.user?.id || state.user?.userId || "").trim();
   const contextKey = `${Boolean(state.signedIn)}|${state.serverOrigin || ""}|${currentUserId}`;
-  React3.useEffect(() => {
+  React4.useEffect(() => {
     patchForm({ submitting: false, copied: false, feedback: null });
   }, [contextKey]);
   const servers = Array.isArray(state.linkedServers) ? state.linkedServers : [];
@@ -7069,18 +7209,18 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
       });
       if (res?.stale) return;
       if (res && res.ok === false) {
-        patchForm({ feedback: { tone: "error", text: res.error || t("account.linkedActionFailed") } });
+        patchForm({ feedback: { id: ++feedbackSeqRef.current, tone: "error", text: res.error || t("account.linkedActionFailed") } });
         return;
       }
       patchForm({
         name: "",
         serverOrigin: "",
         allowAny: false,
-        feedback: { tone: "ok", text: t("account.linkedCreateSuccess") }
+        feedback: { id: ++feedbackSeqRef.current, tone: "ok", text: t("account.linkedCreateSuccess") }
       });
     } catch (err) {
       patchForm({
-        feedback: { tone: "error", text: err instanceof Error ? err.message : t("account.linkedActionFailed") }
+        feedback: { id: ++feedbackSeqRef.current, tone: "error", text: err instanceof Error ? err.message : t("account.linkedActionFailed") }
       });
     } finally {
       patchForm({ submitting: false });
@@ -7095,23 +7235,23 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
     } catch {
     }
   };
-  return h3(
+  return h4(
     "div",
     { className: "dshc-col", "data-cloud-section": "linked-servers" },
-    h3(
+    h4(
       "div",
       { className: "dshc-rowBetween" },
-      h3(
+      h4(
         "div",
         { className: "dshc-row" },
-        h3("span", { className: "dshc-fieldLabel" }, t("account.linkedTitle")),
-        h3(
+        h4("span", { className: "dshc-fieldLabel" }, t("account.linkedTitle")),
+        h4(
           "span",
           { "data-cloud-current-node-badge": isSelfHosted ? "self-hosted" : "official" },
-          h3(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, isSelfHosted ? t("launcher.selfHosted") : t("launcher.officialCloud"))
+          h4(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, isSelfHosted ? t("launcher.selfHosted") : t("launcher.officialCloud"))
         )
       ),
-      isSelfHosted ? h3(
+      isSelfHosted ? h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -7124,8 +7264,8 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
         t("account.linkedSwitchOfficial")
       ) : null
     ),
-    !canManage && state.linkedServersCached ? h3("div", { className: "dshc-caption", "data-linked-cached-hint": "true" }, t("account.linkedCachedHint")) : null,
-    state.lastLinkedServerSecret ? h3(LinkedServerSecretBanner, {
+    !canManage && state.linkedServersCached ? h4("div", { className: "dshc-caption", "data-linked-cached-hint": "true" }, t("account.linkedCachedHint")) : null,
+    state.lastLinkedServerSecret ? h4(LinkedServerSecretBanner, {
       secretReceipt: state.lastLinkedServerSecret,
       copied: form.copied,
       onCopy: () => void handleCopy(),
@@ -7135,10 +7275,10 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
       },
       t
     }) : null,
-    servers.length === 0 ? h3("div", { className: "dshc-caption", "data-linked-empty": "true" }, t("account.linkedEmpty")) : h3(
+    servers.length === 0 ? h4("div", { className: "dshc-caption", "data-linked-empty": "true" }, t("account.linkedEmpty")) : h4(
       "div",
       { className: "dshc-list" },
-      servers.map((srv) => h3(LinkedServerRow, {
+      servers.map((srv) => h4(LinkedServerRow, {
         key: srv.id,
         srv,
         isCurrent: Boolean(currentOrigin && srv.serverOrigin === currentOrigin),
@@ -7160,8 +7300,14 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
         t
       }))
     ),
-    form.feedback ? h3("div", { className: form.feedback.tone === "error" ? "dshc-error" : "dshc-ok", "data-linked-feedback": form.feedback.tone }, form.feedback.text) : null,
-    canManage ? h3(CreateLinkedServerForm, {
+    form.feedback ? h4(SafeToast, {
+      key: `linked-toast:${form.feedback.id}`,
+      text: form.feedback.text,
+      tone: form.feedback.tone === "error" ? "error" : "success",
+      holdMs: 4500,
+      onDone: () => patchForm({ feedback: null })
+    }) : null,
+    canManage ? h4(CreateLinkedServerForm, {
       name: form.name,
       serverOrigin: form.serverOrigin,
       allowAny: form.allowAny,
@@ -7176,32 +7322,9 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
   );
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/SafeToast.js
-var React4 = __toESM(require("react"), 1);
-var Primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
-var h4 = React4.createElement;
-var isComponentType2 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
-function SafeToast({ text, tone, holdMs = 4500, onDone }) {
-  if (!text) return null;
-  const Toast2 = Primitives3.Toast;
-  if (isComponentType2(Toast2)) {
-    return h4(Toast2, { text, tone, holdMs, onDone });
-  }
-  return h4(
-    "div",
-    {
-      role: tone === "error" ? "alert" : "status",
-      className: tone === "error" ? "dshc-error" : "dshc-ok",
-      "data-toast-tone": tone,
-      "data-cloud-toast": tone
-    },
-    text
-  );
-}
-
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/CloudAccountSection.js
+// vendor/dsh-cloud/client-src/CloudAccountSection.js
 var h5 = React5.createElement;
-var isComponentType3 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var isComponentType4 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var FALLBACK_DEEPSEEK_STATE2 = Object.freeze({
   available: false,
   signedIn: false,
@@ -7232,8 +7355,8 @@ function formatDeviceState(t, stateName) {
   return t(`account.deviceState.${key}`);
 }
 function SafeDisclosureRow({ icon, title, open, onToggle, children }) {
-  const DisclosureRow2 = Primitives4.DisclosureRow;
-  if (isComponentType3(DisclosureRow2)) {
+  const DisclosureRow2 = Primitives5.DisclosureRow;
+  if (isComponentType4(DisclosureRow2)) {
     return h5(
       "div",
       { "data-cloud-advanced-toggle": open ? "open" : "closed" },
@@ -7486,7 +7609,7 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
         t(`account.trust.${mode}`)
       ))
     ),
-    h5("div", { className: "dshc-fieldLabel", style: { marginTop: 4 } }, t("account.grantsTitle")),
+    h5("div", { className: "dshc-fieldLabel dshc-sectionTopGap" }, t("account.grantsTitle")),
     grants.length === 0 ? h5("div", { className: "dshc-caption" }, t("account.grantsEmpty")) : h5(
       "div",
       { className: "dshc-list" },
@@ -8208,9 +8331,9 @@ function formatWalletList(wallets) {
   }).join(" / ");
 }
 function DeepSeekAccountCard({ state, deepseekStore, t }) {
-  const FishLogo3 = Primitives4.FishLogo;
-  const GlobeIcon = Primitives4.IconGlobeOutlineRegular;
-  const fallbackIcon = isComponentType3(FishLogo3) ? h5(FishLogo3, { size: 18 }) : isComponentType3(GlobeIcon) ? h5(GlobeIcon, { size: 18 }) : h5(import_dsh_client_ui_primitives4.IconUserOutlineMedium, { size: 18 });
+  const FishLogo3 = Primitives5.FishLogo;
+  const GlobeIcon = Primitives5.IconGlobeOutlineRegular;
+  const fallbackIcon = isComponentType4(FishLogo3) ? h5(FishLogo3, { size: 18 }) : isComponentType4(GlobeIcon) ? h5(GlobeIcon, { size: 18 }) : h5(import_dsh_client_ui_primitives4.IconUserOutlineMedium, { size: 18 });
   const profile = state.profile || null;
   const title = state.signedIn ? profile?.name || profile?.contact || t("deepseek.title") : t("deepseek.title");
   const subtitle = state.signedIn ? state.signingIn ? t("deepseek.waiting") : profile?.contact || t("deepseek.loading") : state.signingIn ? t("deepseek.waiting") : t("deepseek.summarySignedOut");
@@ -8382,9 +8505,9 @@ function createCloudAccountSection({
       if (deepseekState.error) deepseekStore?.clearError?.();
     };
     const customHost = cloudState.serverMode === "self-hosted" ? formatOriginHost(cloudState.serverOrigin || "") : "";
-    const SettingsPage2 = Primitives4.SettingsPage;
-    const SettingsPageHeader2 = Primitives4.SettingsPageHeader;
-    const headerEl = isComponentType3(SettingsPageHeader2) ? h5(SettingsPageHeader2, { title: t("account.title"), description: t("account.summary") }) : h5(
+    const SettingsPage2 = Primitives5.SettingsPage;
+    const SettingsPageHeader2 = Primitives5.SettingsPageHeader;
+    const headerEl = isComponentType4(SettingsPageHeader2) ? h5(SettingsPageHeader2, { title: t("account.title"), description: t("account.summary") }) : h5(
       "div",
       { className: "dshc-pageHeader" },
       h5("h2", { className: "dshc-pageTitle" }, t("account.title")),
@@ -8437,7 +8560,7 @@ function createCloudAccountSection({
         t
       })
     ];
-    if (isComponentType3(SettingsPage2)) {
+    if (isComponentType4(SettingsPage2)) {
       return h5(
         "div",
         { "data-cloud-account-section": "true" },
@@ -8452,12 +8575,12 @@ function createCloudAccountSection({
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/ModelSyncExtras.js
+// vendor/dsh-cloud/client-src/ModelSyncExtras.js
 var React6 = __toESM(require("react"), 1);
-var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
 var h6 = React6.createElement;
-var isComponentType4 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+var isComponentType5 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 function CloudOutlineGlyph() {
   return h6(
     "svg",
@@ -8472,24 +8595,24 @@ function CloudOutlineGlyph() {
   );
 }
 function SyncInfoTip({ label }) {
-  const Tooltip2 = Primitives5.Tooltip;
-  const InfoIcon = Primitives5.IconInfoOutline14;
+  const Tooltip2 = Primitives6.Tooltip;
+  const InfoIcon = Primitives6.IconInfoOutline14;
   const trigger = h6(
     "span",
     {
       className: "dshc-extrasTip",
       tabIndex: 0,
       "aria-label": label,
-      ...!isComponentType4(Tooltip2) ? { title: label } : {}
+      ...!isComponentType5(Tooltip2) ? { title: label } : {}
     },
-    isComponentType4(InfoIcon) ? h6(InfoIcon, { size: 14 }) : h6(
+    isComponentType5(InfoIcon) ? h6(InfoIcon, { size: 14 }) : h6(
       "svg",
       { width: 13, height: 13, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
       h6("circle", { cx: 8, cy: 8, r: 6.25, stroke: "currentColor", strokeWidth: 1.25 }),
       h6("path", { d: "M8 7.2v3.6M8 5.1h.01", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" })
     )
   );
-  if (isComponentType4(Tooltip2)) {
+  if (isComponentType5(Tooltip2)) {
     return h6(Tooltip2, { label, portal: true, side: "top" }, trigger);
   }
   return trigger;
@@ -8540,37 +8663,41 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
         portal: true,
         value: authKind,
         options: [
-          { id: "api_key", label: "API Key" },
-          { id: "oauth", label: "OAuth Token" }
+          { id: "api_key", label: t("modelSync.apiKeyOption") },
+          { id: "oauth", label: t("modelSync.oauthOption") }
         ],
         onChange: (next) => setAuthKind(next),
-        "aria-label": "Credential Type"
+        "aria-label": t("modelSync.credentialType")
       })
     ),
     h6(import_dsh_client_ui_primitives5.Input, {
+      variant: "form",
       type: "password",
       value: credentialInput,
       onChange: (e) => setCredentialInput(e?.target ? e.target.value : String(e || "")),
-      placeholder: authKind === "oauth" ? "Access Token" : t("modelSync.secretPlaceholder"),
-      "aria-label": authKind === "oauth" ? "Access Token" : t("modelSync.secretLabel")
+      placeholder: authKind === "oauth" ? t("modelSync.accessToken") : t("modelSync.secretPlaceholder"),
+      "aria-label": authKind === "oauth" ? t("modelSync.accessToken") : t("modelSync.secretLabel")
     }),
     authKind === "oauth" ? h6(import_dsh_client_ui_primitives5.Input, {
+      variant: "form",
       type: "password",
       value: refreshInput,
       onChange: (e) => setRefreshInput(e?.target ? e.target.value : String(e || "")),
-      placeholder: "Refresh Token",
-      "aria-label": "Refresh Token"
+      placeholder: t("modelSync.refreshToken"),
+      "aria-label": t("modelSync.refreshToken")
     }) : h6(import_dsh_client_ui_primitives5.Input, {
+      variant: "form",
       value: baseUrlInput,
       onChange: (e) => setBaseUrlInput(e?.target ? e.target.value : String(e || "")),
       placeholder: t("modelSync.baseUrlPlaceholder"),
       "aria-label": t("modelSync.baseUrlLabel")
     }),
     authKind === "oauth" ? h6(import_dsh_client_ui_primitives5.Input, {
+      variant: "form",
       value: expiresAtInput,
       onChange: (e) => setExpiresAtInput(e?.target ? e.target.value : String(e || "")),
-      placeholder: "expiresAtMs (epoch ms, optional)",
-      "aria-label": "expiresAtMs"
+      placeholder: t("modelSync.expiresAtMs"),
+      "aria-label": t("modelSync.expiresAtMs")
     }) : null,
     h6(
       "div",
@@ -8786,9 +8913,9 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
       onChange: handlePolicyChange,
       "aria-label": t("modelSync.routingLabel")
     });
-    const SettingsGroup2 = Primitives5.SettingsGroup;
-    const SettingsRow2 = Primitives5.SettingsRow;
-    if (isComponentType4(SettingsGroup2) && isComponentType4(SettingsRow2)) {
+    const SettingsGroup2 = Primitives6.SettingsGroup;
+    const SettingsRow2 = Primitives6.SettingsRow;
+    if (isComponentType5(SettingsGroup2) && isComponentType5(SettingsRow2)) {
       return h6(
         "div",
         { className: "dshc-routingCard", "data-cloud-routing-footer": "true" },
@@ -8824,26 +8951,21 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/HybridExecutionUi.js
+// vendor/dsh-cloud/client-src/HybridExecutionUi.js
 var React7 = __toESM(require("react"), 1);
-var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
+var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
 var { decodeCloudId: decodeCloudId2 } = import_cloud_multiplexer2.default;
 var h7 = React7.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   const decoded = decodeCloudId2(sessionId);
-  if (decoded) {
-    const tracked = state.sessionTargets?.[sessionId];
-    if (tracked === "cloud-local-target" || sessionMeta?.targetMode === "local-target" || sessionMeta?.executionTarget?.kind === "local-daemon") {
-      return "cloud-local";
-    }
-    return "cloud-sandbox";
+  if (!decoded) return null;
+  const tracked = state.sessionTargets?.[sessionId];
+  if (tracked === "cloud-local-target" || sessionMeta?.targetMode === "local-target" || sessionMeta?.executionTarget?.kind === "local-daemon") {
+    return "cloud-local";
   }
-  if (state.signedIn) {
-    return "local";
-  }
-  return null;
+  return "cloud-sandbox";
 }
 function createSessionRowBadge({ useCloudState }) {
   return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
@@ -8851,13 +8973,14 @@ function createSessionRowBadge({ useCloudState }) {
     const sessionMeta = typeof useSessions === "function" ? useSessions((s) => s?.byId?.[sessionId]) : void 0;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
-    const className = kind === "cloud-local" ? "dshc-badge dshc-badgeHybrid" : kind === "cloud-sandbox" ? "dshc-badge dshc-badgeCloud" : "dshc-badge";
-    const labelKey = kind === "cloud-local" ? "badge.cloudLocal" : kind === "cloud-sandbox" ? "badge.cloudSandbox" : "badge.local";
-    return h7("span", { className, "data-cloud-badge": kind }, t(labelKey));
+    const className = kind === "cloud-local" ? "dshc-badge dshc-badgeHybrid" : "dshc-badge dshc-badgeCloud";
+    const labelKey = kind === "cloud-local" ? "badge.cloudLocal" : "badge.cloudSandbox";
+    const titleKey = kind === "cloud-local" ? "badge.cloudLocalTitle" : "badge.cloudSandboxTitle";
+    return h7("span", { className, title: t(titleKey), "data-cloud-badge": kind }, t(labelKey));
   };
 }
-var isComponentType5 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
-function CloudOutlineIcon({ size = 16 }) {
+var isComponentType6 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
+function CloudOutlineIcon({ size = 16 } = {}) {
   return h7(
     "svg",
     { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
@@ -8889,8 +9012,8 @@ function LaptopIcon({ size = 16 } = {}) {
   );
 }
 function ServerIcon({ size = 16 }) {
-  const Icon = Primitives6.IconServerOutline16;
-  if (isComponentType5(Icon)) return h7(Icon, { size });
+  const Icon = Primitives7.IconServerOutline16;
+  if (isComponentType6(Icon)) return h7(Icon, { size });
   return h7(
     "svg",
     { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
@@ -8901,17 +9024,47 @@ function ServerIcon({ size = 16 }) {
   );
 }
 function ChevronDownIcon() {
-  const Icon = Primitives6.IconChevronDownOutlineRegular;
-  if (isComponentType5(Icon)) return h7(Icon, { size: 12, className: "dshc-machineChevron" });
+  const Icon = Primitives7.IconChevronDownOutlineRegular;
+  if (isComponentType6(Icon)) return h7(Icon, { size: 12, className: "dshc-machineChevron" });
   return h7(
     "svg",
     { width: 12, height: 12, viewBox: "0 0 12 12", fill: "none", className: "dshc-machineChevron", "aria-hidden": "true" },
     h7("path", { d: "M3 4.5 6 7.5 9 4.5", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round" })
   );
 }
+function ChevronUpIcon() {
+  const Icon = Primitives7.IconChevronUpOutlineRegular;
+  if (isComponentType6(Icon)) return h7(Icon, { size: 12, className: "dshc-machineChevron" });
+  return h7(
+    "svg",
+    { width: 12, height: 12, viewBox: "0 0 12 12", fill: "none", className: "dshc-machineChevron", "aria-hidden": "true" },
+    h7("path", { d: "M3 7.5 6 4.5 9 7.5", stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round" })
+  );
+}
+var noopSub = () => () => {
+};
+function leafDirName(rawPath) {
+  const normalized = String(rawPath || "").trim().replace(/[\\/]+$/, "");
+  if (!normalized) return "";
+  const idx = Math.max(normalized.lastIndexOf("/"), normalized.lastIndexOf("\\"));
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}
+function resolveActiveWorkspaceLabel({ sessionId, sessionsSnap, workspacesSnap }) {
+  if (!sessionId) return "";
+  const items = Array.isArray(workspacesSnap?.items) ? workspacesSnap.items : [];
+  const ownerWs = items.find((w) => Array.isArray(w?.sessionIds) && w.sessionIds.includes(sessionId));
+  if (ownerWs) {
+    const title = typeof ownerWs.title === "string" ? ownerWs.title.trim() : "";
+    if (title && !title.startsWith("workspace.default")) return title;
+    const fromPath = leafDirName(ownerWs.path);
+    if (fromPath) return fromPath;
+  }
+  const sessionRow = sessionsSnap?.byId?.[sessionId];
+  return leafDirName(sessionRow?.presentation?.workingDirectory || sessionRow?.cwd);
+}
 function CheckIcon() {
-  const Icon = Primitives6.IconCheckOutlineRegular;
-  if (isComponentType5(Icon)) return h7(Icon, { size: 14 });
+  const Icon = Primitives7.IconCheckOutlineRegular;
+  if (isComponentType6(Icon)) return h7(Icon, { size: 14 });
   return h7(
     "svg",
     { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", "aria-hidden": "true" },
@@ -9137,12 +9290,13 @@ async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspace
 function createHeroTargetSelector({
   cloudStore,
   useCloudState,
+  sessionController = null,
   getConnection,
   getSessions,
   getUiWorkspace,
   getWorkspaces
 }) {
-  return function HeroTargetSelector({ t, sessionId, openWithDraft, onOpenWorkspacePicker }) {
+  return function HeroTargetSelector({ t, sessionId, variant = "hero", openWithDraft, onOpenWorkspacePicker }) {
     const state = useCloudState();
     const hasDesktopShell = Boolean(getDesktopShell());
     const [open, setOpen] = React7.useState(false);
@@ -9159,6 +9313,18 @@ function createHeroTargetSelector({
     const [sshError, setSshError] = React7.useState("");
     const hostProbeStarted = React7.useRef(false);
     const selectionSeqRef = React7.useRef(0);
+    const workspacesSvc = typeof getWorkspaces === "function" ? getWorkspaces() : null;
+    const sessionsSvc = typeof getSessions === "function" ? getSessions() : null;
+    const workspacesSnap = React7.useSyncExternalStore(
+      (listener) => workspacesSvc?.list?.subscribe ? workspacesSvc.list.subscribe(listener) : noopSub(),
+      () => workspacesSvc?.list?.getSnapshot?.() || null,
+      () => null
+    );
+    const sessionsSnap = React7.useSyncExternalStore(
+      (listener) => sessionsSvc?.list?.subscribe ? sessionsSvc.list.subscribe(listener) : noopSub(),
+      () => sessionsSvc?.list?.getSnapshot?.() || null,
+      () => null
+    );
     const canFetch = typeof fetch === "function" && Boolean(getWindowRef());
     React7.useEffect(() => {
       if (!canFetch || readDesktopHostname() || hostProbeStarted.current) return;
@@ -9217,6 +9383,8 @@ function createHeroTargetSelector({
       triggerDotClass = "dshc-machineDot dshc-machineDotOnline";
       selectedTopId = `ssh:${activeSshMachine.id}`;
     }
+    const activeWorkspaceLabel = resolveActiveWorkspaceLabel({ sessionId, sessionsSnap, workspacesSnap });
+    const displayTriggerLabel = activeWorkspaceLabel && activeWorkspaceLabel !== triggerLabel ? `${triggerLabel} \xB7 ${activeWorkspaceLabel}` : triggerLabel;
     const clearActiveSsh = async (seq) => {
       if (!canFetch || !sshConnectedId && !remoteCurrentId) return true;
       const cleared = await requestSshSelection("", t("machine.sshSelectFailed"));
@@ -9235,17 +9403,17 @@ function createHeroTargetSelector({
     const rebindTargetSession = async ({ nextTarget, nextDeviceId, prevTarget, prevDeviceId, seq }) => {
       const nextSpaceId = pickExpectedSpaceId(cloudStore.getSnapshot());
       if (!needsTargetSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevTarget, prevDeviceId, sessionId, state })) return;
-      const sessionsSvc = getSessions?.();
+      const sessionsSvc2 = getSessions?.();
       const uiWorkspaceSvc = getUiWorkspace?.();
-      const workspacesSvc = getWorkspaces?.();
+      const workspacesSvc2 = getWorkspaces?.();
       const connectionSvc = getConnection?.();
       let outcome;
       try {
         outcome = await createBoundBlankSession({
           nextTarget,
-          sessionsSvc,
+          sessionsSvc: sessionsSvc2,
           uiWorkspaceSvc,
-          workspacesSvc,
+          workspacesSvc: workspacesSvc2,
           connectionSvc
         });
       } catch (err) {
@@ -9258,7 +9426,7 @@ function createHeroTargetSelector({
       if (seq !== selectionSeqRef.current) return;
       if (!outcome.attempted) return;
       const latestSnap = cloudStore.getSnapshot();
-      const actualMeta = outcome.ok ? extractActualSessionMeta(outcome.sessionId, outcome.raw, latestSnap, sessionsSvc) : { mode: "", spaceId: "", deviceId: "", hasStoreRecord: false };
+      const actualMeta = outcome.ok ? extractActualSessionMeta(outcome.sessionId, outcome.raw, latestSnap, sessionsSvc2) : { mode: "", spaceId: "", deviceId: "", hasStoreRecord: false };
       if (!outcome.ok || !matchesTargetSession({ nextTarget, nextSpaceId, nextDeviceId, createdId: outcome.sessionId, actualMeta })) {
         cloudStore.setExecutionTarget(prevTarget, { targetDeviceId: prevDeviceId });
         setSshError(outcome.error || t("machine.switchFailed"));
@@ -9282,9 +9450,9 @@ function createHeroTargetSelector({
       const seq = ++selectionSeqRef.current;
       setOpen(false);
       const uiWorkspaceSvc = getUiWorkspace?.();
-      const workspacesSvc = getWorkspaces?.();
+      const workspacesSvc2 = getWorkspaces?.();
       const canDirectPick = Boolean(
-        (typeof uiWorkspaceSvc?.selectDirectory === "function" || typeof uiWorkspaceSvc?.pickDirectory === "function") && typeof workspacesSvc?.create === "function"
+        (typeof uiWorkspaceSvc?.selectDirectory === "function" || typeof uiWorkspaceSvc?.pickDirectory === "function") && typeof workspacesSvc2?.create === "function"
       );
       if (!canDirectPick) {
         openWorkspacePickerFlow(onOpenWorkspacePicker);
@@ -9302,7 +9470,7 @@ function createHeroTargetSelector({
       if (!chosenPath || seq !== selectionSeqRef.current) return;
       let opened;
       try {
-        opened = await createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc });
+        opened = await createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc: workspacesSvc2 });
       } catch (err) {
         if (seq === selectionSeqRef.current) {
           setSshError(err && typeof err === "object" && typeof err.message === "string" && err.message.trim() ? err.message.trim() : t("machine.switchFailed"));
@@ -9385,6 +9553,22 @@ function createHeroTargetSelector({
       id: "manage-remote",
       label: t("machine.manageRemote")
     });
+    const activeSessionDecoded = sessionId ? decodeCloudId2(sessionId) : null;
+    const activeSessionSpaceId = activeSessionDecoded?.spaceId || state.activeSpaceId || "";
+    const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
+    const sessionTransferItems = variant === "composer" && sessionId && state.signedIn && sessionController ? [
+      { type: "separator", id: "session-transfer-sep" },
+      { type: "label", id: "session-transfer-label", text: t("contextMenu.cloudGroup") },
+      ...activeSessionDecoded ? [
+        { id: "session:handoff-to-local", label: t("handoff.toLocalShort") },
+        { id: "session:bundle-import", label: t("bundle.import"), disabled: !activeSessionSpaceId },
+        { id: "session:bundle-panel", label: t("bundle.panelAction") }
+      ] : [
+        { id: "session:handoff-to-cloud", label: t("handoff.toCloud"), disabled: !activeSessionSpaceId },
+        { id: "session:bundle-export", label: t("bundle.export"), disabled: !activeSessionSpaceId },
+        { id: "session:bundle-panel", label: t("bundle.panelAction") }
+      ]
+    ] : [];
     const menuItems = [
       { type: "label", id: "machine-label", text: t("machine.heading") },
       {
@@ -9440,13 +9624,34 @@ function createHeroTargetSelector({
           totalOtherCount > 0 ? h7("span", { className: "dshc-menuMeta" }, String(totalOtherCount)) : null
         ),
         submenu: otherSubItems
-      }
+      },
+      ...sessionTransferItems
     ];
     const handleSelect = async (itemId) => {
       const seq = ++selectionSeqRef.current;
       const prevTarget = activeTarget;
       const prevDeviceId = String(state.targetDeviceId || "");
       setOpen(false);
+      if (itemId === "session:handoff-to-local") {
+        sessionController?.openHandoff({ mode: "toLocal", sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === "session:handoff-to-cloud") {
+        sessionController?.openHandoff({ mode: "toCloud", sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === "session:bundle-export") {
+        await sessionController?.runExportBundle({ sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === "session:bundle-import") {
+        await sessionController?.runImportBundle({ sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === "session:bundle-panel") {
+        sessionController?.openBundlePanel({ sessionId, cwd: sessionCwd });
+        return;
+      }
       if (itemId === "cloud-sandbox") {
         if (!state.signedIn) {
           openSettingsSection("account");
@@ -9509,12 +9714,16 @@ function createHeroTargetSelector({
         "aria-haspopup": "menu",
         "aria-expanded": open,
         "aria-label": t("target.label"),
+        title: displayTriggerLabel,
+        onPointerDown: (e) => {
+          e?.stopPropagation?.();
+        },
         onClick: () => setOpen((prev) => !prev)
       },
       triggerIcon,
-      h7("span", { className: "dshc-machineName" }, triggerLabel),
+      h7("span", { className: "dshc-machineName" }, displayTriggerLabel),
       h7("span", { className: triggerDotClass, "aria-hidden": "true" }),
-      h7(ChevronDownIcon)
+      h7(ChevronUpIcon)
     );
     return h7(
       "div",
@@ -9528,7 +9737,7 @@ function createHeroTargetSelector({
       }) : null,
       h7(import_dsh_client_ui_primitives6.Menu, {
         open,
-        side: "bottom",
+        side: "top",
         align: "start",
         portal: true,
         autoFocus: true,
@@ -9579,23 +9788,6 @@ function buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, bundleI
     }
   };
 }
-function resolveBundleFeedback({ localFeedback, state, t }) {
-  if (localFeedback) return localFeedback;
-  const last = state?.lastBundleMigration;
-  if (!last || typeof last !== "object") return null;
-  if (last.ok === false) {
-    return { kind: "error", text: t("bundle.failed", { error: last.error || state.error || "failed" }) };
-  }
-  if (last.direction === "export") {
-    const id = last.cloudSessionId || last.sessionId || last.bundleId || "-";
-    return { kind: "ok", text: t("bundle.exportSuccess", { id }) };
-  }
-  if (last.direction === "import") {
-    const id = last.localSessionId || last.sessionId || "-";
-    return { kind: "ok", text: t("bundle.importSuccess", { id }) };
-  }
-  return null;
-}
 function HandoffModal({
   modalMode,
   repoPath,
@@ -9633,7 +9825,7 @@ function HandoffModal({
             size: "sm",
             disabled: busy || !repoPath.trim(),
             loading: busy,
-            onClick: () => void onConfirm()
+            onClick: () => onConfirm()
           },
           t("handoff.confirm")
         )
@@ -9641,25 +9833,43 @@ function HandoffModal({
     },
     h7(
       "div",
-      { className: "dshc-col" },
-      h7(import_dsh_client_ui_primitives6.Input, {
-        value: repoPath,
-        onChange: (e) => setRepoPath(e?.target ? e.target.value : String(e || "")),
-        placeholder: t("handoff.targetRepoPlaceholder"),
-        "aria-label": t("handoff.targetRepo")
-      }),
-      modalMode === "toLocal" ? h7(import_dsh_client_ui_primitives6.Input, {
-        value: snapshotId,
-        onChange: (e) => setSnapshotId(e?.target ? e.target.value : String(e || "")),
-        placeholder: t("handoff.snapshotPlaceholder"),
-        "aria-label": t("handoff.snapshotId")
-      }) : null,
-      modalMode === "toLocal" ? h7(import_dsh_client_ui_primitives6.Input, {
-        value: buildCmd,
-        onChange: (e) => setBuildCmd(e?.target ? e.target.value : String(e || "")),
-        placeholder: t("handoff.buildCommandPlaceholder"),
-        "aria-label": t("handoff.buildCommand")
-      }) : null
+      { className: "dshc-form" },
+      h7(
+        "div",
+        { className: "dshc-field" },
+        h7("div", { className: "dshc-fieldLabel" }, t("handoff.targetRepo")),
+        h7(import_dsh_client_ui_primitives6.Input, {
+          variant: "form",
+          value: repoPath,
+          onChange: (e) => setRepoPath(e?.target ? e.target.value : String(e || "")),
+          placeholder: t("handoff.targetRepoPlaceholder"),
+          "aria-label": t("handoff.targetRepo")
+        })
+      ),
+      modalMode === "toLocal" ? h7(
+        "div",
+        { className: "dshc-field" },
+        h7("div", { className: "dshc-fieldLabel" }, t("handoff.snapshotId")),
+        h7(import_dsh_client_ui_primitives6.Input, {
+          variant: "form",
+          value: snapshotId,
+          onChange: (e) => setSnapshotId(e?.target ? e.target.value : String(e || "")),
+          placeholder: t("handoff.snapshotPlaceholder"),
+          "aria-label": t("handoff.snapshotId")
+        })
+      ) : null,
+      modalMode === "toLocal" ? h7(
+        "div",
+        { className: "dshc-field" },
+        h7("div", { className: "dshc-fieldLabel" }, t("handoff.buildCommand")),
+        h7(import_dsh_client_ui_primitives6.Input, {
+          variant: "form",
+          value: buildCmd,
+          onChange: (e) => setBuildCmd(e?.target ? e.target.value : String(e || "")),
+          placeholder: t("handoff.buildCommandPlaceholder"),
+          "aria-label": t("handoff.buildCommand")
+        })
+      ) : null
     )
   );
 }
@@ -9674,7 +9884,6 @@ function BundleMigrationModal({
   setBundleIdInput,
   workspaceInput,
   setWorkspaceInput,
-  feedback,
   onClose,
   onExport,
   onImport,
@@ -9705,7 +9914,7 @@ function BundleMigrationModal({
             "data-cloud-bundle-submit": "export",
             disabled: busy || !activeSpaceId,
             loading: busy,
-            onClick: () => void onExport()
+            onClick: () => onExport()
           },
           t("bundle.confirmExport")
         ) : null,
@@ -9717,7 +9926,7 @@ function BundleMigrationModal({
             "data-cloud-bundle-submit": "import",
             disabled: busy || !activeSpaceId || !isCloudSession && !cloudSessionInput.trim() && !bundleIdInput.trim(),
             loading: busy,
-            onClick: () => void onImport()
+            onClick: () => onImport()
           },
           t("bundle.confirmImport")
         )
@@ -9725,232 +9934,433 @@ function BundleMigrationModal({
     },
     h7(
       "div",
-      { className: "dshc-col", "data-cloud-bundle-panel": "true" },
+      { className: "dshc-form", "data-cloud-bundle-panel": "true" },
       h7("div", { className: "dshc-caption" }, isCloudSession ? t("bundle.modalImportDesc") : t("bundle.modalExportDesc")),
-      h7(import_dsh_client_ui_primitives6.Input, {
-        value: cloudSessionInput,
-        onChange: (e) => setCloudSessionInput(e?.target ? e.target.value : String(e || "")),
-        placeholder: t("bundle.cloudSessionPlaceholder"),
-        "aria-label": t("bundle.cloudSessionId")
-      }),
-      h7(import_dsh_client_ui_primitives6.Input, {
-        value: bundleIdInput,
-        onChange: (e) => setBundleIdInput(e?.target ? e.target.value : String(e || "")),
-        placeholder: t("bundle.bundleIdPlaceholder"),
-        "aria-label": t("bundle.bundleId")
-      }),
-      h7(import_dsh_client_ui_primitives6.Input, {
-        value: workspaceInput,
-        onChange: (e) => setWorkspaceInput(e?.target ? e.target.value : String(e || "")),
-        placeholder: t("bundle.targetWorkspacePlaceholder"),
-        "aria-label": t("bundle.targetWorkspace")
-      }),
-      feedback ? h7(
+      h7(
         "div",
-        {
-          className: feedback.kind === "error" ? "dshc-bundleFeedbackErr" : "dshc-bundleFeedbackOk",
-          "data-cloud-bundle-modal-feedback": feedback.kind
-        },
-        feedback.text
-      ) : null
+        { className: "dshc-field" },
+        h7("div", { className: "dshc-fieldLabel" }, t("bundle.cloudSessionId")),
+        h7(import_dsh_client_ui_primitives6.Input, {
+          variant: "form",
+          value: cloudSessionInput,
+          onChange: (e) => setCloudSessionInput(e?.target ? e.target.value : String(e || "")),
+          placeholder: t("bundle.cloudSessionPlaceholder"),
+          "aria-label": t("bundle.cloudSessionId")
+        })
+      ),
+      h7(
+        "div",
+        { className: "dshc-field" },
+        h7("div", { className: "dshc-fieldLabel" }, t("bundle.bundleId")),
+        h7(import_dsh_client_ui_primitives6.Input, {
+          variant: "form",
+          value: bundleIdInput,
+          onChange: (e) => setBundleIdInput(e?.target ? e.target.value : String(e || "")),
+          placeholder: t("bundle.bundleIdPlaceholder"),
+          "aria-label": t("bundle.bundleId")
+        })
+      ),
+      h7(
+        "div",
+        { className: "dshc-field" },
+        h7("div", { className: "dshc-fieldLabel" }, t("bundle.targetWorkspace")),
+        h7(import_dsh_client_ui_primitives6.Input, {
+          variant: "form",
+          value: workspaceInput,
+          onChange: (e) => setWorkspaceInput(e?.target ? e.target.value : String(e || "")),
+          placeholder: t("bundle.targetWorkspacePlaceholder"),
+          "aria-label": t("bundle.targetWorkspace")
+        })
+      )
     )
   );
 }
-function createSessionHandoffActions({ cloudStore, useCloudState }) {
-  return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
-    const state = useCloudState();
-    const cwd = typeof useSessions === "function" ? useSessions((s) => sessionId ? s?.byId?.[sessionId]?.cwd : void 0) : void 0;
-    const [modalMode, setModalMode] = React7.useState(
-      /** @type {'toLocal' | 'toCloud' | null} */
+function createCloudSessionController({ cloudStore, translate }) {
+  const tFn = typeof translate === "function" ? translate : (k) => k;
+  let seq = 0;
+  let snapshot = {
+    handoff: (
+      /** @type {{ mode: 'toLocal' | 'toCloud', sessionId: string, decoded: any, spaceId: string, repoPath: string, snapshotId: string, buildCmd: string } | null} */
       null
-    );
-    const [bundleOpen, setBundleOpen] = React7.useState(false);
-    const [bundleBusy, setBundleBusy] = React7.useState(false);
-    const [repoPath, setRepoPath] = React7.useState("");
-    const [snapshotId, setSnapshotId] = React7.useState("latest");
-    const [buildCmd, setBuildCmd] = React7.useState("");
-    const [cloudSessionInput, setCloudSessionInput] = React7.useState("");
-    const [bundleIdInput, setBundleIdInput] = React7.useState("");
-    const [workspaceInput, setWorkspaceInput] = React7.useState("");
-    const [localFeedback, setLocalFeedback] = React7.useState(
-      /** @type {{ kind: 'ok' | 'error', text: string } | null} */
+    ),
+    bundle: (
+      /** @type {{ sessionId: string, decoded: any, spaceId: string, cloudSessionInput: string, bundleIdInput: string, workspaceInput: string } | null} */
       null
-    );
-    if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return null;
-    const decoded = decodeCloudId2(sessionId);
-    const activeSpaceId = decoded?.spaceId || state.activeSpaceId || "";
-    const isBusy = Boolean(state.busy || bundleBusy);
-    const openDialog = (mode) => {
-      setRepoPath(typeof cwd === "string" ? cwd : "");
-      setSnapshotId("latest");
-      setBuildCmd("");
-      setModalMode(mode);
-    };
-    const openBundlePanel = () => {
-      setCloudSessionInput(decoded ? decoded.rawId : "");
-      setBundleIdInput("");
-      setWorkspaceInput(typeof cwd === "string" ? cwd : "");
-      setBundleOpen(true);
-    };
-    const submitHandoff = async () => {
-      const trimmedPath = repoPath.trim();
+    ),
+    busy: false,
+    toast: (
+      /** @type {{ id: number, kind: 'ok' | 'error', text: string, source: 'bundle' | 'handoff' } | null} */
+      null
+    )
+  };
+  const listeners = /* @__PURE__ */ new Set();
+  const emit = () => {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch {
+      }
+    }
+  };
+  const setSnapshot = (patch) => {
+    snapshot = typeof patch === "function" ? patch(snapshot) : { ...snapshot, ...patch };
+    emit();
+  };
+  const resolveSpaceId = (decoded) => decoded?.spaceId || cloudStore.getSnapshot()?.activeSpaceId || "";
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    openHandoff({ mode, sessionId, cwd }) {
+      const decoded = decodeCloudId2(sessionId);
+      setSnapshot({
+        handoff: {
+          mode,
+          sessionId,
+          decoded,
+          spaceId: resolveSpaceId(decoded),
+          repoPath: typeof cwd === "string" ? cwd : "",
+          snapshotId: "latest",
+          buildCmd: ""
+        },
+        bundle: null
+      });
+    },
+    patchHandoff(patch) {
+      setSnapshot((prev) => prev.handoff ? { ...prev, handoff: { ...prev.handoff, ...patch } } : prev);
+    },
+    closeHandoff() {
+      setSnapshot({ handoff: null });
+    },
+    openBundlePanel({ sessionId, cwd }) {
+      const decoded = decodeCloudId2(sessionId);
+      setSnapshot({
+        handoff: null,
+        bundle: {
+          sessionId,
+          decoded,
+          spaceId: resolveSpaceId(decoded),
+          cloudSessionInput: decoded ? decoded.rawId : "",
+          bundleIdInput: "",
+          workspaceInput: typeof cwd === "string" ? cwd : ""
+        }
+      });
+    },
+    patchBundle(patch) {
+      setSnapshot((prev) => prev.bundle ? { ...prev, bundle: { ...prev.bundle, ...patch } } : prev);
+    },
+    closeBundlePanel() {
+      setSnapshot({ bundle: null });
+    },
+    dismissToast() {
+      setSnapshot({ toast: null });
+    },
+    async submitHandoff() {
+      const modal = snapshot.handoff;
+      if (!modal) return;
+      const trimmedPath = modal.repoPath.trim();
+      const activeSpaceId = modal.spaceId || resolveSpaceId(modal.decoded);
       if (!trimmedPath || !activeSpaceId) return;
-      if (modalMode === "toLocal") {
-        await cloudStore.handoffToLocal({
+      setSnapshot({ busy: true });
+      try {
+        const res = modal.mode === "toLocal" ? await cloudStore.handoffToLocal({
           spaceId: activeSpaceId,
-          sessionId: decoded ? decoded.rawId : sessionId,
-          snapshotId: snapshotId.trim() || "latest",
+          sessionId: modal.decoded ? modal.decoded.rawId : modal.sessionId,
+          snapshotId: modal.snapshotId.trim() || "latest",
           targetRepoPath: trimmedPath,
-          ...buildCmd.trim() ? { runBuildCommand: buildCmd.trim() } : {}
-        });
-      } else if (modalMode === "toCloud") {
-        await cloudStore.handoffToCloud({
+          ...modal.buildCmd.trim() ? { runBuildCommand: modal.buildCmd.trim() } : {}
+        }) : await cloudStore.handoffToCloud({
           spaceId: activeSpaceId,
-          sessionId: decoded ? decoded.rawId : sessionId,
+          sessionId: modal.decoded ? modal.decoded.rawId : modal.sessionId,
           sourceRepoPath: trimmedPath
         });
+        if (res && res.ok === false) {
+          setSnapshot({
+            busy: false,
+            toast: { id: ++seq, kind: "error", text: res.error || tFn("handoff.success"), source: "handoff" }
+          });
+          return;
+        }
+        setSnapshot({
+          busy: false,
+          handoff: null,
+          toast: { id: ++seq, kind: "ok", text: tFn("handoff.success"), source: "handoff" }
+        });
+      } catch (err) {
+        setSnapshot({
+          busy: false,
+          toast: { id: ++seq, kind: "error", text: err instanceof Error ? err.message : String(err), source: "handoff" }
+        });
       }
-      setModalMode(null);
-    };
-    const runExportBundle = async () => {
-      if (!activeSpaceId) return;
-      setLocalFeedback(null);
-      setBundleBusy(true);
-      const workspacePath = workspaceInput.trim() || (typeof cwd === "string" ? cwd : "");
+    },
+    async runExportBundle(opts = {}) {
+      const modal = opts.sessionId ? null : snapshot.bundle;
+      const sessionId = opts.sessionId ?? modal?.sessionId ?? "";
+      const decoded = sessionId ? decodeCloudId2(sessionId) : modal?.decoded;
+      const activeSpaceId = resolveSpaceId(decoded) || modal?.spaceId || "";
+      if (!activeSpaceId || !sessionId) return;
+      const cwd = opts.cwd;
+      const workspacePath = String(opts.workspacePath ?? modal?.workspaceInput ?? (typeof cwd === "string" ? cwd : "")).trim();
+      setSnapshot({ busy: true, toast: null });
       const res = await invokeBundleBridge(cloudStore, "exportSessionToCloud", {
         localSessionId: sessionId,
         sessionId,
         spaceId: activeSpaceId,
         ...workspacePath ? { workspacePath } : {}
       });
-      setBundleBusy(false);
       if (res.ok === false) {
-        setLocalFeedback({ kind: "error", text: t("bundle.failed", { error: res.error || "export failed" }) });
+        setSnapshot({
+          busy: false,
+          toast: { id: ++seq, kind: "error", text: tFn("bundle.failed", { error: res.error || "export failed" }), source: "bundle" }
+        });
         return;
       }
       const data = res.result && typeof res.result === "object" ? res.result : res;
       const exportedId = data.cloudSessionId || data.sessionId || data.bundleId || activeSpaceId;
-      setLocalFeedback({ kind: "ok", text: t("bundle.exportSuccess", { id: exportedId }) });
-      setBundleOpen(false);
-    };
-    const runImportBundle = async () => {
+      setSnapshot({
+        busy: false,
+        bundle: null,
+        toast: { id: ++seq, kind: "ok", text: tFn("bundle.exportSuccess", { id: exportedId }), source: "bundle" }
+      });
+    },
+    async runImportBundle(opts = {}) {
+      const modal = opts.sessionId ? null : snapshot.bundle;
+      const sessionId = opts.sessionId ?? modal?.sessionId ?? "";
+      const decoded = sessionId ? decodeCloudId2(sessionId) : modal?.decoded;
+      const activeSpaceId = resolveSpaceId(decoded) || modal?.spaceId || "";
+      const cloudSessionInput = String(opts.cloudSessionInput ?? modal?.cloudSessionInput ?? (decoded ? decoded.rawId : ""));
+      const bundleIdInput = String(opts.bundleIdInput ?? modal?.bundleIdInput ?? "");
+      const workspaceInput = String(opts.workspaceInput ?? modal?.workspaceInput ?? "");
+      const cwd = opts.cwd;
       const built = buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, bundleIdInput, workspaceInput, cwd });
       if (!built) return;
-      setLocalFeedback(null);
-      setBundleBusy(true);
+      setSnapshot({ busy: true, toast: null });
       const res = await invokeBundleBridge(cloudStore, "importSessionFromCloud", built.payload);
-      setBundleBusy(false);
       if (res.ok === false) {
-        setLocalFeedback({ kind: "error", text: t("bundle.failed", { error: res.error || "import failed" }) });
+        setSnapshot({
+          busy: false,
+          toast: { id: ++seq, kind: "error", text: tFn("bundle.failed", { error: res.error || "import failed" }), source: "bundle" }
+        });
         return;
       }
       const data = res.result && typeof res.result === "object" ? res.result : res;
       const localId = data.localSessionId || data.sessionId || built.targetCloudId || built.trimmedBundleId;
-      setLocalFeedback({ kind: "ok", text: t("bundle.importSuccess", { id: localId }) });
-      setBundleOpen(false);
-    };
-    const actionButton = decoded ? h7(
-      import_dsh_client_ui_primitives6.Button,
-      {
-        variant: "ghost",
-        size: "sm",
-        disabled: isBusy,
-        "data-cloud-handoff": "to-local",
-        onClick: () => openDialog("toLocal")
-      },
-      t("handoff.toLocal")
-    ) : h7(
-      import_dsh_client_ui_primitives6.Button,
-      {
-        variant: "ghost",
-        size: "sm",
-        disabled: isBusy || !activeSpaceId,
-        "data-cloud-handoff": "to-cloud",
-        onClick: () => openDialog("toCloud")
-      },
-      t("handoff.toCloud")
-    );
-    const quickBundleButton = decoded ? h7(
-      import_dsh_client_ui_primitives6.Button,
-      {
-        variant: "ghost",
-        size: "sm",
-        disabled: isBusy || !activeSpaceId,
-        "data-cloud-bundle": "import",
-        onClick: () => void runImportBundle()
-      },
-      t("bundle.import")
-    ) : h7(
-      import_dsh_client_ui_primitives6.Button,
-      {
-        variant: "ghost",
-        size: "sm",
-        disabled: isBusy || !activeSpaceId,
-        "data-cloud-bundle": "export",
-        onClick: () => void runExportBundle()
-      },
-      t("bundle.export")
-    );
-    const feedback = resolveBundleFeedback({ localFeedback, state, t });
+      setSnapshot({
+        busy: false,
+        bundle: null,
+        toast: { id: ++seq, kind: "ok", text: tFn("bundle.importSuccess", { id: localId }), source: "bundle" }
+      });
+    }
+  };
+}
+function createCloudSessionOverlayHost({ useCloudState, sessionController }) {
+  return function CloudSessionOverlayHost({ t }) {
+    const cloudState = useCloudState();
+    const ui = React7.useSyncExternalStore(sessionController.subscribe, sessionController.getSnapshot, sessionController.getSnapshot);
+    const translate = typeof t === "function" ? t : (k) => k;
+    const isBusy = Boolean(cloudState.busy || ui.busy);
+    const activeSpaceId = ui.bundle?.spaceId || cloudState.activeSpaceId || "";
+    const isCloudSession = Boolean(ui.bundle?.decoded);
     return h7(
-      "div",
-      { className: "dshc-headerActions" },
-      actionButton,
-      quickBundleButton,
-      h7(
-        import_dsh_client_ui_primitives6.Button,
-        {
-          variant: "ghost",
-          size: "sm",
-          disabled: isBusy,
-          "data-cloud-bundle": "panel",
-          onClick: openBundlePanel
-        },
-        t("bundle.panelToggle")
-      ),
-      feedback ? h7(
-        "span",
-        {
-          className: feedback.kind === "error" ? "dshc-bundleFeedbackErr" : "dshc-bundleFeedbackOk",
-          "data-cloud-bundle-feedback": feedback.kind
-        },
-        feedback.text
-      ) : null,
+      React7.Fragment,
+      null,
+      ui.toast ? h7(SafeToast, {
+        key: `cloud-session-toast:${ui.toast.id}`,
+        text: ui.toast.text,
+        tone: ui.toast.kind === "error" ? "error" : "success",
+        holdMs: ui.toast.kind === "error" ? 5500 : 4e3,
+        onDone: () => sessionController.dismissToast()
+      }) : null,
       h7(HandoffModal, {
-        modalMode,
-        repoPath,
-        setRepoPath,
-        snapshotId,
-        setSnapshotId,
-        buildCmd,
-        setBuildCmd,
+        modalMode: ui.handoff?.mode ?? null,
+        repoPath: ui.handoff?.repoPath ?? "",
+        setRepoPath: (v) => sessionController.patchHandoff({ repoPath: v }),
+        snapshotId: ui.handoff?.snapshotId ?? "latest",
+        setSnapshotId: (v) => sessionController.patchHandoff({ snapshotId: v }),
+        buildCmd: ui.handoff?.buildCmd ?? "",
+        setBuildCmd: (v) => sessionController.patchHandoff({ buildCmd: v }),
         busy: isBusy,
-        onClose: () => setModalMode(null),
-        onConfirm: submitHandoff,
-        t
+        onClose: () => sessionController.closeHandoff(),
+        onConfirm: () => sessionController.submitHandoff(),
+        t: translate
       }),
       h7(BundleMigrationModal, {
-        open: bundleOpen,
+        open: Boolean(ui.bundle),
         busy: isBusy,
-        isCloudSession: Boolean(decoded),
+        isCloudSession,
         activeSpaceId,
-        cloudSessionInput,
-        setCloudSessionInput,
-        bundleIdInput,
-        setBundleIdInput,
-        workspaceInput,
-        setWorkspaceInput,
-        feedback,
-        onClose: () => setBundleOpen(false),
-        onExport: runExportBundle,
-        onImport: runImportBundle,
-        t
+        cloudSessionInput: ui.bundle?.cloudSessionInput ?? "",
+        setCloudSessionInput: (v) => sessionController.patchBundle({ cloudSessionInput: v }),
+        bundleIdInput: ui.bundle?.bundleIdInput ?? "",
+        setBundleIdInput: (v) => sessionController.patchBundle({ bundleIdInput: v }),
+        workspaceInput: ui.bundle?.workspaceInput ?? "",
+        setWorkspaceInput: (v) => sessionController.patchBundle({ workspaceInput: v }),
+        onClose: () => sessionController.closeBundlePanel(),
+        onExport: () => sessionController.runExportBundle(),
+        onImport: () => sessionController.runImportBundle(),
+        t: translate
       })
     );
   };
 }
+function readSessionDirectory(sessionsSvc, sessionId) {
+  const byId = sessionsSvc?.list?.getSnapshot?.()?.byId;
+  const row = sessionId ? byId?.[sessionId] : null;
+  return String(row?.presentation?.workingDirectory || row?.cwd || "").trim();
+}
+function createCloudSessionMenuContribution({ target, cloudStore, controller, getSessions, observeLocale, t }) {
+  return {
+    id: "dsh-cloud.session-actions",
+    target,
+    order: 520,
+    observe: () => [
+      cloudStore,
+      ...observeLocale && typeof observeLocale.subscribe === "function" ? [observeLocale] : []
+    ],
+    resolve: ({ sessionId }) => {
+      const state = cloudStore.getSnapshot();
+      if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return [];
+      const decoded = decodeCloudId2(sessionId);
+      const activeSpaceId = decoded?.spaceId || state.activeSpaceId || "";
+      const cwd = readSessionDirectory(typeof getSessions === "function" ? getSessions() : null, sessionId);
+      const children = decoded ? [
+        {
+          id: "handoff-to-local",
+          label: t("handoff.toLocalShort"),
+          run: () => controller.openHandoff({ mode: "toLocal", sessionId, cwd })
+        },
+        {
+          id: "bundle-import",
+          label: t("bundle.import"),
+          disabled: !activeSpaceId,
+          run: () => controller.runImportBundle({ sessionId, cwd })
+        },
+        {
+          id: "bundle-panel",
+          label: t("bundle.panelAction"),
+          run: () => controller.openBundlePanel({ sessionId, cwd })
+        }
+      ] : [
+        {
+          id: "handoff-to-cloud",
+          label: t("handoff.toCloud"),
+          disabled: !activeSpaceId,
+          run: () => controller.openHandoff({ mode: "toCloud", sessionId, cwd })
+        },
+        {
+          id: "bundle-export",
+          label: t("bundle.export"),
+          disabled: !activeSpaceId,
+          run: () => controller.runExportBundle({ sessionId, cwd })
+        },
+        {
+          id: "bundle-panel",
+          label: t("bundle.panelAction"),
+          run: () => controller.openBundlePanel({ sessionId, cwd })
+        }
+      ];
+      return [
+        {
+          id: "cloud-group",
+          label: t("contextMenu.cloudGroup"),
+          icon: { key: "dsh-cloud.cloud" },
+          ...target === "sessionHeader" ? { separatorBefore: true } : {},
+          children
+        }
+      ];
+    }
+  };
+}
+function createSessionHandoffActions({ cloudStore, useCloudState, sessionController }) {
+  return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
+    const state = useCloudState();
+    const sessionMeta = typeof useSessions === "function" ? useSessions((s) => sessionId ? s?.byId?.[sessionId] : void 0) : void 0;
+    const cwd = sessionMeta?.presentation?.workingDirectory || sessionMeta?.cwd;
+    const localHostRef = React7.useRef(null);
+    if (!sessionController && !localHostRef.current) {
+      const localController = createCloudSessionController({ cloudStore, translate: t });
+      localHostRef.current = {
+        controller: localController,
+        OverlayHost: createCloudSessionOverlayHost({ useCloudState, sessionController: localController })
+      };
+    }
+    const controller = sessionController || localHostRef.current.controller;
+    const LocalOverlayHost = sessionController ? null : localHostRef.current.OverlayHost;
+    const uiSnap = React7.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+    const [menuOpen, setMenuOpen] = React7.useState(false);
+    if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return null;
+    const decoded = decodeCloudId2(sessionId);
+    if (!decoded) return null;
+    const activeSpaceId = decoded.spaceId || state.activeSpaceId || "";
+    const isBusy = Boolean(state.busy || uiSnap?.busy);
+    const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
+    const isLocalRunner = kind === "cloud-local";
+    const triggerLabel = isLocalRunner ? t("badge.cloudLocalTitle") : t("badge.cloudSandboxTitle");
+    const ariaLabel = isLocalRunner ? t("handoff.menuAriaLocal") : t("handoff.menuAriaSandbox");
+    const menuItems = [
+      { id: "handoff-to-local", label: t("handoff.toLocalShort"), disabled: isBusy },
+      { id: "bundle-import", label: t("bundle.import"), disabled: isBusy || !activeSpaceId },
+      { type: "separator", id: "cloud-header-sep" },
+      { id: "bundle-panel", label: t("bundle.panelAction"), disabled: isBusy }
+    ];
+    const handleSelect = (itemId) => {
+      setMenuOpen(false);
+      if (itemId === "handoff-to-local") {
+        controller.openHandoff({ mode: "toLocal", sessionId, cwd });
+        return void 0;
+      }
+      if (itemId === "bundle-import") {
+        return controller.runImportBundle({ sessionId, cwd });
+      }
+      if (itemId === "bundle-panel") {
+        controller.openBundlePanel({ sessionId, cwd });
+      }
+      return void 0;
+    };
+    const trigger = h7(
+      "button",
+      {
+        type: "button",
+        className: "dshc-headerMenuTrigger",
+        "data-cloud-header-menu": "true",
+        "aria-haspopup": "menu",
+        "aria-expanded": menuOpen,
+        "aria-label": ariaLabel,
+        title: triggerLabel,
+        disabled: isBusy,
+        onPointerDown: (e) => {
+          e?.stopPropagation?.();
+        },
+        onClick: () => setMenuOpen((prev) => !prev)
+      },
+      h7(CloudOutlineIcon, { size: 14 }),
+      h7("span", { className: "dshc-headerMenuLabel" }, triggerLabel),
+      h7(ChevronDownIcon)
+    );
+    return h7(
+      "div",
+      { className: "dshc-headerActions" },
+      h7(import_dsh_client_ui_primitives6.Menu, {
+        open: menuOpen,
+        side: "bottom",
+        align: "start",
+        portal: true,
+        autoFocus: true,
+        anchor: trigger,
+        items: menuItems,
+        onSelect: handleSelect,
+        onClose: () => setMenuOpen(false)
+      }),
+      LocalOverlayHost ? h7(LocalOverlayHost, { t }) : null
+    );
+  };
+}
 
-// ../../Users/48818/.gemini/antigravity/brain/cb967852-1a6f-431b-be99-edae078cc607/scratch/wt-overhaul-merge/vendor/dsh-cloud/client-src/index.js
+// vendor/dsh-cloud/client-src/index.js
 var name = "dsh-cloud";
 var inject = ["slots", "locale"];
 function hasSlotSpec(slots, key) {
@@ -9978,6 +10388,7 @@ function apply(ctx) {
   let injectedUiWorkspace = null;
   let injectedWorkspaces = null;
   const t = ctx.locale.bind(NS);
+  const sessionController = createCloudSessionController({ cloudStore, translate: t });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, "connection"),
@@ -10026,6 +10437,21 @@ function apply(ctx) {
     ctx.inject(["theme"], (scope) => {
       scope.effect(() => deepseekStore.bindTheme(scope.theme || safeGetService(scope, "theme")), "dsh-cloud: theme");
     });
+    ctx.inject(["contextMenus"], (scope) => {
+      const contextMenus = scope.contextMenus || safeGetService(scope, "contextMenus");
+      if (!contextMenus || typeof contextMenus.register !== "function") return;
+      const getSessions = () => injectedSessions || safeGetService(ctx, "sessions");
+      for (const target of ["session", "sessionHeader"]) {
+        scope.effect(() => contextMenus.register(createCloudSessionMenuContribution({
+          target,
+          cloudStore,
+          controller: sessionController,
+          getSessions,
+          observeLocale: ctx.locale,
+          t
+        })), `dsh-cloud: ${target} context menu`);
+      }
+    });
   }
   ctx.effect(() => {
     const stopDeepSeek = deepseekStore.start();
@@ -10058,12 +10484,15 @@ function apply(ctx) {
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
     useCloudState,
+    sessionController,
     getConnection: () => injectedConnection || safeGetService(ctx, "connection"),
     getSessions: () => injectedSessions || safeGetService(ctx, "sessions"),
     getUiWorkspace: () => injectedUiWorkspace || safeGetService(ctx, "uiWorkspace"),
     getWorkspaces: () => injectedWorkspaces || safeGetService(ctx, "workspaces")
   });
-  const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState });
+  const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState, sessionController });
+  const CloudSessionOverlayHost = createCloudSessionOverlayHost({ cloudStore, useCloudState, sessionController });
+  const CloudContextMenuIcon = () => React8.createElement(CloudOutlineIcon, { size: 14 });
   ctx.effect(() => ctx.slots.inject("settings.launcher", () => {
     const childDeclared = hasSlotSpec(ctx.slots, "settings.launcher.action");
     return ctx.slots.register({
@@ -10104,18 +10533,28 @@ function apply(ctx) {
     order: 5,
     locale: NS
   }, CloudSessionRowBadge)), "dsh-cloud: sidebar session badge");
-  ctx.effect(() => ctx.slots.inject("conversation.hero.options", () => ctx.slots.register({
-    name: "conversation.hero.options",
+  ctx.effect(() => ctx.slots.inject("conversation.composer.dock.leading", () => ctx.slots.register({
+    name: "conversation.composer.dock.leading",
     id: "dsh-cloud-target",
     order: 10,
     locale: NS
-  }, HeroTargetSelector)), "dsh-cloud: conversation hero target");
+  }, HeroTargetSelector)), "dsh-cloud: composer dock leading target");
   ctx.effect(() => ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({
     name: "conversation.session.header.actions",
     id: "dsh-cloud-handoff",
     order: 20,
     locale: NS
   }, CloudSessionHeaderActions)), "dsh-cloud: session header handoff");
+  ctx.effect(() => ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+    name: "shell.overlay",
+    id: "dsh-cloud-session-overlay",
+    order: 20,
+    locale: NS
+  }, CloudSessionOverlayHost)), "dsh-cloud: session overlay host");
+  ctx.effect(() => ctx.slots.inject("contextMenu.icon", () => ctx.slots.register({
+    name: "contextMenu.icon",
+    key: "dsh-cloud.cloud"
+  }, CloudContextMenuIcon)), "dsh-cloud: contextMenu icon");
 }
 
     return module.exports;

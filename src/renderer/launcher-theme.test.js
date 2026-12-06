@@ -195,7 +195,7 @@ test('dsh-webui-tokens.css defines layer-3 and settings-card-fill tokens', () =>
 });
 
 test('launcher.css fixes switches, import scroll containment, overlays, and component popovers', () => {
-  assert.match(css, /\.switch input:checked \+ \.switch-ui\s*\{\s*background:\s*var\(--dsw-alias-label-primary\);/);
+  assert.match(css, /\.switch input:checked \+ \.switch-ui\s*\{\s*background:\s*var\(--dsw-alias-switch-track-checked\);/);
   assert.match(css, /\.switch input\[aria-busy='true'\]:checked \+ \.switch-ui::before\s*\{\s*border-color:\s*var\(--dsw-alias-label-primary-foreground\);/);
   assert.match(css, /\.import-pane\.is-active\s*\{[^}]*min-height:\s*0;/);
   assert.match(css, /\.import-board\s*\{[^}]*min-height:\s*168px;/);

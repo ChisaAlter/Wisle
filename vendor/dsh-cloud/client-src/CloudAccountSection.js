@@ -330,7 +330,7 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
         t(`account.trust.${mode}`),
       )),
     ),
-    h('div', { className: 'dshc-fieldLabel', style: { marginTop: 4 } }, t('account.grantsTitle')),
+    h('div', { className: 'dshc-fieldLabel dshc-sectionTopGap' }, t('account.grantsTitle')),
     grants.length === 0
       ? h('div', { className: 'dshc-caption' }, t('account.grantsEmpty'))
       : h(

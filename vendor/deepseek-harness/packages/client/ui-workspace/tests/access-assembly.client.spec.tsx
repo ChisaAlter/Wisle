@@ -83,6 +83,9 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
     { 'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT } } as never,
     SidebarFrame as never,
   )
+  localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({
+    groupBy: 'workspace', orderBy: 'updated', groupExpansion: {}, sessionOrderByAccount: {},
+  }))
   await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   await runtime.mount({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
   return runtime

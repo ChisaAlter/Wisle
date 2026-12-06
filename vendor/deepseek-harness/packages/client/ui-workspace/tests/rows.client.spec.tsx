@@ -1493,7 +1493,8 @@ describe('session row decoration seats', () => {
         .querySelector('[data-seat="sidebar.session.row.leading"]')?.parentElement
       expect(cell?.previousElementSibling ?? null).toBeNull()
       expect(cell?.nextElementSibling?.textContent).toBe('Idle Session')
-      const badge = cell?.nextElementSibling?.nextElementSibling
+      const resting = cell?.nextElementSibling?.nextElementSibling
+      const badge = resting?.firstElementChild
       expect(badge?.getAttribute('data-seat')).toBe('sidebar.session.row.badge')
       expect(badge?.nextElementSibling?.textContent).toBe('刚刚')
     }
@@ -1547,11 +1548,12 @@ describe('session row decoration seats', () => {
     ['an idle row', idle],
     ['a row with live activity', { ...idle, running: true }],
     ['an archived row', { ...idle, archived: true }],
-  ])('keeps the title badge right after the title on %s', (_label, node) => {
+  ])('keeps the title badge inside the trailing resting cluster after the title on %s', (_label, node) => {
     const renderSlot = seatSpy()
     renderRow(node, renderSlot)
     const badge = screen.getByRole('treeitem').querySelector('[data-seat="sidebar.session.row.badge"]')
-    expect(badge?.previousElementSibling?.textContent).toBe('Idle Session')
+    expect(badge?.parentElement?.previousElementSibling?.textContent).toBe('Idle Session')
+    expect(badge?.nextElementSibling?.textContent).toBe('刚刚')
     expect(renderSlot).toHaveBeenCalledWith('sidebar.session.row.badge', { sessionId: idle.id })
   })
 

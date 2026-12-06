@@ -1,6 +1,8 @@
-/** Window-chrome controls for the fully hidden sidebar (frame shell.leading seat). */
+/** Window-chrome controls for the desktop top tabbar and hidden macOS sidebar (frame shell.leading seat). */
+import { useEffect, useState } from 'react'
+import clsx from 'clsx'
 import {
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, Tooltip,
+  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the frame's shell.leading slot declaration.
@@ -15,20 +17,81 @@ export type HeaderLeadingControlsProps =
   & PropsLocale<'sidebar'>
 
 /**
- * Sidebar-open and New Session controls in the frame's window-chrome seat.
- * The frame mounts this seat for hidden sidebars and owns its placement.
- * Web shows only the sidebar opener; Desktop also retains New Session.
- * @param props - Injected sidebar actions, the global access Hook, and the sidebar locale seat.
- * @returns the sidebar toggle, plus New Session on Desktop while access allows `session/create`.
+ * Sidebar-open, unified search, and New Session controls in the frame's window-chrome seat.
+ * In desktop top-tabs mode (`data-desktop-tabs="true"`), this seat permanently hosts the
+ * `🔍` + `◧` pair inside the 40px top bar (aligned to R:8px when expanded, L:12px when collapsed to 0px).
  */
 export function HeaderLeadingControls({
-  toggleSidebar, startSession, trackEntryClick, useRemoteAccess, useShortcuts, t,
+  toggleSidebar, startSession, requestSearch, trackEntryClick, useRemoteAccess, useShortcuts, t,
 }: HeaderLeadingControlsProps) {
-  // A page whose access snapshot excludes starting a Session keeps only the sidebar toggle here.
+  const desktopTabs = document.documentElement.dataset.desktopTabs === 'true'
   const canStartSession = useRemoteAccess('session/create')
   const desktop = document.documentElement.hasAttribute('data-platform')
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
+  const searchShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.search'))
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => document.querySelector('[data-dsh-frame]')?.hasAttribute('data-sidebar-collapsed') ?? false,
+  )
+
+  useEffect(() => {
+    if (!desktopTabs) return
+    const onState = (event: Event): void => {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail
+      setSearchOpen(Boolean(detail?.open))
+    }
+    const onCollapsed = (event: Event): void => {
+      const detail = (event as CustomEvent<{ collapsed?: boolean }>).detail
+      setSidebarCollapsed(Boolean(detail?.collapsed))
+    }
+    window.addEventListener('dsh-sidebar-search-state', onState)
+    window.addEventListener('dsh-sidebar-collapsed-state', onCollapsed)
+    return () => {
+      window.removeEventListener('dsh-sidebar-search-state', onState)
+      window.removeEventListener('dsh-sidebar-collapsed-state', onCollapsed)
+    }
+  }, [desktopTabs])
+
+  if (desktopTabs) {
+    const toggleLabel = sidebarCollapsed ? t('toggle.open') : t('toggle.collapse')
+    return (
+      <div className={clsx(css.controls, css.desktopPair)} data-dsh-desktop-leading="">
+        <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} side="bottom" delayMs={500} portal>
+          <button
+            type="button"
+            className={clsx(css.iconButton, searchOpen && css.active)}
+            data-dsh-sidebar-search="true"
+            aria-label={t('search.aria')}
+            aria-keyshortcuts={searchShortcut?.aria}
+            aria-expanded={searchOpen}
+            onClick={() => {
+              const ev = new CustomEvent('dsh-sidebar-search-toggle', { cancelable: true })
+              window.dispatchEvent(ev)
+              if (!ev.defaultPrevented) requestSearch?.()
+            }}
+          >
+            <IconSearchOutlineRegular size={16} />
+          </button>
+        </Tooltip>
+        <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} portal>
+          <button
+            data-sidebar-opener
+            data-sidebar-toggle
+            data-dsh-sidebar-toggle
+            type="button"
+            className={css.iconButton}
+            aria-label={toggleLabel}
+            aria-keyshortcuts={shortcut?.aria}
+            onClick={() => { toggleSidebar() }}
+          >
+            <IconPanelLeftOutlineRegular size={16} />
+          </button>
+        </Tooltip>
+      </div>
+    )
+  }
+
   return (
     <div className={css.controls}>
       <Tooltip label={t('toggle.open')} shortcutKeys={shortcut?.keys} delayMs={500}>

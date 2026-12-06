@@ -80,6 +80,13 @@ function createHarness(initialState) {
     StateDot: () => reactMock.createElement('span', {}),
     Tag: (p) => reactMock.createElement('span', p, ...(Array.isArray(p.children) ? p.children : [p.children])),
     Switch: (p) => reactMock.createElement('button', p),
+    Checkbox: (p) => reactMock.createElement('input', {
+      type: 'checkbox',
+      checked: Boolean(p.checked),
+      disabled: Boolean(p.disabled),
+      'aria-label': p['aria-label'] || p.label,
+      onChange: (e) => p.onChange?.(Boolean(e?.target ? e.target.checked : e)),
+    }),
     SettingsSelect: (p) => reactMock.createElement('select', p),
     SegmentedControl: (p) => reactMock.createElement(
       'div',

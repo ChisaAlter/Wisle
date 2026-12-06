@@ -279,12 +279,9 @@ export const PeakValleyRow = memo(function PeakValleyRow({
   // row: the card names that path whenever a billed route has no price, which
   // is what the strip's reminder used to say through its hover title.
   const hint = !priced || partial ? t('sessionCost.noPriceHint') : null
+  const showCost = costVisible && priced
   const card = useSessionCostCard()
-  if (!phaseVisible && !costVisible) {
-    return costEnabled
-      ? <div className={`${css.root} ${css.placeholder}`} data-composer-cost-placeholder aria-hidden />
-      : null
-  }
+  if (!phaseVisible && !showCost) return null
   const state = peakValleyState(now)
   const peak = state.phase === 'peak'
   const phaseLabel = t(peak ? 'peakValley.peak' : 'peakValley.offPeak')
@@ -300,8 +297,8 @@ export const PeakValleyRow = memo(function PeakValleyRow({
           </span>
         </Tooltip>
       )}
-      {phaseVisible && costVisible && <span className={css.sep} aria-hidden>·</span>}
-      {costVisible && (
+      {phaseVisible && showCost && <span className={css.sep} aria-hidden>·</span>}
+      {showCost && (
         // The figure is the card's trigger: a real button, so Enter and Space
         // activate it natively and `aria-expanded` tracks the card. It carries
         // no native title — the card IS the detail surface, so the two
@@ -326,7 +323,7 @@ export const PeakValleyRow = memo(function PeakValleyRow({
             : t('sessionCost.noPrice')}
         </button>
       )}
-      {costVisible && card.mounted && (
+      {showCost && card.mounted && (
         <SessionCostCard
           panelRef={card.panelRef}
           placement={card.placement}

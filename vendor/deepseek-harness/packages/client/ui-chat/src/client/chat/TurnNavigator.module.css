@@ -163,7 +163,8 @@
   border: 0;
   border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-panel);
   pointer-events: none;
   animation: dsh-turn-preview-enter var(--ds-transition-duration-fast) var(--ds-ease-in-out);

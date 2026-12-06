@@ -1224,13 +1224,12 @@ details.comp-manage[open] > summary svg,
 }
 
 .switch input:checked + .switch-ui {
-  background: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-switch-track-checked);
 }
 
 .switch input:checked + .switch-ui::after {
   background: var(--dsw-alias-switch-thumb-checked);
   transform: translateX(16px);
-  background: var(--dsw-alias-label-primary-foreground);
 }
 
 .switch input:disabled {
@@ -1489,7 +1488,7 @@ details.comp-manage[open] > summary svg,
   padding: 10px 14px;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-base);
+  background: transparent;
 }
 
 .rel-notes {
@@ -1974,7 +1973,7 @@ details.comp-manage[open] > summary svg,
 
 .check-row input {
   margin-top: 4px;
-  accent-color: var(--dsw-alias-state-business-primary);
+  accent-color: var(--dsw-alias-switch-track-checked);
 }
 
 .check-row input:focus-visible {

@@ -14,13 +14,13 @@
  * are slot entries with their own behavior, so this component threads no
  * action callbacks and hosts no action surface.
  */
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { WorkspaceDialogs } from './WorkspaceDialogs.tsx'
 import {
   AnimatedRows, Button, HoverCardGroup, IconArchiveCheckOutlineRegular, IconArchiveOffOutlineRegular, IconArchiveOutlineRegular,
-  IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
-  IconFlatListOutlineRegular, IconFolderCloseRegular, IconProjectAddOutlineRegular,
+  IconChecklistOutlineRegular, IconChevronsUpDownOutlineRegular, IconClockOutlineRegular, IconCloseFillRegular,
+  IconEllipsisOutlineRegular, IconFlatListOutlineRegular, IconFolderCloseRegular, IconPlusOutlineRegular, IconProjectAddOutlineRegular,
   IconQueueOutlineRegular, IconSearchOutlineRegular, IconSlidersTwoOutlineRegular,
   IconWorkspaceTreeOutlineRegular, Menu, Modal, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -208,6 +208,99 @@ function ViewOptionsMenu({ groupBy, orderBy, archivedFilter, onGroupPick, onOrde
   )
 }
 
+/** Consolidated More menu (add workspace, multi-select, grouping, ordering, archive) for compact unified-search headers. */
+function WorkspaceMoreMenu({
+  triggerRef,
+  directoryFlowAvailable,
+  onAddWorkspace,
+  selectionEnabled,
+  onToggleSelection,
+  groupBy,
+  orderBy,
+  archivedFilter,
+  onGroupPick,
+  onOrderPick,
+  onArchivedFilterPick,
+  t,
+}: {
+  triggerRef: RefObject<HTMLButtonElement>
+  directoryFlowAvailable: boolean
+  onAddWorkspace: () => void
+  selectionEnabled: boolean
+  onToggleSelection: () => void
+  groupBy: SessionGroupBy
+  orderBy: SessionOrderBy
+  archivedFilter: ArchivedFilter
+  onGroupPick: (mode: SessionGroupBy) => void
+  onOrderPick: (mode: SessionOrderBy) => void
+  onArchivedFilterPick: (filter: ArchivedFilter) => void
+  t: WorkspaceBrowserProps['t']
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Menu
+      open={open}
+      onClose={() => { setOpen(false) }}
+      items={[
+        ...(directoryFlowAvailable
+          ? [{ id: 'add-workspace', label: t('workspace.add'), icon: <IconProjectAddOutlineRegular /> }]
+          : []),
+        { id: 'toggle-selection', label: selectionEnabled ? t('selection.exit') : t('selection.enter'), icon: <IconChecklistOutlineRegular /> },
+        { type: 'separator' as const, id: 'actions-separator' },
+        { type: 'label' as const, id: 'group-by', text: t('groupBy.label') },
+        { id: 'workspace', label: t('groupBy.workspace'), icon: <IconFolderCloseRegular /> },
+        { id: 'workspace-tree', label: t('groupBy.workspaceTree'), icon: <IconWorkspaceTreeOutlineRegular /> },
+        { id: 'flat', label: t('groupBy.flat'), icon: <IconFlatListOutlineRegular /> },
+        { type: 'separator' as const, id: 'order-by-separator' },
+        { type: 'label' as const, id: 'order-by', text: t('orderBy.label') },
+        { id: 'manual', label: t('orderBy.manual'), icon: <IconChevronsUpDownOutlineRegular /> },
+        { id: 'updated', label: t('orderBy.updated'), icon: <IconClockOutlineRegular /> },
+        { type: 'separator' as const, id: 'archived-filter-separator' },
+        { type: 'label' as const, id: 'filter-by', text: t('filterBy.label') },
+        { id: 'hide-archived', label: t('viewOptions.hideArchived'), icon: <IconArchiveOffOutlineRegular /> },
+        { id: 'show-archived', label: t('viewOptions.showArchived'), icon: <IconQueueOutlineRegular /> },
+        { id: 'only-archived', label: t('viewOptions.onlyArchived'), icon: <IconArchiveCheckOutlineRegular /> },
+      ]}
+      selectedIds={[
+        ...(selectionEnabled ? ['toggle-selection'] : []),
+        groupBy,
+        orderBy,
+        { default: 'hide-archived', show: 'show-archived', only: 'only-archived' }[archivedFilter],
+      ]}
+      onSelect={(id) => {
+        if (id === 'add-workspace') onAddWorkspace()
+        else if (id === 'toggle-selection') onToggleSelection()
+        else if (id === 'workspace' || id === 'workspace-tree' || id === 'flat') onGroupPick(id)
+        else if (id === 'manual' || id === 'updated') onOrderPick(id)
+        else if (id === 'hide-archived') onArchivedFilterPick('default')
+        else if (id === 'show-archived') onArchivedFilterPick('show')
+        else if (id === 'only-archived') onArchivedFilterPick('only')
+        setOpen(false)
+      }}
+      align="end"
+      dense
+      listClassName={css.viewOptionsMenu}
+      portal
+      anchor={(
+        <Tooltip label={t('viewOptions.label')} side="bottom" delayMs={500} portal>
+          <button
+            ref={triggerRef}
+            type="button"
+            className={clsx(css.iconButton, css.wide)}
+            data-dsh-workspace-more="true"
+            aria-label={t('viewOptions.label')}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={() => { setOpen(v => !v) }}
+          >
+            <IconEllipsisOutlineRegular size={16} />
+          </button>
+        </Tooltip>
+      )}
+    />
+  )
+}
+
 /** In-flight root-row drag: source identity plus the current insert marker. */
 interface DragState {
   /** Workspace id, or {@link UNGROUPED_KEY} for the browser-local loose-session account. */
@@ -272,7 +365,7 @@ function workspaceGroupHalf(e: { clientY: number; currentTarget: HTMLElement }):
 }
 
 /** One inert, session-local collapsed archive section shared by grouped and flat views. */
-function ArchivedSessionSection({ visible, nodes, currentId, now, expanded, onToggle, open, onUnarchive, onDelete, renderSlot, selection, home, t }: {
+function ArchivedSessionSection({ visible, nodes, currentId, now, expanded, onToggle, open, onUnarchive, onDelete, renderSlot, selection, cardLayout = false, home, t }: {
   visible: boolean
   nodes: readonly SessionNode[]
   currentId: SessionId | undefined
@@ -284,6 +377,7 @@ function ArchivedSessionSection({ visible, nodes, currentId, now, expanded, onTo
   onDelete: (id: SessionNode['id'], title: string) => void
   renderSlot: SessionTreeProps['renderSlot']
   selection?: SessionRowSelection | undefined
+  cardLayout?: boolean | undefined
   home?: string | undefined
   t: WorkspaceBrowserProps['t']
 }) {
@@ -303,6 +397,7 @@ function ArchivedSessionSection({ visible, nodes, currentId, now, expanded, onTo
           onDelete={onDelete}
           selection={selection}
           renderSlot={renderSlot}
+          cardLayout={cardLayout}
           home={home}
           t={t}
         />
@@ -856,13 +951,14 @@ function SessionTree({
 
 /** The flat "In one list" body: every session is one draggable top-level row. */
 function FlatList({
-  list, sessionIds, rowState, useSessionStatus, useSessionAccess, open, onSessionRenameRequest, onSessionDeleteRequest,
+  list, workspaces, sessionIds, rowState, useSessionStatus, useSessionAccess, open, onSessionRenameRequest, onSessionDeleteRequest,
   onLeaveArchivedOnly, archivedNodes, showArchivedSection, archivedExpanded, onToggleArchived, onSessionUnarchive, renderSlot,
   usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
   revealSessionId, onSessionRevealed, selection, renderFactorySlot, useContextMenuTarget, useContextMenu, home, t,
 }: Pick<
   SessionTreeProps,
   | 'list'
+  | 'workspaces'
   | 'selection'
   | 'useSessionStatus'
   | 'useSessionAccess'
@@ -893,8 +989,8 @@ function FlatList({
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
   const rows = useMemo(
-    () => deriveFlat(list, sessionIds, rowState, statuses),
-    [list, sessionIds, rowState, statuses],
+    () => deriveFlat(list, sessionIds, rowState, statuses, workspaces),
+    [list, sessionIds, rowState, statuses, workspaces],
   )
   const [drag, setDrag] = useState<DragState | null>(null)
   const dropCommitted = useRef(false)
@@ -939,6 +1035,7 @@ function FlatList({
               onDelete={onSessionDeleteRequest}
               selection={selection}
               renderSlot={renderSlot}
+              cardLayout
               home={home}
               t={t}
             />
@@ -959,6 +1056,7 @@ function FlatList({
                 ? () => { onSessionRevealed(node.id) }
                 : undefined}
               useSessionAccess={useSessionAccess}
+              cardLayout
               drag={{
                 start: () => {
                   dropCommitted.current = false
@@ -995,6 +1093,7 @@ function FlatList({
           onDelete={onSessionDeleteRequest}
           selection={selection}
           renderSlot={renderSlot}
+          cardLayout
           home={home}
           t={t}
         />
@@ -1138,6 +1237,8 @@ function SearchResults({
  */
 export function WorkspaceBrowser({
   wide,
+  searchQuery,
+  clearSearch,
   useRemoteAccess,
   usePanelInfo,
   expandSidebar,
@@ -1212,6 +1313,7 @@ export function WorkspaceBrowser({
   const pinnedSessionIds = useWorkspaces(state => state.pinnedSessionIds)
   // Live occupancy of this surface's directory-flow hole (the same source the
   // flow reads): a composition without a picking affordance can add nothing.
+  const canCreateSession = useRemoteAccess('session/create')
   const directoryFlowAvailable = useDirectoryFlow(occupied => occupied)
   const [externalPickerOpen, setExternalPickerOpen] = useState(false)
   const externalPick = useRef<ReturnType<typeof Promise.withResolvers<string | null>> | undefined>(undefined)
@@ -1386,6 +1488,7 @@ export function WorkspaceBrowser({
   }
   // The query outlives the tree and the input (both wide-only) so collapsing
   // does not silently drop an in-progress filter.
+  const externalSearchMode = searchQuery !== undefined
   const [query, setQuery] = useState('')
   const [searchExpanded, setSearchExpanded] = useState(false)
   const [searchSpacingMotionEnabled, setSearchSpacingMotionEnabled] = useState(false)
@@ -1394,7 +1497,7 @@ export function WorkspaceBrowser({
   // Search state must commit before the effect expands the shell's external store.
   if (lastSearchRequest !== shortcutState.searchRequest) {
     setLastSearchRequest(shortcutState.searchRequest)
-    if (shortcutState.searchRequest !== 0) {
+    if (!externalSearchMode && shortcutState.searchRequest !== 0) {
       setSearchExpanded(true)
       setSearchSpacingMotionEnabled(wide)
       if (!wide) setSearchOnExpand(true)
@@ -1407,7 +1510,8 @@ export function WorkspaceBrowser({
     setSearchExpanded(expanded)
   }
   const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
-  const normalizedQuery = sanitizeSearchQuery(query).trim()
+  const effectiveQuery = externalSearchMode ? searchQuery : query
+  const normalizedQuery = sanitizeSearchQuery(effectiveQuery).trim()
   const selection = useSessionSelection({
     scopeKey: `${wide}/${groupBy}/${archivedFilter}/${normalizedQuery}`,
     archiveSessionForBatch,
@@ -1440,8 +1544,12 @@ export function WorkspaceBrowser({
       return
     }
     setRevealSessionId(sessionId)
-    setQuery('')
-    changeSearchExpanded(false)
+    if (externalSearchMode) {
+      clearSearch?.()
+    } else {
+      setQuery('')
+      changeSearchExpanded(false)
+    }
     open(sessionId)
   }
   const acknowledgeSessionReveal = (sessionId: SessionId): void => {
@@ -1465,11 +1573,12 @@ export function WorkspaceBrowser({
   useEffect(() => {
     if (shortcutState.searchRequest === 0) return
     closeAddWorkspace()
+    if (externalSearchMode) return
     if (!wide || searchInput.current?.closest('[inert]')) {
       setSearchOnExpand(true)
       expandSidebar()
     } else focusSearch()
-  }, [shortcutState.searchRequest, focusSearch])
+  }, [externalSearchMode, shortcutState.searchRequest, focusSearch])
 
   useEffect(() => {
     if (!wide || !searchExpanded || searchOnExpand) return
@@ -1572,13 +1681,17 @@ export function WorkspaceBrowser({
   }
   return (
     <div className={clsx(css.root, !wide && css.rail)}>
-      <div className={clsx(css.sectionHeader, wide && searchSpacingMotionEnabled && css.searchSpacingMotion)} data-sidebar-workspace-header="">
+      <div
+        className={clsx(css.sectionHeader, wide && searchSpacingMotionEnabled && css.searchSpacingMotion)}
+        data-sidebar-workspace-header=""
+        data-compact-header={wide && externalSearchMode ? 'true' : undefined}
+      >
         {wide && (
-          <span className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}>
+          <span className={clsx(css.sectionLabel, css.wide, !externalSearchMode && searchExpanded && css.sectionLabelHidden)}>
             {groupBy === 'flat' ? t('section.sessions') : t('section.workspaces')}
           </span>
         )}
-        {wide && (
+        {wide && !externalSearchMode && (
           <div className={clsx(css.searchSlot, searchExpanded && css.searchSlotExpanded)}>
             <div
               ref={searchRoot}
@@ -1635,9 +1748,41 @@ export function WorkspaceBrowser({
             </div>
           </div>
         )}
-        {wide && <SessionSelectionToggle selection={selection} />}
-        <div className={clsx(css.headerActions, wide && searchExpanded && css.headerActionsHidden)}>
-          {wide && (
+        {wide && !externalSearchMode && <SessionSelectionToggle selection={selection} />}
+        <div className={clsx(css.headerActions, wide && !externalSearchMode && searchExpanded && css.headerActionsHidden)}>
+          {wide && canCreateSession && (
+            <Tooltip label={t('session.new.label')} side="bottom" delayMs={500} portal>
+              <button
+                type="button"
+                className={clsx(css.iconButton, css.wide)}
+                data-dsh-sidebar-new-inline=""
+                aria-label={t('session.new.label')}
+                onClick={() => { startSession() }}
+              >
+                <IconPlusOutlineRegular size={16} />
+              </button>
+            </Tooltip>
+          )}
+          {wide && externalSearchMode && (
+            <WorkspaceMoreMenu
+              triggerRef={wsPlusRef}
+              directoryFlowAvailable={directoryFlowAvailable}
+              onAddWorkspace={() => {
+                if (wsPickerOpen) closeAddWorkspace()
+                else requestAddWorkspace()
+              }}
+              selectionEnabled={selection.enabled}
+              onToggleSelection={selection.toggleEnabled}
+              groupBy={groupBy}
+              orderBy={orderBy}
+              archivedFilter={archivedFilter}
+              onGroupPick={actions.setGroupBy}
+              onOrderPick={(mode) => { actions.setOrderBy(mode, activeSessionOrders) }}
+              onArchivedFilterPick={actions.setArchivedFilter}
+              t={t}
+            />
+          )}
+          {wide && !externalSearchMode && (
             <ViewOptionsMenu
               groupBy={groupBy}
               orderBy={orderBy}
@@ -1651,7 +1796,7 @@ export function WorkspaceBrowser({
           {/* Adding is the button's one action, so a composition with no
               picking affordance has nothing to offer here: the region hides the
               button rather than leaving a dead one in the header. */}
-          {directoryFlowAvailable && (
+          {(!wide || !externalSearchMode) && directoryFlowAvailable && (
             <Tooltip label={t('workspace.add')} shortcutKeys={addShortcut?.keys} side="bottom" delayMs={500} portal>
               <button
                 ref={wsPlusRef}
@@ -1669,29 +1814,31 @@ export function WorkspaceBrowser({
             </Tooltip>
           )}
         </div>
-        {externalPickerOpen && renderSlot('sidebar.workspaces.directoryFlow', {
-          open: true, busy: false, onPicked: path => finishExternalPick(path),
-          onCancel: () => finishExternalPick(null), onError: message => finishExternalPick(null, message),
-        })}
-        {/* Add flow + its error dialog (same package — direct composition). */}
-        <WorkspacePickFlow
-          t={t}
-          open={wsPickerOpen}
-          anchorRef={wsPlusRef}
-          useWorkspaces={useWorkspaces}
-          createWorkspace={createWorkspace}
-          useDirectoryFlow={useDirectoryFlow}
-          renderDirectoryFlow={owner => renderSlot('sidebar.workspaces.directoryFlow', owner)}
-          addOnly
-          onBusyChange={setDirectoryBusy}
-          side="right"
-          onPick={(workspaceId) => {
-            closeAddWorkspace()
-            startSession(workspaceId, { clearPreviousDraft: false })
-          }}
-          onClose={() => { closeAddWorkspace() }}
-        />
       </div>
+
+      {/* Kept outside .sectionHeader so flex space-between strictly has 2 children (label + actions). */}
+      {externalPickerOpen && renderSlot('sidebar.workspaces.directoryFlow', {
+        open: true, busy: false, onPicked: path => finishExternalPick(path),
+        onCancel: () => finishExternalPick(null), onError: message => finishExternalPick(null, message),
+      })}
+      {/* Add flow + its error dialog (same package — direct composition). */}
+      <WorkspacePickFlow
+        t={t}
+        open={wsPickerOpen}
+        anchorRef={wsPlusRef}
+        useWorkspaces={useWorkspaces}
+        createWorkspace={createWorkspace}
+        useDirectoryFlow={useDirectoryFlow}
+        renderDirectoryFlow={owner => renderSlot('sidebar.workspaces.directoryFlow', owner)}
+        addOnly
+        onBusyChange={setDirectoryBusy}
+        side="right"
+        onPick={(workspaceId) => {
+          closeAddWorkspace()
+          startSession(workspaceId, { clearPreviousDraft: false })
+        }}
+        onClose={() => { closeAddWorkspace() }}
+      />
 
       {wide && <SessionSelectionToolbar selection={selection} />}
 
@@ -1746,6 +1893,7 @@ export function WorkspaceBrowser({
                 useSessionAccess={useSessionAccess}
                 usePanelInfo={usePanelInfo}
                 list={list}
+                workspaces={registeredWorkspaces}
                 sessionIds={orderedFlatSessionIds}
                 rowState={rowState}
                 onLeaveArchivedOnly={leaveArchivedOnly}

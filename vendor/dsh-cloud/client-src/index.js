@@ -12,6 +12,10 @@ import { createCloudLauncher, createCloudNotices } from './CloudLauncher.js';
 import { createCloudAccountSection } from './CloudAccountSection.js';
 import { createModelSyncExtras, createCloudModelRoutingFooter } from './ModelSyncExtras.js';
 import {
+  CloudOutlineIcon,
+  createCloudSessionController,
+  createCloudSessionMenuContribution,
+  createCloudSessionOverlayHost,
   createHeroTargetSelector,
   createSessionHandoffActions,
   createSessionRowBadge,
@@ -59,6 +63,7 @@ export function apply(ctx) {
   let injectedUiWorkspace = null;
   let injectedWorkspaces = null;
   const t = ctx.locale.bind(NS);
+  const sessionController = createCloudSessionController({ cloudStore, translate: t });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, 'connection'),
@@ -100,6 +105,21 @@ export function apply(ctx) {
     ctx.inject(['theme'], (scope) => {
       scope.effect(() => deepseekStore.bindTheme(scope.theme || safeGetService(scope, 'theme')), 'dsh-cloud: theme');
     });
+    ctx.inject(['contextMenus'], (scope) => {
+      const contextMenus = scope.contextMenus || safeGetService(scope, 'contextMenus');
+      if (!contextMenus || typeof contextMenus.register !== 'function') return;
+      const getSessions = () => injectedSessions || safeGetService(ctx, 'sessions');
+      for (const target of ['session', 'sessionHeader']) {
+        scope.effect(() => contextMenus.register(createCloudSessionMenuContribution({
+          target,
+          cloudStore,
+          controller: sessionController,
+          getSessions,
+          observeLocale: ctx.locale,
+          t,
+        })), `dsh-cloud: ${target} context menu`);
+      }
+    });
   }
 
   ctx.effect(() => {
@@ -134,12 +154,15 @@ export function apply(ctx) {
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
     useCloudState,
+    sessionController,
     getConnection: () => injectedConnection || safeGetService(ctx, 'connection'),
     getSessions: () => injectedSessions || safeGetService(ctx, 'sessions'),
     getUiWorkspace: () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace'),
     getWorkspaces: () => injectedWorkspaces || safeGetService(ctx, 'workspaces'),
   });
-  const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState });
+  const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState, sessionController });
+  const CloudSessionOverlayHost = createCloudSessionOverlayHost({ cloudStore, useCloudState, sessionController });
+  const CloudContextMenuIcon = () => React.createElement(CloudOutlineIcon, { size: 14 });
 
   ctx.effect(() => ctx.slots.inject('settings.launcher', () => {
     const childDeclared = hasSlotSpec(ctx.slots, 'settings.launcher.action');
@@ -187,12 +210,12 @@ export function apply(ctx) {
     locale: NS,
   }, CloudSessionRowBadge)), 'dsh-cloud: sidebar session badge');
 
-  ctx.effect(() => ctx.slots.inject('conversation.hero.options', () => ctx.slots.register({
-    name: 'conversation.hero.options',
+  ctx.effect(() => ctx.slots.inject('conversation.composer.dock.leading', () => ctx.slots.register({
+    name: 'conversation.composer.dock.leading',
     id: 'dsh-cloud-target',
     order: 10,
     locale: NS,
-  }, HeroTargetSelector)), 'dsh-cloud: conversation hero target');
+  }, HeroTargetSelector)), 'dsh-cloud: composer dock leading target');
 
   ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions',
@@ -200,6 +223,18 @@ export function apply(ctx) {
     order: 20,
     locale: NS,
   }, CloudSessionHeaderActions)), 'dsh-cloud: session header handoff');
+
+  ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'dsh-cloud-session-overlay',
+    order: 20,
+    locale: NS,
+  }, CloudSessionOverlayHost)), 'dsh-cloud: session overlay host');
+
+  ctx.effect(() => ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({
+    name: 'contextMenu.icon',
+    key: 'dsh-cloud.cloud',
+  }, CloudContextMenuIcon)), 'dsh-cloud: contextMenu icon');
 }
 
 export {
@@ -217,4 +252,7 @@ export {
   createSessionRowBadge,
   createHeroTargetSelector,
   createSessionHandoffActions,
+  createCloudSessionController,
+  createCloudSessionOverlayHost,
+  createCloudSessionMenuContribution,
 };

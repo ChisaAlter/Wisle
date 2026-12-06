@@ -35,7 +35,7 @@
 - `src/main/dsh-cloud-desktop.js`：通过 `stageDesktopPluginRuntime` / `stageDesktopPluginRuntimeAsync` 装配 `vendor/dsh-cloud`，输出 `desktop-plugins/dsh-cloud/desktop-dsh-cloud.patch.yml` 经 `--patch` 挂载，不写用户 `cordis.patch.yml`。门禁登记于 `vendor/provenance.json`、`scripts/package-footprint-components.json` 与 `scripts/check-skip-compose-contract.js`。
 - `vendor/dsh-cloud/`：
   - `lib/index.js`、`lib/cloud-credential-decorator.js`（当存在 `DSH_DESKTOP_INSTALL_URL` 与内部令牌时热装饰宿主 `credentials` 实现模式 A 注入，卸载还原）、`lib/remote-device-tools.js`（严格在 `WISLE_RUNNER_ISOLATED === '1'` 且控制 URL / `WISLE_SPACE_ID` 非空时才注册 `wisle_local_devices`、`wisle_local_exec`、`wisle_handoff_capture`、`wisle_handoff_restore`、`wisle_handoff_release`、`wisle_dev_loop_start`、`wisle_dev_loop_status`、`wisle_dev_loop_stop` 8 个工具，同步登记于 `src/shared/model-tool-effects.js`）。
-  - `client-src/`（构建产出 `client/client.js`）：挂载 `settings.launcher`、`settings.notice`、`settings.section('account')`、`settings.models.provider-card.extras`、`sidebar.session.row.badge`、`conversation.hero.options`、`conversation.session.header.actions` 与 `multiplexer-boot.js`。
+  - `client-src/`（构建产出 `client/client.js`）：挂载 `settings.launcher`、`settings.notice`、`settings.section('account')`、`settings.models.provider-card.extras`、`sidebar.session.row.badge`、`conversation.composer.dock.leading`、`conversation.session.header.actions` 与 `multiplexer-boot.js`。
 
 ### 3. 移动端直连云端（`mobile/web/cloud/` & `mobile/android/`）
 

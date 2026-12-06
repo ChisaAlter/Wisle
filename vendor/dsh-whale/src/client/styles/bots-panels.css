@@ -333,7 +333,7 @@
 }
 
 .dsh-bots-switch[aria-checked='true'] {
-  background: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-switch-track-checked);
 }
 
 .dsh-bots-switch:disabled {
@@ -357,7 +357,7 @@
 }
 
 .dsh-bots-switch[aria-checked='true'] .dsh-bots-switch-thumb {
-  background: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-switch-thumb-checked);
   transform: translateX(16px);
 }
 

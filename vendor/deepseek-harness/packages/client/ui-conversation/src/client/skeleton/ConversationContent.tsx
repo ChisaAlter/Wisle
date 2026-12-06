@@ -514,6 +514,8 @@ export function ConversationContent(props: ConversationContentProps) {
     occurrence: props.variant,
     collapsed: effectiveCollapsed,
     onExpandCollapsed: handleExpandCollapsed,
+    openWithDraft,
+    onOpenWorkspacePicker: () => { setPickerOpen(true) },
     ...(inert
       ? {
         disabled: true,

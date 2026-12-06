@@ -218,35 +218,31 @@ describe('composer stats pills', () => {
     expect(emptyView.container.textContent).toBe('')
   })
 
-  it('keeps the stats row gap before any closed step', () => {
+  it('renders nothing before any closed step (no empty stats placeholder)', () => {
     const empty = makeSource()
     const view = render(<StatsPills {...props(empty.source, {
       tokenUsage: { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
       sessionStats: sessionStats({}),
     })} />)
-    const row = view.container.querySelector('[data-stats-line="pending"]')
-    expect(row).not.toBeNull()
-    expect(row?.textContent).toBe('')
+    expect(view.container.querySelector('[data-composer-stats]')).toBeNull()
+    expect(view.container.textContent).toBe('')
   })
 
-  it('keeps the stats row gap without counts when statsLine is off', () => {
+  it('renders nothing without counts when statsLine is off', () => {
     const empty = makeSource()
     const view = render(<StatsPills {...props(empty.source, {
       tokenUsage: { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
       sessionStats: sessionStats({}),
     })} useStatsLine={sel => sel(false)} />)
-    const row = view.container.querySelector('[data-stats-line="hidden"]')
-    expect(row).not.toBeNull()
-    expect(row?.textContent).toBe('')
+    expect(view.container.querySelector('[data-composer-stats]')).toBeNull()
+    expect(view.container.textContent).toBe('')
   })
 
-  it('keeps the stats row gap and hides the figures when statsLine is off', () => {
+  it('hides the stats row completely without placeholders when statsLine is off', () => {
     const { source } = makeSource({ nodes: [assistant(1, 1)] })
     const view = render(<StatsPills {...props(source)} useStatsLine={sel => sel(false)} />)
-    const row = view.container.querySelector('[data-stats-line="hidden"]')
-    expect(row).not.toBeNull()
-    expect(row?.getAttribute('data-stats-line')).toBe('hidden')
-    expect(row?.textContent).toBe('')
+    expect(view.container.querySelector('[data-composer-stats]')).toBeNull()
+    expect(view.container.textContent).toBe('')
     expect(view.container.querySelector('[role="tooltip"]')).toBeNull()
   })
 
@@ -258,17 +254,18 @@ describe('composer stats pills', () => {
     })} />)
     const timePill = view.getAllByRole('button')[0]!
     expect(timePill.textContent).toBe('1 turns 1 steps')
+    expect(view.container.querySelector('[data-stats-line="active"]')).not.toBeNull()
     // The settled wall time stays readable in the counts pill's dialog.
     fireEvent.click(timePill)
     expect(view.getByRole('dialog').textContent).toContain('LLM time3.8s')
   })
 
-  it('keeps an empty hidden row when statsLine is off', () => {
+  it('leaves the dock completely empty when statsLine is off and no token usage exists', () => {
     const empty = makeSource()
     const view = render(<StatsPills {...props(empty.source, {
       tokenUsage: { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     })} useStatsLine={sel => sel(false)} />)
-    expect(view.container.querySelector('[data-stats-line="hidden"]')).not.toBeNull()
+    expect(view.container.firstChild).toBeNull()
     expect(view.container.textContent).toBe('')
   })
 

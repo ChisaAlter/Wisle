@@ -552,3 +552,136 @@
     transition: none;
   }
 }
+
+.sessionRow.sessionCard {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  height: auto;
+  min-height: 54px;
+  gap: 3px;
+  padding: 7px 10px;
+  border-inline: none;
+  border-radius: 10px;
+}
+
+.sessionRow.sessionCard.selected {
+  background-color: color-mix(in srgb, var(--dsw-alias-button-elevated-fill) 88%, transparent);
+  box-shadow: var(--dsw-shadow-lv1), inset 0 0 0 0.5px var(--dsw-alias-border-l1);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.cardSlot:empty,
+.cardSlot:has(> :global([data-slot='sidebar.session.row.leading']):empty) {
+  display: none;
+}
+
+.sessionRow.sessionCard .title {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.sessionRow.sessionCard .rowResting {
+  gap: 4px;
+}
+
+.sessionRow.sessionCard .rowActions {
+  margin-left: 4px;
+  gap: 8px;
+}
+
+.cardMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 16px;
+}
+
+.cardWorkspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cardWorkspaceName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cardMetaTrailing {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cardMetaTrailing:empty {
+  display: none;
+}
+
+.monogram {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  text-transform: uppercase;
+  background-color: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.sessionRow.archived .monogram {
+  opacity: 0.6;
+}
+
+.monogramTone0 {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.monogramTone1 {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.monogramTone2 {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.monogramTone3 {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-done-primary) 16%, transparent);
+  color: var(--dsw-alias-state-done-primary);
+}
+
+.monogramTone4 {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}

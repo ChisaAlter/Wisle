@@ -360,6 +360,127 @@
   background: var(--dsw-alias-state-business-primary);
 }
 
+/* =========================================================================
+   V6 Single-Row 44px Card Header (H1: Capy view pills + preset on one row)
+   ========================================================================= */
+:global(html[data-desktop-tabs='true']) .header {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  padding: 0 max(12px, calc(var(--dshd-titlebar-conversation-reserve, 0px) + 12px)) 0 12px;
+  box-sizing: border-box;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+:global(html[data-desktop-tabs='true']) .header .header {
+  display: contents;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  border-bottom: none;
+}
+
+:global(html[data-desktop-tabs='true']) .header::after {
+  display: none;
+}
+
+:global(html[data-desktop-tabs='true']) .header:where(:not(:has(.tabs))) {
+  padding-bottom: 0;
+}
+
+:global(html[data-desktop-tabs='true']) .headerBlank {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  padding-bottom: 0;
+  border-bottom: 0.5px solid transparent;
+}
+
+:global(html[data-desktop-tabs='true']) .titleRow {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.singleRowLeft {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: clip;
+}
+
+.singleRowDivider {
+  width: 1px;
+  height: 14px;
+  flex: none;
+  margin: 0 2px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.viewPills {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.viewPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .viewPill:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.viewPillActive {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
+.viewPillDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+:global(html[data-desktop-tabs='true']) .viewPills .viewsMore {
+  width: 28px;
+  height: 28px;
+  margin-top: 0;
+  border-radius: var(--dsw-radius-sm);
+}
+
 /* The More launcher centers its 22px box on the tab's 16px text line. */
 .viewsMoreAnchor {
   flex: none;

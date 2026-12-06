@@ -1,8 +1,10 @@
 /**
  * Hybrid execution UI slots:
- * - `sidebar.session.row.badge`: renders "云端沙箱" / "云端·本机运行" / "本地"
- * - `conversation.hero.options`: target selector (本机 / 云端沙箱 / 云端·挂本机 Worktree)
- * - `conversation.session.header.actions`: cloud <-> local handoff action bar & modal
+ * - `sidebar.session.row.badge`: quiet tag on cloud sessions only ("云端" / "云端·本机")
+ * - `conversation.composer.dock.leading`: compact bottom-left runtime anchor (本机 · 工作区 / 云端 / SSH / 迁移)
+ * - `conversation.session.header.actions`: compact Menu trigger on cloud sessions only (null for local)
+ * - `shell.overlay`: root-level modal & SafeToast host for handoff/bundle migration
+ * - `contextMenus` (`session` & `sessionHeader`): unified "云端协同" submenu
  */
 
 import * as React from 'react';
@@ -17,28 +19,24 @@ const h = React.createElement;
 
 /**
  * Determine execution badge classification for a sidebar session row.
+ * Local sessions stay clean without a pill.
  * @param {string} sessionId
  * @param {Record<string, any>} state
  * @param {any} [sessionMeta]
- * @returns {'cloud-local' | 'cloud-sandbox' | 'local' | null}
+ * @returns {'cloud-local' | 'cloud-sandbox' | null}
  */
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   const decoded = decodeCloudId(sessionId);
-  if (decoded) {
-    const tracked = state.sessionTargets?.[sessionId];
-    if (
-      tracked === 'cloud-local-target'
-      || sessionMeta?.targetMode === 'local-target'
-      || sessionMeta?.executionTarget?.kind === 'local-daemon'
-    ) {
-      return 'cloud-local';
-    }
-    return 'cloud-sandbox';
+  if (!decoded) return null;
+  const tracked = state.sessionTargets?.[sessionId];
+  if (
+    tracked === 'cloud-local-target'
+    || sessionMeta?.targetMode === 'local-target'
+    || sessionMeta?.executionTarget?.kind === 'local-daemon'
+  ) {
+    return 'cloud-local';
   }
-  if (state.signedIn) {
-    return 'local';
-  }
-  return null;
+  return 'cloud-sandbox';
 }
 
 /**
@@ -54,23 +52,16 @@ export function createSessionRowBadge({ useCloudState }) {
       : undefined;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
-    const className = kind === 'cloud-local'
-      ? 'dshc-badge dshc-badgeHybrid'
-      : kind === 'cloud-sandbox'
-        ? 'dshc-badge dshc-badgeCloud'
-        : 'dshc-badge';
-    const labelKey = kind === 'cloud-local'
-      ? 'badge.cloudLocal'
-      : kind === 'cloud-sandbox'
-        ? 'badge.cloudSandbox'
-        : 'badge.local';
-    return h('span', { className, 'data-cloud-badge': kind }, t(labelKey));
+    const className = kind === 'cloud-local' ? 'dshc-badge dshc-badgeHybrid' : 'dshc-badge dshc-badgeCloud';
+    const labelKey = kind === 'cloud-local' ? 'badge.cloudLocal' : 'badge.cloudSandbox';
+    const titleKey = kind === 'cloud-local' ? 'badge.cloudLocalTitle' : 'badge.cloudSandboxTitle';
+    return h('span', { className, title: t(titleKey), 'data-cloud-badge': kind }, t(labelKey));
   };
 }
 
 const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
 
-function CloudOutlineIcon({ size = 16 }) {
+export function CloudOutlineIcon({ size = 16 } = {}) {
   return h(
     'svg',
     { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
@@ -124,6 +115,39 @@ function ChevronDownIcon() {
     { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', className: 'dshc-machineChevron', 'aria-hidden': 'true' },
     h('path', { d: 'M3 4.5 6 7.5 9 4.5', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' }),
   );
+}
+
+function ChevronUpIcon() {
+  const Icon = Primitives.IconChevronUpOutlineRegular;
+  if (isComponentType(Icon)) return h(Icon, { size: 12, className: 'dshc-machineChevron' });
+  return h(
+    'svg',
+    { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', className: 'dshc-machineChevron', 'aria-hidden': 'true' },
+    h('path', { d: 'M3 7.5 6 4.5 9 7.5', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+  );
+}
+
+const noopSub = () => () => {};
+
+function leafDirName(rawPath) {
+  const normalized = String(rawPath || '').trim().replace(/[\\/]+$/, '');
+  if (!normalized) return '';
+  const idx = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
+  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
+}
+
+function resolveActiveWorkspaceLabel({ sessionId, sessionsSnap, workspacesSnap }) {
+  if (!sessionId) return '';
+  const items = Array.isArray(workspacesSnap?.items) ? workspacesSnap.items : [];
+  const ownerWs = items.find((w) => Array.isArray(w?.sessionIds) && w.sessionIds.includes(sessionId));
+  if (ownerWs) {
+    const title = typeof ownerWs.title === 'string' ? ownerWs.title.trim() : '';
+    if (title && !title.startsWith('workspace.default')) return title;
+    const fromPath = leafDirName(ownerWs.path);
+    if (fromPath) return fromPath;
+  }
+  const sessionRow = sessionsSnap?.byId?.[sessionId];
+  return leafDirName(sessionRow?.presentation?.workingDirectory || sessionRow?.cwd);
 }
 
 function CheckIcon() {
@@ -386,10 +410,11 @@ async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspace
 }
 
 /**
- * Create `conversation.hero.options` machine & execution-target switcher.
+ * Create `conversation.composer.dock.leading` machine & execution-target switcher.
  * @param {{
  *   cloudStore: any,
  *   useCloudState: () => Record<string, any>,
+ *   sessionController?: any,
  *   getConnection?: () => any,
  *   getSessions?: () => any,
  *   getUiWorkspace?: () => any,
@@ -399,13 +424,14 @@ async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspace
 export function createHeroTargetSelector({
   cloudStore,
   useCloudState,
+  sessionController = null,
   getConnection,
   getSessions,
   getUiWorkspace,
   getWorkspaces,
 }) {
-  /** @param {{ t: Function, sessionId?: string, openWithDraft?: (id: string) => void, onOpenWorkspacePicker?: () => void }} props */
-  return function HeroTargetSelector({ t, sessionId, openWithDraft, onOpenWorkspacePicker }) {
+  /** @param {{ t: Function, sessionId?: string, variant?: 'hero' | 'composer', openWithDraft?: (id: string) => void, onOpenWorkspacePicker?: () => void }} props */
+  return function HeroTargetSelector({ t, sessionId, variant = 'hero', openWithDraft, onOpenWorkspacePicker }) {
     const state = useCloudState();
     const hasDesktopShell = Boolean(getDesktopShell());
     const [open, setOpen] = React.useState(false);
@@ -416,6 +442,19 @@ export function createHeroTargetSelector({
     const [sshError, setSshError] = React.useState('');
     const hostProbeStarted = React.useRef(false);
     const selectionSeqRef = React.useRef(0);
+
+    const workspacesSvc = typeof getWorkspaces === 'function' ? getWorkspaces() : null;
+    const sessionsSvc = typeof getSessions === 'function' ? getSessions() : null;
+    const workspacesSnap = React.useSyncExternalStore(
+      (listener) => (workspacesSvc?.list?.subscribe ? workspacesSvc.list.subscribe(listener) : noopSub()),
+      () => workspacesSvc?.list?.getSnapshot?.() || null,
+      () => null,
+    );
+    const sessionsSnap = React.useSyncExternalStore(
+      (listener) => (sessionsSvc?.list?.subscribe ? sessionsSvc.list.subscribe(listener) : noopSub()),
+      () => sessionsSvc?.list?.getSnapshot?.() || null,
+      () => null,
+    );
 
     const canFetch = typeof fetch === 'function' && Boolean(getWindowRef());
 
@@ -491,6 +530,11 @@ export function createHeroTargetSelector({
       triggerDotClass = 'dshc-machineDot dshc-machineDotOnline';
       selectedTopId = `ssh:${activeSshMachine.id}`;
     }
+
+    const activeWorkspaceLabel = resolveActiveWorkspaceLabel({ sessionId, sessionsSnap, workspacesSnap });
+    const displayTriggerLabel = activeWorkspaceLabel && activeWorkspaceLabel !== triggerLabel
+      ? `${triggerLabel} · ${activeWorkspaceLabel}`
+      : triggerLabel;
 
     const clearActiveSsh = async (seq) => {
       if (!canFetch || (!sshConnectedId && !remoteCurrentId)) return true;
@@ -669,6 +713,27 @@ export function createHeroTargetSelector({
       label: t('machine.manageRemote'),
     });
 
+    const activeSessionDecoded = sessionId ? decodeCloudId(sessionId) : null;
+    const activeSessionSpaceId = activeSessionDecoded?.spaceId || state.activeSpaceId || '';
+    const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
+    const sessionTransferItems = variant === 'composer' && sessionId && state.signedIn && sessionController
+      ? [
+        { type: 'separator', id: 'session-transfer-sep' },
+        { type: 'label', id: 'session-transfer-label', text: t('contextMenu.cloudGroup') },
+        ...(activeSessionDecoded
+          ? [
+            { id: 'session:handoff-to-local', label: t('handoff.toLocalShort') },
+            { id: 'session:bundle-import', label: t('bundle.import'), disabled: !activeSessionSpaceId },
+            { id: 'session:bundle-panel', label: t('bundle.panelAction') },
+          ]
+          : [
+            { id: 'session:handoff-to-cloud', label: t('handoff.toCloud'), disabled: !activeSessionSpaceId },
+            { id: 'session:bundle-export', label: t('bundle.export'), disabled: !activeSessionSpaceId },
+            { id: 'session:bundle-panel', label: t('bundle.panelAction') },
+          ]),
+      ]
+      : [];
+
     const menuItems = [
       { type: 'label', id: 'machine-label', text: t('machine.heading') },
       {
@@ -721,6 +786,7 @@ export function createHeroTargetSelector({
         ),
         submenu: otherSubItems,
       },
+      ...sessionTransferItems,
     ];
 
     const handleSelect = async (itemId) => {
@@ -728,6 +794,26 @@ export function createHeroTargetSelector({
       const prevTarget = activeTarget;
       const prevDeviceId = String(state.targetDeviceId || '');
       setOpen(false);
+      if (itemId === 'session:handoff-to-local') {
+        sessionController?.openHandoff({ mode: 'toLocal', sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === 'session:handoff-to-cloud') {
+        sessionController?.openHandoff({ mode: 'toCloud', sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === 'session:bundle-export') {
+        await sessionController?.runExportBundle({ sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === 'session:bundle-import') {
+        await sessionController?.runImportBundle({ sessionId, cwd: sessionCwd });
+        return;
+      }
+      if (itemId === 'session:bundle-panel') {
+        sessionController?.openBundlePanel({ sessionId, cwd: sessionCwd });
+        return;
+      }
       if (itemId === 'cloud-sandbox') {
         if (!state.signedIn) {
           openSettingsSection('account');
@@ -791,12 +877,14 @@ export function createHeroTargetSelector({
         'aria-haspopup': 'menu',
         'aria-expanded': open,
         'aria-label': t('target.label'),
+        title: displayTriggerLabel,
+        onPointerDown: (e) => { e?.stopPropagation?.(); },
         onClick: () => setOpen((prev) => !prev),
       },
       triggerIcon,
-      h('span', { className: 'dshc-machineName' }, triggerLabel),
+      h('span', { className: 'dshc-machineName' }, displayTriggerLabel),
       h('span', { className: triggerDotClass, 'aria-hidden': 'true' }),
-      h(ChevronDownIcon),
+      h(ChevronUpIcon),
     );
 
     return h(
@@ -813,7 +901,7 @@ export function createHeroTargetSelector({
         : null,
       h(Menu, {
         open,
-        side: 'bottom',
+        side: 'top',
         align: 'start',
         portal: true,
         autoFocus: true,
@@ -929,7 +1017,7 @@ function HandoffModal({
             size: 'sm',
             disabled: busy || !repoPath.trim(),
             loading: busy,
-            onClick: () => void onConfirm(),
+            onClick: () => onConfirm(),
           },
           t('handoff.confirm'),
         ),
@@ -937,28 +1025,46 @@ function HandoffModal({
     },
     h(
       'div',
-      { className: 'dshc-col' },
-      h(Input, {
-        value: repoPath,
-        onChange: (e) => setRepoPath(e?.target ? e.target.value : String(e || '')),
-        placeholder: t('handoff.targetRepoPlaceholder'),
-        'aria-label': t('handoff.targetRepo'),
-      }),
+      { className: 'dshc-form' },
+      h(
+        'div',
+        { className: 'dshc-field' },
+        h('div', { className: 'dshc-fieldLabel' }, t('handoff.targetRepo')),
+        h(Input, {
+          variant: 'form',
+          value: repoPath,
+          onChange: (e) => setRepoPath(e?.target ? e.target.value : String(e || '')),
+          placeholder: t('handoff.targetRepoPlaceholder'),
+          'aria-label': t('handoff.targetRepo'),
+        }),
+      ),
       modalMode === 'toLocal'
-        ? h(Input, {
-          value: snapshotId,
-          onChange: (e) => setSnapshotId(e?.target ? e.target.value : String(e || '')),
-          placeholder: t('handoff.snapshotPlaceholder'),
-          'aria-label': t('handoff.snapshotId'),
-        })
+        ? h(
+          'div',
+          { className: 'dshc-field' },
+          h('div', { className: 'dshc-fieldLabel' }, t('handoff.snapshotId')),
+          h(Input, {
+            variant: 'form',
+            value: snapshotId,
+            onChange: (e) => setSnapshotId(e?.target ? e.target.value : String(e || '')),
+            placeholder: t('handoff.snapshotPlaceholder'),
+            'aria-label': t('handoff.snapshotId'),
+          }),
+        )
         : null,
       modalMode === 'toLocal'
-        ? h(Input, {
-          value: buildCmd,
-          onChange: (e) => setBuildCmd(e?.target ? e.target.value : String(e || '')),
-          placeholder: t('handoff.buildCommandPlaceholder'),
-          'aria-label': t('handoff.buildCommand'),
-        })
+        ? h(
+          'div',
+          { className: 'dshc-field' },
+          h('div', { className: 'dshc-fieldLabel' }, t('handoff.buildCommand')),
+          h(Input, {
+            variant: 'form',
+            value: buildCmd,
+            onChange: (e) => setBuildCmd(e?.target ? e.target.value : String(e || '')),
+            placeholder: t('handoff.buildCommandPlaceholder'),
+            'aria-label': t('handoff.buildCommand'),
+          }),
+        )
         : null,
     ),
   );
@@ -976,7 +1082,6 @@ function BundleMigrationModal({
   setBundleIdInput,
   workspaceInput,
   setWorkspaceInput,
-  feedback,
   onClose,
   onExport,
   onImport,
@@ -1006,7 +1111,7 @@ function BundleMigrationModal({
               'data-cloud-bundle-submit': 'export',
               disabled: busy || !activeSpaceId,
               loading: busy,
-              onClick: () => void onExport(),
+              onClick: () => onExport(),
             },
             t('bundle.confirmExport'),
           )
@@ -1019,7 +1124,7 @@ function BundleMigrationModal({
             'data-cloud-bundle-submit': 'import',
             disabled: busy || !activeSpaceId || (!isCloudSession && !cloudSessionInput.trim() && !bundleIdInput.trim()),
             loading: busy,
-            onClick: () => void onImport(),
+            onClick: () => onImport(),
           },
           t('bundle.confirmImport'),
         ),
@@ -1027,248 +1132,457 @@ function BundleMigrationModal({
     },
     h(
       'div',
-      { className: 'dshc-col', 'data-cloud-bundle-panel': 'true' },
+      { className: 'dshc-form', 'data-cloud-bundle-panel': 'true' },
       h('div', { className: 'dshc-caption' }, isCloudSession ? t('bundle.modalImportDesc') : t('bundle.modalExportDesc')),
-      h(Input, {
-        value: cloudSessionInput,
-        onChange: (e) => setCloudSessionInput(e?.target ? e.target.value : String(e || '')),
-        placeholder: t('bundle.cloudSessionPlaceholder'),
-        'aria-label': t('bundle.cloudSessionId'),
-      }),
-      h(Input, {
-        value: bundleIdInput,
-        onChange: (e) => setBundleIdInput(e?.target ? e.target.value : String(e || '')),
-        placeholder: t('bundle.bundleIdPlaceholder'),
-        'aria-label': t('bundle.bundleId'),
-      }),
-      h(Input, {
-        value: workspaceInput,
-        onChange: (e) => setWorkspaceInput(e?.target ? e.target.value : String(e || '')),
-        placeholder: t('bundle.targetWorkspacePlaceholder'),
-        'aria-label': t('bundle.targetWorkspace'),
-      }),
-      feedback
-        ? h(
-          'div',
-          {
-            className: feedback.kind === 'error' ? 'dshc-bundleFeedbackErr' : 'dshc-bundleFeedbackOk',
-            'data-cloud-bundle-modal-feedback': feedback.kind,
-          },
-          feedback.text,
-        )
-        : null,
+      h(
+        'div',
+        { className: 'dshc-field' },
+        h('div', { className: 'dshc-fieldLabel' }, t('bundle.cloudSessionId')),
+        h(Input, {
+          variant: 'form',
+          value: cloudSessionInput,
+          onChange: (e) => setCloudSessionInput(e?.target ? e.target.value : String(e || '')),
+          placeholder: t('bundle.cloudSessionPlaceholder'),
+          'aria-label': t('bundle.cloudSessionId'),
+        }),
+      ),
+      h(
+        'div',
+        { className: 'dshc-field' },
+        h('div', { className: 'dshc-fieldLabel' }, t('bundle.bundleId')),
+        h(Input, {
+          variant: 'form',
+          value: bundleIdInput,
+          onChange: (e) => setBundleIdInput(e?.target ? e.target.value : String(e || '')),
+          placeholder: t('bundle.bundleIdPlaceholder'),
+          'aria-label': t('bundle.bundleId'),
+        }),
+      ),
+      h(
+        'div',
+        { className: 'dshc-field' },
+        h('div', { className: 'dshc-fieldLabel' }, t('bundle.targetWorkspace')),
+        h(Input, {
+          variant: 'form',
+          value: workspaceInput,
+          onChange: (e) => setWorkspaceInput(e?.target ? e.target.value : String(e || '')),
+          placeholder: t('bundle.targetWorkspacePlaceholder'),
+          'aria-label': t('bundle.targetWorkspace'),
+        }),
+      ),
     ),
   );
 }
 
 /**
- * Create `conversation.session.header.actions` hybrid handoff bar.
- * @param {{ cloudStore: any, useCloudState: () => Record<string, any> }} deps
+ * Shared controller coordinating `HandoffModal`, `BundleMigrationModal`, and `SafeToast`
+ * between `session`/`sessionHeader` context menus and cloud session header menu.
+ * @param {{ cloudStore: any, translate?: (key: string, vars?: Record<string, any>) => string }} deps
  */
-export function createSessionHandoffActions({ cloudStore, useCloudState }) {
-  /** @param {{ sessionId?: string, useSessions?: Function, t: Function }} props */
-  return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
-    const state = useCloudState();
-    const cwd = typeof useSessions === 'function'
-      ? useSessions((s) => (sessionId ? s?.byId?.[sessionId]?.cwd : undefined))
-      : undefined;
-    const [modalMode, setModalMode] = React.useState(/** @type {'toLocal' | 'toCloud' | null} */ (null));
-    const [bundleOpen, setBundleOpen] = React.useState(false);
-    const [bundleBusy, setBundleBusy] = React.useState(false);
-    const [repoPath, setRepoPath] = React.useState('');
-    const [snapshotId, setSnapshotId] = React.useState('latest');
-    const [buildCmd, setBuildCmd] = React.useState('');
-    const [cloudSessionInput, setCloudSessionInput] = React.useState('');
-    const [bundleIdInput, setBundleIdInput] = React.useState('');
-    const [workspaceInput, setWorkspaceInput] = React.useState('');
-    const [localFeedback, setLocalFeedback] = React.useState(/** @type {{ kind: 'ok' | 'error', text: string } | null} */ (null));
+export function createCloudSessionController({ cloudStore, translate }) {
+  const tFn = typeof translate === 'function' ? translate : (k) => k;
+  let seq = 0;
+  let snapshot = {
+    handoff: /** @type {{ mode: 'toLocal' | 'toCloud', sessionId: string, decoded: any, spaceId: string, repoPath: string, snapshotId: string, buildCmd: string } | null} */ (null),
+    bundle: /** @type {{ sessionId: string, decoded: any, spaceId: string, cloudSessionInput: string, bundleIdInput: string, workspaceInput: string } | null} */ (null),
+    busy: false,
+    toast: /** @type {{ id: number, kind: 'ok' | 'error', text: string, source: 'bundle' | 'handoff' } | null} */ (null),
+  };
+  const listeners = new Set();
 
-    if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return null;
+  const emit = () => {
+    for (const listener of [...listeners]) {
+      try { listener(); } catch { /* Listener isolation. */ }
+    }
+  };
+  const setSnapshot = (patch) => {
+    snapshot = typeof patch === 'function' ? patch(snapshot) : { ...snapshot, ...patch };
+    emit();
+  };
 
-    const decoded = decodeCloudId(sessionId);
-    const activeSpaceId = decoded?.spaceId || state.activeSpaceId || '';
-    const isBusy = Boolean(state.busy || bundleBusy);
+  const resolveSpaceId = (decoded) => decoded?.spaceId || cloudStore.getSnapshot()?.activeSpaceId || '';
 
-    const openDialog = (mode) => {
-      setRepoPath(typeof cwd === 'string' ? cwd : '');
-      setSnapshotId('latest');
-      setBuildCmd('');
-      setModalMode(mode);
-    };
-
-    const openBundlePanel = () => {
-      setCloudSessionInput(decoded ? decoded.rawId : '');
-      setBundleIdInput('');
-      setWorkspaceInput(typeof cwd === 'string' ? cwd : '');
-      setBundleOpen(true);
-    };
-
-    const submitHandoff = async () => {
-      const trimmedPath = repoPath.trim();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    openHandoff({ mode, sessionId, cwd }) {
+      const decoded = decodeCloudId(sessionId);
+      setSnapshot({
+        handoff: {
+          mode,
+          sessionId,
+          decoded,
+          spaceId: resolveSpaceId(decoded),
+          repoPath: typeof cwd === 'string' ? cwd : '',
+          snapshotId: 'latest',
+          buildCmd: '',
+        },
+        bundle: null,
+      });
+    },
+    patchHandoff(patch) {
+      setSnapshot((prev) => (prev.handoff ? { ...prev, handoff: { ...prev.handoff, ...patch } } : prev));
+    },
+    closeHandoff() {
+      setSnapshot({ handoff: null });
+    },
+    openBundlePanel({ sessionId, cwd }) {
+      const decoded = decodeCloudId(sessionId);
+      setSnapshot({
+        handoff: null,
+        bundle: {
+          sessionId,
+          decoded,
+          spaceId: resolveSpaceId(decoded),
+          cloudSessionInput: decoded ? decoded.rawId : '',
+          bundleIdInput: '',
+          workspaceInput: typeof cwd === 'string' ? cwd : '',
+        },
+      });
+    },
+    patchBundle(patch) {
+      setSnapshot((prev) => (prev.bundle ? { ...prev, bundle: { ...prev.bundle, ...patch } } : prev));
+    },
+    closeBundlePanel() {
+      setSnapshot({ bundle: null });
+    },
+    dismissToast() {
+      setSnapshot({ toast: null });
+    },
+    async submitHandoff() {
+      const modal = snapshot.handoff;
+      if (!modal) return;
+      const trimmedPath = modal.repoPath.trim();
+      const activeSpaceId = modal.spaceId || resolveSpaceId(modal.decoded);
       if (!trimmedPath || !activeSpaceId) return;
-      if (modalMode === 'toLocal') {
-        await cloudStore.handoffToLocal({
-          spaceId: activeSpaceId,
-          sessionId: decoded ? decoded.rawId : sessionId,
-          snapshotId: snapshotId.trim() || 'latest',
-          targetRepoPath: trimmedPath,
-          ...(buildCmd.trim() ? { runBuildCommand: buildCmd.trim() } : {}),
+      setSnapshot({ busy: true });
+      try {
+        const res = modal.mode === 'toLocal'
+          ? await cloudStore.handoffToLocal({
+            spaceId: activeSpaceId,
+            sessionId: modal.decoded ? modal.decoded.rawId : modal.sessionId,
+            snapshotId: modal.snapshotId.trim() || 'latest',
+            targetRepoPath: trimmedPath,
+            ...(modal.buildCmd.trim() ? { runBuildCommand: modal.buildCmd.trim() } : {}),
+          })
+          : await cloudStore.handoffToCloud({
+            spaceId: activeSpaceId,
+            sessionId: modal.decoded ? modal.decoded.rawId : modal.sessionId,
+            sourceRepoPath: trimmedPath,
+          });
+        if (res && res.ok === false) {
+          setSnapshot({
+            busy: false,
+            toast: { id: ++seq, kind: 'error', text: res.error || tFn('handoff.success'), source: 'handoff' },
+          });
+          return;
+        }
+        setSnapshot({
+          busy: false,
+          handoff: null,
+          toast: { id: ++seq, kind: 'ok', text: tFn('handoff.success'), source: 'handoff' },
         });
-      } else if (modalMode === 'toCloud') {
-        await cloudStore.handoffToCloud({
-          spaceId: activeSpaceId,
-          sessionId: decoded ? decoded.rawId : sessionId,
-          sourceRepoPath: trimmedPath,
+      } catch (err) {
+        setSnapshot({
+          busy: false,
+          toast: { id: ++seq, kind: 'error', text: err instanceof Error ? err.message : String(err), source: 'handoff' },
         });
       }
-      setModalMode(null);
-    };
-
-    const runExportBundle = async () => {
-      if (!activeSpaceId) return;
-      setLocalFeedback(null);
-      setBundleBusy(true);
-      const workspacePath = workspaceInput.trim() || (typeof cwd === 'string' ? cwd : '');
+    },
+    async runExportBundle(opts = {}) {
+      const modal = opts.sessionId ? null : snapshot.bundle;
+      const sessionId = opts.sessionId ?? modal?.sessionId ?? '';
+      const decoded = sessionId ? decodeCloudId(sessionId) : modal?.decoded;
+      const activeSpaceId = resolveSpaceId(decoded) || modal?.spaceId || '';
+      if (!activeSpaceId || !sessionId) return;
+      const cwd = opts.cwd;
+      const workspacePath = String(opts.workspacePath ?? modal?.workspaceInput ?? (typeof cwd === 'string' ? cwd : '')).trim();
+      setSnapshot({ busy: true, toast: null });
       const res = await invokeBundleBridge(cloudStore, 'exportSessionToCloud', {
         localSessionId: sessionId,
         sessionId,
         spaceId: activeSpaceId,
         ...(workspacePath ? { workspacePath } : {}),
       });
-      setBundleBusy(false);
       if (res.ok === false) {
-        setLocalFeedback({ kind: 'error', text: t('bundle.failed', { error: res.error || 'export failed' }) });
+        setSnapshot({
+          busy: false,
+          toast: { id: ++seq, kind: 'error', text: tFn('bundle.failed', { error: res.error || 'export failed' }), source: 'bundle' },
+        });
         return;
       }
       const data = res.result && typeof res.result === 'object' ? res.result : res;
       const exportedId = data.cloudSessionId || data.sessionId || data.bundleId || activeSpaceId;
-      setLocalFeedback({ kind: 'ok', text: t('bundle.exportSuccess', { id: exportedId }) });
-      setBundleOpen(false);
-    };
-
-    const runImportBundle = async () => {
+      setSnapshot({
+        busy: false,
+        bundle: null,
+        toast: { id: ++seq, kind: 'ok', text: tFn('bundle.exportSuccess', { id: exportedId }), source: 'bundle' },
+      });
+    },
+    async runImportBundle(opts = {}) {
+      const modal = opts.sessionId ? null : snapshot.bundle;
+      const sessionId = opts.sessionId ?? modal?.sessionId ?? '';
+      const decoded = sessionId ? decodeCloudId(sessionId) : modal?.decoded;
+      const activeSpaceId = resolveSpaceId(decoded) || modal?.spaceId || '';
+      const cloudSessionInput = String(opts.cloudSessionInput ?? modal?.cloudSessionInput ?? (decoded ? decoded.rawId : ''));
+      const bundleIdInput = String(opts.bundleIdInput ?? modal?.bundleIdInput ?? '');
+      const workspaceInput = String(opts.workspaceInput ?? modal?.workspaceInput ?? '');
+      const cwd = opts.cwd;
       const built = buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, bundleIdInput, workspaceInput, cwd });
       if (!built) return;
-      setLocalFeedback(null);
-      setBundleBusy(true);
+      setSnapshot({ busy: true, toast: null });
       const res = await invokeBundleBridge(cloudStore, 'importSessionFromCloud', built.payload);
-      setBundleBusy(false);
       if (res.ok === false) {
-        setLocalFeedback({ kind: 'error', text: t('bundle.failed', { error: res.error || 'import failed' }) });
+        setSnapshot({
+          busy: false,
+          toast: { id: ++seq, kind: 'error', text: tFn('bundle.failed', { error: res.error || 'import failed' }), source: 'bundle' },
+        });
         return;
       }
       const data = res.result && typeof res.result === 'object' ? res.result : res;
       const localId = data.localSessionId || data.sessionId || built.targetCloudId || built.trimmedBundleId;
-      setLocalFeedback({ kind: 'ok', text: t('bundle.importSuccess', { id: localId }) });
-      setBundleOpen(false);
+      setSnapshot({
+        busy: false,
+        bundle: null,
+        toast: { id: ++seq, kind: 'ok', text: tFn('bundle.importSuccess', { id: localId }), source: 'bundle' },
+      });
+    },
+  };
+}
+
+/**
+ * Create `shell.overlay` host rendering cloud handoff modals and non-layout-shifting `SafeToast`.
+ * @param {{ cloudStore: any, useCloudState: () => Record<string, any>, sessionController: ReturnType<typeof createCloudSessionController> }} deps
+ */
+export function createCloudSessionOverlayHost({ useCloudState, sessionController }) {
+  /** @param {{ t: Function }} props */
+  return function CloudSessionOverlayHost({ t }) {
+    const cloudState = useCloudState();
+    const ui = React.useSyncExternalStore(sessionController.subscribe, sessionController.getSnapshot, sessionController.getSnapshot);
+    const translate = typeof t === 'function' ? t : (k) => k;
+    const isBusy = Boolean(cloudState.busy || ui.busy);
+    const activeSpaceId = ui.bundle?.spaceId || cloudState.activeSpaceId || '';
+    const isCloudSession = Boolean(ui.bundle?.decoded);
+
+    return h(
+      React.Fragment,
+      null,
+      ui.toast
+        ? h(SafeToast, {
+          key: `cloud-session-toast:${ui.toast.id}`,
+          text: ui.toast.text,
+          tone: ui.toast.kind === 'error' ? 'error' : 'success',
+          holdMs: ui.toast.kind === 'error' ? 5500 : 4000,
+          onDone: () => sessionController.dismissToast(),
+        })
+        : null,
+      h(HandoffModal, {
+        modalMode: ui.handoff?.mode ?? null,
+        repoPath: ui.handoff?.repoPath ?? '',
+        setRepoPath: (v) => sessionController.patchHandoff({ repoPath: v }),
+        snapshotId: ui.handoff?.snapshotId ?? 'latest',
+        setSnapshotId: (v) => sessionController.patchHandoff({ snapshotId: v }),
+        buildCmd: ui.handoff?.buildCmd ?? '',
+        setBuildCmd: (v) => sessionController.patchHandoff({ buildCmd: v }),
+        busy: isBusy,
+        onClose: () => sessionController.closeHandoff(),
+        onConfirm: () => sessionController.submitHandoff(),
+        t: translate,
+      }),
+      h(BundleMigrationModal, {
+        open: Boolean(ui.bundle),
+        busy: isBusy,
+        isCloudSession,
+        activeSpaceId,
+        cloudSessionInput: ui.bundle?.cloudSessionInput ?? '',
+        setCloudSessionInput: (v) => sessionController.patchBundle({ cloudSessionInput: v }),
+        bundleIdInput: ui.bundle?.bundleIdInput ?? '',
+        setBundleIdInput: (v) => sessionController.patchBundle({ bundleIdInput: v }),
+        workspaceInput: ui.bundle?.workspaceInput ?? '',
+        setWorkspaceInput: (v) => sessionController.patchBundle({ workspaceInput: v }),
+        onClose: () => sessionController.closeBundlePanel(),
+        onExport: () => sessionController.runExportBundle(),
+        onImport: () => sessionController.runImportBundle(),
+        t: translate,
+      }),
+    );
+  };
+}
+
+function readSessionDirectory(sessionsSvc, sessionId) {
+  const byId = sessionsSvc?.list?.getSnapshot?.()?.byId;
+  const row = sessionId ? byId?.[sessionId] : null;
+  return String(row?.presentation?.workingDirectory || row?.cwd || '').trim();
+}
+
+/**
+ * Build a `ctx.contextMenus.register(...)` entry for `session` / `sessionHeader`.
+ * @param {{ target: 'session' | 'sessionHeader', cloudStore: any, controller: ReturnType<typeof createCloudSessionController>, getSessions?: () => any, observeLocale?: any, t: Function }} opts
+ */
+export function createCloudSessionMenuContribution({ target, cloudStore, controller, getSessions, observeLocale, t }) {
+  return {
+    id: 'dsh-cloud.session-actions',
+    target,
+    order: 520,
+    observe: () => [
+      cloudStore,
+      ...(observeLocale && typeof observeLocale.subscribe === 'function' ? [observeLocale] : []),
+    ],
+    resolve: ({ sessionId }) => {
+      const state = cloudStore.getSnapshot();
+      if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return [];
+      const decoded = decodeCloudId(sessionId);
+      const activeSpaceId = decoded?.spaceId || state.activeSpaceId || '';
+      const cwd = readSessionDirectory(typeof getSessions === 'function' ? getSessions() : null, sessionId);
+      const children = decoded
+        ? [
+          {
+            id: 'handoff-to-local',
+            label: t('handoff.toLocalShort'),
+            run: () => controller.openHandoff({ mode: 'toLocal', sessionId, cwd }),
+          },
+          {
+            id: 'bundle-import',
+            label: t('bundle.import'),
+            disabled: !activeSpaceId,
+            run: () => controller.runImportBundle({ sessionId, cwd }),
+          },
+          {
+            id: 'bundle-panel',
+            label: t('bundle.panelAction'),
+            run: () => controller.openBundlePanel({ sessionId, cwd }),
+          },
+        ]
+        : [
+          {
+            id: 'handoff-to-cloud',
+            label: t('handoff.toCloud'),
+            disabled: !activeSpaceId,
+            run: () => controller.openHandoff({ mode: 'toCloud', sessionId, cwd }),
+          },
+          {
+            id: 'bundle-export',
+            label: t('bundle.export'),
+            disabled: !activeSpaceId,
+            run: () => controller.runExportBundle({ sessionId, cwd }),
+          },
+          {
+            id: 'bundle-panel',
+            label: t('bundle.panelAction'),
+            run: () => controller.openBundlePanel({ sessionId, cwd }),
+          },
+        ];
+      return [
+        {
+          id: 'cloud-group',
+          label: t('contextMenu.cloudGroup'),
+          icon: { key: 'dsh-cloud.cloud' },
+          ...(target === 'sessionHeader' ? { separatorBefore: true } : {}),
+          children,
+        },
+      ];
+    },
+  };
+}
+
+/**
+ * Create `conversation.session.header.actions` cloud control:
+ * - Local sessions return `null` (zero header chrome clutter; actions live in context menus).
+ * - Cloud sessions render a single 28px ghost `Menu` trigger with handoff/migration actions.
+ * @param {{ cloudStore: any, useCloudState: () => Record<string, any>, sessionController?: ReturnType<typeof createCloudSessionController> }} deps
+ */
+export function createSessionHandoffActions({ cloudStore, useCloudState, sessionController }) {
+  /** @param {{ sessionId?: string, useSessions?: Function, t: Function }} props */
+  return function CloudSessionHeaderActions({ sessionId, useSessions, t }) {
+    const state = useCloudState();
+    const sessionMeta = typeof useSessions === 'function'
+      ? useSessions((s) => (sessionId ? s?.byId?.[sessionId] : undefined))
+      : undefined;
+    const cwd = sessionMeta?.presentation?.workingDirectory || sessionMeta?.cwd;
+    const localHostRef = React.useRef(null);
+    if (!sessionController && !localHostRef.current) {
+      const localController = createCloudSessionController({ cloudStore, translate: t });
+      localHostRef.current = {
+        controller: localController,
+        OverlayHost: createCloudSessionOverlayHost({ useCloudState, sessionController: localController }),
+      };
+    }
+    const controller = sessionController || localHostRef.current.controller;
+    const LocalOverlayHost = sessionController ? null : localHostRef.current.OverlayHost;
+    const uiSnap = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+    const [menuOpen, setMenuOpen] = React.useState(false);
+
+    if (!cloudStore.isAvailable() || !state.signedIn || !sessionId) return null;
+
+    const decoded = decodeCloudId(sessionId);
+    if (!decoded) return null;
+
+    const activeSpaceId = decoded.spaceId || state.activeSpaceId || '';
+    const isBusy = Boolean(state.busy || uiSnap?.busy);
+    const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
+    const isLocalRunner = kind === 'cloud-local';
+    const triggerLabel = isLocalRunner ? t('badge.cloudLocalTitle') : t('badge.cloudSandboxTitle');
+    const ariaLabel = isLocalRunner ? t('handoff.menuAriaLocal') : t('handoff.menuAriaSandbox');
+
+    const menuItems = [
+      { id: 'handoff-to-local', label: t('handoff.toLocalShort'), disabled: isBusy },
+      { id: 'bundle-import', label: t('bundle.import'), disabled: isBusy || !activeSpaceId },
+      { type: 'separator', id: 'cloud-header-sep' },
+      { id: 'bundle-panel', label: t('bundle.panelAction'), disabled: isBusy },
+    ];
+
+    const handleSelect = (itemId) => {
+      setMenuOpen(false);
+      if (itemId === 'handoff-to-local') {
+        controller.openHandoff({ mode: 'toLocal', sessionId, cwd });
+        return undefined;
+      }
+      if (itemId === 'bundle-import') {
+        return controller.runImportBundle({ sessionId, cwd });
+      }
+      if (itemId === 'bundle-panel') {
+        controller.openBundlePanel({ sessionId, cwd });
+      }
+      return undefined;
     };
 
-    const actionButton = decoded
-      ? h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          disabled: isBusy,
-          'data-cloud-handoff': 'to-local',
-          onClick: () => openDialog('toLocal'),
-        },
-        t('handoff.toLocal'),
-      )
-      : h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          disabled: isBusy || !activeSpaceId,
-          'data-cloud-handoff': 'to-cloud',
-          onClick: () => openDialog('toCloud'),
-        },
-        t('handoff.toCloud'),
-      );
-
-    const quickBundleButton = decoded
-      ? h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          disabled: isBusy || !activeSpaceId,
-          'data-cloud-bundle': 'import',
-          onClick: () => void runImportBundle(),
-        },
-        t('bundle.import'),
-      )
-      : h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          disabled: isBusy || !activeSpaceId,
-          'data-cloud-bundle': 'export',
-          onClick: () => void runExportBundle(),
-        },
-        t('bundle.export'),
-      );
-
-    const feedback = resolveBundleFeedback({ localFeedback, state, t });
+    const trigger = h(
+      'button',
+      {
+        type: 'button',
+        className: 'dshc-headerMenuTrigger',
+        'data-cloud-header-menu': 'true',
+        'aria-haspopup': 'menu',
+        'aria-expanded': menuOpen,
+        'aria-label': ariaLabel,
+        title: triggerLabel,
+        disabled: isBusy,
+        onPointerDown: (e) => { e?.stopPropagation?.(); },
+        onClick: () => setMenuOpen((prev) => !prev),
+      },
+      h(CloudOutlineIcon, { size: 14 }),
+      h('span', { className: 'dshc-headerMenuLabel' }, triggerLabel),
+      h(ChevronDownIcon),
+    );
 
     return h(
       'div',
       { className: 'dshc-headerActions' },
-      actionButton,
-      quickBundleButton,
-      h(
-        Button,
-        {
-          variant: 'ghost',
-          size: 'sm',
-          disabled: isBusy,
-          'data-cloud-bundle': 'panel',
-          onClick: openBundlePanel,
-        },
-        t('bundle.panelToggle'),
-      ),
-      feedback
-        ? h(
-          'span',
-          {
-            className: feedback.kind === 'error' ? 'dshc-bundleFeedbackErr' : 'dshc-bundleFeedbackOk',
-            'data-cloud-bundle-feedback': feedback.kind,
-          },
-          feedback.text,
-        )
-        : null,
-      h(HandoffModal, {
-        modalMode,
-        repoPath,
-        setRepoPath,
-        snapshotId,
-        setSnapshotId,
-        buildCmd,
-        setBuildCmd,
-        busy: isBusy,
-        onClose: () => setModalMode(null),
-        onConfirm: submitHandoff,
-        t,
+      h(Menu, {
+        open: menuOpen,
+        side: 'bottom',
+        align: 'start',
+        portal: true,
+        autoFocus: true,
+        anchor: trigger,
+        items: menuItems,
+        onSelect: handleSelect,
+        onClose: () => setMenuOpen(false),
       }),
-      h(BundleMigrationModal, {
-        open: bundleOpen,
-        busy: isBusy,
-        isCloudSession: Boolean(decoded),
-        activeSpaceId,
-        cloudSessionInput,
-        setCloudSessionInput,
-        bundleIdInput,
-        setBundleIdInput,
-        workspaceInput,
-        setWorkspaceInput,
-        feedback,
-        onClose: () => setBundleOpen(false),
-        onExport: runExportBundle,
-        onImport: runImportBundle,
-        t,
-      }),
+      LocalOverlayHost ? h(LocalOverlayHost, { t }) : null,
     );
   };
 }

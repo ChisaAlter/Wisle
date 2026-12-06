@@ -262,6 +262,13 @@ function createUiHarness(initialState) {
     StateDot: (p) => reactMock.createElement('span', { 'data-dot': p.state }),
     Tag: (p) => reactMock.createElement('span', { 'data-tag': p.tone, ...(p['data-seal-status'] ? { 'data-seal-status': p['data-seal-status'] } : {}) }, ...(Array.isArray(p.children) ? p.children : [p.children])),
     Switch: (p) => reactMock.createElement('button', { role: 'switch', 'aria-checked': p.checked, 'aria-label': p.label, onClick: () => p.onChange?.(!p.checked) }),
+    Checkbox: (p) => reactMock.createElement('input', {
+      type: 'checkbox',
+      checked: Boolean(p.checked),
+      disabled: Boolean(p.disabled),
+      'aria-label': p['aria-label'] || p.label,
+      onChange: (e) => p.onChange?.(Boolean(e?.target ? e.target.checked : e)),
+    }),
     SettingsSelect: (p) => reactMock.createElement('select', p),
     SegmentedControl: (p) => reactMock.createElement(
       'div',
@@ -422,8 +429,10 @@ test('vendor/dsh-cloud host plugin, package manifest, cordis patch, and browser 
     ['settings.models.provider-card.extras', { kind: 'list', scope: 'root' }],
     ['settings.models.footer', { kind: 'list', scope: 'root' }],
     ['sidebar.session.row.badge', { kind: 'list', scope: 'root' }],
-    ['conversation.hero.options', { kind: 'list', scope: 'session-maybe' }],
+    ['conversation.composer.dock.leading', { kind: 'list', scope: 'session-maybe' }],
     ['conversation.session.header.actions', { kind: 'list', scope: 'session' }],
+    ['shell.overlay', { kind: 'list', scope: 'root' }],
+    ['contextMenu.icon', { kind: 'keyed', scope: 'root' }],
   ]);
   const registered = [];
   const mockCtx = {
@@ -458,8 +467,10 @@ test('vendor/dsh-cloud host plugin, package manifest, cordis patch, and browser 
     'settings.models.provider-card.extras',
     'settings.models.footer',
     'sidebar.session.row.badge',
-    'conversation.hero.options',
+    'conversation.composer.dock.leading',
     'conversation.session.header.actions',
+    'shell.overlay',
+    'contextMenu.icon',
   ]);
 });
 
@@ -538,7 +549,9 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   // Open menu: verify strictly ONE Settings item, '远程' item, separator, and 'account-open' (NEVER blind signInOAuth!)
   triggerBtn.props.onClick();
   tree = h.renderTree(CloudLauncher, { wide: true, settingsOpen: false, openSettings: (id) => { openedSettingsArgs = id; }, renderSlot, t });
-  assert.equal(textOf(findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0]), '设置');
+  const signedOutBtn = findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
+  assert.equal(signedOutBtn.props.title, '设置');
+  assert.equal(signedOutBtn.props['aria-label'], '账号与设置菜单');
   assert.equal(findAll(tree, (n) => n.props.role === 'separator').length, 1);
   const menuItems = findAll(tree, (n) => n.type === 'button' && n.props.role === 'menuitem');
   const ids = menuItems.map((m) => m.props['data-menu-id']);
@@ -607,7 +620,7 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   let dualTree = h.renderTree(DualLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
   let dualBtn = findAll(dualTree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
   assert.equal(dualBtn.props['data-launcher-source'], 'deepseek');
-  assert.match(textOf(dualBtn), /深求测试/);
+  assert.equal(dualBtn.props.title, '深求测试');
   dualBtn.props.onClick();
   dualTree = h.renderTree(DualLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
   const dsMenuIds = findAll(dualTree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
@@ -619,7 +632,10 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   dualTree = h.renderTree(DualLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
   dualBtn = findAll(dualTree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
   assert.equal(dualBtn.props['data-launcher-source'], 'wisle');
-  assert.match(textOf(dualBtn), /鲸屿用户/);
+  assert.equal(dualBtn.props.title, '鲸屿用户');
+  assert.ok(dualBtn.props['aria-label'].includes('鲸屿用户'));
+  assert.equal(findAll(dualTree, (n) => n.props?.className === 'dshc-avatarDot').length, 0);
+
   const dualIds = findAll(dualTree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
   assert.deepEqual(dualIds, ['settings', 'action:remote', 'account-open']);
   findAll(dualTree, (n) => n.props['data-menu-id'] === 'account-open')[0].props.onClick();
@@ -849,11 +865,11 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
     true,
   );
 
-  // Badges, Machine Switcher menu, handoff actions
+  // Badges (cloud sessions only; local sessions stay unbadged), Machine Switcher menu, handoff actions
   store.recordSessionTarget('cloud:sp-1:s-hybrid', 'cloud-local-target');
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端沙箱');
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t })), '云端·本机运行');
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'loc-1', t })), '本地');
+  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端');
+  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t })), '云端·本机');
+  assert.equal(h.renderTree(Badge, { sessionId: 'loc-1', t }), null);
 
   h.resetHooks();
   h.setState({
@@ -883,9 +899,15 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
 
   h.resetHooks();
   let handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
-  findAll(handoffTree, (n) => n.props['data-cloud-handoff'] === 'to-local')[0].props.onClick();
+  const headerTrigger = findAll(handoffTree, (n) => n.type === 'button' && n.props['data-cloud-header-menu'] === 'true')[0];
+  assert.ok(headerTrigger);
+  headerTrigger.props.onClick();
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
-  findAll(handoffTree, (n) => n.type === 'input' && n.props['aria-label'] === '本地仓库路径')[0].props.onChange({ target: { value: 'D:\\repo' } });
+  findAll(handoffTree, (n) => n.props['data-menu-id'] === 'handoff-to-local')[0].props.onClick();
+  handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
+  const repoInput = findAll(handoffTree, (n) => n.type === 'input' && n.props['aria-label'] === '本地仓库路径')[0];
+  assert.equal(repoInput.props.variant, 'form');
+  repoInput.props.onChange({ target: { value: 'D:\\repo' } });
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
   await findAll(handoffTree, (n) => n.type === 'button' && textOf(n) === '开始接力')[0].props.onClick();
   assert.equal(h.apiCalls.some((c) => c[0] === 'handoffToLocal' && c[1].targetRepoPath === 'D:\\repo' && c[1].sessionId === 's-box'), true);
@@ -987,49 +1009,67 @@ test('Phase 2 UI renders third-party OAuth providers, billing summary, session b
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(h.apiCalls.some((c) => c[0] === 'getBillingSummary'), true);
 
-  // 3) HybridExecutionUi one-click exportSessionToCloud + error + importSessionFromCloud + panel modal
+  // 3) Local sessions render zero header buttons; cloud actions live in contextMenus + shell.overlay host,
+  // while cloud sessions keep a single compact header Menu trigger.
   h.resetHooks();
-  let localActions = h.renderTree(HandoffActions, {
-    sessionId: 'loc-42',
-    useSessions: (sel) => sel({ byId: { 'loc-42': { cwd: 'D:\\repos\\demo' } } }),
+  const sharedController = loaded.createCloudSessionController({ cloudStore: store, translate: t });
+  const SessionOverlayHost = loaded.createCloudSessionOverlayHost({ cloudStore: store, useCloudState, sessionController: sharedController });
+  const SharedHandoffActions = loaded.createSessionHandoffActions({ cloudStore: store, useCloudState, sessionController: sharedController });
+  assert.equal(
+    h.renderTree(SharedHandoffActions, { sessionId: 'loc-42', useSessions: (sel) => sel({ byId: { 'loc-42': { cwd: 'D:\\repos\\demo' } } }), t }),
+    null,
+  );
+
+  const sessionMenuContrib = loaded.createCloudSessionMenuContribution({
+    target: 'session',
+    cloudStore: store,
+    controller: sharedController,
+    getSessions: () => ({ list: { getSnapshot: () => ({ byId: { 'loc-42': { cwd: 'D:\\repos\\demo' } } }) } }),
     t,
   });
-  findAll(localActions, (n) => n.props['data-cloud-bundle'] === 'export')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 10));
+  const localMenuGroups = sessionMenuContrib.resolve({ sessionId: 'loc-42' });
+  assert.equal(localMenuGroups.length, 1);
+  assert.equal(localMenuGroups[0].label, '云端协同');
+  assert.deepEqual([...localMenuGroups[0].children.map((c) => c.id)], ['handoff-to-cloud', 'bundle-export', 'bundle-panel']);
+
+  await localMenuGroups[0].children.find((c) => c.id === 'bundle-export').run();
   assert.equal(
     h.apiCalls.some((c) => c[0] === 'exportSessionToCloud' && c[1].sessionId === 'loc-42' && c[1].spaceId === 'sp-9'),
     true,
   );
-  localActions = h.renderTree(HandoffActions, { sessionId: 'loc-42', useSessions: (sel) => sel({ byId: {} }), t });
-  const exportOk = findAll(localActions, (n) => n.props['data-cloud-bundle-feedback'] === 'ok')[0];
+  let overlayTree = h.renderTree(SessionOverlayHost, { t });
+  const exportOk = findAll(overlayTree, (n) => n.props['data-toast-tone'] === 'success')[0];
   assert.ok(exportOk);
   assert.match(textOf(exportOk), /ses-cloud-exported-1/);
 
   h.failNextBundle('quota exceeded');
-  findAll(localActions, (n) => n.props['data-cloud-bundle'] === 'export')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 10));
-  localActions = h.renderTree(HandoffActions, { sessionId: 'loc-42', useSessions: (sel) => sel({ byId: {} }), t });
-  const exportErr = findAll(localActions, (n) => n.props['data-cloud-bundle-feedback'] === 'error')[0];
+  await localMenuGroups[0].children.find((c) => c.id === 'bundle-export').run();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  const exportErr = findAll(overlayTree, (n) => n.props['data-toast-tone'] === 'error')[0];
   assert.ok(exportErr);
   assert.match(textOf(exportErr), /quota exceeded/);
 
-  // Open migration panel from local session and import an explicit cloud session ID
-  findAll(localActions, (n) => n.props['data-cloud-bundle'] === 'panel')[0].props.onClick();
-  localActions = h.renderTree(HandoffActions, { sessionId: 'loc-42', useSessions: (sel) => sel({ byId: {} }), t });
-  const cloudSessInput = findAll(localActions, (n) => n.type === 'input' && n.props['aria-label'] === '云端会话 ID')[0];
+  // Open migration panel from context menu and import an explicit cloud session ID via OverlayHost modal
+  localMenuGroups[0].children.find((c) => c.id === 'bundle-panel').run();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  const cloudSessInput = findAll(overlayTree, (n) => n.type === 'input' && n.props['aria-label'] === '云端会话 ID')[0];
+  assert.equal(cloudSessInput.props.variant, 'form');
   cloudSessInput.props.onChange({ target: { value: 'ses-remote-77' } });
-  localActions = h.renderTree(HandoffActions, { sessionId: 'loc-42', useSessions: (sel) => sel({ byId: {} }), t });
-  findAll(localActions, (n) => n.props['data-cloud-bundle-submit'] === 'import')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 10));
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  await findAll(overlayTree, (n) => n.props['data-cloud-bundle-submit'] === 'import')[0].props.onClick();
   assert.equal(
     h.apiCalls.some((c) => c[0] === 'importSessionFromCloud' && c[1].cloudSessionId === 'ses-remote-77' && c[1].spaceId === 'sp-9'),
     true,
   );
 
-  // Cloud session header one-click import
+  // Cloud session header Menu trigger invokes import directly
   h.resetHooks();
-  const cloudActions = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-9:ses-c9', useSessions: (sel) => sel({ byId: {} }), t });
-  findAll(cloudActions, (n) => n.props['data-cloud-bundle'] === 'import')[0].props.onClick();
+  let cloudActions = h.renderTree(SharedHandoffActions, { sessionId: 'cloud:sp-9:ses-c9', useSessions: (sel) => sel({ byId: {} }), t });
+  const cloudHeaderBtn = findAll(cloudActions, (n) => n.type === 'button' && n.props['data-cloud-header-menu'] === 'true')[0];
+  assert.ok(cloudHeaderBtn);
+  cloudHeaderBtn.props.onClick();
+  cloudActions = h.renderTree(SharedHandoffActions, { sessionId: 'cloud:sp-9:ses-c9', useSessions: (sel) => sel({ byId: {} }), t });
+  findAll(cloudActions, (n) => n.props['data-menu-id'] === 'bundle-import')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(
     h.apiCalls.some((c) => c[0] === 'importSessionFromCloud' && c[1].cloudSessionId === 'ses-c9' && c[1].spaceId === 'sp-9'),
@@ -1882,7 +1922,7 @@ test('CloudLinkedServersPanel & cloud-store support directory CRUD, one-time sec
   // 1) Create node from inline form & inspect one-time secret snippet + dismiss
   findAll(tree, (n) => n.props['data-linked-input'] === 'name')[0].props.onChange({ target: { value: 'Tokyo VPS' } });
   findAll(tree, (n) => n.props['data-linked-input'] === 'origin')[0].props.onChange({ target: { value: 'https://tokyo.example.com' } });
-  findAll(tree, (n) => n.props['data-linked-input'] === 'allow-any')[0].props.onChange({ target: { checked: true } });
+  findAll(tree, (n) => n.type === 'input' && n.props.type === 'checkbox' && n.props['aria-label'] === t('account.linkedAllowAnyLabel'))[0].props.onChange({ target: { checked: true } });
   tree = h.renderTree(AccountSection, { t });
   await findAll(tree, (n) => n.props['data-linked-action'] === 'create')[0].props.onClick();
   tree = h.renderTree(AccountSection, { t });

@@ -4,9 +4,12 @@
  */
 
 import * as React from 'react';
+import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { Button, Input, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import { SafeToast } from './SafeToast.js';
 
 const h = React.createElement;
+const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
 
 /** @param {string} rawText */
 async function copySnippetText(rawText) {
@@ -170,6 +173,7 @@ function CreateLinkedServerForm({ name, serverOrigin, allowAny, submitting, disa
       'div',
       { className: 'dshc-row' },
       h(Input, {
+        variant: 'form',
         className: 'dshc-grow',
         value: safeName,
         'data-linked-input': 'name',
@@ -178,6 +182,7 @@ function CreateLinkedServerForm({ name, serverOrigin, allowAny, submitting, disa
         onChange: (e) => onName(e?.target ? e.target.value : String(e || '')),
       }),
       h(Input, {
+        variant: 'form',
         className: 'dshc-grow',
         value: safeOrigin,
         'data-linked-input': 'origin',
@@ -189,18 +194,26 @@ function CreateLinkedServerForm({ name, serverOrigin, allowAny, submitting, disa
     h(
       'div',
       { className: 'dshc-rowBetween' },
-      h(
-        'label',
-        { className: 'dshc-row dshc-caption', style: { cursor: 'pointer' } },
-        h('input', {
-          type: 'checkbox',
+      isComponentType(Primitives.Checkbox)
+        ? h(Primitives.Checkbox, {
           checked: allowAny === true,
           disabled,
-          'data-linked-input': 'allow-any',
-          onChange: (e) => onAllowAny(Boolean(e?.target?.checked)),
-        }),
-        h('span', null, t('account.linkedAllowAnyLabel')),
-      ),
+          label: t('account.linkedAllowAnyLabel'),
+          'aria-label': t('account.linkedAllowAnyLabel'),
+          onChange: (next) => onAllowAny(Boolean(next)),
+        })
+        : h(
+          'label',
+          { className: 'dshc-checkLabel' },
+          h('input', {
+            type: 'checkbox',
+            checked: allowAny === true,
+            disabled,
+            'data-linked-input': 'allow-any',
+            onChange: (e) => onAllowAny(Boolean(e?.target?.checked)),
+          }),
+          h('span', null, t('account.linkedAllowAnyLabel')),
+        ),
       h(
         Button,
         {
@@ -224,7 +237,7 @@ const DEFAULT_PANEL_FORM = Object.freeze({
   allowAny: false,
   submitting: false,
   copied: false,
-  feedback: /** @type {{ tone: 'ok' | 'error', text: string } | null} */ (null),
+  feedback: /** @type {{ id: number, tone: 'ok' | 'error', text: string } | null} */ (null),
 });
 
 /**
@@ -239,6 +252,7 @@ export function CloudLinkedServersPanel({ state, cloudStore, t }) {
     ...patch,
   }));
 
+  const feedbackSeqRef = React.useRef(0);
   const currentUserId = String(state.user?.id || state.user?.userId || '').trim();
   const contextKey = `${Boolean(state.signedIn)}|${state.serverOrigin || ''}|${currentUserId}`;
   React.useEffect(() => {
@@ -263,18 +277,18 @@ export function CloudLinkedServersPanel({ state, cloudStore, t }) {
       });
       if (res?.stale) return;
       if (res && res.ok === false) {
-        patchForm({ feedback: { tone: 'error', text: res.error || t('account.linkedActionFailed') } });
+        patchForm({ feedback: { id: ++feedbackSeqRef.current, tone: 'error', text: res.error || t('account.linkedActionFailed') } });
         return;
       }
       patchForm({
         name: '',
         serverOrigin: '',
         allowAny: false,
-        feedback: { tone: 'ok', text: t('account.linkedCreateSuccess') },
+        feedback: { id: ++feedbackSeqRef.current, tone: 'ok', text: t('account.linkedCreateSuccess') },
       });
     } catch (err) {
       patchForm({
-        feedback: { tone: 'error', text: err instanceof Error ? err.message : t('account.linkedActionFailed') },
+        feedback: { id: ++feedbackSeqRef.current, tone: 'error', text: err instanceof Error ? err.message : t('account.linkedActionFailed') },
       });
     } finally {
       patchForm({ submitting: false });
@@ -366,7 +380,13 @@ export function CloudLinkedServersPanel({ state, cloudStore, t }) {
         })),
       ),
     form.feedback
-      ? h('div', { className: form.feedback.tone === 'error' ? 'dshc-error' : 'dshc-ok', 'data-linked-feedback': form.feedback.tone }, form.feedback.text)
+      ? h(SafeToast, {
+        key: `linked-toast:${form.feedback.id}`,
+        text: form.feedback.text,
+        tone: form.feedback.tone === 'error' ? 'error' : 'success',
+        holdMs: 4500,
+        onDone: () => patchForm({ feedback: null }),
+      })
       : null,
     canManage
       ? h(CreateLinkedServerForm, {

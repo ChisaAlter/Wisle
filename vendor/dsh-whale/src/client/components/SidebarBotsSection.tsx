@@ -40,17 +40,17 @@ import {
   IconChevronsUpDown,
   IconDownload,
   IconLink,
+  IconMoreHorizontal,
   IconPlus,
-  IconSearch,
-  IconSliders,
   IconSparkles,
   IconUsers,
-  IconX,
 } from './Icons';
 
 export interface SidebarBotsSectionProps {
   wide?: boolean;
   expandSidebar?: () => void;
+  searchQuery?: string;
+  clearSearch?: () => void;
 }
 
 type SidebarEntry =
@@ -64,6 +64,8 @@ function OptionsPopover({
   motionState,
   view,
   projectsFirst,
+  hasExpandableBots,
+  allCollapsed,
   onClose,
 }: {
   anchorRect: DOMRect;
@@ -72,6 +74,8 @@ function OptionsPopover({
   motionState: 'open' | 'closed';
   view: BotSidebarView;
   projectsFirst: boolean;
+  hasExpandableBots: boolean;
+  allCollapsed: boolean;
   onClose: () => void;
 }) {
   const { locale, tr } = useBotsLocale();
@@ -138,6 +142,19 @@ function OptionsPopover({
         <span>{tr('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}</span>
       </button>
       <div className="dsh-bots-menu-sep" />
+      {hasExpandableBots && (
+        <>
+          <button
+            type="button"
+            className="dsh-bots-menu-item"
+            onClick={() => void botsStore.setAllBotsCollapsed(!allCollapsed)}
+          >
+            <span style={{ width: 14, display: 'inline-flex', alignItems: 'center' }}><IconChevronsUpDown size={13} /></span>
+            <span>{allCollapsed ? tr('bots.section.expandAll', 'Expand all bots') : tr('bots.section.collapseAll', 'Collapse all bots')}</span>
+          </button>
+          <div className="dsh-bots-menu-sep" />
+        </>
+      )}
       <button
         type="button"
         className="dsh-bots-menu-item"
@@ -375,24 +392,22 @@ function EmptyBotsCard() {
   );
 }
 
-export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSectionProps) {
+export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalSearchQuery = '' }: SidebarBotsSectionProps) {
   const { tr } = useBotsLocale();
   const now = useNow(60_000);
   const state = useBotsState((s) => s);
   const { botsEnabled, bots, groups, needsYou, botSidebarView: view, sectionCollapsed, collapsedBotIds, activeBotId, sidebarBotsHeight: storedHeight, sidebarProjectsFirst: projectsFirst } = state;
 
   const listRef = useRef<HTMLDivElement | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const optionsBtnRef = useRef<HTMLButtonElement | null>(null);
   const createBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastOptionsAnchorRef = useRef<DOMRect | null>(null);
   const lastCreateAnchorRef = useRef<DOMRect | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchPresent, setSearchPresent] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [optionsAnchor, setOptionsAnchor] = useState<DOMRect | null>(null);
   const [createAnchor, setCreateAnchor] = useState<DOMRect | null>(null);
-  const [sectionBodyPresent, setSectionBodyPresent] = useState(!sectionCollapsed);
+  const trimmedSearch = externalSearchQuery.trim();
+  const effectiveCollapsed = trimmedSearch !== '' ? false : sectionCollapsed;
+  const [sectionBodyPresent, setSectionBodyPresent] = useState(!effectiveCollapsed);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const [draggingBotId, setDraggingBotId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ botId: string; position: 'before' | 'after' } | null>(null);
@@ -400,12 +415,11 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
   if (optionsAnchor) lastOptionsAnchorRef.current = optionsAnchor;
   if (createAnchor) lastCreateAnchorRef.current = createAnchor;
 
-  const previewPresence = useBotsPresence(sectionCollapsed && bots.length > 0, 180);
+  const previewPresence = useBotsPresence(effectiveCollapsed && bots.length > 0, 180);
   const optionsPresence = useBotsPresence(Boolean(optionsAnchor), 180);
   const createPresence = useBotsPresence(Boolean(createAnchor), 180);
 
   useEffect(() => { botsStore.start(); }, []);
-  useEffect(() => { if (searchOpen && searchPresent) searchInputRef.current?.focus(); }, [searchOpen, searchPresent]);
 
   const botsById = useMemo(() => new Map(bots.map((bot) => [bot.id, bot])), [bots]);
   const collapsedSet = useMemo(() => new Set(collapsedBotIds), [collapsedBotIds]);
@@ -438,16 +452,15 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
   }, [allEntries, needsYou, view]);
 
   const searchResult = useMemo(() => {
-    const trimmed = searchQuery.trim();
-    if (!searchOpen || !trimmed) return null;
-    return searchBots(arrangedEntries, trimmed, {
+    if (!trimmedSearch) return null;
+    return searchBots(arrangedEntries, trimmedSearch, {
       all: allEntries,
       purposeOf: (entry: SidebarEntry) => (entry.kind === 'bot' ? (entry.bot.purpose ?? entry.bot.description ?? null) : null),
     }) as {
       matches: Array<{ entry: SidebarEntry; matchedBy: 'name' | 'purpose'; nameSegments: { text: string; marked: boolean }[]; purpose?: { segments: { text: string; marked: boolean }[] } | null }>;
       hiddenPausedMatches: number;
     };
-  }, [allEntries, arrangedEntries, searchOpen, searchQuery]);
+  }, [allEntries, arrangedEntries, trimmedSearch]);
 
   const handleResizePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -512,44 +525,15 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
   const visibleRows = searchResult
     ? searchResult.matches.map((m) => ({ entry: m.entry, match: { matchedBy: m.matchedBy, nameSegments: m.nameSegments, purpose: m.purpose } as BotCardSearchMatch }))
     : arrangedEntries.map((entry) => ({ entry, match: null as BotCardSearchMatch | null }));
+  if (trimmedSearch !== '' && searchResult && visibleRows.length === 0 && searchResult.hiddenPausedMatches === 0) {
+    return null;
+  }
   const allHiddenPaused = !searchResult && bots.length > 0 && visibleRows.length === 0 && view.hidePausedBots;
   const showPaused = () => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, hidePausedBots: false } });
 
   const hasResizeHandle = sectionBodyPresent && (bots.length > 0 || groups.length > 0);
-  const showExpandAll = !sectionCollapsed && hasExpandableBots;
   const activeOptionsAnchor = optionsAnchor ?? lastOptionsAnchorRef.current;
   const activeCreateAnchor = createAnchor ?? lastCreateAnchorRef.current;
-
-  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) {
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      setSearchQuery('');
-      setSearchOpen(false);
-      return;
-    }
-    if (event.key === 'ArrowDown') {
-      if (visibleRows.length > 0 && listRef.current) {
-        event.preventDefault();
-        const firstFocusable = listRef.current.querySelector<HTMLElement>(
-          '.dsh-bots-card[tabindex], .dsh-bots-card button, [role="button"], button',
-        );
-        firstFocusable?.focus();
-      }
-      return;
-    }
-    if (event.key === 'Enter' && visibleRows.length > 0) {
-      event.preventDefault();
-      const first = visibleRows[0].entry;
-      if (first.kind === 'group') {
-        botsStore.openGroup(first.group.id);
-      } else {
-        void botsStore.openBotHome(first.bot.id);
-      }
-    }
-  };
 
   return (
     <section
@@ -562,10 +546,10 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
           type="button"
           className="dsh-bots-header-toggle"
           onClick={() => botsStore.setSectionCollapsed(!sectionCollapsed)}
-          aria-expanded={!sectionCollapsed}
-          title={sectionCollapsed ? tr('bots.section.expand', 'Expand bots') : tr('bots.section.collapse', 'Collapse bots')}
+          aria-expanded={!effectiveCollapsed}
+          title={effectiveCollapsed ? tr('bots.section.expand', 'Expand bots') : tr('bots.section.collapse', 'Collapse bots')}
         >
-          <BotChevron open={!sectionCollapsed} size={14} />
+          <BotChevron open={!effectiveCollapsed} size={14} />
           <span>{tr('bots.section.title', '大肥鱼队友')}</span>
         </button>
 
@@ -574,7 +558,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
             <div
               className="dsh-bots-preview-wrap"
               data-state={previewPresence.state}
-              aria-hidden={!sectionCollapsed ? true : undefined}
+              aria-hidden={!effectiveCollapsed ? true : undefined}
             >
               <CollapsedPreviewStrip bots={bots} needsYou={needsYou} activeBotId={activeBotId} />
             </div>
@@ -582,91 +566,41 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
         </div>
 
         <div className="dsh-bots-header-actions">
-          {showExpandAll && (
-            <div
-              className="dsh-bots-header-action-slot"
-              data-open="true"
-            >
-              <div className="dsh-bots-header-action-slot-inner">
-                <button
-                  type="button"
-                  className="dsh-bots-icon-btn"
-                  title={allCollapsed ? tr('bots.section.expandAll', 'Expand all bots') : tr('bots.section.collapseAll', 'Collapse all bots')}
-                  onClick={() => botsStore.setAllBotsCollapsed(!allCollapsed)}
-                >
-                  <IconChevronsUpDown size={15} />
-                </button>
-              </div>
-            </div>
-          )}
-          <button
-            type="button"
-            className="dsh-bots-icon-btn"
-            data-active={searchOpen ? 'true' : 'false'}
-            title={tr('bots.search.open', 'Search bots')}
-            onClick={() => {
-              if (searchOpen) { setSearchOpen(false); setSearchQuery(''); }
-              else { botsStore.setSectionCollapsed(false); setSearchOpen(true); }
-            }}
-          >
-            <IconSearch size={15} />
-          </button>
-          <button
-            ref={optionsBtnRef}
-            type="button"
-            className="dsh-bots-icon-btn"
-            data-active={optionsAnchor ? 'true' : 'false'}
-            aria-haspopup="menu"
-            aria-expanded={Boolean(optionsAnchor)}
-            title={activeFilterCount > 0 ? tr('bots.options.activeFilters', 'Bot options ({{count}} filters active)', { count: activeFilterCount }) : tr('bots.options.title', 'Bot options')}
-            onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); setCreateAnchor(null); setOptionsAnchor((prev) => (prev ? null : rect)); }}
-          >
-            <IconSliders size={15} />
-            {activeFilterCount > 0 && <span className="dsh-bots-filter-badge" />}
-          </button>
           <button
             ref={createBtnRef}
             type="button"
             className="dsh-bots-icon-btn"
+            data-dsh-bots-trigger="create"
             data-active={createAnchor ? 'true' : 'false'}
             aria-haspopup="menu"
             aria-expanded={Boolean(createAnchor)}
             title={tr('bots.section.new', 'New bot or group')}
             onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); setOptionsAnchor(null); setCreateAnchor((prev) => (prev ? null : rect)); }}
           >
-            <IconPlus size={16} />
+            <IconPlus size={15} />
+          </button>
+          <button
+            ref={optionsBtnRef}
+            type="button"
+            className="dsh-bots-icon-btn"
+            data-dsh-bots-trigger="options"
+            data-active={optionsAnchor ? 'true' : 'false'}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(optionsAnchor)}
+            title={activeFilterCount > 0 ? tr('bots.options.activeFilters', 'Bot options ({{count}} filters active)', { count: activeFilterCount }) : tr('bots.options.title', 'Bot options')}
+            onClick={(e) => { const rect = e.currentTarget.getBoundingClientRect(); setCreateAnchor(null); setOptionsAnchor((prev) => (prev ? null : rect)); }}
+          >
+            <IconMoreHorizontal size={15} />
+            {activeFilterCount > 0 && <span className="dsh-bots-filter-badge" />}
           </button>
         </div>
       </div>
 
       <BotDisclosure
-        open={!sectionCollapsed}
+        open={!effectiveCollapsed}
         className="dsh-bots-section-disclosure"
         onPresenceChange={setSectionBodyPresent}
       >
-        <BotDisclosure
-          open={searchOpen}
-          className="dsh-bots-search-disclosure"
-          onPresenceChange={setSearchPresent}
-        >
-          <div className="dsh-bots-search-box">
-            <IconSearch size={14} />
-            <input
-              ref={searchInputRef}
-              type="text"
-              className="dsh-bots-search-input"
-              value={searchQuery}
-              placeholder={tr('bots.search.label', 'Search bots')}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={handleSearchKeyDown}
-            />
-            {searchQuery && (
-              <button type="button" className="dsh-bots-icon-btn dsh-bots-icon-btn-sm" aria-label={tr('bots.search.clear', 'Clear search')} onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }}>
-                <IconX size={13} />
-              </button>
-            )}
-          </div>
-        </BotDisclosure>
 
         {bots.length === 0 && groups.length === 0 ? (
           <EmptyBotsCard />
@@ -741,6 +675,8 @@ export function SidebarBotsSection({ wide = true, expandSidebar }: SidebarBotsSe
           motionState={optionsPresence.state}
           view={view}
           projectsFirst={projectsFirst}
+          hasExpandableBots={hasExpandableBots}
+          allCollapsed={allCollapsed}
           onClose={() => setOptionsAnchor(null)}
         />
       )}

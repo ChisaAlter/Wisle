@@ -308,6 +308,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /** Compact options in the New Session row right after the workspace selector and before agent-preset; rendered with or without a Session. */
     'conversation.hero.options': { kind: 'list'; scope: 'session-maybe'; owner: HeroOptionsOwnerProps }
     /**
+     * Compact leading runtime anchor in the bottom footer strip of both Hero and active composer cards.
+     * Fixed overlays must portal to the document body because the docked composer contains them.
+     */
+    'conversation.composer.dock.leading': {
+      kind: 'list'
+      scope: 'session-maybe'
+      owner: ComposerDockLeadingOwnerProps
+    }
+    /**
      * Full-width entries above the composer card; fixed overlays must portal to the document body
      * because the docked composer contains them.
      */
@@ -615,6 +624,10 @@ export interface ComposerBarOwnerProps {
   collapsed?: boolean
   /** Expand a collapsed composer pill and pin it open at the current scroll position. */
   onExpandCollapsed?: () => void
+  /** Open another Session in place of a blank Hero carrying its typed draft and staged images. */
+  openWithDraft?: ((sessionId: SessionId) => void) | undefined
+  /** Open the workspace directory picker anchored to the workspace chip. */
+  onOpenWorkspacePicker?: (() => void) | undefined
 }
 
 /** One composer's entry in the document-level paste route. */
@@ -849,6 +862,16 @@ export type ConversationSessionHeaderSlotProps =
 /** Full props of the draft-attachment renderer. */
 export type ComposerAttachmentsProps =
   PropsRuntime<'conversation.input.attachments'> & PropsLocale<'conversation'>
+
+/** Owner share of the compact runtime selector anchored at the bottom-left of the composer dock. */
+export interface ComposerDockLeadingOwnerProps {
+  /** Whether the composer is in the centered Hero or active bottom dock. */
+  variant: 'hero' | 'composer'
+  /** Open another Session in place of a blank Hero, carrying its typed draft and staged images. */
+  openWithDraft?: ((sessionId: SessionId) => void) | undefined
+  /** Open the workspace directory picker anchored to the workspace chip. */
+  onOpenWorkspacePicker?: (() => void) | undefined
+}
 
 /** Owner share common to blank-session Workspace pickers. */
 /** Owner share of the New Session row's compact options. */

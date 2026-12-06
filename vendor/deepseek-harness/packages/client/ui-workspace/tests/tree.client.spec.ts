@@ -1051,13 +1051,13 @@ describe('deriveSearchResults', () => {
 describe('createWorkspaceViewStore', () => {
   it('stores view preferences and selects Manual when saving a drag order', () => {
     const store = createWorkspaceViewStore().create()
-    expect(store.getSnapshot().groupBy).toBe('workspace')
+    expect(store.getSnapshot().groupBy).toBe('flat')
     expect(store.getSnapshot().orderBy).toBe('updated')
-    store.actions.setGroupBy('flat')
+    store.actions.setGroupBy('workspace')
     store.actions.setOrderBy('updated', {})
     store.actions.setGroupExpanded('alpha', true)
     store.actions.setSessionOrder('alpha', ['one', 'two'], {})
-    expect(store.getSnapshot().groupBy).toBe('flat')
+    expect(store.getSnapshot().groupBy).toBe('workspace')
     expect(store.getSnapshot()).toMatchObject({
       orderBy: 'manual',
       groupExpansion: { alpha: true },

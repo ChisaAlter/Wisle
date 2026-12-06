@@ -117,6 +117,8 @@ export interface SessionNode {
   context?: string | undefined
   /** Session working directory; absent when the Host reports none or an empty path. */
   cwd?: string
+  /** Resolved Workspace display label attached for flat card rendering. */
+  workspaceLabel?: string | undefined
 }
 
 /** Session order selected by the Workspace browser. */
@@ -688,10 +690,12 @@ export function deriveFlat(
   sessionIds: readonly SessionId[],
   rowState: SessionRowState,
   statuses: SessionStatuses,
+  workspaces: readonly WorkspaceView[] = [],
 ): SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const current = mainSessionId(list)
+  const labelOf = workspaces.length > 0 ? workspaceLabels(workspaces) : undefined
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
     return session !== undefined && sessionVisible(session, current, archived, rowState.archivedFilter)
@@ -699,7 +703,11 @@ export function deriveFlat(
       : []
   })
   return sectionMembers(members, pinned, archived)
-    .map(session => sessionNode(session, list, statuses, pinned, archived))
+    .map((session) => {
+      const node = sessionNode(session, list, statuses, pinned, archived)
+      const label = labelOf?.(session)
+      return label !== undefined && label !== '' ? { ...node, workspaceLabel: label } : node
+    })
 }
 
 /** Display label of each Session's Workspace: its first Workspace's title, else empty for no-directory tasks. */

@@ -1,5 +1,6 @@
 /** A Session header lifetime restores retained Host terminals without saving sidebar layout. */
 import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from './locales.ts'
@@ -25,5 +26,17 @@ export function TerminalRecovery({ restore, t }: PropsRuntime<'conversation.sess
     })
     return () => { active = false }
   }, [restore, attempt])
-  return error === undefined ? null : <button type="button" title={t('recoveryFailed', { message: error })} onClick={() => { setError(undefined); setAttempt(value => value + 1) }}>{t('retryRecovery')}</button>
+  return error === undefined
+    ? null
+    : (
+      <Button
+        variant="ghost"
+        size="sm"
+        type="button"
+        title={t('recoveryFailed', { message: error })}
+        onClick={() => { setError(undefined); setAttempt(value => value + 1) }}
+      >
+        {t('retryRecovery')}
+      </Button>
+    )
 }

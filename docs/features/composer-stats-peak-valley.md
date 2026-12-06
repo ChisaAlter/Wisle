@@ -10,14 +10,14 @@
 
 ## User paths
 
-1. 会话统计条与官方峰谷时状态行的盒宽与输入卡同步（`--dsh-composer-resized-width` 拖拽期间 / `--dsh-composer-card-max-width` 回退），左右边缘任何状态下都与卡片齐平；内容在盒内居中（统计 `text-align: center`，峰谷行 `justify-content: center`），纯 CSS、无测量代码。
-2. 设置 → 「官方峰谷时」开关：仅在「会话累计费用」开启时生效。开启后，停靠态输入框下方（会话统计行之下）始终显示峰谷状态条。
+1. 会话统计条与官方峰谷时状态行位于输入卡下方 `conversation.composer.dock` 右侧尾部区，与左下角 `conversation.composer.dock.leading` 共用 26px 底部条；峰谷行仅在 `priced` 模型已定价格或 `phaseVisible`（DeepSeek 路线 / 官方峰谷开关）激活时显示，未定价模型在无峰谷显示时不输出「当前模型未配置价格」提示条。
+2. 设置 → 「官方峰谷时」开关：仅在「会话累计费用」开启时生效。开启后，停靠态输入框下方右侧显示峰谷状态条。
 3. 费用开启且未开「官方峰谷时」时，只要当前会话的模型路线是 DeepSeek API（`deepseek-official` / `deepseek`），状态条自动出现。费用关闭时整条隐藏（含空闲/高峰时段），官方峰谷时与 DeepSeek 检测都不能单独把它留住。
 4. 状态条显示圆点 + 时段文案 + 「距离切换剩余时间：HH:MM:SS」每秒倒计时；跨过北京时间边界时自动切换文案与下一目标时段。圆点与时段文案仅在「官方峰谷时」开关开启时着时段色（空闲=绿 / 高峰=红）；仅检测路线时为中性色，时段色只是视觉提示。悬停时段文案出现内容相同的 tooltip。
 
 ## Invariants
 
-- 「会话统计」开关与 `ActivityPill`、`UsagePill` 共享 `ComposerSubmissionPolicy.statsLine`，由 `conversation.composer.dock` 槽位注入传递；切换立即隐藏/恢复数字，不等待 Host 写回，关闭保留行间隔。0.2.1-alpha.1 起两颗统计胶囊分别注册为 activity（order 0）、usage（order 1），峰谷行以 order 2 注册并独占下一行。宽度跟随由 InputBar 的 dock 容器持有。
+- 「会话统计」开关与 `ActivityPill`、`UsagePill` 共享 `ComposerSubmissionPolicy.statsLine`，由 `conversation.composer.dock` 槽位注入传递；切换立即隐藏/恢复统计胶囊，不等待 Host 写回。当开关关闭、统计步数为 0 且未启用峰谷或费用提示时，空槽位返回 `null` 并由 `.dock:empty` 自然折叠，不保留空白占位行抬升输入卡。0.2.1-alpha.1 起两颗统计胶囊分别注册为 activity（order 0）、usage（order 1），峰谷行以 order 2 注册并在有内容时独占下一行（`grid-row: auto`）。宽度跟随由 InputBar 的 dock 容器持有。
 - 三个底栏偏好分别保护最新未确认选择，旧配置与旧请求不能回滚；Host 接受且镜像确认后解除保护，最新失败恢复已确认值，销毁后不发布。
 - 峰谷规则：高峰 = 北京时间（UTC+8，Asia/Shanghai 无夏令时）工作日 09:00–12:00 与 14:00–18:00；其余全部时间（含周末）为空闲时段，按各自公布的时段价格计费（两段价格互不推导）。时段计算在 `peak-valley.ts` 纯函数内（Host 侧计费折算的孪生体在 `token-meter/src/billing-window.ts`，两处一起改）。
 - 倒计时与整秒对齐、每秒更新；归零后按重算状态翻转，不显示负值。

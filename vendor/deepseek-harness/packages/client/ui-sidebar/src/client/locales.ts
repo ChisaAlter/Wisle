@@ -13,6 +13,14 @@ export const zh = {
   'navigation.label': '导航',
   'panels.more': '更多',
   'version.copied': '版本号复制成功',
+  'dock.viewToTree': '按工作区分组显示',
+  'dock.viewToFlat': '按时间流列表显示',
+  'dock.projects': '项目与远程工作区',
+  'dock.settings': '设置',
+  'dock.panelsAria': '底部功能坞',
+  'search.aria': '搜索队友与会话',
+  'search.placeholder': '搜索队友、会话或工作区…',
+  'search.clear': '清除搜索',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -31,6 +39,14 @@ export const en = {
   'navigation.label': 'Navigation',
   'panels.more': 'More',
   'version.copied': 'Version copied',
+  'dock.viewToTree': 'Group sessions by workspace',
+  'dock.viewToFlat': 'Show flat session feed',
+  'dock.projects': 'Projects and remote workspaces',
+  'dock.settings': 'Settings',
+  'dock.panelsAria': 'Sidebar footer dock',
+  'search.aria': 'Search bots and sessions',
+  'search.placeholder': 'Search bots, sessions, or workspaces…',
+  'search.clear': 'Clear search',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */

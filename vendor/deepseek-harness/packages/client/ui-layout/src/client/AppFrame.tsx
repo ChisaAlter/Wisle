@@ -38,7 +38,7 @@ import css from './AppFrame.module.css'
 /** Full composed props: runtime share + child-slot render share + store share. */
 export type AppFrameProps =
   & PropsRuntime<'root'>
-  & PropsRenderSlots<'sidebar' | 'main' | 'rightbar' | 'surfaces' | 'shell.bottom' | 'shell.overlay' | 'shell.leading' | 'shell.titlebar.trailing' | 'shell.terminalDrawer'>
+  & PropsRenderSlots<'sidebar' | 'main' | 'rightbar' | 'surfaces' | 'shell.bottom' | 'shell.overlay' | 'shell.leading' | 'shell.titlebar.trailing' | 'shell.titlebar.tabs' | 'shell.terminalDrawer'>
   & PropsStore<ReturnType<typeof createLayoutStore>>
   & PropsLocale<'common'>
 
@@ -85,7 +85,7 @@ function TerminalDrawerTrack(props: { children?: ReactNode }) {
  * One drag handle: pointer capture, rAF-throttled dx reports against the drag-start origin.
  * `side` keys the hover-reveal CSS to the owning column.
  */
-function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left: number; onStart: () => void; onDrag: (dx: number) => void; onEnd: () => void }) {
+function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left?: number; right?: number; onStart: () => void; onDrag: (dx: number) => void; onEnd: () => void }) {
   const [dragging, setDragging] = useState(false)
   const origin = useRef(0)
   const latest = useRef(0)
@@ -135,7 +135,7 @@ function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left: nu
   return (
     <div
       className={css.handle}
-      style={{ left: props.left }}
+      style={props.right !== undefined ? { right: props.right } : { left: props.left }}
       data-side={props.side}
       data-dragging={dragging || undefined}
       onPointerDown={onPointerDown}
@@ -431,8 +431,12 @@ export function AppFrame({
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
-  // Desktop reopen controls occupy the macOS session header or Windows caption row.
-  const collapsedWidth = document.documentElement.dataset.platform === 'darwin'
+  const desktopTabs = !phone
+    && document.documentElement.dataset.desktopTabs === 'true'
+    && !document.documentElement.hasAttribute('data-windows-titlebar')
+  // Desktop reopen controls occupy the top tabbar, macOS session header, or Windows caption row.
+  const collapsedWidth = desktopTabs
+    || document.documentElement.dataset.platform === 'darwin'
     || document.documentElement.hasAttribute('data-windows-titlebar') ? 0 : SIDEBAR_COLLAPSED
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
@@ -491,6 +495,25 @@ export function AppFrame({
   ), [usePanelInfo, renderSlot])
   const overlays = useMemo(() => renderSlot('shell.overlay', {}), [renderSlot])
 
+  const trailingNode = (
+    <div
+      ref={trailingRef}
+      className={css.titlebarTrailing}
+      data-titlebar-trailing
+      data-window-drag-controls
+      data-titlebar-trailing-over-surfaces={!rightbarTracked || undefined}
+      id="dshd-shell-titlebar-trailing"
+    >
+      {renderSlot('shell.titlebar.trailing', {
+        surfaces: 0,
+        rightbarShown: layoutInfo.rightbarShown,
+        terminalDrawer: layoutInfo.terminalDrawer,
+        managedSession,
+        density: titlebarDensity,
+      })}
+    </div>
+  )
+
   return (
     <div
       ref={frameRef}
@@ -498,12 +521,20 @@ export function AppFrame({
       style={{
         ...(document.documentElement.hasAttribute('data-windows-titlebar')
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
-        gridTemplateColumns: phone
-          ? `0px minmax(0, 1fr) ${cols.rightbar}px 0px`
-          : `${cols.sidebar}px minmax(0, 1fr) ${cols.rightbar}px 0px`,
-        gridTemplateRows: `auto minmax(0, 1fr) ${layoutInfo.terminalDrawer}px auto`,
+        ...(desktopTabs
+          ? {
+            gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr)`,
+            gridTemplateRows: '40px minmax(0, 1fr) auto',
+          }
+          : {
+            gridTemplateColumns: phone
+              ? `0px minmax(0, 1fr) ${cols.rightbar}px 0px`
+              : `${cols.sidebar}px minmax(0, 1fr) ${cols.rightbar}px 0px`,
+            gridTemplateRows: `auto minmax(0, 1fr) ${layoutInfo.terminalDrawer}px auto`,
+          }),
         '--dshd-titlebar-conversation-reserve': `${conversationReserve}px`,
       } as CSSProperties}
+      data-desktop-tabs={desktopTabs || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-dsh-frame
       data-details-collapsed={rightbarTracked ? undefined : true}
@@ -527,10 +558,27 @@ export function AppFrame({
         usePanelInfo={usePanelInfo}
       />
       <div className={css.captionDrag} data-dshd-caption="band" aria-hidden="true" />
-      {document.documentElement.dataset.platform === 'darwin' && sidebarCollapsed && (
-        <div className={css.leadingSeat} data-shell-leading-band>
-          {renderSlot('shell.leading', {})}
-        </div>
+      {desktopTabs ? (
+        <header className={css.desktopTopbar} data-desktop-topbar="">
+          <div
+            className={css.topbarLeading}
+            style={sidebarCollapsed ? undefined : { width: `${cols.sidebar}px` }}
+            data-shell-leading-band
+            data-window-drag-controls
+          >
+            {renderSlot('shell.leading', {})}
+          </div>
+          <div className={css.topbarTabs} data-desktop-tabs-strip="" data-window-drag-controls>
+            {renderSlot('shell.titlebar.tabs', {})}
+          </div>
+          <div className={css.topbarWindowInset} aria-hidden="true" />
+        </header>
+      ) : (
+        document.documentElement.dataset.platform === 'darwin' && sidebarCollapsed && (
+          <div className={css.leadingSeat} data-shell-leading-band>
+            {renderSlot('shell.leading', {})}
+          </div>
+        )
       )}
       {phone && sidebarCollapsed && (
         <button
@@ -561,46 +609,59 @@ export function AppFrame({
             drawer is closed — there is no rail. */}
         {sidebar}
       </div>
-      <>
-        {/* Every column occupant stays at a fixed tree position from first
-            paint — no loading gate: a bare status line reads worse than
-            the shell's own pending rendering. The conversation is the keyed
-            main panel; session-maybe seats own their no-session state. */}
-        <CenterColumn>{main}</CenterColumn>
-        <TerminalDrawerTrack>{renderSlot('shell.terminalDrawer', {})}</TerminalDrawerTrack>
-        <RightbarColumn>
-          {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
-        </RightbarColumn>
-      </>
+      {desktopTabs ? (
+        <div className={css.workspaceShell} data-workspace-shell="">
+          <div
+            className={css.workspaceSurface}
+            data-workspace-surface=""
+            style={{
+              gridTemplateColumns: `minmax(0, 1fr) ${cols.rightbar}px 0px`,
+              gridTemplateRows: `44px minmax(0, 1fr) ${layoutInfo.terminalDrawer}px`,
+            }}
+          >
+            <CenterColumn>{main}</CenterColumn>
+            <TerminalDrawerTrack>{renderSlot('shell.terminalDrawer', {})}</TerminalDrawerTrack>
+            <RightbarColumn>
+              {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
+            </RightbarColumn>
+            <div className={css.titlebarBand} data-titlebar-row />
+            {trailingNode}
+            {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
+              <DragHandle side="rightbar" right={normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Every column occupant stays at a fixed tree position from first
+              paint — no loading gate: a bare status line reads worse than
+              the shell's own pending rendering. The conversation is the keyed
+              main panel; session-maybe seats own their no-session state. */}
+          <CenterColumn>{main}</CenterColumn>
+          <TerminalDrawerTrack>{renderSlot('shell.terminalDrawer', {})}</TerminalDrawerTrack>
+          <RightbarColumn>
+            {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
+          </RightbarColumn>
+        </>
+      )}
       <div className={css.bottomRow} data-shell-bottom data-dsh-frame-region="bottom">
         {renderSlot('shell.bottom', {})}
       </div>
       <div className={css.overlayLayer} data-shell-overlay>
         {overlays}
       </div>
-      <div className={css.titlebarBand} data-titlebar-row />
-      <div
-        ref={trailingRef}
-        className={css.titlebarTrailing}
-        data-titlebar-trailing
-        data-window-drag-controls
-        data-titlebar-trailing-over-surfaces={!rightbarTracked || undefined}
-        id="dshd-shell-titlebar-trailing"
-      >
-        {renderSlot('shell.titlebar.trailing', {
-          surfaces: 0,
-          rightbarShown: layoutInfo.rightbarShown,
-          terminalDrawer: layoutInfo.terminalDrawer,
-          managedSession,
-          density: titlebarDensity,
-        })}
-      </div>
+      {!desktopTabs && (
+        <>
+          <div className={css.titlebarBand} data-titlebar-row />
+          {trailingNode}
+        </>
+      )}
       {/* The collapsed rail is fixed-width: no resize handle while closed.
           Phone drawers are overlays — dragging a column edge does not apply.
           The rightbar handle sits on the track's left edge, which stops short
           of the surfaces column when that one is open. */}
       {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
-      {!phone && layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
+      {!desktopTabs && !phone && layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
         <DragHandle side="rightbar" left={viewport - normal.rightbar - cols.surfaces} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}
     </div>

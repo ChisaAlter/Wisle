@@ -64,6 +64,7 @@ import { SessionRenameDialog } from './session-actions/RenameSession.tsx'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
 import { registerToasts } from './toast/register.ts'
 import { WorkspacePicker, WorkspacePickerFactory } from './WorkspacePicker.tsx'
+import { SessionTabBar, type SessionTabBarInjected } from './SessionTabBar.tsx'
 import { ShowArchivedListRow } from './ShowArchivedListRow.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type WorkspaceKey } from './locales.ts'
 
@@ -167,8 +168,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const rowToast = createSnapshotStore<RowToastState | null>(null)
   let toastSeq = 0
   const notify = (toast: RowToast): void => { rowToast.set({ ...toast, seq: ++toastSeq }) }
+  const shortcutControls = createWorkspaceShortcutControls()
   const uiWorkspace = new UiWorkspaceService(
-    ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify, config.recentViewLimit,
+    ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify, config.recentViewLimit, viewInstance.store, shortcutControls,
   )
   ctx.slots.provideRoot({
     hooks: { workspaces: workspaces.list },
@@ -179,7 +181,6 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
   })
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
-  const shortcutControls = createWorkspaceShortcutControls()
 
   const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {
     const result = await sessions.search(query, signal)
@@ -530,6 +531,19 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       children: { 'workspace.toast': { kind: 'keyed', scope: 'root' } },
     }, RowActionToast)
   })
+  const sessionTabBarInjected = (): SessionTabBarInjected => ({
+    openSession: (sessionId) => { uiWorkspace.openSession(sessionId) },
+    startSession: () => { uiWorkspace.startSession() },
+    focusConversation: () => { ctx.layout.selectPanel(null) },
+  })
+  ctx.slots.inject('shell.titlebar.tabs', () => ctx.slots.register(
+    {
+      name: 'shell.titlebar.tabs',
+      inject: sessionTabBarInjected,
+      locale: NS,
+    },
+    SessionTabBar,
+  ))
   ctx.slots.inject('conversation.hero.workspace', () => ctx.slots.register(
     {
       name: 'conversation.hero.workspace',
