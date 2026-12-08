@@ -598,7 +598,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css',
-    includes: ['padding: 0 var(--dsh-composer-side-clearance) 8px;', '.dock:empty {', 'display: none;'],
+    includes: ['padding: 0 var(--dsh-composer-side-clearance) 6px;', '.dock:empty {', 'display: none;'],
     excludes: ['.dock[data-composer-footer]:empty'],
   },
   {

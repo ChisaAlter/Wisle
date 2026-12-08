@@ -49,6 +49,7 @@ describe('Conversation body end reserve', () => {
       '--dsh-chat-end-reserve-max': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-inset-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-composer-reserve': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-composer-live-height': "syntax: '<length>'; inherits: false; initial-value: 0px;",
     })
     // The inherited public names repeat a computed length, whose text changes only with the resolved width.
     expect(body['--dsh-chat-content-width-resolved']).toBe(

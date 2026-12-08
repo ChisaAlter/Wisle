@@ -12,7 +12,7 @@ const inputBarCss = readStyles('../src/client/skeleton/InputBar.module.css')
 /** Return the body of the rule whose selector list starts with `selector`. */
 function rule(css: string, selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = new RegExp(`(?:^|\\n)${escaped}[^{]*\\{([^}]*)\\}`).exec(css)
+  const match = new RegExp(`(?:^|\\n)${escaped}(?=[\\s,{:\\[]|$)[^{]*\\{([^}]*)\\}`).exec(css)
   expect(match, `missing ${selector} rule`).not.toBeNull()
   return match?.[1] ?? ''
 }
@@ -66,5 +66,57 @@ describe('input bar resize and collapsed bar styles', () => {
     const expandKeyframes = /@keyframes composer-expand-in\s*\{([\s\S]*?)\n\}/.exec(inputBarCss)?.[1] ?? ''
     expect(collapseKeyframes).not.toContain('scale(')
     expect(expandKeyframes).not.toContain('scale(')
+  })
+
+  it('aligns composer dock flush with the card, centers trailing stats, keeps symmetric 6px vertical gaps, and keeps dock visible when collapsed', () => {
+    const rootRule = rule(inputBarCss, '.root')
+    expect(rootRule).toMatch(/position:\s*relative;/)
+    expect(rootRule).not.toMatch(/container-type:/)
+    expect(rootRule).toContain('padding: 0 var(--dsh-composer-side-clearance) 6px;')
+
+    expect(inputBarCss).not.toContain('.root:not(.hero)::before')
+    expect(inputBarCss).not.toMatch(/backdrop-filter:\s*blur\(20px\)/)
+    expect(conversationCss).toContain('@property --dsh-composer-live-height')
+    expect(conversationCss).toMatch(/mask-image:\s*linear-gradient\([\s\S]*--dsh-composer-live-height/)
+    expect(conversationCss).toContain('--dsh-chat-content-width: var(--dsh-chat-content-width-resolved);')
+    expect(conversationCss).toContain('--dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);')
+    expect(rule(conversationCss, ".root[data-phase='active'] .composerSeat,")).toMatch(/background:\s*transparent;/)
+
+    const dockShellRule = rule(inputBarCss, '.dockShell')
+    expect(dockShellRule).toMatch(/container-type:\s*inline-size;/)
+    expect(dockShellRule).toContain('max-width: min(100%, var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width)));')
+
+    const dockRule = rule(inputBarCss, '.dock')
+    expect(dockRule).toContain('--dsh-dock-row-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));')
+    expect(dockRule).toMatch(/grid-template-columns:\s*minmax\(96px,\s*1fr\)\s+minmax\(0,\s*max-content\)\s+minmax\(96px,\s*1fr\);/)
+    expect(dockRule).toMatch(/grid-auto-rows:\s*var\(--dsh-dock-row-height\);/)
+    expect(dockRule).toMatch(/margin-top:\s*6px;/)
+    expect(dockRule).toMatch(/padding:\s*0;/)
+    expect(dockRule).toMatch(/min-height:\s*var\(--dsh-dock-row-height\);/)
+
+    const dockLeadingRule = rule(inputBarCss, '.dockLeading')
+    expect(dockLeadingRule).toMatch(/grid-column:\s*1;/)
+    expect(dockLeadingRule).toMatch(/justify-self:\s*start;/)
+    expect(dockLeadingRule).toMatch(/overflow:\s*hidden;/)
+
+    const dockTrailingRule = rule(inputBarCss, '.dockTrailing')
+    expect(dockTrailingRule).toMatch(/grid-column:\s*2;/)
+    expect(dockTrailingRule).toMatch(/justify-self:\s*center;/)
+    expect(dockTrailingRule).toMatch(/overflow:\s*hidden;/)
+
+    const dockTrailingChildRule = rule(inputBarCss, '.dockTrailing > *')
+    expect(dockTrailingChildRule).toMatch(/min-width:\s*0;/)
+    expect(dockTrailingChildRule).toMatch(/max-width:\s*100%;/)
+
+    const narrowOneRowSection = /@container\s*\(width\s*<\s*620px\)\s*\{([\s\S]*?\n\})/.exec(inputBarCss)?.[1] ?? ''
+    expect(narrowOneRowSection).toContain('grid-template-columns: minmax(96px, auto) minmax(0, 1fr);')
+
+    const narrowCompactSection = /@container\s*\(width\s*<\s*480px\)\s*\{([\s\S]*?\n\})/.exec(inputBarCss)?.[1] ?? ''
+    expect(narrowCompactSection).toContain('grid-template-columns: minmax(84px, auto) minmax(0, 1fr);')
+    expect(narrowCompactSection).toContain('max-width: min(176px, 48cqi);')
+    expect(narrowCompactSection).toContain('--dsh-stats-secondary-display: none;')
+    expect(narrowCompactSection).toContain('--dsh-peak-valley-countdown-display: none;')
+
+    expect(inputBarCss).not.toMatch(/\.root\[data-composer-collapsed\]\s+\.dock/)
   })
 })

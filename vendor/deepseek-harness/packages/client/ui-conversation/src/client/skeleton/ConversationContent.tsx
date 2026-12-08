@@ -109,7 +109,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const pickerAnchor = useRef<HTMLButtonElement>(null)
 
   const [collapseState, setCollapseState] = useState(INITIAL_COMPOSER_COLLAPSE_STATE)
-  const scrollerRef = useRef<HTMLElement | null>(null)
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
   const seatRef = useRef<HTMLDivElement | null>(null)
   const expandedReserveRef = useRef(0)
   const collapsedRef = useRef(false)
@@ -186,13 +186,20 @@ export function ConversationContent(props: ConversationContentProps) {
   }, [effectiveCollapsed])
 
   useLayoutEffect(() => {
-    if (effectiveCollapsed) return
     const seat = seatRef.current
     const scroller = scrollerRef.current
     if (seat === null || scroller === null) return
-    expandedReserveRef.current = seat.offsetHeight
-    scroller.style.setProperty('--dsh-composer-reserve', `${seat.offsetHeight}px`)
-  }, [effectiveCollapsed])
+    const height = seat.offsetHeight
+    const next = `${height}px`
+    if (scroller.style.getPropertyValue('--dsh-composer-live-height') !== next) {
+      scroller.style.setProperty('--dsh-composer-live-height', next)
+    }
+    if (effectiveCollapsed) return
+    expandedReserveRef.current = height
+    if (scroller.style.getPropertyValue('--dsh-composer-reserve') !== next) {
+      scroller.style.setProperty('--dsh-composer-reserve', next)
+    }
+  }, [effectiveCollapsed, effectivePhase])
 
   // Publishes the live measurements the scroll body and floating View chrome
   // read: the seat's height as --dsh-composer-reserve keeps footer space
@@ -210,7 +217,9 @@ export function ConversationContent(props: ConversationContentProps) {
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
     seatCleanup.current?.()
     seatCleanup.current = null
-    const scroller = seat?.parentElement ?? null
+    const scroller = scrollerRef.current
+      ?? seat?.closest('[data-conversation-content]')?.querySelector<HTMLDivElement>('[data-conversation-scroll]')
+      ?? null
     if (seat === null || scroller === null) return
     scrollerRef.current = scroller
     seatRef.current = seat
@@ -224,14 +233,28 @@ export function ConversationContent(props: ConversationContentProps) {
     // Writes run in the next frame's animation callbacks: resizing the scroller
     // inside this observer's callback leaves its notification undelivered (a
     // loop error) and lands a frame late anyway.
+    const writeReserve = (height: number) => {
+      const next = `${height}px`
+      if (scroller.style.getPropertyValue('--dsh-composer-reserve') !== next) {
+        scroller.style.setProperty('--dsh-composer-reserve', next)
+      }
+    }
+    const writeLiveHeight = (height: number) => {
+      const next = `${height}px`
+      if (scroller.style.getPropertyValue('--dsh-composer-live-height') !== next) {
+        scroller.style.setProperty('--dsh-composer-live-height', next)
+      }
+    }
     const publishReserve = () => {
+      const liveHeight = seat.offsetHeight
+      writeLiveHeight(liveHeight)
       // Keep the expanded reserve frozen while collapsed so padding-bottom
       // never shrinks and clamps scrollTop into an expand/collapse loop.
       if (!collapsedRef.current) {
-        expandedReserveRef.current = seat.offsetHeight
-        scroller.style.setProperty('--dsh-composer-reserve', `${seat.offsetHeight}px`)
+        expandedReserveRef.current = liveHeight
+        writeReserve(liveHeight)
       } else if (expandedReserveRef.current === 0) {
-        scroller.style.setProperty('--dsh-composer-reserve', `${seat.offsetHeight}px`)
+        writeReserve(liveHeight)
       }
     }
     // The body is an ancestor of the whole transcript: write its non-inherited
@@ -334,6 +357,7 @@ export function ConversationContent(props: ConversationContentProps) {
       scroller.removeEventListener('scroll', onScroll)
       scroller.removeEventListener('scrollend', onScroll)
       seat.removeEventListener('wheel', onWheel)
+      scroller.style.removeProperty('--dsh-composer-live-height')
       if (scrollerRef.current === scroller) scrollerRef.current = null
       if (seatRef.current === seat) seatRef.current = null
     }
@@ -414,7 +438,9 @@ export function ConversationContent(props: ConversationContentProps) {
     }) : null
     if (observer !== null) {
       observer.observe(stack)
-      const scroller = stack.closest('[data-conversation-scroll]')
+      const scroller = scrollerRef.current
+        ?? stack.closest('[data-conversation-content]')?.querySelector<HTMLElement>('[data-conversation-scroll]')
+        ?? null
       if (scroller !== null) observer.observe(scroller)
     }
     return () => {
@@ -576,13 +602,15 @@ export function ConversationContent(props: ConversationContentProps) {
       {/* The frame wraps the scroll body in every phase, so leaving the home keeps the composer mounted. */}
       {renderSlot('conversation.hero.frame', { hero: effectiveHero && props.variant !== 'embedded' }, {
         children: (
-          <div className={css.scrollBody} data-conversation-scroll="">
-        {presentationOwned && shellPhase === 'blank' && (
-          <div className={css.viewArea} data-plugin-session-canvas="" aria-hidden="true" />
-        )}
-            {sessionId === undefined ? null : <Views />}
+          <>
+            <div ref={scrollerRef} className={css.scrollBody} data-conversation-scroll="">
+              {presentationOwned && shellPhase === 'blank' && (
+                <div className={css.viewArea} data-plugin-session-canvas="" aria-hidden="true" />
+              )}
+              {sessionId === undefined ? null : <Views />}
+            </div>
             {composerSeat}
-          </div>
+          </>
         ),
       })}
       <WidthControls container={body} phase={effectivePhase} />

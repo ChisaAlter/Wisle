@@ -138,26 +138,27 @@ describe('chat flow font-size axis', () => {
     expect(narrow).toMatch(/\.root \+ \.root \{[^}]*margin-left: 0/)
   })
 
-  it('non-latest turn tails hide the whole actions row until hover or focus', () => {
-    // TurnTailNodeView tags its root data-actions-reveal='hover' for every
-    // turn but the latest; the gate lives under @media (hover: hover) so
-    // no-hover devices keep the row visible. 'always' has no rule at all —
-    // absence, not an override, keeps the latest turn's row shown.
+  it('non-latest turn tails keep their clock visible while hiding action controls until hover or focus', () => {
     const css = read('MessageIconActions.module.css')
-    expect(css).toContain("[data-actions-reveal='hover'] .actions,")
-    expect(css).toMatch(/\) \.actions \{\s*opacity: 0/)
-    expect(css).toContain("[data-actions-reveal='hover']:hover .actions,")
-    expect(css).toContain("[data-actions-reveal='hover']:focus-within .actions,")
-    expect(css).toMatch(/\):focus-within \.actions \{\s*opacity: 1/)
+    expect(css).toContain("[data-actions-reveal='hover'] .actions .controls,")
+    expect(css).toMatch(/\) \.actions \.controls \{\s*opacity: 0/)
+    expect(css).toContain("[data-actions-reveal='hover']:hover .actions .controls,")
+    expect(css).toContain("[data-actions-reveal='hover']:focus-within .actions .controls,")
+    expect(css).toMatch(/\):focus-within \.actions \.controls \{\s*opacity: 1/)
     expect(css).not.toContain("[data-actions-reveal='always']")
   })
 
-  it('uses flow sibling selectors to reveal only the latest user-authored row', () => {
+  it('uses flow sibling selectors to keep earlier user clocks shown while revealing controls only on hover', () => {
     const css = read('MessageIconActions.module.css')
     const userKinds = ":is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])"
-    expect(css).toContain(`${userKinds}:has(\n    ~ ${userKinds}\n  ) .actions`)
-    expect(css).toContain('):hover .actions')
-    expect(css).toContain('):focus-within .actions')
+    expect(css).toContain("[data-actions-reveal='hover'] .actions[data-clock='start'],")
+    expect(css).toContain('position: relative;')
+    expect(css).toContain(`${userKinds}:has(\n    ~ ${userKinds}\n  ) .actions .controls`)
+    expect(css).toContain("[data-actions-reveal='hover'] .actions[data-clock='start'] .controls,")
+    expect(css).toContain('position: absolute;')
+    expect(css).toContain('right: calc(100% + 4px);')
+    expect(css).toContain('):hover .actions .controls')
+    expect(css).toContain('):focus-within .actions .controls')
   })
 
   it('keeps empty outer Seats in flow without adding height or sibling gaps', () => {

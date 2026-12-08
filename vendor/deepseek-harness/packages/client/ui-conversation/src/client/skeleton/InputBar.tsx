@@ -843,17 +843,19 @@ export const InputBar = memo(function InputBar({
         </div>
         </div>
       </div>
-      <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
-        {!managed && (
-          <div className={css.dockLeading}>
-            {renderSlot('conversation.composer.dock.leading', { variant, openWithDraft, onOpenWorkspacePicker })}
-          </div>
-        )}
-        {variant === 'composer' && input !== undefined && sessionId !== undefined && !managed && (
-          <div className={css.dockTrailing}>
-            {renderSlot('conversation.composer.dock', {})}
-          </div>
-        )}
+      <div className={css.dockShell}>
+        <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
+          {!managed && (
+            <div className={css.dockLeading}>
+              {renderSlot('conversation.composer.dock.leading', { variant, openWithDraft, onOpenWorkspacePicker })}
+            </div>
+          )}
+          {variant === 'composer' && input !== undefined && sessionId !== undefined && !managed && (
+            <div className={css.dockTrailing}>
+              {renderSlot('conversation.composer.dock', {})}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
