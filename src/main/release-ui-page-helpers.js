@@ -266,4 +266,17 @@ function dshSavedCustomProvider(route, name) {
 }
 `;
 
-module.exports = { PAGE_HELPERS };
+/**
+ * Object-literal expression evaluated inside the injected page IIFE to pass
+ * all `PAGE_HELPERS` bindings explicitly into typed page callbacks.
+ */
+const PAGE_HELPERS_OBJECT = `{
+  dshShown, dshLabel, dshSwitchChecked, dshFind, dshComposerSend,
+  composerModelTrigger, VISION_PASS_RE, VISION_PRE_SEND_RE, lastAssistantText,
+  dshQaPngFile, dshAssignFile, dshSetValue, dshComposerInput, dshComposerReady,
+  dshComposerIdle, dshComposerText, dshSelectComposerAll, dshSetComposerText,
+  dshField, dshCustomProviderCard, dshInputInventory, dshDialog, dshDialogNamed,
+  dshHeading, dshSkillsSnapshot, dshMcpSnapshot, dshModelsDiagnostic, dshSavedCustomProvider,
+}`;
+
+module.exports = { PAGE_HELPERS, PAGE_HELPERS_OBJECT };
