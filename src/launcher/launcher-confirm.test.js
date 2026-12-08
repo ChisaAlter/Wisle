@@ -5,7 +5,7 @@ const test = require('node:test');
 const { EventEmitter } = require('node:events');
 
 const { createLauncherConfirm, CONFIRM_EVENT, RESPONSE_CHANNEL } = require('./launcher-confirm');
-const { IPC_ROLES } = require('../main/ipc-authorization');
+const { IPC_ROLES } = require('../shared/ipc-roles');
 const { IPC_CONTRACT } = require('../shared/ipc-contract');
 
 function tick() {

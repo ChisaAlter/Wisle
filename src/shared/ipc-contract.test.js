@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { IPC_CONTRACT, IPC_SURFACES } = require('./ipc-contract');
-const { IPC_ROLES } = require('../main/ipc-authorization');
+const { IPC_ROLES } = require('./ipc-roles');
 
 const SRC = path.resolve(__dirname, '..');
 

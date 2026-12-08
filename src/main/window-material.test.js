@@ -28,7 +28,6 @@ const {
   resetWindowMaterial,
   syncWindowMaterialForSystemTransparency,
 } = require('./window-material');
-const { IPC_ROLES } = require('./ipc-authorization');
 
 function stubModule(id, exports) {
   const filename = require.resolve(id);
@@ -463,7 +462,7 @@ test('window advertises acrylic only with OS support and a ready compositor', as
       };
       require.cache[shortcutsPath] = { id: shortcutsPath, filename: shortcutsPath, loaded: true, exports: { getShortcutService: () => null } };
       require.cache[guestsPath] = { id: guestsPath, filename: guestsPath, loaded: true, exports: { getBrowserGuests: () => null } };
-      require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: { registerPrivilegedSurfaces() {}, IPC_ROLES } };
+      require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: { registerPrivilegedSurfaces() {} } };
       require.cache[acrylicPath] = { ...acrylicEntry, exports: { ...acrylicEntry.exports, prepareWindowAcrylic: () => ready } };
       delete require.cache[materialPath];
       const realMaterial = require('./window-material');

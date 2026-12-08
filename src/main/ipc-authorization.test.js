@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { IPC_ROLES, ipcSenderRole, assertIpcSender } = require('./ipc-authorization');
+const { IPC_ROLES } = require('../shared/ipc-roles');
+const { ipcSenderRole, assertIpcSender } = require('./ipc-authorization');
 
 function contents(url) {
   const mainFrame = { url };

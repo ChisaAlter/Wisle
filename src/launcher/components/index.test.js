@@ -12,7 +12,7 @@ const { createComponentsService } = require('./index');
 const store = require('./store');
 const lifecycle = require('./lifecycle');
 const ipcComponents = require('../../main/ipc-components');
-const { IPC_ROLES } = require('../../main/ipc-authorization');
+const { IPC_ROLES } = require('../../shared/ipc-roles');
 const { IPC_CONTRACT } = require('../../shared/ipc-contract');
 
 // Lane modules register through the contract-backed ctx handle: roles and

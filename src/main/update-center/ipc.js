@@ -6,7 +6,7 @@
 
 const { fileURLToPath } = require('node:url');
 const { createRegisterIpc, unauthorizedError } = require('../ipc-register');
-const { IPC_ROLES } = require('../ipc-authorization');
+const { IPC_ROLES } = require('../../shared/ipc-roles');
 const { isPackagedRendererFileUrl } = require('../local-url');
 
 const UPDATE_CENTER_IPC = Object.freeze({

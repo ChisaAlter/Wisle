@@ -19,88 +19,22 @@
  * a bad `send` must not turn into an uncaught main-process exception.
  */
 
+const { IPC_CONTRACT } = require('../shared/ipc-contract');
+
 /** Coded rejection shared by channel-owned sender checks. */
 function unauthorizedError() {
   return Object.assign(new Error('Unauthorized IPC sender'), { code: 'ERR_DSH_IPC_SENDER' });
 }
 
-/**
- * Validator for channels that take no arguments. The call is normalized to
- * zero handler arguments: renderer-supplied payloads are dropped before the
- * handler runs (the old handlers ignored their argument list the same way,
- * so an "evil" extra arg can never reach them).
- */
-function noArgs() {
-  return /** @type {unknown[]} */ ([]);
-}
-
-/** Generous ceiling for renderer-supplied strings; real payloads are small. */
-const MAX_IPC_STRING = 128 * 1024;
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-/**
- * Single required plain-object argument.
- * @param {unknown[]} args
- * @returns {Record<string, unknown>[]}
- */
-function requiredObject(args) {
-  const [value] = args;
-  if (!isPlainObject(value)) throw new Error('expected a plain object argument');
-  return [value];
-}
-
-/**
- * Optional plain-object argument (undefined stays undefined).
- * @param {unknown[]} args
- * @returns {Array<Record<string, unknown> | undefined>}
- */
-function optionalObject(args) {
-  const [value] = args;
-  if (value !== undefined && !isPlainObject(value)) throw new Error('expected a plain object argument');
-  return [value];
-}
-
-/**
- * Single required string argument.
- * @param {unknown[]} args
- * @returns {string[]}
- */
-function requiredString(args) {
-  const [value] = args;
-  if (typeof value !== 'string' || value.length > MAX_IPC_STRING) throw new Error('expected a string argument');
-  return [value];
-}
-
-/**
- * Optional string argument (undefined stays undefined).
- * @param {unknown[]} args
- * @returns {Array<string | undefined>}
- */
-function optionalString(args) {
-  const [value] = args;
-  if (value !== undefined && (typeof value !== 'string' || value.length > MAX_IPC_STRING)) throw new Error('expected a string argument');
-  return [value];
-}
-
 // #436: kind/roles/validate live in src/shared/ipc-contract.js, not at the
-// call site. `contractEntries` is injected only by tests; production code
-// resolves the contract lazily so this module never cycles with it.
+// call site. `contractEntries` is injected only by tests.
 /**
  * @param {string} channel
  * @param {readonly import('../shared/ipc-contract').IpcContractRow[]} [contractEntries]
  * @returns {import('../shared/ipc-contract').IpcContractRow | undefined}
  */
 function contractEntry(channel, contractEntries) {
-  const entries = contractEntries || require('../shared/ipc-contract').IPC_CONTRACT;
+  const entries = contractEntries || IPC_CONTRACT;
   return entries.find((candidate) => (
     candidate.channel === channel && candidate.kind !== 'event' && candidate.pending !== true
   ));
@@ -206,11 +140,5 @@ function createRegisterIpc(ipc, contractEntries) {
 module.exports = {
   registerIpc,
   createRegisterIpc,
-  noArgs,
   unauthorizedError,
-  isPlainObject,
-  requiredObject,
-  optionalObject,
-  requiredString,
-  optionalString,
 };

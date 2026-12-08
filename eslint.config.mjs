@@ -429,4 +429,11 @@ export default [
       ],
     },
   },
+  // Shared layer boundary: src/shared/** must not depend on src/main/**, src/preload/**, or src/renderer/**.
+  {
+    files: ['src/shared/**/*.{js,mjs,cjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/shared-layer-boundary': 'error' },
+  },
 ];
