@@ -25,3 +25,18 @@ it('keeps partially visible targets in place but excludes content behind the com
   expect(visibleChatRect(row)).toBeUndefined()
   expect(row.getAttribute('style')).toBeNull()
 })
+
+it('excludes content behind a sibling composer seat sharing the scroll container parent', () => {
+  const frame = document.createElement('div')
+  const scroller = document.createElement('div')
+  scroller.dataset.conversationScroll = ''
+  const row = document.createElement('div')
+  const composer = document.createElement('div')
+  composer.dataset.composerSeat = ''
+  scroller.append(row); frame.append(scroller, composer); document.body.append(frame)
+  onTestFinished(() => { frame.remove() })
+  scroller.getBoundingClientRect = () => new DOMRect(10, 10, 300, 300)
+  composer.getBoundingClientRect = () => new DOMRect(10, 180, 300, 130)
+  row.getBoundingClientRect = () => new DOMRect(20, 40, 180, 200)
+  expect(visibleChatRect(row)).toEqual({ left: 20, top: 40, width: 180, height: 140 })
+})

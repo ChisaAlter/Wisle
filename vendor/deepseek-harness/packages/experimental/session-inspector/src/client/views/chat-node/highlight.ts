@@ -20,7 +20,10 @@ export function visibleChatRect(element: HTMLElement): {
     left = Math.max(left, bounds.left); right = Math.min(right, bounds.right)
     top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom)
     if (parent.hasAttribute('data-conversation-scroll')) {
-      const composer = parent.querySelector<HTMLElement>(':scope > [data-composer-seat]')?.getBoundingClientRect()
+      const composer = (
+        parent.querySelector<HTMLElement>(':scope > [data-composer-seat]')
+        ?? parent.parentElement?.querySelector<HTMLElement>(':scope > [data-composer-seat]')
+      )?.getBoundingClientRect()
       if (composer !== undefined && composer.height > 0) bottom = Math.min(bottom, composer.top)
     }
   }
