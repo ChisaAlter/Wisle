@@ -1,5 +1,6 @@
 'use strict';
-const { PAGE_HELPERS } = require('./release-ui-page-helpers');
+const { PAGE_HELPERS, PAGE_HELPERS_OBJECT } = require('./release-ui-page-helpers');
+/** @import { DshPageHelpers, DshHarnessWindow, QaWebContents, QaStep, QaRecorder, RemoteQaSnapshot, ReleaseUiWalkHelpers, ReleaseUiWalkResult } from './release-ui-page-globals' */
 const { openCustomProviderForm, selectCustomModelInComposer } = require('./release-ui-models-walk');
 const { recordDesktopTabsGeometry } = require('./desktop-tabs-geometry-guard');
 
@@ -12,7 +13,7 @@ const { ensureDesktopOverflowMenu, titlebarMenuOpen, openActiveSessionForWalk, p
 
 /**
  * QA log line for a Remote snapshot. Never includes token or pairing URLs.
- * @param {object | null | undefined} snap
+ * @param {RemoteQaSnapshot | null | undefined} snap
  * @returns {string}
  */
 function summarizeRemoteQaDetail(snap) {
@@ -107,7 +108,7 @@ const QA_REQUIRED_STEPS = [
   'plugin.botsRemoved',
 ];
 
-function gitHeadSubject(workspacePath) {
+function gitHeadSubject(/** @type {string | undefined} */ workspacePath) {
   if (!workspacePath) return '';
   const result = spawnSync('git', ['-C', workspacePath, 'log', '-1', '--pretty=%s'], {
     encoding: 'utf8',
@@ -116,7 +117,7 @@ function gitHeadSubject(workspacePath) {
   return result.status === 0 ? String(result.stdout || '').trim() : '';
 }
 
-function gitPorcelain(workspacePath) {
+function gitPorcelain(/** @type {string | undefined} */ workspacePath) {
   if (!workspacePath) return '';
   const result = spawnSync('git', ['-C', workspacePath, 'status', '--porcelain'], {
     encoding: 'utf8',
@@ -125,7 +126,7 @@ function gitPorcelain(workspacePath) {
   return result.status === 0 ? String(result.stdout || '').trim() : '';
 }
 
-function dirtyQaNote(workspacePath) {
+function dirtyQaNote(/** @type {string | undefined} */ workspacePath) {
   if (!workspacePath) return false;
   try {
     fs.writeFileSync(
@@ -138,12 +139,14 @@ function dirtyQaNote(workspacePath) {
   }
 }
 
-function sleep(ms) {
+function sleep(/** @type {number} */ ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** @template T @param {() => T | Promise<T>} probe @param {number} timeoutMs @param {number} [intervalMs] @param {(value: Awaited<T> | null) => unknown} [isReady] @returns {Promise<Awaited<T> | null>} */
 async function waitUntil(probe, timeoutMs, intervalMs = 200, isReady) {
   const deadline = Date.now() + timeoutMs;
+  /** @type {Awaited<T> | null} */
   let last = null;
   while (Date.now() < deadline) {
     last = await probe();
@@ -156,8 +159,8 @@ async function waitUntil(probe, timeoutMs, intervalMs = 200, isReady) {
 }
 
 // Snapshot presence alone does not mean the controls have finished mounting.
-function probeSignedOutAccountMenu(wc, timeoutMs = 5_000) {
-  return waitUntil(() => pageEval(wc, () => {
+function probeSignedOutAccountMenu(/** @type {QaWebContents} */ wc, timeoutMs = 5_000) {
+  return waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
     const menu = Array.from(document.querySelectorAll('[role="menu"]')).find((el) =>
       dshShown(el) && (dshFind('^manage accounts$|^账号管理$', el) || dshFind('^sign in$|^登录$|^contact us$|^联系我们$', el)));
     if (!menu) return null;
@@ -173,8 +176,8 @@ function probeSignedOutAccountMenu(wc, timeoutMs = 5_000) {
   }), timeoutMs, 200, (state) => Boolean(state?.ok));
 }
 
-function probeAppearanceControls(wc, timeoutMs = 10_000) {
-  return waitUntil(() => pageEval(wc, () => {
+function probeAppearanceControls(/** @type {QaWebContents} */ wc, timeoutMs = 10_000) {
+  return waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshHeading, dshFind }) => {
     const dialog = dshDialogNamed('^设置$|^settings$');
     if (!dialog) return null;
     const nav = document.querySelector('[data-dsh-settings-section="appearance"]');
@@ -193,12 +196,12 @@ function probeAppearanceControls(wc, timeoutMs = 10_000) {
 
 /**
  * Wait for active wallpaper adjustment sliders (`Wallpaper blur` / `Pixelation`).
- * @param {{ executeJavaScript: (script: string) => Promise<any> }} wc
+ * @param {QaWebContents} wc
  * @param {{ requirePixelation?: boolean, timeoutMs?: number }} [opts]
  * @returns {Promise<boolean>}
  */
 async function probeWallpaperSliders(wc, { requirePixelation = true, timeoutMs = 8_000 } = {}) {
-  const ready = await waitUntil(() => pageEval(wc, (/** @type {boolean} */ needPixelation) => {
+  const ready = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialog, dshFind }, /** @type {boolean} */ needPixelation) => {
     const dialog = dshDialog();
     const hasBlur = Boolean(dialog && dshFind('壁纸柔焦|wallpaper blur|毛玻璃|frosted glass', dialog));
     return hasBlur && (!needPixelation || Boolean(dshFind('像素化|pixelation', dialog))) ? true : null;
@@ -206,11 +209,20 @@ async function probeWallpaperSliders(wc, { requirePixelation = true, timeoutMs =
   return Boolean(ready);
 }
 
+/** @template {unknown[]} A @template R @param {QaWebContents} wc @param {(...args: A) => R} fn @param {A} args @returns {Promise<Awaited<R>>} */
 function pageEval(wc, fn, ...args) {
   const serialized = args.map((value) => JSON.stringify(value)).join(', ');
-  return wc.executeJavaScript(`(() => { ${PAGE_HELPERS}; return (${fn.toString()})(${serialized}); })()`);
+  return /** @type {Promise<Awaited<R>>} */ (wc.executeJavaScript(`(() => { ${PAGE_HELPERS}; return (${fn.toString()})(${serialized}); })()`));
 }
 
+/** @template {unknown[]} A @template R @param {QaWebContents} wc @param {(helpers: DshPageHelpers, ...args: A) => R} fn @param {A} args @returns {Promise<Awaited<R>>} */
+function pageEvalHelpers(wc, fn, ...args) {
+  const serialized = args.map((value) => JSON.stringify(value)).join(', ');
+  const callArgs = serialized ? `${PAGE_HELPERS_OBJECT}, ${serialized}` : PAGE_HELPERS_OBJECT;
+  return /** @type {Promise<Awaited<R>>} */ (wc.executeJavaScript(`(() => { ${PAGE_HELPERS}; return (${fn.toString()})(${callArgs}); })()`));
+}
+
+/** @param {QaWebContents} wc @param {string} body @param {Record<string, unknown>} [args] @returns {Promise<unknown>} */
 function pageScript(wc, body, args) {
   return wc.executeJavaScript(`(() => {
     ${PAGE_HELPERS}
@@ -219,8 +231,8 @@ function pageScript(wc, body, args) {
   })()`);
 }
 
-async function typeIntoAriaField(wc, pattern, value) {
-  const box = await pageScript(wc, `
+async function typeIntoAriaField(/** @type {QaWebContents} */ wc, /** @type {string} */ pattern, /** @type {string} */ value) {
+  const box = /** @type {{ x: number, y: number, w: number, h: number } | null} */ (await pageScript(wc, `
     const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
     const card = dialog && dshCustomProviderCard(dialog);
     const el = card && dshField(args.pattern, card);
@@ -230,7 +242,7 @@ async function typeIntoAriaField(wc, pattern, value) {
     el.focus();
     if (typeof el.select === 'function') el.select();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
-  `, { pattern });
+  `, { pattern }));
   if (!box || box.w < 1 || box.h < 1) return false;
   try {
     if (wc.debugger && !wc.debugger.isAttached()) await wc.debugger.attach('1.3');
@@ -291,8 +303,8 @@ async function typeIntoAriaField(wc, pattern, value) {
  * (same pattern as the composer) and fall back to dshSetValue only when the
  * debugger is unavailable.
  */
-async function typeIntoDialogTextarea(wc, dialogPattern, value) {
-  const box = await pageScript(wc, `
+async function typeIntoDialogTextarea(/** @type {QaWebContents} */ wc, /** @type {string} */ dialogPattern, /** @type {string} */ value) {
+  const box = /** @type {{ x: number, y: number, w: number, h: number } | null} */ (await pageScript(wc, `
     const dialog = dshDialogNamed(args.dialogPattern);
     const ta = dialog && dialog.querySelector('textarea');
     if (!ta || !dshShown(ta)) return null;
@@ -301,7 +313,7 @@ async function typeIntoDialogTextarea(wc, dialogPattern, value) {
     if (typeof ta.select === 'function') ta.select();
     const r = ta.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
-  `, { dialogPattern });
+  `, { dialogPattern }));
   if (!box || box.w < 1 || box.h < 1) return false;
   try {
     if (wc.debugger && !wc.debugger.isAttached()) await wc.debugger.attach('1.3');
@@ -353,13 +365,13 @@ async function typeIntoDialogTextarea(wc, dialogPattern, value) {
   `, { dialogPattern, value });
 }
 
-async function typeIntoComposer(wc, value, timeoutMs) {
+async function typeIntoComposer(/** @type {QaWebContents} */ wc, /** @type {string} */ value, /** @type {number | undefined} */ timeoutMs = undefined) {
   const deadline = timeoutMs == null ? Infinity : Date.now() + timeoutMs;
-  const remaining = (cap) => Math.max(0, Math.min(cap, deadline - Date.now()));
-  const ready = await waitUntil(() => pageEval(wc, () => dshComposerReady()), remaining(8_000));
+  const remaining = (/** @type {number} */ cap) => Math.max(0, Math.min(cap, deadline - Date.now()));
+  const ready = await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerReady }) => dshComposerReady()), remaining(8_000));
   if (!ready) return false;
   const expected = String(value || '');
-  const box = await pageEval(wc, () => {
+  const box = await pageEvalHelpers(wc, ({ dshComposerInput, dshComposerReady }) => {
     const el = dshComposerInput();
     if (!el || !dshComposerReady()) return null;
     el.scrollIntoView({ block: 'nearest' });
@@ -395,7 +407,7 @@ async function typeIntoComposer(wc, value, timeoutMs) {
         /* page click below */
       }
     }
-    await pageEval(wc, () => {
+    await pageEvalHelpers(wc, ({ dshComposerInput }) => {
       const el = dshComposerInput();
       if (!el) return false;
       if (typeof el.click === 'function') el.click();
@@ -423,7 +435,7 @@ async function typeIntoComposer(wc, value, timeoutMs) {
         /* page select-all below */
       }
     }
-    await pageEval(wc, () => {
+    await pageEvalHelpers(wc, ({ dshComposerInput, dshSelectComposerAll }) => {
       const el = dshComposerInput();
       if (!el) return false;
       dshSelectComposerAll(el);
@@ -448,7 +460,7 @@ async function typeIntoComposer(wc, value, timeoutMs) {
       }
     }
   };
-  const insert = async (text) => {
+  const insert = async (/** @type {string} */ text) => {
     if (typeof wc.insertText === 'function') {
       await Promise.resolve(wc.insertText(text));
       return;
@@ -460,14 +472,14 @@ async function typeIntoComposer(wc, value, timeoutMs) {
 
   await clickComposer();
   await sleep(80);
-  const existing = await pageEval(wc, () => dshComposerText());
+  const existing = await pageEvalHelpers(wc, ({ dshComposerText }) => dshComposerText());
   if (existing !== expected) {
     await selectAll();
     await sleep(40);
     if (existing) {
       await backspace();
       await sleep(40);
-      const leftover = await pageEval(wc, () => dshComposerText());
+      const leftover = await pageEvalHelpers(wc, ({ dshComposerText }) => dshComposerText());
       if (leftover && leftover !== expected) {
         await selectAll();
         await sleep(20);
@@ -478,7 +490,7 @@ async function typeIntoComposer(wc, value, timeoutMs) {
     if (expected) await insert(expected);
   }
   const written = await waitUntil(async () => {
-    const text = await pageEval(wc, () => dshComposerText());
+    const text = await pageEvalHelpers(wc, ({ dshComposerText }) => dshComposerText());
     return text === expected ? true : null;
   }, remaining(2_000));
   if (written) return true;
@@ -486,8 +498,8 @@ async function typeIntoComposer(wc, value, timeoutMs) {
   return pageScript(wc, 'return dshSetComposerText(args.value);', { value: expected });
 }
 
-async function clickNewSession(wc) {
-  const clicked = await pageEval(wc, () => {
+async function clickNewSession(/** @type {QaWebContents} */ wc) {
+  const clicked = await pageEvalHelpers(wc, ({ dshShown }) => {
     const buttons = Array.from(document.querySelectorAll('button')).filter(dshShown);
     const btn = buttons.find((el) => {
       const aria = el.getAttribute('aria-label') || '';
@@ -499,11 +511,11 @@ async function clickNewSession(wc) {
     return true;
   });
   if (!clicked) return false;
-  await waitUntil(() => pageEval(wc, () => (dshComposerReady() ? true : null)), 8_000);
+  await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerReady }) => (dshComposerReady() ? true : null)), 8_000);
   return true;
 }
 
-function clickNamed(wc, pattern, rootSelector) {
+function clickNamed(/** @type {QaWebContents} */ wc, /** @type {string} */ pattern, /** @type {string | undefined} */ rootSelector = undefined) {
   return pageScript(wc, `
     const root = args.rootSelector ? document.querySelector(args.rootSelector) : document;
     const el = dshFind(args.pattern, root || document);
@@ -513,60 +525,60 @@ function clickNamed(wc, pattern, rootSelector) {
   `, { pattern, rootSelector: rootSelector || null });
 }
 
-async function pressEnter(wc) {
+async function pressEnter(/** @type {Electron.WebContents} */ wc) {
   const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
   await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
   await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
 }
 
-async function openComposerModelMenu(wc) {
-  const opened = await pageEval(wc, () => {
+async function openComposerModelMenu(/** @type {QaWebContents} */ wc) {
+  const opened = await pageEvalHelpers(wc, ({ composerModelTrigger }) => {
     const trigger = composerModelTrigger();
     if (!trigger || trigger.disabled) return false;
     if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
     return true;
   });
   if (!opened) return false;
-  return Boolean(await waitUntil(() => pageEval(wc, () => {
+  return Boolean(await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) => {
     const menu = document.querySelector('[role="menu"]');
     return menu && dshShown(menu) ? true : null;
   }), 6_000));
 }
 
-async function closeComposerModelMenu(wc, pressEscape) {
-  const expanded = await pageEval(wc, () => {
+async function closeComposerModelMenu(/** @type {QaWebContents} */ wc, /** @type {Function | undefined} */ pressEscape) {
+  const expanded = await pageEvalHelpers(wc, ({ composerModelTrigger }) => {
     const trigger = composerModelTrigger();
     return Boolean(trigger && trigger.getAttribute('aria-expanded') === 'true');
   });
   if (!expanded) return;
   if (typeof pressEscape === 'function') await pressEscape(wc);
   await sleep(150);
-  await pageEval(wc, () => {
+  await pageEvalHelpers(wc, ({ composerModelTrigger }) => {
     const trigger = composerModelTrigger();
     if (trigger && trigger.getAttribute('aria-expanded') === 'true') trigger.click();
     return true;
   });
 }
 
-async function waitForComposerIdle(wc, timeoutMs = 10_000, readinessDraft) {
+async function waitForComposerIdle(/** @type {QaWebContents} */ wc, timeoutMs = 10_000, /** @type {string | null | undefined} */ readinessDraft) {
   const deadline = Date.now() + timeoutMs;
   if (readinessDraft != null) {
     // A healthy empty draft disables Send. First prove that the empty
     // composer has left its Stop state, then fill an unsent draft to require
     // enabled Send as well. All phases share the existing timeout budget.
-    const stopped = await waitUntil(() => pageEval(wc, () => {
+    const stopped = await waitUntil(() => pageEvalHelpers(wc, ({ dshFind, dshComposerReady, dshComposerSend }) => {
       const stop = dshFind('stop generating|停止生成|deep diving|深潜');
       return dshComposerReady() && dshComposerSend() && (!stop || stop.disabled) ? true : null;
     }), Math.max(0, deadline - Date.now()));
     if (!stopped || !await typeIntoComposer(wc, readinessDraft, Math.max(0, deadline - Date.now()))) return false;
   }
-  return Boolean(await waitUntil(() => pageEval(wc, () => dshComposerIdle() ? true : null),
+  return Boolean(await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerIdle }) => dshComposerIdle() ? true : null),
     Math.max(0, deadline - Date.now())));
 }
 
 /** A cleared draft and the matching user bubble prove this send was accepted. */
-function waitForComposerSubmission(wc, text, timeoutMs = 30_000) {
-  return waitUntil(() => pageEval(wc, (want) => {
+function waitForComposerSubmission(/** @type {QaWebContents} */ wc, /** @type {string} */ text, timeoutMs = 30_000) {
+  return waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshComposerText, dshComposerReady, dshFind, dshComposerSend }, want) => {
     const echoed = Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]'))
       .some((el) => dshShown(el) && (el.textContent || '').includes(want));
     if (!echoed || dshComposerText() !== '' || !dshComposerReady()) return null;
@@ -579,7 +591,7 @@ function waitForComposerSubmission(wc, text, timeoutMs = 30_000) {
 
 /** @param {Electron.WebContents} wc */
 function probeDesktopSessionMenus(wc) {
-  return pageEval(wc, () => {
+  return pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
     const ordinary = Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]')).some(dshShown);
     const bar = document.querySelector('#dshd-shell-titlebar-trailing');
     const headers = [bar, ...Array.from(document.querySelectorAll('header')).filter((header) =>
@@ -592,7 +604,7 @@ function probeDesktopSessionMenus(wc) {
 
 /** @param {Electron.WebContents} wc */
 function clickComposerSend(wc) {
-  return pageEval(wc, () => {
+  return pageEvalHelpers(wc, ({ dshComposerSend }) => {
     const send = dshComposerSend();
     if (!send || send.disabled) return false;
     send.click();
@@ -632,12 +644,12 @@ async function walkActiveTitlebarPresence(wc, rec) {
 
 /** @param {Electron.WebContents} wc @param {{ clickTitlebarButton: Function, terminalPattern: string }} helpers @param {(name: string, ok: boolean, detail?: string, opt?: boolean) => void} rec */
 async function walkTerminalDrawer(wc, helpers, rec) {
-  const drawerOpen = await pageEval(wc, () => {
+  const drawerOpen = await pageEvalHelpers(wc, ({ dshShown }) => {
     const root = document.querySelector('[data-terminal-owner="drawer"]');
     return Boolean(root && dshShown(root) && root.getBoundingClientRect().height > 8);
   });
   if (!drawerOpen) await helpers.clickTitlebarButton(wc, helpers.terminalPattern);
-  const drawer = await waitUntil(() => pageEval(wc, () => {
+  const drawer = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
     const root = document.querySelector('[data-terminal-owner="drawer"]');
     return root && dshShown(root) && root.getBoundingClientRect().height >= 8
       ? { newTerminal: Boolean(dshFind('new terminal|新建终端', root)) } : null;
@@ -656,14 +668,14 @@ async function walkTitlebarMenus(wc, helpers, dismissMenu, rec) {
   await helpers.clickTitlebarButton(wc, 'git actions|git 操作');
   const gitMenu = await waitUntil(() => titlebarMenuOpen(wc, 'git actions|git 操作'), 5_000);
   rec('titlebar.gitMenu', Boolean(gitMenu), gitMenu ? 'opened' : 'did not open');
-  const gitCommit = gitMenu && await probeGitCommitMenu(wc);
+  const gitCommit = gitMenu ? await probeGitCommitMenu(wc) : null;
   rec('titlebar.commit', Boolean(gitCommit?.present), gitCommit ? `Git menu Commit present; enabled=${gitCommit.enabled} (actual commit verified by git.commit)` : 'Git menu Commit missing');
   await dismissMenu();
 }
 
 /** The Git primary action varies with repository state; Commit lives in its menu. */
-function probeGitCommitMenu(wc, timeoutMs = 5_000, clickItem = false) {
-  return waitUntil(() => pageEval(wc, (/** @type {boolean} */ shouldClick) => {
+function probeGitCommitMenu(/** @type {QaWebContents} */ wc, timeoutMs = 5_000, clickItem = false) {
+  return waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }, /** @type {boolean} */ shouldClick) => {
     const menu = Array.from(document.querySelectorAll('[role="menu"]')).find((el) =>
       el.getAttribute('data-desktop-header-overflow-menu') !== 'true'
       && dshShown(el) && dshFind('^commit$|^提交$', el));
@@ -675,18 +687,18 @@ function probeGitCommitMenu(wc, timeoutMs = 5_000, clickItem = false) {
 }
 
 /** Verify the current account entry or its documented sidebar fallback. */
-async function probeRemoteEntry(wc, timeoutMs = 5_000) {
-  const entry = await pageEval(wc, () => {
+async function probeRemoteEntry(/** @type {QaWebContents} */ wc, timeoutMs = 5_000) {
+  const entry = await pageEvalHelpers(wc, ({ dshFind, dshShown }) => {
     const account = dshFind('^account menu|^account & settings menu|^账号菜单|^账号与设置菜单');
-    const footer = document.querySelector('[data-dsh-remote-trigger], [data-sidebar-action="remote"]');
+    const footer = /** @type {HTMLElement | null} */ (document.querySelector('[data-dsh-remote-trigger], [data-sidebar-action="remote"]'));
     const footerShown = Boolean(footer && dshShown(footer));
     if (account) account.click();
-    else if (footerShown) footer.click();
+    else if (footer && footerShown) footer.click();
     return { account: Boolean(account), footerShown };
   });
   let menuEntry = false;
   if (entry.account) {
-    menuEntry = Boolean(await waitUntil(() => pageEval(wc, () => {
+    menuEntry = Boolean(await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
       const menu = Array.from(document.querySelectorAll('[role="menu"]')).find(dshShown);
       const remote = menu && dshFind('^remote$|^远程$', menu);
       if (!remote || remote.disabled) return null;
@@ -695,7 +707,7 @@ async function probeRemoteEntry(wc, timeoutMs = 5_000) {
     }), timeoutMs));
   }
   const popup = Boolean((entry.account ? menuEntry : entry.footerShown) && await waitUntil(() =>
-    pageEval(wc, () => {
+    pageEvalHelpers(wc, ({ dshShown, dshLabel, dshHeading }) => {
       const panel = document.querySelector('[data-dsh-remote-panel]');
       return panel && dshShown(panel) && panel.getAttribute('role') === 'dialog'
         && /^remote$|^远程$/i.test(dshLabel(panel)) && dshHeading('^remote$|^远程$', panel) ? true : null;
@@ -722,11 +734,11 @@ async function switchComposerThinking(wc, helpers) {
   if (!menuOpen) {
     return { ok: true, detail: 'N/A: composer model menu missing' };
   }
-  const effortRow = await pageEval(wc, () => {
-    const item = Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')).find((el) => {
+  const effortRow = await pageEvalHelpers(wc, ({ dshLabel, dshShown }) => {
+    const item = /** @type {HTMLButtonElement | undefined} */ (Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')).find((el) => {
       const label = dshLabel(el);
       return dshShown(el) && /推理等级|^effort/i.test(label);
-    });
+    }));
     if (!item || item.disabled) return '';
     item.click();
     return dshLabel(item).slice(0, 80);
@@ -735,7 +747,7 @@ async function switchComposerThinking(wc, helpers) {
     await closeComposerModelMenu(wc, helpers.pressEscape);
     return { ok: true, detail: 'N/A: gateway did not expose reasoning efforts' };
   }
-  const choices = await waitUntil(() => pageEval(wc, () => {
+  const choices = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshLabel }) => {
     const radios = Array.from(document.querySelectorAll('[role="menu"] [role="menuitemradio"]'))
       .filter(dshShown)
       .map((el) => ({
@@ -758,26 +770,26 @@ async function switchComposerThinking(wc, helpers) {
   picked.push(first, second);
   await closeComposerModelMenu(wc, helpers.pressEscape);
 
-  const ping = async (label) => {
+  const ping = async (/** @type {string} */ label) => {
     const menu = await openComposerModelMenu(wc);
     if (!menu) return `menu closed before ${label}`;
-    const effortOpen = await pageEval(wc, () => {
-      const item = Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')).find((el) =>
-        dshShown(el) && /推理等级|^effort/i.test(dshLabel(el)));
+    const effortOpen = await pageEvalHelpers(wc, ({ dshShown, dshLabel }) => {
+      const item = /** @type {HTMLButtonElement | undefined} */ (Array.from(document.querySelectorAll('[role="menu"] [role="menuitem"]')).find((el) =>
+        dshShown(el) && /推理等级|^effort/i.test(dshLabel(el))));
       if (!item || item.disabled) return false;
       item.click();
       return true;
     });
     if (!effortOpen) return `effort pane missing before ${label}`;
-    const clicked = await waitUntil(() => pageEval(wc, (want) => {
-      const radio = Array.from(document.querySelectorAll('[role="menu"] [role="menuitemradio"]')).find((el) =>
-        dshShown(el) && dshLabel(el).replace(/\s+/g, ' ').trim() === want);
+    const clicked = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshLabel }, want) => {
+      const radio = /** @type {HTMLButtonElement | undefined} */ (Array.from(document.querySelectorAll('[role="menu"] [role="menuitemradio"]')).find((el) =>
+        dshShown(el) && dshLabel(el).replace(/\s+/g, ' ').trim() === want));
       if (!radio || radio.disabled) return null;
       radio.click();
       return true;
     }, label), 6_000);
     if (!clicked) return `effort ${label} not clickable`;
-    const selected = await waitUntil(() => pageEval(wc, (want) => {
+    const selected = await waitUntil(() => pageEvalHelpers(wc, ({ composerModelTrigger }, want) => {
       const trigger = composerModelTrigger();
       const aria = (trigger && trigger.getAttribute('aria-label')) || '';
       return aria.includes(want) ? true : null;
@@ -786,7 +798,7 @@ async function switchComposerThinking(wc, helpers) {
     const pingText = `只回复一个词：ok（${label}）`;
     const typed = await typeIntoComposer(wc, pingText);
     if (!typed) return `composer rejected ping for ${label}`;
-    let sent = await pageEval(wc, () => {
+    let sent = await pageEvalHelpers(wc, ({ dshComposerSend }) => {
       const btn = dshComposerSend();
       if (!btn || btn.disabled) return false;
       btn.click();
@@ -801,7 +813,7 @@ async function switchComposerThinking(wc, helpers) {
       if (await waitForComposerIdle(wc, 20_000, pingText)) return '';
       // Still engaged (credential-less world sits in provider retries): stop
       // the turn so the next ping starts from an idle composer.
-      await pageEval(wc, () => {
+      await pageEvalHelpers(wc, ({ dshFind }) => {
         const stop = dshFind('stop generating|停止生成|deep diving|深潜');
         if (stop && !stop.disabled) stop.click();
         return true;
@@ -826,8 +838,10 @@ async function switchComposerThinking(wc, helpers) {
   };
 }
 
+/** @param {QaStep[]} steps @returns {QaRecorder} */
 function makeRecorder(steps) {
   return (name, ok, detail, optional = false) => {
+    /** @type {QaStep} */
     const row = {
       name,
       ok: Boolean(ok),
@@ -843,8 +857,8 @@ function makeRecorder(steps) {
  * Connect the configured desktop workspace through the in-app directory picker.
  *
  * @param {Electron.WebContents} wc
- * @param {{ workspacePath: string, pressEscape: Function }} helpers
- * @param {(name: string, ok: boolean, detail?: string, optional?: boolean) => void} rec
+ * @param {{ workspacePath?: string, pressEscape?: Function }} helpers
+ * @param {QaRecorder} rec
  */
 async function connectConfiguredWorkspace(wc, helpers, rec) {
   const workspacePath = helpers.workspacePath;
@@ -865,15 +879,15 @@ async function connectConfiguredWorkspace(wc, helpers, rec) {
   }
   rec('workspace.addClicked', Boolean(clicked), '', true);
   await sleep(300);
-  await pageEval(wc, () => {
-    const item = Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
-      dshShown(el) && /add workspace|添加工作区/i.test(dshLabel(el)));
+  await pageEvalHelpers(wc, ({ dshShown, dshLabel }) => {
+    const item = /** @type {HTMLElement | undefined} */ (Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
+      dshShown(el) && /add workspace|添加工作区/i.test(dshLabel(el))));
     if (!item) return false;
     item.click();
     return true;
   });
 
-  const picker = await waitUntil(() => pageEval(wc, () =>
+  const picker = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
     Boolean(dshDialogNamed('select workspace directory|选择工作区目录'))), 10_000);
   rec('workspace.picker', Boolean(picker), picker ? '' : 'directory picker missing');
   if (!picker) {
@@ -917,17 +931,17 @@ async function connectConfiguredWorkspace(wc, helpers, rec) {
     // Fallback: confirm with Enter when Open stays disabled longer than expected.
     await pressEnter(wc);
   }
-  let pickerClosed = await waitUntil(() => pageEval(wc, () =>
+  let pickerClosed = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
     !dshDialogNamed('select workspace directory|选择工作区目录')), 12_000);
   if (!pickerClosed) {
     await pressEnter(wc);
-    pickerClosed = await waitUntil(() => pageEval(wc, () =>
+    pickerClosed = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
       !dshDialogNamed('select workspace directory|选择工作区目录')), 8_000);
   }
-  const connected = await waitUntil(() => pageEval(wc, () => dshComposerReady()), 15_000);
+  const connected = await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerReady }) => dshComposerReady()), 15_000);
   if (connected && !pickerClosed) {
     // Workspace already unlocked; dismiss a stuck directory dialog so chrome is usable.
-    await pageEval(wc, () => {
+    await pageEvalHelpers(wc, ({ dshDialogNamed, dshShown, dshLabel }) => {
       const dialog = dshDialogNamed('select workspace directory|选择工作区目录');
       if (!dialog) return false;
       const close = Array.from(dialog.querySelectorAll('button')).find((el) =>
@@ -944,7 +958,7 @@ async function connectConfiguredWorkspace(wc, helpers, rec) {
         await sleep(100);
       }
     }
-    pickerClosed = await waitUntil(() => pageEval(wc, () =>
+    pickerClosed = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
       !dshDialogNamed('select workspace directory|选择工作区目录')), 5_000);
   }
   rec('workspace.pickerClosed', Boolean(pickerClosed), pickerClosed ? '' : 'picker stayed open', true);
@@ -961,10 +975,11 @@ async function connectConfiguredWorkspace(wc, helpers, rec) {
  * Callers must attach the CDP debugger when they need Escape via pressEscape.
  *
  * @param {Electron.WebContents} wc - harness page (BrowserView), not the boot shell.
- * @param {{ pressEscape: Function, clickTitlebarButton: Function, surfacesPattern: string, terminalPattern: string }} helpers
- * @returns {Promise<{ ok: boolean, steps: Array<{ name: string, ok: boolean, optional?: boolean, detail: string }> }>}
+ * @param {ReleaseUiWalkHelpers} helpers
+ * @returns {Promise<ReleaseUiWalkResult>}
  */
 async function runReleaseUiWalk(wc, helpers) {
+  /** @type {QaStep[]} */
   const steps = [];
   const rec = makeRecorder(steps);
 
@@ -975,26 +990,26 @@ async function runReleaseUiWalk(wc, helpers) {
     }
   };
 
-  const openRightTab = async (kind) => {
+  const openRightTab = async (/** @type {string} */ kind) => {
     // DockKit's add control opens the native guide; its entries navigate the
     // actual Sidebar controller. The legacy dshd-open-surface event is dormant.
-    const guide = await pageEval(wc, () => {
+    const guide = await pageEvalHelpers(wc, ({ dshShown }) => {
       const panel = document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]');
       if (!panel) return false;
       const existing = panel.querySelector('[data-sidebar-right-guide]');
       if (existing && dshShown(existing)) return true;
-      const add = Array.from(panel.querySelectorAll('[data-dockkit-add-tab]'))
-        .find((el) => dshShown(el) && !el.disabled);
+      const add = /** @type {HTMLButtonElement | undefined} */ (Array.from(panel.querySelectorAll('[data-dockkit-add-tab]'))
+        .find((el) => dshShown(el) && !(/** @type {HTMLButtonElement} */ (el)).disabled));
       if (!add) return false;
       add.click();
       return true;
     });
     if (!guide) return false;
-    const entry = await waitUntil(() => pageEval(wc, (wanted) => {
+    const entry = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }, wanted) => {
       const panel = document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]');
       const node = panel && panel.querySelector(`[data-sidebar-right-guide-entry="${wanted}"]`);
       if (!node || !dshShown(node)) return false;
-      const trigger = node.matches('button') ? node : node.querySelector('button');
+      const trigger = /** @type {HTMLButtonElement | null} */ (node.matches('button') ? node : node.querySelector('button'));
       if (!trigger || trigger.disabled) return false;
       trigger.click();
       return true;
@@ -1002,7 +1017,7 @@ async function runReleaseUiWalk(wc, helpers) {
     return Boolean(entry);
   };
 
-  const openSettings = async (section) => {
+  const openSettings = async (/** @type {string} */ section) => {
     const opened = await wc.executeJavaScript(buildSettingsSectionScript(section));
     await sleep(400);
     return opened;
@@ -1017,12 +1032,12 @@ async function runReleaseUiWalk(wc, helpers) {
     await connectConfiguredWorkspace(wc, helpers, rec);
   }
   await clickNewSession(wc);
-  await pageEval(wc, () => {
+  await pageEvalHelpers(wc, ({ dshFind }) => {
     const btn = dshFind('stop generating|停止生成');
     if (btn && !btn.disabled) btn.click();
     return true;
   });
-  await waitUntil(() => pageEval(wc, () => (
+  await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerReady, dshFind }) => (
     dshComposerReady() && dshFind('send message|发送消息') ? true : null
   )), 12_000);
 
@@ -1036,7 +1051,7 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('frame.fourColumn', Boolean(frame?.ok), frame?.grid || 'missing frame');
   await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'blank', stepName: 'frame.desktopTabsGeometry' });
 
-  const composer = await pageEval(wc, () => {
+  const composer = await pageEvalHelpers(wc, ({ dshShown, dshComposerReady, dshFind }) => {
     const card = document.querySelector('[data-composer-card]');
     return {
       card: dshShown(card),
@@ -1081,12 +1096,12 @@ async function runReleaseUiWalk(wc, helpers) {
   const thinking = await switchComposerThinking(wc, helpers);
   rec('composer.thinkingSwitch', thinking.ok, thinking.detail);
   // A sent Session owns exports even when its route exposes no reasoning efforts.
-  const hasUserMessage = await pageEval(wc, () =>
+  const hasUserMessage = await pageEvalHelpers(wc, ({ dshShown }) =>
     Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]')).some(dshShown));
   if (!hasUserMessage) {
     const probeText = 'Desktop session export check';
     if (await typeIntoComposer(wc, probeText) && await clickComposerSend(wc)) {
-      await waitUntil(() => pageEval(wc, () =>
+      await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) =>
         Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]')).some(dshShown)), 10_000);
     }
   }
@@ -1097,13 +1112,13 @@ async function runReleaseUiWalk(wc, helpers) {
     `ordinary=${ordinary} more=${more} extraShortcut=${extraShortcut} exportStarted=${exportStarted}`);
   await dismiss();
   await clickNewSession(wc);
-  await waitUntil(() => pageEval(wc, () => (
+  await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerReady, dshFind }) => (
     dshComposerReady() && dshFind('send message|发送消息') ? true : null
   )), 12_000);
 
   await typeIntoComposer(wc, '$fo');
   await sleep(500);
-  const skillMenu = await pageEval(wc, () => ({
+  const skillMenu = await pageEvalHelpers(wc, ({ dshFind, dshShown, dshComposerText }) => ({
     foo: Boolean(dshFind('foo-skill')),
     menuitem: Boolean(document.querySelector('[role="menuitem"]') && dshShown(document.querySelector('[role="menuitem"]'))),
     typed: dshComposerText(),
@@ -1118,7 +1133,7 @@ async function runReleaseUiWalk(wc, helpers) {
 
   await typeIntoComposer(wc, '@');
   await sleep(700);
-  const pathSource = await pageEval(wc, () => ({
+  const pathSource = await pageEvalHelpers(wc, ({ dshComposerText }) => ({
     pathRows: document.querySelectorAll('[data-source="path"]').length,
     typed: dshComposerText(),
   }));
@@ -1175,7 +1190,7 @@ async function runReleaseUiWalk(wc, helpers) {
   if (!rightbarOpen) {
     await helpers.clickTitlebarButton(wc, helpers.surfacesPattern);
   }
-  const rightbar = await waitUntil(() => pageEval(wc, () => {
+  const rightbar = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) => {
     const panel = document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]');
     return panel && dshShown(panel) && panel.getBoundingClientRect().width > 8;
   }), 10_000);
@@ -1190,12 +1205,12 @@ async function runReleaseUiWalk(wc, helpers) {
       occupied: Boolean(document.querySelector('[data-surfaces-tab], [data-surfaces-empty]')),
     };
   });
-  rec('rightbar.legacyDormant', Boolean(legacy?.collapsed && legacy?.width <= 1 && !legacy?.occupied),
+  rec('rightbar.legacyDormant', Boolean(legacy?.collapsed && (legacy.width === null || legacy.width <= 1) && !legacy.occupied),
     `legacy width=${legacy?.width ?? 'missing'} occupied=${legacy?.occupied}`);
   const filesOpened = await openRightTab('files');
 
-  const files = await waitUntil(() => pageEval(wc, () => {
-    const panel = document.querySelector('[data-files-panel]');
+  const files = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
+    const panel = /** @type {HTMLElement | null} */ (document.querySelector('[data-files-panel]'));
     if (!panel || !dshShown(panel)) return null;
     const text = panel.innerText || '';
     const readme = /README\.md/i.test(text);
@@ -1208,8 +1223,8 @@ async function runReleaseUiWalk(wc, helpers) {
       text: text.slice(0, 160),
     };
   }), 20_000, 200, (state) => state?.search && state?.readme && state?.note);
-  const filesSnap = files || await pageEval(wc, () => {
-    const panel = document.querySelector('[data-files-panel]');
+  const filesSnap = files || await pageEvalHelpers(wc, ({ dshFind }) => {
+    const panel = /** @type {HTMLElement | null} */ (document.querySelector('[data-files-panel]'));
     if (!panel) return null;
     const text = panel.innerText || '';
     return {
@@ -1220,7 +1235,7 @@ async function runReleaseUiWalk(wc, helpers) {
     };
   });
   rec('files.panel', Boolean(filesOpened && filesSnap), filesSnap ? '' : 'native Files tab missing');
-  const tabClose = await pageEval(wc, () => {
+  const tabClose = await pageEvalHelpers(wc, ({ dshShown, dshLabel }) => {
     const panel = document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]');
     const tab = panel && Array.from(panel.querySelectorAll('[data-dockkit-tab]'))
       .find((el) => dshShown(el) && /files|文件/i.test(dshLabel(el)));
@@ -1244,7 +1259,7 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('files.readme', Boolean(filesSnap?.readme), filesSnap?.readme ? '' : (filesSnap?.text || 'README.md not listed'));
   rec('files.note', Boolean(filesSnap?.note), filesSnap?.note ? '' : (filesSnap?.text || 'note.md not listed'));
   const mention = filesSnap
-    ? await waitUntil(() => pageEval(wc, () => {
+    ? await waitUntil(() => pageEvalHelpers(wc, ({ dshFind }) => {
       const panel = document.querySelector('[data-files-panel]');
       return Boolean(panel && dshFind('mention in composer|引用到输入框', panel));
     }), 10_000)
@@ -1252,22 +1267,22 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('files.mentionVisible', Boolean(mention), mention ? 'visible' : 'mention control missing');
   if (mention) {
     await typeIntoComposer(wc, '');
-    const clicked = await pageEval(wc, () => {
+    const clicked = await pageEvalHelpers(wc, ({ dshShown, dshLabel, dshFind }) => {
       const panel = document.querySelector('[data-files-panel]');
       if (!panel) return false;
       const row = Array.from(panel.querySelectorAll('li')).find((el) =>
-        dshShown(el) && /note\.md/i.test((el.querySelector('span') && el.querySelector('span').textContent) || dshLabel(el)));
+        dshShown(el) && /note\.md/i.test(el.querySelector('span')?.textContent || dshLabel(el)));
       const btn = row && dshFind('mention in composer|引用到输入框', row);
       if (!btn || btn.disabled) return false;
       btn.click();
       return true;
     });
     const draft = (clicked
-      ? await waitUntil(() => pageEval(wc, () => {
+      ? await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerText }) => {
         const value = dshComposerText();
         return /\[note\.md\]\(note\.md\)/.test(value) ? value : null;
       }), 8_000)
-      : null) || await pageEval(wc, () => dshComposerText());
+      : null) || await pageEvalHelpers(wc, ({ dshComposerText }) => dshComposerText());
     rec(
       'files.mentionAppended',
       Boolean(clicked) && /\[note\.md\]\(note\.md\)/.test(String(draft || '')),
@@ -1285,7 +1300,7 @@ async function runReleaseUiWalk(wc, helpers) {
   for (let attempt = 0; attempt < 5 && !commitDialog; attempt += 1) {
     await helpers.clickTitlebarButton(wc, 'git actions|git 操作');
     await probeGitCommitMenu(wc, 3_000, true);
-    commitDialog = await waitUntil(() => pageEval(wc, () => {
+    commitDialog = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshShown, dshFind }) => {
       const dialog = dshDialogNamed('commit changes|提交更改');
       if (!dialog || !dshShown(dialog)) return null;
       const note = Array.from(dialog.querySelectorAll('li')).some((el) => /note\.md/i.test(el.textContent || ''));
@@ -1325,7 +1340,7 @@ async function runReleaseUiWalk(wc, helpers) {
   await dismiss();
 
   if (filesSnap?.search) {
-    await pageEval(wc, () => {
+    await pageEvalHelpers(wc, ({ dshFind, dshSetValue }) => {
       const panel = document.querySelector('[data-files-panel]');
       const input = panel && (dshFind('search files|搜索文件', panel) || panel.querySelector('input'));
       if (!input) return false;
@@ -1333,15 +1348,15 @@ async function runReleaseUiWalk(wc, helpers) {
       return dshSetValue(input, 'note');
     });
     const filtered = await waitUntil(() => pageEval(wc, () => {
-      const panel = document.querySelector('[data-files-panel]');
+      const panel = /** @type {HTMLElement | null} */ (document.querySelector('[data-files-panel]'));
       return Boolean(panel && /note\.md/i.test(panel.innerText || ''));
     }), 8_000);
     rec('files.searchFilter', Boolean(filtered), filtered ? 'note.md' : 'filter missed note.md', true);
   }
 
   await openRightTab('agents');
-  const agents = await waitUntil(() => pageEval(wc, () => {
-    const panel = document.querySelector('[data-agents-panel]');
+  const agents = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) => {
+    const panel = /** @type {HTMLElement | null} */ (document.querySelector('[data-agents-panel]'));
     if (!panel || !dshShown(panel)) return null;
     const text = panel.innerText || '';
     return { empty: /no agents yet|还没有子代理/i.test(text) };
@@ -1350,21 +1365,21 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('agents.empty', Boolean(agents?.empty), agents?.empty ? '' : 'empty copy missing');
 
   await openRightTab('diff');
-  const diff = await waitUntil(() => pageEval(wc, () => {
-    const panel = document.querySelector('[data-diff-panel]');
+  const diff = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) => {
+    const panel = /** @type {HTMLElement | null} */ (document.querySelector('[data-diff-panel]'));
     if (!panel || !dshShown(panel)) return null;
     const text = panel.innerText || '';
     if (/差异仅适用于|only available in Git/i.test(text)) return null;
     return { text: text.slice(0, 120) };
   }), 12_000);
-  const diffSnap = diff || await pageEval(wc, () => {
-    const panel = document.querySelector('[data-diff-panel]');
+  const diffSnap = diff || await pageEvalHelpers(wc, ({ dshShown }) => {
+    const panel = /** @type {HTMLElement | null} */ (document.querySelector('[data-diff-panel]'));
     return panel && dshShown(panel) ? { text: (panel.innerText || '').slice(0, 120) } : null;
   });
   rec('diff.panel', Boolean(diffSnap) && !/差异仅适用于|only available in Git/i.test(diffSnap?.text || ''), diffSnap?.text || '');
 
   const browserOpened = await openRightTab('browser');
-  const browser = await waitUntil(() => pageEval(wc, () => {
+  const browser = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown, dshFind }) => {
     const panel = document.querySelector('[data-preview-panel]');
     if (!panel || !dshShown(panel)) return null;
     const unavailable = panel.querySelector('[data-preview-unavailable]');
@@ -1379,7 +1394,7 @@ async function runReleaseUiWalk(wc, helpers) {
       url,
     };
   }), 10_000, 200, (state) => state?.unavailable || state?.url || state?.toolbar);
-  const browserDiagnostic = !browser ? await pageEval(wc, () => {
+  const browserDiagnostic = !browser ? await pageEvalHelpers(wc, ({ dshLabel }) => {
     const panel = document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]');
     return {
       guide: Array.from(panel?.querySelectorAll('[data-sidebar-right-guide-entry]') || [])
@@ -1388,12 +1403,12 @@ async function runReleaseUiWalk(wc, helpers) {
         .map((el) => dshLabel(el).slice(0, 35)),
     };
   }) : null;
-  rec('browser.panel', Boolean(browserOpened && browser) && !browser.unavailable,
+  rec('browser.panel', Boolean(browserOpened && browser && !browser.unavailable),
     browser?.unavailable ? 'preview unavailable' : `open=${browserOpened} ${JSON.stringify(browserDiagnostic || {})}`);
   rec('browser.url', Boolean(browser?.url || browser?.toolbar), '');
 
   const terminalOpened = await openRightTab('terminal');
-  const termSurface = await waitUntil(() => pageEval(wc, () => {
+  const termSurface = await waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) => {
     const root = document.querySelector('[data-sidebar-terminal]');
     return Boolean(root && dshShown(root) && root.getBoundingClientRect().height > 8);
   }), 10_000);
@@ -1401,7 +1416,7 @@ async function runReleaseUiWalk(wc, helpers) {
     `open=${terminalOpened} body=${Boolean(termSurface)}`);
 
   await dismiss();
-  const accountLauncher = await pageEval(wc, () => Boolean(dshFind('^account menu|^account & settings menu|^账号菜单|^账号与设置菜单')));
+  const accountLauncher = await pageEvalHelpers(wc, ({ dshFind }) => Boolean(dshFind('^account menu|^account & settings menu|^账号菜单|^账号与设置菜单')));
   rec('account.launcher', accountLauncher, accountLauncher ? '' : 'desktop account launcher missing');
   if (accountLauncher) await clickNamed(wc, '^account menu|^account & settings menu|^账号菜单|^账号与设置菜单');
   const accountMenu = accountLauncher ? await probeSignedOutAccountMenu(wc) : null;
@@ -1417,7 +1432,7 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('appearance.browse', Boolean(appearance?.browse), '');
   rec(
     'appearance.noSourceDump',
-    Boolean(appearance) && !appearance.bingDaily && !appearance.catalogUrls && !appearance.placeholder,
+    Boolean(appearance && !appearance.bingDaily && !appearance.catalogUrls && !appearance.placeholder),
     appearance?.bingDaily || appearance?.catalogUrls || appearance?.placeholder
       ? 'Appearance still lists gallery sources'
       : '',
@@ -1427,7 +1442,7 @@ async function runReleaseUiWalk(wc, helpers) {
   await sleep(250);
   const darkClicked = await clickNamed(wc, '^深色$|^dark$');
   await sleep(250);
-  const scheme = await pageEval(wc, () => {
+  const scheme = await pageEvalHelpers(wc, ({ dshDialog, dshLabel, dshFind }) => {
     const dialog = dshDialog();
     const pressed = dialog
       ? Array.from(dialog.querySelectorAll('[aria-pressed="true"]')).map((el) => dshLabel(el)).slice(0, 4)
@@ -1440,14 +1455,14 @@ async function runReleaseUiWalk(wc, helpers) {
     `light=${lightClicked}; dark=${darkClicked}; pressed=${(scheme?.pressed || []).join(',')}`,
   );
 
-  const localPicked = await pageEval(wc, () => {
+  const localPicked = await pageEvalHelpers(wc, ({ dshDialog, dshAssignFile, dshQaPngFile }) => {
     const dialog = dshDialog();
-    const input = dialog && dialog.querySelector('input[type="file"][accept*="image"]');
+    const input = /** @type {HTMLInputElement | null} */ (dialog && dialog.querySelector('input[type="file"][accept*="image"]'));
     if (!input) return false;
     return dshAssignFile(input, dshQaPngFile());
   });
   const cropOpened = localPicked
-    ? await waitUntil(() => pageEval(wc, () => Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 8_000)
+    ? await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) => Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 8_000)
     : false;
   if (cropOpened) {
     await clickNamed(wc, '使用此图片|use this image|^use$');
@@ -1459,7 +1474,7 @@ async function runReleaseUiWalk(wc, helpers) {
   if (appearance?.browse) {
     await clickNamed(wc, 'browse gallery|浏览图库');
   }
-  const gallery = await waitUntil(() => pageEval(wc, () => {
+  const gallery = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshFind }) => {
     const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
     if (!galleryDialog) return null;
     return {
@@ -1472,7 +1487,7 @@ async function runReleaseUiWalk(wc, helpers) {
 
   if (gallery?.sources) {
     await clickNamed(wc, '^sources$|^图源$');
-    const sourcesPane = await waitUntil(() => pageEval(wc, () => {
+    const sourcesPane = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshFind }) => {
       const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
       if (!galleryDialog) return null;
       return {
@@ -1488,7 +1503,7 @@ async function runReleaseUiWalk(wc, helpers) {
   }
 
   await clickNamed(wc, 'wallhaven|Wallhaven');
-  const wallhaven = await waitUntil(() => pageEval(wc, () => {
+  const wallhaven = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshFind }) => {
     const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
     if (!galleryDialog) return null;
     const text = galleryDialog.innerText || '';
@@ -1505,14 +1520,14 @@ async function runReleaseUiWalk(wc, helpers) {
   );
 
   await clickNamed(wc, '^必应$|^bing$');
-  const thumbReady = await waitUntil(() => pageEval(wc, () => {
+  const thumbReady = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshShown }) => {
     const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
     const img = galleryDialog && galleryDialog.querySelector('img');
     const btn = img && img.closest('button');
     return btn && !btn.disabled && dshShown(btn) ? true : null;
   }), 35_000);
   if (thumbReady) {
-    await pageEval(wc, () => {
+    await pageEvalHelpers(wc, ({ dshDialogNamed, dshFind }) => {
       const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
       const star = galleryDialog && dshFind('收藏这张|favorite this image', galleryDialog);
       if (star) star.click();
@@ -1521,16 +1536,16 @@ async function runReleaseUiWalk(wc, helpers) {
       if (btn && !btn.disabled) btn.click();
       return Boolean(btn);
     });
-    const confirm = await waitUntil(() => pageEval(wc, () =>
+    const confirm = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
       Boolean(dshDialogNamed('将这张图设为背景|set this image as the wallpaper'))), 8_000);
     if (confirm) await clickNamed(wc, '设为壁纸|set wallpaper');
-    const cropAfterGallery = await waitUntil(() => pageEval(wc, () =>
+    const cropAfterGallery = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
       Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 20_000);
     if (cropAfterGallery) await clickNamed(wc, '使用此图片|use this image|^use$');
     rec('gallery.confirmSet', Boolean(confirm && (cropAfterGallery || frostAfterLocal)),
       confirm ? (cropAfterGallery ? 'Bing confirmed and cropped' : 'Bing confirmed') : 'confirm dialog missing');
   } else {
-    const status = await pageEval(wc, () => {
+    const status = await pageEvalHelpers(wc, ({ dshDialogNamed }) => {
       const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
       const node = galleryDialog && galleryDialog.querySelector('[role="status"]');
       return node ? String(node.textContent || '').slice(0, 120) : 'no status';
@@ -1548,7 +1563,7 @@ async function runReleaseUiWalk(wc, helpers) {
   await sleep(300);
 
   const modelsOpened = await openSettings('models');
-  const models = await waitUntil(() => pageEval(wc, () => {
+  const models = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshFind, dshHeading }) => {
     const dialog = dshDialogNamed('^设置$|^settings$');
     const nav = document.querySelector('[data-dsh-settings-section="models"]');
     if (!dialog || nav?.getAttribute('aria-current') !== 'true') return null;
@@ -1561,7 +1576,7 @@ async function runReleaseUiWalk(wc, helpers) {
       thinking: /supported thinking intensity|思考强度/i.test(text),
     };
   }), 10_000, 200, (state) => state?.heading && state?.customAdd);
-  const vision = await waitUntil(() => pageEval(wc, () => {
+  const vision = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialog, dshFind }) => {
     const dialog = dshDialog();
     return Boolean(dialog && dshFind('vision model|识图模型', dialog));
   }), 10_000);
@@ -1580,7 +1595,7 @@ async function runReleaseUiWalk(wc, helpers) {
         url: await typeIntoAriaField(wc, '^api 地址$|^base url$', 'https://ayase.cn/v1'),
         key: await typeIntoAriaField(wc, '^api 密钥$|^api key$', 'sk-dshd-qa-placeholder'),
       };
-      await pageEval(wc, () => {
+      await pageEvalHelpers(wc, ({ dshDialogNamed, dshDialog, dshCustomProviderCard, dshFind }) => {
         const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
         const card = dialog && dshCustomProviderCard(dialog);
         const btn = card && dshFind('add model|添加模型', card);
@@ -1588,7 +1603,7 @@ async function runReleaseUiWalk(wc, helpers) {
         btn.click();
         return true;
       });
-      const modelField = await waitUntil(() => pageEval(wc, () => {
+      const modelField = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshDialog, dshCustomProviderCard, dshField }) => {
         const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
         const card = dialog && dshCustomProviderCard(dialog);
         return card && dshField('^模型 ID 1$|^Model ID 1$', card) ? true : null;
@@ -1596,14 +1611,14 @@ async function runReleaseUiWalk(wc, helpers) {
       const modelFilled = modelField
         ? await typeIntoAriaField(wc, '^模型 ID 1$|^Model ID 1$', 'grok-4.6')
         : false;
-      const createReady = await waitUntil(() => pageEval(wc, () => {
+      const createReady = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshDialog, dshCustomProviderCard, dshFind }) => {
         const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
         const card = dialog && dshCustomProviderCard(dialog);
         const btn = card && dshFind('创建提供商|create provider', card);
         return btn && !btn.disabled ? true : null;
       }), 8_000);
       if (createReady) {
-        await pageEval(wc, () => {
+        await pageEvalHelpers(wc, ({ dshDialogNamed, dshDialog, dshCustomProviderCard, dshFind }) => {
           const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
           const card = dialog && dshCustomProviderCard(dialog);
           const btn = card && dshFind('创建提供商|create provider', card);
@@ -1616,7 +1631,7 @@ async function runReleaseUiWalk(wc, helpers) {
       // refreshed provider row. A draft field or a name elsewhere is not proof
       // that the profile and credential both survived the write.
       const saveDeadline = Date.now() + 12_000;
-      const createClosed = createReady && await waitUntil(() => pageEval(wc, () => {
+      const createClosed = createReady && await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshCustomProviderCard }) => {
         const dialog = dshDialogNamed('^设置$|^settings$');
         return dialog && !dshCustomProviderCard(dialog) ? true : null;
       }), Math.max(0, saveDeadline - Date.now()));
@@ -1624,21 +1639,21 @@ async function runReleaseUiWalk(wc, helpers) {
         await dismiss();
         await openSettings('models');
       }
-      const saved = createClosed && await waitUntil(() => pageEval(wc, () => {
+      const saved = createClosed && await waitUntil(() => pageEvalHelpers(wc, ({ dshSavedCustomProvider }) => {
         const state = dshSavedCustomProvider('dshdqa', 'Dshd QA');
         return state?.leak || state?.configured ? state : null;
       }), Math.max(0, saveDeadline - Date.now()));
       customFormOk = Boolean(saved && !saved.leak && saved.listed && saved.configured);
       const pickedModel = customFormOk
         ? await selectCustomModelInComposer(wc, { dismiss, waitUntil, pageScript, openComposerModelMenu, closeComposerModelMenu, pressEscape: helpers.pressEscape }) : null;
-      const inventory = customFormOk ? '' : await pageEval(wc, () => {
+      const inventory = customFormOk ? '' : await pageEvalHelpers(wc, ({ dshDialogNamed, dshDialog, dshCustomProviderCard, dshInputInventory }) => {
         const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
         const card = dialog && dshCustomProviderCard(dialog);
         return JSON.stringify(dshInputInventory(card || dialog));
       });
-      const providerState = customFormOk ? null : await pageEval(wc, () =>
+      const providerState = customFormOk ? null : await pageEvalHelpers(wc, ({ dshSavedCustomProvider }) =>
         dshSavedCustomProvider('dshdqa', 'Dshd QA'));
-      const providerDiagnostic = customFormOk ? '' : JSON.stringify(await pageEval(wc, () =>
+      const providerDiagnostic = customFormOk ? '' : JSON.stringify(await pageEvalHelpers(wc, ({ dshModelsDiagnostic }) =>
         dshModelsDiagnostic('dshdqa', 'Dshd QA')));
       const fillDetail = `route=${filled?.route} name=${filled?.name} url=${filled?.url} key=${filled?.key} model=${Boolean(modelFilled)} createReady=${Boolean(createReady)} closed=${Boolean(createClosed)} listed=${Boolean(providerState?.listed)} configured=${Boolean(providerState?.configured)}`;
       rec('models.customForm', Boolean(customFormOk && pickedModel?.ok), saved?.leak ? 'key echoed' : (!customFormOk
@@ -1652,36 +1667,36 @@ async function runReleaseUiWalk(wc, helpers) {
   }
 
   const mcpOpened = await openSettings('mcp');
-  const mcp = await waitUntil(() => pageEval(wc, () => {
+  const mcp = await waitUntil(() => pageEvalHelpers(wc, ({ dshMcpSnapshot }) => {
     const state = dshMcpSnapshot();
     return state.active && state.heading && state.search && state.add ? state : null;
   }), 10_000);
-  const mcpDetail = mcp ? '' : JSON.stringify(await pageEval(wc, () => dshMcpSnapshot()));
+  const mcpDetail = mcp ? '' : JSON.stringify(await pageEvalHelpers(wc, ({ dshMcpSnapshot }) => dshMcpSnapshot()));
   rec('mcp.heading', Boolean(mcpOpened && mcp?.active && mcp?.heading), mcpDetail);
   rec('mcp.search', Boolean(mcp?.active && mcp?.search), mcpDetail);
   rec('mcp.add', Boolean(mcp?.active && mcp?.add), mcpDetail);
 
   const skillsOpened = await openSettings('skills');
-  const skills = await waitUntil(() => pageEval(wc, () => {
+  const skills = await waitUntil(() => pageEvalHelpers(wc, ({ dshSkillsSnapshot }) => {
     const state = dshSkillsSnapshot();
     return state.active && state.heading && state.add ? state : null;
   }), 10_000);
-  const skillsDetail = skills ? '' : JSON.stringify(await pageEval(wc, () => dshSkillsSnapshot()));
+  const skillsDetail = skills ? '' : JSON.stringify(await pageEvalHelpers(wc, ({ dshSkillsSnapshot }) => dshSkillsSnapshot()));
   rec('skills.heading', Boolean(skillsOpened && skills?.active && skills?.heading), skillsDetail);
   rec('skills.add', Boolean(skills?.active && skills?.add), skillsDetail);
 
   await dismiss();
   const pluginsOpened = await pageEval(wc, () => { const b = document.querySelector('[data-dsh-panel="plugins"]'); return b instanceof HTMLElement ? (b.click(), true) : false; });
-  const plugins = await waitUntil(() => pageEval(wc, () => ({
+  const plugins = await waitUntil(() => pageEvalHelpers(wc, ({ dshHeading }) => ({
     nav: document.querySelector('[data-dsh-panel="plugins"]')?.getAttribute('aria-current') === 'page',
     heading: Boolean(dshHeading('^plugins$|^插件$')),
-  })), 10_000, 200, (/** @type {any} */ s) => Boolean(s?.nav && s?.heading));
+  })), 10_000, 200, (s) => Boolean(s?.nav && s?.heading));
   rec('plugins.heading', Boolean(pluginsOpened && plugins?.heading && plugins?.nav), '');
   await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'secondary', stepName: 'frame.desktopTabsGeometry.secondary' });
   await dismiss();
   const { buildMarketplaceScript } = require('./marketplace-jump');
   const marketOpened = await wc.executeJavaScript(buildMarketplaceScript());
-  const marketSection = await pageEval(wc, () => {
+  const marketSection = await pageEvalHelpers(wc, ({ dshDialogNamed }) => {
     const nav = document.querySelector('[data-dsh-settings-section="market"]');
     return Boolean(dshDialogNamed('^设置$|^settings$') && nav?.getAttribute('aria-current') === 'true');
   });
@@ -1697,8 +1712,8 @@ async function runReleaseUiWalk(wc, helpers) {
 
   await pageEval(wc, () => document.getElementById('market-tab-installed')?.click());
   const installedInventory = await pageEval(wc, async () => {
-    const result = await window.shell.listInstalledPlugins();
-    return { ok: result.ok === true, names: (result.plugins || []).map(plugin => plugin.name) };
+    const result = await /** @type {DshHarnessWindow} */ (/** @type {unknown} */ (window)).shell.listInstalledPlugins();
+    return { ok: result.ok === true, names: (result.plugins || []).map((plugin) => plugin.name) };
   });
   const installed = installedInventory?.ok && await waitUntil(() => pageEval(wc, (names) => {
     const tab = document.getElementById('market-tab-installed');
@@ -1713,7 +1728,7 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('market.installed', Boolean(installed), installed ? '' : 'Settings market installed inventory failed or does not match its panel');
 
   const usageOpened = await openSettings('usage-stats');
-  const usage = await waitUntil(() => pageEval(wc, () => {
+  const usage = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) => {
     const nav = document.querySelector('[data-dsh-settings-section="usage-stats"]');
     return {
       nav: Boolean(dshDialogNamed('^设置$|^settings$') && nav?.getAttribute('aria-current') === 'true'),
@@ -1726,7 +1741,7 @@ async function runReleaseUiWalk(wc, helpers) {
 
   // Legacy dshbot is removed (match retired Bots / 机器人（Bots） only, not Whale Bots).
   const featuresOpened = await openSettings('features');
-  const botsSetting = await waitUntil(() => pageEval(wc, () => {
+  const botsSetting = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed, dshLabel }) => {
     const dialog = dshDialogNamed('^设置$|^settings$');
     const nav = document.querySelector('[data-dsh-settings-section="features"]');
     const control = dialog && Array.from(dialog.querySelectorAll('[role="switch"]'))
@@ -1743,7 +1758,7 @@ async function runReleaseUiWalk(wc, helpers) {
   await dismiss();
   await sleep(300);
   const interfaceOpened = await openSettings('interface');
-  const sessionLogSwitchRemoved = await pageEval(wc, () => {
+  const sessionLogSwitchRemoved = await pageEvalHelpers(wc, ({ dshDialog, dshLabel }) => {
     const dialog = dshDialog();
     const control = dialog && Array.from(dialog.querySelectorAll('[role="switch"]'))
       .find((el) => /(会话日志|session log)/i.test(dshLabel(el)));
@@ -1752,7 +1767,7 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('interface.sessionLogMenu', Boolean(interfaceOpened && sessionLogSwitchRemoved),
     `switchRemoved=${sessionLogSwitchRemoved}`);
   await dismiss();
-  const botsTab = await pageEval(wc, () => {
+  const botsTab = await pageEvalHelpers(wc, ({ dshShown, dshLabel }) => {
     const tab = Array.from(document.querySelectorAll('[role="tab"]')).find((el) =>
       dshShown(el) && /(bots|机器人)/i.test(dshLabel(el)));
     return Boolean(tab);
@@ -1760,7 +1775,8 @@ async function runReleaseUiWalk(wc, helpers) {
   rec('plugin.botsRemoved', !botsTab, botsTab ? 'Retired Bots tab is still mounted' : 'Bots tab absent');
 
   } catch (error) {
-    rec('walk.uncaught', false, error && error.stack ? error.stack : String(error));
+    const err = /** @type {{ stack?: string } | null} */ (error);
+    rec('walk.uncaught', false, err && err.stack ? err.stack : String(error));
   }
 
   const failed = steps.filter((s) => !s.ok && !s.optional).map((s) => s.name);
