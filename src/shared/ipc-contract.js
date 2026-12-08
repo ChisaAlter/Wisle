@@ -18,7 +18,7 @@
 // (welcome, update-dialog, update-center, file-preview, pet, pet-live2d,
 // platform, magpie-shell).
 
-const { IPC_ROLES } = require('../main/ipc-authorization');
+const { IPC_ROLES } = require('./ipc-roles');
 const {
   noArgs,
   isPlainObject,
@@ -26,7 +26,7 @@ const {
   optionalObject,
   requiredString,
   optionalString,
-} = require('../main/ipc-register');
+} = require('./ipc-validators');
 
 const SURFACES = Object.freeze({
   BOOT: IPC_ROLES.BOOT,

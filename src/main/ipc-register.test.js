@@ -2,8 +2,10 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { IPC_ROLES, assertIpcSender } = require('./ipc-authorization');
-const { createRegisterIpc, noArgs, unauthorizedError } = require('./ipc-register');
+const { IPC_ROLES } = require('../shared/ipc-roles');
+const { noArgs } = require('../shared/ipc-validators');
+const { assertIpcSender } = require('./ipc-authorization');
+const { createRegisterIpc, unauthorizedError } = require('./ipc-register');
 
 function fakeIpc() {
   const handlers = new Map();

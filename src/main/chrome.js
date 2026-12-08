@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('./config');
 const { resolveTheme, officialShellBackground, windowBackgroundForShell } = require('../shared/themes');
-const { IPC_ROLES, assertIpcSender } = require('./ipc-authorization');
+const { IPC_ROLES } = require('../shared/ipc-roles');
+const { assertIpcSender } = require('./ipc-authorization');
 const { createRegisterIpc } = require('./ipc-register');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
