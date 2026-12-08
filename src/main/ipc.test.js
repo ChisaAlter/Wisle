@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { IPC_ROLES, assertIpcSender } = require('./ipc-authorization');
+const { IPC_ROLES } = require('../shared/ipc-roles');
+const { assertIpcSender } = require('./ipc-authorization');
 const launcherGate = require('./launcher-gate');
 const pluginForensics = require('./plugin-forensics');
 
@@ -342,7 +343,6 @@ function loadIpc(options = {}) {
     openuiBundle: options.openuiBundle || (async () => ''),
   });
   stub('./ipc-authorization', {
-    IPC_ROLES,
     assertIpcSender: options.actualAuthorization ? assertIpcSender : function (event, roles) {
       const allowed = new Set(roles);
       if (!event?.role || !allowed.has(event.role)) {

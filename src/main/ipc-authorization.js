@@ -4,11 +4,7 @@ const {
   isSameOriginLoopbackUrl,
 } = require('./local-url');
 
-const IPC_ROLES = Object.freeze({
-  BOOT: 'boot',
-  HARNESS: 'harness',
-  LAUNCHER: 'launcher',
-});
+const { IPC_ROLES } = require('../shared/ipc-roles');
 
 /**
  * ipcMain 事件的结构化最低形态：sender 为 WebContents，senderFrame 为顶层
@@ -94,4 +90,4 @@ function assertIpcSender(event, allowedRoles, options) {
   return role;
 }
 
-module.exports = { IPC_ROLES, ipcSenderRole, assertIpcSender };
+module.exports = { ipcSenderRole, assertIpcSender };

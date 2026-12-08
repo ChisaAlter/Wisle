@@ -74,6 +74,8 @@ jobs:
       - name: Unused files, exports and dependencies
         run: npm run check:unused
       - run: npm run test:tools
+      - name: Critical-boundary mutation campaign
+        run: npm run check:mutation
       - name: checkJs diagnostics baseline
         run: npm run typecheck
   web:

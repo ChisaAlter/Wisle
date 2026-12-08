@@ -223,6 +223,11 @@ async function pathExists(p) {
  */
 function decideTxnResolution(state, { destThere, tmpThere, bakThere }) {
   if (state === 'staging' || state === 'staged') {
+    if (bakThere) {
+      // A backup only exists once replacement begins; preserve all copies
+      // and the journal instead of deleting the journal and stranding bak.
+      return { pending: true, reason: 'unexpected-backup-in-staging' };
+    }
     return { pending: false, ops: [{ rm: 'tmp', when: tmpThere }] };
   }
   if (state === 'replacing') {
@@ -428,6 +433,43 @@ async function replaceDirJournaled(from, dest, { opId } = {}) {
 }
 
 /**
+ * Identify unjournaled `<dest>.import-{tmp,bak}[-<opId>]` sibling directories
+ * that lack a matching `<dest>.import-txn-<opId>` file in the same parent.
+ * Directories paired with a journal file belong to that transaction (whether
+ * it reconciled or stayed pending) and are never double-reported as legacy.
+ * @param {string} destName
+ * @param {import('fs').Dirent[]} siblings
+ * @param {import('fs').Dirent[]} txnFiles
+ * @returns {Array<{ opId: string, reason: string }>}
+ */
+function collectLegacySiblingEntries(destName, siblings, txnFiles) {
+  /** @type {Array<{ opId: string, reason: string }>} */
+  const legacy = [];
+  const tmpPrefix = `${destName}${TMP_SUFFIX}`;
+  const bakPrefix = `${destName}${BAK_SUFFIX}`;
+  for (const entry of siblings) {
+    if (!entry.isDirectory()) continue;
+    let suffix = '';
+    let reason = '';
+    if (entry.name === tmpPrefix || entry.name.startsWith(`${tmpPrefix}-`)) {
+      suffix = tmpPrefix;
+      reason = 'unjournaled-staging-preserved';
+    } else if (entry.name === bakPrefix || entry.name.startsWith(`${bakPrefix}-`)) {
+      suffix = bakPrefix;
+      reason = 'unjournaled-backup-preserved';
+    } else {
+      continue;
+    }
+    const opId = entry.name.length > suffix.length ? entry.name.slice(suffix.length + 1) : '';
+    const hasTxn = Boolean(opId) && txnFiles.some((t) => t.name === `${destName}${TXN_SUFFIX}-${opId}`);
+    if (!hasTxn) {
+      legacy.push({ opId: `legacy:${entry.name}`, reason });
+    }
+  }
+  return legacy;
+}
+
+/**
  * Reconcile per-operation transaction journals left under `root`'s children.
  * Returns `{ recovered, pending, removedTmp }`; `pending` lists opIds whose
  * state could not be reconciled automatically and must block re-import.
@@ -535,18 +577,10 @@ async function recoverImportTransactions(root, { onPending, allowedOpIds, allowe
       pending.push({ opId, reason: error.message || String(error) });
     }
   }
-  // Legacy bare staging dirs (no journal): preserve rather than delete —
-  // they may hold the only copy of the user's data.
-  for (const entry of siblings) {
-    if (entry.isDirectory() && entry.name.startsWith(`${destName}${TMP_SUFFIX}`)) {
-      const hasTxn = txnFiles.some((t) => t.name === `${destName}${TXN_SUFFIX}-${entry.name.slice(destName.length + TMP_SUFFIX.length + 1)}`);
-      if (!hasTxn) {
-        pending.push({ opId: `legacy:${entry.name}`, reason: 'unjournaled-staging-preserved' });
-      }
-    }
-    if (entry.isDirectory() && entry.name.startsWith(`${destName}${BAK_SUFFIX}`)) {
-      pending.push({ opId: `legacy:${entry.name}`, reason: 'unjournaled-backup-preserved' });
-    }
+  // Legacy bare/unjournaled staging and backup dirs (no matching journal):
+  // preserve rather than delete — they may hold the only copy of user data.
+  for (const item of collectLegacySiblingEntries(destName, siblings, txnFiles)) {
+    pending.push(item);
   }
   if (typeof onPending === 'function') {
     for (const p of pending) onPending(p);

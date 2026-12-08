@@ -7,7 +7,8 @@
 // injected launcher service — no orchestration lives here.
 
 const { nativeTheme } = require('electron');
-const { IPC_ROLES, assertIpcSender } = require('./ipc-authorization');
+const { IPC_ROLES } = require('../shared/ipc-roles');
+const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc } = require('./ipc-register');
 const { loadConfig, publicConfig, credentialStorageMode } = require('./config');
 const { resolveNodeBin, resolveDshBin, sourceHarnessStatus } = require('./dsh');

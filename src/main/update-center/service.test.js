@@ -472,3 +472,132 @@ test('restore skips writing update-center.json when absent or already cleared, a
   upgraded.start();
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).target, null, 'stale target must be cleared on disk');
 });
+
+test('leaving paused into error or available clears persisted userPaused and preserves paused on valid route switch', async (t) => {
+  const f = fixture(t);
+  f.control.plan = { ok: false };
+  f.control.stallAt = 300;
+  const center = f.make();
+  center.start();
+  await center.command('check');
+  for (let i = 0; i < 200 && (center.snapshot().progress?.received || 0) < 300; i++) await tick();
+  const paused = await center.command('pause');
+  assert.equal(paused.phase, 'paused');
+  assert.equal(paused.userPaused, true);
+
+  // Valid route switch while user-paused keeps paused state and does not auto-resume.
+  const switched = await center.command('setRoute', 'github');
+  assert.equal(switched.phase, 'paused');
+  assert.equal(switched.userPaused, true);
+
+  // Failing route switch / check enters error and clears userPaused in persisted job too.
+  f.control.failRoutes.add('cnb');
+  const errored = await center.command('setRoute', 'cnb');
+  assert.equal(errored.phase, 'error');
+  assert.equal(errored.userPaused, false);
+  const persisted = JSON.parse(fs.readFileSync(path.join(f.dir, 'update-center.json'), 'utf8'));
+  assert.equal(Boolean(persisted.job?.userPaused), false);
+
+  // Pausing before any bytes are written leaves a 0-byte .part; re-check enters available with no userPaused or .part.
+  const f2 = fixture(t);
+  f2.config.autoDownload = false;
+  f2.control.plan = { ok: false };
+  f2.control.stallAt = 0;
+  const c2 = f2.make();
+  c2.start();
+  await c2.command('check');
+  await c2.command('download');
+  await tick();
+  await c2.command('pause');
+  const partial = path.join(f2.dir, 'updates', 'Wisle-Setup-0.3.13.exe.part');
+  assert.equal(fs.existsSync(partial), true);
+  assert.equal(fs.statSync(partial).size, 0);
+  const avail = await c2.command('check');
+  assert.equal(avail.phase, 'available');
+  assert.equal(avail.userPaused, false);
+  assert.equal(fs.existsSync(partial), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f2.dir, 'update-center.json'), 'utf8')).job, null);
+});
+
+test('cleanup removes stale .part after a delta ready or when publishAvailable falls back to available', async (t) => {
+  // Case 1: paused full download leaves a .part, then a delta download reaches ready.
+  const f = fixture(t);
+  f.config.autoDownload = false;
+  f.control.stallAt = 300;
+  const center = f.make();
+  center.start();
+  await center.command('check');
+  assert.equal(center.snapshot().plan.method, 'delta');
+  await center.command('downloadFull');
+  for (let i = 0; i < 200 && (center.snapshot().progress?.received || 0) < 300; i++) await tick();
+  await center.command('pause');
+  const partial = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe.part');
+  assert.equal(fs.existsSync(partial), true);
+
+  await center.command('download');
+  const ready = await settle(center, ['ready', 'error']);
+  assert.equal(ready.phase, 'ready');
+  assert.equal(fs.existsSync(partial), false, 'stale .part must be removed once delta installer is ready');
+
+  // Case 2: unreadable .part during check transitions to available and sweeps the leftover .part.
+  let failPartialStat = false;
+  const fsProxy = Object.create(fs);
+  fsProxy.statSync = (target, ...rest) => {
+    if (failPartialStat && String(target).endsWith('.part')) {
+      throw Object.assign(new Error('EPERM: injected statSync fault'), { code: 'EPERM' });
+    }
+    return fs.statSync(target, ...rest);
+  };
+  const f2 = fixture(t, { fs: fsProxy });
+  f2.config.autoDownload = false;
+  f2.control.plan = { ok: false };
+  f2.control.stallAt = 300;
+  const c2 = f2.make();
+  c2.start();
+  await c2.command('check');
+  await c2.command('download');
+  for (let i = 0; i < 200 && (c2.snapshot().progress?.received || 0) < 300; i++) await tick();
+  await c2.command('pause');
+  const partial2 = path.join(f2.dir, 'updates', 'Wisle-Setup-0.3.13.exe.part');
+  assert.equal(fs.existsSync(partial2), true);
+  failPartialStat = true;
+  const avail = await c2.command('check');
+  failPartialStat = false;
+  assert.equal(avail.phase, 'available');
+  assert.equal(avail.userPaused, false);
+  assert.equal(fs.existsSync(partial2), false, 'unreadable .part must not remain in available phase');
+});
+
+test('restore persists cleared job when a paused download loses or empties its .part file', async (t) => {
+  for (const mode of ['deleted', 'truncated']) {
+    const f = fixture(t);
+    f.config.autoDownload = false;
+    f.control.plan = { ok: false };
+    f.control.stallAt = 300;
+    const first = f.make();
+    first.start();
+    await first.command('check');
+    await first.command('download');
+    for (let i = 0; i < 200 && (first.snapshot().progress?.received || 0) < 300; i++) await tick();
+    const paused = await first.command('pause');
+    assert.equal(paused.phase, 'paused');
+    assert.equal(paused.userPaused, true);
+    first.stop();
+
+    const stateFile = path.join(f.dir, 'update-center.json');
+    const partial = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe.part');
+    assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).job?.userPaused, true);
+    if (mode === 'deleted') fs.rmSync(partial, { force: true });
+    else fs.writeFileSync(partial, Buffer.alloc(0));
+
+    const restarted = f.make();
+    restarted.start();
+    const restored = restarted.snapshot();
+    assert.equal(restored.phase, 'available', `${mode}: must fall back to available`);
+    assert.equal(restored.userPaused, false, `${mode}: in-memory userPaused must be false`);
+    assert.equal(fs.existsSync(partial), false, `${mode}: stale .part must be removed`);
+    const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(persisted.job, null, `${mode}: persisted state must clear stale job and userPaused`);
+    restarted.stop();
+  }
+});

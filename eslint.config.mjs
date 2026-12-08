@@ -414,4 +414,26 @@ export default [
     plugins: { whaleisle },
     rules: { 'whaleisle/no-bare-error-assert': 'error' },
   },
+  // State-machine and fuzz tests must build command sequences via commandSequence
+  // so minCommands is enforced and unknown fast-check options throw immediately.
+  {
+    files: ['src/**/*.{property,fuzz}.test.{js,mjs,cjs}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        {
+          selector: 'CallExpression[callee.object.name="fc"][callee.property.name="commands"]',
+          message: '请改用 scripts/lib/fuzz.cjs 的 commandSequence（禁止直接调用 fc.commands，避免静默忽略未知选项或生成空序列）。',
+        },
+      ],
+    },
+  },
+  // Shared layer boundary: src/shared/** must not depend on src/main/**, src/preload/**, or src/renderer/**.
+  {
+    files: ['src/shared/**/*.{js,mjs,cjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/shared-layer-boundary': 'error' },
+  },
 ];

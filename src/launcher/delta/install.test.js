@@ -11,7 +11,7 @@ const { buildDelta } = require('./build');
 const { applyDeltaFile, DeltaApplyError } = require('./apply');
 const manifest = require('./manifest');
 const ipcDelta = require('../../main/ipc-delta');
-const { IPC_ROLES } = require('../../main/ipc-authorization');
+const { IPC_ROLES } = require('../../shared/ipc-roles');
 const { IPC_CONTRACT } = require('../../shared/ipc-contract');
 
 // 固定名 deltaDir 与 tmpdir() 目录统一登记，套件结束后无论成败一并回收（#478）。

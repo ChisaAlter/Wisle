@@ -16,7 +16,7 @@ const crypto = require('node:crypto');
 const { pathToFileURL } = require('url');
 const fc = require('fast-check');
 
-const { fuzzAssert } = require('../../scripts/lib/fuzz.cjs');
+const { fuzzAssert, commandSequence, commandCoverage } = require('../../scripts/lib/fuzz.cjs');
 const { prerequisiteSkip } = require('../../scripts/lib/test-prerequisites.cjs');
 
 const NUM_RUNS = 20;
@@ -301,8 +301,12 @@ const pairingCommandArbs = [
 
 test('relay device credential store: revoked devices never re-authenticate and snapshot always matches disk',
   { skip: prerequisiteSkip(VENDOR_BUILD) }, async () => {
+    const coverage = commandCoverage([
+      'IssueDeviceCommand', 'RevokeDeviceCommand', 'RenameDeviceCommand', 'ReopenStoreCommand',
+      'CorruptStoreCommand', 'VerifySecretCommand', 'VerifyProofCommand', 'PairingTokenCommand',
+    ]);
     await fuzzAssert(fc.asyncProperty(
-      fc.commands(pairingCommandArbs, { minCommands: 3, maxCommands: 18 }),
+      commandSequence(pairingCommandArbs.map(coverage.instrument), { minCommands: 3, maxCommands: 18 }),
       async (commands) => {
         const home = freshHome();
         try {
@@ -315,4 +319,5 @@ test('relay device credential store: revoked devices never re-authenticate and s
         }
       },
     ), 'relay device credential store keeps snapshot, disk and revocation invariants', { numRuns: NUM_RUNS });
+    coverage.assertCovered('relay device credential store');
   });

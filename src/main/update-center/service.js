@@ -187,10 +187,12 @@ function createUpdateCenter(deps) {
   function cleanup() {
     if (BUSY.has(model.phase)) return;
     const keep = new Set();
+    // A `.part` is resume state only while a paused or failed job still owns it.
+    const keepPartial = Boolean(saved.job?.resume) && (model.phase === 'paused' || model.phase === 'error');
     if (saved.target) {
       const { final, partial } = paths(saved.target);
       keep.add(final);
-      keep.add(partial);
+      if (keepPartial) keep.add(partial);
     }
     if (saved.job?.ready?.file) keep.add(saved.job.ready.file);
     let names = [];
@@ -221,6 +223,7 @@ function createUpdateCenter(deps) {
     const route = extra.route || getRoute();
     const network = isNetworkError(error);
     const other = routes.map((row) => row.id).find((id) => id !== route);
+    if (saved.job?.userPaused) saved.job.userPaused = false;
     set({
       phase: 'error',
       progress: operation === 'download' ? model.progress : null,
@@ -273,6 +276,10 @@ function createUpdateCenter(deps) {
     const progress = resume && resume.total > 0 && fileSize(partial, fsx) > 0
       ? { received: fileSize(partial, fsx), total: resume.total }
       : null;
+    if (!progress && saved.job) {
+      saved.job = null;
+      persist();
+    }
     set({
       phase: progress ? 'paused' : 'available',
       progress,
@@ -313,6 +320,10 @@ function createUpdateCenter(deps) {
     saved.plan = plan;
     persist();
     if (ready) {
+      if (saved.job?.userPaused) {
+        saved.job.userPaused = false;
+        persist();
+      }
       set({ phase: 'ready', progress: null });
       cleanup();
       return snapshot();
@@ -536,12 +547,19 @@ function createUpdateCenter(deps) {
         && compareVersions(loaded.target.version, currentVersion()) > 0) {
       saved = { version: 1, target: loaded.target, plan: loaded.plan || null, job: loaded.job || null };
       const { partial } = paths(saved.target);
-      if (saved.job?.ready && fileSize(saved.job.ready.file, fsx) > 0) model.phase = 'ready';
-      else if (saved.job?.resume && saved.job.resume.total > 0 && fileSize(partial, fsx) > 0) {
+      if (saved.job?.ready && fileSize(saved.job.ready.file, fsx) > 0) {
+        if (saved.job.userPaused) {
+          saved.job.userPaused = false;
+          persist();
+        }
+        model.phase = 'ready';
+      } else if (saved.job?.resume && saved.job.resume.total > 0 && fileSize(partial, fsx) > 0) {
         model.phase = 'paused';
         model.progress = { received: fileSize(partial, fsx), total: saved.job.resume.total };
       } else {
+        const hadJob = saved.job !== null;
         saved.job = null;
+        if (hadJob) persist();
         model.phase = 'available';
       }
     } else {
@@ -556,11 +574,13 @@ function createUpdateCenter(deps) {
     download: () => startDownload({ explicit: true }),
     downloadFull: async () => {
       await stopActive('cancel');
+      if (!saved.target) return snapshot();
       if (model.phase === 'error' || model.phase === 'paused') model.phase = 'available';
       return startDownload({ full: true, explicit: true });
     },
     pause: async () => { await stopActive('pause'); return snapshot(); },
     resume: () => {
+      if (!saved.target) return snapshot();
       if (model.phase === 'error' || model.phase === 'paused') model.phase = 'available';
       return startDownload({ explicit: true });
     },
@@ -580,7 +600,10 @@ function createUpdateCenter(deps) {
       const wasDownloading = Boolean(controller);
       if (wasDownloading) await stopActive('pause');
       await saveRoute(route);
-      if (saved.job) saved.job.userPaused = !wasDownloading && Boolean(saved.job.userPaused);
+      if (wasDownloading && saved.job?.userPaused) {
+        saved.job.userPaused = false;
+        persist();
+      }
       if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
       return check({ manual: true });
     },
@@ -590,7 +613,10 @@ function createUpdateCenter(deps) {
       await saveProxy(value);
       const wasDownloading = Boolean(controller);
       if (wasDownloading) await stopActive('pause');
-      if (saved.job) saved.job.userPaused = !wasDownloading && Boolean(saved.job.userPaused);
+      if (wasDownloading && saved.job?.userPaused) {
+        saved.job.userPaused = false;
+        persist();
+      }
       if (model.phase === 'paused' || model.phase === 'error') model.phase = 'available';
       return check({ manual: true, replace: true });
     },

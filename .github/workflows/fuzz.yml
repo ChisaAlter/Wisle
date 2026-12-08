@@ -1,6 +1,6 @@
 name: Fuzz hunt
-# Daily counterexample hunt: every *.fuzz.test.js property replays a fixed
-# seed in normal CI; here a fresh random seed each run roams the input space.
+# Daily counterexample hunt: every *.fuzz.test.js and *.property.test.js replays
+# a fixed seed in normal CI; here a fresh random seed roams the input space.
 # A red run prints the seed — reproduce locally with FUZZ_SEED=<n>.
 on:
   schedule:
@@ -33,10 +33,18 @@ jobs:
       # The fuzz suite only needs fast-check from the root devDependencies;
       # ignore-scripts skips the Electron download and native rebuilds.
       - run: npm ci --ignore-scripts
+      # Run deterministic critical-boundary mutation gate before random fuzzing
+      # so a freshly discovered fuzz counterexample never skips mutation coverage.
+      - name: Critical-boundary mutation campaign
+        run: npm run check:mutation
       # mermaid-safe's DOM cases resolve jsdom and mermaid through the
       # whale-ui package. Same install line prepare-whale-ui runs, driven by
       # the root pnpm — installing the whole Harness workspace first would
       # add a full monorepo install for no extra coverage.
       - run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts
-      - name: Property fuzz with a fresh random seed
-        run: node --test "src/**/*.fuzz.test.js"
+      # dshd-remote.property.test.js needs the vendored server dist; the
+      # non-runtime build path needs no Electron binary.
+      - name: Build the vendored DSHD server
+        run: npm run prepare:dshd-remote
+      - name: Property and state-machine fuzz with a fresh random seed
+        run: node --test "src/**/*.fuzz.test.js" "src/**/*.property.test.js"

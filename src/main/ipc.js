@@ -27,7 +27,8 @@ const { gitIpcNull, guardGitIpc } = require('./git-ipc-guard');
 const { watchWorkspaceRegistrations } = require('./git-workspace-watch');
 const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
-const { IPC_ROLES, assertIpcSender } = require('./ipc-authorization');
+const { IPC_ROLES } = require('../shared/ipc-roles');
+const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
 

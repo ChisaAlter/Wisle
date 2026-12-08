@@ -620,6 +620,21 @@ function readConfigSnapshot() {
 
 const CREDENTIAL_KEYS = ['apiKey', 'baseUrl', 'githubToken', 'remoteToken', 'remoteRelayToken', 'remoteDevices'];
 
+/**
+ * Legacy plaintext credentials still in config.json stay there while
+ * credentials.json cannot be read: stripping them then would destroy their
+ * only copy. The next save with a readable store migrates them as usual.
+ * Only keys already stored are kept; no new credential reaches config.json.
+ * @param {Record<string, unknown>} publicLayer
+ * @param {Record<string, unknown>} stored
+ */
+function retainUnmigratedCredentials(publicLayer, stored) {
+  for (const key of CREDENTIAL_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(stored, key)) publicLayer[key] = stored[key];
+  }
+  return publicLayer;
+}
+
 function saveConfig(next) {
   const { config: current, stored, creds, credentialsNeedWrite, configUnreadable, credentialsUnreadable } = readConfigLayers(true);
   if (configUnreadable) {
@@ -641,7 +656,8 @@ function saveConfig(next) {
   delete merged.pluginGenUi;
   delete merged.dshbotEnabled;
   delete merged.dshbotPreset;
-  const { apiKey, baseUrl, githubToken, remoteToken, remoteRelayToken, remoteDevices, ...publicLayer } = merged;
+  const { apiKey, baseUrl, githubToken, remoteToken, remoteRelayToken, remoteDevices, ...settingsLayer } = merged;
+  const publicLayer = credentialsUnreadable ? retainUnmigratedCredentials(settingsLayer, stored) : settingsLayer;
   if (!isDeepStrictEqual(stored, publicLayer)) {
     writeJson(configPath(), publicLayer);
   }
