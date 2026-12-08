@@ -27,7 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       product: ${{ steps.changes.outputs.product }}
+      packaging: ${{ steps.changes.outputs.packaging }}
       harness: ${{ steps.changes.outputs.harness }}
+      harness_full: ${{ steps.changes.outputs.harness_full }}
+      harness_targets: ${{ steps.changes.outputs.harness_targets }}
       vendor_plugins: ${{ steps.changes.outputs.vendor_plugins }}
       whale_web: ${{ steps.changes.outputs.whale_web }}
       tools: ${{ steps.changes.outputs.tools }}
@@ -136,13 +139,14 @@ jobs:
         with:
           cache-electron: 'true'
           cache-harness: 'true'
-          cache-office: 'true'
+          cache-office: ${{ needs.scope.outputs.packaging }}
           is-release: ${{ needs.scope.outputs.release }}
           harness-changed: ${{ needs.scope.outputs.harness }}
       - name: Harness CSS invalidation gate
         run: node --test src/shared/harness-css-invalidation.test.js
       - run: npm ci
       - name: Lint
+        if: needs.scope.outputs.tools != 'true'
         run: npm run lint
       - name: Check remote dependency lock
         run: npm ci --ignore-scripts --dry-run --no-audit --no-fund
@@ -186,12 +190,15 @@ jobs:
         if: needs.scope.outputs.motion == 'true'
         run: node scripts/run-window-motion-qa.mjs
       - name: Build Windows installer
+        if: needs.scope.outputs.packaging == 'true'
         run: npm run dist
       - name: Start the packaged application
+        if: needs.scope.outputs.packaging == 'true'
         env:
           DSH_SMOKE_TIMEOUT_MS: '600000'
         run: npm run smoke:packaged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.scope.outputs.packaging == 'true'
         with:
           name: Wisle-windows-x64
           path: |
@@ -221,17 +228,27 @@ jobs:
         run: npm run setup:harness
       - name: Build Whale UI host runtime
         run: npm run prepare:whale-ui
+      - name: Targeted Harness package tests
+        if: needs.scope.outputs.harness_full != 'true' && needs.scope.outputs.harness_targets != ''
+        env:
+          HARNESS_TARGETS: ${{ needs.scope.outputs.harness_targets }}
+        run: node scripts/ci-scope.mjs --run-targeted-harness
       - name: GUI behavior tests
+        if: needs.scope.outputs.harness_full == 'true'
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run test:gui
       - name: Verify client UI catalog
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness run verify-client-catalog
       - name: Forge and Cordis client runner tests
+        if: needs.scope.outputs.harness_full == 'true'
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/experimental/client-ui-forge/tests/mount.client.spec.ts packages/extensions/cordis-client-runner --maxWorkers 2
       - name: Core behavior tests
+        if: needs.scope.outputs.harness_full == 'true'
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/core/agent-loop packages/core/session packages/core/tools packages/llm packages/api/session-controller packages/api/workspace-controller packages/fs/tool-fs packages/workspace packages/session/session-projection-cache packages/subagent/subagent packages/boot/app-boot/tests/desktop-market.spec.ts packages/boot/app-boot/tests/desktop-pad.spec.ts --maxWorkers 2
       - name: Malformed tool recovery
+        if: needs.scope.outputs.harness_full == 'true'
         run: node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run --config vitest.snapshot.config.ts snapshots/session/headless.snapshot.ts -t "replays malformed-tool-call-retry"
       - name: Hardening & maturity suites
+        if: needs.scope.outputs.harness_full == 'true'
         env:
           DSH_COVERAGE_TEST_TIMEOUT_MS: '15000'
         run: |
