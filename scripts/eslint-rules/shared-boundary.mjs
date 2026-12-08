@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const FORBIDDEN_LAYER_RE = /^src\/(main|preload|renderer)(?:\/|$)/;
 const FILE_URL_LAYER_RE = /\/src\/(main|preload|renderer)(?:\/|$)/;
-const SHARED_ANCHOR_RE = /(?:^|\/)(src\/shared\/.*)$/;
+const SHARED_ANCHOR_RE = /(?:^|\/)(src\/shared\/.*)$/i;
 
 /**
  * @param {any} node
@@ -29,7 +29,7 @@ function sharedFileDir(filename) {
   const normalized = filename.replace(/\\/g, '/');
   if (normalized === '<input>') return 'src/shared';
   const match = SHARED_ANCHOR_RE.exec(normalized);
-  return match ? path.posix.dirname(match[1]) : null;
+  return match ? path.posix.dirname(match[1].toLowerCase()) : null;
 }
 
 /**
@@ -40,20 +40,22 @@ function sharedFileDir(filename) {
 function forbiddenTargetLayer(fileDir, rawSpecifier) {
   const spec = rawSpecifier.trim().replace(/\\/g, '/');
   if (!spec) return null;
-  if (spec.startsWith('file://')) {
+  const lowerSpec = spec.toLowerCase();
+  if (lowerSpec.startsWith('file://')) {
     try {
-      const match = FILE_URL_LAYER_RE.exec(decodeURIComponent(new URL(spec).pathname));
+      const pathname = decodeURIComponent(new URL(spec).pathname).toLowerCase();
+      const match = FILE_URL_LAYER_RE.exec(pathname);
       return match ? match[1] : null;
     } catch {
       return null;
     }
   }
-  if (spec === '.' || spec === '..' || spec.startsWith('./') || spec.startsWith('../')) {
-    const resolved = path.posix.normalize(path.posix.join(fileDir, spec));
+  if (lowerSpec === '.' || lowerSpec === '..' || lowerSpec.startsWith('./') || lowerSpec.startsWith('../')) {
+    const resolved = path.posix.normalize(path.posix.join(fileDir.toLowerCase(), lowerSpec));
     const match = FORBIDDEN_LAYER_RE.exec(resolved);
     return match ? match[1] : null;
   }
-  const direct = FORBIDDEN_LAYER_RE.exec(spec.replace(/^\/+/, ''));
+  const direct = FORBIDDEN_LAYER_RE.exec(lowerSpec.replace(/^\/+/, ''));
   return direct ? direct[1] : null;
 }
 

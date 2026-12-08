@@ -13,6 +13,7 @@ cjsTester.run('whaleisle/shared-layer-boundary (commonjs)', sharedLayerBoundary,
     { filename: 'src/shared/ipc-contract.js', code: "const { IPC_ROLES } = require('./ipc-roles');" },
     { filename: 'src/shared/ipc-contract.js', code: "const fs = require('node:fs');" },
     { filename: 'src/shared/ipc-contract.js', code: "const helper = require('./main/helper');" },
+    { filename: 'src/shared/ipc-contract.js', code: "const helperUpper = require('./Main/helper');" },
     { filename: 'src/shared/ipc-contract.js', code: "const pkg = require('some-pkg/main/index');" },
     { filename: 'src/shared/cloud-multiplexer/events-mux.js', code: "const { createIdRouter } = require('./id-routing.js');" },
     { filename: 'src/shared/cloud-multiplexer/events-mux.js', code: "const { IPC_ROLES } = require('../ipc-roles');" },
@@ -59,6 +60,26 @@ cjsTester.run('whaleisle/shared-layer-boundary (commonjs)', sharedLayerBoundary,
       code: "const win = require('..\\\\renderer\\\\theme.js');",
       errors: [{ messageId: 'forbiddenLayer', data: { layer: 'renderer', specifier: '..\\renderer\\theme.js' } }],
     },
+    {
+      filename: 'src/shared/ipc-contract.js',
+      code: "const cfg = require('../Main/config');",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'main', specifier: '../Main/config' } }],
+    },
+    {
+      filename: 'src/shared/cloud-multiplexer/events-mux.js',
+      code: "const api = require('../../PRELOAD/api');",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'preload', specifier: '../../PRELOAD/api' } }],
+    },
+    {
+      filename: 'src/shared/ipc-contract.js',
+      code: "const boot = require('..\\\\RENDERER\\\\boot.js');",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'renderer', specifier: '..\\RENDERER\\boot.js' } }],
+    },
+    {
+      filename: 'src/shared/ipc-contract.js',
+      code: "const escapedUpper = require('../../SRC/Preload/index.js');",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'preload', specifier: '../../SRC/Preload/index.js' } }],
+    },
   ],
 });
 
@@ -90,6 +111,21 @@ esmTester.run('whaleisle/shared-layer-boundary (esm)', sharedLayerBoundary, {
       code: "const m = import('../../main/config.js');",
       errors: [{ messageId: 'forbiddenLayer', data: { layer: 'main', specifier: '../../main/config.js' } }],
     },
+    {
+      filename: 'src/shared/example.mjs',
+      code: "import '../Renderer/boot.js';",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'renderer', specifier: '../Renderer/boot.js' } }],
+    },
+    {
+      filename: 'src/shared/example.mjs',
+      code: "export { x } from '../PRELOAD/index.js';",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'preload', specifier: '../PRELOAD/index.js' } }],
+    },
+    {
+      filename: 'src/shared/example.mjs',
+      code: "import 'file:///C:/repo/SRC/Main/config.js';",
+      errors: [{ messageId: 'forbiddenLayer', data: { layer: 'main', specifier: 'file:///C:/repo/SRC/Main/config.js' } }],
+    },
   ],
 });
 
@@ -100,8 +136,11 @@ describe('eslint.config.mjs shared-layer-boundary integration', () => {
   it('rejects main/preload/renderer imports in src/shared production files', () => {
     for (const [filename, code] of [
       ['src/shared/example.js', "const a = require('../main/ipc-register');\n"],
+      ['src/shared/example.js', "const aUpper = require('../Main/config');\n"],
       ['src/shared/cloud-multiplexer/example.js', "const b = require('../../preload/index');\n"],
+      ['src/shared/cloud-multiplexer/example.js', "const bUpper = require('../../PRELOAD/api');\n"],
       ['src/shared/example.mjs', "import '../renderer/boot.js';\n"],
+      ['src/shared/example.mjs', "import '../Renderer/boot.js';\n"],
     ]) {
       const msgs = lintFile(code, filename);
       assert.ok(
