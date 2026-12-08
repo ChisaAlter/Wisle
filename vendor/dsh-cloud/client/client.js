@@ -38,9 +38,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/shared/cloud-multiplexer/id-routing.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/id-routing.js
 var require_id_routing = __commonJS({
-  "src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
     "use strict";
     var CLOUD_ID_PREFIX = "cloud:";
     var CLOUD_EVENT_ID_PREFIX = "cloud::";
@@ -519,9 +519,9 @@ var require_id_routing = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/wire-rewriter.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/wire-rewriter.js
 var require_wire_rewriter = __commonJS({
-  "src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
     "use strict";
     var {
       isPlainRecord,
@@ -750,9 +750,9 @@ var require_wire_rewriter = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/stream-utils.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/stream-utils.js
 var require_stream_utils = __commonJS({
-  "src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     function rpcError(code, message, details = {}) {
@@ -1006,9 +1006,9 @@ var require_stream_utils = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/events-mux.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/events-mux.js
 var require_events_mux = __commonJS({
-  "src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
     "use strict";
     var {
       decodeCloudEventId,
@@ -1472,9 +1472,9 @@ var require_events_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/workspace-aggregator.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/workspace-aggregator.js
 var require_workspace_aggregator = __commonJS({
-  "src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     var { rewriteValueToVirtual } = require_wire_rewriter();
@@ -1752,9 +1752,9 @@ var require_workspace_aggregator = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/aggregators.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/aggregators.js
 var require_aggregators = __commonJS({
-  "src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
     "use strict";
     var {
       extractTargetFromCall,
@@ -2257,9 +2257,9 @@ var require_aggregators = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/transport-mux.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/transport-mux.js
 var require_transport_mux = __commonJS({
-  "src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
     "use strict";
     var {
       createIdRouter,
@@ -2574,9 +2574,9 @@ var require_transport_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/upload-mux.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/upload-mux.js
 var require_upload_mux = __commonJS({
-  "src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
     "use strict";
     var { createIdRouter } = require_id_routing();
     var RELATIVE_DUMMY_ORIGIN = "http://wisle-upload.invalid";
@@ -2684,9 +2684,9 @@ var require_upload_mux = __commonJS({
   }
 });
 
-// src/shared/cloud-multiplexer/index.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
-  "src/shared/cloud-multiplexer/index.js"(exports, module2) {
+  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/index.js"(exports, module2) {
     "use strict";
     var {
       HOST_GLOBAL_NAMESPACES,
@@ -2787,7 +2787,7 @@ var require_cloud_multiplexer = __commonJS({
   }
 });
 
-// vendor/dsh-cloud/client-src/index.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/index.js
 var index_exports = {};
 __export(index_exports, {
   NS: () => NS,
@@ -2814,7 +2814,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var React8 = __toESM(require("react"), 1);
 
-// vendor/dsh-cloud/client-src/locales.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/locales.js
 var NS = "dsh-cloud";
 var zh = Object.freeze({
   "launcher.menu": "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
@@ -3355,7 +3355,7 @@ var en = Object.freeze({
   "common.retry": "Retry"
 });
 
-// vendor/dsh-cloud/client-src/styles.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/styles.js
 var STYLE_ID = "dsh-cloud";
 var CSS = `
 .dshc-launcherLayer { position: relative; flex: none; display: flex; align-items: center; width: auto; min-width: 0; }
@@ -3795,7 +3795,7 @@ function installCloudStyles() {
   return () => style.remove();
 }
 
-// vendor/dsh-cloud/client-src/cloud-store-normalize.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/cloud-store-normalize.js
 var EXECUTION_TARGETS = Object.freeze([
   "local",
   "cloud-sandbox",
@@ -4366,7 +4366,7 @@ function mergeCloudState(prev, raw) {
   return next;
 }
 
-// vendor/dsh-cloud/client-src/cloud-store.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/cloud-store.js
 var AUTH_OVERRIDE_METHODS = /* @__PURE__ */ new Set(["setServer", "signInPassword", "signOut"]);
 var DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 1e4;
 function extractResultErrorMessage(method, result) {
@@ -5157,7 +5157,7 @@ function createCloudStore(options = {}) {
   };
 }
 
-// vendor/dsh-cloud/client-src/deepseek-account-store.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/deepseek-account-store.js
 var ACTIVE_ATTEMPT_PHASES = /* @__PURE__ */ new Set(["initializing", "waiting-browser", "exchanging", "committing"]);
 function createEmptyDeepSeekState() {
   return {
@@ -5576,10 +5576,10 @@ function createDeepSeekAccountStore(options = {}) {
   };
 }
 
-// vendor/dsh-cloud/client-src/multiplexer-boot.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/multiplexer-boot.js
 var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
 
-// vendor/dsh-cloud/client-src/harness-rpc-backend.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/harness-rpc-backend.js
 var nextIdCounter = 0;
 function trimTrailingSlashes(url) {
   return String(url || "").replace(/\/+$/, "");
@@ -6042,7 +6042,7 @@ function createHarnessRpcBackend({
   };
 }
 
-// vendor/dsh-cloud/client-src/multiplexer-boot.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId } = import_cloud_multiplexer.default;
 function pickSpaceId(state) {
   if (state.activeSpaceId) return state.activeSpaceId;
@@ -6338,7 +6338,7 @@ function bootstrapCloudMultiplexer(options = {}) {
   };
 }
 
-// vendor/dsh-cloud/client-src/CloudLauncher.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudLauncher.js
 var React = __toESM(require("react"), 1);
 var Primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -6619,12 +6619,12 @@ function createCloudNotices({ useCloudState }) {
   };
 }
 
-// vendor/dsh-cloud/client-src/CloudAccountSection.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudAccountSection.js
 var React5 = __toESM(require("react"), 1);
 var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
 var React2 = __toESM(require("react"), 1);
 var Primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -7046,12 +7046,12 @@ function CloudServerModal({ open, onClose, state, cloudStore, t }) {
   return h2(CloudServerDialog, { open, onClose, state, cloudStore, t });
 }
 
-// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
 var React4 = __toESM(require("react"), 1);
 var Primitives4 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// vendor/dsh-cloud/client-src/SafeToast.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/SafeToast.js
 var React3 = __toESM(require("react"), 1);
 var Primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var h3 = React3.createElement;
@@ -7074,7 +7074,7 @@ function SafeToast({ text, tone, holdMs = 4500, onDone }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
 var h4 = React4.createElement;
 var isComponentType3 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function copySnippetText(rawText) {
@@ -7435,7 +7435,7 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
   );
 }
 
-// vendor/dsh-cloud/client-src/CloudAccountSection.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudAccountSection.js
 var h5 = React5.createElement;
 var isComponentType4 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var FALLBACK_DEEPSEEK_STATE2 = Object.freeze({
@@ -8688,7 +8688,7 @@ function createCloudAccountSection({
   };
 }
 
-// vendor/dsh-cloud/client-src/ModelSyncExtras.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/ModelSyncExtras.js
 var React6 = __toESM(require("react"), 1);
 var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -9064,7 +9064,7 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
   };
 }
 
-// vendor/dsh-cloud/client-src/HybridExecutionUi.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/HybridExecutionUi.js
 var React7 = __toESM(require("react"), 1);
 var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -10474,7 +10474,7 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
   };
 }
 
-// vendor/dsh-cloud/client-src/index.js
+// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/index.js
 var name = "dsh-cloud";
 var inject = ["slots", "locale"];
 function hasSlotSpec(slots, key) {

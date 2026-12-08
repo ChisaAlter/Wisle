@@ -62,9 +62,10 @@ describe('desktop fork: typing keeps the reader position', () => {
   it('keeps the input card at the same bottom gap when scrolling collapses it', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-collapsed-composer-bottom-gap'))
     const host = page.locator('[data-conversation-scroll]')
-    const card = host.locator('[data-composer-card]')
-    const collapsedCard = host.locator('[data-composer-card][data-composer-collapsed]')
-    const dock = host.locator('[data-composer-dock]')
+    const seat = page.locator('[data-composer-seat]')
+    const card = seat.locator('[data-composer-card]')
+    const collapsedCard = seat.locator('[data-composer-card][data-composer-collapsed]')
+    const dock = seat.locator('[data-composer-dock]')
     const measure = () => card.evaluate(async (element) => {
       await Promise.all(element.getAnimations().map(animation => animation.finished))
       const seat = element.closest('[data-composer-seat]')!
@@ -72,7 +73,7 @@ describe('desktop fork: typing keeps the reader position', () => {
       return { gap: seat.getBoundingClientRect().bottom - box.bottom, height: box.height }
     })
 
-    await host.evaluate(element => { element.scrollTop = element.scrollHeight })
+    await host.evaluate((element) => { element.scrollTop = element.scrollHeight })
     await collapsedCard.waitFor({ state: 'detached' })
     await dock.waitFor({ state: 'visible' })
     const expanded = await measure()
@@ -80,7 +81,7 @@ describe('desktop fork: typing keeps the reader position', () => {
     await page.mouse.move(700, 300)
     await page.mouse.wheel(0, -650)
     await collapsedCard.waitFor({ state: 'visible' })
-    await dock.waitFor({ state: 'hidden' })
+    await dock.waitFor({ state: 'visible' })
     const collapsed = await measure()
     expect(collapsed.height).toBeLessThan(expanded.height)
     expect(collapsed.gap).toBeCloseTo(expanded.gap, 1)
