@@ -186,7 +186,7 @@ function readRuntimeIdentity(rt) {
   return {
     boundOrigin: rt.identity?.serverOrigin || rt.paired?.serverOrigin || rt.client?.serverUrl || '',
     rtUid: String(rt.identity?.userId || rt.client?.userId || rt.paired?.user?.id || '').trim(),
-    rtEpoch: Number(rt.identity?.sessionEpoch) || 0,
+    rtEpoch: Number(rt.identity?.sessionEpoch ?? rt.client?.sessionEpoch) || 0,
   };
 }
 
@@ -206,7 +206,7 @@ function matchRuntimeAccount(rt, serverOrigin, incomingUserId, incomingEpoch = 0
   const updUid = String(incomingUserId || '').trim();
   if (rtUid !== updUid && (rtUid || updUid)) return 'different_account';
   const nextEpoch = Number(incomingEpoch) || 0;
-  if (rtEpoch > 0 && nextEpoch > 0 && rtEpoch !== nextEpoch) return 'different_account';
+  if (rtEpoch !== nextEpoch) return 'different_account';
   return 'same_account';
 }
 
@@ -246,7 +246,7 @@ function isSameConnectedAccount(latest, entryIdentity, ack) {
   const latestEpoch = typeof latest.sessionEpoch === 'number' && Number.isFinite(latest.sessionEpoch)
     ? latest.sessionEpoch
     : 0;
-  if (entryIdentity.sessionEpoch > 0 && latestEpoch !== entryIdentity.sessionEpoch) {
+  if (latestEpoch !== entryIdentity.sessionEpoch) {
     return false;
   }
   return true;

@@ -97,6 +97,14 @@ function allocateNextSessionEpoch(currentEpoch) {
   return next;
 }
 
+/** @param {Storage | null | undefined} storage @param {CloudSessionState} state @returns {CloudSessionState} */
+function ensurePositiveSessionEpoch(storage, state) {
+  if (!state.accessToken || state.sessionEpoch > 0) return state;
+  const upgraded = { ...state, sessionEpoch: allocateNextSessionEpoch(0) };
+  try { storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(upgraded)); } catch { /* ignore */ }
+  return upgraded;
+}
+
 /**
  * Normalize a Wisle-Cloud HTTP(S) origin URL.
  * Rejects non-HTTP(S) schemes and credentials embedded in the URL.
@@ -488,17 +496,14 @@ function bootstrapSameOriginWebSession(storage, pageOrigin, locationLike, rawSto
     ...state,
     serverOrigin: pageOrigin,
     serverMode,
-    serverDisplayName: keepDisplayName
-      ? state.serverDisplayName
-      : (serverMode === 'official' ? 'Wisle Cloud' : pageOrigin),
+    serverDisplayName: keepDisplayName ? state.serverDisplayName : (serverMode === 'official' ? 'Wisle Cloud' : pageOrigin),
     accessToken: webRec.accessToken,
     refreshToken: webRec.refreshToken,
     user: webRec.user,
     savedAt: state.savedAt || Date.now(),
+    sessionEpoch: allocateNextSessionEpoch(state.sessionEpoch),
   };
-  try {
-    storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(bootstrapped));
-  } catch { /* ignore storage write errors during read bootstrap */ }
+  try { storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(bootstrapped)); } catch { /* ignore storage write errors during read bootstrap */ }
   return bootstrapped;
 }
 
@@ -538,6 +543,12 @@ function hasSameWebTokens(state, webRec, nextRefresh) {
     && constantTimeEqual(nextRefresh, state.refreshToken);
 }
 
+/** @param {CloudSessionState} state @param {{ refreshToken: string }} webRec @param {boolean} accountSwitched @returns {number} */
+function resolveSyncedEpoch(state, webRec, accountSwitched) {
+  const shouldBump = accountSwitched || state.sessionEpoch <= 0 || (!webRec.refreshToken && Boolean(state.refreshToken));
+  return shouldBump ? allocateNextSessionEpoch(state.sessionEpoch) : state.sessionEpoch;
+}
+
 /**
  * @param {Storage | null | undefined} storage
  * @param {CloudSessionState} state
@@ -547,14 +558,9 @@ function hasSameWebTokens(state, webRec, nextRefresh) {
 function syncExistingSameOriginWebSession(storage, state, webRec) {
   if (!webRec.accessToken) return state;
   const accountSwitched = Boolean(webRec.user?.id && state.user?.id && webRec.user.id !== state.user.id);
-  const nextUser = accountSwitched
-    ? webRec.user
-    : (webRec.user ? mergeCloudUserSummary(state.user, webRec.user) : state.user);
+  const nextUser = accountSwitched ? webRec.user : (webRec.user ? mergeCloudUserSummary(state.user, webRec.user) : state.user);
   const nextRefresh = webRec.refreshToken || (accountSwitched ? '' : state.refreshToken);
-  if (!accountSwitched && hasSameWebTokens(state, webRec, nextRefresh) && isSameUserSummary(state.user, nextUser)) {
-    return state;
-  }
-  const bumpEpoch = accountSwitched || Boolean(!webRec.refreshToken && state.refreshToken);
+  if (!accountSwitched && state.sessionEpoch > 0 && hasSameWebTokens(state, webRec, nextRefresh) && isSameUserSummary(state.user, nextUser)) return state;
   /** @type {CloudSessionState} */
   const merged = {
     ...state,
@@ -563,7 +569,7 @@ function syncExistingSameOriginWebSession(storage, state, webRec) {
     ...(accountSwitched ? { expiresAtMs: null, activeSpaceId: '', spaces: [] } : {}),
     user: nextUser,
     savedAt: Date.now(),
-    sessionEpoch: bumpEpoch ? allocateNextSessionEpoch(state.sessionEpoch) : state.sessionEpoch,
+    sessionEpoch: resolveSyncedEpoch(state, webRec, accountSwitched),
   };
   try { storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
   return merged;
@@ -604,13 +610,9 @@ export function loadCloudState(storage = globalThis.localStorage, options = {}) 
   const { bootstrapWebSession = true, location: locationLike = globalThis.location } = options;
   try {
     const raw = storage.getItem(CLOUD_SESSION_KEY);
-    const parsed = raw ? parseCloudSessionJson(raw) : emptyCloudState();
-    return bootstrapWebSession
-      ? reconcileSameOriginWebSession(storage, locationLike, raw, parsed)
-      : parsed;
-  } catch {
-    return emptyCloudState();
-  }
+    const parsed = ensurePositiveSessionEpoch(storage, raw ? parseCloudSessionJson(raw) : emptyCloudState());
+    return bootstrapWebSession ? reconcileSameOriginWebSession(storage, locationLike, raw, parsed) : parsed;
+  } catch { return emptyCloudState(); }
 }
 
 /**

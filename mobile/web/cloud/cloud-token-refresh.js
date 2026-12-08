@@ -165,7 +165,7 @@ function readLiveSession(session, storage, locationLike, getLiveSession) {
 function hasSameSessionEpoch(a, b) {
   const epochA = typeof a?.sessionEpoch === 'number' && Number.isFinite(a.sessionEpoch) ? a.sessionEpoch : 0;
   const epochB = typeof b?.sessionEpoch === 'number' && Number.isFinite(b.sessionEpoch) ? b.sessionEpoch : 0;
-  return epochA === 0 || epochB === 0 || epochA === epochB;
+  return epochA === epochB;
 }
 
 /**
