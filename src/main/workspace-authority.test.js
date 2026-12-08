@@ -13,8 +13,10 @@ const {
   workspaceRootRefusal,
   highRiskAnchorPaths,
   scratchWorkspacePath,
+  hasGitDirSegment,
 } = require('./workspace-authority');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
+const { prerequisiteSkip, requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
 
 function makeRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-auth-'));
@@ -23,6 +25,51 @@ function makeRoot() {
 /** Production authority returns realpath, so macOS `/var` fixtures must compare against `/private/var`. */
 function canonical(p) {
   return fs.realpathSync.native(path.resolve(p));
+}
+
+/** Best-effort directory link: junction on Windows (no privilege needed), dir symlink elsewhere. */
+function makeDirLink(target, link) {
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(target, link, type);
+}
+
+/**
+ * Probe host link capabilities once in a disposable temp directory so every
+ * link test shares the same prerequisite decision and never leaks temp dirs.
+ * @param {'dir' | 'file'} kind
+ * @returns {{ ok: true } | { ok: false, reason: string }}
+ */
+function probeLinkCapability(kind) {
+  const probe = makeRoot();
+  try {
+    if (kind === 'dir') {
+      const target = path.join(probe, 'target-dir');
+      fs.mkdirSync(target);
+      makeDirLink(target, path.join(probe, 'link-dir'));
+    } else {
+      const target = path.join(probe, 'target.txt');
+      fs.writeFileSync(target, 'probe\n');
+      fs.symlinkSync(target, path.join(probe, 'link.txt'));
+    }
+    return { ok: true };
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
+    const message = error instanceof Error ? error.message : String(error);
+    const label = kind === 'dir' ? 'directory links (junction/dir symlink)' : 'file symlinks';
+    return { ok: false, reason: `${label} unavailable (${code || message})` };
+  } finally {
+    fs.rmSync(probe, { recursive: true, force: true });
+  }
+}
+
+const DIR_LINKS = probeLinkCapability('dir');
+const FILE_LINKS = probeLinkCapability('file');
+
+function windowsShortPath(directory) {
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:WHALE_TEST_DIRECTORY).ShortPath'], {
+    env: { ...process.env, WHALE_TEST_DIRECTORY: directory }, encoding: 'utf8', windowsHide: true,
+  }).trim();
 }
 
 test('resolveAuthorizedCwd accepts the root and its subdirectories', () => {
@@ -39,10 +86,7 @@ test('resolveAuthorizedCwd accepts the root and its subdirectories', () => {
 
 test('Windows DOS directory names share authority with their actual long names', { skip: process.platform !== 'win32' }, (t) => {
   const root = process.env.ProgramFiles;
-  const alias = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:WHALE_TEST_DIRECTORY).ShortPath'], {
-    env: { ...process.env, WHALE_TEST_DIRECTORY: root }, encoding: 'utf8', windowsHide: true,
-  }).trim();
+  const alias = windowsShortPath(root);
   if (alias.toLowerCase() === fs.realpathSync.native(root).toLowerCase()) {
     t.skip('the existing fixture directory has no DOS short name');
     return;
@@ -158,36 +202,22 @@ test('resolveInside refuses .git by name and through an inside link', (t) => {
     assert.equal(authority.resolveInside(root, '.GIT/config'), null);
     assert.equal(authority.resolveInside(root, '.gitignore'), path.join(canonical(root), '.gitignore'));
 
+    if (!requirePrerequisite(t, DIR_LINKS)) return;
     const link = path.join(root, 'notes');
-    try {
-      makeDirLink(path.join(root, '.git'), link);
-      assert.equal(authority.resolveInside(root, 'notes/config'), null);
-    } catch (error) {
-      if (error.code !== 'EPERM' && error.code !== 'ENOTSUP') throw error;
-      t.diagnostic('directory link creation is not permitted on this host');
-    }
+    makeDirLink(path.join(root, '.git'), link);
+    assert.equal(authority.resolveInside(root, 'notes/config'), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-/** Best-effort directory link: junction on Windows (no privilege needed), dir symlink elsewhere. */
-function makeDirLink(target, link) {
-  const type = process.platform === 'win32' ? 'junction' : 'dir';
-  fs.symlinkSync(target, link, type);
-}
-
-test('resolveInside refuses a directory link that escapes the workspace', (t) => {
+test('resolveInside refuses a directory link that escapes the workspace', { skip: prerequisiteSkip(DIR_LINKS) }, (t) => {
+  if (!requirePrerequisite(t, DIR_LINKS)) return;
   const root = makeRoot();
   const outside = makeRoot();
   try {
     fs.writeFileSync(path.join(outside, 'secret.txt'), 'classified\n');
-    try {
-      makeDirLink(outside, path.join(root, 'escape'));
-    } catch (error) {
-      t.skip(`directory links unavailable: ${error.code ?? error.message}`);
-      return;
-    }
+    makeDirLink(outside, path.join(root, 'escape'));
     const authority = createWorkspaceAuthority({ workspace: root });
     assert.equal(authority.resolveInside(root, path.join('escape', 'secret.txt')), null);
     assert.equal(authority.resolveInside(root, path.join('escape', 'missing.txt')), null);
@@ -198,36 +228,62 @@ test('resolveInside refuses a directory link that escapes the workspace', (t) =>
   }
 });
 
-test('resolveInside refuses a file link that escapes the workspace', (t) => {
-  const root = makeRoot();
-  const outside = makeRoot();
-  try {
-    fs.writeFileSync(path.join(outside, 'secret.txt'), 'classified\n');
+test('resolveInside refuses escaping, .git-targeted, and dangling file symlinks', { skip: prerequisiteSkip(FILE_LINKS) }, async (t) => {
+  if (!requirePrerequisite(t, FILE_LINKS)) return;
+
+  await t.test('refuses a file link that escapes the workspace', () => {
+    const root = makeRoot();
+    const outside = makeRoot();
     try {
+      fs.writeFileSync(path.join(outside, 'secret.txt'), 'classified\n');
       fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(root, 'steal.txt'));
-    } catch (error) {
-      t.skip(`file links unavailable: ${error.code ?? error.message}`);
-      return;
+      const authority = createWorkspaceAuthority({ workspace: root });
+      assert.equal(authority.resolveInside(root, 'steal.txt'), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
     }
-    const authority = createWorkspaceAuthority({ workspace: root });
-    assert.equal(authority.resolveInside(root, 'steal.txt'), null);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(outside, { recursive: true, force: true });
-  }
+  });
+
+  await t.test('refuses .git/config reached through an innocuously named file link', () => {
+    const root = makeRoot();
+    try {
+      fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.git', 'config'), 'sentinel-config\n');
+      fs.symlinkSync(path.join(root, '.git', 'config'), path.join(root, 'config-link'));
+      const authority = createWorkspaceAuthority({ workspace: root });
+      assert.equal(authority.resolveInside(root, 'config-link'), null);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  await t.test('refuses a dangling file link instead of treating it as absent', () => {
+    const root = makeRoot();
+    const outside = makeRoot();
+    try {
+      fs.symlinkSync(path.join(outside, 'new-file.txt'), path.join(root, 'note-link'));
+      const authority = createWorkspaceAuthority({ workspace: root });
+      assert.equal(authority.resolveInside(root, 'note-link'), null);
+      assert.equal(authority.resolveInside(root, path.join('note-link', 'child.txt')), null);
+      assert.equal(
+        authority.resolveInside(root, 'brand-new.txt'),
+        path.join(canonical(root), 'brand-new.txt'),
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
 });
 
-test('resolveInside keeps directory links that stay inside the workspace', (t) => {
+test('resolveInside keeps directory links that stay inside the workspace', { skip: prerequisiteSkip(DIR_LINKS) }, (t) => {
+  if (!requirePrerequisite(t, DIR_LINKS)) return;
   const root = makeRoot();
   try {
     fs.mkdirSync(path.join(root, 'real'));
     fs.writeFileSync(path.join(root, 'real', 'a.ts'), 'x');
-    try {
-      makeDirLink(path.resolve(root, 'real'), path.join(root, 'link'));
-    } catch (error) {
-      t.skip(`directory links unavailable: ${error.code ?? error.message}`);
-      return;
-    }
+    makeDirLink(path.resolve(root, 'real'), path.join(root, 'link'));
     const authority = createWorkspaceAuthority({ workspace: root });
     assert.equal(
       authority.resolveInside(root, path.join('link', 'a.ts')),
@@ -238,29 +294,20 @@ test('resolveInside keeps directory links that stay inside the workspace', (t) =
   }
 });
 
-test('resolveInside refuses .git reached through an innocuously named link', (t) => {
+test('resolveInside refuses .git reached through an innocuously named directory link', { skip: prerequisiteSkip(DIR_LINKS) }, (t) => {
   // The lexical `.git` guard is not enough: a link named `notes` that points at
   // the repository metadata carries no `.git` segment in the request, so a save
   // would land in `.git/hooks/…` and run on the next git invocation.
+  if (!requirePrerequisite(t, DIR_LINKS)) return;
   const root = makeRoot();
   try {
     fs.mkdirSync(path.join(root, '.git', 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(root, '.git', 'hooks', 'pre-commit'), 'sentinel\n');
     fs.writeFileSync(path.join(root, '.git', 'config'), 'sentinel-config\n');
-    try {
-      makeDirLink(path.join(root, '.git'), path.join(root, 'notes'));
-      // Some hosts only let directory links inside a root be created as file
-      // links, so fall back rather than silently skipping the assertion.
-      fs.symlinkSync(path.join(root, '.git', 'config'), path.join(root, 'config-link'));
-    } catch (error) {
-      t.skip(`directory links unavailable: ${error.code ?? error.message}`);
-      return;
-    }
+    makeDirLink(path.join(root, '.git'), path.join(root, 'notes'));
     const authority = createWorkspaceAuthority({ workspace: root });
     assert.equal(authority.resolveInside(root, path.join('notes', 'hooks', 'pre-commit')), null);
     assert.equal(authority.resolveInside(root, path.join('notes', 'config')), null);
-    assert.equal(authority.resolveInside(root, 'config-link'), null);
-    // The innocuous link itself stays browsable rather than disappearing.
     assert.equal(authority.resolveInside(root, 'notes'), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -298,47 +345,86 @@ test('resolveAuthorizedCwd refuses a cwd anchored inside .git', (t) => {
     assert.equal(authority.resolveAuthorizedCwd(path.join(root, '.git', 'hooks')), null);
     assert.equal(authority.resolveInside(path.join(root, '.git'), 'x'), null);
 
-    // An innocuously named alias must not launder the metadata directory.
-    let aliased = false;
-    try {
-      makeDirLink(path.join(root, '.git'), path.join(root, 'notes'));
-      aliased = true;
-    } catch { /* directory links unavailable on this host */ }
-    if (aliased) {
-      assert.equal(authority.resolveAuthorizedCwd(path.join(root, 'notes')), null);
-      assert.equal(authority.resolveInside(path.join(root, 'notes'), 'config'), null);
-    }
-
     // Ordinary nested project cwds keep working.
     fs.mkdirSync(path.join(root, 'src', 'nested'), { recursive: true });
     assert.equal(
       authority.resolveAuthorizedCwd(path.join(root, 'src', 'nested')),
       path.join(canonical(root), 'src', 'nested'),
     );
+
+    // An innocuously named alias must not launder the metadata directory.
+    if (!requirePrerequisite(t, DIR_LINKS)) return;
+    makeDirLink(path.join(root, '.git'), path.join(root, 'notes'));
+    assert.equal(authority.resolveAuthorizedCwd(path.join(root, 'notes')), null);
+    assert.equal(authority.resolveInside(path.join(root, 'notes'), 'config'), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('resolveInside refuses a dangling link instead of treating it as absent', (t) => {
+test('resolveAuthorizedCwd refuses .git even when .git itself is configured or registered as a root', () => {
+  // When `.git` itself is a root, `path.relative(root, real)` has no `.git`
+  // segment; only `hasGitMetadataTarget(real)` blocks it on every platform.
+  const root = makeRoot();
+  try {
+    const gitDir = path.join(root, '.git');
+    const hooksDir = path.join(gitDir, 'hooks');
+    fs.mkdirSync(hooksDir, { recursive: true });
+
+    const directRoot = createWorkspaceAuthority({ workspace: gitDir });
+    assert.equal(directRoot.resolveAuthorizedCwd(gitDir), null);
+    assert.equal(directRoot.resolveAuthorizedCwd(hooksDir), null);
+    assert.equal(directRoot.resolveInside(gitDir, 'hooks/x'), null);
+
+    const extraRoot = createWorkspaceAuthority({ workspace: root, extraWorkspaces: [gitDir] });
+    assert.equal(extraRoot.resolveAuthorizedCwd(gitDir), null);
+    assert.equal(extraRoot.resolveAuthorizedCwd(hooksDir), null);
+    assert.equal(extraRoot.resolveInside(gitDir, 'hooks/x'), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Windows DOS 8.3 short name for .git is refused as cwd and base', { skip: process.platform !== 'win32' }, (t) => {
+  const root = makeRoot();
+  try {
+    const gitDir = path.join(root, '.git');
+    fs.mkdirSync(path.join(gitDir, 'hooks'), { recursive: true });
+    const shortGit = windowsShortPath(gitDir);
+    if (!shortGit || hasGitDirSegment(shortGit)) {
+      requirePrerequisite(t, false, '临时卷未启用 Windows 8.3 短名（ShortPath 仍包含 .git），无法构造 .git 短名夹具');
+      return;
+    }
+    assert.equal(fs.realpathSync.native(shortGit), fs.realpathSync.native(gitDir), 'short path targets the real .git directory');
+
+    const authority = createWorkspaceAuthority({ workspace: root });
+    assert.equal(authority.resolveAuthorizedCwd(shortGit), null);
+    assert.equal(authority.resolveInside(shortGit, 'hooks/x'), null);
+
+    const shortRootAuthority = createWorkspaceAuthority({ workspace: shortGit });
+    assert.equal(shortRootAuthority.resolveAuthorizedCwd(shortGit), null);
+    assert.equal(shortRootAuthority.resolveInside(shortGit, 'hooks/x'), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('resolveInside refuses a dangling directory link instead of treating it as absent', { skip: prerequisiteSkip(DIR_LINKS) }, (t) => {
   // realpath also fails for a link whose destination does not exist. Folding
   // that failure into "path not created yet" would hand a later write a path
-  // that still follows the link.
+  // that still follows the link. On Windows a junction to a missing directory
+  // exercises this without requiring symlink elevation.
+  if (!requirePrerequisite(t, DIR_LINKS)) return;
   const root = makeRoot();
   const outside = makeRoot();
   try {
-    let linked = false;
-    try {
-      fs.symlinkSync(path.join(outside, 'new-file.txt'), path.join(root, 'note-link'));
-      linked = true;
-    } catch { /* file links unavailable on this host */ }
-    if (!linked) {
-      t.skip('file links unavailable on this host');
-      return;
-    }
+    const gone = path.join(root, 'gone');
+    makeDirLink(path.join(outside, 'missing-dir'), gone);
+    assert.equal(fs.lstatSync(gone).isSymbolicLink(), true);
+
     const authority = createWorkspaceAuthority({ workspace: root });
-    assert.equal(authority.resolveInside(root, 'note-link'), null);
-    assert.equal(authority.resolveInside(root, path.join('note-link', 'child.txt')), null);
+    assert.equal(authority.resolveInside(root, 'gone'), null);
+    assert.equal(authority.resolveInside(root, path.join('gone', 'new.txt')), null);
 
     // A genuinely missing name stays a valid creation target.
     assert.equal(
@@ -351,20 +437,16 @@ test('resolveInside refuses a dangling link instead of treating it as absent', (
   }
 });
 
-test('resolveAuthorizedCwd accepts a workspace configured through a directory link', (t) => {
+test('resolveAuthorizedCwd accepts a workspace configured through a directory link', { skip: prerequisiteSkip(DIR_LINKS) }, (t) => {
   // Regression for macOS CI: roots used to be kept lexical while candidates
   // were realpath'd, so a /var -> /private/var prefix (or any linked root)
   // made every temp-dir workspace resolve to null.
+  if (!requirePrerequisite(t, DIR_LINKS)) return;
   const root = makeRoot();
   const link = path.join(os.tmpdir(), `dsh-auth-root-link-${process.pid}-${Date.now()}`);
   try {
     fs.mkdirSync(path.join(root, 'sub'));
-    try {
-      makeDirLink(root, link);
-    } catch (error) {
-      t.skip(`directory links unavailable: ${error.code ?? error.message}`);
-      return;
-    }
+    makeDirLink(root, link);
     const authority = createWorkspaceAuthority({ workspace: link });
     assert.equal(authority.resolveAuthorizedCwd(link), fs.realpathSync.native(root));
     assert.equal(

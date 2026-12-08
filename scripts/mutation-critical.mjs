@@ -8,23 +8,62 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 import { modules } from './mutation/critical-boundaries.mjs';
 
-/** @typedef {[string, string, string, number?]} Mutation */
+/**
+ * One deliberate fault. `equivalent` records why a surviving mutant cannot
+ * change observable behavior; any other survivor fails the campaign.
+ * @typedef {{id: string, before: string, after: string, occurrence?: number, equivalent?: string}} Mutation
+ */
 /** @typedef {{file: string, test: string, mutations: Mutation[]}} MutationModule */
 /** @typedef {{root?: string, output?: string, timeoutMs?: number}} CampaignOptions */
+/** @typedef {{file: string, id: string, outcome: 'survived' | 'detected', failures: number, failingTests: string[], equivalent: string | null}} MutationRecord */
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** @param {string} source @param {Mutation} mutation */
-export function mutate(source, [id, before, after, occurrence]) {
-  const parts = source.split(before);
+/**
+ * Templates are written with LF; the checked-out source may be CRLF (Windows
+ * autocrlf). Both sides follow the source's line endings so a template keeps
+ * matching exactly once and the mutant keeps the file's original endings.
+ * @param {string} source @param {Mutation} mutation
+ */
+export function mutate(source, { id, before, after, occurrence }) {
+  const eol = source.includes('\r\n') ? '\r\n' : '\n';
+  /** @param {string} text */
+  const toEol = (text) => text.replace(/\r?\n/g, eol);
+  const needle = toEol(before);
+  const replacement = toEol(after);
+  const parts = source.split(needle);
   if (occurrence === undefined && parts.length !== 2) {
     throw new Error(`${id}: expected one edit location, found ${parts.length - 1}`);
   }
   if (occurrence !== undefined) {
     if (parts.length <= occurrence + 1) throw new Error(`${id}: edit location missing`);
-    return parts.slice(0, occurrence + 1).join(before) + after + parts.slice(occurrence + 1).join(before);
+    return parts.slice(0, occurrence + 1).join(needle) + replacement + parts.slice(occurrence + 1).join(needle);
   }
-  return parts[0] + after + parts[1];
+  return parts[0] + replacement + parts[1];
+}
+
+/**
+ * @param {string | undefined} reason
+ * @returns {string | null}
+ */
+function normalizeEquivalent(reason) {
+  return typeof reason === 'string' && reason.trim() ? reason.trim() : null;
+}
+
+/**
+ * Survivors without a recorded equivalence reason are untested policy; a
+ * recorded reason on a detected mutant is stale and must be removed.
+ * @param {MutationRecord[]} results
+ */
+function assertSurvivorsReviewed(results) {
+  const unexplained = results.filter(item => item.outcome === 'survived' && !item.equivalent);
+  const stale = results.filter(item => item.outcome === 'detected' && Boolean(item.equivalent));
+  if (!unexplained.length && !stale.length) return;
+  const lines = [
+    ...unexplained.map(item => `unexplained survivor: ${item.file} / ${item.id} — add a test that detects it, or record why it is equivalent`),
+    ...stale.map(item => `stale equivalence: ${item.file} / ${item.id} is detected; remove its equivalent reason`),
+  ];
+  throw new Error(`Mutation gate failed:\n${lines.join('\n')}`);
 }
 
 /** @param {MutationModule[]} plan @param {CampaignOptions} [options] */
@@ -44,7 +83,7 @@ export async function runCampaign(plan, { root = ROOT, output, timeoutMs = 20000
       }
       const source = readFileSync(join(root, item.file), 'utf8');
       for (const mutation of item.mutations) {
-        const [id] = mutation;
+        const { id } = mutation;
         const candidate = join(owned, 'candidate.cjs');
         writeFileSync(candidate, mutate(source, mutation));
         const syntax = spawnSync(process.execPath, ['--check', candidate], { encoding: 'utf8' });
@@ -59,16 +98,20 @@ export async function runCampaign(plan, { root = ROOT, output, timeoutMs = 20000
         if (result.error || !/^# tests \d+$/m.test(text) || (result.status !== 0 && failures === 0)) {
           throw new Error(`${item.file}/${id}: test infrastructure failure: ${result.error || text}`);
         }
+        const equivalent = normalizeEquivalent(mutation.equivalent);
+        /** @type {MutationRecord} */
         const record = { file: item.file, id, outcome: result.status === 0 ? 'survived' : 'detected', failures,
-          failingTests: [...text.matchAll(/^not ok \d+ - (.+)$/gm)].map(match => match[1]) };
+          failingTests: [...text.matchAll(/^not ok \d+ - (.+)$/gm)].map(match => match[1]),
+          equivalent };
         results.push(record);
-        process.stdout.write(`${record.outcome}: ${item.file} / ${id}\n`);
+        process.stdout.write(`${record.outcome}${record.equivalent ? ' (registered equivalent)' : ''}: ${item.file} / ${id}\n`);
       }
     }
     if (output) {
       mkdirSync(dirname(resolve(output)), { recursive: true });
       writeFileSync(output, JSON.stringify({ modules: plan.map(item => item.file), results }, null, 2) + '\n');
     }
+    assertSurvivorsReviewed(results);
     return results;
   });
 }
@@ -78,6 +121,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (args.length && (args.length !== 2 || args[0] !== '--output')) {
     throw new Error('Usage: node scripts/mutation-critical.mjs [--output <report.json>]');
   }
-  const results = await runCampaign(modules, { output: args[1] });
-  console.log(`${results.length} mutations: ${results.filter(item => item.outcome === 'detected').length} detected; ${results.filter(item => item.outcome === 'survived').length} survived (review each survivor; no score threshold).`);
+  try {
+    const results = await runCampaign(modules, { output: args[1] });
+    const detected = results.filter(item => item.outcome === 'detected').length;
+    const survived = results.filter(item => item.outcome === 'survived').length;
+    const equiv = results.filter(item => item.outcome === 'survived' && item.equivalent).length;
+    console.log(`${results.length} mutations: ${detected} detected; ${survived} survived (${equiv} registered equivalent).`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }
