@@ -132,7 +132,7 @@
 | **Android 8.0+** (separate release) | `v0.3.11` | [Whale-Isle-0.3.11-android.apk](https://github.com/ChisaAlter/Wisle/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) |
 
 > [!NOTE]
-> Desktop installers are currently unsigned. On macOS, right-click the app and select Open on first launch. Every release ships with a `SHA512SUMS.txt` checksum manifest. Windows 11 window acrylic requires Windows 11 22H2 or later. Upgrading in place from previous `Whale Isle` releases keeps all sessions and settings intact.
+> Releases through `v0.3.17` are unsigned; signed Windows releases will follow our [Code signing policy](CODE_SIGNING_POLICY.md) (Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)). On macOS, right-click the app and select Open on first launch. Every release ships with a `SHA512SUMS.txt` checksum manifest. Windows 11 window acrylic requires Windows 11 22H2 or later. Upgrading in place from previous `Whale Isle` releases keeps all sessions and settings intact.
 
 ### Quick start
 
@@ -204,9 +204,21 @@ npm start
 
 ---
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Authors / Committers, reviewers, and approvers:** [ChisaAlter](https://github.com/ChisaAlter) (MFA enforced on GitHub and SignPath; once onboarded, signed Windows releases are built exclusively from public GitHub Actions workflows with manual approval).
+- **Privacy policy:** Wisle is local-first with no advertising or analytics telemetry; see [PRIVACY.md](PRIVACY.md) for full details on automatic update checks, local-credential GitHub star checks, and user-configured model/remote services.
+- Full policy and signed-artifact scope: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+
+---
+
 ## Documentation and community
 
 - [Contributing](CONTRIBUTING.en.md)
+- [Code signing policy](CODE_SIGNING_POLICY.md)
+- [Privacy policy](PRIVACY.md)
 
 <div align="center">
   <img src="assets/wechat-group.png" width="168" alt="Wisle WeChat community QR code" /><br />

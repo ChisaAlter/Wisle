@@ -132,7 +132,7 @@
 | **Android 8.0+**（独立发布） | `v0.3.11` | [Whale-Isle-0.3.11-android.apk](https://github.com/ChisaAlter/Wisle/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) |
 
 > [!NOTE]
-> 桌面安装包当前未签名；macOS 首次打开请右键应用并选择「打开」。所有正式发布页均附 `SHA512SUMS.txt` 校验清单。Windows 11 窗口毛玻璃需要 22H2 或更新版本。旧版 `Whale Isle` 覆盖升级自动保留全部会话与配置。
+> `v0.3.17` 及此前版本的桌面安装包未签名；后续已签名 Windows 发行版遵循 [代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)（由 SignPath.io 提供免费代码签名、SignPath Foundation 签发证书）。macOS 首次打开请右键应用并选择「打开」。所有正式发布页均附 `SHA512SUMS.txt` 校验清单。Windows 11 窗口毛玻璃需要 22H2 或更新版本。旧版 `Whale Isle` 覆盖升级自动保留全部会话与配置。
 
 ### 快速开始
 
@@ -204,9 +204,21 @@ npm start
 
 ---
 
+## 代码签名与隐私政策
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **维护、审查与签名审批（Authors / Committers / Reviewers / Approvers）**：[ChisaAlter](https://github.com/ChisaAlter)（GitHub 与 SignPath 均强制启用 MFA；入驻后仅对公开 GitHub Actions 流水线构建的第一方 Windows 产物执行人工审批签名）。
+- **隐私政策**：Wisle 本地优先且不含广告与遥测埋点；关于默认更新检查、本机凭据 Star 避重及用户主动配置的模型/远程服务说明，详见 [PRIVACY.md](PRIVACY.md)。
+- 完整签名策略与产物范围见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。
+
+---
+
 ## 文档与社区
 
 - [贡献指南](CONTRIBUTING.md)
+- [代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)
+- [隐私政策（Privacy policy）](PRIVACY.md)
 
 <div align="center">
   <img src="assets/wechat-group.png" width="168" alt="Wisle（鲸屿）微信交流群二维码" /><br />
