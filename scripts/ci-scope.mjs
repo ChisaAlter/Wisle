@@ -27,15 +27,45 @@ function collectGeneratedArtifactWatchPaths() {
 
 const generatedWatch = collectGeneratedArtifactWatchPaths()
 
-/** @typedef {{ product: boolean, harness: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
+/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
 
 const CI_INFRA_RE = /^\.github\/(?:workflows|actions)\//
 const PACKAGE_MANIFEST_RE = /^package(-lock)?\.json$/
+const MAX_TARGETED_HARNESS_PACKAGES = 6
+const SHARED_HARNESS_GUI_PACKAGES = new Set([
+  'packages/client/config',
+  'packages/client/connection',
+  'packages/client/hmr',
+  'packages/client/locale',
+  'packages/client/modules',
+  'packages/client/remote-connection',
+  'packages/client/resources',
+  'packages/client/script-realm',
+  'packages/client/script-realm-iframe',
+  'packages/client/shortcuts',
+  'packages/client/store',
+  'packages/client/ui-layout',
+  'packages/client/ui-primitives',
+  'packages/client/ui-slots',
+  'packages/client/ui-theme',
+  'packages/client/web',
+  'packages/host/authentication-desktop',
+  'packages/host/authentication-token',
+  'packages/host/frontend-static',
+  'packages/host/webserver',
+])
 
 /** @param {string} path */
 function isDeepseekHarnessPath(path) {
   return path.startsWith('vendor/deepseek-harness/')
+}
+
+/** @param {string} path @returns {string | null} */
+function extractLeafHarnessPackage(path) {
+  const match = /^vendor\/deepseek-harness\/(packages\/(?:client|host)\/[a-z0-9-]+)\//.exec(path)
+  if (!match) return null
+  return SHARED_HARNESS_GUI_PACKAGES.has(match[1]) ? null : match[1]
 }
 
 /** @param {string} path */
@@ -96,13 +126,38 @@ function isHarnessTrigger(path) {
     path.startsWith('.github/actions/')
 }
 
+/** @param {string} path */
+function isPackagingPath(path) {
+  return PACKAGE_MANIFEST_RE.test(path) ||
+    /^(pnpm(-lock\.yaml|-workspace\.yaml)|\.npmrc|electron-builder.*\.yml)$/.test(path) ||
+    /^(build\/|assets\/icon)/.test(path) ||
+    CI_INFRA_RE.test(path) ||
+    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|run-packaged-smoke\.mjs|windows-directory-installer\.cjs|check-release-assets\.mjs)$/.test(path)
+}
+
 /**
  * @param {string} path
  * @param {CiScope} scope
+ * @param {Set<string>} leafHarnessPackages
  */
-function classifyTestPath(path, scope) {
+function markHarnessTrigger(path, scope, leafHarnessPackages) {
+  scope.harness = true
+  const leaf = extractLeafHarnessPackage(path)
+  if (leaf) leafHarnessPackages.add(leaf)
+  else scope.harness_full = true
+}
+
+/**
+ * @param {string} path
+ * @param {CiScope} scope
+ * @param {Set<string>} leafHarnessPackages
+ */
+function classifyTestPath(path, scope, leafHarnessPackages) {
   if (!path.startsWith('scripts/')) scope.product = true
-  if (isDeepseekHarnessPath(path)) { scope.harness = true; scope.whale_web = true }
+  if (isDeepseekHarnessPath(path)) {
+    markHarnessTrigger(path, scope, leafHarnessPackages)
+    scope.whale_web = true
+  }
   if (isVendorPluginPath(path)) scope.vendor_plugins = true
   if (isDshWhalePath(path)) scope.whale_web = true
 }
@@ -113,7 +168,7 @@ function isMotionPath(path) {
     path.startsWith('src/native/') ||
     path === 'scripts/build-window-acrylic.cjs' ||
     PACKAGE_MANIFEST_RE.test(path) ||
-    isDeepseekHarnessPath(path)
+    /^vendor\/deepseek-harness\/(?:packages\/client\/web|apps\/desktop)\//.test(path)
 }
 
 /** @param {string} path */
@@ -139,7 +194,7 @@ const SCOPE_RULES = [
     scopes: ['product', 'tools', 'motion'],
     test: (path) => PACKAGE_MANIFEST_RE.test(path),
   },
-  { scopes: ['harness'], test: isHarnessTrigger },
+  { scopes: ['packaging'], test: isPackagingPath },
   { scopes: ['vendor_plugins'], test: isVendorPluginPath },
   {
     scopes: ['whale_web'],
@@ -153,11 +208,13 @@ const SCOPE_RULES = [
 /**
  * @param {string} path
  * @param {CiScope} scope
+ * @param {Set<string>} leafHarnessPackages
  */
-function classifyPath(path, scope) {
+function classifyPath(path, scope, leafHarnessPackages) {
   if (path.startsWith('scripts/') || isTypecheckSourcePath(path)) scope.tools = true
   if (isToolOnlyInfraPath(path)) { scope.tools = true; return }
-  if (/\.test\.(js|mjs)$/.test(path)) { classifyTestPath(path, scope); return }
+  if (/\.test\.(js|mjs)$/.test(path)) { classifyTestPath(path, scope, leafHarnessPackages); return }
+  if (isHarnessTrigger(path)) markHarnessTrigger(path, scope, leafHarnessPackages)
   for (const rule of SCOPE_RULES) {
     if (!rule.test(path)) continue
     for (const key of rule.scopes) scope[key] = true
@@ -167,22 +224,66 @@ function classifyPath(path, scope) {
 /**
  * @param {string[]} paths
  * @param {{ manual?: boolean }} [options]
- * @returns {CiScope}
+ * @returns {{ scope: CiScope, leafHarnessPackages: Set<string> }}
  */
-export function selectChecks(paths, { manual = false } = {}) {
+function analyzePaths(paths, { manual = false } = {}) {
   const scope = {
     product: manual,
+    packaging: manual,
     harness: manual,
+    harness_full: manual,
     vendor_plugins: manual,
     whale_web: manual,
     tools: manual,
     motion: manual,
   }
+  /** @type {Set<string>} */
+  const leafHarnessPackages = new Set()
   for (const path of paths) {
-    if (!isIgnoredDocPath(path)) classifyPath(path, scope)
+    if (!isIgnoredDocPath(path)) classifyPath(path, scope, leafHarnessPackages)
   }
-  if (scope.harness) scope.whale_web = true
-  return scope
+  if (scope.harness) {
+    scope.whale_web = true
+    if (leafHarnessPackages.size === 0 || leafHarnessPackages.size > MAX_TARGETED_HARNESS_PACKAGES) {
+      scope.harness_full = true
+    }
+  }
+  return { scope, leafHarnessPackages }
+}
+
+/**
+ * @param {string[]} paths
+ * @param {{ manual?: boolean }} [options]
+ * @returns {CiScope}
+ */
+export function selectChecks(paths, options = {}) {
+  return analyzePaths(paths, options).scope
+}
+
+/**
+ * @param {string[]} paths
+ * @param {{ manual?: boolean }} [options]
+ * @returns {string}
+ */
+export function selectHarnessTargets(paths, options = {}) {
+  const { scope, leafHarnessPackages } = analyzePaths(paths, options)
+  if (!scope.harness || scope.harness_full) return ''
+  return [...leafHarnessPackages].sort().join(' ')
+}
+
+const HARNESS_TARGET_RE = /^packages\/(?:client|host)\/[a-z0-9-]+$/
+
+/**
+ * @param {string} raw
+ * @returns {string[]}
+ */
+export function parseTargetedHarnessArgs(raw) {
+  const targets = String(raw || '').trim().split(/\s+/).filter(Boolean)
+  if (!targets.length) throw new Error('Expected at least one targeted harness package')
+  return targets.map((target) => {
+    if (!HARNESS_TARGET_RE.test(target)) throw new Error(`Invalid harness target: ${target}`)
+    return `${target}/`
+  })
 }
 
 /**
@@ -195,28 +296,51 @@ export function versionChanged(baseManifest, headManifest) {
 
 /**
  * @param {CiScope} scope
- * @param {boolean} release
+ * @param {{ release?: boolean, mainPush?: boolean }} [options]
  */
-export function applyReleaseScope(scope, release) {
+export function applyEventScope(scope, { release = false, mainPush = false } = {}) {
   const result = { ...scope, release: Boolean(release) }
+  if (mainPush && result.product) result.packaging = true
+  if (mainPush && result.harness) result.harness_full = true
   if (result.release) {
+    result.packaging = true
     result.harness = true
+    result.harness_full = true
     result.whale_web = true
     result.motion = true
   }
   return result
 }
 
+/**
+ * @param {CiScope} scope
+ * @param {boolean} release
+ */
+export function applyReleaseScope(scope, release) {
+  return applyEventScope(scope, { release })
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const base = process.env.BASE_SHA
-  const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' || !base || /^0+$/.test(base)
-  const paths = manual ? [] : execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { encoding: 'utf8' }).split('\0').filter(Boolean)
-  const mainPush = !manual && process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main'
-  /** @param {string} rev */
-  const manifest = (rev) => execFileSync('git', ['show', rev + ':package.json'], { encoding: 'utf8' })
-  const release = mainPush && versionChanged(manifest(base), manifest('HEAD'))
-  const scope = applyReleaseScope(selectChecks(paths, { manual }), release)
-  const output = Object.entries(scope).map(([name, enabled]) => name + '=' + enabled).join('\n') + '\n'
-  console.log(output.trim())
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output)
+  if (process.argv.includes('--run-targeted-harness')) {
+    const targets = parseTargetedHarnessArgs(process.env.HARNESS_TARGETS || '')
+    execFileSync(
+      process.execPath,
+      ['node_modules/pnpm/bin/pnpm.mjs', '--dir', 'vendor/deepseek-harness', 'exec', 'vitest', 'run', '--passWithNoTests', ...targets, '--maxWorkers', '2'],
+      { stdio: 'inherit' },
+    )
+  } else {
+    const base = process.env.BASE_SHA
+    const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' || !base || /^0+$/.test(base)
+    const paths = manual ? [] : execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD'], { encoding: 'utf8' }).split('\0').filter(Boolean)
+    const mainPush = !manual && process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main'
+    /** @param {string} rev */
+    const manifest = (rev) => execFileSync('git', ['show', rev + ':package.json'], { encoding: 'utf8' })
+    const release = mainPush && versionChanged(manifest(base), manifest('HEAD'))
+    const scope = applyEventScope(selectChecks(paths, { manual }), { release, mainPush })
+    const harnessTargets = scope.harness && !scope.harness_full ? selectHarnessTargets(paths, { manual }) : ''
+    if (scope.harness && !scope.harness_full && !harnessTargets) scope.harness_full = true
+    const output = [...Object.entries(scope), ['harness_targets', harnessTargets]].map(([name, value]) => name + '=' + value).join('\n') + '\n'
+    console.log(output.trim())
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output)
+  }
 }
