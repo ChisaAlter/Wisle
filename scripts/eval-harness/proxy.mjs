@@ -11,6 +11,19 @@ import { readBodyLimited } from '../../src/shared/secret.js';
 
 const MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_INSPECT_BYTES = 8 * 1024 * 1024;
+const TOOL_ERROR_TEXT_RE = /^(?:Error:|\[tool error\])/iu;
+
+/**
+ * @typedef {'worktree' | 'none' | null} ToolCallIsolation
+ */
+
+/**
+ * @typedef {object} RecordedToolCall
+ * @property {string} name
+ * @property {ToolCallIsolation} isolation
+ * @property {boolean} hasResult
+ * @property {boolean} isError
+ */
 
 /**
  * @typedef {object} MeteringMetrics
@@ -24,6 +37,7 @@ const MAX_RESPONSE_INSPECT_BYTES = 8 * 1024 * 1024;
  * @property {number | null} step1ToolCount
  * @property {string[]} step1Tools
  * @property {string[]} finishReasons
+ * @property {RecordedToolCall[]} toolCalls
  */
 
 /**
@@ -67,6 +81,240 @@ function extractToolNames(rawTools) {
     }
   }
   return names;
+}
+
+/**
+ * Extract only the closed-enum `isolation` value (`'worktree' | 'none' | null`) from tool
+ * arguments. Every other argument field and free-form string is discarded so credentials
+ * or arbitrary payloads can never enter metrics or JSON reports.
+ * @param {unknown} rawArgs
+ * @returns {ToolCallIsolation}
+ */
+function extractIsolationEnum(rawArgs) {
+  /** @type {Record<string, unknown> | null} */
+  let parsed = null;
+  if (typeof rawArgs === 'string') {
+    parsed = safeParseJsonObject(rawArgs);
+  } else if (typeof rawArgs === 'object' && rawArgs !== null && !Array.isArray(rawArgs)) {
+    parsed = /** @type {Record<string, unknown>} */ (rawArgs);
+  }
+  if (!parsed) return null;
+  if (parsed.isolation === 'worktree') return 'worktree';
+  if (parsed.isolation === 'none') return 'none';
+  return null;
+}
+
+/**
+ * @typedef {{ dedupKey: string, name: string, isolation: ToolCallIsolation }} ExtractedToolCall
+ */
+
+/**
+ * @typedef {{ dedupKey: string, isError: boolean }} ExtractedToolResult
+ */
+
+/**
+ * Extract OpenAI Chat Completions `messages[].tool_calls[].function` entries from one message.
+ * @param {Record<string, unknown>} msg
+ * @param {number} msgIndex
+ * @returns {ExtractedToolCall[]}
+ */
+function extractCompletionsToolCalls(msg, msgIndex) {
+  if (!Array.isArray(msg.tool_calls)) return [];
+  /** @type {ExtractedToolCall[]} */
+  const calls = [];
+  for (let i = 0; i < msg.tool_calls.length; i += 1) {
+    const tc = msg.tool_calls[i];
+    if (typeof tc !== 'object' || tc === null) continue;
+    const rec = /** @type {Record<string, unknown>} */ (tc);
+    const fn = typeof rec.function === 'object' && rec.function !== null
+      ? /** @type {Record<string, unknown>} */ (rec.function)
+      : null;
+    if (!fn || typeof fn.name !== 'string' || fn.name.length === 0) continue;
+    const rawId = typeof rec.id === 'string' && rec.id.length > 0 ? rec.id : null;
+    const dedupKey = rawId ? `id:${rawId}` : `anon:oaic:${msgIndex}:${i}:${fn.name}`;
+    calls.push({ dedupKey, name: fn.name, isolation: extractIsolationEnum(fn.arguments) });
+  }
+  return calls;
+}
+
+/**
+ * Extract Anthropic Messages `messages[].content[]` (`type === 'tool_use'`) entries from one message.
+ * @param {Record<string, unknown>} msg
+ * @param {number} msgIndex
+ * @returns {ExtractedToolCall[]}
+ */
+function extractAnthropicToolCalls(msg, msgIndex) {
+  if (!Array.isArray(msg.content)) return [];
+  /** @type {ExtractedToolCall[]} */
+  const calls = [];
+  for (let i = 0; i < msg.content.length; i += 1) {
+    const block = msg.content[i];
+    if (typeof block !== 'object' || block === null) continue;
+    const rec = /** @type {Record<string, unknown>} */ (block);
+    if (rec.type !== 'tool_use' || typeof rec.name !== 'string' || rec.name.length === 0) continue;
+    const rawId = typeof rec.id === 'string' && rec.id.length > 0 ? rec.id : null;
+    const dedupKey = rawId ? `id:${rawId}` : `anon:anth:${msgIndex}:${i}:${rec.name}`;
+    calls.push({ dedupKey, name: rec.name, isolation: extractIsolationEnum(rec.input) });
+  }
+  return calls;
+}
+
+/**
+ * Extract OpenAI Responses `input[]` (`type === 'function_call'`) entries.
+ * @param {unknown} rawInput
+ * @returns {ExtractedToolCall[]}
+ */
+function extractResponsesToolCalls(rawInput) {
+  if (!Array.isArray(rawInput)) return [];
+  /** @type {ExtractedToolCall[]} */
+  const calls = [];
+  for (let i = 0; i < rawInput.length; i += 1) {
+    const item = rawInput[i];
+    if (typeof item !== 'object' || item === null) continue;
+    const rec = /** @type {Record<string, unknown>} */ (item);
+    if (rec.type !== 'function_call' || typeof rec.name !== 'string' || rec.name.length === 0) continue;
+    const rawId = typeof rec.call_id === 'string' && rec.call_id.length > 0
+      ? rec.call_id
+      : typeof rec.id === 'string' && rec.id.length > 0
+        ? rec.id
+        : null;
+    const dedupKey = rawId ? `id:${rawId}` : `anon:oair:${i}:${rec.name}`;
+    calls.push({ dedupKey, name: rec.name, isolation: extractIsolationEnum(rec.arguments) });
+  }
+  return calls;
+}
+
+/**
+ * Extract model-initiated tool calls from request conversation history across
+ * OpenAI Chat Completions, OpenAI Responses, and Anthropic Messages protocols.
+ * @param {Record<string, unknown>} payload
+ * @returns {ExtractedToolCall[]}
+ */
+function extractToolCallsFromPayload(payload) {
+  /** @type {ExtractedToolCall[]} */
+  const calls = [];
+  if (Array.isArray(payload.messages)) {
+    for (let i = 0; i < payload.messages.length; i += 1) {
+      const msg = payload.messages[i];
+      if (typeof msg !== 'object' || msg === null) continue;
+      const rec = /** @type {Record<string, unknown>} */ (msg);
+      calls.push(...extractCompletionsToolCalls(rec, i));
+      calls.push(...extractAnthropicToolCalls(rec, i));
+    }
+  }
+  calls.push(...extractResponsesToolCalls(payload.input));
+  return calls;
+}
+
+/**
+ * Read plain text from a wire tool-result payload purely in memory for boolean error detection.
+ * Tool output text is never stored in metrics or reports.
+ * @param {unknown} rawContent
+ * @returns {string}
+ */
+function extractToolResultText(rawContent) {
+  if (typeof rawContent === 'string') return rawContent;
+  if (!Array.isArray(rawContent)) return '';
+  /** @type {string[]} */
+  const parts = [];
+  for (const block of rawContent) {
+    if (typeof block === 'string') {
+      parts.push(block);
+      continue;
+    }
+    if (typeof block !== 'object' || block === null) continue;
+    const text = /** @type {Record<string, unknown>} */ (block).text;
+    if (typeof text === 'string') parts.push(text);
+  }
+  return parts.join('\n');
+}
+
+/**
+ * Determine boolean error status from wire flags or the dsh-tools `Error: ` envelope
+ * (`vendor/deepseek-harness/packages/core/tools/src/pipeline.ts:740`).
+ * @param {Record<string, unknown>} rec
+ * @param {unknown} rawContent
+ * @returns {boolean}
+ */
+function detectToolResultError(rec, rawContent) {
+  if (typeof rec.is_error === 'boolean') return rec.is_error;
+  if (typeof rec.isError === 'boolean') return rec.isError;
+  if (rec.status === 'error' || rec.status === 'failed') return true;
+  const text = extractToolResultText(rawContent).trim();
+  return TOOL_ERROR_TEXT_RE.test(text);
+}
+
+/**
+ * Extract OpenAI Chat Completions `role: 'tool'` result status from one message.
+ * @param {Record<string, unknown>} msg
+ * @returns {ExtractedToolResult[]}
+ */
+function extractCompletionsToolResults(msg) {
+  if (msg.role !== 'tool') return [];
+  const rawId = typeof msg.tool_call_id === 'string' && msg.tool_call_id.length > 0 ? msg.tool_call_id : null;
+  if (!rawId) return [];
+  return [{ dedupKey: `id:${rawId}`, isError: detectToolResultError(msg, msg.content) }];
+}
+
+/**
+ * Extract Anthropic Messages `messages[].content[]` (`type === 'tool_result'`) status.
+ * @param {Record<string, unknown>} msg
+ * @returns {ExtractedToolResult[]}
+ */
+function extractAnthropicToolResults(msg) {
+  if (!Array.isArray(msg.content)) return [];
+  /** @type {ExtractedToolResult[]} */
+  const results = [];
+  for (const block of msg.content) {
+    if (typeof block !== 'object' || block === null) continue;
+    const rec = /** @type {Record<string, unknown>} */ (block);
+    if (rec.type !== 'tool_result') continue;
+    const rawId = typeof rec.tool_use_id === 'string' && rec.tool_use_id.length > 0 ? rec.tool_use_id : null;
+    if (!rawId) continue;
+    results.push({ dedupKey: `id:${rawId}`, isError: detectToolResultError(rec, rec.content) });
+  }
+  return results;
+}
+
+/**
+ * Extract OpenAI Responses `input[]` (`function_call_output` / `custom_tool_call_output`) status.
+ * @param {unknown} rawInput
+ * @returns {ExtractedToolResult[]}
+ */
+function extractResponsesToolResults(rawInput) {
+  if (!Array.isArray(rawInput)) return [];
+  /** @type {ExtractedToolResult[]} */
+  const results = [];
+  for (const item of rawInput) {
+    if (typeof item !== 'object' || item === null) continue;
+    const rec = /** @type {Record<string, unknown>} */ (item);
+    if (rec.type !== 'function_call_output' && rec.type !== 'custom_tool_call_output') continue;
+    const rawId = typeof rec.call_id === 'string' && rec.call_id.length > 0 ? rec.call_id : null;
+    if (!rawId) continue;
+    results.push({ dedupKey: `id:${rawId}`, isError: detectToolResultError(rec, rec.output) });
+  }
+  return results;
+}
+
+/**
+ * Extract boolean tool-result statuses across OpenAI Chat Completions, OpenAI Responses,
+ * and Anthropic Messages request history without retaining tool output payloads.
+ * @param {Record<string, unknown>} payload
+ * @returns {ExtractedToolResult[]}
+ */
+function extractToolResultsFromPayload(payload) {
+  /** @type {ExtractedToolResult[]} */
+  const results = [];
+  if (Array.isArray(payload.messages)) {
+    for (const msg of payload.messages) {
+      if (typeof msg !== 'object' || msg === null) continue;
+      const rec = /** @type {Record<string, unknown>} */ (msg);
+      results.push(...extractCompletionsToolResults(rec));
+      results.push(...extractAnthropicToolResults(rec));
+    }
+  }
+  results.push(...extractResponsesToolResults(payload.input));
+  return results;
 }
 
 /**
@@ -235,6 +483,43 @@ function createMetricsState() {
   let step1Tools = [];
   /** @type {string[]} */
   const finishReasons = [];
+  /** @type {Map<string, RecordedToolCall>} */
+  const toolCallsByKey = new Map();
+  /** @type {Map<string, boolean>} */
+  const pendingResults = new Map();
+  /** @type {RecordedToolCall[]} */
+  const toolCalls = [];
+
+  /**
+   * Merge deduplicated tool calls and boolean result statuses from one parsed request payload.
+   * @param {Record<string, unknown>} payload
+   */
+  function recordToolActivity(payload) {
+    for (const call of extractToolCallsFromPayload(payload)) {
+      if (toolCallsByKey.has(call.dedupKey)) continue;
+      const pendingIsError = pendingResults.get(call.dedupKey);
+      /** @type {RecordedToolCall} */
+      const entry = {
+        name: call.name,
+        isolation: call.isolation,
+        hasResult: pendingIsError !== undefined,
+        isError: pendingIsError ?? false,
+      };
+      if (pendingIsError !== undefined) pendingResults.delete(call.dedupKey);
+      toolCallsByKey.set(call.dedupKey, entry);
+      toolCalls.push(entry);
+    }
+    for (const res of extractToolResultsFromPayload(payload)) {
+      const existing = toolCallsByKey.get(res.dedupKey);
+      if (existing) {
+        existing.hasResult = true;
+        if (res.isError) existing.isError = true;
+      } else {
+        const prev = pendingResults.get(res.dedupKey) ?? false;
+        pendingResults.set(res.dedupKey, prev || res.isError);
+      }
+    }
+  }
 
   return {
     recordRequest(requestBytes, bodyText) {
@@ -250,6 +535,9 @@ function createMetricsState() {
         step1ToolCount = tools.length;
         step1Tools = tools;
         step1SystemRole = extractSystemRole(parsed);
+      }
+      if (parsed) {
+        recordToolActivity(parsed);
       }
       return { isMain, isStep1 };
     },
@@ -276,6 +564,7 @@ function createMetricsState() {
         step1ToolCount,
         step1Tools: [...step1Tools],
         finishReasons: [...finishReasons],
+        toolCalls: toolCalls.map(call => ({ ...call })),
       };
     },
   };

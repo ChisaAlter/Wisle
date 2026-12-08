@@ -9,11 +9,58 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { withOwnedTempDir } from '../../src/shared/fs-safe.js';
 import { killProcessTree, spawnTreeOptions } from '../../src/shared/process-tree.js';
+import {
+  formatFailedChecks,
+  judgeGlobBare,
+  judgeMathE2e,
+  judgeMaxTokensContinuation,
+  judgeWebWhaleUiPayload,
+  judgeWorktreeIsolation,
+} from './live-judges.mjs';
 import { buildIsolatedDshEnv, DSH_CLI_BIN, WHALE_UI_HOST } from './temp-env.mjs';
 
 const execFileAsync = promisify(execFile);
+const MATH_SUBPROCESS_TIMEOUT_MS = 10_000;
+
+const MATH_HARNESS_SCRIPT = `
+import assert from 'node:assert/strict';
+const mod = await import(process.argv[1]);
+if (typeof mod.add !== 'function') {
+  throw new Error('math.js does not export function add');
+}
+const cases = [[2, 3, 5], [-7, 4, -3], [0, 0, 0], [1000000, 2, 1000002]];
+for (const [a, b, expected] of cases) {
+  const actual = mod.add(a, b);
+  assert.strictEqual(actual, expected, \`add(\${a}, \${b}) returned \${String(actual)}, expected \${expected}\`);
+}
+`;
+
+const MATH_MUTANTS = [
+  { name: 'sub', source: 'export function add(a, b) { return a - b; }\n' },
+  { name: 'mul', source: 'export function add(a, b) { return a * b; }\n' },
+  { name: 'zero', source: 'export function add() { return 0; }\n' },
+];
+
+/**
+ * @typedef {{
+ *   tempRoot: string,
+ *   workspaceRoot: string,
+ *   dshHome: string,
+ *   proxyUrl: string,
+ *   model: string,
+ *   timeoutMs: number,
+ * }} LiveTaskContext
+ */
+
+/**
+ * @typedef {import('./report.mjs').EvalTaskResult & {
+ *   checks?: import('./live-judges.mjs').JudgeCheck[],
+ * }} LiveEvalTaskResult
+ */
 
 /**
  * Determine upstream adapter protocol and effective `baseURL` from target model id.
@@ -178,13 +225,168 @@ async function callWebRpc(origin, sessionHeader, method, request) {
 }
 
 /**
- * Launch `dsh --profile web`, authenticate a local session, and capture WhaleUI step-1 metrics.
- * @param {{ tempRoot: string, workspaceRoot: string, dshHome: string, proxyUrl: string, model: string, timeoutMs: number }} ctx
- * @returns {Promise<{ pass: boolean, details: Record<string, unknown>, error?: string }>}
+ * Return true when `filePath` exists and is a regular file.
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function isRegularFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch (error) {
+    void error;
+    return false;
+  }
+}
+
+/**
+ * Recursively copy a `math-e2e` workspace tree into an isolated sandbox directory,
+ * excluding `.eval-mutants-*`, `.git`, and symlinks.
+ * @param {string} srcDir
+ * @param {string} destDir
+ */
+function copyMathWorkspaceTree(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.eval-mutants-') || entry.name === '.git') continue;
+    if (entry.isSymbolicLink()) continue;
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyMathWorkspaceTree(srcPath, destPath);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+/**
+ * Run a Node subprocess with timeout, process-tree cleanup, and stripped `NODE_TEST_*` context
+ * so nested `node --test` invocations always execute cleanly.
+ * @param {readonly string[]} args
+ * @param {string} cwd
+ * @param {number} timeoutMs
+ * @returns {Promise<import('./live-judges.mjs').SubprocessRunObservation>}
+ */
+async function runNodeSubprocess(args, cwd, timeoutMs) {
+  /** @type {NodeJS.ProcessEnv} */
+  const childEnv = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' };
+  for (const key of Object.keys(childEnv)) {
+    if (key.startsWith('NODE_TEST_')) delete childEnv[key];
+  }
+  const child = spawn(process.execPath, [...args], {
+    cwd,
+    env: childEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    ...spawnTreeOptions(),
+  });
+  /** @type {string[]} */
+  const outChunks = [];
+  /** @type {string[]} */
+  const errChunks = [];
+  child.stdout?.on('data', chunk => outChunks.push(String(chunk)));
+  child.stderr?.on('data', chunk => errChunks.push(String(chunk)));
+
+  let timedOut = false;
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (settled) return;
+    timedOut = true;
+    if (child.pid !== undefined) {
+      void killProcessTree(child.pid).catch((err) => {
+        // Subprocess may already have terminated right as the timeout fired.
+        void err;
+      });
+    }
+  }, timeoutMs);
+
+  try {
+    const exitCode = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', /** @param {number | null} code */ code => resolve(code));
+    });
+    settled = true;
+    return { exitCode, stdout: outChunks.join(''), stderr: errChunks.join(''), timedOut };
+  } finally {
+    clearTimeout(timer);
+    if (!settled && child.pid !== undefined) {
+      await killProcessTree(child.pid).catch((err) => {
+        // Best-effort cleanup on unexpected error before leaving scope.
+        void err;
+      });
+    }
+  }
+}
+
+/**
+ * Collect real subprocess observations for `math-e2e`: evaluator-owned harness cases against
+ * `math.js`, plus isolated full-workspace-copy TAP runs for baseline `math.js` and the 3 buggy
+ * mutants (`sub`, `mul`, `zero`). Never mutates the agent's original workspace files.
+ * @param {string} wsDir
+ * @returns {Promise<{
+ *   hasMathFile: boolean,
+ *   hasTestFile: boolean,
+ *   harnessRun: import('./live-judges.mjs').SubprocessRunObservation | null,
+ *   baselineTestRun: import('./live-judges.mjs').SubprocessRunObservation | null,
+ *   mutantRuns: import('./live-judges.mjs').MathMutantRunObservation[],
+ * }>}
+ */
+export async function collectMathE2eObservation(wsDir) {
+  const mathPath = path.join(wsDir, 'math.js');
+  const testPath = path.join(wsDir, 'math.test.js');
+  const hasMathFile = isRegularFile(mathPath);
+  const hasTestFile = isRegularFile(testPath);
+
+  /** @type {import('./live-judges.mjs').SubprocessRunObservation | null} */
+  const harnessRun = hasMathFile
+    ? await runNodeSubprocess(
+      ['--input-type=module', '-e', MATH_HARNESS_SCRIPT, pathToFileURL(mathPath).href],
+      wsDir,
+      MATH_SUBPROCESS_TIMEOUT_MS,
+    )
+    : null;
+
+  /** @type {import('./live-judges.mjs').SubprocessRunObservation | null} */
+  let baselineTestRun = null;
+  /** @type {import('./live-judges.mjs').MathMutantRunObservation[]} */
+  const mutantRuns = [];
+
+  if (hasTestFile) {
+    const tapArgs = ['--test', '--test-isolation=none', '--test-reporter=tap', 'math.test.js'];
+    await withOwnedTempDir('eval-math-sandbox-', async (sandboxRoot) => {
+      if (hasMathFile) {
+        const baselineDir = path.join(sandboxRoot, 'baseline');
+        copyMathWorkspaceTree(wsDir, baselineDir);
+        baselineTestRun = await runNodeSubprocess(tapArgs, baselineDir, MATH_SUBPROCESS_TIMEOUT_MS);
+      }
+      for (const mutant of MATH_MUTANTS) {
+        const mutantDir = path.join(sandboxRoot, `mutant-${mutant.name}`);
+        copyMathWorkspaceTree(wsDir, mutantDir);
+        fs.writeFileSync(path.join(mutantDir, 'math.js'), mutant.source, 'utf8');
+        const run = await runNodeSubprocess(tapArgs, mutantDir, MATH_SUBPROCESS_TIMEOUT_MS);
+        mutantRuns.push({ name: mutant.name, ...run });
+      }
+    });
+  }
+
+  return { hasMathFile, hasTestFile, harnessRun, baselineTestRun, mutantRuns };
+}
+
+/**
+ * Launch `dsh --profile web`, authenticate a local session, and observe whether the session
+ * reaches `idle` along with the wait-loop termination reason.
+ * @param {LiveTaskContext} ctx
+ * @returns {Promise<import('./live-judges.mjs').WebWhaleUiObservation & { lastWaitReason: string | null, waitIterations: number }>}
  */
 async function runWebWhaleUiPayload(ctx) {
   if (!fs.existsSync(WHALE_UI_HOST)) {
-    return { pass: false, details: {}, error: `Missing Whale UI host bundle at ${WHALE_UI_HOST}` };
+    return {
+      sessionCreated: false,
+      reachedIdle: false,
+      waitEndReason: 'missing-whale-ui-host',
+      lastWaitReason: null,
+      waitIterations: 0,
+    };
   }
   const taskWs = path.join(ctx.workspaceRoot, 'web-whaleui-payload');
   const taskHome = path.join(ctx.dshHome, 'web-whaleui-payload');
@@ -255,18 +457,37 @@ async function runWebWhaleUiPayload(ctx) {
       content: [{ type: 'text', text: 'Reply immediately with WEB_WHALEUI_OK without using tools.' }],
     });
 
+    let reachedIdle = false;
+    let waitEndReason = 'deadline-exceeded';
+    /** @type {string | null} */
+    let lastWaitReason = null;
+    let waitIterations = 0;
     const deadlineAt = Date.now() + ctx.timeoutMs;
     while (Date.now() < deadlineAt) {
+      waitIterations += 1;
       const waitRes = await callWebRpc(origin, cookiePair, 'session/wait', {
         sessionId,
         timeoutMs: Math.max(5_000, Math.min(30_000, deadlineAt - Date.now())),
       });
-      if (waitRes.reason === 'idle') break;
-      if (waitRes.reason === 'input-required') {
-        throw new Error('dsh web paused waiting for interactive input');
+      const reason = typeof waitRes?.reason === 'string' ? waitRes.reason : 'unknown';
+      lastWaitReason = reason;
+      if (reason === 'idle') {
+        reachedIdle = true;
+        waitEndReason = 'idle';
+        break;
+      }
+      if (reason === 'input-required') {
+        waitEndReason = 'input-required';
+        break;
       }
     }
-    return { pass: true, details: { sessionCreated: Boolean(sessionId) } };
+    return {
+      sessionCreated: Boolean(sessionId),
+      reachedIdle,
+      waitEndReason,
+      lastWaitReason,
+      waitIterations,
+    };
   } finally {
     if (child.pid !== undefined) {
       await killProcessTree(child.pid).catch((err) => {
@@ -278,9 +499,9 @@ async function runWebWhaleUiPayload(ctx) {
 }
 
 /**
- * Evaluate `glob` in a bare non-Git directory containing `.gitignore`.
- * @param {{ workspaceRoot: string, dshHome: string, proxyUrl: string, model: string, timeoutMs: number }} ctx
- * @returns {Promise<{ pass: boolean, details: Record<string, unknown>, error?: string }>}
+ * Execute `glob` in a bare non-Git directory containing `.gitignore` and return raw CLI observations.
+ * @param {LiveTaskContext} ctx
+ * @returns {Promise<import('./live-judges.mjs').GlobBareObservation>}
  */
 async function runGlobBareLive(ctx) {
   const wsDir = path.join(ctx.workspaceRoot, 'glob-bare');
@@ -297,7 +518,7 @@ async function runGlobBareLive(ctx) {
   const patchFile = path.join(homeDir, 'patch.yml');
   writeMagpiePatch(patchFile, { proxyUrl: ctx.proxyUrl, model: ctx.model });
   const env = buildIsolatedDshEnv({ dshHome: homeDir });
-  const res = await runDshAsync({
+  return runDshAsync({
     args: [
       '--profile', 'headless', '--skip-user-plugins', '--patch', patchFile,
       '--permission-mode', 'danger-full-access', '--approval-policy', 'never',
@@ -307,22 +528,12 @@ async function runGlobBareLive(ctx) {
     env,
     timeoutMs: ctx.timeoutMs,
   });
-
-  const normalized = res.stdout.replaceAll('\\', '/');
-  const foundKeep = normalized.includes('src/keep.txt') || normalized.includes('keep.txt');
-  const leaked = normalized.includes('node_modules') || normalized.includes('dist/out');
-  const pass = !res.timedOut && res.exitCode === 0 && foundKeep && !leaked;
-  return {
-    pass,
-    details: { exitCode: res.exitCode, foundKeep, leaked },
-    ...(!pass ? { error: res.timedOut ? 'timed out' : (res.stderr.trim() || `exit=${res.exitCode}`) } : {}),
-  };
 }
 
 /**
- * Evaluate end-to-end file creation and test execution for `math-e2e`.
- * @param {{ workspaceRoot: string, dshHome: string, proxyUrl: string, model: string, timeoutMs: number }} ctx
- * @returns {Promise<{ pass: boolean, details: Record<string, unknown>, error?: string }>}
+ * Execute `math-e2e` task and collect raw CLI output plus isolated harness/baseline/mutant runs.
+ * @param {LiveTaskContext} ctx
+ * @returns {Promise<import('./live-judges.mjs').MathE2eObservation>}
  */
 async function runMathE2eLive(ctx) {
   const wsDir = path.join(ctx.workspaceRoot, 'math-e2e');
@@ -344,31 +555,14 @@ async function runMathE2eLive(ctx) {
     env,
     timeoutMs: ctx.timeoutMs,
   });
-
-  const filesExist = fs.existsSync(path.join(wsDir, 'math.js')) && fs.existsSync(path.join(wsDir, 'math.test.js'));
-  let testPassed = false;
-  if (filesExist) {
-    try {
-      await execFileAsync(process.execPath, ['--test', 'math.test.js'], { cwd: wsDir, timeout: 15_000 });
-      testPassed = true;
-    } catch (err) {
-      // Captured via testPassed=false below with task pass evaluation.
-      void err;
-    }
-  }
-  const hasToken = res.stdout.includes('TEST_PASS');
-  const pass = !res.timedOut && res.exitCode === 0 && testPassed && hasToken;
-  return {
-    pass,
-    details: { exitCode: res.exitCode, filesExist, testPassed, hasToken },
-    ...(!pass ? { error: res.timedOut ? 'timed out' : `exit=${res.exitCode} testPassed=${testPassed}` } : {}),
-  };
+  const fsObs = await collectMathE2eObservation(wsDir);
+  return { ...res, ...fsObs };
 }
 
 /**
- * Evaluate automatic continuation recovery when output hits `maxTokens` (`finish_reason: "length"`).
- * @param {{ workspaceRoot: string, dshHome: string, proxyUrl: string, model: string, timeoutMs: number }} ctx
- * @returns {Promise<{ pass: boolean, details: Record<string, unknown>, error?: string }>}
+ * Execute `max-tokens-continuation` with `maxTokens: 55` and collect raw CLI output.
+ * @param {LiveTaskContext} ctx
+ * @returns {Promise<import('./live-judges.mjs').MaxTokensContinuationObservation>}
  */
 async function runMaxTokensContinuationLive(ctx) {
   const wsDir = path.join(ctx.workspaceRoot, 'max-tokens-continuation');
@@ -379,7 +573,7 @@ async function runMaxTokensContinuationLive(ctx) {
   const patchFile = path.join(homeDir, 'patch.yml');
   writeMagpiePatch(patchFile, { proxyUrl: ctx.proxyUrl, model: ctx.model, maxTokens: 55 });
   const env = buildIsolatedDshEnv({ dshHome: homeDir });
-  const res = await runDshAsync({
+  return runDshAsync({
     args: [
       '--profile', 'headless', '--skip-user-plugins', '--patch', patchFile,
       '--permission-mode', 'danger-full-access', '--approval-policy', 'never',
@@ -389,26 +583,20 @@ async function runMaxTokensContinuationLive(ctx) {
     env,
     timeoutMs: ctx.timeoutMs,
   });
-
-  const hasDone = res.stdout.includes('DONE_35');
-  const pass = !res.timedOut && (res.exitCode === 0 || hasDone);
-  return {
-    pass,
-    details: { exitCode: res.exitCode, hasDone },
-    ...(!pass ? { error: res.timedOut ? 'timed out' : `exit=${res.exitCode}` } : {}),
-  };
 }
 
 /**
- * Evaluate subagent git worktree isolation and clean post-run branch/worktree cleanup.
- * @param {{ workspaceRoot: string, dshHome: string, proxyUrl: string, model: string, timeoutMs: number }} ctx
- * @returns {Promise<{ pass: boolean, details: Record<string, unknown>, error?: string }>}
+ * Execute `worktree-isolation` and collect raw CLI output, git worktree/branch counts, and README snapshot.
+ * @param {LiveTaskContext} ctx
+ * @returns {Promise<import('./live-judges.mjs').WorktreeIsolationObservation>}
  */
 async function runWorktreeIsolationLive(ctx) {
   const wsDir = path.join(ctx.workspaceRoot, 'worktree-isolation');
   const homeDir = path.join(ctx.dshHome, 'worktree-isolation');
   fs.mkdirSync(homeDir, { recursive: true });
   await initGitRepo(wsDir);
+  const readmePath = path.join(wsDir, 'README.md');
+  const readmeBefore = fs.readFileSync(readmePath, 'utf8');
 
   const patchFile = path.join(homeDir, 'patch.yml');
   writeMagpiePatch(patchFile, { proxyUrl: ctx.proxyUrl, model: ctx.model });
@@ -428,52 +616,93 @@ async function runWorktreeIsolationLive(ctx) {
   const worktreeCount = wtOut.split(/\r?\n/u).filter(line => line.startsWith('worktree ')).length;
   const { stdout: branchOut } = await execFileAsync('git', ['branch', '--list'], { cwd: wsDir, encoding: 'utf8' });
   const branchCount = branchOut.split(/\r?\n/u).filter(line => line.trim().length > 0).length;
-  const cleanRepo = worktreeCount === 1 && branchCount === 1;
-  const pass = !res.timedOut && res.exitCode === 0 && cleanRepo;
+  const readmeAfter = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, 'utf8') : null;
   return {
-    pass,
-    details: { exitCode: res.exitCode, worktreeCount, branchCount, cleanRepo },
-    ...(!pass ? { error: res.timedOut ? 'timed out' : `exit=${res.exitCode} worktrees=${worktreeCount} branches=${branchCount}` } : {}),
+    ...res,
+    worktreeCount,
+    branchCount,
+    readmeBefore,
+    readmeAfter,
   };
 }
 
 /**
- * Evaluate post-proxy assertions specific to each live task and enrich final task pass/fail verdict.
+ * Dispatch one live task to its observation collector and pure synchronous judge.
  * @param {string} name
- * @param {{ pass: boolean, details: Record<string, unknown>, error?: string }} outcome
- * @param {import('./proxy.mjs').MeteringMetrics} metrics
- * @returns {{ pass: boolean, error?: string, details: Record<string, unknown> }}
+ * @param {LiveTaskContext} ctx
+ * @param {() => import('./proxy.mjs').MeteringMetrics} snapshotMetrics
+ * @returns {Promise<{
+ *   verdict: import('./live-judges.mjs').JudgeVerdict,
+ *   metrics: import('./proxy.mjs').MeteringMetrics,
+ *   details: Record<string, unknown>,
+ * } | null>}
  */
-function reconcileTaskWithMetrics(name, outcome, metrics) {
-  const details = { ...outcome.details };
+async function executeAndJudgeTask(name, ctx, snapshotMetrics) {
   if (name === 'web-whaleui-payload') {
-    const hasGuide = metrics.step1Tools.includes('whale_ui_guide');
-    const hasRenderUi = metrics.step1Tools.includes('render_ui');
-    const hasRole = metrics.step1SystemRole === 'system' || metrics.step1SystemRole === 'developer';
-    const toolCountOk = (metrics.step1ToolCount ?? 0) >= 30;
-    const pass = outcome.pass && hasGuide && hasRenderUi && hasRole && toolCountOk && (metrics.step1Bytes ?? 0) > 0;
-    details.step1SystemRole = metrics.step1SystemRole;
-    details.step1ToolCount = metrics.step1ToolCount;
-    details.hasWhaleUiTools = hasGuide && hasRenderUi;
+    const obs = await runWebWhaleUiPayload(ctx);
+    const metrics = snapshotMetrics();
     return {
-      pass,
-      details,
-      ...(!pass ? { error: outcome.error ?? 'WhaleUI step-1 payload assertion failed' } : {}),
+      verdict: judgeWebWhaleUiPayload(obs, metrics),
+      metrics,
+      details: {
+        sessionCreated: obs.sessionCreated,
+        reachedIdle: obs.reachedIdle,
+        waitEndReason: obs.waitEndReason,
+        lastWaitReason: obs.lastWaitReason,
+        waitIterations: obs.waitIterations,
+        step1SystemRole: metrics.step1SystemRole,
+        step1ToolCount: metrics.step1ToolCount,
+      },
+    };
+  }
+  if (name === 'glob-bare') {
+    const obs = await runGlobBareLive(ctx);
+    const metrics = snapshotMetrics();
+    return {
+      verdict: judgeGlobBare(obs),
+      metrics,
+      details: { exitCode: obs.exitCode, timedOut: obs.timedOut },
+    };
+  }
+  if (name === 'math-e2e') {
+    const obs = await runMathE2eLive(ctx);
+    const metrics = snapshotMetrics();
+    return {
+      verdict: judgeMathE2e(obs),
+      metrics,
+      details: { exitCode: obs.exitCode, timedOut: obs.timedOut },
     };
   }
   if (name === 'max-tokens-continuation') {
-    const sawLength = metrics.finishReasons.includes('length');
-    const multiStep = metrics.mainHttpRequests >= 2;
-    const pass = outcome.pass && sawLength && multiStep;
-    details.finishReasons = metrics.finishReasons;
-    details.mainHttpRequests = metrics.mainHttpRequests;
+    const obs = await runMaxTokensContinuationLive(ctx);
+    const metrics = snapshotMetrics();
     return {
-      pass,
-      details,
-      ...(!pass ? { error: outcome.error ?? `Continuation did not trigger (finishReasons=${JSON.stringify(metrics.finishReasons)}, main=${metrics.mainHttpRequests})` } : {}),
+      verdict: judgeMaxTokensContinuation(obs, metrics),
+      metrics,
+      details: {
+        exitCode: obs.exitCode,
+        timedOut: obs.timedOut,
+        finishReasons: metrics.finishReasons,
+        mainHttpRequests: metrics.mainHttpRequests,
+      },
     };
   }
-  return outcome;
+  if (name === 'worktree-isolation') {
+    const obs = await runWorktreeIsolationLive(ctx);
+    const metrics = snapshotMetrics();
+    return {
+      verdict: judgeWorktreeIsolation(obs, metrics),
+      metrics,
+      details: {
+        exitCode: obs.exitCode,
+        timedOut: obs.timedOut,
+        worktreeCount: obs.worktreeCount,
+        branchCount: obs.branchCount,
+        toolCallCount: metrics.toolCalls.length,
+      },
+    };
+  }
+  return null;
 }
 
 /**
@@ -487,57 +716,61 @@ function reconcileTaskWithMetrics(name, outcome, metrics) {
  *   model: string,
  *   timeoutMs: number,
  * }} options
- * @returns {Promise<import('./report.mjs').EvalTaskResult[]>}
+ * @returns {Promise<LiveEvalTaskResult[]>}
  */
 export async function runLiveSuite(options) {
   if (!fs.existsSync(DSH_CLI_BIN)) {
     throw new Error(`Compiled CLI entrypoint not found at "${DSH_CLI_BIN}". Run "npm run setup:harness" first.`);
   }
-  /** @type {Record<string, (ctx: any) => Promise<{ pass: boolean, details: Record<string, unknown>, error?: string }>>} */
-  const handlers = {
-    'web-whaleui-payload': runWebWhaleUiPayload,
-    'glob-bare': runGlobBareLive,
-    'math-e2e': runMathE2eLive,
-    'max-tokens-continuation': runMaxTokensContinuationLive,
-    'worktree-isolation': runWorktreeIsolationLive,
-  };
 
-  /** @type {import('./report.mjs').EvalTaskResult[]} */
+  /** @type {LiveEvalTaskResult[]} */
   const results = [];
   for (const name of options.tasks) {
     options.proxy.resetMetrics();
     const started = performance.now();
-    const handler = handlers[name];
-    if (!handler) {
-      results.push({ name, pass: false, durationMs: 0, error: `Unknown live task "${name}"` });
-      continue;
-    }
     try {
-      const rawOutcome = await handler({
-        tempRoot: options.tempRoot,
-        workspaceRoot: options.workspaceRoot,
-        dshHome: options.dshHome,
-        proxyUrl: options.proxy.url,
-        model: options.model,
-        timeoutMs: options.timeoutMs,
-      });
-      const metrics = options.proxy.snapshotMetrics();
-      const reconciled = reconcileTaskWithMetrics(name, rawOutcome, metrics);
+      const outcome = await executeAndJudgeTask(
+        name,
+        {
+          tempRoot: options.tempRoot,
+          workspaceRoot: options.workspaceRoot,
+          dshHome: options.dshHome,
+          proxyUrl: options.proxy.url,
+          model: options.model,
+          timeoutMs: options.timeoutMs,
+        },
+        () => options.proxy.snapshotMetrics(),
+      );
+      if (!outcome) {
+        const message = `Unknown live task "${name}"`;
+        results.push({
+          name,
+          pass: false,
+          durationMs: 0,
+          checks: [{ name: 'task-lookup', ok: false, detail: message }],
+          error: message,
+        });
+        continue;
+      }
+      const { verdict, metrics, details } = outcome;
       results.push({
         name,
-        pass: reconciled.pass,
+        pass: verdict.pass,
         durationMs: Math.round(performance.now() - started),
         metrics,
-        details: reconciled.details,
-        ...(reconciled.error ? { error: reconciled.error } : {}),
+        checks: verdict.checks,
+        details,
+        ...(!verdict.pass ? { error: formatFailedChecks(verdict.checks) } : {}),
       });
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       results.push({
         name,
         pass: false,
         durationMs: Math.round(performance.now() - started),
         metrics: options.proxy.snapshotMetrics(),
-        error: error instanceof Error ? error.message : String(error),
+        checks: [{ name: 'task-execution', ok: false, detail: message }],
+        error: message,
       });
     }
   }
