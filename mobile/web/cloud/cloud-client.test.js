@@ -2542,3 +2542,149 @@ test('terminal 400/401 refresh rejection clears persisted session and terminates
     await server.close();
   }
 });
+
+test('connectCloudGatewaySession aborts with CLOUD_SESSION_CHANGED if storage switches account during WS handshake', async () => {
+  const storage = createMemoryStorage();
+  /** @type {((fn: () => void) => void) | null} */
+  let releaseHelloAck = null;
+
+  const server = await startMockCloudServer({
+    onWsConnection(peer) {
+      const sendAck = () => peer.sendJson({
+        type: 'mobile.hello_ack',
+        userId: 'usr_alice',
+        spaceId: 'spc_alice',
+        role: 'owner',
+        runtimeState: 'running',
+        protocolVersion: '2.0',
+      });
+      if (releaseHelloAck) {
+        releaseHelloAck(sendAck);
+      } else {
+        sendAck();
+      }
+    },
+  });
+
+  try {
+    saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'alice_tok',
+      refreshToken: 'alice_rt',
+      activeSpaceId: 'spc_alice',
+      user: { id: 'usr_alice', username: 'alice', displayName: 'Alice' },
+      spaces: [{ id: 'spc_alice', name: 'Alice Space', kind: 'personal', role: 'owner', ownerUserId: 'usr_alice' }],
+    }, storage);
+
+    const uiForm = /** @type {any} */ ({
+      billing: null, billingKey: '', billingLoading: false, billingError: '', billingSeq: 0,
+      linkedServers: createLinkedServersUiState(),
+    });
+
+    /** @type {() => void} */
+    let triggerAck = () => {};
+    let wsOpenedResolve = () => {};
+    const wsOpened = new Promise((r) => { wsOpenedResolve = r; });
+    releaseHelloAck = (sendAck) => {
+      triggerAck = sendAck;
+      wsOpenedResolve();
+    };
+
+    const connectPromise = connectCloudGatewaySession({
+      form: uiForm,
+      spaceId: 'spc_alice',
+      storage,
+    });
+    await wsOpened;
+
+    // Switch account on the exact same serverOrigin while WS handshake is still pending!
+    saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'bob_tok',
+      refreshToken: 'bob_rt',
+      activeSpaceId: 'spc_bob',
+      user: { id: 'usr_bob', username: 'bob', displayName: 'Bob' },
+      spaces: [{ id: 'spc_bob', name: 'Bob Space', kind: 'personal', role: 'owner', ownerUserId: 'usr_bob' }],
+    }, storage);
+
+    triggerAck();
+    await assert.rejects(
+      () => connectPromise,
+      (err) => err instanceof CloudGatewayError && err.code === 'CLOUD_SESSION_CHANGED',
+    );
+    assert.equal(loadCloudSession(storage)?.user?.id, 'usr_bob');
+  } finally {
+    await server.close();
+  }
+});
+
+test('stale 400/401 refresh rejection never wipes a newly signed-in passwordless Wisle Token session for the same user', async () => {
+  const storage = createMemoryStorage();
+  /** @type {() => void} */
+  let releaseRefresh = () => {};
+  let refreshStartedResolve = () => {};
+  const refreshStarted = new Promise((r) => { refreshStartedResolve = r; });
+
+  const server = await startMockCloudServer({
+    async onHttp({ method, path }) {
+      if (method === 'POST' && path === '/api/v1/auth/oauth/token') {
+        refreshStartedResolve();
+        await new Promise((r) => { releaseRefresh = r; });
+        return {
+          status: 401,
+          json: { ok: false, error: { code: 'INVALID_GRANT', message: 'Old refresh token rejected' } },
+        };
+      }
+      if (method === 'GET' && path === '/api/v1/billing/account') {
+        return { status: 401, json: { ok: false, error: { code: 'AUTH_TOKEN_EXPIRED', message: 'Expired' } } };
+      }
+      return null;
+    },
+  });
+
+  try {
+    const oldSession = saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'alice_expired_jwt',
+      refreshToken: 'alice_old_rt',
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_alice', username: 'alice', displayName: 'Alice' },
+      spaces: [{ id: 'spc_1', name: 'Personal', kind: 'personal', role: 'owner', ownerUserId: 'usr_alice' }],
+    }, storage);
+
+    let invalidCallbackCount = 0;
+    const inflightCall = fetchWithCloudAuth({
+      session: oldSession,
+      storage,
+      onAuthInvalid: () => { invalidCallbackCount += 1; },
+      run: (token) => fetchBillingSummary(server.baseUrl, token, { spaceId: 'spc_1' }),
+    });
+    inflightCall.catch(() => {
+      // Expected rejection is asserted below once releaseRefresh() completes.
+    });
+
+    await refreshStarted;
+
+    // Same user re-authenticates via Wisle Token (no refreshToken: '') while old refresh is pending.
+    const tokenSession = saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'wisle_direct_token_new',
+      refreshToken: '',
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_alice', username: 'alice', displayName: 'Alice' },
+      spaces: [{ id: 'spc_1', name: 'Personal', kind: 'personal', role: 'owner', ownerUserId: 'usr_alice' }],
+    }, storage);
+    assert.ok(tokenSession.sessionEpoch > oldSession.sessionEpoch);
+
+    releaseRefresh();
+    await assert.rejects(() => inflightCall);
+
+    const persistedAfter = loadCloudSession(storage);
+    assert.equal(persistedAfter?.accessToken, 'wisle_direct_token_new');
+    assert.equal(persistedAfter?.refreshToken, '');
+    assert.equal(persistedAfter?.sessionEpoch, tokenSession.sessionEpoch);
+    assert.equal(invalidCallbackCount, 0);
+  } finally {
+    await server.close();
+  }
+});

@@ -570,31 +570,100 @@ export class RelayDeviceCredentialStore {
     return false;
   }
 
-  private tryReclaimDeadTakeoverClaim(claimPath: string): boolean {
-    let claimRaw: string;
-    let mtimeMs: number;
-    try {
-      const stat = statSync(claimPath);
-      mtimeMs = stat.mtimeMs;
-      claimRaw = readFileSync(claimPath, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return true;
-      }
-      return false;
-    }
+  private isTakeoverClaimDead(claimRaw: string, mtimeMs: number): boolean {
     const { pid } = parseTakeoverClaim(claimRaw);
     if (pid !== null) {
-      if (isPidAlive(pid)) {
-        return false;
+      return !isPidAlive(pid);
+    }
+    return Date.now() - mtimeMs > LOCK_STALE_MS;
+  }
+
+  private acquireGuardFile(guardPath: string, guardRecord: string, depth: number): boolean {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const fd = openSync(guardPath, "wx", 0o600);
+        try {
+          writeSync(fd, guardRecord);
+        } finally {
+          closeSync(fd);
+        }
+        return true;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (
+          code !== "EEXIST" &&
+          !(process.platform === "win32" && (code === "EPERM" || code === "EACCES"))
+        ) {
+          throw error;
+        }
+        if (attempt === 1 || depth >= 1) {
+          return false;
+        }
+        if (!this.tryRetireDeadTokenFile(guardPath, depth + 1)) {
+          return false;
+        }
       }
-    } else if (Date.now() - mtimeMs <= LOCK_STALE_MS) {
+    }
+    return false;
+  }
+
+  private tryRetireDeadTokenFile(filePath: string, depth: number): boolean {
+    let raw: string;
+    let mtimeMs: number;
+    try {
+      const stat = statSync(filePath);
+      mtimeMs = stat.mtimeMs;
+      raw = readFileSync(filePath, "utf8");
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ENOENT";
+    }
+    if (!this.isTakeoverClaimDead(raw, mtimeMs)) {
       return false;
     }
+    if (depth >= 2) {
+      return false;
+    }
+
+    // Serialize reclamation under a content-addressed guard derived from the exact
+    // dead record bytes. While holding the guard, re-read filePath to verify it still
+    // matches raw before atomically renaming to a unique retiring path, so a late
+    // contender can never displace a fresh live claim created by an earlier winner.
+    const guardPath = `${filePath}.gc-${sha256Hex(raw).slice(0, 12)}`;
+    const guardToken = randomToken(12);
+    const guardRecord = JSON.stringify({
+      pid: process.pid,
+      createdAt: Date.now(),
+      token: guardToken,
+    });
+    if (!this.acquireGuardFile(guardPath, guardRecord, depth)) {
+      return false;
+    }
+
     try {
+      let currentRaw: string;
+      let currentMtimeMs: number;
+      try {
+        currentMtimeMs = statSync(filePath).mtimeMs;
+        currentRaw = readFileSync(filePath, "utf8");
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ENOENT";
+      }
+      if (currentRaw !== raw || !this.isTakeoverClaimDead(currentRaw, currentMtimeMs)) {
+        return false;
+      }
+      const retiringPath = `${filePath}.retiring-${process.pid}-${randomToken(8)}`;
       withWindowsRetry(() => {
         try {
-          unlinkSync(claimPath);
+          renameSync(filePath, retiringPath);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw error;
+          }
+        }
+      });
+      withWindowsRetry(() => {
+        try {
+          unlinkSync(retiringPath);
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
             throw error;
@@ -604,7 +673,17 @@ export class RelayDeviceCredentialStore {
       return true;
     } catch {
       return false;
+    } finally {
+      try {
+        this.releaseTokenFile(guardPath, guardToken);
+      } catch {
+        // Best-effort cleanup of content-addressed guard file.
+      }
     }
+  }
+
+  private tryReclaimDeadTakeoverClaim(claimPath: string): boolean {
+    return this.tryRetireDeadTokenFile(claimPath, 0);
   }
 
   private tryReclaimStaleLock(lockPath: string): boolean {

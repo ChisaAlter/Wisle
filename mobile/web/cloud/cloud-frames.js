@@ -200,6 +200,9 @@ export function resolveGatewayClientOptions(options) {
     accessToken: String(options.accessToken || '').trim(),
     refreshToken: String(options.refreshToken || '').trim(),
     userId: String(options.userId || options.user?.id || '').trim(),
+    sessionEpoch: typeof options.sessionEpoch === 'number' && Number.isFinite(options.sessionEpoch)
+      ? Math.floor(options.sessionEpoch)
+      : 0,
     spaceId: String(options.spaceId || '').trim(),
     spaceName: String(options.spaceName || '').trim(),
     serverDisplayName: String(options.serverDisplayName || 'Wisle Cloud').trim(),

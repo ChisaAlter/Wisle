@@ -462,7 +462,7 @@ async function handleCloudLoginSubmit(onConnect) {
     const origin = normalizeServerUrl(effectiveServerUrl());
     const info = await fetchServerInfo(origin);
     const sessionPatch = await authenticateWithServer(origin, info);
-    saveCloudSession(sessionPatch, localStorage);
+    saveCloudSession(sessionPatch, localStorage, { newSession: true });
     resetCloudUiSessionCache();
     form.password = '';
     form.token = '';

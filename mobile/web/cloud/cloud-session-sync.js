@@ -1,5 +1,6 @@
 import {
   CloudGatewayClient,
+  CloudGatewayError,
   subscribeCloudAuthInvalid,
   subscribeCloudTokenRefresh,
 } from './cloud-client.js';
@@ -177,34 +178,87 @@ function handleSyncedStorageUpdate(form, getActiveRuntime, onDockRefresh, nextSe
 }
 
 /**
- * Classify whether an active runtime matches an incoming serverOrigin + userId event.
- * @param {{ client?: any, paired?: any } | null | undefined} rt
+ * Resolve the immutable userId & epoch attached to an active runtime.
+ * @param {{ client?: any, paired?: any, identity?: { serverOrigin?: string, userId?: string, sessionEpoch?: number } }} rt
+ * @returns {{ boundOrigin: string, rtUid: string, rtEpoch: number }}
+ */
+function readRuntimeIdentity(rt) {
+  return {
+    boundOrigin: rt.identity?.serverOrigin || rt.paired?.serverOrigin || rt.client?.serverUrl || '',
+    rtUid: String(rt.identity?.userId || rt.client?.userId || rt.paired?.user?.id || '').trim(),
+    rtEpoch: Number(rt.identity?.sessionEpoch) || 0,
+  };
+}
+
+/**
+ * Classify whether an active runtime matches an incoming serverOrigin + userId + sessionEpoch event.
+ * Prefers the immutable `rt.identity` captured at `connectCloudGatewaySession` entry over mutable `paired`.
+ * @param {{ client?: any, paired?: any, identity?: { serverOrigin?: string, userId?: string, sessionEpoch?: number } } | null | undefined} rt
  * @param {string} serverOrigin
  * @param {string} incomingUserId
+ * @param {number} [incomingEpoch]
  * @returns {'different_server' | 'different_account' | 'same_account'}
  */
-function matchRuntimeAccount(rt, serverOrigin, incomingUserId) {
-  if (!rt?.client || !rt?.paired || rt.paired.serverOrigin !== serverOrigin) {
-    return 'different_server';
-  }
-  const rtUid = String(rt.paired.user?.id || rt.client.userId || '').trim();
+function matchRuntimeAccount(rt, serverOrigin, incomingUserId, incomingEpoch = 0) {
+  if (!rt?.client) return 'different_server';
+  const { boundOrigin, rtUid, rtEpoch } = readRuntimeIdentity(rt);
+  if (!boundOrigin || boundOrigin !== serverOrigin) return 'different_server';
   const updUid = String(incomingUserId || '').trim();
-  if (rtUid && updUid) {
-    return rtUid === updUid ? 'same_account' : 'different_account';
+  if (rtUid !== updUid && (rtUid || updUid)) return 'different_account';
+  const nextEpoch = Number(incomingEpoch) || 0;
+  if (rtEpoch > 0 && nextEpoch > 0 && rtEpoch !== nextEpoch) return 'different_account';
+  return 'same_account';
+}
+
+/**
+ * Capture immutable account/server/epoch identity bound to one `CloudGatewayClient` instance.
+ * @param {CloudSessionState} session
+ * @returns {{ serverOrigin: string, userId: string, sessionEpoch: number }}
+ */
+function captureRuntimeIdentity(session) {
+  return {
+    serverOrigin: session.serverOrigin,
+    userId: String(session.user?.id || '').trim(),
+    sessionEpoch: typeof session.sessionEpoch === 'number' && Number.isFinite(session.sessionEpoch)
+      ? session.sessionEpoch
+      : 0,
+  };
+}
+
+/**
+ * Verify a newly loaded storage snapshot still belongs to the exact captured connection identity.
+ * @param {CloudSessionState | null} latest
+ * @param {{ serverOrigin: string, userId: string, sessionEpoch: number }} entryIdentity
+ * @param {Record<string, any> | null} ack
+ * @returns {boolean}
+ */
+function isSameConnectedAccount(latest, entryIdentity, ack) {
+  if (!latest || latest.serverOrigin !== entryIdentity.serverOrigin) return false;
+  const latestUid = String(latest.user?.id || '').trim();
+  const ackUid = String(ack?.userId || '').trim();
+  if (entryIdentity.userId) {
+    if (latestUid && latestUid !== entryIdentity.userId) return false;
+    if (ackUid && ackUid !== entryIdentity.userId) return false;
+    if (!latestUid) return false;
+  } else if (latestUid) {
+    return false;
   }
-  if (!rtUid && !updUid) {
-    return 'same_account';
+  const latestEpoch = typeof latest.sessionEpoch === 'number' && Number.isFinite(latest.sessionEpoch)
+    ? latest.sessionEpoch
+    : 0;
+  if (entryIdentity.sessionEpoch > 0 && latestEpoch !== entryIdentity.sessionEpoch) {
+    return false;
   }
-  return 'different_account';
+  return true;
 }
 
 /**
  * Bind cross-tab same-origin `storage` sync and in-tab token-refresh / auth-invalid propagation to
- * an active cloud runtime reference (`{ client, paired, onRefresh, onSpaceSync }`).
+ * an active cloud runtime reference (`{ client, paired, identity, onRefresh, onSpaceSync }`).
  *
  * @param {{
  *   form: CloudSessionUiForm,
- *   getActiveRuntime: () => { client?: any, paired?: any, onRefresh?: () => void, onSpaceSync?: (ack: any, client: any) => void } | null,
+ *   getActiveRuntime: () => { client?: any, paired?: any, identity?: { serverOrigin?: string, userId?: string, sessionEpoch?: number }, onRefresh?: () => void, onSpaceSync?: (ack: any, client: any) => void } | null,
  *   onDockRefresh?: () => void,
  *   storage?: Storage | null,
  *   windowObj?: any,
@@ -223,7 +277,7 @@ export function attachCloudSessionSyncBridge({
   const disposeTokenSub = subscribeCloudTokenRefresh((updatedSession) => {
     const rt = getActiveRuntime();
     const updUid = String(updatedSession.user?.id || '').trim();
-    const match = matchRuntimeAccount(rt, updatedSession.serverOrigin, updUid);
+    const match = matchRuntimeAccount(rt, updatedSession.serverOrigin, updUid, updatedSession.sessionEpoch);
     if (rt && match === 'different_account') {
       resetCloudSessionUiCache(form);
       rt.client?.handleExternalLogout?.('Wisle 账号已切换，请重新连接');
@@ -244,7 +298,7 @@ export function attachCloudSessionSyncBridge({
 
   const disposeAuthInvalidSub = subscribeCloudAuthInvalid((invalidInfo) => {
     const rt = getActiveRuntime();
-    const match = matchRuntimeAccount(rt, invalidInfo.serverOrigin, invalidInfo.userId);
+    const match = matchRuntimeAccount(rt, invalidInfo.serverOrigin, invalidInfo.userId, invalidInfo.sessionEpoch);
     if (rt && match === 'same_account') {
       resetCloudSessionUiCache(form);
       rt.client?.handleExternalLogout?.('Wisle 登录凭据已失效，请重新登录');
@@ -327,12 +381,13 @@ function createGatewaySessionClient({
       onSpaceSync: (ack) => onSpaceSync?.(ack, runtime.client),
     });
   };
-  const sessionUserId = String(session.user?.id || '').trim();
+  const entryIdentity = captureRuntimeIdentity(session);
   const client = new CloudGatewayClient({
     serverUrl: session.serverOrigin,
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
-    userId: sessionUserId,
+    userId: entryIdentity.userId,
+    sessionEpoch: entryIdentity.sessionEpoch,
     spaceId: targetSpaceId,
     spaceName,
     serverDisplayName: session.serverDisplayName,
@@ -342,11 +397,7 @@ function createGatewaySessionClient({
     onTokenRefreshed: (/** @type {{ accessToken?: string, refreshToken?: string, expiresAtMs?: number | null, expiresInSec?: number, user?: any }} */ tokens) => {
       if (storage) {
         const currentStored = loadCloudSession(storage);
-        if (
-          !currentStored
-          || currentStored.serverOrigin !== session.serverOrigin
-          || (sessionUserId && currentStored.user?.id && currentStored.user.id !== sessionUserId)
-        ) {
+        if (!isSameConnectedAccount(currentStored, entryIdentity, null)) {
           return;
         }
       }
@@ -420,6 +471,29 @@ function buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName)
 }
 
 /**
+ * Verify post-handshake storage snapshot matches entry identity, closing the stale client otherwise.
+ * @param {CloudGatewayClient} client
+ * @param {Storage | null | undefined} storage
+ * @param {CloudSessionState} fallbackSession
+ * @param {{ serverOrigin: string, userId: string, sessionEpoch: number }} entryIdentity
+ * @param {Record<string, any> | null} ack
+ * @returns {Promise<CloudSessionState>}
+ */
+async function confirmPostHandshakeSession(client, storage, fallbackSession, entryIdentity, ack) {
+  if (!storage) return fallbackSession;
+  const latest = loadCloudSession(storage);
+  if (!isSameConnectedAccount(latest, entryIdentity, ack)) {
+    await client.close();
+    throw new CloudGatewayError('云端账号已切换或退出，请重新连接', {
+      code: 'CLOUD_SESSION_CHANGED',
+      status: 409,
+      retryable: false,
+    });
+  }
+  return latest || fallbackSession;
+}
+
+/**
  * Create and connect a `CloudGatewayClient`, wire token-refresh user profile
  * preservation and WS push-frame handlers (`account.profile_updated`,
  * `account.subscription_updated`, `devices.updated`), and return the paired record.
@@ -447,22 +521,14 @@ export async function connectCloudGatewaySession({
 }) {
   const session = loadCloudSession(storage);
   if (!session) throw new Error('请先登录 Wisle 云端账号');
+  const entryIdentity = captureRuntimeIdentity(session);
   const targetSpaceId = spaceId || session.activeSpaceId || session.spaces[0]?.id || '';
   const spaceObj = session.spaces.find((s) => s.id === targetSpaceId) || session.spaces[0] || null;
   const spaceName = spaceObj?.name || session.serverDisplayName || 'Wisle 云端空间';
-  /** @type {{ client: CloudGatewayClient, paired?: Record<string, any>, onRefresh?: () => void }} */
-  const runtime = /** @type {any} */ ({});
+  /** @type {{ client: CloudGatewayClient, paired?: Record<string, any>, identity?: { serverOrigin: string, userId: string, sessionEpoch: number }, onRefresh?: () => void }} */
+  const runtime = /** @type {any} */ ({ identity: entryIdentity });
   const client = createGatewaySessionClient({
-    form,
-    session,
-    targetSpaceId,
-    spaceName,
-    storage,
-    webSocketFactory,
-    fetchImpl,
-    runtime,
-    onSpaceSync,
-    onRefresh,
+    form, session, targetSpaceId, spaceName, storage, webSocketFactory, fetchImpl, runtime, onSpaceSync, onRefresh,
   });
   runtime.client = client;
   const ack = await connectWithAbortSignal(client, signal);
@@ -470,10 +536,10 @@ export async function connectCloudGatewaySession({
     await client.close();
     return null;
   }
-  const latest = loadCloudSession(storage) || session;
+  const effectiveSession = await confirmPostHandshakeSession(client, storage, session, entryIdentity, ack);
   const resolvedSpaceId = ack?.spaceId || targetSpaceId;
   if (resolvedSpaceId) setActiveCloudSpace(resolvedSpaceId, storage);
-  const paired = buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName);
+  const paired = buildPairedGatewayRecord(effectiveSession, client, ack, targetSpaceId, spaceName);
   runtime.paired = paired;
   return { paired, runtime };
 }

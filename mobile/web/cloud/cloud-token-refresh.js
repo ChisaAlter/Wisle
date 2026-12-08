@@ -22,7 +22,7 @@ const inFlightRefreshes = new Map();
 const rotationKeyByRefreshToken = new Map();
 /** @type {Set<(session: import('./cloud-store.js').CloudSessionState, raw: any) => void>} */
 const tokenRefreshSubscribers = new Set();
-/** @type {Set<(info: { serverOrigin: string, userId: string, refreshToken: string, error: Error }) => void>} */
+/** @type {Set<(info: { serverOrigin: string, userId: string, sessionEpoch: number, refreshToken: string, error: Error }) => void>} */
 const authInvalidSubscribers = new Set();
 
 /**
@@ -51,7 +51,7 @@ export function subscribeCloudTokenRefresh(listener) {
 /**
  * Subscribe to terminal refresh rejections (HTTP 400/401) so active WS clients
  * and UI surfaces terminate immediately after session invalidation.
- * @param {(info: { serverOrigin: string, userId: string, refreshToken: string, error: Error }) => void} listener
+ * @param {(info: { serverOrigin: string, userId: string, sessionEpoch: number, refreshToken: string, error: Error }) => void} listener
  * @returns {() => void}
  */
 export function subscribeCloudAuthInvalid(listener) {
@@ -158,6 +158,17 @@ function readLiveSession(session, storage, locationLike, getLiveSession) {
 }
 
 /**
+ * @param {{ sessionEpoch?: number } | null | undefined} a
+ * @param {{ sessionEpoch?: number } | null | undefined} b
+ * @returns {boolean}
+ */
+function hasSameSessionEpoch(a, b) {
+  const epochA = typeof a?.sessionEpoch === 'number' && Number.isFinite(a.sessionEpoch) ? a.sessionEpoch : 0;
+  const epochB = typeof b?.sessionEpoch === 'number' && Number.isFinite(b.sessionEpoch) ? b.sessionEpoch : 0;
+  return epochA === 0 || epochB === 0 || epochA === epochB;
+}
+
+/**
  * @param {import('./cloud-store.js').CloudSessionState} session
  * @param {import('./cloud-store.js').CloudSessionState | null} live
  * @param {string} staleToken
@@ -166,7 +177,7 @@ function readLiveSession(session, storage, locationLike, getLiveSession) {
  */
 function checkPreRefreshLive(session, live, staleToken, hasLiveSource) {
   if (!hasLiveSource) return null;
-  if (!live || !isSameAccountIdentity(live, session)) {
+  if (!live || !isSameAccountIdentity(live, session) || !hasSameSessionEpoch(live, session)) {
     return { ok: false, status: 'stale_session', session: null };
   }
   if (staleToken && live.accessToken && !constantTimeEqual(live.accessToken, staleToken)) {
@@ -185,7 +196,7 @@ function checkPreRefreshLive(session, live, staleToken, hasLiveSource) {
  */
 function checkPostRefreshLive(session, postLive, staleToken, currentRefresh, hasLiveSource) {
   if (!hasLiveSource) return null;
-  if (!postLive || !isSameAccountIdentity(postLive, session)) {
+  if (!postLive || !isSameAccountIdentity(postLive, session) || !hasSameSessionEpoch(postLive, session)) {
     return { ok: false, status: 'stale_session', session: null };
   }
   if (
@@ -239,6 +250,7 @@ function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, 
       accessToken: refreshed.accessToken,
       refreshToken: nextRefresh,
       expiresAtMs: nextExpiresAtMs,
+      sessionEpoch: targetBase.sessionEpoch,
       ...(refreshed.user !== undefined ? { user: nextUser } : {}),
     }, storage, { location: locationLike })
     : {
@@ -293,6 +305,24 @@ async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl) {
 }
 
 /**
+ * Confirm live storage/state still holds the exact same login epoch and refreshable credential
+ * before terminal 400/401 invalidation wipes storage (protects same-account Wisle Token re-logins).
+ * @param {import('./cloud-store.js').CloudSessionState | null} postLive
+ * @param {import('./cloud-store.js').CloudSessionState} baseSession
+ * @param {string} currentRefresh
+ * @returns {boolean}
+ */
+function isLiveSessionStillInvalidatedTarget(postLive, baseSession, currentRefresh) {
+  if (!postLive || !isSameAccountIdentity(postLive, baseSession)) return false;
+  if (!hasSameSessionEpoch(postLive, baseSession)) return false;
+  if (!postLive.refreshToken || !constantTimeEqual(postLive.refreshToken, currentRefresh)) return false;
+  const baseAccess = String(baseSession.accessToken || '').trim();
+  const liveAccess = String(postLive.accessToken || '').trim();
+  if (baseAccess && liveAccess && !constantTimeEqual(liveAccess, baseAccess)) return false;
+  return true;
+}
+
+/**
  * Clear persisted cloud session and notify active auth-invalid listeners if live session still matches.
  * @param {{
  *   session: import('./cloud-store.js').CloudSessionState,
@@ -320,13 +350,8 @@ function invalidateMatchingLiveSession({
 }) {
   const hasLiveSource = Boolean(storage || typeof getLiveSession === 'function');
   const postLive = readLiveSession(session, storage, locationLike, getLiveSession);
-  if (hasLiveSource) {
-    if (!postLive || !isSameAccountIdentity(postLive, baseSession)) {
-      return false;
-    }
-    if (postLive.refreshToken && !constantTimeEqual(postLive.refreshToken, currentRefresh)) {
-      return false;
-    }
+  if (hasLiveSource && !isLiveSessionStillInvalidatedTarget(postLive, baseSession, currentRefresh)) {
+    return false;
   }
   if (storage) {
     clearCloudSession(storage, { keepServer: true, location: locationLike });
@@ -335,6 +360,7 @@ function invalidateMatchingLiveSession({
   const info = {
     serverOrigin,
     userId: String(baseSession.user?.id || '').trim(),
+    sessionEpoch: Number(baseSession.sessionEpoch) || 0,
     refreshToken: currentRefresh,
     error,
   };
@@ -685,14 +711,15 @@ async function refreshDirectGatewaySession({ serverUrl, refreshToken, fetchImpl,
 
 /**
  * Refresh tokens for a connected/reconnecting `CloudGatewayClient` instance, preferring
- * single-flight storage coordination only when the stored session matches both `serverUrl`
- * and account identity (`userId` or credential token).
+ * single-flight storage coordination only when the stored session matches `serverUrl`,
+ * account identity (`userId` or credential token), and login `sessionEpoch`.
  *
  * @param {{
  *   serverUrl: string,
  *   accessToken: string,
  *   refreshToken: string,
  *   userId?: string,
+ *   sessionEpoch?: number,
  *   storage: Storage | null,
  *   fetchImpl: typeof fetch,
  *   onAuthInvalid?: (error: Error) => void,
@@ -704,6 +731,7 @@ export async function refreshGatewayClientToken({
   accessToken,
   refreshToken,
   userId = '',
+  sessionEpoch = 0,
   storage,
   fetchImpl,
   onAuthInvalid,
@@ -711,7 +739,9 @@ export async function refreshGatewayClientToken({
   if (storage) {
     const stored = loadCloudSession(storage);
     const matchesIdentity = Boolean(
-      stored && isSameAccountIdentity(stored, { serverOrigin: serverUrl, userId, refreshToken, accessToken }),
+      stored
+      && isSameAccountIdentity(stored, { serverOrigin: serverUrl, userId, refreshToken, accessToken })
+      && hasSameSessionEpoch(stored, { sessionEpoch }),
     );
     if (!stored || !matchesIdentity) return null;
     const outcome = await refreshCloudSessionSingleFlight({

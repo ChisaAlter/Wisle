@@ -475,6 +475,35 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
     const wsRetryConflict = await probeUpgrade({ port: proxyPort, path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws' });
     assert.equal(wsRetryConflict.statusCode, 409);
     assert.equal(upstreamHits, 2);
+
+    // 3. Switching account/session while proxy is still reading request body aborts with 409 before hitting upstream.
+    activeSession = { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch1-fresh', sessionEpoch: 1, userId: 'u_alice' };
+    forceUnauthorized = false;
+    const hitsBeforeBodyRace = upstreamHits;
+    const bodyRaceRes = await new Promise((resolve, reject) => {
+      const proxyUrl = new URL(proxyBaseUrl);
+      const req = http.request({
+        hostname: proxyUrl.hostname,
+        port: Number(proxyUrl.port),
+        path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/chat',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      }, (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { text += c; });
+        res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text) }));
+      });
+      req.once('error', reject);
+      req.write('{"prompt":');
+      setTimeout(() => {
+        activeSession = { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch2-bob', sessionEpoch: 2, userId: 'u_bob' };
+        req.end('"hello"}');
+      }, 25);
+    });
+    assert.equal(bodyRaceRes.status, 409);
+    assert.equal(bodyRaceRes.json.error.code, 'CLOUD_SESSION_CHANGED');
+    assert.equal(upstreamHits, hitsBeforeBodyRace);
   } finally {
     await proxy.stop();
     await new Promise((resolve) => {

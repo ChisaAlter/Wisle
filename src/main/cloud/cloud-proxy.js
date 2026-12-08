@@ -540,6 +540,11 @@ function createCloudProxyServer(options) {
     const bodyOutcome = await readOptionalRequestBody(req, res, method, corsHeaders);
     if (!bodyOutcome.ok) return;
 
+    if (!isSameProxySession(options.getSession(), session)) {
+      sendJsonError(res, 409, 'CLOUD_SESSION_CHANGED', 'Cloud session changed before upstream request', corsHeaders);
+      return;
+    }
+
     const targetUrl = new URL(target.upstreamPath, upstreamOrigin).toString();
     const sendUpstream = async (/** @type {string} */ token, /** @type {string} */ origin) => {
       const url = origin === upstreamOrigin ? targetUrl : new URL(target.upstreamPath, origin).toString();

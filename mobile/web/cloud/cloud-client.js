@@ -76,6 +76,7 @@ export class CloudGatewayClient {
     this.accessToken = cfg.accessToken;
     this.refreshToken = cfg.refreshToken;
     this.userId = cfg.userId;
+    this.sessionEpoch = cfg.sessionEpoch;
     this.spaceId = cfg.spaceId;
     this.spaceName = cfg.spaceName;
     this.serverDisplayName = cfg.serverDisplayName;
@@ -338,6 +339,7 @@ export class CloudGatewayClient {
         accessToken: this.accessToken,
         refreshToken: this.refreshToken,
         userId: this.userId,
+        sessionEpoch: this.sessionEpoch,
         storage: this.storage,
         fetchImpl: this.fetchImpl,
       });

@@ -69,8 +69,33 @@ export const CLOUD_LINKED_SERVERS_KEY = 'dsh-wisle-linked-servers';
  *   user: CloudUserSummary | null,
  *   spaces: CloudSpaceSummary[],
  *   savedAt: number,
+ *   sessionEpoch: number,
  * }} CloudSessionState
  */
+
+let monotonicSessionEpochSeed = 0;
+
+/**
+ * Parse a non-negative integer login epoch (`0` when absent).
+ * @param {unknown} raw
+ * @returns {number}
+ */
+function parseEpochValue(raw) {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+/**
+ * Allocate a strictly increasing login epoch so same-account re-logins
+ * (including passwordless Wisle Token logins without a refresh token)
+ * invalidate any earlier in-flight refresh rejection.
+ * @param {unknown} currentEpoch
+ * @returns {number}
+ */
+function allocateNextSessionEpoch(currentEpoch) {
+  const next = Math.max(parseEpochValue(currentEpoch) + 1, monotonicSessionEpochSeed + 1);
+  monotonicSessionEpochSeed = next;
+  return next;
+}
 
 /**
  * Normalize a Wisle-Cloud HTTP(S) origin URL.
@@ -374,6 +399,7 @@ function emptyCloudState() {
     user: null,
     spaces: [],
     savedAt: 0,
+    sessionEpoch: 0,
   };
 }
 
@@ -433,6 +459,7 @@ function parseCloudSessionJson(raw) {
     user: normalizeUserSummary(parsed.user),
     spaces,
     savedAt: Number(parsed.savedAt) || 0,
+    sessionEpoch: parseEpochValue(parsed.sessionEpoch),
   };
 }
 
@@ -491,12 +518,24 @@ function clearReconciledWebSession(storage, state) {
     user: null,
     spaces: [],
     savedAt: 0,
+    sessionEpoch: allocateNextSessionEpoch(state.sessionEpoch),
   };
   try {
     storage?.removeItem?.(CLOUD_LINKED_SERVERS_KEY);
     storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
   } catch { /* ignore */ }
   return cleaned;
+}
+
+/**
+ * @param {CloudSessionState} state
+ * @param {ReturnType<typeof readWebSessionRecord>} webRec
+ * @param {string} nextRefresh
+ * @returns {boolean}
+ */
+function hasSameWebTokens(state, webRec, nextRefresh) {
+  return constantTimeEqual(webRec.accessToken, state.accessToken)
+    && constantTimeEqual(nextRefresh, state.refreshToken);
 }
 
 /**
@@ -512,13 +551,10 @@ function syncExistingSameOriginWebSession(storage, state, webRec) {
     ? webRec.user
     : (webRec.user ? mergeCloudUserSummary(state.user, webRec.user) : state.user);
   const nextRefresh = webRec.refreshToken || (accountSwitched ? '' : state.refreshToken);
-  const changed =
-    accountSwitched ||
-    !constantTimeEqual(webRec.accessToken, state.accessToken) ||
-    !constantTimeEqual(nextRefresh, state.refreshToken) ||
-    !isSameUserSummary(state.user, nextUser);
-  if (!changed) return state;
-
+  if (!accountSwitched && hasSameWebTokens(state, webRec, nextRefresh) && isSameUserSummary(state.user, nextUser)) {
+    return state;
+  }
+  const bumpEpoch = accountSwitched || Boolean(!webRec.refreshToken && state.refreshToken);
   /** @type {CloudSessionState} */
   const merged = {
     ...state,
@@ -527,10 +563,9 @@ function syncExistingSameOriginWebSession(storage, state, webRec) {
     ...(accountSwitched ? { expiresAtMs: null, activeSpaceId: '', spaces: [] } : {}),
     user: nextUser,
     savedAt: Date.now(),
+    sessionEpoch: bumpEpoch ? allocateNextSessionEpoch(state.sessionEpoch) : state.sessionEpoch,
   };
-  try {
-    storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(merged));
-  } catch { /* ignore */ }
+  try { storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(merged)); } catch { /* ignore */ }
   return merged;
 }
 
@@ -610,61 +645,88 @@ function resolveMergedServer(patch, current) {
 }
 
 /**
+ * @param {{
+ *   safePatch: Record<string, unknown>,
+ *   current: CloudSessionState,
+ *   sameServer: boolean,
+ *   nextUser: CloudUserSummary | null,
+ *   nextAccess: string,
+ *   nextRefresh: string,
+ *   options: { newSession?: boolean },
+ * }} ctx
+ * @returns {{ sessionEpoch: number, isNewAuthSession: boolean }}
+ */
+function resolveNextSessionEpoch({ safePatch, current, sameServer, nextUser, nextAccess, nextRefresh, options }) {
+  if (!nextAccess) return { sessionEpoch: 0, isNewAuthSession: false };
+  const sameUser = !current.user?.id || !nextUser?.id || current.user.id === nextUser.id;
+  const clearedRefreshOnLogin = Object.prototype.hasOwnProperty.call(safePatch, 'refreshToken')
+    && nextRefresh === ''
+    && (!current.accessToken || !constantTimeEqual(nextAccess, current.accessToken) || Boolean(current.refreshToken));
+  const explicitNewSession = Boolean(options?.newSession || safePatch.newSession);
+  const isNewAuthSession = explicitNewSession || !current.accessToken || !sameServer || !sameUser || clearedRefreshOnLogin;
+  const explicitEpoch = parseEpochValue(safePatch.sessionEpoch);
+  const sessionEpoch = isNewAuthSession
+    ? allocateNextSessionEpoch(current.sessionEpoch)
+    : (explicitEpoch || current.sessionEpoch || allocateNextSessionEpoch(0));
+  return { sessionEpoch, isNewAuthSession };
+}
+
+/**
  * @param {Record<string, unknown>} safePatch
  * @param {CloudSessionState} current
- * @returns {{ next: CloudSessionState, sameServer: boolean }}
+ * @param {{ newSession?: boolean }} [options]
+ * @returns {{ next: CloudSessionState, sameServer: boolean, isNewAuthSession: boolean }}
  */
-function buildNextCloudSession(safePatch, current) {
+function buildNextCloudSession(safePatch, current, options = {}) {
   const { serverOrigin, serverMode } = resolveMergedServer(safePatch, current);
   const spaces = safePatch.spaces !== undefined ? normalizeSpaces(safePatch.spaces) : current.spaces;
-  const nextActive = typeof safePatch.activeSpaceId === 'string'
-    ? safePatch.activeSpaceId.trim()
-    : current.activeSpaceId;
+  const nextActive = typeof safePatch.activeSpaceId === 'string' ? safePatch.activeSpaceId.trim() : current.activeSpaceId;
   const sameServer = serverOrigin === current.serverOrigin;
   const nextUser = safePatch.user !== undefined
     ? (sameServer ? mergeCloudUserSummary(current.user, safePatch.user) : normalizeUserSummary(safePatch.user))
     : current.user;
+  const nextAccess = pickTrimmed(safePatch.accessToken, current.accessToken);
+  const nextRefresh = pickTrimmed(safePatch.refreshToken, current.refreshToken);
+  const { sessionEpoch, isNewAuthSession } = resolveNextSessionEpoch({
+    safePatch, current, sameServer, nextUser, nextAccess, nextRefresh, options,
+  });
   /** @type {CloudSessionState} */
   const next = {
     serverOrigin,
     serverMode,
     serverDisplayName: pickTrimmed(safePatch.serverDisplayName, current.serverDisplayName),
     serverId: pickTrimmed(safePatch.serverId, current.serverId),
-    accessToken: pickTrimmed(safePatch.accessToken, current.accessToken),
-    refreshToken: pickTrimmed(safePatch.refreshToken, current.refreshToken),
+    accessToken: nextAccess,
+    refreshToken: nextRefresh,
     expiresAtMs: resolveExpiresAt(safePatch.expiresAtMs, current.expiresAtMs),
     activeSpaceId: nextActive || spaces[0]?.id || '',
     user: nextUser,
     spaces,
-    savedAt: typeof safePatch.savedAt === 'number' && Number.isFinite(safePatch.savedAt)
-      ? safePatch.savedAt
-      : Date.now(),
+    savedAt: typeof safePatch.savedAt === 'number' && Number.isFinite(safePatch.savedAt) ? safePatch.savedAt : Date.now(),
+    sessionEpoch,
   };
-  return { next, sameServer };
+  return { next, sameServer, isNewAuthSession };
 }
 
 /**
  * Persist/merge Wisle-Cloud session fields.
  * @param {Record<string, unknown>} patch
  * @param {Storage | null | undefined} [storage]
- * @param {{ syncWebSession?: boolean, location?: { origin?: string } | null }} [options]
+ * @param {{ syncWebSession?: boolean, newSession?: boolean, location?: { origin?: string } | null }} [options]
  * @returns {CloudSessionState}
  */
 export function saveCloudSession(patch, storage = globalThis.localStorage, options = {}) {
   const { syncWebSession = true, location: locationLike = globalThis.location } = options;
   const safePatch = patch && typeof patch === 'object' ? patch : {};
   const current = loadCloudState(storage, { bootstrapWebSession: false, location: locationLike });
-  const { next, sameServer } = buildNextCloudSession(safePatch, current);
-
+  const { next, sameServer, isNewAuthSession } = buildNextCloudSession(safePatch, current, options);
   if (storage && typeof storage.setItem === 'function') {
     storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(next));
     if (syncWebSession && next.accessToken && isSameOriginCloudServer(next.serverOrigin, locationLike)) {
       const accountChanged = Boolean(
-        !current.accessToken ||
-        !sameServer ||
-        (current.user?.id && next.user?.id && current.user.id !== next.user.id),
+        !current.accessToken || !sameServer || (current.user?.id && next.user?.id && current.user.id !== next.user.id),
       );
-      writeWebSessionRecord(storage, next, { newSession: accountChanged });
+      writeWebSessionRecord(storage, next, { newSession: accountChanged || isNewAuthSession });
     }
   }
   return next;
@@ -697,12 +759,7 @@ export function updateStoredCloudSpace(space, storage = globalThis.localStorage)
   const nextSpaces = current.spaces.map((item) => {
     if (item.id !== normalized.id) return item;
     found = true;
-    return {
-      ...item,
-      ...normalized,
-      name: normalized.name || item.name,
-      role: normalized.role || item.role,
-    };
+    return { ...item, ...normalized, name: normalized.name || item.name, role: normalized.role || item.role };
   });
   if (!found) nextSpaces.push(normalized);
   return saveCloudSession({ spaces: nextSpaces }, storage, { syncWebSession: false });
@@ -714,41 +771,24 @@ export function updateStoredCloudSpace(space, storage = globalThis.localStorage)
  * @param {{ keepServer?: boolean, syncWebSession?: boolean, location?: { origin?: string } | null }} [options]
  * @returns {CloudSessionState | null}
  */
-export function clearCloudSession(
-  storage = globalThis.localStorage,
-  { keepServer = false, syncWebSession = true, location: locationLike = globalThis.location } = {},
-) {
+export function clearCloudSession(storage = globalThis.localStorage, options = {}) {
+  const { keepServer = false, syncWebSession = true, location: locationLike = globalThis.location } = options;
   if (!storage) return null;
   const current = loadCloudState(storage, { bootstrapWebSession: false, location: locationLike });
-  const shouldSyncWeb = Boolean(syncWebSession && isSameOriginCloudServer(current.serverOrigin, locationLike));
-  if (typeof storage.removeItem === 'function') {
-    storage.removeItem(CLOUD_LINKED_SERVERS_KEY);
-  }
-  if (shouldSyncWeb) {
-    clearWebSessionRecord(storage);
-  }
+  if (typeof storage.removeItem === 'function') storage.removeItem(CLOUD_LINKED_SERVERS_KEY);
+  if (syncWebSession && isSameOriginCloudServer(current.serverOrigin, locationLike)) clearWebSessionRecord(storage);
   if (!keepServer) {
-    if (typeof storage.removeItem === 'function') {
-      storage.removeItem(CLOUD_SESSION_KEY);
-    }
+    if (typeof storage.removeItem === 'function') storage.removeItem(CLOUD_SESSION_KEY);
     return null;
   }
-  /** @type {CloudSessionState} */
   const cleaned = {
+    ...emptyCloudState(),
     serverOrigin: current.serverOrigin,
     serverMode: current.serverMode,
     serverDisplayName: current.serverDisplayName,
     serverId: current.serverId,
-    accessToken: '',
-    refreshToken: '',
-    expiresAtMs: null,
-    activeSpaceId: '',
-    user: null,
-    spaces: [],
-    savedAt: 0,
+    sessionEpoch: allocateNextSessionEpoch(current.sessionEpoch),
   };
-  if (typeof storage.setItem === 'function') {
-    storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
-  }
+  if (typeof storage.setItem === 'function') storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
   return cleaned;
 }
