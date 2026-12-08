@@ -6610,105 +6610,6 @@
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{}'.": 2
       }
     },
-    "src/main/release-ui-walk.js": {
-      "TS18047": {
-        "'footer' is possibly 'null'.": 1
-      },
-      "TS2304": {
-        "Cannot find name 'composerModelTrigger'.": 4,
-        "Cannot find name 'dshAssignFile'.": 1,
-        "Cannot find name 'dshComposerIdle'.": 1,
-        "Cannot find name 'dshComposerInput'.": 3,
-        "Cannot find name 'dshComposerReady'.": 9,
-        "Cannot find name 'dshComposerSend'.": 4,
-        "Cannot find name 'dshComposerText'.": 8,
-        "Cannot find name 'dshCustomProviderCard'.": 6,
-        "Cannot find name 'dshDialog'.": 10,
-        "Cannot find name 'dshDialogNamed'.": 26,
-        "Cannot find name 'dshField'.": 1,
-        "Cannot find name 'dshFind'.": 44,
-        "Cannot find name 'dshHeading'.": 4,
-        "Cannot find name 'dshInputInventory'.": 1,
-        "Cannot find name 'dshLabel'.": 15,
-        "Cannot find name 'dshMcpSnapshot'.": 2,
-        "Cannot find name 'dshModelsDiagnostic'.": 1,
-        "Cannot find name 'dshQaPngFile'.": 1,
-        "Cannot find name 'dshSavedCustomProvider'.": 2,
-        "Cannot find name 'dshSelectComposerAll'.": 1,
-        "Cannot find name 'dshSetValue'.": 1,
-        "Cannot find name 'dshShown'.": 38,
-        "Cannot find name 'dshSkillsSnapshot'.": 2
-      },
-      "TS2339": {
-        "Property 'available' does not exist on type 'object'.": 1,
-        "Property 'click' does not exist on type 'Element'.": 6,
-        "Property 'disabled' does not exist on type 'Element'.": 4,
-        "Property 'enabled' does not exist on type 'object'.": 1,
-        "Property 'error' does not exist on type 'object'.": 2,
-        "Property 'innerText' does not exist on type 'Element'.": 6,
-        "Property 'listening' does not exist on type 'object'.": 1,
-        "Property 'mode' does not exist on type 'object'.": 2,
-        "Property 'optional' does not exist on type '{ name: any; ok: boolean; detail: string; }'.": 1,
-        "Property 'port' does not exist on type 'object'.": 2,
-        "Property 'probeRemote' does not exist on type '{ pressEscape: Function; clickTitlebarButton: Function; surfacesPattern: string; terminalPattern: string; }'.": 2,
-        "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 1,
-        "Property 'skipWorkspaceConnect' does not exist on type '{ pressEscape: Function; clickTitlebarButton: Function; surfacesPattern: string; terminalPattern: string; }'.": 1,
-        "Property 'stack' does not exist on type '{}'.": 2,
-        "Property 'token' does not exist on type 'object'.": 1,
-        "Property 'urls' does not exist on type 'object'.": 2,
-        "Property 'workspacePath' does not exist on type '{ pressEscape: Function; clickTitlebarButton: Function; surfacesPattern: string; terminalPattern: string; }'.": 5
-      },
-      "TS2345": {
-        "Argument of type '{ pressEscape: Function; clickTitlebarButton: Function; surfacesPattern: string; terminalPattern: string; }' is not assignable to parameter of type '{ workspacePath: string; pressEscape: Function; }'.": 1
-      },
-      "TS2353": {
-        "Object literal may only specify known properties, and 'failed' does not exist in type '{ ok: boolean; steps: { name: string; ok: boolean; optional?: boolean | undefined; detail: string; }[]; }'.": 1
-      },
-      "TS2531": {
-        "Object is possibly 'null'.": 1
-      },
-      "TS7005": {
-        "Variable 'steps' implicitly has an 'any[]' type.": 3
-      },
-      "TS7006": {
-        "Parameter 'args' implicitly has an 'any' type.": 1,
-        "Parameter 'body' implicitly has an 'any' type.": 1,
-        "Parameter 'cap' implicitly has an 'any' type.": 1,
-        "Parameter 'detail' implicitly has an 'any' type.": 1,
-        "Parameter 'dialogPattern' implicitly has an 'any' type.": 1,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'isReady' implicitly has an 'any' type.": 1,
-        "Parameter 'kind' implicitly has an 'any' type.": 1,
-        "Parameter 'label' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 'names' implicitly has an 'any' type.": 1,
-        "Parameter 'ok' implicitly has an 'any' type.": 1,
-        "Parameter 'pattern' implicitly has an 'any' type.": 2,
-        "Parameter 'plugin' implicitly has an 'any' type.": 1,
-        "Parameter 'pressEscape' implicitly has an 'any' type.": 1,
-        "Parameter 'probe' implicitly has an 'any' type.": 1,
-        "Parameter 'readinessDraft' implicitly has an 'any' type.": 1,
-        "Parameter 'rootSelector' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 2,
-        "Parameter 'section' implicitly has an 'any' type.": 1,
-        "Parameter 'state' implicitly has an 'any' type.": 13,
-        "Parameter 'steps' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 2,
-        "Parameter 'timeoutMs' implicitly has an 'any' type.": 2,
-        "Parameter 'value' implicitly has an 'any' type.": 3,
-        "Parameter 'want' implicitly has an 'any' type.": 3,
-        "Parameter 'wanted' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 16,
-        "Parameter 'workspacePath' implicitly has an 'any' type.": 3
-      },
-      "TS7019": {
-        "Rest parameter 'args' implicitly has an 'any[]' type.": 1
-      },
-      "TS7034": {
-        "Variable 'steps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
     "src/main/remote-gate-qa.js": {
       "TS2304": {
         "Cannot find name 'dshFind'.": 1,
@@ -6982,9 +6883,6 @@
         "Property 'saveConfig' does not exist on type '{}'.": 1,
         "Property 'setRemoteFromQa' does not exist on type '{}'.": 1,
         "Property 'showMain' does not exist on type '{}'.": 1
-      },
-      "TS2353": {
-        "Object literal may only specify known properties, and 'workspacePath' does not exist in type '{ pressEscape: Function; clickTitlebarButton: Function; surfacesPattern: string; terminalPattern: string; }'.": 1
       },
       "TS2810": {
         "Expected 1 argument, but got 0. 'new Promise()' needs a JSDoc hint to produce a 'resolve' that can be called without arguments.": 1
