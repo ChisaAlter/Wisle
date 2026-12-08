@@ -420,133 +420,62 @@ test('cursor rule links use repo-root resolution and block cross-drive escapes c
   assert.match(out, /dead link \/D%3A\/outside\.md/);
 });
 
-test('renderer script guard honors document base href precedence and external base skip rules', async (t) => {
-  const rebased = makeFixture(t, {
+test('renderer HTML rejects active <base> elements while ignoring non-active contexts', async (t) => {
+  const rejected = makeFixture(t, {
     'knip.json': JSON.stringify({
-      entry: ['src/renderer/before-base.js', 'src/renderer/child/worker.js'],
+      entry: ['src/renderer/ok.js'],
     }),
-    'src/renderer/launcher.html': [
-      '<script src="before-base.js"></script>',
-      '<base target="_blank">',
-      '<base href="./child/">',
-      '<base href="./ignored-second/">',
-      '<script src="worker.js"></script>',
-      '<script src="missing-in-child.js"></script>',
-    ].join('\n'),
-  });
-  const rebasedOut = (await collect(rebased)).join('\n');
-  assert.doesNotMatch(rebasedOut, /before-base\.js/);
-  assert.doesNotMatch(rebasedOut, /child\/worker\.js/);
-  assert.match(rebasedOut, /\(src\/renderer\/child\/missing-in-child\.js\) is missing from knip\.json entry/);
-
-  const emptyBaseBlocksLater = makeFixture(t, {
-    'knip.json': JSON.stringify({ entry: ['src/renderer/root-worker.js'] }),
-    'src/renderer/launcher.html': '<base href=""><base href="./child/"><script src="root-worker.js"></script>\n',
-  });
-  assert.deepEqual(await collect(emptyBaseBlocksLater), []);
-
-  const externalBase = makeFixture(t, {
-    'knip.json': JSON.stringify({ entry: [] }),
-    'src/renderer/launcher.html': '<base href="https://cdn.example.com/assets/"><script src="remote-worker.js"></script>\n',
-  });
-  assert.deepEqual(await collect(externalBase), []);
-
-  const templateAndCsp = makeFixture(t, {
-    'knip.json': JSON.stringify({
-      entry: ['src/renderer/local.js', 'src/renderer/sub/ok.js'],
-    }),
-    'src/renderer/launcher.html': [
-      '<template><base href="./trap/"><script src="inert.js"></script></template>',
-      '<noscript><base href="./trap2/"><script src="inert2.js"></script></noscript>',
-      '<base href="data:text/plain,x">',
-      '<script src="local.js"></script>',
-      '<script src="missing-local.js"></script>',
-    ].join('\n'),
-    'src/renderer/csp-none.html': [
+    'src/renderer/with-href.html': '<base href="./child/"><script src="ok.js"></script><script src="missing.js"></script>\n',
+    'src/renderer/empty-href.html': '<base href=""><script src="ok.js"></script>\n',
+    'src/renderer/external-href.html': '<base href="https://cdn.example.com/assets/"><script src="ok.js"></script>\n',
+    'src/renderer/target-only.html': '<base target="_blank"><script src="ok.js"></script>\n',
+    'src/renderer/uppercase.html': '<BASE HREF="x/">\n',
+    'src/renderer/self-closing.html': '<base/>\n',
+    'src/renderer/with-csp-none.html': [
       '<meta http-equiv="Content-Security-Policy" content="base-uri \'none\'">',
       '<base href="./sub/">',
+      '<script src="ok.js"></script>',
+    ].join('\n'),
+    'src/renderer/after-template.html': '<template><base href="./inert/"></template><base href="./active/">\n',
+  });
+  const rejectedOut = (await collect(rejected)).join('\n');
+  for (const file of [
+    'with-href.html',
+    'empty-href.html',
+    'external-href.html',
+    'target-only.html',
+    'uppercase.html',
+    'self-closing.html',
+    'with-csp-none.html',
+    'after-template.html',
+  ]) {
+    assert.match(rejectedOut, new RegExp(`src/renderer/${file}: renderer 页面禁止使用 <base>`));
+  }
+  assert.match(rejectedOut, /src\/renderer\/with-href\.html: renderer <script src="missing\.js"> \(src\/renderer\/missing\.js\) is missing from knip\.json entry/);
+  assert.doesNotMatch(rejectedOut, /\(src\/renderer\/ok\.js\)/);
+
+  const inert = makeFixture(t, {
+    'knip.json': JSON.stringify({
+      entry: ['src/renderer/local.js'],
+    }),
+    'src/renderer/launcher.html': [
+      '<!-- <base href="./commented/"> -->',
+      '<template><base href="./trap/"><script src="inert.js"></script></template>',
+      '<template><template><base href="./nested1/"></template><base href="./nested2/"></template>',
+      '<noscript><base href="./trap2/"><script src="inert2.js"></script></noscript>',
+      '<script>const tag = \'<base href="./inline-script/">\';</script>',
+      '<style>/* <base href="./inline-style/"> */</style>',
+      '<textarea><base href="./inline-textarea/"></textarea>',
+      '<title><base href="./inline-title/"></title>',
+      '<div title="<base href=\'./in-attr/\'>"></div>',
+      '<basefont size="3">',
+      '<base-card></base-card>',
+      '</base>',
       '<script src="local.js"></script>',
     ].join('\n'),
-    'src/renderer/csp-self.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri \'self\'">',
-      '<base href="https://cdn.example.com/assets/">',
-      '<script src="local.js"></script>',
-    ].join('\n'),
+    'src/renderer/unclosed-comment.html': '<script src="local.js"></script><!-- <base href="./eof/">\n',
   });
-  const tplOut = (await collect(templateAndCsp)).join('\n');
-  assert.doesNotMatch(tplOut, /inert\.js/);
-  assert.doesNotMatch(tplOut, /inert2\.js/);
-  assert.doesNotMatch(tplOut, /trap/);
-  assert.doesNotMatch(tplOut, /\(src\/renderer\/local\.js\)/);
-  assert.match(tplOut, /\(src\/renderer\/missing-local\.js\) is missing from knip\.json entry/);
-
-  const baseFreezeOrder = makeFixture(t, {
-    'knip.json': JSON.stringify({
-      entry: ['src/renderer/locale/labels.js', 'src/renderer/labels.js'],
-    }),
-    'src/renderer/frozen-before-csp.html': [
-      '<base href="./locale/">',
-      '<meta http-equiv="Content-Security-Policy" content="base-uri \'none\'">',
-      '<script src="labels.js"></script>',
-      '<script src="missing-in-locale.js"></script>',
-    ].join('\n'),
-    'src/renderer/blocked-after-csp.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri \'none\'">',
-      '<base href="./blocked/">',
-      '<script src="labels.js"></script>',
-      '<script src="missing-at-root.js"></script>',
-    ].join('\n'),
-  });
-  const freezeOut = (await collect(baseFreezeOrder)).join('\n');
-  assert.doesNotMatch(freezeOut, /\(src\/renderer\/locale\/labels\.js\)/);
-  assert.doesNotMatch(freezeOut, /\(src\/renderer\/labels\.js\)/);
-  assert.match(freezeOut, /\(src\/renderer\/locale\/missing-in-locale\.js\) is missing from knip\.json entry/);
-  assert.match(freezeOut, /\(src\/renderer\/missing-at-root\.js\) is missing from knip\.json entry/);
-
-  const cspSourceLists = makeFixture(t, {
-    'knip.json': JSON.stringify({
-      entry: ['src/renderer/labels.js'],
-    }),
-    'src/renderer/unapproved-base.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri https://approved.example">',
-      '<base href="https://cdn.example/">',
-      '<script src="labels.js"></script>',
-      '<script src="missing-fallback.js"></script>',
-    ].join('\n'),
-    'src/renderer/approved-external.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri https://approved.example">',
-      '<base href="https://approved.example/sub/">',
-      '<script src="external-skipped.js"></script>',
-    ].join('\n'),
-    'src/renderer/wildcard-path-mismatch.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri https://*.approved.example/assets/">',
-      '<base href="https://sub.approved.example/other/">',
-      '<script src="missing-path-fallback.js"></script>',
-    ].join('\n'),
-    'src/renderer/first-directive-wins.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri \'self\'; base-uri https://cdn.example">',
-      '<base href="https://cdn.example/">',
-      '<script src="missing-first-directive.js"></script>',
-    ].join('\n'),
-    'src/renderer/case-path-match.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri https://approved.example/Assets/">',
-      '<base href="https://approved.example/Assets/sub/">',
-      '<script src="external-case-skipped.js"></script>',
-    ].join('\n'),
-    'src/renderer/case-path-mismatch.html': [
-      '<meta http-equiv="Content-Security-Policy" content="base-uri https://approved.example/Assets/">',
-      '<base href="https://approved.example/assets/sub/">',
-      '<script src="missing-case-fallback.js"></script>',
-    ].join('\n'),
-  });
-  const cspOut = (await collect(cspSourceLists)).join('\n');
-  assert.doesNotMatch(cspOut, /external-skipped\.js/);
-  assert.doesNotMatch(cspOut, /external-case-skipped\.js/);
-  assert.doesNotMatch(cspOut, /\(src\/renderer\/labels\.js\)/);
-  assert.match(cspOut, /\(src\/renderer\/missing-fallback\.js\) is missing from knip\.json entry/);
-  assert.match(cspOut, /\(src\/renderer\/missing-path-fallback\.js\) is missing from knip\.json entry/);
-  assert.match(cspOut, /\(src\/renderer\/missing-first-directive\.js\) is missing from knip\.json entry/);
-  assert.match(cspOut, /\(src\/renderer\/missing-case-fallback\.js\) is missing from knip\.json entry/);
+  assert.deepEqual(await collect(inert), []);
 });
 
 test('renderer script guard rejects backslash traversal before temp stub creation and distinguishes omitted vs empty knip entry', async (t) => {

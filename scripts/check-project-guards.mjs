@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Project-level guards relying on installed workspace dependencies (`yaml`, `knip`):
 // 1. Only global .cursor/rules allow alwaysApply: true (parsed as full YAML); rule links resolve.
-// 2. Every relative src/renderer/*.js script in renderer HTML is accepted by real knip.json rules.
+// 2. Every relative src/renderer/*.js script in renderer HTML is accepted by real knip.json rules,
+//    and renderer HTML must not contain an active <base> element.
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -274,105 +275,30 @@ function readHtmlCloseTagName(html, lt) {
 }
 
 /**
- * Parses CSP3 `base-uri` source lists per comma-separated policy (first `base-uri` wins per policy).
- * @param {string} content
- * @returns {string[][]}
- */
-function parseCspBasePolicies(content) {
-  /** @type {string[][]} */
-  const policies = [];
-  for (const policyText of content.split(',')) {
-    for (const directive of policyText.split(';')) {
-      const tokens = stripHtmlAsciiWs(directive).split(/[ \t\n\f\r]+/).filter(Boolean);
-      if (tokens[0]?.toLowerCase() !== 'base-uri') continue;
-      policies.push(tokens.slice(1));
-      break;
-    }
-  }
-  return policies;
-}
-
-/** @param {string} port @param {string} protocol @returns {string} */
-function effectiveUrlPort(port, protocol) {
-  if (port) return port;
-  if (protocol === 'http:' || protocol === 'ws:') return '80';
-  return protocol === 'https:' || protocol === 'wss:' ? '443' : '';
-}
-
-/** @param {string} hostPattern @param {string} candidateHost @returns {boolean} */
-function matchCspHostExpr(hostPattern, candidateHost) {
-  if (hostPattern === '*') return true;
-  if (hostPattern.startsWith('*.')) {
-    const suffix = hostPattern.slice(2);
-    return candidateHost.endsWith(`.${suffix}`) && candidateHost.length > suffix.length + 1;
-  }
-  return candidateHost === hostPattern;
-}
-
-/** @param {string} expr @param {URL} candidate @param {URL} docUrl @returns {boolean} */
-function matchCspHostPortPath(expr, candidate, docUrl) {
-  const m = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(\*(?:\.[^/:?#]+)?|[^*/:?#]+)(?::(\d+|\*))?(\/[^?#]*)?$/i.exec(expr);
-  if (!m) return false;
-  const expScheme = m[1] ? `${m[1].toLowerCase()}:` : docUrl.protocol;
-  const schemeOk = candidate.protocol === expScheme
-    || (expScheme === 'http:' && candidate.protocol === 'https:')
-    || (expScheme === 'ws:' && candidate.protocol === 'wss:');
-  if (!schemeOk || !matchCspHostExpr(m[2].toLowerCase(), candidate.hostname)) return false;
-  const expPort = m[3];
-  if (expPort !== '*' && effectiveUrlPort(candidate.port, candidate.protocol) !== (expPort ?? effectiveUrlPort('', candidate.protocol))) {
-    return false;
-  }
-  const pathPat = m[4] || '';
-  if (!pathPat) return true;
-  return pathPat.endsWith('/') ? candidate.pathname.startsWith(pathPat) : candidate.pathname === pathPat;
-}
-
-/** @param {string} expr @param {URL} candidate @param {URL} docUrl @returns {boolean} */
-function matchCspSourceExpr(expr, candidate, docUrl) {
-  const lower = expr.toLowerCase();
-  if (lower === "'none'" || (lower.startsWith("'") && lower !== "'self'")) return false;
-  if (lower === "'self'") return candidate.origin === docUrl.origin;
-  if (lower === '*') return true;
-  if (/^[a-z][a-z0-9+.-]*:$/.test(lower)) {
-    return candidate.protocol === lower
-      || (lower === 'http:' && candidate.protocol === 'https:')
-      || (lower === 'ws:' && candidate.protocol === 'wss:');
-  }
-  return matchCspHostPortPath(expr, candidate, docUrl);
-}
-
-/**
  * @param {string} tagName
  * @param {string} attrBody
- * @param {{ hasBase: boolean, baseHref: string | null, baseCspPolicies: string[][], cspBasePolicies: string[][] }} state
- * @param {Array<{ src: string, baseHref: string | null, baseCspPolicies: string[][] }>} srcs
+ * @param {{ hasBase: boolean, srcs: string[] }} result
  */
-function handleActiveHtmlTag(tagName, attrBody, state, srcs) {
-  if (tagName === 'meta' && readHtmlAttr(attrBody, 'http-equiv')?.toLowerCase() === 'content-security-policy') {
-    state.cspBasePolicies.push(...parseCspBasePolicies(readHtmlAttr(attrBody, 'content') ?? ''));
-    return;
-  }
-  if (tagName === 'base' && !state.hasBase) {
-    const href = readHtmlAttr(attrBody, 'href');
-    if (href !== null) {
-      state.hasBase = true;
-      state.baseHref = href;
-      state.baseCspPolicies = [...state.cspBasePolicies];
-    }
+function handleActiveHtmlTag(tagName, attrBody, result) {
+  if (tagName === 'base') {
+    result.hasBase = true;
     return;
   }
   if (tagName === 'script') {
     const src = readHtmlAttr(attrBody, 'src');
-    if (src) srcs.push({ src, baseHref: state.baseHref, baseCspPolicies: state.baseCspPolicies });
+    if (src) result.srcs.push(src);
   }
 }
 
-/** @param {string} html @returns {Array<{ src: string, baseHref: string | null, baseCspPolicies: string[][] }>} */
-function extractScriptSrcs(html) {
-  /** @type {Array<{ src: string, baseHref: string | null, baseCspPolicies: string[][] }>} */
-  const srcs = [];
-  /** @type {{ hasBase: boolean, baseHref: string | null, baseCspPolicies: string[][], cspBasePolicies: string[][] }} */
-  const state = { hasBase: false, baseHref: null, baseCspPolicies: [], cspBasePolicies: [] };
+/**
+ * Scans renderer HTML outside comments, `<template>`, and raw-text elements
+ * for `<script src>` values and forbidden active `<base>` elements.
+ * @param {string} html
+ * @returns {{ hasBase: boolean, srcs: string[] }}
+ */
+function scanRendererHtml(html) {
+  /** @type {{ hasBase: boolean, srcs: string[] }} */
+  const result = { hasBase: false, srcs: [] };
   let templateDepth = 0;
   let i = 0;
   while (i < html.length) {
@@ -389,7 +315,7 @@ function extractScriptSrcs(html) {
       const nameEnd = lt + 1 + tagName.length;
       const closeTag = findHtmlTagEnd(html, nameEnd);
       if (tagName === 'template') templateDepth += 1;
-      else if (templateDepth === 0) handleActiveHtmlTag(tagName, html.slice(nameEnd, closeTag), state, srcs);
+      else if (templateDepth === 0) handleActiveHtmlTag(tagName, html.slice(nameEnd, closeTag), result);
       i = RAW_HTML_TAGS.has(tagName)
         ? findRawTextClose(html, closeTag, tagName)
         : (closeTag >= html.length ? html.length : closeTag + 1);
@@ -403,43 +329,21 @@ function extractScriptSrcs(html) {
     }
     i = lt + 1;
   }
-  return srcs;
+  return result;
 }
 
 /**
- * @param {URL} docUrl
- * @param {string | null} baseHref
- * @param {string[][]} baseCspPolicies
- * @returns {URL}
- */
-function resolveEffectiveBaseUrl(docUrl, baseHref, baseCspPolicies) {
-  if (baseHref === null) return docUrl;
-  try {
-    const candidate = new URL(baseHref, docUrl);
-    if (candidate.protocol === 'data:' || candidate.protocol === 'javascript:') return docUrl;
-    const allowed = baseCspPolicies.every((sources) => sources.some((expr) => matchCspSourceExpr(expr, candidate, docUrl)));
-    return allowed ? candidate : docUrl;
-  } catch {
-    return docUrl;
-  }
-}
-
-/**
- * Resolves a decoded `<script src>` value via WHATWG URL rules (honoring document `<base href>` & CSP `base-uri`).
+ * Resolves a decoded `<script src>` value via WHATWG URL rules against the document URL.
  * @param {string} htmlRel
  * @param {string} rawSrc
- * @param {string | null} [baseHref]
- * @param {string[][]} [baseCspPolicies]
  * @returns {string}
  */
-function resolveRendererScriptPath(htmlRel, rawSrc, baseHref = null, baseCspPolicies = []) {
+function resolveRendererScriptPath(htmlRel, rawSrc) {
   const trimmed = stripHtmlAsciiWs(rawSrc);
   if (!trimmed || trimmed.startsWith('/')) return '';
   try {
     const docUrl = new URL(`https://wisle.local/${htmlRel}`);
-    const effectiveBase = resolveEffectiveBaseUrl(docUrl, baseHref, baseCspPolicies);
-    if (effectiveBase.origin !== 'https://wisle.local') return '';
-    const parsed = new URL(trimmed, effectiveBase);
+    const parsed = new URL(trimmed, docUrl);
     if (parsed.origin !== 'https://wisle.local') return '';
     return posix.normalize(decodeURIComponent(parsed.pathname.slice(1)));
   } catch {
@@ -458,8 +362,10 @@ function collectRendererScriptRefs(root, violations) {
   for (const p of walk(join(root, 'src/renderer'))) {
     const r = rel(root, p);
     if (!r.endsWith('.html') || isIgnoredDesignAsset(r)) continue;
-    for (const { src, baseHref, baseCspPolicies } of extractScriptSrcs(read(p))) {
-      const resolved = resolveRendererScriptPath(r, src, baseHref, baseCspPolicies);
+    const { hasBase, srcs } = scanRendererHtml(read(p));
+    if (hasBase) fail(violations, r, 'renderer 页面禁止使用 <base>');
+    for (const src of srcs) {
+      const resolved = resolveRendererScriptPath(r, src);
       if (!resolved.startsWith('src/renderer/') || !resolved.endsWith('.js')) continue;
       if (hasUnsafeRelSegments(resolved)) {
         fail(violations, r, `renderer <script src="${src}"> (${resolved}) is missing from knip.json entry`);
