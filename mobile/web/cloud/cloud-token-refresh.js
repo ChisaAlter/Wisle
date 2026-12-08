@@ -1,4 +1,5 @@
 import {
+  clearCloudSession,
   isSameOriginCloudServer,
   loadCloudSession,
   mergeCloudUserSummary,
@@ -21,6 +22,8 @@ const inFlightRefreshes = new Map();
 const rotationKeyByRefreshToken = new Map();
 /** @type {Set<(session: import('./cloud-store.js').CloudSessionState, raw: any) => void>} */
 const tokenRefreshSubscribers = new Set();
+/** @type {Set<(info: { serverOrigin: string, userId: string, refreshToken: string, error: Error }) => void>} */
+const authInvalidSubscribers = new Set();
 
 /**
  * @typedef {{
@@ -46,6 +49,20 @@ export function subscribeCloudTokenRefresh(listener) {
 }
 
 /**
+ * Subscribe to terminal refresh rejections (HTTP 400/401) so active WS clients
+ * and UI surfaces terminate immediately after session invalidation.
+ * @param {(info: { serverOrigin: string, userId: string, refreshToken: string, error: Error }) => void} listener
+ * @returns {() => void}
+ */
+export function subscribeCloudAuthInvalid(listener) {
+  if (typeof listener !== 'function') return () => {};
+  authInvalidSubscribers.add(listener);
+  return () => {
+    authInvalidSubscribers.delete(listener);
+  };
+}
+
+/**
  * @param {unknown} error
  * @returns {boolean}
  */
@@ -56,17 +73,39 @@ function isCloudTokenExpiredError(error) {
 }
 
 /**
- * @param {import('./cloud-store.js').CloudSessionState | null | undefined} a
- * @param {import('./cloud-store.js').CloudSessionState | null | undefined} b
+ * @param {{ refreshToken?: string, accessToken?: string } | null | undefined} a
+ * @param {{ refreshToken?: string, accessToken?: string } | null | undefined} b
+ * @returns {boolean}
+ */
+function hasMatchingTokenCredential(a, b) {
+  const rtA = String(a?.refreshToken || '').trim();
+  const rtB = String(b?.refreshToken || '').trim();
+  if (rtA && rtB && constantTimeEqual(rtA, rtB)) return true;
+  const atA = String(a?.accessToken || '').trim();
+  const atB = String(b?.accessToken || '').trim();
+  return Boolean(atA && atB && constantTimeEqual(atA, atB));
+}
+
+/**
+ * @param {{ serverOrigin?: string, user?: { id?: string } | null, userId?: string, refreshToken?: string, accessToken?: string } | null | undefined} a
+ * @param {{ serverOrigin?: string, user?: { id?: string } | null, userId?: string, refreshToken?: string, accessToken?: string } | null | undefined} b
  * @returns {boolean}
  */
 function isSameAccountIdentity(a, b) {
   if (!a || !b) return false;
-  if (String(a.serverOrigin || '') !== String(b.serverOrigin || '')) return false;
-  const uidA = String(a.user?.id || '').trim();
-  const uidB = String(b.user?.id || '').trim();
+  let originA = '';
+  let originB = '';
+  try {
+    originA = normalizeServerUrl(String(a.serverOrigin || ''));
+    originB = normalizeServerUrl(String(b.serverOrigin || ''));
+  } catch {
+    return false;
+  }
+  if (!originA || originA !== originB) return false;
+  const uidA = String(a.user?.id || a.userId || '').trim();
+  const uidB = String(b.user?.id || b.userId || '').trim();
   if (uidA && uidB) return uidA === uidB;
-  return true;
+  return hasMatchingTokenCredential(a, b);
 }
 
 /**
@@ -221,10 +260,9 @@ function commitRefreshedSession(targetBase, refreshed, currentRefresh, storage, 
  * @param {string} serverOrigin
  * @param {string} currentRefresh
  * @param {typeof fetch} fetchImpl
- * @param {((error: Error) => void) | undefined} onAuthInvalid
  * @returns {Promise<{ ok: true, refreshed: any } | { ok: false, outcome: CloudRefreshOutcome }>}
  */
-async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl, onAuthInvalid) {
+async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl) {
   const idempotencyKey = getOrCreateRotationKey(currentRefresh);
   let refreshed;
   try {
@@ -237,7 +275,6 @@ async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl, onA
     const status = /** @type {any} */ (err).status;
     if (status === 400 || status === 401) {
       rotationKeyByRefreshToken.delete(currentRefresh);
-      onAuthInvalid?.(err);
       return { ok: false, outcome: { ok: false, status: 'auth_invalid', error: err } };
     }
     return { ok: false, outcome: { ok: false, status: 'transient_error', error: err } };
@@ -253,6 +290,60 @@ async function requestTokenRotation(serverOrigin, currentRefresh, fetchImpl, onA
     };
   }
   return { ok: true, refreshed };
+}
+
+/**
+ * Clear persisted cloud session and notify active auth-invalid listeners if live session still matches.
+ * @param {{
+ *   session: import('./cloud-store.js').CloudSessionState,
+ *   baseSession: import('./cloud-store.js').CloudSessionState,
+ *   serverOrigin: string,
+ *   currentRefresh: string,
+ *   storage: Storage | null | undefined,
+ *   locationLike: { origin?: string } | null | undefined,
+ *   getLiveSession: (() => import('./cloud-store.js').CloudSessionState | null) | undefined,
+ *   onAuthInvalid: ((error: Error) => void) | undefined,
+ *   error: Error,
+ * }} ctx
+ * @returns {boolean}
+ */
+function invalidateMatchingLiveSession({
+  session,
+  baseSession,
+  serverOrigin,
+  currentRefresh,
+  storage,
+  locationLike,
+  getLiveSession,
+  onAuthInvalid,
+  error,
+}) {
+  const hasLiveSource = Boolean(storage || typeof getLiveSession === 'function');
+  const postLive = readLiveSession(session, storage, locationLike, getLiveSession);
+  if (hasLiveSource) {
+    if (!postLive || !isSameAccountIdentity(postLive, baseSession)) {
+      return false;
+    }
+    if (postLive.refreshToken && !constantTimeEqual(postLive.refreshToken, currentRefresh)) {
+      return false;
+    }
+  }
+  if (storage) {
+    clearCloudSession(storage, { keepServer: true, location: locationLike });
+  }
+  onAuthInvalid?.(error);
+  const info = {
+    serverOrigin,
+    userId: String(baseSession.user?.id || '').trim(),
+    refreshToken: currentRefresh,
+    error,
+  };
+  for (const listener of [...authInvalidSubscribers]) {
+    try {
+      listener(info);
+    } catch { /* isolate listener failures */ }
+  }
+  return true;
 }
 
 /**
@@ -292,8 +383,26 @@ async function executeRefreshAttempt(ctx) {
     return { ok: false, status: 'missing_refresh_token', session: null };
   }
 
-  const rotated = await requestTokenRotation(serverOrigin, currentRefresh, fetchImpl, onAuthInvalid);
-  if (!rotated.ok) return rotated.outcome;
+  const rotated = await requestTokenRotation(serverOrigin, currentRefresh, fetchImpl);
+  if (!rotated.ok) {
+    if (rotated.outcome.status === 'auth_invalid' && rotated.outcome.error) {
+      const invalidated = invalidateMatchingLiveSession({
+        session,
+        baseSession,
+        serverOrigin,
+        currentRefresh,
+        storage,
+        locationLike,
+        getLiveSession,
+        onAuthInvalid,
+        error: rotated.outcome.error,
+      });
+      if (!invalidated) {
+        return { ok: false, status: 'stale_session', session: null };
+      }
+    }
+    return rotated.outcome;
+  }
 
   const postLive = readLiveSession(session, storage, locationLike, getLiveSession);
   const postCheck = checkPostRefreshLive(session, postLive, staleToken, currentRefresh, hasLiveSource);
@@ -397,6 +506,93 @@ function hasFallbackRefreshPath(activeSession, storage, locationLike, getLiveSes
 }
 
 /**
+ * Check whether an access token is within `PROACTIVE_REFRESH_WINDOW_MS` of expiry.
+ * @param {import('./cloud-store.js').CloudSessionState} session
+ * @returns {boolean}
+ */
+function isNearCloudExpiry(session) {
+  const expiresAt = session.expiresAtMs;
+  return Boolean(
+    session.refreshToken &&
+    typeof expiresAt === 'number' &&
+    Number.isFinite(expiresAt) &&
+    expiresAt - Date.now() <= PROACTIVE_REFRESH_WINDOW_MS,
+  );
+}
+
+/**
+ * Proactively rotate access token when `expiresAtMs` is within `PROACTIVE_REFRESH_WINDOW_MS`.
+ * @param {import('./cloud-store.js').CloudSessionState} activeSession
+ * @param {{
+ *   storage: Storage | null | undefined,
+ *   fetchImpl: typeof fetch,
+ *   locationLike: { origin?: string } | null | undefined,
+ *   getLiveSession: (() => import('./cloud-store.js').CloudSessionState | null) | undefined,
+ *   onRefreshed: ((session: import('./cloud-store.js').CloudSessionState, raw: any) => void) | undefined,
+ *   onAuthInvalid: ((error: Error) => void) | undefined,
+ * }} ctx
+ * @returns {Promise<import('./cloud-store.js').CloudSessionState>}
+ */
+async function resolveProactiveSession(activeSession, ctx) {
+  const proactive = await refreshCloudSessionSingleFlight({
+    session: activeSession,
+    failedAccessToken: activeSession.accessToken,
+    storage: ctx.storage,
+    fetchImpl: ctx.fetchImpl,
+    location: ctx.locationLike,
+    getLiveSession: ctx.getLiveSession,
+    onRefreshed: ctx.onRefreshed,
+    onAuthInvalid: ctx.onAuthInvalid,
+  });
+  if (proactive.status === 'auth_invalid') {
+    throw proactive.error || new CloudGatewayError('云端登录凭据已失效，请重新登录', { code: 'AUTH_INVALID', status: 401 });
+  }
+  return proactive.ok && proactive.session?.accessToken ? proactive.session : activeSession;
+}
+
+/**
+ * Recover once from an expired-token 401 by single-flight refreshing and re-running `run`.
+ * @template T
+ * @param {unknown} error
+ * @param {import('./cloud-store.js').CloudSessionState} activeSession
+ * @param {{
+ *   storage: Storage | null | undefined,
+ *   fetchImpl: typeof fetch,
+ *   locationLike: { origin?: string } | null | undefined,
+ *   getLiveSession: (() => import('./cloud-store.js').CloudSessionState | null) | undefined,
+ *   onRefreshed: ((session: import('./cloud-store.js').CloudSessionState, raw: any) => void) | undefined,
+ *   onAuthInvalid: ((error: Error) => void) | undefined,
+ *   run: (accessToken: string, activeSession: import('./cloud-store.js').CloudSessionState) => Promise<T>,
+ * }} ctx
+ * @returns {Promise<T>}
+ */
+async function retryAfterExpiredToken(error, activeSession, ctx) {
+  if (
+    !isCloudTokenExpiredError(error) ||
+    !hasFallbackRefreshPath(activeSession, ctx.storage, ctx.locationLike, ctx.getLiveSession)
+  ) {
+    throw error;
+  }
+  const outcome = await refreshCloudSessionSingleFlight({
+    session: activeSession,
+    failedAccessToken: activeSession.accessToken,
+    storage: ctx.storage,
+    fetchImpl: ctx.fetchImpl,
+    location: ctx.locationLike,
+    getLiveSession: ctx.getLiveSession,
+    onRefreshed: ctx.onRefreshed,
+    onAuthInvalid: ctx.onAuthInvalid,
+  });
+  if (outcome.status === 'auth_invalid') {
+    throw outcome.error || error;
+  }
+  if (!outcome.ok || !outcome.session?.accessToken) {
+    throw error;
+  }
+  return ctx.run(outcome.session.accessToken, outcome.session);
+}
+
+/**
  * Execute an authenticated Wisle-Cloud REST operation with proactive near-expiry refresh,
  * single-flight 401 `AUTH_TOKEN_EXPIRED` rotation, and one automatic retry.
  *
@@ -426,68 +622,80 @@ export async function fetchWithCloudAuth(opts) {
   } = opts;
 
   const liveCandidate = readLiveSession(session, storage, locationLike, getLiveSession);
-  let activeSession = liveCandidate && isSameAccountIdentity(liveCandidate, session)
+  const initialSession = liveCandidate && isSameAccountIdentity(liveCandidate, session)
     ? liveCandidate
     : session;
-
-  const expiresAt = activeSession.expiresAtMs;
-  const nearExpiry =
-    activeSession.refreshToken &&
-    typeof expiresAt === 'number' &&
-    Number.isFinite(expiresAt) &&
-    expiresAt - Date.now() <= PROACTIVE_REFRESH_WINDOW_MS;
-  if (nearExpiry) {
-    const proactive = await refreshCloudSessionSingleFlight({
-      session: activeSession,
-      failedAccessToken: activeSession.accessToken,
-      storage,
-      fetchImpl,
-      location: locationLike,
-      getLiveSession,
-      onRefreshed,
-      onAuthInvalid,
-    });
-    if (proactive.ok && proactive.session?.accessToken) {
-      activeSession = proactive.session;
-    }
-  }
+  const ctx = { storage, fetchImpl, locationLike, getLiveSession, onRefreshed, onAuthInvalid, run };
+  const activeSession = isNearCloudExpiry(initialSession)
+    ? await resolveProactiveSession(initialSession, ctx)
+    : initialSession;
 
   try {
     return await run(activeSession.accessToken, activeSession);
   } catch (error) {
-    if (!isCloudTokenExpiredError(error)) {
-      throw error;
-    }
-    if (!hasFallbackRefreshPath(activeSession, storage, locationLike, getLiveSession)) {
-      throw error;
-    }
-    const outcome = await refreshCloudSessionSingleFlight({
-      session: activeSession,
-      failedAccessToken: activeSession.accessToken,
-      storage,
-      fetchImpl,
-      location: locationLike,
-      getLiveSession,
-      onRefreshed,
-      onAuthInvalid,
-    });
-    if (!outcome.ok || !outcome.session?.accessToken) {
-      throw error;
-    }
-    return run(outcome.session.accessToken, outcome.session);
+    return retryAfterExpiredToken(error, activeSession, ctx);
   }
 }
 
 /**
+ * Format single-flight outcome into gateway refresh token response.
+ * @param {CloudRefreshOutcome} outcome
+ * @returns {{ accessToken: string, refreshToken?: string, expiresInSec?: number, expiresAtMs?: number | null, user?: any } | null}
+ */
+function toGatewayRefreshResult(outcome) {
+  if (!outcome.ok || !outcome.session?.accessToken) return null;
+  const userField = outcome.tokens?.user !== undefined
+    ? { user: outcome.tokens.user }
+    : (outcome.session.user ? { user: outcome.session.user } : {});
+  return {
+    accessToken: outcome.session.accessToken,
+    refreshToken: outcome.session.refreshToken,
+    expiresAtMs: outcome.session.expiresAtMs,
+    ...(outcome.tokens?.expiresInSec !== undefined ? { expiresInSec: outcome.tokens.expiresInSec } : {}),
+    ...userField,
+  };
+}
+
+/**
+ * Refresh tokens without storage backing (used by standalone headless gateway clients).
+ * @param {{ serverUrl: string, refreshToken: string, fetchImpl: typeof fetch, onAuthInvalid?: (error: Error) => void }} opts
+ * @returns {Promise<{ accessToken: string, refreshToken?: string, expiresInSec?: number, expiresAtMs?: number | null, user?: any } | null>}
+ */
+async function refreshDirectGatewaySession({ serverUrl, refreshToken, fetchImpl, onAuthInvalid }) {
+  const idempotencyKey = getOrCreateRotationKey(refreshToken);
+  let refreshed;
+  try {
+    refreshed = await refreshCloudToken(serverUrl, refreshToken, { fetchImpl, idempotencyKey });
+  } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error));
+    const status = /** @type {any} */ (err).status;
+    if (status === 400 || status === 401) {
+      rotationKeyByRefreshToken.delete(refreshToken);
+      onAuthInvalid?.(err);
+      return null;
+    }
+    throw err;
+  }
+  if (!refreshed?.accessToken) return null;
+  if (refreshed.refreshToken && !constantTimeEqual(refreshed.refreshToken, refreshToken)) {
+    rotationKeyByRefreshToken.delete(refreshToken);
+  }
+  return refreshed;
+}
+
+/**
  * Refresh tokens for a connected/reconnecting `CloudGatewayClient` instance, preferring
- * single-flight storage coordination when the stored session matches `serverUrl`.
+ * single-flight storage coordination only when the stored session matches both `serverUrl`
+ * and account identity (`userId` or credential token).
  *
  * @param {{
  *   serverUrl: string,
  *   accessToken: string,
  *   refreshToken: string,
+ *   userId?: string,
  *   storage: Storage | null,
  *   fetchImpl: typeof fetch,
+ *   onAuthInvalid?: (error: Error) => void,
  * }} opts
  * @returns {Promise<{ accessToken: string, refreshToken?: string, expiresInSec?: number, expiresAtMs?: number | null, user?: any } | null>}
  */
@@ -495,36 +703,25 @@ export async function refreshGatewayClientToken({
   serverUrl,
   accessToken,
   refreshToken,
+  userId = '',
   storage,
   fetchImpl,
+  onAuthInvalid,
 }) {
   if (storage) {
     const stored = loadCloudSession(storage);
-    if (stored && stored.serverOrigin === serverUrl) {
-      const outcome = await refreshCloudSessionSingleFlight({
-        session: stored,
-        failedAccessToken: accessToken,
-        storage,
-        fetchImpl,
-      });
-      if (!outcome.ok || !outcome.session?.accessToken) return null;
-      return {
-        accessToken: outcome.session.accessToken,
-        refreshToken: outcome.session.refreshToken,
-        expiresAtMs: outcome.session.expiresAtMs,
-        ...(outcome.tokens?.expiresInSec !== undefined ? { expiresInSec: outcome.tokens.expiresInSec } : {}),
-        ...(outcome.tokens?.user !== undefined ? { user: outcome.tokens.user } : (outcome.session.user ? { user: outcome.session.user } : {})),
-      };
-    }
+    const matchesIdentity = Boolean(
+      stored && isSameAccountIdentity(stored, { serverOrigin: serverUrl, userId, refreshToken, accessToken }),
+    );
+    if (!stored || !matchesIdentity) return null;
+    const outcome = await refreshCloudSessionSingleFlight({
+      session: stored,
+      failedAccessToken: accessToken,
+      storage,
+      fetchImpl,
+      onAuthInvalid,
+    });
+    return toGatewayRefreshResult(outcome);
   }
-  const idempotencyKey = getOrCreateRotationKey(refreshToken);
-  const refreshed = await refreshCloudToken(serverUrl, refreshToken, {
-    fetchImpl,
-    idempotencyKey,
-  });
-  if (!refreshed?.accessToken) return null;
-  if (refreshed.refreshToken && !constantTimeEqual(refreshed.refreshToken, refreshToken)) {
-    rotationKeyByRefreshToken.delete(refreshToken);
-  }
-  return refreshed;
+  return refreshDirectGatewaySession({ serverUrl, refreshToken, fetchImpl, onAuthInvalid });
 }

@@ -587,6 +587,105 @@ class CloudGatewayClientTest {
         }
     }
 
+    @Test
+    fun cloudAuthRefreshCoordinatorInvokesOnAuthInvalidOn401AndPreventsProactiveFallback() = runBlocking {
+        val expiredAt = System.currentTimeMillis() + 5_000L
+        var session: CloudSessionRecord? = CloudSessionRecord(
+            serverOrigin = "https://cloud.example",
+            serverMode = "official",
+            accessToken = "jwt_near_expiry",
+            refreshToken = "rt_revoked",
+            expiresAtMs = expiredAt,
+            activeSpaceId = "spc_1",
+            user = CloudUserSummary(id = "usr_1", username = "alice", displayName = "Alice"),
+        )
+        var invalidatedEpoch: Long? = null
+        var apiRunWithTokenCalled = false
+        val coordinator = CloudAuthRefreshCoordinator(
+            apiProvider = {
+                object : CloudGatewayApi by OkHttpCloudGatewayApi() {
+                    override suspend fun refreshTokensWithMetadata(
+                        serverUrl: String,
+                        refreshToken: String,
+                        idempotencyKey: String?,
+                    ): CloudRefreshedTokens {
+                        throw CloudApiException("Invalid grant", "INVALID_GRANT", 401, false)
+                    }
+                }
+            },
+            readSession = { session },
+            readEpoch = { 7L },
+            commitSession = { session = it },
+            onAuthInvalid = { epoch, _ ->
+                invalidatedEpoch = epoch
+                session = null
+            },
+        )
+        try {
+            coordinator.executeWithAuth(session!!, 7L) {
+                apiRunWithTokenCalled = true
+                "should-not-run"
+            }
+            fail("Expected terminal 401 refresh error")
+        } catch (err: CloudApiException) {
+            assertEquals(401, err.status)
+        }
+        assertEquals(7L, invalidatedEpoch)
+        assertNull(session)
+        assertFalse(apiRunWithTokenCalled)
+    }
+
+    @Test
+    fun devicesUpdatedHonorsExplicitNullClearAndRejectsStaleUpdatedAtMs() = runBlocking {
+        val server = MockCloudServer(expectedJwt = "jwt_valid_123")
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        val deviceFrames = CopyOnWriteArrayList<JsonObject>()
+        val client = CloudGatewayClient(
+            serverUrl = server.baseUrl,
+            accessToken = "jwt_valid_123",
+            spaceId = "spc_personal",
+            onMux = {},
+            onDevicesUpdated = { frame -> deviceFrames.add(frame) },
+            http = http,
+            ownsHttpClient = false,
+        )
+        try {
+            client.connect()
+            val ws = okhttp3.WebSocket::class.java.cast(
+                java.lang.reflect.Proxy.newProxyInstance(
+                    okhttp3.WebSocket::class.java.classLoader,
+                    arrayOf(okhttp3.WebSocket::class.java),
+                ) { _, method, _ ->
+                    when (method.returnType) {
+                        java.lang.Boolean.TYPE -> false
+                        java.lang.Integer.TYPE -> 0
+                        java.lang.Long.TYPE -> 0L
+                        else -> null
+                    }
+                },
+            )
+            // Initial bind at updatedAtMs = 200
+            client.onMessage(ws, """{"type":"devices.updated","boundDeviceId":"dev-fresh","updatedAtMs":200}""")
+            assertEquals("dev-fresh", client.lastHelloAck?.boundDeviceId)
+            assertEquals(1, deviceFrames.size)
+
+            // Out-of-order delayed frame (updatedAtMs = 100 < 200) must be ignored
+            client.onMessage(ws, """{"type":"devices.updated","boundDeviceId":"dev-stale","updatedAtMs":100}""")
+            assertEquals("dev-fresh", client.lastHelloAck?.boundDeviceId)
+            assertEquals(1, deviceFrames.size)
+
+            // Explicit null unbind (updatedAtMs = 300) must clear boundDeviceId to null
+            client.onMessage(ws, """{"type":"devices.updated","boundDeviceId":null,"updatedAtMs":300}""")
+            assertNull(client.lastHelloAck?.boundDeviceId)
+            assertEquals(2, deviceFrames.size)
+        } finally {
+            client.close()
+            server.close()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
     private class MockCloudServer(private val expectedJwt: String) {
         private val serverSocket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         private val activeSockets = CopyOnWriteArrayList<Socket>()

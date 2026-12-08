@@ -664,3 +664,142 @@ test('device-store listDevices filters by (serverOrigin, spaceId) and signInExte
     assert.equal(capturedAuthOpts.tokenEndpoint, '/api/v1/auth/oauth/token');
   });
 });
+
+test('refresh-token-manager reuses Idempotency-Key across transient 5xx retries and rotates after success/401/epoch change', async () => {
+  const { createRefreshTokenManager } = require('./refresh-token-manager');
+  /** @type {any} */
+  let session = {
+    serverOrigin: 'https://cloud.example',
+    accessToken: 'acc-1',
+    refreshToken: 'rt-1',
+    expiresAtMs: Date.now() + 300_000,
+    userId: 'u1',
+  };
+  let epoch = 1;
+  /** @type {string[]} */
+  const seenKeys = [];
+  let attempt = 0;
+  let expiredCalls = 0;
+
+  const manager = createRefreshTokenManager({
+    getActiveSession: () => session,
+    getSessionEpoch: () => epoch,
+    refreshSession: async (_origin, refreshToken, idempotencyKey) => {
+      attempt += 1;
+      seenKeys.push(idempotencyKey);
+      if (attempt === 1) {
+        const err = new Error('Bad Gateway');
+        /** @type {any} */ (err).status = 502;
+        throw err;
+      }
+      if (attempt === 2) {
+        const err = new Error('Network unreachable');
+        /** @type {any} */ (err).code = 'SERVER_UNREACHABLE';
+        throw err;
+      }
+      if (attempt === 3) {
+        return { accessToken: 'acc-2', refreshToken: 'rt-2', expiresInSec: 900 };
+      }
+      const err = new Error('Revoked');
+      /** @type {any} */ (err).status = 401;
+      /** @type {any} */ (err).code = 'INVALID_GRANT';
+      throw err;
+    },
+    applyRefreshedTokens: (expectedEpoch, tokens) => {
+      if (expectedEpoch !== epoch || !session) return null;
+      session = { ...session, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+      return session;
+    },
+    onSessionExpired: () => {
+      expiredCalls += 1;
+    },
+  });
+
+  await assert.rejects(() => manager.refresh(), (/** @type {any} */ e) => e?.status === 502);
+  await assert.rejects(() => manager.refresh(), (/** @type {any} */ e) => e?.code === 'SERVER_UNREACHABLE');
+  assert.equal(seenKeys.length, 2);
+  assert.equal(seenKeys[1], seenKeys[0], 'transient 5xx/network retries must reuse exact same Idempotency-Key');
+
+  const okSnap = await manager.refresh();
+  assert.equal(seenKeys.length, 3);
+  assert.equal(seenKeys[2], seenKeys[0], 'recovery attempt for unrotated rt-1 must reuse same Idempotency-Key');
+  assert.equal(okSnap.accessToken, 'acc-2');
+
+  await assert.rejects(() => manager.refresh(), (/** @type {any} */ e) => e?.status === 401);
+  assert.equal(expiredCalls, 1);
+  assert.equal(seenKeys.length, 4);
+  assert.notEqual(seenKeys[3], seenKeys[0], 'new refresh token rt-2 must use a fresh Idempotency-Key');
+
+  // After terminal 401 or epoch change, cached key is cleared.
+  epoch += 1;
+  await assert.rejects(() => manager.refresh(), (/** @type {any} */ e) => e?.status === 401);
+  assert.equal(seenKeys.length, 5);
+  assert.notEqual(seenKeys[4], seenKeys[3]);
+});
+
+test('handoffToCloud and handoffToLocal abort with CLOUD_SESSION_CHANGED when sessionEpoch switches mid-flight', async () => {
+  const { execFileSync } = require('node:child_process');
+  const { performHandoffToCloud, performHandoffToLocal } = require('./cloud-handoff');
+  await withOwnedTempDir('wisle-handoff-race-', async (tmpDir) => {
+    const repoDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(repoDir, { recursive: true });
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.email', 'qa@example.com'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['config', 'user.name', 'QA'], { cwd: repoDir, stdio: 'ignore' });
+    fs.writeFileSync(path.join(repoDir, 'a.txt'), 'hello\n', 'utf8');
+    execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' });
+
+    const authority = createWorkspaceAuthority({ workspace: repoDir });
+    let epoch = 1;
+    /** @type {any} */
+    let liveSession = { serverOrigin: 'https://cloud-a.example', accessToken: 'tok-a', userId: 'u_alice', sessionEpoch: 1 };
+    let uploadCalls = 0;
+
+    await assert.rejects(
+      () => performHandoffToCloud({
+        session: liveSession,
+        sessionEpoch: epoch,
+        getActiveSession: () => liveSession,
+        getSessionEpoch: () => epoch,
+        withFreshAuth: async (op) => {
+          epoch = 2;
+          liveSession = { serverOrigin: 'https://cloud-b.example', accessToken: 'tok-b', userId: 'u_bob', sessionEpoch: 2 };
+          return op(liveSession);
+        },
+        authority,
+        apiClient: {
+          uploadHandoff: async () => {
+            uploadCalls += 1;
+            return { handoffId: 'h1' };
+          },
+        },
+        trackTask: () => () => {},
+      }, { spaceId: 'sp_1', sessionId: 'ses_1', sourceRepoPath: repoDir }),
+      (/** @type {any} */ err) => err?.code === 'CLOUD_SESSION_CHANGED',
+    );
+    assert.equal(uploadCalls, 0);
+
+    epoch = 1;
+    liveSession = { serverOrigin: 'https://cloud-a.example', accessToken: 'tok-a', userId: 'u_alice', sessionEpoch: 1 };
+    await assert.rejects(
+      () => performHandoffToLocal({
+        session: liveSession,
+        sessionEpoch: epoch,
+        getActiveSession: () => liveSession,
+        getSessionEpoch: () => epoch,
+        withFreshAuth: async (op) => op(liveSession),
+        authority,
+        apiClient: {
+          fetchHandoff: async () => {
+            epoch = 2;
+            liveSession = null;
+            return { bundleSha256: '00', patchPayload: '{}' };
+          },
+        },
+        trackTask: () => () => {},
+      }, { spaceId: 'sp_1', sessionId: 'ses_1', snapshotId: 'snap_1', targetRepoPath: repoDir }),
+      (/** @type {any} */ err) => err?.code === 'CLOUD_SESSION_CHANGED',
+    );
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});

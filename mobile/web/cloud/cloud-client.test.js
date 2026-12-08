@@ -40,6 +40,8 @@ import {
   startExternalAuth,
   updateSpaceSandboxConfig,
 } from './cloud-client.js';
+import { refreshGatewayClientToken } from './cloud-token-refresh.js';
+import { applyDevicesUpdatedAck } from './cloud-frames.js';
 import {
   attachCloudSessionSyncBridge,
   connectCloudGatewaySession,
@@ -2329,6 +2331,213 @@ test('CloudGatewayClient consumes account.profile_updated, account.subscription_
     assert.equal(paired.user?.displayName, 'Alice Live Push');
 
     await paired.client.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('stale CloudGatewayClient refuses cross-account token reuse on same serverOrigin and terminates on cross-account refresh', async () => {
+  const storage = createMemoryStorage();
+  let refreshHits = 0;
+  const server = await startMockCloudServer({
+    onHttp({ method, path }) {
+      if (method === 'POST' && path === '/api/v1/auth/oauth/token') {
+        refreshHits += 1;
+        return {
+          status: 200,
+          json: {
+            ok: true,
+            data: {
+              accessToken: 'bob_fresh_acc',
+              refreshToken: 'bob_fresh_rt',
+              expiresInSec: 900,
+              user: { id: 'usr_bob', username: 'bob', displayName: 'Bob Fresh' },
+            },
+          },
+        };
+      }
+      if (method === 'GET' && path === '/api/v1/billing/account') {
+        return { status: 401, json: { ok: false, error: { code: 'AUTH_TOKEN_EXPIRED', message: 'Expired' } } };
+      }
+      return null;
+    },
+    onWsConnection(peer) {
+      peer.sendJson({
+        type: 'mobile.hello_ack',
+        userId: 'usr_alice',
+        spaceId: 'spc_alice',
+        role: 'owner',
+        runtimeState: 'running',
+        protocolVersion: '2.0',
+      });
+    },
+  });
+
+  try {
+    // Storage already belongs to usr_bob on the same serverOrigin!
+    const bobSession = saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'bob_old_acc',
+      refreshToken: 'bob_rt_1',
+      activeSpaceId: 'spc_bob',
+      user: { id: 'usr_bob', username: 'bob', displayName: 'Bob' },
+      spaces: [{ id: 'spc_bob', name: 'Bob', kind: 'personal', role: 'owner', ownerUserId: 'usr_bob' }],
+    }, storage);
+
+    // 1. Stale Alice gateway client must NOT absorb Bob's stored tokens or hit refresh on storage mismatch.
+    const staleResult = await refreshGatewayClientToken({
+      serverUrl: server.baseUrl,
+      accessToken: 'alice_acc',
+      refreshToken: 'alice_rt',
+      userId: 'usr_alice',
+      storage,
+      fetchImpl: globalThis.fetch,
+    });
+    assert.equal(staleResult, null);
+    assert.equal(refreshHits, 0);
+
+    // 2. Active Alice runtime hooked via attachCloudSessionSyncBridge logs out instead of absorbing Bob's refreshed tokens.
+    const aliceClient = new CloudGatewayClient({
+      serverUrl: server.baseUrl,
+      accessToken: 'alice_acc',
+      refreshToken: 'alice_rt',
+      userId: 'usr_alice',
+      spaceId: 'spc_alice',
+      storage,
+    });
+    await aliceClient.connect();
+    assert.equal(aliceClient.isConnected, true);
+
+    const rt = {
+      client: aliceClient,
+      paired: { serverOrigin: server.baseUrl, user: { id: 'usr_alice', displayName: 'Alice' }, spaceId: 'spc_alice' },
+      onRefresh: () => {},
+    };
+    const uiForm = /** @type {any} */ ({
+      billing: { balanceCents: 50 }, billingKey: 'k', billingLoading: false, billingError: '', billingSeq: 0,
+      linkedServers: createLinkedServersUiState(),
+    });
+    const listeners = new Map();
+    const fakeWin = { addEventListener: (t, f) => listeners.set(t, f), removeEventListener: (t) => listeners.delete(t) };
+    const dispose = attachCloudSessionSyncBridge({
+      form: uiForm,
+      getActiveRuntime: () => rt,
+      storage,
+      windowObj: fakeWin,
+    });
+
+    await assert.rejects(() =>
+      fetchWithCloudAuth({
+        session: bobSession,
+        storage,
+        run: (token) => fetchBillingSummary(server.baseUrl, token, { spaceId: 'spc_bob' }),
+      }),
+    );
+    assert.equal(refreshHits, 1);
+    assert.equal(aliceClient.accessToken, 'alice_acc', 'Alice client must never receive Bob refreshed token');
+    assert.equal(aliceClient.getAuthError()?.code, 'SESSION_LOGGED_OUT');
+    assert.equal(aliceClient.isConnected, false);
+    dispose();
+  } finally {
+    await server.close();
+  }
+});
+
+test('terminal 400/401 refresh rejection clears persisted session and terminates live WS stream; devices.updated honors null clear and updatedAtMs order', async () => {
+  const storage = createMemoryStorage();
+  const server = await startMockCloudServer({
+    onHttp({ method, path }) {
+      if (method === 'POST' && path === '/api/v1/auth/oauth/token') {
+        return {
+          status: 400,
+          json: { ok: false, error: { code: 'INVALID_GRANT', message: 'Refresh token revoked' } },
+        };
+      }
+      if (method === 'GET' && path === '/api/v1/billing/account') {
+        return { status: 401, json: { ok: false, error: { code: 'AUTH_TOKEN_EXPIRED', message: 'Access expired' } } };
+      }
+      return null;
+    },
+    onWsConnection(peer) {
+      peer.sendJson({
+        type: 'mobile.hello_ack',
+        userId: 'usr_alice',
+        spaceId: 'spc_1',
+        role: 'owner',
+        runtimeState: 'running',
+        boundDeviceId: 'dev_init',
+        protocolVersion: '2.0',
+      });
+    },
+  });
+
+  try {
+    const aliceSession = saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'alice_expired',
+      refreshToken: 'alice_revoked_rt',
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_alice', username: 'alice', displayName: 'Alice' },
+      spaces: [{ id: 'spc_1', name: 'Personal', kind: 'personal', role: 'owner', ownerUserId: 'usr_alice' }],
+    }, storage);
+
+    const uiForm = /** @type {any} */ ({
+      billing: null, billingKey: '', billingLoading: false, billingError: '', billingSeq: 0,
+      linkedServers: createLinkedServersUiState(),
+    });
+    const { paired, runtime } = await connectCloudGatewaySession({
+      form: uiForm,
+      spaceId: 'spc_1',
+      storage,
+    });
+    assert.equal(paired.client.isConnected, true);
+
+    // Verify monotonic devices.updated + explicit boundDeviceId: null clearing
+    paired.client.helloAck = applyDevicesUpdatedAck(paired.client.helloAck, {
+      type: 'devices.updated',
+      boundDeviceId: 'dev_newer',
+      updatedAtMs: 500,
+    });
+    assert.equal(paired.client.helloAck.boundDeviceId, 'dev_newer');
+
+    // Out-of-order delayed frame (updatedAtMs = 300 < 500) must be dropped cleanly
+    handleCloudPushFrame({
+      frame: { type: 'devices.updated', boundDeviceId: 'dev_stale', updatedAtMs: 300 },
+      cloud: paired,
+      storage,
+    });
+    assert.equal(paired.client.helloAck.boundDeviceId, 'dev_newer');
+
+    // Explicit null clearing must clear boundDeviceId to ''
+    paired.client.helloAck = applyDevicesUpdatedAck(paired.client.helloAck, {
+      type: 'devices.updated',
+      boundDeviceId: null,
+      updatedAtMs: 600,
+    });
+    assert.equal(paired.client.helloAck.boundDeviceId, '');
+
+    const dispose = attachCloudSessionSyncBridge({
+      form: uiForm,
+      getActiveRuntime: () => runtime,
+      storage,
+      windowObj: { addEventListener() {}, removeEventListener() {} },
+    });
+
+    // Terminal 400 refresh failure must clear persisted session AND disconnect active WS client
+    let callbackFired = false;
+    await assert.rejects(() =>
+      fetchWithCloudAuth({
+        session: aliceSession,
+        storage,
+        onAuthInvalid: () => { callbackFired = true; },
+        run: (token) => fetchBillingSummary(server.baseUrl, token, { spaceId: 'spc_1' }),
+      }),
+    );
+    assert.equal(callbackFired, true);
+    assert.equal(loadCloudSession(storage), null);
+    assert.equal(paired.client.getAuthError()?.code, 'SESSION_LOGGED_OUT');
+    assert.equal(paired.client.isConnected, false);
+    dispose();
   } finally {
     await server.close();
   }

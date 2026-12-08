@@ -296,6 +296,7 @@ class CloudAuthRefreshCoordinator(
     private val commitSession: (CloudSessionRecord) -> Unit,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val proactiveRefreshWindowMs: Long = 60_000L,
+    private val onAuthInvalid: suspend (Long, Throwable) -> Unit = { _, _ -> },
 ) {
     private val mutex = Mutex()
     private val idempotencyKeysByRefreshToken = ConcurrentHashMap<String, String>()
@@ -309,47 +310,69 @@ class CloudAuthRefreshCoordinator(
             "rot_${UUID.randomUUID().toString().replace("-", "")}"
         }
 
+    private fun isTerminalRefreshError(err: Throwable): Boolean =
+        err is CloudApiException && (err.status == 400 || err.status == 401)
+
     suspend fun refreshOnce(
         expectedSession: CloudSessionRecord,
         expectedEpoch: Long = readEpoch(),
         failedAccessToken: String? = null,
-    ): CloudSessionRecord? = mutex.withLock {
-        if (readEpoch() != expectedEpoch) return@withLock null
-        val live = readSession() ?: return@withLock null
-        if (!isSameCloudAccountSession(live, expectedSession)) return@withLock null
-        if (!failedAccessToken.isNullOrBlank() && live.accessToken != failedAccessToken) {
-            return@withLock live
-        }
-        val refreshToken = live.refreshToken.trim()
-        if (refreshToken.isEmpty()) return@withLock null
-        val key = idempotencyKeyFor(refreshToken)
-        val refreshed = try {
-            apiProvider().refreshTokensWithMetadata(live.serverOrigin, refreshToken, key)
+    ): CloudSessionRecord? {
+        var terminalEpochError: Throwable? = null
+        return try {
+            mutex.withLock {
+                if (readEpoch() != expectedEpoch) return@withLock null
+                val live = readSession() ?: return@withLock null
+                if (!isSameCloudAccountSession(live, expectedSession)) return@withLock null
+                if (!failedAccessToken.isNullOrBlank() && live.accessToken != failedAccessToken) {
+                    return@withLock live
+                }
+                val refreshToken = live.refreshToken.trim()
+                if (refreshToken.isEmpty()) return@withLock null
+                val key = idempotencyKeyFor(refreshToken)
+                val refreshed = try {
+                    apiProvider().refreshTokensWithMetadata(live.serverOrigin, refreshToken, key)
+                } catch (err: Throwable) {
+                    if (isTerminalRefreshError(err)) {
+                        idempotencyKeysByRefreshToken.remove(refreshToken)
+                        val post = readSession()
+                        if (
+                            readEpoch() == expectedEpoch &&
+                            post != null &&
+                            isSameCloudAccountSession(post, expectedSession) &&
+                            post.refreshToken.trim() == refreshToken
+                        ) {
+                            terminalEpochError = err
+                        }
+                    }
+                    throw err
+                }
+                if (readEpoch() != expectedEpoch) return@withLock null
+                val post = readSession() ?: return@withLock null
+                if (!isSameCloudAccountSession(post, expectedSession)) return@withLock null
+                if (post.refreshToken.trim() != refreshToken && post.accessToken != failedAccessToken) {
+                    return@withLock post
+                }
+                val nextRefresh = refreshed.refreshToken.ifBlank { refreshToken }
+                val updated = post.copy(
+                    accessToken = refreshed.accessToken,
+                    refreshToken = nextRefresh,
+                    expiresAtMs = refreshed.expiresAtMs ?: post.expiresAtMs,
+                    user = mergeCloudUserSummary(post.user, refreshed.user),
+                    savedAt = nowMs(),
+                )
+                if (nextRefresh != refreshToken) {
+                    idempotencyKeysByRefreshToken.remove(refreshToken)
+                }
+                commitSession(updated)
+                updated
+            }
         } catch (err: Throwable) {
-            if (err is CloudApiException && (err.status == 400 || err.status == 401)) {
-                idempotencyKeysByRefreshToken.remove(refreshToken)
+            if (terminalEpochError === err) {
+                runCatching { onAuthInvalid(expectedEpoch, err) }
             }
             throw err
         }
-        if (readEpoch() != expectedEpoch) return@withLock null
-        val post = readSession() ?: return@withLock null
-        if (!isSameCloudAccountSession(post, expectedSession)) return@withLock null
-        if (post.refreshToken.trim() != refreshToken && post.accessToken != failedAccessToken) {
-            return@withLock post
-        }
-        val nextRefresh = refreshed.refreshToken.ifBlank { refreshToken }
-        val updated = post.copy(
-            accessToken = refreshed.accessToken,
-            refreshToken = nextRefresh,
-            expiresAtMs = refreshed.expiresAtMs ?: post.expiresAtMs,
-            user = mergeCloudUserSummary(post.user, refreshed.user),
-            savedAt = nowMs(),
-        )
-        if (nextRefresh != refreshToken) {
-            idempotencyKeysByRefreshToken.remove(refreshToken)
-        }
-        commitSession(updated)
-        updated
     }
 
     suspend fun <T> executeWithAuth(
@@ -367,9 +390,14 @@ class CloudAuthRefreshCoordinator(
             expiresAt != null &&
             expiresAt - nowMs() <= proactiveRefreshWindowMs
         ) {
-            val proactivelyRefreshed = runCatching {
+            val proactivelyRefreshed = try {
                 refreshOnce(active, expectedEpoch, failedAccessToken = active.accessToken)
-            }.getOrNull()
+            } catch (refreshErr: Throwable) {
+                if (isTerminalRefreshError(refreshErr)) {
+                    throw refreshErr
+                }
+                null
+            }
             if (proactivelyRefreshed != null) {
                 active = proactivelyRefreshed
             }
@@ -387,7 +415,10 @@ class CloudAuthRefreshCoordinator(
             if (!canRefresh) throw err
             val refreshed = try {
                 refreshOnce(active, expectedEpoch, failedAccessToken = active.accessToken)
-            } catch (_: Throwable) {
+            } catch (refreshErr: Throwable) {
+                if (isTerminalRefreshError(refreshErr)) {
+                    throw refreshErr
+                }
                 null
             } ?: throw err
             block(refreshed)
@@ -1186,6 +1217,7 @@ open class CloudGatewayClient(
     @Volatile private var disposed = false
     @Volatile var lastHelloAck: CloudHelloAck? = null
         private set
+    @Volatile private var lastDevicesUpdatedAtMs: Long? = null
     private val sendLock = Any()
     private var pingSeq = 0L
 
@@ -1236,6 +1268,7 @@ open class CloudGatewayClient(
                         protocolVersion = frame.string("protocolVersion").ifBlank { "2.0" },
                     )
                     if (ack.spaceId.isNotBlank()) currentSpaceId = ack.spaceId
+                    lastDevicesUpdatedAtMs = frame["updatedAtMs"].number()
                     lastHelloAck = ack
                     connected = true
                     _transportMode.value = TransportMode.CLOUD
@@ -1306,13 +1339,23 @@ open class CloudGatewayClient(
                     runCatching { onSubscriptionUpdated(frame["updatedAtMs"].number()) }
                 }
                 "devices.updated" -> {
+                    val incomingUpdatedAtMs = frame["updatedAtMs"].number()
+                    val prevUpdatedAtMs = lastDevicesUpdatedAtMs
+                    if (incomingUpdatedAtMs != null && prevUpdatedAtMs != null && incomingUpdatedAtMs < prevUpdatedAtMs) {
+                        return
+                    }
+                    if (incomingUpdatedAtMs != null) {
+                        lastDevicesUpdatedAtMs = incomingUpdatedAtMs
+                    }
                     val ack = lastHelloAck
                     if (ack != null) {
-                        val nextBound = frame["boundDeviceId"]?.let { el ->
-                            if (el is JsonPrimitive && el.isString) el.content else null
-                        }
-                        if (nextBound != null) {
-                            lastHelloAck = ack.copy(boundDeviceId = nextBound.takeIf { it.isNotBlank() })
+                        if ("boundDeviceId" in frame) {
+                            val nextBound = (frame["boundDeviceId"] as? JsonPrimitive)
+                                ?.takeIf { it.isString }
+                                ?.content
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() }
+                            lastHelloAck = ack.copy(boundDeviceId = nextBound)
                         } else {
                             val deviceId = frame.string("deviceId")
                             val revoked = frame.string("action") == "revoked" || frame["revoked"].flag()

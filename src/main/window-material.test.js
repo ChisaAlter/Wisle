@@ -657,3 +657,41 @@ test('crystal skips HostBackdropBrush when OS transparency is disabled and syncs
   assert.deepEqual(events.at(-1), [false, null]);
   assert.equal(hasCrystalMaterial(win), true);
 });
+
+test('attachWindowTransparencySync pushes live state on force sync and shell:get-window-transparency returns live OS setting', () => {
+  const { attachWindowTransparencySync } = require('./window-transparency');
+  let osTransparency = true;
+  const pushed = [];
+  const win = {
+    isDestroyed: () => false,
+    on() {},
+    removeListener() {},
+  };
+  const view = {
+    webContents: {
+      isDestroyed: () => false,
+      send(ch, val) { pushed.push([ch, val]); },
+    },
+  };
+  attachWindowTransparencySync({
+    win,
+    getHarnessView: () => view,
+    isSystemTransparencyEnabled: () => osTransparency,
+    syncWindowMaterialForSystemTransparency: () => {},
+    windowsAcrylicSupported: () => true,
+  });
+
+  // Normal sync does not push without delta, whereas reload forceSync (true) always pushes.
+  win._dshSyncSystemTransparency(false);
+  assert.deepEqual(pushed, []);
+  win._dshSyncSystemTransparency(true);
+  assert.deepEqual(pushed, [['shell:window-transparency', true]]);
+
+  osTransparency = false;
+  win._dshSyncSystemTransparency(true);
+  assert.deepEqual(pushed.at(-1), ['shell:window-transparency', false]);
+  // Subsequent force sync (e.g., page reload while unchanged at false) still pushes false.
+  win._dshSyncSystemTransparency(true);
+  assert.equal(pushed.length, 3);
+  assert.deepEqual(pushed.at(-1), ['shell:window-transparency', false]);
+});

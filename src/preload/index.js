@@ -632,6 +632,21 @@ if (role === 'harness' && isMainFrame) {
         sentMaterial = value;
         ipcRenderer.send('shell:window-material', value);
       };
+      let transparencyDisabledState = transparencyInitiallyDisabled;
+      let liveTransparencyPushSeq = 0;
+      const applyTransparencyEnabled = (/** @type {boolean} */ enabled) => {
+        transparencyDisabledState = enabled !== true;
+        const root = document.documentElement;
+        if (!root) return;
+        if (transparencyDisabledState) {
+          root.setAttribute('data-window-transparency-disabled', '');
+        } else if (typeof root.removeAttribute === 'function') {
+          root.removeAttribute('data-window-transparency-disabled');
+        } else if (typeof root.toggleAttribute === 'function') {
+          root.toggleAttribute('data-window-transparency-disabled', false);
+        }
+        sendMaterial();
+      };
       let installed = false;
       const installMaterial = () => {
         if (installed) return true;
@@ -640,7 +655,7 @@ if (role === 'harness' && isMainFrame) {
         installed = true;
         if (acrylicSupported) {
           root.setAttribute('data-window-material-supported', '');
-          if (transparencyInitiallyDisabled) {
+          if (transparencyDisabledState) {
             root.setAttribute('data-window-transparency-disabled', '');
           }
         }
@@ -655,17 +670,20 @@ if (role === 'harness' && isMainFrame) {
       };
       if (typeof ipcRenderer.on === 'function') {
         ipcRenderer.on('shell:window-transparency', (_event, enabled) => {
-          const root = document.documentElement;
-          if (!root) return;
-          if (enabled !== true) {
-            root.setAttribute('data-window-transparency-disabled', '');
-          } else if (typeof root.removeAttribute === 'function') {
-            root.removeAttribute('data-window-transparency-disabled');
-          } else if (typeof root.toggleAttribute === 'function') {
-            root.toggleAttribute('data-window-transparency-disabled', false);
-          }
-          sendMaterial();
+          liveTransparencyPushSeq += 1;
+          applyTransparencyEnabled(enabled);
         });
+      }
+      if (acrylicSupported && typeof ipcRenderer.invoke === 'function') {
+        const seqAtQuery = liveTransparencyPushSeq;
+        void Promise.resolve(ipcRenderer.invoke('shell:get-window-transparency'))
+          .then((enabled) => {
+            if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
+            applyTransparencyEnabled(enabled);
+          })
+          .catch(() => {
+            // Live transparency query is cosmetic; fallback keeps argv and live push sync.
+          });
       }
       if (!installMaterial()) {
         if (typeof MutationObserver === 'function') {

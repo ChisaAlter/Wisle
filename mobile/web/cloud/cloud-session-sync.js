@@ -1,7 +1,11 @@
 import {
   CloudGatewayClient,
+  subscribeCloudAuthInvalid,
   subscribeCloudTokenRefresh,
 } from './cloud-client.js';
+import {
+  resolveDevicesUpdatedState,
+} from './cloud-frames.js';
 import {
   loadCloudSession,
   mergeCloudUserSummary,
@@ -94,17 +98,13 @@ function handleSubscriptionUpdatedFrame({ form, onRefresh }) {
  */
 function handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync }) {
   if (cloud) {
-    let nextBoundDeviceId = typeof cloud.boundDeviceId === 'string' ? cloud.boundDeviceId : '';
-    const revokedTarget =
-      typeof frame.deviceId === 'string' &&
-      nextBoundDeviceId === frame.deviceId &&
-      (frame.action === 'revoked' || frame.revoked === true || frame.status === 'revoked');
-    if (typeof frame.boundDeviceId === 'string') {
-      nextBoundDeviceId = frame.boundDeviceId;
-    } else if (nextBoundDeviceId && revokedTarget) {
-      nextBoundDeviceId = '';
+    const currentBound = typeof cloud.boundDeviceId === 'string' ? cloud.boundDeviceId : '';
+    const resolved = resolveDevicesUpdatedState(currentBound, cloud.devicesUpdatedAtMs, frame);
+    if (resolved.stale) return;
+    cloud.boundDeviceId = resolved.boundDeviceId;
+    if (resolved.updatedAtMs !== null) {
+      cloud.devicesUpdatedAtMs = resolved.updatedAtMs;
     }
-    cloud.boundDeviceId = nextBoundDeviceId;
     if (Array.isArray(frame.devices)) {
       cloud.devices = frame.devices;
     }
@@ -113,7 +113,7 @@ function handleDevicesUpdatedFrame({ frame, cloud, onRefresh, onSpaceSync }) {
       spaceId: cloud.spaceId,
       role: cloud.role,
       runtimeState: cloud.runtimeState,
-      boundDeviceId: nextBoundDeviceId,
+      boundDeviceId: resolved.boundDeviceId,
     });
   }
   onRefresh?.();
@@ -177,7 +177,29 @@ function handleSyncedStorageUpdate(form, getActiveRuntime, onDockRefresh, nextSe
 }
 
 /**
- * Bind cross-tab same-origin `storage` sync and in-tab token-refresh propagation to
+ * Classify whether an active runtime matches an incoming serverOrigin + userId event.
+ * @param {{ client?: any, paired?: any } | null | undefined} rt
+ * @param {string} serverOrigin
+ * @param {string} incomingUserId
+ * @returns {'different_server' | 'different_account' | 'same_account'}
+ */
+function matchRuntimeAccount(rt, serverOrigin, incomingUserId) {
+  if (!rt?.client || !rt?.paired || rt.paired.serverOrigin !== serverOrigin) {
+    return 'different_server';
+  }
+  const rtUid = String(rt.paired.user?.id || rt.client.userId || '').trim();
+  const updUid = String(incomingUserId || '').trim();
+  if (rtUid && updUid) {
+    return rtUid === updUid ? 'same_account' : 'different_account';
+  }
+  if (!rtUid && !updUid) {
+    return 'same_account';
+  }
+  return 'different_account';
+}
+
+/**
+ * Bind cross-tab same-origin `storage` sync and in-tab token-refresh / auth-invalid propagation to
  * an active cloud runtime reference (`{ client, paired, onRefresh, onSpaceSync }`).
  *
  * @param {{
@@ -200,14 +222,32 @@ export function attachCloudSessionSyncBridge({
 }) {
   const disposeTokenSub = subscribeCloudTokenRefresh((updatedSession) => {
     const rt = getActiveRuntime();
-    if (rt?.client && rt.paired?.serverOrigin === updatedSession.serverOrigin) {
+    const updUid = String(updatedSession.user?.id || '').trim();
+    const match = matchRuntimeAccount(rt, updatedSession.serverOrigin, updUid);
+    if (rt && match === 'different_account') {
+      resetCloudSessionUiCache(form);
+      rt.client?.handleExternalLogout?.('Wisle 账号已切换，请重新连接');
+      rt.onRefresh?.();
+    } else if (rt && match === 'same_account') {
       rt.client.updateTokens({
         accessToken: updatedSession.accessToken,
         refreshToken: updatedSession.refreshToken,
+        userId: updUid,
       });
       if (updatedSession.user && rt.paired) {
         rt.paired.user = updatedSession.user;
       }
+      rt.onRefresh?.();
+    }
+    onDockRefresh?.();
+  });
+
+  const disposeAuthInvalidSub = subscribeCloudAuthInvalid((invalidInfo) => {
+    const rt = getActiveRuntime();
+    const match = matchRuntimeAccount(rt, invalidInfo.serverOrigin, invalidInfo.userId);
+    if (rt && match === 'same_account') {
+      resetCloudSessionUiCache(form);
+      rt.client?.handleExternalLogout?.('Wisle 登录凭据已失效，请重新登录');
       rt.onRefresh?.();
     }
     onDockRefresh?.();
@@ -228,6 +268,7 @@ export function attachCloudSessionSyncBridge({
 
   return () => {
     disposeTokenSub();
+    disposeAuthInvalidSub();
     disposeStorageSub();
   };
 }
@@ -286,10 +327,12 @@ function createGatewaySessionClient({
       onSpaceSync: (ack) => onSpaceSync?.(ack, runtime.client),
     });
   };
+  const sessionUserId = String(session.user?.id || '').trim();
   const client = new CloudGatewayClient({
     serverUrl: session.serverOrigin,
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
+    userId: sessionUserId,
     spaceId: targetSpaceId,
     spaceName,
     serverDisplayName: session.serverDisplayName,
@@ -297,6 +340,16 @@ function createGatewaySessionClient({
     ...(webSocketFactory ? { webSocketFactory } : {}),
     ...(fetchImpl ? { fetchImpl } : {}),
     onTokenRefreshed: (/** @type {{ accessToken?: string, refreshToken?: string, expiresAtMs?: number | null, expiresInSec?: number, user?: any }} */ tokens) => {
+      if (storage) {
+        const currentStored = loadCloudSession(storage);
+        if (
+          !currentStored
+          || currentStored.serverOrigin !== session.serverOrigin
+          || (sessionUserId && currentStored.user?.id && currentStored.user.id !== sessionUserId)
+        ) {
+          return;
+        }
+      }
       const expiresAtMs = resolveRefreshedExpiry(tokens);
       const saved = saveCloudSession({
         accessToken: tokens.accessToken,

@@ -100,6 +100,41 @@ function createRefreshTokenManager(deps) {
 
   /** @type {{ epoch: number, promise: Promise<AuthSessionSnapshot> } | null} */
   let inFlight = null;
+  /** @type {{ epoch: number, serverOrigin: string, refreshToken: string, key: string } | null} */
+  let pendingIdempotency = null;
+
+  /**
+   * Reuse the same Idempotency-Key across transient failures for an unrotated
+   * `(epoch, serverOrigin, refreshToken)` tuple so timeout/5xx retries remain idempotent.
+   * @param {number} epoch
+   * @param {string} serverOrigin
+   * @param {string} refreshToken
+   * @returns {string}
+   */
+  function getOrCreateIdempotencyKey(epoch, serverOrigin, refreshToken) {
+    if (
+      pendingIdempotency
+      && pendingIdempotency.epoch === epoch
+      && pendingIdempotency.serverOrigin === serverOrigin
+      && constantTimeEqual(pendingIdempotency.refreshToken, refreshToken)
+    ) {
+      return pendingIdempotency.key;
+    }
+    const key = crypto.randomUUID();
+    pendingIdempotency = { epoch, serverOrigin, refreshToken, key };
+    return key;
+  }
+
+  /**
+   * Clear a pending idempotency key after rotation completion, terminal rejection, or epoch change.
+   * @param {number} epoch
+   * @param {string} key
+   */
+  function clearPendingIdempotencyKey(epoch, key) {
+    if (pendingIdempotency && pendingIdempotency.epoch === epoch && pendingIdempotency.key === key) {
+      pendingIdempotency = null;
+    }
+  }
 
   /**
    * Build a minimal immutable auth snapshot for the currently active session.
@@ -159,18 +194,21 @@ function createRefreshTokenManager(deps) {
 
     const originAtStart = curSession.serverOrigin;
     const refreshTokenAtStart = curSession.refreshToken.trim();
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey = getOrCreateIdempotencyKey(curEpoch, originAtStart, refreshTokenAtStart);
 
     /** @type {Promise<AuthSessionSnapshot>} */
     const refreshPromise = (async () => {
       let refreshedPayload;
       try {
         refreshedPayload = await deps.refreshSession(originAtStart, refreshTokenAtStart, idempotencyKey);
+        clearPendingIdempotencyKey(curEpoch, idempotencyKey);
       } catch (error) {
         if (deps.getSessionEpoch() !== curEpoch || !deps.getActiveSession()) {
+          clearPendingIdempotencyKey(curEpoch, idempotencyKey);
           throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed during token refresh');
         }
         if (isTerminalRefreshRejection(error)) {
+          clearPendingIdempotencyKey(curEpoch, idempotencyKey);
           log(`cloud refresh token rejected (${errorCodeOf(error)}): ${errorMessageOf(error)}`);
           await Promise.resolve(deps.onSessionExpired(curEpoch, error));
         } else {

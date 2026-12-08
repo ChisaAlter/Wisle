@@ -1950,4 +1950,58 @@ class DshViewModelCloudTest {
             withContext(dispatcher) { vm.leaveComputer() }
         }
     }
+
+    @Test
+    fun terminal400Or401RefreshRejectionClearsPersistedSessionAndLeavesActiveCloudComputer() = runVmTest { dispatcher, await ->
+        val session = CloudSessionRecord(
+            serverOrigin = OFFICIAL_WISLE_CLOUD_URL,
+            serverMode = "official",
+            serverDisplayName = "Wisle Cloud Official",
+            accessToken = "jwt-expired",
+            refreshToken = "refresh-revoked",
+            activeSpaceId = "space-1",
+            user = CloudUserSummary(id = "u-tok", username = "alice", displayName = "Alice"),
+            spaces = listOf(
+                CloudSpaceSummary(
+                    id = "space-1",
+                    name = "Personal Space",
+                    kind = "personal",
+                    role = "owner",
+                    ownerUserId = "u-tok",
+                    sandboxMachineSize = "s_1c2g",
+                    sandboxConfigAllowed = true,
+                ),
+            ),
+            savedAt = System.currentTimeMillis(),
+        )
+        val store = TestCloudStore(initialCloudJson = Json.encodeToString(CloudSessionRecord.serializer(), session))
+        val transports = mutableListOf<FakeCloudTransport>()
+        val api = FakeCloudGatewayApi().apply {
+            onBillingFetch = { _, _ -> throw CloudApiException("Expired", "AUTH_TOKEN_EXPIRED", 401, false) }
+            nextRefreshFailure = CloudApiException("Revoked refresh token", "INVALID_GRANT", 400, false)
+        }
+        val vm = withContext(dispatcher) {
+            DshViewModel(store).apply {
+                cloudApi = api
+                createCloudClient = { s, mux, ack ->
+                    FakeCloudTransport(s, mux, ack, hostResponder()).also { transports += it }
+                }
+            }
+        }
+        try {
+            withContext(dispatcher) { vm.connectCloudSpace("space-1") }
+            await(5_000L) { vm.isCloudConnected && vm.activeTargetKind == ActiveTargetKind.CLOUD }
+
+            withContext(dispatcher) { vm.refreshCloudBilling("space-1") }
+            await(5_000L) { vm.cloudSession == null && vm.activeTargetKind == ActiveTargetKind.NONE }
+
+            assertNull(vm.cloudSession)
+            assertEquals("", store.cloudSessionJson)
+            assertEquals(ActiveTargetKind.NONE, vm.activeTargetKind)
+            assertTrue(vm.cloudAuthError.isNotBlank())
+            assertFalse(transports.single().connected)
+        } finally {
+            withContext(dispatcher) { vm.leaveComputer() }
+        }
+    }
 }

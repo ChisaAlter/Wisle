@@ -263,6 +263,9 @@ class DshViewModel(
         readSession = { cloudSession ?: readCloudSession() },
         readEpoch = { cloudAccountEpoch },
         commitSession = { updated -> persistCloudSession(updated) },
+        onAuthInvalid = { expectedEpoch, err ->
+            handleCloudRefreshAuthInvalid(expectedEpoch, err)
+        },
     )
     internal var createCloudClient: (CloudSessionRecord, (JsonObject) -> Unit, (CloudHelloAck) -> Unit) -> MobileSessionTransport = { session, mux, ack ->
         CloudGatewayClient(
@@ -1048,18 +1051,12 @@ class DshViewModel(
             }
         }
     }
-    fun signOutCloud() {
-        val current = cloudSession
-        if (current != null) {
-            viewModelScope.launch {
-                runCatching { cloudApi.logout(current.serverOrigin, current.accessToken, current.refreshToken) }
-            }
-        }
+    private fun clearLocalCloudState(authError: String = "") {
         persistCloudSession(null)
         clearCachedLinkedServers()
         invalidateCloudOperations(accountChanged = true)
         cloudConnectionHint = ""
-        cloudAuthError = ""
+        cloudAuthError = authError
         cloudProbeInfo = null
         cloudAuthProviders = emptyList()
         cloudProvidersError = ""
@@ -1077,6 +1074,22 @@ class DshViewModel(
         cloudPendingSwitchOrigin = ""
         unconfirmedPrompts.keys.removeAll { it.startsWith("cloud:") }
         if (activeTargetKind == ActiveTargetKind.CLOUD) leaveComputer()
+    }
+    private suspend fun handleCloudRefreshAuthInvalid(expectedEpoch: Long, err: Throwable) {
+        withContext(NonCancellable + viewModelScope.coroutineContext.minusKey(Job)) {
+            if (expectedEpoch != cloudAccountEpoch) return@withContext
+            val msg = formatRpcError(err, "云端登录状态已失效，请重新登录")
+            clearLocalCloudState(authError = msg)
+        }
+    }
+    fun signOutCloud() {
+        val current = cloudSession
+        if (current != null) {
+            viewModelScope.launch {
+                runCatching { cloudApi.logout(current.serverOrigin, current.accessToken, current.refreshToken) }
+            }
+        }
+        clearLocalCloudState()
     }
     fun clearCloudRedeemFeedback() {
         cloudRedeemError = ""
@@ -1670,13 +1683,16 @@ class DshViewModel(
             onAuthFailureRefresh = {
                 val current = readCloudSession() ?: return@startConnectionLoop false
                 if (current.refreshToken.isBlank()) return@startConnectionLoop false
-                runCatching {
+                try {
                     cloudAuthRefreshCoordinator.refreshOnce(
                         expectedSession = current,
                         expectedEpoch = cloudAccountEpoch,
                         failedAccessToken = current.accessToken,
                     ) != null
-                }.getOrDefault(false)
+                } catch (err: Throwable) {
+                    if (err is CancellationException && err !is TimeoutCancellationException) throw err
+                    false
+                }
             },
             canReconnect = { readCloudSession() != null },
         )
@@ -1930,9 +1946,12 @@ class DshViewModel(
                         }
                         continue
                     } else {
+                        if (epoch != generation) return@launch
                         reconnectEnabled = false
                         authenticationRejected = true
-                        if (activeTargetKind == ActiveTargetKind.CLOUD) cloudAuthError = message
+                        if (activeTargetKind == ActiveTargetKind.CLOUD && cloudAuthError.isBlank()) {
+                            cloudAuthError = message
+                        }
                         client = null
                     }
                 }

@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type pino from "pino";
@@ -144,5 +145,47 @@ describe("RelayDeviceCredentialStore locking & revocation serialization", () => 
     expect(logger.warnings.some((entry) => entry.message === "relay_device_store_busy")).toBe(true);
     expect(readFileSync(storePath, "utf8")).toBe(beforeRaw);
     expect(readFileSync(lockPath, "utf8")).toContain(String(process.pid));
+  });
+
+  test("f) dead-owner .takeover-<hash> crash residue is reclaimed instead of permanently stalling with BUSY", { timeout: 10_000 }, () => {
+    for (const payloadKind of ["json", "legacy-pid"] as const) {
+      const home = mkdtempSync(join(tmpdir(), `relay-store-lock-f-${payloadKind}-`));
+      cleanup.push(home);
+
+      const store = new RelayDeviceCredentialStore(home);
+      const issued = store.issueDevice("Takeover Residue", `dev_takeover_${payloadKind}`);
+      const lockPath = join(home, "relay-devices.json.lock");
+      const deadLockRaw = JSON.stringify({ pid: 999_999_999, acquiredAt: Date.now(), token: "dead-tok" });
+      writeFileSync(lockPath, deadLockRaw, "utf8");
+
+      const claimHash = createHash("sha256").update(deadLockRaw).digest("hex").slice(0, 16);
+      const claimPath = `${lockPath}.takeover-${claimHash}`;
+      const deadClaim =
+        payloadKind === "json"
+          ? JSON.stringify({ pid: 999_999_998, createdAt: Date.now(), token: "dead-claim" })
+          : "999999998\n";
+      writeFileSync(claimPath, deadClaim, "utf8");
+
+      const ok = store.verifyDeviceProof(makeProofInput(issued.deviceId, issued.deviceSecret, `ch-${payloadKind}`));
+      expect(ok).toBe(true);
+      expect(existsSync(lockPath)).toBe(false);
+      expect(existsSync(claimPath)).toBe(false);
+    }
+  });
+
+  test("g) releaseLock refuses to unlink a corrupt or non-matching lock file", () => {
+    const home = mkdtempSync(join(tmpdir(), "relay-store-lock-g-"));
+    cleanup.push(home);
+
+    const store = new RelayDeviceCredentialStore(home);
+    const lockPath = join(home, "relay-devices.json.lock");
+    writeFileSync(lockPath, "{corrupt-not-json", "utf8");
+    (store as unknown as { releaseLock(p: string, t: string): void }).releaseLock(lockPath, "my-lock-token");
+    expect(existsSync(lockPath)).toBe(true);
+    expect(readFileSync(lockPath, "utf8")).toBe("{corrupt-not-json");
+
+    writeFileSync(lockPath, JSON.stringify({ pid: process.pid, acquiredAt: Date.now() }), "utf8");
+    (store as unknown as { releaseLock(p: string, t: string): void }).releaseLock(lockPath, "my-lock-token");
+    expect(existsSync(lockPath)).toBe(true);
   });
 });

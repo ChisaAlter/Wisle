@@ -45,4 +45,11 @@ describe('SidebarRoot.module.css quiet column', () => {
     // (ui-workspace), so the column states visibility only.
     expect(declarationText).not.toMatch(/scrollbar-gutter/)
   })
+
+  it('reserves the 48px classic caption drag band in the top strip while keeping the 40px button row aligned', () => {
+    const strip = ruleDeclarations(/\.logoRow\[data-dsh-sidebar-top-strip='true'\],\s*\.topStrip\[data-dsh-sidebar-top-strip='true'\]\s*\{([^{}]*)\}/)
+    expect(strip).toContain('height: 48px')
+    expect(strip).toContain('min-height: 48px')
+    expect(strip).toContain('padding: 0 0 8px 2px')
+  })
 })

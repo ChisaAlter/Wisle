@@ -337,4 +337,61 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     const crystalDark85 = computeOpticalMaterial({ backdrop: 'crystal', mode: 'dark', glassOpacity: 85 })
     expect(crystalDark85['--dsh-glass-text-shadow']).toBe('none')
   })
+
+  it('enforces legible contrast on ambient gradient and wallpaper backdrops in light and dark modes', () => {
+    const blendSrgbOverBg = (fgRgba: string, bgHex: string): string => {
+      const m = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/.exec(fgRgba)
+      if (!m) return fgRgba
+      const [r, g, b, a] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])]
+      const bgR = Number.parseInt(bgHex.slice(1, 3), 16)
+      const bgG = Number.parseInt(bgHex.slice(3, 5), 16)
+      const bgB = Number.parseInt(bgHex.slice(5, 7), 16)
+      const mix = (fg: number, bg: number) => Math.round(bg * (1 - a) + fg * a).toString(16).padStart(2, '0')
+      return `#${mix(r, bgR)}${mix(g, bgG)}${mix(b, bgB)}`
+    }
+
+    // Worst-case backgrounds matching ambient-fluid.ts limits:
+    // dark shader luminance cap Y <= 0.125 (neutral #636363 and typical blue-slate #223a48)
+    // light shader luminance floor Y >= 0.68 (#d7d7d7)
+    for (const backdrop of ['gradient', 'wallpaper'] as const) {
+      const dark40 = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      const dark100 = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 100 })
+      expect(dark40['--dsh-glass-text-shadow']).toBe('0 1px 3px rgba(0, 0, 0, 0.55)')
+      expect(dark100['--dsh-glass-text-shadow']).toBe('none')
+      for (const tokens of [dark40, dark100]) {
+        for (const key of ['--dsw-alias-label-secondary', '--dsw-alias-label-tertiary', '--dsw-alias-label-caption'] as const) {
+          expect(
+            contrastRatio(blendSrgbOverBg(tokens[key]!, '#636363'), '#636363'),
+            `${backdrop} dark ${key}`,
+          ).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(
+          contrastRatio(tokens['--dsw-alias-state-error-primary']!, '#223a48'),
+          `${backdrop} dark errorPrimary on ambient slate`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+
+      const light40 = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
+      const light100 = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 100 })
+      expect(light40['--dsh-glass-text-shadow']).toBe('0 1px 2px rgba(255, 255, 255, 0.55)')
+      expect(light100['--dsh-glass-text-shadow']).toBe('none')
+      for (const tokens of [light40, light100]) {
+        for (const key of ['--dsw-alias-label-secondary', '--dsw-alias-label-tertiary', '--dsw-alias-label-caption'] as const) {
+          expect(
+            contrastRatio(blendSrgbOverBg(tokens[key]!, '#d7d7d7'), '#d7d7d7'),
+            `${backdrop} light ${key}`,
+          ).toBeGreaterThanOrEqual(4.5)
+        }
+        expect(
+          contrastRatio(tokens['--dsw-alias-state-error-primary']!, '#d7d7d7'),
+          `${backdrop} light errorPrimary`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+
+    // Solid mode stays untouched by ambient vibrancy overrides.
+    const solidDark = computeOpticalMaterial({ backdrop: 'solid', mode: 'dark', glassOpacity: 40 })
+    expect(solidDark['--dsw-alias-label-secondary']).toBeUndefined()
+    expect(solidDark['--dsh-glass-text-shadow']).toBe('none')
+  })
 })

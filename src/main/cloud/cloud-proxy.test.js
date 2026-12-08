@@ -402,3 +402,84 @@ test('cloud-proxy stop({ drainTimeoutMs }) waits for active WebSocket close befo
     });
   }
 });
+
+test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSession or 401 retry (never falls back to stale session)', async () => {
+  let upstreamHits = 0;
+  let forceUnauthorized = false;
+  const upstream = http.createServer((req, res) => {
+    upstreamHits += 1;
+    if (forceUnauthorized || req.headers.authorization !== 'Bearer jwt-epoch1-fresh') {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Expired' } }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  upstream.on('upgrade', (_req, socket) => {
+    upstreamHits += 1;
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    socket.end();
+  });
+
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const upstreamOrigin = `http://127.0.0.1:${upAddr.port}`;
+  /** @type {{ serverOrigin: string, accessToken: string, sessionEpoch: number, userId: string } | null} */
+  let activeSession = { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch1-old', sessionEpoch: 1, userId: 'u_alice' };
+  /** @type {'ok' | 'changed' | 'retry_switched'} */
+  let mode = 'changed';
+
+  const proxy = createCloudProxyServer({
+    getSession: () => activeSession,
+    ensureFreshSession: async () => {
+      if (mode === 'changed') {
+        activeSession = { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch2-bob', sessionEpoch: 2, userId: 'u_bob' };
+        const err = new Error('Session changed');
+        /** @type {any} */ (err).code = 'CLOUD_SESSION_CHANGED';
+        throw err;
+      }
+      return activeSession;
+    },
+    refreshAfterUnauthorized: async () => {
+      if (mode === 'retry_switched') {
+        return { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch2-bob', sessionEpoch: 2, userId: 'u_bob' };
+      }
+      return { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch1-fresh', sessionEpoch: 1, userId: 'u_alice' };
+    },
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+    const proxyPort = Number(new URL(proxyBaseUrl).port);
+
+    // 1. ensureFreshSession throwing CLOUD_SESSION_CHANGED must return 409 (HTTP & WS) without contacting upstream.
+    const httpConflict = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`);
+    assert.equal(httpConflict.status, 409);
+    const conflictJson = await httpConflict.json();
+    assert.equal(conflictJson.error.code, 'CLOUD_SESSION_CHANGED');
+    assert.equal(upstreamHits, 0);
+
+    const wsConflict = await probeUpgrade({ port: proxyPort, path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws' });
+    assert.equal(wsConflict.statusCode, 409);
+    assert.equal(upstreamHits, 0);
+
+    // 2. Upstream 401 whose refresh returns a different sessionEpoch must reject 409 instead of retrying upstream.
+    activeSession = { serverOrigin: upstreamOrigin, accessToken: 'jwt-epoch1-old', sessionEpoch: 1, userId: 'u_alice' };
+    mode = 'retry_switched';
+    forceUnauthorized = true;
+    const retryConflict = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`);
+    assert.equal(retryConflict.status, 409);
+    assert.equal(upstreamHits, 1);
+
+    const wsRetryConflict = await probeUpgrade({ port: proxyPort, path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws' });
+    assert.equal(wsRetryConflict.statusCode, 409);
+    assert.equal(upstreamHits, 2);
+  } finally {
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+  }
+});

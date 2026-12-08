@@ -1239,3 +1239,79 @@ test('buildShellApi shape does not depend on process.isMainFrame across roles', 
     else delete process.isMainFrame;
   }
 });
+
+test('reload queries live shell:get-window-transparency to override stale process.argv while deferring to newer live pushes', async (t) => {
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else delete globalThis.window;
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+  });
+  withMainFrame(t, true);
+
+  // Case 1: process.argv has stale disabled=1 after OS transparency was turned back on -> invoke('shell:get-window-transparency') restores acrylic.
+  const attrs1 = new Map([['data-dsh-window-material', 'acrylic']]);
+  const root1 = {
+    dataset: {},
+    setAttribute(name, value) { attrs1.set(name, String(value)); },
+    removeAttribute(name) { attrs1.delete(name); },
+    getAttribute(name) { return attrs1.has(name) ? attrs1.get(name) : null; },
+    hasAttribute(name) { return attrs1.has(name); },
+    toggleAttribute(name, value) { if (value) attrs1.set(name, ''); else attrs1.delete(name); },
+  };
+  globalThis.window = { addEventListener() {} };
+  globalThis.document = { documentElement: root1, readyState: 'complete', createElement: () => ({ dataset: {} }), head: { appendChild() {} }, dispatchEvent() {} };
+  const sent1 = [];
+  loadPreload(
+    ['electron', '--dshd-shell-role=harness', '--dshd-window-material=acrylic', '--dshd-window-transparency-disabled=1'],
+    {
+      ipcRenderer: {
+        ...fakeRenderer(),
+        send: (ch, ...rest) => sent1.push([ch, ...rest]),
+        invoke: async (ch) => (ch === 'shell:get-window-transparency' ? true : {}),
+      },
+    },
+  );
+  await Promise.resolve();
+  assert.equal(attrs1.has('data-window-transparency-disabled'), false);
+  assert.deepEqual(sent1.filter(([ch]) => ch === 'shell:window-material'), [
+    ['shell:window-material', 'none'],
+    ['shell:window-material', 'acrylic'],
+  ]);
+
+  // Case 2: live shell:window-transparency push arriving while invoke is in flight wins over delayed invoke response.
+  const attrs2 = new Map([['data-dsh-window-material', 'acrylic']]);
+  const root2 = {
+    dataset: {},
+    setAttribute(name, value) { attrs2.set(name, String(value)); },
+    removeAttribute(name) { attrs2.delete(name); },
+    getAttribute(name) { return attrs2.has(name) ? attrs2.get(name) : null; },
+    hasAttribute(name) { return attrs2.has(name); },
+    toggleAttribute(name, value) { if (value) attrs2.set(name, ''); else attrs2.delete(name); },
+  };
+  globalThis.document = { documentElement: root2, readyState: 'complete', createElement: () => ({ dataset: {} }), head: { appendChild() {} }, dispatchEvent() {} };
+  /** @type {(v: boolean) => void} */
+  let resolveInvoke = () => {};
+  const listeners2 = new Map();
+  const sent2 = [];
+  loadPreload(
+    ['electron', '--dshd-shell-role=harness', '--dshd-window-material=acrylic', '--dshd-window-transparency-disabled=1'],
+    {
+      ipcRenderer: {
+        ...fakeRenderer(),
+        send: (ch, ...rest) => sent2.push([ch, ...rest]),
+        on(ch, fn) { listeners2.set(ch, fn); },
+        invoke: (ch) => (ch === 'shell:get-window-transparency'
+          ? new Promise((r) => { resolveInvoke = r; })
+          : Promise.resolve({})),
+      },
+    },
+  );
+  listeners2.get('shell:window-transparency')?.({}, true);
+  assert.equal(attrs2.has('data-window-transparency-disabled'), false);
+  resolveInvoke(false);
+  await Promise.resolve();
+  assert.equal(attrs2.has('data-window-transparency-disabled'), false, 'stale invoke must not override newer live push');
+});

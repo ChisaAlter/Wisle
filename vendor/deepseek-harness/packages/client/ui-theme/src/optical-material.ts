@@ -256,10 +256,93 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
  * @param input - active backdrop mode, palette half, skin, sliders, and solid base tokens.
  * @returns CSS custom-property dictionary ready to merge into `ThemeDefinition.tokens`.
  */
+type VibrancyTier = 'acrylic' | 'crystal' | 'ambient'
+
+interface VibrancyLabelPalette {
+  readonly primary: string
+  readonly primaryDimmed: string
+  readonly secondary: string
+  readonly tertiary: string
+  readonly caption: string
+  readonly dimmed: string
+  readonly menuIcon: string
+  readonly errorPrimary: string
+}
+
+const VIBRANCY_LABEL_PALETTES: Record<'dark' | 'light', Record<VibrancyTier, VibrancyLabelPalette>> = {
+  dark: {
+    acrylic: {
+      primary: 'rgba(255, 255, 255, 0.96)',
+      primaryDimmed: 'rgba(255, 255, 255, 0.88)',
+      secondary: 'rgba(255, 255, 255, 0.82)',
+      tertiary: 'rgba(255, 255, 255, 0.66)',
+      caption: 'rgba(255, 255, 255, 0.52)',
+      dimmed: 'rgba(255, 255, 255, 0.42)',
+      menuIcon: 'rgba(255, 255, 255, 0.74)',
+      errorPrimary: '#ffa1a1',
+    },
+    crystal: {
+      primary: 'rgba(255, 255, 255, 0.96)',
+      primaryDimmed: 'rgba(255, 255, 255, 0.88)',
+      secondary: 'rgba(255, 255, 255, 0.90)',
+      tertiary: 'rgba(255, 255, 255, 0.80)',
+      caption: 'rgba(255, 255, 255, 0.68)',
+      dimmed: 'rgba(255, 255, 255, 0.56)',
+      menuIcon: 'rgba(255, 255, 255, 0.74)',
+      errorPrimary: '#ffa1a1',
+    },
+    ambient: {
+      // Dark ambient fluid shader caps canvas luminance at Y <= 0.125 and keeps L0 sidebar transparent.
+      primary: 'rgba(255, 255, 255, 0.97)',
+      primaryDimmed: 'rgba(255, 255, 255, 0.92)',
+      secondary: 'rgba(255, 255, 255, 0.92)',
+      tertiary: 'rgba(255, 255, 255, 0.87)',
+      caption: 'rgba(255, 255, 255, 0.83)',
+      dimmed: 'rgba(255, 255, 255, 0.66)',
+      menuIcon: 'rgba(255, 255, 255, 0.84)',
+      errorPrimary: '#ffc0c0',
+    },
+  },
+  light: {
+    acrylic: {
+      primary: 'rgba(12, 16, 24, 0.92)',
+      primaryDimmed: 'rgba(12, 16, 24, 0.86)',
+      secondary: 'rgba(16, 22, 34, 0.74)',
+      tertiary: 'rgba(20, 28, 44, 0.58)',
+      caption: 'rgba(20, 28, 44, 0.46)',
+      dimmed: 'rgba(20, 28, 44, 0.36)',
+      menuIcon: 'rgba(16, 22, 34, 0.68)',
+      errorPrimary: '#c81e1e',
+    },
+    crystal: {
+      primary: 'rgba(12, 16, 24, 0.92)',
+      primaryDimmed: 'rgba(12, 16, 24, 0.86)',
+      secondary: 'rgba(16, 22, 34, 0.86)',
+      tertiary: 'rgba(20, 28, 44, 0.74)',
+      caption: 'rgba(20, 28, 44, 0.62)',
+      dimmed: 'rgba(20, 28, 44, 0.50)',
+      menuIcon: 'rgba(16, 22, 34, 0.68)',
+      errorPrimary: '#c81e1e',
+    },
+    ambient: {
+      // Light ambient fluid shader keeps canvas luminance at Y >= 0.68 across L0/L2 layers.
+      primary: 'rgba(12, 16, 24, 0.94)',
+      primaryDimmed: 'rgba(12, 16, 24, 0.88)',
+      secondary: 'rgba(16, 22, 34, 0.88)',
+      tertiary: 'rgba(20, 28, 44, 0.80)',
+      caption: 'rgba(20, 28, 44, 0.72)',
+      dimmed: 'rgba(20, 28, 44, 0.56)',
+      menuIcon: 'rgba(16, 22, 34, 0.76)',
+      errorPrimary: '#b01818',
+    },
+  },
+}
+
 export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens {
   const m = computeOpticalMetrics(input)
   const nativeWindowMaterial = input.backdrop === 'acrylic' || input.backdrop === 'crystal'
   const isCrystal = input.backdrop === 'crystal'
+  const isPaintedBackdrop = input.backdrop === 'gradient' || input.backdrop === 'wallpaper'
   const s = m.effectiveSolidity / 100
   const textShadow = isCrystal
     ? (s < 0.80
@@ -269,7 +352,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
         : 'none')
     : nativeWindowMaterial
       ? (input.mode === 'dark' && s < 0.14 ? '0 1px 2px rgba(0, 0, 0, 0.22)' : 'none')
-      : m.highTranslucency
+      : (m.highTranslucency || (isPaintedBackdrop && s < 0.80))
         ? (input.mode === 'dark'
             ? '0 1px 3px rgba(0, 0, 0, 0.55)'
             : '0 1px 2px rgba(255, 255, 255, 0.55)')
@@ -329,22 +412,27 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsw-alias-bg-layer-2'] = mixAlpha(layer2Solid, m.l3PanelCardAlpha)
   tokens['--dsw-alias-terminal-pane'] = mixAlpha(bgBaseSolid, m.terminalAlpha)
 
-  const vibrancyActive = (nativeWindowMaterial && s < 0.96)
-    || (input.transparent === true && input.backdrop === 'wallpaper')
-  if (vibrancyActive) {
+  const vibrancyTier: VibrancyTier | null = nativeWindowMaterial
+    ? (s < 0.96 ? (isCrystal ? 'crystal' : 'acrylic') : null)
+    : isPaintedBackdrop
+      ? 'ambient'
+      : null
+  if (vibrancyTier !== null) {
+    const palette = VIBRANCY_LABEL_PALETTES[mode][vibrancyTier]
+    tokens['--dsw-alias-label-primary'] = palette.primary
+    tokens['--dsw-alias-label-primary-bluish'] = palette.primary
+    tokens['--dsw-alias-label-primary-dimmed'] = palette.primaryDimmed
+    tokens['--dsw-alias-label-secondary'] = palette.secondary
+    tokens['--dsw-alias-label-tertiary'] = palette.tertiary
+    tokens['--dsw-alias-label-caption'] = palette.caption
+    tokens['--dsw-alias-label-dimmed'] = palette.dimmed
+    tokens['--dsw-alias-menu-icon'] = palette.menuIcon
+    tokens['--dsw-alias-state-error-primary'] = palette.errorPrimary
+    tokens['--dsw-alias-state-error-secondary'] = palette.errorPrimary
+
     if (mode === 'dark') {
-      tokens['--dsw-alias-label-primary'] = 'rgba(255, 255, 255, 0.96)'
-      tokens['--dsw-alias-label-primary-bluish'] = 'rgba(255, 255, 255, 0.96)'
-      tokens['--dsw-alias-label-primary-dimmed'] = 'rgba(255, 255, 255, 0.88)'
-      tokens['--dsw-alias-label-secondary'] = isCrystal ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255, 255, 255, 0.82)'
-      tokens['--dsw-alias-label-tertiary'] = isCrystal ? 'rgba(255, 255, 255, 0.80)' : 'rgba(255, 255, 255, 0.66)'
-      tokens['--dsw-alias-label-caption'] = isCrystal ? 'rgba(255, 255, 255, 0.68)' : 'rgba(255, 255, 255, 0.52)'
-      tokens['--dsw-alias-label-dimmed'] = isCrystal ? 'rgba(255, 255, 255, 0.56)' : 'rgba(255, 255, 255, 0.42)'
-      tokens['--dsw-alias-menu-icon'] = 'rgba(255, 255, 255, 0.74)'
       tokens['--dsw-alias-link'] = '#93c5ff'
       tokens['--dsw-alias-markdown-inline-code'] = 'rgba(255, 255, 255, 0.13)'
-      tokens['--dsw-alias-state-error-primary'] = '#ffa1a1'
-      tokens['--dsw-alias-state-error-secondary'] = '#ffa1a1'
       tokens['--dsw-alias-border-l1'] = 'rgba(255, 255, 255, 0.09)'
       tokens['--dsw-alias-border-l2'] = 'rgba(255, 255, 255, 0.14)'
       tokens['--dsw-alias-border-l3'] = 'rgba(255, 255, 255, 0.20)'
@@ -359,18 +447,8 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
         tokens['--dsh-bubble-user-border'] = 'rgba(147, 197, 255, 0.34)'
       }
     } else {
-      tokens['--dsw-alias-label-primary'] = 'rgba(12, 16, 24, 0.92)'
-      tokens['--dsw-alias-label-primary-bluish'] = 'rgba(12, 16, 24, 0.92)'
-      tokens['--dsw-alias-label-primary-dimmed'] = 'rgba(12, 16, 24, 0.86)'
-      tokens['--dsw-alias-label-secondary'] = isCrystal ? 'rgba(16, 22, 34, 0.86)' : 'rgba(16, 22, 34, 0.74)'
-      tokens['--dsw-alias-label-tertiary'] = isCrystal ? 'rgba(20, 28, 44, 0.74)' : 'rgba(20, 28, 44, 0.58)'
-      tokens['--dsw-alias-label-caption'] = isCrystal ? 'rgba(20, 28, 44, 0.62)' : 'rgba(20, 28, 44, 0.46)'
-      tokens['--dsw-alias-label-dimmed'] = isCrystal ? 'rgba(20, 28, 44, 0.50)' : 'rgba(20, 28, 44, 0.36)'
-      tokens['--dsw-alias-menu-icon'] = 'rgba(16, 22, 34, 0.68)'
       tokens['--dsw-alias-link'] = '#1557f0'
       tokens['--dsw-alias-markdown-inline-code'] = 'rgba(15, 23, 42, 0.08)'
-      tokens['--dsw-alias-state-error-primary'] = '#c81e1e'
-      tokens['--dsw-alias-state-error-secondary'] = '#c81e1e'
       tokens['--dsw-alias-border-l1'] = 'rgba(15, 23, 42, 0.07)'
       tokens['--dsw-alias-border-l2'] = 'rgba(15, 23, 42, 0.11)'
       tokens['--dsw-alias-border-l3'] = 'rgba(15, 23, 42, 0.16)'

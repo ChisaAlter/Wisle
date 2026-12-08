@@ -24,6 +24,7 @@ import {
 import {
   fetchWithCloudAuth,
   refreshGatewayClientToken,
+  subscribeCloudAuthInvalid,
   subscribeCloudTokenRefresh,
 } from './cloud-token-refresh.js';
 import {
@@ -56,6 +57,7 @@ export {
   normalizeSafeExternalHttpUrl,
   redeemSubscriptionCode,
   startExternalAuth,
+  subscribeCloudAuthInvalid,
   subscribeCloudTokenRefresh,
   updateSpaceSandboxConfig,
 };
@@ -73,6 +75,7 @@ export class CloudGatewayClient {
     this.serverUrl = normalizeServerUrl(cfg.serverUrl);
     this.accessToken = cfg.accessToken;
     this.refreshToken = cfg.refreshToken;
+    this.userId = cfg.userId;
     this.spaceId = cfg.spaceId;
     this.spaceName = cfg.spaceName;
     this.serverDisplayName = cfg.serverDisplayName;
@@ -283,14 +286,17 @@ export class CloudGatewayClient {
 
   /**
    * Update in-memory credentials after an external refresh or cross-tab rotation.
-   * @param {{ accessToken?: string, refreshToken?: string }} tokens
+   * @param {{ accessToken?: string, refreshToken?: string, userId?: string }} tokens
    */
-  updateTokens({ accessToken, refreshToken } = {}) {
+  updateTokens({ accessToken, refreshToken, userId } = {}) {
     if (typeof accessToken === 'string' && accessToken.trim()) {
       this.accessToken = accessToken.trim();
     }
     if (typeof refreshToken === 'string' && refreshToken.trim()) {
       this.refreshToken = refreshToken.trim();
+    }
+    if (typeof userId === 'string' && userId.trim()) {
+      this.userId = userId.trim();
     }
   }
 
@@ -331,6 +337,7 @@ export class CloudGatewayClient {
         serverUrl: this.serverUrl,
         accessToken: this.accessToken,
         refreshToken: this.refreshToken,
+        userId: this.userId,
         storage: this.storage,
         fetchImpl: this.fetchImpl,
       });
@@ -338,6 +345,9 @@ export class CloudGatewayClient {
       this.accessToken = refreshed.accessToken;
       if (refreshed.refreshToken) {
         this.refreshToken = refreshed.refreshToken;
+      }
+      if (typeof refreshed.user?.id === 'string' && refreshed.user.id.trim()) {
+        this.userId = refreshed.user.id.trim();
       }
       this.onTokenRefreshed?.(refreshed);
       return true;

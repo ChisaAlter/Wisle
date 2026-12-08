@@ -135,6 +135,8 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:window-material', kind: 'send', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(stringArg) },
   { channel: 'shell:window-transparency', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:get-window-transparency', kind: 'invoke', roles: HARNESS_ONLY,
+    validate: noArgs },
   { channel: 'shell:open-windows-transparency-settings', kind: 'invoke', roles: HARNESS_ONLY,
     validate: noArgs },
 

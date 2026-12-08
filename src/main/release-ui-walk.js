@@ -191,6 +191,21 @@ function probeAppearanceControls(wc, timeoutMs = 10_000) {
   }), timeoutMs, 200, (state) => state?.nav && state?.heading && state?.choose && state?.browse);
 }
 
+/**
+ * Wait for active wallpaper adjustment sliders (`Wallpaper blur` / `Pixelation`).
+ * @param {{ executeJavaScript: (script: string) => Promise<any> }} wc
+ * @param {{ requirePixelation?: boolean, timeoutMs?: number }} [opts]
+ * @returns {Promise<boolean>}
+ */
+async function probeWallpaperSliders(wc, { requirePixelation = true, timeoutMs = 8_000 } = {}) {
+  const ready = await waitUntil(() => pageEval(wc, (/** @type {boolean} */ needPixelation) => {
+    const dialog = dshDialog();
+    const hasBlur = Boolean(dialog && dshFind('壁纸柔焦|wallpaper blur|毛玻璃|frosted glass', dialog));
+    return hasBlur && (!needPixelation || Boolean(dshFind('像素化|pixelation', dialog))) ? true : null;
+  }, requirePixelation), timeoutMs);
+  return Boolean(ready);
+}
+
 function pageEval(wc, fn, ...args) {
   const serialized = args.map((value) => JSON.stringify(value)).join(', ');
   return wc.executeJavaScript(`(() => { ${PAGE_HELPERS}; return (${fn.toString()})(${serialized}); })()`);
@@ -1437,15 +1452,9 @@ async function runReleaseUiWalk(wc, helpers) {
   if (cropOpened) {
     await clickNamed(wc, '使用此图片|use this image|^use$');
   }
-  const frostAfterLocal = await waitUntil(() => pageEval(wc, () => {
-    const dialog = dshDialog();
-    return dialog && dshFind('毛玻璃|frosted glass', dialog) ? true : null;
-  }), 8_000);
-  rec(
-    'appearance.localCrop',
-    Boolean(localPicked && (cropOpened || frostAfterLocal)),
-    localPicked ? (cropOpened ? 'crop confirmed' : (frostAfterLocal ? 'sliders without crop dialog' : 'file assigned, crop missing')) : 'file input missing',
-  );
+  const frostAfterLocal = await probeWallpaperSliders(wc, { requirePixelation: false });
+  rec('appearance.localCrop', Boolean(localPicked && (cropOpened || frostAfterLocal)),
+    localPicked ? (cropOpened ? 'crop confirmed' : (frostAfterLocal ? 'sliders without crop dialog' : 'file assigned, crop missing')) : 'file input missing');
 
   if (appearance?.browse) {
     await clickNamed(wc, 'browse gallery|浏览图库');
@@ -1514,19 +1523,12 @@ async function runReleaseUiWalk(wc, helpers) {
     });
     const confirm = await waitUntil(() => pageEval(wc, () =>
       Boolean(dshDialogNamed('将这张图设为背景|set this image as the wallpaper'))), 8_000);
-    if (confirm) {
-      await clickNamed(wc, '设为壁纸|set wallpaper');
-    }
+    if (confirm) await clickNamed(wc, '设为壁纸|set wallpaper');
     const cropAfterGallery = await waitUntil(() => pageEval(wc, () =>
       Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 20_000);
-    if (cropAfterGallery) {
-      await clickNamed(wc, '使用此图片|use this image|^use$');
-    }
-    rec(
-      'gallery.confirmSet',
-      Boolean(confirm && (cropAfterGallery || frostAfterLocal)),
-      confirm ? (cropAfterGallery ? 'Bing confirmed and cropped' : 'Bing confirmed') : 'confirm dialog missing',
-    );
+    if (cropAfterGallery) await clickNamed(wc, '使用此图片|use this image|^use$');
+    rec('gallery.confirmSet', Boolean(confirm && (cropAfterGallery || frostAfterLocal)),
+      confirm ? (cropAfterGallery ? 'Bing confirmed and cropped' : 'Bing confirmed') : 'confirm dialog missing');
   } else {
     const status = await pageEval(wc, () => {
       const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
@@ -1539,10 +1541,7 @@ async function runReleaseUiWalk(wc, helpers) {
   await dismiss();
   await sleep(400);
   await openSettings('appearance');
-  const frost = await waitUntil(() => pageEval(wc, () => {
-    const dialog = dshDialog();
-    return dialog && dshFind('毛玻璃|frosted glass', dialog) && dshFind('像素化|pixelation', dialog) ? true : null;
-  }), 8_000);
+  const frost = await probeWallpaperSliders(wc, { requirePixelation: true });
   rec('appearance.frost', Boolean(frost || frostAfterLocal), frost ? 'frost+pixelate after wallpaper' : (frostAfterLocal ? 'frost after local crop' : 'sliders missing'));
 
   await dismiss();
@@ -1789,20 +1788,8 @@ function assertReleaseQaResult(result) {
 }
 
 module.exports = {
-  runReleaseUiWalk,
-  connectConfiguredWorkspace,
-  makeRecorder,
-  assertReleaseQaResult,
-  QA_REQUIRED_STEPS,
-  PAGE_HELPERS,
-  summarizeRemoteQaDetail,
-  typeIntoComposer,
-  clickNewSession,
-  waitForComposerIdle,
-  waitForComposerSubmission,
-  probeDesktopSessionMenus,
-  probeGitCommitMenu,
-  probeRemoteEntry,
-  probeSignedOutAccountMenu,
-  probeAppearanceControls,
+  runReleaseUiWalk, connectConfiguredWorkspace, makeRecorder, assertReleaseQaResult, QA_REQUIRED_STEPS,
+  PAGE_HELPERS, summarizeRemoteQaDetail, typeIntoComposer, clickNewSession, waitForComposerIdle,
+  waitForComposerSubmission, probeDesktopSessionMenus, probeGitCommitMenu, probeRemoteEntry,
+  probeSignedOutAccountMenu, probeAppearanceControls, probeWallpaperSliders,
 };

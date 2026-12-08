@@ -156,6 +156,10 @@ function registerIpc({
     return true;
   });
 
+  handle('shell:get-window-transparency', () => (
+    require('./window-transparency').readSystemTransparencyEnabled(require('./window-acrylic').isSystemTransparencyEnabled)
+  ));
+
   handle('shell:open-windows-transparency-settings', async () => (
     require('./open-external').openExternalFixedTarget('ms-settings:colors')
   ));

@@ -13,6 +13,7 @@ const {
   probeRemoteEntry,
   probeSignedOutAccountMenu,
   probeAppearanceControls,
+  probeWallpaperSliders,
 } = require('./release-ui-walk');
 const vm = require('node:vm');
 
@@ -635,6 +636,26 @@ test('selectCustomModelInComposer drills into Model pane and switches composer t
   assert.equal(closed, true);
 });
 
+test('probeWallpaperSliders accepts English Wallpaper blur + Pixelation, Chinese 壁纸柔焦, and rejects Acrylic blur alone', async () => {
+  const englishDialog = pageNode({ 'aria-label': 'Settings' }, '', {
+    controls: [pageNode({}, 'Wallpaper blur'), pageNode({}, 'Pixelation')],
+  });
+  const englishWorld = pageWorld({ '[role="dialog"]': [englishDialog] });
+  assert.equal(await probeWallpaperSliders(englishWorld.wc, { requirePixelation: true, timeoutMs: 20 }), true);
+
+  const chineseDialog = pageNode({ 'aria-label': '设置' }, '', {
+    controls: [pageNode({}, '壁纸柔焦'), pageNode({}, '像素化程度')],
+  });
+  const chineseWorld = pageWorld({ '[role="dialog"]': [chineseDialog] });
+  assert.equal(await probeWallpaperSliders(chineseWorld.wc, { requirePixelation: true, timeoutMs: 20 }), true);
+
+  const acrylicOnlyDialog = pageNode({ 'aria-label': 'Settings' }, '', {
+    controls: [pageNode({}, 'Acrylic blur'), pageNode({}, 'Pixelation')],
+  });
+  const acrylicOnlyWorld = pageWorld({ '[role="dialog"]': [acrylicOnlyDialog] });
+  assert.equal(await probeWallpaperSliders(acrylicOnlyWorld.wc, { requirePixelation: true, timeoutMs: 20 }), false);
+});
+
 test('selectCustomModelInComposer handles ModelSelect opening directly into MODEL_PANE without ROOT_PANE drill', async () => {
   const { selectCustomModelInComposer } = require('./release-ui-models-walk');
   let currentAria = '请选择模型';
@@ -662,4 +683,24 @@ test('selectCustomModelInComposer handles ModelSelect opening directly into MODE
   assert.equal(res.ok, true);
   assert.match(currentAria, /grok-4\.6/);
   assert.equal(closed, true);
+});
+
+test('probeWallpaperSliders accepts English Wallpaper blur + Pixelation, Chinese 壁纸柔焦, and rejects Acrylic blur alone', async () => {
+  const englishDialog = pageNode({ 'aria-label': 'Settings' }, '', {
+    controls: [pageNode({}, 'Wallpaper blur'), pageNode({}, 'Pixelation')],
+  });
+  const englishWorld = pageWorld({ '[role="dialog"]': [englishDialog] });
+  assert.equal(await probeWallpaperSliders(englishWorld.wc, { requirePixelation: true, timeoutMs: 20 }), true);
+
+  const chineseDialog = pageNode({ 'aria-label': '设置' }, '', {
+    controls: [pageNode({}, '壁纸柔焦'), pageNode({}, '像素化程度')],
+  });
+  const chineseWorld = pageWorld({ '[role="dialog"]': [chineseDialog] });
+  assert.equal(await probeWallpaperSliders(chineseWorld.wc, { requirePixelation: true, timeoutMs: 20 }), true);
+
+  const acrylicOnlyDialog = pageNode({ 'aria-label': 'Settings' }, '', {
+    controls: [pageNode({}, 'Acrylic blur'), pageNode({}, 'Pixelation')],
+  });
+  const acrylicOnlyWorld = pageWorld({ '[role="dialog"]': [acrylicOnlyDialog] });
+  assert.equal(await probeWallpaperSliders(acrylicOnlyWorld.wc, { requirePixelation: true, timeoutMs: 20 }), false);
 });

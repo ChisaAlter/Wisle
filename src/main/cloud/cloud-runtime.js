@@ -215,7 +215,12 @@ function createCloudRuntime(options) {
     fetchImpl,
     getAllowedOrigin: options.getAllowedProxyOrigin,
     getSession: () => (activeSession
-      ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, sessionEpoch }
+      ? {
+        serverOrigin: activeSession.serverOrigin,
+        accessToken: activeSession.accessToken,
+        userId: activeSession.userId,
+        sessionEpoch,
+      }
       : null),
     ensureFreshSession: refreshManager.ensureFreshSession,
     refreshAfterUnauthorized: refreshManager.refreshAfterUnauthorized,
@@ -684,7 +689,17 @@ function createCloudRuntime(options) {
 
   function buildHandoffContext() {
     return {
-      session: activeSession ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken } : null,
+      session: activeSession
+        ? {
+          serverOrigin: activeSession.serverOrigin,
+          accessToken: activeSession.accessToken,
+          userId: activeSession.userId,
+          sessionEpoch,
+        }
+        : null,
+      sessionEpoch,
+      getActiveSession: () => activeSession,
+      getSessionEpoch: () => sessionEpoch,
       withFreshAuth: refreshManager.withFreshAuth,
       authority: authority(),
       apiClient,

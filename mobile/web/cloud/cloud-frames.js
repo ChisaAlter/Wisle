@@ -199,6 +199,7 @@ export function resolveGatewayClientOptions(options) {
     serverUrl: options.serverUrl,
     accessToken: String(options.accessToken || '').trim(),
     refreshToken: String(options.refreshToken || '').trim(),
+    userId: String(options.userId || options.user?.id || '').trim(),
     spaceId: String(options.spaceId || '').trim(),
     spaceName: String(options.spaceName || '').trim(),
     serverDisplayName: String(options.serverDisplayName || 'Wisle Cloud').trim(),
@@ -212,6 +213,49 @@ export function resolveGatewayClientOptions(options) {
 }
 
 /**
+ * Resolve updated `boundDeviceId` from a validated `devices.updated` frame.
+ * @param {string} prevBound
+ * @param {Record<string, any>} frame
+ * @returns {string}
+ */
+function resolveNextBoundDeviceId(prevBound, frame) {
+  const hasExplicitBound = Boolean(frame && Object.prototype.hasOwnProperty.call(frame, 'boundDeviceId'));
+  if (hasExplicitBound && frame.boundDeviceId === null) return '';
+  if (typeof frame?.boundDeviceId === 'string') return frame.boundDeviceId.trim();
+  const revokedTarget =
+    typeof frame?.deviceId === 'string' &&
+    prevBound === frame.deviceId &&
+    (frame.action === 'revoked' || frame.revoked === true || frame.status === 'revoked');
+  return prevBound && revokedTarget ? '' : prevBound;
+}
+
+/**
+ * Resolve monotonic `devices.updated` transition for `boundDeviceId` and `updatedAtMs`,
+ * honoring explicit `boundDeviceId: null` clears and rejecting out-of-order frames.
+ * @param {string} currentBoundDeviceId
+ * @param {number | null | undefined} currentUpdatedAtMs
+ * @param {Record<string, any>} frame
+ * @returns {{ stale: boolean, boundDeviceId: string, updatedAtMs: number | null }}
+ */
+export function resolveDevicesUpdatedState(currentBoundDeviceId, currentUpdatedAtMs, frame) {
+  const prevBound = typeof currentBoundDeviceId === 'string' ? currentBoundDeviceId : '';
+  const prevUpdatedAtMs = typeof currentUpdatedAtMs === 'number' && Number.isFinite(currentUpdatedAtMs)
+    ? currentUpdatedAtMs
+    : null;
+  const incomingUpdatedAtMs = typeof frame?.updatedAtMs === 'number' && Number.isFinite(frame.updatedAtMs)
+    ? frame.updatedAtMs
+    : null;
+  if (incomingUpdatedAtMs !== null && prevUpdatedAtMs !== null && incomingUpdatedAtMs < prevUpdatedAtMs) {
+    return { stale: true, boundDeviceId: prevBound, updatedAtMs: prevUpdatedAtMs };
+  }
+  return {
+    stale: false,
+    boundDeviceId: resolveNextBoundDeviceId(prevBound, frame),
+    updatedAtMs: incomingUpdatedAtMs ?? prevUpdatedAtMs,
+  };
+}
+
+/**
  * Apply a `devices.updated` frame onto the cached `helloAck` snapshot.
  * @param {Record<string, any> | null} helloAck
  * @param {Record<string, any>} frame
@@ -219,17 +263,14 @@ export function resolveGatewayClientOptions(options) {
  */
 export function applyDevicesUpdatedAck(helloAck, frame) {
   if (!helloAck) return helloAck;
-  if (typeof frame.boundDeviceId === 'string') {
-    return { ...helloAck, boundDeviceId: frame.boundDeviceId };
-  }
-  if (
-    typeof frame.deviceId === 'string' &&
-    helloAck.boundDeviceId === frame.deviceId &&
-    (frame.action === 'revoked' || frame.revoked === true || frame.status === 'revoked')
-  ) {
-    return { ...helloAck, boundDeviceId: '' };
-  }
-  return helloAck;
+  const currentBound = typeof helloAck.boundDeviceId === 'string' ? helloAck.boundDeviceId : '';
+  const resolved = resolveDevicesUpdatedState(currentBound, helloAck.devicesUpdatedAtMs, frame);
+  if (resolved.stale) return helloAck;
+  return {
+    ...helloAck,
+    boundDeviceId: resolved.boundDeviceId,
+    ...(resolved.updatedAtMs !== null ? { devicesUpdatedAtMs: resolved.updatedAtMs } : {}),
+  };
 }
 
 const LONG_HOST_METHODS = new Set([

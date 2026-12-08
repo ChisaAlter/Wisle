@@ -1218,21 +1218,21 @@
   border-radius: var(--dsw-radius-sm);
 }
 
-/* Classic top strip matches desktopTopbar's exact 40px height and 10px/8px inset for 0px jump on shell switch. */
+/* Classic top strip clears AppFrame's 48px caption drag band while aligning its 40px control row with desktopTopbar. */
 .logoRow[data-dsh-sidebar-top-strip='true'],
 .topStrip[data-dsh-sidebar-top-strip='true'] {
-  height: 40px;
-  min-height: 40px;
+  height: 48px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin: 0;
-  padding: 0 0 0 2px;
+  padding: 0 0 8px 2px;
   box-sizing: border-box;
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .topStrip[data-dsh-sidebar-top-strip='true'] {
-  padding-left: 70px;
+  padding: 0 0 8px 70px;
 }
 
 :global([data-fullscreen]) .topStrip[data-dsh-sidebar-top-strip='true'] {

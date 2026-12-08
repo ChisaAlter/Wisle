@@ -730,6 +730,7 @@ function ensureHarnessView(win) {
   });
   attachRendererRecovery(harnessView.webContents, '桌面端主');
   const applyChrome = () => {
+    win._dshSyncSystemTransparency?.(true);
     if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) {
       return;
     }
