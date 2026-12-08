@@ -59,4 +59,69 @@ function fuzzAssert(property, name, params) {
   }
 }
 
-module.exports = { fuzzAssert, fuzzSeed };
+const SEQUENCE_KEYS = new Set(['minCommands', 'maxCommands', 'size']);
+
+/**
+ * The only sanctioned fc.commands entry point for state-machine tests.
+ * fast-check 4 has no `minCommands` and silently ignores unknown constraint
+ * keys, so the lower bound is enforced by filtering and every option name is
+ * checked strictly. `size` defaults to 'medium' (the fast-check default,
+ * 'small', rarely exceeds ten commands whatever maxCommands says).
+ *
+ * @param {import('fast-check').Arbitrary<any>[]} commandArbs
+ * @param {{ minCommands?: number, maxCommands: number, size?: import('fast-check').SizeForArbitrary }} options
+ */
+function commandSequence(commandArbs, options) {
+  if (options === null || typeof options !== 'object') {
+    throw new TypeError('commandSequence: options must be an object with maxCommands');
+  }
+  for (const key of Object.keys(options)) {
+    if (!SEQUENCE_KEYS.has(key)) throw new TypeError(`commandSequence: unknown option ${key}`);
+  }
+  const { minCommands = 1, maxCommands, size = 'medium' } = options;
+  if (!Number.isInteger(minCommands) || !Number.isInteger(maxCommands)
+    || minCommands < 1 || maxCommands < minCommands) {
+    throw new RangeError(`commandSequence: need 1 <= minCommands <= maxCommands, got ${minCommands}..${maxCommands}`);
+  }
+  return fc.commands(commandArbs, { maxCommands, size })
+    .filter((commands) => [...commands].length >= minCommands);
+}
+
+/**
+ * Counts how often each command kind (its constructor name) actually ran.
+ * fast-check only calls run() when check() passes, so a kind gated behind a
+ * precondition can go unexercised for a whole property run; assertCovered
+ * turns that into a failure. Kinds that ran but are missing from
+ * `requiredKinds` fail too, so the list stays the complete command set.
+ *
+ * @param {string[]} requiredKinds
+ */
+function commandCoverage(requiredKinds) {
+  const required = new Set(requiredKinds);
+  const counts = new Map(requiredKinds.map((kind) => [kind, 0]));
+  /** @param {import('fast-check').Arbitrary<any>} arb */
+  const instrument = (arb) => arb.map((cmd) => ({
+    /** @param {any} model */
+    check: (model) => cmd.check(model),
+    /** @param {any} model @param {any} real */
+    run: (model, real) => {
+      const kind = cmd.constructor.name;
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      return cmd.run(model, real);
+    },
+    toString: () => cmd.toString(),
+  }));
+  return {
+    instrument,
+    /** @param {string} label */
+    assertCovered(label) {
+      const missing = [...counts].filter(([, n]) => n === 0).map(([kind]) => kind);
+      const unlisted = [...counts.keys()].filter((kind) => !required.has(kind));
+      const summary = JSON.stringify(Object.fromEntries(counts));
+      if (unlisted.length) throw new Error(`${label}: ran unlisted command kinds ${unlisted.join(', ')}; counts=${summary}`);
+      if (missing.length) throw new Error(`${label}: never executed ${missing.join(', ')}; counts=${summary}`);
+    },
+  };
+}
+
+module.exports = { fuzzAssert, fuzzSeed, commandSequence, commandCoverage };
