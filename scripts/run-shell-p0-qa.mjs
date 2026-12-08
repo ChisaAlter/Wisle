@@ -53,7 +53,8 @@ function run(executable, args, env) {
       ...spawnTreeOptions(),
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
+      // Native shortcut interception (before-input-event) requires a real focused GUI window.
+      windowsHide: false,
     })
     const timer = setTimeout(() => {
       stopProcessTree(child)

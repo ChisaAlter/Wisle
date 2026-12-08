@@ -5,12 +5,14 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconCheckOutlineRegular, IconCopyOutline16, IconEditOutline16,
+  Button, IconCopyOutline16, IconEditOutline16,
   IconRightUpOutline14, IconTrashOutline16, Toast, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { getReservedThemeIds } from '../builtin-families.ts'
+import { deriveThemeTokens } from '../derive.ts'
+import { DEEPSEEK_SOLID_SURFACES } from '../optical-material.ts'
 import {
-  duplicateThemeFamily, normalizeImportedThemeFamily,
+  DEFAULT_FAMILY_ID, duplicateThemeFamily, normalizeImportedThemeFamily,
   parseThemeFamilyJson, replaceCustomTheme, serializeThemeFamily,
   type ThemeFamily,
 } from '../theme-family.ts'
@@ -113,29 +115,39 @@ export function ThemeLibrary({
 
   const half = (family: ThemeFamily, mode: 'light' | 'dark') => {
     const active = (mode === 'light' ? activeLightThemeId : activeDarkThemeId) === family.id
-    const current = mode === resolvedMode
     const seeds = family[mode]
+    const tokens = family.id === DEFAULT_FAMILY_ID
+      ? DEEPSEEK_SOLID_SURFACES[mode]
+      : deriveThemeTokens(seeds, mode)
+    const frameBg = tokens['--dsh-chrome-topbar-bg'] ?? seeds.background
+    const surfaceBg = tokens['--dsh-workspace-surface-bg'] ?? seeds.background
+    const railBg = tokens['--dsh-sidebar-row-selected-bg'] ?? seeds.foreground
+    const cardBorder = mode === 'dark' ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.08)'
     return (
       <button
         type="button"
         className={clsx(css.half, active && css.halfActive)}
-        style={{ background: seeds.background, color: seeds.foreground }}
+        style={{ background: frameBg, color: seeds.foreground }}
         aria-label={`${formatThemeFamilyName(family, t)} ${t(mode === 'light' ? 'editor.light' : 'editor.dark')}`}
         aria-pressed={active}
         onClick={() => { setThemeHalf(mode, family.id) }}
       >
         <span className={css.miniUi} aria-hidden="true">
-          <span className={css.miniDot} style={{ background: seeds.accent }} />
-          <span className={css.miniLines}>
-            <span className={css.miniLine} />
-            <span className={clsx(css.miniLine, css.miniLineShort)} />
+          <span className={css.miniRail} style={{ background: railBg }} />
+          <span
+            className={css.miniCard}
+            style={{ background: surfaceBg, border: `0.5px solid ${cardBorder}` }}
+          >
+            <span className={css.miniDot} style={{ background: seeds.accent }} />
+            <span className={css.miniLines}>
+              <span className={css.miniLine} />
+              <span className={clsx(css.miniLine, css.miniLineShort)} />
+            </span>
           </span>
         </span>
         <span className={css.halfLabel}>
           {t(mode === 'light' ? 'appearance.light' : 'appearance.dark')}
-          {current ? <span className={css.halfCurrent}>{t('library.currentMode')}</span> : null}
         </span>
-        {active ? <span className={css.halfBadge} aria-hidden="true"><IconCheckOutlineRegular size={10} /></span> : null}
       </button>
     )
   }
@@ -163,61 +175,71 @@ export function ThemeLibrary({
         </div>
       </div>
       <div className={css.grid}>
-        {families.map(family => (
-          <article key={family.id} className={css.card}>
-            <div className={css.preview}>
-              {half(family, 'light')}
-              {half(family, 'dark')}
-            </div>
-            <div className={css.cardFoot}>
-              <p className={css.cardName}>{formatThemeFamilyName(family, t)}</p>
-              <div className={css.cardActions}>
-                <button
-                  type="button"
-                  className={css.iconButton}
-                  aria-label={t('library.duplicate')}
-                  title={t('library.duplicate')}
-                  onClick={() => { openDraft(duplicateThemeFamily({ ...family, name: formatThemeFamilyName(family, t) }, reserved)) }}
-                >
-                  <IconCopyOutline16 size={14} />
-                </button>
-                {family.origin === 'custom' ? (
-                  <>
-                    <button
-                      type="button"
-                      className={css.iconButton}
-                      aria-label={t('library.edit')}
-                      title={t('library.edit')}
-                      onClick={() => { openDraft(family) }}
-                    >
-                      <IconEditOutline16 size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className={css.iconButton}
-                      aria-label={t('library.export')}
-                      title={t('library.export')}
-                      onClick={() => { void writeClipboard(serializeThemeFamily(family)) }}
-                    >
-                      <IconRightUpOutline14 />
-                    </button>
-                    <button
-                      type="button"
-                      className={css.iconButton}
-                      aria-label={t('library.delete')}
-                      title={t('library.delete')}
-                      onClick={() => {
-                        setCustomThemes(customThemes.filter(item => item.id !== family.id))
-                      }}
-                    >
-                      <IconTrashOutline16 size={14} />
-                    </button>
-                  </>
-                ) : null}
+        {families.map((family) => {
+          const cardActive = (resolvedMode === 'light' ? activeLightThemeId : activeDarkThemeId) === family.id
+          return (
+            <article
+              key={family.id}
+              data-active={cardActive ? 'true' : undefined}
+              className={clsx(css.card, cardActive && css.cardActive)}
+            >
+              <div className={css.preview}>
+                {half(family, 'light')}
+                {half(family, 'dark')}
               </div>
-            </div>
-          </article>
-        ))}
+              <div className={css.cardFoot}>
+                <p className={css.cardName}>{formatThemeFamilyName(family, t)}</p>
+                <div className={css.cardFootRight}>
+                  <div className={css.cardActions}>
+                    <button
+                      type="button"
+                      className={css.iconButton}
+                      aria-label={t('library.duplicate')}
+                      title={t('library.duplicate')}
+                      onClick={() => { openDraft(duplicateThemeFamily({ ...family, name: formatThemeFamilyName(family, t) }, reserved)) }}
+                    >
+                      <IconCopyOutline16 size={14} />
+                    </button>
+                    {family.origin === 'custom' ? (
+                      <>
+                        <button
+                          type="button"
+                          className={css.iconButton}
+                          aria-label={t('library.edit')}
+                          title={t('library.edit')}
+                          onClick={() => { openDraft(family) }}
+                        >
+                          <IconEditOutline16 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className={css.iconButton}
+                          aria-label={t('library.export')}
+                          title={t('library.export')}
+                          onClick={() => { void writeClipboard(serializeThemeFamily(family)) }}
+                        >
+                          <IconRightUpOutline14 />
+                        </button>
+                        <button
+                          type="button"
+                          className={css.iconButton}
+                          aria-label={t('library.delete')}
+                          title={t('library.delete')}
+                          onClick={() => {
+                            setCustomThemes(customThemes.filter(item => item.id !== family.id))
+                          }}
+                        >
+                          <IconTrashOutline16 size={14} />
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                  {cardActive ? <span className={css.activePill}>{t('library.inUse')}</span> : null}
+                </div>
+              </div>
+            </article>
+          )
+        })}
       </div>
       {draft !== null ? (
         <ThemeEditor

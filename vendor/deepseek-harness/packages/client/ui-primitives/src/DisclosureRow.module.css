@@ -35,8 +35,15 @@
   align-items: center;
   height: calc(24px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   color: var(--dsw-alias-label-tertiary);
-  transition: color 100ms ease;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+}
+
+.row:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 .row[data-expandable] {
@@ -75,12 +82,26 @@
 
 button.leading {
   cursor: pointer;
+  border-radius: var(--dsh-badge-radius, var(--dsw-radius-xs));
+  transition:
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+button.leading:active {
+  transform: scale(0.95);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+button.leading:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
 }
 
 .iconIdle {
   display: inline-flex;
   opacity: 1;
-  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition: opacity var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .chevronHover {
@@ -88,7 +109,7 @@ button.leading {
   inset: 0;
   margin: auto;
   opacity: 0;
-  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition: opacity var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -109,7 +130,10 @@ button.leading {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .row {
+  .row,
+  button.leading,
+  .iconIdle,
+  .chevronHover {
     transition: none;
   }
 }

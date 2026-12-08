@@ -14,7 +14,12 @@ type Rgb = [number, number, number]
 
 function definitions(dark: boolean): Map<string, string> {
   const selector = dark ? 'body[data-ds-dark-theme]' : 'body'
-  return new Map(rules.filter(rule => rule.selectors.includes(selector)).flatMap(rule => rule.declarations))
+  // Static primitives live once on `:root` and inherit into both light and dark body scopes.
+  const entries = [
+    ...rules.filter(rule => rule.selectors.includes(':root')).flatMap(rule => rule.declarations),
+    ...rules.filter(rule => rule.selectors.includes(selector)).flatMap(rule => rule.declarations),
+  ]
+  return new Map(entries)
 }
 
 function resolveColor(palette: Map<string, string>, name: string): Rgb {
@@ -30,8 +35,10 @@ function resolveColor(palette: Map<string, string>, name: string): Rgb {
       continue
     }
     const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(value)
-    expect(rgb, `${name}: ${current} = ${value}`).not.toBeNull()
-    return [Number(rgb![1]), Number(rgb![2]), Number(rgb![3])]
+    if (rgb !== null) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])]
+    const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value)
+    expect(hex, `${name}: ${current} = ${value}`).not.toBeNull()
+    return [Number.parseInt(hex![1]!, 16), Number.parseInt(hex![2]!, 16), Number.parseInt(hex![3]!, 16)]
   }
   throw new Error(`Unresolved color ${name}: ${current}`)
 }
@@ -85,14 +92,14 @@ it.each([false, true])('defines the approved light static steps in the dark=%s p
   expect(resolveColor(palette, '--dsw-static-neutral-bluish-310')).toEqual([202, 210, 219])
 })
 
-it('resolves the dark artwork colors through the actual static palette', () => {
+it('resolves the dark artwork colors through the neutral graphite dark palette', () => {
   expect(illustrationColors(definitions(true))).toEqual({
-    background: [44, 44, 46],
-    backing: [67, 69, 74],
-    detail: [129, 133, 140],
-    inset: [67, 69, 74],
-    shadow: [67, 69, 74],
-    surface: [97, 102, 107],
+    background: [31, 34, 41],
+    backing: [43, 48, 58],
+    detail: [73, 80, 94],
+    inset: [43, 48, 58],
+    shadow: [43, 48, 58],
+    surface: [52, 57, 69],
   })
 })
 

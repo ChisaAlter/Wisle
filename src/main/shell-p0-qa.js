@@ -53,19 +53,27 @@ function makeRecorder(steps) {
   };
 }
 
+/**
+ * Dispatch a native modifier+key chord so Electron's before-input-event shortcut pipeline handles it.
+ * @param {any} wc
+ * @param {{ key: string, code: string, vk: number }} chord
+ */
 async function sendAccel(wc, { key, code, vk }) {
-  await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-    type: 'keyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: 2,
-  });
-  await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-    type: 'keyDown', key, code, windowsVirtualKeyCode: vk, modifiers: 2,
-  });
-  await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-    type: 'keyUp', key, code, windowsVirtualKeyCode: vk, modifiers: 2,
-  });
-  await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-    type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17,
-  });
+  const modifier = process.platform === 'darwin' ? 'meta' : 'control';
+  if (typeof wc.sendInputEvent === 'function') {
+    wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: [modifier] });
+    await sleep(30);
+    wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: [modifier] });
+    return;
+  }
+  if (wc.debugger && wc.debugger.isAttached()) {
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: 2,
+    });
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: 2,
+    });
+  }
 }
 
 function clickMenuItem(pathLabels) {
@@ -90,8 +98,14 @@ function clickMenuItem(pathLabels) {
 
 function surfacesCollapsed(wc) {
   return pageEval(wc, () => {
-    const frame = document.querySelector('[class*="frame"]');
-    return frame ? frame.getAttribute('data-surfaces-collapsed') === 'true' : null;
+    const frame = document.querySelector('[data-dsh-frame], [class*="frame"]');
+    const rightbar = document.querySelector('[data-rightbar-col]');
+    if (!frame || !rightbar) return null;
+    const attrCollapsed = frame.hasAttribute('data-rightbar-collapsed');
+    const width = rightbar.getBoundingClientRect().width;
+    if (attrCollapsed && width <= 1) return true;
+    if (!attrCollapsed && width > 8) return false;
+    return null;
   });
 }
 
@@ -104,6 +118,83 @@ function terminalDrawerOpen(wc) {
 
 function settingsOpen(wc) {
   return pageEval(wc, () => Boolean(dshDialog()));
+}
+
+/**
+ * Ensure no settings dialog blocks input and both host window and harness webContents hold focus.
+ * @param {any} win
+ * @param {any} wc
+ * @param {() => Promise<void>} dismiss
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ closed: boolean, focused: boolean }>}
+ */
+async function ensureShortcutFocus(win, wc, dismiss, timeoutMs = 3_000) {
+  const nudge = () => {
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore();
+      win.show();
+      if (typeof win.moveTop === 'function') win.moveTop();
+      win.focus();
+    }
+    if (wc && !wc.isDestroyed()) {
+      wc.focus();
+    }
+  };
+  nudge();
+  let closed = await waitUntil(async () => (!(await settingsOpen(wc)) ? true : null), timeoutMs, 100);
+  if (!closed && typeof dismiss === 'function') {
+    nudge();
+    await dismiss();
+    closed = await waitUntil(async () => (!(await settingsOpen(wc)) ? true : null), timeoutMs, 100);
+  }
+  const focused = await waitUntil(async () => {
+    const winFocused = !win || win.isDestroyed() ? true : win.isFocused();
+    const frameReady = Boolean(wc && !wc.isDestroyed() && wc.focusedFrame !== null);
+    if (winFocused && frameReady) return true;
+    nudge();
+    return false;
+  }, timeoutMs, 100);
+  return { closed: Boolean(closed), focused: Boolean(focused) };
+}
+
+/**
+ * Send a real keyboard chord and verify the target UI state flips cleanly, then restore it.
+ * @param {any} win
+ * @param {any} wc
+ * @param {() => Promise<void>} dismiss
+ * @param {{ label: string, chord: { key: string, code: string, vk: number }, read: () => Promise<boolean | null>, focusTimeoutMs?: number }} opts
+ * @returns {Promise<{ ok: boolean, detail: string }>}
+ */
+async function probeShortcutToggle(win, wc, dismiss, opts) {
+  const focus = await ensureShortcutFocus(win, wc, dismiss, opts.focusTimeoutMs);
+  if (!focus.closed || !focus.focused) {
+    return {
+      ok: false,
+      detail: `focus precondition failed; focused=${focus.focused}; dialogClosed=${focus.closed}`,
+    };
+  }
+  const canSend = typeof wc.sendInputEvent === 'function'
+    || Boolean(wc.debugger && wc.debugger.isAttached());
+  if (!canSend) {
+    return { ok: false, detail: 'no keyboard input transport available' };
+  }
+  const before = await opts.read();
+  await sendAccel(wc, opts.chord);
+  const flipped = await waitUntil(async () => {
+    const current = await opts.read();
+    return current !== null && current !== before ? { value: current } : null;
+  }, 2_000, 100);
+  const after = flipped ? flipped.value : await opts.read();
+  const toggled = before !== null && after !== null && after !== before;
+  if (toggled) {
+    await sendAccel(wc, opts.chord);
+    await waitUntil(async () => (await opts.read()) === before, 1_500, 100);
+  }
+  const suffix = toggled ? '' : `; focused=${focus.focused}; dialogClosed=${focus.closed}`;
+  return {
+    ok: toggled,
+    detail: `before${opts.label}=${before}; after${opts.label}=${after}${suffix}`,
+  };
 }
 
 function marketNavCurrent(wc) {
@@ -171,39 +262,19 @@ async function runShellP0Qa(wc, helpers) {
   );
   await dismiss();
 
-  const surfacesBefore = await surfacesCollapsed(wc);
-  if (wc.debugger.isAttached()) {
-    await sendAccel(wc, { key: '\\', code: 'Backslash', vk: 220 });
-    await sleep(400);
-  }
-  const surfacesAfter = await surfacesCollapsed(wc);
-  const surfacesToggled = surfacesBefore !== null && surfacesAfter !== surfacesBefore;
-  if (surfacesToggled) {
-    await sendAccel(wc, { key: '\\', code: 'Backslash', vk: 220 });
-    await sleep(300);
-  }
-  rec(
-    'shell.shortcut.surfaces',
-    surfacesToggled,
-    `beforeCollapsed=${surfacesBefore}; afterCollapsed=${surfacesAfter}`,
-  );
+  const surfacesCheck = await probeShortcutToggle(win, wc, dismiss, {
+    label: 'Collapsed',
+    chord: { key: '\\', code: 'Backslash', vk: 220 },
+    read: () => surfacesCollapsed(wc),
+  });
+  rec('shell.shortcut.surfaces', surfacesCheck.ok, surfacesCheck.detail);
 
-  const terminalBefore = await terminalDrawerOpen(wc);
-  if (wc.debugger.isAttached()) {
-    await sendAccel(wc, { key: '`', code: 'Backquote', vk: 192 });
-    await sleep(500);
-  }
-  const terminalAfter = await terminalDrawerOpen(wc);
-  const terminalToggled = terminalAfter !== terminalBefore;
-  if (terminalToggled) {
-    await sendAccel(wc, { key: '`', code: 'Backquote', vk: 192 });
-    await sleep(300);
-  }
-  rec(
-    'shell.shortcut.terminal',
-    terminalToggled,
-    `beforeOpen=${terminalBefore}; afterOpen=${terminalAfter}`,
-  );
+  const terminalCheck = await probeShortcutToggle(win, wc, dismiss, {
+    label: 'Open',
+    chord: { key: '`', code: 'Backquote', vk: 192 },
+    read: () => terminalDrawerOpen(wc),
+  });
+  rec('shell.shortcut.terminal', terminalCheck.ok, terminalCheck.detail);
 
   const controls = await pageEval(wc, () => {
     const host = document.getElementById('dshd-shell-controls');
@@ -568,6 +639,8 @@ module.exports = {
   SHELL_P0_STEPS,
   PERSIST_STEPS,
   RECOVERY_STEPS,
+  surfacesCollapsed,
+  probeShortcutToggle,
   countSessionJsonl,
   runShellP0Qa,
   runPersistQa,

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WHALE_ARTWORK, type WhaleArtwork } from '../src/client/home-whale/artwork.ts'
-import { attachPixelWhale } from '../src/client/home-whale/renderer.ts'
+import { attachPixelWhale, toGrayscaleColor } from '../src/client/home-whale/renderer.ts'
 
 const releases: (() => void)[] = []
 afterEach(() => {
@@ -316,5 +318,23 @@ describe('official home pixel whale', () => {
     s.click(); s.step(100)
     expect(s.frames.size).toBe(0)
     expect(s.contexts[0]!.arc).not.toHaveBeenCalled()
+  })
+
+  it('converts chromatic colors directly to BT.709 grayscale without CSS filter', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/client/ui-brand-official/src/client/home-whale/PixelWhale.module.css'), 'utf8')
+    expect(css).not.toMatch(/filter\s*:/)
+    expect(toGrayscaleColor('rgb(255, 0, 0)')).toBe('rgb(54, 54, 54)')
+    expect(toGrayscaleColor('#3b6fe6')).toBe('rgb(109, 109, 109)')
+    expect(toGrayscaleColor('#0f0')).toBe('rgb(182, 182, 182)')
+    expect(toGrayscaleColor('rgba(60, 120, 240, 0.5)')).toBe('rgba(116, 116, 116, 0.5)')
+    expect(toGrayscaleColor('rgb(60 120 240 / 50%)')).toBe('rgba(116, 116, 116, 0.5)')
+    expect(toGrayscaleColor('')).toBe('')
+    expect(toGrayscaleColor('currentcolor')).toBe('currentcolor')
+
+    const s = scene()
+    s.canvas.style.color = 'rgb(65, 118, 230)'
+    s.theme()
+    s.step(16)
+    expect((s.contexts[0] as unknown as { fillStyle?: string }).fillStyle).toBe('rgb(115, 115, 115)')
   })
 })

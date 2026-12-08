@@ -904,6 +904,7 @@ export function createHeroTargetSelector({
         side: 'top',
         align: 'start',
         portal: true,
+        dense: true,
         autoFocus: true,
         listClassName: 'dshc-machineMenu',
         anchor: triggerButton,

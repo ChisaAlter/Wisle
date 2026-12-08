@@ -5,7 +5,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 18px;
   padding-bottom: 16px;
   color: var(--dsw-alias-label-primary);
 }
@@ -37,9 +37,10 @@
 
 .pageTitle {
   margin: 0;
-  font-size: 18px;
-  line-height: 26px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -68,7 +69,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -84,7 +85,7 @@
 .groupTitle {
   font-size: 12px;
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--dsw-alias-label-tertiary);
   min-width: 0;
 }
@@ -100,9 +101,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
+  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
+  box-shadow: var(--dsh-panel-card-shadow, none);
   overflow: hidden;
 }
 
@@ -124,9 +126,9 @@
   flex-direction: column;
   justify-content: center;
   gap: 10px;
-  min-height: 52px;
+  min-height: 48px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 13px 16px;
 }
 
 .rowMain {
@@ -159,8 +161,8 @@
 }
 
 .rowTitle {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
@@ -173,7 +175,7 @@
 .rowDescription {
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .rowControl {
@@ -193,7 +195,7 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 13px 16px;
 }
 
 .fieldHead {
@@ -254,15 +256,18 @@
   min-width: 0;
   min-height: 76px;
   padding: 8px 12px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-base);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
   resize: vertical;
   outline: none;
+  transition:
+    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .textareaMono {
@@ -301,16 +306,15 @@
   gap: 12px;
   padding: 10px 14px;
   border: 0;
-  border-radius: var(--dsw-radius-md);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 94%, transparent);
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));
+  background: color-mix(
+    in srgb,
+    var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1)) var(--dsh-l3-menu-alpha, 100%),
+    transparent
+  );
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  box-shadow: 0 0 0 0.5px var(--dsw-elevation-stroke-color), var(--dsw-shadow-lv2);
-}
-
-:global(html[data-dsh-skin='codex']) .dirtyBar,
-:global(html[data-dsh-skin='claude']) .dirtyBar {
-  backdrop-filter: none;
+  box-shadow: var(--dsw-elevation-stroke), var(--dsw-shadow-lv2);
 }
 
 .dirtyBarStatus {

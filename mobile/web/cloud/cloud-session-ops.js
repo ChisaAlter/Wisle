@@ -1,12 +1,22 @@
 import {
+  CloudGatewayClient,
   exportCloudSessionBundle,
   fetchBillingSummary,
+  fetchWithCloudAuth,
   importCloudSessionBundle,
   loginWithToken,
   redeemSubscriptionCode,
+  subscribeCloudTokenRefresh,
   updateSpaceSandboxConfig,
 } from './cloud-client.js';
-import { loadCloudSession, saveCloudSession, updateStoredCloudSpace } from './cloud-store.js';
+import {
+  loadCloudSession,
+  mergeCloudUserSummary,
+  saveCloudSession,
+  setActiveCloudSpace,
+  subscribeWebSessionStorageSync,
+  updateStoredCloudSpace,
+} from './cloud-store.js';
 
 /**
  * @typedef {import('./cloud-store.js').CloudSessionState} CloudSessionState
@@ -72,17 +82,19 @@ function constantTimeStrEqual(left, right) {
 }
 
 /**
+ * Compare two cloud sessions for account identity (stable across silent accessToken refresh).
+ * Falls back to constant-time accessToken comparison when `user.id` is absent.
  * @param {CloudSessionState | null | undefined} a
  * @param {CloudSessionState | null | undefined} b
  * @returns {boolean}
  */
 export function isSameCloudSession(a, b) {
   if (!a || !b) return false;
-  return (
-    String(a.serverOrigin || '') === String(b.serverOrigin || '') &&
-    String(a.user?.id || '') === String(b.user?.id || '') &&
-    constantTimeStrEqual(String(a.accessToken || ''), String(b.accessToken || ''))
-  );
+  if (String(a.serverOrigin || '') !== String(b.serverOrigin || '')) return false;
+  const uidA = String(a.user?.id || '').trim();
+  const uidB = String(b.user?.id || '').trim();
+  if (uidA && uidB) return uidA === uidB;
+  return constantTimeStrEqual(String(a.accessToken || ''), String(b.accessToken || ''));
 }
 
 /**
@@ -140,7 +152,8 @@ export function formatCloudUiError(error, fallback) {
  * @returns {string}
  */
 export function billingCacheKey(session, spaceId) {
-  return `${session.serverOrigin}::${session.user?.id || ''}::${session.accessToken}::${String(spaceId || '').trim()}`;
+  const identity = String(session.user?.id || '').trim() || String(session.accessToken || '');
+  return `${session.serverOrigin}::${identity}::${String(spaceId || '').trim()}`;
 }
 
 /**
@@ -264,11 +277,22 @@ export function resetCloudSessionUiCache(form) {
  *   session: CloudSessionState,
  *   spaceId: string,
  *   force?: boolean,
+ *   storage?: Storage | null,
+ *   fetchImpl?: typeof fetch,
  *   getLiveState?: CloudLiveStateGetter,
  *   onDone?: () => void,
  * }} params
  */
-export async function loadBillingSummaryState({ form, session, spaceId, force = false, getLiveState, onDone }) {
+export async function loadBillingSummaryState({
+  form,
+  session,
+  spaceId,
+  force = false,
+  storage = globalThis.localStorage,
+  fetchImpl,
+  getLiveState,
+  onDone,
+}) {
   const cleanSpace = String(spaceId || '').trim();
   const key = billingCacheKey(session, cleanSpace);
   if (!force && form.billingKey === key && (form.billing || form.billingLoading || form.billingError)) {
@@ -289,7 +313,13 @@ export async function loadBillingSummaryState({ form, session, spaceId, force = 
     form.billingKey === key &&
     isLiveTargetActive(session, cleanSpace, getLiveState);
   try {
-    const summary = await fetchBillingSummary(session.serverOrigin, session.accessToken, { spaceId: cleanSpace });
+    const summary = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => fetchBillingSummary(session.serverOrigin, token, { spaceId: cleanSpace, fetchImpl }),
+    });
     if (stillActive()) {
       form.billing = summary;
     }
@@ -383,6 +413,7 @@ async function syncSpacesAfterRedeem({
   cleanSpace,
   cloud,
   storage,
+  fetchImpl,
   accountSeq,
   getLiveState,
   onSpacesUpdated,
@@ -390,7 +421,13 @@ async function syncSpacesAfterRedeem({
   const syncSeq = nextOpSeq(form, 'spacesSyncSeq');
   const patchSnapshot = { ...(form.spacePatchSeqById || {}) };
   try {
-    const me = await loginWithToken(session.serverOrigin, session.accessToken, { spaceId: cleanSpace });
+    const me = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => loginWithToken(session.serverOrigin, token, { spaceId: cleanSpace, fetchImpl }),
+    });
     const sameAccountNow =
       (Number(form.accountSessionSeq) || 0) === accountSeq &&
       form.spacesSyncSeq === syncSeq &&
@@ -402,6 +439,9 @@ async function syncSpacesAfterRedeem({
     }
     if (cloud && Array.isArray(cloud.spaces)) {
       cloud.spaces = mergedSpaces;
+    }
+    if (cloud && me.user) {
+      cloud.user = mergeCloudUserSummary(cloud.user, me.user);
     }
     onSpacesUpdated?.(mergedSpaces);
   } catch {
@@ -440,6 +480,7 @@ async function performSubscriptionRedeem(params) {
     activeSpace = null,
     cloud = null,
     storage = globalThis.localStorage,
+    fetchImpl,
     getLiveState,
     onSpacesUpdated,
     onRefresh,
@@ -457,20 +498,38 @@ async function performSubscriptionRedeem(params) {
   const { sameAccount, stillOnTargetSpace, currentSpaceId } = buildRedeemGuards({
     form, session, cleanSpace, seq, accountSeq, getLiveState,
   });
+  let latestSession = session;
   try {
-    const result = await redeemSubscriptionCode(session.serverOrigin, session.accessToken, cleanCode, {
-      spaceId: redeemSpaceId,
+    const result = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      onRefreshed: (next) => { latestSession = next; },
+      run: (token) => redeemSubscriptionCode(session.serverOrigin, token, cleanCode, {
+        spaceId: redeemSpaceId,
+        fetchImpl,
+      }),
     });
     if (!sameAccount()) return;
     if (stillOnTargetSpace()) {
       applySubscriptionRedeemSuccess(form, result, !cleanSpace || redeemSpaceId === cleanSpace, onToast);
     }
     await syncSpacesAfterRedeem({
-      form, session, cleanSpace: currentSpaceId(), cloud, storage, accountSeq, getLiveState, onSpacesUpdated,
+      form, session: latestSession, cleanSpace: currentSpaceId(), cloud, storage, fetchImpl, accountSeq, getLiveState, onSpacesUpdated,
     });
     if (!sameAccount()) return;
     const targetBillingSpace = stillOnTargetSpace() ? cleanSpace : currentSpaceId();
-    await loadBillingSummaryState({ form, session, spaceId: targetBillingSpace, force: true, getLiveState, onDone: onRefresh });
+    await loadBillingSummaryState({
+      form,
+      session: latestSession,
+      spaceId: targetBillingSpace,
+      force: true,
+      storage,
+      fetchImpl,
+      getLiveState,
+      onDone: onRefresh,
+    });
   } catch (error) {
     if (stillOnTargetSpace()) form.redeemError = formatCloudUiError(error, '兑换订阅码失败');
   } finally {
@@ -552,6 +611,7 @@ export async function runSpaceSandboxConfigUpdate({
   spaceId,
   machineSize,
   storage = globalThis.localStorage,
+  fetchImpl,
   getLiveState,
   onRefresh,
   onToast,
@@ -566,7 +626,13 @@ export async function runSpaceSandboxConfigUpdate({
   const stillActive = () =>
     form.machineSizeSeq === seq && isLiveTargetActive(session, cleanSpace, getLiveState);
   try {
-    const updated = await updateSpaceSandboxConfig(session.serverOrigin, session.accessToken, cleanSpace, machineSize);
+    const updated = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => updateSpaceSandboxConfig(session.serverOrigin, token, cleanSpace, machineSize, { fetchImpl }),
+    });
     if (!stillActive()) return;
     recordPatchedSpaceFields(form, updated);
     updateStoredCloudSpace(updated, storage);
@@ -598,19 +664,36 @@ export async function runSpaceSandboxConfigUpdate({
  *   session: CloudSessionState,
  *   spaceId: string,
  *   sessionId: string,
+ *   storage?: Storage | null,
+ *   fetchImpl?: typeof fetch,
  *   onRefresh?: () => void,
  *   onDownload?: (exported: Record<string, any>, sessionId: string) => void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
  * }} params
  */
-export async function runCloudBundleExport({ form, session, spaceId, sessionId, onRefresh, onDownload, onToast }) {
+export async function runCloudBundleExport({
+  form,
+  session,
+  spaceId,
+  sessionId,
+  storage = globalThis.localStorage,
+  fetchImpl,
+  onRefresh,
+  onDownload,
+  onToast,
+}) {
   if (form.bundleBusy || !sessionId || !spaceId) return;
   form.bundleBusy = true;
   form.bundleError = '';
   form.bundleMessage = '';
   onRefresh?.();
   try {
-    const exported = await exportCloudSessionBundle(session.serverOrigin, session.accessToken, spaceId, sessionId);
+    const exported = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      run: (token) => exportCloudSessionBundle(session.serverOrigin, token, spaceId, sessionId, { fetchImpl }),
+    });
     form.bundleExported = exported;
     form.bundleMessage = `已导出会话 Bundle (${exported.bundleId || sessionId})`;
     onDownload?.(exported, sessionId);
@@ -628,12 +711,23 @@ export async function runCloudBundleExport({ form, session, spaceId, sessionId, 
  *   form: CloudSessionUiForm,
  *   session: CloudSessionState,
  *   spaceId: string,
+ *   storage?: Storage | null,
+ *   fetchImpl?: typeof fetch,
  *   onRefresh?: () => void,
  *   onSessionImported?: (result: Record<string, any>) => Promise<void> | void,
  *   onToast?: (msg: string, opts: { tone: string }) => void,
  * }} params
  */
-export async function runCloudBundleImport({ form, session, spaceId, onRefresh, onSessionImported, onToast }) {
+export async function runCloudBundleImport({
+  form,
+  session,
+  spaceId,
+  storage = globalThis.localStorage,
+  fetchImpl,
+  onRefresh,
+  onSessionImported,
+  onToast,
+}) {
   if (form.bundleBusy || !spaceId) return;
   let parsed;
   try {
@@ -648,7 +742,12 @@ export async function runCloudBundleImport({ form, session, spaceId, onRefresh, 
   form.bundleMessage = '';
   onRefresh?.();
   try {
-    const imported = await importCloudSessionBundle(session.serverOrigin, session.accessToken, spaceId, parsed);
+    const imported = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      run: (token) => importCloudSessionBundle(session.serverOrigin, token, spaceId, parsed, { fetchImpl }),
+    });
     const count = Number(imported?.importedEventCount || 0);
     form.bundleImportText = '';
     form.bundleMessage = `已导入会话 ${imported?.sessionId || ''}（共 ${count} 条事件）`;
@@ -660,4 +759,285 @@ export async function runCloudBundleImport({ form, session, spaceId, onRefresh, 
     form.bundleBusy = false;
     onRefresh?.();
   }
+}
+
+/**
+ * Consume server-pushed WS account/billing/device invalidation frames (`account.profile_updated`,
+ * `account.subscription_updated`, `devices.updated`), updating persisted user profile and
+ * invalidating stale billing/device state.
+ *
+ * @param {{
+ *   frame: Record<string, any>,
+ *   form?: CloudSessionUiForm | null,
+ *   cloud?: Record<string, any> | null,
+ *   storage?: Storage | null,
+ *   onRefresh?: () => void,
+ *   onSpaceSync?: (ack: Record<string, any>) => void,
+ * }} params
+ */
+export function handleCloudPushFrame({
+  frame,
+  form = null,
+  cloud = null,
+  storage = globalThis.localStorage,
+  onRefresh,
+  onSpaceSync,
+}) {
+  if (!frame || typeof frame !== 'object') return;
+  const type = String(frame.type || '');
+
+  if (type === 'account.profile_updated') {
+    const stored = storage ? loadCloudSession(storage) : null;
+    const frameUserId = typeof frame.userId === 'string' ? frame.userId.trim() : '';
+    const storedUserId = String(stored?.user?.id || cloud?.user?.id || '').trim();
+    if (frameUserId && storedUserId && frameUserId !== storedUserId) return;
+    const incomingUser = frame.user && typeof frame.user === 'object'
+      ? {
+        ...frame.user,
+        ...(typeof frame.updatedAtMs === 'number' && Number.isFinite(frame.updatedAtMs) && frame.user.updatedAtMs === undefined
+          ? { updatedAtMs: frame.updatedAtMs }
+          : {}),
+      }
+      : null;
+    if (!incomingUser) return;
+    let nextUser = mergeCloudUserSummary(stored?.user ?? cloud?.user ?? null, incomingUser);
+    if (stored && storage) {
+      const saved = saveCloudSession({ user: nextUser }, storage);
+      nextUser = saved.user;
+    }
+    if (cloud) {
+      cloud.user = nextUser;
+    }
+    onRefresh?.();
+    return;
+  }
+
+  if (type === 'account.subscription_updated') {
+    if (form) {
+      nextOpSeq(form, 'billingSeq');
+      form.billing = null;
+      form.billingKey = '';
+      form.billingError = '';
+      form.billingLoading = false;
+    }
+    onRefresh?.();
+    return;
+  }
+
+  if (type === 'devices.updated') {
+    if (cloud) {
+      let nextBoundDeviceId = typeof cloud.boundDeviceId === 'string' ? cloud.boundDeviceId : '';
+      if (typeof frame.boundDeviceId === 'string') {
+        nextBoundDeviceId = frame.boundDeviceId;
+      } else if (
+        typeof frame.deviceId === 'string' &&
+        nextBoundDeviceId &&
+        nextBoundDeviceId === frame.deviceId &&
+        (frame.action === 'revoked' || frame.revoked === true || frame.status === 'revoked')
+      ) {
+        nextBoundDeviceId = '';
+      }
+      cloud.boundDeviceId = nextBoundDeviceId;
+      if (Array.isArray(frame.devices)) {
+        cloud.devices = frame.devices;
+      }
+      onSpaceSync?.({
+        ...(cloud.client?.helloAck || {}),
+        spaceId: cloud.spaceId,
+        role: cloud.role,
+        runtimeState: cloud.runtimeState,
+        boundDeviceId: nextBoundDeviceId,
+      });
+    }
+    onRefresh?.();
+  }
+}
+
+/**
+ * Bind cross-tab same-origin `storage` sync and in-tab token-refresh propagation to
+ * an active cloud runtime reference (`{ client, paired, onRefresh, onSpaceSync }`).
+ *
+ * @param {{
+ *   form: CloudSessionUiForm,
+ *   getActiveRuntime: () => { client?: any, paired?: any, onRefresh?: () => void, onSpaceSync?: (ack: any, client: any) => void } | null,
+ *   onDockRefresh?: () => void,
+ *   storage?: Storage | null,
+ *   windowObj?: any,
+ *   location?: { origin?: string } | null,
+ * }} params
+ * @returns {() => void}
+ */
+export function attachCloudSessionSyncBridge({
+  form,
+  getActiveRuntime,
+  onDockRefresh,
+  storage = globalThis.localStorage,
+  windowObj = globalThis.window,
+  location = globalThis.location,
+}) {
+  const disposeTokenSub = subscribeCloudTokenRefresh((updatedSession) => {
+    const rt = getActiveRuntime();
+    if (rt?.client && rt.paired?.serverOrigin === updatedSession.serverOrigin) {
+      rt.client.updateTokens({
+        accessToken: updatedSession.accessToken,
+        refreshToken: updatedSession.refreshToken,
+      });
+      if (updatedSession.user && rt.paired) {
+        rt.paired.user = updatedSession.user;
+      }
+      rt.onRefresh?.();
+    }
+    onDockRefresh?.();
+  });
+
+  const disposeStorageSub = subscribeWebSessionStorageSync({
+    onLogout: () => {
+      resetCloudSessionUiCache(form);
+      const rt = getActiveRuntime();
+      rt?.client?.handleExternalLogout?.('已在官网退出 Wisle 账号，请重新登录');
+      rt?.onRefresh?.();
+      onDockRefresh?.();
+    },
+    onSessionUpdated: (nextSession, info) => {
+      if (info.accountChanged) resetCloudSessionUiCache(form);
+      const rt = getActiveRuntime();
+      if (rt?.paired && rt.paired.serverOrigin === nextSession.serverOrigin) {
+        if (info.accountChanged) {
+          rt.client?.handleExternalLogout?.('Wisle 账号已切换，请重新连接');
+        } else {
+          rt.client?.updateTokens?.({
+            accessToken: nextSession.accessToken,
+            refreshToken: nextSession.refreshToken,
+          });
+          if (nextSession.user) rt.paired.user = nextSession.user;
+        }
+        rt.onRefresh?.();
+      }
+      onDockRefresh?.();
+    },
+  }, { storage, windowObj, location });
+
+  return () => {
+    disposeTokenSub();
+    disposeStorageSub();
+  };
+}
+
+/**
+ * Create and connect a `CloudGatewayClient`, wire token-refresh user profile
+ * preservation and WS push-frame handlers (`account.profile_updated`,
+ * `account.subscription_updated`, `devices.updated`), and return the paired record.
+ *
+ * @param {{
+ *   form: CloudSessionUiForm,
+ *   spaceId?: string,
+ *   signal?: AbortSignal,
+ *   storage?: Storage | null,
+ *   webSocketFactory?: (url: string, protocols?: string[]) => WebSocket,
+ *   fetchImpl?: typeof fetch,
+ *   onSpaceSync?: (ack: Record<string, any>, client: CloudGatewayClient) => void,
+ *   onRefresh?: () => void,
+ * }} params
+ */
+export async function connectCloudGatewaySession({
+  form,
+  spaceId = '',
+  signal,
+  storage = globalThis.localStorage,
+  webSocketFactory,
+  fetchImpl,
+  onSpaceSync,
+  onRefresh,
+}) {
+  const session = loadCloudSession(storage);
+  if (!session) throw new Error('请先登录 Wisle 云端账号');
+  const targetSpaceId = spaceId || session.activeSpaceId || session.spaces[0]?.id || '';
+  const spaceObj = session.spaces.find((s) => s.id === targetSpaceId) || session.spaces[0] || null;
+  const spaceName = spaceObj?.name || session.serverDisplayName || 'Wisle 云端空间';
+  /** @type {{ client: CloudGatewayClient, paired?: Record<string, any>, onRefresh?: () => void }} */
+  const runtime = /** @type {any} */ ({});
+  const onPushFrame = (/** @type {Record<string, any>} */ frame) => {
+    handleCloudPushFrame({
+      frame,
+      form,
+      cloud: runtime.paired || null,
+      storage,
+      onRefresh: () => {
+        runtime.onRefresh?.();
+        onRefresh?.();
+      },
+      onSpaceSync: (ack) => onSpaceSync?.(ack, runtime.client),
+    });
+  };
+  const client = new CloudGatewayClient({
+    serverUrl: session.serverOrigin,
+    accessToken: session.accessToken,
+    refreshToken: session.refreshToken,
+    spaceId: targetSpaceId,
+    spaceName,
+    serverDisplayName: session.serverDisplayName,
+    storage,
+    ...(webSocketFactory ? { webSocketFactory } : {}),
+    ...(fetchImpl ? { fetchImpl } : {}),
+    onTokenRefreshed: (tokens) => {
+      const expiresAtMs = typeof tokens.expiresAtMs === 'number' && Number.isFinite(tokens.expiresAtMs)
+        ? tokens.expiresAtMs
+        : (typeof tokens.expiresInSec === 'number' && Number.isFinite(tokens.expiresInSec)
+          ? Date.now() + tokens.expiresInSec * 1000
+          : undefined);
+      const saved = saveCloudSession({
+        accessToken: tokens.accessToken,
+        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+        ...(expiresAtMs !== undefined ? { expiresAtMs } : {}),
+        ...(tokens.user !== undefined ? { user: tokens.user } : {}),
+      }, storage);
+      if (runtime.paired && saved.user) {
+        runtime.paired.user = saved.user;
+      }
+    },
+    onSpaceChanged: (ack) => onSpaceSync?.(ack, client),
+    onProfileUpdated: onPushFrame,
+    onSubscriptionUpdated: onPushFrame,
+    onDevicesUpdated: onPushFrame,
+  });
+  runtime.client = client;
+  const closeOnAbort = () => {
+    void client.close().catch(() => {});
+  };
+  signal?.addEventListener('abort', closeOnAbort, { once: true });
+  let ack = null;
+  try {
+    ack = await client.connect();
+  } finally {
+    signal?.removeEventListener('abort', closeOnAbort);
+  }
+  if (signal?.aborted) {
+    await client.close();
+    return null;
+  }
+  const latest = loadCloudSession(storage) || session;
+  const resolvedSpaceId = ack?.spaceId || targetSpaceId;
+  if (resolvedSpaceId) setActiveCloudSpace(resolvedSpaceId, storage);
+  const matched = latest.spaces.find((s) => s.id === resolvedSpaceId) || latest.spaces[0] || null;
+  const resolvedName = matched?.name || spaceName;
+  const paired = {
+    client,
+    serverId: `cloud:${latest.serverId || latest.serverOrigin}:${resolvedSpaceId || 'default'}`,
+    spaceId: resolvedSpaceId,
+    spaceName: resolvedName,
+    computerName: resolvedName,
+    serverOrigin: latest.serverOrigin,
+    serverDisplayName: latest.serverDisplayName || latest.serverOrigin,
+    user: latest.user,
+    spaces: latest.spaces,
+    role: ack?.role || matched?.role || 'member',
+    runtimeState: ack?.runtimeState || 'running',
+    boundDeviceId: ack?.boundDeviceId || '',
+    transportMode: 'cloud',
+    getTransportMode: () => 'cloud',
+    refreshComputerName: () => resolvedName,
+    getAuthError: () => client.getAuthError(),
+  };
+  runtime.paired = paired;
+  return { paired, runtime };
 }

@@ -1,13 +1,14 @@
 /** Window-chrome controls for the desktop top tabbar and hidden macOS sidebar (frame shell.leading seat). */
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import {
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
+  IconLayoutTabsOutline16, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-// Type-only: pulls the frame's shell.leading slot declaration.
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+// Type-only: pulls the frame's shell.leading slot declaration and ShellMode types.
+import type { ShellModeSnapshot, UseShellMode } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SidebarRootInjected } from './contract/slots.ts'
+import type { SidebarChromeState } from './stores.ts'
 import css from './HeaderLeadingControls.module.css'
 
 /** Full props of the shell.leading occupant. */
@@ -16,75 +17,46 @@ export type HeaderLeadingControlsProps =
   & InjectFace<SidebarRootInjected>
   & PropsLocale<'sidebar'>
 
+const noopSubscribe = (): (() => void) => () => {}
+const FALLBACK_SHELL_MODE: ShellModeSnapshot = { mode: 'classic', capable: false, desktopTabs: false }
+const useShellModeFallback: UseShellMode = selector => selector(FALLBACK_SHELL_MODE)
+const FALLBACK_CHROME: SidebarChromeState = { searchOpen: false, collapsed: false }
+
 /**
  * Sidebar-open, unified search, and New Session controls in the frame's window-chrome seat.
- * In desktop top-tabs mode (`data-desktop-tabs="true"`), this seat permanently hosts the
- * `🔍` + `◧` pair inside the 40px top bar (aligned to R:8px when expanded, L:12px when collapsed to 0px).
+ * In desktop top-tabs mode (`useShellMode(s => s.desktopTabs)`), this seat permanently hosts
+ * the search + sidebar toggle pair inside the 40px top bar.
  */
 export function HeaderLeadingControls({
-  toggleSidebar, startSession, requestSearch, trackEntryClick, useRemoteAccess, useShortcuts, t,
+  toggleSidebar, startSession, requestSearch, sidebarChrome, trackEntryClick,
+  useRemoteAccess, useShortcuts, useShellMode, toggleShellMode, t,
 }: HeaderLeadingControlsProps) {
-  const readDesktopTabs = (): boolean => {
-    if (document.documentElement.dataset.desktopTabs !== 'true' || document.documentElement.hasAttribute('data-windows-titlebar')) {
-      return false
-    }
-    const frameEl = document.querySelector('[data-dsh-frame]')
-    return frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true
-  }
-  const [desktopTabs, setDesktopTabs] = useState(readDesktopTabs)
-  useLayoutEffect(() => {
-    setDesktopTabs(readDesktopTabs())
-    const onDesktopTabsState = (event: Event): void => {
-      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active)
-      setDesktopTabs(active && !document.documentElement.hasAttribute('data-windows-titlebar'))
-    }
-    window.addEventListener('dsh-desktop-tabs-state', onDesktopTabsState)
-    return () => { window.removeEventListener('dsh-desktop-tabs-state', onDesktopTabsState) }
-  }, [])
+  const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
   const canStartSession = useRemoteAccess('session/create')
   const desktop = document.documentElement.hasAttribute('data-platform')
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   const searchShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.search'))
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => document.querySelector('[data-dsh-frame]')?.hasAttribute('data-sidebar-collapsed') ?? false,
+  const chrome = useSyncExternalStore(
+    sidebarChrome?.state.subscribe ?? noopSubscribe,
+    () => sidebarChrome?.state.getSnapshot() ?? FALLBACK_CHROME,
+    () => FALLBACK_CHROME,
   )
 
-  useEffect(() => {
-    if (!desktopTabs) return
-    const onState = (event: Event): void => {
-      const detail = (event as CustomEvent<{ open?: boolean }>).detail
-      setSearchOpen(Boolean(detail?.open))
-    }
-    const onCollapsed = (event: Event): void => {
-      const detail = (event as CustomEvent<{ collapsed?: boolean }>).detail
-      setSidebarCollapsed(Boolean(detail?.collapsed))
-    }
-    window.addEventListener('dsh-sidebar-search-state', onState)
-    window.addEventListener('dsh-sidebar-collapsed-state', onCollapsed)
-    return () => {
-      window.removeEventListener('dsh-sidebar-search-state', onState)
-      window.removeEventListener('dsh-sidebar-collapsed-state', onCollapsed)
-    }
-  }, [desktopTabs])
-
   if (desktopTabs) {
-    const toggleLabel = sidebarCollapsed ? t('toggle.open') : t('toggle.collapse')
+    const toggleLabel = chrome.collapsed ? t('toggle.open') : t('toggle.collapse')
     return (
       <div className={clsx(css.controls, css.desktopPair)} data-dsh-desktop-leading="">
         <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} side="bottom" delayMs={500} portal>
           <button
             type="button"
-            className={clsx(css.iconButton, searchOpen && css.active)}
+            className={clsx(css.iconButton, chrome.searchOpen && css.active)}
             data-dsh-sidebar-search="true"
             aria-label={t('search.aria')}
             aria-keyshortcuts={searchShortcut?.aria}
-            aria-expanded={searchOpen}
+            aria-expanded={chrome.searchOpen}
             onClick={() => {
-              const ev = new CustomEvent('dsh-sidebar-search-toggle', { cancelable: true })
-              window.dispatchEvent(ev)
-              if (!ev.defaultPrevented) requestSearch?.()
+              if (!sidebarChrome?.toggleSearch()) requestSearch?.()
             }}
           >
             <IconSearchOutlineRegular size={16} />
@@ -110,6 +82,19 @@ export function HeaderLeadingControls({
 
   return (
     <div className={css.controls}>
+      {desktop && (
+        <Tooltip label={t('layout.switchToTabbed')} side="bottom" delayMs={500} portal>
+          <button
+            type="button"
+            className={css.iconButton}
+            data-dsh-shell-mode-toggle="true"
+            aria-label={t('layout.switchToTabbed')}
+            onClick={() => { toggleShellMode?.() }}
+          >
+            <IconLayoutTabsOutline16 size={15} />
+          </button>
+        </Tooltip>
+      )}
       <Tooltip label={t('toggle.open')} shortcutKeys={shortcut?.keys} delayMs={500}>
         <button
           data-sidebar-opener

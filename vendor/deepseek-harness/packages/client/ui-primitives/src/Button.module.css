@@ -5,15 +5,33 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   border: none;
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
   background: transparent;
   padding: 0 14px;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.98);
+  transition:
+    background-color var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out)),
+    color var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out)),
+    transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+.button:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 .button:disabled {
@@ -31,7 +49,7 @@
   font-size: 12px;
   line-height: 18px;
   padding: 0 10px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
 .pill {
@@ -148,6 +166,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
   .feedbackViewport { overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
   .feedbackLabelScrolling { animation: none; }
 }

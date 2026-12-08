@@ -100,9 +100,12 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations('.scrollFade')?.get('background')).toBe(
       'linear-gradient(to bottom, transparent, var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill)))',
     )
-    for (const attr of ['data-dsh-gradient', 'data-dsh-wallpaper', 'data-dsh-window-material', 'data-dsh-transparent']) {
+    for (const attr of ['data-dsh-gradient', 'data-dsh-wallpaper', "data-dsh-backdrop='acrylic'", "data-dsh-backdrop='crystal'", 'data-dsh-transparent']) {
       expect(declarations(`:global(html[${attr}]) .scrollFade`)?.get('display')).toBe('none')
     }
+    expect(declarations(":global(html[data-dsh-backdrop='crystal'] [data-dsh-frame]:not([data-phone])) .root")?.get('background'))
+      .toBe('transparent')
+    expect(css).not.toContain('--dsh-shell-')
     expect(declarations('.collapsed .scrollArea')?.get('overflow')).toBe('visible')
     expect(declarations('.collapsed .scrollArea')?.get('margin')).toBe('0')
   })
@@ -142,7 +145,7 @@ describe('SidebarRoot.module.css', () => {
       'rail-fade-in 150ms var(--ds-ease-in-out) backwards',
     )
     expect(css).toMatch(
-      /@keyframes rail-in\s*\{\s*from\s*\{\s*opacity: 0;\s*transform: translateX\(49px\);\s*}\s*}/,
+      /@keyframes rail-in\s*\{\s*from\s*\{\s*opacity: 0;\s*}\s*}/,
     )
     expect(css).toMatch(/@keyframes rail-fade-in\s*\{\s*from\s*\{\s*opacity: 0;\s*}\s*}/)
   })
@@ -261,14 +264,14 @@ describe('SidebarRoot.module.css', () => {
     expect(collapsed?.get('top')).toBe('5px')
   })
 
-  it('matches the composer card frosted glass surface, inset rim, and backdrop pseudo-element on expanded New Session', () => {
+  it('uses clean hairline stroke without white inner glow or nested backdrop-filter on expanded New Session', () => {
     const button = declarations('.newSession')
     expect(button?.get('border')).toBe('0')
     expect(button?.get('--dsw-elevation-stroke-color')).toBe('var(--dsw-alias-border-l2)')
     expect(button?.get('border-radius')).toBe('var(--dsw-radius-md)')
     expect(button?.get('corner-shape')).toBe('round')
     expect(button?.get('background')).toBe('var(--dsw-specific-input-major)')
-    expect(button?.get('box-shadow')).toBe('inset 0 0 12px 1px rgba(255, 255, 255, 0.25), var(--dsw-elevation-stroke)')
+    expect(button?.get('box-shadow')).toBe('var(--dsw-elevation-stroke)')
     expect(button?.has('backdrop-filter')).toBe(false)
     expect(button?.has('opacity')).toBe(false)
 
@@ -279,7 +282,7 @@ describe('SidebarRoot.module.css', () => {
     expect(backdrop?.get('z-index')).toBe('0')
     expect(backdrop?.get('border-radius')).toBe('inherit')
     expect(backdrop?.get('corner-shape')).toBe('inherit')
-    expect(backdrop?.get('backdrop-filter')).toBe('var(--dsw-menu-backdrop-filter)')
+    expect(backdrop?.has('backdrop-filter')).toBe(false)
     expect(backdrop?.get('pointer-events')).toBe('none')
 
     for (const foreground of ['.newSessionLabelMask', '.newSessionShortcut']) {

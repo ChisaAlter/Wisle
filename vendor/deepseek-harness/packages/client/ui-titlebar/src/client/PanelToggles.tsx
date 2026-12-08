@@ -95,6 +95,7 @@ export function PanelToggles({
           <button
             type="button"
             className={clsx(css.toggle, terminalOpen && css.pressed)}
+            data-panel-toggle="terminal"
             aria-label={t('terminal.toggle')}
             aria-pressed={terminalOpen}
             disabled={!terminalAvailable}
@@ -112,6 +113,7 @@ export function PanelToggles({
           <button
             type="button"
             className={clsx(css.toggle, surfacesOpen && css.pressed)}
+            data-panel-toggle="rightbar"
             aria-label={t('surfaces.toggle')}
             aria-pressed={surfacesOpen}
             onClick={() => { toggleSurfaces() }}

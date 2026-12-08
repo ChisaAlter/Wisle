@@ -1,29 +1,37 @@
-/** Browser title selection follows the active main panel without subscribing the frame. */
+/**
+ * Browser-tab / window title synchronization: pure effect, renders nothing.
+ * Subscribes to the selected main panel and durable Session summary so title
+ * edits stay off AppFrame's render path.
+ */
 import { useEffect } from 'react'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 
-/** Props for the browser title projection. */
-export type DocumentTitleProps = Pick<PropsRuntime<'root'>, 'useSessions' | 'usePanelInfo'> & {
-  /** Build-configured or localized product title. */
-  productTitle: string
-}
+type DocumentTitleProps =
+  Pick<PropsRuntime<'root'>, 'useSessions' | 'usePanelInfo'>
+  & { readonly productTitle: string }
 
 /**
- * Project the selected durable session title into the browser title and
- * restore the build-selected product title when unmounted.
- * @param props - Selected session title projection.
- * @returns No rendered content.
+ * Keep `document.title` aligned with the active durable Session title when the
+ * conversation panel is shown, falling back to the product title otherwise.
  */
-export function DocumentTitle({ useSessions, usePanelInfo, productTitle }: DocumentTitleProps): null {
-  const showSessionTitle = usePanelInfo(info => info.activePanelId === null)
-  const title = useSessions((state) => {
-    const current = Object.values(state.byId)
-      .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
-    return !showSessionTitle || current === undefined ? undefined : state.byId[current]?.title
+export function DocumentTitle({ productTitle, useSessions, usePanelInfo }: DocumentTitleProps) {
+  const activePanelId = usePanelInfo(info => info.activePanelId)
+  const sessionTitle = useSessions((state) => {
+    for (const id of state.ids) {
+      const candidate = state.byId[id]
+      if (candidate !== undefined && (candidate.retainedBy.mainView ?? 0) > 0) {
+        return candidate.title?.trim() || undefined
+      }
+    }
+    return undefined
   })
+
   useEffect(() => {
-    document.title = title === undefined ? productTitle : `${title} — ${productTitle}`
+    document.title = activePanelId === null && sessionTitle !== undefined
+      ? `${sessionTitle} — ${productTitle}`
+      : productTitle
     return () => { document.title = productTitle }
-  }, [productTitle, title])
+  }, [activePanelId, productTitle, sessionTitle])
+
   return null
 }

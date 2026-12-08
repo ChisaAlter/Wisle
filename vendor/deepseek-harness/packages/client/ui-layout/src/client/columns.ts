@@ -21,11 +21,11 @@ export interface Columns { sidebar: number; center: number; rightbar: number; su
 /** Center column floor; only the final fallback may go below it. */
 export const CENTER_MIN = 400
 /** Sidebar drag clamp floor. */
-export const SIDEBAR_MIN = 264
+export const SIDEBAR_MIN = 220
 /** Sidebar drag clamp ceiling. */
 export const SIDEBAR_MAX = 420
 /** Sidebar width before any user drag. */
-export const SIDEBAR_DEFAULT = 280
+export const SIDEBAR_DEFAULT = 248
 /** Closed-sidebar rail: a 24px icon column between 16px horizontal paddings. */
 export const SIDEBAR_COLLAPSED = 56
 /** Frame width below which the sidebar overlays the main content without a rail. */

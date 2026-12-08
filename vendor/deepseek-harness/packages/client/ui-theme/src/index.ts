@@ -17,8 +17,17 @@ export {
   FONT_SIZE_MIN, THEME_PREFERENCE_FIELD, THEME_PREFERENCES, THEME_SETTINGS_NAMESPACE,
   type ThemePreference, type ThemeSettings,
 } from './theme-settings.ts'
-export { bootThemeInjection, bootThemeInjections, buildThemeBootPayload, injectBootTheme } from './boot-theme.ts'
-export type { ThemeBootPayload } from './boot-theme.ts'
+export {
+  BACKDROP_ATTR, bootThemeInjection, bootThemeInjections, buildThemeBootPayload,
+  injectBootTheme, resolveBackdropMode,
+} from './boot-theme.ts'
+export type { BackdropMode, BackdropModeInput, ThemeBootPayload } from './boot-theme.ts'
+export {
+  computeOpticalMaterial, computeOpticalMetrics, DEEPSEEK_SOLID_SURFACES,
+} from './optical-material.ts'
+export type {
+  OpticalBackdropMode, OpticalMaterialInput, OpticalMaterialMetrics,
+} from './optical-material.ts'
 
 /** Every Appearance preference is editable through the live Host form. */
 export type Config = { [K in keyof ThemeSettings]: Volatile<ThemeSettings[K]> }
@@ -38,6 +47,7 @@ export const Config = z.object({
   terminalOpacity: ThemeSettingsFields.terminalOpacity.volatile(),
   transparentTheme: ThemeSettingsFields.transparentTheme.volatile(),
   windowAcrylic: ThemeSettingsFields.windowAcrylic.volatile(),
+  windowCrystal: ThemeSettingsFields.windowCrystal.volatile(),
   sidebarMaskHidden: ThemeSettingsFields.sidebarMaskHidden.volatile(),
   wallpaperImage: ThemeSettingsFields.wallpaperImage.volatile(),
   skinWallpaperEnabled: ThemeSettingsFields.skinWallpaperEnabled.volatile(),

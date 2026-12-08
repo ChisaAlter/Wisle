@@ -197,16 +197,19 @@ const FORK_FILE_MARKERS = [
   // Presentation skins (Claude / Codex): a family-level skin id and the
   // pre-paint root attribute and skin-selected mascot seats.
   { file: 'packages/client/ui-theme/src/theme-family.ts', includes: ['ThemeSkinId', 'skin?: ThemeSkinId', 'wallpaper?: string', 'export const DEFAULT_GLASS_OPACITY = MIN_GLASS_OPACITY'] },
-  { file: 'packages/client/ui-theme/src/styles/design-platform.css', includes: ['--dsw-alias-glass-opacity: 40%;'] },
-  { file: 'packages/client/ui-theme/src/builtin-families.ts', includes: ['CODEX_FAMILY', 'CLAUDE_FAMILY', '--dsh-codex-panel'] },
+  { file: 'packages/client/ui-theme/src/styles/design-platform.css', includes: ['--dsw-alias-glass-opacity: 40%;'], excludes: ['--dsh-shell-'] },
+  { file: 'packages/client/ui-theme/src/builtin-families.ts', includes: ['CODEX_FAMILY', 'CLAUDE_FAMILY'], excludes: ['--dsh-codex-panel', '--dsh-shell-'] },
+  { file: 'packages/client/ui-theme/src/optical-material.ts', includes: ['computeOpticalMaterial', 'computeOpticalMetrics', "'crystal'"] },
+  { file: 'packages/client/ui-theme/src/styles/material.css', includes: ["data-dsh-backdrop='crystal'", "data-dsh-backdrop='acrylic'", 'isolation: isolate'], excludes: ['!important;'] },
+  { file: 'packages/client/ui-theme/src/ambient-fluid.ts', includes: ['GRADIENT_MAX_PIXELS = 57_600', 'GRADIENT_STEP_MS = 1000 / 30', 'GRADIENT_BLUR_DECAY_MS = 1200'], excludes: ['LEGACY_UNCALIBRATED_RGB'] },
   { file: 'packages/client/ui-theme/src/theme-settings.ts', includes: ['THEME_SKIN_WALLPAPER_FIELD', 'skinWallpaperEnabled', 'THEME_WINDOW_ACRYLIC_FIELD', 'windowAcrylic', 'windowMaterialSupported'] },
   { file: 'packages/client/ui-theme/src/index.ts', includes: ['skinWallpaperEnabled', 'windowAcrylic'] },
   { file: 'packages/client/ui-theme/src/client/index.ts', includes: ['DEFAULT_THEME_SKIN', 'skin: family.skin', 'skinWallpaperEnabled', 'setWindowAcrylic'] },
   { file: 'packages/client/ui-theme/src/client/settings-store.ts', includes: ['skinWallpaperImage', 'skinWallpaperEnabled', 'windowAcrylic'] },
   { file: 'packages/client/ui-theme/src/client/locales.ts', includes: ['wallpaper.skin', 'glass.windowAcrylic', "'library.advanced': '高级变量'", "'library.advanced': 'Advanced variables'", "'family.midnight': 'Midnight'", "'family.contrast': 'Contrast'"], excludes: ["'library.advanced': '高级 token'", "'library.advanced': 'Advanced tokens'"] },
   { file: 'packages/client/ui-theme/src/boot-theme.ts', includes: ['lightSkin', "data-dsh-skin", 'windowAcrylic', 'data-window-material-supported'] },
-  { file: 'packages/client/ui-theme/src/client/styles.ts', includes: ['skins.css'] },
-  { file: 'packages/client/ui-theme/src/styles/base.css', includes: ['--dsh-bubble-radius'] },
+  { file: 'packages/client/ui-theme/src/client/styles.ts', includes: ['skins.css', 'material.css'], excludes: ['wisle-polish.css'] },
+  { file: 'packages/client/ui-theme/src/styles/base.css', includes: ['--dsh-bubble-radius', '--dsh-workspace-radius', '--ds-ease-spring-snappy', '--ds-ease-spring-smooth', '--ds-ease-silk-exit', '--ds-ease-micro-press'] },
   { file: 'packages/client/ui-theme/src/styles/skins.css', includes: ["data-dsh-skin='codex'", "data-dsh-skin='claude'", '--dsh-windows-sidebar-width', 'data-dsh-hero-headline', 'data-dsh-message-bubble', 'data-dsh-sidebar-brand-identity', 'data-dsh-mascot'] },
   { file: 'packages/client/ui-brand-official/src/client/Brand.tsx', includes: ['claude-isle-head.png', 'data-dsh-mascot'] },
   { file: 'packages/client/ui-chat/src/client/chat/RunningWhaleGirl.tsx', includes: ['claude-isle-reading.png', 'data-dsh-mascot'] },
@@ -234,7 +237,6 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-chat/src/client/chat/UserContent.tsx', includes: ['data-dsh-message-bubble'] },
   { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['data-dsh-message-role'] },
   { file: 'packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx', includes: ['data-dsh-artifact'] },
-  { file: 'packages/client/ui-theme/README.md', includes: ['Presentation skins', 'data-dsh-skin'] },
   // Standing wallpaper fork on the upstream ui-theme package.
   { file: 'packages/client/ui-theme/src/client/WallpaperGalleryModal.tsx', includes: [] },
   { file: 'packages/client/ui-theme/src/client/WallpaperRow.tsx', includes: ['skinWallpaperImage', 'wallpaper.skin'] },
@@ -320,7 +322,7 @@ const FORK_FILE_MARKERS = [
   // and scrolling up collapses the composer into a narrow capsule pill.
   { file: 'packages/client/ui-conversation/src/client/skeleton/composer-scroll-collapse.ts', includes: ['reduceComposerScroll', 'isComposerCollapsed', 'pinComposerExpanded'] },
   { file: 'packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx', includes: ['data-composer-collapsed', 'reduceComposerScroll'] },
-  { file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css', includes: ['backdrop-filter: var(--dsw-menu-backdrop-filter)', 'data-composer-collapsed', 'data-composer-collapse-transition'] },
+  { file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css', includes: ['backdrop-filter: var(--dsh-composer-backdrop-filter, none)', 'backdrop-filter: var(--dsw-menu-backdrop-filter)', 'data-composer-collapsed', 'data-composer-collapse-transition'] },
   { file: 'packages/client/ui-chat/src/client/chat/ChatView.module.css', includes: ['--dsh-to-bottom-offset', '--dsh-chat-composer-reserve'] },
   // :has() rules never end in a featureless or tag-only compound: Chromium
   // merges their invalidation sets, so one such rule restyled the whole
@@ -339,7 +341,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-primitives/src/StateDot.module.css', includes: ['animation: dsh-state-dot-spin 1.5s linear infinite'], excludes: ['.spinnerMotion'] },
   { file: 'packages/client/ui-primitives/tests/state-dot-styles.client.spec.ts', includes: ['rotates the svg itself'] },
   { file: 'packages/client/ui-theme/src/wallpaper.ts', includes: ['TRANSPARENT_ATTR', 'data-dsh-transparent', 'WINDOW_MATERIAL_ATTR', 'data-dsh-window-material'] },
-  { file: 'packages/client/ui-theme/src/styles/wallpaper.css', includes: ['html[data-dsh-transparent]', 'html[data-dsh-window-material]'] },
+  { file: 'packages/client/ui-theme/src/styles/wallpaper.css', includes: ['html[data-dsh-transparent]', "html[data-dsh-backdrop='acrylic']"] },
   // Motion call sites the alpha.2/rc.2 merges resolved toward upstream,
   // deleting the theme recipes desktop motion recipes (packages/client/ui-primitives) requires: FlipText on the
   // model/reasoning and transcript triggers, and the presence markers on
@@ -353,8 +355,8 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-primitives/src/HoverCard.tsx', includes: ["const compactMotion = variant === 'compact' && !inline", 'usePresence(compactMotion && open)', "data-dsh-motion={compactMotion ? 'popover' : undefined}", "data-state={compactMotion ? cardState : closing ? 'closed' : 'open'}"] },
   { file: 'packages/client/ui-primitives/src/Tooltip.tsx', includes: ["data-dsh-motion=\"fade\"", 'data-state={state}', 'usePresence(requestedVisible && !disabled)'] },
   { file: 'packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css', includes: [':not([data-dsh-transparent])', '.heroWorkspaceRow', 'max-width: var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width))', 'padding-inline-end: var(--dsh-chat-end-inset);', 'align-self: center'] },
-  { file: 'packages/client/ui-conversation/src/client/ComposerBeam.tsx', includes: ['data-composer-beam', '--dsh-composer-beam-period', '--dsh-composer-beam-bloom-opacity', '--dsh-composer-beam-track-width', 'data-beam-breathing'] },
-  { file: 'packages/client/ui-conversation/src/client/ComposerBeam.module.css', includes: ['.beamBloom::before', 'inset: -4px', 'blur(var(--dsh-composer-beam-glow-blur', '.beamStroke {', 'padding: var(--dsh-composer-beam-track-width', 'transparent 30%', '-webkit-mask-composite: source-in, xor', 'mask-composite: intersect, exclude', 'mask-composite: add', 'corner-shape: round'] },
+  { file: 'packages/client/ui-conversation/src/client/ComposerBeam.tsx', includes: ['data-composer-beam', 'data-beam-phase', 'shiftHexHueOklch', '--dsh-composer-beam-period', '--dsh-composer-beam-bloom-opacity', '--dsh-composer-beam-track-width', 'data-beam-breathing'] },
+  { file: 'packages/client/ui-conversation/src/client/ComposerBeam.module.css', includes: ['.beamHalo {', '.beamInner {', '.beamStroke {', 'padding: var(--dsh-composer-beam-track-width', '-webkit-mask-composite: xor', 'mask-composite: exclude', '.beamRotor {', 'will-change: transform', "data-beam-phase='exiting'"], excludes: ['filter: blur(', '@property'] },
   { file: 'packages/client/ui-chat/src/client/chat/StatsPills.tsx', includes: ['data-stats-line'] },
   // No-directory sessions (workspace-controller + ui-workspace tests): the Host
   // advertises the scratch cwd on the Workspace baseline, registering a

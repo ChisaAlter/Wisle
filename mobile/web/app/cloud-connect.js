@@ -9,16 +9,18 @@ import {
   setActiveCloudSpace,
 } from '../cloud/cloud-store.js';
 import {
-  CloudGatewayClient,
   fetchAuthProviders,
   fetchServerInfo,
+  fetchWithCloudAuth,
   loginWithPassword,
   loginWithToken,
   logoutCloudSession,
   startExternalAuth,
 } from '../cloud/cloud-client.js';
 import {
+  attachCloudSessionSyncBridge,
   billingCacheKey,
+  connectCloudGatewaySession,
   createLinkedServersUiState,
   formatCloudUiError,
   isSameCloudSession,
@@ -107,18 +109,24 @@ const form = {
   linkedServers: createLinkedServersUiState(),
 };
 
-/**
- * @param {unknown} error
- * @param {string} fallback
- * @returns {string}
- */
-function errorMessage(error, fallback) {
-  return formatCloudUiError(error, fallback);
+/** @type {{ client?: any, paired?: Record<string, any>, onRefresh?: () => void } | null} */
+let activeCloudRuntime = null;
+/** @type {CloudDockHandlers | null} */
+let lastDockHandlers = null;
+let webSessionSyncAttached = false;
+
+function ensureWebSessionSync() {
+  if (webSessionSyncAttached) return;
+  webSessionSyncAttached = true;
+  attachCloudSessionSyncBridge({
+    form,
+    getActiveRuntime: () => activeCloudRuntime,
+    onDockRefresh: () => { if (lastDockHandlers && cloudDockEl) renderCloudDock(lastDockHandlers); },
+  });
 }
 
-function resetCloudUiSessionCache() {
-  resetCloudSessionUiCache(form);
-}
+function errorMessage(error, fallback) { return formatCloudUiError(error, fallback); }
+function resetCloudUiSessionCache() { resetCloudSessionUiCache(form); }
 
 /** @param {string} [overrideSpaceId] */
 function getLiveCloudState(overrideSpaceId) {
@@ -198,6 +206,8 @@ async function loadAuthProvidersForOrigin(origin, handlers, force = false) {
  */
 export function renderCloudDock(handlers = {}) {
   if (!cloudDockEl) return;
+  lastDockHandlers = handlers;
+  ensureWebSessionSync();
   syncInitialFormFromStorage();
   const busy = Boolean(handlers.busy) || form.submitting || form.refreshing;
   clearButtonBusy(cloudDockEl);
@@ -240,25 +250,24 @@ async function refreshCloudSpacesFromSession(session, selectedSpaceId, handlers)
     const syncSeq = (form.spacesSyncSeq || 0) + 1;
     form.spacesSyncSeq = syncSeq;
     const patchSnapshot = { ...(form.spacePatchSeqById || {}) };
-    const me = await loginWithToken(session.serverOrigin, session.accessToken, {
-      spaceId: selectedSpaceId,
+    let latestSession = session;
+    const me = await fetchWithCloudAuth({
+      session,
+      storage: localStorage,
+      getLiveSession: () => loadCloudSession(localStorage),
+      onRefreshed: (next) => { latestSession = next; },
+      run: (token) => loginWithToken(session.serverOrigin, token, { spaceId: selectedSpaceId }),
     });
     if (!isSameCloudSession(loadCloudSession(localStorage), session) || form.spacesSyncSeq !== syncSeq) return;
     const mergedSpaces = mergeRefreshedSpacesPreservingPatched(me.spaces, patchSnapshot, form);
-    saveCloudSession({
-      serverOrigin: session.serverOrigin,
-      serverMode: session.serverMode,
-      serverDisplayName: session.serverDisplayName,
-      serverId: session.serverId,
-      accessToken: session.accessToken,
-      refreshToken: session.refreshToken,
-      user: me.user,
+    const saved = saveCloudSession({
+      ...(me.user ? { user: me.user } : {}),
       spaces: mergedSpaces,
       activeSpaceId: me.activeSpace?.id || selectedSpaceId,
     }, localStorage);
     await loadBillingSummaryState({
       form,
-      session,
+      session: saved || latestSession,
       spaceId: me.activeSpace?.id || selectedSpaceId,
       force: true,
       getLiveState: () => getLiveCloudState(),
@@ -594,6 +603,7 @@ export function renderCloudDetailsSection({
 }) {
   const cloud = state.cloud;
   if (!cloud) return;
+  if (activeCloudRuntime && activeCloudRuntime.paired === cloud) activeCloudRuntime.onRefresh = onRefresh;
   const session = loadCloudSession(localStorage);
   const { userLabel, serverLabel, spaceLabel, statusLabel, spaces } = buildCloudSummaryLabels(cloud, session);
   const settingsUi = { sectionNode, groupNode, hairRow, valueNode, descNode, ghostButton, primaryButton };
@@ -710,81 +720,24 @@ export function renderCloudDetailsSection({
 }
 
 /**
- * @param {CloudGatewayClient} client
- * @param {CloudSessionState} session
- * @param {Record<string, any> | null} ack
- * @param {string} targetSpaceId
- * @param {string} defaultName
- */
-function buildCloudPairedRecord(client, session, ack, targetSpaceId, defaultName) {
-  const resolvedSpaceId = ack?.spaceId || targetSpaceId;
-  if (resolvedSpaceId) setActiveCloudSpace(resolvedSpaceId, localStorage);
-  const matched = session.spaces.find((s) => s.id === resolvedSpaceId) || session.spaces[0] || null;
-  const resolvedName = matched?.name || defaultName;
-  return {
-    client,
-    serverId: `cloud:${session.serverId || session.serverOrigin}:${resolvedSpaceId || 'default'}`,
-    spaceId: resolvedSpaceId,
-    spaceName: resolvedName,
-    computerName: resolvedName,
-    serverOrigin: session.serverOrigin,
-    serverDisplayName: session.serverDisplayName || session.serverOrigin,
-    user: session.user,
-    spaces: session.spaces,
-    role: ack?.role || matched?.role || 'member',
-    runtimeState: ack?.runtimeState || 'running',
-    boundDeviceId: ack?.boundDeviceId || '',
-    transportMode: 'cloud',
-    getTransportMode: () => 'cloud',
-    refreshComputerName: () => resolvedName,
-    getAuthError: () => client.getAuthError(),
-  };
-}
-
-/**
  * Establish a `CloudGatewayClient` session from stored Wisle-Cloud credentials.
  * @param {{
  *   spaceId?: string,
  *   signal?: AbortSignal,
- *   onSpaceSync?: (ack: Record<string, any>, client: CloudGatewayClient) => void,
+ *   onSpaceSync?: (ack: Record<string, any>, client: any) => void,
  * }} [options]
  */
 export async function openCloudPairedConnection({ spaceId = '', signal, onSpaceSync } = {}) {
-  const session = loadCloudSession(localStorage);
-  if (!session) throw new Error('请先登录 Wisle 云端账号');
-  const targetSpaceId = spaceId || session.activeSpaceId || session.spaces[0]?.id || '';
-  const spaceObj = session.spaces.find((s) => s.id === targetSpaceId) || session.spaces[0] || null;
-  const spaceName = spaceObj?.name || session.serverDisplayName || 'Wisle 云端空间';
-  const client = new CloudGatewayClient({
-    serverUrl: session.serverOrigin,
-    accessToken: session.accessToken,
-    refreshToken: session.refreshToken,
-    spaceId: targetSpaceId,
-    spaceName,
-    serverDisplayName: session.serverDisplayName,
-    onTokenRefreshed: (tokens) => {
-      saveCloudSession({
-        accessToken: tokens.accessToken,
-        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
-      }, localStorage);
-    },
-    onSpaceChanged: (ack) => onSpaceSync?.(ack, client),
+  ensureWebSessionSync();
+  const res = await connectCloudGatewaySession({
+    form,
+    spaceId,
+    signal,
+    storage: localStorage,
+    onSpaceSync,
+    onRefresh: () => { if (lastDockHandlers && cloudDockEl) renderCloudDock(lastDockHandlers); },
   });
-  const closeOnAbort = () => {
-    void client.close().catch(() => {
-      /* Abort signal already rejects or tears down the attempt; ignore duplicate close errors. */
-    });
-  };
-  signal?.addEventListener('abort', closeOnAbort, { once: true });
-  let ack = null;
-  try {
-    ack = await client.connect();
-  } finally {
-    signal?.removeEventListener('abort', closeOnAbort);
-  }
-  if (signal?.aborted) {
-    await client.close();
-    return null;
-  }
-  return buildCloudPairedRecord(client, session, ack, targetSpaceId, spaceName);
+  if (!res) return null;
+  activeCloudRuntime = res.runtime;
+  return res.paired;
 }

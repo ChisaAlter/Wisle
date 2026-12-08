@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { BUILTIN_THEME_FAMILIES } from '../src/builtin-families.ts'
+import { computeOpticalMaterial, computeOpticalMetrics } from '../src/optical-material.ts'
 import { deriveThemeTokens, contrastRatio, NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST, NAV_ITEM_ACTIVE_MIN_CONTRAST, pickReadableText } from '../src/derive.ts'
 
 const LIGHT = {
@@ -123,37 +127,55 @@ describe('deriveThemeTokens', () => {
     expect(customDark['--dsw-alias-button-primary-fill']).toBe('#f5f5f5')
   })
 
-  it('locks achromatic controls against theme overrides and honors explicit light/dark mode', () => {
+  it('preserves explicit family control overrides (such as Claude terracotta) while keeping un-overridden seeds achromatic', () => {
     const overriddenLight = deriveThemeTokens({
       ...LIGHT,
       foreground: '#eef1f8',
       overrides: {
         '--dsw-alias-button-primary-fill': '#c96442',
-        '--dsw-alias-button-primary-hover': '#b45436',
+        '--dsw-alias-button-primary-hover': '#b45333',
         '--dsw-alias-label-primary-foreground': '#fffdf8',
-        '--dsw-alias-switch-track-checked': '#2563eb',
-        '--dsw-alias-switch-thumb-checked': '#dbeafe',
+        '--dsw-alias-switch-track-checked': '#c96442',
+        '--dsw-alias-switch-thumb-checked': '#fffdf8',
       },
     }, 'light')
-    expect(overriddenLight['--dsw-alias-button-primary-fill']).toBe('#0f1115')
-    expect(overriddenLight['--dsw-alias-label-primary-foreground']).toBe('#ffffff')
-    expect(overriddenLight['--dsw-alias-switch-track-checked']).toBe('#0f1115')
-    expect(overriddenLight['--dsw-alias-switch-thumb-checked']).toBe('#ffffff')
-    expect(contrastRatio(overriddenLight['--dsw-alias-label-primary-foreground']!, overriddenLight['--dsw-alias-button-primary-fill']!)).toBeGreaterThanOrEqual(7)
+    expect(overriddenLight['--dsw-alias-button-primary-fill']).toBe('#c96442')
+    expect(overriddenLight['--dsw-alias-label-primary-foreground']).toBe('#fffdf8')
+    expect(overriddenLight['--dsw-alias-switch-track-checked']).toBe('#c96442')
+    expect(overriddenLight['--dsw-alias-switch-thumb-checked']).toBe('#fffdf8')
 
     const overriddenDark = deriveThemeTokens({
       ...DARK,
       foreground: '#1a1b1f',
       overrides: {
-        '--dsw-alias-button-primary-fill': '#d97757',
-        '--dsw-alias-switch-track-checked': '#3b82f6',
+        '--dsw-alias-button-primary-fill': '#de7c5a',
+        '--dsw-alias-switch-track-checked': '#de7c5a',
+        '--dsw-alias-switch-thumb-checked': '#fffdf8',
       },
     }, 'dark')
-    expect(overriddenDark['--dsw-alias-button-primary-fill']).toBe('#f5f5f5')
-    expect(overriddenDark['--dsw-alias-label-primary-foreground']).toBe('#0f1115')
-    expect(overriddenDark['--dsw-alias-switch-track-checked']).toBe('#f5f5f5')
-    expect(overriddenDark['--dsw-alias-switch-thumb-checked']).toBe('#0f1115')
-    expect(contrastRatio(overriddenDark['--dsw-alias-label-primary-foreground']!, overriddenDark['--dsw-alias-button-primary-fill']!)).toBeGreaterThanOrEqual(7)
+    expect(overriddenDark['--dsw-alias-button-primary-fill']).toBe('#de7c5a')
+    expect(overriddenDark['--dsw-alias-switch-track-checked']).toBe('#de7c5a')
+    expect(overriddenDark['--dsw-alias-switch-thumb-checked']).toBe('#fffdf8')
+
+    // Built-in Claude family retains terracotta clay across primary/info buttons and switches.
+    const claude = BUILTIN_THEME_FAMILIES.find(item => item.id === 'claude')!
+    const claudeLight = deriveThemeTokens(claude.light, 'light')
+    const claudeDark = deriveThemeTokens(claude.dark, 'dark')
+    expect(claudeLight['--dsw-alias-button-primary-fill']).toBe('#c96442')
+    expect(claudeLight['--dsw-alias-button-info-fill']).toBe('#c96442')
+    expect(claudeLight['--dsw-alias-switch-track-checked']).toBe('#c96442')
+    expect(claudeDark['--dsw-alias-button-primary-fill']).toBe('#de7c5a')
+    expect(claudeDark['--dsw-alias-button-info-fill']).toBe('#de7c5a')
+    expect(claudeDark['--dsw-alias-switch-track-checked']).toBe('#de7c5a')
+
+    // Built-in Codex dark lifts composer (#1d1d22) cleanly above surface (#131316) and frame (#0b0b0d).
+    const codex = BUILTIN_THEME_FAMILIES.find(item => item.id === 'codex')!
+    const codexDark = deriveThemeTokens(codex.dark, 'dark')
+    expect(codexDark['--dsh-chrome-topbar-bg']).toBe('#0b0b0d')
+    expect(codexDark['--dsh-workspace-surface-bg']).toBe('#131316')
+    expect(codexDark['--dsh-composer-bg']).toBe('#1d1d22')
+    expect(codexDark['--dsw-specific-input-major']).toBe('#1d1d22')
+    expect(codexDark['--dsh-shell-frame-bg']).toBeUndefined()
   })
 })
 
@@ -166,5 +188,136 @@ describe('pickReadableText', () => {
   it('returns the first candidate when the list is empty-safe', () => {
     expect(pickReadableText('#ffffff', ['#222222'])).toBe('#222222')
     expect(pickReadableText('#ffffff', [])).toBeUndefined()
+  })
+})
+
+describe('desktop top-tabs shell hierarchy across all builtin families', () => {
+  const luminance = (hex: string): number => {
+    const raw = hex.replace('#', '')
+    const ch = (offset: number): number => {
+      const value = Number.parseInt(raw.slice(offset, offset + 2), 16) / 255
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    }
+    return 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
+  }
+
+  it('guarantees non-inverted outer-frame vs workspace-card layering for every builtin light and dark palette', () => {
+    for (const family of BUILTIN_THEME_FAMILIES) {
+      if (family.id === 'deepseek') continue
+      for (const mode of ['light', 'dark'] as const) {
+        const tokens = deriveThemeTokens(family[mode], mode)
+        const frame = tokens['--dsh-chrome-topbar-bg']
+        const surface = tokens['--dsh-workspace-surface-bg']
+        const tabActive = tokens['--dsh-chrome-tab-active-bg']
+        const rowSelected = tokens['--dsh-sidebar-row-selected-bg']
+        const buttonElevated = tokens['--dsw-alias-button-elevated-fill']
+        const composer = tokens['--dsh-composer-bg']
+        const panel = tokens['--dsh-panel-bg']
+        const panelRail = tokens['--dsh-panel-rail-bg']
+        expect(frame, `${family.id}/${mode} frame`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(surface, `${family.id}/${mode} surface`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(tabActive, `${family.id}/${mode} tabActive`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(rowSelected, `${family.id}/${mode} rowSelected`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(buttonElevated, `${family.id}/${mode} buttonElevated`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(composer, `${family.id}/${mode} composer`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(panel, `${family.id}/${mode} panel`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(panelRail, `${family.id}/${mode} panelRail`).toMatch(/^#[0-9a-f]{6}$/)
+        // Legacy --dsh-shell-* relay variables are eliminated.
+        expect(tokens['--dsh-shell-frame-bg']).toBeUndefined()
+        expect(tokens['--dsh-shell-surface-bg']).toBeUndefined()
+        // Card and floating pills always lift above the outer frame (brighter in both light and dark).
+        expect(luminance(surface!), `${family.id}/${mode} surface > frame`).toBeGreaterThan(luminance(frame!))
+        expect(luminance(tabActive!), `${family.id}/${mode} tab > frame`).toBeGreaterThan(luminance(frame!))
+        expect(luminance(rowSelected!), `${family.id}/${mode} row > frame`).toBeGreaterThan(luminance(frame!))
+        expect(contrastRatio(frame!, surface!), `${family.id}/${mode} contrast`).toBeGreaterThanOrEqual(mode === 'light' ? 1.11 : 1.05)
+        if (mode === 'dark') {
+          // Dark workspace card must stay genuinely dark (never washed-out gray or bright accent tint).
+          expect(luminance(surface!), `${family.id}/dark surface stays dark`).toBeLessThan(0.05)
+          expect(luminance(composer!), `${family.id}/dark composer >= surface`).toBeGreaterThanOrEqual(luminance(surface!))
+        }
+      }
+    }
+  })
+
+  it('declares all desktop shell hierarchy tokens directly in both light and dark DeepSeek sheets without --dsh-shell-* relays', () => {
+    const platformCss = readFileSync(fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)), 'utf8')
+    expect(platformCss).not.toContain('--dsh-shell-')
+    const darkIdx = platformCss.indexOf('body[data-ds-dark-theme] {\n  --dsw-alias-bg-base:')
+    expect(darkIdx).toBeGreaterThan(0)
+    const lightBlock = platformCss.slice(0, darkIdx)
+    const darkBlock = platformCss.slice(darkIdx)
+    for (const token of [
+      '--dsh-chrome-topbar-bg',
+      '--dsh-workspace-surface-bg',
+      '--dsh-chrome-tab-active-bg',
+      '--dsh-sidebar-row-selected-bg',
+      '--dsh-composer-bg',
+      '--dsh-panel-elevated-bg',
+    ]) {
+      expect(lightBlock, `light ${token}`).toContain(`${token}:`)
+      expect(darkBlock, `dark ${token}`).toContain(`${token}:`)
+    }
+    expect(lightBlock).toContain('--dsh-chrome-topbar-bg: #f0f2f5;')
+    expect(lightBlock).toContain('--dsh-workspace-surface-bg: #ffffff;')
+    expect(darkBlock).toContain('--dsh-chrome-topbar-bg: #111215;')
+    expect(darkBlock).toContain('--dsh-workspace-surface-bg: #181a1f;')
+    expect(darkBlock).toContain('--dsh-composer-bg: #22252d;')
+    expect(darkBlock).toContain('--dsh-panel-elevated-bg: #252831;')
+  })
+
+  it('routes menus through the single semantic formula, keeps material.css hex-free with DWM isolation, and scales 0-100 optical translucency', () => {
+    const platformCss = readFileSync(fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)), 'utf8')
+    const materialCss = readFileSync(fileURLToPath(new URL('../src/styles/material.css', import.meta.url)), 'utf8')
+    expect(platformCss).toContain('html[data-dsh-backdrop] body')
+    expect(platformCss).toContain('var(--dsh-l3-menu-alpha, 100%)')
+
+    const materialRules = materialCss.replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(materialRules).not.toContain('!important')
+    expect(materialRules).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    expect(materialRules).toContain('isolation: isolate;')
+    expect(materialCss).toContain('transform: translateZ(0);')
+    expect(materialCss).toContain('background-clip: padding-box;')
+    expect(materialCss).toContain("[data-dsh-backdrop='acrylic']")
+    expect(materialCss).toContain("[data-dsh-backdrop='crystal']")
+
+    // Full 0..100 optical material scaling across acrylic, crystal, gradient, wallpaper, solid, and flatChrome.
+    const acrylic0 = computeOpticalMetrics({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 0 })
+    const acrylic40 = computeOpticalMetrics({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
+    const acrylic50 = computeOpticalMetrics({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 50 })
+    const acrylic100 = computeOpticalMetrics({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 100 })
+    expect(acrylic0.l0TintPercent).toBe(12)
+    expect(acrylic0.l2SurfaceAlpha).toBe(11)
+    expect(acrylic0.l3MenuAlpha).toBe(78)
+    expect(acrylic40.l0TintPercent).toBe(43)
+    expect(acrylic40.l2SurfaceAlpha).toBe(14)
+    expect(acrylic50.l0TintPercent).toBeGreaterThan(acrylic0.l0TintPercent)
+    expect(acrylic50.l2SurfaceAlpha).toBeGreaterThan(acrylic0.l2SurfaceAlpha)
+    expect(acrylic100.l0TintPercent).toBe(100)
+    expect(acrylic100.l2SurfaceAlpha).toBe(100)
+    expect(acrylic100.composerBackdropFilter).toBe('none')
+
+    const crystal0 = computeOpticalMetrics({ backdrop: 'crystal', mode: 'light', glassOpacity: 0 })
+    expect(crystal0.l0TintPercent).toBe(18)
+    expect(crystal0.l2SurfaceAlpha).toBe(12)
+    expect(crystal0.l3ComposerAlpha).toBe(52)
+    expect(crystal0.l3MenuAlpha).toBe(80)
+    expect(crystal0.highTranslucency).toBe(true)
+
+    const codexAcrylic = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', skin: 'codex', glassOpacity: 20 })
+    expect(codexAcrylic['--dsh-material-solidity']).toBe('100%')
+    expect(codexAcrylic['--dsh-l2-surface-alpha']).toBe('100%')
+    expect(codexAcrylic['--dsh-workspace-surface-bg']).toBeUndefined()
+
+    const acrylicTokens = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
+    expect(acrylicTokens['--dsh-material-solidity']).toBe('40%')
+    expect(acrylicTokens['--dsw-alias-bg-base']).toBe('color-mix(in srgb, #181a1f 43%, transparent)')
+    expect(acrylicTokens['--dsh-chrome-topbar-bg']).toBe('transparent')
+    expect(acrylicTokens['--dsw-specific-sidebar-fill']).toBe('transparent')
+    expect(acrylicTokens['--dsh-workspace-surface-bg']).toBe('color-mix(in srgb, #181a1f 14%, transparent)')
+    expect(acrylicTokens['--dsw-alias-label-primary']).toBe('rgba(255, 255, 255, 0.96)')
+    expect(acrylicTokens['--dsw-alias-label-tertiary']).toBe('rgba(255, 255, 255, 0.66)')
+    expect(acrylicTokens['--dsw-alias-label-caption']).toBe('rgba(255, 255, 255, 0.52)')
+    expect(acrylicTokens['--dsh-glass-text-shadow']).toBe('none')
+    expect(acrylicTokens['--dsh-panel-elevated-bg']).toBeUndefined()
   })
 })

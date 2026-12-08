@@ -2507,8 +2507,8 @@ describe('command launcher chrome and control seats', () => {
     expect(beam).not.toBeNull()
     expect(beam?.getAttribute('data-beam-direction')).toBe('counterclockwise')
     expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-period')).toBe('3.25s')
-    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-stroke-opacity')).toBe('0.72')
-    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-bloom-opacity')).toBe('0.3456')
+    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-stroke-opacity')).toBe('1')
+    expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-bloom-opacity')).toBe('0.5952')
     expect((beam as HTMLElement).style.getPropertyValue('--dsh-composer-beam-hue-offset')).toBe('45deg')
     const command = view.getByLabelText('添加文件或调用指令') as HTMLButtonElement
     const access = view.getByLabelText(/^访问模式/) as HTMLButtonElement

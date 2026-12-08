@@ -20,6 +20,7 @@ import type { PropsStore } from '@deepseek-ai/dsh-client-store'
 import type { createSettingsShellStore } from './shell-store.ts'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { DesktopUpdateView } from '../types.ts'
+import type { SearchEntry } from './settings-search.ts'
 
 /** One nav row projected from a settings.section registration's options. */
 export interface SettingsSectionRow {
@@ -48,6 +49,8 @@ export type SettingsRootInjected = {
   openSettings: (sectionId?: string) => void
   /** Close the Settings shell and clear its requested section. */
   closeSettings: () => void
+  /** Optional zero-DOM static search index resolver backed by registered locales. */
+  resolveSearchEntries?: ((sectionIds: ReadonlySet<string>) => readonly SearchEntry[]) | undefined
   hooks: {
     /** Effective command presentation, shared with the reference. */
     shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>

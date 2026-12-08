@@ -75,6 +75,9 @@ class DshViewModelCloudTest {
         var redeemCalls = 0
         var sandboxConfigCalls = 0
         var refreshCalls = 0
+        val seenRefreshIdempotencyKeys = mutableListOf<String?>()
+        var refreshedUserProfile: CloudUserSummary? = null
+        var refreshDelayMs: Long = 0L
         val recordedRedeemSpaceIds = mutableListOf<String>()
         var nextRefreshFailure: Throwable? = null
         var nextBillingFailure: Throwable? = null
@@ -262,9 +265,23 @@ class DshViewModelCloudTest {
             return "jwt-refreshed" to "refresh-rotated"
         }
 
-        override suspend fun refreshTokensWithMetadata(serverUrl: String, refreshToken: String): CloudRefreshedTokens {
+        override suspend fun refreshTokensWithMetadata(serverUrl: String, refreshToken: String): CloudRefreshedTokens =
+            refreshTokensWithMetadata(serverUrl, refreshToken, null)
+
+        override suspend fun refreshTokensWithMetadata(
+            serverUrl: String,
+            refreshToken: String,
+            idempotencyKey: String?,
+        ): CloudRefreshedTokens {
+            seenRefreshIdempotencyKeys += idempotencyKey
+            if (refreshDelayMs > 0L) delay(refreshDelayMs)
             val (access, nextRefresh) = refreshTokens(serverUrl, refreshToken)
-            return CloudRefreshedTokens(access, nextRefresh, expiresAtMs = 9_999_999_000_000L)
+            return CloudRefreshedTokens(
+                accessToken = access,
+                refreshToken = nextRefresh,
+                expiresAtMs = 9_999_999_000_000L,
+                user = refreshedUserProfile,
+            )
         }
 
         override suspend fun logout(serverUrl: String, accessToken: String, refreshToken: String) {
@@ -1830,6 +1847,107 @@ class DshViewModelCloudTest {
             assertFalse(store.cloudSessionJson.contains("cloud.wisle.ai"))
         } finally {
             vm.leaveComputer()
+        }
+    }
+
+    @Test
+    fun rest401AutoRefreshesSingleFlightWithMutexIdempotencyKeyAndPreservesUserAvatar() = runVmTest { dispatcher, await ->
+        val expiredSession = CloudSessionRecord(
+            serverOrigin = OFFICIAL_WISLE_CLOUD_URL,
+            serverMode = "official",
+            serverDisplayName = "Wisle Cloud Official",
+            accessToken = "jwt-expired-15m",
+            refreshToken = "refresh-15m",
+            activeSpaceId = "space-1",
+            user = CloudUserSummary(
+                id = "u-tok",
+                username = "alice",
+                displayName = "Alice Old",
+                avatarUrl = null,
+                updatedAtMs = 1000L,
+            ),
+            spaces = listOf(
+                CloudSpaceSummary(
+                    id = "space-1",
+                    name = "Personal Space",
+                    kind = "personal",
+                    role = "owner",
+                    ownerUserId = "u-tok",
+                    sandboxMachineSize = "s_1c2g",
+                    sandboxConfigAllowed = true,
+                ),
+            ),
+            savedAt = System.currentTimeMillis(),
+        )
+        val store = TestCloudStore(initialCloudJson = Json.encodeToString(CloudSessionRecord.serializer(), expiredSession))
+        val api = FakeCloudGatewayApi().apply {
+            refreshDelayMs = 25L
+            refreshedUserProfile = CloudUserSummary(
+                id = "u-tok",
+                username = "alice",
+                displayName = "Alice Fresh",
+                avatarUrl = "/api/v1/auth/avatars/fresh.png",
+                hasPassword = true,
+                updatedAtMs = 5000L,
+            )
+            onBillingFetch = { token, spaceId ->
+                if (token != "jwt-refreshed") throw CloudApiException("Token expired", "AUTH_TOKEN_EXPIRED", 401, false)
+                CloudBillingSummary(
+                    account = CloudBillingAccount(accountId = "acct_ok", ownerUserId = "u-tok", balanceCents = 4200L, currency = "USD"),
+                    spaceId = spaceId,
+                )
+            }
+            onFetchLinkedServers = { _, token ->
+                if (token != "jwt-refreshed") throw CloudApiException("Token expired", "AUTH_TOKEN_EXPIRED", 401, false)
+                CloudLinkedServersList(enabled = true, issuer = OFFICIAL_WISLE_CLOUD_URL, servers = emptyList())
+            }
+            onSandboxConfigCall = { token, spaceId, machineSize ->
+                if (token != "jwt-refreshed") throw CloudApiException("Token expired", "AUTH_TOKEN_EXPIRED", 401, false)
+                CloudSpaceSummary(
+                    id = spaceId,
+                    name = "Personal Space",
+                    kind = "personal",
+                    role = "owner",
+                    ownerUserId = "u-tok",
+                    sandboxMachineSize = machineSize,
+                    sandboxMachineSizeExplicit = true,
+                    sandboxConfigAllowed = true,
+                )
+            }
+        }
+        val vm = withContext(dispatcher) {
+            DshViewModel(store).apply { cloudApi = api }
+        }
+        try {
+            // Fire 3 concurrent REST calls after 15m JWT expiry
+            withContext(dispatcher) {
+                vm.refreshCloudBilling("space-1")
+                vm.refreshCloudLinkedServers()
+                vm.updateCloudSpaceSandboxConfig("m_2c4g", "space-1")
+            }
+            await(5_000L) {
+                !vm.cloudBillingBusy &&
+                    !vm.cloudLinkedServersBusy &&
+                    !vm.cloudSandboxConfigBusy &&
+                    vm.cloudBillingSummary != null
+            }
+
+            assertEquals(1, api.refreshCalls)
+            assertEquals(1, api.seenRefreshIdempotencyKeys.size)
+            assertTrue(Regex("^[A-Za-z0-9._:-]{16,128}$").matches(api.seenRefreshIdempotencyKeys.first().orEmpty()))
+            assertEquals("jwt-refreshed", vm.cloudSession?.accessToken)
+            assertEquals("refresh-rotated", vm.cloudSession?.refreshToken)
+            assertEquals("Alice Fresh", vm.cloudSession?.user?.displayName)
+            assertEquals("/api/v1/auth/avatars/fresh.png", vm.cloudSession?.user?.avatarUrl)
+            assertEquals(5000L, vm.cloudSession?.user?.updatedAtMs)
+            assertEquals(4200L, vm.cloudBillingSummary?.account?.balanceCents)
+            assertEquals(true, vm.cloudLinkedServersEnabled)
+            assertEquals("m_2c4g", vm.cloudSession?.spaces?.first()?.sandboxMachineSize)
+            assertEquals("", vm.cloudBillingError)
+            assertEquals("", vm.cloudLinkedServersError)
+            assertEquals("", vm.cloudSandboxConfigError)
+        } finally {
+            withContext(dispatcher) { vm.leaveComputer() }
         }
     }
 }

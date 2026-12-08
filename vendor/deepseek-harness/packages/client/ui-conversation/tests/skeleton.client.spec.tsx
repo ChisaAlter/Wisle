@@ -170,6 +170,13 @@ function mount(
     entryActions?: boolean
     /** Isolate header capability checks from the composer's required layout observers. */
     headerOnly?: boolean
+    /** Enable desktopTabs single-row header with Option 2A command palette. */
+    desktopTabs?: boolean
+    /** Initial layout chrome snapshot for rightbar/terminal toggles. */
+    layoutChrome?: { rightbarShown: boolean; terminalDrawerOpen: boolean }
+    toggleRightbar?: () => void
+    toggleTerminalDrawer?: () => void
+    renderDesktopTrailing?: () => ReactNode
   } = {},
 ) {
   const sessionId = 'sessionId' in options ? options.sessionId : SID
@@ -238,6 +245,12 @@ function mount(
   let heroOptionsOwner: unknown
   let actionsOwner: ConversationViewActionsOwnerProps | undefined
   const setPinned = vi.fn<(id: string, pinned: boolean) => void>()
+  const shellModeStore = options.desktopTabs !== undefined
+    ? createSnapshotStore({ mode: options.desktopTabs ? 'tabs' as const : 'classic' as const, capable: true, desktopTabs: options.desktopTabs })
+    : undefined
+  const layoutChromeStore = options.layoutChrome !== undefined
+    ? createSnapshotStore(options.layoutChrome)
+    : undefined
   const renderSlot = ((key: string, owner: object, opts?: { only?: string; fallback?: ReactNode; children?: ReactNode }) => {
     slotCalls.push(key)
     if (key === 'conversation.input.dock') dockOwners.push(owner)
@@ -294,6 +307,11 @@ function mount(
           open={open}
           selectView={(view) => { store.actions.setView(view) }}
           t={t}
+          {...(shellModeStore === undefined ? {} : { useShellMode: bindSnapshotSelector(shellModeStore) })}
+          {...(layoutChromeStore === undefined ? {} : { useLayoutChrome: bindSnapshotSelector(layoutChromeStore) })}
+          {...(options.toggleRightbar === undefined ? {} : { toggleRightbar: options.toggleRightbar })}
+          {...(options.toggleTerminalDrawer === undefined ? {} : { toggleTerminalDrawer: options.toggleTerminalDrawer })}
+          {...(options.renderDesktopTrailing === undefined ? {} : { renderDesktopTrailing: options.renderDesktopTrailing })}
         />
       )
     }
@@ -669,9 +687,10 @@ describe('ConversationRoot resident composer', () => {
       sessionId: SID,
       presentation: undefined,
     })
-    // Header is column chrome above the scrollport; the viewport seat remains a DOM child for ownership.
+    // Header is column chrome above the scrollport; the viewport composer seat sits beside the scrollport in the body.
     expect(host?.contains(header)).toBe(false)
-    expect(host?.contains(seat)).toBe(true)
+    expect(host?.contains(seat)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(seat)).toBe(true)
     expect(seat?.contains(textarea)).toBe(true)
     expect(b.slotCalls).toContain('conversation.session.header.lineage')
     expect(b.slotCalls).toContain('conversation.header.leading')
@@ -797,7 +816,8 @@ describe('ConversationRoot resident composer', () => {
     // persistence mirror stays bound (ConversationSession mounts chrome-hidden
     // for blank sessions): hero typing reaches the Conversation store.
     const box = b.view.getByRole('textbox')
-    expect(host?.contains(box)).toBe(true)
+    expect(host?.contains(box)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(box)).toBe(true)
     act(() => { b.wiring.setDraft('draft in hero') })
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'draft in hero', references: [] })
     // Picker: open through the chip; a pick switches to the other
@@ -907,7 +927,8 @@ describe('ConversationRoot resident composer', () => {
     expect(after).toBe(before)
     expect(b.wiring.snapshot.draft).toBe('kept across flip')
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'kept across flip', references: [] })
-    expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(true)
+    expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(after)).toBe(true)
     expect(b.view.queryByTestId('hero-headline')).toBeNull()
     // The frame wraps the scroll body in every phase, so leaving the home does not remount it.
     expect(b.view.getByTestId('hero-frame')).toBe(frame)
@@ -1807,7 +1828,7 @@ describe('ConversationRoot resident composer', () => {
     const chatFlow = document.createElement('div')
     chatFlow.setAttribute('data-chat-flow', '')
     viewHost.appendChild(chatFlow)
-    scroller.insertBefore(viewHost, seat)
+    scroller.appendChild(viewHost)
 
     let scrollTop = 1200
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 800 })
@@ -1843,5 +1864,106 @@ describe('ConversationRoot resident composer', () => {
     siblingWrapper.appendChild(overlay)
     await act(async () => { await Promise.resolve() })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(false)
+  })
+
+  it('desktopTabs Option 2A: mounts 252px command palette on demand, unmounts when closed, and renders no orphan buttons in hero', () => {
+    const toggleRightbar = vi.fn()
+    const toggleTerminalDrawer = vi.fn()
+    const renderDesktopTrailing = vi.fn(() => <button type="button">Trailing Action</button>)
+
+    const activeView = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs: true,
+      layoutChrome: { rightbarShown: false, terminalDrawerOpen: true },
+      toggleRightbar,
+      toggleTerminalDrawer,
+      renderDesktopTrailing,
+    })
+
+    const overflowBtn = activeView.view.container.querySelector<HTMLButtonElement>('[data-desktop-header-overflow-btn="true"]')
+    const rightbarBtn = activeView.view.container.querySelector<HTMLButtonElement>('[data-desktop-header-rightbar-btn="true"]')
+    expect(overflowBtn).not.toBeNull()
+    expect(rightbarBtn).not.toBeNull()
+    // Closed state: 0 command palette DOM and lazy trailing not invoked.
+    expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
+    expect(renderDesktopTrailing).not.toHaveBeenCalled()
+
+    // Clicking the rightbar button directly toggles inspector.
+    fireEvent.click(rightbarBtn!)
+    expect(toggleRightbar).toHaveBeenCalledTimes(1)
+
+    // Opening the overflow palette mounts the MenuSurface command palette with 3 structured groups.
+    fireEvent.click(overflowBtn!)
+    const menu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')
+    expect(menu).not.toBeNull()
+    expect(menu?.getAttribute('role')).toBe('menu')
+    expect(within(menu!).getByText('在外部打开')).toBeTruthy()
+    expect(within(menu!).getByText('Git 版本控制')).toBeTruthy()
+    expect(within(menu!).getByText('工作台面板')).toBeTruthy()
+    expect(renderDesktopTrailing).toHaveBeenCalled()
+
+    // Clicking terminal panel item triggers toggleTerminalDrawer and closes/unmounts menu.
+    fireEvent.click(within(menu!).getByRole('menuitem', { name: /终端/ }))
+    expect(toggleTerminalDrawer).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
+
+    // Reopen via keyboard ArrowDown, move focus into menu, cycle items with arrows, and restore focus on Tab / Escape.
+    const rafCallbacks: FrameRequestCallback[] = []
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb)
+      return rafCallbacks.length
+    })
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+    try {
+      overflowBtn!.focus()
+      fireEvent.keyDown(overflowBtn!, { key: 'ArrowDown' })
+      const kbMenu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')
+      expect(kbMenu).not.toBeNull()
+      act(() => {
+        while (rafCallbacks.length > 0) rafCallbacks.shift()!(0)
+      })
+      const items = Array.from(kbMenu!.querySelectorAll<HTMLElement>('button:not(:disabled), [role="menuitem"]'))
+      expect(items.length).toBeGreaterThanOrEqual(3)
+      expect(document.activeElement).toBe(items[0])
+
+      fireEvent.keyDown(items[0]!, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(items[1])
+      fireEvent.keyDown(items[1]!, { key: 'ArrowUp' })
+      expect(document.activeElement).toBe(items[0])
+      fireEvent.keyDown(items[0]!, { key: 'End' })
+      expect(document.activeElement).toBe(items.at(-1))
+      fireEvent.keyDown(items.at(-1)!, { key: 'Home' })
+      expect(document.activeElement).toBe(items[0])
+
+      // Tab closes palette and returns focus to trigger button.
+      fireEvent.keyDown(items[0]!, { key: 'Tab' })
+      expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
+      expect(document.activeElement).toBe(overflowBtn)
+
+      // Reopen and dismiss via Escape -> unmounts DOM cleanly and restores focus.
+      fireEvent.click(overflowBtn!)
+      expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).not.toBeNull()
+      act(() => {
+        while (rafCallbacks.length > 0) rafCallbacks.shift()!(0)
+      })
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
+      expect(document.activeElement).toBe(overflowBtn)
+    } finally {
+      rafSpy.mockRestore()
+      cancelSpy.mockRestore()
+    }
+
+    activeView.view.unmount()
+
+    // Blank / Hero phase renders zero orphan overflow/rightbar buttons.
+    const heroView = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, {
+      desktopTabs: true,
+      layoutChrome: { rightbarShown: false, terminalDrawerOpen: false },
+      toggleRightbar,
+      toggleTerminalDrawer,
+    })
+    expect(heroView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')).toBeNull()
+    expect(heroView.view.container.querySelector('[data-desktop-header-rightbar-btn="true"]')).toBeNull()
+    expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
   })
 })

@@ -100,6 +100,7 @@ export class ThemePresenter {
       if (list === '') body.style.removeProperty(name)
       else body.style.setProperty(name, list)
     }
+    this.adoptBootTokens(body)
     for (const name of this.appliedTokens) body.style.removeProperty(name)
     this.appliedTokens = []
     for (const [name, value] of Object.entries(snapshot.active.tokens)) {
@@ -107,6 +108,22 @@ export class ThemePresenter {
       this.appliedTokens.push(name)
     }
     this.refreshThemeColor()
+  }
+
+  /**
+   * Reclaim any inline tokens written by `bootThemeScript` before plugin activation
+   * so switching to `solid`, `codex`, or `minimal` never leaves stale pre-boot styles.
+   */
+  private adoptBootTokens(body: HTMLElement): void {
+    const raw = body.dataset.dshBootTokens
+    if (typeof raw !== 'string' || raw.length === 0) return
+    for (const entry of raw.split(',')) {
+      const name = entry.trim()
+      if (name !== '' && !this.appliedTokens.includes(name)) {
+        this.appliedTokens.push(name)
+      }
+    }
+    delete body.dataset.dshBootTokens
   }
 
   private refreshThemeColor(): void {
@@ -125,6 +142,7 @@ export class ThemePresenter {
     document.documentElement.removeAttribute(THEME_SOURCE_ATTRIBUTE)
     document.documentElement.removeAttribute(SKIN_ATTRIBUTE)
     const body = document.body
+    this.adoptBootTokens(body)
     body.removeAttribute(DARK_ATTRIBUTE)
     for (const name of Object.values(FONT_SIZE_VARIABLES)) body.style.removeProperty(name)
     for (const name of Object.values(FONT_FAMILY_VARIABLES)) body.style.removeProperty(name)

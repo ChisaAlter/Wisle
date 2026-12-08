@@ -549,8 +549,8 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
           aria-expanded={!effectiveCollapsed}
           title={effectiveCollapsed ? tr('bots.section.expand', 'Expand bots') : tr('bots.section.collapse', 'Collapse bots')}
         >
-          <BotChevron open={!effectiveCollapsed} size={14} />
           <span>{tr('bots.section.title', '大肥鱼队友')}</span>
+          <BotChevron open={!effectiveCollapsed} size={14} />
         </button>
 
         <div className="dsh-bots-header-spacer">

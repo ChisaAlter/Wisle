@@ -5,27 +5,28 @@
  * The rules sit on `body`, not `html`: design-platform.css declares the
  * --dsw-alias-* tokens on `body` (and the dark overrides on
  * `body[data-ds-dark-theme]`), and custom properties only inherit downward,
- * so an `html` rule resolves them to the guaranteed-invalid value and the
- * registered indirection below to its `transparent` initial value, hiding
- * every thumb.
+ * so an `html` rule resolves them to the guaranteed-invalid value.
  *
  * Surfaces pick their elevation by rebinding --dsh-scrollbar-thumb{,-hover}:
  * the l1 pair here is the base-surface default, and an elevated surface
  * (menu, popover, dialog) rebinds to the l2 pair on its own container. A
  * scroll container may also rebind the three geometry variables below. */
 
-/* Registered as inherited colours so a surface can transition its rebinding;
-   an unregistered custom property switches in one step. */
-@property --dsh-scrollbar-thumb {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
+/* Unregistered colour indirections: registering inherited `<color>` @property
+   rules triggers full-tree style recalculations on every container rebinding
+   (measured at 600+ RecalcStyle frames in real-device scroll profiling).
+   Keeping --dsh-scrollbar-thumb{,-hover} unregistered preserves exact
+   `--dsw-alias-scrollbar-*` rebinding across elevated containers with zero
+   subtree RecalcStyle tax. */
 
-@property --dsh-scrollbar-thumb-hover {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
+/* Non-inherited leaf-scoped visibility channel: quiet scroll containers
+   transition `--dsh-scrollbar-vis` (100% <-> 0%) on themselves only. Because
+   `inherits: false`, animation frames recalc strictly 1 element (the scroll
+   container leaf) instead of invalidating descendants. */
+@property --dsh-scrollbar-vis {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
 }
 
 body {
@@ -43,31 +44,8 @@ body {
 /* The two paths are mutually exclusive, and the gate is load-bearing rather
    than defensive. A non-`auto` `scrollbar-width` or `scrollbar-color` makes
    Chromium and Safari drop every `::-webkit-scrollbar*` rule for that
-   element, including `::-webkit-scrollbar-thumb:hover` — measured in chromium
-   as a `::-webkit-scrollbar` width taking effect on its own and being
-   ignored as soon as `scrollbar-width: thin` is added. Declaring both
-   unconditionally therefore leaves the hover tokens with no rendering at all,
-   because the engines that implement the hover pseudo-element are exactly the
-   ones the standard properties silence, and Firefox has no hover
-   pseudo-element to fall back on.
-
-   `not selector(::-webkit-scrollbar)` is true only where the pseudo-element
-   is unimplemented, so Firefox takes the standard path and WebKit-based
-   engines take the pseudo-element path. An engine too old for the
-   `selector()` function makes the condition invalid, which evaluates false
-   and selects the pseudo-element path — the correct side for the pre-16.4
-   Safari that is the realistic case. */
+   element, including `::-webkit-scrollbar-thumb:hover`. */
 @supports not selector(::-webkit-scrollbar) {
-  /* Declared on every element rather than inherited from `body`. Inheriting
-     would pass down the COLOUR already substituted at `body`, so a descendant
-     rebinding --dsh-scrollbar-thumb could not change it; re-declaring makes
-     each element substitute the variable as it sees it, which is what gives
-     an elevated surface a working rebind. `scrollbar-width` is not an
-     inherited property at all, so it needs the per-element declaration
-     regardless.
-
-     No hover counterpart exists on this path: `scrollbar-color` states one
-     thumb colour and the engine derives its own hover treatment. */
   body,
   body * {
     scrollbar-width: thin;
@@ -76,9 +54,7 @@ body {
 }
 
 /* Not gated in turn: an engine that does not implement these pseudo-elements
-   drops the rules as unknown selectors, so the gate would only restate what
-   selector matching already does. Not inherited either, hence the unscoped
-   selectors. */
+   drops the rules as unknown selectors. */
 ::-webkit-scrollbar {
   width: var(--dsh-scrollbar-width);
   height: var(--dsh-scrollbar-width);
@@ -95,7 +71,7 @@ body {
   border: var(--dsh-scrollbar-thumb-border) solid transparent;
   border-radius: 999px;
   corner-shape: round;
-  background: var(--dsh-scrollbar-thumb);
+  background: color-mix(in srgb, var(--dsh-scrollbar-thumb) var(--dsh-scrollbar-vis), transparent);
   background-clip: content-box;
 }
 

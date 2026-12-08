@@ -149,7 +149,7 @@ kind: "package-library"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-`Button` 默认采用 `shape="rounded"`：`md` 使用 H36/R12，`sm` 使用 H28/R8，包含描边控件。显式设置 `shape="pill"` 时高度不变，使用共享的 R18/R14 按钮令牌和圆弧角。`outline` 变体保留 0.5px 透明边框用于布局，并通过内阴影绘制描边。描边宽度读取 ui-theme 随设备像素比更新的 `--dsh-hairline-width`，未安装主题时回退到 0.5px。功能样式通过 `--dsh-button-outline-color` 定制描边颜色，并保留边框宽度、透明边框颜色和 box-shadow。`Input` 默认保留 32px 紧凑输入框；`variant="form"` 以 H36/R8 铺满包装层宽度，水平内边距为 12px，禁用透明度为 0.6，原生 `aria-invalid="true"` 启用错误色描边。包装层接受布局类，输入属性、placeholder 与 ref 仍指向原生 input。菜单与卡片遵循[共享圆角规则](../../../docs/web-styling.zh.md#corner-radii-and-settings-cards)；功能样式保留控件几何。
+`Button` 默认采用 `shape="rounded"`：`md` 使用 H36/R12，`sm` 使用 H28/R8，包含描边控件。显式设置 `shape="pill"` 时高度不变，使用共享的 R18/R14 按钮令牌和圆弧角。`outline` 变体保留 0.5px 透明边框用于布局，并通过内阴影绘制描边。描边宽度读取 ui-theme 随设备像素比更新的 `--dsh-hairline-width`，未安装主题时回退到 0.5px。功能样式通过 `--dsh-button-outline-color` 定制描边颜色，并保留边框宽度、透明边框颜色和 box-shadow。`Input` 默认保留 32px 紧凑输入框；`variant="form"` 以 H36/R8 铺满包装层宽度，水平内边距为 12px，禁用透明度为 0.6，原生 `aria-invalid="true"` 启用错误色描边。包装层接受布局类，输入属性、placeholder 与 ref 仍指向原生 input。菜单与卡片遵循共享圆角规则；功能样式保留控件几何。
 
 锚点变为 inert 或隐藏时，portal 菜单会关闭；右键菜单使用 `returnFocus` 提供的原始控件。调用方通过 `isExternalTrigger(node)` 指定外部控件，使其指针按下事件不触发外部关闭，而由自己的切换处理器处理。省略该 prop 时，锚点与菜单面板之外的按下事件都会关闭菜单，包括 `returnFocus` 目标上的按下事件。单独设置 `returnFocus` 只控制焦点恢复。右键菜单打开期间会将自身 ID 加入该控件的 `aria-controls`，关闭时恢复原值。其所属区域保留的内容继续挂载。
 
@@ -159,7 +159,7 @@ kind: "package-library"
 
 `useMenuSubmenu` 持有子级状态、焦点转换与指针宽限；`SubmenuPanel` 渲染 portal，`MenuRow` 统一组件行、数据行与子行的展示。根菜单文档监听通过 hook 的包含判定、当前列表与返回操作交互。子卡片以父卡片内一个不随列表滚动、与卡片同尺寸的锚点框为锚点，使用 CSS Anchor Positioning 定位。侧开卡片默认在父卡片右侧打开，间距 4px，顶边与当前父行对齐；放不下时 CSS 尝试左侧。hook 在打开、窗口尺寸变化、列表滚动和观察到尺寸变化时测量该行在父卡片内的偏移与子卡片的自然高度；卡片只在需要时上移，以留在布局视口内，并保留 12px 边距和框架顶部避让。`submenuNeedsPage` 比较子卡片的自然宽度与两侧空间；两侧都放不下时，激活的子菜单以单面板形式替换父页面，位于父卡片的位置，宽度至少与父卡片相同。双指缩放时子卡片和父菜单一样随页面移动。
 
-`Menu` 将卡片材质交给 `MenuSurface`，自定义菜单也使用该组件。两者均默认采用 `material="translucent"`；`material="solid"` 在独立背景层上使用 `--dsw-alias-bg-module-platform` 并关闭模糊。`Menu` 将材质传给子菜单。`MenuSurface` 转发 div 属性和 ref，`compact` 使用较小圆角。默认相对定位使材质层限制在容器内；调用方的类可以设置 fixed 或 absolute 定位。两种材质均保留 macOS 上不接收交互的底层，通过 CSS 锚点跟随卡片并随卡片卸载；该底层要求 Web 外壳隔离 body 的层叠上下文。功能类控制布局和层级，组件负责材质和外圆角（[菜单规则](../../../docs/web-styling.zh.md#component-rules)）。`SettingsSelect` 两种变体的列表均使用 R12；`block` 与触发器同宽，并采用实色材质。H36/R18 触发器保留圆弧角和键盘焦点提示。模态遮罩保留黑色半透明填充，不模糊背景。
+`Menu` 将卡片材质交给 `MenuSurface`，自定义菜单也使用该组件。两者均默认采用 `material="translucent"`；`material="solid"` 在独立背景层上使用 `--dsw-alias-bg-module-platform` 并关闭模糊。`Menu` 将材质传给子菜单。`MenuSurface` 转发 div 属性和 ref，`compact` 使用较小圆角。默认相对定位使材质层限制在容器内；调用方的类可以设置 fixed 或 absolute 定位。两种材质均保留 macOS 上不接收交互的底层，通过 CSS 锚点跟随卡片并随卡片卸载；该底层要求 Web 外壳隔离 body 的层叠上下文。功能类控制布局和层级，组件负责材质和外圆角。`SettingsSelect` 两种变体的列表均使用 R12；`block` 与触发器同宽，并采用实色材质。H36/R18 触发器保留圆弧角和键盘焦点提示。模态遮罩保留黑色半透明填充，不模糊背景。
 
 `MenuGroup` 渲染以本地化标题命名的 `role="group"` 区段，标题 id 由各实例独立持有。自定义菜单与列表框共用其标题字体、间距和吸顶定位。标题原位透明；只有 `data-stuck` 才启用主题在浅／深色模式下的 94% 不透明分组标题填充。`data-platform="darwin"` 以外的标题使用 `--dsw-radius-md` 圆角；外围菜单保留半透明材质。
 
@@ -193,7 +193,7 @@ Markdown 链接图标保留完整图标框及内部留白。与前文的外间�
 <a id="input-modality"></a>
 ### 输入模态
 
-[`input-modality.ts`](src/input-modality.ts) 为 tooltip 跟踪输入，并在 `<html>` 上发布 `data-input-modality`，供[主题焦点样式](../ui-theme/README.zh.md#understand-the-implementation)使用。`pointerModality()` 在指针输入后为 true，在任意按键后为 false，包括 IME（输入法）组合输入按键；`Tooltip` 据此决定聚焦时是否可以显示气泡。发布的属性保持 `pointer`，直到非组合输入的导航键（Tab、方向键、Home/End、PageUp/PageDown）到达，或非组合输入按键之后焦点移到不同控件。重新聚焦同一控件不会恢复键盘模态。指针输入、IME 组合输入按键和 window blur 都会清除待处理按键；没有待处理按键的焦点变化不改变模态。监听器与文档同寿命；从 Node 导入时不安装监听器。 焦点变化规则只观察传到 window 的事件；shadow root 内部不向外暴露这些事件的额外导航由组件负责。
+[`input-modality.ts`](src/input-modality.ts) 为 tooltip 跟踪输入，并在 `<html>` 上发布 `data-input-modality`，供 `ui-theme` 焦点样式使用。`pointerModality()` 在指针输入后为 true，在任意按键后为 false，包括 IME（输入法）组合输入按键；`Tooltip` 据此决定聚焦时是否可以显示气泡。发布的属性保持 `pointer`，直到非组合输入的导航键（Tab、方向键、Home/End、PageUp/PageDown）到达，或非组合输入按键之后焦点移到不同控件。重新聚焦同一控件不会恢复键盘模态。指针输入、IME 组合输入按键和 window blur 都会清除待处理按键；没有待处理按键的焦点变化不改变模态。监听器与文档同寿命；从 Node 导入时不安装监听器。 焦点变化规则只观察传到 window 的事件；shadow root 内部不向外暴露这些事件的额外导航由组件负责。
 
 ### 流式 Markdown
 
@@ -219,8 +219,7 @@ Markdown 链接图标保留完整图标框及内部留白。与前文的外间�
 - [ui-renderer](../ui-renderer/README.zh.md)——挂载组装后应用并绑定 slot 数据的 React 渲染器。
 - [ui-tool](../ui-tool/README.zh.md)——拼装这些输出卡片的工具调用展示层。
 - [ui-conversation](../ui-conversation/README.zh.md)——渲染 Markdown 回复与工具卡片的聊天界面。
-- [ui-theme](../ui-theme/README.zh.md)——这些原子组件样式所依赖的 `--dsw-*` token 体系。
-- [Web 样式](../../../docs/web-styling.zh.md)——Web 客户端组件的权威样式规则。
+- `ui-theme`——这些原子组件样式所依赖的 `--dsw-*` token 体系。
 
 -----
 

@@ -14,6 +14,13 @@
   corner-shape: round;
   background: var(--dsw-alias-border-l3);
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+.switch:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .switch[aria-checked='true'] {
@@ -65,6 +72,13 @@
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-alias-border-l3);
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+.input:active:not(:disabled) + .track {
+  transform: scale(0.96);
 }
 
 .thumb {
@@ -86,14 +100,18 @@
   /* Desktop fork: design-language motion tokens — the contract the old
      SubagentModelSelectionCard inline switch carried before the official
      primitive absorbed its consumer. */
-  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition:
+    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .track .thumb {
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-alias-switch-thumb);
-  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition:
+    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .switch[aria-checked='false'] .thumb {
@@ -129,6 +147,8 @@
 /* Reduced motion drops the slide on both forms; the state change itself is
    instant and the track/thumb keep their colors. */
 @media (prefers-reduced-motion: reduce) {
+  .switch,
+  .track,
   .switch .thumb,
   .track .thumb {
     transition: none;

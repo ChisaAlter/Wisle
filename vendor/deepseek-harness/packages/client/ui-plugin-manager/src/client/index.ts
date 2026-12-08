@@ -117,6 +117,14 @@ export function apply(ctx: ClientContext): void {
     }
     // Host changes made while access was withdrawn reached no subscription below.
     refresh()
+    // Pre-warm the local plugin inventory once the shell reaches browser idle so
+    // first-open of the Plugins panel never stalls behind a skeleton screen.
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(() => {
+        if (controller.getSnapshot().status === 'idle') void controller.load()
+      }, { timeout: 2_500 })
+      yield () => { window.cancelIdleCallback(idleId) }
+    }
     yield ctx.remote.$on('plugin-manager/changed', refresh)
     yield ctx.remote.$on('plugin-manager/install-log', (chunk) => { controller.appendLog(chunk) })
     yield ctx.remote.$on('plugin-manager/install-state', (progress) => { controller.installProgress(progress) })

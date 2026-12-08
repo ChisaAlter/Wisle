@@ -697,3 +697,148 @@ test('multiplexer-boot honors per-call local workspace override and inferred loc
   boot.dispose();
   store.dispose();
 });
+
+test('multiplexer-boot preserves active cloud WebSocket/backends on profile or subscription updates with unchanged signature', async () => {
+  let reconnectCount = 0;
+  const sockets = [];
+  const fakeWin = { location: { protocol: 'http:', host: '127.0.0.1:41955' } };
+
+  const mock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'usr-ws', displayName: 'Initial', avatarUrl: 'https://wisle.example/a1.png', updatedAtMs: 100 },
+    activeSpaceId: 'sp-alpha',
+    spaces: [{ spaceId: 'sp-alpha', name: 'Alpha' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    proxyBaseUrl: 'http://127.0.0.1:41950/cloud-proxy',
+  });
+  const store = createCloudStore({ cloudApi: mock.api });
+  const boot = bootstrapCloudMultiplexer({
+    cloudStore: store,
+    cloudApi: mock.api,
+    windowObj: fakeWin,
+    connection: { reconnect() { reconnectCount += 1; } },
+    fetchImpl: async () => new Response(JSON.stringify({ ok: true, value: {} }), { status: 200 }),
+    wsFactory: (url, protocols) => createMockMuxWebSocket(url, protocols, sockets),
+  });
+
+  await store.start();
+  await boot.sync();
+  assert.equal(reconnectCount, 1);
+
+  const ac = new AbortController();
+  const eventsIter = fakeWin.__DSH_TRANSPORT__.rpc.open('/api', '$events', { args: {} }, ac.signal)[Symbol.asyncIterator]();
+  await new Promise((r) => setTimeout(r, 15));
+  const cloudWs = sockets.find((s) => s.url === 'ws://127.0.0.1:41950/cloud-proxy/sp-alpha/spaces/sp-alpha/api/remote.mux');
+  assert.ok(cloudWs);
+  assert.equal(cloudWs.readyState, 1);
+
+  // Profile avatar/displayName push must NOT close active cloud WebSocket or trigger reconnect.
+  mock.emit({
+    user: { id: 'usr-ws', displayName: 'Renamed', avatarUrl: 'https://wisle.example/a2.png', updatedAtMs: 200 },
+    subscriptionSyncVersion: 1,
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(cloudWs.readyState, 1, 'active cloud /api/remote.mux WebSocket must stay open on profile push');
+  assert.equal(reconnectCount, 1);
+  assert.equal(store.getSnapshot().user.displayName, 'Renamed');
+  assert.equal(store.getSnapshot().user.avatarUrl, 'https://wisle.example/a2.png');
+
+  ac.abort();
+  await eventsIter.return?.();
+  boot.dispose();
+  store.dispose();
+});
+
+test('cloud-store avoids refreshDetails storm on profile updates and throttles focus/visibility syncProfile', async () => {
+  let clockMs = 1_750_000_000_000;
+  let syncProfileCalls = 0;
+  let billingCalls = 0;
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const fakeWindow = {
+    addEventListener(type, fn) { winListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (winListeners.get(type) === fn) winListeners.delete(type); },
+  };
+  const fakeDocument = {
+    visibilityState: 'hidden',
+    addEventListener(type, fn) { docListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (docListeners.get(type) === fn) docListeners.delete(type); },
+  };
+
+  const mock = createMockCloudApi({
+    signedIn: true,
+    serverOrigin: 'https://wisle.example',
+    user: { id: 'usr-1', displayName: 'A', avatarUrl: null, updatedAtMs: 1 },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1', name: 'Personal' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    proxyBaseUrl: 'http://127.0.0.1:41960/cloud-proxy',
+  });
+  mock.api.syncProfile = async () => {
+    syncProfileCalls += 1;
+    return {
+      ok: true,
+      changed: true,
+      state: {
+        ...(await mock.api.getState()),
+        user: { id: 'usr-1', displayName: `Synced-${syncProfileCalls}`, avatarUrl: `https://wisle.example/av${syncProfileCalls}.png`, updatedAtMs: 100 + syncProfileCalls },
+      },
+    };
+  };
+  mock.api.getBillingSummary = async () => {
+    billingCalls += 1;
+    return { ok: true, account: { balanceCents: 100, currency: 'USD', status: 'active' }, items: [] };
+  };
+
+  const store = createCloudStore({
+    cloudApi: mock.api,
+    windowObj: fakeWindow,
+    documentObj: fakeDocument,
+    now: () => clockMs,
+    profileSyncCooldownMs: 10_000,
+  });
+
+  await store.start();
+  const listDevicesAfterBoot = mock.calls.filter(([m]) => m === 'listDevices').length;
+  assert.equal(listDevicesAfterBoot, 1);
+  assert.equal(billingCalls, 1);
+
+  // 1) Profile-only state push does NOT re-enter refreshDetails().
+  mock.emit({ user: { id: 'usr-1', displayName: 'Pushed', avatarUrl: 'https://wisle.example/push.png', updatedAtMs: 50 } });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(mock.calls.filter(([m]) => m === 'listDevices').length, 1);
+  assert.equal(store.getSnapshot().user.displayName, 'Pushed');
+
+  // 2) subscriptionSyncVersion increment triggers lightweight getBillingSummary only, not refreshDetails.
+  mock.emit({ subscriptionSyncVersion: 1 });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(billingCalls, 2);
+  assert.equal(mock.calls.filter(([m]) => m === 'listDevices').length, 1);
+
+  // 3) window.focus calls syncProfile + billing (never refreshDetails) and throttles within 10s cooldown.
+  winListeners.get('focus')();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(syncProfileCalls, 1);
+  assert.equal(billingCalls, 3);
+  assert.equal(mock.calls.filter(([m]) => m === 'listDevices').length, 1);
+  assert.equal(store.getSnapshot().user.displayName, 'Synced-1');
+
+  // Within 10s cooldown -> visibilitychange('visible') is throttled.
+  clockMs += 5_000;
+  fakeDocument.visibilityState = 'visible';
+  docListeners.get('visibilitychange')();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(syncProfileCalls, 1);
+
+  // After 10s cooldown -> visibilitychange('visible') triggers syncProfile again.
+  clockMs += 6_000;
+  docListeners.get('visibilitychange')();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(syncProfileCalls, 2);
+  assert.equal(store.getSnapshot().user.displayName, 'Synced-2');
+
+  // 4) dispose() detaches window/document listeners cleanly.
+  store.dispose();
+  assert.equal(winListeners.size, 0);
+  assert.equal(docListeners.size, 0);
+});

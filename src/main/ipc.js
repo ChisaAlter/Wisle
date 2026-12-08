@@ -156,6 +156,10 @@ function registerIpc({
     return true;
   });
 
+  handle('shell:open-windows-transparency-settings', async () => (
+    require('./open-external').openExternalFixedTarget('ms-settings:colors')
+  ));
+
   handle('shell:openui-viewer', () => require('./openui').openuiViewer());
   handle('shell:openui-api', (_event, input) => require('./openui').openuiApi(input));
   handle('shell:openui-bundle', (_event, input) => require('./openui').openuiBundle(input));

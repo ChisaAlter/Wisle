@@ -1,6 +1,9 @@
 /** Alternating dot and code breaches sharing one bundled animation atlas. */
 import type { WhaleArtwork } from './artwork.ts'
 import { createCodeFill } from './code-fill.ts'
+import { toGrayscaleColor } from './grayscale.ts'
+
+export { toGrayscaleColor }
 
 // Geometry of assets/breach-atlas.webp: 137 frames at 192 × 108 cells, in twelve columns.
 const ATLAS = { width: 192, height: 108, columns: 12, frames: 137 } as const
@@ -129,7 +132,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
     canvas.width = Math.round(width * dpr)
     canvas.height = Math.round(height * dpr)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.fillStyle = getComputedStyle(canvas).color
+    ctx.fillStyle = toGrayscaleColor(getComputedStyle(canvas).color)
     sceneWidth = Math.min(Math.max(width * 0.94, 720), height * 1.6, 1120) * 1.12
     const sceneHeight = sceneWidth * ATLAS.height / ATLAS.width
     left = (width - sceneWidth) / 2
@@ -201,7 +204,7 @@ export function attachPixelWhale(canvas: HTMLCanvasElement, options: WhaleArtwor
   sizeObserver.observe(canvas)
   visibilityObserver.observe(canvas)
   themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style'] })
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ds-theme-source', 'style'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ds-theme-source', 'data-dsh-skin', 'style'] })
   document.addEventListener('visibilitychange', resume)
   media.addEventListener('change', resume)
   resize()

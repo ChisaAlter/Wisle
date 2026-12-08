@@ -1,7 +1,8 @@
-/* Shared overlay / popover / fade / swap / flip recipes. A surface sets
+/* Shared overlay / popover / fade / swap / flip / slide recipes. A surface sets
  * `data-dsh-motion` and `data-state` from `usePresence`; only opacity and
- * transform move. `prefers-reduced-motion` zeros the duration tokens in
- * base.css, so these rules become instantaneous without a second copy. */
+ * transform move. `prefers-reduced-motion` and `data-dsh-minimal` zero the
+ * duration tokens in base.css / minimal.css, so these rules settle instantly
+ * without a second copy. */
 
 [data-dsh-motion][data-state='closed'] {
   pointer-events: none;
@@ -9,26 +10,28 @@
 
 [data-dsh-motion='overlay'] [data-dsh-motion-part='mask'] {
   opacity: 1;
-  transition: opacity var(--ds-motion-duration-overlay) var(--ds-ease-in-out);
+  transition: opacity var(--ds-motion-duration-overlay) var(--ds-ease-spring-smooth);
 }
 
 [data-dsh-motion='overlay'][data-state='closed'] [data-dsh-motion-part='mask'] {
   opacity: 0;
   transition-duration: var(--ds-motion-duration-overlay-out);
+  transition-timing-function: var(--ds-ease-silk-exit);
 }
 
 [data-dsh-motion='overlay'] [data-dsh-motion-part='panel'] {
   opacity: 1;
   transform: none;
   transition:
-    opacity var(--ds-motion-duration-overlay) var(--ds-ease-in-out),
-    transform var(--ds-motion-duration-overlay) var(--ds-ease-in-out);
+    opacity var(--ds-motion-duration-overlay) var(--ds-ease-spring-smooth),
+    transform var(--ds-motion-duration-overlay) var(--ds-ease-spring-smooth);
 }
 
 [data-dsh-motion='overlay'][data-state='closed'] [data-dsh-motion-part='panel'] {
   opacity: 0;
   transform: translateY(var(--ds-motion-distance-overlay)) scale(var(--ds-motion-scale-overlay));
   transition-duration: var(--ds-motion-duration-overlay-out);
+  transition-timing-function: var(--ds-ease-silk-exit);
 }
 
 /* A translucent dialog owns a descendant material layer. Intermediate ancestor
@@ -36,14 +39,14 @@
 [data-dsh-motion='overlay'] [data-dsh-motion-part='panel'][role='dialog'] {
   transition:
     opacity 0s,
-    transform var(--ds-motion-duration-overlay) var(--ds-ease-in-out);
+    transform var(--ds-motion-duration-overlay) var(--ds-ease-spring-smooth);
 }
 
 [data-dsh-motion='overlay'][data-state='closed'] [data-dsh-motion-part='panel'][role='dialog'] {
   /* Keep the material intact during the exit movement, then hide it at once. */
   transition:
     opacity var(--ds-motion-duration-overlay-out) step-end,
-    transform var(--ds-motion-duration-overlay-out) var(--ds-ease-in-out);
+    transform var(--ds-motion-duration-overlay-out) var(--ds-ease-silk-exit);
 }
 
 [data-dsh-motion='popover'] {
@@ -51,26 +54,75 @@
    * page. Fading this container clips that sampling until opacity reaches 1. */
   opacity: 1;
   transform: none;
-  transition: transform var(--ds-motion-duration-popover) var(--ds-ease-in-out);
+  transition: transform var(--ds-motion-duration-popover) var(--ds-ease-spring-smooth);
 }
 
 [data-dsh-motion='popover'][data-state='closed'] {
   opacity: 0;
   transform: translateY(var(--ds-motion-distance-popover));
+  transition-duration: var(--ds-duration-panel-out);
+  transition-timing-function: var(--ds-ease-silk-exit);
 }
 
 /* Opacity only: the marked node already uses transform for placement. */
 [data-dsh-motion='fade'] {
   opacity: 1;
-  transition: opacity var(--ds-motion-duration-swap) var(--ds-ease-in-out);
+  transition: opacity var(--ds-motion-duration-swap) var(--ds-ease-spring-smooth);
 }
 
 [data-dsh-motion='fade'][data-state='closed'] {
   opacity: 0;
+  transition-timing-function: var(--ds-ease-silk-exit);
+}
+
+/* Directional compositor-only slide recipes for side panels and bottom drawers. */
+[data-dsh-motion='slide-start'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--ds-duration-panel) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel) var(--ds-ease-spring-smooth);
+}
+
+[data-dsh-motion='slide-start'][data-state='closed'] {
+  opacity: 0;
+  transform: translateX(-16px);
+  transition-duration: var(--ds-duration-panel-out);
+  transition-timing-function: var(--ds-ease-silk-exit);
+}
+
+[data-dsh-motion='slide-end'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--ds-duration-panel) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel) var(--ds-ease-spring-smooth);
+}
+
+[data-dsh-motion='slide-end'][data-state='closed'] {
+  opacity: 0;
+  transform: translateX(24px);
+  transition-duration: var(--ds-duration-panel-out);
+  transition-timing-function: var(--ds-ease-silk-exit);
+}
+
+[data-dsh-motion='slide-up'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--ds-duration-panel) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel) var(--ds-ease-spring-smooth);
+}
+
+[data-dsh-motion='slide-up'][data-state='closed'] {
+  opacity: 0;
+  transform: translateY(16px);
+  transition-duration: var(--ds-duration-panel-out);
+  transition-timing-function: var(--ds-ease-silk-exit);
 }
 
 [data-dsh-motion='swap'] {
-  animation: dsh-motion-swap-in var(--ds-motion-duration-swap) var(--ds-ease-in-out);
+  animation: dsh-motion-swap-in var(--ds-motion-duration-swap) var(--ds-ease-spring-smooth);
 }
 
 @keyframes dsh-motion-swap-in {
@@ -95,7 +147,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  animation: dsh-motion-flip-out var(--ds-motion-duration-flip) var(--ds-ease-in-out) forwards;
+  animation: dsh-motion-flip-out var(--ds-motion-duration-flip) var(--ds-ease-silk-exit) forwards;
 }
 
 [data-dsh-motion='flip'] > [data-dsh-motion-part='current'] {
@@ -106,7 +158,7 @@
 }
 
 [data-dsh-motion='flip']:has([data-dsh-motion-part='outgoing']) > [data-dsh-motion-part='current'] {
-  animation: dsh-motion-flip-in var(--ds-motion-duration-flip) var(--ds-ease-in-out) both;
+  animation: dsh-motion-flip-in var(--ds-motion-duration-flip) var(--ds-ease-spring-smooth) both;
 }
 
 @keyframes dsh-motion-flip-out {

@@ -3,6 +3,7 @@
  * Registered as `settings.section` id `appearance` by this package.
  */
 import { useEffect, useState } from 'react'
+import clsx from 'clsx'
 import {
   Button, IconChevronDownOutline14, IconChevronRightOutline14, Input, SettingsPage, SettingsPageHeader, Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -18,10 +19,21 @@ import {
   MAX_GLASS_OPACITY,
   MAX_INTERFACE_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
-  MIN_GLASS_OPACITY,
   MIN_INTERFACE_FONT_SIZE,
 } from '../theme-family.ts'
-import { FONT_SIZE_SPECS, windowMaterialSupported, type ThemePreference, type ThemeSettings } from '../theme-settings.ts'
+import {
+  FONT_SIZE_SPECS,
+  FULL_MIN_GLASS_OPACITY,
+  WINDOW_MATERIAL_MODES,
+  WINDOW_TRANSPARENCY_DISABLED_ATTR,
+  resolveWindowMaterialMode,
+  windowCrystalSupported,
+  windowMaterialSupported,
+  windowTransparencyDisabled,
+  type ThemePreference,
+  type ThemeSettings,
+  type WindowMaterialMode,
+} from '../theme-settings.ts'
 import {
   MAX_TERMINAL_OPACITY, MIN_TERMINAL_OPACITY, TERMINAL_PANE_MIN_SOLIDITY,
   TRANSPARENT_MIN_BLUR,
@@ -76,8 +88,12 @@ export interface AppearanceSectionInjected {
   setTerminalOpacity: (value: number) => void
   /** Persist the transparent-theme flag (透明主题). */
   setTransparentTheme: (value: boolean) => void
-  /** Persist the window-acrylic flag (窗口毛玻璃). */
+  /** Persist the window-acrylic flag (亚克力毛玻璃). */
   setWindowAcrylic: (value: boolean) => void
+  /** Persist the window-crystal flag (水晶直透). */
+  setWindowCrystal?: (value: boolean) => void
+  /** Atomically select a 3-way native window material mode (`none | acrylic | crystal`). */
+  setWindowMaterial?: (mode: WindowMaterialMode) => void
   /** Persist the sidebar-mask flag (隐藏侧栏遮罩). */
   setSidebarMask: (value: boolean) => void
   /** Persist wallpaper image, the two effect sliders, and/or the backdrop effect and its tunables. */
@@ -136,6 +152,8 @@ export function AppearanceSection({
   setTerminalOpacity,
   setTransparentTheme,
   setWindowAcrylic,
+  setWindowCrystal,
+  setWindowMaterial,
   setSidebarMask,
   setWallpaper,
   setCursorFx,
@@ -156,6 +174,7 @@ export function AppearanceSection({
   const terminalOpacity = useStore(s => s.terminalOpacity)
   const transparentTheme = useStore(s => s.transparentTheme)
   const windowAcrylic = useStore(s => s.windowAcrylic)
+  const windowCrystal = useStore(s => s.windowCrystal)
   const sidebarMaskHidden = useStore(s => s.sidebarMaskHidden)
   const wallpaperImage = useStore(s => s.wallpaperImage)
   const effectiveWallpaperImage = useStore(s => s.effectiveWallpaperImage) ?? ''
@@ -189,10 +208,45 @@ export function AppearanceSection({
   // The desktop preload marks supported windows once at startup, so a single
   // read is enough; browsers and unsupported systems simply never see it.
   const [acrylicSupported] = useState(windowMaterialSupported)
-  // While the native material paints the frame the wallpaper pauses, so the
-  // transparent theme pauses with it: the glass slider stays live and the
-  // transparent row explains the pause instead of the usual rules.
-  const acrylicActive = windowAcrylic && acrylicSupported && !minimalMode
+  const [crystalSupported] = useState(windowCrystalSupported)
+  const [transparencyDisabled, setTransparencyDisabled] = useState(windowTransparencyDisabled)
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
+    const root = document.documentElement
+    const sync = (): void => {
+      setTransparencyDisabled(windowTransparencyDisabled())
+    }
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(root, { attributes: true, attributeFilter: [WINDOW_TRANSPARENCY_DISABLED_ATTR] })
+    return () => { observer.disconnect() }
+  }, [])
+  const windowMaterialMode = resolveWindowMaterialMode({ windowAcrylic, windowCrystal })
+  const crystalActive = windowCrystal && !minimalMode
+  const acrylicPausedByOs = windowMaterialMode === 'acrylic' && acrylicSupported && transparencyDisabled && !minimalMode
+  const acrylicActive = !crystalActive && windowAcrylic && acrylicSupported && !transparencyDisabled && !minimalMode
+  const nativeMaterialActive = crystalActive || acrylicActive
+  const showWindowMaterial = acrylicSupported || crystalSupported || windowAcrylic || windowCrystal
+  const openOsColorSettings = typeof window !== 'undefined'
+    ? (window as { shell?: { openWindowsTransparencySettings?: () => Promise<boolean> } }).shell?.openWindowsTransparencySettings
+    : undefined
+
+  const selectWindowMaterial = (mode: WindowMaterialMode): void => {
+    if (setWindowMaterial !== undefined) {
+      setWindowMaterial(mode)
+      return
+    }
+    if (mode === 'crystal') {
+      setWindowCrystal?.(true)
+      setWindowAcrylic(false)
+    } else if (mode === 'acrylic') {
+      setWindowCrystal?.(false)
+      setWindowAcrylic(true)
+    } else {
+      setWindowCrystal?.(false)
+      setWindowAcrylic(false)
+    }
+  }
 
   useEffect(() => {
     writeTypographyAdvanced(advanced)
@@ -293,20 +347,22 @@ export function AppearanceSection({
             </Button>
           </div>
         </div>
-        <p className={css.hint}>{t(acrylicActive ? 'glass.acrylicDescription' : 'glass.description')}</p>
+        <p className={css.hint}>
+          {t(crystalActive ? 'glass.crystalDescription' : acrylicActive ? 'glass.acrylicDescription' : 'glass.description')}
+        </p>
         <input
           type="range"
           className={css.slider}
-          min={MIN_GLASS_OPACITY}
+          min={FULL_MIN_GLASS_OPACITY}
           max={MAX_GLASS_OPACITY}
-          step={GLASS_OPACITY_STEP}
+          step={1}
           value={glassOpacity}
-          style={sliderFillStyle(glassOpacity, MIN_GLASS_OPACITY, MAX_GLASS_OPACITY)}
-          aria-valuemin={MIN_GLASS_OPACITY}
+          style={sliderFillStyle(glassOpacity, FULL_MIN_GLASS_OPACITY, MAX_GLASS_OPACITY)}
+          aria-valuemin={FULL_MIN_GLASS_OPACITY}
           aria-valuemax={MAX_GLASS_OPACITY}
           aria-valuenow={glassOpacity}
           aria-label={t('glass.title')}
-          disabled={transparentTheme && effectiveWallpaperImage !== '' && !acrylicActive}
+          disabled={transparentTheme && effectiveWallpaperImage !== '' && !nativeMaterialActive}
           onChange={(event) => { setGlassOpacity(Number(event.currentTarget.value)) }}
         />
         <label className={css.field}>
@@ -345,7 +401,7 @@ export function AppearanceSection({
           />
         </label>
         <p className={css.hint}>
-          {transparentTheme && acrylicActive
+          {transparentTheme && nativeMaterialActive
             ? t('glass.transparentPausedByAcrylic')
             : transparentTheme && effectiveWallpaperImage === ''
               ? t('glass.transparentNeedsWallpaper')
@@ -353,18 +409,71 @@ export function AppearanceSection({
                 ? t('glass.transparentBlurHint')
                 : t('glass.transparentHint')}
         </p>
-        {acrylicSupported && (
-          <>
-            <label className={css.switchRow}>
-              <span>{t('glass.windowAcrylic')}</span>
-              <Switch
-                checked={windowAcrylic}
-                aria-label={t('glass.windowAcrylic')}
-                onChange={(event) => { setWindowAcrylic(event.currentTarget.checked) }}
-              />
-            </label>
-            <p className={css.hint}>{t('glass.windowAcrylicHint')}</p>
-          </>
+        {showWindowMaterial && (
+          <div className={css.field}>
+            <span className={css.rowHead}>
+              <span>{t('glass.windowMaterial')}</span>
+            </span>
+            <div className={css.cubeRow} role="group" aria-label={t('glass.windowMaterial')}>
+              {WINDOW_MATERIAL_MODES.map((mode) => {
+                const selected = windowMaterialMode === mode
+                const disabled = (mode === 'acrylic' && !acrylicSupported) || (mode === 'crystal' && !crystalSupported)
+                const labelKey = mode === 'none'
+                  ? 'glass.windowMaterial.none'
+                  : mode === 'acrylic'
+                    ? 'glass.windowMaterial.acrylic'
+                    : 'glass.windowMaterial.crystal'
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={clsx(css.materialTile, selected && css.selected)}
+                    aria-pressed={selected}
+                    disabled={disabled}
+                    onClick={() => { selectWindowMaterial(mode) }}
+                  >
+                    {mode === 'acrylic' && acrylicPausedByOs && (
+                      <span className={css.pausedDot} aria-hidden="true" />
+                    )}
+                    <span>{t(labelKey)}</span>
+                  </button>
+                )
+              })}
+            </div>
+            {acrylicPausedByOs
+              ? (
+                  <div className={css.materialNotice} role="status">
+                    <div className={css.materialNoticeBody}>
+                      <svg className={css.materialNoticeIcon} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.35" />
+                        <path d="M8 4.8V8.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                        <circle cx="8" cy="11.1" r="0.85" fill="currentColor" />
+                      </svg>
+                      <p className={css.materialNoticeText}>{t('glass.windowAcrylicSystemDisabled')}</p>
+                    </div>
+                    {typeof openOsColorSettings === 'function' && (
+                      <button
+                        type="button"
+                        className={css.materialNoticeAction}
+                        onClick={() => { void openOsColorSettings() }}
+                      >
+                        {t('glass.openWindowsColorSettings')}
+                      </button>
+                    )}
+                  </div>
+                )
+              : (
+                  <p className={css.hint}>
+                    {t(
+                      windowMaterialMode === 'crystal'
+                        ? 'glass.windowCrystalHint'
+                        : windowMaterialMode === 'acrylic'
+                          ? 'glass.windowAcrylicHint'
+                          : 'glass.windowMaterialHint',
+                    )}
+                  </p>
+                )}
+          </div>
         )}
         <label className={css.switchRow}>
           <span>{t('glass.sidebarMask')}</span>
@@ -422,7 +531,7 @@ export function AppearanceSection({
             aria-label={t('type.size')}
             onChange={(event) => { setTypography({ fontSizeInterface: Number(event.currentTarget.value) }) }}
           />
-          <span className={css.value}>{fontSizeInterface}px</span>
+          <span className={css.value}>{fontSizeInterface}{t('fontSize.unit')}</span>
         </label>
         <label className={css.field}>
           <span>{t('type.code')}</span>
@@ -446,7 +555,7 @@ export function AppearanceSection({
             aria-label={t('type.sizeCode')}
             onChange={(event) => { setTypography({ fontSizeCode: Number(event.currentTarget.value) }) }}
           />
-          <span className={css.value}>{fontSizeCode}px</span>
+          <span className={css.value}>{fontSizeCode}{t('fontSize.unit')}</span>
         </label>
 
         <Button
@@ -493,7 +602,7 @@ export function AppearanceSection({
                 aria-label={t('type.sizeTerminal')}
                 onChange={(event) => { setTypography({ terminalFontSize: Number(event.currentTarget.value) }) }}
               />
-              <span className={css.value}>{terminalFontSize}px</span>
+              <span className={css.value}>{terminalFontSize}{t('fontSize.unit')}</span>
             </label>
           </div>
         ) : null}

@@ -1,6 +1,8 @@
 package ai.deepseek.harness.mobile.remote
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -507,6 +509,84 @@ class CloudGatewayClientTest {
         }
     }
 
+    @Test
+    fun refreshTokensSendsIdempotencyKeyPreservesUserProfileAndMutexSingleFlights401s() = runBlocking {
+        val server = MockCloudServer(expectedJwt = "jwt_fresh_401")
+        val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+        try {
+            val api = OkHttpCloudGatewayApi(http)
+            var currentSession: CloudSessionRecord? = CloudSessionRecord(
+                serverOrigin = server.baseUrl,
+                serverMode = "self-hosted",
+                accessToken = "jwt_expired_old",
+                refreshToken = "rt_mock_1",
+                activeSpaceId = "spc_personal",
+                user = CloudUserSummary(
+                    id = "usr_alice",
+                    username = "alice",
+                    displayName = "Alice Old",
+                    avatarUrl = null,
+                    updatedAtMs = 1000L,
+                ),
+            )
+            val coordinator = CloudAuthRefreshCoordinator(
+                apiProvider = { api },
+                readSession = { currentSession },
+                readEpoch = { 1L },
+                commitSession = { currentSession = it },
+            )
+
+            // 3 concurrent REST calls hit 401 -> Mutex coalesces into 1 /auth/oauth/token with Idempotency-Key
+            val results = listOf(
+                async {
+                    coordinator.executeWithAuth(currentSession!!, 1L) { active ->
+                        api.fetchBillingSummary(active.serverOrigin, active.accessToken, spaceId = "spc_personal")
+                    }
+                },
+                async {
+                    coordinator.executeWithAuth(currentSession!!, 1L) { active ->
+                        api.loginWithToken(active.serverOrigin, active.accessToken, spaceId = "spc_personal")
+                    }
+                },
+                async {
+                    coordinator.executeWithAuth(currentSession!!, 1L) { active ->
+                        api.fetchLinkedServers(active.serverOrigin, active.accessToken)
+                    }
+                },
+            ).awaitAll()
+
+            assertEquals(3, results.size)
+            assertEquals(1, server.refreshTokenCalls)
+            assertTrue(Regex("^[A-Za-z0-9._:-]{16,128}$").matches(server.lastRefreshIdempotencyKey))
+            assertEquals("jwt_fresh_401", currentSession?.accessToken)
+            assertEquals("rt_mock_rotated", currentSession?.refreshToken)
+            assertEquals("Alice Refreshed", currentSession?.user?.displayName)
+            assertEquals("/api/v1/auth/avatars/alice.png", currentSession?.user?.avatarUrl)
+            assertEquals(true, currentSession?.user?.hasPassword)
+            assertEquals(9999L, currentSession?.user?.updatedAtMs)
+
+            // mergeCloudUserSummary ignores stale updatedAtMs and honors explicit null avatar clear
+            val staleMerged = mergeCloudUserSummary(
+                currentSession?.user,
+                CloudUserSummary(id = "usr_alice", displayName = "Stale", avatarUrl = "/stale.png", updatedAtMs = 5000L),
+            )
+            assertEquals("Alice Refreshed", staleMerged?.displayName)
+            assertEquals("/api/v1/auth/avatars/alice.png", staleMerged?.avatarUrl)
+
+            val clearedMerged = mergeCloudUserSummary(
+                currentSession?.user,
+                CloudUserSummary(id = "usr_alice", displayName = "Alice Clean", avatarUrl = null, updatedAtMs = 12000L),
+            )
+            assertEquals("Alice Clean", clearedMerged?.displayName)
+            assertNull(clearedMerged?.avatarUrl)
+            assertEquals(12000L, clearedMerged?.updatedAtMs)
+        } finally {
+            server.close()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
     private class MockCloudServer(private val expectedJwt: String) {
         private val serverSocket = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         private val activeSockets = CopyOnWriteArrayList<Socket>()
@@ -517,6 +597,8 @@ class CloudGatewayClientTest {
         @Volatile var includeSubscription: Boolean = false
         @Volatile var subscriptionPlan: String = "free"
         @Volatile var linkedServersReturn404: Boolean = false
+        @Volatile var refreshTokenCalls: Int = 0
+        @Volatile var lastRefreshIdempotencyKey: String = ""
         val linkedServersDb = CopyOnWriteArrayList<JsonObject>()
         val seenHttpRequests = CopyOnWriteArrayList<String>()
 
@@ -604,6 +686,30 @@ class CloudGatewayClientTest {
                                 "error" to obj("code" to "AUTH_INVALID_CREDENTIALS", "message" to "Invalid credentials", "retryable" to false),
                             ).toString()
                         }
+                    }
+
+                    method == "POST" && path == "/api/v1/auth/oauth/token" -> {
+                        refreshTokenCalls += 1
+                        lastRefreshIdempotencyKey = headers["idempotency-key"].orEmpty()
+                        Thread.sleep(25)
+                        200 to obj(
+                            "ok" to true,
+                            "data" to obj(
+                                "tokenType" to "Bearer",
+                                "accessToken" to expectedJwt,
+                                "refreshToken" to "rt_mock_rotated",
+                                "expiresInSec" to 900,
+                                "user" to obj(
+                                    "id" to "usr_alice",
+                                    "username" to "alice",
+                                    "email" to "alice@example.com",
+                                    "displayName" to "Alice Refreshed",
+                                    "avatarUrl" to "/api/v1/auth/avatars/alice.png",
+                                    "hasPassword" to true,
+                                    "updatedAtMs" to 9999L,
+                                ),
+                            ),
+                        ).toString()
                     }
 
                     method == "GET" && path == "/api/v1/auth/me" -> {

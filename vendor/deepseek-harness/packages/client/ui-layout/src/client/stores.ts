@@ -12,11 +12,15 @@
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { MainPanelId } from './service.ts'
 import {
-  clampWidth, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN,
+  clampWidth, PHONE_MAX, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT, SIDEBAR_MAX, SIDEBAR_MIN,
   SURFACES_MAX, SURFACES_MIN, TERMINAL_DRAWER_MIN,
 } from './columns.ts'
 import { lastDrawerHeight, lastSurfacesWidth, readLayoutPersist, writeLayoutPersist } from './persist.ts'
+import {
+  deriveShellModeSnapshot, isDesktopTabsCapable, persistShellMode, readInitialShellMode,
+  syncShellModeDataset, type ShellMode, type ShellModeSnapshot,
+} from './shell-mode.ts'
 
 /**
  * Transient layout preferences. Responsive concessions never rewrite widths;
@@ -31,6 +35,8 @@ type LayoutState = {
     /** Null selects the Conversation; global panels keep the current Session intact. */
     activePanelId: MainPanelId | null
   }
+  /** Single source of truth for desktop shell layout mode and derived `desktopTabs`. */
+  shellMode: ShellModeSnapshot
   layoutInfo: LayoutInfo
 }
 
@@ -40,6 +46,8 @@ type LayoutInfo = {
   viewportWidth: number
   /** True while AppFrame reads the frame as narrow (portrait below the breakpoint). */
   narrow: boolean
+  /** True while the frame is in portrait phone mode (disables desktop top-tabs). */
+  phone: boolean
   narrowExpanded: boolean
   /** Far-right surfaces column width in px (0 = closed). */
   surfaces: number
@@ -91,6 +99,10 @@ type LayoutActions = {
   closeSurfaces: (draft: LayoutState) => void
   toggleTerminalDrawer: (draft: LayoutState) => void
   setTerminalDrawer: (draft: LayoutState, px: number) => void
+  setShellMode: (draft: LayoutState, mode: ShellMode) => void
+  toggleShellMode: (draft: LayoutState) => void
+  setShellPhone: (draft: LayoutState, phone: boolean) => void
+  syncShellModeCapability: (draft: LayoutState, capable: boolean) => void
 }
 
 /**
@@ -109,12 +121,19 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
   const handle = defineStore({
     init: (): LayoutState => {
       const persisted = readLayoutPersist()
+      const phone = window.innerWidth < PHONE_MAX
+      const capable = isDesktopTabsCapable()
+      const mode = readInitialShellMode()
+      const shellMode = deriveShellModeSnapshot(mode, capable, phone)
+      syncShellModeDataset(shellMode)
       return {
         panelInfo: { activePanelId: null },
+        shellMode,
         layoutInfo: {
           sidebar: SIDEBAR_DEFAULT,
           viewportWidth: window.innerWidth,
           narrow: window.innerWidth < SIDEBAR_AUTO_COLLAPSE,
+          phone,
           narrowExpanded: false,
           surfaces: persisted?.surfaces ?? 0,
           terminalDrawer: persisted?.terminalDrawer ?? 0,
@@ -160,6 +179,13 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         const crossedDrawer = (d.layoutInfo.viewportWidth < SIDEBAR_DRAWER_BREAKPOINT) !== (width < SIDEBAR_DRAWER_BREAKPOINT)
         if (wasNarrow !== narrow || crossedDrawer) d.layoutInfo.narrowExpanded = false
         d.layoutInfo.narrow = narrow
+        const phone = width < PHONE_MAX
+        if (d.layoutInfo.phone !== phone) {
+          d.layoutInfo.phone = phone
+          const next = deriveShellModeSnapshot(d.shellMode.mode, d.shellMode.capable, phone)
+          syncShellModeDataset(next)
+          if (next.desktopTabs !== d.shellMode.desktopTabs) d.shellMode = next
+        }
 
         d.layoutInfo.viewportWidth = width
       },
@@ -227,6 +253,39 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       setTerminalDrawer: (d, px: number) => {
         d.layoutInfo.terminalDrawer = Math.max(TERMINAL_DRAWER_MIN, Math.round(px))
         writeLayoutPersist({ terminalDrawer: d.layoutInfo.terminalDrawer, lastDrawer: d.layoutInfo.terminalDrawer })
+      },
+      setShellMode: (d, mode: ShellMode) => {
+        const capable = isDesktopTabsCapable()
+        const next = deriveShellModeSnapshot(mode, capable, d.layoutInfo.phone)
+        persistShellMode(mode, capable, undefined, undefined, next.desktopTabs)
+        if (next.mode !== d.shellMode.mode || next.capable !== d.shellMode.capable || next.desktopTabs !== d.shellMode.desktopTabs) {
+          d.shellMode = next
+        }
+      },
+      toggleShellMode: (d) => {
+        const mode: ShellMode = d.shellMode.mode === 'tabs' ? 'classic' : 'tabs'
+        const capable = isDesktopTabsCapable()
+        const next = deriveShellModeSnapshot(mode, capable, d.layoutInfo.phone)
+        persistShellMode(mode, capable, undefined, undefined, next.desktopTabs)
+        if (next.mode !== d.shellMode.mode || next.capable !== d.shellMode.capable || next.desktopTabs !== d.shellMode.desktopTabs) {
+          d.shellMode = next
+        }
+      },
+      setShellPhone: (d, phone: boolean) => {
+        const capable = isDesktopTabsCapable()
+        d.layoutInfo.phone = phone
+        const next = deriveShellModeSnapshot(d.shellMode.mode, capable, phone)
+        syncShellModeDataset(next)
+        if (next.capable !== d.shellMode.capable || next.desktopTabs !== d.shellMode.desktopTabs) {
+          d.shellMode = next
+        }
+      },
+      syncShellModeCapability: (d, capable: boolean) => {
+        const next = deriveShellModeSnapshot(d.shellMode.mode, capable, d.layoutInfo.phone)
+        syncShellModeDataset(next)
+        if (next.capable !== d.shellMode.capable || next.desktopTabs !== d.shellMode.desktopTabs) {
+          d.shellMode = next
+        }
       },
     },
   })

@@ -1,6 +1,58 @@
-/** Wallpaper extras: data-URL validation, encode, and surface mixing. */
+/**
+ * Wallpaper extras: data-URL validation, DPR-aware tiered pre-baked wallpaper
+ * canvas (with edge-clamped bleed & progressive drag baking), surface mixing,
+ * and orchestration of the next-gen ambient fluid backdrop engine.
+ */
 
 import { DEFAULT_GLASS_OPACITY, type ThemeTokens } from './theme-family.ts'
+import {
+  BACKGROUND_EFFECT_VARIANTS,
+  DEFAULT_BACKGROUND_EFFECT_COUNT,
+  DEFAULT_BACKGROUND_EFFECT_SPEED,
+  DEFAULT_BACKGROUND_EFFECT_VARIANT,
+  NEUTRAL_BACKGROUND_EFFECT_SPEED,
+  clampBackgroundEffectCount,
+  clampBackgroundEffectSpeed,
+  createAmbientFluidRenderer,
+  sanitizeBackgroundEffectColors,
+  type AmbientFluidRenderer,
+  type GradientConfigState,
+  type GradientVariant,
+} from './ambient-fluid.ts'
+
+export {
+  BACKGROUND_EFFECT_COLOR_SLOTS,
+  BACKGROUND_EFFECT_VARIANTS,
+  DEFAULT_BACKGROUND_EFFECT_COUNT,
+  DEFAULT_BACKGROUND_EFFECT_SPEED,
+  DEFAULT_BACKGROUND_EFFECT_VARIANT,
+  GRADIENT_BASE_HEIGHT,
+  GRADIENT_BASE_WIDTH,
+  GRADIENT_BLUR_DECAY_MS,
+  GRADIENT_BLUR_PAUSE_MS,
+  GRADIENT_CLAUDE_STEP_MS,
+  GRADIENT_FOCUS_RAMP_MS,
+  GRADIENT_LOW_POWER_STEP_MS,
+  GRADIENT_MAX_PIXELS,
+  GRADIENT_PREVIEW_MAX_PIXELS,
+  GRADIENT_STEP_MS,
+  MAX_BACKGROUND_EFFECT_COUNT,
+  MAX_BACKGROUND_EFFECT_SPEED,
+  MIN_BACKGROUND_EFFECT_COUNT,
+  MIN_BACKGROUND_EFFECT_SPEED,
+  NEUTRAL_BACKGROUND_EFFECT_SPEED,
+  WINDOW_HIDDEN_ATTR,
+  clampBackgroundEffectCount,
+  clampBackgroundEffectSpeed,
+  computeGradientBufferSize,
+  createAmbientFluidRenderer,
+  isBackgroundEffectColor,
+  sanitizeBackgroundEffectColors,
+  type AmbientFluidOptions,
+  type AmbientFluidRenderer,
+  type GradientConfigState,
+  type GradientVariant,
+} from './ambient-fluid.ts'
 
 /** Lowest wallpaper blur/pixelate the settings slider accepts (percent). */
 export const MIN_WALLPAPER_EFFECT = 0
@@ -17,16 +69,28 @@ export const MAX_WALLPAPER_DATA_URL_CHARS = 1_800_000
 /** Maximum local or proxied wallpaper file size before decoding. */
 export const MAX_WALLPAPER_FILE_BYTES = 12 * 1024 * 1024
 
-/** Longest source edge kept when encoding a picked file. */
-export const MAX_WALLPAPER_EDGE = 1920
+/** Longest source edge kept when encoding a picked file (QHD / HiDPI crispness). */
+export const MAX_WALLPAPER_EDGE = 2560
+
+/** Floor / interactive-drag edge cap when pre-baking deeply blurred static wallpapers. */
+export const MAX_WALLPAPER_PREBAKE_EDGE = 960
+
+/** Maximum physical edge rendered for sharp HiDPI (4K) static wallpapers. */
+export const MAX_WALLPAPER_HIGH_RES_EDGE = 3840
+
+/** Resize debounce (ms) before re-baking the static wallpaper bitmap. */
+export const WALLPAPER_RESIZE_DEBOUNCE_MS = 200
+
+/** Idle settle delay (ms) after interactive blur-drag before upgrading to full HiDPI bake. */
+export const WALLPAPER_SETTLE_BAKE_MS = 120
 
 /** Fixed layer that paints the wallpaper behind `#root`. */
 export const WALLPAPER_LAYER_ID = 'dsh-wallpaper'
 
-/** Inner canvas that carries the cover-cropped (optionally pixelated) bitmap plus blur. */
+/** Inner canvas that carries the cover-cropped (optionally pre-blurred / pixelated) bitmap. */
 export const WALLPAPER_INNER_ID = 'dsh-wallpaper-inner'
 
-/** Bleed (px per side) around the viewport so blur has no bright edge halo. */
+/** Bleed (px per side) around the viewport so blur has no edge halo. */
 export const WALLPAPER_BLEED = 48
 
 /** Root attribute flipped on while a wallpaper is live. */
@@ -35,8 +99,14 @@ export const WALLPAPER_ATTR = 'data-dsh-wallpaper'
 /** Ambient gradient element inside the shared fixed layer. */
 export const GRADIENT_LAYER_ID = 'dsh-gradient'
 
-/** Blurred container carrying the looping blooms. */
+/**
+ * Legacy blurred bloom container ID retained for export compatibility.
+ * The ambient fluid engine renders onto {@link GRADIENT_CANVAS_ID} instead.
+ */
 export const GRADIENT_BLOBS_ID = 'dsh-gradient-blobs'
+
+/** Single DPR-decoupled analytic canvas driving the ambient fluid backdrop. */
+export const GRADIENT_CANVAS_ID = 'dsh-gradient-canvas'
 
 /** Root attribute flipped on while the gradient backdrop effect is live. */
 export const GRADIENT_ATTR = 'data-dsh-gradient'
@@ -49,93 +119,32 @@ export const GRADIENT_ATTR = 'data-dsh-gradient'
 export const TRANSPARENT_ATTR = 'data-dsh-transparent'
 
 /**
- * Root attribute flipped on while the native window material is effective
- * (the acrylic flag is on, the shell reported support, and Minimal mode is
- * off). The desktop preload mirrors it to the main process and the
- * stylesheet keeps the page transparent so the frame's blur shows through.
+ * Root attribute flipped on while a native window material (`acrylic` or
+ * `crystal`) is effective. The desktop preload mirrors it to the main process
+ * and the stylesheet keeps the page canvas transparent so the frame shows through.
  */
 export const WINDOW_MATERIAL_ATTR = 'data-dsh-window-material'
 
-/**
- * Solidity fed into {@link mixWallpaperSurfaces} while the transparent theme
- * is effective: every chrome surface keeps a 0% fill so only the wallpaper
- * paints behind content. The terminal pane still follows its own
- * `terminalOpacity` setting, which defaults to
- * {@link TERMINAL_PANE_MIN_SOLIDITY}.
- */
+/** Solidity fed into surface mixing while the transparent theme is effective. */
 export const TRANSPARENT_GLASS_SOLIDITY = 0
 
 /** Lowest terminal pane solidity the Appearance slider offers. */
 export const MIN_TERMINAL_OPACITY = 40
 /** Highest terminal pane solidity the Appearance slider offers. */
 export const MAX_TERMINAL_OPACITY = 100
-/**
- * Recommended minimum terminal pane solidity while a backdrop is live. TUIs
- * mark selection with bold plus a foreground color and no cell background,
- * so deeper translucency leaves a selected row indistinguishable on a busy
- * wallpaper. The slider defaults here and the UI hints below it, but an
- * explicit lower value is honored.
- */
+/** Recommended minimum terminal pane solidity while a backdrop is live. */
 export const TERMINAL_PANE_MIN_SOLIDITY = 75
 /** Shipped terminal pane solidity: the readability bound. */
 export const DEFAULT_TERMINAL_OPACITY = TERMINAL_PANE_MIN_SOLIDITY
 
-/**
- * Frosted-glass blur percent the runtime raises the wallpaper to when the
- * transparent theme becomes effective and the current blur sits below it,
- * so text is not left on a sharp wallpaper with 0% surfaces. One-shot per
- * effective transition — the user may lower the slider again afterwards;
- * Appearance then hints instead of re-clamping.
- */
+/** Frosted-glass blur percent raised once when the transparent theme activates. */
 export const TRANSPARENT_MIN_BLUR = 20
 
-/**
- * Canvas fill percent never exceeds this while a wallpaper is mixed, so glass
- * 100% still lets the image show through the main chat. Sidebar and raised
- * surfaces keep the glass slider, including 100% opaque.
- */
+/** Maximum legacy canvas fill percent while a wallpaper is mixed. */
 export const MAX_WALLPAPER_CANVAS_SOLIDITY = 45
 
 /** Glass opacity at or above which Appearance hints that the wallpaper is covered. */
 export const WALLPAPER_HIGH_GLASS_HINT = 90
-
-/** Lowest ambient-gradient speed percent the settings slider accepts. */
-export const MIN_BACKGROUND_EFFECT_SPEED = 20
-/** Highest ambient-gradient speed percent the settings slider accepts. */
-export const MAX_BACKGROUND_EFFECT_SPEED = 300
-/**
- * Speed percent whose divisor is exactly 1: the authored keyframe durations.
- * The inline `--dsh-gradient-speed` override is omitted at this value.
- */
-export const NEUTRAL_BACKGROUND_EFFECT_SPEED = 100
-
-/** Default ambient-gradient speed percent. */
-export const DEFAULT_BACKGROUND_EFFECT_SPEED = 190
-
-/**
- * Interval the ambient gradient advances at. Every step re-rasterizes the
- * blurred, blended full-window backdrop; driven at the display rate (up to
- * 165 Hz) an idle window kept the GPU process near half a core busy. The
- * blooms drift on 10–20 s cycles under a 64 px blur, so twelve steps a second
- * still read as continuous motion.
- */
-export const GRADIENT_STEP_MS = 1000 / 12
-
-/** Lowest bloom count the ambient gradient paints. */
-export const MIN_BACKGROUND_EFFECT_COUNT = 1
-/** Highest bloom count; the authored set is five blooms. */
-export const MAX_BACKGROUND_EFFECT_COUNT = 5
-/** Default ambient-gradient bloom count. */
-export const DEFAULT_BACKGROUND_EFFECT_COUNT = MAX_BACKGROUND_EFFECT_COUNT
-
-/** Bloom shapes the ambient gradient can paint (`data-variant` on `#dsh-gradient`). */
-export const BACKGROUND_EFFECT_VARIANTS = ['orbs', 'aurora', 'chaos', 'rays'] as const
-
-/** Default bloom shape. */
-export const DEFAULT_BACKGROUND_EFFECT_VARIANT = 'orbs'
-
-/** Color slots a stored override may fill: base start, base end, blooms 1–5. */
-export const BACKGROUND_EFFECT_COLOR_SLOTS = 7
 
 /** Inline custom-property names the color slots write onto `#dsh-gradient`. */
 const GRADIENT_COLOR_VARS = [
@@ -148,100 +157,88 @@ const GRADIENT_COLOR_VARS = [
   '--dsh-gradient-5',
 ] as const
 
-const EFFECT_COLOR = /^#[0-9a-f]{6}$/i
-
-/**
- * Clamp an ambient-gradient speed percent into the slider range.
- * @param value - raw slider or Host number.
- * @returns an integer percent, {@link MIN_BACKGROUND_EFFECT_SPEED}–{@link MAX_BACKGROUND_EFFECT_SPEED}.
- */
-export function clampBackgroundEffectSpeed(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_BACKGROUND_EFFECT_SPEED
-  return Math.min(MAX_BACKGROUND_EFFECT_SPEED, Math.max(MIN_BACKGROUND_EFFECT_SPEED, Math.round(value)))
-}
-
-/**
- * Clamp an ambient-gradient bloom count into the authored range.
- * @param value - raw slider or Host number.
- * @returns an integer count, {@link MIN_BACKGROUND_EFFECT_COUNT}–{@link MAX_BACKGROUND_EFFECT_COUNT}.
- */
-export function clampBackgroundEffectCount(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_BACKGROUND_EFFECT_COUNT
-  return Math.min(MAX_BACKGROUND_EFFECT_COUNT, Math.max(MIN_BACKGROUND_EFFECT_COUNT, Math.round(value)))
-}
-
-/** Whether a slot value is a usable `#rrggbb` color override. */
-export function isBackgroundEffectColor(value: unknown): value is string {
-  return typeof value === 'string' && EFFECT_COLOR.test(value.trim())
-}
-
-/**
- * Keep at most the authored color slots; each entry is a lowercase `#rrggbb`
- * or `''` (the theme token paints that slot). Trailing empty slots are
- * dropped so the stored list stays short.
- * @param values - wire or writer input; non-arrays yield an empty list.
- * @returns a persistable slot list.
- */
-export function sanitizeBackgroundEffectColors(values: unknown): string[] {
-  if (!Array.isArray(values)) return []
-  const slots: string[] = []
-  for (const raw of values.slice(0, BACKGROUND_EFFECT_COLOR_SLOTS)) {
-    slots.push(isBackgroundEffectColor(raw) ? raw.trim().toLowerCase() : '')
-  }
-  while (slots.length > 0 && slots[slots.length - 1] === '') slots.pop()
-  return slots
-}
-
 const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'])
-
-// The /i flag makes [A-Z] cover lowercase too, so a-z would be a duplicate.
 const DATA_URL = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Z0-9+/=\s]+$/i
 
-/**
- * Clamp a wallpaper effect percent into the slider range.
- * @param value - raw slider or Host number.
- * @returns an integer 0–100.
- */
+/** Clamp a wallpaper effect percent into the slider range (0–100). */
 export function clampWallpaperEffect(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_WALLPAPER_EFFECT
   return Math.min(MAX_WALLPAPER_EFFECT, Math.max(MIN_WALLPAPER_EFFECT, Math.round(value)))
 }
 
-/**
- * Map the blur slider to a CSS blur radius.
- * @param percent - 0–100.
- * @returns pixels, 0–40.
- */
+/** Map the blur slider (0–100) to a CSS blur radius (0–40px). */
 export function wallpaperBlurPx(percent: number): number {
   return (clampWallpaperEffect(percent) / MAX_WALLPAPER_EFFECT) * 40
 }
 
-/**
- * Map the pixelate slider to a CSS scale factor. 0 stays 1 (no pixelation).
- * @param percent - 0–100.
- * @returns a scale ≥ 1.
- */
+/** Map the pixelate slider (0–100) to a scale factor >= 1. */
 export function wallpaperPixelFactor(percent: number): number {
   const clamped = clampWallpaperEffect(percent)
   return clamped <= 0 ? 1 : 1 + (clamped / MAX_WALLPAPER_EFFECT) * 19
 }
 
 /**
- * Accept only raster image data URLs that fit the Host size cap.
- * @param value - candidate stored string.
- * @returns whether the value may be painted as a wallpaper.
+ * Compute the Nyquist-calibrated maximum pre-bake edge length for a static
+ * wallpaper given its CSS blur radius.
+ * - `blurPx === 0`: full physical HiDPI up to 3840px.
+ * - `blurPx > 0`: smooth continuous curve `round(2880 / (1 + 0.11 * blurPx))`
+ *   clamped to `[960, 3840]`, preserving crisp bokeh at light blur while
+ *   keeping heavy blur fast and memory-light.
  */
+export function adaptiveWallpaperEdgeCap(blurPx: number): number {
+  if (!Number.isFinite(blurPx) || blurPx <= 0) return MAX_WALLPAPER_HIGH_RES_EDGE
+  return Math.min(
+    MAX_WALLPAPER_HIGH_RES_EDGE,
+    Math.max(MAX_WALLPAPER_PREBAKE_EDGE, Math.round(2880 / (1 + 0.11 * blurPx))),
+  )
+}
+
+/**
+ * Compute DPR-aware physical bitmap dimensions for the static wallpaper canvas,
+ * never upscaling past the source image resolution.
+ */
+export function computeWallpaperBitmapSize(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number,
+  sourceWidth: number,
+  sourceHeight: number,
+  factor: number,
+  blurPx: number,
+  interactive = false,
+): { width: number; height: number } {
+  const safeDpr = Number.isFinite(dpr) ? Math.min(3, Math.max(1, dpr)) : 1
+  if (factor > 1) {
+    // Pixelated mode deliberately quantizes in CSS pixels so block size stays uniform across DPIs.
+    const baseW = Math.max(1, Math.round(cssWidth / factor))
+    const baseH = Math.max(1, Math.round(cssHeight / factor))
+    if (blurPx <= 0) return { width: baseW, height: baseH }
+    const cap = interactive ? MAX_WALLPAPER_PREBAKE_EDGE : adaptiveWallpaperEdgeCap(blurPx)
+    const s = Math.min(1, cap / Math.max(baseW, baseH))
+    return { width: Math.max(1, Math.round(baseW * s)), height: Math.max(1, Math.round(baseH * s)) }
+  }
+  const physW = Math.max(1, Math.round(cssWidth * safeDpr))
+  const physH = Math.max(1, Math.round(cssHeight * safeDpr))
+  const edgeCap = interactive && blurPx > 0
+    ? Math.min(MAX_WALLPAPER_PREBAKE_EDGE, adaptiveWallpaperEdgeCap(blurPx))
+    : adaptiveWallpaperEdgeCap(blurPx)
+  const sourceCap = Math.max(1, Math.max(sourceWidth, sourceHeight))
+  const effectiveCap = Math.min(edgeCap, sourceCap)
+  const scale = Math.min(1, effectiveCap / Math.max(physW, physH))
+  return {
+    width: Math.max(1, Math.round(physW * scale)),
+    height: Math.max(1, Math.round(physH * scale)),
+  }
+}
+
+/** Accept only raster image data URLs that fit the Host size cap. */
 export function isWallpaperDataUrl(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0) return false
   if (value.length > MAX_WALLPAPER_DATA_URL_CHARS) return false
   return DATA_URL.test(value)
 }
 
-/**
- * Read a File as a data URL.
- * @param file - picked image.
- * @returns the FileReader data URL.
- */
+/** Read a File as a data URL. */
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -255,11 +252,45 @@ export function readFileAsDataUrl(file: File): Promise<string> {
   })
 }
 
+function createImageSettler(
+  image: HTMLImageElement,
+  timeoutMs: number,
+  resolve: (value: string | null) => void,
+): (value: string | null) => void {
+  let settled = false
+  const finish = (value: string | null): void => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+    image.onload = null
+    image.onerror = null
+    resolve(value)
+  }
+  const timer = setTimeout(() => { finish(null) }, timeoutMs)
+  return finish
+}
+
+function exportCompressedWallpaper(canvas: HTMLCanvasElement): string | null {
+  const attempts: ReadonlyArray<readonly [string, number]> = [
+    ['image/webp', 0.86],
+    ['image/webp', 0.78],
+    ['image/jpeg', 0.85],
+    ['image/jpeg', 0.78],
+  ]
+  for (const [mime, quality] of attempts) {
+    try {
+      const encoded = canvas.toDataURL(mime, quality)
+      if (isWallpaperDataUrl(encoded)) return encoded
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
 /**
- * Downscale a data URL onto a JPEG canvas. Returns null when Image/canvas
- * cannot decode (jsdom) so the caller can keep the original.
- * @param dataUrl - already-validated raster data URL.
- * @returns a JPEG data URL, or null.
+ * Downscale a data URL onto a high-DPI (<= 2560px) WebP/JPEG canvas. Returns
+ * null when Image/canvas cannot decode (jsdom) so the caller can keep the original.
  */
 export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
   return new Promise((resolve) => {
@@ -268,16 +299,7 @@ export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
       return
     }
     const image = new Image()
-    let settled = false
-    const finish = (value: string | null): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      image.onload = null
-      image.onerror = null
-      resolve(value)
-    }
-    const timer = setTimeout(() => { finish(null) }, 200)
+    const finish = createImageSettler(image, 200, resolve)
     const paint = (): void => {
       const width = image.naturalWidth || image.width
       const height = image.naturalHeight || image.height
@@ -295,12 +317,7 @@ export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
         return
       }
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      try {
-        const jpeg = canvas.toDataURL('image/jpeg', 0.82)
-        finish(isWallpaperDataUrl(jpeg) ? jpeg : null)
-      } catch {
-        finish(null)
-      }
+      finish(exportCompressedWallpaper(canvas))
     }
     image.onload = paint
     image.onerror = () => { finish(null) }
@@ -309,11 +326,7 @@ export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
   })
 }
 
-/**
- * Encode a user-picked image into a persistable wallpaper data URL.
- * @param file - image file from the file picker.
- * @returns a data URL, or null when the file is not a usable wallpaper.
- */
+/** Encode a user-picked image into a persistable wallpaper data URL. */
 export async function encodeWallpaperFile(file: File): Promise<string | null> {
   if (file.size > MAX_WALLPAPER_FILE_BYTES) return null
   const named = /\.(png|jpe?g|webp|gif)$/i.test(file.name)
@@ -374,17 +387,8 @@ export function cropWallpaper(dataUrl: string, rect: WallpaperCropRect): Promise
       return
     }
     const image = new Image()
-    let settled = false
-    const finish = (value: string | null): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      image.onload = null
-      image.onerror = null
-      resolve(value)
-    }
-    const timer = setTimeout(() => { finish(null) }, 1000)
-    image.onload = (): void => {
+    const finish = createImageSettler(image, 1000, resolve)
+    const paintCrop = (): void => {
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, rect.sw)
       canvas.height = Math.max(1, rect.sh)
@@ -395,63 +399,34 @@ export function cropWallpaper(dataUrl: string, rect: WallpaperCropRect): Promise
       }
       try {
         context.drawImage(image, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, canvas.width, canvas.height)
-        const result = canvas.toDataURL('image/jpeg', 0.82)
-        finish(isWallpaperDataUrl(result) && result.length <= MAX_WALLPAPER_DATA_URL_CHARS ? result : null)
+        finish(exportCompressedWallpaper(canvas))
       } catch {
         finish(null)
       }
     }
+    image.onload = paintCrop
     image.onerror = () => { finish(null) }
     image.src = dataUrl
-    if (image.complete) image.onload(new Event('load') as unknown as Event)
+    if (image.complete) paintCrop()
   })
 }
 
-/**
- * Main-canvas solidity derived from the glass slider, before the wallpaper
- * canvas cap. Sidebar mixing uses this so glass 100% still fully opaques the
- * rail.
- * @param kept - glass opacity percent, already clamped 0–100.
- * @returns the uncapped canvas fill percent, 0–100.
- */
 function wallpaperCanvasSolidityUncapped(kept: number): number {
   if (kept <= 40) return Math.round(kept * 0.375)
   if (kept <= 80) return Math.round(15 + (kept - 40) * 0.75)
   return Math.round(45 + (kept - 80) * 2.75)
 }
 
-/**
- * Main-canvas solidity derived from the glass slider. The canvas is the
- * surface the wallpaper mostly shows through, so it sits well below the
- * raised-surface solidity around the default setting. The high end of the
- * slider still fully opaques sidebar and raised surfaces; the canvas itself
- * never exceeds {@link MAX_WALLPAPER_CANVAS_SOLIDITY}.
- * @param solidity - glass opacity percent.
- * @returns the canvas fill percent, 0–{@link MAX_WALLPAPER_CANVAS_SOLIDITY}.
- */
+/** Main-canvas solidity derived from the glass slider (legacy compatibility export). */
 export function wallpaperCanvasSolidity(solidity: number): number {
   const kept = Math.min(100, Math.max(0, Math.round(solidity)))
   return Math.min(wallpaperCanvasSolidityUncapped(kept), MAX_WALLPAPER_CANVAS_SOLIDITY)
 }
 
 /**
- * Make the main chrome fills translucent so a wallpaper can show through.
- * Solidity is layered: the main canvas is the most see-through (capped),
- * the sidebar sits halfway between the uncapped canvas curve and glass so
- * glass 100% fully opaques the rail, and raised surfaces keep the full
- * glass solidity. A 100% mix stores the solid color, not a color-mix.
- * The terminal pane does not follow the glass slider: it keeps its own
- * `terminalSolidity` value so the well can stay calmer (or more
- * see-through) than the surrounding chrome. Its canvas clears to that DOM
- * fill instead of repainting a second, double-composited mix.
- * @param tokens - current alias tokens (may be empty for DeepSeek).
- * @param mode - resolved half, picks the sheet fallbacks.
- * @param solidity - percent of the solid fill kept (the user's glass opacity).
- * @param terminalSolidity - percent of the terminal pane fill kept (the
- *   user's terminal opacity setting).
- * @param acrylic - apply the slider to window chrome only; raised surfaces
- *   keep the standard frosted tint over the native backdrop.
- * @returns a new token dictionary.
+ * Legacy compatibility surface mixer retained for exported API & existing unit specs.
+ * Runtime optical surface projection now routes through `computeOpticalMaterial`
+ * in `optical-material.ts`.
  */
 export function mixWallpaperSurfaces(
   tokens: ThemeTokens,
@@ -496,73 +471,76 @@ export function mixWallpaperSurfaces(
   return next
 }
 
-/**
- * Last state written into the DOM. The wallpaper layer is a document
- * singleton, so this module-level cache is what keeps re-publishes cheap:
- * during a slider drag every theme publish calls {@link applyWallpaperLayer},
- * and re-setting the megabyte-scale data URL or redrawing the bitmap on every
- * tick is what makes dragging janky.
- */
+// ---------------------------------------------------------------------------
+// Document-singleton wallpaper & ambient fluid layer orchestration
+// ---------------------------------------------------------------------------
+
 let applied: { image: string; blurPx: number; factor: number; gradient: boolean } | null = null
 let decodedFor = ''
 let decoded: HTMLImageElement | null = null
 let resizeBound = false
-let gradientClock: ReturnType<typeof setInterval> | null = null
+let wallpaperResizeTimer: ReturnType<typeof setTimeout> | null = null
+let wallpaperSettleTimer: ReturnType<typeof setTimeout> | null = null
+let dprMediaQuery: MediaQueryList | null = null
+let dprListener: (() => void) | null = null
+let gradientEngine: AmbientFluidRenderer | null = null
 
-/** Root attribute the desktop shell sets while its window is minimized or hidden. */
-export const WINDOW_HIDDEN_ATTR = 'data-dshd-window-hidden'
-
-function stopGradientClock(): void {
-  if (gradientClock === null) return
-  clearInterval(gradientClock)
-  gradientClock = null
+function destroyGradientEngine(): void {
+  if (gradientEngine === null) return
+  gradientEngine.destroy()
+  gradientEngine = null
 }
 
-/**
- * Hold the bloom animations paused and move them on a {@link GRADIENT_STEP_MS}
- * clock instead of every display frame. Keyframes stay in `wallpaper.css`;
- * animations the stylesheet restarts (variant switch) are caught on the next
- * step. A hidden document takes no steps, nor a desktop window that is
- * minimized or in the tray (`data-dshd-window-hidden`: its view keeps
- * background throttling off, so the page stays "visible"). Without the Web
- * Animations API (jsdom) the CSS animations run unchanged.
- */
-function startGradientClock(blobs: HTMLElement | null): void {
-  if (gradientClock !== null || blobs === null || typeof blobs.getAnimations !== 'function') return
-  const step = (): void => {
-    if (!blobs.isConnected) {
-      stopGradientClock()
-      return
-    }
-    if (document.visibilityState === 'hidden' || document.documentElement.hasAttribute(WINDOW_HIDDEN_ATTR)) return
-    const now = document.timeline?.currentTime
-    if (typeof now !== 'number') return
-    for (const animation of blobs.getAnimations({ subtree: true })) {
-      if (animation.playState !== 'paused') animation.pause()
-      animation.currentTime = now
-    }
+function clearWallpaperTimers(): void {
+  if (wallpaperResizeTimer !== null) {
+    clearTimeout(wallpaperResizeTimer)
+    wallpaperResizeTimer = null
   }
-  step()
-  gradientClock = setInterval(step, GRADIENT_STEP_MS)
+  if (wallpaperSettleTimer !== null) {
+    clearTimeout(wallpaperSettleTimer)
+    wallpaperSettleTimer = null
+  }
 }
 
+function unbindDprWatcher(): void {
+  if (dprMediaQuery !== null && dprListener !== null) {
+    dprMediaQuery.removeEventListener('change', dprListener)
+  }
+  dprMediaQuery = null
+  dprListener = null
+}
 
-/**
- * Build the ambient gradient element: a blurred blob container with five
- * looping blooms. Colors and motion live in
- * `wallpaper.css` on the `--dsw-specific-gradient-*` theme tokens.
- */
+function bindDprWatcher(): void {
+  unbindDprWatcher()
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+  const dpr = window.devicePixelRatio || 1
+  const mq = window.matchMedia(`(resolution: ${dpr}dppx)`)
+  const onDprChange = (): void => {
+    bindDprWatcher()
+    scheduleWallpaperResize()
+  }
+  mq.addEventListener('change', onDprChange)
+  dprMediaQuery = mq
+  dprListener = onDprChange
+}
+
+function unbindWallpaperResize(): void {
+  clearWallpaperTimers()
+  unbindDprWatcher()
+  if (resizeBound && typeof window !== 'undefined') {
+    window.removeEventListener('resize', scheduleWallpaperResize)
+    resizeBound = false
+  }
+}
+
+/** Build the ambient fluid container hosting one DPR-decoupled analytic canvas. */
 function createGradientLayer(): HTMLElement {
   const layer = document.createElement('div')
   layer.id = GRADIENT_LAYER_ID
-  const blooms = document.createElement('div')
-  blooms.id = GRADIENT_BLOBS_ID
-  for (let index = 1; index <= 5; index += 1) {
-    const bloom = document.createElement('i')
-    bloom.dataset.blob = `${index}`
-    blooms.appendChild(bloom)
-  }
-  layer.appendChild(blooms)
+  const canvas = document.createElement('canvas')
+  canvas.id = GRADIENT_CANVAS_ID
+  canvas.setAttribute('aria-hidden', 'true')
+  layer.appendChild(canvas)
   return layer
 }
 
@@ -577,42 +555,147 @@ function layerCssSize(): { width: number; height: number } {
 }
 
 /**
- * Cover-crop the decoded image into the canvas bitmap at `cssSize / factor`.
- * CSS stretches the bitmap back up with `image-rendering: pixelated`, which
- * is what makes pixelation actually visible (a transform scale is re-rastered
- * by the compositor at the final scale and shows nothing). A missing 2d
- * context (jsdom) leaves the CSS background-image fallback in place.
+ * Draw edge-clamped source pixels into a padded scratch canvas before blur
+ * convolution so large blur radii never sample transparent black outside the
+ * image bounds (eliminating dark corner/edge vignettes).
  */
-function drawWallpaperBitmap(canvas: HTMLCanvasElement, image: HTMLImageElement, factor: number): void {
+function paintEdgeClampedSource(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  image: HTMLImageElement,
+  dx: number,
+  dy: number,
+  drawWidth: number,
+  drawHeight: number,
+  targetW: number,
+  targetH: number,
+  pad: number,
+): void {
+  ctx.drawImage(image, dx + pad, dy + pad, drawWidth, drawHeight)
+  if (pad <= 0) return
+  const iw = image.naturalWidth || image.width
+  const ih = image.naturalHeight || image.height
+  if (iw <= 0 || ih <= 0) return
+  // Replicate 1-pixel edge strips outward into the bleed margin to approximate clamp-to-edge.
+  ctx.drawImage(image, 0, 0, iw, 1, dx + pad, 0, drawWidth, Math.max(1, Math.ceil(dy + pad)))
+  ctx.drawImage(image, 0, ih - 1, iw, 1, dx + pad, dy + pad + drawHeight, drawWidth, Math.max(1, Math.ceil(targetH + pad - (dy + drawHeight))))
+  ctx.drawImage(image, 0, 0, 1, ih, 0, dy + pad, Math.max(1, Math.ceil(dx + pad)), drawHeight)
+  ctx.drawImage(image, iw - 1, 0, 1, ih, dx + pad + drawWidth, dy + pad, Math.max(1, Math.ceil(targetW + pad - (dx + drawWidth))), drawHeight)
+}
+
+/**
+ * Cover-crop and pre-bake static wallpapers at DPR-aware adaptive resolution.
+ * Once baked (`data-baked="1"`), live CSS `filter: blur(...)` is suppressed so
+ * scrolling and layout interactions pay zero per-frame convolution overhead.
+ */
+function drawWallpaperBitmap(
+  canvas: HTMLCanvasElement,
+  image: HTMLImageElement,
+  factor: number,
+  blurPx: number,
+  interactive = false,
+): void {
   const context = canvas.getContext('2d')
   if (context === null) return
   const { width, height } = layerCssSize()
-  const bitmapWidth = Math.max(1, Math.round(width / factor))
-  const bitmapHeight = Math.max(1, Math.round(height / factor))
   const sourceWidth = image.naturalWidth || image.width
   const sourceHeight = image.naturalHeight || image.height
   if (!sourceWidth || !sourceHeight) return
-  canvas.width = bitmapWidth
-  canvas.height = bitmapHeight
+
+  const dpr = typeof window === 'undefined' ? 1 : (window.devicePixelRatio || 1)
+  const { width: bitmapWidth, height: bitmapHeight } = computeWallpaperBitmapSize(
+    width, height, dpr, sourceWidth, sourceHeight, factor, blurPx, interactive,
+  )
   const scale = Math.max(bitmapWidth / sourceWidth, bitmapHeight / sourceHeight)
   const drawWidth = sourceWidth * scale
   const drawHeight = sourceHeight * scale
-  context.drawImage(image, (bitmapWidth - drawWidth) / 2, (bitmapHeight - drawHeight) / 2, drawWidth, drawHeight)
+  const dx = (bitmapWidth - drawWidth) / 2
+  const dy = (bitmapHeight - drawHeight) / 2
+
+  canvas.width = bitmapWidth
+  canvas.height = bitmapHeight
+
+  const blurScale = Math.min(bitmapWidth / width, bitmapHeight / height)
+  const scaledBlur = blurPx * blurScale
+  const edgePad = blurPx > 0 ? Math.min(64, Math.ceil(scaledBlur * 2)) : 0
+
+  let bakedOffscreen = false
+  if (blurPx > 0 && typeof OffscreenCanvas === 'function') {
+    try {
+      const paddedW = bitmapWidth + edgePad * 2
+      const paddedH = bitmapHeight + edgePad * 2
+      const srcOffscreen = new OffscreenCanvas(paddedW, paddedH)
+      const sctx = srcOffscreen.getContext('2d')
+      const outOffscreen = new OffscreenCanvas(bitmapWidth, bitmapHeight)
+      const octx = outOffscreen.getContext('2d')
+      if (sctx !== null && octx !== null) {
+        paintEdgeClampedSource(sctx, image, dx, dy, drawWidth, drawHeight, bitmapWidth, bitmapHeight, edgePad)
+        octx.filter = `blur(${scaledBlur.toFixed(2)}px)`
+        octx.drawImage(srcOffscreen, -edgePad, -edgePad)
+        octx.filter = 'none'
+        if (typeof outOffscreen.transferToImageBitmap === 'function') {
+          const bitmap = outOffscreen.transferToImageBitmap()
+          context.drawImage(bitmap, 0, 0, bitmapWidth, bitmapHeight)
+          bitmap.close()
+        } else {
+          context.drawImage(outOffscreen, 0, 0, bitmapWidth, bitmapHeight)
+        }
+        bakedOffscreen = true
+      }
+    } catch {
+      bakedOffscreen = false
+    }
+  }
+
+  if (!bakedOffscreen) {
+    const canFilter = blurPx > 0 && 'filter' in context
+    if (canFilter) {
+      context.filter = `blur(${scaledBlur.toFixed(2)}px)`
+    }
+    context.drawImage(image, dx, dy, drawWidth, drawHeight)
+    if (canFilter) {
+      context.filter = 'none'
+    }
+  }
+
+  if (factor > 1) canvas.dataset.pixelated = '1'
+  else delete canvas.dataset.pixelated
+  canvas.dataset.baked = '1'
   canvas.style.backgroundImage = ''
 }
 
-/** Redraw with the currently applied state (image decode or viewport resize). */
-function redrawApplied(): void {
-  if (applied === null || typeof document === 'undefined') return
+function redrawApplied(interactive = false): void {
+  if (applied === null || applied.gradient || typeof document === 'undefined') return
   const canvas = document.getElementById(WALLPAPER_INNER_ID)
   if (canvas === null) return
-  redrawWallpaper(canvas as HTMLCanvasElement, applied.image, applied.factor)
+  redrawWallpaper(canvas as HTMLCanvasElement, applied.image, applied.factor, applied.blurPx, interactive)
+}
+
+function scheduleWallpaperResize(): void {
+  if (wallpaperResizeTimer !== null) clearTimeout(wallpaperResizeTimer)
+  wallpaperResizeTimer = setTimeout(() => {
+    wallpaperResizeTimer = null
+    redrawApplied(false)
+  }, WALLPAPER_RESIZE_DEBOUNCE_MS)
+}
+
+function scheduleHighResSettleBake(): void {
+  if (wallpaperSettleTimer !== null) clearTimeout(wallpaperSettleTimer)
+  wallpaperSettleTimer = setTimeout(() => {
+    wallpaperSettleTimer = null
+    redrawApplied(false)
+  }, WALLPAPER_SETTLE_BAKE_MS)
 }
 
 /** Draw now when the image is decoded, otherwise decode once and draw on load. */
-function redrawWallpaper(canvas: HTMLCanvasElement, image: string, factor: number): void {
+function redrawWallpaper(
+  canvas: HTMLCanvasElement,
+  image: string,
+  factor: number,
+  blurPx: number,
+  interactive = false,
+): void {
   if (decodedFor === image && decoded !== null) {
-    if (decoded.complete) drawWallpaperBitmap(canvas, decoded, factor)
+    if (decoded.complete) drawWallpaperBitmap(canvas, decoded, factor, blurPx, interactive)
     return
   }
   if (typeof Image === 'undefined') return
@@ -621,55 +704,50 @@ function redrawWallpaper(canvas: HTMLCanvasElement, image: string, factor: numbe
   decoded = next
   next.onload = () => {
     if (decoded !== next || applied === null || applied.image !== image) return
-    redrawApplied()
+    redrawApplied(false)
   }
   next.src = image
-  if (next.complete) drawWallpaperBitmap(canvas, next, factor)
+  if (next.complete) drawWallpaperBitmap(canvas, next, factor, blurPx, interactive)
 }
 
-/**
- * Write the stored effect overrides onto the gradient element. Empty slots
- * fall back to the theme tokens through the stylesheet's var() chain, so a
- * reset only removes the inline custom properties.
- */
+/** Write stored effect overrides onto `#dsh-gradient` and return normalized config. */
 function applyGradientConfig(gradientEl: HTMLElement, extras: {
   backgroundEffectColors?: readonly string[] | undefined
   backgroundEffectSpeed?: number | undefined
   backgroundEffectCount?: number | undefined
   backgroundEffectVariant?: string | undefined
-}): void {
-  const variant = extras.backgroundEffectVariant ?? ''
-  gradientEl.dataset.variant = (BACKGROUND_EFFECT_VARIANTS as readonly string[]).includes(variant)
-    ? variant
+}): GradientConfigState {
+  const rawVariant = extras.backgroundEffectVariant ?? ''
+  const variant: GradientVariant = (BACKGROUND_EFFECT_VARIANTS as readonly string[]).includes(rawVariant)
+    ? (rawVariant as GradientVariant)
     : DEFAULT_BACKGROUND_EFFECT_VARIANT
+  gradientEl.dataset.variant = variant
   const colors = sanitizeBackgroundEffectColors(extras.backgroundEffectColors)
   GRADIENT_COLOR_VARS.forEach((name, index) => {
     const value = colors[index] ?? ''
     if (value === '') gradientEl.style.removeProperty(name)
     else gradientEl.style.setProperty(name, value)
   })
-  const speed = clampBackgroundEffectSpeed(extras.backgroundEffectSpeed ?? DEFAULT_BACKGROUND_EFFECT_SPEED)
-  if (speed === NEUTRAL_BACKGROUND_EFFECT_SPEED) {
+  const speedPercent = clampBackgroundEffectSpeed(extras.backgroundEffectSpeed ?? DEFAULT_BACKGROUND_EFFECT_SPEED)
+  if (speedPercent === NEUTRAL_BACKGROUND_EFFECT_SPEED) {
     gradientEl.style.removeProperty('--dsh-gradient-speed')
   } else {
-    gradientEl.style.setProperty('--dsh-gradient-speed', `${speed / 100}`)
+    gradientEl.style.setProperty('--dsh-gradient-speed', `${speedPercent / 100}`)
   }
   const count = clampBackgroundEffectCount(extras.backgroundEffectCount ?? DEFAULT_BACKGROUND_EFFECT_COUNT)
-  let index = 0
-  for (const bloom of gradientEl.querySelectorAll<HTMLElement>('[data-blob]')) {
-    index += 1
-    bloom.hidden = index > count
+  gradientEl.dataset.count = `${count}`
+  return {
+    variant,
+    count,
+    speed: speedPercent / 100,
+    customColors: colors,
   }
 }
 
 /**
- * Paint or remove the shared fixed backdrop layer. The layer hosts exactly
- * one occupant: the wallpaper bitmap canvas while a data-URL image is set,
- * or the ambient gradient element while `backgroundEffect` is `gradient`
- * and no image is set — the image always wins. Idempotent per field: only
- * the fields that actually changed touch the DOM. Safe when `document` is
- * missing.
- * @param extras - stored image, the two effect sliders, and the backdrop effect.
+ * Paint or remove the shared fixed backdrop layer. Hosts either the DPR-aware
+ * pre-baked wallpaper canvas or the next-gen ambient fluid canvas — the image
+ * always wins. Idempotent per field.
  */
 export function applyWallpaperLayer(extras: {
   wallpaperImage: string
@@ -685,7 +763,7 @@ export function applyWallpaperLayer(extras: {
   const image = isWallpaperDataUrl(extras.wallpaperImage) ? extras.wallpaperImage : ''
   const gradient = image.length === 0 && extras.backgroundEffect === 'gradient'
   const root = document.documentElement
-  if (!gradient) stopGradientClock()
+  if (!gradient) destroyGradientEngine()
   if (image.length === 0 && !gradient) {
     applied = null
     decoded = null
@@ -694,10 +772,7 @@ export function applyWallpaperLayer(extras: {
     root.removeAttribute(GRADIENT_ATTR)
     document.getElementById(WALLPAPER_LAYER_ID)?.remove()
     root.style.removeProperty('--dsh-wallpaper-blur')
-    if (resizeBound && typeof window !== 'undefined') {
-      window.removeEventListener('resize', redrawApplied)
-      resizeBound = false
-    }
+    unbindWallpaperResize()
     return
   }
   root.toggleAttribute(WALLPAPER_ATTR, image.length > 0)
@@ -714,14 +789,25 @@ export function applyWallpaperLayer(extras: {
   if (gradient) {
     const gradientEl = document.getElementById(GRADIENT_LAYER_ID) ?? createGradientLayer()
     if (gradientEl.parentElement === null) layer.appendChild(gradientEl)
+    let canvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement | null
+    if (canvas === null) {
+      canvas = document.createElement('canvas')
+      canvas.id = GRADIENT_CANVAS_ID
+      canvas.setAttribute('aria-hidden', 'true')
+      gradientEl.appendChild(canvas)
+    }
     document.getElementById(WALLPAPER_INNER_ID)?.remove()
     root.style.removeProperty('--dsh-wallpaper-blur')
-    if (resizeBound && typeof window !== 'undefined') {
-      window.removeEventListener('resize', redrawApplied)
-      resizeBound = false
+    unbindWallpaperResize()
+    const config = applyGradientConfig(gradientEl, extras)
+    if (gradientEngine !== null && gradientEngine.canvas !== canvas) {
+      destroyGradientEngine()
     }
-    applyGradientConfig(gradientEl, extras)
-    startGradientClock(document.getElementById(GRADIENT_BLOBS_ID))
+    if (gradientEngine === null) {
+      gradientEngine = createAmbientFluidRenderer(canvas, config, { canvasId: GRADIENT_CANVAS_ID })
+    } else {
+      gradientEngine.update(config)
+    }
     applied = { image: '', blurPx: 0, factor: 1, gradient: true }
     return
   }
@@ -736,7 +822,8 @@ export function applyWallpaperLayer(extras: {
     applied = null
   }
   if (!resizeBound && typeof window !== 'undefined') {
-    window.addEventListener('resize', redrawApplied)
+    window.addEventListener('resize', scheduleWallpaperResize)
+    bindDprWatcher()
     resizeBound = true
   }
   if (applied === null || applied.blurPx !== blurPx) {
@@ -744,7 +831,25 @@ export function applyWallpaperLayer(extras: {
   }
   const imageChanged = applied === null || applied.image !== image
   const factorChanged = applied === null || applied.factor !== factor
-  if (imageChanged) canvas.style.backgroundImage = `url("${image}")`
+  const blurChanged = applied === null || applied.blurPx !== blurPx
+  const progressiveBlurDrag = !imageChanged && blurChanged && blurPx > 0 && adaptiveWallpaperEdgeCap(blurPx) > MAX_WALLPAPER_PREBAKE_EDGE
+  if (imageChanged) {
+    delete canvas.dataset.baked
+    canvas.style.backgroundImage = `url("${image}")`
+  }
+  if (factor > 1) canvas.dataset.pixelated = '1'
+  else delete canvas.dataset.pixelated
   applied = { image, blurPx, factor, gradient: false }
-  if (imageChanged || factorChanged) redrawWallpaper(canvas, image, factor)
+  if (imageChanged || factorChanged || blurChanged) {
+    if (progressiveBlurDrag) {
+      redrawWallpaper(canvas, image, factor, blurPx, true)
+      scheduleHighResSettleBake()
+    } else {
+      if (wallpaperSettleTimer !== null) {
+        clearTimeout(wallpaperSettleTimer)
+        wallpaperSettleTimer = null
+      }
+      redrawWallpaper(canvas, image, factor, blurPx, false)
+    }
+  }
 }

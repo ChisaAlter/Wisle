@@ -118,6 +118,12 @@ describe('ui-titlebar apply', () => {
     const surfacesShortcut = b.shortcuts.register.mock.calls
       .map(call => call[0])
       .find(cmd => cmd.id === 'surfaces.toggle')
+    const terminalShortcut = b.shortcuts.register.mock.calls
+      .map(call => call[0])
+      .find(cmd => cmd.id === 'terminal.drawer.toggle')
+
+    expect((surfacesShortcut as { regions?: readonly string[] } | undefined)?.regions).toContain('editable')
+    expect((terminalShortcut as { regions?: readonly string[] } | undefined)?.regions).toContain('editable')
 
     b.sidebarRight.isExpanded.mockReturnValue(false)
     injected.toggleSurfaces()

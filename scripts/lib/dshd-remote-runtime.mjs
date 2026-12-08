@@ -125,7 +125,8 @@ export function planRuntimeClosure({ workspaceRoot, seeds, forcedDependencies = 
 export function materializeRuntimeCopies(copies, runtimeNodeModules) {
   for (const { source, target } of copies) {
     const dest = path.join(runtimeNodeModules, ...target.split('/'));
+    const realSource = fs.realpathSync(source);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.cpSync(source, dest, { recursive: true, dereference: true });
+    fs.cpSync(realSource, dest, { recursive: true, dereference: true });
   }
 }

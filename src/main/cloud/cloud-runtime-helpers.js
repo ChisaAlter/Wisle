@@ -3,10 +3,22 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
-const { constantTimeEqual } = require('../../shared/secret');
 const { DAY_MS, RUN_DEFAULT_ALLOWLIST, resolveStandingPathPrefixes } = require('./cloud-handoff');
 const { createCloudError, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const { MAX_STANDING_GRANT_TTL_MS, READ_ONLY_METHODS } = require('./trust-policy');
+
+const hasOwn = (/** @type {object} */ obj, /** @type {string} */ key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+/**
+ * Normalize optional non-negative millisecond timestamp.
+ * @param {unknown} value
+ * @returns {number | null}
+ */
+function optionalFiniteTimestampMs(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : null;
+}
 
 const DEFAULT_OFFICIAL_SERVER_ORIGIN = 'https://whaleisle.net';
 const LEGACY_PLACEHOLDER_OFFICIAL_ORIGINS = new Set(['https://cloud.wisle.ai', 'https://cloud.wisle.dev']);
@@ -169,6 +181,9 @@ function mergeUpdatedSpace(spaces, updatedSpace) {
  *   tunnelConnected: boolean,
  *   activeTunnelTasks: Array<Record<string, any>>,
  *   proxyBaseUrl: string | null,
+ *   sessionExpired?: boolean,
+ *   sessionExpiredReason?: string,
+ *   subscriptionSyncVersion?: number,
  * }} snapshotInput
  */
 function formatCloudRuntimeState({
@@ -185,6 +200,9 @@ function formatCloudRuntimeState({
   tunnelConnected,
   activeTunnelTasks,
   proxyBaseUrl,
+  sessionExpired = false,
+  sessionExpiredReason = '',
+  subscriptionSyncVersion = 0,
 }) {
   return {
     signedIn: Boolean(activeSession && activeSession.accessToken),
@@ -198,8 +216,11 @@ function formatCloudRuntimeState({
       ? {
         id: activeSession.userId,
         email: activeSession.email || null,
+        username: activeSession.username || null,
         displayName: activeSession.displayName || null,
         avatarUrl: resolveUserAvatarUrl(activeSession.serverOrigin, activeSession.avatarUrl) || null,
+        hasPassword: typeof activeSession.hasPassword === 'boolean' ? activeSession.hasPassword : null,
+        updatedAtMs: activeSession.profileUpdatedAtMs ?? null,
       }
       : null,
     activeSpaceId,
@@ -220,11 +241,19 @@ function formatCloudRuntimeState({
     tunnelConnected,
     activeTunnelTasks,
     proxyBaseUrl: activeSession ? proxyBaseUrl : null,
+    sessionExpired: Boolean(!activeSession && sessionExpired),
+    sessionExpiredReason: !activeSession && sessionExpired ? String(sessionExpiredReason || '') : '',
+    subscriptionSyncVersion: Number.isFinite(subscriptionSyncVersion) ? subscriptionSyncVersion : 0,
   };
 }
 
+/** @param {Record<string, any> | null} user */
+function hasCompleteSignInUser(user) {
+  return Boolean(user && hasOwn(user, 'avatarUrl') && hasOwn(user, 'username'));
+}
+
 /**
- * Hydrate missing user profile or space list from `/api/v1/auth/me`.
+ * Hydrate missing user profile fields (`avatarUrl`, `username`) or space list from `/api/v1/auth/me`.
  * @param {{ fetchCurrentUser: (origin: string, token: string) => Promise<any> }} apiClient
  * @param {string} cleanOrigin
  * @param {string} accessToken
@@ -235,7 +264,7 @@ async function resolveSignInProfile(apiClient, cleanOrigin, accessToken, authPay
   let resolvedSpaces = Array.isArray(authPayload.spaces) ? authPayload.spaces : [];
   const defaultSpace = isPlainObject(authPayload.defaultSpace) ? authPayload.defaultSpace : null;
   if (defaultSpace && resolvedSpaces.length === 0) resolvedSpaces = [defaultSpace];
-  if (user && resolvedSpaces.length > 0) {
+  if (hasCompleteSignInUser(user) && resolvedSpaces.length > 0) {
     return { user, resolvedSpaces, defaultSpace };
   }
   try {
@@ -270,7 +299,45 @@ function pickInitialSpaceId(preferredSpaceId, defaultSpace, resolvedSpaces) {
 }
 
 /**
- * Compute updated session record when `/auth/me` carries changed profile fields.
+ * Resolve an optional string profile field distinguishing explicit null (clear) from omitted undefined (preserve).
+ * @param {Record<string, any>} user
+ * @param {string} key
+ * @param {string | undefined} fallback
+ */
+function pickOptionalProfileString(user, key, fallback) {
+  if (!hasOwn(user, key)) return fallback || '';
+  return typeof user[key] === 'string' ? user[key].trim() : '';
+}
+
+/**
+ * Resolve merged profile values from incoming user payload against existing activeSession.
+ * @param {import('./session-store').CloudSessionRecord} activeSession
+ * @param {Record<string, any>} user
+ * @param {number | null} nextProfileUpdatedAtMs
+ */
+function resolveMergedProfileFields(activeSession, user, nextProfileUpdatedAtMs) {
+  const prevAuthFlag = typeof activeSession.hasPassword === 'boolean' ? activeSession.hasPassword : null;
+  const nextAuthFlag = hasOwn(user, 'hasPassword') && typeof user.hasPassword === 'boolean'
+    ? user.hasPassword
+    : prevAuthFlag;
+  const nextAvatarUrl = hasOwn(user, 'avatarUrl')
+    ? (resolveUserAvatarUrl(activeSession.serverOrigin, user.avatarUrl) || '')
+    : (activeSession.avatarUrl || '');
+  return {
+    email: pickOptionalProfileString(user, 'email', activeSession.email),
+    username: pickOptionalProfileString(user, 'username', activeSession.username),
+    displayName: pickOptionalProfileString(user, 'displayName', activeSession.displayName),
+    avatarUrl: nextAvatarUrl,
+    authFlag: nextAuthFlag,
+    profileUpdatedAtMs: nextProfileUpdatedAtMs,
+    prevAuthFlag,
+  };
+}
+
+/**
+ * Compute updated session record when `/auth/me`, refresh response, or tunnel push carries changed profile fields.
+ * Uses `hasOwnProperty` to distinguish explicit `null` (clear field) from omitted `undefined` (preserve existing),
+ * and guards against out-of-order stale updates via `updatedAtMs`.
  * @param {import('./session-store').CloudSessionRecord} activeSession
  * @param {unknown} user
  * @param {string | null} activeSpaceId
@@ -280,14 +347,20 @@ function computeNextUserProfile(activeSession, user, activeSpaceId) {
   if (!isPlainObject(user)) {
     return { changed: false, nextSession: activeSession };
   }
-  const nextEmail = typeof user.email === 'string' ? user.email.trim() : (activeSession.email || '');
-  const nextDisplayName = typeof user.displayName === 'string'
-    ? user.displayName.trim()
-    : (activeSession.displayName || '');
-  const nextAvatarUrl = resolveUserAvatarUrl(activeSession.serverOrigin, user.avatarUrl) || '';
-  const changed = nextEmail !== (activeSession.email || '')
-    || nextDisplayName !== (activeSession.displayName || '')
-    || nextAvatarUrl !== (activeSession.avatarUrl || '');
+  const prevUpdatedAt = optionalFiniteTimestampMs(activeSession.profileUpdatedAtMs);
+  const incomingUpdatedAt = hasOwn(user, 'updatedAtMs') ? optionalFiniteTimestampMs(user.updatedAtMs) : null;
+  if (prevUpdatedAt !== null && incomingUpdatedAt !== null && incomingUpdatedAt < prevUpdatedAt) {
+    return { changed: false, nextSession: activeSession };
+  }
+  const nextUpdatedAt = incomingUpdatedAt !== null ? incomingUpdatedAt : prevUpdatedAt;
+  const merged = resolveMergedProfileFields(activeSession, user, nextUpdatedAt);
+  const changed = merged.email !== (activeSession.email || '')
+    || merged.username !== (activeSession.username || '')
+    || merged.displayName !== (activeSession.displayName || '')
+    || merged.avatarUrl !== (activeSession.avatarUrl || '')
+    || merged.authFlag !== merged.prevAuthFlag
+    || merged.profileUpdatedAtMs !== prevUpdatedAt;
+
   if (!changed) {
     return { changed: false, nextSession: activeSession };
   }
@@ -295,9 +368,12 @@ function computeNextUserProfile(activeSession, user, activeSpaceId) {
     changed: true,
     nextSession: {
       ...activeSession,
-      email: nextEmail,
-      displayName: nextDisplayName,
-      avatarUrl: nextAvatarUrl,
+      email: merged.email,
+      username: merged.username,
+      displayName: merged.displayName,
+      avatarUrl: merged.avatarUrl,
+      hasPassword: merged.authFlag,
+      profileUpdatedAtMs: merged.profileUpdatedAtMs,
       activeSpaceId: activeSpaceId || activeSession.activeSpaceId || '',
     },
   };
@@ -341,16 +417,17 @@ function buildStandingGrantPayload(payload, activeSpaceId, authority) {
 }
 
 /**
- * Capture minimal session identity before an async operation.
+ * Capture minimal session identity before an async operation using `sessionEpoch + (serverOrigin, userId)`.
  * @param {import('./session-store').CloudSessionRecord | null | undefined} session
- * @returns {{ serverOrigin: string, userId: string, accessToken: string } | null}
+ * @param {number} [sessionEpoch]
+ * @returns {{ serverOrigin: string, userId: string, sessionEpoch?: number } | null}
  */
-function captureExpectedSession(session) {
+function captureExpectedSession(session, sessionEpoch) {
   if (!session) return null;
   return {
     serverOrigin: session.serverOrigin,
     userId: session.userId,
-    accessToken: session.accessToken,
+    ...(typeof sessionEpoch === 'number' ? { sessionEpoch } : {}),
   };
 }
 
@@ -456,17 +533,25 @@ function createAuthAttemptController({ oauthPkce, emitStateChanged }) {
 }
 
 /**
- * Check whether `activeSession` still matches an async-captured session identity.
+ * Check whether `activeSession` still matches an async-captured session identity
+ * by `sessionEpoch + (serverOrigin, userId)` so silent accessToken rotations never conflict.
  * @param {import('./session-store').CloudSessionRecord | null | undefined} activeSession
- * @param {{ serverOrigin: string, userId?: string | null, accessToken?: string } | null | undefined} expectedSession
+ * @param {{ serverOrigin: string, userId?: string | null, sessionEpoch?: number } | null | undefined} expectedSession
+ * @param {number} [currentSessionEpoch]
  * @returns {boolean}
  */
-function matchesExpectedSession(activeSession, expectedSession) {
+function matchesExpectedSession(activeSession, expectedSession, currentSessionEpoch) {
   if (!expectedSession) return Boolean(activeSession);
+  if (
+    expectedSession.sessionEpoch !== undefined
+    && currentSessionEpoch !== undefined
+    && currentSessionEpoch !== expectedSession.sessionEpoch
+  ) {
+    return false;
+  }
   return Boolean(
     activeSession
     && activeSession.serverOrigin === expectedSession.serverOrigin
-    && constantTimeEqual(activeSession.accessToken || '', expectedSession.accessToken || '')
     && (!expectedSession.userId || activeSession.userId === expectedSession.userId),
   );
 }
@@ -593,6 +678,7 @@ function formatDesktopCloudStatus(snapshot) {
 
 module.exports = {
   TUNNEL_CAPABILITIES,
+  optionalFiniteTimestampMs,
   resolveConfiguredOfficialOrigin,
   resolveUserAvatarUrl,
   loadServerPreference,

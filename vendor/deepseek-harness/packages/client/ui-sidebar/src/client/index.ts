@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarSectionInjected, SidebarPanelMetadata, SidebarRootInjected } from './contract/slots.ts'
 import type { SidebarNavTabRow } from './stores.ts'
-import { createSidebarNavStore } from './stores.ts'
+import { createSidebarChromeBridge, createSidebarNavStore } from './stores.ts'
 import { createPanelPins } from './panel-pins.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
 import { SidebarRoot } from './SidebarRoot.tsx'
@@ -76,6 +76,7 @@ export function apply(ctx: ClientContext): void {
   const navHandle = createSidebarNavStore()
   const navInstance = navHandle.create()
   const navStore: typeof navHandle = { ...navHandle, create: () => navInstance }
+  const sidebarChrome = createSidebarChromeBridge()
   ctx.effect(() => ctx.reflect.provide('uiSidebar', {
     selectTab: (id: string): void => { navInstance.actions.selectTab(id) },
   } satisfies UiSidebar), 'ui-sidebar: region navigation')
@@ -124,6 +125,7 @@ export function apply(ctx: ClientContext): void {
     requestSearch: workspaceNavigation?.requestSearch !== undefined
       ? () => { workspaceNavigation.requestSearch?.() }
       : undefined,
+    sidebarChrome,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
     hooks: {
       navTabs: {

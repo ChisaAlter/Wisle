@@ -3,14 +3,24 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import {
+  CLOUD_SESSION_KEY,
   OFFICIAL_CLOUD_URL,
+  WEB_ACCESS_TOKEN_KEY,
+  WEB_EPOCH_KEY,
+  WEB_REFRESH_TOKEN_KEY,
+  WEB_SESSION_RECORD_KEY,
+  WEB_USER_KEY,
   buildMobileWsUrl,
   clearCloudSession,
   loadCloudSession,
   loadCloudState,
+  mergeCloudUserSummary,
   normalizeServerUrl,
+  normalizeUserSummary,
+  readWebSessionRecord,
   saveCloudSession,
   setActiveCloudSpace,
+  subscribeWebSessionStorageSync,
   updateStoredCloudSpace,
 } from './cloud-store.js';
 import {
@@ -19,7 +29,9 @@ import {
   exportCloudSessionBundle,
   fetchAuthProviders,
   fetchBillingSummary,
+  fetchCloudDevices,
   fetchServerInfo,
+  fetchWithCloudAuth,
   importCloudSessionBundle,
   loginWithPassword,
   loginWithToken,
@@ -29,13 +41,19 @@ import {
   updateSpaceSandboxConfig,
 } from './cloud-client.js';
 import {
+  attachCloudSessionSyncBridge,
+  connectCloudGatewaySession,
+  createLinkedServersUiState,
+  handleCloudPushFrame,
   loadBillingSummaryState,
   resetCloudSessionUiCache,
   resetCloudSpaceUiCache,
   resolveOwnedRedeemSpaceId,
+  runCloudBundleExport,
   runSpaceSandboxConfigUpdate,
   runSubscriptionRedeem,
 } from './cloud-session-ops.js';
+import { loadLinkedServersState } from './cloud-linked-servers.js';
 import { gitCall, hostCall } from '../host/backend.js';
 import { watchConnection, watchTransportMode, transportModeLabel } from '../chisacode/controller.js';
 
@@ -1839,6 +1857,479 @@ test('PATCH sandbox-config protects patched space fields per spaceId while apply
     assert.equal(runtimeCloud.spaces.find((s) => s.id === 'spc_B')?.sandboxConfigAllowed, true);
   } finally {
     releaseAuthMe?.();
+    await server.close();
+  }
+});
+
+test('cloud-store preserves avatarUrl/hasPassword/updatedAtMs, bootstraps same-origin WisleSession, and isolates cross-origin', () => {
+  const normalized = normalizeUserSummary({
+    id: 'usr_1',
+    username: 'alice',
+    email: 'alice@example.com',
+    displayName: 'Alice',
+    authProvider: 'password',
+    avatarUrl: '/api/v1/auth/avatars/a1.png',
+    hasPassword: true,
+    updatedAtMs: 1_700_000_000_100,
+  });
+  assert.equal(normalized?.avatarUrl, '/api/v1/auth/avatars/a1.png');
+  assert.equal(normalized?.hasPassword, true);
+  assert.equal(normalized?.updatedAtMs, 1_700_000_000_100);
+
+  // Stale lower updatedAtMs must not regress newer profile
+  const kept = mergeCloudUserSummary(normalized, {
+    id: 'usr_1',
+    displayName: 'Stale Name',
+    avatarUrl: '/api/v1/auth/avatars/old.png',
+    updatedAtMs: 1_700_000_000_050,
+  });
+  assert.equal(kept?.displayName, 'Alice');
+  assert.equal(kept?.avatarUrl, '/api/v1/auth/avatars/a1.png');
+
+  // Explicit null clears avatarUrl; omitted field keeps existing
+  const clearedAvatar = mergeCloudUserSummary(normalized, {
+    id: 'usr_1',
+    displayName: 'Alice New',
+    avatarUrl: null,
+    updatedAtMs: 1_700_000_000_200,
+  });
+  assert.equal(clearedAvatar?.displayName, 'Alice New');
+  assert.equal(clearedAvatar?.avatarUrl, null);
+  assert.equal(clearedAvatar?.hasPassword, true);
+
+  // Same-origin bootstrap from wisle_web_session_record when dsh-wisle-cloud-session is empty
+  const storage = createMemoryStorage();
+  const sameOriginLoc = { origin: 'https://whaleisle.net' };
+  storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({
+    v: 1,
+    epoch: 'ep_web_1',
+    accessToken: 'web_jwt_1',
+    refreshToken: 'web_rt_1',
+    user: {
+      id: 'usr_1',
+      username: 'alice',
+      email: 'alice@example.com',
+      displayName: 'Alice Web',
+      avatarUrl: '/api/v1/auth/avatars/web.png',
+      hasPassword: true,
+      updatedAtMs: 2000,
+    },
+  }));
+
+  const bootstrapped = loadCloudSession(storage, { location: sameOriginLoc });
+  assert.equal(bootstrapped?.serverOrigin, 'https://whaleisle.net');
+  assert.equal(bootstrapped?.serverMode, 'official');
+  assert.equal(bootstrapped?.accessToken, 'web_jwt_1');
+  assert.equal(bootstrapped?.refreshToken, 'web_rt_1');
+  assert.equal(bootstrapped?.user?.avatarUrl, '/api/v1/auth/avatars/web.png');
+  assert.equal(bootstrapped?.user?.hasPassword, true);
+  assert.equal(bootstrapped?.user?.updatedAtMs, 2000);
+
+  // Split-key fallback bootstrap on self-hosted same-origin
+  const splitStorage = createMemoryStorage();
+  const selfLoc = { origin: 'https://self.example.com' };
+  splitStorage.setItem(WEB_ACCESS_TOKEN_KEY, 'split_jwt');
+  splitStorage.setItem(WEB_REFRESH_TOKEN_KEY, 'split_rt');
+  splitStorage.setItem(WEB_USER_KEY, JSON.stringify({ id: 'usr_s', username: 'sam', displayName: 'Sam', avatarUrl: '/av.png' }));
+  const splitSession = loadCloudSession(splitStorage, { location: selfLoc });
+  assert.equal(splitSession?.serverOrigin, 'https://self.example.com');
+  assert.equal(splitSession?.serverMode, 'self-hosted');
+  assert.equal(splitSession?.accessToken, 'split_jwt');
+  assert.equal(splitSession?.user?.avatarUrl, '/av.png');
+
+  // Cross-tab storage listener: profile update + website logout
+  const listeners = new Map();
+  const fakeWin = {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const events = [];
+  const dispose = subscribeWebSessionStorageSync({
+    onLogout: (info) => events.push({ kind: 'logout', info }),
+    onSessionUpdated: (sess, info) => events.push({ kind: 'updated', sess, info }),
+  }, { windowObj: fakeWin, storage, location: sameOriginLoc });
+
+  // Simulate /account updating avatarUrl & displayName
+  storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({
+    v: 1,
+    epoch: 'ep_web_1',
+    accessToken: 'web_jwt_1',
+    refreshToken: 'web_rt_1',
+    user: {
+      id: 'usr_1',
+      username: 'alice',
+      email: 'alice@example.com',
+      displayName: 'Alice Renamed',
+      avatarUrl: '/api/v1/auth/avatars/new.png',
+      hasPassword: true,
+      updatedAtMs: 3000,
+    },
+  }));
+  listeners.get('storage')?.({ key: WEB_SESSION_RECORD_KEY });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].kind, 'updated');
+  assert.equal(events[0].info.userChanged, true);
+  assert.equal(events[0].sess.user.displayName, 'Alice Renamed');
+  assert.equal(events[0].sess.user.avatarUrl, '/api/v1/auth/avatars/new.png');
+  assert.equal(loadCloudSession(storage, { location: sameOriginLoc })?.user?.avatarUrl, '/api/v1/auth/avatars/new.png');
+
+  // Simulate /account logging out (WisleSession.clearSession writes empty tokens + removes split keys)
+  storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({
+    v: 1,
+    epoch: 'ep_web_2',
+    accessToken: '',
+    refreshToken: '',
+    user: null,
+  }));
+  storage.removeItem(WEB_ACCESS_TOKEN_KEY);
+  listeners.get('storage')?.({ key: WEB_SESSION_RECORD_KEY });
+  assert.equal(events.length, 2);
+  assert.equal(events[1].kind, 'logout');
+  assert.equal(loadCloudSession(storage, { location: sameOriginLoc }), null);
+
+  // Mobile same-origin save mirrors back to wisle_web_*; same-origin logout clears wisle_web_*
+  saveCloudSession({
+    serverOrigin: 'https://whaleisle.net',
+    accessToken: 'mob_jwt_2',
+    refreshToken: 'mob_rt_2',
+    user: { id: 'usr_1', username: 'alice', displayName: 'Alice Mobile', avatarUrl: '/av2.png', hasPassword: true, updatedAtMs: 4000 },
+  }, storage, { location: sameOriginLoc });
+  assert.equal(readWebSessionRecord(storage).accessToken, 'mob_jwt_2');
+  assert.equal(readWebSessionRecord(storage).user?.avatarUrl, '/av2.png');
+  clearCloudSession(storage, { keepServer: true, location: sameOriginLoc });
+  assert.equal(readWebSessionRecord(storage).accessToken, '');
+  assert.equal(storage.getItem(WEB_ACCESS_TOKEN_KEY), null);
+  assert.ok(storage.getItem(WEB_EPOCH_KEY));
+
+  // Cross-origin self-hosted session is NEVER disrupted or mirrored to wisle_web_*
+  storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({
+    v: 1,
+    epoch: 'ep_off_1',
+    accessToken: 'official_tok',
+    refreshToken: 'official_rt',
+    user: { id: 'usr_off', username: 'off', displayName: 'Official' },
+  }));
+  saveCloudSession({
+    serverOrigin: 'https://my-private-node.example.com',
+    serverMode: 'self-hosted',
+    accessToken: 'private_jwt',
+    refreshToken: 'private_rt',
+    user: { id: 'usr_priv', username: 'priv', displayName: 'Private' },
+  }, storage, { location: sameOriginLoc });
+  assert.equal(readWebSessionRecord(storage).accessToken, 'official_tok');
+  storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({ v: 1, epoch: 'ep_off_2', accessToken: '', refreshToken: '', user: null }));
+  listeners.get('storage')?.({ key: WEB_SESSION_RECORD_KEY });
+  assert.equal(events.length, 2); // No logout triggered for cross-origin session!
+  assert.equal(loadCloudSession(storage, { location: sameOriginLoc })?.accessToken, 'private_jwt');
+  clearCloudSession(storage, { keepServer: true, location: sameOriginLoc });
+  assert.equal(storage.getItem(CLOUD_SESSION_KEY)?.includes('my-private-node.example.com'), true);
+
+  dispose();
+});
+
+test('fetchWithCloudAuth single-flight 401 refresh covers all REST ops, sends Idempotency-Key, preserves user profile, and skips 403', async () => {
+  const storage = createMemoryStorage();
+  let refreshCount = 0;
+  /** @type {string[]} */
+  const seenIdempotencyKeys = [];
+  let validAccess = 'tok_fresh_2';
+
+  const server = await startMockCloudServer({
+    async onHttp({ method, path, headers }) {
+      const auth = String(headers.authorization || '');
+      if (method === 'POST' && path === '/api/v1/auth/oauth/token') {
+        refreshCount += 1;
+        seenIdempotencyKeys.push(String(headers['idempotency-key'] || ''));
+        await new Promise((r) => setTimeout(r, 25));
+        return {
+          status: 200,
+          json: {
+            ok: true,
+            data: {
+              tokenType: 'Bearer',
+              accessToken: validAccess,
+              refreshToken: 'rt_fresh_2',
+              expiresInSec: 900,
+              user: {
+                id: 'usr_1',
+                username: 'alice',
+                email: 'alice@example.com',
+                displayName: 'Alice Refreshed',
+                avatarUrl: '/api/v1/auth/avatars/refreshed.png',
+                hasPassword: true,
+                updatedAtMs: 5555,
+              },
+            },
+          },
+        };
+      }
+      if (path === '/api/v1/spaces/spc_forbidden/sandbox-config') {
+        return { status: 403, json: { ok: false, error: { code: 'RBAC_SPACE_ACCESS_DENIED', message: 'Forbidden' } } };
+      }
+      if (auth !== `Bearer ${validAccess}`) {
+        return { status: 401, json: { ok: false, error: { code: 'AUTH_TOKEN_EXPIRED', message: 'Token expired' } } };
+      }
+      if (method === 'GET' && path === '/api/v1/billing/account') {
+        return { status: 200, json: { ok: true, data: { accountId: 'a1', ownerUserId: 'usr_1', balanceCents: 777, currency: 'USD', status: 'active' } } };
+      }
+      if (method === 'GET' && path === '/api/v1/billing/ledger') {
+        return { status: 200, json: { ok: true, data: { items: [], total: 0, limit: 10, offset: 0 } } };
+      }
+      if (method === 'GET' && path === '/api/v1/linked-servers') {
+        return { status: 200, json: { ok: true, data: { enabled: true, oidcIssuer: 'https://whaleisle.net', servers: [] } } };
+      }
+      if (method === 'GET' && path === '/api/v1/devices') {
+        return { status: 200, json: { ok: true, data: { items: [{ id: 'dev_1', name: 'Desktop', spaceName: 'Personal' }] } } };
+      }
+      if (method === 'PATCH' && path === '/api/v1/spaces/spc_1/sandbox-config') {
+        return {
+          status: 200,
+          json: {
+            ok: true,
+            data: {
+              id: 'spc_1',
+              name: 'Personal',
+              kind: 'personal',
+              role: 'owner',
+              ownerUserId: 'usr_1',
+              sandboxMachineSize: 'm_2c4g',
+              sandboxMachineSizeExplicit: true,
+              sandboxConfigAllowed: true,
+            },
+          },
+        };
+      }
+      if (method === 'POST' && path === '/api/v1/spaces/spc_1/sessions/ses_1/export') {
+        return { status: 200, json: { ok: true, data: { bundleId: 'bnd_401_ok', manifest: {}, eventsGzipBase64: 'x' } } };
+      }
+      return null;
+    },
+  });
+
+  try {
+    const expiredSession = saveCloudSession({
+      serverOrigin: server.baseUrl,
+      serverMode: 'official',
+      accessToken: 'tok_expired_1',
+      refreshToken: 'rt_1',
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_1', username: 'alice', email: 'alice@example.com', displayName: 'Alice Old', avatarUrl: null, updatedAtMs: 1000 },
+      spaces: [{ id: 'spc_1', name: 'Personal', kind: 'personal', role: 'owner', ownerUserId: 'usr_1', sandboxMachineSize: 's_1c2g' }],
+    }, storage);
+
+    const uiForm = /** @type {any} */ ({
+      billing: null, billingKey: '', billingLoading: false, billingError: '',
+      redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '',
+      machineSizeBusy: false, machineSizeMessage: '', machineSizeError: '',
+      bundleBusy: false, bundleExported: null, bundleImportText: '', bundleMessage: '', bundleError: '',
+      linkedServers: createLinkedServersUiState(),
+    });
+    const runtimeCloud = { spaces: [...expiredSession.spaces] };
+    const getLiveState = () => ({ session: loadCloudSession(storage), spaceId: 'spc_1' });
+
+    // Fire 5 concurrent REST calls with expired token — MUST coalesce into exactly 1 refresh!
+    const [, , , , devicesRes] = await Promise.all([
+      loadBillingSummaryState({ form: uiForm, session: expiredSession, spaceId: 'spc_1', force: true, storage, getLiveState }),
+      loadLinkedServersState({ state: uiForm.linkedServers, session: expiredSession, force: true, storage, getLiveState }),
+      runSpaceSandboxConfigUpdate({ form: uiForm, session: expiredSession, cloud: runtimeCloud, spaceId: 'spc_1', machineSize: 'm_2c4g', storage, getLiveState }),
+      runCloudBundleExport({ form: uiForm, session: expiredSession, spaceId: 'spc_1', sessionId: 'ses_1', storage }),
+      fetchWithCloudAuth({
+        session: expiredSession,
+        storage,
+        run: (token) => fetchCloudDevices(server.baseUrl, token, { scope: 'all', includeRevoked: false }),
+      }),
+    ]);
+
+    assert.equal(refreshCount, 1);
+    assert.match(seenIdempotencyKeys[0], /^[A-Za-z0-9._:-]{16,128}$/);
+    assert.equal(uiForm.billing?.balanceCents, 777);
+    assert.equal(uiForm.linkedServers.enabled, true);
+    assert.equal(runtimeCloud.spaces[0].sandboxMachineSize, 'm_2c4g');
+    assert.equal(uiForm.bundleExported?.bundleId, 'bnd_401_ok');
+    assert.equal(devicesRes.items[0].id, 'dev_1');
+
+    // Persisted session must retain updated tokens AND refreshed user profile fields
+    const after = loadCloudSession(storage);
+    assert.equal(after?.accessToken, 'tok_fresh_2');
+    assert.equal(after?.refreshToken, 'rt_fresh_2');
+    assert.equal(after?.user?.displayName, 'Alice Refreshed');
+    assert.equal(after?.user?.avatarUrl, '/api/v1/auth/avatars/refreshed.png');
+    assert.equal(after?.user?.hasPassword, true);
+    assert.equal(after?.user?.updatedAtMs, 5555);
+
+    // 403 Forbidden must NEVER trigger token refresh
+    await assert.rejects(
+      () => fetchWithCloudAuth({
+        session: after,
+        storage,
+        run: (token) => updateSpaceSandboxConfig(server.baseUrl, token, 'spc_forbidden', 'm_2c4g'),
+      }),
+      (err) => err instanceof CloudGatewayError && err.status === 403,
+    );
+    assert.equal(refreshCount, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('CloudGatewayClient consumes account.profile_updated, account.subscription_updated, devices.updated WS frames and preserves user on WS refresh', async () => {
+  const storage = createMemoryStorage();
+  let wsPeer = null;
+  let refreshSeenKey = '';
+
+  const server = await startMockCloudServer({
+    onHttp({ method, path, headers }) {
+      if (method === 'POST' && path === '/api/v1/auth/oauth/token') {
+        refreshSeenKey = String(headers['idempotency-key'] || '');
+        return {
+          status: 200,
+          json: {
+            ok: true,
+            data: {
+              tokenType: 'Bearer',
+              accessToken: 'ws_tok_new',
+              refreshToken: 'ws_rt_new',
+              expiresInSec: 900,
+              user: {
+                id: 'usr_ws',
+                username: 'alice',
+                displayName: 'Alice WS Refreshed',
+                avatarUrl: '/api/v1/auth/avatars/ws-refresh.png',
+                hasPassword: true,
+                updatedAtMs: 7000,
+              },
+            },
+          },
+        };
+      }
+      return null;
+    },
+    onWsConnection(peer) {
+      const bearerProto = peer.protocols.find((p) => p.startsWith('bearer.'));
+      const token = bearerProto ? bearerProto.slice('bearer.'.length) : '';
+      if (token !== 'ws_tok_new') {
+        peer.close(4001, 'AUTH_TOKEN_EXPIRED');
+        return;
+      }
+      wsPeer = peer;
+      peer.sendJson({
+        type: 'mobile.hello_ack',
+        userId: 'usr_ws',
+        actorUserId: 'usr_ws',
+        executionOwnerId: 'usr_ws',
+        spaceId: 'spc_1',
+        role: 'owner',
+        runtimeState: 'running',
+        boundDeviceId: 'dev_old_1',
+        protocolVersion: '2.0',
+      });
+    },
+  });
+
+  const uiForm = /** @type {any} */ ({
+    billing: { balanceCents: 100 }, billingKey: 'k1', billingLoading: false, billingError: '', billingSeq: 1,
+    redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '',
+    machineSizeBusy: false, machineSizeMessage: '', machineSizeError: '',
+    bundleBusy: false, bundleExported: null, bundleImportText: '', bundleMessage: '', bundleError: '',
+    linkedServers: createLinkedServersUiState(),
+  });
+
+  try {
+    saveCloudSession({
+      serverOrigin: server.baseUrl,
+      accessToken: 'ws_tok_expired',
+      refreshToken: 'ws_rt_1',
+      activeSpaceId: 'spc_1',
+      user: { id: 'usr_ws', username: 'alice', displayName: 'Alice Initial', avatarUrl: null, updatedAtMs: 1000 },
+      spaces: [{ id: 'spc_1', name: 'Personal', kind: 'personal', role: 'owner', ownerUserId: 'usr_ws', sandboxMachineSize: 's_1c2g' }],
+    }, storage);
+
+    const spaceSyncs = [];
+    const { paired, runtime } = await connectCloudGatewaySession({
+      form: uiForm,
+      spaceId: 'spc_1',
+      storage,
+      onSpaceSync: (ack) => spaceSyncs.push(ack),
+    });
+
+    // WS 4001 refreshed token with Idempotency-Key and preserved user profile!
+    assert.match(refreshSeenKey, /^[A-Za-z0-9._:-]{16,128}$/);
+    assert.equal(loadCloudSession(storage)?.accessToken, 'ws_tok_new');
+    assert.equal(loadCloudSession(storage)?.user?.avatarUrl, '/api/v1/auth/avatars/ws-refresh.png');
+    assert.equal(paired.user?.displayName, 'Alice WS Refreshed');
+    assert.equal(paired.boundDeviceId, 'dev_old_1');
+
+    // Push account.profile_updated frame
+    wsPeer.sendJson({
+      type: 'account.profile_updated',
+      userId: 'usr_ws',
+      updatedAtMs: 8000,
+      user: {
+        id: 'usr_ws',
+        username: 'alice',
+        displayName: 'Alice Live Push',
+        avatarUrl: '/api/v1/auth/avatars/pushed.png',
+        hasPassword: true,
+        updatedAtMs: 8000,
+      },
+    });
+    // Push account.subscription_updated frame
+    wsPeer.sendJson({
+      type: 'account.subscription_updated',
+      userId: 'usr_ws',
+      updatedAtMs: 8001,
+    });
+    // Push devices.updated frame (revoked boundDeviceId)
+    wsPeer.sendJson({
+      type: 'devices.updated',
+      spaceId: 'spc_1',
+      deviceId: 'dev_old_1',
+      action: 'revoked',
+      updatedAtMs: 8002,
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+
+    assert.equal(paired.user?.displayName, 'Alice Live Push');
+    assert.equal(paired.user?.avatarUrl, '/api/v1/auth/avatars/pushed.png');
+    assert.equal(loadCloudSession(storage)?.user?.avatarUrl, '/api/v1/auth/avatars/pushed.png');
+    assert.equal(uiForm.billing, null);
+    assert.equal(uiForm.billingKey, '');
+    assert.equal(paired.boundDeviceId, '');
+    assert.equal(paired.client.helloAck.boundDeviceId, '');
+    assert.equal(spaceSyncs.at(-1)?.boundDeviceId, '');
+
+    // Verify attachCloudSessionSyncBridge disconnects client on same-origin website logout
+    const listeners = new Map();
+    const fakeWin = {
+      addEventListener(type, fn) { listeners.set(type, fn); },
+      removeEventListener(type) { listeners.delete(type); },
+    };
+    const sameLoc = { origin: server.baseUrl };
+    const disposeBridge = attachCloudSessionSyncBridge({
+      form: uiForm,
+      getActiveRuntime: () => runtime,
+      storage,
+      windowObj: fakeWin,
+      location: sameLoc,
+    });
+    storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify({ v: 1, epoch: 'ep_out', accessToken: '', refreshToken: '', user: null }));
+    listeners.get('storage')?.({ key: WEB_SESSION_RECORD_KEY });
+    assert.equal(paired.client.getAuthError()?.code, 'SESSION_LOGGED_OUT');
+    assert.equal(paired.client.isConnected, false);
+    assert.equal(loadCloudSession(storage, { location: sameLoc }), null);
+    disposeBridge();
+
+    // Direct handleCloudPushFrame ignores other userId
+    handleCloudPushFrame({
+      frame: { type: 'account.profile_updated', userId: 'usr_other', user: { id: 'usr_other', displayName: 'Wrong' } },
+      cloud: paired,
+      storage,
+    });
+    assert.equal(paired.user?.displayName, 'Alice Live Push');
+
+    await paired.client.close();
+  } finally {
     await server.close();
   }
 });

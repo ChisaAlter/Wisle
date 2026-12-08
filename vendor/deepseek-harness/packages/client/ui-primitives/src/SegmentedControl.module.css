@@ -14,23 +14,23 @@
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: 2px;
-  padding: 4px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-interactive-bg-hover);
+  padding: 3px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsh-viewpill-track-bg, var(--dsw-alias-interactive-bg-hover));
 }
 
 .indicator {
   position: absolute;
-  top: 4px;
-  left: 4px;
-  width: calc((100% - 8px - 2px * (var(--dsh-segment-count) - 1)) / var(--dsh-segment-count));
-  height: calc(100% - 8px);
+  top: 3px;
+  left: 3px;
+  width: calc((100% - 6px - 2px * (var(--dsh-segment-count) - 1)) / var(--dsh-segment-count));
+  height: calc(100% - 6px);
   border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-1);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: var(--dsh-viewpill-active-bg, var(--dsw-alias-bg-layer-1));
   box-shadow: var(--dsw-elevation-soft);
   transform: translateX(calc(var(--dsh-segment-index) * (100% + 2px)));
-  transition: transform 160ms ease;
+  transition: transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
   pointer-events: none;
 }
 
@@ -39,18 +39,25 @@
   position: relative;
   z-index: 1;
   height: 28px;
-  padding: 0 16px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
   font-size: 13px;
-  line-height: 20px;
+  line-height: 18px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 120ms ease;
+  transition:
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.tab:active:not(:disabled) {
+  transform: scale(0.97);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 .tab[aria-selected='true'] {

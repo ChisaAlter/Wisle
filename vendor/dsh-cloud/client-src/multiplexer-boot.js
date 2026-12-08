@@ -390,9 +390,9 @@ export function bootstrapCloudMultiplexer(options = {}) {
     const wasActive = mux !== null;
     const prevSignature = attachedSignature;
     const nextSignature = computeSignature(latestState);
-    attachMux(latestState);
-    attachedSignature = nextSignature;
     if (!wasActive || prevSignature !== nextSignature) {
+      attachMux(latestState);
+      attachedSignature = nextSignature;
       triggerReconnect();
     }
     return true;

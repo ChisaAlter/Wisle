@@ -19,7 +19,6 @@
 .mask {
   position: absolute;
   inset: var(--dsh-frame-chrome-top, 0px) 0 0;
-  backdrop-filter: var(--dsw-mask-blur);
 }
 
 .mask::after {
@@ -29,12 +28,12 @@
   background: var(--dsw-alias-bg-mask-1);
 }
 
-/* Dialogs use the prominent elevation on the secondary layer. */
+/* Dialogs use the prominent elevation on the calibrated panel surface. */
 .dialog {
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   box-sizing: border-box;
   position: relative;
   z-index: 1;
-  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -42,18 +41,22 @@
   padding: 0 0 24px;
   overflow: hidden;
   border: 0;
-  border-radius: var(--dsw-radius-panel);
-  box-shadow: var(--dsw-elevation-prominent);
+  border-radius: var(--dsh-modal-radius, var(--dsw-radius-lg));
+  box-shadow: var(--dsw-elevation-stroke), var(--dsh-modal-shadow, var(--dsw-elevation-prominent));
 }
 
-/* Blur only the fill so fixed descendants keep their viewport coordinates. */
+/* Isolated solid/calibrated panel fill so fixed descendants keep viewport coordinates without GPU blur readback. */
 .dialog::before {
   position: absolute;
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  background: var(--dsw-alias-bg-layer-2);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  background: color-mix(
+    in srgb,
+    var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-2)) var(--dsh-l3-menu-alpha, 100%),
+    transparent
+  );
+  backdrop-filter: var(--dsh-modal-backdrop-filter, none);
   content: '';
   pointer-events: none;
 }
@@ -81,7 +84,8 @@
   margin: 0;
   font-size: 16px;
   line-height: 24px;
-  font-weight: 500; /* figma wt510, rendered 500 */
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -110,15 +114,36 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
   .close:hover {
     background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.close:active {
+  transform: scale(0.93);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+.close:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .close {
+    transition: none;
   }
 }
 

@@ -30,7 +30,7 @@ describe('computeColumns', () => {
 
   it('clamps sidebar preferences and limits the right panel to 70% of the frame', () => {
     expect(computeColumns(3000, 9999, 9999)).toEqual({ sidebar: 420, center: 480, rightbar: 2100, surfaces: 0 })
-    expect(computeColumns(1920, 1, 1)).toEqual({ sidebar: 264, center: 1356, rightbar: 300, surfaces: 0 })
+    expect(computeColumns(1920, 1, 1)).toEqual({ sidebar: 220, center: 1400, rightbar: 300, surfaces: 0 })
   })
 
   it.each([
@@ -77,28 +77,28 @@ describe('computeColumns — four-column concession', () => {
   })
 
   it('narrowing shrinks surfaces first, rightbar stays at its preferred width', () => {
-    // 2084 > 2044; surfaces concedes to 2044 - 280 - 864 - 400 = 500.
-    expect(four(2044)).toEqual({
+    // 2052 > 2012; surfaces concedes to 2012 - 248 - 864 - 400 = 500.
+    expect(four(2012)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
       center: CENTER_MIN,
       rightbar: 864,
       surfaces: 500,
     })
-    // 2084 > 1920; surfaces concedes to 376.
+    // 2052 > 1920; surfaces concedes to 408.
     expect(four(1920)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
       center: CENTER_MIN,
       rightbar: 864,
-      surfaces: 376,
+      surfaces: 408,
     })
   })
 
   it('further narrowing shrinks the rightbar after surfaces is at its minimum', () => {
-    // surfaces already at 360; rightbar concedes to 1800 - 280 - 360 - 400 = 760.
+    // surfaces already at 360; rightbar concedes to 1800 - 248 - 360 - 400 = 792.
     expect(four(1800)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
       center: CENTER_MIN,
-      rightbar: 760,
+      rightbar: 792,
       surfaces: SURFACES_MIN,
     })
     // Boundary: exactly at the step-2/step-3 seam.
@@ -113,11 +113,11 @@ describe('computeColumns — four-column concession', () => {
   })
 
   it('derived-closes surfaces once the rightbar is at its minimum and center is still starved', () => {
-    // 280 + 300 + 360 + 400 = 1340 > 1339 → surfaces 0; rightbar holds its
-    // minimum; center = 1339 - 280 - 300 = 759.
-    expect(four(1339)).toEqual({
+    // 248 + 300 + 360 + 400 = 1308 > 1307 → surfaces 0; rightbar holds its
+    // minimum; center = 1307 - 248 - 300 = 759.
+    expect(four(1307)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
-      center: 1339 - SIDEBAR_DEFAULT - RIGHTBAR_MIN,
+      center: 1307 - SIDEBAR_DEFAULT - RIGHTBAR_MIN,
       rightbar: RIGHTBAR_MIN,
       surfaces: 0,
     })
@@ -126,23 +126,23 @@ describe('computeColumns — four-column concession', () => {
   it('clamps an open surfaces preference to 70% of the viewport before concession', () => {
     // 70% of 1920 = 1344; store ceiling SURFACES_MAX = 1400.
     expect(surfacesMaxForViewport(1920)).toBe(1344)
-    // Sidebar 280 + CENTER_MIN 400 leaves 1240 for surfaces, so concession
-    // (1240) is tighter than the 70% cap (1344) and the preference (1400).
-    expect(computeColumns(1920, SIDEBAR_DEFAULT, 0, SURFACES_MAX).surfaces).toBe(1240)
+    // Sidebar 248 + CENTER_MIN 400 leaves 1272 for surfaces, so concession
+    // (1272) is tighter than the 70% cap (1344) and the preference (1400).
+    expect(computeColumns(1920, SIDEBAR_DEFAULT, 0, SURFACES_MAX).surfaces).toBe(1272)
   })
 
   it('derived-closes the rightbar last; the sidebar never concedes', () => {
-    // 280 + 300 + 400 = 980 > 979 → rightbar 0; center = 979 - 280 = 699.
-    expect(four(979)).toEqual({
+    // 248 + 300 + 400 = 948 > 947 → rightbar 0; center = 947 - 248 = 699.
+    expect(four(947)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
-      center: 979 - SIDEBAR_DEFAULT,
+      center: 947 - SIDEBAR_DEFAULT,
       rightbar: 0,
       surfaces: 0,
     })
-    // 700 < 280 + 400: sidebar keeps 280, center takes 420 < CENTER_MIN.
+    // 700 < 248 + 400: sidebar keeps 248, center takes 452.
     expect(computeColumns(700, SIDEBAR_DEFAULT, 864, SURFACES_DEFAULT)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
-      center: 420,
+      center: 452,
       rightbar: 0,
       surfaces: 0,
     })
@@ -157,7 +157,7 @@ describe('computeColumns — four-column concession', () => {
       surfaces: 0,
     })
     const restored = four(1920)
-    expect(restored.surfaces).toBe(376)
+    expect(restored.surfaces).toBe(408)
     expect(restored.rightbar).toBe(864)
     expect(restored.sidebar).toBe(SIDEBAR_DEFAULT)
   })
@@ -172,9 +172,9 @@ describe('computeColumns — degenerate viewports', () => {
   it('a closed rightbar preference stays closed while surfaces concedes', () => {
     expect(computeColumns(1200, SIDEBAR_DEFAULT, 0, SURFACES_DEFAULT)).toEqual({
       sidebar: SIDEBAR_DEFAULT,
-      center: 1200 - SIDEBAR_DEFAULT - 520,
+      center: 1200 - SIDEBAR_DEFAULT - 540,
       rightbar: 0,
-      surfaces: 520,
+      surfaces: 540,
     })
   })
 })

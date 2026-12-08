@@ -106,7 +106,7 @@ describe('ui-sidebar apply', () => {
     expect(Object.keys(injected)).toEqual([
       'startSession', 'toggleSidebar', 'selectPanel', 'setPinned',
       'toggleGroupBy', 'openSettings', 'groupBy', 'searchRequest', 'requestSearch',
-      'trackEntryClick', 'hooks',
+      'sidebarChrome', 'trackEntryClick', 'hooks',
     ])
     expect(injected.hooks.panels.getSnapshot()).toEqual([])
     expect(injected.hooks.entryPins.getSnapshot()).toEqual([])

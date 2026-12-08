@@ -109,7 +109,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const pickerAnchor = useRef<HTMLButtonElement>(null)
 
   const [collapseState, setCollapseState] = useState(INITIAL_COMPOSER_COLLAPSE_STATE)
-  const scrollerRef = useRef<HTMLElement | null>(null)
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
   const seatRef = useRef<HTMLDivElement | null>(null)
   const expandedReserveRef = useRef(0)
   const collapsedRef = useRef(false)
@@ -186,13 +186,20 @@ export function ConversationContent(props: ConversationContentProps) {
   }, [effectiveCollapsed])
 
   useLayoutEffect(() => {
-    if (effectiveCollapsed) return
     const seat = seatRef.current
     const scroller = scrollerRef.current
     if (seat === null || scroller === null) return
-    expandedReserveRef.current = seat.offsetHeight
-    scroller.style.setProperty('--dsh-composer-reserve', `${seat.offsetHeight}px`)
-  }, [effectiveCollapsed])
+    const height = seat.offsetHeight
+    const next = `${height}px`
+    if (scroller.style.getPropertyValue('--dsh-composer-live-height') !== next) {
+      scroller.style.setProperty('--dsh-composer-live-height', next)
+    }
+    if (effectiveCollapsed) return
+    expandedReserveRef.current = height
+    if (scroller.style.getPropertyValue('--dsh-composer-reserve') !== next) {
+      scroller.style.setProperty('--dsh-composer-reserve', next)
+    }
+  }, [effectiveCollapsed, effectivePhase])
 
   // Publishes the live measurements the scroll body and floating View chrome
   // read: the seat's height as --dsh-composer-reserve keeps footer space
@@ -210,7 +217,9 @@ export function ConversationContent(props: ConversationContentProps) {
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
     seatCleanup.current?.()
     seatCleanup.current = null
-    const scroller = seat?.parentElement ?? null
+    const scroller = scrollerRef.current
+      ?? seat?.closest('[data-conversation-content]')?.querySelector<HTMLDivElement>('[data-conversation-scroll]')
+      ?? null
     if (seat === null || scroller === null) return
     scrollerRef.current = scroller
     seatRef.current = seat
@@ -218,20 +227,74 @@ export function ConversationContent(props: ConversationContentProps) {
     prevScrollHeightRef.current = scroller.scrollHeight
     const content = scroller.closest<HTMLElement>('[data-conversation-content]')
     let width: number | undefined
+    let prevBorderWidth = scroller.offsetWidth
+    let prevEndInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+    const activeFlips: Animation[] = []
+    const cancelFlips = () => {
+      for (const anim of activeFlips) {
+        anim.cancel()
+      }
+      activeFlips.length = 0
+    }
+    const animateEndReserveFlip = () => {
+      const nextBorderWidth = scroller.offsetWidth
+      const nextEndInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+      const deltaInset = nextEndInset - prevEndInset
+      const sameOuterWidth = nextBorderWidth === prevBorderWidth
+      prevBorderWidth = nextBorderWidth
+      prevEndInset = nextEndInset
+      if (!sameOuterWidth || Math.abs(deltaInset) < 1) return
+      if (
+        document.documentElement.hasAttribute('data-dsh-minimal')
+        || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+      ) return
+      // Single-layout commit + compositor-only FLIP compensation: the centered
+      // transcript column and composer stack shift horizontally by delta/2 at
+      // constant width, so translating from +delta/2 -> 0 glides smoothly with
+      // zero per-frame reflow.
+      const shiftX = deltaInset / 2
+      cancelFlips()
+      const targets: Array<HTMLElement | null> = [
+        scroller.querySelector<HTMLElement>('[data-chat-flow]'),
+        stackRef.current,
+      ]
+      for (const target of targets) {
+        if (target === null || typeof target.animate !== 'function') continue
+        const anim = target.animate(
+          [{ transform: `translateX(${shiftX}px)` }, { transform: 'translateX(0)' }],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        )
+        activeFlips.push(anim)
+      }
+    }
     // The reserve is registered and non-inherited, so writing it every frame
     // while a dock animates restyles only the scroll body. Each inherited write
     // restyles the whole transcript, so those wait until the size settles.
     // Writes run in the next frame's animation callbacks: resizing the scroller
     // inside this observer's callback leaves its notification undelivered (a
     // loop error) and lands a frame late anyway.
+    const writeReserve = (height: number) => {
+      const next = `${height}px`
+      if (scroller.style.getPropertyValue('--dsh-composer-reserve') !== next) {
+        scroller.style.setProperty('--dsh-composer-reserve', next)
+      }
+    }
+    const writeLiveHeight = (height: number) => {
+      const next = `${height}px`
+      if (scroller.style.getPropertyValue('--dsh-composer-live-height') !== next) {
+        scroller.style.setProperty('--dsh-composer-live-height', next)
+      }
+    }
     const publishReserve = () => {
+      const liveHeight = seat.offsetHeight
+      writeLiveHeight(liveHeight)
       // Keep the expanded reserve frozen while collapsed so padding-bottom
       // never shrinks and clamps scrollTop into an expand/collapse loop.
       if (!collapsedRef.current) {
-        expandedReserveRef.current = seat.offsetHeight
-        scroller.style.setProperty('--dsh-composer-reserve', `${seat.offsetHeight}px`)
+        expandedReserveRef.current = liveHeight
+        writeReserve(liveHeight)
       } else if (expandedReserveRef.current === 0) {
-        scroller.style.setProperty('--dsh-composer-reserve', `${seat.offsetHeight}px`)
+        writeReserve(liveHeight)
       }
     }
     // The body is an ancestor of the whole transcript: write its non-inherited
@@ -239,15 +302,21 @@ export function ConversationContent(props: ConversationContentProps) {
     const publishViewportWidth = () => {
       if (content === null || scroller.clientWidth === width) return
       width = scroller.clientWidth
-      content.style.setProperty('--dsh-conversation-viewport-width', `${width}px`)
+      const next = `${width}px`
+      if (content.style.getPropertyValue('--dsh-conversation-viewport-width') !== next) {
+        content.style.setProperty('--dsh-conversation-viewport-width', next)
+      }
     }
     const publishSettled = () => {
       if (scroller.closest('[data-phone]') === null) return
-      scroller.style.setProperty('--dsh-composer-height', `${seat.offsetHeight}px`)
-      scroller.style.setProperty(
-        '--dsh-conversation-viewport-height',
-        `${scroller.clientHeight}px`,
-      )
+      const composerH = `${seat.offsetHeight}px`
+      const viewportH = `${scroller.clientHeight}px`
+      if (scroller.style.getPropertyValue('--dsh-composer-height') !== composerH) {
+        scroller.style.setProperty('--dsh-composer-height', composerH)
+      }
+      if (scroller.style.getPropertyValue('--dsh-conversation-viewport-height') !== viewportH) {
+        scroller.style.setProperty('--dsh-conversation-viewport-height', viewportH)
+      }
     }
     const readDomGuards = (): ComposerCollapseGuards => ({
       ...guardsRef.current,
@@ -274,8 +343,11 @@ export function ConversationContent(props: ConversationContentProps) {
     let frame = 0
     let settle: ReturnType<typeof setTimeout> | undefined
     let settleSince = 0
-    const observer = new ResizeObserver(() => {
-      if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; publishReserve() })
+    const observer = new ResizeObserver((entries) => {
+      const seatChanged = entries.length === 0 || entries.some(entry => entry.target === seat)
+      if (seatChanged && frame === 0) {
+        frame = requestAnimationFrame(() => { frame = 0; publishReserve() })
+      }
       if (collapsedRef.current) {
         const domGuards = readDomGuards()
         if (domGuards.hasOverlay || domGuards.hasOpenPopover) {
@@ -283,6 +355,7 @@ export function ConversationContent(props: ConversationContentProps) {
         }
       }
       publishViewportWidth()
+      animateEndReserveFlip()
       if (scroller.closest('[data-phone]') === null) return
       const now = performance.now()
       if (settle === undefined) settleSince = now
@@ -293,8 +366,9 @@ export function ConversationContent(props: ConversationContentProps) {
       }, now - settleSince >= SIZE_SETTLE_MAX_MS ? 0 : SIZE_SETTLE_MS)
     })
     observer.observe(seat)
-    // The scrollport's border box: its end inset changes only the content box, and no published length depends on that.
-    observer.observe(scroller, { box: 'border-box' })
+    // Observe content-box so both viewport resizes (clientWidth) and end-reserve
+    // padding changes (paddingInlineEnd FLIP) notify without a second observer.
+    observer.observe(scroller, { box: 'content-box' })
     publishReserve()
     publishViewportWidth()
     publishSettled()
@@ -329,11 +403,13 @@ export function ConversationContent(props: ConversationContentProps) {
     seat.addEventListener('wheel', onWheel, { passive: false })
     seatCleanup.current = () => {
       observer.disconnect()
+      cancelFlips()
       cancelAnimationFrame(frame)
       clearTimeout(settle)
       scroller.removeEventListener('scroll', onScroll)
       scroller.removeEventListener('scrollend', onScroll)
       seat.removeEventListener('wheel', onWheel)
+      scroller.style.removeProperty('--dsh-composer-live-height')
       if (scrollerRef.current === scroller) scrollerRef.current = null
       if (seatRef.current === seat) seatRef.current = null
     }
@@ -394,7 +470,7 @@ export function ConversationContent(props: ConversationContentProps) {
       stack.dataset.composerEntering = ''
     }
     previousComposer.current = { sessionId, hero: effectiveHero, top }
-  })
+  }, [effectiveHero, sessionId, session?.promptAttempted])
   useLayoutEffect(() => {
     const stack = stackRef.current
     if (stack === null) return
@@ -414,7 +490,9 @@ export function ConversationContent(props: ConversationContentProps) {
     }) : null
     if (observer !== null) {
       observer.observe(stack)
-      const scroller = stack.closest('[data-conversation-scroll]')
+      const scroller = scrollerRef.current
+        ?? stack.closest('[data-conversation-content]')?.querySelector<HTMLElement>('[data-conversation-scroll]')
+        ?? null
       if (scroller !== null) observer.observe(scroller)
     }
     return () => {
@@ -576,13 +654,15 @@ export function ConversationContent(props: ConversationContentProps) {
       {/* The frame wraps the scroll body in every phase, so leaving the home keeps the composer mounted. */}
       {renderSlot('conversation.hero.frame', { hero: effectiveHero && props.variant !== 'embedded' }, {
         children: (
-          <div className={css.scrollBody} data-conversation-scroll="">
-        {presentationOwned && shellPhase === 'blank' && (
-          <div className={css.viewArea} data-plugin-session-canvas="" aria-hidden="true" />
-        )}
-            {sessionId === undefined ? null : <Views />}
+          <>
+            <div ref={scrollerRef} className={css.scrollBody} data-conversation-scroll="">
+              {presentationOwned && shellPhase === 'blank' && (
+                <div className={css.viewArea} data-plugin-session-canvas="" aria-hidden="true" />
+              )}
+              {sessionId === undefined ? null : <Views />}
+            </div>
             {composerSeat}
-          </div>
+          </>
         ),
       })}
       <WidthControls container={body} phase={effectivePhase} />

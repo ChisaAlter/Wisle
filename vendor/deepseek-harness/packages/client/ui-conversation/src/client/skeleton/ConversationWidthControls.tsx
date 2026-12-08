@@ -168,16 +168,30 @@ function WidthHandle(props: {
 export function ConversationWidthControls({ container, phase }: ConversationWidthControlsProps) {
   const publishWidths = useCallback((container: HTMLDivElement, column: number): void => {
     // The axis registers these inputs without inheritance, so they belong on the body that derives from them.
-    container.style.setProperty('--dsh-conversation-column-width', `${column}px`)
+    const nextCol = `${column}px`
+    if (container.style.getPropertyValue('--dsh-conversation-column-width') !== nextCol) {
+      container.style.setProperty('--dsh-conversation-column-width', nextCol)
+    }
     const composerWidth = readComposerUserWidth(container)
     if (composerWidth !== null) {
       const clamped = column > 0 ? Math.min(composerWidth, Math.max(248, column - 32)) : composerWidth
-      container.style.setProperty('--dsh-chat-user-width', `${clamped}px`)
+      const nextUser = `${clamped}px`
+      if (container.style.getPropertyValue('--dsh-chat-user-width') !== nextUser) {
+        container.style.setProperty('--dsh-chat-user-width', nextUser)
+      }
       return
     }
     const preference = readWidthPreference()
-    if (preference === null) container.style.removeProperty('--dsh-chat-user-width')
-    else container.style.setProperty('--dsh-chat-user-width', `${resolveContentWidth(column, preference)}px`)
+    if (preference === null) {
+      if (container.style.getPropertyValue('--dsh-chat-user-width') !== '') {
+        container.style.removeProperty('--dsh-chat-user-width')
+      }
+    } else {
+      const nextUser = `${resolveContentWidth(column, preference)}px`
+      if (container.style.getPropertyValue('--dsh-chat-user-width') !== nextUser) {
+        container.style.setProperty('--dsh-chat-user-width', nextUser)
+      }
+    }
   }, [])
 
   useLayoutEffect(() => {

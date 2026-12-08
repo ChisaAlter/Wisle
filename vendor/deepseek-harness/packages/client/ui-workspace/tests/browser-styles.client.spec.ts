@@ -167,8 +167,7 @@ describe('WorkspaceBrowser.module.css list', () => {
     expect(declarations('.root:not(.rail) .sectionHeader')?.get('transition')).toBeUndefined()
     const selector = '.root:not(.rail) .sectionHeader.searchSpacingMotion'
     const [ordinary = '', reduced = ''] = css.split('@media (prefers-reduced-motion: reduce)')
-    expect(declarationsFrom(ordinary, selector)?.get('transition'))
-      .toBe('margin-right 180ms var(--ds-ease-in-out), padding-inline 180ms var(--ds-ease-in-out), gap 180ms var(--ds-ease-in-out)')
+    expect(declarationsFrom(ordinary, selector)?.get('transition')).toBe('none')
     expect(declarationsFrom(reduced, selector)?.get('transition')).toBe('none')
   })
 

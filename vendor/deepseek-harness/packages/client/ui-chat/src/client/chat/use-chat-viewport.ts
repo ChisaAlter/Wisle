@@ -123,6 +123,8 @@ export class ChatViewport {
     this.detach()
     const scroller = list.closest<HTMLElement>('[data-conversation-scroll]') ?? list
     const composer = scroller.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? scroller.parentElement?.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? null
     const spacer = list.querySelector<HTMLElement>('[data-chat-turn-spacer]')
     const elements = { list, column, scroller, composer, spacer }
     this.elements = elements

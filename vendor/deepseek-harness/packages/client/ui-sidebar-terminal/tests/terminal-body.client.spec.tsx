@@ -98,6 +98,7 @@ function themeSnapshot(): ThemeSnapshot {
     terminalOpacity: 75,
     transparentTheme: false,
     windowAcrylic: false,
+    windowCrystal: false,
     sidebarMaskHidden: false,
     wallpaperImage: '',
     wallpaperBlur: 0,

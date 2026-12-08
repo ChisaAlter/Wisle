@@ -1,16 +1,16 @@
-/* Presentation skins. Feature CSS keeps consuming semantic tokens and stable
- * data hooks; every structural rule that a skin needs lives here, scoped by
- * html[data-dsh-skin]. The product default renders these rules inert.
+/* Presentation skins (Layer 3 — geometry, typography, mascot & structural rules).
  *
- * Codex: flat desktop chrome. Light-gray navigation column, a white content
- * sheet flush with the window, one hairline column divider, and a bordered composer.
- * No wallpaper, glass, floating cards, gutter or outer frame inset.
+ * Feature CSS consumes semantic tokens and stable data hooks; every structural
+ * and geometric override a skin requires lives here, scoped by
+ * `html[data-dsh-skin]`. The DeepSeek product default keeps these rules inert.
+ * Zero skin-specific hex colors live in this sheet (all colors come from
+ * `design-platform.css` and `builtin-families.ts` / `derive.ts`).
  */
 
 /* Mascot seats follow the resolved skin, including cold boot and previews. */
 html:not([data-dsh-skin='claude']) [data-dsh-mascot='claude'],
 html[data-dsh-skin='claude'] [data-dsh-mascot='default'] {
-  display: none !important;
+  display: none;
 }
 
 html[data-dsh-skin='claude'] img[data-dsh-mascot='claude'] {
@@ -33,33 +33,45 @@ html[data-dsh-skin='claude'] [data-dsh-hero-preview] {
   display: none;
 }
 
+/* ============================================================================
+ * Skin 2: Codex (Precision Neutral Industrial + Crisp Circular Arcs)
+ * ============================================================================ */
 html[data-dsh-skin='codex'] {
+  --dsw-corner-shape: round;
   --dsh-frame-gap: 0px;
+  --dsh-workspace-inset: 6px;
+  --dsh-workspace-radius: 12px;
   --dsh-panel-radius: 12px;
-  --dsh-composer-radius: 18px;
-  --dsh-bubble-radius: 18px;
+  --dsh-composer-radius: 14px;
+  --dsh-bubble-radius: 14px 14px 4px 14px;
+  --dsh-modal-radius: 14px;
+  --dsh-popover-radius: 10px;
+  --dsh-popover-item-radius: 6px;
+  --dsh-panel-card-radius: 10px;
+  --dsh-tab-radius: 6px;
+  --dsh-row-radius: 6px;
+  --dsh-ctrl-radius: 6px;
+  --dsh-icon-tile-radius: 8px;
+  --dsh-badge-radius: 4px;
 }
 
-/* A flat skin owns the canvas: the wallpaper and ambient backdrop do not paint. */
+/* Flat industrial skin owns the canvas: painted wallpaper & ambient fluid stay hidden. */
 html[data-dsh-skin='codex'] #dsh-wallpaper,
 html[data-dsh-skin='codex'] #dsh-gradient {
   display: none;
 }
 
-html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone]) {
+html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
   box-sizing: border-box;
   padding: 0;
   border-radius: 0;
   background: var(--dsw-specific-sidebar-fill);
 }
 
-html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone]) {
+html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
   padding-top: var(--dsh-windows-titlebar-height);
 }
 
-/* The Windows caption band continues each column's own surface: gray above the
- * navigation column, content white above the sheet, split at the live column
- * width the frame publishes. */
 html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame]:not([data-phone])::before {
   background: linear-gradient(
     to right,
@@ -68,26 +80,19 @@ html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame]:not([data-ph
   );
 }
 
-/* The Windows titlebar corner belongs to the product's floating window; the
- * Codex sheet is flush and keeps a square corner. */
 html[data-windows-titlebar][data-dsh-skin='codex'] [data-dsh-frame-region='center'] {
   border-radius: 0;
 }
 
-/* One navigation surface: gray sidebar, flush white content, one divider. */
-html[data-dsh-skin='codex'] [data-dsh-frame-region='sidebar'] {
+html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='sidebar'] {
   padding: 0;
   background: var(--dsw-specific-sidebar-fill);
   border: 0;
   border-right: 0.5px solid var(--dsw-alias-border-l1);
 }
 
-html[data-dsh-skin='codex'] [data-dsh-frame-region='center'] {
-  padding: 0;
-  background: var(--dsw-alias-bg-base);
-}
-
-html[data-dsh-skin='codex'] [data-dsh-frame-region='rightbar'] {
+html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='center'],
+html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='rightbar'] {
   padding: 0;
   background: var(--dsw-alias-bg-base);
 }
@@ -96,29 +101,23 @@ html[data-dsh-skin='codex'] [data-dsh-frame-region='bottom'] {
   background: transparent;
 }
 
-/* Collapsed, the rail shares the sheet surface and reads as a slim control
- * strip instead of an empty gray gutter. */
-html[data-dsh-skin='codex'] [data-dsh-frame][data-sidebar-collapsed] [data-dsh-frame-region='sidebar'],
-html[data-dsh-skin='codex'] [data-dsh-frame][data-sidebar-collapsed] [data-dsh-sidebar] {
+html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs])[data-sidebar-collapsed] [data-dsh-frame-region='sidebar'],
+html[data-dsh-skin='codex'] [data-dsh-frame]:not([data-desktop-tabs])[data-sidebar-collapsed] [data-dsh-sidebar] {
   background: var(--dsw-alias-bg-base);
 }
 
-/* The rail's 36px control row already sits inside the root's 10px padding;
- * the expanded brand row's own padding would push the toggle past the rail. */
 html[data-dsh-skin='codex'] [data-dsh-frame][data-sidebar-collapsed] [data-dsh-sidebar-brand] {
   height: 36px;
   margin-bottom: 12px;
   padding: 0;
 }
 
-/* With the brand mark suppressed, the rail's toggle keeps the panel glyph as
- * its resting icon; the product hides it until hover. */
 html[data-dsh-skin='codex'] [data-dsh-sidebar] [data-dsh-sidebar-toggle] > svg {
   display: block;
 }
 
 html[data-dsh-skin='codex'] [data-dsh-sidebar] {
-  width: 100% !important;
+  width: 100%;
   --dsh-sidebar-inline-padding: 10px;
   overflow: clip;
   border: 0;
@@ -128,7 +127,20 @@ html[data-dsh-skin='codex'] [data-dsh-sidebar] {
   font-size: 13px;
 }
 
-/* Codex's new-chat affordance is a flat 32px list row. */
+/* Desktop top-tabs shell: sidebar and rows ride the unified outer chrome with no y=40px seam. */
+html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] [data-dsh-sidebar] {
+  background: transparent;
+}
+
+html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] .dshcx-row-on {
+  background: var(--dsh-sidebar-row-selected-bg);
+  box-shadow: var(--dsh-sidebar-row-selected-shadow), inset 0 0 0 0.5px var(--dsw-alias-border-l1);
+}
+
+html[data-dsh-skin='codex'] body[data-ds-dark-theme] [data-dsh-frame][data-desktop-tabs] .dshcx-row-on {
+  box-shadow: var(--dsh-sidebar-row-selected-shadow), inset 0 0 0 0.5px var(--dsw-alias-border-l2);
+}
+
 html[data-dsh-skin='codex'] [data-dsh-sidebar-new] {
   height: 32px;
   margin: 2px 0 6px;
@@ -136,7 +148,7 @@ html[data-dsh-skin='codex'] [data-dsh-sidebar-new] {
   gap: 8px;
   justify-content: flex-start;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--dsh-row-radius);
   background: transparent;
   font-size: 13px;
   font-weight: 500;
@@ -148,7 +160,7 @@ html[data-dsh-skin='codex'] [data-dsh-sidebar-new] {
   }
 }
 
-html[data-dsh-skin='codex'] [data-dsh-sidebar-brand] {
+html[data-dsh-skin='codex'] [data-dsh-sidebar-brand]:not([data-dsh-sidebar-top-strip='true']) {
   height: 44px;
   margin-bottom: 4px;
   padding: 0 10px;
@@ -159,11 +171,7 @@ html[data-dsh-skin='codex'] [data-dsh-sidebar-brand-identity] {
   gap: 2px;
 }
 
-/* Codex's top-left mark is the wordmark itself, not a mascot avatar. */
-html[data-dsh-skin='codex'] [data-dsh-sidebar-brand] [data-slot='sidebar.brand.mark'] {
-  display: none !important;
-}
-
+html[data-dsh-skin='codex'] [data-dsh-sidebar-brand] [data-slot='sidebar.brand.mark'],
 html[data-dsh-skin='codex'] [data-dsh-sidebar-brand] img[data-whale-isle-brand='mark'] {
   display: none;
 }
@@ -188,8 +196,6 @@ html[data-dsh-skin='codex'] [data-dsh-sidebar-row] {
   line-height: 20px;
 }
 
-/* The content sheet is flush with the window. The column divider is the only
- * rule; the blank conversation header draws no line of its own. */
 html[data-dsh-skin='codex'] [data-dsh-chat] {
   overflow: clip;
   border: 0;
@@ -198,20 +204,20 @@ html[data-dsh-skin='codex'] [data-dsh-chat] {
   box-shadow: none;
 }
 
-/* ConversationRoot `.body` (`[data-conversation-content]`) derives
- * `--dsh-chat-content-width` from `--dsh-chat-user-width`, overriding any
- * ancestor declaration. */
+html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] [data-dsh-chat] {
+  background: transparent;
+}
+
 html[data-dsh-skin='codex'] [data-dsh-chat] [data-conversation-content] {
   --dsh-chat-user-width: 720px;
 }
 
-html[data-dsh-skin='codex'] [data-dsh-header] {
+html[data-dsh-skin='codex'] [data-dsh-header]:not([data-desktop-single-header='true']) {
   background: var(--dsw-alias-bg-layer-1);
 }
 
-/* Empty state: the localized product headline at Codex's scale. The mascot and
- * the preview badge are product chrome Codex does not carry. */
-html[data-dsh-skin='codex'] [data-dsh-hero-mark] {
+html[data-dsh-skin='codex'] [data-dsh-hero-mark],
+html[data-dsh-skin='codex'] [data-dsh-hero-preview] {
   display: none;
 }
 
@@ -219,35 +225,28 @@ html[data-dsh-skin='codex'] [data-dsh-hero-headline] {
   max-width: 640px;
   font-size: 28px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.35;
+  letter-spacing: -0.028em;
+  line-height: 36px;
   text-align: center;
 }
 
-html[data-dsh-skin='codex'] [data-dsh-hero-preview] {
-  display: none;
-}
-
-/* ChatGPT/Codex right-align the user prompt and let the bubble's lower-right
- * corner tuck in against the column. */
+/* Codex right-aligns user prompts with a tucked 4px lower-right corner. */
 html[data-dsh-skin='codex'] [data-dsh-message-role='user'],
 html[data-dsh-skin='codex'] [data-dsh-message-role='user'] > * {
   align-items: flex-end;
 }
 
 html[data-dsh-skin='codex'] [data-dsh-message-role='user'] [data-dsh-message-bubble] {
-  border-radius: 18px 18px 4px 18px;
+  border-radius: var(--dsh-bubble-radius);
 }
 
-/* Large bordered composer card, not a floating pill. */
 html[data-dsh-skin='codex'] [data-dsh-composer] {
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsh-composer-border, var(--dsw-alias-border-l2));
   border-radius: var(--dsh-composer-radius);
-  background: var(--dsw-alias-bg-layer-1);
-  box-shadow: 0 1px 2px rgba(13, 13, 13, 0.04);
+  background: var(--dsh-composer-bg);
+  box-shadow: var(--dsh-composer-shadow);
 }
 
-/* Right column is a flat editor surface, not a floating card. */
 html[data-dsh-skin='codex'] [data-dsh-artifact] {
   top: 0;
   right: 0;
@@ -260,70 +259,90 @@ html[data-dsh-skin='codex'] [data-dsh-artifact] {
   box-shadow: none;
 }
 
-/* A collapsed rightbar keeps its surface subtree mounted; the skin card must
- * not paint a detached blank panel over the chat. */
+html[data-dsh-skin='codex'] [data-dsh-frame][data-desktop-tabs] [data-dsh-artifact] {
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+  background: transparent;
+}
+
 html[data-dsh-skin='codex'] [data-dsh-frame][data-rightbar-collapsed] [data-dsh-artifact],
 html[data-dsh-skin='claude'] [data-dsh-frame][data-rightbar-collapsed] [data-dsh-artifact] {
   display: none;
 }
 
-/* Claude: warm-paper chrome with edge-to-edge columns. The conversation takes
- * Claude's serif prose face, while the chrome, metadata rows and code keep the
- * product's own faces. No floating cards, glass or heavy shadow. */
+/* ============================================================================
+ * Skin 3: Claude (Warm Editorial Parchment / Charcoal + Organic Squircle)
+ * Keeps Source Serif 4 prose with lining numerals (`lnum` prevents `cost=0`
+ * reading like `cost=o`), Inter UI chrome, and concentric 14/20/18/10px geometry.
+ * ============================================================================ */
 html[data-dsh-skin='claude'] {
   --dsh-frame-gap: 0px;
-  --dsh-panel-radius: 12px;
-  --dsh-composer-radius: 22px;
-  --dsh-bubble-radius: 12px;
-  /* The conversation face. Claude's own Copernicus/Tiempos are licensed and
-   * cannot ship, so the theme bundles Source Serif 4 (SIL OFL, see
-   * editorial-font.css) as its stand-in; the remaining fallbacks are platform
-   * text serifs, with CJK serifs so Chinese session text never drops to the
-   * platform sans. */
+  --dsh-workspace-inset: 6px;
+  --dsh-workspace-radius: 14px;
+  --dsh-panel-radius: 14px;
+  --dsh-composer-radius: 20px;
+  --dsh-bubble-radius: 18px;
+  --dsh-modal-radius: 20px;
+  --dsh-popover-radius: 14px;
+  --dsh-popover-item-radius: 10px;
+  --dsh-panel-card-radius: 14px;
+  --dsh-tab-radius: 10px;
+  --dsh-row-radius: 10px;
+  --dsh-ctrl-radius: 10px;
+  --dsh-icon-tile-radius: 12px;
+  --dsh-badge-radius: 6px;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
   --dsh-claude-prose-font: "Source Serif 4", "Iowan Old Style", "Charter", Georgia, Cambria,
     "Times New Roman", "Songti SC", "Noto Serif SC", "Source Han Serif SC", SimSun, serif;
 }
 
-/* The interface face is the bundled Inter (SIL OFL, see interface-font.css).
- * It leads the product stack, so CJK text still falls through to the platform
- * CJK fonts. */
 html[data-dsh-skin='claude'] body {
   --dsw-font-family: "Inter", var(--dsh-font-family-text, var(--dsh-font-family-text-default)), var(--dsh-font-family-text-default);
 }
 
-/* The product brand row is not theme chrome: the wordmark keeps the product
- * text face exactly as shipped, including a user-chosen text family. */
 html[data-dsh-skin='claude'] [data-dsh-sidebar-brand],
 html[data-dsh-skin='claude'] [data-dsh-sidebar-brand] * {
   font-family: var(--dsh-font-family-text, var(--dsh-font-family-text-default)), var(--dsh-font-family-text-default);
   --dsw-font-family: var(--dsh-font-family-text, var(--dsh-font-family-text-default)), var(--dsh-font-family-text-default);
 }
 
-html[data-dsh-skin='claude'] [data-dsh-frame]:not([data-phone]) {
+/* Classic Claude without a live backdrop keeps opaque warm-paper columns.
+ * Under desktop top-tabs or any live backdrop (`gradient | wallpaper | acrylic | crystal`),
+ * AppFrame and `material.css` own the chrome seamlessly. */
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
   box-sizing: border-box;
   padding: 0;
-  background: var(--dsh-claude-paper);
+  background: var(--dsw-alias-bg-base);
 }
 
-html[data-windows-titlebar][data-dsh-skin='claude'] [data-dsh-frame]:not([data-phone]) {
+html[data-windows-titlebar][data-dsh-skin='claude'] [data-dsh-frame]:not([data-phone]):not([data-desktop-tabs]) {
   padding-top: var(--dsh-windows-titlebar-height);
 }
 
-html[data-dsh-skin='claude'] [data-dsh-frame-region='sidebar'],
-html[data-dsh-skin='claude'] [data-dsh-frame-region='center'],
-html[data-dsh-skin='claude'] [data-dsh-frame-region='rightbar'],
-html[data-dsh-skin='claude'] [data-dsh-frame-region='bottom'] {
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='sidebar'],
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='center'],
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='rightbar'],
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-frame-region='bottom'] {
   padding: 0;
-  background: var(--dsh-claude-paper);
+  background: var(--dsw-alias-bg-base);
   border: 0;
 }
 
-html[data-dsh-skin='claude'] [data-dsh-sidebar] {
-  width: 100% !important;
+html[data-dsh-skin='claude'] [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-sidebar] {
+  width: 100%;
   border: 0;
-  border-right: 1px solid var(--dsh-claude-border);
+  border-right: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 0;
   background: var(--dsw-specific-sidebar-fill);
+  box-shadow: none;
+  font-size: 13px;
+}
+
+html[data-dsh-skin='claude'] [data-dsh-frame][data-desktop-tabs] [data-dsh-sidebar] {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   box-shadow: none;
   font-size: 13px;
 }
@@ -331,60 +350,70 @@ html[data-dsh-skin='claude'] [data-dsh-sidebar] {
 html[data-dsh-skin='claude'] [data-dsh-chat] {
   border: 0;
   border-radius: 0;
-  background: var(--dsh-claude-paper);
   box-shadow: none;
+}
+
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-frame]:not([data-desktop-tabs]) [data-dsh-chat] {
+  background: var(--dsw-alias-bg-base);
 }
 
 html[data-dsh-skin='claude'] [data-dsh-chat] [data-conversation-content] {
   --dsh-chat-user-width: 720px;
 }
 
-html[data-dsh-skin='claude'] [data-dsh-header] {
-  border-bottom: 1px solid var(--dsh-claude-border);
-  background: var(--dsh-claude-paper);
+html[data-dsh-skin='claude'] [data-dsh-header]:not([data-desktop-single-header='true']) {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-backdrop='wallpaper']):not([data-dsh-backdrop='acrylic']):not([data-dsh-backdrop='crystal']) [data-dsh-header]:not([data-desktop-single-header='true']) {
+  background: var(--dsw-alias-bg-base);
 }
 
 html[data-dsh-skin='claude'] [data-dsh-composer] {
-  border: 1px solid var(--dsh-claude-border);
+  border: 0.5px solid var(--dsh-composer-border, var(--dsw-alias-border-l2));
   border-radius: var(--dsh-composer-radius);
-  background: var(--dsh-claude-panel);
-  box-shadow: none;
+  background: var(--dsh-composer-bg);
+  box-shadow: var(--dsh-composer-shadow);
 }
 
-/* The draft and its placeholder use the conversation face; the controls inside
- * the composer keep the product's UI face. */
 html[data-dsh-skin='claude'] [data-dsh-composer] [contenteditable],
 html[data-dsh-skin='claude'] [data-dsh-composer] [role='textbox'],
 html[data-dsh-skin='claude'] [data-dsh-composer] textarea,
 html[data-dsh-skin='claude'] [data-dsh-composer] [data-composer-placeholder] {
   font-family: var(--dsh-claude-prose-font);
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
 }
 
-/* A user message is one warm block: the message text only. The timestamp and
- * action row below it sit directly on the paper, never on a painted surface. */
 html[data-dsh-skin='claude'] [data-dsh-message-role='user'] [data-dsh-message-bubble] {
   font-family: var(--dsh-claude-prose-font);
-  background: var(--dsw-specific-bubble);
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
+  background: var(--dsh-bubble-user-bg, var(--dsw-specific-bubble));
   backdrop-filter: none;
-  box-shadow: none;
+  box-shadow: inset 0 0 0 0.5px var(--dsh-bubble-user-border, var(--dsw-alias-border-l1));
 }
 
-/* Markdown type tokens resolve the product family on `body`, so the prose
- * family is set on the blocks themselves; code, math and embedded widgets keep
- * the faces their own sheets give them. */
+html[data-dsh-skin='claude'] [data-dsh-message-role='assistant'] {
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
+}
+
 html[data-dsh-skin='claude'] [data-dsh-message-role='assistant']
-  :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td) {
+  :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, th, td, strong, em, a) {
   font-family: var(--dsh-claude-prose-font);
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
 }
 
-/* The empty state carries the serif at Claude's greeting scale, so the
- * typeface is visible before the first message. */
 html[data-dsh-skin='claude'] [data-dsh-hero-headline] {
   font-family: var(--dsh-claude-prose-font);
-  font-size: 30px;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
+  font-size: 32px;
   font-weight: 400;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
+  letter-spacing: -0.012em;
+  line-height: 40px;
 }
 
 html[data-dsh-skin='claude'] [data-dsh-artifact] {
@@ -392,8 +421,14 @@ html[data-dsh-skin='claude'] [data-dsh-artifact] {
   right: 0;
   bottom: 0;
   border: 0;
-  border-left: 1px solid var(--dsh-claude-border);
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 0;
-  background: var(--dsh-claude-paper);
+  background: var(--dsw-alias-bg-base);
   box-shadow: none;
+}
+
+html[data-dsh-skin='claude'] [data-dsh-frame][data-desktop-tabs] [data-dsh-artifact],
+html[data-dsh-skin='claude']:is([data-dsh-backdrop='gradient'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-artifact] {
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
+  background: transparent;
 }

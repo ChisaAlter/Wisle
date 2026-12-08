@@ -1,6 +1,5 @@
 'use strict';
 
-const { constantTimeEqual } = require('../../shared/secret');
 const { validateRedeemSubscriptionReceipt, validateSpaceSandboxReceipt } = require('./cloud-api');
 const {
   createCloudError,
@@ -159,9 +158,11 @@ function formatBillingSummary(account, ledger, limit, offset) {
  *   }) => Promise<any>,
  *   getServerOrigin: () => string,
  *   getActiveSession: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
  *   getActiveSpaceId: () => string | null,
- *   updateSpaceSummary?: (space: Record<string, any>, expectedSession?: { serverOrigin: string, accessToken: string, userId?: string | null }) => boolean | void,
- *   refreshActiveUserProfile?: (expectedSession: { serverOrigin: string, accessToken: string, userId?: string | null }) => Promise<boolean | void>,
+ *   updateSpaceSummary?: (space: Record<string, any>, expectedSession?: { serverOrigin: string, userId?: string | null, sessionEpoch?: number }) => boolean | void,
+ *   refreshActiveUserProfile?: (expectedSession: { serverOrigin: string, userId?: string | null, sessionEpoch?: number }) => Promise<boolean | void>,
  *   getDefaultDshHome: () => string | null,
  *   clientVersion: string,
  *   now: () => number,
@@ -176,24 +177,38 @@ function createPhase2CloudOps(deps) {
     return session;
   }
 
-  /** @param {{ serverOrigin: string, accessToken: string, userId?: string | null }} session */
+  /**
+   * Execute an API call with single-flight token refresh when provided.
+   * @template T
+   * @param {(session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  async function runAuth(fn) {
+    if (typeof deps.withFreshAuth === 'function') {
+      return await deps.withFreshAuth(fn);
+    }
+    return await fn(requireSignedInSession());
+  }
+
+  /** @param {{ serverOrigin: string, userId?: string | null }} session */
   function captureSessionIdentity(session) {
     return {
       serverOrigin: session.serverOrigin,
-      accessToken: session.accessToken,
       userId: typeof session.userId === 'string' && session.userId ? session.userId : null,
+      ...(typeof deps.getSessionEpoch === 'function' ? { sessionEpoch: deps.getSessionEpoch() } : {}),
     };
   }
 
-  /** @param {{ serverOrigin: string, accessToken: string, userId?: string | null }} captured */
+  /** @param {{ serverOrigin: string, userId?: string | null, sessionEpoch?: number }} captured */
   function assertSameActiveSession(captured) {
     const current = deps.getActiveSession();
     if (
       !current
       || typeof current.accessToken !== 'string'
-      || !constantTimeEqual(current.accessToken, captured.accessToken)
+      || !current.accessToken.trim()
       || current.serverOrigin !== captured.serverOrigin
       || (captured.userId && current.userId && current.userId !== captured.userId)
+      || (captured.sessionEpoch !== undefined && typeof deps.getSessionEpoch === 'function' && deps.getSessionEpoch() !== captured.sessionEpoch)
     ) {
       throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed before request completed');
     }
@@ -240,7 +255,7 @@ function createPhase2CloudOps(deps) {
       buildAuthOptions: ({ targetOrigin, serverInfo }) => ({
         serverOrigin: targetOrigin,
         authorizationEndpoint: `/api/v1/auth/external/${encodeURIComponent(provider)}/start?redirect=true`,
-        tokenEndpoint: serverInfo?.oauth?.tokenEndpoint || '/oauth/token',
+        tokenEndpoint: serverInfo?.oauth?.tokenEndpoint || '/api/v1/auth/oauth/token',
         ...(spaceId ? { spaceId } : {}),
         ...(scope ? { scope } : {}),
       }),
@@ -256,8 +271,8 @@ function createPhase2CloudOps(deps) {
     const captured = captureSessionIdentity(session);
     const { spaceId, limit, offset, kind } = parseBillingQuery(opts);
     const [account, ledger] = await Promise.all([
-      deps.apiClient.getBillingAccount(session.serverOrigin, session.accessToken, { spaceId }),
-      deps.apiClient.listBillingLedger(session.serverOrigin, session.accessToken, { spaceId, limit, offset, kind }),
+      runAuth(({ serverOrigin, accessToken }) => deps.apiClient.getBillingAccount(serverOrigin, accessToken, { spaceId })),
+      runAuth(({ serverOrigin, accessToken }) => deps.apiClient.listBillingLedger(serverOrigin, accessToken, { spaceId, limit, offset, kind })),
     ]);
     assertSameActiveSession(captured);
     return formatBillingSummary(account, ledger, limit, offset);
@@ -275,10 +290,10 @@ function createPhase2CloudOps(deps) {
       ? payload.spaceId.trim()
       : '';
     const spaceId = rawSpaceId ? normalizeNonEmptyId(rawSpaceId, 'spaceId', 128) : undefined;
-    const res = await deps.apiClient.redeemSubscriptionCode(session.serverOrigin, session.accessToken, {
+    const res = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.redeemSubscriptionCode(serverOrigin, accessToken, {
       code,
       ...(spaceId ? { spaceId } : {}),
-    });
+    }));
     assertSameActiveSession(captured);
     const { subscription, redemption } = validateRedeemSubscriptionReceipt(res);
     if (typeof deps.refreshActiveUserProfile === 'function') {
@@ -307,9 +322,9 @@ function createPhase2CloudOps(deps) {
     if (machineSize !== 's_1c2g' && machineSize !== 'm_2c4g') {
       throw createCloudError('VALIDATION_ERROR', "machineSize must be 's_1c2g' or 'm_2c4g'");
     }
-    const res = await deps.apiClient.setSpaceSandboxConfig(session.serverOrigin, session.accessToken, spaceId, {
+    const res = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.setSpaceSandboxConfig(serverOrigin, accessToken, spaceId, {
       machineSize,
-    });
+    }));
     assertSameActiveSession(captured);
     const { space, sandboxMachineSize } = validateSpaceSandboxReceipt(res, spaceId);
     const updatedSpace = {
@@ -351,12 +366,12 @@ function createPhase2CloudOps(deps) {
       now: deps.now,
     });
 
-    const uploaded = await deps.apiClient.importSessionBundle(session.serverOrigin, session.accessToken, spaceId, {
+    const uploaded = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.importSessionBundle(serverOrigin, accessToken, spaceId, {
       bundleSha256: packed.bundleSha256,
       manifest: packed.manifest,
       eventsGzipBase64: packed.eventsGzipBase64,
       blobs: packed.blobs,
-    });
+    }));
     return {
       ok: true,
       spaceId,
@@ -374,24 +389,26 @@ function createPhase2CloudOps(deps) {
     }
     let bundle = isPlainObject(payload.bundle) ? payload.bundle : null;
     if (!bundle) {
-      const session = requireSignedInSession();
+      requireSignedInSession();
       const spaceId = normalizeNonEmptyId(payload.spaceId || deps.getActiveSpaceId(), 'spaceId', 128);
       if (typeof payload.bundleId === 'string' && payload.bundleId.trim()) {
-        bundle = await deps.apiClient.fetchSessionBundle(
-          session.serverOrigin,
-          session.accessToken,
+        const cleanBundleId = normalizeNonEmptyId(payload.bundleId, 'bundleId', 128);
+        bundle = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.fetchSessionBundle(
+          serverOrigin,
+          accessToken,
           spaceId,
-          normalizeNonEmptyId(payload.bundleId, 'bundleId', 128),
-        );
+          cleanBundleId,
+        ));
       } else {
         const cloudSessionId = normalizeNonEmptyId(payload.sessionId, 'sessionId', 128);
-        bundle = await deps.apiClient.exportSessionBundle(
-          session.serverOrigin,
-          session.accessToken,
+        const exportBody = isPlainObject(payload.workspaceRef) ? { workspaceRef: payload.workspaceRef } : {};
+        bundle = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.exportSessionBundle(
+          serverOrigin,
+          accessToken,
           spaceId,
           cloudSessionId,
-          isPlainObject(payload.workspaceRef) ? { workspaceRef: payload.workspaceRef } : {},
-        );
+          exportBody,
+        ));
       }
     }
 

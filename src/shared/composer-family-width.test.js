@@ -51,9 +51,12 @@ function ruleOf(css, selector) {
 
 test('stats row follows the drag-resized composer card', () => {
   const css = normalize(readRel(UI_CONVERSATION, 'skeleton/InputBar.module.css'));
-  const rule = ruleOf(css, '\\.dock');
-  assert.match(rule, FOLLOW);
-  assert.match(rule, /var\(--dsh-composer-side-clearance\)/);
+  assert.match(
+    ruleOf(css, '\\.dockShell'),
+    /max-width:\s*min\(\s*100%,\s*var\(--dsh-composer-resized-width,\s*var\(--dsh-composer-card-max-width\)\)\s*\)/,
+  );
+  assert.match(ruleOf(css, '\\.dock'), /width:\s*100%/);
+  assert.match(ruleOf(css, '\\.root'), /var\(--dsh-composer-side-clearance\)/);
 });
 
 test('queue dock follows the drag-resized composer card', () => {

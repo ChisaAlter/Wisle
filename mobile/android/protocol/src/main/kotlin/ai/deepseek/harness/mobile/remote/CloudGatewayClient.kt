@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -50,6 +52,9 @@ data class CloudUserSummary(
     val email: String = "",
     val displayName: String = "",
     val authProvider: String = "",
+    val avatarUrl: String? = null,
+    val hasPassword: Boolean? = null,
+    val updatedAtMs: Long? = null,
 )
 
 @Serializable
@@ -243,7 +248,152 @@ data class CloudRefreshedTokens(
     val accessToken: String,
     val refreshToken: String,
     val expiresAtMs: Long? = null,
+    val user: CloudUserSummary? = null,
 )
+
+fun mergeCloudUserSummary(current: CloudUserSummary?, incoming: CloudUserSummary?): CloudUserSummary? {
+    if (incoming == null) return current
+    if (current == null) return incoming
+    val curId = current.id.trim()
+    val inId = incoming.id.trim()
+    if (curId.isNotBlank() && inId.isNotBlank() && curId != inId) return incoming
+    if (current.updatedAtMs != null && incoming.updatedAtMs != null && incoming.updatedAtMs < current.updatedAtMs) {
+        return current
+    }
+    return incoming.copy(
+        id = incoming.id.ifBlank { current.id },
+        username = incoming.username.ifBlank { current.username },
+        email = incoming.email.ifBlank { current.email },
+        displayName = incoming.displayName.ifBlank { current.displayName },
+        authProvider = incoming.authProvider.ifBlank { current.authProvider },
+        hasPassword = incoming.hasPassword ?: current.hasPassword,
+        updatedAtMs = incoming.updatedAtMs ?: current.updatedAtMs,
+    )
+}
+
+fun isSameCloudAccountSession(a: CloudSessionRecord?, b: CloudSessionRecord?): Boolean {
+    if (a == null || b == null) return false
+    if (a.serverOrigin != b.serverOrigin) return false
+    val uidA = a.user?.id.orEmpty().trim()
+    val uidB = b.user?.id.orEmpty().trim()
+    if (uidA.isNotBlank() && uidB.isNotBlank()) return uidA == uidB
+    return a.accessToken == b.accessToken
+}
+
+fun isUnauthorizedCloudApiError(error: Throwable): Boolean =
+    error is CloudApiException && error.status == 401
+
+/**
+ * Mutex-guarded single-flight token refresher for REST 401 `AUTH_TOKEN_EXPIRED`
+ * auto-renewal and WebSocket auth recovery. Sends a stable `Idempotency-Key` per
+ * refresh token rotation, prevents concurrent rotation storms, guards against
+ * stale account/logout epochs, and preserves the latest backend `user` profile.
+ */
+class CloudAuthRefreshCoordinator(
+    private val apiProvider: () -> CloudGatewayApi,
+    private val readSession: () -> CloudSessionRecord?,
+    private val readEpoch: () -> Long,
+    private val commitSession: (CloudSessionRecord) -> Unit,
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val proactiveRefreshWindowMs: Long = 60_000L,
+) {
+    private val mutex = Mutex()
+    private val idempotencyKeysByRefreshToken = ConcurrentHashMap<String, String>()
+
+    fun clear() {
+        idempotencyKeysByRefreshToken.clear()
+    }
+
+    private fun idempotencyKeyFor(refreshToken: String): String =
+        idempotencyKeysByRefreshToken.computeIfAbsent(refreshToken) {
+            "rot_${UUID.randomUUID().toString().replace("-", "")}"
+        }
+
+    suspend fun refreshOnce(
+        expectedSession: CloudSessionRecord,
+        expectedEpoch: Long = readEpoch(),
+        failedAccessToken: String? = null,
+    ): CloudSessionRecord? = mutex.withLock {
+        if (readEpoch() != expectedEpoch) return@withLock null
+        val live = readSession() ?: return@withLock null
+        if (!isSameCloudAccountSession(live, expectedSession)) return@withLock null
+        if (!failedAccessToken.isNullOrBlank() && live.accessToken != failedAccessToken) {
+            return@withLock live
+        }
+        val refreshToken = live.refreshToken.trim()
+        if (refreshToken.isEmpty()) return@withLock null
+        val key = idempotencyKeyFor(refreshToken)
+        val refreshed = try {
+            apiProvider().refreshTokensWithMetadata(live.serverOrigin, refreshToken, key)
+        } catch (err: Throwable) {
+            if (err is CloudApiException && (err.status == 400 || err.status == 401)) {
+                idempotencyKeysByRefreshToken.remove(refreshToken)
+            }
+            throw err
+        }
+        if (readEpoch() != expectedEpoch) return@withLock null
+        val post = readSession() ?: return@withLock null
+        if (!isSameCloudAccountSession(post, expectedSession)) return@withLock null
+        if (post.refreshToken.trim() != refreshToken && post.accessToken != failedAccessToken) {
+            return@withLock post
+        }
+        val nextRefresh = refreshed.refreshToken.ifBlank { refreshToken }
+        val updated = post.copy(
+            accessToken = refreshed.accessToken,
+            refreshToken = nextRefresh,
+            expiresAtMs = refreshed.expiresAtMs ?: post.expiresAtMs,
+            user = mergeCloudUserSummary(post.user, refreshed.user),
+            savedAt = nowMs(),
+        )
+        if (nextRefresh != refreshToken) {
+            idempotencyKeysByRefreshToken.remove(refreshToken)
+        }
+        commitSession(updated)
+        updated
+    }
+
+    suspend fun <T> executeWithAuth(
+        session: CloudSessionRecord,
+        expectedEpoch: Long = readEpoch(),
+        block: suspend (CloudSessionRecord) -> T,
+    ): T {
+        var active = readSession()?.takeIf {
+            readEpoch() == expectedEpoch && isSameCloudAccountSession(it, session)
+        } ?: session
+
+        val expiresAt = active.expiresAtMs
+        if (
+            active.refreshToken.isNotBlank() &&
+            expiresAt != null &&
+            expiresAt - nowMs() <= proactiveRefreshWindowMs
+        ) {
+            val proactivelyRefreshed = runCatching {
+                refreshOnce(active, expectedEpoch, failedAccessToken = active.accessToken)
+            }.getOrNull()
+            if (proactivelyRefreshed != null) {
+                active = proactivelyRefreshed
+            }
+        }
+
+        return try {
+            block(active)
+        } catch (err: Throwable) {
+            if (!isUnauthorizedCloudApiError(err)) throw err
+            val latest = readSession()?.takeIf {
+                readEpoch() == expectedEpoch && isSameCloudAccountSession(it, active)
+            }
+            val canRefresh = active.refreshToken.isNotBlank() ||
+                (latest != null && (latest.refreshToken.isNotBlank() || latest.accessToken != active.accessToken))
+            if (!canRefresh) throw err
+            val refreshed = try {
+                refreshOnce(active, expectedEpoch, failedAccessToken = active.accessToken)
+            } catch (_: Throwable) {
+                null
+            } ?: throw err
+            block(refreshed)
+        }
+    }
+}
 
 class CloudApiException(
     message: String,
@@ -306,8 +456,13 @@ interface CloudGatewayApi {
     suspend fun refreshTokens(serverUrl: String, refreshToken: String): Pair<String, String>
     suspend fun refreshTokensWithMetadata(serverUrl: String, refreshToken: String): CloudRefreshedTokens {
         val (access, nextRefresh) = refreshTokens(serverUrl, refreshToken)
-        return CloudRefreshedTokens(accessToken = access, refreshToken = nextRefresh, expiresAtMs = null)
+        return CloudRefreshedTokens(accessToken = access, refreshToken = nextRefresh, expiresAtMs = null, user = null)
     }
+    suspend fun refreshTokensWithMetadata(
+        serverUrl: String,
+        refreshToken: String,
+        idempotencyKey: String?,
+    ): CloudRefreshedTokens = refreshTokensWithMetadata(serverUrl, refreshToken)
     suspend fun logout(serverUrl: String, accessToken: String, refreshToken: String = "")
 
     suspend fun fetchLinkedServers(
@@ -365,6 +520,7 @@ class OkHttpCloudGatewayApi(
         method: String = "GET",
         accessToken: String = "",
         spaceId: String = "",
+        idempotencyKey: String? = null,
         body: JsonObject? = null,
     ): JsonObject {
         val origin = CloudGatewayClient.normalizeServerUrl(serverUrl)
@@ -374,6 +530,7 @@ class OkHttpCloudGatewayApi(
             .header("X-Wisle-Client-Version", WISLE_CLIENT_VERSION)
         if (accessToken.isNotBlank()) reqBuilder.header("Authorization", "Bearer $accessToken")
         if (spaceId.isNotBlank()) reqBuilder.header("X-Wisle-Space-Id", spaceId)
+        if (!idempotencyKey.isNullOrBlank()) reqBuilder.header("Idempotency-Key", idempotencyKey.trim())
         when (method.uppercase()) {
             "POST" -> reqBuilder.post((body ?: obj()).toString().toRequestBody(jsonMedia))
             "PATCH" -> reqBuilder.patch((body ?: obj()).toString().toRequestBody(jsonMedia))
@@ -765,11 +922,21 @@ class OkHttpCloudGatewayApi(
     override suspend fun refreshTokens(serverUrl: String, refreshToken: String): Pair<String, String> =
         refreshTokensWithMetadata(serverUrl, refreshToken).let { it.accessToken to it.refreshToken }
 
-    override suspend fun refreshTokensWithMetadata(serverUrl: String, refreshToken: String): CloudRefreshedTokens {
+    override suspend fun refreshTokensWithMetadata(serverUrl: String, refreshToken: String): CloudRefreshedTokens =
+        refreshTokensWithMetadata(serverUrl, refreshToken, idempotencyKey = null)
+
+    override suspend fun refreshTokensWithMetadata(
+        serverUrl: String,
+        refreshToken: String,
+        idempotencyKey: String?,
+    ): CloudRefreshedTokens {
+        val resolvedKey = idempotencyKey?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "rot_${UUID.randomUUID().toString().replace("-", "")}"
         val data = executeJson(
             serverUrl,
             "/api/v1/auth/oauth/token",
             method = "POST",
+            idempotencyKey = resolvedKey,
             body = obj("grantType" to "refresh_token", "refreshToken" to refreshToken),
         )
         val nextAccess = data.string("accessToken")
@@ -777,11 +944,19 @@ class OkHttpCloudGatewayApi(
         val nextRefresh = data.string("refreshToken").ifBlank { refreshToken }
         val expiresAtMs = data["expiresAtMs"].number()
             ?: data["expiresInSec"].number()?.let { System.currentTimeMillis() + it * 1000L }
-        return CloudRefreshedTokens(accessToken = nextAccess, refreshToken = nextRefresh, expiresAtMs = expiresAtMs)
+        val user = (data["user"] as? JsonObject)?.let {
+            jsonCodec.decodeFromJsonElement(CloudUserSummary.serializer(), it)
+        }
+        return CloudRefreshedTokens(
+            accessToken = nextAccess,
+            refreshToken = nextRefresh,
+            expiresAtMs = expiresAtMs,
+            user = user,
+        )
     }
 
     override suspend fun logout(serverUrl: String, accessToken: String, refreshToken: String) {
-        if (accessToken.isBlank()) return
+        if (accessToken.isBlank() && refreshToken.isBlank()) return
         executeJson(
             serverUrl,
             "/api/v1/auth/logout",
@@ -987,7 +1162,14 @@ open class CloudGatewayClient(
     private val http: OkHttpClient = defaultHttpClient(),
     private val ownsHttpClient: Boolean = true,
     private val connectTimeoutMs: Long = 30_000L,
+    private val onProfileUpdated: (CloudUserSummary, Long?) -> Unit = { _, _ -> },
+    private val onSubscriptionUpdated: (Long?) -> Unit = {},
+    private val onDevicesUpdated: (JsonObject) -> Unit = {},
 ) : WebSocketListener(), MobileSessionTransport {
+    private val wsJsonCodec = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
     private var currentSpaceId = spaceId.trim()
     @Volatile private var socket: WebSocket? = null
     private val ready = CompletableDeferred<Unit>()
@@ -1103,6 +1285,44 @@ open class CloudGatewayClient(
                     }
                 }
                 "dshd.host.mux.frame" -> onMux(frame["payload"].objectValue())
+                "account.profile_updated" -> {
+                    val rawUser = frame["user"] as? JsonObject
+                    val updatedAtMs = frame["updatedAtMs"].number()
+                    if (rawUser != null) {
+                        val decoded = runCatching {
+                            wsJsonCodec.decodeFromJsonElement(CloudUserSummary.serializer(), rawUser)
+                        }.getOrNull()
+                        if (decoded != null) {
+                            val normalized = if (decoded.updatedAtMs == null && updatedAtMs != null) {
+                                decoded.copy(updatedAtMs = updatedAtMs)
+                            } else {
+                                decoded
+                            }
+                            runCatching { onProfileUpdated(normalized, updatedAtMs) }
+                        }
+                    }
+                }
+                "account.subscription_updated" -> {
+                    runCatching { onSubscriptionUpdated(frame["updatedAtMs"].number()) }
+                }
+                "devices.updated" -> {
+                    val ack = lastHelloAck
+                    if (ack != null) {
+                        val nextBound = frame["boundDeviceId"]?.let { el ->
+                            if (el is JsonPrimitive && el.isString) el.content else null
+                        }
+                        if (nextBound != null) {
+                            lastHelloAck = ack.copy(boundDeviceId = nextBound.takeIf { it.isNotBlank() })
+                        } else {
+                            val deviceId = frame.string("deviceId")
+                            val revoked = frame.string("action") == "revoked" || frame["revoked"].flag()
+                            if (deviceId.isNotBlank() && revoked && ack.boundDeviceId == deviceId) {
+                                lastHelloAck = ack.copy(boundDeviceId = null)
+                            }
+                        }
+                    }
+                    runCatching { onDevicesUpdated(frame) }
+                }
                 "error" -> error(frame.string("message").ifBlank { "云端网关连接失败" })
             }
         } catch (error: Throwable) {

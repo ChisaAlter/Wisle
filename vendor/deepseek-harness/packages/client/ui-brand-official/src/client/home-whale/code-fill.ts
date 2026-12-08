@@ -1,5 +1,6 @@
 /** Cached code lettering clipped by the same frames that drive the dotted whale. */
 import type { WhaleArtwork } from './artwork.ts'
+import { toGrayscaleColor } from './grayscale.ts'
 
 interface CodeFill {
   resize(canvas: HTMLCanvasElement, width: number): void
@@ -41,7 +42,8 @@ export function createCodeFill(
       lettering.height = Math.ceil(height * dpr)
       ink.setTransform(dpr, 0, 0, dpr, 0, 0)
       const style = getComputedStyle(canvas)
-      ink.fillStyle = style.getPropertyValue('--home-whale-code-ink')
+      const rawInk = style.getPropertyValue('--home-whale-code-ink').trim()
+      ink.fillStyle = toGrayscaleColor(rawInk || style.color)
       ink.font = `500 ${options.fontSize}px ${style.fontFamily}`
       ink.textBaseline = 'middle'
       let seed = 0x9e3779b9

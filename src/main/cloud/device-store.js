@@ -17,6 +17,7 @@ const {
   encryptPayload,
   errorCodeOf,
   normalizeNonEmptyId,
+  normalizeServerOrigin,
   resolveSafeStorage,
 } = require('./crypto-envelope');
 const {
@@ -612,16 +613,29 @@ function createCloudDeviceStore(options) {
   }
 
   /**
-   * List all device slots without exposing plaintext secrets.
-   * @param {{ currentUserId?: string | null, clientVersion?: string }} [query]
+   * List device slots without exposing plaintext secrets, optionally filtered by `(serverOrigin, spaceId)`.
+   * @param {{ currentUserId?: string | null, clientVersion?: string, serverOrigin?: string | null, spaceId?: string | null }} [query]
    * @returns {Array<Omit<EvaluatedDeviceState, 'deviceSecret'>>}
    */
   function listDevices(query = {}) {
     const stores = readStores();
     if (!stores.devicesOk || !stores.idsOk) return [];
+    let filterOrigin = '';
+    if (typeof query.serverOrigin === 'string' && query.serverOrigin.trim()) {
+      try {
+        filterOrigin = normalizeServerOrigin(query.serverOrigin);
+      } catch {
+        return [];
+      }
+    }
+    const filterSpaceId = typeof query.spaceId === 'string' && query.spaceId.trim()
+      ? query.spaceId.trim()
+      : '';
     /** @type {Array<Omit<EvaluatedDeviceState, 'deviceSecret'>>} */
     const results = [];
     for (const slot of Object.values(stores.devicesDoc.slots)) {
+      if (filterOrigin && slot.serverOrigin !== filterOrigin) continue;
+      if (filterSpaceId && slot.spaceId !== filterSpaceId) continue;
       const evaluated = getDeviceState({
         serverOrigin: slot.serverOrigin,
         spaceId: slot.spaceId,

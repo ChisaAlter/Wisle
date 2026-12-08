@@ -9,7 +9,7 @@
  * `sidebar.workspaces.session.row.action` list. Session and Workspace
  * hover cards are suppressed while their menu is open.
  */
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
@@ -228,21 +228,26 @@ interface ProjectRowActions {
 }
 
 /**
- * Fade-and-collapse the session run under a Workspace or Tasks header.
- * Presence keeps the last open rows mounted through the fade recipe; the
- * inner track collapses `0fr`/`1fr` on the same duration token as AppFrame.
+ * Fade-and-cascade reveal for the session run under a Workspace or Tasks header.
+ * Presence keeps the last open rows mounted for 160ms on close so the inner
+ * clip-path + translateY(-8px) collapse completes before unmount.
  * @param props.open - whether the group is logically expanded.
  * @param props.children - session rows and the optional overflow control.
  * @returns the animated run, or nothing before the first expand.
  */
 export function GroupSessionRun({ open, children }: { open: boolean; children: ReactNode }) {
-  const { mounted, state } = usePresence(open)
+  const { mounted, state } = usePresence(open, 160)
+  const wasOpenRef = useRef(open)
+  if (open) wasOpenRef.current = true
+  else if (!mounted) wasOpenRef.current = false
   if (!mounted) return null
+  const closing = !open && wasOpenRef.current
   return (
     <div
       className={css.sessionRunFade}
       data-dsh-motion="fade"
       data-state={state}
+      data-closing={closing || undefined}
       aria-hidden={open ? undefined : true}
     >
       <div className={css.sessionRun} data-state={state}>
@@ -724,7 +729,7 @@ export function SearchResultItem({
  * @param props.t - the browser root's locale seat.
  * @returns the session row.
  */
-export function SessionNodeItem({
+export const SessionNodeItem = memo(function SessionNodeItem({
   node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuTarget,
   useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false, t,
 }: {
@@ -965,7 +970,7 @@ export function SessionNodeItem({
       copiedLabel={t('hover.copied')}
     />
   )
-}
+})
 
 /**
  * Archived-section header: chevron + localized title; no create control.
@@ -1010,7 +1015,7 @@ export function ArchivedSectionHeader({ expanded, onToggle, t }: {
  * @param props.t - the browser root's locale seat.
  * @returns the archived session row.
  */
-export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, cardLayout = false, home, t }: {
+export const ArchivedSessionNodeItem = memo(function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarchive, onDelete, renderSlot, selection: providedSelection, cardLayout = false, home, t }: {
   node: SessionNode
   currentId: string | undefined
   now: number
@@ -1135,4 +1140,4 @@ export function ArchivedSessionNodeItem({ node, currentId, now, onOpen, onUnarch
       copiedLabel={t('hover.copied')}
     />
   )
-}
+})

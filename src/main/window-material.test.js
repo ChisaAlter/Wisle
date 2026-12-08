@@ -9,18 +9,24 @@ const { pathToFileURL } = require('node:url');
 const acrylicPath = require.resolve('./window-acrylic');
 require.cache[acrylicPath] = { id: acrylicPath, filename: acrylicPath, loaded: true, exports: {
   prepareWindowAcrylic: () => true,
-  setWindowAcrylic: (win, visible) => win.updateAcrylic?.(visible) ?? false,
+  setWindowAcrylic: (win, visible, options) => win.updateAcrylic?.(visible, options) ?? false,
 } };
 
 const {
   WINDOW_MATERIAL_ARGUMENT,
   ACRYLIC_MINIMUM_WINDOWS_BUILD,
+  LIGHT_ACRYLIC_LUMINOSITY_TINT,
+  DARK_ACRYLIC_LUMINOSITY_TINT,
+  LIGHT_CRYSTAL_FROST_TINT,
+  DARK_CRYSTAL_FROST_TINT,
   windowsAcrylicSupported,
   isValidWindowMaterial,
   hasAcrylicMaterial,
+  hasCrystalMaterial,
   rememberChromeColor,
   applyWindowMaterial,
   resetWindowMaterial,
+  syncWindowMaterialForSystemTransparency,
 } = require('./window-material');
 const { IPC_ROLES } = require('./ipc-authorization');
 
@@ -44,6 +50,7 @@ function fakeWindow({ isDestroyed = false } = {}) {
 
 function loadChromeHarness({
   supported = true,
+  crystalSupported = supported,
   mainWindow = null,
   launcherWindow = null,
   harnessWc = null,
@@ -82,6 +89,7 @@ function loadChromeHarness({
   require.cache[windowMaterialPath].exports = {
     ...realMaterial,
     windowsAcrylicSupported: () => supported,
+    windowsCrystalSupported: () => crystalSupported,
   };
   const chrome = require('./chrome');
   return {
@@ -249,7 +257,7 @@ test('shell:window-material IPC accepts only validated harness loopback senders 
   }
 });
 
-test('shell:window-material rejects toggles when windowsAcrylicSupported is false', () => {
+test('shell:window-material rejects toggles when windowsAcrylicSupported and windowsCrystalSupported are false', () => {
   const harnessOrigin = 'http://127.0.0.1:41234';
   const harnessWc = {
     isDestroyed: () => false,
@@ -259,6 +267,7 @@ test('shell:window-material rejects toggles when windowsAcrylicSupported is fals
   const { win, calls } = fakeWindow();
   const { chrome, ipcListeners, restore } = loadChromeHarness({
     supported: false,
+    crystalSupported: false,
     mainWindow: win,
     harnessWc,
     harnessOrigin,
@@ -268,6 +277,36 @@ test('shell:window-material rejects toggles when windowsAcrylicSupported is fals
     chrome.bindChromeIpc();
     const listener = ipcListeners.get('shell:window-material');
     listener({ sender: harnessWc, senderFrame: harnessWc.mainFrame }, 'acrylic');
+    listener({ sender: harnessWc, senderFrame: harnessWc.mainFrame }, 'crystal');
+    assert.deepEqual(calls, []);
+  } finally {
+    restore();
+  }
+});
+
+test('shell:window-material allows Win10 crystal while rejecting unsupported acrylic', () => {
+  const harnessOrigin = 'http://127.0.0.1:41234';
+  const harnessWc = {
+    isDestroyed: () => false,
+    mainFrame: { url: `${harnessOrigin}/app` },
+    getURL: () => `${harnessOrigin}/app`,
+  };
+  const { win, calls } = fakeWindow();
+  const { chrome, ipcListeners, restore } = loadChromeHarness({
+    supported: false,
+    crystalSupported: true,
+    mainWindow: win,
+    harnessWc,
+    harnessOrigin,
+  });
+  try {
+    chrome.markWindowTransparent(win);
+    chrome.bindChromeIpc();
+    const listener = ipcListeners.get('shell:window-material');
+    listener({ sender: harnessWc, senderFrame: harnessWc.mainFrame }, 'acrylic');
+    assert.deepEqual(calls, []);
+    listener({ sender: harnessWc, senderFrame: harnessWc.mainFrame }, 'crystal');
+    listener({ sender: harnessWc, senderFrame: harnessWc.mainFrame }, 'none');
     assert.deepEqual(calls, []);
   } finally {
     restore();
@@ -476,6 +515,22 @@ test('window-material catches native DWM errors from setBackgroundMaterial and s
   }
 });
 
+test('transparent acrylic skips HostBackdropBrush and unmounts active acrylic when OS transparency is disabled', () => {
+  const { win, calls } = fakeWindow();
+  assert.equal(applyWindowMaterial(win, 'acrylic', { transparent: true, systemTransparencyEnabled: false }), true);
+  assert.equal(hasAcrylicMaterial(win), false);
+  assert.deepEqual(calls, []);
+
+  assert.equal(applyWindowMaterial(win, 'acrylic', { transparent: true, systemTransparencyEnabled: true }), true);
+  assert.equal(hasAcrylicMaterial(win), true);
+  assert.equal(applyWindowMaterial(win, 'acrylic', { transparent: true, systemTransparencyEnabled: false }), true);
+  assert.equal(hasAcrylicMaterial(win), false);
+  assert.deepEqual(calls, [
+    ['updateAcrylic', true],
+    ['updateAcrylic', false],
+  ]);
+});
+
 test('window-acrylic catches native acrylic helper throws without crashing', () => {
   delete require.cache[acrylicPath];
   const fs = require('node:fs');
@@ -527,7 +582,7 @@ test('window-acrylic catches native acrylic helper throws without crashing', () 
     listeners.get('resize')?.();
     listeners.get('closed')?.();
     assert.ok(warned.length >= 3);
-  } finally {
+    } finally {
     console.warn = prevWarn;
     fs.existsSync = prevExists;
     if (prevElectron) require.cache[electronPath] = prevElectron;
@@ -537,7 +592,68 @@ test('window-acrylic catches native acrylic helper throws without crashing', () 
     delete require.cache[acrylicPath];
     require.cache[acrylicPath] = { id: acrylicPath, filename: acrylicPath, loaded: true, exports: {
       prepareWindowAcrylic: () => true,
-      setWindowAcrylic: (win, visible) => win.updateAcrylic?.(visible) ?? false,
+      setWindowAcrylic: (win, visible, options) => win.updateAcrylic?.(visible, options) ?? false,
     } };
   }
+});
+
+test('transparent acrylic and crystal pass dark/light tintArgb and live-refresh on rememberChromeColor', () => {
+  const events = [];
+  const win = {
+    isDestroyed: () => false,
+    updateAcrylic(visible, options) {
+      events.push([visible, options?.tintArgb ?? null]);
+      return true;
+    },
+  };
+  assert.equal(applyWindowMaterial(win, 'acrylic', { transparent: true, systemTransparencyEnabled: true, restoreColor: '#181a1f' }), true);
+  assert.deepEqual(events.at(-1), [true, DARK_ACRYLIC_LUMINOSITY_TINT]);
+
+  rememberChromeColor(win, '#ffffff');
+  assert.deepEqual(events.at(-1), [true, LIGHT_ACRYLIC_LUMINOSITY_TINT]);
+
+  assert.equal(applyWindowMaterial(win, 'crystal', { transparent: true, crystalFrost: true, systemTransparencyEnabled: true }), true);
+  assert.equal(hasCrystalMaterial(win), true);
+  assert.deepEqual(events.at(-1), [true, LIGHT_CRYSTAL_FROST_TINT]);
+
+  rememberChromeColor(win, '#111215');
+  assert.deepEqual(events.at(-1), [true, DARK_CRYSTAL_FROST_TINT]);
+
+  assert.equal(resetWindowMaterial(win, { transparent: true }), true);
+  assert.deepEqual(events.at(-1), [false, null]);
+
+  const noBackdropWin = {
+    isDestroyed: () => false,
+    updateAcrylic() { return false; },
+  };
+  assert.equal(applyWindowMaterial(noBackdropWin, 'crystal', { transparent: true, crystalFrost: true, systemTransparencyEnabled: true }), true);
+  assert.equal(hasCrystalMaterial(noBackdropWin), true);
+});
+
+test('crystal skips HostBackdropBrush when OS transparency is disabled and syncs live toggles', () => {
+  const events = [];
+  const win = {
+    isDestroyed: () => false,
+    updateAcrylic(visible, options) {
+      events.push([visible, options?.tintArgb ?? null]);
+      return true;
+    },
+  };
+  assert.equal(applyWindowMaterial(win, 'crystal', {
+    transparent: true,
+    crystalFrost: true,
+    systemTransparencyEnabled: false,
+    restoreColor: '#111215',
+  }), true);
+  assert.equal(hasCrystalMaterial(win), true);
+  assert.deepEqual(events, []);
+
+  rememberChromeColor(win, '#111215');
+  assert.equal(syncWindowMaterialForSystemTransparency(win, true, { transparent: true, crystalFrost: true }), true);
+  assert.deepEqual(events.at(-1), [true, DARK_CRYSTAL_FROST_TINT]);
+  assert.equal(hasCrystalMaterial(win), true);
+
+  assert.equal(syncWindowMaterialForSystemTransparency(win, false, { transparent: true, crystalFrost: true }), true);
+  assert.deepEqual(events.at(-1), [false, null]);
+  assert.equal(hasCrystalMaterial(win), true);
 });

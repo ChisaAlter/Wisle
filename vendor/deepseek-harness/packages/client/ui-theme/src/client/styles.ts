@@ -15,6 +15,7 @@ import '../styles/scrollbar.css'
 import '../styles/gradient-shadow-text.css'
 import '../styles/metallic-paint.css'
 import '../styles/shiki.css'
+import '../styles/material.css'
 import '../styles/minimal.css'
 
 const HAIRLINE_WIDTH = '--dsh-hairline-width'

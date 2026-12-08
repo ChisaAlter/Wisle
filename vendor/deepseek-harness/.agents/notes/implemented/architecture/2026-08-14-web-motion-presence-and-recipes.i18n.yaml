@@ -1,6 +1,22 @@
-# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
-# side as of the last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
+# Bilingual-pair consistency record for 2026-08-14-web-motion-presence-and-recipes.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-14-web-motion-presence-and-recipes.md
-2026-08-14-web-motion-presence-and-recipes.md: 662ebe48d956d85937c8fe0f5199f9ea01052602
-2026-08-14-web-motion-presence-and-recipes.zh.md: 2febfe1cbb6fbd900121428d973f68c0eb5250c7
+/agent-note-web-motion-theme-recipes-and-presence:
+  en: de618560a5276b76
+  zh: 1cde55a37ea07574
+/agent-note-web-motion-theme-recipes-and-presence/problem:
+  en: 39a40505a6b331e7
+  zh: 2c834443acad3fef
+/agent-note-web-motion-theme-recipes-and-presence/decision:
+  en: 6dea5c2b8914c301
+  zh: 131e89cc6c063638
+/agent-note-web-motion-theme-recipes-and-presence/alternatives-considered:
+  en: 2c52231c6124e79c
+  zh: 5632b634287d54d7
+/agent-note-web-motion-theme-recipes-and-presence/consequences:
+  en: 7a433846f1906522
+  zh: 35dc7a3ff7e79abb
+/agent-note-web-motion-theme-recipes-and-presence/testing:
+  en: 7b1ddac61ec692aa
+  zh: 948ee0d9f8f6271c

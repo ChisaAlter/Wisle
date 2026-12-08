@@ -28,6 +28,7 @@ describe('createLayoutStore', () => {
         sidebar: SIDEBAR_DEFAULT,
         viewportWidth: 1920,
         narrow: false,
+        phone: false,
         narrowExpanded: false,
         surfaces: 0,
         terminalDrawer: 0,
@@ -36,6 +37,11 @@ describe('createLayoutStore', () => {
         rightbarTrack: false,
         rightbarFullscreen: false,
         rightbarInstant: false,
+      },
+      shellMode: {
+        mode: 'classic',
+        capable: true,
+        desktopTabs: false,
       },
     })
   })
@@ -46,15 +52,15 @@ describe('createLayoutStore', () => {
     const b = createLayoutStore().create()
     a.actions.setSidebar(400)
     a.actions.openRightbar(true, false)
-    expect(b.store.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(b.store.getSnapshot().layoutInfo.sidebar).toBe(248)
     expect(b.store.getSnapshot().layoutInfo.rightbar).toBeNull()
     expect(write).not.toHaveBeenCalled()
   })
 
-  it('clamps the sidebar to 264–420px', () => {
+  it('clamps the sidebar to 220–420px', () => {
     const { store, actions } = createLayoutStore().create()
     actions.setSidebar(1)
-    expect(store.getSnapshot().layoutInfo.sidebar).toBe(264)
+    expect(store.getSnapshot().layoutInfo.sidebar).toBe(220)
     actions.setSidebar(9999)
     expect(store.getSnapshot().layoutInfo.sidebar).toBe(420)
   })
@@ -65,7 +71,7 @@ describe('createLayoutStore', () => {
     actions.toggleSidebar()
     expect(store.getSnapshot().layoutInfo.sidebar).toBe(0)
     actions.toggleSidebar()
-    expect(store.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(store.getSnapshot().layoutInfo.sidebar).toBe(248)
   })
 
   it('keeps the sidebar preference while toggling its narrow override', () => {
@@ -111,7 +117,35 @@ describe('createLayoutStore', () => {
     actions.toggleSidebar()
     expect(store.getSnapshot().layoutInfo.narrowExpanded).toBe(true)
     actions.closeNarrowSidebar()
-    expect(store.getSnapshot().layoutInfo).toMatchObject({ sidebar: 280, narrow: true, narrowExpanded: false })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ sidebar: 248, narrow: true, narrowExpanded: false })
+  })
+
+  it('projects effective desktopTabs onto html[data-desktop-tabs] across phone transitions', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setShellMode('tabs')
+    expect(store.getSnapshot().shellMode.desktopTabs).toBe(true)
+    expect(document.documentElement.dataset.desktopTabs).toBe('true')
+    actions.setShellPhone(true)
+    expect(store.getSnapshot().shellMode.desktopTabs).toBe(false)
+    expect(document.documentElement.dataset.desktopTabs).toBe('false')
+    actions.setShellPhone(false)
+    expect(store.getSnapshot().shellMode.desktopTabs).toBe(true)
+    expect(document.documentElement.dataset.desktopTabs).toBe('true')
+  })
+
+  it('projects desktopTabs onto html[data-desktop-tabs] when setViewportWidth crosses PHONE_MAX', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setShellMode('tabs')
+    expect(store.getSnapshot().shellMode.desktopTabs).toBe(true)
+    expect(document.documentElement.dataset.desktopTabs).toBe('true')
+    actions.setViewportWidth(700)
+    expect(store.getSnapshot().layoutInfo.phone).toBe(true)
+    expect(store.getSnapshot().shellMode.desktopTabs).toBe(false)
+    expect(document.documentElement.dataset.desktopTabs).toBe('false')
+    actions.setViewportWidth(1280)
+    expect(store.getSnapshot().layoutInfo.phone).toBe(false)
+    expect(store.getSnapshot().shellMode.desktopTabs).toBe(true)
+    expect(document.documentElement.dataset.desktopTabs).toBe('true')
   })
 })
 

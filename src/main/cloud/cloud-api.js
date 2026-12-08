@@ -152,6 +152,7 @@ async function unwrapApiResponse(response, fallbackCode) {
       ? apiErr.message
       : `Wisle-Cloud API failed with HTTP ${response.status}`;
     const err = createCloudError(code, message);
+    /** @type {any} */ (err).status = response.status;
     if (apiErr && apiErr.details !== undefined) {
       /** @type {any} */ (err).details = apiErr.details;
     }
@@ -173,13 +174,20 @@ function createCloudApiClient(options = {}) {
   /**
    * @param {string} serverOrigin
    * @param {string} apiPath
-   * @param {{ method?: string, accessToken?: string, body?: unknown, fallbackCode?: string, timeoutMs?: number }} [reqOpts]
+   * @param {{ method?: string, accessToken?: string, headers?: Record<string, string>, body?: unknown, fallbackCode?: string, timeoutMs?: number }} [reqOpts]
    */
   async function requestJson(serverOrigin, apiPath, reqOpts = {}) {
     const origin = normalizeServerOrigin(serverOrigin);
     const url = new URL(apiPath, origin).toString();
     /** @type {Record<string, string>} */
     const headers = { Accept: 'application/json' };
+    if (reqOpts.headers && typeof reqOpts.headers === 'object') {
+      for (const [k, v] of Object.entries(reqOpts.headers)) {
+        if (typeof v === 'string' && v.trim()) {
+          headers[k] = v.trim();
+        }
+      }
+    }
     if (typeof reqOpts.accessToken === 'string' && reqOpts.accessToken.trim()) {
       headers.Authorization = `Bearer ${reqOpts.accessToken.trim()}`;
     }
@@ -265,6 +273,20 @@ function createCloudApiClient(options = {}) {
       method: 'GET',
       accessToken,
       fallbackCode: 'AUTH_ME_FAILED',
+    });
+  }
+
+  /** @param {string} serverOrigin @param {string} refreshToken @param {string} [idempotencyKey] */
+  async function refreshSession(serverOrigin, refreshToken, idempotencyKey) {
+    const cleanRefresh = normalizeNonEmptyId(refreshToken, 'refreshToken', 16_384);
+    const extraHeaders = typeof idempotencyKey === 'string' && idempotencyKey.trim()
+      ? { 'Idempotency-Key': idempotencyKey.trim() }
+      : undefined;
+    return await requestJson(serverOrigin, '/api/v1/auth/oauth/token', {
+      method: 'POST',
+      headers: extraHeaders,
+      body: { grant_type: 'refresh_token', refresh_token: cleanRefresh },
+      fallbackCode: 'AUTH_REFRESH_FAILED',
     });
   }
 
@@ -563,6 +585,7 @@ function createCloudApiClient(options = {}) {
     getServerInfo,
     signInWithPassword,
     fetchCurrentUser,
+    refreshSession,
     logout,
     registerDevice,
     listDevices,

@@ -456,7 +456,7 @@ export class ComposerSubmissionPolicy {
       ? rawPrices as SessionCostPrices
       : DEFAULT_SESSION_COST_PRICES
     if (this.sessionCostPrices.getSnapshot() !== nextPrices) this.sessionCostPrices.set(nextPrices)
-    const nextTabs = section.viewTabs !== false
+    const nextTabs = section.viewTabs === true
     if (this.viewTabs.getSnapshot() !== nextTabs) this.viewTabs.set(nextTabs)
     const nextTypingFx = section.typingFx === true
     if (this.typingFx.getSnapshot() !== nextTypingFx) this.typingFx.set(nextTypingFx)

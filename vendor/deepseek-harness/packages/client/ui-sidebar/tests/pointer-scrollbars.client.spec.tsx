@@ -63,6 +63,7 @@ function mountColumn(): { column: HTMLElement; quiet: () => boolean } {
   // jsdom lays nothing out, and the leave decision is geometric: pin the box
   // the shell reads so a coordinate can be inside or outside it.
   Object.defineProperty(column, 'getBoundingClientRect', {
+    configurable: true,
     value: () => ({
       left: 0, top: 0, right: COLUMN_WIDTH, bottom: COLUMN_HEIGHT,
       x: 0, y: 0, width: COLUMN_WIDTH, height: COLUMN_HEIGHT, toJSON: () => ({}),
@@ -113,19 +114,17 @@ describe('SidebarRoot pointer-revealed scrollbars', () => {
     expect(quiet()).toBe(false)
   })
 
-  it('follows the column box while the pointer is over a descendant overlay', () => {
-    // ui-settings renders its full-viewport panel as a fixed-position
-    // DESCENDANT of the column, so DOM containment reports the pointer as
-    // still inside while it is visually somewhere else entirely.
+  it('avoids forced layout reads during pointermove over the column', () => {
     const { column, quiet } = mountColumn()
-    const overlay = column.querySelector('[data-testid="region"]')
-    if (overlay === null) throw new Error('region not rendered')
+    const rectSpy = vi.spyOn(column, 'getBoundingClientRect')
+    const region = column.querySelector('[data-testid="region"]')
+    if (region === null) throw new Error('region not rendered')
     movePointer(column, 'in')
-    movePointerOver(overlay, COLUMN_WIDTH + 400, 300)
-    expect(quiet()).toBe(true)
-    movePointerOver(overlay, COLUMN_WIDTH - 10, COLUMN_HEIGHT - 10)
+    movePointerOver(region, 100, 300)
+    movePointerOver(region, 140, 320)
     expect(quiet()).toBe(false)
-    movePointerOver(overlay, 10, COLUMN_HEIGHT + 10)
+    expect(rectSpy).not.toHaveBeenCalled()
+    movePointer(column, 'out')
     expect(quiet()).toBe(true)
   })
 })

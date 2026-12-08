@@ -1,0 +1,129 @@
+/**
+ * Zero-dependency fixed-row window virtualization hook and shared 60s minute clock
+ * for the sidebar workspace/session browser.
+ */
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+
+const MINUTE_MS = 60_000
+const MinuteClockContext = createContext<number | null>(null)
+
+/**
+ * Shared 60-second clock provider so every visible session row reads one stable
+ * timestamp instead of calling `Date.now()` per render.
+ */
+export function MinuteClockProvider({ children }: { readonly children: ReactNode }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => { setNow(Date.now()) }, MINUTE_MS)
+    return () => { window.clearInterval(timer) }
+  }, [])
+  return (
+    <MinuteClockContext.Provider value={now}>
+      {children}
+    </MinuteClockContext.Provider>
+  )
+}
+
+/** Read the shared minute-tick timestamp (falls back to current epoch if mounted standalone). */
+export function useMinuteNow(): number {
+  const value = useContext(MinuteClockContext)
+  return value ?? Date.now()
+}
+
+export interface VirtualWindowOptions {
+  /** Total item count in the list. */
+  readonly count: number
+  /** Nominal item pitch in px (row height + gap). */
+  readonly itemSize: number
+  /** Extra rows kept above and below the viewport. */
+  readonly overscan?: number
+  /** Minimum count before windowing activates; small lists keep natural flow. */
+  readonly threshold?: number
+  /** Scrolling host element (`null` or zero-height jsdom gracefully falls back). */
+  readonly scrollElement: HTMLElement | null
+  /** Temporarily render all rows (e.g. during active drag-and-drop or scroll-to-reveal). */
+  readonly disabled?: boolean
+}
+
+export interface VirtualWindowSlice {
+  /** Inclusive start index to render. */
+  readonly startIndex: number
+  /** Exclusive end index to render. */
+  readonly endIndex: number
+  /** Spacer height above the rendered window in px. */
+  readonly paddingTop: number
+  /** Spacer height below the rendered window in px. */
+  readonly paddingBottom: number
+  /** Whether virtualization is currently slicing the list. */
+  readonly virtualized: boolean
+}
+
+/**
+ * Coalesced rAF scroll/resize window slicer for long fixed-height sidebar lists.
+ * Falls back transparently to the full range in jsdom (`clientHeight === 0`) and
+ * below `threshold` so drag-and-drop and unit tests never lose offscreen items.
+ */
+export function useVirtualWindow({
+  count,
+  itemSize,
+  overscan = 6,
+  threshold = 24,
+  scrollElement,
+  disabled = false,
+}: VirtualWindowOptions): VirtualWindowSlice {
+  const active = !disabled && count > threshold && scrollElement !== null && itemSize > 0
+  const [viewport, setViewport] = useState<{ scrollTop: number; height: number }>(() => ({
+    scrollTop: scrollElement?.scrollTop ?? 0,
+    height: scrollElement?.clientHeight ?? 0,
+  }))
+
+  useEffect(() => {
+    if (disabled || count <= threshold || scrollElement === null || itemSize <= 0) return
+    let rafId: number | null = null
+    const read = (): void => {
+      rafId = null
+      const scrollTop = scrollElement.scrollTop
+      const height = scrollElement.clientHeight
+      setViewport(prev => (prev.scrollTop === scrollTop && prev.height === height ? prev : { scrollTop, height }))
+    }
+    const schedule = (): void => {
+      if (rafId !== null) return
+      rafId = requestAnimationFrame(read)
+    }
+    read()
+    scrollElement.addEventListener('scroll', schedule, { passive: true })
+    let observer: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(schedule)
+      observer.observe(scrollElement)
+    }
+    return () => {
+      scrollElement.removeEventListener('scroll', schedule)
+      observer?.disconnect()
+      if (rafId !== null) cancelAnimationFrame(rafId)
+    }
+  }, [active, scrollElement])
+
+  if (!active || viewport.height <= 0) {
+    return {
+      startIndex: 0,
+      endIndex: count,
+      paddingTop: 0,
+      paddingBottom: 0,
+      virtualized: false,
+    }
+  }
+
+  const visibleStart = Math.floor(viewport.scrollTop / itemSize)
+  const visibleCount = Math.ceil(viewport.height / itemSize)
+  const startIndex = Math.min(count, Math.max(0, visibleStart - overscan))
+  const endIndex = Math.min(count, Math.max(startIndex, visibleStart + visibleCount + overscan))
+
+  return {
+    startIndex,
+    endIndex,
+    paddingTop: startIndex * itemSize,
+    paddingBottom: Math.max(0, (count - endIndex) * itemSize),
+    virtualized: true,
+  }
+}

@@ -13,7 +13,6 @@
 
 const path = require('node:path');
 const { atomicWriteFileSync, safeRemoveSync } = require('../../shared/fs-safe');
-const { constantTimeEqual } = require('../../shared/secret');
 const { unwrapApiResponse } = require('./cloud-api');
 const {
   assertRegularWriteTarget,
@@ -199,6 +198,8 @@ function buildUpdatePayload(payload) {
  *   officialOrigin?: string,
  *   fetchImpl?: typeof fetch,
  *   getActiveSession: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
  *   setServer: (payload: { mode: 'official' | 'self-hosted', serverOrigin?: string, verify?: boolean }) => Promise<any>,
  *   signInOAuth: (opts?: { spaceId?: string }) => Promise<any>,
  *   signInExternalOAuth: (payload: { provider: string, serverOrigin?: string, spaceId?: string }) => Promise<any>,
@@ -218,20 +219,21 @@ function createLinkedServersOps(deps) {
     }
     return {
       serverOrigin: cur.serverOrigin,
-      accessToken: cur.accessToken,
       userId: typeof cur.userId === 'string' && cur.userId ? cur.userId : null,
+      ...(typeof deps.getSessionEpoch === 'function' ? { sessionEpoch: deps.getSessionEpoch() } : {}),
     };
   }
 
-  /** @param {{ serverOrigin: string, accessToken: string, userId: string | null }} captured */
+  /** @param {{ serverOrigin: string, userId: string | null, sessionEpoch?: number }} captured */
   function assertSameSession(captured) {
     const cur = deps.getActiveSession();
     if (
       !cur
       || typeof cur.accessToken !== 'string'
-      || !constantTimeEqual(cur.accessToken, captured.accessToken)
+      || !cur.accessToken.trim()
       || cur.serverOrigin !== captured.serverOrigin
       || (captured.userId && cur.userId && cur.userId !== captured.userId)
+      || (captured.sessionEpoch !== undefined && typeof deps.getSessionEpoch === 'function' && deps.getSessionEpoch() !== captured.sessionEpoch)
     ) {
       throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed before linked server operation completed');
     }
@@ -311,7 +313,7 @@ function createLinkedServersOps(deps) {
    * Serialize mutations per session epoch so mutations never resurrect deleted/updated cache
    * entries, while never waiting behind slow reads or other accounts' sessions.
    * @template T
-   * @param {{ serverOrigin: string, accessToken: string, userId: string | null }} captured
+   * @param {{ serverOrigin: string, userId: string | null, sessionEpoch?: number }} captured
    * @param {() => Promise<T>} task
    * @returns {Promise<T>}
    */
@@ -346,41 +348,52 @@ function createLinkedServersOps(deps) {
     }
   }
 
-  /** @param {string} serverOrigin @param {string} accessToken @param {string} apiPath @param {{ method?: string, body?: unknown, allow404?: boolean, fallbackCode: string }} opts */
-  async function requestLinkedApi(serverOrigin, accessToken, apiPath, opts) {
-    const origin = normalizeServerOrigin(serverOrigin);
-    const url = new URL(apiPath, origin).toString();
-    /** @type {Record<string, string>} */
-    const headers = {
-      Accept: 'application/json',
-      Authorization: `Bearer ${accessToken.trim()}`,
+  /** @param {string} apiPath @param {{ method?: string, body?: unknown, allow404?: boolean, fallbackCode: string }} opts */
+  async function requestLinkedApi(apiPath, opts) {
+    const execute = async (/** @type {{ serverOrigin: string, accessToken: string }} */ session) => {
+      const origin = normalizeServerOrigin(session.serverOrigin);
+      const url = new URL(apiPath, origin).toString();
+      /** @type {Record<string, string>} */
+      const headers = {
+        Accept: 'application/json',
+        Authorization: `Bearer ${session.accessToken.trim()}`,
+      };
+      /** @type {string | undefined} */
+      let bodyText;
+      if (opts.body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        bodyText = JSON.stringify(opts.body);
+      }
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        : undefined;
+      /** @type {Response} */
+      let response;
+      try {
+        response = await fetchImpl(url, {
+          method: opts.method || 'GET',
+          headers,
+          body: bodyText,
+          ...(signal ? { signal } : {}),
+        });
+      } catch (error) {
+        const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
+        throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
+      }
+      if (opts.allow404 && response.status === 404) {
+        return { notFound: true, data: null };
+      }
+      return { notFound: false, data: await unwrapApiResponse(response, opts.fallbackCode) };
     };
-    /** @type {string | undefined} */
-    let bodyText;
-    if (opts.body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      bodyText = JSON.stringify(opts.body);
+
+    if (typeof deps.withFreshAuth === 'function') {
+      return await deps.withFreshAuth(execute);
     }
-    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      : undefined;
-    /** @type {Response} */
-    let response;
-    try {
-      response = await fetchImpl(url, {
-        method: opts.method || 'GET',
-        headers,
-        body: bodyText,
-        ...(signal ? { signal } : {}),
-      });
-    } catch (error) {
-      const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
-      throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
+    const cur = deps.getActiveSession();
+    if (!cur || typeof cur.accessToken !== 'string' || !cur.accessToken.trim()) {
+      throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Cloud sign-in is required');
     }
-    if (opts.allow404 && response.status === 404) {
-      return { notFound: true, data: null };
-    }
-    return { notFound: false, data: await unwrapApiResponse(response, opts.fallbackCode) };
+    return await execute(cur);
   }
 
   /** @param {{ serverOrigin: string, userId: string | null }} captured @param {boolean} notFound @param {any} data */
@@ -398,7 +411,7 @@ function createLinkedServersOps(deps) {
 
   /**
    * @param {{
-   *   captured: { serverOrigin: string, accessToken: string, userId: string | null },
+   *   captured: { serverOrigin: string, userId: string | null, sessionEpoch?: number },
    *   notFound: boolean,
    *   data: any,
    *   startClearEpoch: number,
@@ -450,15 +463,13 @@ function createLinkedServersOps(deps) {
     }
     const listClearEpoch = clearEpoch;
     const startMutationEpoch = st.mutationEpoch;
-    const coalesceKey = `${captured.accessToken}|${listClearEpoch}|${startMutationEpoch}`;
+    const coalesceKey = `${captured.sessionEpoch ?? ''}|${captured.serverOrigin}|${captured.userId || ''}|${listClearEpoch}|${startMutationEpoch}`;
     if (st.inflightList && st.inflightList.key === coalesceKey) {
       return st.inflightList.promise;
     }
     const promise = (async () => {
       assertSameSession(captured);
       const { notFound, data } = await requestLinkedApi(
-        captured.serverOrigin,
-        captured.accessToken,
         '/api/v1/linked-servers',
         { method: 'GET', allow404: true, fallbackCode: 'LINKED_SERVERS_LIST_FAILED' },
       );
@@ -489,8 +500,6 @@ function createLinkedServersOps(deps) {
     return serializeSessionMutation(captured, async () => {
       assertSameSession(captured);
       const { data } = await requestLinkedApi(
-        captured.serverOrigin,
-        captured.accessToken,
         '/api/v1/linked-servers',
         {
           method: 'POST',
@@ -527,8 +536,6 @@ function createLinkedServersOps(deps) {
     return serializeSessionMutation(captured, async () => {
       assertSameSession(captured);
       const { data } = await requestLinkedApi(
-        captured.serverOrigin,
-        captured.accessToken,
         `/api/v1/linked-servers/${encodeURIComponent(id)}`,
         { method: 'PATCH', body, fallbackCode: 'LINKED_SERVER_UPDATE_FAILED' },
       );
@@ -560,8 +567,6 @@ function createLinkedServersOps(deps) {
     return serializeSessionMutation(captured, async () => {
       assertSameSession(captured);
       const { data } = await requestLinkedApi(
-        captured.serverOrigin,
-        captured.accessToken,
         `/api/v1/linked-servers/${encodeURIComponent(id)}/rotate-secret`,
         { method: 'POST', body: {}, fallbackCode: 'LINKED_SERVER_ROTATE_FAILED' },
       );
@@ -590,8 +595,6 @@ function createLinkedServersOps(deps) {
     return serializeSessionMutation(captured, async () => {
       assertSameSession(captured);
       await requestLinkedApi(
-        captured.serverOrigin,
-        captured.accessToken,
         `/api/v1/linked-servers/${encodeURIComponent(id)}`,
         { method: 'DELETE', fallbackCode: 'LINKED_SERVER_DELETE_FAILED' },
       );

@@ -120,7 +120,7 @@ Dock-zone menu glyphs retain a 16px layout box with an inset painted frame, matc
 <a id="dev-note"></a>
 ### Dev Note
 
-Menus use the shared `MenuSurface` material, including the macOS backing for background blur; custom content follows the [menu rules](../../../docs/web-styling.md#component-rules).
+Menus use the shared `MenuSurface` material, including the macOS backing for background blur; custom content follows the shared menu rules.
 
 <details>
 <summary>Working context for maintainers — click to expand</summary>

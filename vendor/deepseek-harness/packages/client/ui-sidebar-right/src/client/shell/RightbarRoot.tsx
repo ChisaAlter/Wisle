@@ -1,5 +1,5 @@
 /** Root-scoped controller for the right Sidebar's Session content. */
-import { useLayoutEffect } from 'react'
+import { memo, useLayoutEffect } from 'react'
 import type { HostObservable, InjectFace, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SidebarSessionViewSnapshot } from '../session-views.ts'
@@ -14,7 +14,7 @@ export interface RightbarRootInjected {
 
 type RootProps = PropsRuntime<'rightbar'> & PropsRenderSlots<'rightbar.session'> & InjectFace<RightbarRootInjected>
 
-function SessionView({ view, visible, SessionProvider, renderSlot, mountView, width, viewportWidth, canShow }:
+const SessionView = memo(function SessionView({ view, visible, SessionProvider, renderSlot, mountView, width, viewportWidth, canShow }:
   Pick<RootProps, 'SessionProvider' | 'renderSlot' | 'mountView' | 'width' | 'viewportWidth' | 'canShow'>
   & { readonly view: SidebarSessionViewSnapshot; readonly visible: boolean }) {
   useLayoutEffect(() => mountView(view.reference), [mountView, view.reference])
@@ -24,7 +24,7 @@ function SessionView({ view, visible, SessionProvider, renderSlot, mountView, wi
       {renderSlot('rightbar.session', { width, viewportWidth, canShow, active, retainTab: view.retainTab })}
     </SessionProvider>
   </div>
-}
+})
 
 /**
  * Keep independent Session subtrees and hide those outside the selected Conversation.

@@ -58,7 +58,21 @@ describe('elevation tokens', () => {
 
   it('defines glass-controlled menu material for both palettes', () => {
     expect(bodyOnly.get('--dsw-mask-blur')).toBe('none')
-    expect(bodyOnly.get('--dsw-menu-backdrop-filter')).toBe('blur(40px) saturate(150%)')
+    expect(bodyOnly.get('--dsw-menu-backdrop-filter')).toBe('none')
+    const menuBlurFor = (selector: string): string | undefined => rules
+      .filter(rule => rule.selectors.includes(selector))
+      .flatMap(rule => rule.declarations)
+      .findLast(([property]) => property === '--dsw-menu-backdrop-filter')?.[1]
+    expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='solid'] body"))
+      .toBe('blur(12px) saturate(120%)')
+    expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='gradient'] body"))
+      .toBe('blur(16px) saturate(140%)')
+    expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='wallpaper'] body"))
+      .toBe('blur(16px) saturate(140%)')
+    expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='acrylic'] body"))
+      .toBe('blur(14px) saturate(135%)')
+    expect(menuBlurFor("html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='crystal'] body"))
+      .toBe('blur(14px) saturate(135%)')
     const platformRules = parseRules(platformCss)
     const value = (selector: string, token = '--dsw-menu-surface-fill'): string | undefined => platformRules
       .filter(rule => rule.selectors.includes(selector))
@@ -76,6 +90,10 @@ describe('elevation tokens', () => {
       expect(fill).toMatch(new RegExp(`^rgb\\(${rgb} /`))
       expect(fill).toContain('var(--dsw-alias-glass-opacity)')
     }
+    expect(value('html[data-dsh-backdrop] body', '--dsw-menu-surface-fill'))
+      .toContain('--dsh-l3-menu-alpha')
+    expect(value('html[data-dsh-backdrop] body', '--dsw-specific-menu'))
+      .toBe('var(--dsw-menu-surface-fill)')
     expect(value('body', '--dsw-specific-menu')).toBe('var(--dsw-menu-surface-fill)')
     expect(value('body[data-ds-dark-theme]', '--dsw-specific-menu')).toBe('var(--dsw-menu-surface-fill)')
   })

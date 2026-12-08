@@ -66,24 +66,47 @@
   }
 }
 
-/* Only docked Grid items slide. Their common ancestor remains untransformed
-   and without a stacking context, so fixed floating children escape. */
+/* Docked Grid items slide smoothly via GPU compositor transforms in both push
+   and fullscreen presentations while AppFrame commits track geometry once.
+   During active transitions (`[data-rightbar-animating]`), pointer events pause
+   so interactive hit-testing stays clean until the panel settles. */
 .panel :global([data-dockkit-host='dock']),
 .panel :global([data-dockkit-empty]),
 .panel :global([data-dockkit-divider]) {
   transform: translateX(var(--dsh-sidebar-width));
+  opacity: 0;
   visibility: hidden;
   transition:
-    transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-    visibility 0s linear var(--ds-transition-duration-slow);
+    transform var(--ds-duration-panel-out, 160ms) var(--ds-ease-silk-exit),
+    opacity var(--ds-duration-panel-out, 160ms) var(--ds-ease-silk-exit),
+    visibility 0s linear var(--ds-duration-panel-out, 160ms);
 }
 
 .panel[data-sidebar-right-open] :global([data-dockkit-host='dock']),
 .panel[data-sidebar-right-open] :global([data-dockkit-empty]),
 .panel[data-sidebar-right-open] :global([data-dockkit-divider]) {
   transform: none;
+  opacity: 1;
   visibility: visible;
-  transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  transition:
+    transform var(--ds-duration-panel, 220ms) var(--ds-ease-spring-smooth),
+    opacity var(--ds-duration-panel, 220ms) var(--ds-ease-spring-smooth);
+}
+
+:global([data-rightbar-animating]) .panel {
+  pointer-events: none;
+}
+
+:global([data-rightbar-animating]) .panel :global([data-dockkit-host='dock']),
+:global([data-rightbar-animating]) .panel :global([data-dockkit-empty]),
+:global([data-rightbar-animating]) .panel :global([data-dockkit-divider]) {
+  will-change: transform, opacity;
+}
+
+:global([data-rightbar-instant]) .panel :global([data-dockkit-host='dock']),
+:global([data-rightbar-instant]) .panel :global([data-dockkit-empty]),
+:global([data-rightbar-instant]) .panel :global([data-dockkit-divider]) {
+  transition: none;
 }
 
 /* An item mounted by the opening has no closed style to slide from; it starts
@@ -95,6 +118,14 @@
   .panel[data-sidebar-right-opening] :global([data-dockkit-empty]),
   .panel[data-sidebar-right-opening] :global([data-dockkit-divider]) {
     transform: translateX(var(--dsh-sidebar-width));
+  }
+}
+
+@starting-style {
+  .panel[data-sidebar-right-opening] :global([data-dockkit-host='dock']),
+  .panel[data-sidebar-right-opening] :global([data-dockkit-empty]),
+  .panel[data-sidebar-right-opening] :global([data-dockkit-divider]) {
+    opacity: 0;
   }
 }
 
@@ -157,6 +188,14 @@
   .panel[data-sidebar-right-open] :global([data-dockkit-divider]) {
     transition: none;
   }
+
+  .iconButton {
+    transition: none;
+  }
+
+  .iconButton:active {
+    transform: none;
+  }
 }
 
 /* The geometry of a message's action row button (ui-chat MessageIconActions),
@@ -173,8 +212,12 @@
   line-height: 1;
   background: transparent;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
 }
 
 .iconButton svg {
@@ -185,7 +228,14 @@
 @media (hover: hover) {
   .iconButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
+}
+
+.iconButton:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 /* DSHD keeps panel management in the titlebar and keyboard commands. */
@@ -203,6 +253,8 @@
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
+  contain: layout style paint;
 }
 
 @media (pointer: coarse) {
@@ -245,11 +297,32 @@
   padding-top: 0;
   align-items: center;
   margin-right: 8px;
+  box-sizing: border-box;
+}
+
+/* Desktop top-tabs: align right inspector header strictly to the 44px card header hairline. */
+:global([data-desktop-tabs]) .panel :global([data-dockkit-strip]) {
+  height: 44px;
+  min-height: 44px;
+  margin-right: 0;
+  padding-inline: 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 /* Phone details remain a full-frame drawer and still share the native caption. */
 :global([data-phone]) .panel :global([data-dockkit-strip]) {
   margin-right: var(--dshd-wco-controls, 8px);
+}
+
+/* Classic mode: detailsCol starts below the 48px caption row (titlebarBand draws
+   the aligned top hairline), so empty guide-only panes collapse the redundant
+   blank 48px strip instead of drawing a stepped line 48px lower. */
+:global(html:not([data-desktop-tabs='true'])) .panel[data-sidebar-right-guide-only] :global([data-dockkit-strip]) {
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border-bottom: none;
+  overflow: hidden;
 }
 
 .panel[data-sidebar-right-guide-only] :global([data-dockkit-strip]) > * {
@@ -259,8 +332,11 @@
 .panel :global([data-dockkit-tab]) {
   height: 24px;
   max-width: 240px;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   font-size: 12px;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 /*

@@ -1,6 +1,6 @@
 // Shared helpers for scripts/verify-*.mjs gates and their specs.
 // Every gate accepts `--root <dir>` so specs can run against a fixture tree.
-import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, existsSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -13,8 +13,15 @@ export function repoRoot(argv = process.argv.slice(2)) {
 export function* walk(dir) {
   if (!existsSync(dir)) return
   for (const name of readdirSync(dir).sort()) {
+    if (name === 'node_modules') continue
     const p = join(dir, name)
-    const st = statSync(p)
+    let st
+    try {
+      st = lstatSync(p)
+    } catch {
+      continue
+    }
+    if (st.isSymbolicLink()) continue
     if (st.isDirectory()) yield* walk(p)
     else if (st.isFile()) yield p
   }

@@ -8,7 +8,7 @@ import {
   apiJson,
   normalizeSafeExternalHttpUrl,
 } from './cloud-api.js';
-import { startExternalAuth } from './cloud-client.js';
+import { fetchWithCloudAuth, startExternalAuth } from './cloud-client.js';
 import { formatCloudUiError, isSameCloudSession } from './cloud-session-ops.js';
 import { CLOUD_LINKED_SERVERS_KEY, normalizeServerUrl } from './cloud-store.js';
 
@@ -447,7 +447,13 @@ function applyFetchedLinkedServers(state, res, session, sessionUid, storage) {
 async function fetchOfficialLinkedServers({ state, seq, session, sessionUid, storage, fetchImpl, getLiveState, onDone }) {
   const isSameActive = () => state.seq === seq && (!getLiveState || isSameCloudSession(getLiveState()?.session, session));
   try {
-    const res = await fetchLinkedServers(session.serverOrigin, session.accessToken, { fetchImpl });
+    const res = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => fetchLinkedServers(session.serverOrigin, token, { fetchImpl }),
+    });
     if (!isSameActive()) return;
     applyFetchedLinkedServers(state, res, session, sessionUid, storage);
   } catch (error) {
@@ -519,11 +525,17 @@ export async function runCreateLinkedServer({ state, session, storage = globalTh
   onRefresh?.();
   const stillSame = () => state.actionSeq === actionSeq && (!getLiveState || isSameCloudSession(getLiveState()?.session, session));
   try {
-    const receipt = await createLinkedServer(session.serverOrigin, session.accessToken, {
-      name: state.nameInput,
-      serverOrigin: state.originInput,
-      allowAnyWisleUser: state.allowAnyInput,
-    }, { fetchImpl });
+    const receipt = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => createLinkedServer(session.serverOrigin, token, {
+        name: state.nameInput,
+        serverOrigin: state.originInput,
+        allowAnyWisleUser: state.allowAnyInput,
+      }, { fetchImpl }),
+    });
     if (!stillSame()) return;
     state.seq += 1;
     const nextServers = [...state.servers.filter((s) => s.id !== receipt.server.id), receipt.server];
@@ -573,13 +585,19 @@ export async function runToggleLinkedServerPolicy({ state, session, server, stor
   onRefresh?.();
   const stillSame = () => state.actionSeq === actionSeq && (!getLiveState || isSameCloudSession(getLiveState()?.session, session));
   try {
-    const updated = await updateLinkedServer(
-      session.serverOrigin,
-      session.accessToken,
-      server.id,
-      { allowAnyWisleUser: !server.allowAnyWisleUser },
-      { fetchImpl },
-    );
+    const updated = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => updateLinkedServer(
+        session.serverOrigin,
+        token,
+        server.id,
+        { allowAnyWisleUser: !server.allowAnyWisleUser },
+        { fetchImpl },
+      ),
+    });
     if (!stillSame()) return;
     state.seq += 1;
     state.servers = state.servers.map((s) => (s.id === updated.id ? updated : s));
@@ -617,7 +635,13 @@ export async function runRotateLinkedServerSecret({ state, session, server, stor
   onRefresh?.();
   const stillSame = () => state.actionSeq === actionSeq && (!getLiveState || isSameCloudSession(getLiveState()?.session, session));
   try {
-    const receipt = await rotateLinkedServerSecret(session.serverOrigin, session.accessToken, server.id, { fetchImpl });
+    const receipt = await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => rotateLinkedServerSecret(session.serverOrigin, token, server.id, { fetchImpl }),
+    });
     if (!stillSame()) return;
     state.seq += 1;
     state.servers = state.servers.map((s) => (s.id === receipt.server.id ? receipt.server : s));
@@ -662,7 +686,13 @@ export async function runDeleteLinkedServer({ state, session, server, storage = 
   onRefresh?.();
   const stillSame = () => state.actionSeq === actionSeq && (!getLiveState || isSameCloudSession(getLiveState()?.session, session));
   try {
-    await deleteLinkedServer(session.serverOrigin, session.accessToken, server.id, { fetchImpl });
+    await fetchWithCloudAuth({
+      session,
+      storage,
+      fetchImpl,
+      getLiveSession: getLiveState ? () => getLiveState()?.session ?? null : undefined,
+      run: (token) => deleteLinkedServer(session.serverOrigin, token, server.id, { fetchImpl }),
+    });
     if (!stillSame()) return;
     state.seq += 1;
     state.servers = state.servers.filter((s) => s.id !== server.id);

@@ -566,7 +566,7 @@ test('desktop client registers exact 4-slot surface with zero legacy rail, hex c
   assert.doesNotMatch(b.clientSource, /13px;line-height:18px/);
   assert.doesNotMatch(b.clientSource, /size:\s*15\b/);
   assert.match(b.clientSource, /\.pj-sdot\{[^}]*border-radius:50%;corner-shape:round/);
-  assert.match(b.clientSource, /\.pj-settings-nav-btn:focus-visible\{outline:2px solid var\(--dsw-alias-label-primary\);outline-offset:-2px\}/);
+  assert.match(b.clientSource, /\.pj-settings-nav-btn:focus-visible\{outline:2px solid var\(--dsw-focus-ring-color,var\(--dsw-alias-state-business-primary\)\);outline-offset:-2px\}/);
   assert.match(b.clientSource, /:root\[data-dsh-minimal\]/);
   assert.match(b.clientSource, /Primitives\.usePresence/);
   assert.match(b.clientSource, /Primitives\.FlipText/);

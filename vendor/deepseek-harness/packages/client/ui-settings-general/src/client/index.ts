@@ -63,6 +63,7 @@ import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
 import { SettingsDocumentStore } from './settings-document-store.ts'
 import { HostReleasePrompt, type HostReleasePromptInjected } from './HostReleasePrompt.tsx'
+import { resolveStaticSearchEntries } from './settings-search-catalog.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type SettingsKey } from './locales.ts'
 
 export type {
@@ -238,6 +239,10 @@ export function apply(ctx: ClientContext): void {
     reconnect: () => { connection.reconnect() },
     openSettings: sectionId => { settingsNavigation.open(sectionId) },
     closeSettings: () => { settingsNavigation.close() },
+    resolveSearchEntries: sectionIds => resolveStaticSearchEntries(sectionIds, (ns, key) => {
+      const value = ctx.locale.bind(ns)(key)
+      return value === key ? undefined : value
+    }),
     hooks: {
       shortcuts: ctx.shortcuts.catalog,
       desktopUpdate: desktopUpdate.store,

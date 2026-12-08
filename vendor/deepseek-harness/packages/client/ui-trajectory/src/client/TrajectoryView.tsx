@@ -520,7 +520,10 @@ export function TrajectoryView({
   const rootRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const root = rootRef.current
-    const seat = root?.closest('[data-conversation-scroll]')?.querySelector<HTMLElement>('[data-composer-seat]') ?? null
+    const scroller = root?.closest('[data-conversation-scroll]') ?? null
+    const seat = scroller?.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? scroller?.parentElement?.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? null
     if (root === null || seat === null || typeof ResizeObserver === 'undefined') return
     const publish = (): void => { root.style.setProperty('--dsh-trajectory-seat', `${seat.offsetHeight}px`) }
     publish()

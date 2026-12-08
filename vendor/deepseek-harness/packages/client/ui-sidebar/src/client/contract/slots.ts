@@ -20,7 +20,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 // PropsRuntime<'sidebar'> resolves.
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { createSidebarNavStore, SidebarNavTabRow } from '../stores.ts'
+import type { createSidebarNavStore, SidebarChromeBridge, SidebarNavTabRow } from '../stores.ts'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/client'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -310,6 +310,8 @@ export type SidebarRootInjected = {
   searchRequest?: ObservableSnapshot<number> | undefined
   /** Trigger the sidebar search flow from external callers. */
   requestSearch?: (() => void) | undefined
+  /** In-package state bridge between SidebarRoot and HeaderLeadingControls. */
+  sidebarChrome?: SidebarChromeBridge | undefined
   /**
    * Show or unpin one panel launcher; Plugins is ignored.
    * @param id - Panel id.

@@ -82,14 +82,14 @@ function AddPluginMenu({ t, disabled, openInstall, renderSlot }: {
   return (
     <span className={css.addGroup} role="group" aria-label={t('addPlugin')}>
       <Tooltip label={t('addPlugin')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={disabled}>
-        <Button variant="primary" size="sm" shape="pill" className={css.addPrimary} icon={<IconPlusOutlineRegular size={13} />}
+        <Button variant="primary" size="sm" className={css.addPrimary} icon={<IconPlusOutlineRegular size={13} />}
           aria-label={t('addPlugin')} disabled={disabled} onClick={() => { onDismiss(); openInstall() }}>
           <span className={css.toolbarLabel}>{t('addPlugin')}</span>
         </Button>
       </Tooltip>
       <Menu open={open} onClose={onDismiss} align="end" portal autoFocus listClassName={css.addMenu}
         anchor={(
-          <Button variant="primary" size="sm" shape="pill" className={css.addMore}
+          <Button variant="primary" size="sm" className={css.addMore}
             disabled={disabled} aria-label={t('chooseAddMethod')} aria-haspopup="menu" aria-expanded={open}
             onClick={() => { setOpen(value => !value) }}
             onKeyDown={(event) => {
@@ -207,7 +207,7 @@ interface RowConfigure {
 /** Rows beyond this count get a filter box above the list. */
 const ROW_FILTER_THRESHOLD = 10
 
-/** The size the 36-viewBox plugin artwork renders at inside a card's 48px frame. */
+/** The size the 36-viewBox plugin artwork renders at inside a card's 44px tile. */
 const CARD_ARTWORK_SIZE = 36
 
 /** The size the artwork renders at inside a row's 40px frame. */
@@ -1751,7 +1751,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar" hidden={!onInstalled}>
                   {updates === undefined ? null : <span className={css.updatesNote} data-tone={updates.tone}>{updates.text}</span>}
                   <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
-                    <Button variant="outline" size="sm" shape="pill" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
+                    <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
                       disabled={!loaded || refreshing} onClick={props.refresh}
                       icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
                       <span className={css.toolbarLabel}>{t('refresh')}</span>
@@ -1761,7 +1761,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                     ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
                     : (
                       <Tooltip label={t('installViewTask')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={!loaded}>
-                        <Button variant="primary" size="sm" shape="pill" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
+                        <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
                           aria-label={t('installViewTask')} disabled={!loaded} onClick={props.openInstall}>
                           <span className={css.toolbarLabel}>{t('installViewTask')}</span>
                         </Button>

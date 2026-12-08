@@ -125,6 +125,7 @@ async function runNativeTrustDialog(presentBox, prompt) {
  * isolated/authorized worktree, and run optional local build command.
  * @param {{
  *   session: { serverOrigin: string, accessToken: string } | null,
+ *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string }) => Promise<T>) => Promise<T>,
  *   authority: any,
  *   apiClient: { fetchHandoff: (origin: string, token: string, spaceId: string, snapshotId: string) => Promise<any> },
  *   trackTask: (task: { kind: 'cloud-handoff', id: string, method: string, spaceId: string }) => () => void,
@@ -149,7 +150,9 @@ async function performHandoffToLocal(ctx, payload) {
   const taskId = `handoff-local-${crypto.randomUUID().slice(0, 8)}`;
   const doneTask = ctx.trackTask({ kind: 'cloud-handoff', id: taskId, method: 'handoffToLocal', spaceId });
   try {
-    const remote = await ctx.apiClient.fetchHandoff(ctx.session.serverOrigin, ctx.session.accessToken, spaceId, snapshotId);
+    const remote = typeof ctx.withFreshAuth === 'function'
+      ? await ctx.withFreshAuth(({ serverOrigin, accessToken }) => ctx.apiClient.fetchHandoff(serverOrigin, accessToken, spaceId, snapshotId))
+      : await ctx.apiClient.fetchHandoff(ctx.session.serverOrigin, ctx.session.accessToken, spaceId, snapshotId);
     const decoded = decodeRemoteHandoffPayload(remote);
     const restored = await handoffSnapshot.restoreToWorktree({
       targetWorktreePath: targetCwd,
@@ -176,6 +179,7 @@ async function performHandoffToLocal(ctx, payload) {
  * Capture lossless snapshot of `sourceRepoPath` and upload packfile to Wisle-Cloud.
  * @param {{
  *   session: { serverOrigin: string, accessToken: string } | null,
+ *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string }) => Promise<T>) => Promise<T>,
  *   authority: any,
  *   apiClient: { uploadHandoff: (origin: string, token: string, spaceId: string, body: any) => Promise<any> },
  *   trackTask: (task: { kind: 'cloud-handoff', id: string, method: string, spaceId: string }) => () => void,
@@ -228,7 +232,7 @@ async function performHandoffToCloud(ctx, payload) {
       'utf8',
     ).digest('hex');
 
-    const uploaded = await ctx.apiClient.uploadHandoff(ctx.session.serverOrigin, ctx.session.accessToken, spaceId, {
+    const uploadBody = {
       logicalRepoKey: typeof payload.logicalRepoKey === 'string' && payload.logicalRepoKey.trim()
         ? payload.logicalRepoKey.trim()
         : path.basename(sourceCwd),
@@ -236,7 +240,10 @@ async function performHandoffToCloud(ctx, payload) {
       baseCommitSha,
       patchPayload: envelope,
       bundleSha256: stageBundleSha256,
-    });
+    };
+    const uploaded = typeof ctx.withFreshAuth === 'function'
+      ? await ctx.withFreshAuth(({ serverOrigin, accessToken }) => ctx.apiClient.uploadHandoff(serverOrigin, accessToken, spaceId, uploadBody))
+      : await ctx.apiClient.uploadHandoff(ctx.session.serverOrigin, ctx.session.accessToken, spaceId, uploadBody);
     return {
       ok: true,
       spaceId,

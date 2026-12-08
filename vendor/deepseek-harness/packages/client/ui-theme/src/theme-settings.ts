@@ -10,7 +10,6 @@ import {
   MAX_GLASS_OPACITY,
   MAX_INTERFACE_FONT_SIZE,
   MIN_CODE_FONT_SIZE,
-  MIN_GLASS_OPACITY,
   MIN_INTERFACE_FONT_SIZE,
   ThemeFamilySchema,
   type ThemeFamily,
@@ -62,8 +61,20 @@ export const THEME_TERMINAL_OPACITY_FIELD = 'terminalOpacity'
 /** Field toggling the fully transparent chrome (透明主题). */
 export const THEME_TRANSPARENT_FIELD = 'transparentTheme'
 
-/** Field toggling the native Windows acrylic window material (窗口毛玻璃). */
+/** Field toggling the native Windows acrylic window material (窗口亚克力毛玻璃). */
 export const THEME_WINDOW_ACRYLIC_FIELD = 'windowAcrylic'
+
+/** Field toggling full-window clear crystal transparency (水晶直透, Win10/Win11). */
+export const THEME_WINDOW_CRYSTAL_FIELD = 'windowCrystal'
+
+/** Selectable native window material modes exposed in Appearance settings. */
+export const WINDOW_MATERIAL_MODES = ['none', 'acrylic', 'crystal'] as const
+
+/** Active native window material choice. */
+export type WindowMaterialMode = typeof WINDOW_MATERIAL_MODES[number]
+
+/** Minimum glass opacity accepted across the full 0–100 optical translucency range. */
+export const FULL_MIN_GLASS_OPACITY = 0
 
 /** Field toggling the sidebar mask so the rail shares the canvas fill (隐藏侧栏遮罩). */
 export const THEME_SIDEBAR_MASK_FIELD = 'sidebarMaskHidden'
@@ -198,11 +209,11 @@ export const BACKGROUND_EFFECT_PRESETS = [
 export type BackgroundEffectPreset = typeof BACKGROUND_EFFECT_PRESETS[number]
 
 /**
- * Install-default backdrop palette: the `aurora` scheme's bloom colors, so a
- * fresh Host paints the named scheme rather than the theme-token baseline.
- * Kept equal to the aurora row in `client/effect-presets.ts` (spec-pinned).
+ * Install-default backdrop palette: authentic Northern Aurora spectrum
+ * (aurora teal, glacial cyan, twilight indigo, borealis emerald, soft amethyst),
+ * single-sourced by the `aurora` row in `client/effect-presets.ts`.
  */
-export const DEFAULT_BACKGROUND_EFFECT_COLORS = ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8']
+export const DEFAULT_BACKGROUND_EFFECT_COLORS = ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa']
 
 /** Install-default backdrop scheme id, matching {@link DEFAULT_BACKGROUND_EFFECT_COLORS}. */
 export const DEFAULT_BACKGROUND_EFFECT_PRESET: BackgroundEffectPreset = 'aurora'
@@ -304,7 +315,7 @@ export interface ThemeSettings {
   activeDarkThemeId: string
   /** User-created families persisted across reloads. */
   customThemes: ThemeFamily[]
-  /** Overlay / menu / composer solidity, 40–100. */
+  /** Overlay / menu / surface solidity across the full 0–100 range. */
   glassOpacity: number
   /**
    * Terminal pane solidity under a live backdrop, 40–100; independent of the
@@ -319,13 +330,18 @@ export interface ThemeSettings {
    */
   transparentTheme: boolean
   /**
-   * Window acrylic (窗口毛玻璃): the primary window's frame hosts the native
-   * Windows 11 acrylic material and chrome surfaces mix down so the
-   * system-blurred desktop shows through. Effective only while the desktop
-   * shell reports material support and Minimal mode is off; elsewhere the
-   * flag is stored but inert.
+   * Window acrylic (亚克力毛玻璃): the primary window's frame hosts the native
+   * Windows 11 acrylic material and surfaces scale continuously with the 0–100
+   * glass slider. Effective while the desktop shell reports acrylic support and
+   * Minimal mode is off.
    */
   windowAcrylic: boolean
+  /**
+   * Window crystal (水晶直透): full-window clear desktop transparency on
+   * Windows 10 / 11 without requiring Win11 DWM acrylic support. Outranks
+   * acrylic, wallpaper, and ambient gradient while active and Minimal mode is off.
+   */
+  windowCrystal: boolean
   /**
    * Sidebar mask (隐藏侧栏遮罩): the rail paints the main canvas fill instead
    * of its own mask, so only the divider separates it from the workspace.
@@ -420,6 +436,7 @@ export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   terminalOpacity: DEFAULT_TERMINAL_OPACITY,
   transparentTheme: false,
   windowAcrylic: false,
+  windowCrystal: false,
   sidebarMaskHidden: true,
   wallpaperImage: '',
   skinWallpaperEnabled: true,
@@ -483,12 +500,13 @@ export const ThemeSettingsFields = {
   [THEME_LIGHT_FAMILY_FIELD]: z.string().default(DEFAULT_FAMILY_ID),
   [THEME_DARK_FAMILY_FIELD]: z.string().default(DEFAULT_FAMILY_ID),
   [THEME_CUSTOM_THEMES_FIELD]: z.array(ThemeFamilySchema).default([]),
-  [THEME_GLASS_OPACITY_FIELD]: z.number().min(MIN_GLASS_OPACITY).max(MAX_GLASS_OPACITY)
+  [THEME_GLASS_OPACITY_FIELD]: z.number().min(FULL_MIN_GLASS_OPACITY).max(MAX_GLASS_OPACITY)
     .default(DEFAULT_GLASS_OPACITY),
   [THEME_TERMINAL_OPACITY_FIELD]: z.number().min(MIN_TERMINAL_OPACITY).max(MAX_TERMINAL_OPACITY)
     .default(DEFAULT_TERMINAL_OPACITY),
   [THEME_TRANSPARENT_FIELD]: z.boolean().default(false),
   [THEME_WINDOW_ACRYLIC_FIELD]: z.boolean().default(false),
+  [THEME_WINDOW_CRYSTAL_FIELD]: z.boolean().default(false),
   [THEME_SIDEBAR_MASK_FIELD]: z.boolean().default(true),
   [THEME_WALLPAPER_IMAGE_FIELD]: z.string().default(''),
   [THEME_SKIN_WALLPAPER_FIELD]: z.boolean().default(true),
@@ -621,12 +639,49 @@ export function lowPowerGpu(): boolean {
 export const WINDOW_MATERIAL_SUPPORTED_ATTR = 'data-window-material-supported'
 
 /**
+ * Root attribute the desktop preload sets on transparent desktop shells where
+ * full-window clear crystal glass is supported (Windows 10 and Windows 11).
+ */
+export const WINDOW_CRYSTAL_SUPPORTED_ATTR = 'data-window-crystal-supported'
+export const WINDOW_TRANSPARENCY_DISABLED_ATTR = 'data-window-transparency-disabled'
+
+/**
  * Whether the host window reported acrylic material support. Read on demand;
  * on every other platform and in browsers the attribute is simply absent.
  */
 export function windowMaterialSupported(): boolean {
   if (typeof document === 'undefined') return false
   return document.documentElement.hasAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR)
+}
+
+/**
+ * Whether the host reported that OS transparency effects are turned off
+ * (for example Windows Personalization -> Transparency effects = off).
+ */
+export function windowTransparencyDisabled(): boolean {
+  if (typeof document === 'undefined') return false
+  return document.documentElement.hasAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR)
+}
+
+/**
+ * Whether the host window supports full-window crystal transparency (Win10/Win11).
+ * Crystal does not require Win11 22H2+ acrylic support.
+ */
+export function windowCrystalSupported(): boolean {
+  if (typeof document === 'undefined') return false
+  const root = document.documentElement
+  return root.hasAttribute(WINDOW_CRYSTAL_SUPPORTED_ATTR)
+    || root.hasAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR)
+    || root.dataset.platform === 'win32'
+}
+
+/** Derive the active 3-way window material selection from durable boolean flags. */
+export function resolveWindowMaterialMode(
+  settings: Pick<ThemeSettings, 'windowAcrylic' | 'windowCrystal'>,
+): WindowMaterialMode {
+  if (settings.windowCrystal) return 'crystal'
+  if (settings.windowAcrylic) return 'acrylic'
+  return 'none'
 }
 
 /**

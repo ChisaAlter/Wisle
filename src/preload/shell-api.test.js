@@ -616,7 +616,14 @@ test('harness main frame marks data-window-material-supported and mirrors attrib
   materialObserver.cb();
   attrs.delete('data-dsh-window-material');
   materialObserver.cb();
+  // Canonical data-dsh-backdrop='acrylic' also activates native acrylic cleanly.
+  attrs.set('data-dsh-backdrop', 'acrylic');
+  materialObserver.cb();
+  attrs.set('data-dsh-backdrop', 'gradient');
+  materialObserver.cb();
   assert.deepEqual(sent.filter(([ch]) => ch === 'shell:window-material'), [
+    ['shell:window-material', 'none'],
+    ['shell:window-material', 'acrylic'],
     ['shell:window-material', 'none'],
     ['shell:window-material', 'acrylic'],
     ['shell:window-material', 'none'],
@@ -705,6 +712,86 @@ test('window material mark and IPC stay inert without the flag, in subframes, or
     assert.equal(attrs.has('data-window-material-supported'), false, `${role}/${isMainFrame}`);
     assert.deepEqual(sent.filter(([ch]) => ch === 'shell:window-material'), []);
   }
+});
+
+test('window material crystal flag enables crystal bridge without claiming acrylic support', (t) => {
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else delete globalThis.window;
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+  });
+  withMainFrame(t, true);
+  const crystalSent = [];
+  const crystalAttrs = new Map([['data-dsh-window-material', 'crystal']]);
+  const crystalRoot = {
+    dataset: {},
+    setAttribute(name, value) { crystalAttrs.set(name, String(value)); },
+    getAttribute(name) { return crystalAttrs.has(name) ? crystalAttrs.get(name) : null; },
+    hasAttribute(name) { return crystalAttrs.has(name); },
+    toggleAttribute(name, value) { if (value) crystalAttrs.set(name, ''); else crystalAttrs.delete(name); },
+  };
+  globalThis.window = { addEventListener() {} };
+  globalThis.document = { documentElement: crystalRoot, readyState: 'complete', createElement: () => ({ dataset: {} }), head: { appendChild() {} }, dispatchEvent() {} };
+  loadPreload(
+    ['electron', '--dshd-shell-role=harness', '--dshd-window-material=crystal'],
+    { ipcRenderer: { ...fakeRenderer(), send: (ch, ...rest) => crystalSent.push([ch, ...rest]) } },
+  );
+  assert.equal(crystalAttrs.has('data-window-material-supported'), false);
+  assert.equal(crystalAttrs.has('data-window-crystal-supported'), true);
+  assert.deepEqual(crystalSent.filter(([ch]) => ch === 'shell:window-material'), [['shell:window-material', 'crystal']]);
+});
+
+test('disabled OS transparency marks root, suppresses acrylic IPC, and hot-syncs shell:window-transparency', (t) => {
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else delete globalThis.window;
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+  });
+  withMainFrame(t, true);
+  const attrs = new Map([['data-dsh-window-material', 'acrylic']]);
+  const root = {
+    dataset: {},
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    removeAttribute(name) { attrs.delete(name); },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+    hasAttribute(name) { return attrs.has(name); },
+    toggleAttribute(name, value) { if (value) attrs.set(name, ''); else attrs.delete(name); },
+  };
+  globalThis.window = { addEventListener() {} };
+  globalThis.document = { documentElement: root, readyState: 'complete', createElement: () => ({ dataset: {} }), head: { appendChild() {} }, dispatchEvent() {} };
+  const sent = [];
+  const listeners = new Map();
+  const { exposures } = loadPreload(
+    ['electron', '--dshd-shell-role=harness', '--dshd-window-material=acrylic', '--dshd-window-transparency-disabled=1'],
+    {
+      ipcRenderer: {
+        ...fakeRenderer(),
+        send: (ch, ...rest) => sent.push([ch, ...rest]),
+        on(ch, fn) { listeners.set(ch, fn); },
+      },
+    },
+  );
+  assert.equal(attrs.has('data-window-transparency-disabled'), true);
+  assert.deepEqual(sent.filter(([ch]) => ch === 'shell:window-material'), [['shell:window-material', 'none']]);
+  assert.equal(typeof exposures.shell.openWindowsTransparencySettings, 'function');
+
+  const onTransparency = listeners.get('shell:window-transparency');
+  assert.equal(typeof onTransparency, 'function');
+  onTransparency({}, true);
+  assert.equal(attrs.has('data-window-transparency-disabled'), false);
+  onTransparency({}, false);
+  assert.equal(attrs.has('data-window-transparency-disabled'), true);
+  assert.deepEqual(sent.filter(([ch]) => ch === 'shell:window-material'), [
+    ['shell:window-material', 'none'],
+    ['shell:window-material', 'acrylic'],
+    ['shell:window-material', 'none'],
+  ]);
 });
 
 test('boot and launcher preload apply data-dsh-minimal without injecting inline style elements', async (t) => {
@@ -835,6 +922,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
   assert.equal(typeof harness.cloud, 'object');
   const expected = [
     ['getState', 'shell:cloud-get-state', []],
+    ['syncProfile', 'shell:cloud-sync-profile', [{}]],
     ['setServer', 'shell:cloud-set-server', [{ mode: 'official' }]],
     ['signInOAuth', 'shell:cloud-sign-in-oauth', [{ spaceId: 'sp1' }]],
     ['signInPassword', 'shell:cloud-sign-in-password', [{ email: 'a@b.c', password: 'pw' }]],

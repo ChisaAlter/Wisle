@@ -10,17 +10,53 @@
 import type { IndexInjection } from '@deepseek-ai/dsh-host-webserver'
 import { deriveThemeTokens } from './derive.ts'
 import {
-  DEFAULT_FAMILY_ID, DEFAULT_GLASS_OPACITY, DEFAULT_THEME_SKIN, SIDEBAR_RAIL_FILL_TOKEN, SIDEBAR_UNMASKED_FILL,
+  DEFAULT_FAMILY_ID, DEFAULT_THEME_SKIN, SIDEBAR_RAIL_FILL_TOKEN, SIDEBAR_UNMASKED_FILL,
   type ThemeSkinId, type ThemeTokens,
 } from './theme-family.ts'
-import { resolveThemeFamily } from './builtin-families.ts'
+import { DEEPSEEK_FAMILY, resolveThemeFamily } from './builtin-families.ts'
+import type { OpticalBackdropMode } from './optical-material.ts'
 import {
   FONT_ROLES, FONT_SIZE_SPECS, fontFamilyVariable, normalizeFontFamily, sectionFontSizes,
   type FontFamilies, type FontSizes,
   DEFAULT_FONT_SIZE, DEFAULT_PREFERENCE, DEFAULT_THEME_SETTINGS, resolveThemeSettings,
-  type ThemePreference, type ThemeSettings,
+  type BackgroundEffect, type ThemePreference, type ThemeSettings,
 } from './theme-settings.ts'
 import { TRANSPARENT_GLASS_SOLIDITY, isWallpaperDataUrl } from './wallpaper.ts'
+
+/**
+ * Single root attribute advertising the effective document backdrop material
+ * for CSS routing (`material.css`, `design-platform.css`, `gradient-shadow-text.css`).
+ * Values are strictly `solid | gradient | wallpaper | acrylic | crystal`.
+ */
+export const BACKDROP_ATTR = 'data-dsh-backdrop'
+
+/** Effective backdrop material mode projected onto `html[data-dsh-backdrop]`. */
+export type BackdropMode = OpticalBackdropMode
+
+/** Inputs that determine the effective backdrop material mode. */
+export interface BackdropModeInput {
+  readonly minimalMode?: boolean | undefined
+  readonly crystal?: boolean | undefined
+  readonly acrylic?: boolean | undefined
+  readonly wallpaperImage?: string | undefined
+  readonly backgroundEffect?: BackgroundEffect | undefined
+}
+
+/**
+ * Derive the single canonical backdrop mode for `html[data-dsh-backdrop]`.
+ * Priority: minimalMode -> solid; crystal -> crystal; acrylic -> acrylic;
+ * valid wallpaper -> wallpaper; gradient effect -> gradient; otherwise -> solid.
+ * @param input - active rendering mode, material, wallpaper, and gradient state.
+ * @returns canonical backdrop mode token.
+ */
+export function resolveBackdropMode(input: BackdropModeInput): BackdropMode {
+  if (input.minimalMode === true) return 'solid'
+  if (input.crystal === true) return 'crystal'
+  if (input.acrylic === true) return 'acrylic'
+  if (isWallpaperDataUrl(input.wallpaperImage ?? '')) return 'wallpaper'
+  if (input.backgroundEffect === 'gradient') return 'gradient'
+  return 'solid'
+}
 
 /** Payload embedded in the pre-plugin bootstrap script. */
 export interface ThemeBootPayload {
@@ -47,7 +83,7 @@ export interface ThemeBootPayload {
   darkBackground?: string
   /** Interface font size in px. */
   fontSizeInterface: number
-  /** Overlay solidity percent. */
+  /** Overlay solidity percent (0–100). */
   glassOpacity: number
   /**
    * Window acrylic flag. The body script only honors it when the desktop
@@ -55,6 +91,17 @@ export interface ThemeBootPayload {
    * transparent.
    */
   windowAcrylic?: boolean
+  /**
+   * Window crystal material flag (full-window optical glass). Only honored when
+   * the desktop preload marked material support.
+   */
+  windowCrystal?: boolean
+  /**
+   * Non-native backdrop baseline resolved from durable settings before plugin
+   * activation (`solid | gradient | wallpaper`). Combined with host material
+   * support in the inline boot script to stamp `html[data-dsh-backdrop]`.
+   */
+  backdropBase?: Exclude<BackdropMode, 'acrylic' | 'crystal'>
 }
 
 function familyFor(settings: ThemeSettings, mode: 'light' | 'dark') {
@@ -64,9 +111,12 @@ function familyFor(settings: ThemeSettings, mode: 'light' | 'dark') {
 
 function tokensFor(settings: ThemeSettings, mode: 'light' | 'dark'): ThemeTokens {
   const family = familyFor(settings, mode)
-  const tokens: ThemeTokens = family.id === DEFAULT_FAMILY_ID ? {} : deriveThemeTokens(family[mode], mode)
-  // Same rewrite composeActive applies; the pre-plugin interval must not
-  // flash the masked rail back.
+  const baseTokens: ThemeTokens = family.id === DEFAULT_FAMILY_ID ? {} : deriveThemeTokens(family[mode], mode)
+  const tokens: ThemeTokens = { ...baseTokens }
+  // Pre-plugin boot intentionally keeps solid surface fills until ThemeRuntime
+  // mounts #dsh-wallpaper / #dsh-gradient, preventing boot translucency leaks
+  // on lowPowerGpu/solid targets. Same sidebarMaskHidden rewrite keeps the rail
+  // uniform from first paint.
   if (settings.sidebarMaskHidden) tokens[SIDEBAR_RAIL_FILL_TOKEN] = SIDEBAR_UNMASKED_FILL
   if (settings.minimalMode) tokens['--dsw-alias-glass-opacity'] = '100%'
   return tokens
@@ -87,13 +137,17 @@ function backgroundFor(settings: ThemeSettings, mode: 'light' | 'dark'): string 
  */
 export function buildThemeBootPayload(section: ThemeSettings | undefined): ThemeBootPayload {
   const settings = resolveThemeSettings(section)
-  // Effective glass: the transparent theme (wallpaper-gated) bypasses the
-  // slider, so the pre-plugin interval already paints see-through chrome.
-  // Window acrylic pauses the wallpaper the transparent theme needs, so it
-  // pauses the theme too. During acrylic the client uses the slider only
-  // for the window canvas and sidebar.
+  const windowCrystal = (settings as ThemeSettings & { windowCrystal?: boolean }).windowCrystal === true
+  const nativeMaterialRequested = settings.windowAcrylic || windowCrystal
   const transparent = settings.transparentTheme && isWallpaperDataUrl(settings.wallpaperImage)
-    && !settings.windowAcrylic
+    && !nativeMaterialRequested
+  const backdropBase = resolveBackdropMode({
+    minimalMode: settings.minimalMode,
+    crystal: false,
+    acrylic: false,
+    wallpaperImage: settings.wallpaperImage,
+    backgroundEffect: settings.backgroundEffect,
+  }) as Exclude<BackdropMode, 'acrylic' | 'crystal'>
   return {
     minimalMode: settings.minimalMode,
     preference: settings.preference,
@@ -109,6 +163,8 @@ export function buildThemeBootPayload(section: ThemeSettings | undefined): Theme
     fontSizeInterface: settings.fontSizeInterface,
     glassOpacity: settings.minimalMode ? 100 : transparent ? TRANSPARENT_GLASS_SOLIDITY : settings.glassOpacity,
     windowAcrylic: settings.windowAcrylic,
+    ...(windowCrystal ? { windowCrystal } : {}),
+    backdropBase,
   }
 }
 
@@ -119,7 +175,8 @@ function resolveBootPayload(
 ): ThemeBootPayload {
   if (typeof preferenceOrPayload === 'string') {
     const payload = buildThemeBootPayload({ ...DEFAULT_THEME_SETTINGS, preference: preferenceOrPayload })
-    return { ...payload,
+    return {
+      ...payload,
       fontSize: typeof fontSize === 'number' ? fontSize : fontSize.text,
       fontSizes: typeof fontSize === 'number' ? { ...payload.fontSizes, text: fontSize } : fontSize,
       fontFamilies: fontFamilies ?? payload.fontFamilies,
@@ -128,8 +185,8 @@ function resolveBootPayload(
   return preferenceOrPayload
 }
 
-const LIGHT_BACKGROUND = '#fff'
-const DARK_BACKGROUND = '#151517'
+const LIGHT_BACKGROUND = DEEPSEEK_FAMILY.light.background
+const DARK_BACKGROUND = DEEPSEEK_FAMILY.dark.background
 
 /** CSS that colors the document canvas before any script executes. */
 function bootThemeStyle(payload: ThemeBootPayload): string {
@@ -167,26 +224,41 @@ function bootThemeScript(payload: ThemeBootPayload): string {
   const skin = dark ? darkSkin : lightSkin
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   document.documentElement.style.fontSize = fontSizeInterface + 'px'
+  const minimal = ${JSON.stringify(payload.minimalMode === true)}
+  const flatChrome = minimal || skin === 'codex'
+  const backdropBase = ${JSON.stringify(payload.backdropBase ?? 'solid')}
   document.documentElement.toggleAttribute('data-dsh-minimal', ${JSON.stringify(payload.minimalMode === true)})
-  // The desktop preload marks supported windows with
-  // data-window-material-supported; when it landed before this script the
-  // acrylic request is honored immediately, otherwise the client applies it
-  // after activation. Without the mark the flag stays inert so unsupported
-  // hosts never boot transparent.
-  const acrylic = ${JSON.stringify(payload.windowAcrylic === true && payload.minimalMode !== true)}
-    && document.documentElement.hasAttribute('data-window-material-supported')
-  if (acrylic)
+  const acrylicSupported = document.documentElement.hasAttribute('data-window-material-supported')
+  const transparencyDisabled = document.documentElement.hasAttribute('data-window-transparency-disabled')
+  const crystalSupported = document.documentElement.hasAttribute('data-window-crystal-supported')
+    || acrylicSupported
+    || document.documentElement.dataset.platform === 'win32'
+  const crystal = !flatChrome && ${JSON.stringify(payload.windowCrystal === true)} && crystalSupported
+  const acrylic = !flatChrome && !crystal && ${JSON.stringify(payload.windowAcrylic === true)} && acrylicSupported && !transparencyDisabled
+  if (crystal)
+    document.documentElement.setAttribute('data-dsh-window-material', 'crystal')
+  else if (acrylic)
     document.documentElement.setAttribute('data-dsh-window-material', 'acrylic')
   else document.documentElement.removeAttribute('data-dsh-window-material')
+  const backdrop = minimal ? 'solid' : crystal ? 'crystal' : acrylic ? 'acrylic' : backdropBase
+  document.documentElement.setAttribute(${JSON.stringify(BACKDROP_ATTR)}, backdrop)
   document.documentElement.dataset.dsThemeSource = preference
   if (skin === 'default') document.documentElement.removeAttribute('data-dsh-skin')
   else document.documentElement.setAttribute('data-dsh-skin', skin)
   document.body.toggleAttribute('data-ds-dark-theme', dark)
   const tokens = dark ? darkTokens : lightTokens
+  const writtenTokens = []
   for (const [name, value] of Object.entries(tokens)) {
+    if (backdrop === 'crystal' && name === ${JSON.stringify(SIDEBAR_RAIL_FILL_TOKEN)} && value === ${JSON.stringify(SIDEBAR_UNMASKED_FILL)}) continue
     document.body.style.setProperty(name, value)
+    writtenTokens.push(name)
   }
-  document.body.style.setProperty('--dsw-alias-glass-opacity', (acrylic && skin !== 'codex' ? ${DEFAULT_GLASS_OPACITY} : glassOpacity) + '%')
+  const effectiveGlass = flatChrome ? 100 : glassOpacity
+  document.body.style.setProperty('--dsw-alias-glass-opacity', effectiveGlass + '%')
+  writtenTokens.push('--dsw-alias-glass-opacity')
+  document.body.style.setProperty('--dsh-material-solidity', effectiveGlass + '%')
+  writtenTokens.push('--dsh-material-solidity')
+  document.body.dataset.dshBootTokens = writtenTokens.join(',')
 ${sizes}${families}
 })()`
 }

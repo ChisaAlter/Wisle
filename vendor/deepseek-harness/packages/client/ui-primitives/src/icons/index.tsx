@@ -842,3 +842,21 @@ export const IconRemoteConnectionOutlineRegular = productIcon('remote-connection
 
 /** Medium remote connection phone artwork; both weights preserve its filled contours. */
 export const IconRemoteConnectionOutlineMedium = productIcon('remote-connection-outline', 'medium')
+
+/** Regular top-tabbed desktop workspace layout switcher glyph. */
+export const IconLayoutTabsOutlineRegular = productIcon('layout-tabs-outline', 'regular')
+
+/** Medium top-tabbed desktop workspace layout switcher glyph. */
+export const IconLayoutTabsOutlineMedium = productIcon('layout-tabs-outline', 'medium')
+
+/** 16px top-tabbed desktop workspace layout switcher icon (distinct from sidebar toggle). */
+export const IconLayoutTabsOutline16 = (props: IconProps) => <IconLayoutTabsOutlineRegular size={16} {...props} />
+
+/** Regular classic two-column desktop workspace layout switcher glyph. */
+export const IconLayoutClassicOutlineRegular = productIcon('layout-classic-outline', 'regular')
+
+/** Medium classic two-column desktop workspace layout switcher glyph. */
+export const IconLayoutClassicOutlineMedium = productIcon('layout-classic-outline', 'medium')
+
+/** 16px classic two-column desktop workspace layout switcher icon (distinct from sidebar toggle). */
+export const IconLayoutClassicOutline16 = (props: IconProps) => <IconLayoutClassicOutlineRegular size={16} {...props} />

@@ -712,7 +712,7 @@ describe('Conversation inject API', () => {
     const offResize = absent.hooks.composerResize.subscribe(() => {})
     offResize()
     const header = b.conversationHeaderApi(ROOT).injected
-    expect(header.hooks.viewTabs.getSnapshot()).toBe(true)
+    expect(header.hooks.viewTabs.getSnapshot()).toBe(false)
 
     const stop = injectBar(ROOT).stop!
     await b.feature.dispose()

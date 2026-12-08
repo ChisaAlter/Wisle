@@ -1,6 +1,7 @@
 'use strict';
 const { PAGE_HELPERS } = require('./release-ui-page-helpers');
 const { openCustomProviderForm } = require('./release-ui-models-walk');
+const { recordDesktopTabsGeometry } = require('./desktop-tabs-geometry-guard');
 
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -973,6 +974,7 @@ async function runReleaseUiWalk(wc, helpers) {
     return { ok, grid };
   });
   rec('frame.fourColumn', Boolean(frame?.ok), frame?.grid || 'missing frame');
+  await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'blank', stepName: 'frame.desktopTabsGeometry' });
 
   const composer = await pageEval(wc, () => {
     const card = document.querySelector('[data-composer-card]');
@@ -1028,6 +1030,7 @@ async function runReleaseUiWalk(wc, helpers) {
         Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]')).some(dshShown)), 10_000);
     }
   }
+  await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'active', stepName: 'frame.desktopTabsGeometry.active', probeOverflowMenu: true });
   const { ordinary, more, extraShortcut } = await probeDesktopSessionMenus(wc);
   const exportStarted = ordinary && await probeSessionExport(wc);
   rec('titlebar.sessionLog', ordinary && !more && !extraShortcut && exportStarted,
@@ -1677,7 +1680,7 @@ async function runReleaseUiWalk(wc, helpers) {
     heading: Boolean(dshHeading('^plugins$|^插件$')),
   })), 10_000, 200, (/** @type {any} */ s) => Boolean(s?.nav && s?.heading));
   rec('plugins.heading', Boolean(pluginsOpened && plugins?.heading && plugins?.nav), '');
-
+  await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'secondary', stepName: 'frame.desktopTabsGeometry.secondary' });
   await dismiss();
   const { buildMarketplaceScript } = require('./marketplace-jump');
   const marketOpened = await wc.executeJavaScript(buildMarketplaceScript());

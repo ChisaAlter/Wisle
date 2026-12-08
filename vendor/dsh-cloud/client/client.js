@@ -3555,33 +3555,45 @@ var CSS = `
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
   color: var(--dsw-alias-state-success-primary);
 }
-.dshc-heroTarget { display: inline-flex; align-items: center; min-width: 0; }
+.dshc-heroTarget { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.dshc-heroTarget > * { min-width: 0; max-width: 100%; }
 .dshc-machineTrigger {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
-  min-height: 26px;
-  height: 26px;
-  max-width: 300px;
-  padding: 0 8px;
+  min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
+  height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
+  max-width: min(300px, 100%);
+  padding: 0 6px;
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
   font: inherit;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
   font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
+.dshc-machineTrigger > svg { flex: none; }
 .dshc-machineTrigger:hover,
 .dshc-machineTrigger[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
+.dshc-machineTrigger:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-machineTrigger:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
 .dshc-machineName {
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3597,6 +3609,7 @@ var CSS = `
 .dshc-machineDotCloud { background: var(--dsw-alias-state-business-primary); }
 .dshc-machineChevron { color: var(--dsw-alias-label-caption); flex: none; }
 .dshc-machineMenu[role='menu'] {
+  --dsh-menu-row-height: 28px;
   min-width: min(284px, calc(100vw - 24px));
   max-width: min(400px, calc(100vw - 24px));
 }
@@ -4126,6 +4139,9 @@ function createEmptyCloudState() {
     linkedServersIssuer: "",
     lastLinkedServerSecret: null,
     lastBundleMigration: null,
+    sessionExpired: false,
+    sessionExpiredReason: "",
+    subscriptionSyncVersion: 0,
     executionTarget: "local",
     targetDeviceId: "",
     sessionTargets: {},
@@ -4143,6 +4159,7 @@ var CLOUD_ERROR_PATTERNS = [
   [/OFFICIAL_CLOUD_UNAVAILABLE/i, "\u5F53\u524D\u672A\u914D\u7F6E\u5B98\u65B9\u4E91\u670D\u52A1\uFF0C\u8BF7\u4F7F\u7528\u81EA\u5EFA\u670D\u52A1\u5668"],
   [/SERVER_UNREACHABLE|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i, "\u65E0\u6CD5\u8FDE\u63A5\u670D\u52A1\u5668\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5730\u5740\u6216\u7F51\u7EDC\u8FDE\u901A\u6027"],
   [/AUTH_INVALID_CREDENTIALS|Invalid credentials/i, "\u8D26\u53F7\u6216\u5BC6\u7801\u9519\u8BEF"],
+  [/AUTH_SESSION_EXPIRED|INVALID_REFRESH_TOKEN|REFRESH_TOKEN_REVOKED|AUTH_REFRESH_TOKEN_INVALID|AUTH_REFRESH_TOKEN_EXPIRED/i, "\u767B\u5F55\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"],
   [/USER_ALREADY_EXISTS|already exists|already registered/i, "\u8BE5\u90AE\u7BB1\u6216\u7528\u6237\u540D\u5DF2\u6CE8\u518C\uFF0C\u8BF7\u76F4\u63A5\u767B\u5F55"],
   [/VALIDATION_ERROR.*(http|origin|url)/i, "\u670D\u52A1\u5668\u5730\u5740\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u4EE5 http:// \u6216 https:// \u5F00\u5934"],
   [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, "\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u4E0D\u652F\u6301\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u8BF7\u5148\u5151\u6362\u6216\u5347\u7EA7\u81F3 Pro / Max \u65B9\u6848"],
@@ -4329,7 +4346,10 @@ function mergeCloudState(prev, raw) {
     ...resolveIdentityPatch(prev, src, signedIn),
     trustMode: src.trustMode !== void 0 ? normalizeTrustMode(src.trustMode, prev.trustMode) : prev.trustMode,
     standingGrants: Array.isArray(src.standingGrants) ? src.standingGrants : prev.standingGrants,
-    proxyBaseUrl: proxyRaw || null
+    proxyBaseUrl: proxyRaw || null,
+    sessionExpired: typeof src.sessionExpired === "boolean" ? src.sessionExpired : signedIn ? false : Boolean(prev.sessionExpired),
+    sessionExpiredReason: typeof src.sessionExpiredReason === "string" ? src.sessionExpiredReason : signedIn ? "" : src.sessionExpired === false ? "" : String(prev.sessionExpiredReason || ""),
+    subscriptionSyncVersion: typeof src.subscriptionSyncVersion === "number" && Number.isFinite(src.subscriptionSyncVersion) ? src.subscriptionSyncVersion : Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0
   };
   if (!next.signedIn) {
     resetSignedOutFields(next);
@@ -4348,6 +4368,7 @@ function mergeCloudState(prev, raw) {
 
 // vendor/dsh-cloud/client-src/cloud-store.js
 var AUTH_OVERRIDE_METHODS = /* @__PURE__ */ new Set(["setServer", "signInPassword", "signOut"]);
+var DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 1e4;
 function extractResultErrorMessage(method, result) {
   const rawMsg = typeof result?.error === "string" ? result.error : result?.error?.message || `${method} failed`;
   return formatCloudErrorMessage(rawMsg);
@@ -4363,12 +4384,24 @@ function isFailedBridgeResult(result) {
 }
 function createCloudStore(options = {}) {
   const bridge = resolveCloudBridge(options.cloudApi);
+  const now = typeof options.now === "function" ? options.now : () => Date.now();
+  const profileSyncCooldownMs = Number.isFinite(options.profileSyncCooldownMs) && Number(options.profileSyncCooldownMs) >= 0 ? Number(options.profileSyncCooldownMs) : DEFAULT_PROFILE_SYNC_COOLDOWN_MS;
+  const winObj = options.windowObj !== void 0 ? options.windowObj : typeof globalThis !== "undefined" ? (
+    /** @type {any} */
+    globalThis.window || null
+  ) : null;
+  const docObj = options.documentObj !== void 0 ? options.documentObj : typeof globalThis !== "undefined" ? (
+    /** @type {any} */
+    globalThis.document || null
+  ) : null;
   let state = {
     ...createEmptyCloudState(),
     available: Boolean(bridge)
   };
   const listeners = /* @__PURE__ */ new Set();
   let offStateChanged = null;
+  let offFocus = null;
+  let offVisibility = null;
   let started = false;
   let disposed = false;
   let refreshGen = 0;
@@ -4377,6 +4410,8 @@ function createCloudStore(options = {}) {
   let sandboxConfigGen = 0;
   let linkedServersGen = 0;
   let linkedServersActionGen = 0;
+  let lastProfileSyncAtMs = 0;
+  let inFlightProfileSync = null;
   let oauthPhase = "idle";
   let authOpGen = 0;
   let pendingBridgeCalls = 0;
@@ -4754,16 +4789,83 @@ function createCloudStore(options = {}) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   };
+  const syncProfile = async (opts = {}) => {
+    if (disposed || !bridge || !state.signedIn) {
+      return { ok: false, skipped: true };
+    }
+    const force = Boolean(opts?.force);
+    const includeBilling = opts?.includeBilling !== false;
+    const currentMs = now();
+    if (!force && lastProfileSyncAtMs > 0 && currentMs - lastProfileSyncAtMs < profileSyncCooldownMs) {
+      return { ok: true, throttled: true };
+    }
+    if (inFlightProfileSync) {
+      return inFlightProfileSync;
+    }
+    lastProfileSyncAtMs = currentMs;
+    const startCtx = authContextOf(state);
+    const run = (async () => {
+      try {
+        const res = typeof bridge.syncProfile === "function" ? await bridge.syncProfile() : await bridge.getState();
+        if (disposed) return { ok: false, error: "store disposed" };
+        if (!sameAuthContext(startCtx, authContextOf(state), { checkSpace: false })) {
+          return { ok: false, stale: true };
+        }
+        const nextSnapshot = res && typeof res === "object" && res.state && typeof res.state === "object" ? res.state : res && typeof res === "object" && "signedIn" in res ? res : null;
+        if (nextSnapshot) {
+          syncExternalSnapshot(nextSnapshot);
+        }
+        if (includeBilling && state.signedIn && typeof bridge.getBillingSummary === "function") {
+          await getBillingSummary().catch(() => null);
+        }
+        return { ok: true, changed: Boolean(res?.changed) };
+      } catch (err) {
+        if (disposed) return { ok: false, error: "store disposed" };
+        return { ok: false, error: formatCloudErrorMessage(err) };
+      } finally {
+        if (inFlightProfileSync === run) {
+          inFlightProfileSync = null;
+        }
+      }
+    })();
+    inFlightProfileSync = run;
+    return run;
+  };
   const start = async () => {
     if (started || disposed || !bridge) return state;
     started = true;
     if (typeof bridge.onStateChanged === "function") {
       const unsub = bridge.onStateChanged((nextRaw) => {
         if (disposed) return;
-        syncExternalSnapshot(nextRaw);
-        void refreshDetails();
+        const prevCtx = authContextOf(state);
+        const prevSubVer = Number.isFinite(state.subscriptionSyncVersion) ? state.subscriptionSyncVersion : 0;
+        const synced = syncExternalSnapshot(nextRaw);
+        const nextCtx = authContextOf(synced);
+        if (!sameAuthContext(prevCtx, nextCtx)) {
+          void refreshDetails();
+        } else if (synced.signedIn && typeof nextRaw?.subscriptionSyncVersion === "number" && nextRaw.subscriptionSyncVersion > prevSubVer) {
+          void getBillingSummary();
+        }
       });
       offStateChanged = typeof unsub === "function" ? unsub : null;
+    }
+    if (winObj && typeof winObj.addEventListener === "function" && typeof winObj.removeEventListener === "function") {
+      const onFocus = () => {
+        if (disposed || !state.signedIn) return;
+        void syncProfile({ includeBilling: true });
+      };
+      winObj.addEventListener("focus", onFocus);
+      offFocus = () => winObj.removeEventListener("focus", onFocus);
+    }
+    if (docObj && typeof docObj.addEventListener === "function" && typeof docObj.removeEventListener === "function") {
+      const onVisibilityChange = () => {
+        if (disposed || !state.signedIn) return;
+        if (docObj.visibilityState === "visible") {
+          void syncProfile({ includeBilling: true });
+        }
+      };
+      docObj.addEventListener("visibilitychange", onVisibilityChange);
+      offVisibility = () => docObj.removeEventListener("visibilitychange", onVisibilityChange);
     }
     return refreshDetails();
   };
@@ -4774,10 +4876,20 @@ function createCloudStore(options = {}) {
     authOpGen += 1;
     oauthPhase = "idle";
     pendingBridgeCalls = 0;
+    lastProfileSyncAtMs = 0;
+    inFlightProfileSync = null;
     started = false;
     if (offStateChanged) {
       offStateChanged();
       offStateChanged = null;
+    }
+    if (offFocus) {
+      offFocus();
+      offFocus = null;
+    }
+    if (offVisibility) {
+      offVisibility();
+      offVisibility = null;
     }
     listeners.clear();
   };
@@ -4843,6 +4955,7 @@ function createCloudStore(options = {}) {
     start,
     dispose,
     refreshDetails,
+    syncProfile,
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,
@@ -6188,9 +6301,9 @@ function bootstrapCloudMultiplexer(options = {}) {
     const wasActive = mux !== null;
     const prevSignature = attachedSignature;
     const nextSignature = computeSignature(latestState);
-    attachMux(latestState);
-    attachedSignature = nextSignature;
     if (!wasActive || prevSignature !== nextSignature) {
+      attachMux(latestState);
+      attachedSignature = nextSignature;
       triggerReconnect();
     }
     return true;
@@ -9740,6 +9853,7 @@ function createHeroTargetSelector({
         side: "top",
         align: "start",
         portal: true,
+        dense: true,
         autoFocus: true,
         listClassName: "dshc-machineMenu",
         anchor: triggerButton,

@@ -310,26 +310,31 @@ const WAVE5_FORK_FILE_MARKERS = [
   {
     file: 'packages/client/ui-theme/src/derive.ts',
     includes: [
+      'hexToOklch',
       "'--dsw-alias-label-primary-foreground': onPrimary",
       "'--dsw-alias-button-primary-fill': neutralControlFill",
       "'--dsw-alias-button-primary-hover': primaryHover",
       "'--dsw-alias-switch-track-checked': neutralControlFill",
       "'--dsw-alias-switch-thumb-checked': neutralControlFg",
-      "tokens['--dsw-alias-button-primary-fill'] = neutralControlFill",
-      "tokens['--dsw-alias-switch-track-checked'] = neutralControlFill",
     ],
     excludes: [
       "'--dsw-alias-button-primary-fill': seeds.accent",
       "'--dsw-alias-button-primary-hover': accentHover",
+      "tokens['--dsw-alias-button-primary-fill'] = neutralControlFill",
+      "tokens['--dsw-alias-switch-track-checked'] = neutralControlFill",
     ],
   },
   {
     file: 'packages/client/ui-theme/src/styles/design-platform.css',
     includes: [
-      '--dsw-alias-switch-thumb-checked: var(--dsw-static-neutral-00);',
-      '--dsw-alias-switch-track-checked: var(--dsw-static-neutral-bluish-1000);',
-      '--dsw-alias-switch-thumb-checked: var(--dsw-static-neutral-bluish-1000);',
-      '--dsw-alias-switch-track-checked: var(--dsw-static-neutral-100);',
+      '--dsw-alias-switch-thumb-checked: #ffffff;',
+      '--dsw-alias-switch-track-checked: #14161a;',
+      '--dsw-alias-switch-thumb-checked: #111215;',
+      '--dsw-alias-switch-track-checked: #f4f6fa;',
+    ],
+    excludes: [
+      '--dsw-alias-switch-track-checked: #2f6bff;',
+      '--dsw-alias-switch-track-checked: #5e9bff;',
     ],
   },
   {
@@ -598,7 +603,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css',
-    includes: ['padding: 0 var(--dsh-composer-side-clearance) 8px;', '.dock:empty {', 'display: none;'],
+    includes: ['padding: 0 var(--dsh-composer-side-clearance) 6px;', '.dock:empty {', 'display: none;'],
     excludes: ['.dock[data-composer-footer]:empty'],
   },
   {

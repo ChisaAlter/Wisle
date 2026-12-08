@@ -99,6 +99,26 @@ function buildDevicePongFrame(frame, activeList) {
 }
 
 /**
+ * Decode raw WebSocket payload into a parsed JSON frame object with a string `type`.
+ * @param {any} rawData
+ * @returns {Record<string, any> | null}
+ */
+function decodeIncomingFrame(rawData) {
+  let text = '';
+  if (typeof rawData === 'string') text = rawData;
+  else if (Buffer.isBuffer(rawData)) text = rawData.toString('utf8');
+  else if (rawData instanceof ArrayBuffer) text = Buffer.from(rawData).toString('utf8');
+  else if (ArrayBuffer.isView(rawData)) text = Buffer.from(rawData.buffer, rawData.byteOffset, rawData.byteLength).toString('utf8');
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return isPlainObject(parsed) && typeof parsed.type === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Outbound WSS device tunnel client connecting to `/api/v1/devices/tunnel`.
  * Handles backoff reconnect, `tombstone` & `stopped(update-required)` persistence,
  * `device.ping` -> `device.pong` active task reporting, and gated `rpc.request` dispatch.
@@ -116,6 +136,9 @@ function buildDevicePongFrame(frame, activeList) {
  *   maxReconnectMs?: number,
  *   randomFn?: () => number,
  *   onStateChanged?: (snapshot: { connected: boolean, connecting: boolean, terminalState: string | null, lastError: string | null }) => void,
+ *   onHelloAck?: (frame: Record<string, any>, meta: { isReconnect: boolean }) => void,
+ *   onAccountProfileUpdated?: (frame: Record<string, any>) => void,
+ *   onAccountSubscriptionUpdated?: (frame: Record<string, any>) => void,
  *   log?: (line: string) => void,
  * }} options
  */
@@ -133,6 +156,9 @@ function createTunnelClient(options) {
     : DEFAULT_MAX_RECONNECT_MS;
   const randomFn = typeof options.randomFn === 'function' ? options.randomFn : () => Math.random();
   const onStateChanged = typeof options.onStateChanged === 'function' ? options.onStateChanged : () => {};
+  const onHelloAck = typeof options.onHelloAck === 'function' ? options.onHelloAck : () => {};
+  const onAccountProfileUpdated = typeof options.onAccountProfileUpdated === 'function' ? options.onAccountProfileUpdated : () => {};
+  const onAccountSubscriptionUpdated = typeof options.onAccountSubscriptionUpdated === 'function' ? options.onAccountSubscriptionUpdated : () => {};
   const log = typeof options.log === 'function' ? options.log : () => {};
 
   /** @type {{ serverOrigin: string, spaceId: string, deviceId: string, deviceSecret: string, clientVersion: string } | null} */
@@ -145,6 +171,7 @@ function createTunnelClient(options) {
   let connected = false;
   let connecting = false;
   let reconnectAttempt = 0;
+  let hasCompletedHandshake = false;
   let generation = 0;
   /** @type {string | null} */
   let terminalState = null;
@@ -260,28 +287,41 @@ function createTunnelClient(options) {
 
   /** @param {any} rawData */
   function handleIncomingData(rawData) {
-    let text = '';
-    if (typeof rawData === 'string') text = rawData;
-    else if (Buffer.isBuffer(rawData)) text = rawData.toString('utf8');
-    else if (rawData instanceof ArrayBuffer) text = Buffer.from(rawData).toString('utf8');
-    else if (ArrayBuffer.isView(rawData)) text = Buffer.from(rawData.buffer, rawData.byteOffset, rawData.byteLength).toString('utf8');
-    if (!text) return;
-
-    let frame;
-    try {
-      frame = JSON.parse(text);
-    } catch {
-      return;
-    }
-    if (!isPlainObject(frame) || typeof frame.type !== 'string') return;
+    const frame = decodeIncomingFrame(rawData);
+    if (!frame) return;
 
     if (frame.type === 'device.hello_ack') {
+      const isReconnect = hasCompletedHandshake || reconnectAttempt > 0;
+      hasCompletedHandshake = true;
       connected = true;
       connecting = false;
       reconnectAttempt = 0;
       terminalState = null;
       lastError = null;
       emitState();
+      try {
+        onHelloAck(frame, { isReconnect });
+      } catch (error) {
+        log(`tunnel hello_ack handler failed: ${errorMessageOf(error)}`);
+      }
+      return;
+    }
+
+    if (frame.type === 'account.profile_updated') {
+      try {
+        onAccountProfileUpdated(frame);
+      } catch (error) {
+        log(`tunnel account.profile_updated handler failed: ${errorMessageOf(error)}`);
+      }
+      return;
+    }
+
+    if (frame.type === 'account.subscription_updated') {
+      try {
+        onAccountSubscriptionUpdated(frame);
+      } catch (error) {
+        log(`tunnel account.subscription_updated handler failed: ${errorMessageOf(error)}`);
+      }
       return;
     }
 
@@ -415,6 +455,7 @@ function createTunnelClient(options) {
     };
     stoppedManually = false;
     reconnectAttempt = 0;
+    hasCompletedHandshake = false;
     terminalState = null;
     lastError = null;
     generation += 1;

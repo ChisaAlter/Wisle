@@ -134,7 +134,10 @@ export function searchSettings(
  * @returns the block, or null when the page no longer shows it.
  */
 export function revealSetting(root: Element, title: string): HTMLElement | null {
-  const block = settingBlocks(root).find(candidate => describeBlock(candidate)?.title === title)
+  const blocks = settingBlocks(root)
+  const needle = title.toLocaleLowerCase()
+  const block = blocks.find(candidate => describeBlock(candidate)?.title === title)
+    ?? blocks.find(candidate => describeBlock(candidate)?.title.toLocaleLowerCase().includes(needle))
   if (!(block instanceof HTMLElement)) return null
   const panel = block.closest('[role="tabpanel"][hidden]')
   const tabId = panel?.getAttribute('aria-labelledby')

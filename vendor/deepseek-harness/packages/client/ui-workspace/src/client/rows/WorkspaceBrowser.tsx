@@ -45,7 +45,16 @@ import { useSessionSelection, SessionSelectionToggle, SessionSelectionToolbar, S
 import type { SessionRowSelection } from './SessionSelection.tsx'
 import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
+import { MinuteClockProvider, useMinuteNow, useVirtualWindow } from './virtual-window.tsx'
 import css from './WorkspaceBrowser.module.css'
+
+/** O(N) main-view Session lookup over `list.ids` without allocating `Object.values(byId)`. */
+function findMainSessionId(list: SessionListState): SessionId | undefined {
+  for (const id of list.ids) {
+    if ((list.byId[id]?.retainedBy.mainView ?? 0) > 0) return id
+  }
+  return undefined
+}
 
 /**
  * Column slide length (--ds-transition-duration-slow): rail-search focus waits it out —
@@ -495,9 +504,7 @@ function SessionTree({
 }: SessionTreeProps) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
-  const current = panelActive
-    ? undefined
-    : Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+  const current = panelActive ? undefined : findMainSessionId(list)
   const revealGroup = revealSessionId === undefined || !workspaceReady
     ? undefined
     : owningGroupKey(workspaces, revealSessionId)
@@ -599,7 +606,7 @@ function SessionTree({
     }
     return false
   }
-  const now = Date.now()
+  const now = useMinuteNow()
   const commitSessionDrag = (activeDrag: DragState, over: NonNullable<DragState['over']>): void => {
     if (sessionDropCommitted.current) return
     sessionDropCommitted.current = true
@@ -954,7 +961,7 @@ function FlatList({
   list, workspaces, sessionIds, rowState, useSessionStatus, useSessionAccess, open, onSessionRenameRequest, onSessionDeleteRequest,
   onLeaveArchivedOnly, archivedNodes, showArchivedSection, archivedExpanded, onToggleArchived, onSessionUnarchive, renderSlot,
   usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
-  revealSessionId, onSessionRevealed, selection, renderFactorySlot, useContextMenuTarget, useContextMenu, home, t,
+  revealSessionId, onSessionRevealed, selection, renderFactorySlot, useContextMenuTarget, useContextMenu, home, scrollElement, t,
 }: Pick<
   SessionTreeProps,
   | 'list'
@@ -985,6 +992,8 @@ function FlatList({
 > & {
   /** Ordered flat members, including any pinned blank. */
   sessionIds: readonly SessionId[]
+  /** Scrolling host element backing the virtualized flat window. */
+  scrollElement: HTMLElement | null
 }) {
   const panelActive = usePanelInfo(info => info.activePanelId !== null)
   const statuses = useSessionStatus(s => s)
@@ -995,9 +1004,7 @@ function FlatList({
   const [drag, setDrag] = useState<DragState | null>(null)
   const dropCommitted = useRef(false)
   useNativeDragAcceptance(drag !== null)
-  const currentId = panelActive
-    ? undefined
-    : Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+  const currentId = panelActive ? undefined : findMainSessionId(list)
   const commitDrag = (activeDrag: DragState, over: NonNullable<DragState['over']>): void => {
     if (dropCommitted.current) return
     dropCommitted.current = true
@@ -1005,7 +1012,31 @@ function FlatList({
     const nextOrder = sessionDragOrder(sessionIds, rows, activeDrag, over)
     if (nextOrder !== undefined) setSessionOrder(FLAT_SESSION_ORDER_KEY, nextOrder)
   }
-  const now = Date.now()
+  const now = useMinuteNow()
+  // Clean up drag state if a native drag finishes outside the window or is aborted.
+  useEffect(() => {
+    if (drag === null) return
+    const onGlobalDragEnd = (): void => {
+      setDrag(null)
+      dropCommitted.current = false
+    }
+    window.addEventListener('dragend', onGlobalDragEnd)
+    return () => { window.removeEventListener('dragend', onGlobalDragEnd) }
+  }, [drag !== null])
+  // Nominal card height (58px) + flatList gap (2px) = 60px exact step pitch.
+  const windowSlice = useVirtualWindow({
+    count: rows.length,
+    itemSize: 60,
+    overscan: 6,
+    threshold: 24,
+    scrollElement,
+    disabled: drag !== null || revealSessionId !== undefined,
+  })
+  const visibleRows = windowSlice.virtualized
+    ? rows.slice(windowSlice.startIndex, windowSlice.endIndex)
+    : rows
+  // Keep a single stable <AnimatedRows> container across virtualized <-> expanded
+  // transitions so dragging a row in a >24-item list never unmounts the drag source.
   return (
     <HoverCardGroup className={clsx(css.treeBody, css.wide)}>
       <AnimatedRows
@@ -1014,16 +1045,23 @@ function FlatList({
         label={t('section.sessions')}
         multiSelect={selection?.enabled}
         rowKeys={[
-          ...rows.length === 0 && archivedNodes.length === 0 ? ['empty'] : rows.map(row => `session:${row.id}`),
+          ...rows.length === 0 && archivedNodes.length === 0 ? ['empty'] : visibleRows.map(row => `session:${row.id}`),
           ...showArchivedSection ? ['archived-section'] : [],
         ]}
-        ready={list.phase === 'ready' && workspaceReady && drag === null}
+        ready={list.phase === 'ready' && workspaceReady && drag === null && !windowSlice.virtualized}
         resetKey={animationResetKey}
       >
         {rows.length === 0 && archivedNodes.length === 0 && (
           <EmptySessions rowState={rowState} onLeaveArchivedOnly={onLeaveArchivedOnly} t={t} />
         )}
-        {rows.map((node) => {
+        {windowSlice.paddingTop > 0 && (
+          <div
+            aria-hidden="true"
+            data-virtual-spacer="top"
+            style={{ height: windowSlice.paddingTop, flex: 'none' }}
+          />
+        )}
+        {visibleRows.map((node) => {
           const active = drag !== null && drag.pinned === node.pinned
           if (node.archived && node.owner === undefined) return (
             <ArchivedSessionNodeItem
@@ -1081,6 +1119,13 @@ function FlatList({
             />
           )
         })}
+        {windowSlice.paddingBottom > 0 && (
+          <div
+            aria-hidden="true"
+            data-virtual-spacer="bottom"
+            style={{ height: windowSlice.paddingBottom, flex: 'none' }}
+          />
+        )}
         <ArchivedSessionSection
           visible={showArchivedSection}
           nodes={archivedNodes}
@@ -1179,9 +1224,7 @@ function SearchResults({
     [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit, scratchCwd, index],
   )
   const pending = currentRemote.status === 'loading'
-  const currentId = panelActive
-    ? undefined
-    : Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+  const currentId = panelActive ? undefined : findMainSessionId(list)
 
   return (
     <div className={clsx(css.treeBody, css.wide)}>
@@ -1353,8 +1396,7 @@ export function WorkspaceBrowser({
   }
   const leaveArchivedOnly = (): void => { actions.setArchivedFilter('default') }
   const workspaceReady = workspacePhase === 'ready' && workspaceStreamState !== 'loading'
-  const mainSessionId = Object.values(list.byId)
-    .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+  const mainSessionId = findMainSessionId(list)
   const currentBlank = mainSessionId !== undefined && list.byId[mainSessionId]?.blank === true
     ? mainSessionId
     : undefined
@@ -1529,6 +1571,12 @@ export function WorkspaceBrowser({
   // The list area is this section's own vertical scroller; the sidebar hands wheel
   // scrolling over its viewport to it once the navigation has moved away.
   const { bindScrollerRef } = useSectionScroller()
+  const [listAreaEl, setListAreaEl] = useState<HTMLDivElement | null>(null)
+  const bindListAreaRef = useCallback((el: HTMLDivElement | null) => {
+    setListAreaEl(el)
+    if (wide) bindScrollerRef(el)
+    else bindScrollerRef(null)
+  }, [bindScrollerRef, wide])
   const focusSearch = useCallback(() => {
     searchInput.current?.focus({ preventScroll: true })
   }, [])
@@ -1861,7 +1909,8 @@ export function WorkspaceBrowser({
 
       {/* Always-mounted seat keeps the region's flex slot while the list
           itself is wide-only. */}
-      <div ref={wide ? bindScrollerRef : undefined} className={css.listArea} data-sidebar-list-area="">
+      <div ref={bindListAreaRef} className={css.listArea} data-sidebar-list-area="">
+        <MinuteClockProvider>
         {wide && (normalizedQuery !== ''
           ? (
             <>
@@ -1915,6 +1964,7 @@ export function WorkspaceBrowser({
                 setSessionOrder={saveSessionOrder}
                 revealSessionId={revealSessionId}
                 onSessionRevealed={acknowledgeSessionReveal}
+                scrollElement={listAreaEl}
                 home={home}
                 t={t}
               />
@@ -1960,6 +2010,7 @@ export function WorkspaceBrowser({
                 t={t}
               />
             ))}
+        </MinuteClockProvider>
       </div>
 
       {workspaceActionRequest !== null && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}

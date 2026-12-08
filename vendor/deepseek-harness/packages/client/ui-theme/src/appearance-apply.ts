@@ -6,7 +6,10 @@ import {
 } from './theme-family.ts'
 import { TRANSPARENT_ATTR, WINDOW_MATERIAL_ATTR, applyWallpaperLayer, isWallpaperDataUrl } from './wallpaper.ts'
 import { applyCursorFxLayer } from './cursor-fx.ts'
-import { windowMaterialSupported, type BackgroundEffect } from './theme-settings.ts'
+import { BACKDROP_ATTR, resolveBackdropMode, type BackdropMode, type BackdropModeInput } from './boot-theme.ts'
+import { windowCrystalSupported, windowMaterialSupported, windowTransparencyDisabled, type BackgroundEffect } from './theme-settings.ts'
+
+export { BACKDROP_ATTR, resolveBackdropMode, type BackdropMode, type BackdropModeInput }
 
 const DEFAULT_SANS_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif"
 const DEFAULT_CODE_STACK = "'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, 'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei'"
@@ -93,12 +96,18 @@ export interface AppearanceDocumentExtras {
   /** Transparent theme flag; effective only while a wallpaper is live. */
   transparentTheme?: boolean
   /**
-   * Window acrylic flag (窗口毛玻璃). Effective only while the shell reported
-   * material support; while effective the wallpaper and gradient layers stay
+   * Window acrylic flag (亚克力毛玻璃). Effective only while the shell reported
+   * acrylic support; while effective the wallpaper and gradient layers stay
    * stored but stop painting so they cannot cover the native blur, and the
    * transparent theme pauses with the wallpaper it needs.
    */
   windowAcrylic?: boolean
+  /**
+   * Window crystal flag (水晶直透). Full-window clear desktop transparency on
+   * Win10/Win11 without requiring Win11 acrylic support; outranks acrylic,
+   * wallpaper, and ambient gradient while active.
+   */
+  windowCrystal?: boolean
   /** Button hover sheen switch (按钮悬停光泽); absent means off. */
   metallicPaintEnabled?: boolean
 }
@@ -129,18 +138,31 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
     '--dsw-font-family-terminal',
     appearanceFontStack(extras.fontFamilyTerminal ?? '', code),
   )
-  // Window acrylic outranks the painted backdrops: while it is effective the
-  // wallpaper and gradient layers are suppressed so they cannot cover the
-  // frame's native blur; the stored values return when it is off.
-  const acrylic = !minimal && extras.windowAcrylic === true && windowMaterialSupported()
-  if (acrylic) root.setAttribute(WINDOW_MATERIAL_ATTR, 'acrylic')
+  // Native window materials (crystal > acrylic) outrank painted backdrops:
+  // crystal works on Win10/Win11 when supported;
+  // acrylic requires windowMaterialSupported(). While either is effective,
+  // wallpaper and gradient stay stored but stop painting.
+  const crystal = !minimal && extras.windowCrystal === true && windowCrystalSupported()
+  const acrylic = !minimal && !crystal && extras.windowAcrylic === true && windowMaterialSupported() && !windowTransparencyDisabled()
+  if (crystal) root.setAttribute(WINDOW_MATERIAL_ATTR, 'crystal')
+  else if (acrylic) root.setAttribute(WINDOW_MATERIAL_ATTR, 'acrylic')
   else root.removeAttribute(WINDOW_MATERIAL_ATTR)
-  const wallpaperImage = minimal || acrylic ? '' : extras.wallpaperImage ?? ''
+  const nativeMaterial = crystal || acrylic
+  const wallpaperImage = minimal || nativeMaterial ? '' : extras.wallpaperImage ?? ''
+  const backgroundEffect: BackgroundEffect = minimal || nativeMaterial ? 'none' : extras.backgroundEffect ?? 'none'
+  const backdrop = resolveBackdropMode({
+    minimalMode: minimal,
+    crystal,
+    acrylic,
+    wallpaperImage,
+    backgroundEffect,
+  })
+  root.setAttribute(BACKDROP_ATTR, backdrop)
   applyWallpaperLayer({
     wallpaperImage,
     wallpaperBlur: extras.wallpaperBlur ?? 0,
     wallpaperPixelate: extras.wallpaperPixelate ?? 0,
-    backgroundEffect: minimal || acrylic ? 'none' : extras.backgroundEffect ?? 'none',
+    backgroundEffect,
     backgroundEffectColors: extras.backgroundEffectColors ?? [],
     backgroundEffectSpeed: extras.backgroundEffectSpeed,
     backgroundEffectCount: extras.backgroundEffectCount,
@@ -153,12 +175,11 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
     cursorEffectSpeed: extras.cursorEffectSpeed,
     cursorEffectSize: extras.cursorEffectSize,
   })
-  // The transparent theme needs the painted wallpaper: while acrylic (or
-  // Minimal mode) suppresses the layer it pauses too, so the attribute keys
-  // on the suppressed image, not the stored one.
+  // The transparent theme needs the painted wallpaper: while native window
+  // material (or Minimal mode) suppresses the layer it pauses too.
   root.toggleAttribute(
     TRANSPARENT_ATTR,
-    !minimal && extras.transparentTheme === true && isWallpaperDataUrl(wallpaperImage),
+    !minimal && !nativeMaterial && extras.transparentTheme === true && isWallpaperDataUrl(wallpaperImage),
   )
   root.toggleAttribute(METALLIC_PAINT_ATTR, !minimal && extras.metallicPaintEnabled === true)
 }

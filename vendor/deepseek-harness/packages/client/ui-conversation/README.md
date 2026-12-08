@@ -84,7 +84,7 @@ The composer measures its expanded control groups after size, content, visibilit
 
 Todo and queue strips retain their last visible content while smoothly collapsing out of the composer stack. The Todo, Goal and queue surfaces keep opacity and movement on the same shared duration as their height tracks, including when the global fade recipe loads last. The input card stays bottom-anchored as the upper strips appear, disappear, or expand; their retained exits immediately leave keyboard and accessibility access. Project Lead Sessions expose their native `todos` projection in Project requirement details instead of mounting this strip above the input; ordinary Sessions and managed member Sessions retain the native dock. Footer statistics use one row, with cost and peak/valley content on a separate second row. Enabling session cost reserves that row while its provider and usage projections are pending.
 
-The context meter follows the [statistics-control radius](../../../docs/ui-radius.md#radius-scale).
+The context meter follows the shared statistics-control radius.
 
 An empty, idle ordinary Session composer offers a play action after `RATE_LIMIT`, `SERVER`, `TIMEOUT`, `TRANSPORT`, `EMPTY_RESPONSE`, or `STREAM_CLOSED` ends its latest turn. The failed turn must include admitted ordinary user input and a settled failed model attempt. Clicking submits `content: []` through the existing Session prompt API; drafts and attachments keep the Send action. A new balanced turn uses committed history and records an empty `user/message` with `source.kind: 'retry'`. Refusal or transport failure leaves the draft empty and reports the error through the ordinary submission lifecycle.
 

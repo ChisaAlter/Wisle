@@ -445,36 +445,36 @@ describe('ComposerSubmissionPolicy', () => {
     expect(policy.composerResize.getSnapshot()).toBe(false)
   })
 
-  it('keeps statsLine and viewTabs on while the Host section is missing and adopts false independently', () => {
+  it('keeps statsLine on and viewTabs off while the Host section is missing and adopts changes independently', () => {
     const host = stubConfigForm<ConversationSettings>()
     const policy = new ComposerSubmissionPolicy(host.scope)
     expect(policy.statsLine.getSnapshot()).toBe(true)
-    expect(policy.viewTabs.getSnapshot()).toBe(true)
+    expect(policy.viewTabs.getSnapshot()).toBe(false)
     host.publish({ status: 'unavailable', value: undefined, writable: false })
     expect(policy.statsLine.getSnapshot()).toBe(true)
-    expect(policy.viewTabs.getSnapshot()).toBe(true)
+    expect(policy.viewTabs.getSnapshot()).toBe(false)
     host.publish({
       status: 'ready',
-      value: chrome({ statsLine: false, viewTabs: false }),
+      value: chrome({ statsLine: false, viewTabs: true }),
       revision: 1,
       writable: true,
     })
     expect(policy.statsLine.getSnapshot()).toBe(false)
-    expect(policy.viewTabs.getSnapshot()).toBe(false)
+    expect(policy.viewTabs.getSnapshot()).toBe(true)
     policy.setStatsLine(true)
     expect(policy.statsLine.getSnapshot()).toBe(true)
     expect(host.set).toHaveBeenCalledWith('statsLine', true)
-    policy.setViewTabs(true)
-    expect(policy.viewTabs.getSnapshot()).toBe(true)
-    expect(host.set).toHaveBeenCalledWith('viewTabs', true)
+    policy.setViewTabs(false)
+    expect(policy.viewTabs.getSnapshot()).toBe(false)
+    expect(host.set).toHaveBeenCalledWith('viewTabs', false)
     policy.setStatsLine(true)
-    policy.setViewTabs(true)
+    policy.setViewTabs(false)
     expect(host.set).toHaveBeenCalledTimes(2)
   })
 
-  it('treats missing statsLine and viewTabs fields as shown', () => {
+  it('treats missing statsLine as shown and missing viewTabs as hidden', () => {
     const host = stubConfigForm<ConversationSettings>()
-    host.publish({ value: chrome({ statsLine: false, viewTabs: false }) })
+    host.publish({ value: chrome({ statsLine: false, viewTabs: true }) })
     const policy = new ComposerSubmissionPolicy(host.scope)
     host.publish({
       status: 'ready',
@@ -483,7 +483,7 @@ describe('ComposerSubmissionPolicy', () => {
       writable: true,
     })
     expect(policy.statsLine.getSnapshot()).toBe(true)
-    expect(policy.viewTabs.getSnapshot()).toBe(true)
+    expect(policy.viewTabs.getSnapshot()).toBe(false)
   })
 
   it('keeps officialPeakValley off while the Host section is missing and adopts true independently', () => {

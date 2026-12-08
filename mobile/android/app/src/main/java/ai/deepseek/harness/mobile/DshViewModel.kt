@@ -180,15 +180,12 @@ class DshViewModel(
     )
     private val cloudSpacePatchSeq = mutableMapOf<String, Long>()
     private val cloudSpacePatchedFields = mutableMapOf<String, PatchedSpaceFields>()
-    private fun sameCloudSession(a: CloudSessionRecord?, b: CloudSessionRecord?): Boolean {
-        if (a == null || b == null) return false
-        return a.serverOrigin == b.serverOrigin &&
-            a.accessToken == b.accessToken &&
-            a.user?.id.orEmpty() == b.user?.id.orEmpty()
-    }
+    private fun sameCloudSession(a: CloudSessionRecord?, b: CloudSessionRecord?): Boolean =
+        isSameCloudAccountSession(a, b)
     private fun invalidateCloudOperations(accountChanged: Boolean = false) {
         if (accountChanged) {
             cloudAccountEpoch++
+            cloudAuthRefreshCoordinator.clear()
             cloudAccountRefreshSeq++
             cloudSpacePatchSeq.clear()
             cloudSpacePatchedFields.clear()
@@ -261,6 +258,12 @@ class DshViewModel(
     internal var cloudApi: CloudGatewayApi
         get() = customCloudApi ?: defaultCloudApi
         set(value) { customCloudApi = value }
+    private val cloudAuthRefreshCoordinator = CloudAuthRefreshCoordinator(
+        apiProvider = { cloudApi },
+        readSession = { cloudSession ?: readCloudSession() },
+        readEpoch = { cloudAccountEpoch },
+        commitSession = { updated -> persistCloudSession(updated) },
+    )
     internal var createCloudClient: (CloudSessionRecord, (JsonObject) -> Unit, (CloudHelloAck) -> Unit) -> MobileSessionTransport = { session, mux, ack ->
         CloudGatewayClient(
             serverUrl = session.serverOrigin,
@@ -268,6 +271,26 @@ class DshViewModel(
             spaceId = session.activeSpaceId,
             onMux = mux,
             onSpaceAck = ack,
+            onProfileUpdated = { updatedUser, _ ->
+                viewModelScope.launch {
+                    val latest = cloudSession ?: return@launch
+                    if (isSameCloudAccountSession(latest, session)) {
+                        val mergedUser = mergeCloudUserSummary(latest.user, updatedUser)
+                        if (mergedUser != latest.user) {
+                            persistCloudSession(latest.copy(user = mergedUser, savedAt = System.currentTimeMillis()))
+                        }
+                    }
+                }
+            },
+            onSubscriptionUpdated = { _ ->
+                viewModelScope.launch {
+                    val latest = cloudSession ?: return@launch
+                    if (isSameCloudAccountSession(latest, session)) {
+                        cloudBillingSummary = null
+                        refreshCloudBilling(latest.activeSpaceId)
+                    }
+                }
+            },
         )
     }
     private var pasteExpandedState by mutableStateOf(savedStateHandle?.get<Boolean>(KEY_PASTE_EXPANDED) ?: false)
@@ -859,17 +882,20 @@ class DshViewModel(
         val current = cloudSession ?: return
         val targetSpace = spaceId.trim().ifBlank { current.activeSpaceId }
         val seq = ++cloudBillingSeq
+        val accountEpoch = cloudAccountEpoch
         cloudBillingBusy = true
         cloudBillingError = ""
         viewModelScope.launch {
             try {
-                val summary = cloudApi.fetchBillingSummary(
-                    serverUrl = current.serverOrigin,
-                    accessToken = current.accessToken,
-                    spaceId = targetSpace,
-                )
+                val summary = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.fetchBillingSummary(
+                        serverUrl = active.serverOrigin,
+                        accessToken = active.accessToken,
+                        spaceId = targetSpace,
+                    )
+                }
                 val latest = cloudSession
-                if (seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
+                if (accountEpoch == cloudAccountEpoch && seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     if (summary.spaceId.isNotBlank() && summary.spaceId != targetSpace) {
                         cloudBillingSummary = null
                         cloudBillingError = "账单空间与当前空间不一致"
@@ -880,7 +906,7 @@ class DshViewModel(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
-                if (seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
+                if (accountEpoch == cloudAccountEpoch && seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     cloudBillingSummary = null
                     cloudBillingError = formatRpcError(failure, "无法获取云端余额与配额")
                 }
@@ -970,14 +996,17 @@ class DshViewModel(
         if (cloudAuthBusy) return
         val accountSeq = ++cloudAccountRefreshSeq
         val manualSeq = ++manualAccountRefreshSeq
+        val accountEpoch = cloudAccountEpoch
         val patchSnapshot = cloudSpacePatchSeq.toMap()
         cloudAuthBusy = true
         cloudAuthError = ""
         viewModelScope.launch {
             try {
-                val refreshed = cloudApi.loginWithToken(current.serverOrigin, current.accessToken, current.activeSpaceId)
+                val refreshed = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.loginWithToken(active.serverOrigin, active.accessToken, active.activeSpaceId)
+                }
                 val latest = cloudSession
-                if (accountSeq == cloudAccountRefreshSeq && sameCloudSession(latest, current)) {
+                if (accountEpoch == cloudAccountEpoch && accountSeq == cloudAccountRefreshSeq && sameCloudSession(latest, current)) {
                     val mergedSpaces = mergeRefreshedCloudSpaces(refreshed.spaces, patchSnapshot)
                     val latestActive = latest!!.activeSpaceId.trim()
                     val preservedSpaceId = if (
@@ -989,11 +1018,14 @@ class DshViewModel(
                         refreshed.activeSpaceId
                     }
                     persistCloudSession(
-                        refreshed.copy(
-                            refreshToken = latest.refreshToken,
-                            expiresAtMs = latest.expiresAtMs,
+                        latest.copy(
+                            serverMode = refreshed.serverMode.ifBlank { latest.serverMode },
+                            serverDisplayName = refreshed.serverDisplayName.ifBlank { latest.serverDisplayName },
+                            serverId = refreshed.serverId.ifBlank { latest.serverId },
+                            user = mergeCloudUserSummary(latest.user, refreshed.user),
                             spaces = mergedSpaces,
                             activeSpaceId = preservedSpaceId,
+                            savedAt = System.currentTimeMillis(),
                         ),
                     )
                     refreshCloudBilling(preservedSpaceId)
@@ -1002,6 +1034,7 @@ class DshViewModel(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (
+                    accountEpoch == cloudAccountEpoch &&
                     accountSeq == cloudAccountRefreshSeq &&
                     manualSeq == manualAccountRefreshSeq &&
                     sameCloudSession(cloudSession, current)
@@ -1072,12 +1105,14 @@ class DshViewModel(
         cloudRedeemMessage = ""
         viewModelScope.launch {
             try {
-                val result = cloudApi.redeemSubscriptionCode(
-                    serverUrl = current.serverOrigin,
-                    accessToken = current.accessToken,
-                    code = cleanCode,
-                    spaceId = redeemSpaceId,
-                )
+                val result = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.redeemSubscriptionCode(
+                        serverUrl = active.serverOrigin,
+                        accessToken = active.accessToken,
+                        code = cleanCode,
+                        spaceId = redeemSpaceId,
+                    )
+                }
                 val latest = cloudSession
                 if (accountEpoch != cloudAccountEpoch || !sameCloudSession(latest, current)) return@launch
                 if (seq == cloudRedeemSeq && latest?.activeSpaceId == targetSpace) {
@@ -1107,7 +1142,9 @@ class DshViewModel(
                 val patchSnapshot = cloudSpacePatchSeq.toMap()
                 val spaceQueryHint = latest!!.activeSpaceId.ifBlank { targetSpace }
                 runCatching {
-                    val refreshedMe = cloudApi.loginWithToken(current.serverOrigin, current.accessToken, spaceQueryHint)
+                    val refreshedMe = cloudAuthRefreshCoordinator.executeWithAuth(latest, accountEpoch) { active ->
+                        cloudApi.loginWithToken(active.serverOrigin, active.accessToken, spaceQueryHint)
+                    }
                     val afterMe = cloudSession
                     if (accountEpoch == cloudAccountEpoch && accountSeq == cloudAccountRefreshSeq && sameCloudSession(afterMe, current)) {
                         val mergedSpaces = mergeRefreshedCloudSpaces(refreshedMe.spaces, patchSnapshot)
@@ -1122,7 +1159,7 @@ class DshViewModel(
                         }
                         persistCloudSession(
                             afterMe.copy(
-                                user = refreshedMe.user ?: afterMe.user,
+                                user = mergeCloudUserSummary(afterMe.user, refreshedMe.user),
                                 spaces = mergedSpaces.ifEmpty { afterMe.spaces },
                                 activeSpaceId = preservedSpace,
                             ),
@@ -1136,13 +1173,15 @@ class DshViewModel(
                     cloudBillingBusy = true
                     cloudBillingError = ""
                     try {
-                        val refreshed = cloudApi.fetchBillingSummary(
-                            serverUrl = current.serverOrigin,
-                            accessToken = current.accessToken,
-                            spaceId = refreshSpace,
-                        )
+                        val refreshed = cloudAuthRefreshCoordinator.executeWithAuth(afterRefreshMe, accountEpoch) { active ->
+                            cloudApi.fetchBillingSummary(
+                                serverUrl = active.serverOrigin,
+                                accessToken = active.accessToken,
+                                spaceId = refreshSpace,
+                            )
+                        }
                         val after = cloudSession
-                        if (billingSeq == cloudBillingSeq && sameCloudSession(after, current) && after?.activeSpaceId == refreshSpace) {
+                        if (accountEpoch == cloudAccountEpoch && billingSeq == cloudBillingSeq && sameCloudSession(after, current) && after?.activeSpaceId == refreshSpace) {
                             if (refreshed.spaceId.isBlank() || refreshed.spaceId == refreshSpace) {
                                 cloudBillingSummary = refreshed
                             } else {
@@ -1161,7 +1200,7 @@ class DshViewModel(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
-                if (seq == cloudRedeemSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
+                if (accountEpoch == cloudAccountEpoch && seq == cloudRedeemSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     cloudRedeemError = formatRpcError(failure, "兑换订阅码失败")
                 }
             } finally {
@@ -1182,19 +1221,22 @@ class DshViewModel(
         }
         val cleanSize = machineSize.trim()
         val seq = ++cloudSandboxConfigSeq
+        val accountEpoch = cloudAccountEpoch
         cloudSandboxConfigBusy = true
         cloudSandboxConfigError = ""
         cloudSandboxConfigMessage = ""
         viewModelScope.launch {
             try {
-                val updatedSpace = cloudApi.updateSpaceSandboxConfig(
-                    serverUrl = current.serverOrigin,
-                    accessToken = current.accessToken,
-                    spaceId = targetSpace,
-                    machineSize = cleanSize,
-                )
+                val updatedSpace = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.updateSpaceSandboxConfig(
+                        serverUrl = active.serverOrigin,
+                        accessToken = active.accessToken,
+                        spaceId = targetSpace,
+                        machineSize = cleanSize,
+                    )
+                }
                 val latest = cloudSession
-                if (seq == cloudSandboxConfigSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
+                if (accountEpoch == cloudAccountEpoch && seq == cloudSandboxConfigSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     var found = false
                     val nextSpaces = latest.spaces.map { existing ->
                         if (existing.id == updatedSpace.id) {
@@ -1261,7 +1303,9 @@ class DshViewModel(
         cloudLinkedServersError = ""
         viewModelScope.launch {
             try {
-                val res = cloudApi.fetchLinkedServers(current.serverOrigin, current.accessToken)
+                val res = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.fetchLinkedServers(active.serverOrigin, active.accessToken)
+                }
                 val latest = cloudSession
                 if (accountEpoch != cloudAccountEpoch || seq != cloudLinkedServersSeq || !sameCloudSession(latest, current)) {
                     return@launch
@@ -1315,14 +1359,16 @@ class DshViewModel(
         cloudLinkedServerMessage = ""
         viewModelScope.launch {
             try {
-                val receipt = cloudApi.createLinkedServer(
-                    serverUrl = current.serverOrigin,
-                    accessToken = current.accessToken,
-                    name = name,
-                    serverOrigin = serverOrigin,
-                    oidcProviderId = oidcProviderId,
-                    allowAnyWisleUser = allowAnyWisleUser,
-                )
+                val receipt = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.createLinkedServer(
+                        serverUrl = active.serverOrigin,
+                        accessToken = active.accessToken,
+                        name = name,
+                        serverOrigin = serverOrigin,
+                        oidcProviderId = oidcProviderId,
+                        allowAnyWisleUser = allowAnyWisleUser,
+                    )
+                }
                 val latest = cloudSession
                 if (accountEpoch != cloudAccountEpoch || actionSeq != cloudLinkedServersActionSeq || !sameCloudSession(latest, current)) {
                     return@launch
@@ -1364,14 +1410,16 @@ class DshViewModel(
         cloudLinkedServerMessage = ""
         viewModelScope.launch {
             try {
-                val updated = cloudApi.updateLinkedServer(
-                    serverUrl = current.serverOrigin,
-                    accessToken = current.accessToken,
-                    id = id,
-                    name = name,
-                    serverId = serverId,
-                    allowAnyWisleUser = allowAnyWisleUser,
-                )
+                val updated = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.updateLinkedServer(
+                        serverUrl = active.serverOrigin,
+                        accessToken = active.accessToken,
+                        id = id,
+                        name = name,
+                        serverId = serverId,
+                        allowAnyWisleUser = allowAnyWisleUser,
+                    )
+                }
                 val latest = cloudSession
                 if (accountEpoch != cloudAccountEpoch || actionSeq != cloudLinkedServersActionSeq || !sameCloudSession(latest, current)) {
                     return@launch
@@ -1405,7 +1453,9 @@ class DshViewModel(
         cloudLinkedServerMessage = ""
         viewModelScope.launch {
             try {
-                val receipt = cloudApi.rotateLinkedServerSecret(current.serverOrigin, current.accessToken, id)
+                val receipt = cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.rotateLinkedServerSecret(active.serverOrigin, active.accessToken, id)
+                }
                 val latest = cloudSession
                 if (accountEpoch != cloudAccountEpoch || actionSeq != cloudLinkedServersActionSeq || !sameCloudSession(latest, current)) {
                     return@launch
@@ -1444,7 +1494,9 @@ class DshViewModel(
         cloudLinkedServerMessage = ""
         viewModelScope.launch {
             try {
-                cloudApi.deleteLinkedServer(current.serverOrigin, current.accessToken, cleanId)
+                cloudAuthRefreshCoordinator.executeWithAuth(current, accountEpoch) { active ->
+                    cloudApi.deleteLinkedServer(active.serverOrigin, active.accessToken, cleanId)
+                }
                 val latest = cloudSession
                 if (accountEpoch != cloudAccountEpoch || actionSeq != cloudLinkedServersActionSeq || !sameCloudSession(latest, current)) {
                     return@launch
@@ -1619,18 +1671,11 @@ class DshViewModel(
                 val current = readCloudSession() ?: return@startConnectionLoop false
                 if (current.refreshToken.isBlank()) return@startConnectionLoop false
                 runCatching {
-                    val refreshed = cloudApi.refreshTokensWithMetadata(current.serverOrigin, current.refreshToken)
-                    val now = System.currentTimeMillis()
-                    val nextExpiresAt = refreshed.expiresAtMs ?: current.expiresAtMs
-                    persistCloudSession(
-                        current.copy(
-                            accessToken = refreshed.accessToken,
-                            refreshToken = refreshed.refreshToken,
-                            expiresAtMs = nextExpiresAt,
-                            savedAt = now,
-                        ),
-                    )
-                    true
+                    cloudAuthRefreshCoordinator.refreshOnce(
+                        expectedSession = current,
+                        expectedEpoch = cloudAccountEpoch,
+                        failedAccessToken = current.accessToken,
+                    ) != null
                 }.getOrDefault(false)
             },
             canReconnect = { readCloudSession() != null },

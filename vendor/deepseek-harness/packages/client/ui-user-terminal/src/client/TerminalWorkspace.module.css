@@ -6,11 +6,11 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  border-top: none;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family-terminal, var(--ds-font-family-code));
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
 }
 
@@ -38,22 +38,32 @@
   z-index: 3;
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   overflow: hidden;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
 .action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: none;
-  border-radius: 0;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.action:active:not(:disabled) {
+  transform: scale(0.94);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -143,10 +153,11 @@
   min-height: 0;
   margin: 0;
   overflow: auto;
+  contain: layout style paint;
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family-terminal, var(--ds-font-family-code));
-  font-size: 13px;
+  font-size: 12px;
   line-height: 20px;
   white-space: pre-wrap;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -226,8 +237,8 @@
   display: inline-flex;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-base);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
 }
 
 .selectionAction {
@@ -238,6 +249,15 @@
   font-size: 12px;
   line-height: 18px;
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.selectionAction:active {
+  transform: scale(0.96);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -260,32 +280,32 @@
 .sidebarHeader {
   display: flex;
   flex: none;
-  align-items: stretch;
+  align-items: center;
   justify-content: flex-end;
-  height: 22px;
+  height: 32px;
+  padding: 0 6px;
+  box-sizing: border-box;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .sidebarActions {
   display: inline-flex;
-  height: 100%;
-  align-items: stretch;
+  align-items: center;
+  gap: 2px;
 }
 
 .sidebarActions .action {
-  width: 22px;
-  height: 100%;
-  border-left: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.sidebarActions .action:first-child {
+  width: 26px;
+  height: 26px;
   border-left: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
 .sidebarList {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  contain: layout style paint;
   padding: 4px;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
