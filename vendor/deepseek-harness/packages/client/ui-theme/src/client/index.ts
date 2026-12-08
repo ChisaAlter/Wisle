@@ -20,7 +20,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AppearanceSectionInjected } from './AppearanceSection.tsx'
 import { AppearanceSection } from './AppearanceSection.tsx'
-import { applyAppearanceDocumentExtras } from '../appearance-apply.ts'
+import { applyAppearanceDocumentExtras, resolveBackdropMode } from '../appearance-apply.ts'
+import { computeOpticalMaterial } from '../optical-material.ts'
 import { createAppearanceRowStore } from './settings-store.ts'
 import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
@@ -30,15 +31,15 @@ import { installMinimalModeLifecycle } from './minimal-mode-lifecycle.ts'
 import { wallpaperShell } from './wallpaper-shell.ts'
 import { deriveThemeTokens } from '../derive.ts'
 import {
-  DEFAULT_FAMILY_ID, DEFAULT_GLASS_OPACITY, DEFAULT_THEME_SKIN, SIDEBAR_RAIL_FILL_TOKEN, SIDEBAR_UNMASKED_FILL,
+  DEFAULT_FAMILY_ID, DEFAULT_THEME_SKIN, SIDEBAR_RAIL_FILL_TOKEN, SIDEBAR_UNMASKED_FILL,
   type ThemeFamily, type ThemeSkinId, type ThemeTokens as FamilyTokens,
 } from '../theme-family.ts'
 import { listThemeFamilies, resolveThemeFamily } from '../builtin-families.ts'
 import {
   BACKGROUND_EFFECT_VARIANTS, DEFAULT_BACKGROUND_EFFECT_VARIANT,
-  TRANSPARENT_GLASS_SOLIDITY, TRANSPARENT_MIN_BLUR, clampBackgroundEffectCount,
+  TRANSPARENT_MIN_BLUR, clampBackgroundEffectCount,
   clampBackgroundEffectSpeed, clampWallpaperEffect, isWallpaperDataUrl,
-  mixWallpaperSurfaces, sanitizeBackgroundEffectColors,
+  sanitizeBackgroundEffectColors,
 } from '../wallpaper.ts'
 import {
   CURSOR_EFFECTS, CURSOR_EFFECT_PRESETS, DEFAULT_CURSOR_EFFECT,
@@ -62,17 +63,22 @@ import {
   THEME_LIGHT_FAMILY_FIELD, THEME_METALLIC_PAINT_FIELD,
   THEME_PREFERENCE_FIELD, THEME_SETTINGS_NAMESPACE, THEME_SIDEBAR_MASK_FIELD,
   THEME_TERMINAL_OPACITY_FIELD, THEME_TRANSPARENT_FIELD, THEME_WINDOW_ACRYLIC_FIELD,
+  THEME_WINDOW_CRYSTAL_FIELD,
   THEME_WALLPAPER_BLUR_FIELD, THEME_WALLPAPER_BING_FIELD, THEME_WALLPAPER_CATALOGS_FIELD,
   THEME_WALLPAPER_FAVORITES_FIELD, THEME_WALLPAPER_IMAGE_FIELD, THEME_WALLPAPER_PIXELATE_FIELD,
   THEME_SKIN_WALLPAPER_FIELD,
   THEME_WALLPAPER_SOURCES_FIELD,
   resolveThemeSettings,
+  windowCrystalSupported,
   windowMaterialSupported,
+  WINDOW_TRANSPARENCY_DISABLED_ATTR,
+  windowTransparencyDisabled,
   sanitizeWallpaperCatalogUrls,
   sanitizeWallpaperFavorites,
   sanitizeWallpaperSources,
   type BackgroundEffect,
   type ThemePreference, type ThemeSettings, type WallpaperFavorite, type WallpaperSource,
+  type WindowMaterialMode,
 } from '../theme-settings.ts'
 
 export type { AppearanceSectionComponentProps, AppearanceSectionInjected } from './AppearanceSection.tsx'
@@ -82,6 +88,7 @@ export type { AppearanceRowState, FontRowState } from './settings-store.ts'
 export type { ThemeKey } from './locales.ts'
 export type { FontFamilies, FontRole, FontSizes, ThemePreference, ThemeSettings, WallpaperFavorite, WallpaperSource } from '../theme-settings.ts'
 export type { ThemeFamily, ThemeSeeds, ThemeTokens as FamilyThemeTokens } from '../theme-family.ts'
+export { BACKDROP_ATTR, resolveBackdropMode, type BackdropMode, type BackdropModeInput } from '../appearance-apply.ts'
 
 /** Namespace owning this feature's settings copy. */
 export const SETTINGS_NS = 'settings.theme'
@@ -175,8 +182,10 @@ export interface ThemeSnapshot {
   terminalOpacity: number
   /** Transparent theme flag; effective only while a wallpaper is set. */
   transparentTheme: boolean
-  /** Window acrylic flag; effective only while the shell reports material support. */
+  /** Window acrylic flag; effective only while the shell reports acrylic support. */
   windowAcrylic: boolean
+  /** Window crystal flag (full-window clear glass, Win10/Win11). */
+  windowCrystal: boolean
   /** Sidebar mask flag; the rail paints the canvas fill while on. */
   sidebarMaskHidden: boolean
   /** Wallpaper data URL; empty means no wallpaper. */
@@ -332,6 +341,7 @@ export class ThemeRuntime {
   private writeTimer: ReturnType<typeof setTimeout> | undefined
   private inFlightWrites = 0
   private previewedFamily: ThemeFamily | null = null
+  private lastAcrylicEffective = false
 
   /**
    * @param ctx - owning context (change events are emitted on it; the
@@ -356,6 +366,18 @@ export class ThemeRuntime {
         media.addEventListener('change', onChange)
         return () => { media.removeEventListener('change', onChange) }
       }, 'ui-theme: prefers-color-scheme listener')
+    }
+    if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+      const root = document.documentElement
+      ctx.effect(() => {
+        const observer = new MutationObserver(() => {
+          if (this.acrylicEffective() !== this.lastAcrylicEffective) {
+            this.publish()
+          }
+        })
+        observer.observe(root, { attributes: true, attributeFilter: [WINDOW_TRANSPARENCY_DISABLED_ATTR] })
+        return () => { observer.disconnect() }
+      }, 'ui-theme: system transparency listener')
     }
     ctx.effect(() => host.subscribe(() => { this.adopt() }), 'ui-theme: settings scope adoption')
     ctx.effect(() => () => { this.flushWrites() }, 'ui-theme: flush pending settings writes')
@@ -607,25 +629,53 @@ export class ThemeRuntime {
     if (this.settings.transparentTheme === transparentTheme) return
     this.settings = { ...this.settings, transparentTheme }
     this.queueWrite(THEME_TRANSPARENT_FIELD, transparentTheme)
-    if (transparentTheme && isWallpaperDataUrl(this.settings.wallpaperImage) && !this.acrylicEffective()) {
+    if (transparentTheme && isWallpaperDataUrl(this.settings.wallpaperImage) && !this.nativeMaterialEffective()) {
       this.nudgeTransparentBlur()
     }
     this.publish()
   }
 
   /**
-   * Persist the window-acrylic flag (窗口毛玻璃). While on and the desktop
-   * shell reports material support (Windows 11 22H2+), the primary window's
-   * frame hosts the native acrylic material and chrome surfaces mix to the
-   * glass solidity so the system-blurred desktop shows through; the flag
-   * outranks the wallpaper and gradient layers, which stay stored but stop
-   * painting. Without support the flag is stored but inert.
-   * @param windowAcrylic - next flag value.
+   * Persist the window-acrylic flag (亚克力毛玻璃). Turning acrylic on clears
+   * crystal so only one native window material is active at a time.
    */
   setWindowAcrylic(windowAcrylic: boolean): void {
-    if (this.settings.windowAcrylic === windowAcrylic) return
-    this.settings = { ...this.settings, windowAcrylic }
+    const nextCrystal = windowAcrylic ? false : this.settings.windowCrystal
+    if (this.settings.windowAcrylic === windowAcrylic && this.settings.windowCrystal === nextCrystal) return
+    this.settings = { ...this.settings, windowAcrylic, windowCrystal: nextCrystal }
     this.queueWrite(THEME_WINDOW_ACRYLIC_FIELD, windowAcrylic)
+    if (nextCrystal !== this.settings.windowCrystal || windowAcrylic) {
+      this.queueWrite(THEME_WINDOW_CRYSTAL_FIELD, nextCrystal)
+    }
+    this.publish()
+  }
+
+  /**
+   * Persist the full-window crystal transparency flag (水晶直透, Win10/Win11).
+   * Turning crystal on clears acrylic so the 3-way material state stays coherent.
+   */
+  setWindowCrystal(windowCrystal: boolean): void {
+    const nextAcrylic = windowCrystal ? false : this.settings.windowAcrylic
+    if (this.settings.windowCrystal === windowCrystal && this.settings.windowAcrylic === nextAcrylic) return
+    this.settings = { ...this.settings, windowCrystal, windowAcrylic: nextAcrylic }
+    this.queueWrite(THEME_WINDOW_CRYSTAL_FIELD, windowCrystal)
+    if (windowCrystal) {
+      this.queueWrite(THEME_WINDOW_ACRYLIC_FIELD, false)
+    }
+    this.publish()
+  }
+
+  /**
+   * Select one of the 3 window material modes (`none | acrylic | crystal`)
+   * atomically in a single publish.
+   */
+  setWindowMaterial(mode: WindowMaterialMode): void {
+    const nextAcrylic = mode === 'acrylic'
+    const nextCrystal = mode === 'crystal'
+    if (this.settings.windowAcrylic === nextAcrylic && this.settings.windowCrystal === nextCrystal) return
+    this.settings = { ...this.settings, windowAcrylic: nextAcrylic, windowCrystal: nextCrystal }
+    this.queueWrite(THEME_WINDOW_ACRYLIC_FIELD, nextAcrylic)
+    this.queueWrite(THEME_WINDOW_CRYSTAL_FIELD, nextCrystal)
     this.publish()
   }
 
@@ -777,7 +827,7 @@ export class ThemeRuntime {
     const nextEffective = isWallpaperDataUrl(next.wallpaperImage)
       || (next.skinWallpaperEnabled && isWallpaperDataUrl(skinWallpaper))
     const becameEffective = this.settings.transparentTheme && nextEffective && !currentEffective
-      && !this.acrylicEffective()
+      && !this.nativeMaterialEffective()
     this.settings = { ...this.settings, ...next }
     if (patch.wallpaperImage !== undefined) this.queueWrite(THEME_WALLPAPER_IMAGE_FIELD, next.wallpaperImage)
     if (patch.wallpaperBlur !== undefined) this.queueWrite(THEME_WALLPAPER_BLUR_FIELD, next.wallpaperBlur)
@@ -1038,6 +1088,7 @@ export class ThemeRuntime {
       terminalOpacity: this.settings.terminalOpacity,
       transparentTheme: this.settings.transparentTheme,
       windowAcrylic: this.settings.windowAcrylic,
+      windowCrystal: this.settings.windowCrystal,
       sidebarMaskHidden: this.settings.sidebarMaskHidden,
       wallpaperImage: this.settings.wallpaperImage,
       effectiveWallpaperImage,
@@ -1072,60 +1123,57 @@ export class ThemeRuntime {
     })
   }
 
-  /**
-   * Whether the native acrylic material currently paints the window frame:
-   * the flag is on, the shell reported material support, and Minimal mode is
-   * off. While effective the wallpaper pauses, so the transparent theme —
-   * which needs that wallpaper — pauses with it.
-   */
-  private acrylicEffective(): boolean {
-    return !this.settings.minimalMode && this.settings.windowAcrylic && windowMaterialSupported()
+  /** Whether clear full-window crystal transparency is currently active. */
+  private crystalEffective(): boolean {
+    return !this.settings.minimalMode && this.settings.windowCrystal && windowCrystalSupported()
   }
 
   /**
-   * Fold family tokens, glass/font extras, and override layers into the
-   * active definition.
+   * Whether the native acrylic material currently paints the window frame:
+   * crystal is off, acrylic flag is on, shell reported acrylic support, and
+   * Minimal mode is off.
+   */
+  private acrylicEffective(): boolean {
+    return !this.settings.minimalMode
+      && !this.crystalEffective()
+      && this.settings.windowAcrylic
+      && windowMaterialSupported()
+      && !windowTransparencyDisabled()
+  }
+
+  /** Whether any native full-window material (crystal or acrylic) is active. */
+  private nativeMaterialEffective(): boolean {
+    return this.crystalEffective() || this.acrylicEffective()
+  }
+
+  /**
+   * Fold family tokens, unified optical material tokens, and override layers
+   * into the active theme definition.
    */
   private composeActive(active: ThemeDefinition, mode: 'light' | 'dark', effectiveWallpaperImage: string): ThemeDefinition {
     const tokens: ThemeTokens = { ...active.tokens }
     const wallpapered = isWallpaperDataUrl(effectiveWallpaperImage)
-    // Window acrylic is a backdrop too: the native frame material blurs the
-    // desktop behind the window. It uses a lighter canvas tint than wallpaper
-    // and lets the high end of the glass slider reach an opaque canvas.
+    const crystal = this.crystalEffective()
     const acrylic = this.acrylicEffective()
-    // The ambient gradient is a backdrop too: while it is live (and no image
-    // covers it) chrome surfaces mix to the same glass solidity so the blooms
-    // show through like a wallpaper does.
-    const backdropLive = !this.settings.minimalMode && (wallpapered || this.settings.backgroundEffect === 'gradient' || acrylic)
-    // 透明主题 needs the wallpaper: fully transparent chrome over an opaque
-    // canvas would leave menus and dialogs invisible, so the flag is inert
-    // until an image is set. Acrylic pauses that wallpaper, so while it is
-    // effective the transparent theme pauses. The slider then controls the
-    // window canvas and sidebar, not the raised surfaces.
-    // A flat skin (Codex) opts out of glass and the backdrop entirely: its
-    // chrome is opaque, so neither the wallpaper nor the ambient gradient may
-    // wash the surfaces, and the family's own solid tokens stay authoritative.
-    const flatChrome = active.skin === 'codex' || this.settings.minimalMode
-    const solidity = flatChrome
-      ? 100
-      : this.settings.transparentTheme && wallpapered && !acrylic
-        ? TRANSPARENT_GLASS_SOLIDITY
-        : this.settings.glassOpacity
-    tokens['--dsw-alias-glass-opacity'] = `${acrylic && !flatChrome ? DEFAULT_GLASS_OPACITY : solidity}%`
-    if (!flatChrome) {
-      if (backdropLive) {
-        Object.assign(tokens, mixWallpaperSurfaces(tokens, mode, solidity, this.settings.terminalOpacity, acrylic))
-      } else {
-        // The base sheet mixes DeepSeek's raised fills directly. Custom
-        // families supply their own colors, so apply the same glass value here.
-        for (const name of ['--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2']) {
-          const color = tokens[name]
-          if (color !== undefined && solidity < 100) {
-            tokens[name] = `color-mix(in srgb, ${color} ${solidity}%, transparent)`
-          }
-        }
-      }
-    }
+    this.lastAcrylicEffective = acrylic
+    const backdrop = resolveBackdropMode({
+      minimalMode: this.settings.minimalMode,
+      crystal,
+      acrylic,
+      wallpaperImage: crystal || acrylic ? '' : effectiveWallpaperImage,
+      backgroundEffect: crystal || acrylic ? 'none' : this.settings.backgroundEffect,
+    })
+    const opticalTokens = computeOpticalMaterial({
+      backdrop,
+      mode,
+      ...(active.skin !== undefined ? { skin: active.skin } : {}),
+      glassOpacity: this.settings.glassOpacity,
+      terminalOpacity: this.settings.terminalOpacity,
+      minimal: this.settings.minimalMode,
+      transparent: this.settings.transparentTheme && wallpapered && !crystal && !acrylic,
+      baseTokens: tokens,
+    })
+    Object.assign(tokens, opticalTokens)
     for (const layer of [...this.overrides.values()].sort((a, b) => a.seq - b.seq)) {
       for (const [name, modes] of Object.entries(layer.tokens)) {
         tokens[name] = modes[mode]
@@ -1133,8 +1181,9 @@ export class ThemeRuntime {
     }
     // 隐藏侧栏遮罩 wins over family, mix, and override layers: the rail
     // chrome goes transparent so the frame's canvas fill shows through,
-    // leaving only the divider between rail and workspace.
-    if (this.settings.sidebarMaskHidden) {
+    // leaving only the divider between rail and workspace. Under crystal,
+    // preserve the calibrated L1 shield so desktop icons behind the rail remain readable.
+    if (this.settings.sidebarMaskHidden && backdrop !== 'crystal') {
       tokens[SIDEBAR_RAIL_FILL_TOKEN] = SIDEBAR_UNMASKED_FILL
     }
     return Object.freeze({ ...active, colorScheme: mode, tokens: Object.freeze(tokens) })
@@ -1160,6 +1209,7 @@ function sameSettings(left: ThemeSettings, right: ThemeSettings): boolean {
     && left.terminalOpacity === right.terminalOpacity
     && left.transparentTheme === right.transparentTheme
     && left.windowAcrylic === right.windowAcrylic
+    && left.windowCrystal === right.windowCrystal
     && left.sidebarMaskHidden === right.sidebarMaskHidden
     && left.wallpaperImage === right.wallpaperImage
     && left.skinWallpaperEnabled === right.skinWallpaperEnabled
@@ -1393,6 +1443,7 @@ export function apply(ctx: ClientContext): void {
       cursorEffectSize: snapshot.cursorEffectSize,
       transparentTheme: snapshot.transparentTheme,
       windowAcrylic: snapshot.windowAcrylic,
+      windowCrystal: snapshot.windowCrystal,
       metallicPaintEnabled: snapshot.metallicPaintEnabled,
     })
   }
@@ -1422,6 +1473,8 @@ export function apply(ctx: ClientContext): void {
       setTerminalOpacity: (value) => { theme.setTerminalOpacity(value) },
       setTransparentTheme: (value) => { theme.setTransparentTheme(value) },
       setWindowAcrylic: (value) => { theme.setWindowAcrylic(value) },
+      setWindowCrystal: (value) => { theme.setWindowCrystal(value) },
+      setWindowMaterial: (mode) => { theme.setWindowMaterial(mode) },
       setSidebarMask: (value) => { theme.setSidebarMask(value) },
       setWallpaper: (patch) => { theme.setWallpaper(patch) },
       setCursorFx: (patch) => { theme.setCursorFx(patch) },

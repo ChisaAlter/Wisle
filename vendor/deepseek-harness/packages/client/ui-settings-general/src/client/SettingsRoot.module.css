@@ -152,15 +152,15 @@
   justify-content: center;
 }
 
-/* The full-viewport overlay blocks background clicks above the painted mask too. */
+/* The full-viewport overlay blocks background clicks above the painted mask too, and owns the single modal blur pass behind the panel. */
 .mask {
   position: absolute;
   inset: var(--dsh-frame-chrome-top, 0px) 0 0;
   background: var(--dsw-alias-bg-mask-1);
-  backdrop-filter: var(--dsw-mask-blur);
+  backdrop-filter: var(--dsh-modal-backdrop-filter, none);
 }
 
-/* Settings uses a shared 824×800 panel; longer sections scroll
+/* Settings uses a shared 920×710 panel; longer sections scroll
    inside the options column; the navigation scrolls independently. One height for
    every section, taken from the viewport rather than the content, because a
    content-sized panel would resize under the pointer on every nav click.
@@ -170,12 +170,11 @@
 .panel {
   position: relative;
   z-index: 1;
-  isolation: isolate;
   display: flex;
   width: min(920px, calc(100vw - 48px));
-  height: min(800px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px))));
+  height: min(710px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px))));
   max-width: calc(100vw - 48px);
-  border-radius: var(--dsw-radius-panel);
+  border-radius: var(--dsh-modal-radius, var(--dsw-radius-lg));
   overflow: hidden;
   box-shadow: var(--dsw-elevation-prominent);
   /* Elevated surface: the scrollbar thumb takes the l2 elevation tokens.
@@ -187,14 +186,17 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-/* Filtering only the background keeps fixed tooltips in viewport coordinates. */
+/* L3 elevated modal surface: .mask above owns the modal Gaussian blur pass, so .panel::before paints only the calibrated translucent surface tint without double-blur muddiness. */
 .panel::before {
   position: absolute;
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  background: var(--dsw-alias-bg-layer-2);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  background: color-mix(
+    in srgb,
+    var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1)) var(--dsh-l3-menu-alpha, 100%),
+    transparent
+  );
   content: '';
   pointer-events: none;
 }
@@ -203,25 +205,25 @@
   outline: none;
 }
 
-/* Nav rail (figma .Setting-nav 501:29958): 188 wide, pad (12,22,12,0),
-   gap 18, no own fill — the panel white shows through. */
+/* Nav rail: 208px commercial cadence with subtle rail surface separation. */
 .nav {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  width: 204px;
-  padding: 22px 12px 0;
-  border-right: 0.5px solid var(--dsw-alias-border-l1);
+  gap: 14px;
+  width: 208px;
+  padding: 18px 10px 14px;
+  background: var(--dsh-panel-rail-bg, var(--dsw-alias-bg-base));
+  border-right: 0.5px solid var(--dsw-alias-border-l2);
   box-sizing: border-box;
 }
 
-/* Title row (figma 501:29959): 16/500 lh24, 12px side padding. */
+/* Title row: 15/600 lh22, aligned with search and nav items. */
 .navTitle {
-  padding: 0 12px;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
+  padding: 0 8px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -233,7 +235,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
   overflow-y: auto;
 }
 
@@ -244,9 +246,11 @@
 }
 
 .navGroupLabel {
-  padding: 0 12px 2px;
-  font-size: 12px;
-  line-height: 18px;
+  padding: 0 8px 3px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -271,12 +275,13 @@
   padding: 0 28px 0 32px;
   box-sizing: border-box;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
-  background: transparent;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
   font-family: inherit;
   font-size: 13px;
   color: var(--dsw-alias-label-primary);
   outline: none;
+  transition: border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .searchInput::placeholder {
@@ -288,7 +293,9 @@
 }
 
 .searchInput:focus-visible {
-  border-color: var(--dsw-alias-border-l4);
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
 }
 
 .searchClear {
@@ -301,7 +308,7 @@
   height: 20px;
   padding: 0;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
@@ -319,31 +326,35 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  height: 36px;
-  padding: 7px 16px 7px 12px;
+  height: 32px;
+  padding: 0 10px;
   box-sizing: border-box;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   cursor: pointer;
   font-family: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  font-weight: 400;
-  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
   text-align: left;
+  transition:
+    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 @media (hover: hover) {
   .navCell:hover {
     background: var(--dsw-specific-sidebar-nav-item-hover);
+    color: var(--dsw-alias-label-primary);
   }
 }
 
 .navCell.active {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .navCell:focus-visible {
@@ -380,15 +391,17 @@
   flex-direction: column;
 }
 
-/* Header (figma .Header 501:29981): h54, pad (10,20,14,8), close right. */
+/* Header: 52px toolbar aligning actions and close control on one optical centerline. */
 .header {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 48px;
-  padding: 12px 16px 8px 28px;
+  height: 52px;
+  padding: 0 18px 0 26px;
+  background: var(--dsh-panel-header-bg, transparent);
+  border-bottom: 0.5px solid var(--dsh-panel-header-border, var(--dsw-alias-border-l1));
   box-sizing: border-box;
 }
 
@@ -401,7 +414,7 @@
   margin-left: auto;
 }
 
-/* Compact close control. */
+/* Compact close control aligned with 28px header buttons. */
 .close {
   display: inline-flex;
   align-items: center;
@@ -410,24 +423,36 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   cursor: pointer;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
   .close:hover {
     background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
 }
 
-/* Options area (figma Options 501:29983): pad (24,0,24,24), scrolls. */
+.close:active {
+  transform: scale(0.93);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+/* Options area: independent scroll container with layout/style/paint containment. */
 .options {
   flex: 1;
   min-height: 0;
-  padding: 4px 28px 28px;
+  padding: 20px 26px 28px;
   overflow-y: auto;
+  scroll-padding-top: 20px;
+  contain: layout style paint;
 }
 
 /* Search results replace the options column while a query is typed. */
@@ -436,15 +461,16 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 28px 28px;
+  gap: 4px;
+  padding: 14px 26px 28px;
   overflow-y: auto;
+  contain: layout style paint;
 }
 
 .resultsEmpty {
   margin: 24px 0 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -453,13 +479,14 @@
   flex-direction: column;
   gap: 2px;
   flex: none;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   cursor: pointer;
   font-family: inherit;
   text-align: left;
+  transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 @media (hover: hover) {
@@ -475,8 +502,9 @@
 }
 
 .resultTitle {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -487,11 +515,6 @@
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-/* Hidden render of every page, read by the search index only. */
-.index {
-  display: none;
 }
 
 /* The setting a search result opened: a brief fill, no layout change. */

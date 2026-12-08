@@ -193,40 +193,22 @@
   width: 100%;
   max-width: var(--dsh-composer-card-max-width);
   padding-top: 8px;
-  /* Input stroke: the light neutral (l2, one step above the menus' l1),
-     drawn as the elevation hairline so it costs no layout. Fill: the input
-     surface token (elevated in dark). */
+  /* Input stroke: crisp hairline token without milky white inner glow. */
   border: 0;
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-panel);
-  /* Circular corners preserve the inset rim under the global corner sheet. */
-  corner-shape: round;
-  background: var(--dsw-specific-input-major);
+  --dsw-elevation-stroke-color: var(--dsh-composer-border, var(--dsw-alias-border-l2));
+  border-radius: var(--dsh-composer-radius, var(--dsw-radius-panel));
+  background: var(--dsh-composer-bg, var(--dsw-specific-input-major));
   font-family: var(--dsw-font-family-composer, var(--dsw-font-family));
-  /* Resting rim follows the panel radius from inside. White-on-white leaves the
-     light theme unchanged without a theme branch; the running beam owns the
-     only exterior halo. */
-  box-shadow:
-    inset 0 0 12px 1px rgba(255, 255, 255, 0.25),
-    var(--dsw-elevation-stroke);
-  /* The draft text follows the Settings font-size preference (the textarea,
-     mirror, and backdrop all inherit from here, so the three layers stay in
-     step); the line height keeps the default 10px leading via the shared px
-     delta. */
+  box-shadow: var(--dsh-composer-shadow, var(--dsw-elevation-stroke));
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
-  /* Elevated surface in dark, same as the menus: the draft scrollport inside
-     scrolls once the composer hits its height cap, so the thumb takes the l2
-     pair. Declared on the card because the elevation belongs to the surface,
-     and the custom properties inherit down to the box that actually scrolls
-     (see ui-theme styles/scrollbar.css for the rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   pointer-events: auto;
 }
 
-/* Keep backdrop-filter on a background pseudo-element so the card itself never
-   creates a containing block/backdrop root for beam overlays or descendant layers. */
+/* Scoped optical backdrop lives on ::before so the card never becomes a
+   containing block / backdrop root for beam overlays or portalled menus. */
 .card::before {
   content: '';
   position: absolute;
@@ -234,7 +216,7 @@
   z-index: 0;
   border-radius: inherit;
   corner-shape: inherit;
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  backdrop-filter: var(--dsh-composer-backdrop-filter, none);
   pointer-events: none;
 }
 
@@ -267,9 +249,9 @@
   inset: 0;
   box-sizing: border-box;
   border: 1px dashed currentColor;
-  border-radius: var(--dsw-radius-panel);
+  border-radius: var(--dsh-composer-radius, var(--dsw-radius-panel));
   color: var(--dsw-alias-border-l4);
-  transition: color 100ms ease;
+  transition: color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
   pointer-events: none;
 }
 
@@ -335,7 +317,16 @@
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
-  transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+}
+
+.editCancel:active:not(:disabled) {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 @media (hover: hover) {
@@ -611,20 +602,29 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border: none;
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-specific-selector);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
 }
 
 @media (hover: hover) {
   .add:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover-solid);
   }
+}
+
+.add:active:not(:disabled) {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 .add:disabled {
@@ -639,7 +639,7 @@
   height: 28px;
   padding: 0 20px 0 8px;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   outline: none;
   background-color: transparent;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2381858C' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -671,8 +671,8 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border: none;
   border-radius: 999px;
   corner-shape: round;
@@ -682,7 +682,9 @@
      (e.g. the contrast family's white send disc). */
   color: var(--dsw-alias-label-primary-foreground);
   cursor: pointer;
-  transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
 }
 
 /* Solid artwork uses a smaller footprint than the thin send arrow. */
@@ -693,7 +695,14 @@
 @media (hover: hover) {
   .primary:hover:not(:disabled) {
     background: var(--dsw-alias-button-info-hover);
+    transform: translateY(-0.5px);
   }
+}
+
+.primary:active:not(:disabled) {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 .primary:disabled {
@@ -809,39 +818,61 @@
 }
 
 .card[data-composer-collapse-transition='collapse'] {
-  animation: composer-collapse-in var(--ds-transition-duration) var(--ds-ease-in-out);
-  will-change: transform, opacity;
+  animation: composer-collapse-in var(--ds-duration-panel) var(--ds-ease-spring-smooth);
+  will-change: transform;
 }
 
 .card[data-composer-collapse-transition='expand'] {
-  animation: composer-expand-in var(--ds-transition-duration) var(--ds-ease-in-out);
-  will-change: transform, opacity;
+  animation: composer-expand-in var(--ds-duration-panel) var(--ds-ease-spring-smooth);
+  will-change: transform;
+}
+
+.card[data-composer-collapse-transition] .cardBody {
+  animation: composer-body-fade-in var(--ds-duration-panel) var(--ds-ease-spring-smooth);
 }
 
 @keyframes composer-collapse-in {
   from {
-    opacity: 0.78;
     transform: translateY(-8px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }
 
 @keyframes composer-expand-in {
   from {
-    opacity: 0.78;
-    transform: translateY(8px);
+    transform: translateY(4px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }
 
+@keyframes composer-body-fade-in {
+  from {
+    opacity: 0.78;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .card[data-composer-collapse-transition] {
+  .card[data-composer-collapse-transition],
+  .card[data-composer-collapse-transition] .cardBody {
     animation: none;
+  }
+
+  .editCancel,
+  .add,
+  .primary {
+    transition: none;
+  }
+
+  .editCancel:active:not(:disabled),
+  .add:active:not(:disabled),
+  .primary:active:not(:disabled) {
+    transform: none;
   }
 }

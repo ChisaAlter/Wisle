@@ -1,12 +1,14 @@
 'use strict';
 const { PAGE_HELPERS } = require('./release-ui-page-helpers');
-const { openCustomProviderForm } = require('./release-ui-models-walk');
+const { openCustomProviderForm, selectCustomModelInComposer } = require('./release-ui-models-walk');
+const { recordDesktopTabsGeometry } = require('./desktop-tabs-geometry-guard');
 
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { buildSettingsSectionScript } = require('./settings-jump');
 const { REMOTE_FEATURE_ENABLED } = require('./config');
+const { ensureDesktopOverflowMenu, titlebarMenuOpen, openActiveSessionForWalk, probeActiveTitlebarControls } = require('./smoke/titlebar-probe');
 
 /**
  * QA log line for a Remote snapshot. Never includes token or pairing URLs.
@@ -179,7 +181,7 @@ function probeAppearanceControls(wc, timeoutMs = 10_000) {
     const text = dialog.innerText || '';
     return {
       nav: nav?.getAttribute('aria-current') === 'true',
-      heading: Boolean(dshHeading('wallpaper|背景图', dialog)),
+      heading: Boolean(dshHeading('wallpaper|壁纸', dialog)),
       choose: Boolean(dshFind('choose image|选择图片', dialog)),
       browse: Boolean(dshFind('browse gallery|浏览图库', dialog)),
       bingDaily: /Bing daily wallpapers|Bing 每日壁纸/.test(text),
@@ -187,6 +189,21 @@ function probeAppearanceControls(wc, timeoutMs = 10_000) {
       placeholder: Boolean(dialog.querySelector('input[placeholder="https://example.com/wallpapers.json"]')),
     };
   }), timeoutMs, 200, (state) => state?.nav && state?.heading && state?.choose && state?.browse);
+}
+
+/**
+ * Wait for active wallpaper adjustment sliders (`Wallpaper blur` / `Pixelation`).
+ * @param {{ executeJavaScript: (script: string) => Promise<any> }} wc
+ * @param {{ requirePixelation?: boolean, timeoutMs?: number }} [opts]
+ * @returns {Promise<boolean>}
+ */
+async function probeWallpaperSliders(wc, { requirePixelation = true, timeoutMs = 8_000 } = {}) {
+  const ready = await waitUntil(() => pageEval(wc, (/** @type {boolean} */ needPixelation) => {
+    const dialog = dshDialog();
+    const hasBlur = Boolean(dialog && dshFind('壁纸柔焦|wallpaper blur|毛玻璃|frosted glass', dialog));
+    return hasBlur && (!needPixelation || Boolean(dshFind('像素化|pixelation', dialog))) ? true : null;
+  }, requirePixelation), timeoutMs);
+  return Boolean(ready);
 }
 
 function pageEval(wc, fn, ...args) {
@@ -602,15 +619,59 @@ async function probeSessionExport(wc) {
   }
 }
 
+/** @param {Electron.WebContents} wc @param {(name: string, ok: boolean, detail?: string, opt?: boolean) => void} rec */
+async function walkActiveTitlebarPresence(wc, rec) {
+  const active = await openActiveSessionForWalk(wc);
+  const { branch, git, terminal, surfaces, mode } = await probeActiveTitlebarControls(wc);
+  const hint = `mode=${mode || 'missing'}${active.ok ? '' : `; active=${active.reason || active.mode}`}`;
+  rec('titlebar.branch', Boolean(branch), branch ? '' : hint);
+  rec('titlebar.git', Boolean(git), git ? '' : hint);
+  rec('titlebar.terminal', Boolean(terminal), terminal ? '' : hint);
+  rec('titlebar.surfaces', Boolean(surfaces), surfaces ? '' : hint);
+}
+
+/** @param {Electron.WebContents} wc @param {{ clickTitlebarButton: Function, terminalPattern: string }} helpers @param {(name: string, ok: boolean, detail?: string, opt?: boolean) => void} rec */
+async function walkTerminalDrawer(wc, helpers, rec) {
+  const drawerOpen = await pageEval(wc, () => {
+    const root = document.querySelector('[data-terminal-owner="drawer"]');
+    return Boolean(root && dshShown(root) && root.getBoundingClientRect().height > 8);
+  });
+  if (!drawerOpen) await helpers.clickTitlebarButton(wc, helpers.terminalPattern);
+  const drawer = await waitUntil(() => pageEval(wc, () => {
+    const root = document.querySelector('[data-terminal-owner="drawer"]');
+    return root && dshShown(root) && root.getBoundingClientRect().height >= 8
+      ? { newTerminal: Boolean(dshFind('new terminal|新建终端', root)) } : null;
+  }), 10_000, 200, (state) => state?.newTerminal);
+  rec('terminal.drawer', Boolean(drawer), drawer ? '' : 'drawer did not open');
+  rec('terminal.new', Boolean(drawer?.newTerminal), '');
+  if (drawer) { await helpers.clickTitlebarButton(wc, helpers.terminalPattern); await sleep(250); await ensureDesktopOverflowMenu(wc, false); }
+}
+
+/** @param {Electron.WebContents} wc @param {{ clickTitlebarButton: Function }} helpers @param {() => Promise<void>} dismissMenu @param {(name: string, ok: boolean, detail?: string, opt?: boolean) => void} rec */
+async function walkTitlebarMenus(wc, helpers, dismissMenu, rec) {
+  await helpers.clickTitlebarButton(wc, 'switch branch|切换分支');
+  const branchMenu = await waitUntil(() => titlebarMenuOpen(wc, 'switch branch|切换分支'), 5_000);
+  rec('titlebar.branchMenu', Boolean(branchMenu), branchMenu ? 'opened' : 'did not open');
+  await dismissMenu();
+  await helpers.clickTitlebarButton(wc, 'git actions|git 操作');
+  const gitMenu = await waitUntil(() => titlebarMenuOpen(wc, 'git actions|git 操作'), 5_000);
+  rec('titlebar.gitMenu', Boolean(gitMenu), gitMenu ? 'opened' : 'did not open');
+  const gitCommit = gitMenu && await probeGitCommitMenu(wc);
+  rec('titlebar.commit', Boolean(gitCommit?.present), gitCommit ? `Git menu Commit present; enabled=${gitCommit.enabled} (actual commit verified by git.commit)` : 'Git menu Commit missing');
+  await dismissMenu();
+}
+
 /** The Git primary action varies with repository state; Commit lives in its menu. */
-function probeGitCommitMenu(wc, timeoutMs = 5_000) {
-  return waitUntil(() => pageEval(wc, () => {
+function probeGitCommitMenu(wc, timeoutMs = 5_000, clickItem = false) {
+  return waitUntil(() => pageEval(wc, (/** @type {boolean} */ shouldClick) => {
     const menu = Array.from(document.querySelectorAll('[role="menu"]')).find((el) =>
-      dshShown(el) && dshFind('^commit$|^提交$', el));
+      el.getAttribute('data-desktop-header-overflow-menu') !== 'true'
+      && dshShown(el) && dshFind('^commit$|^提交$', el));
     const commit = menu && dshFind('^commit$|^提交$', menu);
-    return commit ? { present: true,
-      enabled: !commit.disabled && commit.getAttribute('aria-disabled') !== 'true' } : null;
-  }), timeoutMs);
+    if (!commit) return null;
+    if (shouldClick && !commit.disabled) commit.click();
+    return { present: true, enabled: !commit.disabled && commit.getAttribute('aria-disabled') !== 'true' };
+  }, clickItem), timeoutMs);
 }
 
 /** Verify the current account entry or its documented sidebar fallback. */
@@ -973,6 +1034,7 @@ async function runReleaseUiWalk(wc, helpers) {
     return { ok, grid };
   });
   rec('frame.fourColumn', Boolean(frame?.ok), frame?.grid || 'missing frame');
+  await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'blank', stepName: 'frame.desktopTabsGeometry' });
 
   const composer = await pageEval(wc, () => {
     const card = document.querySelector('[data-composer-card]');
@@ -1028,6 +1090,7 @@ async function runReleaseUiWalk(wc, helpers) {
         Array.from(document.querySelectorAll('[data-chat-flow-kind="user"]')).some(dshShown)), 10_000);
     }
   }
+  await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'active', stepName: 'frame.desktopTabsGeometry.active', probeOverflowMenu: true });
   const { ordinary, more, extraShortcut } = await probeDesktopSessionMenus(wc);
   const exportStarted = ordinary && await probeSessionExport(wc);
   rec('titlebar.sessionLog', ordinary && !more && !extraShortcut && exportStarted,
@@ -1100,58 +1163,12 @@ async function runReleaseUiWalk(wc, helpers) {
     rec('composer.commandsMenu', true, 'commands disabled or missing', true);
   }
 
-  const titlebar = await pageEval(wc, () => {
-    const bar = document.querySelector('#dshd-shell-titlebar-trailing');
-    return {
-      branch: Boolean(dshFind('switch branch|切换分支', bar)),
-      git: Boolean(dshFind('git actions|git 操作', bar)),
-      terminal: Boolean(dshFind('terminal|终端', bar)),
-      surfaces: Boolean(dshFind('right panel|surfaces|右侧栏', bar)),
-    };
-  });
-  rec('titlebar.branch', titlebar?.branch, '');
-  rec('titlebar.git', titlebar?.git, '');
-  rec('titlebar.terminal', titlebar?.terminal, '');
-  rec('titlebar.surfaces', titlebar?.surfaces, '');
+  const dismissMenu = async () => { await dismiss(); await ensureDesktopOverflowMenu(wc, false); };
+  await walkActiveTitlebarPresence(wc, rec);
   const windowControls = await require('./release-ui-window-controls').probeWindowControls(wc);
   rec('titlebar.windowControls', windowControls.ok, windowControls.detail);
-
-  await helpers.clickTitlebarButton(wc, 'switch branch|切换分支');
-  const branchMenu = await waitUntil(() => pageEval(wc, () => {
-    const bar = document.querySelector('#dshd-shell-titlebar-trailing');
-    const btn = bar && dshFind('switch branch|切换分支', bar);
-    return Boolean((btn && btn.getAttribute('aria-expanded') === 'true') || document.querySelector('[role="menu"]'));
-  }), 5_000);
-  rec('titlebar.branchMenu', Boolean(branchMenu), branchMenu ? 'opened' : 'did not open');
-  await dismiss();
-
-  await helpers.clickTitlebarButton(wc, 'git actions|git 操作');
-  const gitMenu = await waitUntil(() => pageEval(wc, () => Boolean(document.querySelector('[role="menu"]'))), 5_000);
-  rec('titlebar.gitMenu', Boolean(gitMenu), gitMenu ? 'opened' : 'did not open');
-  const gitCommit = gitMenu && await probeGitCommitMenu(wc);
-  rec('titlebar.commit', Boolean(gitCommit?.present),
-    gitCommit ? `Git menu Commit present; enabled=${gitCommit.enabled} (actual commit verified by git.commit)` : 'Git menu Commit missing');
-  await dismiss();
-  const drawerOpen = await pageEval(wc, () => {
-    const root = document.querySelector('[data-terminal-owner="drawer"]');
-    return Boolean(root && dshShown(root) && root.getBoundingClientRect().height > 8);
-  });
-  if (!drawerOpen) {
-    await helpers.clickTitlebarButton(wc, helpers.terminalPattern);
-  }
-  const drawer = await waitUntil(() => pageEval(wc, () => {
-    const root = document.querySelector('[data-terminal-owner="drawer"]');
-    if (!root || !dshShown(root) || root.getBoundingClientRect().height < 8) return null;
-    return {
-      newTerminal: Boolean(dshFind('new terminal|新建终端', root)),
-    };
-  }), 10_000, 200, (state) => state?.newTerminal);
-  rec('terminal.drawer', Boolean(drawer), drawer ? '' : 'drawer did not open');
-  rec('terminal.new', Boolean(drawer?.newTerminal), '');
-  if (drawer) {
-    await helpers.clickTitlebarButton(wc, helpers.terminalPattern);
-    await sleep(250);
-  }
+  await walkTitlebarMenus(wc, helpers, dismissMenu, rec);
+  await walkTerminalDrawer(wc, helpers, rec);
 
   const rightbarOpen = await pageEval(wc, () => Boolean(
     document.querySelector('[data-sidebar-right-panel][data-sidebar-right-open]')));
@@ -1267,8 +1284,7 @@ async function runReleaseUiWalk(wc, helpers) {
   let commitDialog = null;
   for (let attempt = 0; attempt < 5 && !commitDialog; attempt += 1) {
     await helpers.clickTitlebarButton(wc, 'git actions|git 操作');
-    await waitUntil(() => pageEval(wc, () => Boolean(document.querySelector('[role="menu"]'))), 3_000);
-    await clickNamed(wc, '^commit$');
+    await probeGitCommitMenu(wc, 3_000, true);
     commitDialog = await waitUntil(() => pageEval(wc, () => {
       const dialog = dshDialogNamed('commit changes|提交更改');
       if (!dialog || !dshShown(dialog)) return null;
@@ -1280,7 +1296,7 @@ async function runReleaseUiWalk(wc, helpers) {
         note,
       };
     }), 8_000, 200, (state) => state?.note && state?.message && state?.submit);
-    if (!commitDialog) await dismiss();
+    if (!commitDialog) await dismissMenu();
   }
   rec('git.commitDialog', Boolean(commitDialog), commitDialog ? 'note.md listed' : 'commit dialog did not list note.md', true);
   const commitMessage = `qa: commit note.md ${Date.now()}`;
@@ -1436,15 +1452,9 @@ async function runReleaseUiWalk(wc, helpers) {
   if (cropOpened) {
     await clickNamed(wc, '使用此图片|use this image|^use$');
   }
-  const frostAfterLocal = await waitUntil(() => pageEval(wc, () => {
-    const dialog = dshDialog();
-    return dialog && dshFind('毛玻璃|frosted glass', dialog) ? true : null;
-  }), 8_000);
-  rec(
-    'appearance.localCrop',
-    Boolean(localPicked && (cropOpened || frostAfterLocal)),
-    localPicked ? (cropOpened ? 'crop confirmed' : (frostAfterLocal ? 'sliders without crop dialog' : 'file assigned, crop missing')) : 'file input missing',
-  );
+  const frostAfterLocal = await probeWallpaperSliders(wc, { requirePixelation: false });
+  rec('appearance.localCrop', Boolean(localPicked && (cropOpened || frostAfterLocal)),
+    localPicked ? (cropOpened ? 'crop confirmed' : (frostAfterLocal ? 'sliders without crop dialog' : 'file assigned, crop missing')) : 'file input missing');
 
   if (appearance?.browse) {
     await clickNamed(wc, 'browse gallery|浏览图库');
@@ -1513,19 +1523,12 @@ async function runReleaseUiWalk(wc, helpers) {
     });
     const confirm = await waitUntil(() => pageEval(wc, () =>
       Boolean(dshDialogNamed('将这张图设为背景|set this image as the wallpaper'))), 8_000);
-    if (confirm) {
-      await clickNamed(wc, '设为壁纸|set wallpaper');
-    }
+    if (confirm) await clickNamed(wc, '设为壁纸|set wallpaper');
     const cropAfterGallery = await waitUntil(() => pageEval(wc, () =>
       Boolean(dshDialogNamed('调整背景图|adjust wallpaper|crop wallpaper|crop'))), 20_000);
-    if (cropAfterGallery) {
-      await clickNamed(wc, '使用此图片|use this image|^use$');
-    }
-    rec(
-      'gallery.confirmSet',
-      Boolean(confirm && (cropAfterGallery || frostAfterLocal)),
-      confirm ? (cropAfterGallery ? 'Bing confirmed and cropped' : 'Bing confirmed') : 'confirm dialog missing',
-    );
+    if (cropAfterGallery) await clickNamed(wc, '使用此图片|use this image|^use$');
+    rec('gallery.confirmSet', Boolean(confirm && (cropAfterGallery || frostAfterLocal)),
+      confirm ? (cropAfterGallery ? 'Bing confirmed and cropped' : 'Bing confirmed') : 'confirm dialog missing');
   } else {
     const status = await pageEval(wc, () => {
       const galleryDialog = dshDialogNamed('browse gallery|浏览图库');
@@ -1538,10 +1541,7 @@ async function runReleaseUiWalk(wc, helpers) {
   await dismiss();
   await sleep(400);
   await openSettings('appearance');
-  const frost = await waitUntil(() => pageEval(wc, () => {
-    const dialog = dshDialog();
-    return dialog && dshFind('毛玻璃|frosted glass', dialog) && dshFind('像素化|pixelation', dialog) ? true : null;
-  }), 8_000);
+  const frost = await probeWallpaperSliders(wc, { requirePixelation: true });
   rec('appearance.frost', Boolean(frost || frostAfterLocal), frost ? 'frost+pixelate after wallpaper' : (frostAfterLocal ? 'frost after local crop' : 'sliders missing'));
 
   await dismiss();
@@ -1629,6 +1629,8 @@ async function runReleaseUiWalk(wc, helpers) {
         return state?.leak || state?.configured ? state : null;
       }), Math.max(0, saveDeadline - Date.now()));
       customFormOk = Boolean(saved && !saved.leak && saved.listed && saved.configured);
+      const pickedModel = customFormOk
+        ? await selectCustomModelInComposer(wc, { dismiss, waitUntil, pageScript, openComposerModelMenu, closeComposerModelMenu, pressEscape: helpers.pressEscape }) : null;
       const inventory = customFormOk ? '' : await pageEval(wc, () => {
         const dialog = dshDialogNamed('^设置$|^settings$') || dshDialog();
         const card = dialog && dshCustomProviderCard(dialog);
@@ -1639,11 +1641,9 @@ async function runReleaseUiWalk(wc, helpers) {
       const providerDiagnostic = customFormOk ? '' : JSON.stringify(await pageEval(wc, () =>
         dshModelsDiagnostic('dshdqa', 'Dshd QA')));
       const fillDetail = `route=${filled?.route} name=${filled?.name} url=${filled?.url} key=${filled?.key} model=${Boolean(modelFilled)} createReady=${Boolean(createReady)} closed=${Boolean(createClosed)} listed=${Boolean(providerState?.listed)} configured=${Boolean(providerState?.configured)}`;
-      rec(
-        'models.customForm',
-        customFormOk,
-        saved?.leak ? 'key echoed' : (customFormOk ? 'provider saved without plaintext key' : `provider UI confirmation failed (${fillDetail}) ${providerDiagnostic} ${inventory || ''}`.slice(0, 400)),
-      );
+      rec('models.customForm', Boolean(customFormOk && pickedModel?.ok), saved?.leak ? 'key echoed' : (!customFormOk
+        ? `provider UI confirmation failed (${fillDetail}) ${providerDiagnostic} ${inventory || ''}`.slice(0, 400)
+        : (pickedModel?.ok ? 'provider saved without plaintext key' : pickedModel?.detail || 'grok-4.6 composer select failed')));
     } else {
       rec('models.customForm', false, `custom provider form did not open (mode=${Boolean(customMode)} ${detail})`);
     }
@@ -1677,7 +1677,7 @@ async function runReleaseUiWalk(wc, helpers) {
     heading: Boolean(dshHeading('^plugins$|^插件$')),
   })), 10_000, 200, (/** @type {any} */ s) => Boolean(s?.nav && s?.heading));
   rec('plugins.heading', Boolean(pluginsOpened && plugins?.heading && plugins?.nav), '');
-
+  await recordDesktopTabsGeometry(pageEval, wc, rec, { expectedMode: 'secondary', stepName: 'frame.desktopTabsGeometry.secondary' });
   await dismiss();
   const { buildMarketplaceScript } = require('./marketplace-jump');
   const marketOpened = await wc.executeJavaScript(buildMarketplaceScript());
@@ -1764,11 +1764,7 @@ async function runReleaseUiWalk(wc, helpers) {
   }
 
   const failed = steps.filter((s) => !s.ok && !s.optional).map((s) => s.name);
-  return {
-    ok: failed.length === 0,
-    failed,
-    steps,
-  };
+  return { ok: failed.length === 0, failed, steps };
 }
 
 /**
@@ -1792,20 +1788,8 @@ function assertReleaseQaResult(result) {
 }
 
 module.exports = {
-  runReleaseUiWalk,
-  connectConfiguredWorkspace,
-  makeRecorder,
-  assertReleaseQaResult,
-  QA_REQUIRED_STEPS,
-  PAGE_HELPERS,
-  summarizeRemoteQaDetail,
-  typeIntoComposer,
-  clickNewSession,
-  waitForComposerIdle,
-  waitForComposerSubmission,
-  probeDesktopSessionMenus,
-  probeGitCommitMenu,
-  probeRemoteEntry,
-  probeSignedOutAccountMenu,
-  probeAppearanceControls,
+  runReleaseUiWalk, connectConfiguredWorkspace, makeRecorder, assertReleaseQaResult, QA_REQUIRED_STEPS,
+  PAGE_HELPERS, summarizeRemoteQaDetail, typeIntoComposer, clickNewSession, waitForComposerIdle,
+  waitForComposerSubmission, probeDesktopSessionMenus, probeGitCommitMenu, probeRemoteEntry,
+  probeSignedOutAccountMenu, probeAppearanceControls, probeWallpaperSliders,
 };

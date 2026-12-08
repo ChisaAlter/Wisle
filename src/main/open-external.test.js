@@ -57,11 +57,14 @@ test('openExternalHttp allows only http and https URLs', async () => {
 test('openExternalFixedTarget allows only exact whitelisted OS targets', async () => {
   await withStubbedShellOpenExternal(async (calls) => {
     assert.equal(await openExternalFixedTarget('ms-settings:appsfeatures'), true);
-    assert.deepEqual(calls, ['ms-settings:appsfeatures']);
+    assert.equal(await openExternalFixedTarget('ms-settings:colors'), true);
+    assert.deepEqual(calls, ['ms-settings:appsfeatures', 'ms-settings:colors']);
 
     for (const rejected of [
       'MS-SETTINGS:appsfeatures',
+      'MS-SETTINGS:colors',
       'ms-settings:appsfeatures ',
+      'ms-settings:colors ',
       'ms-settings:privacy',
       'https://example.com',
       'file:///C:/Windows/notepad.exe',
@@ -71,6 +74,6 @@ test('openExternalFixedTarget allows only exact whitelisted OS targets', async (
     ]) {
       assert.equal(await openExternalFixedTarget(rejected), false, `expected reject for ${String(rejected)}`);
     }
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
   });
 });

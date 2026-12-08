@@ -58,7 +58,7 @@ kind: "package-reference"
 | [`src/client/index.ts`](src/client/index.ts) | 会话面板分栏注册与词典 |
 | [`src/client/locales.ts`](src/client/locales.ts) | `job` 命名空间文案（zh 为事实源） |
 
-后台任务行使用[嵌套几何规则](../../../docs/ui-radius.zh.md#nested-hover)中的标准菜单项圆角；带底色运行行内的控件保留紧凑圆角。
+后台任务行使用共享嵌套几何规则中的标准菜单项圆角；带底色运行行内的控件保留紧凑圆角。
 
 </details>
 

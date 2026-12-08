@@ -35,6 +35,7 @@ import css from './SettingsRoot.module.css'
 import { DesktopUpdateIndicator } from './DesktopUpdateIndicator.tsx'
 import { groupSections } from './settings-placement.ts'
 import { indexSection, revealSetting, searchSettings, type SearchEntry } from './settings-search.ts'
+import { resolveStaticSearchEntries } from './settings-search-catalog.ts'
 
 const RECOVERY_CONFIRMATION_MS = 2_000
 
@@ -86,15 +87,21 @@ type PanelProps = {
   open: boolean
   onSelect: (id: string) => void
   onClose: () => void
+  resolveSearchEntries?: SettingsRootComponentProps['resolveSearchEntries']
   t: SettingsRootComponentProps['t']
 }
+
+/** Max rendered search result rows so search DOM delta stays tightly bounded (<= +80 nodes). */
+const MAX_SEARCH_HITS = 24
 
 /**
  * Body-portaled modal layer: full-viewport mask + centered panel. Close paths: the
  * header button, a mask click, and document-level Escape (mounted only while
  * open, so the listener lifetime is the panel's).
  */
-function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionState, open, onSelect, onClose, t }: PanelProps) {
+function SettingsPanel({
+  rows, renderSlot, renderFactorySlot, activeId, motionState, open, onSelect, onClose, resolveSearchEntries, t,
+}: PanelProps) {
   // Entries can unmount underneath the requested id, so the render-time
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
@@ -112,30 +119,62 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionSt
   const groups = useMemo(() => groupSections(rows), [rows])
   const labelOf = useCallback((id: string) => rows.find(row => row.id === id)?.label ?? '', [rows])
   const [query, setQuery] = useState('')
-  // The index renders every page once, hidden, from the first keystroke
-  // until the panel closes; pages that load data re-index as they settle.
-  const [indexing, setIndexing] = useState(false)
-  const [entries, setEntries] = useState<readonly SearchEntry[]>([])
-  const indexRoot = useRef<HTMLDivElement>(null)
+  const [visitedEntries, setVisitedEntries] = useState<Readonly<Record<string, readonly SearchEntry[]>>>({})
   const [pending, setPending] = useState<string | null>(null)
-  useEffect(() => { if (!open) { setQuery(''); setIndexing(false); setEntries([]) } }, [open])
+  useEffect(() => { if (!open) { setQuery(''); setVisitedEntries({}) } }, [open])
+
+  // Passively cache already-mounted active pages (0 extra DOM nodes, 0 MutationObserver)
+  // so third-party / marketplace plugin pages become searchable once visited.
   useEffect(() => {
-    const root = indexRoot.current
-    if (!indexing || root === null) return
-    let timer = 0
-    const read = () => {
-      setEntries([
-        ...rows.map(row => ({ sectionId: row.id, title: row.label, desc: '' })),
-        ...[...root.querySelectorAll<HTMLElement>('[data-settings-index]')]
-          .flatMap(page => indexSection(page.dataset.settingsIndex ?? '', page)),
-      ])
+    if (!open || active === undefined) return
+    const page = options.current
+    if (page === null) return
+    const frame = window.requestAnimationFrame(() => {
+      const scanned = indexSection(active, page)
+      if (scanned.length === 0) return
+      setVisitedEntries((prev) => {
+        const existing = prev[active]
+        if (existing !== undefined
+          && existing.length === scanned.length
+          && existing.every((entry, idx) => {
+            const next = scanned.at(idx)
+            return next !== undefined && entry.title === next.title && entry.desc === next.desc
+          })) {
+          return prev
+        }
+        return { ...prev, [active]: scanned }
+      })
+    })
+    return () => { window.cancelAnimationFrame(frame) }
+  }, [open, active])
+
+  const entries = useMemo<readonly SearchEntry[]>(() => {
+    const sectionIds = new Set(rows.map(row => row.id))
+    const staticItems = resolveSearchEntries !== undefined
+      ? resolveSearchEntries(sectionIds)
+      : resolveStaticSearchEntries(sectionIds, (ns, key) => {
+        if (ns !== 'settings') return undefined
+        const resolved = t(key as never)
+        return resolved === key ? undefined : resolved
+      })
+    const seen = new Set<string>()
+    const merged: SearchEntry[] = []
+    const push = (entry: SearchEntry) => {
+      if (!sectionIds.has(entry.sectionId) || entry.title === '') return
+      const dedupeKey = `${entry.sectionId}:${entry.title}`
+      if (seen.has(dedupeKey)) return
+      seen.add(dedupeKey)
+      merged.push(entry)
     }
-    read()
-    const observer = new MutationObserver(() => { window.clearTimeout(timer); timer = window.setTimeout(read, 150) })
-    observer.observe(root, { subtree: true, childList: true, characterData: true })
-    return () => { observer.disconnect(); window.clearTimeout(timer) }
-  }, [indexing, rows])
-  const hits = useMemo(() => searchSettings(entries, query, labelOf).slice(0, 50), [entries, query, labelOf])
+    for (const row of rows) push({ sectionId: row.id, title: row.label, desc: '' })
+    for (const entry of staticItems) push(entry)
+    for (const items of Object.values(visitedEntries)) {
+      for (const entry of items) push(entry)
+    }
+    return merged
+  }, [rows, resolveSearchEntries, t, visitedEntries])
+
+  const hits = useMemo(() => searchSettings(entries, query, labelOf).slice(0, MAX_SEARCH_HITS), [entries, query, labelOf])
   const searching = query.trim() !== ''
 
   // After a result opens its page, find the setting there and flash it. The
@@ -166,6 +205,11 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionSt
   // inside the root would precede the columns' chrome in document order, so a
   // chrome row that declares window drag after it would override its subtraction.
   // Beside the root, base.css's `body > :not(#root)` rule subtracts it instead.
+  const activeView = useMemo(
+    () => (active === undefined ? null : renderFactorySlot('settings.section.view', { id: active, close: onClose })),
+    [renderFactorySlot, active, onClose],
+  )
+
   return createPortal((
     <div
       className={css.overlay}
@@ -189,7 +233,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionSt
               placeholder={t('search.placeholder')}
               aria-label={t('search.placeholder')}
               data-dsh-settings-search
-              onChange={(event) => { setQuery(event.target.value); setIndexing(true) }}
+              onChange={(event) => { setQuery(event.target.value) }}
             />
             {query !== '' && (
               <button type="button" className={css.searchClear} onClick={() => { setQuery('') }}>
@@ -236,7 +280,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionSt
           <div ref={options} className={css.options} hidden={searching}>
             {active !== undefined && (
               <div key={active} data-dsh-motion="swap">
-                {renderFactorySlot('settings.section.view', { id: active, close: onClose })}
+                {activeView}
               </div>
             )}
           </div>
@@ -262,15 +306,6 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionSt
               ))}
             </div>
           )}
-          {indexing && (
-            <div ref={indexRoot} className={css.index} hidden aria-hidden="true" {...{ inert: '' }}>
-              {rows.map(row => (
-                <div key={row.id} data-settings-index={row.id}>
-                  {renderFactorySlot('settings.section.view', { id: row.id, close: onClose, indexOnly: true })}
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
     </div>
@@ -284,7 +319,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, activeId, motionSt
  */
 export function SettingsRoot(props: SettingsRootComponentProps) {
   const {
-    wide, docked = false, reconnect, openSettings, closeSettings, useConnectionState, useNavigation,
+    wide, docked = false, reconnect, openSettings, closeSettings, resolveSearchEntries, useConnectionState, useNavigation,
     useSections, useOnboardingSteps, useLauncherOccupied, useSessions, renderSlot, renderFactorySlot, t,
     useDesktopUpdate, openDesktopUpdate, useShortcuts,
   } = props
@@ -478,6 +513,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
           open={open}
           onSelect={openSection}
           onClose={close}
+          resolveSearchEntries={resolveSearchEntries}
           t={t}
         />
       )}

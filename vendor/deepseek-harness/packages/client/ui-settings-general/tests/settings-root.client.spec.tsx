@@ -12,6 +12,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SettingsRootComponentProps } from '../src/client/shell-contract.ts'
 import type { SettingsNavigation, SettingsNavigationSnapshot } from '../src/client/settings-navigation.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
+import { resolveStaticSearchEntries } from '../src/client/settings-search-catalog.ts'
 import { en, zh } from '../src/client/locales.ts'
 import type { DesktopUpdateView } from '../src/types.ts'
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -98,6 +99,8 @@ function mount({
     { id: 'welcome', order: -100 },
     { id: 'credential', order: 0 },
   ],
+  resolveSearchEntries,
+  renderSection,
 }: {
   shortcuts?: readonly ShortcutCatalogEntry[]
   wide?: boolean
@@ -111,6 +114,8 @@ function mount({
   emptyLauncherSlot?: boolean
   rows?: Row[]
   steps?: Step[]
+  resolveSearchEntries?: SettingsRootComponentProps['resolveSearchEntries']
+  renderSection?: (id: string) => import('react').ReactNode
 } = {}) {
   // Mutable row source standing in for the bound useSections hook; bump()
   // plays a ledger change through the same observable contract.
@@ -128,8 +133,10 @@ function mount({
     }) as SettingsRootComponentProps['renderSlot'],
   )
   const renderFactorySlot = vi.fn(
-    ((name: string, factoryProps: { id: string }) =>
-      name === 'settings.section.view' ? <div data-testid={`section-${factoryProps.id}`} /> : null) as SettingsRootComponentProps['renderFactorySlot'],
+    ((name: string, factoryProps: { id: string }) => {
+      if (name !== 'settings.section.view') return null
+      return renderSection ? renderSection(factoryProps.id) : <div data-testid={`section-${factoryProps.id}`} />
+    }) as SettingsRootComponentProps['renderFactorySlot'],
   )
   const activeId = brandString<SessionId>('active-session')
   const sessions: SessionListState = {
@@ -161,6 +168,7 @@ function mount({
     reconnect,
     openSettings: (sectionId) => { navigation.open(sectionId) },
     closeSettings: () => { navigation.close() },
+    resolveSearchEntries,
     useNavigation: (select) => {
       const [, force] = useState(0)
       useEffect(() => {
@@ -230,8 +238,8 @@ function mount({
   }
 }
 
-function openPanel() {
-  const trigger = screen.getByRole('button', { name: 'Settings' })
+function openPanel(name = 'Settings') {
+  const trigger = screen.getByRole('button', { name })
   trigger.focus()
   fireEvent.click(trigger)
   return trigger
@@ -422,13 +430,55 @@ describe('SettingsRoot trigger', () => {
 })
 
 describe('SettingsPanel chrome seats', () => {
-  it('marks hidden search renders so sections can leave data loading to their visible page', () => {
-    const { renderFactorySlot } = mount()
-    openPanel()
-    expect(renderFactorySlot).toHaveBeenCalledWith('settings.section.view', { id: 'general', close: expect.any(Function) })
+  it('searches unvisited control copy via static metadata without hidden-mounting every section page and reveals the control on select', () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1 })
+    const dicts: Record<string, Record<string, string>> = {
+      'settings.theme': {
+        'type.interface': '界面字体',
+        'type.interfaceHint': '覆盖界面正文与控件字体。',
+        'type.code': '代码字体',
+        'type.codeHint': '用于代码块和行内代码。',
+      },
+    }
+    const { renderFactorySlot } = mount({
+      dictionary: zh,
+      rows: [
+        { id: 'general', order: 0, label: '常规' },
+        { id: 'appearance', order: 5, label: '外观' },
+        { id: 'models', order: 10, label: '模型' },
+      ],
+      resolveSearchEntries: sectionIds => resolveStaticSearchEntries(sectionIds, (ns, key) => dicts[ns]?.[key]),
+      renderSection: id => (id === 'appearance'
+        ? (
+          <div data-testid="section-appearance">
+            <label data-testid="interface-font-block">
+              <span>界面字体</span>
+              <input value="" readOnly />
+              <span>覆盖界面正文与控件字体。</span>
+            </label>
+          </div>
+        )
+        : <div data-testid={`section-${id}`} />),
+    })
+    openPanel(zh.trigger)
+    expect(renderFactorySlot).toHaveBeenCalledTimes(1)
+    expect(renderFactorySlot.mock.calls[0]?.[0]).toBe('settings.section.view')
+    expect((renderFactorySlot.mock.calls[0]?.[1] as { id?: string } | undefined)?.id).toBe('general')
+    expect(screen.queryByTestId('section-appearance')).toBeNull()
     renderFactorySlot.mockClear()
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'model' } })
-    expect(renderFactorySlot).toHaveBeenCalledWith('settings.section.view', { id: 'models', close: expect.any(Function), indexOnly: true })
+
+    // Query an unvisited Appearance control title ("界面字体"), not a page name.
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '界面字体' } })
+    expect(renderFactorySlot).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-settings-index]')).toBeNull()
+    const results = screen.getByRole('region', { name: zh['search.results'] })
+    const hit = within(results).getByRole('button', { name: /界面字体/ })
+    expect(hit.textContent).toContain('外观')
+    expect(hit.textContent).toContain('覆盖界面正文与控件字体。')
+
+    fireEvent.click(hit)
+    expect(screen.getByTestId('section-appearance')).toBeTruthy()
+    expect(scrollIntoView).toHaveBeenCalled()
   })
 
   it('names the dialog via aria-labelledby pointing at the header seat node', () => {

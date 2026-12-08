@@ -9,7 +9,10 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { installConnection } from '@deepseek-ai/dsh-client-connection/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { apply, inject, type ConversationShellInjected, type ViewTab } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import {
+  apply, inject, type ConversationHeaderInjected, type ConversationSessionHeaderInjected,
+  type ConversationShellInjected, type ViewTab,
+} from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 usePinnedBrowserLanguages('zh-CN')
 
@@ -186,6 +189,42 @@ describe('target-neutral Conversation apply wiring', () => {
     expect(b.runtime.slots.spec('main.conversation')).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.session.body')).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.view')).toBeUndefined()
+    await b.runtime.dispose()
+  })
+
+  it('wires optional layout shellMode, chrome, toggles, and desktop trailing into header slots', async () => {
+    const b = await bench()
+    const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+    const chrome = createSnapshotStore({ rightbarShown: true, terminalDrawerOpen: true })
+    const toggleRightbar = vi.fn(() => true)
+    const toggleTerminalDrawer = vi.fn()
+    const renderDesktopTrailing = vi.fn((only?: string) => `slot:${only ?? 'all'}`)
+    b.runtime.ctx.provide('layout', {
+      shellMode,
+      chrome,
+      toggleRightbar,
+      toggleTerminalDrawer,
+      renderDesktopTrailing,
+    } as never)
+
+    const headerEntry = b.runtime.slots.entries('conversation.header')[0]!
+    const rawHeader = headerEntry.inject?.()
+    expect((rawHeader?.['hooks'] as ConversationHeaderInjected['hooks'] | undefined)?.shellMode).toBe(shellMode)
+
+    const sessionHeaderEntry = b.runtime.slots.entries('conversation.session.header')[0]!
+    const rawSessionHeader = Reflect.apply(
+      sessionHeaderEntry.inject!,
+      undefined,
+      [SID, { setView: vi.fn() }],
+    ) as Partial<ConversationSessionHeaderInjected>
+    expect(rawSessionHeader.hooks?.shellMode).toBe(shellMode)
+    expect(rawSessionHeader.hooks?.layoutChrome).toBe(chrome)
+    rawSessionHeader.toggleRightbar?.()
+    rawSessionHeader.toggleTerminalDrawer?.()
+    expect(toggleRightbar).toHaveBeenCalledOnce()
+    expect(toggleTerminalDrawer).toHaveBeenCalledOnce()
+    expect(rawSessionHeader.renderDesktopTrailing?.('git-actions')).toBe('slot:git-actions')
+    expect(renderDesktopTrailing).toHaveBeenCalledWith('git-actions')
     await b.runtime.dispose()
   })
 })

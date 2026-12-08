@@ -361,7 +361,8 @@
 }
 
 /* =========================================================================
-   V6 Single-Row 44px Card Header (H1: Capy view pills + preset on one row)
+   Desktop Single-Row 44px Card Header (continuous 0.5px hairline with right
+   inspector dock strip, segmented view pills, and session-scoped ··· / ◧)
    ========================================================================= */
 .header[data-desktop-single-header='true'] {
   display: flex;
@@ -369,11 +370,12 @@
   height: 44px;
   min-height: 44px;
   max-height: 44px;
-  padding: 0 max(12px, calc(var(--dshd-titlebar-conversation-reserve, 0px) + 12px)) 0 12px;
+  padding: 0 12px;
   box-sizing: border-box;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
+.header .header[data-desktop-single-header='true'],
 .header[data-desktop-single-header='true'] .header {
   display: contents;
   height: auto;
@@ -396,7 +398,7 @@
   min-height: 44px;
   max-height: 44px;
   padding-bottom: 0;
-  border-bottom: 0.5px solid transparent;
+  border-bottom: none;
 }
 
 .header[data-desktop-single-header='true'] .titleRow {
@@ -405,16 +407,426 @@
   height: 44px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .singleRowLeft {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   overflow: clip;
+}
+
+.singleRowTrailing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+}
+
+.desktopHeaderBtn {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+}
+
+@media (hover: hover) {
+  .desktopHeaderBtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.desktopHeaderBtn:active,
+.desktopHeaderBtn[aria-expanded='true'],
+.desktopHeaderBtn[data-active='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+
+.desktopHeaderBtn:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant);
+  transition-timing-function: var(--ds-ease-micro-press);
+}
+
+.desktopHeaderBtn:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+/* Option 2A: 252px vertical MenuSurface command palette (material owned by MenuSurface). */
+.overflowCommandMenu {
+  width: 252px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsh-popover-radius, var(--dsw-radius-md));
+  box-shadow: var(--dsh-popover-shadow);
+  z-index: 65;
+  outline: none;
+}
+
+.overflowGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.overflowGroupLabel {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--dsw-alias-label-tertiary);
+  user-select: none;
+}
+
+.overflowDivider {
+  height: 0.5px;
+  margin: 4px 2px;
+  background: var(--dsw-alias-border-l1);
+}
+
+.overflowSlotStack,
+.overflowTrailingStack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
+.overflowSlotStack > :global([data-slot='conversation.session.header.utilities']),
+.overflowTrailingStack > :global([data-slot='shell.titlebar.trailing']) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Normalize "Open Externally" split opener into a full-width 32px borderless vertical command row with text label. */
+.overflowSlotStack > :global([data-slot='conversation.session.header.utilities']) > div {
+  display: flex;
+  align-self: stretch;
+  width: 100%;
+}
+
+.overflowSlotStack :global([data-open-target]),
+.overflowSlotStack :global([data-open-target][data-size='compact']) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  gap: 0;
+  border: none;
+  box-shadow: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  box-sizing: border-box;
+}
+
+.overflowSlotStack :global([data-open-target]) button {
+  height: 32px;
+  border: none;
+  border-left: none;
+  box-shadow: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  box-sizing: border-box;
+}
+
+.overflowSlotStack :global([data-open-target='directory']) button:not([aria-haspopup='menu']),
+.overflowSlotStack :global([data-open-target]) button:not([aria-haspopup='menu']) {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 8px;
+  text-align: left;
+}
+
+.overflowSlotStack :global([data-open-target]) button:not([aria-haspopup='menu'])::after {
+  content: attr(aria-label);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.overflowSlotStack :global([data-open-target='directory']) button[aria-haspopup='menu'],
+.overflowSlotStack :global([data-open-target]) button[aria-haspopup='menu'] {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  border-left: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Normalize Git toolbar & SessionPanel toggle into uniform 32px full-width vertical command rows. */
+.overflowTrailingStack :global([data-git-toolbar]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  height: auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.overflowTrailingStack :global([data-git-toolbar]) > div {
+  display: flex;
+  align-self: stretch;
+  width: 100%;
+}
+
+.overflowTrailingStack :global([data-git-toolbar]) > span[aria-hidden='true'],
+.overflowTrailingStack :global([data-git-part='action']) > span[aria-hidden='true'] {
+  display: none;
+}
+
+.overflowTrailingStack :global([data-git-part='branch']) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  max-width: none;
+  height: 32px;
+  padding: 0 7px 0 8px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.overflowTrailingStack :global([data-git-part='action']) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  gap: 0;
+  box-sizing: border-box;
+}
+
+.overflowTrailingStack :global([data-git-part='action']) > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.overflowTrailingStack :global([data-git-part='action']) button:not([aria-haspopup='menu']) {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.overflowTrailingStack :global([data-git-part='action']) button[aria-haspopup='menu'] {
+  flex: none;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Always expand collapsed Git toolbar labels inside the vertical command menu. */
+.overflowTrailingStack :global([data-git-part='branch']) > span,
+.overflowTrailingStack :global([data-git-part='action']) button > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  grid-template-columns: 1fr;
+  opacity: 1;
+  transform: none;
+  transition: none;
+  text-align: left;
+}
+
+.overflowTrailingStack :global([data-git-part='branch']) > svg:last-child {
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.overflowTrailingStack :global([data-session-panel-toggle]) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.overflowTrailingStack :global([data-session-panel-toggle]) > span:first-of-type {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  clip-path: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+/* Fallback for non-repo Git init button inside the trailing slot. */
+.overflowTrailingStack > :global([data-slot='shell.titlebar.trailing']) > button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: left;
+}
+
+@media (hover: hover) {
+  .overflowSlotStack :global([data-open-target]) button:hover:not(:disabled),
+  .overflowTrailingStack :global([data-git-part='branch']):hover:not(:disabled),
+  .overflowTrailingStack :global([data-git-part='action']) button:hover:not(:disabled),
+  .overflowTrailingStack :global([data-session-panel-toggle]):hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.overflowCommandItem {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+}
+
+@media (hover: hover) {
+  .overflowCommandItem:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.overflowCommandItem:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.overflowCommandItem:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.overflowCommandIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.overflowCommandLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overflowCommandMeta {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .singleRowDivider {
@@ -429,57 +841,76 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  padding: 2px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsh-viewpill-track-bg, var(--dsw-alias-interactive-bg-hover));
   flex: none;
 }
 
 .viewPill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
 }
 
 @media (hover: hover) {
   .viewPill:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
 }
 
-.viewPillActive {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
-  font-weight: 600;
+.viewPill:active {
+  transform: scale(0.95);
+  transition-duration: var(--ds-duration-instant);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
-.viewPillDot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  corner-shape: round;
-  flex: none;
-  background: var(--dsw-alias-state-business-primary);
+.viewPillActive {
+  background: var(--dsh-viewpill-active-bg, var(--dsw-alias-bg-base));
+  box-shadow: var(--dsh-viewpill-active-shadow, none);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+  animation: dsh-view-pill-settle var(--ds-duration-panel) var(--ds-ease-spring-snappy);
+}
+
+@keyframes dsh-view-pill-settle {
+  from {
+    transform: scale(0.94);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
+.viewPill:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .header[data-desktop-single-header='true'] .viewPills .viewsMore {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   margin-top: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
 /* The More launcher centers its 22px box on the tab's 16px text line. */
@@ -575,6 +1006,7 @@
   );
   opacity: 0;
   pointer-events: none;
+  transition: opacity var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 .widthHandle[data-side='left']::after {
@@ -587,6 +1019,13 @@
 
 .widthHandle[data-dragging]::after {
   opacity: 1;
+  background: linear-gradient(
+    to bottom,
+    transparent calc(var(--dsh-width-handle-pointer-y, 50%) - 40px),
+    var(--dsw-alias-state-business-primary) calc(var(--dsh-width-handle-pointer-y, 50%) - 10px),
+    var(--dsw-alias-state-business-primary) calc(var(--dsh-width-handle-pointer-y, 50%) + 10px),
+    transparent calc(var(--dsh-width-handle-pointer-y, 50%) + 40px)
+  );
 }
 
 @media (hover: hover) {
@@ -624,7 +1063,7 @@
    temporary containing block. */
 .composerStack[data-composer-entering] {
   position: relative;
-  animation: composer-enter var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+  animation: composer-enter var(--ds-duration-emphasis) var(--ds-ease-spring-smooth);
   animation-fill-mode: backwards;
   will-change: transform;
 }
@@ -645,7 +1084,7 @@
    display:contents slot anchor that has no box to animate. */
 .root:has([data-composer-entering]) .header > :is(.titleRow, .tabs),
 .root:has([data-composer-entering]) [data-chat-flow] {
-  animation: conversation-enter-swap var(--ds-motion-duration-swap) var(--ds-ease-in-out);
+  animation: conversation-enter-swap var(--ds-motion-duration-swap) var(--ds-ease-spring-smooth);
 }
 
 @keyframes conversation-enter-swap {
@@ -753,7 +1192,7 @@
     --dsh-chat-user-width,
     clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px)
   );
-  --dsh-chat-content-width: var(--dsh-chat-content-width-resolved);
+  --dsh-chat-content-width: var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px));
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-side-clearance: 16px;
   --dsh-composer-dock-inset: 8px;
@@ -771,9 +1210,9 @@
      a stylesheet derives what it needs on this element, as a registered
      length that changes only when its own value does. Every length derives from the scrollport's measured width,
      so the same values hold where a percentage would resolve against
-     another box. The inset applies at once unless the stylesheet also sets
-     --dsh-chat-end-reserve-transition, a duration and an easing, for as long
-     as it wants a change of the inset animated. */
+     another box. The inset commits in a single layout pass while
+     ConversationContent compensates horizontal travel with a compositor-only
+     WAAPI FLIP transform (zero per-frame transcript reflow). */
   --dsh-chat-end-reserve-max: calc(
     var(--dsh-conversation-viewport-width) - var(--dsh-chat-content-width-resolved) - var(--dsh-composer-side-clearance) - 16px
   );
@@ -814,9 +1253,11 @@
      `.list`, ui-sidebar-files FilesBody `.body`): the bar sits 2px clear of
      the column's edge instead of flush against it. */
   margin-right: 2px;
-  /* The end reserve: 0 unless a surface beside the transcript asks for room. */
+  /* The end reserve: 0 unless a surface beside the transcript asks for room.
+     Applies instantaneously (no layout-property transition) to avoid per-frame reflow.
+     Never add `contain: layout` here because viewport-anchored `.composerSeat`
+     uses outer `.body` as its `position: absolute` containing block. */
   padding-inline-end: var(--dsh-chat-end-inset);
-  transition: padding-inline-end var(--dsh-chat-end-reserve-transition, 0s);
   overflow-y: auto;
   /* Reserved unconditionally: the composer seat matches this box's content box in
      Chat; the viewport seat compensates for that same width, so an `auto`
@@ -894,10 +1335,8 @@
   right: calc(2px + var(--dsh-scrollbar-width));
   bottom: 0;
   left: 0;
-  /* Follow the scrollport's end reserve so the absolute composer seat stays
-     aligned with the transcript column when a docked aside requests room. */
+  /* Follow the scrollport's end reserve immediately without per-frame padding reflow. */
   padding-inline-end: var(--dsh-chat-end-inset);
-  transition: padding-inline-end var(--dsh-chat-end-reserve-transition, 0s);
   /* Above markdown CodeBlock sticky banners (z-index 6) so the footer never
      paints under a sticking code header while scrolling. The pinned compaction
      header (MessageItem.module.css, ui-chat) and the turn-navigation rail slot
@@ -956,7 +1395,7 @@
 :global(html[data-dsh-gradient] body[data-ds-dark-theme]) .embeddedBody[data-content-phase='active'] .composerSeat,
 :global(html[data-dsh-transparent]) .embeddedBody[data-content-phase='active'] .composerSeat,
 :global(html[data-dsh-transparent] body[data-ds-dark-theme]) .embeddedBody[data-content-phase='active'] .composerSeat,
-:global(html[data-dsh-window-material='acrylic']) .embeddedBody[data-content-phase='active'] .composerSeat {
+:global(html[data-dsh-backdrop='acrylic']) .embeddedBody[data-content-phase='active'] .composerSeat {
   background: transparent;
 }
 
@@ -1068,4 +1507,22 @@
 .root[data-phase='settling'] .composerSeat,
 .embeddedBody[data-content-phase='settling'] .composerSeat {
   visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktopHeaderBtn,
+  .overflowCommandItem,
+  .viewPill,
+  .widthHandle::after {
+    transition: none;
+  }
+
+  .desktopHeaderBtn:active,
+  .viewPill:active {
+    transform: none;
+  }
+
+  .viewPillActive {
+    animation: none;
+  }
 }

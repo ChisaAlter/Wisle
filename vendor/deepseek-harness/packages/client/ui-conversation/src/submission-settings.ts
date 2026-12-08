@@ -571,8 +571,8 @@ export interface SessionCostModelPrice {
  */
 export type SessionCostPrices = Record<string, SessionCostModelPrice>
 
-/** Default keeps the Chat/Trajectory header tablist when more than one view exists. */
-export const DEFAULT_VIEW_TABS = true
+/** Default hides the Chat/Trajectory header tablist until enabled in Settings. */
+export const DEFAULT_VIEW_TABS = false
 
 /** Default enables next-prompt suggestions without submitting them. */
 export const DEFAULT_NEXT_PROMPT = true

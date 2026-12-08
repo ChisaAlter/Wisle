@@ -3,13 +3,17 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  GRADIENT_ATTR, GRADIENT_BLOBS_ID, GRADIENT_LAYER_ID, GRADIENT_STEP_MS, WINDOW_HIDDEN_ATTR,
-  MAX_WALLPAPER_DATA_URL_CHARS, MAX_WALLPAPER_CANVAS_SOLIDITY, TERMINAL_PANE_MIN_SOLIDITY,
-  TRANSPARENT_ATTR, TRANSPARENT_GLASS_SOLIDITY,
-  WALLPAPER_ATTR, WALLPAPER_INNER_ID, WALLPAPER_LAYER_ID,
-  applyWallpaperLayer, clampWallpaperEffect, downscaleWallpaper, encodeWallpaperFile,
-  isWallpaperDataUrl, mixWallpaperSurfaces, readFileAsDataUrl, wallpaperBlurPx,
-  wallpaperCanvasSolidity, wallpaperPixelFactor,
+  GRADIENT_ATTR, GRADIENT_BASE_HEIGHT, GRADIENT_BASE_WIDTH, GRADIENT_BLOBS_ID,
+  GRADIENT_BLUR_DECAY_MS, GRADIENT_BLUR_PAUSE_MS, GRADIENT_CANVAS_ID,
+  GRADIENT_CLAUDE_STEP_MS, GRADIENT_LAYER_ID, GRADIENT_MAX_PIXELS,
+  GRADIENT_STEP_MS, MAX_WALLPAPER_CANVAS_SOLIDITY, MAX_WALLPAPER_DATA_URL_CHARS,
+  MAX_WALLPAPER_PREBAKE_EDGE, TERMINAL_PANE_MIN_SOLIDITY, TRANSPARENT_ATTR,
+  TRANSPARENT_GLASS_SOLIDITY, WALLPAPER_ATTR, WALLPAPER_INNER_ID, WALLPAPER_LAYER_ID,
+  WALLPAPER_RESIZE_DEBOUNCE_MS, WALLPAPER_SETTLE_BAKE_MS, WINDOW_HIDDEN_ATTR,
+  adaptiveWallpaperEdgeCap, applyWallpaperLayer, clampWallpaperEffect,
+  computeGradientBufferSize, downscaleWallpaper, encodeWallpaperFile,
+  isWallpaperDataUrl, mixWallpaperSurfaces, readFileAsDataUrl,
+  wallpaperBlurPx, wallpaperCanvasSolidity, wallpaperPixelFactor,
 } from '../src/wallpaper.ts'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -17,11 +21,89 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const htmlDocument: { createElement(tag: string, options?: ElementCreationOptions): HTMLElement } = document
 
 afterEach(() => {
-  // Route teardown through the layer so its module-level applied cache resets.
+  // Route teardown through the layer so its module-level applied cache and engine reset.
   applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0 })
+  document.documentElement.removeAttribute('data-dsh-backdrop')
+  document.documentElement.removeAttribute('data-dsh-skin')
+  document.documentElement.removeAttribute('data-dsh-minimal')
+  document.documentElement.removeAttribute(WINDOW_HIDDEN_ATTR)
+  document.body.removeAttribute('data-ds-dark-theme')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
+
+function createMockWebGL2Context() {
+  const uniforms = new Map<string, unknown[]>()
+  const loseContext = vi.fn()
+  const drawArrays = vi.fn()
+  const deleteProgram = vi.fn()
+  const deleteBuffer = vi.fn()
+  const ctx = {
+    VERTEX_SHADER: 0x8b31,
+    FRAGMENT_SHADER: 0x8b30,
+    COMPILE_STATUS: 0x8b81,
+    LINK_STATUS: 0x8b82,
+    ARRAY_BUFFER: 0x8892,
+    STATIC_DRAW: 0x88e4,
+    FLOAT: 0x1406,
+    TRIANGLES: 0x0004,
+    createShader: vi.fn((type: number) => ({ type })),
+    shaderSource: vi.fn(),
+    compileShader: vi.fn(),
+    getShaderParameter: vi.fn(() => true),
+    deleteShader: vi.fn(),
+    createProgram: vi.fn(() => ({ id: 'prog' })),
+    attachShader: vi.fn(),
+    linkProgram: vi.fn(),
+    getProgramParameter: vi.fn(() => true),
+    deleteProgram,
+    createBuffer: vi.fn(() => ({ id: 'buf' })),
+    bindBuffer: vi.fn(),
+    bufferData: vi.fn(),
+    deleteBuffer,
+    getAttribLocation: vi.fn(() => 0),
+    enableVertexAttribArray: vi.fn(),
+    vertexAttribPointer: vi.fn(),
+    getUniformLocation: vi.fn((_prog: unknown, name: string) => ({ name })),
+    useProgram: vi.fn(),
+    viewport: vi.fn(),
+    uniform1f: vi.fn((loc: { name: string }, value: number) => { uniforms.set(loc.name, [value]) }),
+    uniform2f: vi.fn((loc: { name: string }, a: number, b: number) => { uniforms.set(loc.name, [a, b]) }),
+    uniform3f: vi.fn((loc: { name: string }, a: number, b: number, c: number) => { uniforms.set(loc.name, [a, b, c]) }),
+    drawArrays,
+    isContextLost: vi.fn(() => false),
+    getExtension: vi.fn((name: string) => (name === 'WEBGL_lose_context' ? { loseContext } : null)),
+  }
+  return { ctx, uniforms, drawArrays, loseContext, deleteProgram, deleteBuffer }
+}
+
+function createMockCanvas2DContext() {
+  const fillRect = vi.fn()
+  const gradStops: Array<[number, string]> = []
+  const grad = { addColorStop: vi.fn((stop: number, color: string) => { gradStops.push([stop, color]) }) }
+  let filterAssigned = false
+  const ctx = {
+    globalCompositeOperation: 'source-over',
+    fillStyle: '' as unknown,
+    createLinearGradient: vi.fn(() => grad),
+    createRadialGradient: vi.fn(() => grad),
+    fillRect,
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    scale: vi.fn(),
+    rotate: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    arc: vi.fn(),
+    closePath: vi.fn(),
+    fill: vi.fn(),
+    get filter() { return 'none' },
+    set filter(_value: string) { filterAssigned = true },
+  }
+  return { ctx, fillRect, gradStops, wasFilterAssigned: () => filterAssigned }
+}
 
 describe('wallpaper helpers', () => {
   it('clamps effect percents and maps them to blur px and pixel scale', () => {
@@ -33,6 +115,18 @@ describe('wallpaper helpers', () => {
     expect(wallpaperBlurPx(50)).toBe(20)
     expect(wallpaperPixelFactor(0)).toBe(1)
     expect(wallpaperPixelFactor(100)).toBe(20)
+  })
+
+  it('computes DPR-decoupled analytic gradient dimensions bounded by 8192 px', () => {
+    expect(computeGradientBufferSize(1920, 1080)).toEqual({ width: GRADIENT_BASE_WIDTH, height: GRADIENT_BASE_HEIGHT })
+    expect(computeGradientBufferSize(0, 0)).toEqual({ width: GRADIENT_BASE_WIDTH, height: GRADIENT_BASE_HEIGHT })
+    expect(computeGradientBufferSize(Number.NaN, 900)).toEqual({ width: GRADIENT_BASE_WIDTH, height: GRADIENT_BASE_HEIGHT })
+    for (const [w, h] of [[1440, 920], [3840, 1080], [400, 1200], [5120, 1440]] as const) {
+      const size = computeGradientBufferSize(w, h)
+      expect(size.width * size.height).toBeLessThanOrEqual(GRADIENT_MAX_PIXELS)
+      expect(size.width).toBeGreaterThanOrEqual(16)
+      expect(size.height).toBeGreaterThanOrEqual(16)
+    }
   })
 
   it('accepts only bounded raster data URLs', () => {
@@ -53,11 +147,9 @@ describe('wallpaper helpers', () => {
   it('mixes layered chrome fills at the given solidity and keeps an existing hex', () => {
     const light = mixWallpaperSurfaces({}, 'light', 80, TERMINAL_PANE_MIN_SOLIDITY)
     expect(light['--dsw-alias-bg-base']).toContain('var(--dsw-static-neutral-bluish-00)')
-    // Canvas 45% (capped), sidebar halfway (63%), raised layers at the full 80%.
     expect(light['--dsw-alias-bg-base']).toContain('45%')
     expect(light['--dsw-specific-sidebar-fill']).toContain('63%')
     expect(light['--dsw-alias-bg-layer-1']).toContain('80%')
-    // The terminal pane keeps its own slider value instead of following glass.
     expect(light['--dsw-alias-terminal-pane']).toContain('75%')
     const low = mixWallpaperSurfaces({}, 'light', 40, TERMINAL_PANE_MIN_SOLIDITY)
     expect(low['--dsw-alias-bg-base']).toContain('15%')
@@ -76,15 +168,24 @@ describe('wallpaper helpers', () => {
     expect(solid['--dsw-specific-sidebar-fill']).toBe('var(--dsw-static-neutral-bluish-00)')
     expect(solid['--dsw-alias-bg-layer-1']).toBe('var(--dsw-static-neutral-bluish-00)')
     expect(solid['--dsw-alias-terminal-pane']).toBe('var(--dsw-static-neutral-bluish-00)')
-    // An explicit value below the readability bound is honored — the UI only
-    // hints about TUI selection, it does not clamp the user's choice.
     expect(dark['--dsw-alias-terminal-pane']).toBe('color-mix(in srgb, #120e18 60%, transparent)')
   })
 
-  it('dims the wallpaper bitmap with mask-1 and does not blur the terminal pane', () => {
+  it('dims the wallpaper bitmap with mask-1, eliminates blur(64px)/hard-light, and routes solely through data-dsh-backdrop', () => {
     const css = readFileSync(join(process.cwd(), 'packages/client/ui-theme/src/styles/wallpaper.css'), 'utf8')
     expect(css).toMatch(/#dsh-wallpaper::after[\s\S]{0,220}--dsw-alias-bg-mask-1/)
     expect(css).not.toMatch(/--dsw-terminal-pane-blur/)
+    expect(css).not.toMatch(/blur\(64px\)/)
+    expect(css).not.toMatch(/hard-light/)
+    expect(css).not.toMatch(/#dsh-gradient-blobs/)
+    expect(css).not.toMatch(/html\[data-dsh-wallpaper\]/)
+    expect(css).not.toMatch(/html\[data-dsh-gradient\]/)
+    expect(css).not.toMatch(/html\[data-dsh-window-material\]/)
+    expect(css).toMatch(/html\[data-dsh-backdrop='wallpaper'\]/)
+    expect(css).toMatch(/html\[data-dsh-backdrop='gradient'\]/)
+    expect(css).toMatch(/html\[data-dsh-backdrop='acrylic'\]/)
+    expect(css).toMatch(/#dsh-gradient-canvas[\s\S]{0,180}image-rendering:\s*auto/)
+    expect(css).toMatch(/#dsh-wallpaper-inner:not\(\[data-baked='1'\]\)/)
   })
 
   it('mixes every chrome surface to 0% at the transparent-theme solidity', () => {
@@ -100,13 +201,6 @@ describe('wallpaper helpers', () => {
     const css = readFileSync(join(process.cwd(), 'packages/client/ui-theme/src/styles/wallpaper.css'), 'utf8')
     expect(css).toMatch(/html\[data-dsh-transparent\] #dsh-wallpaper::after[\s\S]{0,120}background: transparent/)
     expect(TRANSPARENT_ATTR).toBe('data-dsh-transparent')
-  })
-
-  it('scopes the shared bloom geometry to data-blob elements', () => {
-    const css = readFileSync(join(process.cwd(), 'packages/client/ui-theme/src/styles/wallpaper.css'), 'utf8')
-    // A `#dsh-gradient-blobs > i` rule would outrank any non-blob child of
-    // the container; shared bloom styles stay scoped to [data-blob].
-    expect(css).not.toMatch(/#dsh-gradient-blobs > i\b/)
   })
 })
 
@@ -137,120 +231,490 @@ describe('applyWallpaperLayer', () => {
     expect(document.documentElement.style.getPropertyValue('--dsh-wallpaper-blur')).toBe('')
   })
 
-  it('draws a cover-cropped bitmap at cssSize / factor once the image is decoded', () => {
+  it('pre-bakes blurred static wallpapers via OffscreenCanvas <=960px and debounces resize by 200ms', () => {
+    vi.useFakeTimers()
     class InstantImage {
       complete = true
-      width = 200
-      height = 100
-      naturalWidth = 200
-      naturalHeight = 100
+      width = 1920
+      height = 1080
+      naturalWidth = 1920
+      naturalHeight = 1080
       onload: (() => void) | null = null
       onerror: (() => void) | null = null
       set src(_value: string) { /* decode already finished */ }
     }
     vi.stubGlobal('Image', InstantImage)
+
+    const offscreenCalls: Array<{ width: number; height: number; filter: string }> = []
+    class FakeOffscreenCanvas {
+      width: number
+      height: number
+      constructor(width: number, height: number) {
+        this.width = width
+        this.height = height
+      }
+      getContext() {
+        const record = { width: this.width, height: this.height, filter: '' }
+        return {
+          _filter: 'none',
+          set filter(value: string) {
+            this._filter = value
+            if (value !== 'none') record.filter = value
+          },
+          get filter() { return this._filter },
+          drawImage: () => { offscreenCalls.push({ ...record }) },
+        }
+      }
+      transferToImageBitmap() {
+        return { close: vi.fn() }
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas)
+
     const drawn: unknown[][] = []
     const context = { drawImage: (...args: unknown[]) => { drawn.push(args) } }
-    // String-keyed access keeps the deprecated createElement out of the lint rules.
     const createElement = Reflect.get(document, 'createElement').bind(document)
     const canvas = createElement('canvas')
     Object.defineProperty(canvas, 'getContext', { value: () => context })
     vi.spyOn(htmlDocument, 'createElement').mockImplementation((tag: string) =>
       tag === 'canvas' ? canvas : createElement(tag))
 
-    // 100% pixelation → factor 20 → bitmap = (viewport + bleed) / 20.
+    // 100% pixelation, 0 blur -> bitmap = (viewport + bleed) / 20, data-pixelated="1".
     applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 0, wallpaperPixelate: 100 })
     expect(drawn).toHaveLength(1)
     expect(canvas.width).toBe(Math.max(1, Math.round((window.innerWidth + 96) / 20)))
     expect(canvas.height).toBe(Math.max(1, Math.round((window.innerHeight + 96) / 20)))
+    expect(canvas.dataset.pixelated).toBe('1')
+    expect(canvas.dataset.baked).toBe('1')
     expect(canvas.style.backgroundImage).toBe('')
 
-    // Same state re-applied: no redraw, no DOM churn.
+    // Same state re-applied: no redraw.
     applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 0, wallpaperPixelate: 100 })
     expect(drawn).toHaveLength(1)
 
-    // Factor change redraws at the new bitmap size.
-    applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 0, wallpaperPixelate: 0 })
+    // Blurred wallpaper (50% = 20px, pixelate 0): edge-clamped source (5 draws) + blurred pre-bake (1 draw) <= 960px.
+    applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 50, wallpaperPixelate: 0 })
     expect(drawn).toHaveLength(2)
-    expect(canvas.width).toBe(window.innerWidth + 96)
+    const blurredCallsAfterFirst = offscreenCalls.filter(call => call.filter !== '')
+    expect(blurredCallsAfterFirst).toHaveLength(1)
+    expect(offscreenCalls.filter(call => call.filter === '')).toHaveLength(5)
+    expect(Math.max(canvas.width, canvas.height)).toBeLessThanOrEqual(MAX_WALLPAPER_PREBAKE_EDGE)
+    expect(blurredCallsAfterFirst[0]?.filter).toMatch(/^blur\(\d+(?:\.\d+)?px\)$/)
+    expect(canvas.dataset.pixelated).toBeUndefined()
+    expect(canvas.dataset.baked).toBe('1')
 
-    // A viewport resize redraws with the applied state.
-    window.dispatchEvent(new Event('resize'))
+    // Combined 100% blur (40px) + 100% pixelate (factor 20): blur radius scales by
+    // bitmapWidth / cssWidth so stretching back to CSS size stays at 40 CSS px (~2px in bitmap),
+    // instead of blowing up to ~800 CSS px.
+    applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 100, wallpaperPixelate: 100 })
     expect(drawn).toHaveLength(3)
+    const blurredCallsAfterSecond = offscreenCalls.filter(call => call.filter !== '')
+    expect(blurredCallsAfterSecond).toHaveLength(2)
+    const cssW = Math.max(1, window.innerWidth + 96)
+    const cssH = Math.max(1, window.innerHeight + 96)
+    const expectedScale = Math.min(canvas.width / cssW, canvas.height / cssH)
+    const expectedBlur = (40 * expectedScale).toFixed(2)
+    expect(blurredCallsAfterSecond[1]?.filter).toBe(`blur(${expectedBlur}px)`)
+
+    // Light blur (15% = 6px, pixelate 0) triggers interactive <=960px pre-bake first,
+    // then upgrades to Nyquist HiDPI after WALLPAPER_SETTLE_BAKE_MS.
+    applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 15, wallpaperPixelate: 0 })
+    expect(drawn).toHaveLength(4)
+    expect(Math.max(canvas.width, canvas.height)).toBeLessThanOrEqual(MAX_WALLPAPER_PREBAKE_EDGE)
+    vi.advanceTimersByTime(WALLPAPER_SETTLE_BAKE_MS)
+    expect(drawn).toHaveLength(5)
+    expect(adaptiveWallpaperEdgeCap(wallpaperBlurPx(15))).toBeGreaterThan(MAX_WALLPAPER_PREBAKE_EDGE)
+
+    // Viewport resize is debounced by 200ms.
+    window.dispatchEvent(new Event('resize'))
+    window.dispatchEvent(new Event('resize'))
+    expect(drawn).toHaveLength(5)
+    vi.advanceTimersByTime(WALLPAPER_RESIZE_DEBOUNCE_MS)
+    expect(drawn).toHaveLength(6)
   })
 
-  it('paints the ambient gradient only while no wallpaper image is set', () => {
+  it('paints the analytic gradient canvas only while no wallpaper image is set', () => {
     const gradient = { wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' as const }
     applyWallpaperLayer(gradient)
     expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
     expect(document.documentElement.hasAttribute(WALLPAPER_ATTR)).toBe(false)
     expect(document.getElementById(GRADIENT_LAYER_ID)).not.toBeNull()
-    expect(document.getElementById(GRADIENT_BLOBS_ID)?.children).toHaveLength(5)
+    expect(document.getElementById(GRADIENT_CANVAS_ID)?.tagName).toBe('CANVAS')
+    expect(document.getElementById(GRADIENT_BLOBS_ID)).toBeNull()
     expect(document.getElementById(WALLPAPER_INNER_ID)).toBeNull()
+
     // The image always wins: the gradient steps aside while a wallpaper is live.
     applyWallpaperLayer({ ...gradient, wallpaperImage: PNG })
     expect(document.documentElement.hasAttribute(WALLPAPER_ATTR)).toBe(true)
     expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(false)
     expect(document.getElementById(GRADIENT_LAYER_ID)).toBeNull()
     expect(document.getElementById(WALLPAPER_INNER_ID)).not.toBeNull()
+
     // Clearing the image brings the stored effect back.
     applyWallpaperLayer(gradient)
     expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
     expect(document.getElementById(WALLPAPER_INNER_ID)).toBeNull()
+    expect(document.getElementById(GRADIENT_CANVAS_ID)).not.toBeNull()
+
     // Off tears the whole layer down.
     applyWallpaperLayer({ ...gradient, backgroundEffect: 'none' })
     expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(false)
     expect(document.getElementById(WALLPAPER_LAYER_ID)).toBeNull()
   })
 
-  it('steps the gradient blooms on a low-rate clock instead of every display frame', () => {
+  it('renders on a DPR-decoupled 288x162 WebGL2 canvas at 30 FPS, smoothly decays to 0-rAF on blur, and releases GPU memory off gradient', () => {
     vi.useFakeTimers()
-    const animations = [0, 1].map(() => ({
-      playState: 'running',
-      currentTime: null as number | null,
-      pause() { this.playState = 'paused' },
-    }))
-    const getAnimations = vi.fn(() => animations)
-    const prototype = HTMLElement.prototype as { getAnimations?: unknown }
-    const previous = Object.getOwnPropertyDescriptor(prototype, 'getAnimations')
-    prototype.getAnimations = getAnimations
     let now = 1000
-    let visibility = 'visible'
-    Object.defineProperty(document, 'timeline', { configurable: true, get: () => ({ currentTime: now }) })
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.stubGlobal('devicePixelRatio', 3)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1920 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1080 })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextRaf = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRaf++
+      frames.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+
+    const reducedMedia = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal('matchMedia', () => reducedMedia)
+
+    let visibility: DocumentVisibilityState = 'visible'
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
-    try {
-      const gradient = { wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' as const }
-      applyWallpaperLayer(gradient)
-      expect(animations.every(animation => animation.playState === 'paused' && animation.currentTime === 1000)).toBe(true)
-      now = 1500
-      vi.advanceTimersByTime(GRADIENT_STEP_MS)
-      expect(animations.map(animation => animation.currentTime)).toEqual([1500, 1500])
-      // A hidden window takes no steps.
-      visibility = 'hidden'
-      now = 9000
-      vi.advanceTimersByTime(GRADIENT_STEP_MS * 3)
-      expect(animations[0]?.currentTime).toBe(1500)
-      // Neither does a desktop window that is minimized or in the tray.
-      visibility = 'visible'
-      document.documentElement.setAttribute(WINDOW_HIDDEN_ATTR, '')
-      vi.advanceTimersByTime(GRADIENT_STEP_MS * 3)
-      expect(animations[0]?.currentTime).toBe(1500)
-      document.documentElement.removeAttribute(WINDOW_HIDDEN_ATTR)
-      vi.advanceTimersByTime(GRADIENT_STEP_MS)
-      expect(animations[0]?.currentTime).toBe(9000)
-      // Turning the effect off stops the clock.
-      applyWallpaperLayer({ ...gradient, backgroundEffect: 'none' })
-      visibility = 'visible'
-      const calls = getAnimations.mock.calls.length
-      vi.advanceTimersByTime(GRADIENT_STEP_MS * 5)
-      expect(getAnimations.mock.calls.length).toBe(calls)
-    } finally {
-      if (previous) Object.defineProperty(prototype, 'getAnimations', previous)
-      else delete prototype.getAnimations
-      delete (document as { timeline?: unknown }).timeline
-      delete (document as { visibilityState?: unknown }).visibilityState
-      vi.useRealTimers()
+
+    const webglInstances: ReturnType<typeof createMockWebGL2Context>[] = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) => {
+      if (type !== 'webgl2') return null
+      const instance = createMockWebGL2Context()
+      webglInstances.push(instance)
+      return instance.ctx as unknown as WebGL2RenderingContext
+    })
+
+    const flushRaf = (time: number) => {
+      now = time
+      const batch = [...frames.values()]
+      frames.clear()
+      for (const cb of batch) cb(time)
     }
+
+    try {
+      expect(GRADIENT_STEP_MS).toBeCloseTo(1000 / 30, 5)
+      expect(GRADIENT_CLAUDE_STEP_MS).toBeCloseTo(1000 / 15, 5)
+      expect(GRADIENT_BLUR_PAUSE_MS).toBe(GRADIENT_BLUR_DECAY_MS)
+      expect(GRADIENT_BLUR_DECAY_MS).toBe(1200)
+      document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+      const gradient = {
+        wallpaperImage: '',
+        wallpaperBlur: 0,
+        wallpaperPixelate: 0,
+        backgroundEffect: 'gradient' as const,
+        backgroundEffectVariant: 'aurora' as const,
+        backgroundEffectColors: ['#102030', '#203040', '#a1b2c3'],
+        backgroundEffectSpeed: 150,
+        backgroundEffectCount: 3,
+      }
+      applyWallpaperLayer(gradient)
+
+      const firstWebgl = webglInstances[0]
+      expect(firstWebgl).toBeDefined()
+      const canvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+      expect(canvas.width).toBe(GRADIENT_BASE_WIDTH)
+      expect(canvas.height).toBe(GRADIENT_BASE_HEIGHT)
+      expect(canvas.width * canvas.height).toBeLessThanOrEqual(GRADIENT_MAX_PIXELS)
+      expect(firstWebgl?.drawArrays).toHaveBeenCalledTimes(1)
+      expect(firstWebgl?.uniforms.get('u_variant')).toEqual([1])
+      expect(firstWebgl?.uniforms.get('u_count')).toEqual([3])
+
+      // Timer-gated 30 FPS pacing: zero wasted rAF wakeups during the ~33ms wait.
+      expect(frames.size).toBe(0)
+      now = 1010
+      vi.advanceTimersByTime(10)
+      expect(frames.size).toBe(0)
+      expect(firstWebgl?.drawArrays).toHaveBeenCalledTimes(1)
+
+      // Past 30 FPS cadence: timer arms a single VSync rAF and submits next draw.
+      const nextStep = Math.ceil(GRADIENT_STEP_MS) + 2
+      now = 1000 + nextStep
+      vi.advanceTimersByTime(nextStep)
+      expect(frames.size).toBe(1)
+      flushRaf(now)
+      expect(firstWebgl?.drawArrays).toHaveBeenCalledTimes(2)
+
+      // 1) Hidden document -> immediate 0 rAF and 0 timers.
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+
+      // 2) Window blur -> smooth exponential coast over GRADIENT_BLUR_DECAY_MS then 0 rAF and 0 timers; focus ramps back.
+      window.dispatchEvent(new Event('blur'))
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+      now += GRADIENT_BLUR_DECAY_MS + 50
+      vi.advanceTimersByTime(GRADIENT_BLUR_DECAY_MS + 50)
+      flushRaf(now)
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      now += 120
+      window.dispatchEvent(new Event('focus'))
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+      flushRaf(now)
+
+      // 3) Minimized / tray window attribute -> 0 rAF.
+      document.documentElement.setAttribute(WINDOW_HIDDEN_ATTR, '')
+      now += 120
+      vi.advanceTimersByTime(120)
+      flushRaf(now)
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      document.documentElement.removeAttribute(WINDOW_HIDDEN_ATTR)
+      applyWallpaperLayer(gradient)
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+
+      // 4) Leaving gradient ('solid') -> immediately disposes WebGL & zeroes canvas; returning recreates fresh WebGL on a clean canvas.
+      document.documentElement.setAttribute('data-dsh-backdrop', 'solid')
+      applyWallpaperLayer(gradient)
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(firstWebgl?.deleteBuffer).toHaveBeenCalledOnce()
+      expect(firstWebgl?.deleteProgram).toHaveBeenCalledOnce()
+      expect(firstWebgl?.loseContext).toHaveBeenCalledOnce()
+      expect(canvas.width).toBe(0)
+      expect(canvas.height).toBe(0)
+
+      document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+      applyWallpaperLayer(gradient)
+      const recreatedCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+      expect(recreatedCanvas).not.toBe(canvas)
+      expect(recreatedCanvas.width).toBe(GRADIENT_BASE_WIDTH)
+      expect(recreatedCanvas.height).toBe(GRADIENT_BASE_HEIGHT)
+      expect(webglInstances).toHaveLength(2)
+      expect(webglInstances[1]?.drawArrays).toHaveBeenCalledTimes(1)
+
+      // 5) Codex skin -> immediately releases WebGL & zeroes canvas; Claude skin -> gentle 15 FPS warm micro-drift.
+      document.documentElement.setAttribute('data-dsh-skin', 'codex')
+      applyWallpaperLayer(gradient)
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(webglInstances[1]?.loseContext).toHaveBeenCalledOnce()
+      expect(recreatedCanvas.width).toBe(0)
+      expect(recreatedCanvas.height).toBe(0)
+
+      document.documentElement.setAttribute('data-dsh-skin', 'claude')
+      applyWallpaperLayer(gradient)
+      expect(webglInstances).toHaveLength(3)
+      expect(webglInstances[2]?.uniforms.get('u_intensity')).toEqual([0.72])
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+
+      document.documentElement.removeAttribute('data-dsh-skin')
+      applyWallpaperLayer(gradient)
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+
+      // 6) Minimal mode -> 0 rAF and releases GPU context.
+      document.documentElement.setAttribute('data-dsh-minimal', '')
+      applyWallpaperLayer(gradient)
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(webglInstances[2]?.loseContext).toHaveBeenCalledOnce()
+      document.documentElement.removeAttribute('data-dsh-minimal')
+      applyWallpaperLayer(gradient)
+      expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+
+      // 7) prefers-reduced-motion -> 0 rAF and 0 timers.
+      reducedMedia.matches = true
+      reducedMedia.dispatchEvent(new Event('change'))
+      expect(frames.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+
+      // Teardown releases active WebGL objects and zeroes canvas.
+      const lastWebgl = webglInstances[webglInstances.length - 1]
+      const activeCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+      applyWallpaperLayer({ ...gradient, backgroundEffect: 'none' })
+      expect(lastWebgl?.deleteBuffer).toHaveBeenCalledOnce()
+      expect(lastWebgl?.deleteProgram).toHaveBeenCalledOnce()
+      expect(lastWebgl?.loseContext).toHaveBeenCalledOnce()
+      expect(activeCanvas.width).toBe(0)
+      expect(activeCanvas.height).toBe(0)
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState
+    }
+  })
+
+  it('starts with 0 rAF and 0 timers when mounted while the document is unfocused', () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const raf = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', raf)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const webgl = createMockWebGL2Context()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) =>
+      type === 'webgl2' ? (webgl.ctx as unknown as WebGL2RenderingContext) : null)
+
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' })
+    expect(webgl.drawArrays).toHaveBeenCalledTimes(1)
+    expect(raf).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+
+    window.dispatchEvent(new Event('focus'))
+    expect(raf.mock.calls.length + vi.getTimerCount()).toBeGreaterThan(0)
+  })
+
+  it('rebuilds a fresh WebGL2 canvas cleanly when intentional loseContext dispatches real webglcontextlost events before returning to gradient', async () => {
+    vi.useFakeTimers()
+    let now = 2000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextRaf = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRaf++
+      frames.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+
+    const webglInstances: Array<ReturnType<typeof createMockWebGL2Context> & { owner: HTMLCanvasElement; lostEvents: number }> = []
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, type: string) {
+      if (type !== 'webgl2') return null
+      const instance = Object.assign(createMockWebGL2Context(), { owner: this, lostEvents: 0 })
+      // Mirror Khronos WEBGL_lose_context: loseContext() dispatches webglcontextlost
+      // on the owning canvas (both synchronously and queued asynchronously).
+      instance.loseContext.mockImplementation(() => {
+        instance.lostEvents += 1
+        this.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+        setTimeout(() => {
+          this.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+        }, 0)
+      })
+      webglInstances.push(instance)
+      return instance.ctx as unknown as WebGL2RenderingContext
+    })
+
+    const gradient = {
+      wallpaperImage: '',
+      wallpaperBlur: 0,
+      wallpaperPixelate: 0,
+      backgroundEffect: 'gradient' as const,
+    }
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    applyWallpaperLayer(gradient)
+    const firstCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(webglInstances).toHaveLength(1)
+    expect(webglInstances[0]?.drawArrays).toHaveBeenCalledTimes(1)
+
+    // Leave gradient via Codex skin mutation while keeping gradient config intact:
+    // MutationObserver -> syncLoop -> releaseBackend -> loseContext() dispatches
+    // real sync + async webglcontextlost events on the old canvas before return.
+    document.documentElement.setAttribute('data-dsh-skin', 'codex')
+    await Promise.resolve()
+    vi.advanceTimersByTime(10)
+    expect(webglInstances[0]?.lostEvents).toBe(1)
+    expect(firstCanvas.width).toBe(0)
+    expect(firstCanvas.height).toBe(0)
+    expect(frames.size).toBe(0)
+
+    // Return to default skin via DOM mutation alone: must not be stuck in
+    // contextLost=true; must swap in a fresh canvas, render, and resume animation.
+    now += 150
+    document.documentElement.removeAttribute('data-dsh-skin')
+    await Promise.resolve()
+    const rebuiltCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(rebuiltCanvas).not.toBe(firstCanvas)
+    expect(rebuiltCanvas.width).toBe(GRADIENT_BASE_WIDTH)
+    expect(rebuiltCanvas.height).toBe(GRADIENT_BASE_HEIGHT)
+    expect(webglInstances).toHaveLength(2)
+    expect(webglInstances[1]?.drawArrays).toHaveBeenCalledTimes(1)
+    expect(frames.size + vi.getTimerCount()).toBeGreaterThan(0)
+  })
+
+  it('replaces a WebGL-tainted canvas before falling back to Canvas2D on shader failure and failed context restore', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+
+    // 1) Initial WebGL context acquired (locks canvas mode) then shader compile fails -> must swap <canvas>.
+    const lockedToWebGL = new WeakSet<HTMLCanvasElement>()
+    const failedWebgl = createMockWebGL2Context()
+    failedWebgl.ctx.getShaderParameter = vi.fn(() => false)
+    const c2d = createMockCanvas2DContext()
+    let webglMode: 'fail-compile' | 'succeed' | 'fail-restore' = 'fail-compile'
+    const okWebgl = createMockWebGL2Context()
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, type: string) {
+      if (type === 'webgl2') {
+        if (webglMode === 'fail-compile') {
+          lockedToWebGL.add(this)
+          return failedWebgl.ctx as unknown as WebGL2RenderingContext
+        }
+        if (webglMode === 'succeed') {
+          lockedToWebGL.add(this)
+          return okWebgl.ctx as unknown as WebGL2RenderingContext
+        }
+        return null
+      }
+      if (type === '2d') {
+        // Spec behavior: a canvas locked to WebGL can never yield a 2d context.
+        if (lockedToWebGL.has(this)) return null
+        return c2d.ctx as unknown as CanvasRenderingContext2D
+      }
+      return null
+    })
+
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' })
+    expect(failedWebgl.loseContext).toHaveBeenCalledOnce()
+    expect(c2d.fillRect).toHaveBeenCalled()
+    const freshAfterCompileFail = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(lockedToWebGL.has(freshAfterCompileFail)).toBe(false)
+
+    // 2) Context loss followed by failed WebGL restore -> swaps <canvas> and falls back cleanly to Canvas2D.
+    applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'none' })
+    c2d.fillRect.mockClear()
+    webglMode = 'succeed'
+    applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' })
+    const webglCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(lockedToWebGL.has(webglCanvas)).toBe(true)
+
+    webglMode = 'fail-restore'
+    webglCanvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    webglCanvas.dispatchEvent(new Event('webglcontextrestored'))
+    const freshAfterRestoreFail = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement
+    expect(freshAfterRestoreFail).not.toBe(webglCanvas)
+    expect(lockedToWebGL.has(freshAfterRestoreFail)).toBe(false)
+    expect(c2d.fillRect).toHaveBeenCalled()
+  })
+
+  it('falls back to analytic Canvas2D rendering with calibrated source-over alpha and zero ctx.filter when WebGL is unavailable', () => {
+    const c2d = createMockCanvas2DContext()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string) =>
+      type === '2d' ? (c2d.ctx as unknown as CanvasRenderingContext2D) : null)
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+
+    document.body.setAttribute('data-ds-dark-theme', '')
+    for (const variant of ['orbs', 'aurora', 'chaos', 'rays'] as const) {
+      applyWallpaperLayer({
+        wallpaperImage: '',
+        wallpaperBlur: 0,
+        wallpaperPixelate: 0,
+        backgroundEffect: 'gradient',
+        backgroundEffectVariant: variant,
+        backgroundEffectCount: 4,
+      })
+    }
+    expect(c2d.fillRect).toHaveBeenCalled()
+    expect(c2d.wasFilterAssigned()).toBe(false)
+    expect(c2d.ctx.globalCompositeOperation).toBe('source-over')
+    // Calibrated dark alpha (0.280) with screen blooms + contrast-guard veil keeps dark Canvas2D restrained.
+    expect(c2d.gradStops.some(([, color]) => color.includes('0.280'))).toBe(true)
   })
 
   it('writes stored color, speed, count, and variant overrides onto the gradient element', () => {
@@ -266,13 +730,13 @@ describe('applyWallpaperLayer', () => {
     })
     const layer = document.getElementById(GRADIENT_LAYER_ID) as HTMLElement
     expect(layer.dataset.variant).toBe('chaos')
+    expect(layer.dataset.count).toBe('3')
     expect(layer.style.getPropertyValue('--dsh-gradient-start')).toBe('#102030')
     expect(layer.style.getPropertyValue('--dsh-gradient-end')).toBe('')
     expect(layer.style.getPropertyValue('--dsh-gradient-1')).toBe('#a1b2c3')
     expect(layer.style.getPropertyValue('--dsh-gradient-2')).toBe('')
     expect(layer.style.getPropertyValue('--dsh-gradient-speed')).toBe('1.6')
-    const blooms = document.getElementById(GRADIENT_BLOBS_ID)!.querySelectorAll<HTMLElement>('[data-blob]')
-    expect([...blooms].map(b => b.hidden)).toEqual([false, false, false, true, true])
+
     // Reset clears the inline overrides.
     applyWallpaperLayer({
       wallpaperImage: '',
@@ -285,10 +749,9 @@ describe('applyWallpaperLayer', () => {
       backgroundEffectVariant: 'bogus',
     })
     expect(layer.dataset.variant).toBe('orbs')
+    expect(layer.dataset.count).toBe('5')
     expect(layer.style.getPropertyValue('--dsh-gradient-start')).toBe('')
     expect(layer.style.getPropertyValue('--dsh-gradient-speed')).toBe('')
-    expect([...document.getElementById(GRADIENT_BLOBS_ID)!.querySelectorAll<HTMLElement>('[data-blob]')]
-      .every(b => !b.hidden)).toBe(true)
   })
 })
 
@@ -425,7 +888,6 @@ describe('downscaleWallpaper', () => {
       set src(_value: string) { queueMicrotask(() => this.onload?.()) }
     }
     vi.stubGlobal('Image', OkImage)
-    // String-keyed access keeps the deprecated createElement out of the lint rules.
     const createElement = Reflect.get(document, 'createElement').bind(document)
 
     const missingContextSpy = vi.spyOn(htmlDocument, 'createElement')

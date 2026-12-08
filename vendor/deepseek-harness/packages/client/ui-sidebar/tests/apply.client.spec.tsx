@@ -106,8 +106,9 @@ describe('ui-sidebar apply', () => {
     expect(Object.keys(injected)).toEqual([
       'startSession', 'toggleSidebar', 'selectPanel', 'setPinned',
       'toggleGroupBy', 'openSettings', 'groupBy', 'searchRequest', 'requestSearch',
-      'trackEntryClick', 'hooks',
+      'sidebarChrome', 'trackEntryClick', 'toggleShellMode', 'hooks',
     ])
+    expect(injected.hooks.shellMode.getSnapshot()).toEqual({ mode: 'classic', capable: false, desktopTabs: false })
     expect(injected.hooks.panels.getSnapshot()).toEqual([])
     expect(injected.hooks.entryPins.getSnapshot()).toEqual([])
     expect(injected.hooks.entryActions.getSnapshot()).toBe(false)
@@ -123,6 +124,18 @@ describe('ui-sidebar apply', () => {
     injected.selectPanel(panelId)
     expect(b.layout.selectPanel).toHaveBeenCalledExactlyOnceWith(panelId)
     expectTypeOf<Parameters<SidebarRootInjected['selectPanel']>[0]>().toEqualTypeOf<MainPanelId>()
+  })
+
+  it('wires shellMode and toggleShellMode from ctx.layout when provided', async () => {
+    const b = await bench()
+    const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+    const toggleShellMode = vi.fn()
+    Object.assign(b.layout, { shellMode, toggleShellMode })
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
+    expect(injected.hooks.shellMode).toBe(shellMode)
+    injected.toggleShellMode?.()
+    expect(toggleShellMode).toHaveBeenCalledOnce()
   })
 
   it('forwards entry clicks to the optional product analytics service without tracking panel selection', async () => {

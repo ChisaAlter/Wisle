@@ -134,6 +134,11 @@ const IPC_CONTRACT = Object.freeze([
     validate: prependAuth(firstArg) },
   { channel: 'shell:window-material', kind: 'send', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(stringArg) },
+  { channel: 'shell:window-transparency', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:get-window-transparency', kind: 'invoke', roles: HARNESS_ONLY,
+    validate: noArgs },
+  { channel: 'shell:open-windows-transparency-settings', kind: 'invoke', roles: HARNESS_ONLY,
+    validate: noArgs },
 
   // --- Boot page -----------------------------------------------------------
   { channel: 'shell:get-state', kind: 'invoke', roles: BOOT_ONLY, validate: noArgs },
@@ -584,6 +589,7 @@ const IPC_CONTRACT = Object.freeze([
 
   // --- Wisle Cloud runtime & handoff (harness) ----------------------------------------------
   { channel: 'shell:cloud-get-state', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:cloud-sync-profile', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-set-server', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-sign-in-oauth', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-cancel-sign-in', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },

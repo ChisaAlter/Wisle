@@ -43,6 +43,9 @@ async function bench(collapsed = false, track?: TrackProductEvent) {
   locale.setLocale('en')
   const layout = {
     panelInfo: runtime.panelInfo,
+    shellMode: createSnapshotStore({ mode: 'classic' as const, capable: false, desktopTabs: false }),
+    setShellMode: vi.fn(),
+    toggleShellMode: vi.fn(),
     beginNavigation: vi.fn(() => new AbortController().signal),
     toggleSidebar: vi.fn(),
     selectPanel: vi.fn((activePanelId: MainPanelId | null) => { runtime.panelInfo.set({ activePanelId }) }),

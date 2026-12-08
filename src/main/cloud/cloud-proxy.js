@@ -3,7 +3,7 @@
 const http = require('node:http');
 const https = require('node:https');
 const { readBodyLimited } = require('../../shared/secret');
-const { createCloudError, errorMessageOf, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { createCloudError, errorCodeOf, errorMessageOf, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 
 const DEFAULT_MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024;
 const PROXY_PREFIX = '/cloud-proxy/';
@@ -264,12 +264,12 @@ function bridgeUpgradedSockets(clientSocket, upstreamSocket, clientHead, upstrea
 }
 
 /**
- * Validate loopback peer, optional Origin, target path, and active Wisle session for WebSocket upgrade.
+ * Validate loopback peer, optional Origin, upgrade header, and target path before async auth lookup.
  * @param {import('node:http').IncomingMessage} req
- * @param {{ getSession: () => { serverOrigin: string, accessToken: string } | null, getAllowedOrigin?: () => string | null }} options
- * @returns {{ ok: true, target: { spaceId: string, upstreamPath: string }, accessToken: string, upstreamOrigin: string } | { ok: false, status: number, reason: string }}
+ * @param {{ getAllowedOrigin?: () => string | null }} options
+ * @returns {{ ok: true, target: { spaceId: string, upstreamPath: string } } | { ok: false, status: number, reason: string }}
  */
-function validateProxyUpgradeRequest(req, options) {
+function validateProxyUpgradeTarget(req, options) {
   if (!isLoopbackAddress(req.socket?.remoteAddress)) {
     return { ok: false, status: 403, reason: 'Forbidden' };
   }
@@ -283,26 +283,77 @@ function validateProxyUpgradeRequest(req, options) {
   }
   const target = parseProxyTarget(req.url);
   if (!target) return { ok: false, status: 404, reason: 'Not Found' };
-  const session = options.getSession();
-  if (!session || typeof session.accessToken !== 'string' || !session.accessToken.trim() || typeof session.serverOrigin !== 'string') {
-    return { ok: false, status: 401, reason: 'Unauthorized' };
+  return { ok: true, target };
+}
+
+/**
+ * Verify a candidate refreshed/live session still matches the bound origin, epoch, and userId.
+ * @param {{ serverOrigin?: string, accessToken?: string, sessionEpoch?: number, userId?: string } | null | undefined} candidate
+ * @param {{ serverOrigin: string, sessionEpoch?: number, userId?: string }} bound
+ * @returns {boolean}
+ */
+function isSameProxySession(candidate, bound) {
+  if (!candidate || typeof candidate.accessToken !== 'string' || !candidate.accessToken.trim()) {
+    return false;
   }
+  if (
+    bound.sessionEpoch !== undefined
+    && candidate.sessionEpoch !== undefined
+    && candidate.sessionEpoch !== bound.sessionEpoch
+  ) {
+    return false;
+  }
+  let candidateOrigin;
+  let boundOrigin;
   try {
-    return { ok: true, target, accessToken: session.accessToken, upstreamOrigin: normalizeServerOrigin(session.serverOrigin) };
+    candidateOrigin = normalizeServerOrigin(String(candidate.serverOrigin || ''));
+    boundOrigin = normalizeServerOrigin(bound.serverOrigin);
   } catch {
-    return { ok: false, status: 502, reason: 'Bad Gateway' };
+    return false;
   }
+  if (candidateOrigin !== boundOrigin) {
+    return false;
+  }
+  if (bound.userId && candidate.userId && candidate.userId !== bound.userId) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Map a session-resolution failure into an HTTP status/code/reason tuple without falling back to stale auth.
+ * @param {unknown} err
+ * @returns {{ status: number, reason: string, code: string }}
+ */
+function classifyProxyAuthError(err) {
+  const code = errorCodeOf(err);
+  if (code === 'CLOUD_SESSION_CHANGED') {
+    return { status: 409, reason: 'Conflict', code };
+  }
+  const status = err && typeof err === 'object' && typeof (/** @type {any} */ (err)).status === 'number'
+    ? Number((/** @type {any} */ (err)).status)
+    : 0;
+  if (code === 'SERVER_UNREACHABLE' || status >= 500) {
+    return { status: 502, reason: 'Bad Gateway', code: code || 'PROXY_UPSTREAM_ERROR' };
+  }
+  return { status: 401, reason: 'Unauthorized', code: code || 'CLOUD_NOT_SIGNED_IN' };
 }
 
 /**
  * Open an authenticated upstream WebSocket upgrade request and pipe it back to the loopback client.
+ * Supports single-flight retry once on upstream HTTP 401 before writing rejection to the client socket.
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:stream').Duplex} socket
  * @param {Buffer} head
- * @param {{ target: { spaceId: string, upstreamPath: string }, accessToken: string, upstreamOrigin: string }} validated
+ * @param {{ target: { spaceId: string, upstreamPath: string }, accessToken: string, upstreamOrigin: string, sessionEpoch?: number, userId?: string }} validated
  * @param {{ add(sock: import('node:stream').Duplex): any, delete(sock: import('node:stream').Duplex): boolean }} activeSockets
+ * @param {{
+ *   refreshAfterUnauthorized?: (failedAccessToken: string, sessionEpoch?: number) => Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>,
+ *   getSession?: () => { serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null,
+ *   retried?: boolean,
+ * }} [retryOpts]
  */
-function forwardUpgradeRequest(req, socket, head, validated, activeSockets) {
+function forwardUpgradeRequest(req, socket, head, validated, activeSockets, retryOpts = {}) {
   const upstreamUrl = new URL(validated.target.upstreamPath, validated.upstreamOrigin);
   const headers = buildUpstreamHeaders(req, validated.accessToken, validated.target.spaceId);
   headers.connection = 'Upgrade';
@@ -335,12 +386,59 @@ function forwardUpgradeRequest(req, socket, head, validated, activeSockets) {
   });
   upReq.once('response', (upRes) => {
     upRes.resume();
-    activeSockets.delete(socket);
     if (settled) return;
     settled = true;
     detachEarly();
     const status = upRes.statusCode && upRes.statusCode >= 400 ? upRes.statusCode : 502;
     const reason = upRes.statusCode && upRes.statusCode >= 400 && upRes.statusMessage ? upRes.statusMessage : 'Bad Gateway';
+
+    if (
+      status === 401
+      && !retryOpts.retried
+      && typeof retryOpts.refreshAfterUnauthorized === 'function'
+      && !socket.destroyed
+    ) {
+      void Promise.resolve(retryOpts.refreshAfterUnauthorized(validated.accessToken, validated.sessionEpoch))
+        .then((refreshed) => {
+          if (socket.destroyed) {
+            activeSockets.delete(socket);
+            return;
+          }
+          if (!refreshed || typeof refreshed.accessToken !== 'string' || !refreshed.accessToken.trim()) {
+            activeSockets.delete(socket);
+            writeUpgradeRejection(socket, 401, reason);
+            return;
+          }
+          const bound = {
+            serverOrigin: validated.upstreamOrigin,
+            sessionEpoch: validated.sessionEpoch,
+            userId: validated.userId,
+          };
+          if (!isSameProxySession(refreshed, bound) || (retryOpts.getSession && !isSameProxySession(retryOpts.getSession(), bound))) {
+            activeSockets.delete(socket);
+            writeUpgradeRejection(socket, 409, 'Conflict');
+            return;
+          }
+          forwardUpgradeRequest(req, socket, head, {
+            target: validated.target,
+            accessToken: refreshed.accessToken,
+            upstreamOrigin: normalizeServerOrigin(refreshed.serverOrigin),
+            sessionEpoch: refreshed.sessionEpoch,
+            userId: refreshed.userId ?? validated.userId,
+          }, activeSockets, {
+            refreshAfterUnauthorized: retryOpts.refreshAfterUnauthorized,
+            getSession: retryOpts.getSession,
+            retried: true,
+          });
+        })
+        .catch(() => {
+          activeSockets.delete(socket);
+          writeUpgradeRejection(socket, 401, reason);
+        });
+      return;
+    }
+
+    activeSockets.delete(socket);
     writeUpgradeRejection(socket, status, reason);
   });
   upReq.once('error', () => {
@@ -358,7 +456,9 @@ function forwardUpgradeRequest(req, socket, head, validated, activeSockets) {
  * Eliminates browser CORS issues for the renderer while keeping Wisle Bearer JWT
  * strictly inside the main process.
  * @param {{
- *   getSession: () => { serverOrigin: string, accessToken: string } | null,
+ *   getSession: () => { serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null,
+ *   ensureFreshSession?: () => Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>,
+ *   refreshAfterUnauthorized?: (failedAccessToken: string, sessionEpoch?: number) => Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>,
  *   getAllowedOrigin?: () => string | null,
  *   fetchImpl?: typeof fetch,
  *   maxBodyBytes?: number,
@@ -372,6 +472,27 @@ function createCloudProxyServer(options) {
   const maxBodyBytes = Number.isFinite(options.maxBodyBytes) && Number(options.maxBodyBytes) > 0
     ? Number(options.maxBodyBytes)
     : DEFAULT_MAX_PROXY_BODY_BYTES;
+
+  /** @returns {Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>} */
+  async function resolveFreshSession() {
+    const before = options.getSession();
+    if (!before || typeof before.accessToken !== 'string' || !before.accessToken.trim()) {
+      return null;
+    }
+    if (typeof options.ensureFreshSession !== 'function') {
+      return before;
+    }
+    const fresh = await options.ensureFreshSession();
+    if (!fresh) return null;
+    if (!isSameProxySession(fresh, before)) {
+      throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed during proxy auth resolution');
+    }
+    const after = options.getSession();
+    if (!after || !isSameProxySession(after, before)) {
+      throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed during proxy auth resolution');
+    }
+    return fresh;
+  }
 
   /** @type {http.Server | null} */
   let server = null;
@@ -403,7 +524,7 @@ function createCloudProxyServer(options) {
    * @param {import('http').IncomingMessage} req
    * @param {import('http').ServerResponse} res
    * @param {{ spaceId: string, upstreamPath: string }} target
-   * @param {{ serverOrigin: string, accessToken: string }} session
+   * @param {{ serverOrigin: string, accessToken: string, sessionEpoch?: number }} session
    * @param {Record<string, string>} corsHeaders
    */
   async function forwardAuthorizedRequest(req, res, target, session, corsHeaders) {
@@ -419,16 +540,37 @@ function createCloudProxyServer(options) {
     const bodyOutcome = await readOptionalRequestBody(req, res, method, corsHeaders);
     if (!bodyOutcome.ok) return;
 
+    if (!isSameProxySession(options.getSession(), session)) {
+      sendJsonError(res, 409, 'CLOUD_SESSION_CHANGED', 'Cloud session changed before upstream request', corsHeaders);
+      return;
+    }
+
     const targetUrl = new URL(target.upstreamPath, upstreamOrigin).toString();
-    const upstreamHeaders = buildUpstreamHeaders(req, session.accessToken, target.spaceId);
-    try {
-      const upstreamRes = await fetchImpl(targetUrl, {
+    const sendUpstream = async (/** @type {string} */ token, /** @type {string} */ origin) => {
+      const url = origin === upstreamOrigin ? targetUrl : new URL(target.upstreamPath, origin).toString();
+      const upstreamHeaders = buildUpstreamHeaders(req, token, target.spaceId);
+      return await fetchImpl(url, {
         method,
         headers: upstreamHeaders,
         body: bodyOutcome.body ? /** @type {BodyInit} */ (/** @type {unknown} */ (bodyOutcome.body)) : undefined,
         redirect: 'manual',
       });
-      const respBuf = Buffer.from(await upstreamRes.arrayBuffer());
+    };
+    try {
+      let upstreamRes = await sendUpstream(session.accessToken, upstreamOrigin);
+      let respBuf = Buffer.from(await upstreamRes.arrayBuffer());
+      if (upstreamRes.status === 401 && typeof options.refreshAfterUnauthorized === 'function') {
+        const refreshed = await options.refreshAfterUnauthorized(session.accessToken, session.sessionEpoch);
+        if (refreshed) {
+          if (!isSameProxySession(refreshed, session) || !isSameProxySession(options.getSession(), session)) {
+            sendJsonError(res, 409, 'CLOUD_SESSION_CHANGED', 'Cloud session changed during proxy retry', corsHeaders);
+            return;
+          }
+          const retryOrigin = normalizeServerOrigin(refreshed.serverOrigin);
+          upstreamRes = await sendUpstream(refreshed.accessToken, retryOrigin);
+          respBuf = Buffer.from(await upstreamRes.arrayBuffer());
+        }
+      }
       const clientHeaders = buildClientResponseHeaders(upstreamRes.headers, corsHeaders);
       clientHeaders['Content-Length'] = String(respBuf.byteLength);
       res.writeHead(upstreamRes.status, clientHeaders);
@@ -468,7 +610,14 @@ function createCloudProxyServer(options) {
       return;
     }
 
-    const session = options.getSession();
+    let session;
+    try {
+      session = await resolveFreshSession();
+    } catch (err) {
+      const mapped = classifyProxyAuthError(err);
+      sendJsonError(res, mapped.status, mapped.code, errorMessageOf(err) || 'Cloud authorization failed', corsHeaders);
+      return;
+    }
     if (!session || typeof session.accessToken !== 'string' || !session.accessToken.trim()) {
       sendJsonError(res, 401, 'CLOUD_NOT_SIGNED_IN', 'Cloud account is not signed in', corsHeaders);
       return;
@@ -502,18 +651,70 @@ function createCloudProxyServer(options) {
     },
   };
 
+  /**
+   * Async WebSocket upgrade handler supporting proactive token refresh and single-flight 401 retry.
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:stream').Duplex} socket
+   * @param {Buffer} head
+   */
+  async function handleUpgrade(req, socket, head) {
+    const validatedTarget = validateProxyUpgradeTarget(req, options);
+    if (!validatedTarget.ok) {
+      writeUpgradeRejection(socket, validatedTarget.status, validatedTarget.reason);
+      return;
+    }
+    let clientGone = false;
+    const markGone = () => { clientGone = true; };
+    socket.once('close', markGone);
+    socket.once('error', markGone);
+    let session = null;
+    /** @type {unknown} */
+    let resolveError = null;
+    try {
+      session = await resolveFreshSession();
+    } catch (err) {
+      resolveError = err;
+    } finally {
+      socket.off('close', markGone);
+      socket.off('error', markGone);
+    }
+    if (clientGone || socket.destroyed) return;
+    if (resolveError) {
+      const mapped = classifyProxyAuthError(resolveError);
+      writeUpgradeRejection(socket, mapped.status, mapped.reason);
+      return;
+    }
+    if (!session || typeof session.accessToken !== 'string' || !session.accessToken.trim() || typeof session.serverOrigin !== 'string') {
+      writeUpgradeRejection(socket, 401, 'Unauthorized');
+      return;
+    }
+    let upstreamOrigin;
+    try {
+      upstreamOrigin = normalizeServerOrigin(session.serverOrigin);
+    } catch {
+      writeUpgradeRejection(socket, 502, 'Bad Gateway');
+      return;
+    }
+    forwardUpgradeRequest(req, socket, head, {
+      target: validatedTarget.target,
+      accessToken: session.accessToken,
+      upstreamOrigin,
+      sessionEpoch: session.sessionEpoch,
+      userId: session.userId,
+    }, activeUpgradeSockets, {
+      refreshAfterUnauthorized: options.refreshAfterUnauthorized,
+      getSession: options.getSession,
+      retried: false,
+    });
+  }
+
   async function start() {
     if (server && baseUrl) return baseUrl;
     const srv = http.createServer((req, res) => {
       void handleRequest(req, res);
     });
     srv.on('upgrade', (req, socket, head) => {
-      const validated = validateProxyUpgradeRequest(req, options);
-      if (!validated.ok) {
-        writeUpgradeRejection(socket, validated.status, validated.reason);
-        return;
-      }
-      forwardUpgradeRequest(req, socket, head, validated, activeUpgradeSockets);
+      void handleUpgrade(req, socket, head);
     });
     await new Promise((resolve, reject) => {
       const onError = (/** @type {Error} */ err) => {
@@ -577,14 +778,7 @@ function createCloudProxyServer(options) {
     });
   }
 
-  return {
-    start,
-    stop,
-    getBaseUrl: () => baseUrl,
-    isRunning: () => server !== null,
-  };
+  return { start, stop, getBaseUrl: () => baseUrl, isRunning: () => server !== null };
 }
 
-module.exports = {
-  createCloudProxyServer,
-};
+module.exports = { createCloudProxyServer };

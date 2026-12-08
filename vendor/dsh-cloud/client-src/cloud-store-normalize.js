@@ -417,6 +417,9 @@ export function createEmptyCloudState() {
     linkedServersIssuer: '',
     lastLinkedServerSecret: null,
     lastBundleMigration: null,
+    sessionExpired: false,
+    sessionExpiredReason: '',
+    subscriptionSyncVersion: 0,
     executionTarget: 'local',
     targetDeviceId: '',
     sessionTargets: {},
@@ -435,6 +438,7 @@ const CLOUD_ERROR_PATTERNS = [
   [/OFFICIAL_CLOUD_UNAVAILABLE/i, '当前未配置官方云服务，请使用自建服务器'],
   [/SERVER_UNREACHABLE|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout|aborted/i, '无法连接服务器，请检查服务器地址或网络连通性'],
   [/AUTH_INVALID_CREDENTIALS|Invalid credentials/i, '账号或密码错误'],
+  [/AUTH_SESSION_EXPIRED|INVALID_REFRESH_TOKEN|REFRESH_TOKEN_REVOKED|AUTH_REFRESH_TOKEN_INVALID|AUTH_REFRESH_TOKEN_EXPIRED/i, '登录会话已过期，请重新登录'],
   [/USER_ALREADY_EXISTS|already exists|already registered/i, '该邮箱或用户名已注册，请直接登录'],
   [/VALIDATION_ERROR.*(http|origin|url)/i, '服务器地址格式无效，请以 http:// 或 https:// 开头'],
   [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, '当前订阅方案不支持云端沙箱，请先兑换或升级至 Pro / Max 方案'],
@@ -674,6 +678,15 @@ export function mergeCloudState(prev, raw) {
     trustMode: src.trustMode !== undefined ? normalizeTrustMode(src.trustMode, prev.trustMode) : prev.trustMode,
     standingGrants: Array.isArray(src.standingGrants) ? src.standingGrants : prev.standingGrants,
     proxyBaseUrl: proxyRaw || null,
+    sessionExpired: typeof src.sessionExpired === 'boolean'
+      ? src.sessionExpired
+      : (signedIn ? false : Boolean(prev.sessionExpired)),
+    sessionExpiredReason: typeof src.sessionExpiredReason === 'string'
+      ? src.sessionExpiredReason
+      : (signedIn ? '' : (src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || ''))),
+    subscriptionSyncVersion: typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
+      ? src.subscriptionSyncVersion
+      : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0),
   };
   if (!next.signedIn) {
     resetSignedOutFields(next);

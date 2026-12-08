@@ -10,9 +10,13 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   BACKGROUND_EFFECT_COLOR_SLOTS, BACKGROUND_EFFECT_VARIANTS,
+  GRADIENT_PREVIEW_MAX_PIXELS,
   MAX_BACKGROUND_EFFECT_COUNT,
   MAX_BACKGROUND_EFFECT_SPEED, MIN_BACKGROUND_EFFECT_COUNT,
-  MIN_BACKGROUND_EFFECT_SPEED, sanitizeBackgroundEffectColors,
+  MIN_BACKGROUND_EFFECT_SPEED,
+  createAmbientFluidRenderer,
+  sanitizeBackgroundEffectColors,
+  type AmbientFluidRenderer,
 } from '../wallpaper.ts'
 import { DEFAULT_THEME_SETTINGS, lowPowerGpu, type ThemeSettings } from '../theme-settings.ts'
 import type { ThemeKey } from './locales.ts'
@@ -109,12 +113,47 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
   const [draft, setDraft] = useState<SchemeDraft>(values)
   const latestValues = useRef(values)
   latestValues.current = values
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null)
+  const previewEngineRef = useRef<AmbientFluidRenderer | null>(null)
 
   // A theme publish may rerender the parent while the dialog is open. Only a
   // new open replaces unsaved edits with the latest stored values.
   useEffect(() => {
     if (open) setDraft(latestValues.current)
   }, [open])
+
+  // Drive the settings preview with the exact same ambient fluid renderer
+  // (`192×108 @ 20 FPS`) as the live desktop backdrop; tear down cleanly on close.
+  useEffect(() => {
+    if (!open) {
+      previewEngineRef.current?.destroy()
+      previewEngineRef.current = null
+      return
+    }
+    const canvas = previewCanvasRef.current
+    if (canvas === null) return
+    const config = {
+      variant: draft.variant,
+      count: draft.count,
+      speed: draft.speed / 100,
+      customColors: draft.colors,
+    }
+    if (previewEngineRef.current === null) {
+      previewEngineRef.current = createAmbientFluidRenderer(canvas, config, {
+        maxPixels: GRADIENT_PREVIEW_MAX_PIXELS,
+        stepMs: 50,
+        preview: true,
+        canvasId: 'dsh-gradient-preview-canvas',
+      })
+    } else {
+      previewEngineRef.current.update(config)
+    }
+  }, [open, draft.variant, draft.count, draft.speed, draft.colors])
+
+  useEffect(() => () => {
+    previewEngineRef.current?.destroy()
+    previewEngineRef.current = null
+  }, [])
 
   const markCustom = { preset: 'custom' as const }
   const setColor = (index: number, color: string): void => {
@@ -169,6 +208,7 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
           id="dsh-gradient-preview"
           className={css.effectPreview}
           data-variant={draft.variant}
+          data-count={draft.count}
           style={{
             ...overrideVars(draft.colors),
             '--dsh-gradient-speed': `${draft.speed / 100}`,
@@ -176,11 +216,7 @@ function BackgroundEffectModal({ open, values, onClose, onSave, t }: {
           role="img"
           aria-label={t('effect.gradient')}
         >
-          <div id="dsh-gradient-preview-blobs">
-            {Array.from({ length: MAX_BACKGROUND_EFFECT_COUNT }, (_, index) => (
-              <i key={index} data-blob={index + 1} hidden={index >= draft.count} />
-            ))}
-          </div>
+          <canvas ref={previewCanvasRef} id="dsh-gradient-preview-canvas" aria-hidden="true" />
         </div>
         <div className={css.schemeGrid} role="radiogroup" aria-label={t('effect.scheme')}>
           {EFFECT_PRESETS.map(preset => (

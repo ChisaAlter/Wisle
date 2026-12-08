@@ -23,7 +23,7 @@ async function buildWindowAcrylic(destination) {
     fs.copyFileSync(source, path.join(root, 'window-acrylic.cpp'));
     fs.writeFileSync(path.join(root, 'build.cmd'), '@echo off\r\n'
       + 'call "%WHALE_VCVARS%" >nul\r\nif errorlevel 1 exit /b %errorlevel%\r\n'
-      + `cl /nologo /std:c++20 /EHsc /O2 /MT /LD window-acrylic.cpp /link /OUT:${filename} windowsapp.lib coremessaging.lib dwmapi.lib user32.lib\r\n`);
+      + `cl /nologo /std:c++20 /EHsc /O2 /MT /LD window-acrylic.cpp /link /OUT:${filename} windowsapp.lib coremessaging.lib dwmapi.lib user32.lib advapi32.lib dxguid.lib\r\n`);
     execFileSync('cmd.exe', ['/d', '/c', 'build.cmd'], {
       cwd: root, env: { ...process.env, WHALE_VCVARS: vcvars }, stdio: 'inherit', windowsHide: true,
     });

@@ -195,6 +195,7 @@ async function readEnvelope(response) {
  *   method?: string,
  *   accessToken?: string,
  *   spaceId?: string,
+ *   idempotencyKey?: string,
  *   body?: unknown,
  *   fetchImpl?: typeof fetch,
  *   signal?: AbortSignal,
@@ -206,6 +207,7 @@ export async function apiJson(serverUrl, path, opts = {}) {
     method = 'GET',
     accessToken = '',
     spaceId = '',
+    idempotencyKey = '',
     body = undefined,
     fetchImpl = globalThis.fetch,
     signal = undefined,
@@ -221,6 +223,9 @@ export async function apiJson(serverUrl, path, opts = {}) {
   };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (spaceId) headers['X-Wisle-Space-Id'] = spaceId;
+  if (typeof idempotencyKey === 'string' && idempotencyKey.trim()) {
+    headers['Idempotency-Key'] = idempotencyKey.trim();
+  }
   if (body !== undefined) headers['Content-Type'] = 'application/json; charset=utf-8';
   const response = await fetchImpl(`${origin}${path}`, {
     method,
@@ -297,15 +302,19 @@ export async function loginWithToken(serverUrl, accessToken, options = {}) {
 }
 
 /**
- * Rotate refresh token (`POST /api/v1/auth/oauth/token`).
+ * Rotate refresh token (`POST /api/v1/auth/oauth/token`) with `Idempotency-Key`.
  * @param {string} serverUrl
  * @param {string} refreshToken
- * @param {CloudApiOptions} [options]
+ * @param {CloudApiOptions & { idempotencyKey?: string }} [options]
  * @returns {Promise<any>}
  */
 export async function refreshCloudToken(serverUrl, refreshToken, options = {}) {
+  const key = typeof options.idempotencyKey === 'string' && options.idempotencyKey.trim()
+    ? options.idempotencyKey.trim()
+    : createCloudId('rot');
   return apiJson(serverUrl, '/api/v1/auth/oauth/token', {
     method: 'POST',
+    idempotencyKey: key,
     body: { grantType: 'refresh_token', refreshToken },
     fetchImpl: options.fetchImpl,
     signal: options.signal,
@@ -313,7 +322,34 @@ export async function refreshCloudToken(serverUrl, refreshToken, options = {}) {
 }
 
 /**
+ * List bound desktop devices (`GET /api/v1/devices`).
+ * @param {string} serverUrl
+ * @param {string} accessToken
+ * @param {CloudApiOptions & { spaceId?: string, scope?: 'all' | 'space', includeRevoked?: boolean }} [options]
+ * @returns {Promise<any>}
+ */
+export async function fetchCloudDevices(serverUrl, accessToken, options = {}) {
+  const token = String(accessToken || '').trim();
+  if (!token) {
+    throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
+  }
+  const params = new URLSearchParams();
+  if (options.scope === 'all') params.set('scope', 'all');
+  if (typeof options.includeRevoked === 'boolean') {
+    params.set('includeRevoked', options.includeRevoked ? 'true' : 'false');
+  }
+  const query = params.toString();
+  return apiJson(serverUrl, `/api/v1/devices${query ? `?${query}` : ''}`, {
+    accessToken: token,
+    spaceId: typeof options.spaceId === 'string' ? options.spaceId.trim() : '',
+    fetchImpl: options.fetchImpl,
+    signal: options.signal,
+  });
+}
+
+/**
  * Best-effort server logout (`POST /api/v1/auth/logout`).
+ * Supports revoking the server session via `refreshToken` even when `accessToken` is absent or expired.
  * @param {string} serverUrl
  * @param {string} accessToken
  * @param {string} [refreshToken]
@@ -321,10 +357,10 @@ export async function refreshCloudToken(serverUrl, refreshToken, options = {}) {
  * @returns {Promise<any>}
  */
 export async function logoutCloudSession(serverUrl, accessToken, refreshToken = '', options = {}) {
-  if (!accessToken) return { loggedOut: true };
+  if (!accessToken && !refreshToken) return { loggedOut: true };
   return apiJson(serverUrl, '/api/v1/auth/logout', {
     method: 'POST',
-    accessToken,
+    accessToken: accessToken || '',
     body: refreshToken ? { refreshToken } : {},
     fetchImpl: options.fetchImpl,
   });

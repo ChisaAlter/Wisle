@@ -3,13 +3,16 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { GitActionsInjected } from './GitActionsControl.tsx'
 import { GitActionsControl } from './GitActionsControl.tsx'
 import type { GitChromeRowInjected } from './GitChromeRow.tsx'
 import { GitChromeRow } from './GitChromeRow.tsx'
 import { ChromeVisibility } from './chrome-visibility.ts'
 import type { BranchRef } from './branches.ts'
-import type { GitProgressEvent, GitResult, VcsStatus } from './git-logic.ts'
+import { GIT_STATUS_WINDOW_REFRESH_DEBOUNCE_MS, type GitProgressEvent, type GitResult, type VcsStatus } from './git-logic.ts'
+import { createGitStatusStore } from './status-store.ts'
 import { GIT_SETTINGS_NAMESPACE, TITLEBAR_GIT_FIELD, type GitSettings } from '../git-settings.ts'
 import { en, NS, zh, type GitKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -59,31 +62,33 @@ function unavailable(): GitResult {
  * Bind desktop git IPC when `window.shell` is present.
  * @returns injected git callbacks; each call no-ops outside the desktop app.
  */
-function readGitShell(): Omit<GitActionsInjected, 'hooks'> {
+function readGitShell(): Omit<GitActionsInjected, 'hooks' | 'statusStore'> {
   /* v8 ignore next -- browser-only module; Node coverage never sees a missing window. */
-  const shell = typeof window === 'undefined'
-    ? undefined
-    : (window as Window & { shell?: GitShell }).shell
+  const readShell = (): GitShell | undefined => (
+    typeof window === 'undefined'
+      ? undefined
+      : (window as Window & { shell?: GitShell }).shell
+  )
   return {
-    gitStatus: cwd => shell?.gitStatus?.(cwd) ?? Promise.resolve(null),
-    gitFetchForStatus: cwd => shell?.gitFetchForStatus?.(cwd) ?? Promise.resolve(null),
-    gitReadPullRequest: cwd => shell?.gitReadPullRequest?.(cwd) ?? Promise.resolve({ ...unavailable(), pr: null }),
-    gitInit: cwd => shell?.gitInit?.(cwd) ?? Promise.resolve(unavailable()),
-    gitCommit: (cwd, message, filePaths, actionId, options) => shell?.gitCommit?.(cwd, message, filePaths, actionId, options) ?? Promise.resolve(unavailable()),
-    gitPush: (cwd, actionId) => shell?.gitPush?.(cwd, actionId) ?? Promise.resolve(unavailable()),
-    gitPull: (cwd, actionId) => shell?.gitPull?.(cwd, actionId) ?? Promise.resolve(unavailable()),
-    onGitProgress: handler => shell?.onGitProgress?.(handler) ?? (() => {}),
-    onWorkspacesChanged: handler => shell?.onGitWorkspacesChanged?.(handler) ?? (() => {}),
+    gitStatus: cwd => readShell()?.gitStatus?.(cwd) ?? Promise.resolve(null),
+    gitFetchForStatus: cwd => readShell()?.gitFetchForStatus?.(cwd) ?? Promise.resolve(null),
+    gitReadPullRequest: cwd => readShell()?.gitReadPullRequest?.(cwd) ?? Promise.resolve({ ...unavailable(), pr: null }),
+    gitInit: cwd => readShell()?.gitInit?.(cwd) ?? Promise.resolve(unavailable()),
+    gitCommit: (cwd, message, filePaths, actionId, options) => readShell()?.gitCommit?.(cwd, message, filePaths, actionId, options) ?? Promise.resolve(unavailable()),
+    gitPush: (cwd, actionId) => readShell()?.gitPush?.(cwd, actionId) ?? Promise.resolve(unavailable()),
+    gitPull: (cwd, actionId) => readShell()?.gitPull?.(cwd, actionId) ?? Promise.resolve(unavailable()),
+    onGitProgress: handler => readShell()?.onGitProgress?.(handler) ?? (() => {}),
+    onWorkspacesChanged: handler => readShell()?.onGitWorkspacesChanged?.(handler) ?? (() => {}),
     gitCreateChangeRequest: (cwd, input, actionId) =>
-      shell?.gitCreateChangeRequest?.(cwd, input, actionId) ?? Promise.resolve(unavailable()),
+      readShell()?.gitCreateChangeRequest?.(cwd, input, actionId) ?? Promise.resolve(unavailable()),
     gitPublishRepository: (cwd, input, actionId) =>
-      shell?.gitPublishRepository?.(cwd, input, actionId) ?? Promise.resolve(unavailable()),
-    gitBranchList: cwd => shell?.gitBranchList?.(cwd) ?? noBranchList(),
-    gitCheckLargeFiles: cwd => shell?.gitCheckLargeFiles?.(cwd) ?? Promise.resolve(unavailable()),
-    gitSwitchBranch: (cwd, ref) => shell?.gitSwitchBranch?.(cwd, ref) ?? Promise.resolve(unavailable()),
-    gitCreateBranch: (cwd, name) => shell?.gitCreateBranch?.(cwd, name) ?? Promise.resolve(unavailable()),
-    openExternal: url => shell?.openExternal?.(url) ?? Promise.resolve(false),
-    openWorkspacePath: (cwd, relativePath) => shell?.openWorkspacePath?.(cwd, relativePath) ?? Promise.resolve(unavailable()),
+      readShell()?.gitPublishRepository?.(cwd, input, actionId) ?? Promise.resolve(unavailable()),
+    gitBranchList: cwd => readShell()?.gitBranchList?.(cwd) ?? noBranchList(),
+    gitCheckLargeFiles: cwd => readShell()?.gitCheckLargeFiles?.(cwd) ?? Promise.resolve(unavailable()),
+    gitSwitchBranch: (cwd, ref) => readShell()?.gitSwitchBranch?.(cwd, ref) ?? Promise.resolve(unavailable()),
+    gitCreateBranch: (cwd, name) => readShell()?.gitCreateBranch?.(cwd, name) ?? Promise.resolve(unavailable()),
+    openExternal: url => readShell()?.openExternal?.(url) ?? Promise.resolve(false),
+    openWorkspacePath: (cwd, relativePath) => readShell()?.openWorkspacePath?.(cwd, relativePath) ?? Promise.resolve(unavailable()),
   }
 }
 
@@ -102,6 +107,60 @@ export function apply(ctx: Context): void {
     ctx.configForms.get<GitSettings>(GIT_SETTINGS_NAMESPACE),
     TITLEBAR_GIT_FIELD,
   )
+  const shell = readGitShell()
+  const statusStore = createGitStatusStore(shell)
+
+  ctx.effect(() => {
+    let timer: number | null = null
+    const scheduleFocusRefresh = (): void => {
+      if (statusStore.isBusy()) return
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = null
+        statusStore.refreshActive()
+      }, GIT_STATUS_WINDOW_REFRESH_DEBOUNCE_MS)
+    }
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') return
+      scheduleFocusRefresh()
+    }
+    const offWorkspaces = shell.onWorkspacesChanged(() => {
+      statusStore.refreshActive()
+    })
+    const panelInfo = ctx.get('layout')?.panelInfo
+    let lastPanelId = panelInfo?.getSnapshot().activePanelId ?? null
+    const offPanel = panelInfo?.subscribe(() => {
+      const nextPanelId = panelInfo.getSnapshot().activePanelId
+      if (lastPanelId !== null && nextPanelId === null) statusStore.refreshActive()
+      lastPanelId = nextPanelId
+    })
+    window.addEventListener('focus', scheduleFocusRefresh)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      offWorkspaces()
+      offPanel?.()
+      if (timer !== null) window.clearTimeout(timer)
+      window.removeEventListener('focus', scheduleFocusRefresh)
+      document.removeEventListener('visibilitychange', onVisibility)
+      statusStore.dispose()
+    }
+  }, 'ui-git: status cache lifecycle')
+
+  ctx.inject(['sessions'], (scope) => {
+    scope.effect(() => {
+      const syncActiveCwd = (): void => {
+        const list = scope.sessions.list.getSnapshot()
+        const mainView = Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)
+        statusStore.setActiveCwd(sessionWorkingDirectory(mainView))
+      }
+      const offSessions = scope.sessions.list.subscribe(syncActiveCwd)
+      syncActiveCwd()
+      return () => {
+        offSessions()
+        statusStore.setActiveCwd(undefined)
+      }
+    }, 'ui-git: active session cwd status')
+  })
 
   ctx.slots.inject('shell.titlebar.trailing', () => ctx.slots.register({
     name: 'shell.titlebar.trailing',
@@ -109,7 +168,8 @@ export function apply(ctx: Context): void {
     order: 20,
     locale: NS,
     inject: (): GitActionsInjected => ({
-      ...readGitShell(),
+      ...shell,
+      statusStore,
       hooks: { titlebarGit: gitChrome.visible },
     }),
   }, GitActionsControl))

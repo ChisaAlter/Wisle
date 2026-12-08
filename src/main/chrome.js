@@ -8,6 +8,7 @@ const { createRegisterIpc } = require('./ipc-register');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
   windowsAcrylicSupported,
+  windowsCrystalSupported,
   isValidWindowMaterial,
   hasAcrylicMaterial,
   rememberChromeColor,
@@ -323,8 +324,8 @@ function bindChromeIpc() {
     },
   });
 
-  // Only the owned harness view may swap the main window's frame material,
-  // and only on Windows builds whose frame supports acrylic.
+  // Only the owned harness view may swap the main window's frame material:
+  // acrylic requires Windows 11 22H2+ DWM, while crystal works on Windows 10/11.
   register({
     channel: 'shell:window-material',
     authorize: (/** @type {Electron.IpcMainEvent} */ event) => authorizedRole(event, [IPC_ROLES.HARNESS]),
@@ -333,14 +334,21 @@ function bindChromeIpc() {
       /** @type {string | null} */ role,
       /** @type {unknown} */ material,
     ) => {
-      if (!role || !windowsAcrylicSupported() || !isValidWindowMaterial(material)) return;
+      if (!role || !isValidWindowMaterial(material)) return;
+      if (material === 'acrylic' && !windowsAcrylicSupported()) return;
+      if (material === 'crystal' && !windowsCrystalSupported()) return;
+      if (!windowsCrystalSupported() && !windowsAcrylicSupported()) return;
       const win = windowFromEvent(event, role);
       if (!win || win.isDestroyed()) return;
       try {
-        applyWindowMaterial(win, material, {
+        const applied = applyWindowMaterial(win, material, {
           transparent: transparentWindows.has(win),
           restoreColor: chromeBackgroundFor(win),
+          crystalFrost: windowsAcrylicSupported(),
         });
+        if (!applied) {
+          console.warn('[chrome] Failed to apply native window material:', material);
+        }
       } catch (error) {
         console.warn('[chrome] Failed to apply window material:', error);
       }

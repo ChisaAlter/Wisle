@@ -223,6 +223,15 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => registerSidebarShortcuts(ctx.shortcuts, controller, t, () => {
     void ctx.shortcuts.closeWindow().catch((error: unknown) => { console.error('Window close failed', error) })
   }), 'ui-sidebar-right: shortcuts')
+  ctx.effect(() => layout.registerRightbarToggle?.(() => {
+    const activePanelId = layout.panelInfo.getSnapshot().activePanelId
+    if (activePanelId === PROJECTS_PANEL_ID && !controller.isExpanded()) return
+    try {
+      controller.toggleExpanded()
+    } catch {
+      // Non-conversation panels without an active preview mount no sidebarRight surface.
+    }
+  }) ?? (() => {}), 'ui-sidebar-right: rightbar toggle')
   if (typeof document !== 'undefined') ctx.effect(() => observeSidebarFocus(document), 'ui-sidebar-right: focus')
 
   ctx.effect(() => {

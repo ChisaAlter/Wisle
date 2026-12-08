@@ -143,7 +143,9 @@ async function readCloudApiJson(response, fallbackCode) {
     const message = err && typeof err.message === 'string'
       ? err.message
       : `Cloud API request failed with HTTP ${response.status}`;
-    throw createCloudError(code, message);
+    const error = createCloudError(code, message);
+    /** @type {any} */ (error).status = response.status;
+    throw error;
   }
   if (payload && payload.ok === true && 'data' in payload) {
     return payload.data;
@@ -202,6 +204,7 @@ class CloudBackedCredentialProvider {
   /**
    * @param {{
    *   getSession: () => { serverOrigin: string, accessToken: string, activeSpaceId?: string | null } | null,
+   *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string }) => Promise<T>) => Promise<T>,
    *   fallbackProvider?: { getCredential?: (provider: string, opts?: any) => Promise<any> | any, getApiKey?: (provider: string) => Promise<any> | any } | null,
    *   userDataDir?: string,
    *   fetchImpl?: typeof fetch,
@@ -214,6 +217,7 @@ class CloudBackedCredentialProvider {
       throw createCloudError('VALIDATION_ERROR', 'CloudBackedCredentialProvider requires getSession');
     }
     this.getSession = options.getSession;
+    this.withFreshAuth = typeof options.withFreshAuth === 'function' ? options.withFreshAuth : null;
     this.fallbackProvider = options.fallbackProvider || null;
     this.fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -292,25 +296,32 @@ class CloudBackedCredentialProvider {
    * @returns {Promise<any>}
    */
   async apiJson(apiPath, reqOptions = {}) {
-    const session = this.requireSession();
-    const url = new URL(apiPath, session.serverOrigin).toString();
-    /** @type {Record<string, string>} */
-    const headers = {
-      Accept: 'application/json',
-      Authorization: `Bearer ${session.accessToken}`,
+    const execute = async (/** @type {{ serverOrigin: string, accessToken: string }} */ session) => {
+      const origin = normalizeServerOrigin(session.serverOrigin);
+      const url = new URL(apiPath, origin).toString();
+      /** @type {Record<string, string>} */
+      const headers = {
+        Accept: 'application/json',
+        Authorization: `Bearer ${session.accessToken}`,
+      };
+      /** @type {string | undefined} */
+      let bodyText;
+      if (reqOptions.body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        bodyText = JSON.stringify(reqOptions.body);
+      }
+      const response = await this.fetchImpl(url, {
+        method: reqOptions.method || 'GET',
+        headers,
+        body: bodyText,
+      });
+      return await readCloudApiJson(response, reqOptions.fallbackCode || 'CLOUD_API_FAILED');
     };
-    /** @type {string | undefined} */
-    let bodyText;
-    if (reqOptions.body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      bodyText = JSON.stringify(reqOptions.body);
+    if (this.withFreshAuth) {
+      return await this.withFreshAuth(execute);
     }
-    const response = await this.fetchImpl(url, {
-      method: reqOptions.method || 'GET',
-      headers,
-      body: bodyText,
-    });
-    return await readCloudApiJson(response, reqOptions.fallbackCode || 'CLOUD_API_FAILED');
+    const session = this.requireSession();
+    return await execute(session);
   }
 
   /**

@@ -1,8 +1,12 @@
-/** Seed-color derivation into `--dsw-alias-*` token overrides. */
+/**
+ * OKLCH perceptually uniform seed-color derivation into `--dsw-alias-*` and
+ * direct `--dsh-*` desktop shell semantic tokens (single source of truth).
+ */
 
 import type { ThemeSeeds, ThemeTokens } from './theme-family.ts'
 
 type Rgb = { r: number; g: number; b: number }
+type Oklch = { L: number; C: number; H: number }
 
 const STATUS_PALETTE = {
   light: {
@@ -27,85 +31,249 @@ export const NAV_ITEM_ACTIVE_MIN_CONTRAST = 1.25
 export const NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST = 1.4
 
 /**
- * Derive alias-layer tokens from three seed colors and contrast.
- * The canvas stays `seeds.background`. Accent paints every colorful chrome
- * token the sheets otherwise pin to DeepSeek blue (send, links, user bubble,
- * sidebar selection) and tints raised surfaces so a custom family is visible
- * without opening Settings. Incomplete coverage is intentional: unset names
- * keep the CSS-sheet values.
+ * Derive semantic alias and desktop-shell tokens from three seed colors and
+ * contrast using OKLCH perceptual lightness & chroma-protected tinting.
+ *
+ * Three-axis color protection:
+ * 1. Tinted canvases (`C_bg >= 0.012`, e.g. Paper/Celadon/Violet/Amber) keep
+ *    their native hue across every elevation step without bleaching to flat gray.
+ * 2. Neutral canvases (`C_bg < 0.012`) receive a subtle, chroma-capped brand
+ *    breath on outer chrome while reading surfaces stay crisp and neutral.
+ * 3. High-contrast (`contrast >= 60`) or achromatic-accent families clamp surface
+ *    chroma to zero for pure monochrome clarity.
+ *
  * @param seeds - accent / background / foreground plus optional overrides.
- * @returns `--dsw-*` variable map for the active half.
+ * @param colorScheme - explicit palette half; inferred from background luminance when omitted.
+ * @returns unified `--dsw-*` + `--dsh-*` semantic variable map.
  */
 export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'dark'): ThemeTokens {
   const contrastFactor = clamp(seeds.contrast / 100, 0, 1)
   const isDark = colorScheme ? colorScheme === 'dark' : getRelativeLuminance(seeds.background) < 0.25
-  const wash = isDark ? 0.14 + contrastFactor * 0.10 : 0.10 + contrastFactor * 0.08
-  const washStrong = isDark ? 0.26 + contrastFactor * 0.12 : 0.18 + contrastFactor * 0.10
-  const accentWash = mixColors(seeds.background, seeds.accent, wash)
-  const accentWashStrong = mixColors(seeds.background, seeds.accent, washStrong)
-  const card = mixColors(
-    mixColors(
-      seeds.background,
-      seeds.foreground,
-      isDark ? 0.02 + contrastFactor * 0.04 : 0.006 + contrastFactor * 0.016,
-    ),
-    seeds.accent,
-    isDark ? 0.08 + contrastFactor * 0.05 : 0.05 + contrastFactor * 0.04,
-  )
-  const overlay = mixColors(
-    mixColors(
-      seeds.background,
-      seeds.foreground,
-      isDark ? 0.035 + contrastFactor * 0.05 : 0.012 + contrastFactor * 0.02,
-    ),
-    seeds.accent,
-    isDark ? 0.10 + contrastFactor * 0.05 : 0.06 + contrastFactor * 0.04,
-  )
-  const layer2 = mixColors(
-    mixColors(
-      seeds.background,
-      seeds.foreground,
-      isDark ? 0.05 + contrastFactor * 0.05 : 0.02 + contrastFactor * 0.02,
-    ),
-    seeds.accent,
-    isDark ? 0.12 + contrastFactor * 0.06 : 0.07 + contrastFactor * 0.04,
-  )
-  const mutedForeground = mixColors(
+  const stepScale = 0.8 + 0.45 * contrastFactor
+
+  const bgLch = hexToOklch(seeds.background)
+  const fgLch = hexToOklch(seeds.foreground)
+  const acLch = hexToOklch(seeds.accent)
+
+  const achromaticTheme = seeds.contrast >= 60 || acLch.C < 0.02
+  const tintedCanvas = bgLch.C >= (isDark ? 0.007 : 0.010)
+  const surfaceHue = tintedCanvas ? bgLch.H : acLch.H
+  const chromeChromaCap = achromaticTheme ? 0 : Math.min(acLch.C * 0.14, isDark ? 0.018 : 0.014)
+  const cardChromaCap = achromaticTheme ? 0 : Math.min(acLch.C * 0.06, isDark ? 0.01 : 0.006)
+
+  const frameC = achromaticTheme
+    ? 0
+    : tintedCanvas
+      ? Math.min(bgLch.C * (isDark ? 1.05 : 1.12), 0.024)
+      : chromeChromaCap
+  const cardC = achromaticTheme
+    ? 0
+    : tintedCanvas
+      ? Math.min(bgLch.C * (isDark ? 0.85 : 0.72), isDark ? 0.018 : 0.018)
+      : cardChromaCap
+  const raisedC = achromaticTheme
+    ? 0
+    : tintedCanvas
+      ? Math.min(bgLch.C * (isDark ? 0.9 : 0.48), isDark ? 0.02 : 0.014)
+      : chromeChromaCap * 0.85
+
+  let frameBg: string
+  let sidebarBg: string
+  let surfaceBg: string
+  let codeblockBg: string
+  let codeblockHeaderBg: string
+  let rowSelectedBg: string
+  let tabActiveBg: string
+  let composerBg: string
+  let popoverBg: string
+  let panelBg: string
+  let panelRailBg: string
+  let viewpillTrackBg: string
+
+  if (isDark) {
+    const baseL = clamp(bgLch.L, 0.12, 0.26)
+    const rawFrameL = baseL < 0.17 ? baseL : Math.max(0.11, baseL - 0.032 * stepScale)
+    let surfaceL = Math.min(0.32, Math.max(rawFrameL + 0.044 * stepScale, baseL))
+    let frameL = rawFrameL
+
+    frameBg = oklchToHex({ L: frameL, C: frameC, H: surfaceHue })
+    surfaceBg = oklchToHex({ L: surfaceL, C: cardC, H: surfaceHue })
+    // Guarantee non-inverted dark elevation >= 1.055 while keeping surface dark (< 0.048 rel. lum.).
+    while (getContrastRatio(frameBg, surfaceBg) < 1.055 && surfaceL < 0.335) {
+      surfaceL = Math.min(0.335, surfaceL + 0.006)
+      if (frameL > 0.105) frameL = Math.max(0.105, frameL - 0.003)
+      frameBg = oklchToHex({ L: frameL, C: frameC, H: surfaceHue })
+      surfaceBg = oklchToHex({ L: surfaceL, C: cardC, H: surfaceHue })
+    }
+    while (getRelativeLuminance(surfaceBg) >= 0.048 && surfaceL > 0.16) {
+      surfaceL -= 0.006
+      surfaceBg = oklchToHex({ L: surfaceL, C: cardC, H: surfaceHue })
+    }
+
+    const sidebarL = Math.min(surfaceL - 0.012, frameL + 0.012 * stepScale)
+    const codeL = Math.max(0.105, surfaceL - 0.026 * stepScale)
+    const codeHeaderL = Math.min(0.38, surfaceL + 0.018 * stepScale)
+    const rowL = Math.min(0.40, surfaceL + 0.038 * stepScale)
+    const elevatedL = Math.min(0.43, surfaceL + 0.056 * stepScale)
+    const popoverL = Math.min(0.46, surfaceL + 0.070 * stepScale)
+    const panelL = Math.max(frameL + 0.018, surfaceL - 0.010 * stepScale)
+    const panelRailL = frameL
+    const trackL = Math.max(0.105, surfaceL - 0.022 * stepScale)
+
+    sidebarBg = oklchToHex({ L: sidebarL, C: frameC, H: surfaceHue })
+    codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.85, H: surfaceHue })
+    codeblockHeaderBg = oklchToHex({ L: codeHeaderL, C: raisedC * 0.8, H: surfaceHue })
+    rowSelectedBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
+    tabActiveBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
+    composerBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
+    popoverBg = oklchToHex({ L: popoverL, C: raisedC * 0.9, H: surfaceHue })
+    panelBg = oklchToHex({ L: panelL, C: cardC, H: surfaceHue })
+    panelRailBg = oklchToHex({ L: panelRailL, C: frameC, H: surfaceHue })
+    viewpillTrackBg = oklchToHex({ L: trackL, C: cardC * 0.85, H: surfaceHue })
+  } else {
+    const rawSurfaceL = Math.min(0.996, bgLch.L + (1 - bgLch.L) * 0.35)
+    const surfaceL = Math.max(0.92, rawSurfaceL)
+    let frameL = Math.max(0.84, surfaceL - (0.042 + 0.016 * contrastFactor))
+
+    surfaceBg = oklchToHex({ L: surfaceL, C: cardC, H: surfaceHue })
+    frameBg = oklchToHex({ L: frameL, C: frameC, H: surfaceHue })
+    // Guarantee clean light outer-frame vs card separation >= 1.12.
+    while (getContrastRatio(frameBg, surfaceBg) < 1.12 && frameL > 0.82) {
+      frameL -= 0.005
+      frameBg = oklchToHex({ L: frameL, C: frameC, H: surfaceHue })
+    }
+
+    const elevatedL = Math.min(1, surfaceL + 0.018)
+    const rowL = Math.min(1, surfaceL + 0.014)
+    const codeL = Math.max(0.88, surfaceL - 0.022 * stepScale)
+    const codeHeaderL = Math.max(0.85, surfaceL - 0.044 * stepScale)
+    const panelL = Math.max(frameL + 0.012, surfaceL - 0.014 * stepScale)
+    const panelRailL = Math.max(frameL, surfaceL - 0.032 * stepScale)
+    const trackL = Math.max(0.86, surfaceL - 0.036 * stepScale)
+
+    sidebarBg = frameBg
+    codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.95, H: surfaceHue })
+    codeblockHeaderBg = oklchToHex({ L: codeHeaderL, C: frameC * 0.9, H: surfaceHue })
+    rowSelectedBg = oklchToHex({ L: rowL, C: raisedC, H: surfaceHue })
+    tabActiveBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
+    composerBg = oklchToHex({ L: elevatedL, C: raisedC, H: surfaceHue })
+    popoverBg = oklchToHex({ L: elevatedL, C: raisedC * 0.85, H: surfaceHue })
+    panelBg = oklchToHex({ L: panelL, C: cardC * 0.95, H: surfaceHue })
+    panelRailBg = oklchToHex({ L: panelRailL, C: frameC * 0.95, H: surfaceHue })
+    viewpillTrackBg = oklchToHex({ L: trackL, C: frameC * 0.9, H: surfaceHue })
+  }
+
+  // Accent washes for bubbles and subtle semantic highlights (OKLCH-interpolated, never muddy).
+  const wash = isDark ? 0.14 + contrastFactor * 0.08 : 0.09 + contrastFactor * 0.06
+  const washStrong = isDark ? 0.24 + contrastFactor * 0.1 : 0.16 + contrastFactor * 0.08
+  const accentWash = mixOklch(surfaceBg, seeds.accent, wash)
+  const accentWashStrong = mixOklch(surfaceBg, seeds.accent, washStrong)
+
+  // Raised compatibility layers aligned smoothly with the unified elevation ladder.
+  const layer1 = surfaceBg
+  const layer2 = isDark ? rowSelectedBg : panelBg
+  const overlay = popoverBg
+
+  // Perceptual typography ladder with WCAG contrast clamping.
+  const secondaryForeground = ensureTextContrast(
+    mixOklch(seeds.foreground, surfaceBg, 0.34 - contrastFactor * 0.12),
+    surfaceBg,
     seeds.foreground,
-    seeds.background,
-    0.38 - contrastFactor * 0.14,
+    5.2,
   )
-  const border = withAlpha(seeds.foreground, 0.08 + contrastFactor * 0.18)
-  const input = withAlpha(seeds.foreground, 0.1 + contrastFactor * 0.2)
-  const sidebar = mixColors(seeds.background, seeds.accent, washStrong)
+  const tertiaryForeground = ensureTextContrast(
+    mixOklch(seeds.foreground, surfaceBg, 0.50 - contrastFactor * 0.12),
+    surfaceBg,
+    seeds.foreground,
+    3.2,
+  )
+  const captionForeground = mixOklch(seeds.foreground, surfaceBg, 0.64 - contrastFactor * 0.1)
+
+  // Temperature-matched hairline border ink (neutralized when foreground is highly saturated).
+  const borderInkHex = oklchToHex({
+    L: isDark ? 0.96 : 0.18,
+    C: Math.min(fgLch.C, 0.015),
+    H: tintedCanvas ? bgLch.H : fgLch.H,
+  })
+  const borderL1 = withAlpha(borderInkHex, isDark ? 0.055 + contrastFactor * 0.025 : 0.055 + contrastFactor * 0.03)
+  const borderL2 = withAlpha(borderInkHex, isDark ? 0.095 + contrastFactor * 0.04 : 0.095 + contrastFactor * 0.045)
+  const borderL3 = withAlpha(borderInkHex, isDark ? 0.145 + contrastFactor * 0.045 : 0.145 + contrastFactor * 0.045)
+  const borderL4 = withAlpha(borderInkHex, isDark ? 0.20 + contrastFactor * 0.05 : 0.20 + contrastFactor * 0.05)
+
   const navActive = mixUntilContrast(
-    seeds.background, seeds.accent, wash, layer2, NAV_ITEM_ACTIVE_MIN_CONTRAST,
+    surfaceBg,
+    seeds.accent,
+    wash,
+    layer2,
+    NAV_ITEM_ACTIVE_MIN_CONTRAST,
   )
   const navActiveAccent = mixUntilContrast(
-    seeds.background,
+    surfaceBg,
     seeds.accent,
     Math.max(washStrong, wash + 0.08),
     layer2,
     NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST,
   )
+
+  // Strictly achromatic high-contrast primary controls unless overridden by the family.
   const neutralControlFill = isDark ? '#f5f5f5' : '#0f1115'
   const neutralControlFg = isDark ? '#0f1115' : '#ffffff'
   const primaryHover = mixColors(neutralControlFill, neutralControlFg, isDark ? 0.14 : 0.16)
-  const accentHover = mixColors(seeds.accent, isDark ? '#ffffff' : '#000000', 0.18)
+  const accentHover = oklchToHex({
+    L: clamp(acLch.L + (isDark ? 0.065 : -0.065), 0.12, 0.92),
+    C: acLch.C,
+    H: acLch.H,
+  })
+  const readableLink = ensureAccentContrast(seeds.accent, surfaceBg, isDark, 4.5)
   const onPrimary = neutralControlFg
   const onAccent = pickReadableText(seeds.accent, [seeds.foreground, seeds.background, '#ffffff', '#0f1115'])
   const status = isDark ? STATUS_PALETTE.dark : STATUS_PALETTE.light
+
+  // Shadow ink matches the family temperature (warm umber for warm papers, pure black in dark).
+  const shadowRgb = isDark ? '0 0 0' : rgbTriplet(borderInkHex)
+  const windowRing = withAlpha(borderInkHex, isDark ? 0.11 : 0.125)
+  const frameRingHighlight = isDark
+    ? withAlpha(borderInkHex, 0.055)
+    : 'rgba(255, 255, 255, 0.88)'
+  const tabDivider = withAlpha(borderInkHex, 0.145)
+  const bubbleBorder = withAlpha(seeds.accent, isDark ? 0.24 : 0.16)
+  const interactiveHover = withAlpha(borderInkHex, isDark ? 0.06 : 0.048)
+  const interactiveActive = withAlpha(borderInkHex, isDark ? 0.105 : 0.085)
+
+  const avatarEnd = oklchToHex({
+    L: clamp(acLch.L + 0.09, 0.2, 0.86),
+    C: Math.min(acLch.C * 1.05, 0.26),
+    H: (acLch.H + 14) % 360,
+  })
+
   const tokens: ThemeTokens = {
+    // Core alias & surface palette
     '--dsw-alias-bg-base': seeds.background,
-    '--dsw-alias-bg-layer-1': card,
+    '--dsw-alias-bg-layer-1': layer1,
     '--dsw-alias-bg-layer-2': layer2,
+    '--dsw-alias-bg-layer-3': popoverBg,
     '--dsw-alias-bg-overlay': overlay,
+    '--dsw-alias-bg-module-platform': panelBg,
+    '--dsw-alias-settings-card-fill': isDark ? rowSelectedBg : tabActiveBg,
+    '--dsw-alias-button-elevated-fill': isDark ? tabActiveBg : surfaceBg,
+    '--dsw-alias-markdown-code-block': codeblockBg,
+    '--dsw-alias-markdown-code-block-banner': codeblockHeaderBg,
+    '--dsw-alias-terminal-pane': codeblockBg,
+
+    // Typography & contrast
     '--dsw-alias-label-primary': seeds.foreground,
-    '--dsw-alias-label-secondary': mutedForeground,
+    '--dsw-alias-label-secondary': secondaryForeground,
+    '--dsw-alias-label-tertiary': tertiaryForeground,
+    '--dsw-alias-label-caption': captionForeground,
     '--dsw-alias-label-primary-foreground': onPrimary,
+    '--dsw-alias-label-primary-inverted': onPrimary,
+    '--dsw-alias-label-primary-bluish': seeds.foreground,
+    '--dsw-alias-link': readableLink,
+
+    // Brand & interactive actions
     '--dsw-alias-brand-primary': seeds.accent,
     '--dsw-alias-brand-primary-invert': onAccent,
-    '--dsw-alias-brand-text': seeds.accent,
+    '--dsw-alias-brand-text': readableLink,
     '--dsw-alias-brand-primary-new-colorprimary-new-color': seeds.accent,
     '--dsw-alias-button-primary-fill': neutralControlFill,
     '--dsw-alias-button-primary-hover': primaryHover,
@@ -115,28 +283,92 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsw-alias-button-info-hover': accentHover,
     '--dsw-alias-state-business-primary': seeds.accent,
     '--dsw-alias-state-business-tertiary': accentWash,
-    '--dsw-alias-border-l1': border,
-    '--dsw-alias-border-l2': input,
+    '--dsw-alias-interactive-bg-hover': interactiveHover,
+    '--dsw-alias-interactive-bg-active': interactiveActive,
+    '--dsw-alias-interactive-bg-hover-accent': withAlpha(seeds.accent, isDark ? 0.22 : 0.14),
+
+    // Borders & semantic status
+    '--dsw-alias-border-l1': borderL1,
+    '--dsw-alias-border-l2': borderL2,
+    '--dsw-alias-border-l3': borderL3,
+    '--dsw-alias-border-l4': borderL4,
     '--dsw-alias-state-error-primary': status.destructive,
     '--dsw-alias-state-success-primary': status.success,
     '--dsw-alias-state-warn-primary': status.warning,
+
+    // Specific legacy consumers aligned with the unified ladder
     '--dsw-specific-bubble': accentWash,
     '--dsw-specific-bubble-highlight': accentWashStrong,
-    '--dsw-specific-sidebar-fill': sidebar,
+    '--dsw-specific-sidebar-fill': sidebarBg,
     '--dsw-specific-sidebar-nav-item-active': navActive,
     '--dsw-specific-sidebar-nav-item-active-accent': navActiveAccent,
-    '--dsw-alias-interactive-bg-hover-accent': withAlpha(seeds.accent, isDark ? 0.22 : 0.14),
+    '--dsw-specific-input-major': composerBg,
+    '--dsw-specific-selector': panelBg,
+
+    // Direct desktop shell semantic tokens (single source of truth)
+    '--dsh-shadow-rgb': shadowRgb,
+    '--dsh-window-ring': windowRing,
+    '--dsh-frame-ring-highlight': frameRingHighlight,
+    '--dsh-chrome-topbar-bg': frameBg,
+    '--dsh-chrome-tab-active-bg': tabActiveBg,
+    '--dsh-chrome-tab-active-shadow': isDark
+      ? '0 1px 4px rgb(0 0 0 / 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.065)'
+      : `0 1px 2px rgb(${shadowRgb} / 0.06)`,
+    '--dsh-chrome-tab-divider': tabDivider,
+
+    '--dsh-sidebar-bg': sidebarBg,
+    '--dsh-sidebar-row-selected-bg': rowSelectedBg,
+    '--dsh-sidebar-row-selected-border': isDark ? borderL2 : borderL1,
+    '--dsh-sidebar-row-selected-shadow': isDark
+      ? '0 1px 3px rgb(0 0 0 / 0.24)'
+      : `0 1px 2px rgb(${shadowRgb} / 0.05)`,
+
+    '--dsh-workspace-surface-bg': surfaceBg,
+    '--dsh-workspace-surface-shadow': isDark
+      ? `0 2px 10px rgb(0 0 0 / 0.28), inset 0 1px 0 ${frameRingHighlight}`
+      : `0 1px 3px rgb(${shadowRgb} / 0.05)`,
+    '--dsh-viewpill-track-bg': viewpillTrackBg,
+    '--dsh-viewpill-active-bg': tabActiveBg,
+    '--dsh-viewpill-active-shadow': isDark
+      ? '0 1px 2px rgb(0 0 0 / 0.32)'
+      : `0 1px 2px rgb(${shadowRgb} / 0.06)`,
+
+    '--dsh-bubble-user-bg': accentWash,
+    '--dsh-bubble-user-border': bubbleBorder,
+    '--dsh-composer-bg': composerBg,
+    '--dsh-composer-shadow': isDark
+      ? `0 4px 18px rgb(0 0 0 / 0.32), inset 0 1px 0 ${frameRingHighlight}`
+      : `0 2px 10px rgb(${shadowRgb} / 0.05), 0 1px 2px rgb(${shadowRgb} / 0.04)`,
+    '--dsh-codeblock-bg': codeblockBg,
+    '--dsh-codeblock-header-bg': codeblockHeaderBg,
+
+    '--dsh-panel-bg': panelBg,
+    '--dsh-panel-rail-bg': panelRailBg,
+    '--dsh-panel-card-bg': isDark ? rowSelectedBg : tabActiveBg,
+    '--dsh-panel-elevated-bg': popoverBg,
+
+    '--dsh-accent-soft': withAlpha(seeds.accent, isDark ? 0.15 : 0.10),
+    '--dsh-accent-ring': withAlpha(seeds.accent, isDark ? 0.30 : 0.22),
+    '--dsh-send-bg': seeds.accent,
+    '--dsh-send-hover-bg': accentHover,
+    '--dsh-send-fg': onAccent,
+    '--dsh-avatar-bg': `linear-gradient(135deg, ${seeds.accent} 0%, ${avatarEnd} 100%)`,
+    '--dsh-avatar-fg': onAccent,
+    '--dsh-plugin-icon-bg': withAlpha(seeds.accent, isDark ? 0.15 : 0.10),
+    '--dsh-plugin-icon-fg': readableLink,
+    '--dsh-popover-shadow': isDark
+      ? '0 16px 40px rgb(0 0 0 / 0.54), 0 2px 10px rgb(0 0 0 / 0.30)'
+      : `0 12px 32px rgb(${shadowRgb} / 0.12), 0 2px 8px rgb(${shadowRgb} / 0.06)`,
+    '--dsh-modal-shadow': isDark
+      ? '0 28px 72px rgb(0 0 0 / 0.64), 0 4px 16px rgb(0 0 0 / 0.36)'
+      : `0 24px 64px rgb(${shadowRgb} / 0.20), 0 4px 16px rgb(${shadowRgb} / 0.08)`,
   }
+
   if (seeds.overrides) {
     for (const [name, value] of Object.entries(seeds.overrides)) {
       if (value) tokens[name] = value
     }
   }
-  tokens['--dsw-alias-button-primary-fill'] = neutralControlFill
-  tokens['--dsw-alias-button-primary-hover'] = primaryHover
-  tokens['--dsw-alias-label-primary-foreground'] = onPrimary
-  tokens['--dsw-alias-switch-track-checked'] = neutralControlFill
-  tokens['--dsw-alias-switch-thumb-checked'] = neutralControlFg
   return tokens
 }
 
@@ -151,14 +383,8 @@ export function contrastRatio(left: string, right: string): number {
 }
 
 /**
- * Mix `tint` into `base` from `startRatio` until contrast against `against`
- * meets `minContrast`, or the mix is fully `tint`.
- * @param base - starting fill.
- * @param tint - accent mixed in.
- * @param startRatio - initial mix amount, 0–1.
- * @param against - color the result must contrast with.
- * @param minContrast - WCAG contrast floor.
- * @returns the mixed hex color.
+ * Mix `tint` into `base` in OKLCH from `startRatio` until contrast against
+ * `against` meets `minContrast`, or the mix is fully `tint`.
  */
 function mixUntilContrast(
   base: string,
@@ -168,10 +394,54 @@ function mixUntilContrast(
   minContrast: number,
 ): string {
   let amount = clamp(startRatio, 0, 1)
-  let color = mixColors(base, tint, amount)
+  let color = mixOklch(base, tint, amount)
   while (getContrastRatio(color, against) < minContrast && amount < 1) {
     amount = Math.min(1, amount + 0.04)
-    color = mixColors(base, tint, amount)
+    color = mixOklch(base, tint, amount)
+  }
+  return color
+}
+
+/**
+ * Nudge a muted foreground color toward the full foreground ink until it meets
+ * `minContrast` against `surface`.
+ */
+function ensureTextContrast(
+  candidate: string,
+  surface: string,
+  fullInk: string,
+  minContrast: number,
+): string {
+  if (getContrastRatio(candidate, surface) >= minContrast) return candidate
+  let t = 0.1
+  let color = candidate
+  while (t <= 1) {
+    color = mixOklch(candidate, fullInk, t)
+    if (getContrastRatio(color, surface) >= minContrast) return color
+    t += 0.1
+  }
+  return fullInk
+}
+
+/**
+ * Adjust an accent color's OKLCH lightness (preserving hue) so links/icons stay
+ * legible against `surface`.
+ */
+function ensureAccentContrast(
+  accent: string,
+  surface: string,
+  isDark: boolean,
+  minContrast: number,
+): string {
+  if (getContrastRatio(accent, surface) >= minContrast) return accent
+  const lch = hexToOklch(accent)
+  let L = lch.L
+  const step = isDark ? 0.035 : -0.035
+  let color = accent
+  for (let i = 0; i < 16; i += 1) {
+    L = clamp(L + step, 0.18, 0.92)
+    color = oklchToHex({ L, C: lch.C, H: lch.H })
+    if (getContrastRatio(color, surface) >= minContrast) return color
   }
   return color
 }
@@ -207,6 +477,11 @@ function toHexColor({ r, g, b }: Rgb): string {
   return `#${channel(r)}${channel(g)}${channel(b)}`
 }
 
+function rgbTriplet(hex: string): string {
+  const { r, g, b } = parseHexColor(hex)
+  return `${r} ${g} ${b}`
+}
+
 function mixColors(left: string, right: string, ratio: number): string {
   const from = parseHexColor(left)
   const to = parseHexColor(right)
@@ -221,6 +496,108 @@ function mixColors(left: string, right: string, ratio: number): string {
 function withAlpha(color: string, alpha: number): string {
   const { r, g, b } = parseHexColor(color)
   return `rgb(${r} ${g} ${b} / ${clamp(alpha, 0, 1).toFixed(3)})`
+}
+
+// ---------------------------------------------------------------------------
+// Zero-dependency sRGB <-> OKLab <-> OKLCH color math (Björn Ottosson)
+// ---------------------------------------------------------------------------
+
+function srgbChannelToLinear(channel255: number): number {
+  const c = clamp(channel255 / 255, 0, 1)
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+}
+
+function linearChannelToSrgb255(linear: number): number {
+  const c = clamp(linear, 0, 1)
+  const s = c <= 0.0031308 ? 12.92 * c : 1.055 * (c ** (1 / 2.4)) - 0.055
+  return Math.round(clamp(s, 0, 1) * 255)
+}
+
+function hexToOklab(hex: string): { L: number; a: number; b: number } {
+  const { r, g, b } = parseHexColor(hex)
+  const lr = srgbChannelToLinear(r)
+  const lg = srgbChannelToLinear(g)
+  const lb = srgbChannelToLinear(b)
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+  return {
+    L: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  }
+}
+
+function hexToOklch(hex: string): Oklch {
+  const { L, a, b } = hexToOklab(hex)
+  const C = Math.hypot(a, b)
+  const H = C < 1e-6 ? 0 : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360
+  return { L, C, H }
+}
+
+function oklabToLinearRgb(L: number, a: number, b: number): { r: number; g: number; b: number } {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b
+  const l = l_ * l_ * l_
+  const m = m_ * m_ * m_
+  const s = s_ * s_ * s_
+  return {
+    r: +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    g: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    b: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  }
+}
+
+function inSrgbGamut(rgb: { r: number; g: number; b: number }): boolean {
+  const eps = 1e-4
+  return rgb.r >= -eps && rgb.r <= 1 + eps
+    && rgb.g >= -eps && rgb.g <= 1 + eps
+    && rgb.b >= -eps && rgb.b <= 1 + eps
+}
+
+function oklchToHex({ L, C, H }: Oklch): string {
+  const clampedL = clamp(L, 0, 1)
+  if (clampedL <= 0.0005) return '#000000'
+  if (clampedL >= 0.9995) return '#ffffff'
+  const rad = (H * Math.PI) / 180
+  const cosH = Math.cos(rad)
+  const sinH = Math.sin(rad)
+  const safeC = Math.max(0, C)
+  let rgb = oklabToLinearRgb(clampedL, safeC * cosH, safeC * sinH)
+  if (!inSrgbGamut(rgb)) {
+    // Chroma bisection preserves exact OKLCH lightness and hue while mapping cleanly into sRGB.
+    let lo = 0
+    let hi = safeC
+    for (let i = 0; i < 16; i += 1) {
+      const mid = (lo + hi) * 0.5
+      const probe = oklabToLinearRgb(clampedL, mid * cosH, mid * sinH)
+      if (inSrgbGamut(probe)) {
+        lo = mid
+        rgb = probe
+      } else {
+        hi = mid
+      }
+    }
+    rgb = oklabToLinearRgb(clampedL, lo * cosH, lo * sinH)
+  }
+  return toHexColor({
+    r: linearChannelToSrgb255(rgb.r),
+    g: linearChannelToSrgb255(rgb.g),
+    b: linearChannelToSrgb255(rgb.b),
+  })
+}
+
+function mixOklch(leftHex: string, rightHex: string, ratio: number): string {
+  const t = clamp(ratio, 0, 1)
+  const a = hexToOklab(leftHex)
+  const b = hexToOklab(rightHex)
+  const L = a.L + (b.L - a.L) * t
+  const oa = a.a + (b.a - a.a) * t
+  const ob = a.b + (b.b - a.b) * t
+  const C = Math.hypot(oa, ob)
+  const H = C < 1e-6 ? 0 : ((Math.atan2(ob, oa) * 180) / Math.PI + 360) % 360
+  return oklchToHex({ L, C, H })
 }
 
 function transformGammaChannel(channel: number): number {

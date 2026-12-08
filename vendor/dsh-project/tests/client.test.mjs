@@ -1421,7 +1421,7 @@ test('missing workspace open-path shows localized error toast with settings reco
   }
 })
 
-test('settings modal uses forwardRef SettingsSelect, inline header close, SettingsDirtyBar close guard, and codex/claude backdrop-filter:none', async () => {
+test('settings modal uses forwardRef SettingsSelect, inline header close, SettingsDirtyBar close guard, and zero backdrop-filter across all skins', async () => {
   const selectCalls = []
   const MockSettingsSelect = React.forwardRef(function MockSettingsSelect({ 'aria-label': ariaLabel, value, options, onChange }, ref) {
     selectCalls.push(ariaLabel)
@@ -1475,10 +1475,12 @@ test('settings modal uses forwardRef SettingsSelect, inline header close, Settin
   try {
     await b.mountPage()
     const injectedCss = [...b.dom.window.document.querySelectorAll('style')].map((el) => el.textContent).join('\n')
-    for (const sel of ['.pj-brief-card', '.pj-exec-overlay', '.pj-inline-form', '.pj-popover-menu', '.pj-ctx-menu']) {
-      assert.match(injectedCss, new RegExp(`html\\[data-dsh-skin='codex'\\] \\${sel}.*backdrop-filter:none`))
-      assert.match(injectedCss, new RegExp(`html\\[data-dsh-skin='claude'\\] \\${sel}.*backdrop-filter:none`))
-    }
+    assert.doesNotMatch(injectedCss, /backdrop-filter/i, 'dsh-project surfaces must not declare backdrop-filter on any skin')
+    assert.match(injectedCss, /\.pj-empty-desc\{[^}]*max-width:340px[^}]*text-wrap:balance/, 'empty-state description must bound width and balance line wrapping to prevent orphan words')
+    assert.match(injectedCss, /html\[data-desktop-tabs='true'\] \.pj-topbar[^{]*\{[^}]*height:44px/, 'desktopTabs topbar must align cleanly to 44px')
+    // Every :hover rule injected by dsh-project must be gated inside @media (hover: hover).
+    const strippedHoverBlocks = injectedCss.replace(/@media\s*\(hover:\s*hover\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, '')
+    assert.doesNotMatch(strippedHoverBlocks, /:hover\b/, 'all dsh-project :hover selectors must be wrapped in @media (hover: hover)')
 
     await act(async () => { b.container.querySelector('button[aria-label="项目设置"]').click() })
     const head = b.container.querySelector('.pj-settings-head')

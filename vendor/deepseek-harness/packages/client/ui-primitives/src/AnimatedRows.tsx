@@ -73,6 +73,7 @@ export class AnimatedRows extends Component<AnimatedRowsProps> {
       || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null
 
     const viewport = visibleViewport(list)
+    if (viewport.bottom <= viewport.top || viewport.right <= viewport.left) return null
     const positions = this.readPositions()
     const nextKeys = new Set(this.props.rowKeys)
     const removed = new Map<string, RowPosition>()
@@ -98,7 +99,7 @@ export class AnimatedRows extends Component<AnimatedRowsProps> {
     const list = this.list.current as HTMLDivElement
     const overlay = this.overlay.current as HTMLDivElement
     const viewport = visibleViewport(list)
-    const origin = overlay.getBoundingClientRect()
+    const origin = snapshot.removed.size > 0 ? overlay.getBoundingClientRect() : null
     const positions = this.readPositions()
 
     for (const [key, row] of positions) {
@@ -119,21 +120,29 @@ export class AnimatedRows extends Component<AnimatedRowsProps> {
       ], ROW_GLIDE_MS)
     }
 
-    for (const [key, row] of snapshot.removed) {
-      const { element } = row
-      this.removeExit(key)
-      Object.assign(element.style, {
-        position: 'absolute', margin: '0', transform: 'none', boxSizing: 'border-box',
-        left: `${String(row.rect.left - origin.left)}px`,
-        top: `${String(row.rect.top - origin.top)}px`,
-        width: `${String(row.rect.width)}px`, height: `${String(row.rect.height)}px`,
-      })
-      overlay.append(element)
-      const animation = element.animate([{ opacity: row.opacity }, { opacity: 0 }], {
-        duration: ROW_FADE_MS, easing: 'ease-out', fill: 'forwards',
-      })
-      this.exits.set(key, { element, animation })
-      animation.onfinish = () => { this.removeExit(key) }
+    if (origin !== null) {
+      const fragment = document.createDocumentFragment()
+      const pendingExits: Array<{ key: string; element: HTMLElement; opacity: number }> = []
+      for (const [key, row] of snapshot.removed) {
+        const { element } = row
+        this.removeExit(key)
+        Object.assign(element.style, {
+          position: 'absolute', margin: '0', transform: 'none', boxSizing: 'border-box',
+          left: `${String(row.rect.left - origin.left)}px`,
+          top: `${String(row.rect.top - origin.top)}px`,
+          width: `${String(row.rect.width)}px`, height: `${String(row.rect.height)}px`,
+        })
+        fragment.append(element)
+        pendingExits.push({ key, element, opacity: row.opacity })
+      }
+      overlay.append(fragment)
+      for (const { key, element, opacity } of pendingExits) {
+        const animation = element.animate([{ opacity }, { opacity: 0 }], {
+          duration: ROW_FADE_MS, easing: 'ease-out', fill: 'forwards',
+        })
+        this.exits.set(key, { element, animation })
+        animation.onfinish = () => { this.removeExit(key) }
+      }
     }
   }
 

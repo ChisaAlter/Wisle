@@ -1,5 +1,12 @@
 /* The mode overrides rendering, never the saved appearance preferences. */
 :root[data-dsh-minimal] {
+  --ds-duration-instant: 0s !important;
+  --ds-duration-micro: 0s !important;
+  --ds-duration-panel: 0s !important;
+  --ds-duration-panel-out: 0s !important;
+  --ds-duration-beam-in: 0s !important;
+  --ds-duration-beam-out: 0s !important;
+  --ds-duration-emphasis: 0s !important;
   --ds-transition-duration: 0s !important;
   --ds-transition-duration-fast: 0s !important;
   --ds-transition-duration-slow: 0s !important;

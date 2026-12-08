@@ -32,6 +32,7 @@ function snapshot(
     terminalOpacity: 75,
     transparentTheme: false,
     windowAcrylic: false,
+    windowCrystal: false,
     sidebarMaskHidden: false,
     wallpaperImage: '',
     wallpaperBlur: 0,
@@ -242,6 +243,19 @@ describe('ThemePresenter', () => {
     presenter.apply({ ...base, active: { ...base.active, skin: 'codex' } })
     presenter.dispose()
     expect(document.documentElement.hasAttribute(SKIN_ATTRIBUTE)).toBe(false)
+  })
+
+  it('reclaims stale pre-plugin boot inline tokens when applying a solid snapshot', () => {
+    document.body.style.setProperty('--dsw-alias-bg-base', 'transparent')
+    document.body.style.setProperty('--dsh-chrome-topbar-bg', 'transparent')
+    document.body.style.setProperty('--dsh-workspace-surface-bg', 'color-mix(in srgb, #ffffff 30%, transparent)')
+    document.body.dataset.dshBootTokens = '--dsw-alias-bg-base,--dsh-chrome-topbar-bg,--dsh-workspace-surface-bg'
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    expect(document.body.dataset.dshBootTokens).toBeUndefined()
+    expect(document.body.style.getPropertyValue('--dsw-alias-bg-base')).toBe('')
+    expect(document.body.style.getPropertyValue('--dsh-chrome-topbar-bg')).toBe('')
+    expect(document.body.style.getPropertyValue('--dsh-workspace-surface-bg')).toBe('')
   })
 
   it('dispose removes color-scheme, the attribute, the font-size axis, and every applied variable, sparing foreign inline styles', () => {

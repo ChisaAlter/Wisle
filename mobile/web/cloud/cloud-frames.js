@@ -162,3 +162,183 @@ export function emitGatewayMuxFrame(listeners, frame) {
     } catch { /* isolate consumer errors */ }
   }
 }
+
+/** @param {Record<string, any>} options */
+function resolveGatewayTimingOptions(options) {
+  return {
+    connectTimeoutMs: options.connectTimeoutMs ?? 15_000,
+    rpcTimeoutMs: options.rpcTimeoutMs ?? 30_000,
+    gitTimeoutMs: options.gitTimeoutMs ?? 120_000,
+    heartbeatIntervalMs: options.heartbeatIntervalMs ?? 25_000,
+    heartbeatTimeoutMs: options.heartbeatTimeoutMs ?? 75_000,
+    reconnectBaseDelayMs: options.reconnectBaseDelayMs ?? 1_000,
+    reconnectMaxDelayMs: options.reconnectMaxDelayMs ?? 15_000,
+    firstFrameAuthDelayMs: options.firstFrameAuthDelayMs ?? 80,
+  };
+}
+
+/** @param {Record<string, any>} options */
+function resolveGatewayCallbackOptions(options) {
+  return {
+    onTokenRefreshed: options.onTokenRefreshed || null,
+    onAuthError: options.onAuthError || null,
+    onSpaceChanged: options.onSpaceChanged || null,
+    onProfileUpdated: options.onProfileUpdated || null,
+    onSubscriptionUpdated: options.onSubscriptionUpdated || null,
+    onDevicesUpdated: options.onDevicesUpdated || null,
+    onCloudEvent: options.onCloudEvent || null,
+  };
+}
+
+/**
+ * Normalize constructor options for `CloudGatewayClient`.
+ * @param {Record<string, any>} options
+ */
+export function resolveGatewayClientOptions(options) {
+  return {
+    serverUrl: options.serverUrl,
+    accessToken: String(options.accessToken || '').trim(),
+    refreshToken: String(options.refreshToken || '').trim(),
+    userId: String(options.userId || options.user?.id || '').trim(),
+    sessionEpoch: typeof options.sessionEpoch === 'number' && Number.isFinite(options.sessionEpoch)
+      ? Math.floor(options.sessionEpoch)
+      : 0,
+    spaceId: String(options.spaceId || '').trim(),
+    spaceName: String(options.spaceName || '').trim(),
+    serverDisplayName: String(options.serverDisplayName || 'Wisle Cloud').trim(),
+    webSocketFactory: options.webSocketFactory
+      || ((/** @type {string} */ url, /** @type {string[] | undefined} */ protocols) => new globalThis.WebSocket(url, protocols)),
+    fetchImpl: options.fetchImpl || globalThis.fetch,
+    storage: options.storage ?? null,
+    ...resolveGatewayCallbackOptions(options),
+    ...resolveGatewayTimingOptions(options),
+  };
+}
+
+/**
+ * Resolve updated `boundDeviceId` from a validated `devices.updated` frame.
+ * @param {string} prevBound
+ * @param {Record<string, any>} frame
+ * @returns {string}
+ */
+function resolveNextBoundDeviceId(prevBound, frame) {
+  const hasExplicitBound = Boolean(frame && Object.prototype.hasOwnProperty.call(frame, 'boundDeviceId'));
+  if (hasExplicitBound && frame.boundDeviceId === null) return '';
+  if (typeof frame?.boundDeviceId === 'string') return frame.boundDeviceId.trim();
+  const revokedTarget =
+    typeof frame?.deviceId === 'string' &&
+    prevBound === frame.deviceId &&
+    (frame.action === 'revoked' || frame.revoked === true || frame.status === 'revoked');
+  return prevBound && revokedTarget ? '' : prevBound;
+}
+
+/**
+ * Resolve monotonic `devices.updated` transition for `boundDeviceId` and `updatedAtMs`,
+ * honoring explicit `boundDeviceId: null` clears and rejecting out-of-order frames.
+ * @param {string} currentBoundDeviceId
+ * @param {number | null | undefined} currentUpdatedAtMs
+ * @param {Record<string, any>} frame
+ * @returns {{ stale: boolean, boundDeviceId: string, updatedAtMs: number | null }}
+ */
+export function resolveDevicesUpdatedState(currentBoundDeviceId, currentUpdatedAtMs, frame) {
+  const prevBound = typeof currentBoundDeviceId === 'string' ? currentBoundDeviceId : '';
+  const prevUpdatedAtMs = typeof currentUpdatedAtMs === 'number' && Number.isFinite(currentUpdatedAtMs)
+    ? currentUpdatedAtMs
+    : null;
+  const incomingUpdatedAtMs = typeof frame?.updatedAtMs === 'number' && Number.isFinite(frame.updatedAtMs)
+    ? frame.updatedAtMs
+    : null;
+  if (incomingUpdatedAtMs !== null && prevUpdatedAtMs !== null && incomingUpdatedAtMs < prevUpdatedAtMs) {
+    return { stale: true, boundDeviceId: prevBound, updatedAtMs: prevUpdatedAtMs };
+  }
+  return {
+    stale: false,
+    boundDeviceId: resolveNextBoundDeviceId(prevBound, frame),
+    updatedAtMs: incomingUpdatedAtMs ?? prevUpdatedAtMs,
+  };
+}
+
+/**
+ * Apply a `devices.updated` frame onto the cached `helloAck` snapshot.
+ * @param {Record<string, any> | null} helloAck
+ * @param {Record<string, any>} frame
+ * @returns {Record<string, any> | null}
+ */
+export function applyDevicesUpdatedAck(helloAck, frame) {
+  if (!helloAck) return helloAck;
+  const currentBound = typeof helloAck.boundDeviceId === 'string' ? helloAck.boundDeviceId : '';
+  const resolved = resolveDevicesUpdatedState(currentBound, helloAck.devicesUpdatedAtMs, frame);
+  if (resolved.stale) return helloAck;
+  return {
+    ...helloAck,
+    boundDeviceId: resolved.boundDeviceId,
+    ...(resolved.updatedAtMs !== null ? { devicesUpdatedAtMs: resolved.updatedAtMs } : {}),
+  };
+}
+
+const LONG_HOST_METHODS = new Set([
+  'pluginManager.installBundle',
+  'pluginManager.removeBundle',
+  'pluginManager.waitForInstall',
+]);
+
+/**
+ * Dispatch an RPC request (`hostRpc` or `gitRpc`) over the cloud gateway socket.
+ * @param {{
+ *   isConnected: boolean,
+ *   socket: WebSocket | null,
+ *   pendingRequests: Map<string, { resolve: (val: any) => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>,
+ *   kind: 'host' | 'git',
+ *   actionOrMethod: string,
+ *   cwd?: string,
+ *   payload?: unknown,
+ *   requestId?: string,
+ *   spaceId: string,
+ *   timeoutMs: number,
+ * }} opts
+ * @returns {Promise<any>}
+ */
+export function dispatchGatewayRpc({
+  isConnected,
+  socket,
+  pendingRequests,
+  kind,
+  actionOrMethod,
+  cwd = '.',
+  payload = {},
+  requestId = undefined,
+  spaceId,
+  timeoutMs,
+}) {
+  if (!isConnected) {
+    throw new CloudGatewayError('云端连接已断开，草稿已保留', { code: 'CONNECTION_CLOSED', retryable: true });
+  }
+  const isHost = kind === 'host';
+  const resolvedId = requestId || createCloudId(isHost ? 'rpc' : 'git');
+  const effectiveTimeout = isHost && LONG_HOST_METHODS.has(actionOrMethod) ? 720_000 : timeoutMs;
+  const frame = isHost
+    ? {
+      type: 'dshd.host.rpc.request',
+      requestId: resolvedId,
+      method: actionOrMethod,
+      payload,
+      ...(spaceId ? { spaceId } : {}),
+    }
+    : {
+      type: 'dshd.git.rpc.request',
+      requestId: resolvedId,
+      action: actionOrMethod,
+      cwd: cwd || '.',
+      payload,
+      ...(spaceId ? { spaceId } : {}),
+    };
+  return dispatchTrackedFrame(
+    socket,
+    pendingRequests,
+    resolvedId,
+    effectiveTimeout,
+    isHost ? `云端请求超时：${actionOrMethod}` : `云端 Git 请求超时：${actionOrMethod}`,
+    isHost ? 'RPC_TIMEOUT' : 'GIT_TIMEOUT',
+    frame,
+  );
+}

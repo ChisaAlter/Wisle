@@ -93,4 +93,10 @@ describe('AppFrame.module.css titlebar trailing cluster', () => {
     expect(desktop?.get('background')).toBe('var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill))')
     expect(desktop?.get('background-color')).toBeUndefined()
   })
+
+  it('sizes the frame as border-box and keeps classic rightbar handles below the header row', () => {
+    expect(declarations('.frame')?.get('box-sizing')).toBe('border-box')
+    expect(declarations(".frame:not([data-desktop-tabs]) .handle[data-side='rightbar']")?.get('top')).toBe('52px')
+    expect(declarations(":global([data-windows-titlebar]) .frame:not([data-desktop-tabs]) .handle[data-side='rightbar']")?.get('top')).toBe('calc(var(--dsh-windows-titlebar-height) + 52px)')
+  })
 })

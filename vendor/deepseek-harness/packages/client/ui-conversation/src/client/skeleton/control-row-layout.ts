@@ -9,8 +9,10 @@
  */
 export function observeControlRow(row: HTMLElement): () => void {
   const measure = (): void => {
-    // Always measure expanded demand, including text changed while collapsed.
-    row.removeAttribute('data-model-compact')
+    // Always measure expanded demand, including text changed while collapsed,
+    // without touching the attribute when the row is already expanded.
+    const wasCompact = row.hasAttribute('data-model-compact')
+    if (wasCompact) row.removeAttribute('data-model-compact')
     const style = getComputedStyle(row)
     const available = row.getBoundingClientRect().width
       - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
@@ -18,7 +20,7 @@ export function observeControlRow(row: HTMLElement): () => void {
       .filter(width => width > 0)
     const needed = widths.reduce((sum, width) => sum + width, 0)
       + Math.max(0, widths.length - 1) * parseFloat(style.columnGap)
-    row.toggleAttribute('data-model-compact', needed > available)
+    if (needed > available) row.setAttribute('data-model-compact', '')
   }
   const resize = new ResizeObserver(measure)
   resize.observe(row)

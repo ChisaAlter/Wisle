@@ -6,6 +6,8 @@ const {
   SHELL_P0_STEPS,
   PERSIST_STEPS,
   RECOVERY_STEPS,
+  surfacesCollapsed,
+  probeShortcutToggle,
   countSessionJsonl,
   assertShellP0QaResult,
   assertPersistQaResult,
@@ -48,11 +50,18 @@ test('countSessionJsonl counts session.jsonl and session.jsonl.zstd', () => {
     const dir = path.join(root, 'sessions', 'ws', 'session-1');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'other.jsonl'), 'no');
+    fs.writeFileSync(path.join(dir, 'session.v4.20260101.backup.jsonl'), 'bak');
     assert.equal(countSessionJsonl(root), 0);
     fs.writeFileSync(path.join(dir, 'session.jsonl.zstd'), 'z');
     assert.equal(countSessionJsonl(root), 1);
     fs.writeFileSync(path.join(dir, 'session.jsonl'), 'j');
     assert.equal(countSessionJsonl(root), 2);
+    const v4Dir = path.join(root, 'sessions', 'ws', 'session-v4');
+    fs.mkdirSync(v4Dir, { recursive: true });
+    fs.writeFileSync(path.join(v4Dir, 'session.v4.jsonl.zstd'), 'z4');
+    assert.equal(countSessionJsonl(root), 3);
+    fs.writeFileSync(path.join(v4Dir, 'session.v4.jsonl'), 'j4');
+    assert.equal(countSessionJsonl(root), 4);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -100,4 +109,102 @@ test('shell P0 QA is wired into the main-process smoke path', () => {
   const index = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
   assert.match(index, /DSH_QA_SHELL/);
   assert.match(index, /quit intercepted/);
+});
+
+test('surfacesCollapsed requires data-rightbar-collapsed and [data-rightbar-col] width to agree (contradiction or missing col returns null)', async () => {
+  const vm = require('node:vm');
+  let rightbarCollapsed = true;
+  let rightbarWidth = 0;
+  let includeRightbar = true;
+  const frameEl = {
+    hasAttribute: (name) => name === 'data-surfaces-collapsed' || (name === 'data-rightbar-collapsed' && rightbarCollapsed),
+    getAttribute: (name) => (name === 'data-surfaces-collapsed' ? 'true' : null),
+  };
+  const rightbarEl = {
+    getBoundingClientRect: () => ({ width: rightbarWidth }),
+  };
+  const wc = {
+    async executeJavaScript(script) {
+      return vm.runInNewContext(script, {
+        document: {
+          querySelector: (sel) => {
+            if (sel.includes('[data-dsh-frame]')) return frameEl;
+            if (sel === '[data-rightbar-col]') return includeRightbar ? rightbarEl : null;
+            return null;
+          },
+        },
+        getComputedStyle: () => ({ display: 'flex', visibility: 'visible' }),
+      });
+    },
+  };
+  assert.equal(await surfacesCollapsed(wc), true, 'collapsed attr + width 0 returns true');
+  rightbarWidth = 360;
+  assert.equal(await surfacesCollapsed(wc), null, 'collapsed attr with 360px visible rightbar must return null (contradiction)');
+  rightbarCollapsed = false;
+  assert.equal(await surfacesCollapsed(wc), false, 'expanded attr + width 360 returns false even while retired data-surfaces-collapsed stays true');
+  rightbarWidth = 0;
+  assert.equal(await surfacesCollapsed(wc), null, 'expanded attr with zero-width rightbar must return null (contradiction)');
+  includeRightbar = false;
+  rightbarCollapsed = true;
+  assert.equal(await surfacesCollapsed(wc), null, 'missing [data-rightbar-col] must return null instead of reporting collapsed');
+});
+
+test('probeShortcutToggle gates sendInputEvent on focus/dialog preconditions and uses native sendInputEvent when ready', async () => {
+  const sent = [];
+  let state = true;
+  const makeWin = (focused) => ({
+    isDestroyed: () => false,
+    isMinimized: () => false,
+    show() {},
+    moveTop() {},
+    focus() {},
+    isFocused: () => focused,
+  });
+  const makeWc = (dialogOpen, hasFrame) => ({
+    isDestroyed: () => false,
+    focus() {},
+    focusedFrame: hasFrame ? {} : null,
+    debugger: { isAttached: () => false },
+    sendInputEvent(ev) {
+      sent.push(ev);
+      if (ev.type === 'keyDown') state = !state;
+    },
+    async executeJavaScript() {
+      return dialogOpen;
+    },
+  });
+
+  const blocked = await probeShortcutToggle(makeWin(false), makeWc(false, true), async () => {}, {
+    label: 'Collapsed',
+    chord: { key: '\\', code: 'Backslash', vk: 220 },
+    read: async () => state,
+    focusTimeoutMs: 50,
+  });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.detail, /focus precondition failed/);
+  assert.equal(sent.length, 0, 'must not dispatch shortcut keys when window focus precondition fails');
+
+  const okRes = await probeShortcutToggle(makeWin(true), makeWc(false, true), async () => {}, {
+    label: 'Collapsed',
+    chord: { key: '\\', code: 'Backslash', vk: 220 },
+    read: async () => state,
+    focusTimeoutMs: 100,
+  });
+  assert.equal(okRes.ok, true, okRes.detail);
+  assert.equal(sent.length, 4, 'must dispatch toggle + restore keyDown/keyUp via native sendInputEvent');
+  assert.equal(sent[0].keyCode, '\\');
+  assert.equal(state, true, 'must restore initial state after verifying flip');
+});
+
+test('run-shell-p0-qa seeds sessions, model, and wallpaper via DSH_QA before persist verification', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const runner = fs.readFileSync(path.join(__dirname, '../../scripts/run-shell-p0-qa.mjs'), 'utf8');
+  const qaIndex = runner.indexOf("DSH_QA: '1'");
+  const shellIndex = runner.indexOf("DSH_QA_SHELL: '1'");
+  const persistIndex = runner.indexOf("DSH_QA_PERSIST: '1'");
+  assert.ok(qaIndex >= 0 && shellIndex > qaIndex && persistIndex > shellIndex,
+    'run-shell-p0-qa must execute DSH_QA=1 before DSH_QA_SHELL=1 and DSH_QA_PERSIST=1');
+  assert.match(runner, /assertReleaseQaResult/);
+  assert.match(runner, /rmSync\(qaDirs\.resultPath, \{ force: true \}\)/);
 });

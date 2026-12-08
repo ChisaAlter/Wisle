@@ -227,6 +227,46 @@ export function ConversationContent(props: ConversationContentProps) {
     prevScrollHeightRef.current = scroller.scrollHeight
     const content = scroller.closest<HTMLElement>('[data-conversation-content]')
     let width: number | undefined
+    let prevBorderWidth = scroller.offsetWidth
+    let prevEndInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+    const activeFlips: Animation[] = []
+    const cancelFlips = () => {
+      for (const anim of activeFlips) {
+        anim.cancel()
+      }
+      activeFlips.length = 0
+    }
+    const animateEndReserveFlip = () => {
+      const nextBorderWidth = scroller.offsetWidth
+      const nextEndInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+      const deltaInset = nextEndInset - prevEndInset
+      const sameOuterWidth = nextBorderWidth === prevBorderWidth
+      prevBorderWidth = nextBorderWidth
+      prevEndInset = nextEndInset
+      if (!sameOuterWidth || Math.abs(deltaInset) < 1) return
+      if (
+        document.documentElement.hasAttribute('data-dsh-minimal')
+        || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+      ) return
+      // Single-layout commit + compositor-only FLIP compensation: the centered
+      // transcript column and composer stack shift horizontally by delta/2 at
+      // constant width, so translating from +delta/2 -> 0 glides smoothly with
+      // zero per-frame reflow.
+      const shiftX = deltaInset / 2
+      cancelFlips()
+      const targets: Array<HTMLElement | null> = [
+        scroller.querySelector<HTMLElement>('[data-chat-flow]'),
+        stackRef.current,
+      ]
+      for (const target of targets) {
+        if (target === null || typeof target.animate !== 'function') continue
+        const anim = target.animate(
+          [{ transform: `translateX(${shiftX}px)` }, { transform: 'translateX(0)' }],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        )
+        activeFlips.push(anim)
+      }
+    }
     // The reserve is registered and non-inherited, so writing it every frame
     // while a dock animates restyles only the scroll body. Each inherited write
     // restyles the whole transcript, so those wait until the size settles.
@@ -262,15 +302,21 @@ export function ConversationContent(props: ConversationContentProps) {
     const publishViewportWidth = () => {
       if (content === null || scroller.clientWidth === width) return
       width = scroller.clientWidth
-      content.style.setProperty('--dsh-conversation-viewport-width', `${width}px`)
+      const next = `${width}px`
+      if (content.style.getPropertyValue('--dsh-conversation-viewport-width') !== next) {
+        content.style.setProperty('--dsh-conversation-viewport-width', next)
+      }
     }
     const publishSettled = () => {
       if (scroller.closest('[data-phone]') === null) return
-      scroller.style.setProperty('--dsh-composer-height', `${seat.offsetHeight}px`)
-      scroller.style.setProperty(
-        '--dsh-conversation-viewport-height',
-        `${scroller.clientHeight}px`,
-      )
+      const composerH = `${seat.offsetHeight}px`
+      const viewportH = `${scroller.clientHeight}px`
+      if (scroller.style.getPropertyValue('--dsh-composer-height') !== composerH) {
+        scroller.style.setProperty('--dsh-composer-height', composerH)
+      }
+      if (scroller.style.getPropertyValue('--dsh-conversation-viewport-height') !== viewportH) {
+        scroller.style.setProperty('--dsh-conversation-viewport-height', viewportH)
+      }
     }
     const readDomGuards = (): ComposerCollapseGuards => ({
       ...guardsRef.current,
@@ -297,8 +343,11 @@ export function ConversationContent(props: ConversationContentProps) {
     let frame = 0
     let settle: ReturnType<typeof setTimeout> | undefined
     let settleSince = 0
-    const observer = new ResizeObserver(() => {
-      if (frame === 0) frame = requestAnimationFrame(() => { frame = 0; publishReserve() })
+    const observer = new ResizeObserver((entries) => {
+      const seatChanged = entries.length === 0 || entries.some(entry => entry.target === seat)
+      if (seatChanged && frame === 0) {
+        frame = requestAnimationFrame(() => { frame = 0; publishReserve() })
+      }
       if (collapsedRef.current) {
         const domGuards = readDomGuards()
         if (domGuards.hasOverlay || domGuards.hasOpenPopover) {
@@ -306,6 +355,7 @@ export function ConversationContent(props: ConversationContentProps) {
         }
       }
       publishViewportWidth()
+      animateEndReserveFlip()
       if (scroller.closest('[data-phone]') === null) return
       const now = performance.now()
       if (settle === undefined) settleSince = now
@@ -316,8 +366,9 @@ export function ConversationContent(props: ConversationContentProps) {
       }, now - settleSince >= SIZE_SETTLE_MAX_MS ? 0 : SIZE_SETTLE_MS)
     })
     observer.observe(seat)
-    // The scrollport's border box: its end inset changes only the content box, and no published length depends on that.
-    observer.observe(scroller, { box: 'border-box' })
+    // Observe content-box so both viewport resizes (clientWidth) and end-reserve
+    // padding changes (paddingInlineEnd FLIP) notify without a second observer.
+    observer.observe(scroller, { box: 'content-box' })
     publishReserve()
     publishViewportWidth()
     publishSettled()
@@ -352,6 +403,7 @@ export function ConversationContent(props: ConversationContentProps) {
     seat.addEventListener('wheel', onWheel, { passive: false })
     seatCleanup.current = () => {
       observer.disconnect()
+      cancelFlips()
       cancelAnimationFrame(frame)
       clearTimeout(settle)
       scroller.removeEventListener('scroll', onScroll)
@@ -418,7 +470,7 @@ export function ConversationContent(props: ConversationContentProps) {
       stack.dataset.composerEntering = ''
     }
     previousComposer.current = { sessionId, hero: effectiveHero, top }
-  })
+  }, [effectiveHero, sessionId, session?.promptAttempted])
   useLayoutEffect(() => {
     const stack = stackRef.current
     if (stack === null) return

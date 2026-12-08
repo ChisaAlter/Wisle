@@ -159,6 +159,19 @@ function maplibreResourcesPlugin(esbuild, dependency) {
   };
 }
 
+/**
+ * @param {string} directory
+ * @param {boolean} [skip]
+ */
+function removeStaleCssProducts(directory, skip = false) {
+  if (skip || !fs.existsSync(directory)) return;
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.css')) {
+      fs.rmSync(path.join(directory, entry.name), { force: true });
+    }
+  }
+}
+
 export async function prepareWhaleUi({ force = false, promptOnly = false } = {}) {
   const { resolve: dependency, installed } = ensureDependencies();
   const esbuild = require(dependency.resolve('esbuild'));
@@ -185,6 +198,7 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
   const mobileProducts = ['viewer.html', ...Object.keys(assets).map(file => `assets/${file}`)];
   const digest = inputDigest(source);
   const stamp = path.join(output, 'build.json');
+  removeStaleCssProducts(output, promptOnly);
   if (!force && !promptOnly && !installed && fs.existsSync(stamp) && fs.existsSync(guideFile)) {
     const record = JSON.parse(fs.readFileSync(stamp, 'utf8'));
     if (record.digest === digest
@@ -204,6 +218,7 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
     fs.unlinkSync(tempFile);
   }
   if (promptOnly) return;
+  removeStaleCssProducts(output);
   fs.mkdirSync(path.join(output, 'assets'), { recursive: true });
   fs.mkdirSync(path.join(mobileOutput, 'assets'), { recursive: true });
   await esbuild.build({ ...shared, entryPoints: [path.join(source, 'runtime/host.ts')], outfile: path.join(output, 'host.cjs'), format: 'cjs', platform: 'node', external: ['./host-validator.cjs'], minify: true, define: { 'process.env.NODE_ENV': '"production"' }, loader: { ...shared.loader, '.css': 'empty' } });

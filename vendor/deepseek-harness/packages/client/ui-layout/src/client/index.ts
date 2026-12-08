@@ -13,12 +13,17 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
-import type { PanelInfo } from './service.ts'
+import type { PanelInfo, ShellModeSnapshot, LayoutChromeSnapshot } from './service.ts'
 import { MinimalModePrompt } from './MinimalModePrompt.tsx'
-import { AppFrame } from './AppFrame.tsx'
+import { AppFrame, type AppFrameInjected } from './AppFrame.tsx'
 import { createLayoutStore } from './stores.ts'
 import { LayoutController } from './service.ts'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import {
+  en as layoutEn, ja as layoutJa, es as layoutEs, fr as layoutFr,
+  de as layoutDe, ru as layoutRu, pt as layoutPt, zh as layoutZh,
+  type LayoutLocaleKey,
+} from './locales.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './shortcut-locales.ts'
 import { ThemePresenter } from './theme-presenter.ts'
 import type { TitlebarDensity } from './titlebar-density.ts'
@@ -31,11 +36,19 @@ export type { TitlebarDensity }
 // OwnerShare contracts below are the render-side halves registrants compose
 // against; the frame components and the store factory are package-internal.
 export { LayoutController } from './service.ts'
-export type { ILayout, MainPanelId, PanelInfo } from './service.ts'
+export type { ILayout, LayoutChromeSnapshot, MainPanelId, PanelInfo, ShellMode, ShellModeSnapshot } from './service.ts'
+export {
+  DEFAULT_SHELL_MODE_SNAPSHOT, SHELL_MODE_STORAGE_KEY, deriveShellModeSnapshot,
+  isDesktopTabsCapable, normalizeShellMode, persistShellMode, readInitialShellMode,
+  useShellModeFallback, type UseShellMode,
+} from './shell-mode.ts'
 export { TITLEBAR_PENDING_ROOM_ATTR } from './titlebar-density.ts'
 
 /** Selector hook over root-scoped panel selection. */
 export type UsePanelInfo = SnapshotSelectorHook<PanelInfo>
+
+/** Selector hook over lightweight shell chrome visibility flags. */
+export type UseLayoutChrome = SnapshotSelectorHook<LayoutChromeSnapshot>
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -48,6 +61,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     /** Layout keyboard command labels. */
     'shortcuts.layout': keyof typeof zh
+    /** Shell frame chrome copy. */
+    layout: LayoutLocaleKey
   }
 
   interface GlobalStandardProps {
@@ -211,6 +226,11 @@ export interface TitlebarTrailingOwnerProps {
    * Omitted means full labels; AppFrame always writes it.
    */
   density?: TitlebarDensity
+  /**
+   * True when rendered inside the desktop-tabs session overflow menu, where the
+   * menu's own panel group already renders terminal and right-panel controls.
+   */
+  hideLayoutToggles?: boolean
 }
 
 /** Required services (cordis fiber inject — the loader passes all module exports as an object plugin). */
@@ -224,6 +244,10 @@ export const inject = ['slots', 'theme', 'locale', 'shortcuts']
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register('shortcuts.layout', { zh, en, ja, es, fr, de, ru, pt }), 'layout: command labels')
+  ctx.effect(() => ctx.locale.register('layout', {
+    zh: layoutZh, en: layoutEn, ja: layoutJa, es: layoutEs,
+    fr: layoutFr, de: layoutDe, ru: layoutRu, pt: layoutPt,
+  }), 'layout: chrome copy')
   const t = ctx.locale.bind('shortcuts.layout')
 
   ctx.effect(() => {
@@ -238,13 +262,63 @@ export function apply(ctx: ClientContext): void {
       getSnapshot: () => instance.getSnapshot().panelInfo,
       subscribe: listener => instance.subscribe(listener),
     }
-    const layout = new LayoutController(instance.actions, id =>
-      ctx.slots.entries('main').some(entry => entry.options.key === id), panelInfo)
-    const disposePanelInfo = ctx.slots.provideRoot({ hooks: { panelInfo: layout.panelInfo } })
+    const shellMode: HostObservable<ShellModeSnapshot> = {
+      getSnapshot: () => instance.getSnapshot().shellMode,
+      subscribe: listener => instance.subscribe(listener),
+    }
+    let cachedChrome: LayoutChromeSnapshot = {
+      rightbarShown: instance.getSnapshot().layoutInfo.rightbarShown,
+      terminalDrawerOpen: instance.getSnapshot().layoutInfo.terminalDrawer > 0,
+    }
+    const layoutChrome: HostObservable<LayoutChromeSnapshot> = {
+      getSnapshot: () => {
+        const info = instance.getSnapshot().layoutInfo
+        const rightbarShown = info.rightbarShown
+        const terminalDrawerOpen = info.terminalDrawer > 0
+        if (cachedChrome.rightbarShown !== rightbarShown || cachedChrome.terminalDrawerOpen !== terminalDrawerOpen) {
+          cachedChrome = { rightbarShown, terminalDrawerOpen }
+        }
+        return cachedChrome
+      },
+      subscribe: listener => instance.subscribe(listener),
+    }
+    const fallbackRightbarToggle = (): boolean => {
+      // Fallback when a rightbar service is present on ctx without registering
+      // through layout.registerRightbarToggle (e.g. minimal harnesses).
+      const getService = (ctx as unknown as { get: (key: string) => unknown }).get
+      const sidebarRight = getService.call(ctx, 'sidebarRight') as {
+        isExpanded?: () => boolean
+        toggleExpanded?: () => void
+      } | undefined
+      if (sidebarRight?.toggleExpanded === undefined) return false
+      const activePanelId = instance.getSnapshot().panelInfo.activePanelId
+      if (activePanelId === 'projects' && sidebarRight.isExpanded?.() !== true) return false
+      try {
+        sidebarRight.toggleExpanded()
+        return true
+      } catch {
+        // Non-conversation panels without an active preview mount no sidebarRight surface.
+        return false
+      }
+    }
+    const layout = new LayoutController(
+      instance.actions,
+      id => ctx.slots.entries('main').some(entry => entry.options.key === id),
+      panelInfo,
+      shellMode,
+      layoutChrome,
+      fallbackRightbarToggle,
+    )
+    const toggleRightbar = (): void => {
+      layout.toggleRightbar()
+    }
+    const disposePanelInfo = ctx.slots.provideRoot({
+      hooks: { panelInfo: layout.panelInfo },
+    })
     const disposeService = ctx.reflect.provide('layout', layout)
     const disposeRegistration = ctx.slots.register({
       name: 'root',
-      locale: 'common',
+      locale: 'layout',
       children: {
         'sidebar': { kind: 'single', scope: 'root' },
         'main': { kind: 'keyed', scope: 'root' },
@@ -258,6 +332,10 @@ export function apply(ctx: ClientContext): void {
         'shell.leading': { kind: 'single', scope: 'root' },
       },
       store,
+      inject: (): AppFrameInjected => ({
+        toggleRightbar,
+        bindDesktopTrailingRenderer: (renderer) => { layout.bindDesktopTrailingRenderer(renderer) },
+      }),
     }, AppFrame)
     const disposeShortcut = ctx.shortcuts.register({
       id: 'sidebar.left.toggle' as ShortcutCommandId, label: () => t('toggle'), aliases: ['sidebar', 'toggle left sidebar'],

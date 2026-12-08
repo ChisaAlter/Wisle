@@ -65,8 +65,14 @@ export function installWorkspaceShortcuts(
   markSession: (sessionId: SessionId, unread: boolean) => void,
 ): void {
   const t = ctx.locale.bind('workspace')
-  const current = () => Object.values(ctx.sessions.list.getSnapshot().byId)
-    .find(row => (row.retainedBy.mainView ?? 0) > 0)
+  const current = () => {
+    const snap = ctx.sessions.list.getSnapshot()
+    for (const id of snap.ids) {
+      const row = snap.byId[id]
+      if (row !== undefined && (row.retainedBy.mainView ?? 0) > 0) return row
+    }
+    return undefined
+  }
   const addReason = () => ctx.slots.entries('sidebar.workspaces.directoryFlow').length === 0
     ? t('shortcut.noPicker')
     : controls.state.getSnapshot().directoryBusy ? t('shortcut.directoryBusy') : null

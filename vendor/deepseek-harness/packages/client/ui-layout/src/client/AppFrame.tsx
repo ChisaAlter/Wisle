@@ -23,8 +23,9 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { IconLayoutClassicOutline16, minimalModeActive } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
-  PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
+  InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   computeColumns, PHONE_DRAWER, PHONE_MAX, RIGHTBAR_DEFAULT_RATIO,
@@ -35,12 +36,21 @@ import type { createLayoutStore } from './stores.ts'
 import { resolveTitlebarDensity, titlebarConversationReserve, TITLEBAR_PENDING_ROOM_ATTR } from './titlebar-density.ts'
 import css from './AppFrame.module.css'
 
-/** Full composed props: runtime share + child-slot render share + store share. */
+/** Root-injected actions wired by ui-layout's apply(). */
+export interface AppFrameInjected {
+  /** Toggle the sole right panel owner (ui-sidebar-right). */
+  toggleRightbar?: (() => void) | undefined
+  /** Register lazy renderer for `shell.titlebar.trailing` consumed by active session menus in desktop tabs mode. */
+  bindDesktopTrailingRenderer?: ((renderer: ((only?: string) => ReactNode) | null) => void) | undefined
+}
+
+/** Full composed props: runtime share + child-slot render share + store share + root inject share. */
 export type AppFrameProps =
   & PropsRuntime<'root'>
   & PropsRenderSlots<'sidebar' | 'main' | 'rightbar' | 'surfaces' | 'shell.bottom' | 'shell.overlay' | 'shell.leading' | 'shell.titlebar.trailing' | 'shell.titlebar.tabs' | 'shell.terminalDrawer'>
   & PropsStore<ReturnType<typeof createLayoutStore>>
-  & PropsLocale<'common'>
+  & PropsLocale<'layout'>
+  & InjectFace<AppFrameInjected>
 
 /** Center column grid item (session-body building block). */
 function CenterColumn(props: { children?: ReactNode }) {
@@ -79,6 +89,179 @@ function RightbarColumn(props: { children?: ReactNode }) {
 /** Terminal drawer under the conversation column; height 0 keeps the subtree mounted. */
 function TerminalDrawerTrack(props: { children?: ReactNode }) {
   return <div className={css.terminalDrawerCol} data-dsh-frame-region="terminal">{props.children}</div>
+}
+
+const MOTION_SPRING_SMOOTH = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const SIDEBAR_OPEN_MS = 220
+const SIDEBAR_CLOSE_MS = 140
+const RIGHTBAR_OPEN_MS = 220
+const RIGHTBAR_CLOSE_MS = 160
+const TERMINAL_OPEN_MS = 200
+const TERMINAL_CLOSE_MS = 150
+const WORKSPACE_NUDGE_MS = 200
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+function scheduleTimer(ref: { current: number | null }, delayMs: number, onExpire: () => void): void {
+  if (ref.current !== null) window.clearTimeout(ref.current)
+  ref.current = window.setTimeout(() => {
+    ref.current = null
+    onExpire()
+  }, delayMs)
+}
+
+function clearTimer(ref: { current: number | null }): void {
+  if (ref.current === null) return
+  window.clearTimeout(ref.current)
+  ref.current = null
+}
+
+function useShellMotion(params: {
+  readonly desktopTabs: boolean
+  readonly phone: boolean
+  readonly dragging: boolean
+  readonly sidebarCollapsed: boolean
+  readonly sidebarWidth: number
+  readonly rightbarShown: boolean
+  readonly rightbarInstant: boolean
+  readonly terminalHeight: number
+  readonly hideTerminalDrawer: boolean
+  readonly workspaceSurfaceRef: { current: HTMLDivElement | null }
+}) {
+  const {
+    desktopTabs, phone, dragging, sidebarCollapsed, sidebarWidth,
+    rightbarShown, rightbarInstant, terminalHeight, hideTerminalDrawer, workspaceSurfaceRef,
+  } = params
+  const [sidebarOpening, setSidebarOpening] = useState(false)
+  const [closingSidebarWidth, setClosingSidebarWidth] = useState(0)
+  const [rightbarAnimating, setRightbarAnimating] = useState(false)
+  const [terminalOpening, setTerminalOpening] = useState(false)
+  const [closingDrawerHeight, setClosingDrawerHeight] = useState(0)
+
+  const sidebarOpenTimer = useRef<number | null>(null)
+  const sidebarCloseTimer = useRef<number | null>(null)
+  const rightbarTimer = useRef<number | null>(null)
+  const terminalOpenTimer = useRef<number | null>(null)
+  const terminalCloseTimer = useRef<number | null>(null)
+  const surfaceAnimRef = useRef<Animation | null>(null)
+
+  const prevSidebar = useRef({ collapsed: sidebarCollapsed, width: sidebarWidth, desktopTabs, phone })
+  const prevRightbar = useRef({ shown: rightbarShown, phone })
+  const prevDrawer = useRef({ height: terminalHeight, desktopTabs, phone })
+
+  const motionEnabled = !minimalModeActive() && !prefersReducedMotion() && !dragging
+
+  useEffect(() => () => {
+    clearTimer(sidebarOpenTimer)
+    clearTimer(sidebarCloseTimer)
+    clearTimer(rightbarTimer)
+    clearTimer(terminalOpenTimer)
+    clearTimer(terminalCloseTimer)
+    surfaceAnimRef.current?.cancel()
+  }, [])
+
+  useLayoutEffect(() => {
+    const prev = prevSidebar.current
+    if (!desktopTabs || phone || !motionEnabled) {
+      clearTimer(sidebarOpenTimer)
+      clearTimer(sidebarCloseTimer)
+      if (sidebarOpening) setSidebarOpening(false)
+      if (closingSidebarWidth !== 0) setClosingSidebarWidth(0)
+    } else if (prev.desktopTabs && !prev.phone) {
+      if (prev.collapsed && !sidebarCollapsed) {
+        clearTimer(sidebarCloseTimer)
+        if (closingSidebarWidth !== 0) setClosingSidebarWidth(0)
+        setSidebarOpening(true)
+        scheduleTimer(sidebarOpenTimer, SIDEBAR_OPEN_MS, () => setSidebarOpening(false))
+      } else if (!prev.collapsed && sidebarCollapsed) {
+        clearTimer(sidebarOpenTimer)
+        if (sidebarOpening) setSidebarOpening(false)
+        if (prev.width > 0) {
+          setClosingSidebarWidth(prev.width)
+          scheduleTimer(sidebarCloseTimer, SIDEBAR_CLOSE_MS, () => setClosingSidebarWidth(0))
+        }
+      }
+    }
+    prevSidebar.current = { collapsed: sidebarCollapsed, width: sidebarWidth, desktopTabs, phone }
+  }, [desktopTabs, phone, motionEnabled, sidebarCollapsed, sidebarWidth, sidebarOpening, closingSidebarWidth])
+
+  useLayoutEffect(() => {
+    const prev = prevRightbar.current
+    if (phone || rightbarInstant || !motionEnabled) {
+      clearTimer(rightbarTimer)
+      if (rightbarAnimating) setRightbarAnimating(false)
+    } else if (!prev.phone && prev.shown !== rightbarShown) {
+      setRightbarAnimating(true)
+      scheduleTimer(
+        rightbarTimer,
+        rightbarShown ? RIGHTBAR_OPEN_MS : RIGHTBAR_CLOSE_MS,
+        () => setRightbarAnimating(false),
+      )
+    }
+    prevRightbar.current = { shown: rightbarShown, phone }
+  }, [phone, rightbarInstant, motionEnabled, rightbarShown, rightbarAnimating])
+
+  useLayoutEffect(() => {
+    const prev = prevDrawer.current
+    if (!desktopTabs || phone || hideTerminalDrawer || !motionEnabled) {
+      clearTimer(terminalOpenTimer)
+      clearTimer(terminalCloseTimer)
+      if (terminalOpening) setTerminalOpening(false)
+      if (closingDrawerHeight !== 0) setClosingDrawerHeight(0)
+    } else if (prev.desktopTabs && !prev.phone) {
+      if (prev.height === 0 && terminalHeight > 0) {
+        clearTimer(terminalCloseTimer)
+        if (closingDrawerHeight !== 0) setClosingDrawerHeight(0)
+        setTerminalOpening(true)
+        scheduleTimer(terminalOpenTimer, TERMINAL_OPEN_MS, () => setTerminalOpening(false))
+      } else if (prev.height > 0 && terminalHeight === 0) {
+        clearTimer(terminalOpenTimer)
+        if (terminalOpening) setTerminalOpening(false)
+        setClosingDrawerHeight(prev.height)
+        scheduleTimer(terminalCloseTimer, TERMINAL_CLOSE_MS, () => setClosingDrawerHeight(0))
+      }
+    }
+    prevDrawer.current = { height: terminalHeight, desktopTabs, phone }
+  }, [desktopTabs, phone, hideTerminalDrawer, motionEnabled, terminalHeight, terminalOpening, closingDrawerHeight])
+
+  const effectiveSidebarWidth = desktopTabs && !phone && closingSidebarWidth > 0 ? closingSidebarWidth : sidebarWidth
+  const animatedTerminalDrawer = desktopTabs && !phone && closingDrawerHeight > 0 ? closingDrawerHeight : terminalHeight
+  const prevEffectiveSidebar = useRef({ width: effectiveSidebarWidth, desktopTabs, phone })
+
+  useLayoutEffect(() => {
+    const prev = prevEffectiveSidebar.current
+    const el = workspaceSurfaceRef.current
+    if (
+      el !== null
+      && typeof el.animate === 'function'
+      && desktopTabs && !phone
+      && prev.desktopTabs && !prev.phone
+      && motionEnabled
+      && ((prev.width === 0 && effectiveSidebarWidth > 0) || (prev.width > 0 && effectiveSidebarWidth === 0))
+    ) {
+      surfaceAnimRef.current?.cancel()
+      const deltaX = effectiveSidebarWidth > 0 ? -10 : 8
+      surfaceAnimRef.current = el.animate(
+        [{ transform: `translateX(${deltaX}px)` }, { transform: 'none' }],
+        { duration: WORKSPACE_NUDGE_MS, easing: MOTION_SPRING_SMOOTH },
+      )
+    }
+    prevEffectiveSidebar.current = { width: effectiveSidebarWidth, desktopTabs, phone }
+  }, [desktopTabs, phone, motionEnabled, effectiveSidebarWidth, workspaceSurfaceRef])
+
+  return {
+    effectiveSidebarWidth,
+    animatedTerminalDrawer,
+    sidebarOpening: desktopTabs && !phone && sidebarOpening,
+    sidebarClosing: desktopTabs && !phone && closingSidebarWidth > 0,
+    rightbarAnimating: !phone && !rightbarInstant && rightbarAnimating,
+    terminalOpening: desktopTabs && !phone && terminalOpening,
+    terminalClosing: desktopTabs && !phone && closingDrawerHeight > 0,
+  }
 }
 
 /**
@@ -132,10 +315,12 @@ function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left?: n
     if (capture.current?.id === e.pointerId) endDrag()
   }, [endDrag])
 
+  // Content-box sizing aligns left/right directly with the column seam; prevent
+  // external stylesheets from double-translating handles across center controls.
   return (
     <div
       className={css.handle}
-      style={props.right !== undefined ? { right: props.right } : { left: props.left }}
+      style={props.right !== undefined ? { right: props.right, transform: 'none' } : { left: props.left, transform: 'none' }}
       data-side={props.side}
       data-dragging={dragging || undefined}
       onPointerDown={onPointerDown}
@@ -222,29 +407,46 @@ export function AppFrame({
   actions,
   renderSlot,
   t,
+  bindDesktopTrailingRenderer,
 }: AppFrameProps) {
   const layoutInfo = useStore(state => state.layoutInfo)
+  const shellMode = useStore(state => state.shellMode)
+  // Single source of truth: shellMode.desktopTabs already incorporates `capable && !phone && mode === 'tabs'`
+  // and `stores.ts` projects it onto `html[data-desktop-tabs]` via `syncShellModeDataset`.
+  const desktopTabs = shellMode.desktopTabs
+  // Subscribe narrowly so switching main panels only re-renders AppFrame when a session terminal drawer is actually open.
+  const hideTerminalDrawer = usePanelInfo(info => layoutInfo.terminalDrawer > 0 && info.activePanelId !== null)
+  const effectiveTerminalDrawer = hideTerminalDrawer ? 0 : layoutInfo.terminalDrawer
   const managedSession = useSessions((s) => {
-    const current = Object.values(s.byId)
-      .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
-    return current !== undefined && s.byId[current]?.presentation?.composer === 'managed'
+    for (const id of s.ids) {
+      const row = s.byId[id]
+      if ((row?.retainedBy.mainView ?? 0) > 0) return row?.presentation?.composer === 'managed'
+    }
+    return false
   })
+  // Classic titlebar trailing observer binds to the active non-blank session; desktopTabs
+  // owns session header controls inside ConversationSession so tab switches need zero AppFrame renders.
   const activeSession = useSessions((s) => {
-    const current = Object.values(s.byId)
-      .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
-    return current !== undefined && s.byId[current]?.blank === false ? current : undefined
+    if (desktopTabs) return undefined
+    for (const id of s.ids) {
+      const row = s.byId[id]
+      if ((row?.retainedBy.mainView ?? 0) > 0) return row?.blank === false ? id : undefined
+    }
+    return undefined
   })
   const frameRef = useRef<HTMLDivElement | null>(null)
   const trailingRef = useRef<HTMLDivElement | null>(null)
+  const workspaceSurfaceRef = useRef<HTMLDivElement | null>(null)
   const viewport = layoutInfo.viewportWidth
   const [landscape, setLandscape] = useState(() => readDeviceLandscape())
   const phone = viewport < PHONE_MAX && !landscape
-  const desktopTabs = !phone
-    && document.documentElement.dataset.desktopTabs === 'true'
-    && !document.documentElement.hasAttribute('data-windows-titlebar')
   useLayoutEffect(() => {
-    window.dispatchEvent(new CustomEvent('dsh-desktop-tabs-state', { detail: { active: desktopTabs } }))
-  }, [desktopTabs])
+    actions.setShellPhone(phone)
+  }, [actions, phone])
+  const toggleShellMode = useCallback(() => {
+    actions.toggleShellMode()
+  }, [actions])
+  const [frameLeftInset, setFrameLeftInset] = useState(0)
   const [trailingWidth, setTrailingWidth] = useState(0)
   const publishedTrailingWidth = useRef(0)
   // Transitions running inside the cluster (element → property names). While
@@ -293,6 +495,13 @@ export function AppFrame({
       measureTrailing()
     })
     observer.observe(trailing)
+    const styleObserver = typeof MutationObserver === 'function'
+      ? new MutationObserver(() => {
+        if (disposed || !trailingIdle()) return
+        measureTrailing()
+      })
+      : null
+    styleObserver?.observe(trailing, { attributes: true, attributeFilter: ['style'] })
     const onRun = (event: Event): void => {
       if (!(event instanceof TransitionEvent) || !(event.target instanceof Element)) return
       trailingIdle()
@@ -316,6 +525,7 @@ export function AppFrame({
     return () => {
       disposed = true
       observer.disconnect()
+      styleObserver?.disconnect()
       active.clear()
       trailing.removeEventListener('transitionrun', onRun)
       trailing.removeEventListener('transitionend', onSettle)
@@ -366,13 +576,15 @@ export function AppFrame({
       // The layout solver fits the frame's content box: a skin may inset the
       // grid from a wallpaper, and fixed columns must not overflow that inset.
       const computed = window.getComputedStyle(el)
-      const horizontalPadding = (Number.parseFloat(computed.paddingLeft) || 0)
-        + (Number.parseFloat(computed.paddingRight) || 0)
+      const leftInset = Number.parseFloat(computed.paddingLeft) || 0
+      const rightInset = Number.parseFloat(computed.paddingRight) || 0
+      const horizontalPadding = leftInset + rightInset
       const contentWidth = Math.max(0, frameWidth - horizontalPadding)
       const windowWidth = window.innerWidth
       const width = contentWidth > 0
         ? Math.min(contentWidth, windowWidth > 0 ? windowWidth : contentWidth)
         : windowWidth
+      setFrameLeftInset(prev => (prev === leftInset ? prev : leftInset))
       if (width > 0) actions.setViewportWidth(width)
       else scheduleZeroWidthRetry()
     }
@@ -407,12 +619,6 @@ export function AppFrame({
       if (zeroWidthRetry !== null) window.clearTimeout(zeroWidthRetry)
     }
   }, [actions])
-
-  useLayoutEffect(() => {
-    // In-flight label transitions publish at their own edges; a mid-animation
-    // measure here would drag the reserve through every frame again.
-    if (trailingIdle()) measureTrailing()
-  })
 
   // Narrow viewports auto-collapse the sidebar; the store mirror keeps
   // toggleSidebar's semantics right (narrow toggles flip the manual
@@ -496,9 +702,54 @@ export function AppFrame({
   const main = useMemo(() => (
     <MainPanel usePanelInfo={usePanelInfo} renderSlot={renderSlot} />
   ), [usePanelInfo, renderSlot])
+  const needsLeadingSlot = desktopTabs || (document.documentElement.dataset.platform === 'darwin' && sidebarCollapsed)
+  const leadingSlot = useMemo(() => (
+    needsLeadingSlot ? renderSlot('shell.leading', {}) : null
+  ), [needsLeadingSlot, renderSlot])
+  const tabsSlot = useMemo(() => (
+    desktopTabs ? renderSlot('shell.titlebar.tabs', {}) : null
+  ), [desktopTabs, renderSlot])
+  const terminalDrawerSlot = useMemo(() => renderSlot('shell.terminalDrawer', {}), [renderSlot])
+  const rightbarSlot = useMemo(() => renderSlot('rightbar', {
+    width: normal.rightbar,
+    viewportWidth: viewport,
+    canShow: normal.rightbar > 0,
+  }), [renderSlot, normal.rightbar, viewport])
+  const bottomSlot = useMemo(() => renderSlot('shell.bottom', {}), [renderSlot])
   const overlays = useMemo(() => renderSlot('shell.overlay', {}), [renderSlot])
 
-  const trailingNode = (
+  const trailingOwnerProps = useMemo(() => ({
+    surfaces: 0,
+    rightbarShown: layoutInfo.rightbarShown,
+    terminalDrawer: layoutInfo.terminalDrawer,
+    managedSession,
+    density: titlebarDensity,
+  }), [layoutInfo.rightbarShown, layoutInfo.terminalDrawer, managedSession, titlebarDensity])
+
+  // Measure classic titlebar trailing reserve only when classic trailing inputs change.
+  // Reading inline `style.marginRight` is O(1) and triggers zero layout reflow.
+  const trailingMarginRight = desktopTabs ? '' : (trailingRef.current?.style.marginRight ?? '')
+  useLayoutEffect(() => {
+    if (desktopTabs) return
+    if (trailingIdle()) measureTrailing()
+  }, [desktopTabs, activeSession, clusterVisible, managedSession, titlebarDensity, trailingMarginRight, trailingIdle, measureTrailing])
+
+  // Expose lazy trailing-slot renderer to active session command menus in desktop tabs mode
+  // so closed menus and non-conversation panels mount zero trailing DOM.
+  const desktopTrailingRef = useRef<((only?: string) => ReactNode) | null>(null)
+  desktopTrailingRef.current = desktopTabs
+    ? (only?: string) => renderSlot(
+      'shell.titlebar.trailing',
+      { ...trailingOwnerProps, hideLayoutToggles: true },
+      only === undefined ? undefined : { only },
+    )
+    : null
+  bindDesktopTrailingRenderer?.(desktopTabs ? (only?: string) => desktopTrailingRef.current?.(only) ?? null : null)
+  useEffect(() => () => {
+    bindDesktopTrailingRenderer?.(null)
+  }, [bindDesktopTrailingRenderer])
+
+  const trailingNode = desktopTabs ? null : (
     <div
       ref={trailingRef}
       className={css.titlebarTrailing}
@@ -507,15 +758,22 @@ export function AppFrame({
       data-titlebar-trailing-over-surfaces={!rightbarTracked || undefined}
       id="dshd-shell-titlebar-trailing"
     >
-      {renderSlot('shell.titlebar.trailing', {
-        surfaces: 0,
-        rightbarShown: layoutInfo.rightbarShown,
-        terminalDrawer: layoutInfo.terminalDrawer,
-        managedSession,
-        density: titlebarDensity,
-      })}
+      {renderSlot('shell.titlebar.trailing', trailingOwnerProps)}
     </div>
   )
+
+  const motion = useShellMotion({
+    desktopTabs,
+    phone,
+    dragging,
+    sidebarCollapsed,
+    sidebarWidth: cols.sidebar,
+    rightbarShown: layoutInfo.rightbarShown,
+    rightbarInstant: Boolean(layoutInfo.rightbarInstant),
+    terminalHeight: effectiveTerminalDrawer,
+    hideTerminalDrawer,
+    workspaceSurfaceRef,
+  })
 
   return (
     <div
@@ -526,26 +784,31 @@ export function AppFrame({
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
         ...(desktopTabs
           ? {
-            gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr)`,
+            gridTemplateColumns: `${motion.effectiveSidebarWidth}px minmax(0, 1fr)`,
             gridTemplateRows: '40px minmax(0, 1fr) auto',
           }
           : {
             gridTemplateColumns: phone
               ? `0px minmax(0, 1fr) ${cols.rightbar}px 0px`
               : `${cols.sidebar}px minmax(0, 1fr) ${cols.rightbar}px 0px`,
-            gridTemplateRows: `auto minmax(0, 1fr) ${layoutInfo.terminalDrawer}px auto`,
+            gridTemplateRows: `auto minmax(0, 1fr) ${effectiveTerminalDrawer}px auto`,
           }),
         '--dshd-titlebar-conversation-reserve': `${conversationReserve}px`,
       } as CSSProperties}
       data-desktop-tabs={desktopTabs || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
+      data-sidebar-opening={motion.sidebarOpening || undefined}
+      data-sidebar-closing={motion.sidebarClosing || undefined}
       data-dsh-frame
       data-details-collapsed={rightbarTracked ? undefined : true}
       data-rightbar-collapsed={cols.rightbar === 0 || undefined}
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
+      data-rightbar-animating={motion.rightbarAnimating || undefined}
       data-surfaces-collapsed={cols.surfaces === 0 || undefined}
-      data-terminal-drawer-collapsed={layoutInfo.terminalDrawer === 0 || undefined}
+      data-terminal-drawer-collapsed={motion.animatedTerminalDrawer === 0 || undefined}
+      data-terminal-opening={motion.terminalOpening || undefined}
+      data-terminal-closing={motion.terminalClosing || undefined}
       data-phone={phone || undefined}
       data-phone-sidebar={phone && !sidebarCollapsed || undefined}
       data-phone-details={phone && layoutInfo.rightbarShown || undefined}
@@ -569,17 +832,27 @@ export function AppFrame({
             data-shell-leading-band
             data-window-drag-controls
           >
-            {renderSlot('shell.leading', {})}
+            <button
+              type="button"
+              className={css.shellModeToggleBtn}
+              data-dsh-shell-mode-toggle="true"
+              aria-label={t('layout.switchToClassic')}
+              title={t('layout.switchToClassic')}
+              onClick={toggleShellMode}
+            >
+              <IconLayoutClassicOutline16 size={15} />
+            </button>
+            {leadingSlot}
           </div>
           <div className={css.topbarTabs} data-desktop-tabs-strip="" data-window-drag-controls>
-            {renderSlot('shell.titlebar.tabs', {})}
+            {tabsSlot}
           </div>
           <div className={css.topbarWindowInset} aria-hidden="true" />
         </header>
       ) : (
         document.documentElement.dataset.platform === 'darwin' && sidebarCollapsed && (
           <div className={css.leadingSeat} data-shell-leading-band>
-            {renderSlot('shell.leading', {})}
+            {leadingSlot}
           </div>
         )
       )}
@@ -587,7 +860,7 @@ export function AppFrame({
         <button
           type="button"
           className={css.phoneMenu}
-          aria-label="Open sidebar"
+          aria-label={t('sidebar.open')}
           onClick={() => { actions.toggleSidebar() }}
         >
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
@@ -599,7 +872,7 @@ export function AppFrame({
         <button
           type="button"
           className={css.phoneBackdrop}
-          aria-label="Close sidebar"
+          aria-label={t('sidebar.close')}
           onClick={() => { actions.toggleSidebar() }}
         />
       )}
@@ -610,45 +883,37 @@ export function AppFrame({
             (collapsed follows the resolved rail, so a derived auto-collapse
             renders the rail UI too). Phone mode reports width 0 when the
             drawer is closed — there is no rail. */}
-        {sidebar}
-      </div>
-      {desktopTabs ? (
-        <div className={css.workspaceShell} data-workspace-shell="">
-          <div
-            className={css.workspaceSurface}
-            data-workspace-surface=""
-            style={{
-              gridTemplateColumns: `minmax(0, 1fr) ${cols.rightbar}px 0px`,
-              gridTemplateRows: `44px minmax(0, 1fr) ${layoutInfo.terminalDrawer}px`,
-            }}
-          >
-            <CenterColumn>{main}</CenterColumn>
-            <TerminalDrawerTrack>{renderSlot('shell.terminalDrawer', {})}</TerminalDrawerTrack>
-            <RightbarColumn>
-              {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
-            </RightbarColumn>
-            <div className={css.titlebarBand} data-titlebar-row />
-            {trailingNode}
-            {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
-              <DragHandle side="rightbar" right={normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
-            )}
-          </div>
+        <div className={css.sidebarMotionInner}>
+          {sidebar}
         </div>
-      ) : (
-        <>
-          {/* Every column occupant stays at a fixed tree position from first
-              paint — no loading gate: a bare status line reads worse than
-              the shell's own pending rendering. The conversation is the keyed
-              main panel; session-maybe seats own their no-session state. */}
+      </div>
+      {/* Stable DOM topology across desktopTabs <-> classic switches:
+          classic mode flattens .workspaceShell/.workspaceSurface via `display: contents`
+          so Conversation, TerminalDrawer, and Rightbar never unmount/remount on toggle. */}
+      <div className={css.workspaceShell} data-workspace-shell="">
+        <div
+          ref={workspaceSurfaceRef}
+          className={css.workspaceSurface}
+          data-workspace-surface=""
+          style={desktopTabs ? {
+            gridTemplateColumns: `minmax(0, 1fr) ${cols.rightbar}px 0px`,
+            gridTemplateRows: `44px minmax(0, 1fr) ${motion.animatedTerminalDrawer}px`,
+          } : undefined}
+        >
           <CenterColumn>{main}</CenterColumn>
-          <TerminalDrawerTrack>{renderSlot('shell.terminalDrawer', {})}</TerminalDrawerTrack>
+          <TerminalDrawerTrack>
+            <div className={css.terminalMotionInner}>{terminalDrawerSlot}</div>
+          </TerminalDrawerTrack>
           <RightbarColumn>
-            {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
+            {rightbarSlot}
           </RightbarColumn>
-        </>
-      )}
+          {desktopTabs && layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
+            <DragHandle side="rightbar" right={normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+          )}
+        </div>
+      </div>
       <div className={css.bottomRow} data-shell-bottom data-dsh-frame-region="bottom">
-        {renderSlot('shell.bottom', {})}
+        {bottomSlot}
       </div>
       <div className={css.overlayLayer} data-shell-overlay>
         {overlays}
@@ -663,9 +928,9 @@ export function AppFrame({
           Phone drawers are overlays — dragging a column edge does not apply.
           The rightbar handle sits on the track's left edge, which stops short
           of the surfaces column when that one is open. */}
-      {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={frameLeftInset + cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
       {!desktopTabs && !phone && layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
-        <DragHandle side="rightbar" left={viewport - normal.rightbar - cols.surfaces} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+        <DragHandle side="rightbar" left={frameLeftInset + viewport - normal.rightbar - cols.surfaces} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}
     </div>
   )

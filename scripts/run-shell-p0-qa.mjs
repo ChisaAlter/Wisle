@@ -19,6 +19,7 @@ const {
   assertPersistQaResult,
   assertRecoveryQaResult,
 } = require('../src/main/shell-p0-qa.js')
+const { assertReleaseQaResult } = require('../src/main/release-ui-walk.js')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const timeoutMs = Number(process.env.DSH_SMOKE_TIMEOUT_MS) || 420_000
@@ -53,7 +54,8 @@ function run(executable, args, env) {
       ...spawnTreeOptions(),
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
+      // Native shortcut interception (before-input-event) requires a real focused GUI window.
+      windowsHide: false,
     })
     const timer = setTimeout(() => {
       stopProcessTree(child)
@@ -96,6 +98,30 @@ function seedSkipSticky(userData) {
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`)
 }
 
+/**
+ * Execute one Electron QA step against `qaDirs.userData` after clearing any prior
+ * result JSON, returning the process outcome and parsed payload.
+ *
+ * @param {string} executable
+ * @param {{ userData: string, resultPath: string }} qaDirs
+ * @param {Record<string, string>} envOverrides
+ * @param {string} label
+ * @returns {Promise<{ outcome: { code: number | null, signal: string | null }, result: Record<string, any> }>}
+ */
+async function runQaStep(executable, qaDirs, envOverrides, label) {
+  rmSync(qaDirs.resultPath, { force: true })
+  const outcome = await run(
+    executable,
+    ['.', `--user-data-dir=${qaDirs.userData}`, '--no-first-run'],
+    electronSpawnEnv(envOverrides),
+  )
+  if (!existsSync(qaDirs.resultPath)) {
+    throw new Error(`${label} result was not written (exit=${outcome.code}).`)
+  }
+  const result = JSON.parse(readFileSync(qaDirs.resultPath, 'utf8'))
+  return { outcome, result }
+}
+
 const dirs = createSmokeDirs('dsh-shell-qa-')
 const keepRequested = process.env.DSH_SMOKE_KEEP === '1'
 let keepArtifacts = keepRequested
@@ -108,36 +134,42 @@ try {
   writeSmokeConfig(dirs.userData, dirs.workspace, port)
 
   console.log(`Shell P0 QA: ${executable}`)
-  const shellOutcome = await run(executable, ['.', `--user-data-dir=${dirs.userData}`, '--no-first-run'], electronSpawnEnv({
+  // Run real UI walk first so session transcript, custom model, and wallpaper are persisted
+  // into `dirs.userData` before `DSH_QA_SHELL=1` -> `DSH_QA_PERSIST=1` checks relaunch durability.
+  const { outcome: releaseOutcome, result: releaseResult } = await runQaStep(executable, dirs, {
+    DSH_SMOKE: '1',
+    DSH_QA: '1',
+  }, 'Release QA')
+  const releaseQa = releaseResult.result?.qa || releaseResult.result?.releaseQa || releaseResult.qa
+  printStepTable('Release QA', releaseQa)
+  assertDesktopHarnessHome(dirs.userData, releaseResult)
+  assertSmokeResult(releaseOutcome, releaseResult)
+  assertReleaseQaResult({ qa: releaseQa })
+
+  const { outcome: shellOutcome, result: shellResult } = await runQaStep(executable, dirs, {
     DSH_SMOKE: '1',
     DSH_QA_SHELL: '1',
-  }))
-  if (!existsSync(dirs.resultPath)) {
-    throw new Error(`Shell result was not written (exit=${shellOutcome.code}).`)
-  }
-  const shellResult = JSON.parse(readFileSync(dirs.resultPath, 'utf8'))
+  }, 'Shell')
   const shellQa = shellResult.result?.shellP0Qa || shellResult.shellP0Qa
   printStepTable('Shell P0', shellQa)
   assertDesktopHarnessHome(dirs.userData, shellResult)
   assertSmokeResult(shellOutcome, shellResult)
   assertShellP0QaResult(shellQa)
 
-  const persistOutcome = await run(executable, ['.', `--user-data-dir=${dirs.userData}`, '--no-first-run'], electronSpawnEnv({
+  const { outcome: persistOutcome, result: persistResult } = await runQaStep(executable, dirs, {
     DSH_SMOKE: '1',
     DSH_QA_PERSIST: '1',
-  }))
-  const persistResult = JSON.parse(readFileSync(dirs.resultPath, 'utf8'))
+  }, 'Persist')
   const persistQa = persistResult.result?.persistQa || persistResult.persistQa
   printStepTable('Persist', persistQa)
   assertSmokeResult(persistOutcome, persistResult)
   assertPersistQaResult(persistQa)
 
   seedSkipSticky(dirs.userData)
-  const recoveryOutcome = await run(executable, ['.', `--user-data-dir=${dirs.userData}`, '--no-first-run'], electronSpawnEnv({
+  const { outcome: recoveryOutcome, result: recoveryResult } = await runQaStep(executable, dirs, {
     DSH_SMOKE: '1',
     DSH_QA_RECOVERY: '1',
-  }))
-  const recoveryResult = JSON.parse(readFileSync(dirs.resultPath, 'utf8'))
+  }, 'Recovery')
   const recoveryQa = recoveryResult.result?.recoveryQa || recoveryResult.recoveryQa
   printStepTable('Recovery', recoveryQa)
   assertSmokeResult(recoveryOutcome, recoveryResult)

@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { groupSections } from '../src/client/settings-placement.ts'
 import { indexSection, revealSetting, searchSettings } from '../src/client/settings-search.ts'
+import { resolveStaticSearchEntries } from '../src/client/settings-search-catalog.ts'
 
 function page(html: string): HTMLElement {
   const root = document.createElement('div')
@@ -93,5 +94,45 @@ describe('revealSetting', () => {
     expect(block?.textContent).toContain('Click sound')
     expect(clicked).toHaveBeenCalledTimes(1)
     expect(revealSetting(root, 'Missing')).toBeNull()
+  })
+})
+
+describe('resolveStaticSearchEntries', () => {
+  it('resolves real rendered control keys only for registered sections with localized dictionaries', () => {
+    const dicts: Record<string, Record<string, string>> = {
+      'settings.theme': {
+        'type.interface': '界面字体',
+        'type.interfaceHint': '覆盖界面正文与控件字体。',
+        'type.size': '文字大小',
+        'cursorFx.title': '光标特效',
+        'cursorFx.description': '在画布与工作区显示微光轨迹。',
+      },
+      git: {
+        'settings.titlebarGit.title': '顶栏显示 Git 入口',
+        'settings.titlebarGit.description': '在会话顶栏快速查看分支与提交状态。',
+      },
+      'visual-replies': {
+        'settings.title': '视觉回复',
+        'settings.description': '允许智能体生成交互式页面。',
+      },
+      settings: {
+        'developerTools.title': '显示代码工作视图',
+        'developerTools.description': '开启后可查看执行轨迹',
+      },
+    }
+    const entries = resolveStaticSearchEntries(
+      new Set(['appearance', 'interface', 'conversation']),
+      (ns, key) => dicts[ns]?.[key],
+    )
+    expect(entries).toEqual([
+      { sectionId: 'appearance', title: '界面字体', desc: '覆盖界面正文与控件字体。' },
+      { sectionId: 'appearance', title: '文字大小', desc: '' },
+      { sectionId: 'appearance', title: '光标特效', desc: '在画布与工作区显示微光轨迹。' },
+      { sectionId: 'interface', title: '顶栏显示 Git 入口', desc: '在会话顶栏快速查看分支与提交状态。' },
+      { sectionId: 'conversation', title: '视觉回复', desc: '允许智能体生成交互式页面。' },
+    ])
+    const label = (id: string) => ({ appearance: '外观', interface: '界面', conversation: '对话' })[id] ?? id
+    expect(searchSettings(entries, '界面字体', label).map(hit => hit.title)).toEqual(['界面字体'])
+    expect(searchSettings(entries, '视觉回复', label).map(hit => hit.sectionId)).toEqual(['conversation'])
   })
 })

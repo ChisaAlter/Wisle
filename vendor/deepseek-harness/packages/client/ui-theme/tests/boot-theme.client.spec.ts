@@ -24,6 +24,8 @@ afterEach(() => {
   document.documentElement.style.fontSize = ''
   delete document.documentElement.dataset.dsThemeSource
   document.documentElement.removeAttribute('data-dsh-skin')
+  document.documentElement.removeAttribute('data-dsh-backdrop')
+  document.documentElement.removeAttribute('data-dsh-minimal')
   document.documentElement.removeAttribute('data-dsh-window-material')
   document.documentElement.removeAttribute('data-window-material-supported')
   document.body.removeAttribute(DARK_ATTRIBUTE)
@@ -38,7 +40,7 @@ describe('theme bootstrap row', () => {
     expect(head).toMatchObject({ kind: 'style' })
     expect(body).toMatchObject({ kind: 'script', placement: 'body' })
     if (head?.kind !== 'style') throw new Error('theme head bootstrap row is not a style')
-    expect(head.text).toBe(':root{color-scheme:dark}body{background-color:#151517;--dsh-boot-bg:#151517}')
+    expect(head.text).toBe(':root{color-scheme:dark}body{background-color:#181a1f;--dsh-boot-bg:#181a1f}')
     expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(false)
     if (body?.kind !== 'script') throw new Error('theme body bootstrap row is not a script')
     runInNewContext(body.text, { document, matchMedia: globalThis.matchMedia })
@@ -71,7 +73,7 @@ describe('theme bootstrap row', () => {
     if (head?.kind !== 'style') throw new Error('theme head bootstrap row is not a style')
     expect(head.text).toBe(
       ':root{color-scheme:light}body{background-color:#ffffff;--dsh-boot-bg:#ffffff}'
-      + '@media(prefers-color-scheme:dark){:root{color-scheme:dark}body{background-color:#151517;--dsh-boot-bg:#151517}}',
+      + '@media(prefers-color-scheme:dark){:root{color-scheme:dark}body{background-color:#181a1f;--dsh-boot-bg:#181a1f}}',
     )
   })
 
@@ -84,7 +86,7 @@ describe('theme bootstrap row', () => {
     expect(payload.lightSkin).toBe('codex')
     expect(payload.darkSkin).toBe('codex')
     expect(payload.lightBackground).toBe('#ffffff')
-    expect(payload.darkBackground).toBe('#181818')
+    expect(payload.darkBackground).toBe('#131316')
     const [head, body] = bootThemeInjections(payload)
     if (head?.kind !== 'style') throw new Error('theme head bootstrap row is not a style')
     expect(head.text).toContain('body{background-color:#ffffff')
@@ -223,11 +225,12 @@ describe('theme bootstrap row', () => {
     runInNewContext(body.text, { document, matchMedia: globalThis.matchMedia })
     expect(document.documentElement.hasAttribute('data-dsh-window-material')).toBe(false)
     expect(document.body.style.getPropertyValue('--dsw-alias-glass-opacity')).toBe('45%')
-    // A marked window gets the material attribute before the client activates.
+    // A marked window gets the material attribute before the client activates, preserving full 0-100% glassOpacity.
     document.documentElement.setAttribute('data-window-material-supported', '')
     runInNewContext(body.text, { document, matchMedia: globalThis.matchMedia })
     expect(document.documentElement.getAttribute('data-dsh-window-material')).toBe('acrylic')
-    expect(document.body.style.getPropertyValue('--dsw-alias-glass-opacity')).toBe('40%')
+    expect(document.body.style.getPropertyValue('--dsw-alias-glass-opacity')).toBe('45%')
+    expect(document.body.style.getPropertyValue('--dsh-material-solidity')).toBe('45%')
     // Minimal mode suspends the request even on a marked window.
     const minimal = buildThemeBootPayload({
       ...DEFAULT_THEME_SETTINGS,
@@ -252,5 +255,84 @@ describe('theme bootstrap row', () => {
       sidebarMaskHidden: false,
     })
     expect(masked.lightTokens['--dsh-sidebar-rail-fill']).toBeUndefined()
+  })
+
+  it('keeps gradient pre-plugin tokens free of transparent canvas leaks and honors full 0-100 glassOpacity + boot token handoff', () => {
+    const gradientPayload = buildThemeBootPayload({
+      ...DEFAULT_THEME_SETTINGS,
+      customThemes: [],
+      backgroundEffect: 'gradient',
+      glassOpacity: 25,
+    })
+    expect(gradientPayload.lightTokens['--dsw-alias-bg-base']).toBeUndefined()
+    expect(gradientPayload.darkTokens['--dsw-alias-bg-base']).toBeUndefined()
+    expect(gradientPayload.lightTokens['--dsh-workspace-surface-bg']).toBeUndefined()
+
+    document.documentElement.removeAttribute('data-window-material-supported')
+    document.documentElement.setAttribute('data-window-crystal-supported', '')
+    try {
+      const crystalPayload = buildThemeBootPayload({
+        ...DEFAULT_THEME_SETTINGS,
+        customThemes: [],
+        windowCrystal: true,
+        glassOpacity: 25,
+      })
+      const [, crystalBody] = bootThemeInjections(crystalPayload)
+      if (crystalBody?.kind !== 'script') throw new Error('theme body bootstrap row is not a script')
+      runInNewContext(crystalBody.text, { document, matchMedia: globalThis.matchMedia })
+      expect(document.documentElement.getAttribute('data-dsh-window-material')).toBe('crystal')
+      expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('crystal')
+      expect(document.body.style.getPropertyValue('--dsw-alias-glass-opacity')).toBe('25%')
+      expect(document.body.style.getPropertyValue('--dsh-material-solidity')).toBe('25%')
+      expect(document.body.dataset.dshBootTokens).toContain('--dsw-alias-glass-opacity')
+      expect(document.body.dataset.dshBootTokens).toContain('--dsh-material-solidity')
+    } finally {
+      document.documentElement.removeAttribute('data-window-crystal-supported')
+    }
+  })
+
+  it('stamps html[data-dsh-backdrop] before plugin activation across solid, gradient, wallpaper, acrylic, and minimal modes', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const run = (overrides: Partial<typeof DEFAULT_THEME_SETTINGS>) => {
+      const payload = buildThemeBootPayload({ ...DEFAULT_THEME_SETTINGS, customThemes: [], ...overrides })
+      const [, body] = bootThemeInjections(payload)
+      if (body?.kind !== 'script') throw new Error('theme body bootstrap row is not a script')
+      runInNewContext(body.text, { document, matchMedia: globalThis.matchMedia })
+      return payload
+    }
+
+    expect(run({ backgroundEffect: 'none', wallpaperImage: '' }).backdropBase).toBe('solid')
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('solid')
+
+    expect(run({ backgroundEffect: 'gradient', wallpaperImage: '' }).backdropBase).toBe('gradient')
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('gradient')
+
+    expect(run({ backgroundEffect: 'gradient', wallpaperImage: png }).backdropBase).toBe('wallpaper')
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('wallpaper')
+
+    document.documentElement.setAttribute('data-window-material-supported', '')
+    run({ windowAcrylic: true, wallpaperImage: '', backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('acrylic')
+    expect(document.documentElement.getAttribute('data-dsh-window-material')).toBe('acrylic')
+
+    run({ windowAcrylic: true, wallpaperImage: png, backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('acrylic')
+
+    document.documentElement.setAttribute('data-window-transparency-disabled', '')
+    run({ windowAcrylic: true, wallpaperImage: png, backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('wallpaper')
+    expect(document.documentElement.hasAttribute('data-dsh-window-material')).toBe(false)
+    document.documentElement.removeAttribute('data-window-transparency-disabled')
+
+    run({ windowCrystal: true, windowAcrylic: false, wallpaperImage: png, backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('crystal')
+    expect(document.documentElement.getAttribute('data-dsh-window-material')).toBe('crystal')
+
+    run({ activeLightThemeId: 'codex', activeDarkThemeId: 'codex', windowAcrylic: true, windowCrystal: true })
+    expect(document.documentElement.hasAttribute('data-dsh-window-material')).toBe(false)
+    expect(document.body.style.getPropertyValue('--dsw-alias-glass-opacity')).toBe('100%')
+
+    expect(run({ minimalMode: true, windowAcrylic: true, windowCrystal: true, wallpaperImage: png, backgroundEffect: 'gradient' }).backdropBase).toBe('solid')
+    expect(document.documentElement.getAttribute('data-dsh-backdrop')).toBe('solid')
   })
 })

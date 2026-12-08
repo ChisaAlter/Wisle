@@ -16,11 +16,23 @@
   background: var(--dsw-specific-input-major);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-stroke);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
 }
 
 .interactive {
   cursor: pointer;
+}
+
+.interactive:active:not(:disabled) {
+  transform: scale(0.97);
+  transition:
+    background-color var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out)),
+    color var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out)),
+    transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {

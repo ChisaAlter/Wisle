@@ -1,5 +1,5 @@
-/** Shared running-beam renderer used by InputBar and the Settings preview. */
-import { useEffect, useState, type CSSProperties } from 'react'
+/** Shared next-gen optical running-beam renderer used by InputBar and the Settings preview. */
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
@@ -10,6 +10,15 @@ import {
 import css from './ComposerBeam.module.css'
 
 type BeamVariables = CSSProperties & Record<string, string | number>
+
+/** Five-state interruptible lifecycle: unmounted <-> entering -> active -> exiting -> unmounted. */
+type BeamPhase = 'unmounted' | 'entering' | 'active' | 'exiting'
+
+/** Exit duration in ms; matches `--ds-duration-beam-out` (420ms) for smooth afterglow dissipation. */
+const BEAM_EXIT_MS = 420
+
+/** Hue cycle range threshold (deg) above which tri-phase chromatic relay prevents muddy midpoints. */
+const TRI_PHASE_HUE_THRESHOLD = 45
 
 const EASING_VALUES: Record<ComposerBeamStyle['easing'], string> = {
   linear: 'linear',
@@ -22,42 +31,177 @@ const opacity = (value: number): number => Number(value.toFixed(4))
 
 const withAlpha = (color: string, alpha: string): string => `${color}${alpha}`
 
+function prefersReducedMotion(): boolean {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+}
+
+function srgbToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+}
+
+function linearToSrgb(c: number): number {
+  const clamped = Math.min(1, Math.max(0, c))
+  return clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * (clamped ** (1 / 2.4)) - 0.055
+}
+
+/**
+ * Pure-JS OKLCH hue rotation on a `#rrggbb` hex color: preserves perceived
+ * lightness and chroma cleanly across all hue angles with zero CSS filter cost.
+ */
+function shiftHexHueOklch(hex: string, deltaDeg: number): string {
+  const normalized = ((deltaDeg % 360) + 360) % 360
+  if (normalized === 0) return hex
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())
+  const rHex = match?.[1]
+  const gHex = match?.[2]
+  const bHex = match?.[3]
+  if (rHex === undefined || gHex === undefined || bHex === undefined) return hex
+
+  const lr = srgbToLinear(Number.parseInt(rHex, 16) / 255)
+  const lg = srgbToLinear(Number.parseInt(gHex, 16) / 255)
+  const lb = srgbToLinear(Number.parseInt(bHex, 16) / 255)
+
+  // Linear sRGB -> LMS -> OKLab
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+  const b = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+
+  const chroma = Math.hypot(a, b)
+  if (chroma < 1e-5) return hex
+  const hueRad = Math.atan2(b, a) + (normalized * Math.PI) / 180
+  const cosH = Math.cos(hueRad)
+  const sinH = Math.sin(hueRad)
+
+  const toLinear = (cScale: number): [number, number, number] => {
+    const na = cScale * cosH
+    const nb = cScale * sinH
+    const l_ = L + 0.3963377774 * na + 0.2158037573 * nb
+    const m_ = L - 0.1055613458 * na - 0.0638541728 * nb
+    const s_ = L - 0.0894841775 * na - 1.2914855480 * nb
+    const l3 = l_ * l_ * l_
+    const m3 = m_ * m_ * m_
+    const s3 = s_ * s_ * s_
+    return [
+      +4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+      -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+      -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
+    ]
+  }
+
+  let rgb = toLinear(chroma)
+  const inGamut = (v: [number, number, number]): boolean =>
+    v[0] >= -1e-4 && v[0] <= 1.0001 && v[1] >= -1e-4 && v[1] <= 1.0001 && v[2] >= -1e-4 && v[2] <= 1.0001
+
+  // Binary-search chroma gamut clamp so rotated colors keep exact hue and lightness without channel clipping.
+  if (!inGamut(rgb)) {
+    let lo = 0
+    let hi = chroma
+    for (let step = 0; step < 10; step += 1) {
+      const mid = (lo + hi) * 0.5
+      const probe = toLinear(mid)
+      if (inGamut(probe)) {
+        lo = mid
+        rgb = probe
+      } else {
+        hi = mid
+      }
+    }
+  }
+
+  const toHex = (linear: number): string =>
+    Math.round(linearToSrgb(linear) * 255).toString(16).padStart(2, '0')
+  return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`
+}
+
 function paletteColors(style: ComposerBeamStyle): readonly string[] {
-  return style.palette.kind === 'custom'
+  const raw = style.palette.kind === 'custom'
     ? style.palette.colors
     : COMPOSER_BEAM_PALETTE_COLORS[style.palette.id]
+  if (style.hue === 0) return raw
+  return raw.map(color => shiftHexHueOklch(color, style.hue))
 }
 
-function paletteGradient(colors: readonly string[]): string {
-  const closed = colors[colors.length - 1] === colors[0] ? colors : [...colors, colors[0] ?? '#ffffff']
-  const stops = closed.map((color, index) => {
-    const percent = (index / (closed.length - 1)) * 100
-    return `${color} ${percent.toFixed(2)}%`
-  }).join(', ')
-  return ['conic-gradient(from var(--dsh-composer-beam-angle), ', stops, ')'].join('')
+/**
+ * Dual-layer stroke conic: crisp incandescent comet head (`65%..77%`) over a
+ * continuous luminous prism spectrum with a subtle ambient rim floor so the
+ * composer edge stays optically cohesive all the way around.
+ */
+function strokeGradient(colors: readonly string[]): string {
+  const count = Math.max(1, colors.length)
+  const pick = (index: number): string => colors[index % count] ?? '#3b82f6'
+  const headColor = pick(0)
+  const midColor = pick(1)
+  const tailColor = pick(Math.min(2, count - 1))
+  const farColor = pick(Math.min(3, count - 1))
+
+  const cometLayer = [
+    'conic-gradient(from 0deg, ',
+    'transparent 0%, transparent 62%, ',
+    'rgba(255, 255, 255, 0.14) 66%, ',
+    'rgba(255, 255, 255, 0.56) 69.5%, ',
+    'rgba(255, 255, 255, 0.92) 71.5%, ',
+    'rgba(255, 255, 255, 0.42) 74.5%, ',
+    'transparent 79%, transparent 100%)',
+  ].join('')
+
+  const spectrumLayer = [
+    'conic-gradient(from 0deg, ',
+    `${withAlpha(farColor, '2b')} 0%, `,
+    `${withAlpha(tailColor, '22')} 22%, `,
+    `${withAlpha(midColor, '30')} 42%, `,
+    `${withAlpha(farColor, '66')} 52%, `,
+    `${withAlpha(tailColor, 'cc')} 61%, `,
+    `${withAlpha(midColor, 'f2')} 69%, `,
+    `${withAlpha(headColor, 'ff')} 73%, `,
+    `${withAlpha(pick(count - 1), 'b8')} 82%, `,
+    `${withAlpha(farColor, '40')} 91%, `,
+    `${withAlpha(farColor, '2b')} 100%)`,
+  ].join('')
+
+  return `${cometLayer}, ${spectrumLayer}`
 }
 
-/** Soft inner-light radials rebuilt on palette colors at the pinned positions. */
+/** Pre-feathered wide-angle halo conic aligned to the comet peak at 71.5%. */
+function haloGradient(colors: readonly string[]): string {
+  const count = Math.max(1, colors.length)
+  const first = colors[0] ?? '#3b82f6'
+  const second = colors[1 % count] ?? first
+  const third = colors[2 % count] ?? second
+  return [
+    'conic-gradient(from 0deg, ',
+    'transparent 0%, transparent 46%, ',
+    `${withAlpha(third, '1f')} 56%, `,
+    `${withAlpha(second, '52')} 64%, `,
+    `${withAlpha(first, '94')} 70%, `,
+    'rgba(255, 255, 255, 0.72) 71.5%, ',
+    `${withAlpha(second, '7a')} 74%, `,
+    `${withAlpha(third, '33')} 83%, `,
+    'transparent 92%, transparent 100%)',
+  ].join('')
+}
+
+/** Soft wide-arc ambient reflection that glides along the card's inner glass walls. */
 function innerGradient(colors: readonly string[]): string {
-  const at = (index: number, alpha: string): string =>
-    withAlpha(colors[index % colors.length] ?? '#ffffff', alpha)
+  const count = Math.max(1, colors.length)
+  const first = colors[0] ?? '#3b82f6'
+  const second = colors[1 % count] ?? first
+  const third = colors[2 % count] ?? second
+  const fourth = colors[3 % count] ?? first
   return [
-    `radial-gradient(ellipse 180px 32px at 74% 100%, ${at(0, '6b')}, transparent)`,
-    `radial-gradient(ellipse 74px 32px at 94% 0%, ${at(1, '61')}, transparent)`,
-    `radial-gradient(ellipse 80px 40px at 6% 0%, ${at(2, '66')}, transparent)`,
-    `radial-gradient(ellipse 90px 45px at 20% 0%, ${at(3, '5c')}, transparent)`,
-  ].join(', ')
-}
-
-/** Traveling bloom arc rebuilt on palette colors inside the pinned intensity window. */
-function bloomGradient(colors: readonly string[]): string {
-  const first = colors[0] ?? '#ffffff'
-  const second = colors[1 % colors.length] ?? first
-  return [
-    'conic-gradient(from var(--dsh-composer-beam-angle), ',
-    'transparent 0%, transparent 58%, rgba(255, 255, 255, 0.08) 64%, ',
-    `${withAlpha(first, '8c')} 69%, ${withAlpha(second, 'b3')} 70.5%, ${withAlpha(first, '73')} 73%, `,
-    'transparent 82%, transparent 100%)',
+    'conic-gradient(from 0deg, ',
+    `${withAlpha(fourth, '14')} 0%, `,
+    'transparent 18%, ',
+    'transparent 38%, ',
+    `${withAlpha(third, '30')} 50%, `,
+    `${withAlpha(second, '61')} 62%, `,
+    `${withAlpha(first, '78')} 71.5%, `,
+    `${withAlpha(second, '52')} 80%, `,
+    `${withAlpha(fourth, '24')} 90%, `,
+    `${withAlpha(fourth, '14')} 100%)`,
   ].join('')
 }
 
@@ -74,71 +218,154 @@ export function composerBeamNightFactor(style: ComposerBeamStyle, now = new Date
   return inWindow ? 1 - style.night.dim / 100 : 1
 }
 
-/** Map persisted percentages onto the pinned baseline layer opacities. */
+/** Map persisted settings onto pure compositor CSS variables. */
 function variables(style: ComposerBeamStyle, now: number): BeamVariables {
   const intensity = style.intensity / 100
   const bloom = style.bloom / 100
+  const nightFactor = composerBeamNightFactor(style, new Date(now))
+  const strokeOpacity = opacity(Math.min(1, 0.88 * intensity))
+  const innerOpacity = opacity(Math.min(0.65, 0.36 * intensity * (0.55 + 0.45 * bloom)))
+  const bloomOpacity = opacity(Math.min(0.92, 0.62 * intensity * bloom))
+  // Breathing envelope wraps all 3 optical layers; 100% night dimming scales the floor to 0.
+  const breatheFloorRatio = Math.max(0.18, 1 - style.breathing.amplitude * 0.72)
+  const breatheLow = opacity(Math.min(nightFactor, nightFactor * breatheFloorRatio))
+  const haloOutset = style.bloom > 0 && style.glowBlur > 0
+    ? Number(Math.min(14, Math.max(2, style.glowBlur * 1.15)).toFixed(2))
+    : 0
+  const haloFeather = Number(Math.max(4, haloOutset * 1.1).toFixed(2))
+  const baseColors = paletteColors(style)
+  const showHueCycle = style.hueCycle.enabled && style.hueCycle.range > 0
+  const useTriPhase = showHueCycle && style.hueCycle.range > TRI_PHASE_HUE_THRESHOLD
+
   const result: BeamVariables = {
     '--dsh-composer-beam-period': `${style.period}s`,
-    '--dsh-composer-beam-stroke-opacity': opacity(0.6 * intensity),
-    '--dsh-composer-beam-inner-opacity': opacity(0.42 * intensity),
-    '--dsh-composer-beam-bloom-opacity': opacity(0.36 * intensity * bloom),
+    '--dsh-composer-beam-stroke-opacity': strokeOpacity,
+    '--dsh-composer-beam-inner-opacity': innerOpacity,
+    '--dsh-composer-beam-bloom-opacity': bloomOpacity,
+    '--dsh-composer-beam-breathe-low': breatheLow,
     '--dsh-composer-beam-hue-offset': `${style.hue}deg`,
     '--dsh-composer-beam-track-width': `${style.trackWidth}px`,
     '--dsh-composer-beam-glow-blur': `${style.glowBlur}px`,
+    '--dsh-composer-beam-halo-outset': `${haloOutset}px`,
+    '--dsh-composer-beam-halo-feather': `${haloFeather}px`,
     '--dsh-composer-beam-hue-cycle-range': `${style.hueCycle.range}deg`,
     '--dsh-composer-beam-hue-cycle-period': `${style.hueCycle.period}s`,
     '--dsh-composer-beam-breathing-amplitude': style.breathing.amplitude,
     '--dsh-composer-beam-breathing-period': `${style.breathing.period}s`,
-    '--dsh-composer-beam-night-factor': opacity(composerBeamNightFactor(style, new Date(now))),
+    '--dsh-composer-beam-night-factor': opacity(nightFactor),
     '--dsh-composer-beam-easing': EASING_VALUES[style.easing],
+    '--dsh-composer-beam-palette-gradient': strokeGradient(baseColors),
+    '--dsh-composer-beam-inner-gradient': innerGradient(baseColors),
+    '--dsh-composer-beam-bloom-gradient': haloGradient(baseColors),
   }
-  if (style.palette.kind === 'custom' || style.palette.id !== 'legacy') {
-    const colors = paletteColors(style)
-    const firstColor = colors[0] ?? '#ffffff'
-    const lastColor = colors[colors.length - 1] ?? firstColor
-    result['--dsh-composer-beam-palette-gradient'] = paletteGradient(colors)
-    result['--dsh-composer-beam-inner-gradient'] = innerGradient(colors)
-    result['--dsh-composer-beam-bloom-gradient'] = bloomGradient(colors)
-    result['--dsh-composer-beam-inner-shadow'] = [
-      `inset 0 0 18px 3px ${withAlpha(firstColor, '66')}`,
-      `inset 0 0 42px 10px ${withAlpha(lastColor, '33')}`,
-    ].join(', ')
+
+  if (showHueCycle) {
+    const shiftedNeg = baseColors.map(color => shiftHexHueOklch(color, -style.hueCycle.range))
+    const shiftedPos = baseColors.map(color => shiftHexHueOklch(color, style.hueCycle.range))
+    result['--dsh-composer-beam-neg-gradient'] = strokeGradient(shiftedNeg)
+    result['--dsh-composer-beam-alt-gradient'] = strokeGradient(shiftedPos)
+    result['--dsh-composer-beam-inner-neg-gradient'] = innerGradient(shiftedNeg)
+    result['--dsh-composer-beam-inner-alt-gradient'] = innerGradient(shiftedPos)
+    result['--dsh-composer-beam-bloom-neg-gradient'] = haloGradient(shiftedNeg)
+    result['--dsh-composer-beam-bloom-alt-gradient'] = haloGradient(shiftedPos)
+    if (useTriPhase) {
+      // Mid-phase holds the unshifted 0deg palette so large hue swings never cross-fade complementary colors into gray.
+      result['--dsh-composer-beam-mid-gradient'] = strokeGradient(baseColors)
+      result['--dsh-composer-beam-inner-mid-gradient'] = innerGradient(baseColors)
+      result['--dsh-composer-beam-bloom-mid-gradient'] = haloGradient(baseColors)
+    }
   }
   return result
 }
 
-/** Render the pointer-inert beam layers without owning their containing card. */
+/**
+ * Render the pointer-inert optical running beam on the GPU compositor thread.
+ * Uses a 5-state interruptible lifecycle (unmounted -> entering -> active ->
+ * exiting -> unmounted) so idle sessions hold zero DOM/GPU layers while active
+ * transitions smoothly ignite (320ms) and dissipate (420ms).
+ */
 export function ComposerBeam({ active, appearance }: {
   active: boolean
   appearance: ComposerBeamStyle
 }) {
   const minimal = useMinimalMode()
+  const reduced = minimal || prefersReducedMotion()
   const style = normalizeComposerBeamStyle(appearance)
+  const [phase, setPhase] = useState<BeamPhase>(() => (active && !reduced ? 'entering' : 'unmounted'))
   const [now, setNow] = useState(() => Date.now())
+
+  useLayoutEffect(() => {
+    if (reduced) {
+      setPhase('unmounted')
+      return
+    }
+    if (active) {
+      setPhase(prev => (prev === 'active' ? 'active' : 'entering'))
+      let inner = 0
+      const outer = requestAnimationFrame(() => {
+        inner = requestAnimationFrame(() => { setPhase('active') })
+      })
+      return () => {
+        cancelAnimationFrame(outer)
+        cancelAnimationFrame(inner)
+      }
+    }
+    setPhase(prev => (prev === 'unmounted' ? 'unmounted' : 'exiting'))
+    return undefined
+  }, [active, reduced])
+
   useEffect(() => {
-    if (minimal || !active || !style.night.enabled) return
+    if (phase !== 'exiting') return
+    const timer = window.setTimeout(() => { setPhase('unmounted') }, BEAM_EXIT_MS)
+    return () => { window.clearTimeout(timer) }
+  }, [phase])
+
+  useEffect(() => {
+    if (reduced || phase === 'unmounted' || !style.night.enabled) return
     const update = () => { setNow(Date.now()) }
     update()
     const timer = window.setInterval(update, 60_000)
     return () => { window.clearInterval(timer) }
-  }, [active, style.night.enabled, minimal])
+  }, [phase, style.night.enabled, reduced])
 
-  if (minimal) return null
+  if (reduced || (phase === 'unmounted' && !active)) return null
+  const renderedPhase: BeamPhase = phase === 'unmounted' ? 'entering' : phase
+  const showHalo = style.bloom > 0 && style.glowBlur > 0
+  const showHueCycle = style.hueCycle.enabled && style.hueCycle.range > 0
+  const useTriPhase = showHueCycle && style.hueCycle.range > TRI_PHASE_HUE_THRESHOLD
+
   return (
     <div
-      className={clsx(css.beamLayer, active && css.cardBeam)}
+      className={clsx(css.beamLayer, css.cardBeam)}
       data-composer-beam=""
+      data-beam-phase={renderedPhase}
       data-beam-direction={style.direction}
       data-beam-mode={style.mode}
       data-beam-breathing={style.breathing.enabled ? 'on' : 'off'}
-      data-beam-hue-cycle={style.hueCycle.enabled ? 'on' : 'off'}
+      data-beam-hue-cycle={showHueCycle ? 'on' : 'off'}
+      data-beam-hue-phases={showHueCycle ? (useTriPhase ? '3' : '2') : '1'}
       style={variables(style, now)}
       aria-hidden="true"
     >
-      <span className={css.beamInner} />
-      <span className={css.beamStroke} />
-      <span className={css.beamBloom} />
+      <span className={css.beamBreathingEnvelope}>
+        {showHalo && (
+          <span className={css.beamHalo}>
+            <span className={css.beamHaloRotor} />
+            {useTriPhase && <span className={css.beamHaloRotorMid} />}
+            {showHueCycle && <span className={css.beamHaloRotorAlt} />}
+          </span>
+        )}
+        <span className={css.beamInner}>
+          <span className={css.beamInnerRotor} />
+          {useTriPhase && <span className={css.beamInnerRotorMid} />}
+          {showHueCycle && <span className={css.beamInnerRotorAlt} />}
+        </span>
+        <span className={css.beamStroke}>
+          <span className={css.beamRotor} />
+          {useTriPhase && <span className={css.beamRotorMid} />}
+          {showHueCycle && <span className={css.beamRotorAlt} />}
+        </span>
+      </span>
     </div>
   )
 }

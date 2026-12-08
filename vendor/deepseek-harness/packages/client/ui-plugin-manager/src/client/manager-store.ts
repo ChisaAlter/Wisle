@@ -156,6 +156,38 @@ const OFFICIAL_REGISTRY: RegistryChoice = { kind: 'offered', registry: null }
 /** Hold the manual-refresh spinner at least this long so a fast read does not flash it. */
 const REFRESH_SPINNER_MIN_MS = 400
 
+/** Persisted snapshot of the last known bundle inventory for zero-wait reopening. */
+const PACKAGES_CACHE_KEY = 'dsh.plugin-manager.packages-cache.v1'
+
+function readCachedPackages(): readonly PackageView[] | null {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(PACKAGES_CACHE_KEY)
+    if (!raw) return null
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || parsed.length === 0) return null
+    const valid = parsed.every(item => typeof item === 'object' && item !== null
+      && typeof (item as { name?: unknown }).name === 'string'
+      && Array.isArray((item as { rows?: unknown }).rows))
+    return valid ? parsed as PackageView[] : null
+  } catch {
+    return null
+  }
+}
+
+function writeCachedPackages(packages: readonly PackageView[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    if (packages.length === 0) {
+      localStorage.removeItem(PACKAGES_CACHE_KEY)
+      return
+    }
+    localStorage.setItem(PACKAGES_CACHE_KEY, JSON.stringify(packages))
+  } catch {
+    // Ignore storage quota or restricted context errors.
+  }
+}
+
 /**
  * The registry a choice asks, as the Host's install plan compares registries: pnpm's own configuration stands for
  * the URL it names, once the Host has read it.
@@ -761,7 +793,16 @@ export class PluginManagerController {
       retryDetail: (name, version, language, fromNpm) => { details.retry(name, version, language, fromNpm) },
       detailImage: (name, document, destination, fromNpm) => details.image(name, document, destination, fromNpm),
       configForm: id => this.ctx.configForms.get(id),
-      ensure: () => { if (this.getSnapshot().status === 'idle') void this.load() },
+      ensure: () => {
+        if (this.getSnapshot().status === 'idle') {
+          const cached = readCachedPackages()
+          if (cached !== null) {
+            this.hasCachedInventory = true
+            this.patch({ status: 'ready', packages: cached })
+          }
+          void this.load()
+        }
+      },
       refresh: () => { void this.refresh() },
       openInstall: () => {
         this.ctx.get('productAnalytics')?.track('plugin_add_button_click', {})
@@ -1137,11 +1178,13 @@ export class PluginManagerController {
           continue
         }
         this.hasCachedInventory = true
+        const nextPackages = sortPackages(bundles.value.map(bundle => packageView(bundle, plugins.value)))
+        writeCachedPackages(nextPackages)
         this.patch({
           status: 'ready',
           refreshStatus: this.getSnapshot().refreshStatus === 'refreshing' ? 'refreshing' : 'idle',
           ...this.getSnapshot().notice?.kind === 'refresh-failed' ? { notice: null } : {},
-          packages: sortPackages(bundles.value.map(bundle => packageView(bundle, plugins.value))),
+          packages: nextPackages,
         })
         this.dropStaleVersions()
       } while (this.shouldRerun())

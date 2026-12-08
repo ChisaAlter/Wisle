@@ -26,14 +26,12 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-:global([data-animating]:not([data-dragging])) .root {
-  transition: width var(--ds-transition-duration-slow) var(--ds-ease-in-out);
-}
-
 /* Native blur: AppFrame owns the sidebar fill; the nested sidebar must not
    paint the same tint on top. Phone drawers still paint their own surface. */
 :global([data-platform='darwin']) .root,
-:global(html[data-dsh-window-material='acrylic']:not([data-dsh-skin='codex'], [data-dsh-skin='claude']) [data-dsh-frame]:not([data-phone])) .root {
+:global([data-dsh-frame]:not([data-phone])) .root[data-desktop-tabs-active],
+:global(html[data-dsh-backdrop='acrylic'] [data-dsh-frame]:not([data-phone])) .root,
+:global(html[data-dsh-backdrop='crystal'] [data-dsh-frame]:not([data-phone])) .root {
   background: transparent;
 }
 
@@ -121,42 +119,34 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Scrollbars in the column are a pointer affordance: the shell adds this
-   class whenever the pointer is not inside (SidebarRoot.tsx tracks it),
-   and rebinding ui-theme's indirection pair to `transparent` takes the thumb
-   out of every scroll region nested under it — the workspace browser's
-   session list. `transparent` rather than `display: none` on the bar:
-   the reservation (`scrollbar-gutter: stable` on the list) stays in force, so
-   revealing the thumb never reflows a row. Rebinding contract and the two
-   rendering paths it reaches: ui-theme's README.
-   The thumb stays drawn for 500ms after the pointer leaves, then fades out
-   linearly over 200ms; an eased or shorter fade of this pale thumb completes
-   most of its change in a few frames and reads as a cut. Only the quiet state
-   carries the transition, so a reveal is immediate and a pointer that returns
-   during the delay sees no change. The collapse rule's `transition: width`
-   outranks this one, so a leave during collapse or expand hides at once. */
-.root.quietBars {
-  --dsh-scrollbar-thumb: transparent;
-  --dsh-scrollbar-thumb-hover: transparent;
-  transition:
-    --dsh-scrollbar-thumb 200ms linear 500ms,
-    --dsh-scrollbar-thumb-hover 200ms linear 500ms;
+/* Scrollbars in the column are a pointer affordance: SidebarRoot toggles `.quietBars`
+   when the pointer leaves. Non-inherited `--dsh-scrollbar-vis` (scrollbar.css)
+   transitions directly on the leaf scroll containers so animation recalcs only
+   those leaf elements (zero subtree RecalcStyle): 80ms linear reveal on entry,
+   500ms hold + 220ms linear fade on leave, while keeping `scrollbar-gutter: stable`
+   intact on the list container. */
+.root .scrollArea,
+.root :global([data-sidebar-list-area]) {
+  --dsh-scrollbar-vis: 100%;
+  transition: --dsh-scrollbar-vis var(--ds-duration-instant, 80ms) linear 0s;
+}
+
+.root.quietBars .scrollArea,
+.root.quietBars :global([data-sidebar-list-area]) {
+  --dsh-scrollbar-vis: 0%;
+  transition: --dsh-scrollbar-vis 220ms linear 500ms;
 }
 
 /* Collapse phase 1: the whole frozen-width content fades out in place over
    150ms; at settle the children unmount/snap to the rail layout. */
 .fading > * {
   opacity: 0;
-  transition: opacity 150ms var(--ds-ease-in-out);
+  transition: opacity 150ms var(--ds-ease-silk-exit);
 }
 
-/* Wide-only content fades back in on expand remount. */
+/* Wide-only content reveals instantaneously on expand without waking window-drag recall. */
 .wide {
-  animation: wide-in 200ms var(--ds-ease-in-out);
-}
-
-@keyframes wide-in {
-  from { opacity: 0; }
+  opacity: 1;
 }
 
 /* At the 150ms rail settle, the upper controls enter from the former
@@ -184,7 +174,6 @@
 @keyframes rail-in {
   from {
     opacity: 0;
-    transform: translateX(49px);
   }
 }
 
@@ -213,6 +202,10 @@
 
 :global(html[data-platform='darwin']:not([data-fullscreen])) .root:not(.collapsed) > .topStrip > .toggle {
   transform: translateX(4px);
+}
+
+:global(html[data-platform='darwin']:not([data-fullscreen])) .root:not(.collapsed) > .topStrip > .toggle:active {
+  transform: translateX(4px) scale(0.93);
 }
 
 /* Window fullscreen hides the traffic lights (html[data-fullscreen], desktop
@@ -378,18 +371,29 @@
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   padding: 0;
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
   -webkit-app-region: no-drag;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
 }
 
 @media (hover: hover) {
   .iconButton:hover {
     background-color: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
+}
+
+.iconButton:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 /* The toggle is flush with .logoRow, which clips its own overflow, so an outward ring loses
@@ -498,23 +502,19 @@
   border: 0;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
-  /* Circular corners preserve the inset rim under the global corner sheet. */
   corner-shape: round;
   background: var(--dsw-specific-input-major);
-  box-shadow:
-    inset 0 0 12px 1px rgba(255, 255, 255, 0.25),
-    var(--dsw-elevation-stroke);
+  box-shadow: var(--dsw-elevation-stroke);
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   font-weight: 500;
   line-height: 22px;
   cursor: pointer;
   overflow: hidden;
+  transition: transform 180ms var(--ds-ease-spring-snappy);
 }
 
-/* Keep backdrop-filter on a background pseudo-element so the button itself
-   never creates a backdrop root and can layer translucent hover/active washes
-   above the frosted fill without flashing opaque on wallpapers. */
+/* Hover/active wash pseudo-element without nested backdrop-filter. */
 .newSession::before {
   content: '';
   position: absolute;
@@ -522,7 +522,6 @@
   z-index: 0;
   border-radius: inherit;
   corner-shape: inherit;
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
   pointer-events: none;
 }
 
@@ -538,6 +537,9 @@
 
 .newSession:active {
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  transform: scale(0.985);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 .newSession:active::before {
@@ -630,6 +632,7 @@
 
 .collapsed .newSession:active {
   background-color: var(--dsw-alias-interactive-bg-active);
+  transform: scale(0.93);
 }
 
 :global([data-platform='darwin']) :where(.root:not([role='dialog'])).collapsed .newSession {
@@ -685,6 +688,10 @@
   font-weight: 500;
   line-height: 20px;
   -webkit-app-region: no-drag;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
 }
 
 @media (hover: hover) {
@@ -825,8 +832,10 @@
 :global([data-platform='darwin']) .scrollFade,
 :global(html[data-dsh-gradient]) .scrollFade,
 :global(html[data-dsh-wallpaper]) .scrollFade,
-:global(html[data-dsh-window-material]) .scrollFade,
+:global(html[data-dsh-backdrop='acrylic']) .scrollFade,
+:global(html[data-dsh-backdrop='crystal']) .scrollFade,
 :global(html[data-dsh-transparent]) .scrollFade,
+.root[data-desktop-tabs-active] .scrollFade,
 .collapsed .scrollFade,
 .collapsed .scrollArea::before,
 .collapsed .scrollArea::after {
@@ -888,6 +897,16 @@
   background: transparent;
   color: var(--dsw-alias-label-caption);
   cursor: pointer;
+  transition:
+    opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
+}
+
+.panelUnpin:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 .panelUnpin:focus-visible {
@@ -1085,15 +1104,18 @@
   flex-direction: column;
 }
 
-.root[data-desktop-tabs-active]:not(.collapsed) {
+.root[data-desktop-tabs-active]:not(.collapsed),
+.root:not(.collapsed):has(> [data-dsh-sidebar-top-strip='true']) {
   padding: 0 var(--dsh-sidebar-inline-padding) 6px;
 }
 
-.root[data-desktop-tabs-active]:not(.collapsed) .scrollRegion {
+.root[data-desktop-tabs-active]:not(.collapsed) .scrollRegion,
+.root:not(.collapsed):has(> [data-dsh-sidebar-top-strip='true']) .scrollRegion {
   margin-top: 0;
 }
 
-.root[data-desktop-tabs-active]:not(.collapsed) .scrollArea {
+.root[data-desktop-tabs-active]:not(.collapsed) .scrollArea,
+.root:not(.collapsed):has(> [data-dsh-sidebar-top-strip='true']) .scrollArea {
   grid-template-rows: 2px max-content 0px max-content;
 }
 
@@ -1105,7 +1127,7 @@
   height: 44px;
   padding: 4px 0 2px;
   margin-top: 2px;
-  border-top: none;
+  border-top: 0.5px solid var(--dsh-sidebar-dock-divider, var(--dsw-alias-border-l1));
   box-sizing: border-box;
 }
 
@@ -1154,41 +1176,67 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background-color: transparent;
   box-shadow: none;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition:
-    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
 }
 
 @media (hover: hover) {
   .dockBtn:hover {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+    background-color: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
     color: var(--dsw-alias-label-primary);
   }
 }
 
 .dockBtn[aria-expanded='true'] {
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  background-color: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
   color: var(--dsw-alias-label-primary);
 }
 
 .dockBtn:active {
   background-color: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
-.logoRow[data-dsh-sidebar-top-strip='true'] {
-  justify-content: flex-end;
-  padding: 8px 0;
+/* Match 28×28 r=8 hover/active footprint with the 28×28 r=8 account avatar across footer action plugins too. */
+.root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] .footerActions :global(button) {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: var(--dsw-radius-sm);
+}
+
+/* Classic top strip clears AppFrame's 48px caption drag band while aligning its 40px control row with desktopTopbar. */
+.logoRow[data-dsh-sidebar-top-strip='true'],
+.topStrip[data-dsh-sidebar-top-strip='true'] {
+  height: 48px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 0 8px 2px;
+  box-sizing: border-box;
+}
+
+:global([data-platform='darwin']:not([data-fullscreen])) .topStrip[data-dsh-sidebar-top-strip='true'] {
+  padding: 0 0 8px 70px;
 }
 
 :global([data-fullscreen]) .topStrip[data-dsh-sidebar-top-strip='true'] {
-  justify-content: flex-end;
+  justify-content: space-between;
 }
 
 .topActions {
@@ -1221,8 +1269,13 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.root[data-desktop-tabs-active] .unifiedSearchBox {
+  background: var(--dsh-workspace-surface-bg);
+}
+
 .unifiedSearchBox:focus-within {
   border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
 }
 
 .unifiedSearchIcon {
@@ -1261,6 +1314,16 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
+}
+
+.unifiedSearchClear:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 @media (hover: hover) {
@@ -1323,9 +1386,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :global([data-animating]:not([data-dragging])) .root,
   .wide,
   .fading > *,
+  .iconButton,
+  .newSession,
+  .tab,
+  .panelUnpin,
+  .dockBtn,
+  .unifiedSearchClear,
   .railIn .iconButton,
   .railIn .newSessionRow > :global([data-slot='sidebar.session.action']) > *,
   .railIn .tabList,
@@ -1336,8 +1404,24 @@
     animation: none;
   }
 
+  .iconButton:active,
+  .newSession:active,
+  .collapsed .newSession:active,
+  .panelUnpin:active,
+  .dockBtn:active,
+  .unifiedSearchClear:active {
+    transform: none;
+  }
+
+  :global(html[data-platform='darwin']:not([data-fullscreen])) .root:not(.collapsed) > .topStrip > .toggle:active {
+    transform: translateX(4px);
+  }
+
   /* The delay is not motion: keep it and drop only the fade. */
-  .root.quietBars {
+  .root .scrollArea,
+  .root :global([data-sidebar-list-area]),
+  .root.quietBars .scrollArea,
+  .root.quietBars :global([data-sidebar-list-area]) {
     transition-duration: 0s;
   }
 }

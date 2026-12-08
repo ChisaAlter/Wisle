@@ -19,10 +19,20 @@
   .projectRow:hover {
     background-color: var(--dsw-alias-interactive-bg-hover);
   }
+
+  :global([data-desktop-tabs]) .projectRow:hover,
+  :global([data-desktop-tabs]) .sessionRow:not(.selected):hover {
+    background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
+  }
 }
 
 .sessionRow.selected {
   background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+:global([data-desktop-tabs]) .sessionRow.selected {
+  background-color: var(--dsh-sidebar-row-selected-bg);
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
 }
 
 .dragPreview {
@@ -191,11 +201,13 @@
 
 /* Expand arrow (filled triangle): points right closed, rotates to point down open. */
 .arrow {
-  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: transform 180ms var(--ds-ease-spring-snappy);
 }
 
-/* Grouped session run: fade recipe on the outer node; 0fr/1fr on the track
-   so rows below slide with the official duration token, not a height tween. */
+/* Grouped session run: 1-commit grid track + GPU clip-path & translateY(-8px)
+   cascade reveal (`200ms spring-smooth` open / `160ms silk-exit` close).
+   `.sessionRunFade[data-closing]` holds the `1fr` track once for the 160ms
+   clip-path collapse without per-frame grid-row reflow, then unmounts. */
 .sessionRunFade {
   min-width: 0;
 }
@@ -203,16 +215,32 @@
 .sessionRun {
   display: grid;
   grid-template-rows: 1fr;
-  transition: grid-template-rows var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
 .sessionRun[data-state='closed'] {
   grid-template-rows: 0fr;
 }
 
+.sessionRunFade[data-closing] .sessionRun {
+  grid-template-rows: 1fr;
+}
+
 .sessionRunInner {
   min-height: 0;
   overflow: hidden;
+  clip-path: inset(0 0 0% 0);
+  transform: none;
+  transition:
+    clip-path var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth),
+    transform var(--ds-duration-panel, 200ms) var(--ds-ease-spring-smooth);
+}
+
+.sessionRun[data-state='closed'] .sessionRunInner,
+.sessionRunFade[data-closing] .sessionRunInner {
+  clip-path: inset(0 0 100% 0);
+  transform: translateY(-8px);
+  transition-duration: var(--ds-duration-panel-out, 160ms);
+  transition-timing-function: var(--ds-ease-silk-exit);
 }
 
 .sessionRunInner > * + * {
@@ -275,8 +303,9 @@
 
 .time {
   flex: none;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 16px;
+  font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary);
   margin-inline-end: -1px;
 }
@@ -522,6 +551,15 @@
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-tertiary);
+  transition:
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
+}
+
+.iconButton:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 .iconButton > svg {
@@ -547,9 +585,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arrow {
+  .arrow,
+  .sessionRunInner,
+  .iconButton {
     animation: none;
     transition: none;
+  }
+
+  .iconButton:active {
+    transform: none;
   }
 }
 
@@ -558,16 +602,22 @@
   align-items: stretch;
   justify-content: center;
   height: auto;
-  min-height: 54px;
-  gap: 3px;
-  padding: 7px 10px;
+  min-height: 58px;
+  gap: 4px;
+  padding: 8px 10px;
   border-inline: none;
   border-radius: var(--dsw-radius-inset);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
 }
 
 .sessionRow.sessionCard.selected {
-  background-color: color-mix(in srgb, var(--dsw-alias-button-elevated-fill) 88%, transparent);
-  box-shadow: var(--dsw-shadow-lv1), inset 0 0 0 0.5px var(--dsw-alias-border-l1);
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+:global([data-desktop-tabs]) .sessionRow.sessionCard.selected {
+  background-color: var(--dsh-sidebar-row-selected-bg);
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
 }
 
 .cardHeader {
@@ -645,11 +695,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  font-size: 8px;
-  font-weight: 600;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--dsh-badge-radius, 4px);
+  font-size: 10px;
+  font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1;
   text-transform: uppercase;

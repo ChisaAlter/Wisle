@@ -53,7 +53,8 @@ test('injected silhouette keeps a hairline ring element that maximization remove
   // a real element (not body::after) so the self-heal observer can watch it
   // and no client stylesheet can collide with body's pseudo-elements.
   assert.match(injectSource, /FRAME_RING_ID = 'dshd-frame-ring'/);
-  assert.match(injectSource, /box-shadow: inset 0 0 0 var\(--dsh-window-hairline, 1px\) var\(--dsw-alias-border-l2/);
+  assert.match(injectSource, /box-shadow: inset 0 0 0 var\(--dsh-window-hairline, 1px\) var\(--dsh-window-ring, var\(--dsw-alias-border-l2\)\)/);
+  assert.match(injectSource, /html\[data-dsh-backdrop="acrylic"\] #\$\{FRAME_CANVAS_ID\},\s*html\[data-dsh-backdrop="crystal"\] #\$\{FRAME_CANVAS_ID\} \{\s*background: transparent;/);
   assert.match(injectSource, /html\[data-window-maximized\] #\$\{FRAME_RING_ID\} \{\s*display: none;/);
   // The ring must live inside body: --dsw-alias-* tokens are declared on
   // body, so a sibling element would only ever resolve the fallback color.
@@ -96,7 +97,7 @@ test('injected measure publishes window-control insets with an 8px plate margin'
   const context = vm.createContext(createInjectSandbox({ cssVars }));
   vm.runInContext(domSource, context);
   vm.runInContext(injectSource, context);
-  assert.equal(cssVars['--dshd-wco-controls'], '106px');
+  assert.equal(cssVars['--dshd-wco-controls'], '116px');
   assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.equal(cssVars['--dshd-wco-pad'], undefined);
   const style = context.document.getElementById('dshd-shell-integrated-chrome');
@@ -108,7 +109,7 @@ test('injected measure publishes window-control insets with an 8px plate margin'
   assert.ok(host);
   assert.equal(host.style.top, '0px');
   assert.equal(host.style.right, '0px');
-  assert.equal(host.style.width, '106px');
+  assert.equal(host.style.width, '116px');
   assert.equal(host.style.height, '40px');
   assert.equal(host.style.padding, '6px 8px');
   assert.equal(context.document.getElementById('dshd-shell-drag-strip'), null);
@@ -154,6 +155,47 @@ test('injected window controls dispatch windowAction on pointerdown', () => {
   assert.deepEqual(actions, ['close']);
 });
 
+test('injected window controls localize aria-labels across all 8+ locales and update dynamically on html[lang] changes', () => {
+  const sandbox = createInjectSandbox();
+  const context = vm.createContext(sandbox);
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+
+  const host = context.document.getElementById('dshd-shell-controls');
+  const minBtn = host.querySelector('[data-act="minimize"]');
+  const maxBtn = host.querySelector('[data-act="maximize"]');
+  const closeBtn = host.querySelector('[data-act="close"]');
+  const themeObserver = sandbox.__test.observers[1];
+
+  const cases = [
+    ['zh-CN', '最小化', '最大化', '还原', '关闭'],
+    ['zh-TW', '最小化', '最大化', '還原', '關閉'],
+    ['en', 'Minimize', 'Maximize', 'Restore', 'Close'],
+    ['ja', '最小化', '最大化', '元に戻す', '閉じる'],
+    ['es', 'Minimizar', 'Maximizar', 'Restaurar', 'Cerrar'],
+    ['fr', 'Réduire', 'Agrandir', 'Restaurer', 'Fermer'],
+    ['de', 'Minimieren', 'Maximieren', 'Wiederherstellen', 'Schließen'],
+    ['ru', 'Свернуть', 'Развернуть', 'Восстановить', 'Закрыть'],
+    ['pt-BR', 'Minimizar', 'Maximizar', 'Restaurar', 'Fechar'],
+    ['ko', 'Minimize', 'Maximize', 'Restore', 'Close'],
+  ];
+
+  for (const [lang, minLabel, maxLabel, restoreLabel, closeLabel] of cases) {
+    context.window.__dshShellMaximized = false;
+    context.document.documentElement.setAttribute('lang', lang);
+    themeObserver.callback([], themeObserver);
+    sandbox.__test.runTimers();
+    assert.equal(minBtn.getAttribute('aria-label'), minLabel, `${lang} minimize`);
+    assert.equal(maxBtn.getAttribute('aria-label'), maxLabel, `${lang} maximize`);
+    assert.equal(closeBtn.getAttribute('aria-label'), closeLabel, `${lang} close`);
+
+    context.window.__dshShellMaximized = true;
+    themeObserver.callback([], themeObserver);
+    sandbox.__test.runTimers();
+    assert.equal(maxBtn.getAttribute('aria-label'), restoreLabel, `${lang} restore`);
+  }
+});
+
 test('healer observes shallow container childList, heals all 4 nodes, ignores deep mutations, and rebinds on body replacement', () => {
   const sandbox = createInjectSandbox();
   const context = vm.createContext(sandbox);
@@ -161,8 +203,19 @@ test('healer observes shallow container childList, heals all 4 nodes, ignores de
   vm.runInContext(injectSource, context);
 
   const { observers, flushMutations, runTimers } = sandbox.__test;
-  assert.equal(observers.length, 1);
+  assert.equal(observers.length, 2);
   const observer = observers[0];
+  const themeObserver = observers[1];
+  assert.deepEqual(
+    themeObserver.observed.map((entry) => entry.target),
+    [context.document.documentElement, context.document.body],
+  );
+  for (const entry of themeObserver.observed) {
+    assert.equal(entry.opts.attributes, true);
+    assert.ok(Array.isArray(entry.opts.attributeFilter) && entry.opts.attributeFilter.length > 0);
+    assert.equal('subtree' in entry.opts, false);
+    assert.equal('childList' in entry.opts, false);
+  }
   assert.deepEqual(
     observer.observed.map((entry) => entry.target),
     [context.document.documentElement, context.document.head, context.document.body],
@@ -248,6 +301,47 @@ test('healer observes shallow container childList, heals all 4 nodes, ignores de
   newAppRoot.appendChild(context.document.createElement('span'));
   flushMutations();
   assert.equal(observer.callbackCalls, callsBeforePostSwapDeep, 'deep mutations in swapped body must stay silent');
+});
+
+test('injected opaqueBg resolves color-mix() and dark theme fallback instead of #ffffff', () => {
+  const reported = [];
+  const context = vm.createContext(createInjectSandbox({
+    shell: {
+      reportChrome: (sample) => reported.push(sample),
+    },
+    getComputedStyle(target) {
+      if (target?.tagName === 'BODY') {
+        return {
+          backgroundColor: 'rgba(0, 0, 0, 0)',
+          getPropertyValue(prop) {
+            if (prop === '--dsw-alias-bg-base') return 'color-mix(in srgb, #181a1f 29%, transparent)';
+            return '';
+          },
+        };
+      }
+      return { backgroundColor: 'rgba(0, 0, 0, 0)', getPropertyValue: () => '' };
+    },
+  }));
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+  assert.ok(reported.some((sample) => sample.bg === '#181a1f'));
+  assert.equal(reported.some((sample) => sample.bg === '#ffffff'), false);
+
+  const darkFallbackReported = [];
+  const darkContext = vm.createContext(createInjectSandbox({
+    shell: {
+      reportChrome: (sample) => darkFallbackReported.push(sample),
+    },
+    getComputedStyle() {
+      return { backgroundColor: 'rgba(0, 0, 0, 0)', getPropertyValue: () => '' };
+    },
+  }));
+  darkContext.document.documentElement.setAttribute('data-theme', 'dark');
+  vm.runInContext(domSource, darkContext);
+  vm.runInContext(injectSource, darkContext);
+  assert.ok(darkFallbackReported.some((sample) => sample.bg === '#181a1f'));
+  const styleNode = darkContext.document.getElementById('dshd-shell-integrated-chrome');
+  assert.ok(styleNode?.textContent.includes('html[data-dsh-backdrop="crystal"] #dshd-shell-controls button'));
 });
 
 function createInjectSandbox(options = {}) {
@@ -557,9 +651,7 @@ function createInjectSandbox(options = {}) {
     window,
     HTMLElement,
     MutationObserver: FakeMutationObserver,
-    getComputedStyle() {
-      return { backgroundColor: 'rgb(255, 255, 255)' };
-    },
+    getComputedStyle: options.getComputedStyle || (() => ({ backgroundColor: 'rgb(255, 255, 255)', getPropertyValue: () => '' })),
     __test: {
       observers,
       flushMutations,

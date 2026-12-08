@@ -59,6 +59,7 @@ describe('ui-theme client styles', () => {
       'gradient-shadow-text.css',
       'metallic-paint.css',
       'shiki.css',
+      'material.css',
       'minimal.css',
     ])
   })

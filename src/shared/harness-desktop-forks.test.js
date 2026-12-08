@@ -229,7 +229,7 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-chat/tests/turn-trigger.client.spec.tsx': "it('names a plugin notice by its own one-line account instead of a generic title')\n",
       'packages/client/ui-dockkit/src/components/dockkit.module.css': '.iconButton { --dsh-dock-icon-size: 16px; }\n',
       'packages/client/ui-theme/src/wallpaper.ts': "export const TRANSPARENT_ATTR = 'data-dsh-transparent'\nexport const WINDOW_MATERIAL_ATTR = 'data-dsh-window-material'\n",
-      'packages/client/ui-theme/src/styles/wallpaper.css': 'html[data-dsh-transparent] #dsh-wallpaper::after { background: transparent }\nhtml[data-dsh-window-material] { background: transparent }\n',
+      'packages/client/ui-theme/src/styles/wallpaper.css': "html[data-dsh-transparent] #dsh-wallpaper::after { background: transparent }\nhtml[data-dsh-backdrop='acrylic'] { background: transparent }\n",
       'packages/client/ui-model-selection/src/client/ModelSelect.tsx': "<FlipText className={css.triggerLabel} text={modelLabel} />\n<FlipText className={css.triggerEffort} text={effortLabel} />\n",
       'packages/client/ui-model-selection/src/client/ModelSelect.module.css': "/* FlipText's recipe root is inline-grid;\n.triggerLabel[data-dsh-motion='flip'],\n.triggerEffort[data-dsh-motion='flip'] {\n  display: var(--dsh-composer-model-text-display, inline-grid);\n}\n",
       'packages/client/ui-chat/src/client/settings/PreferenceRow.tsx': '<SettingsSelect\n',
@@ -240,8 +240,8 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-primitives/src/Tooltip.tsx': 'data-dsh-motion="fade"\ndata-state={state}\nusePresence(requestedVisible && !disabled)\n',
       'packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css': ':global(html[data-dsh-wallpaper]:not([data-dsh-transparent])) .composerSeat { padding-inline-end: var(--dsh-chat-end-inset); }\n.heroWorkspaceRow { max-width: var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width)); align-self: center; }\n@keyframes conversation-enter-swap {}\n@property --dsh-composer-reserve {}\n.scrollBody:not(:has([data-chat-flow])) { padding-bottom: var(--dsh-composer-reserve); }\n.composerSeat { background: transparent; }\n.composerSeat[data-composer-collapsed] {}\n.composerStack { --dsh-composer-dock-overhang: 320px; }\n.root:has([data-composer-entering]) .header > :is(.titleRow, .tabs) {}\n',
       'packages/client/ui-conversation/src/client/skeleton/composer-scroll-collapse.ts': 'export function reduceComposerScroll() {}\nexport function isComposerCollapsed() {}\nexport function pinComposerExpanded() {}\n',
-      'packages/client/ui-conversation/src/client/ComposerBeam.tsx': '<div data-composer-beam="" data-beam-breathing="off" style={{ "--dsh-composer-beam-period": "1.96s", "--dsh-composer-beam-bloom-opacity": 0.36, "--dsh-composer-beam-track-width": "2px" }} />\n',
-      'packages/client/ui-conversation/src/client/ComposerBeam.module.css': '.beamLayer { inset: -4px; corner-shape: round; }\n.beamStroke { padding: var(--dsh-composer-beam-track-width, 2px); mask: conic-gradient(transparent 30%); -webkit-mask-composite: source-in, xor; mask-composite: intersect, exclude; }\n.beamInner { mask-composite: add; }\n.beamBloom { filter: blur(var(--dsh-composer-beam-glow-blur, 8px)); }\n.beamBloom::before {}\n',
+      'packages/client/ui-conversation/src/client/ComposerBeam.tsx': '<div data-composer-beam="" data-beam-phase="active" data-beam-breathing="off" style={{ "--dsh-composer-beam-period": "1.96s", "--dsh-composer-beam-bloom-opacity": 0.36, "--dsh-composer-beam-track-width": "2px" }} />\nfunction shiftHexHueOklch(hex) { return hex }\n',
+      'packages/client/ui-conversation/src/client/ComposerBeam.module.css': ".beamLayer[data-beam-phase='exiting'] { opacity: 0; }\n.beamHalo { inset: 0; }\n.beamInner { inset: 10px; }\n.beamStroke { padding: var(--dsh-composer-beam-track-width, 2px); -webkit-mask-composite: xor; mask-composite: exclude; }\n.beamRotor { will-change: transform; }\n",
       'packages/client/ui-chat/src/client/chat/StatsPills.tsx': '<div data-stats-line={rowState} />\n',
       'packages/api/workspace-controller/src/types.ts': 'export interface WorkspaceBaseline { readonly scratchCwd: string }\n',
       'packages/api/workspace-controller/src/index.ts': "export function scratchWorkspaceCwd() { return dshHomePath('no-workspace') }\n",
@@ -345,7 +345,7 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-conversation/src/client/TypingFxLayer.module.css': '@keyframes dsh-typing-fx-drop {}\n@media (prefers-reduced-motion: reduce) {}\n',
       'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx': 'import { TypingFxLayer } from "../TypingFxLayer.tsx"\ndata-typing-fx-caret\n',
       'packages/client/ui-conversation/src/client/input/editor/DraftEditor.tsx': 'data-typing-fx-caret\n',
-      'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css': '.input[data-typing-fx-caret] { caret-color: transparent; }\n.dock { max-width: var(--dsh-composer-resized-width); }\n.card::before { backdrop-filter: var(--dsw-menu-backdrop-filter); }\n.card[data-composer-collapsed] {}\n.card[data-composer-collapse-transition=\'collapse\'] {}\n',
+      'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css': '.input[data-typing-fx-caret] { caret-color: transparent; }\n.dock { max-width: var(--dsh-composer-resized-width); }\n.card::before { backdrop-filter: var(--dsh-composer-backdrop-filter, none); }\n.menu { backdrop-filter: var(--dsw-menu-backdrop-filter); }\n.card[data-composer-collapsed] {}\n.card[data-composer-collapse-transition=\'collapse\'] {}\n',
       'packages/client/ui-conversation/src/client/settings/TypingFxRow.tsx': "PropsRuntime<'settings.appearance.item'>\nimport { TypingFxModal } from './TypingFxModal.tsx'\n",
       'packages/client/ui-conversation/src/client/settings/TypingFxModal.tsx': "const TYPING_FX_EXPORT_CORE = 'dsh-typing-fx'\ndata-typing-fx-root\n",
       'packages/client/ui-conversation/tests/typing-fx.client.spec.ts': 'diffInsertedText(\n',
@@ -418,7 +418,10 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-workspace/src/client/toast/register.ts': 'revealWorkspaceFailed\n',
       'packages/client/ui-theme/src/theme-family.ts': 'ThemeSkinId\nskin?: ThemeSkinId\nwallpaper?: string\nexport const DEFAULT_GLASS_OPACITY = MIN_GLASS_OPACITY\n',
       'packages/client/ui-theme/src/styles/design-platform.css': '--dsw-alias-glass-opacity: 40%;\n',
-      'packages/client/ui-theme/src/builtin-families.ts': 'CODEX_FAMILY\nCLAUDE_FAMILY\n--dsh-codex-panel\n',
+      'packages/client/ui-theme/src/builtin-families.ts': 'CODEX_FAMILY\nCLAUDE_FAMILY\n',
+      'packages/client/ui-theme/src/optical-material.ts': "export function computeOpticalMetrics() {}\nexport function computeOpticalMaterial() { return 'crystal' }\n",
+      'packages/client/ui-theme/src/styles/material.css': "html[data-dsh-backdrop='crystal'] { isolation: isolate; }\nhtml[data-dsh-backdrop='acrylic'] {}\n",
+      'packages/client/ui-theme/src/ambient-fluid.ts': 'export const GRADIENT_MAX_PIXELS = 57_600\nexport const GRADIENT_STEP_MS = 1000 / 30\nexport const GRADIENT_BLUR_DECAY_MS = 1200\n',
       'packages/client/ui-theme/src/theme-settings.ts': 'THEME_SKIN_WALLPAPER_FIELD\nskinWallpaperEnabled\nTHEME_WINDOW_ACRYLIC_FIELD\nwindowAcrylic\nwindowMaterialSupported\n',
       'packages/client/ui-theme/src/index.ts': 'skinWallpaperEnabled\nwindowAcrylic\n',
       'packages/client/ui-theme/src/client/index.ts': 'DEFAULT_THEME_SKIN\nskin: family.skin\nskinWallpaperEnabled\nsetWindowAcrylic\n',
@@ -427,8 +430,8 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-theme/src/client/WallpaperRow.tsx': 'skinWallpaperImage\nwallpaper.skin\n',
       'packages/client/ui-theme/src/client/AppearanceSection.tsx': 'skinWallpaperImage\neffectiveWallpaperImage\nglass.windowAcrylic\nglass.transparentPausedByAcrylic\n',
       'packages/client/ui-theme/src/boot-theme.ts': 'lightSkin\ndata-dsh-skin\nwindowAcrylic\ndata-window-material-supported\n',
-      'packages/client/ui-theme/src/client/styles.ts': 'skins.css\n',
-      'packages/client/ui-theme/src/styles/base.css': '--dsh-bubble-radius\n',
+      'packages/client/ui-theme/src/client/styles.ts': 'skins.css\nmaterial.css\n',
+      'packages/client/ui-theme/src/styles/base.css': '--dsh-bubble-radius\n--dsh-workspace-radius\n--ds-ease-spring-snappy\n--ds-ease-spring-smooth\n--ds-ease-silk-exit\n--ds-ease-micro-press\n',
       'packages/client/ui-theme/src/styles/skins.css': "data-dsh-skin='codex'\ndata-dsh-skin='claude'\n--dsh-windows-sidebar-width\ndata-dsh-hero-headline\ndata-dsh-message-bubble\ndata-dsh-sidebar-brand-identity\ndata-dsh-mascot\n",
       'packages/client/ui-codex-sidebar/package.json': 'dsh-plugin-codex-ui\nplatform\n',
       'packages/client/ui-codex-sidebar/lib/client.js': "data-dsh-skin\nreturn 'Wisle'\ninstallNow\n",
@@ -453,7 +456,6 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-chat/src/client/chat/UserContent.tsx': 'data-dsh-message-bubble\n',
       'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx': 'data-dsh-message-role\n',
       'packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx': 'data-dsh-artifact\n',
-      'packages/client/ui-theme/README.md': 'Presentation skins\ndata-dsh-skin\n',
       'packages/client/ui-brand-official/src/client/Brand.tsx': '/claude-isle-head.png\ndata-dsh-mascot\n',
       'packages/client/ui-chat/src/client/chat/RunningWhaleGirl.tsx': '/claude-isle-reading.png\ndata-dsh-mascot\n',
       'apps/web/public/Claude-Artwork-NOTICES.txt': 'Ancean\nZipZipPipe\n',
@@ -581,7 +583,7 @@ test('assertDesktopForks throws when composer beam corner coverage regresses', (
   const root = makeFixture(t);
   const beamPath = path.join(root, ...'packages/client/ui-conversation/src/client/ComposerBeam.module.css'.split('/'));
   fs.writeFileSync(beamPath, '.beamLayer { inset: 0; overflow: hidden; }\n.beamBloom { filter: blur(8px); }\n');
-  assert.throws(() => assertDesktopForks(root, '0.1.0-rc.5'), /beamBloom::before|inset: -4px|track-width|source-in, xor/);
+  assert.throws(() => assertDesktopForks(root, '0.1.0-rc.5'), /beamHalo|beamInner|beamRotor|track-width|mask-composite|filter: blur/);
 });
 
 test('assertDesktopForks throws when the no-directory picker entry or the Ungrouped bucket regress', (t) => {

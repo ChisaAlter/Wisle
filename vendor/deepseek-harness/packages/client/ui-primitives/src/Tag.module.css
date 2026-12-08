@@ -4,12 +4,14 @@
 .tag {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   border-radius: 999px;
   corner-shape: round;
   padding: 1px 8px;
   font-size: 11px;
-  line-height: 17px;
+  line-height: 16px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

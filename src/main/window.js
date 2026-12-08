@@ -17,8 +17,12 @@ const {
   shouldAllowPrivilegedRedirect,
 } = require('./local-url');
 const { openExternalHttp } = require('./open-external');
-const { WINDOW_MATERIAL_ARGUMENT, windowsAcrylicSupported } = require('./window-material');
-const { prepareWindowAcrylic } = require('./window-acrylic');
+const {
+  WINDOW_MATERIAL_ARGUMENT, WINDOW_CRYSTAL_ARGUMENT, WINDOW_TRANSPARENCY_DISABLED_ARGUMENT,
+  windowsAcrylicSupported, windowsCrystalSupported, applyWindowMaterial, syncWindowMaterialForSystemTransparency,
+} = require('./window-material');
+const { prepareWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
+const { readSystemTransparencyEnabled, attachWindowTransparencySync } = require('./window-transparency');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
 const { createForegroundPolicy } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
@@ -560,6 +564,8 @@ function watchPluginBoot(view, win) {
 
 /** @param {any} win */
 function createHarnessBrowserView(win) {
+  const acrylicReady = windowsAcrylicSupported() && prepareWindowAcrylic(win);
+  const transparencyDisabled = acrylicReady && !readSystemTransparencyEnabled(isSystemTransparencyEnabled);
   const view = new BrowserView({
     webPreferences: {
       preload: preloadFile(),
@@ -567,7 +573,12 @@ function createHarnessBrowserView(win) {
         '--dshd-shell-role=harness',
         `--dshd-remote-feature=${REMOTE_FEATURE_ENABLED ? '1' : '0'}`,
         ...(renderHints.lowPowerGpu ? ['--dshd-low-power-gpu=1'] : []),
-        ...(windowsAcrylicSupported() && prepareWindowAcrylic(win) ? [WINDOW_MATERIAL_ARGUMENT] : []),
+        ...(acrylicReady
+          ? [
+              WINDOW_MATERIAL_ARGUMENT,
+              ...(transparencyDisabled ? [WINDOW_TRANSPARENCY_DISABLED_ARGUMENT] : []),
+            ]
+          : (windowsCrystalSupported() ? [WINDOW_CRYSTAL_ARGUMENT] : [])),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -643,6 +654,10 @@ function bindHarnessWindowLifecycle(win) {
   win.on('restore', clearThrottle);
   win.on('show', clearThrottle);
   win.on('focus', clearThrottle);
+  const cleanupTransparency = attachWindowTransparencySync({
+    win, getHarnessView: () => harnessView, isSystemTransparencyEnabled,
+    syncWindowMaterialForSystemTransparency, windowsAcrylicSupported,
+  });
   const relayoutOnMetricsChange = () => {
     if (!win.isDestroyed()) {
       relayout();
@@ -667,6 +682,7 @@ function bindHarnessWindowLifecycle(win) {
   }
   win.once('closed', () => {
     if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
+    cleanupTransparency();
     if (hasDisplayMetrics) screen.removeListener('display-metrics-changed', relayoutOnMetricsChange);
     if (resumeRendering) {
       for (const eventName of ['resume', 'unlock-screen']) powerMonitor.removeListener(eventName, resumeRendering);
@@ -714,6 +730,7 @@ function ensureHarnessView(win) {
   });
   attachRendererRecovery(harnessView.webContents, '桌面端主');
   const applyChrome = () => {
+    win._dshSyncSystemTransparency?.(true);
     if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) {
       return;
     }
@@ -725,6 +742,7 @@ function ensureHarnessView(win) {
   harnessView.webContents.on('did-navigate', applyChrome);
   harnessView.webContents.on('did-navigate-in-page', applyChrome);
   bindHarnessWindowLifecycle(win);
+  win._dshSyncSystemTransparency?.(true);
   return harnessView;
 }
 

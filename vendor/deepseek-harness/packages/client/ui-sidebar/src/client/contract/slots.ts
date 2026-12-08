@@ -19,8 +19,8 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 // main-panel ids into every program that sees this contract, so
 // PropsRuntime<'sidebar'> resolves.
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { createSidebarNavStore, SidebarNavTabRow } from '../stores.ts'
+import type { MainPanelId, ShellModeSnapshot, UseShellMode } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { createSidebarNavStore, SidebarChromeBridge, SidebarNavTabRow } from '../stores.ts'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/client'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -310,6 +310,8 @@ export type SidebarRootInjected = {
   searchRequest?: ObservableSnapshot<number> | undefined
   /** Trigger the sidebar search flow from external callers. */
   requestSearch?: (() => void) | undefined
+  /** In-package state bridge between SidebarRoot and HeaderLeadingControls. */
+  sidebarChrome?: SidebarChromeBridge | undefined
   /**
    * Show or unpin one panel launcher; Plugins is ignored.
    * @param id - Panel id.
@@ -318,6 +320,8 @@ export type SidebarRootInjected = {
   setPinned: (id: string, pinned: boolean) => void
   /** Record activation of an official navigation control without changing navigation. */
   trackEntryClick: (attributes: ProductEventMap['sidebar_menu_click']) => void
+  /** Toggle desktop shell layout mode (`tabs` <-> `classic`) when provided by ui-layout. */
+  toggleShellMode?: (() => void) | undefined
   /** Private reactive sources bound to framework selector hooks. */
   hooks: {
     /** `sidebar.nav.tab` ledger projected into ordered strip rows. */
@@ -330,6 +334,8 @@ export type SidebarRootInjected = {
     entryPins: ObservableSnapshot<readonly string[]>
     /** Whether `sidebar.panellist.actions` has registrations. */
     entryActions: ObservableSnapshot<boolean>
+    /** Desktop shell layout mode (`tabs` | `classic`) and derived `desktopTabs`. */
+    shellMode: HostObservable<ShellModeSnapshot>
   }
 }
 
@@ -355,5 +361,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.session.action'
   >
   & PropsStore<ReturnType<typeof createSidebarNavStore>>
-  & PropsRenderFactories & InjectFace<SidebarRootInjected>
+  & PropsRenderFactories
+  & Omit<InjectFace<SidebarRootInjected>, 'useShellMode'>
+  & { useShellMode?: UseShellMode | undefined }
   & PropsLocale<'sidebar'>

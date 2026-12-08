@@ -1,0 +1,133 @@
+/* Unified declarative optical material surface routing (Layer 3).
+ *
+ * Contract:
+ * 1. Loaded after wallpaper.css / skins.css / gradient-shadow-text.css and
+ *    strictly before minimal.css. Never uses `!important` or CSS nesting (`&`).
+ * 2. Never redeclares `--dsw-specific-menu`, `--dsw-menu-surface-fill`, or
+ *    `--dsw-menu-backdrop-filter` (owned by design-platform.css /
+ *    gradient-shadow-text.css).
+ * 3. Zero skin-specific hardcoded hex colors; dynamic alpha levels come from
+ *    `optical-material.ts` (`--dsh-l0..l3-*`, `--dsh-material-solidity`).
+ */
+
+:root {
+  --dsh-material-solidity: 100%;
+  --dsh-l0-acrylic-tint: 100%;
+  --dsh-l1-tab-alpha: 100%;
+  --dsh-l1-row-alpha: 100%;
+  --dsh-l2-surface-alpha: 100%;
+  --dsh-l3-composer-alpha: 100%;
+  --dsh-l3-menu-alpha: 100%;
+  --dsh-l3-panel-alpha: 100%;
+  --dsh-l3-panel-card-alpha: 100%;
+  --dsh-composer-backdrop-filter: none;
+  --dsh-modal-backdrop-filter: none;
+  --dsh-glass-text-shadow: none;
+  --dsh-sidebar-ambient-wash: transparent;
+}
+
+/* Painted backdrops (gradient / wallpaper) reveal full-bleed chrome behind outer bar & rail. */
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='gradient'] body,
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop='wallpaper'] body {
+  --dsh-chrome-topbar-bg: transparent;
+  --dsh-sidebar-bg: transparent;
+  --dsh-workspace-surface-blur: none;
+}
+
+/* Soft macOS-style ambient blue-violet sidebar wash fading in smoothly below the topbar
+ * so the rounded workspace corner never meets a horizontal seam or right-angle notch. */
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) body {
+  --dsh-sidebar-ambient-wash: linear-gradient(
+    to bottom,
+    rgba(122, 155, 240, 0) 0%,
+    rgba(122, 155, 240, 0.08) 16%,
+    rgba(122, 155, 240, 0) 46%,
+    rgba(143, 137, 184, 0) 72%,
+    rgba(143, 137, 184, 0.07) 100%
+  );
+}
+
+/* Native window materials (Windows 11 DWM acrylic & crystal):
+ * Keep the outer page canvas transparent so the compositor backdrop shows through. */
+html[data-dsh-backdrop='acrylic'],
+html[data-dsh-backdrop='acrylic'] body,
+html[data-dsh-backdrop='acrylic'] #root,
+html[data-dsh-backdrop='acrylic'] #dshd-frame-canvas,
+html[data-dsh-backdrop='crystal'],
+html[data-dsh-backdrop='crystal'] body,
+html[data-dsh-backdrop='crystal'] #root,
+html[data-dsh-backdrop='crystal'] #dshd-frame-canvas {
+  background: transparent;
+}
+
+/* Compositor isolation & grayscale anti-aliasing guard over transparent DWM HWNDs:
+ * `isolation: isolate; transform: translateZ(0)` promotes translucent reading surfaces
+ * onto dedicated non-opaque compositing layers, preventing DirectWrite ClearType black
+ * halos; `background-clip: padding-box` + DPR-aware `border-width` eliminates speckled
+ * fractional-DPI hairline borders at 125% / 150% Windows display scaling. */
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) .sidebarCol,
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-sidebar],
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-workspace-surface] {
+  isolation: isolate;
+  transform: translateZ(0);
+  background-clip: padding-box;
+}
+
+/* Keep the composer host free of Backdrop Roots so .card::before backdrop-filter blurs scrolled messages behind it, while isolating its child foreground layer for crisp ClearType AA. */
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-composer] {
+  background-clip: padding-box;
+}
+
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-composer] > * {
+  isolation: isolate;
+  transform: translateZ(0);
+}
+
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-workspace-surface],
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-composer] {
+  border-width: var(--dsh-hairline-width, 0.5px);
+}
+
+/* Subtle contrast halo only when deep translucency is active (`--dsh-glass-text-shadow`). */
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='gradient']) [data-workspace-surface],
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal'], [data-dsh-backdrop='wallpaper'], [data-dsh-backdrop='gradient']) [data-dsh-sidebar] {
+  text-shadow: var(--dsh-glass-text-shadow, none);
+}
+
+/* Liquid Glass 135-deg specular rim on the outer window silhouette (hidden when maximized/fullscreen). */
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):not([data-fullscreen]):not([data-window-maximized]):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-frame]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.34) 44%,
+    rgba(255, 255, 255, 0.14) 72%,
+    rgba(255, 255, 255, 0.72) 100%
+  );
+  -webkit-mask: linear-gradient(rgb(255 255 255) 0 0) content-box, linear-gradient(rgb(255 255 255) 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):not([data-fullscreen]):not([data-window-maximized]):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) body[data-ds-dark-theme] [data-dsh-frame]::after {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(255, 255, 255, 0.09) 38%,
+    rgba(255, 255, 255, 0.02) 65%,
+    rgba(255, 255, 255, 0.18) 100%
+  );
+}
+
+/* Full translucency wallpaper mode strips workspace card & outer chrome fills. */
+html:not([data-dsh-minimal])[data-dsh-transparent] body {
+  --dsh-chrome-topbar-bg: transparent;
+  --dsh-workspace-surface-bg: transparent;
+  --dsh-sidebar-bg: transparent;
+}

@@ -48,6 +48,8 @@ const FORBIDDEN_DEVICE_KEYS = ['deviceSecret', 'deviceId', 'devices', 'ciphertex
  * @property {string} username
  * @property {string} displayName
  * @property {string} avatarUrl
+ * @property {boolean | null} hasPassword
+ * @property {number | null} profileUpdatedAtMs
  * @property {string} activeSpaceId
  * @property {string} defaultSpaceId
  * @property {string} accessToken
@@ -117,6 +119,8 @@ function sanitizeSessionRecord(input, updatedAtMs) {
     username: optionalTrimmedString(input.username),
     displayName: optionalTrimmedString(input.displayName),
     avatarUrl: optionalTrimmedString(input.avatarUrl),
+    hasPassword: typeof input.hasPassword === 'boolean' ? input.hasPassword : null,
+    profileUpdatedAtMs: optionalTimestampMs(input.profileUpdatedAtMs),
     activeSpaceId: optionalTrimmedString(input.activeSpaceId),
     defaultSpaceId: optionalTrimmedString(input.defaultSpaceId),
     accessToken,

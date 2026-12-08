@@ -104,7 +104,7 @@
    gradient cannot transition from the hairline's solid colour. */
 .divider::after {
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
 @media (hover: hover) {
@@ -169,7 +169,7 @@
 
 .tabHost:not(.float),
 .emptyTabHost {
-  background: var(--dsw-alias-bg-base);
+  background: transparent;
 }
 
 .tabCell[data-dockkit-host='dock'][data-dockkit-column='0'] > .tabHost {
@@ -479,10 +479,11 @@
   }
 }
 
-/* The active chip is the filled tab, in the tag fill; the rest are bare text. */
+/* The active chip uses the elevated panel token with a crisp 0.5px hairline. */
 .tabActive {
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-markdown-tag);
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-2));
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l2);
 }
 
 /* A pane's lone unclosable chip is a label, not a choice: no tab, no
@@ -591,7 +592,11 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;  /* This sheet draws elevated surfaces (the strip and the menu), so a scroller
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  contain: layout style paint;
+  /* This sheet draws elevated surfaces (the strip and the menu), so a scroller
      inside it rebinds the thumb indirection in a complete pair — a base-surface
      thumb on an elevated ground reads as a smudge. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -627,7 +632,7 @@
      whole scrim away from the content beneath it. */
   background: color-mix(in srgb, var(--dsw-alias-bg-base) 72%, transparent);
   backdrop-filter: blur(6px);
-  animation: dockScrimIn 140ms ease-out;
+  animation: dockScrimIn var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
 .dockHint {
@@ -680,9 +685,12 @@
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
   border: 1.5px dashed var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-lg);
-  transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out;
-  animation: dockHintIn 140ms ease-out;
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-lg));
+  transition:
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out),
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out),
+    border-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
+  animation: dockHintIn var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
 /* The card under the pointer takes the accent: a tinted ground over the scrim,
@@ -952,7 +960,7 @@
   border-bottom: 1.5px solid var(--dsw-alias-label-caption);
   border-bottom-right-radius: calc(var(--dsw-radius-panel) - 4px);
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
 .floatResize:active::after {

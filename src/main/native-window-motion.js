@@ -74,7 +74,8 @@ function enableNativeWindowMotion(win, { platform = process.platform, loadApi = 
   // non-client surface behind the alpha corners. Suppress that surface AFTER
   // FRAMECHANGED; keep the style bits and DWM transition policy untouched.
   suppressNonClientRendering(hwnd, bridge);
-  if (!nativeMotionWindows.has(win)) {
+  const firstAttach = !nativeMotionWindows.has(win);
+  if (firstAttach) {
     // DWM reports subsequent changes independently of Electron's page paint.
     // Restore the alpha-corner contract when native frame painting turns on.
     // The resulting disabled notification is ignored, so this cannot loop.
@@ -91,6 +92,20 @@ function enableNativeWindowMotion(win, { platform = process.platform, loadApi = 
     });
   }
   nativeMotionWindows.set(win, { hwnd, bridge });
+  if (firstAttach) {
+    // Electron's built-in maximize()/unmaximize() only sets work-area bounds
+    // on transparent frameless Windows windows (leaving IsZoomed() /
+    // win.isMaximized() false). Route instance calls through native Win32
+    // ShowWindowAsync so both IPC controls and main-process callers enter real
+    // zoomed/restored states while keeping our 20px alpha silhouette intact.
+    const winAny = /** @type {any} */ (win);
+    if (typeof winAny.maximize === 'function') {
+      winAny.maximize = () => { setNativeWindowMaximized(win, true); };
+    }
+    if (typeof winAny.unmaximize === 'function') {
+      winAny.unmaximize = () => { setNativeWindowMaximized(win, false); };
+    }
+  }
   return true;
 }
 
@@ -106,17 +121,37 @@ function isNativeWindowMaximized(win) {
   return native.bridge.isZoomed(native.hwnd);
 }
 
-/** @param {Electron.BrowserWindow} win */
-function toggleNativeMaximize(win) {
+/**
+ * Transition a native-motion window into or out of Windows zoomed state.
+ * @param {Electron.BrowserWindow} win
+ * @param {boolean} maximized
+ */
+function setNativeWindowMaximized(win, maximized) {
   const native = nativeMotionWindows.get(win);
   if (!native || win.isDestroyed()) return false;
-  // Electron's transparent-window maximize can only set work-area bounds.
-  // Ask Windows to transition its actual window state so DWM animates it.
-  const command = native.bridge.isZoomed(native.hwnd) ? 9 : 3; // SW_RESTORE / SW_MAXIMIZE
+  if (maximized && win.maximizable === false) return false;
+  const target = Boolean(maximized);
+  if (native.bridge.isZoomed(native.hwnd) === target) return true;
+  const command = target ? 3 : 9; // SW_MAXIMIZE / SW_RESTORE
   if (!native.bridge.showWindow(native.hwnd, command)) {
     throw new Error('Cannot request native maximize/restore');
   }
   return true;
 }
 
-module.exports = { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize };
+/** @param {Electron.BrowserWindow} win */
+function toggleNativeMaximize(win) {
+  const native = nativeMotionWindows.get(win);
+  if (!native || win.isDestroyed()) return false;
+  // Electron's transparent-window maximize can only set work-area bounds.
+  // Ask Windows to transition its actual window state so DWM animates it.
+  return setNativeWindowMaximized(win, !native.bridge.isZoomed(native.hwnd));
+}
+
+module.exports = {
+  enableNativeWindowMotion,
+  hasNativeWindowMotion,
+  isNativeWindowMaximized,
+  setNativeWindowMaximized,
+  toggleNativeMaximize,
+};

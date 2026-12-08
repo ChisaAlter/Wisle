@@ -1,4 +1,7 @@
-import { buildMobileWsUrl, normalizeServerUrl } from './cloud-store.js';
+import {
+  buildMobileWsUrl,
+  normalizeServerUrl,
+} from './cloud-store.js';
 import {
   CloudGatewayError,
   authErrorFromClose,
@@ -6,6 +9,7 @@ import {
   exportCloudSessionBundle,
   fetchAuthProviders,
   fetchBillingSummary,
+  fetchCloudDevices,
   fetchServerInfo,
   importCloudSessionBundle,
   isAuthClose,
@@ -14,16 +18,24 @@ import {
   logoutCloudSession,
   normalizeSafeExternalHttpUrl,
   redeemSubscriptionCode,
-  refreshCloudToken,
   startExternalAuth,
   updateSpaceSandboxConfig,
 } from './cloud-api.js';
 import {
+  fetchWithCloudAuth,
+  refreshGatewayClientToken,
+  subscribeCloudAuthInvalid,
+  subscribeCloudTokenRefresh,
+} from './cloud-token-refresh.js';
+import {
+  applyDevicesUpdatedAck,
   buildWsProtocols,
+  dispatchGatewayRpc,
   dispatchTrackedFrame,
   emitGatewayMuxFrame,
   parseGatewayJson,
   rejectPendingMap,
+  resolveGatewayClientOptions,
   resolveGatewayPong,
   resolveGatewayRpcResponse,
   sendGatewayJson,
@@ -35,7 +47,9 @@ export {
   exportCloudSessionBundle,
   fetchAuthProviders,
   fetchBillingSummary,
+  fetchCloudDevices,
   fetchServerInfo,
+  fetchWithCloudAuth,
   importCloudSessionBundle,
   loginWithPassword,
   loginWithToken,
@@ -43,82 +57,47 @@ export {
   normalizeSafeExternalHttpUrl,
   redeemSubscriptionCode,
   startExternalAuth,
+  subscribeCloudAuthInvalid,
+  subscribeCloudTokenRefresh,
   updateSpaceSandboxConfig,
 };
-
-const LONG_HOST_METHODS = new Set([
-  'pluginManager.installBundle',
-  'pluginManager.removeBundle',
-  'pluginManager.waitForInstall',
-]);
 
 /**
  * @typedef {{ status: 'disconnected' | 'connecting' | 'connected', reason?: string, attempt?: number }} CloudConnectionState
  * @typedef {{ rpcId?: string, envelope: any }} CloudMuxFrame
- * @typedef {{
- *   resolve: (ack: any) => void,
- *   reject: (err: Error) => void,
- *   isReconnect: boolean,
- *   settled: boolean,
- *   handshakeDone: boolean,
- *   canCarrySubprotocol: boolean,
- *   connectTimer: ReturnType<typeof setTimeout>,
- * }} OpenAttemptContext
+ * @typedef {{ resolve: (v?: any) => void, reject: (e?: any) => void, isReconnect: boolean, settled: boolean, handshakeDone: boolean, canCarrySubprotocol: boolean, connectTimer: ReturnType<typeof setTimeout> }} OpenAttemptContext
  */
 
-/**
- * WebSocket client for Wisle-Cloud `WSS /mobile/v2/ws`.
- * Exposes the same transport contract as ChisaCode `DaemonClient` (`hostRpc`,
- * `gitRpc`, `subscribeHostMux`/`onMux`, `subscribeConnectionStatus`,
- * `getConnectionState`, `ensureConnected`, `checkLiveness`,
- * `subscribeTransportMode`, `getTransportMode`, `close`).
- */
 export class CloudGatewayClient {
-  /**
-   * @param {{
-   *   serverUrl: string,
-   *   accessToken: string,
-   *   refreshToken?: string,
-   *   spaceId?: string,
-   *   spaceName?: string,
-   *   serverDisplayName?: string,
-   *   webSocketFactory?: (url: string, protocols?: string[]) => WebSocket,
-   *   fetchImpl?: typeof fetch,
-   *   onTokenRefreshed?: (tokens: { accessToken: string, refreshToken?: string, expiresInSec?: number }) => void,
-   *   onAuthError?: (error: Error) => void,
-   *   onSpaceChanged?: (ack: Record<string, any>) => void,
-   *   connectTimeoutMs?: number,
-   *   rpcTimeoutMs?: number,
-   *   gitTimeoutMs?: number,
-   *   heartbeatIntervalMs?: number,
-   *   heartbeatTimeoutMs?: number,
-   *   reconnectBaseDelayMs?: number,
-   *   reconnectMaxDelayMs?: number,
-   *   firstFrameAuthDelayMs?: number,
-   * }} options
-   */
+  /** @param {Record<string, any>} options */
   constructor(options) {
-    this.serverUrl = normalizeServerUrl(options.serverUrl);
-    this.accessToken = String(options.accessToken || '').trim();
-    this.refreshToken = String(options.refreshToken || '').trim();
-    this.spaceId = String(options.spaceId || '').trim();
-    this.spaceName = String(options.spaceName || '').trim();
-    this.serverDisplayName = String(options.serverDisplayName || 'Wisle Cloud').trim();
-    this.webSocketFactory = options.webSocketFactory
-      || ((url, protocols) => new globalThis.WebSocket(url, protocols));
-    this.fetchImpl = options.fetchImpl || globalThis.fetch;
-    this.onTokenRefreshed = options.onTokenRefreshed || null;
-    this.onAuthError = options.onAuthError || null;
-    this.onSpaceChanged = options.onSpaceChanged || null;
-
-    this.connectTimeoutMs = options.connectTimeoutMs ?? 15_000;
-    this.rpcTimeoutMs = options.rpcTimeoutMs ?? 30_000;
-    this.gitTimeoutMs = options.gitTimeoutMs ?? 120_000;
-    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 25_000;
-    this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 75_000;
-    this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 1_000;
-    this.reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? 15_000;
-    this.firstFrameAuthDelayMs = options.firstFrameAuthDelayMs ?? 80;
+    const cfg = resolveGatewayClientOptions(options);
+    this.serverUrl = normalizeServerUrl(cfg.serverUrl);
+    this.accessToken = cfg.accessToken;
+    this.refreshToken = cfg.refreshToken;
+    this.userId = cfg.userId;
+    this.sessionEpoch = cfg.sessionEpoch;
+    this.spaceId = cfg.spaceId;
+    this.spaceName = cfg.spaceName;
+    this.serverDisplayName = cfg.serverDisplayName;
+    this.webSocketFactory = cfg.webSocketFactory;
+    this.fetchImpl = cfg.fetchImpl;
+    this.storage = cfg.storage;
+    this.onTokenRefreshed = cfg.onTokenRefreshed;
+    this.onAuthError = cfg.onAuthError;
+    this.onSpaceChanged = cfg.onSpaceChanged;
+    this.onProfileUpdated = cfg.onProfileUpdated;
+    this.onSubscriptionUpdated = cfg.onSubscriptionUpdated;
+    this.onDevicesUpdated = cfg.onDevicesUpdated;
+    this.onCloudEvent = cfg.onCloudEvent;
+    this.connectTimeoutMs = cfg.connectTimeoutMs;
+    this.rpcTimeoutMs = cfg.rpcTimeoutMs;
+    this.gitTimeoutMs = cfg.gitTimeoutMs;
+    this.heartbeatIntervalMs = cfg.heartbeatIntervalMs;
+    this.heartbeatTimeoutMs = cfg.heartbeatTimeoutMs;
+    this.reconnectBaseDelayMs = cfg.reconnectBaseDelayMs;
+    this.reconnectMaxDelayMs = cfg.reconnectMaxDelayMs;
+    this.firstFrameAuthDelayMs = cfg.firstFrameAuthDelayMs;
 
     this.closed = false;
     this.reconnectEnabled = true;
@@ -306,16 +285,72 @@ export class CloudGatewayClient {
     }, this.heartbeatIntervalMs);
   }
 
+  /**
+   * Update in-memory credentials after an external refresh or cross-tab rotation.
+   * @param {{ accessToken?: string, refreshToken?: string, userId?: string }} tokens
+   */
+  updateTokens({ accessToken, refreshToken, userId } = {}) {
+    if (typeof accessToken === 'string' && accessToken.trim()) {
+      this.accessToken = accessToken.trim();
+    }
+    if (typeof refreshToken === 'string' && refreshToken.trim()) {
+      this.refreshToken = refreshToken.trim();
+    }
+    if (typeof userId === 'string' && userId.trim()) {
+      this.userId = userId.trim();
+    }
+  }
+
+  /**
+   * Terminate the active connection after an external same-origin logout so
+   * reconnect loops halt and UI banners immediately show signed-out state.
+   * @param {string} [message]
+   */
+  handleExternalLogout(message = '已在其他标签页退出 Wisle 账号') {
+    if (this.closed) return;
+    const error = new CloudGatewayError(message, {
+      code: 'SESSION_LOGGED_OUT',
+      status: 401,
+      retryable: false,
+    });
+    this.authError = error;
+    this.reconnectEnabled = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.#clearConnectionTimers();
+    this.#rejectInflight(error);
+    const ws = this.socket;
+    this.socket = null;
+    if (ws) {
+      try { ws.close(1000, 'External logout'); } catch { /* ignore */ }
+    }
+    this.onAuthError?.(error);
+    this.#setConnectionState({ status: 'disconnected', reason: error.message });
+  }
+
   async #tryRefreshToken() {
     if (!this.refreshToken || this.refreshAttemptedForAttempt) return false;
     this.refreshAttemptedForAttempt = true;
     try {
-      const refreshed = await refreshCloudToken(this.serverUrl, this.refreshToken, {
+      const refreshed = await refreshGatewayClientToken({
+        serverUrl: this.serverUrl,
+        accessToken: this.accessToken,
+        refreshToken: this.refreshToken,
+        userId: this.userId,
+        sessionEpoch: this.sessionEpoch,
+        storage: this.storage,
         fetchImpl: this.fetchImpl,
       });
       if (!refreshed?.accessToken) return false;
       this.accessToken = refreshed.accessToken;
-      if (refreshed.refreshToken) this.refreshToken = refreshed.refreshToken;
+      if (refreshed.refreshToken) {
+        this.refreshToken = refreshed.refreshToken;
+      }
+      if (typeof refreshed.user?.id === 'string' && refreshed.user.id.trim()) {
+        this.userId = refreshed.user.id.trim();
+      }
       this.onTokenRefreshed?.(refreshed);
       return true;
     } catch {
@@ -480,6 +515,21 @@ export class CloudGatewayClient {
   }
 
   /**
+   * @param {((frame: Record<string, any>) => void) | null} handler
+   * @param {Record<string, any>} frame
+   */
+  #emitCloudFrame(handler, frame) {
+    try { handler?.(frame); } catch { /* isolate consumer errors */ }
+    try { this.onCloudEvent?.(frame); } catch { /* isolate consumer errors */ }
+  }
+
+  /** @param {Record<string, any>} frame */
+  #handleDevicesUpdatedFrame(frame) {
+    this.helloAck = applyDevicesUpdatedAck(this.helloAck, frame);
+    this.#emitCloudFrame(this.onDevicesUpdated, frame);
+  }
+
+  /**
    * @param {WebSocket} ws
    * @param {MessageEvent} event
    * @param {OpenAttemptContext} ctx
@@ -489,15 +539,18 @@ export class CloudGatewayClient {
     this.lastInboundAt = Date.now();
     const frame = parseGatewayJson(event.data);
     if (!frame) return;
-    if (frame.type === 'mobile.hello_ack') {
-      this.#handleHelloAckFrame(frame, ctx);
-    } else if (frame.type === 'mobile.pong') {
-      resolveGatewayPong(this.pendingPings, frame);
-    } else if (frame.type === 'dshd.host.rpc.response' || frame.type === 'dshd.git.rpc.response') {
-      resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck);
-    } else if (frame.type === 'dshd.host.mux.frame') {
-      emitGatewayMuxFrame(this.muxListeners, frame);
-    }
+    /** @type {Record<string, () => void>} */
+    const handlers = {
+      'mobile.hello_ack': () => this.#handleHelloAckFrame(frame, ctx),
+      'mobile.pong': () => resolveGatewayPong(this.pendingPings, frame),
+      'dshd.host.rpc.response': () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck),
+      'dshd.git.rpc.response': () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck),
+      'dshd.host.mux.frame': () => emitGatewayMuxFrame(this.muxListeners, frame),
+      'account.profile_updated': () => this.#emitCloudFrame(this.onProfileUpdated, frame),
+      'account.subscription_updated': () => this.#emitCloudFrame(this.onSubscriptionUpdated, frame),
+      'devices.updated': () => this.#handleDevicesUpdatedFrame(frame),
+    };
+    handlers[String(frame.type || '')]?.();
   }
 
   /**
@@ -614,26 +667,17 @@ export class CloudGatewayClient {
    * @returns {Promise<any>}
    */
   async hostRpc(method, payload = {}, requestId = undefined) {
-    if (!this.isConnected) {
-      throw new CloudGatewayError('云端连接已断开，草稿已保留', { code: 'CONNECTION_CLOSED', retryable: true });
-    }
-    const resolvedId = requestId || createCloudId('rpc');
-    const timeoutMs = LONG_HOST_METHODS.has(method) ? 720_000 : this.rpcTimeoutMs;
-    return dispatchTrackedFrame(
-      this.socket,
-      this.pendingRequests,
-      resolvedId,
-      timeoutMs,
-      `云端请求超时：${method}`,
-      'RPC_TIMEOUT',
-      {
-        type: 'dshd.host.rpc.request',
-        requestId: resolvedId,
-        method,
-        payload,
-        ...(this.spaceId ? { spaceId: this.spaceId } : {}),
-      },
-    );
+    return dispatchGatewayRpc({
+      isConnected: this.isConnected,
+      socket: this.socket,
+      pendingRequests: this.pendingRequests,
+      kind: 'host',
+      actionOrMethod: method,
+      payload,
+      requestId,
+      spaceId: this.spaceId,
+      timeoutMs: this.rpcTimeoutMs,
+    });
   }
 
   /**
@@ -644,26 +688,18 @@ export class CloudGatewayClient {
    * @returns {Promise<any>}
    */
   async gitRpc(action, cwd = '.', payload = {}, requestId = undefined) {
-    if (!this.isConnected) {
-      throw new CloudGatewayError('云端连接已断开，草稿已保留', { code: 'CONNECTION_CLOSED', retryable: true });
-    }
-    const resolvedId = requestId || createCloudId('git');
-    return dispatchTrackedFrame(
-      this.socket,
-      this.pendingRequests,
-      resolvedId,
-      this.gitTimeoutMs,
-      `云端 Git 请求超时：${action}`,
-      'GIT_TIMEOUT',
-      {
-        type: 'dshd.git.rpc.request',
-        requestId: resolvedId,
-        action,
-        cwd: cwd || '.',
-        payload,
-        ...(this.spaceId ? { spaceId: this.spaceId } : {}),
-      },
-    );
+    return dispatchGatewayRpc({
+      isConnected: this.isConnected,
+      socket: this.socket,
+      pendingRequests: this.pendingRequests,
+      kind: 'git',
+      actionOrMethod: action,
+      cwd,
+      payload,
+      requestId,
+      spaceId: this.spaceId,
+      timeoutMs: this.gitTimeoutMs,
+    });
   }
 
   /**
@@ -719,14 +755,9 @@ export class CloudGatewayClient {
     const requestId = createCloudId('spc');
     if (spaceName) this.spaceName = spaceName;
     return dispatchTrackedFrame(
-      this.socket,
-      this.pendingSpaceSelects,
-      requestId,
-      this.rpcTimeoutMs,
-      '切换云端空间超时',
-      'SPACE_SELECT_TIMEOUT',
-      { type: 'mobile.space.select', requestId, spaceId: target },
-      { spaceId: target },
+      this.socket, this.pendingSpaceSelects, requestId, this.rpcTimeoutMs,
+      '切换云端空间超时', 'SPACE_SELECT_TIMEOUT',
+      { type: 'mobile.space.select', requestId, spaceId: target }, { spaceId: target },
     );
   }
 
@@ -741,13 +772,8 @@ export class CloudGatewayClient {
     const timeoutMs = params?.timeoutMs ?? 3_000;
     const seq = ++this.pingSeq;
     return dispatchTrackedFrame(
-      this.socket,
-      this.pendingPings,
-      seq,
-      timeoutMs,
-      '云端心跳探测超时',
-      'PING_TIMEOUT',
-      { type: 'mobile.ping', seq },
+      this.socket, this.pendingPings, seq, timeoutMs,
+      '云端心跳探测超时', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
     );
   }
 

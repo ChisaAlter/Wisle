@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  appearanceFontStack, applyAppearanceDocumentExtras, cssFontFamilies, METALLIC_PAINT_ATTR,
-  quoteFontFamilyName,
+  appearanceFontStack, applyAppearanceDocumentExtras, BACKDROP_ATTR, cssFontFamilies,
+  METALLIC_PAINT_ATTR, quoteFontFamilyName, resolveBackdropMode,
 } from '../src/appearance-apply.ts'
 import {
   GRADIENT_ATTR, GRADIENT_LAYER_ID, TRANSPARENT_ATTR, WALLPAPER_ATTR, WALLPAPER_LAYER_ID,
@@ -13,6 +13,7 @@ import { CURSOR_FX_LAYER_ID } from '../src/cursor-fx.ts'
 
 afterEach(() => {
   document.documentElement.style.fontSize = ''
+  document.documentElement.removeAttribute(BACKDROP_ATTR)
   document.documentElement.removeAttribute(METALLIC_PAINT_ATTR)
   document.documentElement.removeAttribute(WINDOW_MATERIAL_ATTR)
   document.documentElement.removeAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR)
@@ -200,5 +201,61 @@ describe('applyAppearanceDocumentExtras', () => {
     expect(document.documentElement.hasAttribute(METALLIC_PAINT_ATTR)).toBe(true)
     applyAppearanceDocumentExtras({ ...base, metallicPaintEnabled: false })
     expect(document.documentElement.hasAttribute(METALLIC_PAINT_ATTR)).toBe(false)
+  })
+
+  it('derives the single canonical data-dsh-backdrop attribute across all four modes and minimal fallback', () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const base = { fontFamilySans: '', fontFamilyCode: '', fontSizeInterface: 16, fontSizeCode: 13 }
+
+    expect(resolveBackdropMode({})).toBe('solid')
+    expect(resolveBackdropMode({ backgroundEffect: 'gradient' })).toBe('gradient')
+    expect(resolveBackdropMode({ backgroundEffect: 'gradient', wallpaperImage: png })).toBe('wallpaper')
+    expect(resolveBackdropMode({ acrylic: true, wallpaperImage: png, backgroundEffect: 'gradient' })).toBe('acrylic')
+    expect(resolveBackdropMode({ minimalMode: true, acrylic: true, wallpaperImage: png, backgroundEffect: 'gradient' })).toBe('solid')
+
+    applyAppearanceDocumentExtras(base)
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('solid')
+
+    applyAppearanceDocumentExtras({ ...base, backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('gradient')
+
+    applyAppearanceDocumentExtras({ ...base, backgroundEffect: 'gradient', wallpaperImage: png })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('wallpaper')
+
+    document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
+    applyAppearanceDocumentExtras({ ...base, windowAcrylic: true, wallpaperImage: png, backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('acrylic')
+
+    applyAppearanceDocumentExtras({ ...base, minimalMode: true, windowAcrylic: true, wallpaperImage: png, backgroundEffect: 'gradient' })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('solid')
+    expect(document.documentElement.hasAttribute('data-dsh-surface-mode')).toBe(false)
+    applyAppearanceDocumentExtras(base)
+  })
+
+  it('switches cleanly from gradient to acrylic and back when windowAcrylic toggles with material support', () => {
+    const base = { fontFamilySans: '', fontFamilyCode: '', fontSizeInterface: 16, fontSizeCode: 13 }
+    document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
+
+    // Start in ambient gradient mode (no wallpaper).
+    applyAppearanceDocumentExtras({ ...base, backgroundEffect: 'gradient', windowAcrylic: false })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('gradient')
+    expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
+    expect(document.getElementById(GRADIENT_LAYER_ID)).not.toBeNull()
+    expect(document.documentElement.hasAttribute(WINDOW_MATERIAL_ATTR)).toBe(false)
+
+    // Turning on windowAcrylic outranks gradient immediately and tears down #dsh-gradient.
+    applyAppearanceDocumentExtras({ ...base, backgroundEffect: 'gradient', windowAcrylic: true })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('acrylic')
+    expect(document.documentElement.getAttribute(WINDOW_MATERIAL_ATTR)).toBe('acrylic')
+    expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(false)
+    expect(document.getElementById(GRADIENT_LAYER_ID)).toBeNull()
+
+    // Turning off windowAcrylic cleanly restores gradient.
+    applyAppearanceDocumentExtras({ ...base, backgroundEffect: 'gradient', windowAcrylic: false })
+    expect(document.documentElement.getAttribute(BACKDROP_ATTR)).toBe('gradient')
+    expect(document.documentElement.hasAttribute(WINDOW_MATERIAL_ATTR)).toBe(false)
+    expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
+
+    applyAppearanceDocumentExtras(base)
   })
 })

@@ -320,6 +320,7 @@ function bench(options: BenchOptions = {}) {
     setRightbar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
     setSurfaces: vi.fn(), toggleSurfaces: vi.fn(), openSurfaces: vi.fn(), closeSurfaces: vi.fn(),
     toggleTerminalDrawer: vi.fn(), setTerminalDrawer: vi.fn(),
+    setShellMode: vi.fn(), toggleShellMode: vi.fn(), setShellPhone: vi.fn(), syncShellModeCapability: vi.fn(),
   }, () => true, createSnapshotStore({ activePanelId: null }))
   const selectPanel = vi.spyOn(layout, 'selectPanel')
   ctx.provide('layout', layout)

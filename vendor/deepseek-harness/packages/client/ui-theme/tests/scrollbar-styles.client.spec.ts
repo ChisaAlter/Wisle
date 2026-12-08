@@ -176,7 +176,11 @@ function elevatedRungs(): Set<string> {
     }
     return current
   }
-  const rungs = new Set([resolve('--dsw-alias-bg-layer-2'), resolve('--dsw-alias-bg-layer-3')])
+  const rungs = new Set([
+    resolve('--dsw-alias-bg-layer-2'),
+    resolve('--dsw-alias-bg-layer-3'),
+    resolve('--dsw-alias-settings-card-fill'),
+  ])
   const tokens = new Set<string>()
   for (const name of definitions.keys()) {
     if (SURFACE_TOKEN_PATTERN.test(name) && rungs.has(resolve(name))) tokens.add(name)
@@ -264,25 +268,35 @@ describe('scrollbar.css base-surface binding', () => {
     expect(rendered).toContain(`${TOKEN_PREFIX}hover-l1`)
   })
 
-  it('routes the standard property and the WebKit thumb through the same indirection', () => {
+  it('routes the standard property and the WebKit thumb through the same indirection with leaf visibility channel', () => {
     // A rebind on an elevated container has to move the Firefox and the WebKit
-    // rendering together, which only holds while both read the same variable.
+    // rendering together, while `--dsh-scrollbar-vis` lets quiet scrollbars fade
+    // via a non-inherited leaf property without triggering subtree style recalcs.
     const thumbColor = declaration(scrollbarRules, 'scrollbar-color', 'body')
     expect(thumbColor).toBeDefined()
     const indirection = varReferences(thumbColor!)[0]
     expect(indirection).toBe(`${INDIRECTION_PREFIX}thumb`)
-    expect(varReferences(declaration(scrollbarRules, 'background', '::-webkit-scrollbar-thumb')!)).toEqual([indirection])
+    const webkitThumbBg = declaration(scrollbarRules, 'background', '::-webkit-scrollbar-thumb')!
+    expect(webkitThumbBg).toContain('color-mix(')
+    expect(varReferences(webkitThumbBg)).toEqual([indirection, `${INDIRECTION_PREFIX}vis`])
   })
 
-  it('registers the thumb pair as inherited colours so a rebinding can transition', () => {
+  it('registers --dsh-scrollbar-vis strictly as a non-inherited percentage leaf and forbids inherited @property thumb transitions', () => {
     const comments = /\/\*[\s\S]*?\*\//g
-    const registered = [...scrollbarCss.replace(comments, ' ').matchAll(/@property\s+(--[\w-]+)\s*\{([^{}]*)\}/g)]
-      .map(([, name, body]) => [name, body!.split(';').map(part => part.trim()).filter(Boolean).sort()])
-    const descriptors = ['inherits: true', 'initial-value: transparent', "syntax: '<color>'"]
-    expect(registered).toEqual([
-      [`${INDIRECTION_PREFIX}thumb`, descriptors],
-      [`${INDIRECTION_PREFIX}thumb-hover`, descriptors],
-    ])
+    const stripped = scrollbarCss.replace(comments, ' ')
+    const props = [...stripped.matchAll(/@property\s+(--[\w-]+)\s*\{([^{}]*)\}/g)]
+    const vis = props.find(([, name]) => name === `${INDIRECTION_PREFIX}vis`)
+    expect(vis, '@property --dsh-scrollbar-vis').toBeDefined()
+    expect(vis![2]).toMatch(/syntax\s*:\s*['"]<percentage>['"]/i)
+    expect(vis![2]).toMatch(/inherits\s*:\s*false\b/i)
+    expect(vis![2]).toMatch(/initial-value\s*:\s*100%/i)
+
+    const inheritedThumbProperties = props
+      .filter(([, name, body]) =>
+        (name === `${INDIRECTION_PREFIX}thumb` || name === `${INDIRECTION_PREFIX}thumb-hover`)
+        && /inherits\s*:\s*true\b/i.test(body ?? ''))
+      .map(([, name]) => name)
+    expect(inheritedThumbProperties).toEqual([])
   })
 })
 

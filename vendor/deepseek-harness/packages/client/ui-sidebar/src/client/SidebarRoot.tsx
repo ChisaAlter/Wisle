@@ -19,16 +19,15 @@
  * pointing at carries no bar.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
 import clsx from 'clsx'
 import {
   FishLogo, IconAgentPresetOutlineRegular, IconAppsAddOutlineRegular, IconBranchOutlineRegular,
-  IconCloseFillRegular, IconFlatListOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  IconCloseFillRegular, IconFlatListOutlineRegular, IconLayoutTabsOutline16, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular, IconPinFillRegular, IconSearchOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular,
   focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { MainPanelId, ShellModeSnapshot, UseShellMode } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   SidebarPanelActionsOwnerProps, SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionHookContext,
@@ -67,6 +66,9 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
 }
 
 const noopSubscribe = (): (() => void) => () => {}
+
+const FALLBACK_SHELL_MODE: ShellModeSnapshot = { mode: 'classic', capable: false, desktopTabs: false }
+const useShellModeFallback: UseShellMode = selector => selector(FALLBACK_SHELL_MODE)
 
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({
@@ -210,6 +212,7 @@ export function SidebarRoot({
   openSettings,
   groupBy,
   searchRequest,
+  sidebarChrome,
   trackEntryClick,
   useRemoteAccess,
   usePanels,
@@ -217,6 +220,8 @@ export function SidebarRoot({
   useEntryActions,
   useShortcuts,
   usePanelInfo,
+  useShellMode,
+  toggleShellMode,
   t,
   renderSlot,
   useStore,
@@ -235,17 +240,19 @@ export function SidebarRoot({
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
   const canStartSession = useRemoteAccess('session/create')
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
-  // Wide content stays mounted while the collapse animates (fading via
-  // .collapsed .wide), unmounts at settle, and remounts right away on expand.
-  // A closed drawer retains its content with the rail phase already settled.
+  const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
+  const shellDesktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
+  const desktopTabs = !drawer && shellDesktopTabs
+  // In desktopTabs mode the collapsed sidebar track is 0px (no 56px rail): keep
+  // wide content frozen and hidden via AppFrame's `contain: strict` sidebarCol
+  // so toggling never unmounts/remounts WorkspaceBrowser or runs a 150ms timer.
   const [settled, setSettled] = useState(collapsed)
   useEffect(() => {
-    if (drawer || !collapsed) { setSettled(collapsed); return }
+    if (drawer || desktopTabs || !collapsed) { setSettled(collapsed); return }
     const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
     return () => { window.clearTimeout(timer) }
-  }, [collapsed, drawer])
-  const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
-  const wide = drawer || (windowsTitlebar ? !collapsed : !collapsed || !settled)
+  }, [collapsed, drawer, desktopTabs])
+  const wide = drawer || desktopTabs || (windowsTitlebar ? !collapsed : !collapsed || !settled)
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
@@ -283,21 +290,6 @@ export function SidebarRoot({
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [focusSearchOnExpand, setFocusSearchOnExpand] = useState(false)
-  const readDesktopTabs = (): boolean => {
-    if (drawer || windowsTitlebar || document.documentElement.dataset.desktopTabs !== 'true') return false
-    const frameEl = document.querySelector('[data-dsh-frame]')
-    return frameEl ? frameEl.hasAttribute('data-desktop-tabs') : true
-  }
-  const [desktopTabs, setDesktopTabs] = useState(readDesktopTabs)
-  useLayoutEffect(() => {
-    setDesktopTabs(readDesktopTabs())
-    const onDesktopTabsState = (event: Event): void => {
-      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active)
-      setDesktopTabs(!drawer && !windowsTitlebar && active)
-    }
-    window.addEventListener('dsh-desktop-tabs-state', onDesktopTabsState)
-    return () => { window.removeEventListener('dsh-desktop-tabs-state', onDesktopTabsState) }
-  }, [drawer, windowsTitlebar])
   const unifiedSearchBtnRef = useRef<HTMLButtonElement>(null)
   const unifiedSearchRootRef = useRef<HTMLDivElement>(null)
   const unifiedSearchInputRef = useRef<HTMLInputElement>(null)
@@ -325,9 +317,12 @@ export function SidebarRoot({
     }
   }, [unifiedChrome, currentSearchRequest])
   useEffect(() => {
-    if (!unifiedChrome || !desktopTabs) return
-    const onToggleSearch = (event: Event): void => {
-      event.preventDefault()
+    if (sidebarChrome === undefined) return
+    if (!unifiedChrome || !desktopTabs) {
+      sidebarChrome.bindSearchToggle(null)
+      return
+    }
+    sidebarChrome.bindSearchToggle(() => {
       if (collapsed || !wide) {
         if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
         setSearchOpen(true)
@@ -342,18 +337,15 @@ export function SidebarRoot({
         if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
         setSearchOpen(true)
       }
-    }
-    window.addEventListener('dsh-sidebar-search-toggle', onToggleSearch)
-    return () => { window.removeEventListener('dsh-sidebar-search-toggle', onToggleSearch) }
-  }, [unifiedChrome, desktopTabs, collapsed, wide, searchOpen, pluginPage, actions, toggleSidebar])
+    })
+    return () => { sidebarChrome.bindSearchToggle(null) }
+  }, [sidebarChrome, unifiedChrome, desktopTabs, collapsed, wide, searchOpen, pluginPage, actions, toggleSidebar])
   useEffect(() => {
-    if (!desktopTabs) return
-    window.dispatchEvent(new CustomEvent('dsh-sidebar-search-state', { detail: { open: searchOpen && wide } }))
-  }, [desktopTabs, searchOpen, wide])
+    sidebarChrome?.setSearchOpen(desktopTabs && searchOpen && !collapsed)
+  }, [sidebarChrome, desktopTabs, searchOpen, collapsed])
   useEffect(() => {
-    if (!desktopTabs) return
-    window.dispatchEvent(new CustomEvent('dsh-sidebar-collapsed-state', { detail: { collapsed } }))
-  }, [desktopTabs, collapsed])
+    sidebarChrome?.setCollapsed(collapsed)
+  }, [sidebarChrome, collapsed])
   useEffect(() => {
     if (!unifiedChrome || !wide || !searchOpen) return
     if (focusSearchOnExpand) {
@@ -402,18 +394,6 @@ export function SidebarRoot({
     if (opener != null && !isBehindModal(opener)) focusWithoutRing(opener, { preventScroll: true })
   }, [drawer, collapsed])
   const [pointerInside, setPointerInside] = useState(false)
-  // Inside is decided by the column's BOX, not by DOM containment, for every
-  // pointer move that reaches the column. ui-settings renders its
-  // full-viewport panel as a fixed-position DESCENDANT of this column, and the
-  // column's menus and tooltips are React portals, so a pointer over them
-  // fires no `pointerleave` here while their moves still bubble to it. The
-  // element's own leave stays as the one signal geometry cannot give: a
-  // pointer that leaves the window emits no further moves.
-  const trackPointer = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    setPointerInside(event.clientX >= rect.left && event.clientX < rect.right
-      && event.clientY >= rect.top && event.clientY < rect.bottom)
-  }
 
   const buildVersion = localBuildVersion()
   // The local-build fallbacks copy the badge text; the brand button below
@@ -478,6 +458,22 @@ export function SidebarRoot({
     </Tooltip>
   )
 
+  const shellModeSwitchBtn = (
+    <Tooltip label={t('layout.switchToTabbed')} side={captionTooltipSide} delayMs={500} portal={drawer}>
+      <button
+        type="button"
+        className={css.iconButton}
+        data-dsh-shell-mode-toggle="true"
+        aria-label={t('layout.switchToTabbed')}
+        onClick={() => {
+          toggleShellMode?.()
+        }}
+      >
+        <IconLayoutTabsOutline16 size={15} />
+      </button>
+    </Tooltip>
+  )
+
   return (
     <div
       ref={column}
@@ -489,13 +485,12 @@ export function SidebarRoot({
       tabIndex={drawer ? -1 : undefined}
       className={clsx(
         css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
-        !drawer && collapsed && wide && css.fading, !pointerInside && css.quietBars,
+        !drawer && !desktopTabs && collapsed && wide && css.fading, !pointerInside && css.quietBars,
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
       data-dsh-sidebar
       data-desktop-tabs-active={desktopTabs || undefined}
-      onPointerEnter={trackPointer}
-      onPointerMove={trackPointer}
+      onPointerEnter={() => { setPointerInside(true) }}
       onPointerLeave={() => { setPointerInside(false) }}
     >
       {(!unifiedChrome || !desktopTabs) && darwinDesktop && (
@@ -505,10 +500,13 @@ export function SidebarRoot({
           data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
         >
           {unifiedChrome && wide ? (
-            <div className={css.topActions}>
-              {unifiedSearchBtn}
-              {toggle}
-            </div>
+            <>
+              {shellModeSwitchBtn}
+              <div className={css.topActions}>
+                {unifiedSearchBtn}
+                {toggle}
+              </div>
+            </>
           ) : toggle}
         </div>
       )}
@@ -521,10 +519,13 @@ export function SidebarRoot({
         >
           {unifiedChrome ? (
             wide ? (
-              <div className={css.topActions}>
-                {unifiedSearchBtn}
-                {toggle}
-              </div>
+              <>
+                {shellModeSwitchBtn}
+                <div className={css.topActions}>
+                  {unifiedSearchBtn}
+                  {toggle}
+                </div>
+              </>
             ) : toggle
           ) : (
             <>

@@ -3321,26 +3321,16 @@
       "TS7006": {
         "Parameter 'a' implicitly has an 'any' type.": 1,
         "Parameter 'active' implicitly has an 'any' type.": 1,
-        "Parameter 'alpha' implicitly has an 'any' type.": 1,
         "Parameter 'angle' implicitly has an 'any' type.": 1,
         "Parameter 'b' implicitly has an 'any' type.": 1,
         "Parameter 'buffer' implicitly has an 'any' type.": 1,
-        "Parameter 'color' implicitly has an 'any' type.": 1,
         "Parameter 'colors' implicitly has an 'any' type.": 4,
-        "Parameter 'corner' implicitly has an 'any' type.": 4,
-        "Parameter 'index' implicitly has an 'any' type.": 2,
+        "Parameter 'index' implicitly has an 'any' type.": 1,
         "Parameter 'mode' implicitly has an 'any' type.": 1,
-        "Parameter 'rect' implicitly has an 'any' type.": 3,
         "Parameter 'width' implicitly has an 'any' type.": 1,
         "Parameter 'window' implicitly has an 'any' type.": 2,
         "Parameter 'x' implicitly has an 'any' type.": 1,
         "Parameter 'y' implicitly has an 'any' type.": 1
-      },
-      "TS7031": {
-        "Binding element 'corner' implicitly has an 'any' type.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{}'.": 2
       }
     },
     "scripts/run-composer-official-qa.mjs": {
@@ -5282,9 +5272,6 @@
       }
     },
     "src/main/harness-chrome-inject.js": {
-      "TS18047": {
-        "'ctx' is possibly 'null'.": 3
-      },
       "TS2339": {
         "Property '__dshShellChromeBound' does not exist on type 'Window & typeof globalThis'.": 2,
         "Property '__dshShellMaximized' does not exist on type 'Window & typeof globalThis'.": 4,
@@ -5294,10 +5281,8 @@
         "Parameter 'el' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'host' implicitly has an 'any' type.": 2,
-        "Parameter 'input' implicitly has an 'any' type.": 1,
         "Parameter 'maximized' implicitly has an 'any' type.": 1,
-        "Parameter 'state' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
+        "Parameter 'state' implicitly has an 'any' type.": 1
       }
     },
     "src/main/harness-controller.js": {
@@ -6638,10 +6623,10 @@
         "Cannot find name 'dshComposerSend'.": 4,
         "Cannot find name 'dshComposerText'.": 8,
         "Cannot find name 'dshCustomProviderCard'.": 6,
-        "Cannot find name 'dshDialog'.": 11,
+        "Cannot find name 'dshDialog'.": 10,
         "Cannot find name 'dshDialogNamed'.": 26,
         "Cannot find name 'dshField'.": 1,
-        "Cannot find name 'dshFind'.": 50,
+        "Cannot find name 'dshFind'.": 44,
         "Cannot find name 'dshHeading'.": 4,
         "Cannot find name 'dshInputInventory'.": 1,
         "Cannot find name 'dshLabel'.": 15,
@@ -6846,15 +6831,10 @@
         "Parameter 'step' implicitly has an 'any' type.": 3,
         "Parameter 'steps' implicitly has an 'any' type.": 1,
         "Parameter 'timeoutMs' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 7
+        "Parameter 'wc' implicitly has an 'any' type.": 6
       },
       "TS7022": {
         "'item' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.": 1
-      },
-      "TS7031": {
-        "Binding element 'code' implicitly has an 'any' type.": 1,
-        "Binding element 'key' implicitly has an 'any' type.": 1,
-        "Binding element 'vk' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'steps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 3
@@ -6986,9 +6966,6 @@
       "TS18046": {
         "'error' is of type 'unknown'.": 2
       },
-      "TS2322": {
-        "Type '{ hits: { surfaces: number; branch: number; git: number; }; error: string; } | { hits: { surfaces: number; branch: number; git: number; }; error: null; }' is not assignable to type '{ hits: { surfaces: number; branch: number; git: number; }; error: string; }'.": 1
-      },
       "TS2339": {
         "Property 'dsh' does not exist on type '{}'.": 1,
         "Property 'getDesktopResources' does not exist on type '{}'.": 1,
@@ -7024,13 +7001,10 @@
         "Parameter 'code' implicitly has an 'any' type.": 1,
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'pattern' implicitly has an 'any' type.": 5,
+        "Parameter 'pattern' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'probe' implicitly has an 'any' type.": 1,
         "Parameter 'step' implicitly has an 'any' type.": 5,
-        "Parameter 'timeoutMs' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 11,
+        "Parameter 'wc' implicitly has an 'any' type.": 7,
         "Parameter 'win' implicitly has an 'any' type.": 3,
         "Parameter 'x' implicitly has an 'any' type.": 1,
         "Parameter 'y' implicitly has an 'any' type.": 1

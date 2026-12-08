@@ -8,7 +8,7 @@ const { isNativeWindowMaximized } = require('./native-window-motion');
 const FRAME_RADIUS_DIP = 20;
 const GEOMETRY_EVENTS = ['resize', 'moved', 'maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen'];
 
-/** @typedef {{ setVisible: (visible: boolean) => boolean }} AcrylicBackdrop */
+/** @typedef {{ setVisible: (visible: boolean, tintArgb?: number) => boolean }} AcrylicBackdrop */
 /** @type {WeakMap<Electron.BrowserWindow, AcrylicBackdrop>} */
 const backdrops = new WeakMap();
 
@@ -18,9 +18,23 @@ function loadBackdropLibrary() {
   const file = path.join(root, 'whale-window-acrylic.dll');
   if (!fs.existsSync(file)) return null;
   const lib = require('koffi').load(file);
+  let updateTint = null;
+  try {
+    updateTint = lib.func('long UpdateWindowAcrylicTint(void *backdrop, int visible, uint radiusDip, uint32_t tintArgb)');
+  } catch {
+    updateTint = null;
+  }
+  let isSystemTransparencyEnabledNative = null;
+  try {
+    isSystemTransparencyEnabledNative = lib.func('int IsSystemTransparencyEnabled()');
+  } catch {
+    isSystemTransparencyEnabledNative = null;
+  }
   return {
     create: lib.func('long CreateWindowAcrylic(uintptr_t hwnd, _Out_ void **result)'),
     update: lib.func('long UpdateWindowAcrylic(void *backdrop, int visible, uint radiusDip)'),
+    updateTint,
+    isSystemTransparencyEnabled: isSystemTransparencyEnabledNative,
     destroy: lib.func('void DestroyWindowAcrylic(void *backdrop)'),
   };
 }
@@ -52,6 +66,13 @@ function prepareWindowAcrylic(win) {
     const backdrop = result[0];
     const events = /** @type {NodeJS.EventEmitter} */ (win);
     let visible = false;
+    let currentTintArgb = 0;
+    const invokeUpdate = (/** @type {number} */ enabled, /** @type {number} */ radiusDip, /** @type {number} */ tintArgb) => {
+      if (enabled && api.updateTint) {
+        return api.updateTint(backdrop, enabled, radiusDip, tintArgb >>> 0);
+      }
+      return api.update(backdrop, enabled, radiusDip);
+    };
     const detachListeners = () => {
       for (const event of GEOMETRY_EVENTS) events.removeListener(event, refresh);
     };
@@ -63,7 +84,7 @@ function prepareWindowAcrylic(win) {
       }
       try {
         const square = win.isFullScreen() || (isNativeWindowMaximized(win) ?? win.isMaximized());
-        checkResult(api.update(backdrop, 1, square ? 0 : FRAME_RADIUS_DIP), 'update');
+        checkResult(invokeUpdate(1, square ? 0 : FRAME_RADIUS_DIP, currentTintArgb), 'update');
       } catch (error) {
         console.warn('[window-acrylic] Failed to refresh window material:', error);
         detachListeners();
@@ -71,17 +92,21 @@ function prepareWindowAcrylic(win) {
       }
     };
     const state = {
-      setVisible(/** @type {boolean} */ next) {
-        if (visible === next) return true;
+      setVisible(/** @type {boolean} */ next, /** @type {number} */ tintArgb = currentTintArgb) {
+        const normalizedTint = Number.isFinite(tintArgb) ? (tintArgb >>> 0) : 0;
+        if (visible === next && (!next || currentTintArgb === normalizedTint)) return true;
         try {
           if (next) {
             if (win.isDestroyed()) return false;
+            currentTintArgb = normalizedTint;
             const square = win.isFullScreen() || (isNativeWindowMaximized(win) ?? win.isMaximized());
-            checkResult(api.update(backdrop, 1, square ? 0 : FRAME_RADIUS_DIP), 'update');
-            for (const event of GEOMETRY_EVENTS) events.on(event, refresh);
+            checkResult(invokeUpdate(1, square ? 0 : FRAME_RADIUS_DIP, currentTintArgb), 'update');
+            if (!visible) {
+              for (const event of GEOMETRY_EVENTS) events.on(event, refresh);
+            }
           } else {
             detachListeners();
-            checkResult(api.update(backdrop, 0, 0), 'hide');
+            checkResult(invokeUpdate(0, 0, 0), 'hide');
           }
           visible = next;
           return true;
@@ -110,11 +135,33 @@ function prepareWindowAcrylic(win) {
   }
 }
 
-/** @param {Electron.BrowserWindow} win @param {boolean} visible */
-function setWindowAcrylic(win, visible) {
+/**
+ * @param {Electron.BrowserWindow} win
+ * @param {boolean} visible
+ * @param {{ tintArgb?: number }} [options]
+ */
+function setWindowAcrylic(win, visible, options = {}) {
   const backdrop = backdrops.get(win);
   if (!backdrop) return false;
-  return backdrop.setVisible(visible) !== false;
+  return backdrop.setVisible(visible, options.tintArgb ?? 0) !== false;
 }
 
-module.exports = { prepareWindowAcrylic, setWindowAcrylic };
+/**
+ * Read the OS global "Transparency effects" toggle from the native DLL (Win32).
+ * Returns true on non-Windows hosts or when the native bridge is unavailable so
+ * caller logic never misclassifies a missing helper as disabled.
+ * @returns {boolean}
+ */
+function isSystemTransparencyEnabled() {
+  if (process.platform !== 'win32') return true;
+  try {
+    if (library === undefined) library = loadBackdropLibrary();
+    if (!library || typeof library.isSystemTransparencyEnabled !== 'function') return true;
+    return library.isSystemTransparencyEnabled() !== 0;
+  } catch (error) {
+    console.warn('[window-acrylic] Failed to query system transparency state:', error);
+    return true;
+  }
+}
+
+module.exports = { prepareWindowAcrylic, setWindowAcrylic, isSystemTransparencyEnabled };

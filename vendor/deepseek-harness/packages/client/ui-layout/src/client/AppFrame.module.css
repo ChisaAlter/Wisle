@@ -1,6 +1,7 @@
 .frame {
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
+  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -11,11 +12,6 @@
   border-radius: var(--dsw-radius-xl);
   corner-shape: round;
   background: var(--dsw-alias-bg-base);
-  /* Collapse/expand animates the tracks on the deepsuite sider curve
-     (--ds-ease-in-out / --ds-transition-duration-slow, ui-theme base.css). */
-  transition:
-    grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-    grid-template-rows var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
 /* Dragging writes widths at pointer cadence; easing them would detach the
@@ -56,15 +52,18 @@
 }
 
 /* One canvas tint over the native blur. The caption pseudo-element still
-   reserves its no-drag region but must not paint a second tint. The sidebar
-   column can add its own tint when the user enables its background mask. */
-:global(html[data-dsh-window-material='acrylic']:not([data-dsh-skin='codex'], [data-dsh-skin='claude'])) .frame {
+   reserves its no-drag region but must not paint a second tint. */
+:global(html[data-dsh-backdrop='acrylic']) .frame,
+:global(html[data-dsh-backdrop='crystal']) .frame {
   background: var(--dsw-alias-bg-base);
 }
 
-:global(html[data-dsh-window-material='acrylic']:not([data-dsh-skin='codex'], [data-dsh-skin='claude'])) .frame::before,
-:global(html[data-dsh-window-material='acrylic']:not([data-dsh-skin='codex'], [data-dsh-skin='claude'])) .centerCol,
-:global(html[data-dsh-window-material='acrylic']:not([data-dsh-skin='codex'], [data-dsh-skin='claude'])) .bottomRow {
+:global(html[data-dsh-backdrop='acrylic']) .frame::before,
+:global(html[data-dsh-backdrop='crystal']) .frame::before,
+:global(html[data-dsh-backdrop='acrylic']) .centerCol,
+:global(html[data-dsh-backdrop='crystal']) .centerCol,
+:global(html[data-dsh-backdrop='acrylic']) .bottomRow,
+:global(html[data-dsh-backdrop='crystal']) .bottomRow {
   background: transparent;
 }
 
@@ -184,8 +183,8 @@
   grid-template-rows: subgrid;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
-  /* Contain conversation z-index (sticky composer 7, ContextMeter 100) so
-     those layers cannot paint over the phone overlay drawer. */
+  /* Keep isolation without `contain: layout` because CSS Grid Level 2 disables
+     `grid-template-rows: subgrid` on any layout-contained element. */
   isolation: isolate;
 }
 
@@ -227,6 +226,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  contain: layout style paint;
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -245,6 +245,13 @@
   position: relative;
   min-width: 0;
   overflow: visible;
+}
+
+/* Prevent Chromium app-region recalculation storms while the right panel
+   runs its compositor slide in/out transition. */
+.frame[data-rightbar-animating] .detailsCol {
+  pointer-events: none;
+  -webkit-app-region: no-drag;
 }
 
 .surfacesCol {
@@ -283,18 +290,54 @@
   /* The strip crosses the caption band's top 48px; without the hole that
      segment would drag the window instead of resizing the column. */
   -webkit-app-region: no-drag;
-  /* Rides the same curve as the tracks so the pill stays on the moving
-     border during collapse/expand; paused while dragging (frame rule). */
-  transition: left var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-dragging] .handle {
-  transition: none;
+/* Classic rightbar starts in row 2 below the shared header row; keep its
+   drag strip below that row so overlay panels cannot intercept header controls. */
+.frame:not([data-desktop-tabs]) .handle[data-side='rightbar'] {
+  top: 52px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .handle {
-    transition: none;
+:global([data-windows-titlebar]) .frame:not([data-desktop-tabs]) .handle[data-side='rightbar'] {
+  top: calc(var(--dsh-windows-titlebar-height) + 52px);
+}
+
+.handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0.5px;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--dsw-alias-border-l2) 18%,
+    var(--dsw-alias-border-l2) 82%,
+    transparent
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    background var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
+.handle[data-dragging='true']::before {
+  opacity: 0.85;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--dsw-alias-state-business-primary) 14%,
+    var(--dsw-alias-state-business-primary) 86%,
+    transparent
+  );
+}
+
+@media (hover: hover) {
+  .handle:hover::before {
+    opacity: 0.5;
   }
 }
 
@@ -304,46 +347,67 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
-  width: 12px;
+  transform: translate(-50%, -50%) scale(1, 1);
+  width: 3px;
   height: 32px;
-  border-radius: var(--dsw-radius-inset);
+  border-radius: 99px;
+  corner-shape: round;
   box-sizing: border-box;
-  background: var(--dsw-alias-button-floating-fill);
-  border: 0.5px solid var(--dsw-alias-border-l2-darkmode-thin);
-  /* Hover affordance: the pill hides until the pointer is over its column,
+  background: var(--dsw-alias-label-tertiary);
+  box-shadow: 0 0 0 0 transparent;
+  /* Hover affordance: the grip hides until the pointer is over its column,
      the strip itself, or a drag. */
   opacity: 0;
+  pointer-events: none;
   transition:
-    opacity var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-    background var(--ds-transition-duration-slow) var(--ds-ease-in-out);
-}
-
-.handle[data-side='rightbar'][data-dragging='true']::after,
-.handle[data-side='surfaces'][data-dragging='true']::after {
-  opacity: 1;
+    opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 160ms var(--ds-ease-spring-snappy),
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
   .detailsCol:hover ~ .handle[data-side='rightbar']::after,
+  .surfacesCol:hover ~ .handle[data-side='surfaces']::after {
+    opacity: 0.55;
+  }
+
   .handle[data-side='rightbar']:hover::after,
-  .surfacesCol:hover ~ .handle[data-side='surfaces']::after,
   .handle[data-side='surfaces']:hover::after {
     opacity: 1;
+    background: var(--dsw-alias-label-secondary);
+    transform: var(--dsh-handle-hover-transform, translate(-50%, -50%) scale(1.25, 1.38));
   }
 }
 
 .handle[data-side='rightbar'][data-dragging='true']::after,
 .handle[data-side='surfaces'][data-dragging='true']::after {
-  background: var(--dsw-alias-button-floating-hover);
-  border-color: var(--dsw-alias-border-l3);
+  opacity: 1;
+  background: var(--dsw-alias-state-business-primary);
+  transform: translate(-50%, -50%) scale(1.15, 1.55);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);
 }
 
-@media (hover: hover) {
-  .handle[data-side='rightbar']:hover::after,
-  .handle[data-side='surfaces']:hover::after {
-    background: var(--dsw-alias-button-floating-hover);
-    border-color: var(--dsw-alias-border-l3);
+.frame[data-dragging] .handle,
+.frame[data-dragging] .handle::before,
+.frame[data-dragging] .handle::after {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame {
+    --dsh-handle-hover-transform: translate(-50%, -50%);
+  }
+
+  .handle,
+  .handle::before,
+  .handle::after {
+    transition: none;
+  }
+
+  .handle[data-side='rightbar'][data-dragging='true']::after,
+  .handle[data-side='surfaces'][data-dragging='true']::after {
+    transform: translate(-50%, -50%);
   }
 }
 
@@ -425,8 +489,14 @@
   bottom: 1px;
   left: 0;
   height: 0.5px;
-  background: var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-border-l3);
   pointer-events: none;
+}
+
+/* Classic mode with open rightbar: draw the continuous header hairline across the
+   right column at Row 1's bottom edge so it aligns flush with ConversationHeader::after. */
+.frame:not([data-desktop-tabs]):not([data-rightbar-collapsed]) .titlebarBand::after {
+  display: block;
 }
 
 .titlebarTrailing {
@@ -570,25 +640,19 @@
 
 @media (prefers-reduced-motion: reduce) {
   .frame[data-phone] .sidebarCol,
-  .frame[data-phone] .detailsCol,
-  .frame[data-desktop-tabs] .topbarLeading,
-  .frame[data-desktop-tabs] .workspaceShell,
-  .frame[data-desktop-tabs] .workspaceSurface {
+  .frame[data-phone] .detailsCol {
     transition: none;
   }
 }
 
 /* =========================================================================
-   V6 Desktop Top-Tab Shell (40px global tab bar + 12px rounded workspace card
-   + single-row 44px card header hosting all titlebar.trailing tools)
+   Desktop Top-Tab Shell (40px global tab bar + 12px concentric workspace card
+   + single-row 44px card header; consumes Layer 1 --dsh-* tokens only)
    ========================================================================= */
 .frame[data-desktop-tabs] {
-  background: var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill));
+  background: var(--dsh-chrome-topbar-bg);
 }
 
-:global(html[data-dsh-window-material='acrylic']:not([data-dsh-skin='codex'], [data-dsh-skin='claude'])) .frame[data-desktop-tabs],
-:global(html[data-dsh-wallpaper]) .frame[data-desktop-tabs],
-:global(html[data-dsh-gradient]) .frame[data-desktop-tabs],
 :global([data-platform='darwin']) .frame[data-desktop-tabs] {
   background: transparent;
 }
@@ -616,25 +680,77 @@
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 2px;
   height: 40px;
-  padding: 0 8px;
+  padding: 0 8px 0 10px;
   box-sizing: border-box;
-  transition: width var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-desktop-tabs][data-dragging] .topbarLeading {
-  transition: none;
+:global([data-platform='darwin']:not([data-fullscreen])) .topbarLeading {
+  padding-left: 78px;
+}
+
+.shellModeToggleBtn {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
+}
+
+@media (hover: hover) {
+  .shellModeToggleBtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.shellModeToggleBtn:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shellModeToggleBtn {
+    transition: none;
+  }
+
+  .shellModeToggleBtn:active {
+    transform: none;
+  }
+}
+
+.shellModeToggleBtn:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
   width: auto;
   justify-content: flex-start;
-  padding: 0 10px 0 12px;
+  gap: 2px;
+  padding: 0 8px 0 10px;
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
-  padding-left: 84px;
+  padding-left: 78px;
 }
 
 .topbarTabs {
@@ -655,8 +771,53 @@
 .frame[data-desktop-tabs] .sidebarCol {
   grid-column: 1;
   grid-row: 2;
-  background: transparent;
+  background: var(--dsh-sidebar-ambient-wash, transparent);
   border-right: none;
+  contain: layout style paint;
+}
+
+/* Collapsed sidebar in desktopTabs mode has 0px track: keep its tree mounted and
+   strictly contained so toggling never unmounts/remounts WorkspaceBrowser or triggers layout storms. */
+.sidebarMotionInner {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.frame:not([data-desktop-tabs]) .sidebarMotionInner,
+.frame[data-phone] .sidebarMotionInner {
+  display: contents;
+}
+
+.frame[data-desktop-tabs][data-sidebar-collapsed] .sidebarCol {
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.frame[data-desktop-tabs][data-sidebar-closing] .sidebarCol {
+  visibility: visible;
+  pointer-events: none;
+  contain: layout style paint;
+}
+
+.frame[data-desktop-tabs][data-sidebar-opening] .sidebarMotionInner {
+  will-change: transform, opacity;
+  animation: dsh-sidebar-in var(--ds-duration-panel, 220ms) var(--ds-ease-spring-smooth) both;
+}
+
+.frame[data-desktop-tabs][data-sidebar-closing] .sidebarMotionInner {
+  will-change: transform, opacity;
+  animation: dsh-sidebar-out 140ms var(--ds-ease-silk-exit) both;
+}
+
+/* Classic mode flattens the desktopTabs workspace wrapper so CenterColumn,
+   TerminalDrawerTrack, and RightbarColumn keep identical React tree positions
+   and never unmount/remount across layout switches. */
+.frame:not([data-desktop-tabs]) .workspaceShell,
+.frame:not([data-desktop-tabs]) .workspaceSurface {
+  display: contents;
 }
 
 .workspaceShell {
@@ -665,13 +826,12 @@
   min-width: 0;
   min-height: 0;
   display: flex;
-  padding: 0 8px 8px 0;
+  padding: 0 var(--dsh-workspace-inset, 6px) var(--dsh-workspace-inset, 6px) 0;
   box-sizing: border-box;
-  transition: padding var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-desktop-tabs][data-sidebar-collapsed] .workspaceShell {
-  padding: 0 8px 8px 8px;
+.frame[data-desktop-tabs][data-sidebar-collapsed]:not([data-sidebar-closing]) .workspaceShell {
+  padding: 0 var(--dsh-workspace-inset, 6px) var(--dsh-workspace-inset, 6px) var(--dsh-workspace-inset, 6px);
 }
 
 .workspaceSurface {
@@ -680,21 +840,95 @@
   min-width: 0;
   min-height: 0;
   display: grid;
-  background: var(--dsw-alias-bg-base);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-md);
-  corner-shape: round;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  background: var(--dsh-workspace-surface-bg);
+  border: 0.5px solid var(--dsh-workspace-surface-border);
+  border-radius: var(--dsh-workspace-radius, var(--dsw-radius-button-sm));
+  box-shadow: var(--dsh-workspace-surface-shadow, none);
+  backdrop-filter: var(--dsh-workspace-surface-blur, none);
   overflow: hidden;
-  transition:
-    grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-    grid-template-rows var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
-.frame[data-desktop-tabs][data-dragging] .workspaceSurface,
-.frame[data-desktop-tabs][data-rightbar-fullscreen] .workspaceSurface,
-.frame[data-desktop-tabs][data-rightbar-instant] .workspaceSurface {
-  transition: none;
+.terminalMotionInner {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.frame:not([data-desktop-tabs]) .terminalMotionInner,
+.frame[data-phone] .terminalMotionInner {
+  display: contents;
+}
+
+.frame[data-desktop-tabs][data-terminal-opening] .terminalMotionInner {
+  will-change: transform, opacity;
+  animation: dsh-terminal-in 200ms var(--ds-ease-spring-smooth) both;
+}
+
+.frame[data-desktop-tabs][data-terminal-closing] .terminalDrawerCol {
+  pointer-events: none;
+}
+
+.frame[data-desktop-tabs][data-terminal-closing] .terminalMotionInner {
+  will-change: transform, opacity;
+  animation: dsh-terminal-out 150ms var(--ds-ease-silk-exit) both;
+}
+
+@keyframes dsh-sidebar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-16px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes dsh-sidebar-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-16px) scale(0.988);
+  }
+}
+
+@keyframes dsh-terminal-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes dsh-terminal-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame[data-desktop-tabs][data-sidebar-opening] .sidebarMotionInner,
+  .frame[data-desktop-tabs][data-sidebar-closing] .sidebarMotionInner,
+  .frame[data-desktop-tabs][data-terminal-opening] .terminalMotionInner,
+  .frame[data-desktop-tabs][data-terminal-closing] .terminalMotionInner {
+    animation: none;
+    will-change: auto;
+  }
 }
 
 .frame[data-desktop-tabs] .workspaceSurface .centerCol {
@@ -711,31 +945,13 @@
 
 .frame[data-desktop-tabs] .workspaceSurface .detailsCol {
   grid-column: 2;
-  grid-row: 2 / 4;
+  grid-row: 1 / -1;
 }
 
-.frame[data-desktop-tabs] .workspaceSurface .titlebarBand {
-  grid-column: 2;
-  grid-row: 1;
-  min-height: 44px;
-  height: 44px;
-  box-sizing: border-box;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-}
-
-.frame[data-desktop-tabs][data-rightbar-collapsed] .workspaceSurface .titlebarBand {
-  border-bottom: none;
-}
-
-.frame[data-desktop-tabs] .workspaceSurface .titlebarTrailing {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  justify-self: end;
-  align-self: center;
-  height: 28px;
-  margin-top: 0;
-  margin-right: 10px;
-  gap: 4px;
+/* Classic mode: prevent sidebar border-right from shifting content width by 1px during new/classic switch. */
+.frame:not([data-desktop-tabs]) .sidebarCol {
+  border-right: none;
+  box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l2);
 }
 
 .frame[data-desktop-tabs] .bottomRow {
@@ -744,6 +960,7 @@
 
 .frame[data-desktop-tabs] > .handle[data-side='sidebar'] {
   top: 40px;
+  bottom: var(--dsh-workspace-inset, 6px);
 }
 
 .frame[data-desktop-tabs] .workspaceSurface > .handle[data-side='rightbar'] {
@@ -751,5 +968,4 @@
   left: auto;
   margin-left: 0;
   margin-right: -4px;
-  transition: right var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }

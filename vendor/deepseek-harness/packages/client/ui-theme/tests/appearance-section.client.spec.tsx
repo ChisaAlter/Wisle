@@ -24,7 +24,13 @@ import { createAppearanceRowStore } from '../src/client/settings-store.ts'
 import type { AppearanceSyncSnapshot } from '../src/client/settings-store.ts'
 import { listThemeFamilies } from '../src/builtin-families.ts'
 import { serializeThemeFamily, type ThemeFamily } from '../src/theme-family.ts'
-import { DEFAULT_THEME_SETTINGS, WINDOW_MATERIAL_SUPPORTED_ATTR, type ThemePreference, type WallpaperSource } from '../src/theme-settings.ts'
+import {
+  DEFAULT_THEME_SETTINGS,
+  WINDOW_MATERIAL_SUPPORTED_ATTR,
+  WINDOW_TRANSPARENCY_DISABLED_ATTR,
+  type ThemePreference,
+  type WallpaperSource,
+} from '../src/theme-settings.ts'
 import { en, zh } from '../src/client/locales.ts'
 import type { WallpaperShell } from '../src/client/wallpaper-shell.ts'
 
@@ -33,6 +39,7 @@ afterEach(() => {
   localStorage.clear()
   Reflect.deleteProperty(window, 'shell')
   document.documentElement.removeAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR)
+  document.documentElement.removeAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR)
 })
 
 const COPY = zh
@@ -102,6 +109,7 @@ function snap(overrides: Partial<AppearanceSyncSnapshot> = {}): AppearanceSyncSn
     terminalOpacity: DEFAULT_THEME_SETTINGS.terminalOpacity,
     transparentTheme: false,
     windowAcrylic: false,
+    windowCrystal: false,
     sidebarMaskHidden: DEFAULT_THEME_SETTINGS.sidebarMaskHidden,
     wallpaperImage: '',
     skinWallpaperImage: '',
@@ -152,6 +160,7 @@ function mount(
   const setTerminalOpacity = vi.fn()
   const setTransparentTheme = vi.fn()
   const setWindowAcrylic = vi.fn()
+  const setWindowCrystal = vi.fn()
   const setSidebarMask = vi.fn()
   const setWallpaper = vi.fn()
   const setCursorFx = vi.fn()
@@ -179,6 +188,7 @@ function mount(
     setTerminalOpacity,
     setTransparentTheme,
     setWindowAcrylic,
+    setWindowCrystal,
     setSidebarMask,
     setWallpaper,
     setCursorFx,
@@ -190,7 +200,7 @@ function mount(
   const view = render(wrapper !== undefined ? wrapper(tree) : tree)
   return {
     store, setMinimalMode, setMinimalModeSuggestions, setTheme, setThemeHalf, setCustomThemes, previewTheme,
-    setGlassOpacity, setTerminalOpacity, setTransparentTheme, setWindowAcrylic, setSidebarMask, setWallpaper,
+    setGlassOpacity, setTerminalOpacity, setTransparentTheme, setWindowAcrylic, setWindowCrystal, setSidebarMask, setWallpaper,
     setCursorFx, setMetallicPaint, setTypography, setWallpaperSources, setWallpaperFavorites, ...view,
   }
 }
@@ -299,9 +309,10 @@ describe('AppearanceSection', () => {
     expect(b.previewTheme).toHaveBeenLastCalledWith(null)
   })
 
-  it('clears the preview when saving and marks the current mode half', () => {
+  it('clears the preview when saving and shows a single active badge on the active family card', () => {
     const b = mount('dark')
-    expect(screen.getAllByText('当前模式').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(COPY['library.inUse'])).toHaveLength(1)
+    expect(screen.queryByText('当前模式')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '创建主题' }))
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(b.setCustomThemes).toHaveBeenCalled()
@@ -397,7 +408,7 @@ describe('AppearanceSection', () => {
 
   it('writes glass opacity and typography, including the advanced extras toggle', () => {
     const b = mount('system')
-    fireEvent.change(screen.getByRole('slider', { name: '玻璃透明度' }), { target: { value: '55' } })
+    fireEvent.change(screen.getByRole('slider', { name: COPY['glass.title'] }), { target: { value: '55' } })
     expect(b.setGlassOpacity).toHaveBeenCalledWith(55)
     fireEvent.click(screen.getAllByRole('button', { name: '重置' })[0]!)
     expect(b.setGlassOpacity).toHaveBeenCalledWith(40)
@@ -475,22 +486,62 @@ describe('AppearanceSection', () => {
     expect(screen.getByText(COPY['glass.terminalNeedsBackdrop'])).toBeDefined()
   })
 
-  it('shows the window acrylic toggle only while the shell reports material support', () => {
-    // No support mark: the row is not rendered at all.
-    mount('system', { windowAcrylic: true })
-    expect(screen.queryByRole('switch', { name: COPY['glass.windowAcrylic'] })).toBeNull()
+  it('shows the window material selector only while supported or already active, and switches between none/acrylic/crystal', () => {
+    // No support mark and no active material: the row is not rendered at all.
+    mount('system')
+    expect(screen.queryByRole('group', { name: COPY['glass.windowMaterial'] })).toBeNull()
     cleanup()
-    // Supported window: the row appears and drives the injected setter.
+    // Supported window: the 3-mode selector appears and drives acrylic/crystal setters.
     document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
     const b = mount('system')
-    expect(screen.getByText(COPY['glass.windowAcrylicHint'])).toBeDefined()
-    const toggle = screen.getByRole('switch', { name: COPY['glass.windowAcrylic'] }) as HTMLInputElement
-    expect(toggle.checked).toBe(false)
-    fireEvent.click(toggle)
+    const group = screen.getByRole('group', { name: COPY['glass.windowMaterial'] })
+    expect(screen.getByText(COPY['glass.windowMaterialHint'])).toBeDefined()
+    expect(within(group).getByRole('button', { name: COPY['glass.windowMaterial.none'] }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(group).getByRole('button', { name: COPY['glass.windowMaterial.acrylic'] }))
     expect(b.setWindowAcrylic).toHaveBeenCalledWith(true)
-    act(() => { b.store.actions.sync(snap({ windowAcrylic: true }), 1) })
-    fireEvent.click(screen.getByRole('switch', { name: COPY['glass.windowAcrylic'] }))
+    expect(b.setWindowCrystal).toHaveBeenCalledWith(false)
+    act(() => { b.store.actions.sync(snap({ windowAcrylic: true, windowCrystal: false }), 1) })
+    expect(screen.getByText(COPY['glass.windowAcrylicHint'])).toBeDefined()
+    fireEvent.click(within(group).getByRole('button', { name: COPY['glass.windowMaterial.crystal'] }))
+    expect(b.setWindowCrystal).toHaveBeenCalledWith(true)
     expect(b.setWindowAcrylic).toHaveBeenCalledWith(false)
+    act(() => { b.store.actions.sync(snap({ windowAcrylic: false, windowCrystal: true }), 2) })
+    expect(screen.getByText(COPY['glass.windowCrystalHint'])).toBeDefined()
+    fireEvent.click(within(group).getByRole('button', { name: COPY['glass.windowMaterial.none'] }))
+    expect(b.setWindowAcrylic).toHaveBeenCalledWith(false)
+    expect(b.setWindowCrystal).toHaveBeenCalledWith(false)
+  })
+
+  it('shows the Plan A notice banner when OS transparency is disabled and acrylic is selected, and routes the action to Windows settings', async () => {
+    document.documentElement.setAttribute(WINDOW_MATERIAL_SUPPORTED_ATTR, '')
+    document.documentElement.setAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR, '')
+    const openWindowsTransparencySettings = vi.fn(async () => true)
+    Object.defineProperty(window, 'shell', {
+      configurable: true,
+      value: { openWindowsTransparencySettings },
+    })
+    const b = mount('system', { windowAcrylic: true, windowCrystal: false })
+    expect(screen.getByText(COPY['glass.windowAcrylicSystemDisabled'])).toBeDefined()
+    const actionBtn = screen.getByRole('button', { name: COPY['glass.openWindowsColorSettings'] })
+    fireEvent.click(actionBtn)
+    expect(openWindowsTransparencySettings).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      document.documentElement.removeAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR)
+      await Promise.resolve()
+    })
+    expect(screen.queryByText(COPY['glass.windowAcrylicSystemDisabled'])).toBeNull()
+    expect(screen.getByText(COPY['glass.windowAcrylicHint'])).toBeDefined()
+
+    await act(async () => {
+      document.documentElement.setAttribute(WINDOW_TRANSPARENCY_DISABLED_ATTR, '')
+      await Promise.resolve()
+    })
+    expect(screen.getByText(COPY['glass.windowAcrylicSystemDisabled'])).toBeDefined()
+
+    act(() => { b.store.actions.sync(snap({ windowAcrylic: false, windowCrystal: true }), 1) })
+    expect(screen.queryByText(COPY['glass.windowAcrylicSystemDisabled'])).toBeNull()
+    expect(screen.getByText(COPY['glass.windowCrystalHint'])).toBeDefined()
   })
 
   it('pauses the transparent theme while window acrylic is effective', () => {
@@ -553,7 +604,7 @@ describe('AppearanceSection', () => {
 
   it('hides wallpaper sliders until an image is set, then writes blur and pixelate', async () => {
     const b = mount('system')
-    expect(screen.queryByRole('slider', { name: '毛玻璃程度' })).toBeNull()
+    expect(screen.queryByRole('slider', { name: COPY['wallpaper.blur'] })).toBeNull()
     expect(screen.queryByRole('button', { name: '清除' })).toBeNull()
     const ignored = b.container.querySelector('input[accept="image/png,image/jpeg,image/webp,image/gif"]') as HTMLInputElement
     await act(async () => {
@@ -564,8 +615,8 @@ describe('AppearanceSection', () => {
     act(() => {
       b.store.actions.sync(snap({ wallpaperImage: PNG, wallpaperBlur: 20, wallpaperPixelate: 10 }), 1)
     })
-    expect(screen.getByRole('img', { name: '背景图' })).toBeDefined()
-    fireEvent.change(screen.getByRole('slider', { name: '毛玻璃程度' }), { target: { value: '40' } })
+    expect(screen.getByRole('img', { name: COPY['wallpaper.title'] })).toBeDefined()
+    fireEvent.change(screen.getByRole('slider', { name: COPY['wallpaper.blur'] }), { target: { value: '40' } })
     expect(b.setWallpaper).toHaveBeenCalledWith({ wallpaperBlur: 40 })
     fireEvent.change(screen.getByRole('slider', { name: '像素化程度' }), { target: { value: '70' } })
     expect(b.setWallpaper).toHaveBeenCalledWith({ wallpaperPixelate: 70 })
@@ -849,10 +900,10 @@ describe('AppearanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.save'] }))
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
       backgroundEffectPreset: 'aurora',
-      backgroundEffectColors: ['', '', '#34d399', '#22d3ee', '#a78bfa', '#4ade80', '#38bdf8'],
-      backgroundEffectSpeed: 190,
-      backgroundEffectCount: 5,
-      backgroundEffectVariant: 'orbs',
+      backgroundEffectColors: ['', '', '#2dd4bf', '#38bdf8', '#818cf8', '#34d399', '#a78bfa'],
+      backgroundEffectSpeed: DEFAULT_THEME_SETTINGS.backgroundEffectSpeed,
+      backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
+      backgroundEffectVariant: DEFAULT_THEME_SETTINGS.backgroundEffectVariant,
     })
   })
 
@@ -869,9 +920,9 @@ describe('AppearanceSection', () => {
     // The draft starts from the shipped aurora scheme; the color edit lands on it.
     expect(b.setWallpaper).toHaveBeenLastCalledWith({
       backgroundEffectPreset: 'custom',
-      backgroundEffectColors: ['', '', '#34d399', '#112233', '#a78bfa', '#4ade80', '#38bdf8'],
+      backgroundEffectColors: ['', '', '#2dd4bf', '#112233', '#818cf8', '#34d399', '#a78bfa'],
       backgroundEffectSpeed: 160,
-      backgroundEffectCount: 5,
+      backgroundEffectCount: DEFAULT_THEME_SETTINGS.backgroundEffectCount,
       backgroundEffectVariant: 'chaos',
     })
   })
@@ -888,11 +939,11 @@ describe('AppearanceSection', () => {
 
     const preview = screen.getByRole('img', { name: COPY['effect.gradient'] })
     expect(preview.id).toBe('dsh-gradient-preview')
-    expect(preview.style.getPropertyValue('--dsh-gradient-1')).toBe('#fb923c')
+    expect(preview.style.getPropertyValue('--dsh-gradient-1')).toBe('#f97316')
     expect(preview.dataset.variant).toBe('rays')
+    expect(preview.dataset.count).toBe('1')
     expect(preview.style.getPropertyValue('--dsh-gradient-speed')).toBe('3')
-    expect([...preview.querySelectorAll<HTMLElement>('[data-blob]')].map(blob => blob.hidden))
-      .toEqual([false, true, true, true, true])
+    expect(preview.querySelector('#dsh-gradient-preview-canvas')?.tagName).toBe('CANVAS')
     expect(screen.getByRole('radio', { name: COPY['effect.preset.custom'] }).getAttribute('aria-checked')).toBe('true')
     expect(b.setWallpaper).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: COPY['effect.cancel'] }))
@@ -912,9 +963,9 @@ describe('AppearanceSection', () => {
 
     const preview = screen.getByRole('img', { name: COPY['effect.gradient'] })
     expect(preview.dataset.variant).toBe('rays')
+    expect(preview.dataset.count).toBe('1')
     expect(preview.style.getPropertyValue('--dsh-gradient-speed')).toBe('3')
-    expect([...preview.querySelectorAll<HTMLElement>('[data-blob]')].map(blob => blob.hidden))
-      .toEqual([false, true, true, true, true])
+    expect(preview.querySelector('#dsh-gradient-preview-canvas')?.tagName).toBe('CANVAS')
     expect(b.setWallpaper).not.toHaveBeenCalled()
   })
 
@@ -933,9 +984,8 @@ describe('AppearanceSection', () => {
     fireEvent.click(within(effectSection).getByRole('button', { name: COPY['effect.configure'] }))
     const preview = screen.getByRole('img', { name: COPY['effect.gradient'] })
     expect(preview.dataset.variant).toBe('aurora')
+    expect(preview.dataset.count).toBe('2')
     expect(preview.style.getPropertyValue('--dsh-gradient-speed')).toBe('1.2')
-    expect([...preview.querySelectorAll<HTMLElement>('[data-blob]')].map(blob => blob.hidden))
-      .toEqual([false, false, true, true, true])
     expect(b.setWallpaper).not.toHaveBeenCalled()
   })
 
@@ -1060,13 +1110,16 @@ describe('AppearanceSection', () => {
     expect(typography.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('pairs the selected theme card badge with primary-foreground so dark mode stays legible', async () => {
+  it('styles the active theme pill with semantic accent tokens and sleek 48px color-mode tiles', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')
     const css = readFileSync(resolve(import.meta.dirname, '../src/client/AppearanceSection.module.css'), 'utf8')
-    const match = css.match(/\.halfBadge\s*\{([^}]*)\}/)
-    expect(match).not.toBeNull()
-    expect(match![1]).toContain('color: var(--dsw-alias-label-primary-foreground)')
-    expect(match![1]).not.toContain('--dsw-alias-label-on-color')
+    const pill = css.match(/\.activePill\s*\{([^}]*)\}/)
+    expect(pill).not.toBeNull()
+    expect(pill![1]).toContain('color: var(--dsw-alias-state-business-primary)')
+    expect(pill![1]).not.toContain('--dsw-alias-label-on-color')
+    const tile = css.match(/\.themeCube(?:\s*,\s*\.materialTile)?\s*\{([^}]*)\}/)
+    expect(tile).not.toBeNull()
+    expect(tile![1]).toContain('height: 48px;')
   })
 })

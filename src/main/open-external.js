@@ -22,7 +22,7 @@ async function openExternalHttp(url) {
  * exact string only — currently the Windows「设置 → 应用」deep link used when
  * no packaged uninstaller exists. Anything not listed here is refused.
  */
-const FIXED_EXTERNAL_TARGETS = new Set(['ms-settings:appsfeatures']);
+const FIXED_EXTERNAL_TARGETS = new Set(['ms-settings:appsfeatures', 'ms-settings:colors']);
 
 /**
  * Open `url` in the OS handler only when it exactly matches a fixed,

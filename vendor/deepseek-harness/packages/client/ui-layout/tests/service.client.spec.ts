@@ -21,6 +21,10 @@ function fakePanels(): PanelActions {
     closeSurfaces: vi.fn(),
     toggleTerminalDrawer: vi.fn(),
     setTerminalDrawer: vi.fn(),
+    setShellMode: vi.fn(),
+    toggleShellMode: vi.fn(),
+    setShellPhone: vi.fn(),
+    syncShellModeCapability: vi.fn(),
   }
 }
 
@@ -40,6 +44,31 @@ describe('LayoutController', () => {
     expect(panels.closeRightbar).toHaveBeenCalledTimes(1)
     // The drag width stays the frame's own business, never the caller's.
     expect(panels.setRightbar).not.toHaveBeenCalled()
+  })
+
+  it('registers, invokes, and disposes the sole right-panel toggle handler', () => {
+    const service = new LayoutController(fakePanels(), () => true, createSnapshotStore({ activePanelId: null }))
+    expect(service.toggleRightbar()).toBe(false)
+
+    const first = vi.fn()
+    const second = vi.fn()
+    const releaseFirst = service.registerRightbarToggle(first)
+    expect(service.toggleRightbar()).toBe(true)
+    expect(first).toHaveBeenCalledTimes(1)
+
+    const releaseSecond = service.registerRightbarToggle(second)
+    // Releasing the superseded handler must not clear the current owner.
+    releaseFirst()
+    expect(service.toggleRightbar()).toBe(true)
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(1)
+
+    releaseSecond()
+    expect(service.toggleRightbar()).toBe(false)
+
+    service.registerRightbarToggle(first)
+    service.dispose()
+    expect(service.toggleRightbar()).toBe(false)
   })
 
   it('can toggle the sidebar immediately after construction', () => {
@@ -129,5 +158,39 @@ describe('LayoutController', () => {
     service.dispose()
     expect(pending.aborted).toBe(true)
     service.dispose()
+  })
+
+  it('forwards shell-mode transitions to the constructor-supplied actions', () => {
+    const panels = fakePanels()
+    const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+    const service = new LayoutController(panels, () => true, createSnapshotStore({ activePanelId: null }), shellMode)
+    expect(service.shellMode).toBe(shellMode)
+    service.setShellMode('classic')
+    service.toggleShellMode()
+    expect(panels.setShellMode).toHaveBeenCalledWith('classic')
+    expect(panels.toggleShellMode).toHaveBeenCalledTimes(1)
+  })
+
+  it('exposes chrome observable, fallback rightbar toggle, and lazy desktop trailing renderer', () => {
+    const chrome = createSnapshotStore({ rightbarShown: true, terminalDrawerOpen: true })
+    const fallbackToggle = vi.fn(() => true)
+    const service = new LayoutController(
+      fakePanels(),
+      () => true,
+      createSnapshotStore({ activePanelId: null }),
+      undefined,
+      chrome,
+      fallbackToggle,
+    )
+    expect(service.chrome).toBe(chrome)
+    expect(service.toggleRightbar()).toBe(true)
+    expect(fallbackToggle).toHaveBeenCalledOnce()
+
+    expect(service.renderDesktopTrailing()).toBeNull()
+    const renderer = vi.fn((only?: string) => only ?? 'all')
+    service.bindDesktopTrailingRenderer(renderer)
+    expect(service.renderDesktopTrailing('git-actions')).toBe('git-actions')
+    service.dispose()
+    expect(service.renderDesktopTrailing('git-actions')).toBeNull()
   })
 })

@@ -16,7 +16,7 @@
   padding: 6px 2px 6px 10px;
   box-sizing: border-box;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-md));
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   font: inherit;
@@ -24,6 +24,9 @@
   line-height: 22px;
   cursor: pointer;
   overflow: hidden;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -89,11 +92,10 @@
   box-sizing: border-box;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border: 0;
-  border-radius: var(--dsw-radius-lg);
-  /* Raised layer follows the glass slider while keeping Light mode legible. */
-  background: var(--dsw-alias-bg-layer-2);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
-  box-shadow: var(--dsw-elevation-stroke), var(--dsw-shadow-lv3);
+  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
+  /* Crisp elevated panel surface without nested backdrop-filter overhead. */
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1));
+  box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
 }
 
@@ -116,8 +118,17 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   color: var(--dsw-alias-label-tertiary);
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.closeButton:active:not(:disabled) {
+  transform: scale(0.93);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -192,12 +203,20 @@
   height: 32px;
   padding: 0 12px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.retry:active {
+  transform: scale(0.97);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 .qr {
@@ -205,8 +224,8 @@
   height: 196px;
   padding: 12px;
   box-sizing: border-box;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
   color: var(--dsw-alias-label-primary);
 }
 
@@ -242,13 +261,14 @@
   padding: 0 12px;
   box-sizing: border-box;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 14px;
   line-height: 22px;
   cursor: pointer;
+  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 @media (hover: hover) {
@@ -307,10 +327,9 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border: 0;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-2);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
-  box-shadow: var(--dsw-elevation-stroke), var(--dsw-shadow-lv3);
+  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1));
+  box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
 }
 

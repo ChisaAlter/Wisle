@@ -26,9 +26,17 @@ function lowPowerGpu(argv = process.argv) {
   return argv.includes('--dshd-low-power-gpu=1');
 }
 
-// Windows 11 acrylic capability arrives from src/main/window-material.js.
+// Windows 11 acrylic capability or Windows 10/11 crystal transparency arrives from src/main/window-material.js.
 function windowMaterialSupported(argv = process.argv) {
   return argv.includes('--dshd-window-material=acrylic');
+}
+
+function windowCrystalFlagSupported(argv = process.argv) {
+  return windowMaterialSupported(argv) || argv.includes('--dshd-window-material=crystal');
+}
+
+function windowTransparencyDisabledFlag(argv = process.argv) {
+  return argv.includes('--dshd-window-transparency-disabled=1');
 }
 
 /**
@@ -136,6 +144,7 @@ function harnessApi(renderer, remoteFeature) {
     ...windowApi(renderer),
     ...configApi(renderer),
     openExternal: invoke(renderer, 'shell:open-external'),
+    openWindowsTransparencySettings: invoke(renderer, 'shell:open-windows-transparency-settings'),
     openuiViewer: invoke(renderer, 'shell:openui-viewer'),
     openuiApi: invoke(renderer, 'shell:openui-api'),
     openuiBundle: invoke(renderer, 'shell:openui-bundle'),
@@ -257,6 +266,7 @@ function harnessApi(renderer, remoteFeature) {
     onOpenPreviewUrl: subscribe(renderer, 'shell:open-preview-url'),
     cloud: {
       getState: invoke(renderer, 'shell:cloud-get-state'),
+      syncProfile: invoke(renderer, 'shell:cloud-sync-profile'),
       setServer: invoke(renderer, 'shell:cloud-set-server'),
       signInOAuth: invoke(renderer, 'shell:cloud-sign-in-oauth'),
       cancelSignIn: invoke(renderer, 'shell:cloud-cancel-sign-in'),
@@ -470,9 +480,25 @@ if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(rol
 if (role === 'harness' && isMainFrame) {
   const markPlatform = () => {
     if (typeof document === 'undefined' || document.documentElement === null) return;
-    document.documentElement.dataset.platform = process.platform;
-    document.documentElement.dataset.shortcutPolicy = 'native-first';
-    document.documentElement.dataset.desktopTabs = 'true';
+    const root = document.documentElement;
+    root.dataset.platform = process.platform;
+    if (process.platform === 'win32' && typeof root.setAttribute === 'function') {
+      root.setAttribute('data-window-crystal-supported', '');
+    }
+    root.dataset.shortcutPolicy = 'native-first';
+    // Read-only pre-paint mirror aligned with ui-layout/shell-mode.ts: once
+    // ui-layout activates it owns all writes and DOM synchronization.
+    if (root.dataset.desktopTabs === undefined) {
+      if (typeof root.hasAttribute === 'function' && root.hasAttribute('data-windows-titlebar')) {
+        root.dataset.desktopTabs = 'false';
+      } else {
+        let stored = null;
+        try {
+          stored = window.localStorage.getItem('dsh.desktop.shellMode.v1');
+        } catch { /* ignore storage restrictions */ }
+        root.dataset.desktopTabs = stored === 'classic' ? 'false' : 'true';
+      }
+    }
   };
   if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.documentElement === null) {
     window.addEventListener('DOMContentLoaded', markPlatform, { once: true });
@@ -582,20 +608,44 @@ if (role === 'harness' && isMainFrame) {
   } catch {
     // Theme mirroring is cosmetic; a missing document root is not a failure.
   }
-  // Native window material bridge (Windows 11 22H2+): advertise support ahead
-  // of boot-theme parsing and mirror html[data-dsh-window-material] back to
-  // the main process. Inert when the host did not pass the acrylic flag.
-  if (windowMaterialSupported()) {
+  // Native window material bridge (Win11 22H2+ acrylic or Win10/11 crystal):
+  // mirror html[data-dsh-window-material] / html[data-dsh-backdrop] back to the main process.
+  const acrylicSupported = windowMaterialSupported();
+  const crystalBridgeSupported = windowCrystalFlagSupported();
+  const transparencyInitiallyDisabled = acrylicSupported && windowTransparencyDisabledFlag();
+  if (acrylicSupported || crystalBridgeSupported) {
     try {
       /** @type {string | undefined} */
       let sentMaterial;
       const sendMaterial = () => {
         const root = document.documentElement;
         if (!root) return;
-        const value = root.getAttribute('data-dsh-window-material') === 'acrylic' ? 'acrylic' : 'none';
+        const attrMat = root.getAttribute('data-dsh-window-material');
+        const backdrop = root.getAttribute('data-dsh-backdrop');
+        const transparencyDisabled = root.hasAttribute('data-window-transparency-disabled');
+        const value = (attrMat === 'crystal' || backdrop === 'crystal')
+          ? 'crystal'
+          : (acrylicSupported && !transparencyDisabled && (attrMat === 'acrylic' || backdrop === 'acrylic'))
+            ? 'acrylic'
+            : 'none';
         if (value === sentMaterial) return;
         sentMaterial = value;
         ipcRenderer.send('shell:window-material', value);
+      };
+      let transparencyDisabledState = transparencyInitiallyDisabled;
+      let liveTransparencyPushSeq = 0;
+      const applyTransparencyEnabled = (/** @type {boolean} */ enabled) => {
+        transparencyDisabledState = enabled !== true;
+        const root = document.documentElement;
+        if (!root) return;
+        if (transparencyDisabledState) {
+          root.setAttribute('data-window-transparency-disabled', '');
+        } else if (typeof root.removeAttribute === 'function') {
+          root.removeAttribute('data-window-transparency-disabled');
+        } else if (typeof root.toggleAttribute === 'function') {
+          root.toggleAttribute('data-window-transparency-disabled', false);
+        }
+        sendMaterial();
       };
       let installed = false;
       const installMaterial = () => {
@@ -603,13 +653,38 @@ if (role === 'harness' && isMainFrame) {
         const root = document.documentElement;
         if (!root) return false;
         installed = true;
-        root.setAttribute('data-window-material-supported', '');
+        if (acrylicSupported) {
+          root.setAttribute('data-window-material-supported', '');
+          if (transparencyDisabledState) {
+            root.setAttribute('data-window-transparency-disabled', '');
+          }
+        }
+        root.setAttribute('data-window-crystal-supported', '');
         if (typeof MutationObserver === 'function') {
-          new MutationObserver(sendMaterial).observe(root, { attributeFilter: ['data-dsh-window-material'] });
+          new MutationObserver(sendMaterial).observe(root, {
+            attributeFilter: ['data-dsh-window-material', 'data-dsh-backdrop', 'data-window-transparency-disabled'],
+          });
         }
         sendMaterial();
         return true;
       };
+      if (typeof ipcRenderer.on === 'function') {
+        ipcRenderer.on('shell:window-transparency', (_event, enabled) => {
+          liveTransparencyPushSeq += 1;
+          applyTransparencyEnabled(enabled);
+        });
+      }
+      if (acrylicSupported && typeof ipcRenderer.invoke === 'function') {
+        const seqAtQuery = liveTransparencyPushSeq;
+        void Promise.resolve(ipcRenderer.invoke('shell:get-window-transparency'))
+          .then((enabled) => {
+            if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
+            applyTransparencyEnabled(enabled);
+          })
+          .catch(() => {
+            // Live transparency query is cosmetic; fallback keeps argv and live push sync.
+          });
+      }
       if (!installMaterial()) {
         if (typeof MutationObserver === 'function') {
           const watcher = new MutationObserver(() => {

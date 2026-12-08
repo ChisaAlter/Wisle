@@ -55,7 +55,9 @@ describe('Conversation body end reserve', () => {
     expect(body['--dsh-chat-content-width-resolved']).toBe(
       'var(--dsh-chat-user-width, clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px))',
     )
-    expect(body['--dsh-chat-content-width']).toBe('var(--dsh-chat-content-width-resolved)')
+    expect(body['--dsh-chat-content-width']).toBe(
+      'var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px))',
+    )
   })
 
   it('moves the column aside by twice the missing gutter at its own width, and makes no room once the start gutter is at the side inset', () => {
@@ -90,8 +92,8 @@ describe('Conversation body end reserve', () => {
 
   it('pads the scrollport end by the inset and makes no room in an embedded occurrence', () => {
     expect(declarationsOf('.scrollBody')['padding-inline-end']).toBe('var(--dsh-chat-end-inset)')
-    // The inset applies at once unless a stylesheet sets the transition for a change it wants animated.
-    expect(declarationsOf('.scrollBody')['transition']).toBe('padding-inline-end var(--dsh-chat-end-reserve-transition, 0s)')
+    // Applies instantaneously without a layout-property transition (zero per-frame reflow on rightbar toggles).
+    expect(declarationsOf('.scrollBody')['transition']).toBeUndefined()
     const embedded = declarationsOf('.embeddedBody')
     expect([embedded['--dsh-chat-end-reserve-max'], embedded['--dsh-chat-end-inset']]).toEqual(['0px', '0px'])
   })
@@ -107,5 +109,18 @@ describe('Conversation body end reserve', () => {
       width: 'min(10px, calc((100% + var(--dsh-chat-end-inset) - var(--dsh-chat-content-width)) / 2 - 24px - 24px))',
     })
     expect(declarationsOf('.widthHandle')['width']).toBeUndefined()
+  })
+
+  it('retires the legacy end-reserve layout transition variable and compensates horizontal travel via WAAPI FLIP', () => {
+    const rawCss = readFileSync(fileURLToPath(new URL('../src/client/skeleton/ConversationRoot.module.css', import.meta.url)), 'utf8')
+    expect(rawCss).not.toContain('--dsh-chat-end-reserve-transition')
+
+    const contentSource = readFileSync(fileURLToPath(new URL('../src/client/skeleton/ConversationContent.tsx', import.meta.url)), 'utf8')
+    expect(contentSource).toContain("observer.observe(scroller, { box: 'content-box' })")
+    expect(contentSource).toContain('animateEndReserveFlip')
+    expect(contentSource).toContain("querySelector<HTMLElement>('[data-chat-flow]')")
+    expect(contentSource).toContain('translateX(${shiftX}px)')
+    expect(contentSource).toContain('prefers-reduced-motion: reduce')
+    expect(contentSource).toContain('data-dsh-minimal')
   })
 })

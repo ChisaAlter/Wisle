@@ -9,7 +9,7 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { apply, inject, LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { apply, inject, LayoutController, SHELL_MODE_STORAGE_KEY } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { apply as nodeApply } from '@deepseek-ai/dsh-client-ui-layout'
 import type { MainPanelId } from '../src/client/service.ts'
 import type { createLayoutStore } from '../src/client/stores.ts'
@@ -38,6 +38,9 @@ afterEach(async () => {
     restoreAttribute(document.documentElement, 'style', originalRootStyle)
     restoreAttribute(document.body, 'style', originalBodyStyle)
     restoreAttribute(document.body, 'data-ds-dark-theme', originalDarkTheme)
+    document.documentElement.removeAttribute('data-windows-titlebar')
+    delete document.documentElement.dataset.desktopTabs
+    window.localStorage.removeItem(SHELL_MODE_STORAGE_KEY)
     document.head.querySelectorAll('meta[name="theme-color"]').forEach((node) => { node.remove() })
     document.head.append(...originalThemeMetadata)
     vi.unstubAllGlobals()
@@ -111,11 +114,11 @@ describe('ui-layout client apply', () => {
       repeat: false, composing: false, defaultPrevented: false }
     const context = { region: 'editable' as const, target: null, modal: 'settings' }
     expect(registry.dispatch(gesture, context, vi.fn()).status).toBe('pass')
-    expect(width()).toBe(280)
+    expect(width()).toBe(248)
     expect(registry.dispatch(gesture, { ...context, modal: null }, vi.fn()).status).toBe('handled')
     expect(width()).toBe(0)
     expect(registry.dispatch(gesture, { ...context, modal: 'sidebar' }, vi.fn()).status).toBe('handled')
-    expect(width()).toBe(280)
+    expect(width()).toBe(248)
   })
 
   it('shares a pre-created instance between service actions, root rendering, and panelInfo', async () => {
@@ -146,6 +149,39 @@ describe('ui-layout client apply', () => {
     const pending = layout.beginNavigation()
     await fiber.dispose()
     expect(pending.aborted).toBe(true)
+  })
+
+  it('injects toggleRightbar into root AppFrame and routes through the registered rightbar owner', async () => {
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = slots.entries('root')[0]!
+    const injected = (entry.inject as unknown as () => { toggleRightbar?: () => void })()
+    expect(typeof injected.toggleRightbar).toBe('function')
+
+    const layout = ctx.get('layout') as LayoutController
+    const registeredToggle = vi.fn()
+    const release = layout.registerRightbarToggle(registeredToggle)
+    injected.toggleRightbar!()
+    expect(registeredToggle).toHaveBeenCalledOnce()
+    release()
+
+    // Fallback path when sidebarRight exists on ctx without registering a handler.
+    const sidebarRight = { isExpanded: vi.fn(() => false), toggleExpanded: vi.fn() }
+    ctx.provide('sidebarRight' as never, sidebarRight as never)
+    injected.toggleRightbar!()
+    expect(sidebarRight.toggleExpanded).toHaveBeenCalledOnce()
+
+    // Projects panel blocks opening an unmounted rightbar, but allows closing an open preview.
+    const disposeProjects = slots.register({ name: 'main', key: 'projects' }, () => null)
+    layout.selectPanel('projects' as MainPanelId)
+    injected.toggleRightbar!()
+    expect(sidebarRight.toggleExpanded).toHaveBeenCalledOnce()
+    sidebarRight.isExpanded.mockReturnValue(true)
+    injected.toggleRightbar!()
+    expect(sidebarRight.toggleExpanded).toHaveBeenCalledTimes(2)
+    disposeProjects()
+    await fiber.dispose()
   })
 
   it('theme presenter applies the initial snapshot, follows theme/change, and unwinds on dispose', async () => {
@@ -179,6 +215,12 @@ describe('ui-layout client apply', () => {
     await fiber.await()
     const host = rendererHost()
     expect(host.root.getSnapshot().hooks.panelInfo).toBeDefined()
+    expect(host.root.getSnapshot().hooks.shellMode).toBeUndefined()
+    expect(host.root.getSnapshot().hooks.layoutChrome).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleShellMode).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleRightbar).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleTerminalDrawer).toBeUndefined()
+    expect(host.root.getSnapshot().props.renderDesktopTrailing).toBeUndefined()
     await fiber.dispose()
     expect(ctx.get('layout')).toBeUndefined()
     expect(slots.entries('root')).toHaveLength(0)
@@ -190,8 +232,61 @@ describe('ui-layout client apply', () => {
     expect(slots.spec('shell.overlay')).toBeUndefined()
     expect(slots.spec('shell.leading')).toBeUndefined()
     expect(host.root.getSnapshot().hooks.panelInfo).toBeUndefined()
+    expect(host.root.getSnapshot().hooks.shellMode).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleShellMode).toBeUndefined()
     // The built-in root declaration survives entry teardown (renderer-owned).
     expect(slots.spec('root')).toEqual({ kind: 'single', scope: 'root' })
+  })
+
+  it('exposes shellMode, chrome, and desktop trailing through ILayout instead of GlobalStandardProps', async () => {
+    window.localStorage.setItem(SHELL_MODE_STORAGE_KEY, 'tabs')
+    const { ctx, slots, rendererHost } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const layout = ctx.get('layout') as LayoutController
+    const host = rendererHost()
+    expect(host.root.getSnapshot().hooks.shellMode).toBeUndefined()
+    expect(host.root.getSnapshot().hooks.layoutChrome).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleShellMode).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleRightbar).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleTerminalDrawer).toBeUndefined()
+    expect(host.root.getSnapshot().props.renderDesktopTrailing).toBeUndefined()
+
+    expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'tabs', capable: true, desktopTabs: true })
+    expect(layout.chrome.getSnapshot()).toEqual({ rightbarShown: false, terminalDrawerOpen: false })
+
+    // Toggle switches writable preference, persists storage, and mirrors dataset.
+    layout.toggleShellMode()
+    expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'classic', capable: true, desktopTabs: false })
+    expect(window.localStorage.getItem(SHELL_MODE_STORAGE_KEY)).toBe('classic')
+    expect(document.documentElement.dataset.desktopTabs).toBe('false')
+
+    layout.toggleTerminalDrawer()
+    expect(layout.chrome.getSnapshot().terminalDrawerOpen).toBe(true)
+
+    const rootEntry = slots.entries('root')[0]!
+    const rootInjected = (rootEntry.inject as unknown as () => {
+      bindDesktopTrailingRenderer?: (fn: ((only?: string) => unknown) | null) => void
+    })()
+    const renderer = vi.fn((only?: string) => `trailing:${only ?? 'all'}`)
+    rootInjected.bindDesktopTrailingRenderer?.(renderer as never)
+    expect(layout.renderDesktopTrailing('git-actions')).toBe('trailing:git-actions')
+    expect(renderer).toHaveBeenCalledWith('git-actions')
+
+    // Re-enable tabs, then drop viewport to phone width: desktopTabs derives false without overwriting mode.
+    layout.setShellMode('tabs')
+    expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'tabs', capable: true, desktopTabs: true })
+    const handle = slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>
+    handle.create().actions.setShellPhone(true)
+    expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'tabs', capable: true, desktopTabs: false })
+    handle.create().actions.setShellPhone(false)
+    expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'tabs', capable: true, desktopTabs: true })
+
+    // Native Windows titlebar disables capability and derived desktopTabs.
+    document.documentElement.setAttribute('data-windows-titlebar', '')
+    layout.setShellMode('tabs')
+    expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'tabs', capable: false, desktopTabs: false })
+    await fiber.dispose()
   })
 })
 

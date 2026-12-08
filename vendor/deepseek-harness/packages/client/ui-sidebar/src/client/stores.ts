@@ -1,9 +1,51 @@
 /**
  * Sidebar shell viewing store: which region tab is selected when plugin
- * tabs occupy `sidebar.nav.tab`. Module level exports the factory only
- * (a module-level handle would pin identity across plugin reloads).
+ * tabs occupy `sidebar.nav.tab`, plus in-package chrome coordination between
+ * `SidebarRoot` and `HeaderLeadingControls` (replacing window CustomEvents).
  */
-import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, defineStore, type EngineStoreHandle, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+
+/** Shared in-package chrome state between SidebarRoot and HeaderLeadingControls. */
+export interface SidebarChromeState {
+  readonly searchOpen: boolean
+  readonly collapsed: boolean
+}
+
+/** In-package coordinator bridging SidebarRoot and HeaderLeadingControls without window events. */
+export interface SidebarChromeBridge {
+  readonly state: SnapshotStore<SidebarChromeState>
+  setSearchOpen(open: boolean): void
+  setCollapsed(collapsed: boolean): void
+  bindSearchToggle(handler: (() => void) | null): void
+  toggleSearch(): boolean
+}
+
+/** Create one scoped sidebar chrome bridge per plugin mount. */
+export function createSidebarChromeBridge(): SidebarChromeBridge {
+  const state = createSnapshotStore<SidebarChromeState>({ searchOpen: false, collapsed: false })
+  let toggleHandler: (() => void) | null = null
+  return {
+    state,
+    setSearchOpen(open: boolean) {
+      const current = state.getSnapshot()
+      if (current.searchOpen === open) return
+      state.set({ ...current, searchOpen: open })
+    },
+    setCollapsed(collapsed: boolean) {
+      const current = state.getSnapshot()
+      if (current.collapsed === collapsed) return
+      state.set({ ...current, collapsed })
+    },
+    bindSearchToggle(handler: (() => void) | null) {
+      toggleHandler = handler
+    },
+    toggleSearch(): boolean {
+      if (toggleHandler === null) return false
+      toggleHandler()
+      return true
+    },
+  }
+}
 
 /** Built-in sessions region id; plugin tabs use their list-slot `id`. */
 export const SESSIONS_TAB_ID = 'sessions'

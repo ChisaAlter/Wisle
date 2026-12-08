@@ -121,10 +121,117 @@ async function runNativeTrustDialog(presentBox, prompt) {
 }
 
 /**
+ * Capture initial account/server/epoch binding at handoff entry so concurrent
+ * sign-out, account switch, or server change aborts rather than acting on the new target.
+ * @param {{
+ *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
+ *   sessionEpoch?: number,
+ *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ * }} ctx
+ * @param {string} methodLabel
+ * @returns {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }}
+ */
+function captureHandoffBinding(ctx, methodLabel) {
+  if (!ctx.session || typeof ctx.session.serverOrigin !== 'string' || !ctx.session.serverOrigin.trim()) {
+    throw createCloudError('CLOUD_NOT_SIGNED_IN', `Cloud sign-in required for ${methodLabel}`);
+  }
+  const expectedEpoch = typeof ctx.getSessionEpoch === 'function'
+    ? ctx.getSessionEpoch()
+    : (typeof ctx.session.sessionEpoch === 'number' ? ctx.session.sessionEpoch : ctx.sessionEpoch);
+  const live = typeof ctx.getActiveSession === 'function' ? ctx.getActiveSession() : ctx.session;
+  if (!live || typeof live.serverOrigin !== 'string' || !live.serverOrigin.trim()) {
+    throw createCloudError('CLOUD_NOT_SIGNED_IN', `Cloud sign-in required for ${methodLabel}`);
+  }
+  return {
+    serverOrigin: live.serverOrigin,
+    userId: typeof live.userId === 'string'
+      ? live.userId
+      : (typeof ctx.session.userId === 'string' ? ctx.session.userId : ''),
+    expectedEpoch,
+  };
+}
+
+/**
+ * Verify a candidate live or refreshed session still matches the captured handoff binding.
+ * @param {{ serverOrigin?: string, userId?: string, sessionEpoch?: number } | null | undefined} candidate
+ * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }} binding
+ */
+function assertCandidateMatchesBinding(candidate, binding) {
+  if (!candidate || typeof candidate.serverOrigin !== 'string' || !candidate.serverOrigin.trim()) {
+    throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed during handoff');
+  }
+  if (
+    binding.expectedEpoch !== undefined
+    && candidate.sessionEpoch !== undefined
+    && candidate.sessionEpoch !== binding.expectedEpoch
+  ) {
+    throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session epoch changed during handoff');
+  }
+  if (candidate.serverOrigin !== binding.serverOrigin) {
+    throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud server changed during handoff');
+  }
+  const candidateUserId = typeof candidate.userId === 'string' ? candidate.userId : '';
+  if ((binding.userId || candidateUserId) && candidateUserId !== binding.userId) {
+    throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud account changed during handoff');
+  }
+}
+
+/**
+ * Verify `ctx` session & epoch still match the initial handoff binding.
+ * @param {{
+ *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
+ *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ * }} ctx
+ * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }} binding
+ */
+function assertHandoffSessionUnchanged(ctx, binding) {
+  if (binding.expectedEpoch !== undefined && typeof ctx.getSessionEpoch === 'function') {
+    if (ctx.getSessionEpoch() !== binding.expectedEpoch) {
+      throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session epoch changed during handoff');
+    }
+  }
+  const live = typeof ctx.getActiveSession === 'function' ? ctx.getActiveSession() : ctx.session;
+  assertCandidateMatchesBinding(live, binding);
+}
+
+/**
+ * Execute an authenticated handoff API call after confirming session identity before and inside `withFreshAuth`.
+ * @template T
+ * @param {{
+ *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
+ *   withFreshAuth?: <R>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<R>) => Promise<R>,
+ *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ * }} ctx
+ * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }} binding
+ * @param {(session: { serverOrigin: string, accessToken: string }) => Promise<T>} operation
+ * @returns {Promise<T>}
+ */
+async function runAuthorizedHandoffCall(ctx, binding, operation) {
+  assertHandoffSessionUnchanged(ctx, binding);
+  if (typeof ctx.withFreshAuth !== 'function') {
+    const live = typeof ctx.getActiveSession === 'function' ? ctx.getActiveSession() : ctx.session;
+    assertCandidateMatchesBinding(live, binding);
+    return await operation(/** @type {{ serverOrigin: string, accessToken: string }} */ (live));
+  }
+  return await ctx.withFreshAuth(async (freshSession) => {
+    assertCandidateMatchesBinding(freshSession, binding);
+    assertHandoffSessionUnchanged(ctx, binding);
+    return await operation(freshSession);
+  });
+}
+
+/**
  * Pull cloud handoff packfile, verify SHA-256 and workspace bounds, restore into
  * isolated/authorized worktree, and run optional local build command.
  * @param {{
- *   session: { serverOrigin: string, accessToken: string } | null,
+ *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
+ *   sessionEpoch?: number,
+ *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
  *   authority: any,
  *   apiClient: { fetchHandoff: (origin: string, token: string, spaceId: string, snapshotId: string) => Promise<any> },
  *   trackTask: (task: { kind: 'cloud-handoff', id: string, method: string, spaceId: string }) => () => void,
@@ -135,9 +242,7 @@ async function performHandoffToLocal(ctx, payload) {
   if (!isPlainObject(payload)) {
     throw createCloudError('VALIDATION_ERROR', 'handoffToLocal payload must be an object');
   }
-  if (!ctx.session) {
-    throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Cloud sign-in required for handoffToLocal');
-  }
+  const binding = captureHandoffBinding(ctx, 'handoffToLocal');
   const spaceId = normalizeNonEmptyId(payload.spaceId, 'spaceId', 256);
   const sessionId = normalizeNonEmptyId(payload.sessionId, 'sessionId', 256);
   const snapshotId = normalizeNonEmptyId(payload.snapshotId, 'snapshotId', 256);
@@ -149,7 +254,12 @@ async function performHandoffToLocal(ctx, payload) {
   const taskId = `handoff-local-${crypto.randomUUID().slice(0, 8)}`;
   const doneTask = ctx.trackTask({ kind: 'cloud-handoff', id: taskId, method: 'handoffToLocal', spaceId });
   try {
-    const remote = await ctx.apiClient.fetchHandoff(ctx.session.serverOrigin, ctx.session.accessToken, spaceId, snapshotId);
+    const remote = await runAuthorizedHandoffCall(
+      ctx,
+      binding,
+      ({ serverOrigin, accessToken }) => ctx.apiClient.fetchHandoff(serverOrigin, accessToken, spaceId, snapshotId),
+    );
+    assertHandoffSessionUnchanged(ctx, binding);
     const decoded = decodeRemoteHandoffPayload(remote);
     const restored = await handoffSnapshot.restoreToWorktree({
       targetWorktreePath: targetCwd,
@@ -175,7 +285,11 @@ async function performHandoffToLocal(ctx, payload) {
 /**
  * Capture lossless snapshot of `sourceRepoPath` and upload packfile to Wisle-Cloud.
  * @param {{
- *   session: { serverOrigin: string, accessToken: string } | null,
+ *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
+ *   sessionEpoch?: number,
+ *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
+ *   getSessionEpoch?: () => number,
+ *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
  *   authority: any,
  *   apiClient: { uploadHandoff: (origin: string, token: string, spaceId: string, body: any) => Promise<any> },
  *   trackTask: (task: { kind: 'cloud-handoff', id: string, method: string, spaceId: string }) => () => void,
@@ -186,9 +300,7 @@ async function performHandoffToCloud(ctx, payload) {
   if (!isPlainObject(payload)) {
     throw createCloudError('VALIDATION_ERROR', 'handoffToCloud payload must be an object');
   }
-  if (!ctx.session) {
-    throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Cloud sign-in required for handoffToCloud');
-  }
+  const binding = captureHandoffBinding(ctx, 'handoffToCloud');
   const spaceId = normalizeNonEmptyId(payload.spaceId, 'spaceId', 256);
   const sessionId = normalizeNonEmptyId(payload.sessionId, 'sessionId', 256);
   const sourceCwd = ctx.authority.resolveAuthorizedCwd(payload.sourceRepoPath);
@@ -207,6 +319,7 @@ async function performHandoffToCloud(ctx, payload) {
       snapshotId,
       workspaceAuthority: ctx.authority,
     });
+    assertHandoffSessionUnchanged(ctx, binding);
     const envelope = JSON.stringify({
       format: 'wisle-git-pack-v1',
       snapshotId: captured.snapshotId,
@@ -228,7 +341,7 @@ async function performHandoffToCloud(ctx, payload) {
       'utf8',
     ).digest('hex');
 
-    const uploaded = await ctx.apiClient.uploadHandoff(ctx.session.serverOrigin, ctx.session.accessToken, spaceId, {
+    const uploadBody = {
       logicalRepoKey: typeof payload.logicalRepoKey === 'string' && payload.logicalRepoKey.trim()
         ? payload.logicalRepoKey.trim()
         : path.basename(sourceCwd),
@@ -236,7 +349,12 @@ async function performHandoffToCloud(ctx, payload) {
       baseCommitSha,
       patchPayload: envelope,
       bundleSha256: stageBundleSha256,
-    });
+    };
+    const uploaded = await runAuthorizedHandoffCall(
+      ctx,
+      binding,
+      ({ serverOrigin, accessToken }) => ctx.apiClient.uploadHandoff(serverOrigin, accessToken, spaceId, uploadBody),
+    );
     return {
       ok: true,
       spaceId,

@@ -2,8 +2,8 @@
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ILayout, MainPanelId, ShellModeSnapshot } from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots).
@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarSectionInjected, SidebarPanelMetadata, SidebarRootInjected } from './contract/slots.ts'
 import type { SidebarNavTabRow } from './stores.ts'
-import { createSidebarNavStore } from './stores.ts'
+import { createSidebarChromeBridge, createSidebarNavStore } from './stores.ts'
 import { createPanelPins } from './panel-pins.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
 import { SidebarRoot } from './SidebarRoot.tsx'
@@ -65,6 +65,13 @@ interface WorkspaceNavigation {
   requestSearch?: () => void
 }
 
+const FALLBACK_SHELL_MODE: ShellModeSnapshot = { mode: 'classic', capable: false, desktopTabs: false }
+
+const FALLBACK_SHELL_MODE_OBSERVABLE: HostObservable<ShellModeSnapshot> = {
+  getSnapshot: () => FALLBACK_SHELL_MODE,
+  subscribe: () => () => {},
+}
+
 /** Services required by the sidebar plugin. */
 export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
 
@@ -76,6 +83,7 @@ export function apply(ctx: ClientContext): void {
   const navHandle = createSidebarNavStore()
   const navInstance = navHandle.create()
   const navStore: typeof navHandle = { ...navHandle, create: () => navInstance }
+  const sidebarChrome = createSidebarChromeBridge()
   ctx.effect(() => ctx.reflect.provide('uiSidebar', {
     selectTab: (id: string): void => { navInstance.actions.selectTab(id) },
   } satisfies UiSidebar), 'ui-sidebar: region navigation')
@@ -124,7 +132,12 @@ export function apply(ctx: ClientContext): void {
     requestSearch: workspaceNavigation?.requestSearch !== undefined
       ? () => { workspaceNavigation.requestSearch?.() }
       : undefined,
+    sidebarChrome,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
+    toggleShellMode: (() => {
+      const layout: Partial<ILayout> = ctx.layout
+      return layout.toggleShellMode !== undefined ? () => { layout.toggleShellMode?.() } : undefined
+    })(),
     hooks: {
       navTabs: {
         getSnapshot: () => {
@@ -157,6 +170,7 @@ export function apply(ctx: ClientContext): void {
       shortcuts: ctx.shortcuts.catalog,
       entryPins: panelPins.unpinned,
       entryActions,
+      shellMode: (ctx.layout as Partial<ILayout>).shellMode ?? FALLBACK_SHELL_MODE_OBSERVABLE,
     },
   })
   ctx.slots.inject('sidebar', function* () {

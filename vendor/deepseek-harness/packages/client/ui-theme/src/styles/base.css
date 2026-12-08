@@ -1,7 +1,7 @@
 /* Base variables referenced by the token sheets and component CSS but defined
  * upstream (deepsuite theme/global.css) — supplied here so the composite
- * --dsw-font-* variables resolve and motion rides the upstream curve. Code
- * font stack deliberately omits a bare `monospace` tail (Windows CJK falls
+ * --dsw-font-* variables resolve and motion rides the unified kinetic curves.
+ * Code font stack deliberately omits a bare `monospace` tail (Windows CJK falls
  * back to SimSun otherwise). */
 :root {
   --dsh-font-family-text-default: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
@@ -11,43 +11,80 @@
   --dsh-font-family-code-default: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas,
     'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei';
   --ds-font-family-code: var(--dsh-font-family-code-default);
-  --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-  --ds-transition-duration: 0.2s;
-  --ds-transition-duration-fast: 0.1s;
-  --ds-transition-duration-slow: 0.3s;
-  --ds-motion-duration-overlay: var(--ds-transition-duration);
-  --ds-motion-duration-overlay-out: var(--ds-transition-duration-fast);
-  --ds-motion-duration-popover: 0.16s;
-  --ds-motion-duration-swap: var(--ds-transition-duration-fast);
-  --ds-motion-duration-flip: 0.4s;
+
+  /* Unified kinetic motion language (4 physical curves + 7 semantic durations). */
+  --ds-ease-spring-snappy: cubic-bezier(0.22, 1.24, 0.36, 1);
+  --ds-ease-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ds-ease-silk-exit: cubic-bezier(0.32, 0, 0.67, 0);
+  --ds-ease-micro-press: cubic-bezier(0.2, 0, 0, 1);
+  --ds-ease-in-out: var(--ds-ease-spring-smooth);
+
+  --ds-duration-instant: 80ms;
+  --ds-duration-micro: 140ms;
+  --ds-duration-panel: 220ms;
+  --ds-duration-panel-out: 160ms;
+  --ds-duration-beam-in: 320ms;
+  --ds-duration-beam-out: 420ms;
+  --ds-duration-emphasis: 360ms;
+
+  /* Legacy transition & motion aliases mapped cleanly onto the semantic ladder. */
+  --ds-transition-duration-fast: var(--ds-duration-micro);
+  --ds-transition-duration: var(--ds-duration-panel);
+  --ds-transition-duration-slow: var(--ds-duration-emphasis);
+  --ds-motion-duration-overlay: var(--ds-duration-panel);
+  --ds-motion-duration-overlay-out: var(--ds-duration-panel-out);
+  --ds-motion-duration-popover: 180ms;
+  --ds-motion-duration-swap: var(--ds-duration-micro);
+  --ds-motion-duration-flip: var(--ds-duration-emphasis);
   --ds-motion-distance-overlay: 8px;
   --ds-motion-distance-popover: 4px;
   --ds-motion-scale-overlay: 0.96;
+
+  /* Shared radius scale referenced by component stylesheets. */
   --dsw-radius-xs: 4px;
-  --dsw-radius-sm: 8px;
-  --dsw-radius-md: 12px;
-  --dsw-radius-lg: 16px;
-  --dsw-radius-xl: 20px;
-  --dsw-radius-panel: 28px;
-  --dsw-radius-dialog: 24px;
   --dsw-radius-compact: 6px;
+  --dsw-radius-sm: 8px;
   --dsw-radius-inset: 10px;
+  --dsw-radius-md: 12px;
   --dsw-radius-badge: 13px;
   --dsw-radius-button-sm: 14px;
   --dsw-radius-action: 15px;
+  --dsw-radius-lg: 16px;
   --dsw-radius-button: 18px;
+  --dsw-radius-xl: 20px;
   --dsw-radius-composer: 22px;
+  --dsw-radius-dialog: 24px;
   --dsw-radius-composer-frame: 26px;
-  /* Skin geometry defaults: the product chrome keeps its shipped values until
-     a skin rebinds them on the root. */
+  --dsw-radius-panel: 28px;
+
+  /* Concentric desktop shell geometry (DeepSeek default):
+   * 20px window frame - 6px shell inset = 14px workspace card radius. */
   --dsh-frame-gap: 0px;
-  --dsh-panel-radius: var(--dsw-radius-xl);
-  --dsh-composer-radius: var(--dsw-radius-panel);
-  --dsh-bubble-radius: var(--dsw-radius-xl);
+  --dsh-workspace-inset: 6px;
+  --dsh-workspace-radius: 14px;
+  --dsh-panel-radius: 14px;
+  --dsh-composer-radius: 20px;
+  --dsh-bubble-radius: 18px;
+  --dsh-modal-radius: 18px;
+  --dsh-popover-radius: 12px;
+  --dsh-popover-item-radius: 8px;
+  --dsh-panel-card-radius: 12px;
+  --dsh-tab-radius: 8px;
+  --dsh-row-radius: 8px;
+  --dsh-ctrl-radius: 8px;
+  --dsh-icon-tile-radius: 10px;
+  --dsh-badge-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --ds-duration-instant: 0s;
+    --ds-duration-micro: 0s;
+    --ds-duration-panel: 0s;
+    --ds-duration-panel-out: 0s;
+    --ds-duration-beam-in: 0s;
+    --ds-duration-beam-out: 0s;
+    --ds-duration-emphasis: 0s;
     --ds-transition-duration: 0s;
     --ds-transition-duration-fast: 0s;
     --ds-transition-duration-slow: 0s;

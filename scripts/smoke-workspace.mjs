@@ -231,7 +231,7 @@ export function assertDesktopHarnessHome(userData, result = {}) {
 export function assertSmokeResult(outcome, result) {
   const buttons = Array.isArray(result.result?.titlebarButtons) ? result.result.titlebarButtons : []
   const hasTerminalToggle = buttons.some((label) => /terminal|\u7ec8\u7aef/i.test(label))
-  const hasSurfacesToggle = buttons.some((label) => /right panel|surfaces|\u53f3\u4fa7\u680f/i.test(label))
+  const hasSurfacesToggle = buttons.some((label) => /right panel|surfaces|inspector|\u53f3\u4fa7\u680f|\u53f3\u4fa7\u68c0\u67e5\u5668|\u68c0\u67e5\u5668/i.test(label))
   const hits = result.result?.titlebarHits?.hits || {}
   const hitCount = Number(hits.surfaces || 0) + Number(hits.branch || 0) + Number(hits.git || 0)
   const uiOk = result.result?.hasFrame === true

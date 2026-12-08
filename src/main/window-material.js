@@ -1,14 +1,17 @@
 'use strict';
 
 const os = require('node:os');
-const { setWindowAcrylic } = require('./window-acrylic');
+const { setWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
 
-/** @typedef {'acrylic' | 'none'} WindowMaterial */
+/** @typedef {'acrylic' | 'crystal' | 'none'} WindowMaterial */
 
 /**
  * @typedef {Object} WindowMaterialOptions
  * @property {boolean} [transparent]
  * @property {string} [restoreColor]
+ * @property {number} [tintArgb]
+ * @property {boolean} [systemTransparencyEnabled]
+ * @property {boolean} [crystalFrost]
  */
 
 /**
@@ -20,12 +23,29 @@ const { setWindowAcrylic } = require('./window-acrylic');
 
 /** `additionalArguments` flag that advertises native acrylic support to the harness preload. */
 const WINDOW_MATERIAL_ARGUMENT = '--dshd-window-material=acrylic';
+const WINDOW_CRYSTAL_ARGUMENT = '--dshd-window-material=crystal';
+const WINDOW_TRANSPARENCY_DISABLED_ARGUMENT = '--dshd-window-transparency-disabled=1';
 
 /** First Windows build whose frame honors `setBackgroundMaterial('acrylic')` (Windows 11 22H2). */
 const ACRYLIC_MINIMUM_WINDOWS_BUILD = 22621;
 
+/** DirectComposition luminosity balancing veils (ARGB) for Win11 Fluent Acrylic parity without double-darkening desktop wallpaper. */
+const LIGHT_ACRYLIC_LUMINOSITY_TINT = 0x12F8FAFC;
+const DARK_ACRYLIC_LUMINOSITY_TINT = 0x1412141A;
+const LIGHT_CRYSTAL_FROST_TINT = 0x08F8FAFC;
+const DARK_CRYSTAL_FROST_TINT = 0x0812141A;
+
 /** @type {WeakSet<object>} */
 const acrylicWindows = new WeakSet();
+
+/** @type {WeakSet<object>} */
+const crystalWindows = new WeakSet();
+
+/** @type {WeakSet<object>} */
+const crystalFrostedWindows = new WeakSet();
+
+/** @type {WeakSet<object>} */
+const transparentMaterialWindows = new WeakSet();
 
 /** @type {WeakMap<object, string>} */
 const restoreColors = new WeakMap();
@@ -48,6 +68,67 @@ function isValidChromeColor(value) {
   return !/^#(?:0{4}|0{8})$/iu.test(trimmed);
 }
 
+/** @param {string | undefined} hex */
+function isDarkHexColor(hex) {
+  if (typeof hex !== 'string') return null;
+  const trimmed = hex.trim();
+  const match = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/iu.exec(trimmed);
+  if (!match) return null;
+  const raw = match[1];
+  const r = Number.parseInt(raw.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(raw.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(raw.slice(4, 6), 16) / 255;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) < 0.35;
+}
+
+/**
+ * Choose a subtle DirectComposition luminosity veil matching light or dark chrome.
+ * @param {object} win
+ * @param {WindowMaterialOptions} [options]
+ * @param {number} [lightTint]
+ * @param {number} [darkTint]
+ */
+function resolveTintForMode(win, options = {}, lightTint = LIGHT_ACRYLIC_LUMINOSITY_TINT, darkTint = DARK_ACRYLIC_LUMINOSITY_TINT) {
+  if (typeof options.tintArgb === 'number' && Number.isFinite(options.tintArgb)) {
+    return options.tintArgb >>> 0;
+  }
+  const darkFromCached = isDarkHexColor(restoreColors.get(win));
+  if (darkFromCached !== null) {
+    return darkFromCached ? darkTint : lightTint;
+  }
+  const darkFromRestore = isDarkHexColor(options.restoreColor);
+  if (darkFromRestore !== null) {
+    return darkFromRestore ? darkTint : lightTint;
+  }
+  try {
+    const { nativeTheme } = require('electron');
+    if (nativeTheme && typeof nativeTheme.shouldUseDarkColors === 'boolean') {
+      return nativeTheme.shouldUseDarkColors ? darkTint : lightTint;
+    }
+  } catch {
+    // Electron may be unavailable in pure unit tests.
+  }
+  return lightTint;
+}
+
+/**
+ * Choose a DirectComposition frosted acrylic preset token matching light or dark chrome.
+ * @param {object} win
+ * @param {WindowMaterialOptions} [options]
+ */
+function resolveAcrylicTintArgb(win, options = {}) {
+  return resolveTintForMode(win, options, LIGHT_ACRYLIC_LUMINOSITY_TINT, DARK_ACRYLIC_LUMINOSITY_TINT);
+}
+
+/**
+ * Choose a lighter DirectComposition frosted crystal preset token matching light or dark chrome.
+ * @param {object} win
+ * @param {WindowMaterialOptions} [options]
+ */
+function resolveCrystalFrostTintArgb(win, options = {}) {
+  return resolveTintForMode(win, options, LIGHT_CRYSTAL_FROST_TINT, DARK_CRYSTAL_FROST_TINT);
+}
+
 /**
  * Whether this host can render Windows 11 22H2+ native acrylic behind a frame.
  * @param {NodeJS.Platform} [platform]
@@ -67,12 +148,21 @@ function windowsAcrylicSupported(platform = process.platform, osRelease = os.rel
 }
 
 /**
+ * Whether this host can render full-window crystal transparency (Windows 10 and 11).
+ * @param {NodeJS.Platform} [platform]
+ * @returns {boolean}
+ */
+function windowsCrystalSupported(platform = process.platform) {
+  return platform === 'win32';
+}
+
+/**
  * Validate a material value sent by the harness preload.
  * @param {unknown} material
  * @returns {material is WindowMaterial}
  */
 function isValidWindowMaterial(material) {
-  return material === 'acrylic' || material === 'none';
+  return material === 'acrylic' || material === 'crystal' || material === 'none';
 }
 
 /**
@@ -85,21 +175,143 @@ function hasAcrylicMaterial(win) {
 }
 
 /**
+ * Whether `win` currently has full-window crystal transparency active.
+ * @param {object | null | undefined} win
+ * @returns {boolean}
+ */
+function hasCrystalMaterial(win) {
+  return Boolean(win && crystalWindows.has(win));
+}
+
+/**
  * Cache the latest opaque chrome fill reported for `win` so turning acrylic
- * off on a non-transparent host window restores the document's palette.
+ * off on a non-transparent host window restores the document's palette. Also
+ * updates the active native acrylic luminosity veil when light/dark flips.
  * @param {object | null | undefined} win
  * @param {unknown} color
  */
 function rememberChromeColor(win, color) {
-  if (win && isValidChromeColor(color)) {
-    restoreColors.set(win, color.trim());
+  if (!win || !isValidChromeColor(color)) return;
+  restoreColors.set(win, color.trim());
+  if (!transparentMaterialWindows.has(win)) return;
+  if (hasAcrylicMaterial(win)) {
+    setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
+      tintArgb: resolveAcrylicTintArgb(win),
+    });
+  } else if (crystalFrostedWindows.has(win)) {
+    setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
+      tintArgb: resolveCrystalFrostTintArgb(win),
+    });
   }
 }
 
 /**
- * The transparent shell uses a clipped compositor visual, not Electron's
- * rectangular HWND material. In particular, even setting Electron's 'none'
- * would replace the shell's alpha surface with a default fill.
+ * @param {object} win
+ * @returns {WindowMaterial}
+ */
+function currentWindowMaterial(win) {
+  if (acrylicWindows.has(win)) return 'acrylic';
+  if (crystalWindows.has(win)) return 'crystal';
+  return 'none';
+}
+
+/**
+ * @param {WindowMaterialOptions} [options]
+ * @returns {boolean}
+ */
+function resolveSystemTransparencyEnabled(options = {}) {
+  if (typeof options.systemTransparencyEnabled === 'boolean') {
+    return options.systemTransparencyEnabled;
+  }
+  return typeof isSystemTransparencyEnabled === 'function' ? isSystemTransparencyEnabled() : true;
+}
+
+/**
+ * @param {MaterialWindowLike} win
+ * @param {WindowMaterial} material
+ * @param {WindowMaterial} previous
+ * @param {WindowMaterialOptions} [options]
+ * @returns {boolean}
+ */
+function applyTransparentMaterial(win, material, previous, options = {}) {
+  transparentMaterialWindows.add(win);
+  if (material === 'acrylic') {
+    crystalFrostedWindows.delete(win);
+    return setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
+      tintArgb: resolveAcrylicTintArgb(win, options),
+    });
+  }
+  if (material === 'crystal') {
+    const useCrystalFrost = resolveSystemTransparencyEnabled(options)
+      && (typeof options.crystalFrost === 'boolean'
+        ? options.crystalFrost
+        : windowsAcrylicSupported());
+    if (useCrystalFrost) {
+      const frosted = setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
+        tintArgb: resolveCrystalFrostTintArgb(win, options),
+      });
+      if (frosted) {
+        crystalFrostedWindows.add(win);
+      } else {
+        crystalFrostedWindows.delete(win);
+      }
+      return true;
+    }
+    const hadCrystalFrost = crystalFrostedWindows.has(win);
+    crystalFrostedWindows.delete(win);
+    if (previous === 'acrylic' || hadCrystalFrost) {
+      return setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), false);
+    }
+    return true;
+  }
+  const hadFrost = previous === 'acrylic' || crystalFrostedWindows.has(win);
+  crystalFrostedWindows.delete(win);
+  if (hadFrost) {
+    return setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), false);
+  }
+  return true;
+}
+
+/**
+ * @param {MaterialWindowLike} win
+ * @param {WindowMaterial} material
+ * @param {WindowMaterialOptions} options
+ * @returns {boolean}
+ */
+function applyOpaqueMaterial(win, material, options) {
+  if (typeof win.setBackgroundMaterial !== 'function') return false;
+  win.setBackgroundMaterial(material === 'acrylic' ? 'acrylic' : 'none');
+  if (typeof win.setBackgroundColor === 'function') {
+    const fallback = isValidChromeColor(options.restoreColor) ? options.restoreColor.trim() : '';
+    const color = material === 'none' ? (restoreColors.get(win) || fallback) : '#00000000';
+    if (color) win.setBackgroundColor(color);
+  }
+  return true;
+}
+
+/**
+ * @param {object} win
+ * @param {WindowMaterial} material
+ */
+function commitWindowMaterialState(win, material) {
+  if (material === 'acrylic') {
+    acrylicWindows.add(win);
+    crystalWindows.delete(win);
+  } else if (material === 'crystal') {
+    acrylicWindows.delete(win);
+    crystalWindows.add(win);
+  } else {
+    acrylicWindows.delete(win);
+    crystalWindows.delete(win);
+  }
+}
+
+/**
+ * Apply `'acrylic'`, `'crystal'`, or `'none'` onto `win`.
+ * - `'acrylic'`: enables Win11 DWM HostBackdropBrush + luminosity balancing veil.
+ * - `'crystal'`: disables DWM HostBackdropBrush while preserving transparent `#00000000`
+ *   so the full window reveals the clear desktop on Windows 10 and Windows 11.
+ * - `'none'`: disables DWM HostBackdropBrush and restores opaque background on non-transparent windows.
  * @param {MaterialWindowLike | null | undefined} win
  * @param {unknown} material
  * @param {WindowMaterialOptions} [options]
@@ -110,51 +322,102 @@ function applyWindowMaterial(win, material, options = {}) {
     return false;
   }
   if (!isValidWindowMaterial(material)) return false;
-  const enabled = material === 'acrylic';
-  if (enabled === acrylicWindows.has(win)) return true;
+
+  const effectiveMaterial = material === 'acrylic' && !resolveSystemTransparencyEnabled(options)
+    ? 'none'
+    : material;
+  const previous = currentWindowMaterial(win);
+  if (effectiveMaterial === previous) return true;
+
   try {
-    if (options.transparent) {
-      if (!setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), enabled)) return false;
-    } else {
-      if (typeof win.setBackgroundMaterial !== 'function') return false;
-      win.setBackgroundMaterial(material);
-      if (typeof win.setBackgroundColor === 'function') {
-        const color = enabled ? '#00000000' : restoreColors.get(win)
-          || (isValidChromeColor(options.restoreColor) ? options.restoreColor.trim() : '');
-        if (color) win.setBackgroundColor(color);
-      }
-    }
+    const ok = options.transparent
+      ? applyTransparentMaterial(win, effectiveMaterial, previous, options)
+      : applyOpaqueMaterial(win, effectiveMaterial, options);
+    if (!ok) return false;
   } catch (error) {
     console.warn('[window-material] Failed to apply window material:', error);
-    if (!enabled) acrylicWindows.delete(win);
+    if (effectiveMaterial !== 'acrylic') acrylicWindows.delete(win);
+    if (effectiveMaterial !== 'crystal') {
+      crystalWindows.delete(win);
+      crystalFrostedWindows.delete(win);
+    }
     return false;
   }
-  if (enabled) acrylicWindows.add(win);
-  else acrylicWindows.delete(win);
+
+  commitWindowMaterialState(win, effectiveMaterial);
   return true;
 }
 
 /**
- * Reset `win` back to `'none'` only if this module had enabled acrylic on it.
+ * Reset `win` back to `'none'` only if this module had enabled acrylic or crystal on it.
  * Used when the harness view detaches back to the boot document or closes.
  * @param {MaterialWindowLike | null | undefined} win
  * @param {WindowMaterialOptions} [options]
  * @returns {boolean}
  */
 function resetWindowMaterial(win, options = {}) {
-  if (!hasAcrylicMaterial(win)) {
+  if (!hasAcrylicMaterial(win) && !hasCrystalMaterial(win)) {
     return false;
   }
   return applyWindowMaterial(win, 'none', options);
 }
 
+/**
+ * Reconcile active native backdrop visuals when OS "Transparency effects" toggles.
+ * Disabling OS transparency removes `HostBackdropBrush` on both acrylic (restoring opaque
+ * theme) and crystal (keeping `#00000000` clear transparency free of DWM's solid-black fallback).
+ * @param {MaterialWindowLike | null | undefined} win
+ * @param {boolean} enabled
+ * @param {WindowMaterialOptions} [options]
+ * @returns {boolean}
+ */
+function syncWindowMaterialForSystemTransparency(win, enabled, options = {}) {
+  if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) {
+    return false;
+  }
+  if (!enabled) {
+    if (hasAcrylicMaterial(win)) {
+      return applyWindowMaterial(win, 'none', { ...options, systemTransparencyEnabled: false });
+    }
+    if (hasCrystalMaterial(win) && crystalFrostedWindows.has(win)) {
+      crystalFrostedWindows.delete(win);
+      return setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), false);
+    }
+    return true;
+  }
+  if (
+    hasCrystalMaterial(win)
+    && !crystalFrostedWindows.has(win)
+    && transparentMaterialWindows.has(win)
+    && (typeof options.crystalFrost === 'boolean' ? options.crystalFrost : windowsAcrylicSupported())
+  ) {
+    const frosted = setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
+      tintArgb: resolveCrystalFrostTintArgb(win, options),
+    });
+    if (frosted) {
+      crystalFrostedWindows.add(win);
+    }
+    return frosted;
+  }
+  return true;
+}
+
 module.exports = {
   WINDOW_MATERIAL_ARGUMENT,
+  WINDOW_CRYSTAL_ARGUMENT,
+  WINDOW_TRANSPARENCY_DISABLED_ARGUMENT,
   ACRYLIC_MINIMUM_WINDOWS_BUILD,
+  LIGHT_ACRYLIC_LUMINOSITY_TINT,
+  DARK_ACRYLIC_LUMINOSITY_TINT,
+  LIGHT_CRYSTAL_FROST_TINT,
+  DARK_CRYSTAL_FROST_TINT,
   windowsAcrylicSupported,
+  windowsCrystalSupported,
   isValidWindowMaterial,
   hasAcrylicMaterial,
+  hasCrystalMaterial,
   rememberChromeColor,
   applyWindowMaterial,
   resetWindowMaterial,
+  syncWindowMaterialForSystemTransparency,
 };

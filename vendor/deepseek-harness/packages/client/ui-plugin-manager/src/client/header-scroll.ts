@@ -1,4 +1,4 @@
-/** Scroll-linked header geometry keeps both responsive layouts without changing the list's flow height. */
+/** Zero-reflow sticky & compact header state for the Plugins page using IntersectionObserver. */
 
 /** Entry-owned measurement callbacks for the plugin page. */
 export interface PluginHeaderLayoutFace {
@@ -6,29 +6,20 @@ export interface PluginHeaderLayoutFace {
   createHeaderRef: () => (element: HTMLDivElement | null) => void
 }
 
-interface Box {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-interface Part {
-  element: HTMLElement
-  from: Box
-  to: Box
-  distance: number
-  clipStart?: number
-  clipEnd?: number
-}
-
-const PARTS = ['title', 'intro', 'toolbar', 'tabs'] as const
+/** Scroll depth (px) at which the sticky bar collapses its intro and pulls tabs inline. */
+const COMPACT_ENTER_PX = 56
+/** Scroll depth (px) below which the compact bar expands back to its resting hero layout. */
+const COMPACT_EXIT_PX = 8
 
 /**
- * Measure the existing resting and compact CSS layouts in an inert, out-of-flow copy.
- * Their independent flex wrapping requires pixel measurements; interpolating only positioned
- * contents leaves the header bar's resting footprint and the scroll range unchanged.
- * @returns A ref callback that disposes its element observers and scroll listener on detachment.
+ * Attach zero-reflow sticky and compact header tracking to the plugin page bar.
+ *
+ * Uses two 1px sentinels and IntersectionObserver (with a passive rAF-coalesced
+ * scroll fallback when IntersectionObserver is unavailable) so continuous
+ * scrolling triggers zero cloneNode copies, zero getBoundingClientRect calls,
+ * and zero inline width/height mutations while preserving hysteresis against
+ * compact-height bounce.
+ * @returns A ref callback that disposes its observers, sentinels, and listener on detachment.
  */
 export function createPluginHeaderRef(): (element: HTMLDivElement | null) => void {
   let dispose: (() => void) | undefined
@@ -39,125 +30,113 @@ export function createPluginHeaderRef(): (element: HTMLDivElement | null) => voi
 }
 
 function attach(bar: HTMLDivElement): () => void {
-  const body = bar.parentElement as HTMLElement
-  const parts: Part[] = []
-  let distance = 1
-  let restHeight = 0
-  let compactHeight = 0
+  const body = bar.parentElement
+  if (body === null) return () => {}
+
   let disposed = false
+  let scrolled = false
+  let compact = false
+  let lastPadding = ''
 
-  const scroll = (): void => {
-    const offset = Math.max(0, body.scrollTop)
-    bar.toggleAttribute('data-compact', offset >= distance)
-    bar.toggleAttribute('data-scrolled', offset > 0)
-    for (const part of parts) {
-      const progress = Math.min(1, offset / part.distance)
-      part.element.style.translate = `${(part.to.x - part.from.x) * progress}px ${(part.to.y - part.from.y) * progress}px`
-      part.element.style.width = `${part.from.width + (part.to.width - part.from.width) * progress}px`
-      if (part.clipStart !== undefined && part.clipEnd !== undefined) {
-        const clip = Math.max(0, Math.min(1, (offset - part.clipStart) / (part.clipEnd - part.clipStart)))
-        part.element.style.clipPath = `inset(${clip * 100}% 0 0)`
-      } else {
-        part.element.style.removeProperty('clip-path')
-      }
-      if (part.element.dataset.pluginHeaderPart === 'intro') {
-        part.element.inert = offset >= (part.clipEnd ?? part.distance)
-      }
-    }
-    bar.style.setProperty('--plugin-header-paint-height', `${Math.max(compactHeight, restHeight - offset)}px`)
-  }
-
-  const measure = (): void => {
+  const applyStates = (nextScrolled: boolean, nextCompact: boolean): void => {
     if (disposed) return
-    body.style.setProperty('--plugin-page-scrollbar-width', `${body.offsetWidth - body.clientWidth}px`)
-    const clone = bar.cloneNode(true) as HTMLDivElement
-    clone.removeAttribute('data-natural')
-    clone.removeAttribute('data-compact')
-    clone.removeAttribute('data-scrolled')
-    clone.setAttribute('data-measuring', '')
-    clone.setAttribute('aria-hidden', 'true')
-    clone.inert = true
-    clone.style.width = `${bar.getBoundingClientRect().width}px`
-    for (const element of clone.querySelectorAll<HTMLElement>('[id], [data-plugin-header-part]')) {
-      element.removeAttribute('id')
-      if (element.hasAttribute('data-plugin-header-part')) element.removeAttribute('style')
+    if (scrolled !== nextScrolled) {
+      scrolled = nextScrolled
+      bar.toggleAttribute('data-scrolled', nextScrolled)
     }
-    body.append(clone)
-    const snapshot = (): { height: number; boxes: Map<string, Box> } => {
-      const head = (clone.querySelector('header') as HTMLElement).getBoundingClientRect()
-      const boxes = new Map<string, Box>()
-      for (const name of PARTS) {
-        const element = clone.querySelector<HTMLElement>(`[data-plugin-header-part="${name}"]`)
-        if (element === null) continue
-        const box = element.getBoundingClientRect()
-        boxes.set(name, { x: box.x - head.x, y: box.y - head.y, width: box.width, height: box.height })
-      }
-      return { height: clone.getBoundingClientRect().height, boxes }
+    if (compact !== nextCompact) {
+      compact = nextCompact
+      bar.toggleAttribute('data-compact', nextCompact)
     }
-    let resting: ReturnType<typeof snapshot>
-    let compact: ReturnType<typeof snapshot>
-    try {
-      resting = snapshot()
-      clone.setAttribute('data-compact', '')
-      compact = snapshot()
-    } finally {
-      clone.remove()
-    }
-    restHeight = resting.height
-    compactHeight = compact.height
-    distance = Math.max(1, restHeight - compactHeight)
-    parts.length = 0
-    const hasTabs = resting.boxes.has('tabs')
-    const compactTitle = compact.boxes.get('title') as Box
-    for (const name of PARTS) {
-      const from = resting.boxes.get(name)
-      if (from === undefined) continue
-      const element = bar.querySelector(`[data-plugin-header-part="${name}"]`) as HTMLElement
-      let to = compact.boxes.get(name) as Box
-      let clipStart: number | undefined
-      let clipEnd: number | undefined
-      if (name === 'intro' || (name === 'title' && hasTabs)) {
-        to = { ...from, y: -from.height }
-        if (name === 'intro' && !hasTabs) {
-          clipStart = Math.max(0, from.y - compactTitle.y - compactTitle.height)
-          clipEnd = clipStart + from.height
-          to.y = from.y - clipEnd
-        }
-      }
-      const travel = Math.max(1, Math.abs(to.y - from.y))
-      distance = Math.max(distance, travel)
-      element.style.setProperty('--plugin-part-x', `${from.x}px`)
-      element.style.setProperty('--plugin-part-y', `${from.y}px`)
-      element.style.setProperty('--plugin-part-width', `${from.width}px`)
-      parts.push({
-        element, from, to, distance: travel,
-        ...clipStart !== undefined && clipEnd !== undefined ? { clipStart, clipEnd } : {},
-      })
-    }
-    bar.style.setProperty('--plugin-header-rest-height', `${restHeight}px`)
-    bar.style.setProperty('--plugin-header-compact-height', `${compactHeight}px`)
-    bar.style.setProperty('--plugin-header-travel', `${distance}px`)
-    body.style.setProperty('--plugin-header-scroll-padding', `${compactHeight + 8}px`)
-    bar.setAttribute('data-natural', '')
-    scroll()
   }
 
-  measure()
-  const resize = new ResizeObserver(measure)
-  resize.observe(body)
-  const mutation = new MutationObserver(measure)
-  mutation.observe(bar.querySelector('header') as HTMLElement, {
-    childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden'],
-  })
-  body.addEventListener('scroll', scroll, { passive: true })
-  document.fonts.addEventListener('loadingdone', measure)
+  const syncFromScrollTop = (top: number): void => {
+    const nextScrolled = top > 0
+    const nextCompact = compact ? top > COMPACT_EXIT_PX : top >= COMPACT_ENTER_PX
+    applyStates(nextScrolled, nextCompact)
+  }
+
+  const syncPadding = (): void => {
+    if (disposed) return
+    const height = bar.offsetHeight
+    const next = height > 0 ? `${Math.ceil(height) + 8}px` : ''
+    if (next === lastPadding) return
+    lastPadding = next
+    if (next === '') body.style.removeProperty('--plugin-header-scroll-padding')
+    else body.style.setProperty('--plugin-header-scroll-padding', next)
+  }
+
+  const makeSentinel = (kind: 'scrolled' | 'compact', topPx: number): HTMLDivElement => {
+    const node = body.ownerDocument.createElement('div')
+    node.setAttribute('data-plugin-scroll-sentinel', kind)
+    node.setAttribute('aria-hidden', 'true')
+    node.style.cssText = `position:absolute;top:${String(topPx)}px;left:0;width:1px;height:1px;pointer-events:none;`
+    return node
+  }
+
+  const scrolledSentinel = makeSentinel('scrolled', 0)
+  const compactSentinel = makeSentinel('compact', COMPACT_ENTER_PX)
+  body.insertBefore(scrolledSentinel, bar)
+  body.insertBefore(compactSentinel, bar)
+
+  let intersection: IntersectionObserver | undefined
+  if (typeof IntersectionObserver !== 'undefined') {
+    intersection = new IntersectionObserver(
+      (entries) => {
+        let nextScrolled = scrolled
+        let nextCompact = compact
+        for (const entry of entries) {
+          if (entry.target === scrolledSentinel) {
+            nextScrolled = !entry.isIntersecting
+            if (entry.isIntersecting) nextCompact = false
+          } else if (entry.target === compactSentinel) {
+            if (!entry.isIntersecting) {
+              nextScrolled = true
+              nextCompact = true
+            }
+          }
+        }
+        applyStates(nextScrolled, nextCompact)
+      },
+      { root: body, threshold: 0 },
+    )
+    intersection.observe(scrolledSentinel)
+    intersection.observe(compactSentinel)
+  }
+
+  let rafId = 0
+  const onScroll = (): void => {
+    if (disposed || rafId !== 0) return
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0
+        syncFromScrollTop(body.scrollTop)
+      })
+    } else {
+      syncFromScrollTop(body.scrollTop)
+    }
+  }
+  body.addEventListener('scroll', onScroll, { passive: true })
+
+  let resize: ResizeObserver | undefined
+  if (typeof ResizeObserver !== 'undefined') {
+    resize = new ResizeObserver(syncPadding)
+    resize.observe(bar)
+  }
+
+  syncPadding()
+  syncFromScrollTop(body.scrollTop)
+
   return () => {
     disposed = true
-    resize.disconnect()
-    mutation.disconnect()
-    body.removeEventListener('scroll', scroll)
-    document.fonts.removeEventListener('loadingdone', measure)
+    if (rafId !== 0 && typeof window !== 'undefined') window.cancelAnimationFrame(rafId)
+    intersection?.disconnect()
+    resize?.disconnect()
+    body.removeEventListener('scroll', onScroll)
+    scrolledSentinel.remove()
+    compactSentinel.remove()
+    bar.removeAttribute('data-scrolled')
+    bar.removeAttribute('data-compact')
     body.style.removeProperty('--plugin-header-scroll-padding')
-    body.style.removeProperty('--plugin-page-scrollbar-width')
   }
 }

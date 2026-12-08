@@ -1,6 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
+const {
+  enableNativeWindowMotion,
+  hasNativeWindowMotion,
+  isNativeWindowMaximized,
+  setNativeWindowMaximized,
+  toggleNativeMaximize,
+} = require('./native-window-motion');
 
 function fixture(initial = 0x10000000) {
   let style = initial;
@@ -89,6 +95,33 @@ test('maximize and restore use Windows state, not Electron transparent-window ge
   f.win.isDestroyed = () => true;
   assert.equal(toggleNativeMaximize(f.win), false);
   assert.equal(isNativeWindowMaximized(f.win), undefined);
+});
+
+test('enableNativeWindowMotion routes BrowserWindow maximize() and unmaximize() through Win32 ShowWindowAsync', () => {
+  const f = fixture();
+  let fallbackCalls = 0;
+  f.win.maximizable = true;
+  f.win.maximize = () => { fallbackCalls += 1; };
+  f.win.unmaximize = () => { fallbackCalls += 1; };
+
+  enableNativeWindowMotion(f.win, f.options);
+  f.calls.length = 0;
+
+  f.win.maximize();
+  assert.equal(isNativeWindowMaximized(f.win), true);
+  // Idempotent when already zoomed.
+  f.win.maximize();
+  f.win.unmaximize();
+  assert.equal(isNativeWindowMaximized(f.win), false);
+  // Idempotent when already restored.
+  f.win.unmaximize();
+  assert.equal(fallbackCalls, 0);
+  assert.deepEqual(f.calls, [['show', 0x123456789n, 3], ['show', 0x123456789n, 9]]);
+
+  // Respects maximizable = false.
+  f.win.maximizable = false;
+  assert.equal(setNativeWindowMaximized(f.win, true), false);
+  assert.equal(isNativeWindowMaximized(f.win), false);
 });
 
 test('unsupported platforms and destroyed windows never load native dependencies', () => {

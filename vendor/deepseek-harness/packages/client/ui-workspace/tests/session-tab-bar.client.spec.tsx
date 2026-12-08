@@ -12,15 +12,72 @@ import { SessionTabBar } from '../src/client/SessionTabBar.tsx'
 const sid = (id: string) => id as SessionId
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as GlobalStandardProps['useResource']
 
-function makeSession(id: string, title: string, active = false): SessionSummary {
+function makeSession(id: string, title: string, active = false, blank = false): SessionSummary {
   return {
     id: sid(id),
     displayTitle: title,
     running: false,
-    blank: false,
+    blank,
     updatedAt: 1,
     retainedBy: active ? { mainView: 1 } : {},
   }
+}
+
+function makeHarness(initialSessions: readonly SessionSummary[]) {
+  const openSession = vi.fn()
+  const startSession = vi.fn()
+  const focusConversation = vi.fn()
+
+  const buildList = (items: readonly SessionSummary[]): SessionListState => ({
+    ids: items.map(s => s.id),
+    byId: Object.fromEntries(items.map(s => [s.id, s])),
+    phase: 'ready',
+    projectionsBySession: {},
+  })
+
+  let listState = buildList(initialSessions)
+  const wsState: WorkspaceSnapshot = {
+    items: [{
+      workspaceId: 'ws-1' as WorkspaceId,
+      path: 'C:/repo/Whale Isle',
+      title: 'Whale Isle',
+      sessionIds: initialSessions.map(s => s.id),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }],
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+    state: 'idle',
+    phase: 'ready',
+    error: null,
+  }
+
+  const element = (activePanelId: string | null = null) => (
+    <SessionTabBar
+      useSessions={sel => sel(listState)}
+      useWorkspaces={sel => sel(wsState)}
+      useSessionStatus={sel => sel(new Map())}
+      usePanelInfo={sel => sel({ activePanelId } as never)}
+      useSessionRetainInfo={() => undefined}
+      useResource={useResource}
+      useContextMenu={contextMenuHook()}
+      {...allowAllAccess}
+      openSession={openSession}
+      startSession={startSession}
+      focusConversation={focusConversation}
+      t={key => (zh as Record<string, string>)[key] ?? key}
+    />
+  )
+
+  const utils = render(element())
+  const updateSessions = (items: readonly SessionSummary[], activePanelId: string | null = null) => {
+    listState = buildList(items)
+    utils.rerender(element(activePanelId))
+  }
+  const tabIds = () => Array.from(document.querySelectorAll<HTMLElement>('[data-dsh-session-tab]'))
+    .map(el => el.getAttribute('data-dsh-session-tab'))
+
+  return { ...utils, openSession, startSession, focusConversation, updateSessions, tabIds }
 }
 
 describe('SessionTabBar', () => {
@@ -33,81 +90,106 @@ describe('SessionTabBar', () => {
     window.localStorage.clear()
   })
 
-  it('tracks active session tabs, switches, creates, and closes adjacent tabs', () => {
-    const openSession = vi.fn()
-    const startSession = vi.fn()
-    const focusConversation = vi.fn()
+  it('allows closing a single tab into an empty draft bar and restores the same session when reopened', async () => {
+    const h = makeHarness([
+      makeSession('s1', '闲聊确认能力', true),
+      makeSession('s2', '生成三位数验证码请求', false),
+    ])
 
-    let listState: SessionListState = {
-      ids: [sid('s1'), sid('s2')],
-      byId: {
-        [sid('s1')]: makeSession('s1', '闲聊确认能力', true),
-        [sid('s2')]: makeSession('s2', '生成三位数验证码请求', false),
-      },
-      phase: 'ready',
-      projectionsBySession: {},
-    }
-    const wsState: WorkspaceSnapshot = {
-      items: [{
-        workspaceId: 'ws-1' as WorkspaceId,
-        path: 'C:/repo/Whale Isle',
-        title: 'Whale Isle',
-        sessionIds: [sid('s1'), sid('s2')],
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      }],
-      archivedSessionIds: [],
-      pinnedSessionIds: [],
-      state: 'idle',
-      phase: 'ready',
-      error: null,
-    }
+    expect(h.tabIds()).toEqual(['s1'])
+    const closeS1 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s1"]')
+    expect(closeS1).not.toBeNull()
+    expect(document.querySelector('[data-dsh-session-tab-new]')).not.toBeNull()
 
-    const renderBar = (activePanelId: string | null = null) => (
-      <SessionTabBar
-        useSessions={sel => sel(listState)}
-        useWorkspaces={sel => sel(wsState)}
-        useSessionStatus={sel => sel(new Map())}
-        usePanelInfo={sel => sel({ activePanelId } as never)}
-        useSessionRetainInfo={() => undefined}
-        useResource={useResource}
-        useContextMenu={contextMenuHook()}
-        {...allowAllAccess}
-        openSession={openSession}
-        startSession={startSession}
-        focusConversation={focusConversation}
-        t={key => (zh as Record<string, string>)[key] ?? key}
-      />
-    )
+    // Closing the sole tab empties the top bar (no tabs, no '+') and starts a blank draft session.
+    fireEvent.click(closeS1!)
+    expect(h.tabIds()).toEqual([])
+    expect(document.querySelector('[data-dsh-session-tab-new]')).toBeNull()
+    expect(document.querySelector('[data-dsh-session-tabs]')?.getAttribute('data-empty')).toBe('true')
+    await Promise.resolve()
+    expect(h.startSession).toHaveBeenCalledOnce()
 
-    const { rerender } = render(renderBar())
-    expect(screen.getByRole('tab', { name: /闲聊确认能力/ })).toBeTruthy()
-    // Single tab hides close button.
-    expect(document.querySelector('[data-dsh-session-tab-close="s1"]')).toBeNull()
+    // Landing on the newly created blank draft keeps the top bar empty.
+    h.updateSessions([
+      makeSession('s1', '闲聊确认能力', false),
+      makeSession('s2', '生成三位数验证码请求', false),
+      makeSession('draft-1', '', true, true),
+    ])
+    expect(h.tabIds()).toEqual([])
+    expect(document.querySelector('[data-dsh-session-tab-new]')).toBeNull()
 
-    // Simulate switching to s2 in sidebar -> second tab appears.
-    listState = {
-      ...listState,
-      byId: {
-        [sid('s1')]: makeSession('s1', '闲聊确认能力', false),
-        [sid('s2')]: makeSession('s2', '生成三位数验证码请求', true),
-      },
-    }
-    rerender(renderBar())
-    expect(screen.getAllByRole('tab')).toHaveLength(2)
+    // Immediately reopening the just-closed s1 from the sidebar restores [s1] in the top bar.
+    h.updateSessions([
+      makeSession('s1', '闲聊确认能力', true),
+      makeSession('s2', '生成三位数验证码请求', false),
+      makeSession('draft-1', '', false, true),
+    ])
+    expect(h.tabIds()).toEqual(['s1'])
+    expect(document.querySelector('[data-dsh-session-tab-new]')).not.toBeNull()
+  })
 
-    // Clicking tab s1 opens s1.
-    fireEvent.click(screen.getByRole('tab', { name: /闲聊确认能力/ }))
-    expect(openSession).toHaveBeenCalledWith(sid('s1'))
+  it('replaces the active tab in place when switching sessions from the sidebar', () => {
+    const h = makeHarness([
+      makeSession('s1', '闲聊确认能力', true),
+      makeSession('s2', '生成三位数验证码请求', false),
+    ])
+    expect(h.tabIds()).toEqual(['s1'])
 
-    // Clicking '+' starts a new session.
-    fireEvent.click(screen.getByRole('button', { name: zh['session.new.label'] }))
-    expect(startSession).toHaveBeenCalledOnce()
-
-    // Closing active tab s2 removes it and falls back to s1.
-    const closeS2 = document.querySelector('[data-dsh-session-tab-close="s2"]') as HTMLButtonElement
-    expect(closeS2).toBeTruthy()
-    fireEvent.click(closeS2)
+    // Switching to an unopened session s2 from the sidebar replaces s1 in place instead of growing the strip.
+    h.updateSessions([
+      makeSession('s1', '闲聊确认能力', false),
+      makeSession('s2', '生成三位数验证码请求', true),
+    ])
+    expect(h.tabIds()).toEqual(['s2'])
     expect(screen.getAllByRole('tab')).toHaveLength(1)
+  })
+
+  it('spawns new tabs only via "+" or drag-drop and falls back to an adjacent tab when closing active tab', async () => {
+    const h = makeHarness([
+      makeSession('s1', '闲聊确认能力', true),
+      makeSession('s2', '生成三位数验证码请求', false),
+      makeSession('s3', '审查样式回归', false),
+    ])
+    expect(h.tabIds()).toEqual(['s1'])
+
+    // Clicking '+' starts a new session and appends it as a second tab once activated.
+    fireEvent.click(screen.getByRole('button', { name: zh['session.new.label'] }))
+    expect(h.startSession).toHaveBeenCalledOnce()
+    h.updateSessions([
+      makeSession('s1', '闲聊确认能力', false),
+      makeSession('s2', '生成三位数验证码请求', true),
+      makeSession('s3', '审查样式回归', false),
+    ])
+    expect(h.tabIds()).toEqual(['s1', 's2'])
+
+    // Dragging sidebar session s3 onto the tab strip appends it as a third tab and opens it.
+    const strip = document.querySelector<HTMLElement>('[data-dsh-session-tabs]')!
+    const dataTransfer = {
+      types: ['application/x-dsh-session'],
+      dropEffect: 'none',
+      getData: (type: string) => (type === 'application/x-dsh-session' ? 's3' : ''),
+    }
+    fireEvent.dragOver(strip, { dataTransfer })
+    fireEvent.drop(strip, { dataTransfer })
+    expect(h.openSession).toHaveBeenCalledWith(sid('s3'))
+    h.updateSessions([
+      makeSession('s1', '闲聊确认能力', false),
+      makeSession('s2', '生成三位数验证码请求', false),
+      makeSession('s3', '审查样式回归', true),
+    ])
+    expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+
+    // Clicking an existing tab activates it without duplicating.
+    fireEvent.click(screen.getByRole('tab', { name: /闲聊确认能力/ }))
+    expect(h.openSession).toHaveBeenCalledWith(sid('s1'))
+    expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+
+    // Closing the active tab s3 removes it and falls back to adjacent tab s2.
+    h.openSession.mockClear()
+    const closeS3 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s3"]')!
+    fireEvent.click(closeS3)
+    expect(h.tabIds()).toEqual(['s1', 's2'])
+    await Promise.resolve()
+    expect(h.openSession).toHaveBeenCalledWith(sid('s2'))
   })
 })

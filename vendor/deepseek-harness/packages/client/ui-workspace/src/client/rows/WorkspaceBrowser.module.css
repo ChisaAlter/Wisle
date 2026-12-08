@@ -33,11 +33,15 @@
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   padding: 0;
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
 }
 
 /* The action cluster animates its width and the search pill rounds its corners,
@@ -52,7 +56,14 @@
 @media (hover: hover) {
   .iconButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
   }
+}
+
+.iconButton:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 /* View-options dropdown card: labels are short, so a content-sized card reads
@@ -79,10 +90,7 @@
 }
 
 .root:not(.rail) .sectionHeader.searchSpacingMotion {
-  transition:
-    margin-right 180ms var(--ds-ease-in-out),
-    padding-inline 180ms var(--ds-ease-in-out),
-    gap 180ms var(--ds-ease-in-out);
+  transition: none;
 }
 
 .root:not(.rail) .sectionHeader:not(:has(.searchExpanded)) {
@@ -121,21 +129,14 @@
   line-height: 20px;
   opacity: 1;
   visibility: visible;
-  transition:
-    max-width var(--ds-transition-duration) var(--ds-ease-in-out),
-    margin-right var(--ds-transition-duration) var(--ds-ease-in-out),
-    opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    transform var(--ds-transition-duration) var(--ds-ease-in-out),
-    visibility 0s linear;
+  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .sectionLabelHidden {
   max-width: 0;
   margin-right: -4px;
   opacity: 0;
-  transform: translateX(-4px);
   visibility: hidden;
-  transition-delay: 0s, 0s, 0s, 0s, var(--ds-transition-duration);
 }
 
 .searchSlot {
@@ -147,9 +148,6 @@
   margin-left: auto;
   padding-left: 0;
   box-sizing: border-box;
-  transition:
-    max-width var(--ds-transition-duration) var(--ds-ease-in-out),
-    padding-left var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
 .searchSlotExpanded {
@@ -166,20 +164,14 @@
   opacity: 1;
   overflow: hidden;
   visibility: visible;
-  transition:
-    max-width var(--ds-transition-duration) var(--ds-ease-in-out),
-    opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    transform var(--ds-transition-duration) var(--ds-ease-in-out),
-    visibility 0s linear;
+  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .headerActionsHidden {
   max-width: 0;
   opacity: 0;
-  transform: translateX(4px);
   visibility: hidden;
   pointer-events: none;
-  transition-delay: 0s, 0s, 0s, var(--ds-transition-duration);
 }
 
 /* Inline search always fills the room between the title and trailing actions;
@@ -201,10 +193,8 @@
   color: var(--dsw-alias-label-secondary);
   overflow: hidden;
   transition:
-    width var(--ds-transition-duration) var(--ds-ease-in-out),
-    padding var(--ds-transition-duration) var(--ds-ease-in-out),
-    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
-    background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+    border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .root:not(.rail) .sectionHeader:has(.searchExpanded) {
@@ -236,11 +226,21 @@
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   padding: 0;
   background: transparent;
   cursor: pointer;
   color: inherit;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
+}
+
+.searchButton:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 .searchExpanded .searchButton {
@@ -291,11 +291,21 @@
   width: 24px;
   height: 24px;
   border: none;
-  border-radius: var(--dsw-radius-sm);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   padding: 0;
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    transform 180ms var(--ds-ease-spring-snappy);
+}
+
+.clearButton:active {
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press);
 }
 
 @media (hover: hover) {
@@ -376,6 +386,8 @@
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  contain: layout style paint;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
 }
 
 /* While the sidebar viewport can still scroll down, the seat does not take user
@@ -395,22 +407,24 @@
   position: relative;
 }
 
-/* Bottom fade: compact overlay pinned to the visible bottom,
-   transparent -> sidebar fill so it tracks the theme. */
+/* Legacy solid bottom fade bar retired: .listArea uses GPU mask-image edge fade. */
 .fade {
-  position: absolute;
-  left: 0;
-  right: var(--dsh-session-list-edge-inset);
-  bottom: 0;
-  height: 24px;
-  background: linear-gradient(to bottom, transparent, var(--dsh-sidebar-rail-fill, var(--dsw-specific-sidebar-fill)));
+  display: none;
   pointer-events: none;
 }
 
-/* macOS desktop: the sidebar is translucent over window vibrancy, so the
-   opaque fill gradient would paint a solid smear instead of a fade. */
-:global([data-platform='darwin']) .fade {
-  display: none;
+.virtualFlatHost {
+  position: relative;
+  width: 100%;
+}
+
+.virtualFlatRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding-bottom: 2px;
 }
 
 /* Wide-only content fades back in on expand remount (mirrors the shell). */
@@ -688,7 +702,16 @@
   .sectionLabel,
   .searchSlot,
   .searchInput,
-  .headerActions {
+  .headerActions,
+  .iconButton,
+  .searchButton,
+  .clearButton {
     transition: none;
+  }
+
+  .iconButton:active,
+  .searchButton:active,
+  .clearButton:active {
+    transform: none;
   }
 }

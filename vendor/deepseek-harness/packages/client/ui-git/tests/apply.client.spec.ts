@@ -1,14 +1,26 @@
+// @vitest-environment jsdom
 /** Git plugin injects the split button into the trailing cluster at order 20. */
+import { createElement } from 'react'
 import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { allowAllAccess, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import { apply, inject } from '../src/client/index.ts'
 import { GitActionsControl } from '../src/client/GitActionsControl.tsx'
 import { GitChromeRow } from '../src/client/GitChromeRow.tsx'
 import type { GitChromeRowInjected } from '../src/client/GitChromeRow.tsx'
-import type { GitActionsInjected } from '../src/client/GitActionsControl.tsx'
+import type { GitActionsInjected, GitActionsProps } from '../src/client/GitActionsControl.tsx'
+import type { VcsStatus } from '../src/client/git-logic.ts'
+
+afterEach(() => {
+  cleanup()
+  Reflect.deleteProperty(window, 'shell')
+})
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({
@@ -113,6 +125,121 @@ describe('ui-git apply', () => {
     injected.onGitProgress(() => {})()
     expect(typeof injected.onWorkspacesChanged(() => {})).toBe('function')
     injected.onWorkspacesChanged(() => {})()
+    await b.fiber.dispose()
+  })
+
+  it('preloads active session gitStatus at plugin level so lazy mounts render branch on first frame', async () => {
+    let repoStatus: VcsStatus = {
+      refName: 'feature/preloaded',
+      hasWorkingTreeChanges: false,
+      hasUpstream: true,
+      aheadCount: 0,
+      behindCount: 0,
+      pr: null,
+      isDefaultRef: false,
+      hasPrimaryRemote: true,
+      isRepo: true,
+      workingTree: { files: [], insertions: 0, deletions: 0 },
+    }
+    let workspaceListener: (() => void) | undefined
+    const gitStatus = vi.fn(async () => repoStatus)
+    Object.assign(window, {
+      shell: {
+        gitStatus,
+        gitFetchForStatus: vi.fn(async () => repoStatus),
+        gitReadPullRequest: vi.fn(async () => ({ ok: true, pr: null })),
+        onGitWorkspacesChanged: vi.fn((handler: () => void) => {
+          workspaceListener = handler
+          return () => { workspaceListener = undefined }
+        }),
+      },
+    })
+
+    const b = await bench()
+    const SID = 's-git-cache' as SessionId
+    const sessionsList = createSnapshotStore<SessionListState>({
+      ids: [SID],
+      byId: {
+        [SID]: {
+          id: SID,
+          displayTitle: 'Repo',
+          running: false,
+          blank: false,
+          updatedAt: 1,
+          retainedBy: { mainView: 1 },
+          cwd: '/repo',
+        },
+      },
+      phase: 'ready',
+      projectionsBySession: {},
+    })
+    b.ctx.provide('sessions', { list: sessionsList } as never)
+
+    await waitFor(() => {
+      expect(gitStatus).toHaveBeenCalledWith('/repo')
+    })
+
+    const injected = (b.slots.entries('shell.titlebar.trailing')[0]?.inject as unknown as () => GitActionsInjected)()
+    expect(injected.statusStore).toBeDefined()
+    await waitFor(() => {
+      expect(injected.statusStore?.snapshot.getSnapshot()['/repo']?.loaded).toBe(true)
+    })
+
+    const usePanelInfo: GitActionsProps['usePanelInfo'] = sel => sel({ activePanelId: null })
+    const useWorkspaces = (() => ({ items: [] })) as GitActionsProps['useWorkspaces']
+    const mountControl = () => render(
+      createElement(GitActionsControl, {
+        ...allowAllAccess,
+        useContextMenu: contextMenuHook(),
+        usePanelInfo,
+        useResource: (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as never,
+        surfaces: 0,
+        rightbarShown: false,
+        terminalDrawer: 0,
+        managedSession: false,
+        useSessions: sel => sel(sessionsList.getSnapshot()),
+        useSessionStatus: sel => sel(new Map()),
+        useSessionRetainInfo: () => undefined,
+        useWorkspaces,
+        useTitlebarGit: sel => sel(injected.hooks.titlebarGit.getSnapshot()),
+        gitStatus: injected.gitStatus,
+        gitFetchForStatus: injected.gitFetchForStatus,
+        gitReadPullRequest: injected.gitReadPullRequest,
+        gitInit: injected.gitInit,
+        gitCommit: injected.gitCommit,
+        gitPush: injected.gitPush,
+        gitPull: injected.gitPull,
+        onGitProgress: injected.onGitProgress,
+        onWorkspacesChanged: injected.onWorkspacesChanged,
+        gitCreateChangeRequest: injected.gitCreateChangeRequest,
+        gitPublishRepository: injected.gitPublishRepository,
+        gitBranchList: injected.gitBranchList,
+        gitCheckLargeFiles: injected.gitCheckLargeFiles,
+        gitSwitchBranch: injected.gitSwitchBranch,
+        gitCreateBranch: injected.gitCreateBranch,
+        openExternal: injected.openExternal,
+        openWorkspacePath: injected.openWorkspacePath,
+        statusStore: injected.statusStore,
+        t: key => key,
+      }),
+    )
+
+    // First render frame already displays branch/git controls from plugin cache.
+    const firstMount = mountControl()
+    expect(screen.getByRole('button', { name: 'branch.open' }).textContent).toContain('feature/preloaded')
+
+    // Closing (unmounting) and reopening renders immediately from cache and tracks workspace refreshes.
+    firstMount.unmount()
+    const callsBeforeNotify = gitStatus.mock.calls.length
+    repoStatus = { ...repoStatus, refName: 'feature/updated' }
+    workspaceListener?.()
+    await waitFor(() => {
+      expect(gitStatus.mock.calls.length).toBeGreaterThan(callsBeforeNotify)
+      expect(injected.statusStore?.snapshot.getSnapshot()['/repo']?.status?.refName).toBe('feature/updated')
+    })
+
+    mountControl()
+    expect(screen.getByRole('button', { name: 'branch.open' }).textContent).toContain('feature/updated')
     await b.fiber.dispose()
   })
 })

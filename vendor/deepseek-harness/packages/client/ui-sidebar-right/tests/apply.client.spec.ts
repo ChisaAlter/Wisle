@@ -68,8 +68,18 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
       return () => { dictionaries.delete(ns) }
     }),
   }
+  let registeredRightbarToggle: (() => void) | null = null
   const layout = {
     openRightbar: vi.fn(), closeRightbar: vi.fn(), closeSurfaces: vi.fn(),
+    registerRightbarToggle: vi.fn((handler: () => void) => {
+      registeredRightbarToggle = handler
+      return () => { if (registeredRightbarToggle === handler) registeredRightbarToggle = null }
+    }),
+    toggleRightbar: () => {
+      if (registeredRightbarToggle === null) return false
+      registeredRightbarToggle()
+      return true
+    },
     panelInfo: createSnapshotStore<{ activePanelId: string | null }>({ activePanelId: null }),
   }
   const current = createSnapshotStore<{ key: SessionId | undefined }>({ key: undefined })
@@ -357,6 +367,42 @@ describe('ui-sidebar-right apply', () => {
     await ctx.plugin({ inject: [...inject], apply }).await()
     expect(ctx.sidebarRightTabs.get('guide')?.id).toBe(GUIDE_ID)
     expect(registered).toHaveLength(7)
+  })
+
+  it('registers its rightbar toggle with ctx.layout and unregisters on dispose', async () => {
+    const { ctx, layout, current, fiber, seat } = await boot()
+    expect(layout.registerRightbarToggle).toHaveBeenCalledOnce()
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const instance = handle.create(SESSION)
+    instance.clearPersisted()
+    vi.stubGlobal('document', { activeElement: null, querySelectorAll: () => [] })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    current.set({ key: SESSION })
+
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded ?? false).toBe(false)
+    expect(layout.toggleRightbar()).toBe(true)
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
+    expect(layout.toggleRightbar()).toBe(true)
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(false)
+
+    // Projects panel blocks opening without an active preview, and allows closing an open project preview.
+    layout.panelInfo.set({ activePanelId: 'projects' })
+    expect(layout.toggleRightbar()).toBe(true)
+    expect(ctx.sidebarRight.isExpanded()).toBe(false)
+
+    ctx.sidebarRightTabs.register({ id: 'spec/file', kind: 'file', patterns: ['dsh-resource://file/**'], title: () => 'file' })
+    const projectSession = 'project-coord-toggle' as SessionId
+    const projectInstance = handle.create(projectSession)
+    projectInstance.clearPersisted()
+    expect(ctx.sidebarRight.openResourceIn(projectSession, 'dsh-resource://file/session/project-coord-toggle/a.ts')).toBe(true)
+    expect(projectInstance.getSnapshot().bySession[projectSession]?.layout.expanded).toBe(true)
+    expect(layout.toggleRightbar()).toBe(true)
+    expect(projectInstance.getSnapshot().bySession[projectSession]?.layout.expanded).toBe(false)
+    expect(layout.toggleRightbar()).toBe(true)
+    expect(projectInstance.getSnapshot().bySession[projectSession]?.layout.expanded).toBe(false)
+
+    await fiber.dispose()
+    expect(layout.toggleRightbar()).toBe(false)
   })
 })
 

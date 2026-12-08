@@ -78,7 +78,7 @@ describe('input bar resize and collapsed bar styles', () => {
     expect(inputBarCss).not.toMatch(/backdrop-filter:\s*blur\(20px\)/)
     expect(conversationCss).toContain('@property --dsh-composer-live-height')
     expect(conversationCss).toMatch(/mask-image:\s*linear-gradient\([\s\S]*--dsh-composer-live-height/)
-    expect(conversationCss).toContain('--dsh-chat-content-width: var(--dsh-chat-content-width-resolved);')
+    expect(conversationCss).toContain('--dsh-chat-content-width: var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px));')
     expect(conversationCss).toContain('--dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);')
     expect(rule(conversationCss, ".root[data-phase='active'] .composerSeat,")).toMatch(/background:\s*transparent;/)
 

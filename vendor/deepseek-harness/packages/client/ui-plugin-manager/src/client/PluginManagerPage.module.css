@@ -8,13 +8,14 @@
 
 .page {
   --plugin-page-inset: clamp(24px, 4vw, 48px);
-  /* Every head row's top inset; the collapsed page bar narrows it. */
-  --plugin-page-top-inset: 28px;
+  /* Every head row's top inset; kept steady under sticky scroll to avoid reflow jitter. */
+  --plugin-page-top-inset: 18px;
   --bundle-progress-size: 14px;
   --bundle-toggle-gap: 8px;
   /* A card head's inset, icon size, and gap after the icon; a card's reason lines align under its title from these. */
-  --card-head-inset: 8px;
-  --card-icon-size: 48px;
+  --card-head-inset: 13px;
+  --card-head-inline-inset: 16px;
+  --card-icon-size: 44px;
   --card-head-gap: 14px;
 
   display: flex;
@@ -44,20 +45,32 @@
 .pageBody > .pageBar {
   container: plugin-page-bar / inline-size;
   align-self: flex-start;
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  width: calc(100% + 2 * var(--plugin-page-inset) + var(--plugin-page-scrollbar-width, 0px));
+  width: calc(100% + 2 * var(--plugin-page-inset));
   max-width: none;
   margin-inline: calc(-1 * var(--plugin-page-inset));
   box-sizing: border-box;
-  padding-inline: var(--plugin-page-inset);
+  padding: 0 var(--plugin-page-inset) 14px;
+  background: transparent;
+  border-bottom: 0.5px solid transparent;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+}
+
+.pageBody > .pageBar[data-scrolled] {
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
+  border-bottom-color: var(--dsh-panel-header-border, var(--dsw-alias-border-l2));
 }
 
 .pageBar > .pageHead {
   align-self: center;
   width: 100%;
-  max-width: 960px;
+  max-width: 900px;
 }
 
 /* Spans the page's full width, so its scrollbar sits at the page edge, and re-centres the column inside. */
@@ -70,93 +83,25 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 32px;
+  gap: 20px;
   box-sizing: border-box;
   padding: 0 var(--plugin-page-inset) 48px;
   overflow-x: hidden;
   overflow-y: auto;
   position: relative;
   scroll-padding-top: var(--plugin-header-scroll-padding, 0px);
+  contain: layout style paint;
 }
 
 /* The initial list inset scrolls away; the scroll viewport meets the fixed bar directly. */
 .page > :not(.pageBody) + .pageBody {
-  padding-top: 32px;
+  padding-top: 24px;
 }
 
 .pageBody > * {
   flex: none;
   width: 100%;
-  max-width: 960px;
-}
-
-/* Endpoint copies never enter the scroll layout or the accessibility tree. */
-.pageBody > .pageBar[data-measuring] {
-  position: absolute;
-  top: 0;
-  left: 0;
-  margin: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.pageBody > .pageBar[data-natural] {
-  position: sticky;
-  top: 0;
-  height: var(--plugin-header-rest-height);
-  z-index: 2;
-  pointer-events: none;
-}
-
-/* The bar preserves scroll flow; the header owns only its painted native drag box.
-   Chromium collects that box without applying clip-path. */
-.pageBar[data-natural] .pageHead {
-  position: relative;
-  height: var(--plugin-header-paint-height);
-  padding-top: 0;
-  clip-path: inset(0);
-  pointer-events: auto;
-}
-
-.pageBar[data-natural] .pageHeading {
-  display: contents;
-}
-
-.pageBar[data-natural] [data-plugin-header-part] {
-  position: absolute;
-  left: var(--plugin-part-x);
-  top: var(--plugin-part-y);
-  width: var(--plugin-part-width);
-  margin: 0;
-  pointer-events: auto;
-}
-
-.pageBar[data-natural] .pageTabs {
-  z-index: 2;
-  pointer-events: none;
-}
-
-.pageBar[data-natural] .pageTabList {
-  pointer-events: auto;
-}
-
-.pageBar[data-natural]::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--plugin-header-paint-height, var(--plugin-header-rest-height));
-  background: var(--dsw-alias-bg-base);
-  pointer-events: none;
-}
-
-.pageBar[data-natural][data-compact]::after {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: var(--plugin-header-compact-height);
-  box-sizing: border-box;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  max-width: 900px;
 }
 
 .pageHead {
@@ -164,7 +109,7 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px 16px;
   box-sizing: border-box;
   /* The page's former top inset: the row starts at the window's top edge, so the whole
      strip above the page content drags the window. */
@@ -188,8 +133,9 @@
 .pageTitle {
   margin: 0;
   font-size: 20px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 28px;
+  letter-spacing: -0.015em;
 }
 
 .pageIntro {
@@ -372,34 +318,42 @@
 }
 
 .cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.cards {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));
+  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
+  box-shadow: var(--dsh-panel-card-shadow, none);
+  overflow: hidden;
 }
 
 .card {
   min-width: 0;
-  /* The hover surface reaches 8px past the content on both sides while the
-     row's content stays aligned with the page header. */
-  margin: 0 -8px;
-  border-radius: var(--dsw-radius-xl);
+  margin: 0;
+  border-radius: 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
   /* The page itself scrolls on the base surface. Anything that scrolls inside
      a card draws the l2 thumb (ui-theme styles/scrollbar.css rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
+.card:last-child {
+  border-bottom: 0;
+}
+
 .cardHead {
   display: flex;
   align-items: center;
   gap: var(--card-head-gap);
-  padding: var(--card-head-inset);
+  padding: var(--card-head-inset) var(--card-head-inline-inset);
 }
 
 .cardIcon {
@@ -409,15 +363,37 @@
   justify-content: center;
   width: var(--card-icon-size);
   height: var(--card-icon-size);
-  /* The same hairline frame as the component rows below. */
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-lg);
-  color: var(--dsw-alias-label-secondary);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsh-icon-tile-radius, var(--dsw-radius-inset));
+  background: var(--dsh-plugin-icon-bg, var(--dsw-alias-bg-module-platform));
+  color: var(--dsh-plugin-icon-fg, var(--dsw-alias-state-business-primary));
+}
+
+:global(html[data-dsh-skin='codex']) .cardIcon {
+  background: var(--dsh-plugin-icon-bg, var(--dsw-alias-bg-module-platform));
+  color: var(--dsh-plugin-icon-fg, var(--dsw-alias-label-primary));
+}
+
+:global(html[data-dsh-skin='codex']) .cardIcon svg path[fill],
+:global(html[data-dsh-skin='codex']) .cardIcon svg rect[fill] {
+  fill: currentColor;
+}
+
+:global(html[data-dsh-skin='codex']) .cardIcon svg path[fill]:nth-of-type(even) {
+  opacity: 0.72;
+}
+
+:global(html[data-dsh-skin='codex']) .cardIcon svg path[stroke] {
+  stroke: currentColor;
+}
+
+:global(html[data-dsh-skin='codex']) .cardIcon svg foreignObject > [style] {
+  background: currentColor !important;
 }
 
 /* A card's reason lines start under its title. */
 .card > .reason {
-  padding: 0 var(--card-head-inset) var(--card-head-inset) calc(var(--card-head-inset) + var(--card-icon-size) + var(--card-head-gap));
+  padding: 0 var(--card-head-inline-inset) var(--card-head-inset) calc(var(--card-head-inline-inset) + var(--card-icon-size) + var(--card-head-gap));
 }
 
 .packageImage {
@@ -443,7 +419,7 @@
 .cardTitle {
   font-size: 14px;
   line-height: 20px;
-  font-weight: 500;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -480,7 +456,7 @@
   font: inherit;
   font-size: 14px;
   line-height: 20px;
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
@@ -489,7 +465,7 @@
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: var(--dsw-radius-xl);
+  border-radius: 0;
 }
 
 .cardOpen:focus-visible {
@@ -498,11 +474,11 @@
 
 .cardOpen:focus-visible::after {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .cardDesc {
-  font-size: 13px;
+  font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
   display: -webkit-box;
@@ -511,10 +487,10 @@
   overflow: hidden;
 }
 
-/* Match Session search's pulse without coupling the two feature packages. */
+/* Pure opacity breathing skeleton: compositor-only, 0 RecalcStyle per frame. */
 .skeletonFill {
   background: var(--dsw-alias-bg-skeleton);
-  animation: dsh-plugin-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+  animation: dsh-plugin-skeleton 1.8s ease-in-out infinite;
 }
 
 /* Keep each real text line's height; center the shorter painted bar within it. */
@@ -542,9 +518,8 @@
 }
 
 @keyframes dsh-plugin-skeleton {
-  0% { opacity: 1; }
-  40% { opacity: 0.6; }
-  80%, 100% { opacity: 1; }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.48; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -613,33 +588,42 @@
   cursor: default;
 }
 
-/* The toolbar's Add plugin action, one step up from the 28px sm capsule. */
+/* Unified 32px segmented split primary button (+ Add plugin | caret) & matching toolbar actions. */
 .addButton,
 .addPrimary,
 .addMore {
   height: 32px;
   font-size: 13px;
   line-height: 20px;
+  font-weight: 500;
+}
+
+.addButton {
   padding: 0 12px;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
 .addGroup {
   display: inline-flex;
   flex: none;
   align-items: stretch;
+  height: 32px;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: var(--dsw-alias-button-primary-fill);
+  overflow: hidden;
 }
 
 .addPrimary {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+  padding: 0 11px 0 12px;
+  gap: 6px;
+  border-radius: 0;
 }
 
 .addMore {
-  width: 32px;
+  width: 28px;
   padding: 0;
-  border-left: 0.5px solid color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 30%, transparent);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+  border-left: 0.5px solid color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 24%, transparent);
+  border-radius: 0;
 }
 
 .iconWrap {
@@ -800,7 +784,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
@@ -812,7 +796,7 @@
 }
 
 .guideChevron {
-  transition: transform 160ms ease;
+  transition: transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
 }
 
 .guideToggle[aria-expanded='true'] .guideChevron {
@@ -933,7 +917,7 @@
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
@@ -978,10 +962,10 @@
   padding: 8px;
   border: 0;
   /* An opaque layer keeps the registry form controls readable over the dialog. */
-  background: var(--dsw-alias-bg-layer-2);
-  border-radius: var(--dsw-radius-lg);
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-2));
+  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
-  box-shadow: var(--dsw-elevation-prominent);
+  box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-elevation-prominent));
   min-width: 0;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
@@ -1282,7 +1266,7 @@ label.registryOption {
 }
 
 .detailsChevron {
-  transition: transform 160ms ease;
+  transition: transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
 }
 
 .detailsToggle[aria-expanded='true'] .detailsChevron {
@@ -1715,7 +1699,7 @@ label.registryOption {
   flex: none;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
@@ -1745,45 +1729,33 @@ label.registryOption {
   flex: 1 1 100%;
 }
 
-/* Keep spacing inside the compact bar, above its divider rather than outside the scroll viewport. */
-.pageBar[data-compact]:not([data-natural]) {
-  --plugin-page-top-inset: 16px;
+/* Compact scrolled bar: collapses intro copy and pulls tabs onto the toolbar row via pure CSS. */
+.pageBody > .pageBar[data-compact] {
+  --plugin-page-top-inset: 12px;
 
-  padding-bottom: 16px;
+  padding-bottom: 12px;
 }
 
-/* With the sidebar open, native window controls sit in the sidebar rather than above the page. */
-:global([data-platform='darwin']) .pageBar[data-compact]:not([data-natural]) .pageHead {
+:global([data-platform='darwin']) .pageBar[data-compact] .pageHead {
   padding-top: var(--plugin-page-top-inset);
 }
 
-/* Collapsing the sidebar moves those controls above the page; the compact bar then clears them. */
-:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact]:not([data-natural]) .pageHead {
+:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact] .pageHead {
   --plugin-page-top-inset: 8px;
 
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
-/* The collapsed bar's divider spans the page like the scrolled list and its scrollbar. */
-.pageBar[data-compact]:not([data-natural])::after {
-  content: '';
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
-  pointer-events: none;
-}
-
-.pageBar[data-compact]:not([data-natural]) .pageHead {
+.pageBar[data-compact] .pageHead {
   align-items: center;
 }
 
-.pageBar[data-compact]:not([data-natural]) .pageIntro {
+.pageBar[data-compact] .pageIntro {
   display: none;
 }
 
 /* Visually hidden rather than removed, so the page keeps its only heading for assistive technology. */
-.pageBarWithTabs[data-compact]:not([data-natural]) .pageHeading {
+.pageBarWithTabs[data-compact] .pageHeading {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1792,7 +1764,7 @@ label.registryOption {
   white-space: nowrap;
 }
 
-.pageBarWithTabs[data-compact]:not([data-natural]) .pageTabs {
+.pageBarWithTabs[data-compact] .pageTabs {
   order: 1;
   flex: 0 0 auto;
 }
@@ -1884,9 +1856,9 @@ label.registryOption {
 .versionPanel {
   container-type: inline-size;
   overflow: hidden;
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
-  background: var(--dsw-alias-settings-card-fill);
+  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2)));
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-xl));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
 }
 
 .versionSummary {

@@ -145,16 +145,22 @@ describe('SessionPanel.module.css section reordering', () => {
     )
   })
 
-  it('plays the entrance and the exit only on a panel that carries the mark, and moves the transcript over the same time and curve', () => {
-    const motion = '160ms cubic-bezier(0.4, 0, 0.2, 1)'
+  it('plays the entrance and the exit only on a panel that carries the mark, using the unified kinetic motion tokens without layout transitions', () => {
     expect(declarationsOf('.panel')['animation']).toBeUndefined()
-    expect(declarationsOf(".panel[data-session-panel-motion='enter']")).toEqual({ animation: `dsh-session-panel-enter ${motion}` })
+    expect(declarationsOf(".panel[data-session-panel-motion='enter']")).toEqual({
+      animation: 'dsh-session-panel-enter var(--ds-duration-panel) var(--ds-ease-spring-smooth)',
+    })
     // The exit holds its last frame until the panel is removed, and a leaving panel takes no presses.
     expect(declarationsOf(".panel[data-session-panel-motion='exit']")).toEqual({
-      'animation': `dsh-session-panel-exit ${motion} forwards`, 'pointer-events': 'none',
+      'animation': 'dsh-session-panel-exit var(--ds-duration-panel-out) var(--ds-ease-silk-exit) forwards',
+      'pointer-events': 'none',
     })
-    expect(declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-moving])'))
-      .toEqual({ '--dsh-chat-end-reserve-transition': motion })
+    // Legacy layout-property transition variable is retired; horizontal room travel runs via WAAPI FLIP.
+    expect(css).not.toContain('--dsh-chat-end-reserve-transition')
+    const reduced = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? ''
+    expect(reduced).toContain(".panel[data-session-panel-motion='enter']")
+    expect(reduced).toContain(".panel[data-session-panel-motion='exit']")
+    expect(reduced).toContain('animation: none;')
     // The two keyframes mirror each other: transparent at the scrollport's end edge, the panel's own edge inset away,
     // so the slide never puts the panel past that edge.
     const frames = (name: string): string => (new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? '').replace(/\s+/g, ' ').trim()

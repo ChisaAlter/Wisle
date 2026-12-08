@@ -35,6 +35,7 @@ export type PanelTogglesProps =
 export function PanelToggles({
   rightbarShown,
   terminalDrawer,
+  hideLayoutToggles,
   usePanelInfo,
   useWorkspaces,
   useTerminalToggle,
@@ -59,7 +60,7 @@ export function PanelToggles({
     // Desktop runtime owns both chords through the shortcut registry
     // (surfaces.toggle / terminal.drawer.toggle in apply.ts); keeping this DOM
     // listener would be a second track racing the same actions.
-    if (document.documentElement.dataset.platform !== undefined) return
+    if (hideLayoutToggles || document.documentElement.dataset.platform !== undefined) return
     const onKey = (event: KeyboardEvent) => {
       if (isSurfacesShortcut(event)) {
         if (isEditableKeyboardTarget(event.target)) return
@@ -79,9 +80,9 @@ export function PanelToggles({
     }
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey) }
-  }, [isProjectsPanel, surfacesOpen, terminalAvailable, toggleSurfaces, toggleTerminalDrawer])
+  }, [hideLayoutToggles, isProjectsPanel, surfacesOpen, terminalAvailable, toggleSurfaces, toggleTerminalDrawer])
 
-  if (!showTerminal && !showSurfaces) return <></>
+  if (hideLayoutToggles || (!showTerminal && !showSurfaces)) return null
 
   return (
     <div className={css.cluster} data-panel-layout-controls>
@@ -95,6 +96,7 @@ export function PanelToggles({
           <button
             type="button"
             className={clsx(css.toggle, terminalOpen && css.pressed)}
+            data-panel-toggle="terminal"
             aria-label={t('terminal.toggle')}
             aria-pressed={terminalOpen}
             disabled={!terminalAvailable}
@@ -112,6 +114,7 @@ export function PanelToggles({
           <button
             type="button"
             className={clsx(css.toggle, surfacesOpen && css.pressed)}
+            data-panel-toggle="rightbar"
             aria-label={t('surfaces.toggle')}
             aria-pressed={surfacesOpen}
             onClick={() => { toggleSurfaces() }}

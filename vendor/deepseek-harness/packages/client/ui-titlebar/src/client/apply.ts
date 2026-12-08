@@ -65,7 +65,7 @@ export function apply(ctx: Context): void {
     defaults: {
       'desktop:macos': panels, 'desktop:windows': panels, 'desktop:linux': panels,
     },
-    regions: ['page'], modals: [],
+    regions: ['page', 'editable', 'terminal'], modals: [],
     resolve: () => {
       const activePanelId = ctx.layout.panelInfo?.getSnapshot().activePanelId
       if (activePanelId === 'projects' && ctx.get('sidebarRight')?.isExpanded() !== true) {
@@ -80,7 +80,7 @@ export function apply(ctx: Context): void {
     defaults: {
       'desktop:macos': drawer, 'desktop:windows': drawer, 'desktop:linux': drawer,
     },
-    regions: ['page', 'terminal'], modals: [],
+    regions: ['page', 'editable', 'terminal'], modals: [],
     resolve: () => {
       const items = (ctx.get('workspaces') as { list?: { getSnapshot(): { items?: unknown[] } } } | undefined)
         ?.list?.getSnapshot().items

@@ -1,8 +1,7 @@
 /**
- * The quiet-column rule as CSS text: the state SidebarRoot toggles
- * (pointer-scrollbars.spec.tsx) hides a scrollbar only through this rule, and
- * ui-theme's gate checks the rebinding contract's shape without knowing which
- * sheet states which half.
+ * The quiet-column rule as CSS text: SidebarRoot toggles `.quietBars` on pointer
+ * leave and smoothly fades leaf scrollbars via the non-inherited `--dsh-scrollbar-vis`
+ * channel (scrollbar.css), keeping zero subtree RecalcStyle tax and zero gutter reflow.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -12,46 +11,45 @@ const css = readFileSync(fileURLToPath(new URL('../src/client/SidebarRoot.module
 /** Declarations only: the sheet's prose names the properties it explains. */
 const declarationText = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 
-/**
- * The quiet rule's declarations, trimmed.
- * @returns each declaration of `.root.quietBars` as written.
- */
-function quietDeclarations(): string[] {
-  const rule = /\.root\.quietBars\s*\{([^{}]*)\}/.exec(declarationText)
-  expect(rule).not.toBeNull()
-  return (rule![1] ?? '').split(';').map(part => part.trim()).filter(Boolean)
+function ruleDeclarations(pattern: RegExp): string[] {
+  const match = pattern.exec(declarationText)
+  expect(match, String(pattern)).not.toBeNull()
+  return (match![1] ?? '').split(';').map(part => part.trim()).filter(Boolean)
 }
 
 describe('SidebarRoot.module.css quiet column', () => {
-  it('rebinds the ui-theme indirection pair to transparent', () => {
-    // The pair, not the resting thumb alone: rebinding one leaves the other
-    // painting its base-surface colour the moment the pointer reaches the bar.
-    const declarations = quietDeclarations().filter(part => !part.startsWith('transition')).sort()
-    expect(declarations).toEqual([
-      '--dsh-scrollbar-thumb-hover: transparent',
-      '--dsh-scrollbar-thumb: transparent',
-    ].sort())
-  })
+  it('drives leaf scroll container visibility through the non-inherited --dsh-scrollbar-vis channel', () => {
+    const active = ruleDeclarations(/\.root\s+\.scrollArea,\s*\.root\s+:global\(\[data-sidebar-list-area\]\)\s*\{([^{}]*)\}/)
+    expect(active).toContain('--dsh-scrollbar-vis: 100%')
+    expect(active.find(part => part.startsWith('transition:'))?.replace(/\s+/g, ' '))
+      .toBe('transition: --dsh-scrollbar-vis var(--ds-duration-instant, 80ms) linear 0s')
 
-  it('fades both halves of the pair out after a delay, and only on the way to quiet', () => {
-    const transition = quietDeclarations().find(part => part.startsWith('transition:'))
-    expect(transition?.replace(/\s+/g, ' ')).toBe(
-      'transition: --dsh-scrollbar-thumb 200ms linear 500ms, --dsh-scrollbar-thumb-hover 200ms linear 500ms',
-    )
-    // A reveal has no transition: the base rule declares none.
-    const base = /(?:^|\})\s*\.root\s*\{([^{}]*)\}/.exec(declarationText)
-    expect(base).not.toBeNull()
-    expect(base![1]).not.toMatch(/transition/)
+    const quiet = ruleDeclarations(/\.root\.quietBars\s+\.scrollArea,\s*\.root\.quietBars\s+:global\(\[data-sidebar-list-area\]\)\s*\{([^{}]*)\}/)
+    expect(quiet).toContain('--dsh-scrollbar-vis: 0%')
+    expect(quiet.find(part => part.startsWith('transition:'))?.replace(/\s+/g, ' '))
+      .toBe('transition: --dsh-scrollbar-vis 220ms linear 500ms')
+
+    // Never transitions inherited `--dsh-scrollbar-thumb*` custom properties.
+    expect(declarationText).not.toMatch(/transition:[^;]*--dsh-scrollbar-thumb/)
   })
 
   it('keeps the delay and drops the fade under reduced motion', () => {
     const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*)\}\s*$/.exec(declarationText)
-    expect(reduced?.[1]).toMatch(/\.root\.quietBars\s*\{\s*transition-duration:\s*0s;\s*\}/)
+    expect(reduced?.[1]).toMatch(
+      /\.root\s+\.scrollArea,\s*\.root\s+:global\(\[data-sidebar-list-area\]\),\s*\.root\.quietBars\s+\.scrollArea,\s*\.root\.quietBars\s+:global\(\[data-sidebar-list-area\]\)\s*\{\s*transition-duration:\s*0s;\s*\}/,
+    )
   })
 
   it('leaves the gutter reservation to the scrolling region', () => {
     // Hiding the thumb must not move a row: the reservation lives on the list
-    // (ui-workspace), so the column states colour only.
+    // (ui-workspace), so the column states visibility only.
     expect(declarationText).not.toMatch(/scrollbar-gutter/)
+  })
+
+  it('reserves the 48px classic caption drag band in the top strip while keeping the 40px button row aligned', () => {
+    const strip = ruleDeclarations(/\.logoRow\[data-dsh-sidebar-top-strip='true'\],\s*\.topStrip\[data-dsh-sidebar-top-strip='true'\]\s*\{([^{}]*)\}/)
+    expect(strip).toContain('height: 48px')
+    expect(strip).toContain('min-height: 48px')
+    expect(strip).toContain('padding: 0 0 8px 2px')
   })
 })

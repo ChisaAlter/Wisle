@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { AppFrame } from '../src/client/AppFrame.tsx'
 import type { AppFrameProps } from '../src/client/AppFrame.tsx'
+import { en as layoutEn } from '../src/client/locales.ts'
 import type { MainPanelId, RightbarOwnerProps, SidebarOwnerProps, TitlebarTrailingOwnerProps } from '../src/client/index.ts'
 import { createLayoutStore } from '../src/client/stores.ts'
 import { PHONE_DRAWER, PHONE_MAX, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT } from '../src/client/columns.ts'
@@ -84,7 +85,13 @@ function resize(width: number): void {
   })
 }
 
-function mountFrame(windowWidth = initialWindowWidth ?? frameWidth) {
+function mountFrame(
+  windowWidth = initialWindowWidth ?? frameWidth,
+  options: {
+    toggleRightbar?: () => void
+    bindDesktopTrailingRenderer?: (renderer: ((only?: string) => unknown) | null) => void
+  } = {},
+) {
   vi.stubGlobal('innerWidth', windowWidth)
   const instance = createLayoutStore().create()
   const slotCalls: { key: string; props: object; options: RenderOpts | undefined }[] = []
@@ -134,7 +141,9 @@ function mountFrame(windowWidth = initialWindowWidth ?? frameWidth) {
       useWorkspaces={sel => sel(workspaceState)}
       {...allowAllAccess}
       useContextMenu={contextMenuHook()}
-      t={key => key === 'brand.localBuild' ? 'DSH Local Build' : key}
+      t={key => key === 'brand.localBuild' ? 'DSH Local Build' : (layoutEn as Record<string, string>)[key] ?? key}
+      toggleRightbar={options.toggleRightbar}
+      bindDesktopTrailingRenderer={options.bindDesktopTrailingRenderer as AppFrameProps['bindDesktopTrailingRenderer']}
     />
   )
   const utils = render(element())
@@ -242,6 +251,7 @@ afterEach(() => {
     cleanup()
   } finally {
     delete document.documentElement.dataset.platform
+    delete document.documentElement.dataset.desktopTabs
     document.documentElement.removeAttribute('data-windows-titlebar')
     for (const restore of restoreProperties.splice(0).reverse()) restore()
     document.title = originalTitle
@@ -273,8 +283,8 @@ describe('AppFrame', () => {
 
   it('renders owner props for the default sidebar and prospective right panel', () => {
     const { frame, rightOwner, sidebarOwner, slotCalls } = mountFrame()
-    expect(tracks(frame)).toEqual([280, 0, 0])
-    expect(sidebarOwner()).toEqual({ collapsed: false, width: 280 })
+    expect(tracks(frame)).toEqual([248, 0, 0])
+    expect(sidebarOwner()).toEqual({ collapsed: false, width: 248 })
     expect(rightOwner()).toEqual({ width: 864, viewportWidth: 1920, canShow: true })
     expect(slotCalls.find(c => c.key === 'main')).toEqual({ key: 'main', props: {}, options: { entryKey: 'conversation' } })
   })
@@ -286,12 +296,12 @@ describe('AppFrame', () => {
     expect(getByTestId('sidebar-content')).toBeTruthy()
     expect(getByTestId('rightbar-content')).toBeTruthy()
     expect(getByTestId('shell.bottom-content').parentElement?.hasAttribute('data-shell-bottom')).toBe(true)
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
   })
 
   it('keeps the rightbar column mounted at zero width and records the collapsed chrome state', () => {
     const { frame, getByTestId } = mountFrame()
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(getByTestId('rightbar-content')).toBeTruthy()
     expect(frame.hasAttribute('data-details-collapsed')).toBe(true)
   })
@@ -332,6 +342,16 @@ describe('AppFrame', () => {
     expect(frame.querySelector('[data-shell-leading-band]')).toBeNull()
   })
 
+  it('does not mount the floating darwin shell.leading band when classic win32 collapses to the 56px rail', () => {
+    document.documentElement.dataset.platform = 'win32'
+    const { frame, instance, sidebarOwner, queryByTestId } = mountFrame()
+    act(() => { instance.actions.toggleSidebar() })
+    expect(tracks(frame)).toEqual([56, 0, 0])
+    expect(sidebarOwner()).toEqual({ collapsed: true, width: 56 })
+    expect(queryByTestId('shell.leading-content')).toBeNull()
+    expect(frame.querySelector('[data-shell-leading-band]')).toBeNull()
+  })
+
   it('keeps sidebar reopen controls beside the native caption when the darwin sidebar collapses', () => {
     document.documentElement.dataset.platform = 'darwin'
     const { frame, instance, sidebarOwner, queryByTestId } = mountFrame()
@@ -362,7 +382,7 @@ describe('AppFrame', () => {
       expect(instance.getSnapshot().panelInfo).toEqual({ activePanelId: panelId })
       expect(frame.querySelector('[data-dshd-caption="band"]')).not.toBeNull()
       expect(instance.getSnapshot().layoutInfo).toBe(layoutInfo)
-      expect(tracks(frame)).toEqual([280, 0, 0])
+      expect(tracks(frame)).toEqual([248, 0, 0])
       expect(selectedSession.current).toBe(sessionId)
       expect(document.title).toBe(panelId === null ? 'Session title — DSH Local Build' : 'DSH Local Build')
     }
@@ -439,7 +459,7 @@ describe('AppFrame normal width concessions', () => {
     frameWidth = 800
     const { frame, instance, rightOwner } = mountFrame()
     act(() => { instance.actions.toggleSidebar() })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(rightOwner()).toEqual({ width: 344, viewportWidth: 800, canShow: true })
     act(() => { instance.actions.openRightbar(true, false) })
     expect(tracks(frame)).toEqual([56, 344, 0])
@@ -458,14 +478,14 @@ describe('AppFrame normal width concessions', () => {
     const { frame, instance, rightOwner } = mountFrame()
     expect(tracks(frame)).toEqual([rail, 0, 0])
     act(() => { instance.actions.toggleSidebar() })
-    expect(tracks(frame)[0]).toBe(280)
+    expect(tracks(frame)[0]).toBe(248)
     expect(rightOwner()).toEqual({ width: 432, viewportWidth: 960, canShow: true })
     act(() => { instance.actions.openRightbar(true, false) })
     expect(tracks(frame)).toEqual([rail, 432, 0])
     expect(instance.getSnapshot().layoutInfo.narrowExpanded).toBe(false)
     vi.stubGlobal('innerWidth', 1440)
     resize(1440)
-    expect(tracks(frame)[0]).toBe(280)
+    expect(tracks(frame)[0]).toBe(248)
     vi.stubGlobal('innerWidth', 960)
     resize(960)
     expect(tracks(frame)).toEqual([rail, 432, 0])
@@ -508,7 +528,7 @@ describe('AppFrame normal width concessions', () => {
     act(() => { instance.actions.toggleSidebar() })
     resize(980)
     act(() => { instance.actions.toggleSidebar() })
-    expect(tracks(frame)[0]).toBe(280)
+    expect(tracks(frame)[0]).toBe(248)
     expect(instance.getSnapshot().layoutInfo.sidebar).toBe(0)
   })
 })
@@ -517,9 +537,9 @@ describe('AppFrame right panel presentation', () => {
   it('releases the fullscreen track with the instant marker while clearing fullscreen', () => {
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.openRightbar(true, true) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     act(() => { instance.actions.closeRightbar() })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
     expect(frame.dataset.rightbarInstant).toBe('true')
     expect(frame.querySelector('[data-side="rightbar"]')).toBeNull()
@@ -531,11 +551,11 @@ describe('AppFrame right panel presentation', () => {
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.openRightbar(true, true) })
     act(() => { instance.actions.openRightbar(true, false) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
     expect(frame.dataset.rightbarInstant).toBe('true')
     act(() => { instance.actions.closeRightbar() })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
     expect(frame.dataset.rightbarInstant).toBeUndefined()
   })
@@ -558,9 +578,9 @@ describe('AppFrame right panel presentation', () => {
     const { frame, instance } = mountFrame()
     expect(frame.dataset.animating).toBeUndefined()
     resize(1600)
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     act(() => { instance.actions.toggleSidebar() })
-    expect(tracks(frame)[0]).toBeLessThan(280)
+    expect(tracks(frame)[0]).toBeLessThan(248)
     expect(frame.dataset.animating).toBeUndefined()
   })
 
@@ -599,33 +619,33 @@ describe('AppFrame right panel presentation', () => {
   it('preserves normal tracks through fullscreen and hides the outer resize handle', () => {
     const { frame, instance, rightOwner } = mountFrame()
     act(() => { instance.actions.openRightbar(true, false) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     expect(handleFor(frame, 'rightbar').style.left).toBe('1056px')
     act(() => { instance.actions.openRightbar(true, true) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     expect(rightOwner().width).toBe(864)
     expect(frame.dataset.rightbarFullscreen).toBe('true')
     expect(frame.querySelector('[data-side="rightbar"]')).toBeNull()
     act(() => { instance.actions.openRightbar(true, false) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     expect(handleFor(frame, 'rightbar').style.left).toBe('1056px')
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
     act(() => { instance.actions.closeRightbar() })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(frame.querySelector('[data-side="rightbar"]')).toBeNull()
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
   })
 
   it('inserts a fullscreen track and its transition-suppression marker in the same render', () => {
     const { frame, instance } = mountFrame()
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
     act(() => { instance.actions.openRightbar(true, true) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     expect(frame.dataset.rightbarFullscreen).toBe('true')
     expect(frame.querySelector('[data-side="rightbar"]')).toBeNull()
     act(() => { instance.actions.openRightbar(true, false) })
-    expect(tracks(frame)).toEqual([280, 864, 0])
+    expect(tracks(frame)).toEqual([248, 864, 0])
     expect(frame.dataset.rightbarFullscreen).toBeUndefined()
   })
 
@@ -647,11 +667,11 @@ describe('AppFrame right panel presentation', () => {
     const { frame, instance, rightOwner } = mountFrame()
     act(() => { instance.actions.openRightbar(false, false) })
     resize(1100)
-    expect(tracks(frame)).toEqual([280, 0, 0])
-    expect(rightOwner().width).toBe(420)
-    drag(handleFor(frame, 'rightbar'), 680, 690)
-    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(410)
-    expect(rightOwner().width).toBe(410)
+    expect(tracks(frame)).toEqual([248, 0, 0])
+    expect(rightOwner().width).toBe(452)
+    drag(handleFor(frame, 'rightbar'), 648, 658)
+    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(442)
+    expect(rightOwner().width).toBe(442)
     expect(tracks(frame)[1]).toBe(0)
   })
 })
@@ -660,7 +680,7 @@ describe('AppFrame pointer resizing', () => {
   it('updates columns during the gesture and freezes the drag-start width', () => {
     const { frame, instance } = mountFrame()
     const handle = handleFor(frame, 'sidebar')
-    pointer(handle, 'pointerdown', 280)
+    pointer(handle, 'pointerdown', 248)
     expect(frame.dataset.dragging).toBe('true')
     pointer(handle, 'pointermove', 320)
     pointer(handle, 'pointermove', 340)
@@ -681,14 +701,14 @@ describe('AppFrame pointer resizing', () => {
     act(() => { instance.actions.openRightbar(true, false) })
     resize(1100)
     const handle = handleFor(frame, 'rightbar')
-    expect(rightOwner().width).toBe(420)
-    expect(tracks(frame)[1]).toBe(420)
-    expect(handle.style.left).toBe('680px')
-    drag(handle, 680, 690)
-    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(410)
-    expect(rightOwner().width).toBe(410)
-    expect(tracks(frame)[1]).toBe(410)
-    expect(handle.style.left).toBe('690px')
+    expect(rightOwner().width).toBe(452)
+    expect(tracks(frame)[1]).toBe(452)
+    expect(handle.style.left).toBe('648px')
+    drag(handle, 648, 658)
+    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(442)
+    expect(rightOwner().width).toBe(442)
+    expect(tracks(frame)[1]).toBe(442)
+    expect(handle.style.left).toBe('658px')
   })
 
   it('widens to the 70% limit and shrinks to 300px through pointer input', () => {
@@ -706,7 +726,7 @@ describe('AppFrame pointer resizing', () => {
   it('commits the pointerup coordinate and cancels its pending animation frame', () => {
     const { frame, instance } = mountFrame()
     const handle = handleFor(frame, 'sidebar')
-    pointer(handle, 'pointerdown', 280)
+    pointer(handle, 'pointerdown', 248)
     pointer(handle, 'pointermove', 320)
     pointer(handle, 'pointerup', 360)
     expect(instance.getSnapshot().layoutInfo.sidebar).toBe(360)
@@ -723,12 +743,12 @@ describe('AppFrame pointer resizing', () => {
     pointer(handle, 'pointercancel', 500, 9)
     pointer(handle, 'pointerdown', 500, 9, 2)
     expect(frame.dataset.dragging).toBeUndefined()
-    pointer(handle, 'pointerdown', 280)
+    pointer(handle, 'pointerdown', 248)
     pointer(handle, 'pointerdown', 500, 9)
     pointer(handle, 'pointermove', 500, 9)
     pointer(handle, 'pointerup', 500, 9)
     expect(animationFrames.size).toBe(0)
-    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(248)
     pointer(handle, 'pointerup', 300)
     expect(instance.getSnapshot().layoutInfo.sidebar).toBe(300)
   })
@@ -736,12 +756,12 @@ describe('AppFrame pointer resizing', () => {
   it.each(['pointercancel', 'lostpointercapture'])('ends %s without committing queued motion', (event) => {
     const { frame, instance } = mountFrame()
     const handle = handleFor(frame, 'sidebar')
-    pointer(handle, 'pointerdown', 280)
+    pointer(handle, 'pointerdown', 248)
     pointer(handle, 'pointermove', 340)
     if (event === 'lostpointercapture') handle.releasePointerCapture(1)
     pointer(handle, event, 340)
     act(flushFrames)
-    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(280)
+    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(248)
     expect(animationFrames.size).toBe(0)
     expect(frame.dataset.dragging).toBeUndefined()
     expect(handle.hasPointerCapture(1)).toBe(false)
@@ -890,6 +910,21 @@ describe('AppFrame — surfaces column and terminal drawer', () => {
     expect(frame.hasAttribute('data-surfaces-collapsed')).toBe(true)
     expect(frame.hasAttribute('data-terminal-drawer-collapsed')).toBe(true)
   })
+
+  it('hides the session terminal drawer while a secondary main panel is active and restores it on return', () => {
+    const { frame, instance } = mountFrame()
+    act(() => { instance.actions.toggleTerminalDrawer() })
+    expect(drawerTrack(frame)).toBe(280)
+    expect(frame.hasAttribute('data-terminal-drawer-collapsed')).toBe(false)
+
+    act(() => { instance.actions.selectPanel('plugins' as MainPanelId) })
+    expect(drawerTrack(frame)).toBe(0)
+    expect(frame.hasAttribute('data-terminal-drawer-collapsed')).toBe(true)
+
+    act(() => { instance.actions.selectPanel(null) })
+    expect(drawerTrack(frame)).toBe(280)
+    expect(frame.hasAttribute('data-terminal-drawer-collapsed')).toBe(false)
+  })
 })
 
 describe('AppFrame — titlebar density and conversation reserve', () => {
@@ -973,7 +1008,7 @@ describe('AppFrame — titlebar density and conversation reserve', () => {
   })
 
   it.each([
-    { width: 1280, center: 700, closedDensity: 'full' },
+    { width: 1280, center: 732, closedDensity: 'full' },
     { width: 700, center: 400, closedDensity: 'compact' },
   ])('uses compact Git controls in a 300px rightbar at $width px and restores $closedDensity when closed', ({ width, center, closedDensity }) => {
     document.documentElement.setAttribute('data-windows-titlebar', '')
@@ -1157,7 +1192,7 @@ describe('AppFrame — narrow-viewport auto-collapse', () => {
     frameWidth = 980
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.toggleSidebar() })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(false)
     expect(frame.querySelectorAll('[class*="handle"]')).toHaveLength(1)
     act(() => { instance.actions.toggleSidebar() })
@@ -1170,7 +1205,7 @@ describe('AppFrame — narrow-viewport auto-collapse', () => {
     frameWidth = 980
     act(() => { resize(frameWidth) })
     act(() => { instance.actions.toggleSidebar() })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
     expect(instance.getSnapshot().layoutInfo.sidebar).toBe(0) // preference untouched
   })
 
@@ -1485,7 +1520,7 @@ describe('AppFrame — guard branches', () => {
   it('two moves inside one frame coalesce through the pending rAF', () => {
     const { frame, instance } = mountFrame()
     const handle = handleFor(frame, 'sidebar')
-    pointer(handle, 'pointerdown', 280)
+    pointer(handle, 'pointerdown', 248)
     act(() => {
       handle.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 320, bubbles: true }))
       handle.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 340, bubbles: true }))
@@ -1499,7 +1534,7 @@ describe('AppFrame — guard branches', () => {
     const { frame } = mountFrame()
     frameWidth = 0
     act(() => { resize(frameWidth) })
-    expect(tracks(frame)).toEqual([280, 0, 0])
+    expect(tracks(frame)).toEqual([248, 0, 0])
   })
 
   it('double resize inside one frame rides the pending rAF (??= guard)', () => {
@@ -1512,6 +1547,94 @@ describe('AppFrame — guard branches', () => {
       flushFrames()
     })
     expect(tracks(frame)[2]).toBe(0)
+  })
+})
+
+describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track', () => {
+  function workspaceRightbarTrack(frame: HTMLElement): number {
+    const surface = frame.querySelector<HTMLElement>('[data-workspace-surface]')
+    if (surface === null) throw new Error('missing workspace surface')
+    const match = /^minmax\(0, 1fr\) ([\d.]+)px 0px$/.exec(surface.style.gridTemplateColumns)
+    if (match === null) throw new Error(`unexpected workspaceSurface template: ${surface.style.gridTemplateColumns}`)
+    return Number(match[1])
+  }
+
+  it('uses shellMode as single source of truth, mounts no orphan overflow/rightbar DOM in AppFrame, and sizes the rightbar track cleanly', () => {
+    document.documentElement.dataset.desktopTabs = 'true'
+    const controls = mountFrame(1920)
+    const { frame, instance } = controls
+
+    expect(frame.hasAttribute('data-desktop-tabs')).toBe(true)
+    expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(true)
+    expect(workspaceRightbarTrack(frame)).toBe(0)
+
+    // Seam 2 (Option 2A): AppFrame mounts zero resident overflow menu, zero portal sink,
+    // and zero orphan header buttons (session header owns ··· and ◧).
+    expect(frame.querySelector('[data-desktop-header-overflow-menu]')).toBeNull()
+    expect(frame.querySelector('#dsh-desktop-overflow-utilities')).toBeNull()
+    expect(frame.querySelector('[data-desktop-header-overflow-btn]')).toBeNull()
+    expect(frame.querySelector('[data-desktop-header-rightbar-btn]')).toBeNull()
+
+    // Rightbar track opens and closes cleanly inside workspaceSurface.
+    act(() => { instance.actions.openRightbar(true, false) })
+    expect(instance.getSnapshot().layoutInfo.rightbarShown).toBe(true)
+    expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(false)
+    expect(workspaceRightbarTrack(frame)).toBe(864)
+
+    act(() => { instance.actions.closeRightbar() })
+    expect(instance.getSnapshot().layoutInfo.rightbarShown).toBe(false)
+    expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(true)
+    expect(workspaceRightbarTrack(frame)).toBe(0)
+
+    // Seam 1: clicking the topbar layout toggle flips shellMode store directly to classic.
+    const modeToggle = frame.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
+    expect(modeToggle).not.toBeNull()
+    expect(modeToggle.getAttribute('aria-label')).toBe(layoutEn['layout.switchToClassic'])
+    act(() => { modeToggle.click() })
+    expect(instance.getSnapshot().shellMode.mode).toBe('classic')
+    expect(frame.hasAttribute('data-desktop-tabs')).toBe(false)
+    expect(document.documentElement.dataset.desktopTabs).toBe('false')
+  })
+
+  it('passes hideLayoutToggles and optional only filter from desktopTabs lazy trailing renderer', () => {
+    document.documentElement.dataset.desktopTabs = 'true'
+    let boundRenderer: ((only?: string) => unknown) | null = null
+    const controls = mountFrame(1920, {
+      bindDesktopTrailingRenderer: (renderer) => { boundRenderer = renderer },
+    })
+    expect(boundRenderer).not.toBeNull()
+    expect(controls.slotCalls.some(call => call.key === 'shell.titlebar.trailing')).toBe(false)
+
+    act(() => { boundRenderer?.('git-actions') })
+    const call = controls.slotCalls.findLast(entry => entry.key === 'shell.titlebar.trailing')
+    expect(call?.props).toMatchObject({ hideLayoutToggles: true })
+    expect(call?.options).toEqual({ only: 'git-actions' })
+  })
+
+  it('pins resize handles to content-box seams and disables external transforms when frame padding reserves space', () => {
+    frameWidth = 1440
+    const { frame, instance } = mountFrame(1440)
+    act(() => { instance.actions.openRightbar(true, false) })
+
+    frame.style.paddingRight = '364px'
+    resize(1440)
+    expect(tracks(frame)).toEqual([248, 428, 0])
+    expect(handleFor(frame, 'sidebar').style.left).toBe('248px')
+    expect(handleFor(frame, 'sidebar').style.transform).toBe('none')
+    expect(handleFor(frame, 'rightbar').style.left).toBe('648px')
+    expect(handleFor(frame, 'rightbar').style.transform).toBe('none')
+
+    frame.style.paddingLeft = '16px'
+    resize(1440)
+    expect(tracks(frame)).toEqual([248, 412, 0])
+    expect(handleFor(frame, 'sidebar').style.left).toBe('264px')
+    expect(handleFor(frame, 'rightbar').style.left).toBe('664px')
+
+    cleanup()
+    document.documentElement.dataset.desktopTabs = 'true'
+    const tabsFrame = mountFrame(1440)
+    act(() => { tabsFrame.instance.actions.openRightbar(true, false) })
+    expect(handleFor(tabsFrame.frame, 'rightbar').style.transform).toBe('none')
   })
 })
 

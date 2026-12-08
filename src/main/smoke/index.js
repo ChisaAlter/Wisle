@@ -17,33 +17,30 @@ const path = require('path');
 const fs = require('fs');
 const { app } = require('electron');
 const { tryGetDesktopDshHome } = require('../../shared/dsh-home');
-const { titlebarMenuLooksOpen } = require('./titlebar-menu');
+const {
+  SMOKE_SURFACES,
+  SMOKE_BRANCH,
+  SMOKE_GIT,
+  SMOKE_TERMINAL,
+  sleep,
+  waitUntil,
+  ensureDesktopOverflowMenu,
+  setShellLayoutMode,
+  inspectSmokeTitlebar,
+  buildSmokeTitlebarFields,
+  titlebarButtonRect,
+  titlebarMenuSnapshot,
+  titlebarMenuOpen,
+  clickTitlebarButton,
+  finalizeTitlebarHitsAfterProbe,
+  ensureTitlebarReadyForSmokeProbe,
+} = require('./titlebar-probe');
 const { waitForHarnessContents } = require('./client-ready');
 const { readLastDesktopStart } = require('../launcher-gate');
 const { getLive2dPet } = require('../desktop-live2d');
 
-const SMOKE_SURFACES = 'right panel|surfaces|\u53f3\u4fa7\u680f';
-const SMOKE_BRANCH = 'switch branch|\u5207\u6362\u5206\u652f';
-const SMOKE_GIT = 'git actions|git \u64cd\u4f5c';
-const SMOKE_TERMINAL = 'terminal|\u7ec8\u7aef';
 // 0.1.2-alpha.2 concession: sidebar 280 + surfaces min 360 + center min 640.
 const SMOKE_SURFACES_MIN_VIEWPORT = 1280;
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitUntil(probe, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = await probe();
-    if (value) {
-      return value;
-    }
-    await sleep(200);
-  }
-  return null;
-}
 
 async function clickClientCenter(wc, x, y) {
   const point = { x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 };
@@ -52,51 +49,14 @@ async function clickClientCenter(wc, x, y) {
   await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point });
 }
 
-async function titlebarButtonRect(wc, pattern) {
-  return wc.executeJavaScript(`(() => {
-    const match = new RegExp(${JSON.stringify(pattern)}, 'i');
-    const titlebar = document.querySelector('#dshd-shell-titlebar-trailing');
-    if (!titlebar) return null;
-    const buttons = Array.from(titlebar.querySelectorAll('button'));
-    const button = buttons.find((el) =>
-      match.test((el.getAttribute('aria-label') || el.textContent || '').trim()))
-      || (match.test('right panel')
-        ? titlebar.querySelector('[data-panel-layout-controls] button:nth-of-type(2)')
-        : null);
-    if (!button) return null;
-    const box = button.getBoundingClientRect();
-    if (box.width < 1 || box.height < 1) return null;
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  })()`);
-}
-
-async function titlebarMenuSnapshot(wc, pattern) {
-  return wc.executeJavaScript(`(() => {
-    const match = new RegExp(${JSON.stringify(pattern)}, 'i');
-    const titlebar = document.querySelector('#dshd-shell-titlebar-trailing');
-    const button = titlebar && Array.from(titlebar.querySelectorAll('button')).find((el) =>
-      match.test((el.getAttribute('aria-label') || el.textContent || '').trim()));
-    const menus = Array.from(document.querySelectorAll('[role="menu"], [data-dsh-motion="popover"][data-state="open"]'));
-    return {
-      found: Boolean(button),
-      disabled: Boolean(button && button.disabled),
-      expanded: button ? button.getAttribute('aria-expanded') : null,
-      menuCount: menus.length,
-      hasOpenPopover: Boolean(document.querySelector('[data-dsh-motion="popover"][data-state="open"]')),
-    };
-  })()`);
-}
-
-async function titlebarMenuOpen(wc, pattern) {
-  return titlebarMenuLooksOpen(await titlebarMenuSnapshot(wc, pattern));
-}
-
 /**
- * Open a titlebar Menu with a single JS click.
+ * Open a titlebar Menu with a single JS click (opening Scheme 2A's overflow
+ * command menu first when active-session controls live inside it).
  * CDP mousePressed is document pointerdown: if the first click already opened
  * the menu, a second click toggles it closed (CI: "branch menu did not open").
  */
 async function openTitlebarMenu(wc, pattern, timeoutMs = 20_000) {
+  await ensureDesktopOverflowMenu(wc, true);
   const ready = await waitUntil(async () => {
     const snap = await titlebarMenuSnapshot(wc, pattern);
     return Boolean(snap && snap.found && !snap.disabled);
@@ -115,23 +75,6 @@ async function openTitlebarMenu(wc, pattern, timeoutMs = 20_000) {
     ok: Boolean(opened),
     snapshot: await titlebarMenuSnapshot(wc, pattern).catch(() => null),
   };
-}
-
-async function clickTitlebarButton(wc, pattern) {
-  return wc.executeJavaScript(`(() => {
-    const match = new RegExp(${JSON.stringify(pattern)}, 'i');
-    const titlebar = document.querySelector('#dshd-shell-titlebar-trailing');
-    if (!titlebar) return false;
-    const buttons = Array.from(titlebar.querySelectorAll('button'));
-    const button = buttons.find((el) =>
-      match.test((el.getAttribute('aria-label') || el.textContent || '').trim()))
-      || (match.test('right panel')
-        ? titlebar.querySelector('[data-panel-layout-controls] button:nth-of-type(2)')
-        : null);
-    if (!button || button.disabled) return false;
-    button.click();
-    return true;
-  })()`);
 }
 
 async function pressEscape(wc) {
@@ -272,6 +215,8 @@ async function probeTitlebarHits(wc) {
         error: `git menu did not open ${JSON.stringify(gitOpen.snapshot)}`,
       };
     }
+    await pressEscape(wc);
+    await ensureDesktopOverflowMenu(wc, false);
     return { hits, error: null };
   } finally {
     if (!wasAttached && wc.debugger.isAttached()) {
@@ -284,14 +229,45 @@ async function probeTitlebarHits(wc) {
   }
 }
 
+/**
+ * Prepare active titlebar controls (handling post-workspace Hero screens under Scheme 2A),
+ * run real-coordinate `probeTitlebarHits`, and restore Desktop Tabs if switched.
+ * @param {any} win
+ * @param {any} wc
+ * @param {(wc: any) => Promise<void>} pressEscape
+ * @param {boolean} alreadySwitched
+ * @returns {Promise<{ hits: { surfaces: number, branch: number, git: number }, error: string | null }>}
+ */
+async function runTitlebarHitsCheck(win, wc, pressEscape, alreadySwitched) {
+  /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} */
+  let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
+  let switchedAfterWorkspace = false;
+  try {
+    await ensureSurfacesViewport(win, wc);
+    const ready = await ensureTitlebarReadyForSmokeProbe(wc);
+    switchedAfterWorkspace = ready.switchedToClassic;
+    titlebarHits = await probeTitlebarHits(wc);
+  } catch (error) {
+    titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: String(error) };
+  }
+  return finalizeTitlebarHitsAfterProbe(
+    wc,
+    titlebarHits,
+    pressEscape,
+    alreadySwitched || switchedAfterWorkspace,
+  );
+}
+
 /** Open both terminal owners and report the colors that actually reach the DOM and canvas. */
 async function probeThemeBackgrounds(wc) {
   const wasAttached = wc.debugger.isAttached();
+  let switchedForTerminal = false;
   if (!wasAttached) {
     await wc.debugger.attach('1.3');
   }
   try {
     await pressEscape(wc);
+    await ensureDesktopOverflowMenu(wc, false);
     await waitUntil(() => wc.executeJavaScript(`(() => !document.querySelector('[role="menu"]'))()`), 3_000);
     if (!await firstRunWorkspaceIsClear(wc)) return { ok: false, error: 'onboarding still open' };
     await wc.executeJavaScript(`(() => {
@@ -304,6 +280,11 @@ async function probeThemeBackgrounds(wc) {
     })()`), 10_000);
     if (!surface) return { ok: false, error: 'surface terminal did not open' };
 
+    const overflowReady = await ensureDesktopOverflowMenu(wc, true);
+    if (!overflowReady) {
+      const switched = await setShellLayoutMode(wc, 'classic');
+      switchedForTerminal = switched.changed && switched.ok;
+    }
     const terminalToggle = await waitUntil(() => titlebarButtonRect(wc, SMOKE_TERMINAL), 5_000);
     if (terminalToggle) {
       await clickClientCenter(wc, terminalToggle.x, terminalToggle.y);
@@ -417,6 +398,9 @@ async function probeThemeBackgrounds(wc) {
       };
     })()`);
   } finally {
+    if (switchedForTerminal) {
+      await setShellLayoutMode(wc, 'tabs').catch(() => { /* Best-effort restore after theme smoke. */ });
+    }
     if (!wasAttached && wc.debugger.isAttached()) {
       try {
         wc.debugger.detach();
@@ -571,8 +555,6 @@ function createSmokeRunner(deps) {
         for (let i = 0; i < 60 && !document.querySelector('[class*="frame"]'); i += 1) await sleep(250);
         await sleep(2500);
         const frame = document.querySelector('[class*="frame"]');
-        const titlebar = document.querySelector('#dshd-shell-titlebar-trailing');
-        const buttons = titlebar ? Array.from(titlebar.querySelectorAll('button')).map(b => (b.getAttribute('aria-label') || b.textContent || '').trim()) : [];
         const api = window.shell;
         for (let i = 0; i < 40 && !document.querySelector('.dshpad-root'); i += 1) await sleep(250);
         const padResponse = await fetch('/api/dsh-pad.panels');
@@ -583,10 +565,6 @@ function createSmokeRunner(deps) {
             && padUpdate.reason === 'disabled' && padUpdate.canApply === false,
           hasFrame: Boolean(frame),
           gridColumns: frame ? getComputedStyle(frame).gridTemplateColumns : null,
-          hasTitlebar: Boolean(titlebar),
-          titlebarButtons: buttons,
-          hasTerminalToggle: buttons.some(t => /terminal|\u7ec8\u7aef/i.test(t)),
-          hasSurfacesToggle: buttons.some(t => /right panel|surfaces|\u53f3\u4fa7\u680f/i.test(t)),
           hasDragStrip: Boolean(document.getElementById('dshd-shell-drag-strip')),
           hasDragMark: Boolean(document.querySelector('[data-dshd-shell-drag]')),
           hasHitMark: Boolean(document.querySelector('[data-dshd-shell-hit]')),
@@ -608,7 +586,8 @@ function createSmokeRunner(deps) {
           ),
         };
       })()`);
-      Object.assign(result, bootShellApi);
+      const titlebarState = await inspectSmokeTitlebar(wc);
+      Object.assign(result, bootShellApi, buildSmokeTitlebarFields(titlebarState));
       console.log('[DSH_SMOKE]', JSON.stringify({ ...result, pageErrors }));
       // Real PTY probe: node-pty is the one native dependency; prove it can
       // spawn a shell inside Electron (or report the exact failure) so the
@@ -733,13 +712,7 @@ function createSmokeRunner(deps) {
         }
         result.workspaceConnect = connectSteps;
       }
-      let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
-      try {
-        await ensureSurfacesViewport(win, wc);
-        titlebarHits = await probeTitlebarHits(wc);
-      } catch (error) {
-        titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: String(error) };
-      }
+      const titlebarHits = await runTitlebarHitsCheck(win, wc, pressEscape, titlebarState.switchedFromDesktopHero);
       result.titlebarHits = titlebarHits;
       console.log('[DSH_SMOKE_HITS]', JSON.stringify(titlebarHits));
       if (needsComposerQa) {

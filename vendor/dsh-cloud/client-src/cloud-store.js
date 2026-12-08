@@ -45,6 +45,7 @@ export {
 };
 
 const AUTH_OVERRIDE_METHODS = new Set(['setServer', 'signInPassword', 'signOut']);
+const DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 10_000;
 
 function extractResultErrorMessage(method, result) {
   const rawMsg = typeof result?.error === 'string'
@@ -67,10 +68,26 @@ function isFailedBridgeResult(result) {
 /**
  * Create a subscribable client store around `window.shell.cloud`.
  * Safe in signed-out desktop and pure local `dsh web` environments.
- * @param {{ cloudApi?: any }} [options]
+ * @param {{
+ *   cloudApi?: any,
+ *   windowObj?: any,
+ *   documentObj?: any,
+ *   now?: () => number,
+ *   profileSyncCooldownMs?: number,
+ * }} [options]
  */
 export function createCloudStore(options = {}) {
   const bridge = resolveCloudBridge(options.cloudApi);
+  const now = typeof options.now === 'function' ? options.now : () => Date.now();
+  const profileSyncCooldownMs = Number.isFinite(options.profileSyncCooldownMs) && Number(options.profileSyncCooldownMs) >= 0
+    ? Number(options.profileSyncCooldownMs)
+    : DEFAULT_PROFILE_SYNC_COOLDOWN_MS;
+  const winObj = options.windowObj !== undefined
+    ? options.windowObj
+    : (typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).window || null : null);
+  const docObj = options.documentObj !== undefined
+    ? options.documentObj
+    : (typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).document || null : null);
   let state = {
     ...createEmptyCloudState(),
     available: Boolean(bridge),
@@ -79,6 +96,10 @@ export function createCloudStore(options = {}) {
   const listeners = new Set();
   /** @type {(() => void) | null} */
   let offStateChanged = null;
+  /** @type {(() => void) | null} */
+  let offFocus = null;
+  /** @type {(() => void) | null} */
+  let offVisibility = null;
   let started = false;
   let disposed = false;
   let refreshGen = 0;
@@ -87,6 +108,9 @@ export function createCloudStore(options = {}) {
   let sandboxConfigGen = 0;
   let linkedServersGen = 0;
   let linkedServersActionGen = 0;
+  let lastProfileSyncAtMs = 0;
+  /** @type {Promise<Record<string, any>> | null} */
+  let inFlightProfileSync = null;
   /** @type {'idle' | 'starting' | 'waiting' | 'cancelling'} */
   let oauthPhase = 'idle';
   let authOpGen = 0;
@@ -502,16 +526,97 @@ export function createCloudStore(options = {}) {
     }
   };
 
+  /**
+   * Lightweight profile & subscription sync used on window focus / visibility regain.
+   * Never triggers a heavy full `refreshDetails()` storm.
+   * @param {{ force?: boolean, includeBilling?: boolean }} [opts]
+   */
+  const syncProfile = async (opts = {}) => {
+    if (disposed || !bridge || !state.signedIn) {
+      return { ok: false, skipped: true };
+    }
+    const force = Boolean(opts?.force);
+    const includeBilling = opts?.includeBilling !== false;
+    const currentMs = now();
+    if (!force && lastProfileSyncAtMs > 0 && (currentMs - lastProfileSyncAtMs) < profileSyncCooldownMs) {
+      return { ok: true, throttled: true };
+    }
+    if (inFlightProfileSync) {
+      return inFlightProfileSync;
+    }
+    lastProfileSyncAtMs = currentMs;
+    const startCtx = authContextOf(state);
+    const run = (async () => {
+      try {
+        const res = typeof bridge.syncProfile === 'function'
+          ? await bridge.syncProfile()
+          : await bridge.getState();
+        if (disposed) return { ok: false, error: 'store disposed' };
+        if (!sameAuthContext(startCtx, authContextOf(state), { checkSpace: false })) {
+          return { ok: false, stale: true };
+        }
+        const nextSnapshot = res && typeof res === 'object' && res.state && typeof res.state === 'object'
+          ? res.state
+          : (res && typeof res === 'object' && 'signedIn' in res ? res : null);
+        if (nextSnapshot) {
+          syncExternalSnapshot(nextSnapshot);
+        }
+        if (includeBilling && state.signedIn && typeof bridge.getBillingSummary === 'function') {
+          await getBillingSummary().catch(() => null);
+        }
+        return { ok: true, changed: Boolean(res?.changed) };
+      } catch (err) {
+        if (disposed) return { ok: false, error: 'store disposed' };
+        return { ok: false, error: formatCloudErrorMessage(err) };
+      } finally {
+        if (inFlightProfileSync === run) {
+          inFlightProfileSync = null;
+        }
+      }
+    })();
+    inFlightProfileSync = run;
+    return run;
+  };
+
   const start = async () => {
     if (started || disposed || !bridge) return state;
     started = true;
     if (typeof bridge.onStateChanged === 'function') {
       const unsub = bridge.onStateChanged((nextRaw) => {
         if (disposed) return;
-        syncExternalSnapshot(nextRaw);
-        void refreshDetails();
+        const prevCtx = authContextOf(state);
+        const prevSubVer = Number.isFinite(state.subscriptionSyncVersion) ? state.subscriptionSyncVersion : 0;
+        const synced = syncExternalSnapshot(nextRaw);
+        const nextCtx = authContextOf(synced);
+        if (!sameAuthContext(prevCtx, nextCtx)) {
+          void refreshDetails();
+        } else if (
+          synced.signedIn
+          && typeof nextRaw?.subscriptionSyncVersion === 'number'
+          && nextRaw.subscriptionSyncVersion > prevSubVer
+        ) {
+          void getBillingSummary();
+        }
       });
       offStateChanged = typeof unsub === 'function' ? unsub : null;
+    }
+    if (winObj && typeof winObj.addEventListener === 'function' && typeof winObj.removeEventListener === 'function') {
+      const onFocus = () => {
+        if (disposed || !state.signedIn) return;
+        void syncProfile({ includeBilling: true });
+      };
+      winObj.addEventListener('focus', onFocus);
+      offFocus = () => winObj.removeEventListener('focus', onFocus);
+    }
+    if (docObj && typeof docObj.addEventListener === 'function' && typeof docObj.removeEventListener === 'function') {
+      const onVisibilityChange = () => {
+        if (disposed || !state.signedIn) return;
+        if (docObj.visibilityState === 'visible') {
+          void syncProfile({ includeBilling: true });
+        }
+      };
+      docObj.addEventListener('visibilitychange', onVisibilityChange);
+      offVisibility = () => docObj.removeEventListener('visibilitychange', onVisibilityChange);
     }
     return refreshDetails();
   };
@@ -523,10 +628,20 @@ export function createCloudStore(options = {}) {
     authOpGen += 1;
     oauthPhase = 'idle';
     pendingBridgeCalls = 0;
+    lastProfileSyncAtMs = 0;
+    inFlightProfileSync = null;
     started = false;
     if (offStateChanged) {
       offStateChanged();
       offStateChanged = null;
+    }
+    if (offFocus) {
+      offFocus();
+      offFocus = null;
+    }
+    if (offVisibility) {
+      offVisibility();
+      offVisibility = null;
     }
     listeners.clear();
   };
@@ -613,6 +728,7 @@ export function createCloudStore(options = {}) {
     start,
     dispose,
     refreshDetails,
+    syncProfile,
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,

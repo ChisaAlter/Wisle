@@ -24,23 +24,30 @@
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-interactive-bg-active);
   box-shadow: var(--dsw-elevation-stroke);
-  transition: transform 180ms ease;
+  transition: transform var(--ds-motion-duration-popover, 180ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
   pointer-events: none;
 }
 
 .tabs .tab {
   position: relative;
   justify-content: center;
-  height: 34px;
+  height: 32px;
   padding: 0 12px;
   border-radius: var(--dsw-radius-md);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   background: transparent;
   backdrop-filter: none;
   box-shadow: none;
   color: var(--dsw-alias-label-secondary);
-  transition: color 180ms ease;
+  transition:
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+}
+
+.tabs .tab:active:not(:disabled) {
+  transform: scale(0.98);
+  transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
 .tabs .tab[aria-selected='true'] {
@@ -74,6 +81,16 @@
   background: var(--dsw-alias-bg-layer-3);
 }
 
+:global(html[data-dsh-skin='codex']) .tabs,
+:global(html[data-dsh-skin='codex']) .tabs[data-size='sm'] {
+  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-sm));
+}
+
+:global(html[data-dsh-skin='codex']) .indicator,
+:global(html[data-dsh-skin='codex']) .tabs .tab {
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+}
+
 .tabs .tab[aria-selected='true'] {
   font-weight: 500;
 }
@@ -85,7 +102,9 @@
 }
 
 .tabs[data-size='sm'] .tab {
-  height: 30px;
+  height: 28px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .tab:focus-visible {

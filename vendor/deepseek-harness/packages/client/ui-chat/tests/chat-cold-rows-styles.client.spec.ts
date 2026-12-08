@@ -16,6 +16,6 @@ describe('ChatView.module.css cold rows', () => {
   })
 
   it('registers the height as a non-inherited length so writing it restyles one row', () => {
-    expect(css).toMatch(/@property --dsh-chat-cold-height \{ syntax: '<length>'; inherits: false; initial-value: 160px; \}/)
+    expect(css).toMatch(/@property --dsh-chat-cold-height \{ syntax: '<length>'; inherits: false; initial-value: 180px; \}/)
   })
 })
