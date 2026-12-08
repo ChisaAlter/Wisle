@@ -33,6 +33,10 @@ jobs:
       # The fuzz suite only needs fast-check from the root devDependencies;
       # ignore-scripts skips the Electron download and native rebuilds.
       - run: npm ci --ignore-scripts
+      # Run deterministic critical-boundary mutation gate before random fuzzing
+      # so a freshly discovered fuzz counterexample never skips mutation coverage.
+      - name: Critical-boundary mutation campaign
+        run: npm run check:mutation
       # mermaid-safe's DOM cases resolve jsdom and mermaid through the
       # whale-ui package. Same install line prepare-whale-ui runs, driven by
       # the root pnpm — installing the whole Harness workspace first would
@@ -44,5 +48,3 @@ jobs:
         run: npm run prepare:dshd-remote
       - name: Property and state-machine fuzz with a fresh random seed
         run: node --test "src/**/*.fuzz.test.js" "src/**/*.property.test.js"
-      - name: Critical-boundary mutation campaign
-        run: npm run check:mutation

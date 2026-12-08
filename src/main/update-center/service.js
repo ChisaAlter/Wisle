@@ -557,7 +557,9 @@ function createUpdateCenter(deps) {
         model.phase = 'paused';
         model.progress = { received: fileSize(partial, fsx), total: saved.job.resume.total };
       } else {
+        const hadJob = saved.job !== null;
         saved.job = null;
+        if (hadJob) persist();
         model.phase = 'available';
       }
     } else {

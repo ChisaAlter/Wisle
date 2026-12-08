@@ -60,6 +60,54 @@ function fuzzAssert(property, name, params) {
 }
 
 const SEQUENCE_KEYS = new Set(['minCommands', 'maxCommands', 'size']);
+const ORDERED_SIZES = ['xsmall', 'small', 'medium', 'large', 'xlarge'];
+const ORDERED_RELATIVE_SIZES = ['-4', '-3', '-2', '-1', '=', '+1', '+2', '+3', '+4'];
+const DEFAULT_FC_BASE_SIZE = 'small';
+/** @type {Record<string, number>} */
+const SIZE_UPPER_AT_ZERO = {
+  xsmall: 1,
+  small: 10,
+  medium: 100,
+  large: 1000,
+  xlarge: 10000,
+};
+
+/**
+ * Compute fast-check's actual maxGeneratedCommands ceiling for `fc.commands(arbs, { maxCommands, size })`
+ * (fast-check calls maxGeneratedLengthFromSizeForArbitrary(size, 0, maxCommands, true)).
+ * Rejects invalid size values with RangeError.
+ *
+ * @param {unknown} size
+ * @param {number} maxCommands
+ * @returns {number}
+ */
+function resolveMaxGeneratedCommands(size, maxCommands) {
+  if (size === 'max') return maxCommands;
+  if (typeof size !== 'string') {
+    throw new RangeError(`commandSequence: invalid size ${JSON.stringify(size)}`);
+  }
+  /** @type {string} */
+  let resolvedSize;
+  if (Object.prototype.hasOwnProperty.call(SIZE_UPPER_AT_ZERO, size)) {
+    resolvedSize = size;
+  } else {
+    const relIdx = ORDERED_RELATIVE_SIZES.indexOf(size);
+    if (relIdx === -1) {
+      throw new RangeError(`commandSequence: invalid size ${JSON.stringify(size)}`);
+    }
+    const configuredBase = typeof fc.readConfigureGlobal === 'function'
+      ? fc.readConfigureGlobal()?.baseSize
+      : undefined;
+    const baseSize = configuredBase ?? DEFAULT_FC_BASE_SIZE;
+    const baseIdx = ORDERED_SIZES.indexOf(baseSize);
+    if (baseIdx === -1) {
+      throw new RangeError(`commandSequence: invalid global baseSize ${JSON.stringify(baseSize)}`);
+    }
+    const targetIdx = Math.max(0, Math.min(ORDERED_SIZES.length - 1, baseIdx + relIdx - 4));
+    resolvedSize = ORDERED_SIZES[targetIdx];
+  }
+  return Math.min(SIZE_UPPER_AT_ZERO[resolvedSize], maxCommands);
+}
 
 /**
  * The only sanctioned fc.commands entry point for state-machine tests.
@@ -67,6 +115,8 @@ const SEQUENCE_KEYS = new Set(['minCommands', 'maxCommands', 'size']);
  * keys, so the lower bound is enforced by filtering and every option name is
  * checked strictly. `size` defaults to 'medium' (the fast-check default,
  * 'small', rarely exceeds ten commands whatever maxCommands says).
+ * Unsatisfiable combinations where fast-check's `size` caps generated length
+ * below `minCommands` throw RangeError eagerly instead of spinning forever.
  *
  * @param {import('fast-check').Arbitrary<any>[]} commandArbs
  * @param {{ minCommands?: number, maxCommands: number, size?: import('fast-check').SizeForArbitrary }} options
@@ -82,6 +132,12 @@ function commandSequence(commandArbs, options) {
   if (!Number.isInteger(minCommands) || !Number.isInteger(maxCommands)
     || minCommands < 1 || maxCommands < minCommands) {
     throw new RangeError(`commandSequence: need 1 <= minCommands <= maxCommands, got ${minCommands}..${maxCommands}`);
+  }
+  const maxGenerated = resolveMaxGeneratedCommands(size, maxCommands);
+  if (maxGenerated < minCommands) {
+    throw new RangeError(
+      `commandSequence: size ${JSON.stringify(size)} caps generated length at ${maxGenerated}, below minCommands=${minCommands}`,
+    );
   }
   return fc.commands(commandArbs, { maxCommands, size })
     .filter((commands) => [...commands].length >= minCommands);

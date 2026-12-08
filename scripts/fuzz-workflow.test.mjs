@@ -52,3 +52,13 @@ test('fuzz workflow covers every fast-check test under src/', () => {
   const uncovered = files.filter((file) => !globs.some((glob) => path.posix.matchesGlob(file, glob)));
   assert.deepEqual(uncovered, [], `fast-check tests missing from fuzz.yml (${globs.join(', ')}): ${uncovered.join(', ')}`);
 });
+
+test('fuzz workflow runs check:mutation before random fuzzing', () => {
+  const workflow = parse(fs.readFileSync(path.join(ROOT, '.github/workflows/fuzz.yml'), 'utf8'));
+  const steps = workflow?.jobs?.fuzz?.steps ?? [];
+  const mutationIdx = steps.findIndex((step) => /\bnpm\s+run\s+check:mutation\b/.test(String(step?.run ?? '')));
+  const fuzzIdx = steps.findIndex((step) => /\bnode\s+--test\b/.test(String(step?.run ?? '')));
+  assert.ok(mutationIdx >= 0, 'fuzz.yml must run npm run check:mutation');
+  assert.ok(fuzzIdx >= 0, 'fuzz.yml must run node --test fuzz suite');
+  assert.ok(mutationIdx < fuzzIdx, `check:mutation (step ${mutationIdx}) must run before random fuzzing (step ${fuzzIdx})`);
+});

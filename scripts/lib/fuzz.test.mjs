@@ -54,6 +54,40 @@ test('commandSequence rejects unknown option names and bad ranges', () => {
   assert.throws(() => commandSequence([step], { minCommands: 2.5, maxCommands: 8 }), { name: 'RangeError' });
 });
 
+test('commandSequence eagerly rejects unsatisfiable size/minCommands combinations without hanging', () => {
+  const started = performance.now();
+  assert.throws(
+    () => commandSequence([step], { minCommands: 2, maxCommands: 2, size: 'xsmall' }),
+    { name: 'RangeError', message: /caps generated length at 1, below minCommands=2/ },
+  );
+  assert.throws(
+    () => commandSequence([step], { minCommands: 11, maxCommands: 20, size: 'small' }),
+    { name: 'RangeError', message: /caps generated length at 10, below minCommands=11/ },
+  );
+  assert.throws(
+    () => commandSequence([step], { minCommands: 2, maxCommands: 2, size: '-1' }),
+    { name: 'RangeError', message: /caps generated length at 1, below minCommands=2/ },
+  );
+  assert.throws(
+    () => commandSequence([step], { minCommands: 101, maxCommands: 150 }),
+    { name: 'RangeError', message: /caps generated length at 100, below minCommands=101/ },
+  );
+  assert.throws(
+    () => commandSequence([step], { minCommands: 2, maxCommands: 5, size: /** @type {any} */ ('bogus') }),
+    { name: 'RangeError', message: /invalid size/ },
+  );
+  assert.ok(performance.now() - started < 500, 'unsatisfiable combinations must reject immediately');
+
+  // Satisfiable boundary sizes still sample cleanly.
+  const xsmallLens = fc.sample(commandSequence([step], { minCommands: 1, maxCommands: 2, size: 'xsmall' }), { seed: 42, numRuns: 20 })
+    .map((commands) => [...commands].length);
+  assert.deepEqual(xsmallLens, Array(20).fill(1));
+
+  const maxLens = fc.sample(commandSequence([step], { minCommands: 2, maxCommands: 2, size: 'max' }), { seed: 42, numRuns: 20 })
+    .map((commands) => [...commands].length);
+  assert.deepEqual(maxLens, Array(20).fill(2));
+});
+
 test('commandCoverage counts executed runs, not generated commands', () => {
   const coverage = commandCoverage(['Step', 'Gated']);
   runAll(coverage, [step, gated]);
