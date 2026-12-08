@@ -862,6 +862,23 @@
   initial-value: 0px;
 }
 
+@property --dsh-composer-live-height {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.root[data-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])),
+.embeddedBody[data-content-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])) {
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0,
+    #000 calc(100% - var(--dsh-composer-live-height, 0px) - 16px),
+    transparent calc(100% - var(--dsh-composer-live-height, 0px) - 6px),
+    transparent 100%
+  );
+}
+
 .root[data-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])):not(:has([data-chat-flow])),
 .embeddedBody[data-content-phase='active'] .scrollBody:not(:has([data-conversation-composer-overlay])):not(:has([data-chat-flow])) {
   /* ChatView places the composer reserve inside its own .scroll so its sticky
@@ -1028,12 +1045,22 @@
   display: none;
 }
 
-/* Hero: the composer sits inside the session scroll body; center there so
-   the tree seat matches active (viewport footer) without a Root remount. */
+/* Hero: collapse the empty scroll body so the sibling composer seat centers
+   in the body across Hero <-> Active transitions without remounting. */
 .root[data-phase='hero'] .scrollBody,
 .embeddedBody[data-content-phase='hero'] .scrollBody {
+  flex: 0 0 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.root[data-phase='hero'] .composerSeat,
+.embeddedBody[data-content-phase='hero'] .composerSeat {
+  flex: 1 1 auto;
+  min-height: 0;
   justify-content: center;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 /* Settling (session replaying, hero/docked unknown): keep the composer seat

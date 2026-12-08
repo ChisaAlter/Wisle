@@ -669,9 +669,10 @@ describe('ConversationRoot resident composer', () => {
       sessionId: SID,
       presentation: undefined,
     })
-    // Header is column chrome above the scrollport; the viewport seat remains a DOM child for ownership.
+    // Header is column chrome above the scrollport; the viewport composer seat sits beside the scrollport in the body.
     expect(host?.contains(header)).toBe(false)
-    expect(host?.contains(seat)).toBe(true)
+    expect(host?.contains(seat)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(seat)).toBe(true)
     expect(seat?.contains(textarea)).toBe(true)
     expect(b.slotCalls).toContain('conversation.session.header.lineage')
     expect(b.slotCalls).toContain('conversation.header.leading')
@@ -797,7 +798,8 @@ describe('ConversationRoot resident composer', () => {
     // persistence mirror stays bound (ConversationSession mounts chrome-hidden
     // for blank sessions): hero typing reaches the Conversation store.
     const box = b.view.getByRole('textbox')
-    expect(host?.contains(box)).toBe(true)
+    expect(host?.contains(box)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(box)).toBe(true)
     act(() => { b.wiring.setDraft('draft in hero') })
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'draft in hero', references: [] })
     // Picker: open through the chip; a pick switches to the other
@@ -907,7 +909,8 @@ describe('ConversationRoot resident composer', () => {
     expect(after).toBe(before)
     expect(b.wiring.snapshot.draft).toBe('kept across flip')
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'kept across flip', references: [] })
-    expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(true)
+    expect(b.view.container.querySelector('[data-conversation-scroll]')?.contains(after)).toBe(false)
+    expect(b.view.container.querySelector('[data-conversation-content]')?.contains(after)).toBe(true)
     expect(b.view.queryByTestId('hero-headline')).toBeNull()
     // The frame wraps the scroll body in every phase, so leaving the home does not remount it.
     expect(b.view.getByTestId('hero-frame')).toBe(frame)
@@ -1807,7 +1810,7 @@ describe('ConversationRoot resident composer', () => {
     const chatFlow = document.createElement('div')
     chatFlow.setAttribute('data-chat-flow', '')
     viewHost.appendChild(chatFlow)
-    scroller.insertBefore(viewHost, seat)
+    scroller.appendChild(viewHost)
 
     let scrollTop = 1200
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 800 })

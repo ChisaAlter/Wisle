@@ -8,6 +8,8 @@
   align-items: center;
   min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
   line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
 }
@@ -16,10 +18,10 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  gap: 6px;
+  gap: var(--dsh-stats-pill-gap, 6px);
   box-sizing: border-box;
   max-width: 100%;
-  padding: 1px 8px;
+  padding: var(--dsh-stats-pill-padding, 1px 8px);
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
@@ -63,4 +65,8 @@ button.pill[aria-expanded='true'] {
 .sep {
   color: var(--dsw-alias-label-tertiary);
   margin: 0 6px;
+}
+
+.secondary {
+  display: var(--dsh-stats-secondary-display, inline);
 }

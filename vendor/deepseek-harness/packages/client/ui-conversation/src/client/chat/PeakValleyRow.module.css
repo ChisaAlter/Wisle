@@ -7,9 +7,9 @@
 .root {
   display: inline-flex;
   flex: 0 1 auto;
-  /* Right-aligned trailing slot inside the shared composer dock strip. */
+  /* Centered inside the shared composer dock strip. */
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 6px;
   min-width: 0;
   min-height: 20px;
@@ -67,6 +67,7 @@
 
 /* Fixed-width digits keep the per-second tick from joggling the layout. */
 .countdown {
+  display: var(--dsh-peak-valley-countdown-display, inline);
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;

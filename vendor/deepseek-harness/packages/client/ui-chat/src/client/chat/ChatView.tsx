@@ -252,6 +252,7 @@ export function ChatView({
     if (list === null || scroller === null) return
     const syncReserve = (): void => {
       const value = scroller.style.getPropertyValue('--dsh-composer-reserve')
+      if (value === list.style.getPropertyValue('--dsh-chat-composer-reserve')) return
       if (value === '') list.style.removeProperty('--dsh-chat-composer-reserve')
       else list.style.setProperty('--dsh-chat-composer-reserve', value)
     }
@@ -272,10 +273,15 @@ export function ChatView({
     toBottomCleanup.current = null
     if (slot === null) return
     const scroller = slot.closest('[data-conversation-scroll]')
-    const seat = scroller?.querySelector<HTMLElement>('[data-composer-seat]') ?? null
+    const seat = scroller?.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? scroller?.parentElement?.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? null
     if (seat === null) return
     const publish = (): void => {
-      slot.style.setProperty('--dsh-to-bottom-offset', `${seat.offsetHeight}px`)
+      const next = `${seat.offsetHeight}px`
+      if (slot.style.getPropertyValue('--dsh-to-bottom-offset') !== next) {
+        slot.style.setProperty('--dsh-to-bottom-offset', next)
+      }
     }
     publish()
     if (typeof ResizeObserver === 'undefined') {

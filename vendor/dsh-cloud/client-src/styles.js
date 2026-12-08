@@ -202,33 +202,45 @@ const CSS = `
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
   color: var(--dsw-alias-state-success-primary);
 }
-.dshc-heroTarget { display: inline-flex; align-items: center; min-width: 0; }
+.dshc-heroTarget { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.dshc-heroTarget > * { min-width: 0; max-width: 100%; }
 .dshc-machineTrigger {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
-  min-height: 26px;
-  height: 26px;
-  max-width: 300px;
-  padding: 0 8px;
+  min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
+  height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
+  max-width: min(300px, 100%);
+  padding: 0 6px;
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
   font: inherit;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
   font-weight: 400;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
 }
+.dshc-machineTrigger > svg { flex: none; }
 .dshc-machineTrigger:hover,
 .dshc-machineTrigger[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
+.dshc-machineTrigger:active {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-machineTrigger:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
 .dshc-machineName {
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -244,6 +256,7 @@ const CSS = `
 .dshc-machineDotCloud { background: var(--dsw-alias-state-business-primary); }
 .dshc-machineChevron { color: var(--dsw-alias-label-caption); flex: none; }
 .dshc-machineMenu[role='menu'] {
+  --dsh-menu-row-height: 28px;
   min-width: min(284px, calc(100vw - 24px));
   max-width: min(400px, calc(100vw - 24px));
 }

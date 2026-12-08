@@ -185,9 +185,14 @@ function TurnNavigatorRail(
     const scroller = frame?.closest<HTMLElement>('[data-conversation-scroll]') ?? null
     if (frame === null || scroller === null || typeof ResizeObserver === 'undefined') return
     const seat = scroller.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? scroller.parentElement?.querySelector<HTMLElement>('[data-composer-seat]')
+      ?? null
     const publish = (): void => {
       const band = Math.max(0, scroller.clientHeight - (seat?.offsetHeight ?? 0))
-      frame.style.setProperty('--turn-rail-band', `${band}px`)
+      const next = `${band}px`
+      if (frame.style.getPropertyValue('--turn-rail-band') !== next) {
+        frame.style.setProperty('--turn-rail-band', next)
+      }
     }
     publish()
     const observer = new ResizeObserver(publish)

@@ -50,7 +50,10 @@ function available(root: HTMLElement, target: Target): boolean {
 }
 
 function composerSeat(root: HTMLElement): HTMLElement | null {
-  return root.closest('[data-conversation-scroll]')?.querySelector<HTMLElement>('[data-composer-seat]') ?? null
+  const scroller = root.closest('[data-conversation-scroll]')
+  return scroller?.querySelector<HTMLElement>('[data-composer-seat]')
+    ?? scroller?.parentElement?.querySelector<HTMLElement>('[data-composer-seat]')
+    ?? null
 }
 
 function visibleBounds(root: HTMLElement, source: HTMLElement, view: Window): Bounds {

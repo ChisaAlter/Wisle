@@ -9,9 +9,16 @@
   height: calc(28px + var(--dsh-content-font-delta, 0px));
 }
 
-/* The user clock keeps the secondary tier. */
+.controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The user clock keeps the secondary tier, flush with the bubble's end edge. */
 .timeStart {
-  padding-right: 12px;
+  padding-left: 4px;
+  padding-right: 0;
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   color: var(--dsw-alias-label-tertiary);
@@ -36,27 +43,78 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Earlier user-authored flow rows and opted-in turn tails reveal the complete
-   actions row on hover or focus-within. Opacity keeps layout stable, and
-   devices without hover keep every row visible. */
+/* Keep the clock visible across every turn and reveal only the action buttons
+   on hover or focus-within, using a compact row height for earlier turns. */
+[data-actions-reveal='hover'] .actions,
+:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
+  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
+) .actions {
+  height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+}
+
+[data-actions-reveal='hover'] .actions .action,
+:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
+  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
+) .actions .action {
+  width: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
+  height: calc(22px + var(--dsh-content-font-delta-secondary, 0px));
+  padding: 3px;
+}
+
+[data-actions-reveal='hover'] .actions :is(.timeStart, .timeEnd),
+:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
+  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
+) .actions :is(.timeStart, .timeEnd) {
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+}
+
+[data-actions-reveal='hover'] .actions[data-clock='start'],
+:is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
+  ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
+) .actions[data-clock='start'] {
+  position: relative;
+}
+
+[data-actions-reveal='hover'] .actions[data-clock='end'] {
+  margin-left: 0;
+}
+
+[data-actions-reveal='hover'] .actions[data-clock='end'] .endInfo {
+  order: -1;
+  margin-left: 0;
+  margin-right: 4px;
+}
+
 @media (hover: hover) {
-  [data-actions-reveal='hover'] .actions,
+  [data-actions-reveal='hover'] .actions .controls,
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
     ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ) .actions {
+  ) .actions .controls {
     opacity: 0;
+    pointer-events: none;
     transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
   }
 
-  [data-actions-reveal='hover']:hover .actions,
-  [data-actions-reveal='hover']:focus-within .actions,
+  [data-actions-reveal='hover'] .actions[data-clock='start'] .controls,
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
     ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ):hover .actions,
+  ) .actions[data-clock='start'] .controls {
+    position: absolute;
+    right: calc(100% + 4px);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  [data-actions-reveal='hover']:hover .actions .controls,
+  [data-actions-reveal='hover']:focus-within .actions .controls,
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
     ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
-  ):focus-within .actions {
+  ):hover .actions .controls,
+  :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
+    ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
+  ):focus-within .actions .controls {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 
