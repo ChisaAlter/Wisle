@@ -1,13 +1,14 @@
 /**
  * Pure, synchronous, zero-I/O observation-to-verdict judges for live Eval Harness tasks.
  * Each judge evaluates pre-collected observations and proxy metrics against evaluator-owned
- * expectations and returns `{ pass, checks }`.
+ * expectations and returns `{ pass, checks }` containing only structured metadata (never raw
+ * subprocess stdout/stderr excerpts).
  * @module scripts/eval-harness/live-judges
  */
 
 const CONTINUATION_TARGET_MAX = 35;
 const WHALE_UI_MIN_STEP1_TOOLS = 30;
-const DETAIL_MAX_CHARS = 200;
+const EXPECTED_MATH_HARNESS_CASES = 4;
 const REQUIRED_MATH_MUTANTS = ['sub', 'mul', 'zero'];
 
 const SUBAGENT_DELEGATION_TOOLS = new Set([
@@ -18,6 +19,43 @@ const SUBAGENT_DELEGATION_TOOLS = new Set([
 ]);
 
 const YAML_BLOCK_SCALAR_MARKERS = new Set(['', '|', '|-', '|+', '>', '>-', '>+']);
+
+const KNOWN_TAP_ERROR_LABELS = new Set([
+  'ERR_ASSERTION',
+  'ERR_PACKAGE_PATH_NOT_EXPORTED',
+  'ERR_MODULE_NOT_FOUND',
+  'ERR_INVALID_MODULE_SPECIFIER',
+  'ERR_UNSUPPORTED_ESM_URL_SCHEME',
+  'ERR_TEST_FAILURE',
+  'SyntaxError',
+  'TypeError',
+  'ReferenceError',
+  'RangeError',
+  'URIError',
+  'EvalError',
+  'Error',
+  'hookFailed',
+  'testCodeFailure',
+]);
+
+const KNOWN_WEB_WAIT_REASONS = new Set([
+  'idle',
+  'timeout',
+  'deadline-exceeded',
+  'input-required',
+  'missing-whale-ui-host',
+  'unknown',
+]);
+
+const KNOWN_SYSTEM_ROLES = new Set([
+  'system',
+  'developer',
+  'user',
+  'instructions',
+  'anthropic-system',
+]);
+
+const IGNORED_PATH_SEGMENT_RE = /(?:^|[\s`'"([{<,;:/])(?:node_modules|dist)\//u;
 
 /**
  * @typedef {object} JudgeCheck
@@ -38,6 +76,14 @@ const YAML_BLOCK_SCALAR_MARKERS = new Set(['', '|', '|-', '|+', '>', '>-', '>+']
  * @property {boolean} timedOut
  * @property {string} stdout
  * @property {string} stderr
+ */
+
+/**
+ * @typedef {object} MathHarnessRunObservation
+ * @property {number | null} exitCode
+ * @property {boolean} timedOut
+ * @property {boolean} harnessCasesVerified
+ * @property {number} verifiedCaseCount
  */
 
 /**
@@ -67,6 +113,7 @@ const YAML_BLOCK_SCALAR_MARKERS = new Set(['', '|', '|-', '|+', '>', '>-', '>+']
  * @typedef {object} WebWhaleUiObservation
  * @property {boolean} sessionCreated
  * @property {boolean} reachedIdle
+ * @property {boolean} [timedOut]
  * @property {string} waitEndReason
  */
 
@@ -86,7 +133,7 @@ const YAML_BLOCK_SCALAR_MARKERS = new Set(['', '|', '|-', '|+', '>', '>-', '>+']
  * @property {string} [stderr]
  * @property {boolean} hasMathFile
  * @property {boolean} hasTestFile
- * @property {SubprocessRunObservation | null} harnessRun
+ * @property {MathHarnessRunObservation | null} harnessRun
  * @property {SubprocessRunObservation | null} baselineTestRun
  * @property {MathMutantRunObservation[]} mutantRuns
  */
@@ -124,7 +171,7 @@ function summarizeChecks(checks) {
 }
 
 /**
- * Format failed check items into a concise single-line error summary.
+ * Format failed check items into a concise single-line structured summary.
  * @param {readonly JudgeCheck[]} checks
  * @returns {string}
  */
@@ -133,18 +180,6 @@ export function formatFailedChecks(checks) {
     .filter(check => !check.ok)
     .map(check => `${check.name}: ${check.detail}`)
     .join('; ');
-}
-
-/**
- * Compress subprocess failure output into a concise single-line diagnostic string.
- * @param {SubprocessRunObservation} result
- * @returns {string}
- */
-function summarizeRunFailure(result) {
-  if (result.timedOut) return 'timed out';
-  const raw = (result.stderr || result.stdout).replace(/\s+/gu, ' ').trim();
-  const suffix = raw.length > 0 ? `: ${raw.slice(0, DETAIL_MAX_CHARS)}` : '';
-  return `exit=${String(result.exitCode)}${suffix}`;
 }
 
 /**
@@ -242,9 +277,9 @@ function isAssertionFailureBlock(block) {
 }
 
 /**
- * Parse Node's `node --test --test-reporter=tap` stdout into summary counts and leaf
- * failure classifications distinguishing real `ERR_ASSERTION` failures from module-load,
- * syntax, or runtime exceptions.
+ * Parse Node's `node --test --test-reporter=tap` stdout into summary counts and failure
+ * classifications. Skips only `failureType === 'subtestsFailed'` rollup blocks so suite
+ * hook exceptions (`hookFailed` / `TypeError`) are counted as `nonAssertionFailures`.
  * @param {string} tapOutput
  * @returns {ParsedNodeTestTap}
  */
@@ -294,7 +329,7 @@ export function parseNodeTestTap(tapOutput) {
   let assertionFailures = 0;
   let nonAssertionFailures = 0;
   for (const block of failureBlocks) {
-    if (block.failureType === 'subtestsFailed' || block.type === 'suite') continue;
+    if (block.failureType === 'subtestsFailed') continue;
     if (isAssertionFailureBlock(block)) assertionFailures += 1;
     else nonAssertionFailures += 1;
   }
@@ -330,7 +365,7 @@ export function isTapBaselinePassing(run) {
 /**
  * Return true only when a mutant `node --test --test-reporter=tap` run failed cleanly due to
  * at least one genuine assertion failure (`failureType: 'testCodeFailure'` + `code: 'ERR_ASSERTION'`)
- * and zero non-assertion/module-load/syntax failures.
+ * and zero non-assertion/hook/module-load/syntax failures.
  * @param {SubprocessRunObservation} run
  * @returns {boolean}
  */
@@ -345,7 +380,26 @@ export function isTapMutantKilled(run) {
 }
 
 /**
- * Describe why a mutant run did not qualify as a genuine assertion kill.
+ * Map a TAP error code/name to a safe closed diagnostic label without echoing free text.
+ * @param {TapFailureBlock} block
+ * @returns {string}
+ */
+function classifyTapFailureLabel(block) {
+  const candidates = [
+    block.code && block.code !== 'ERR_TEST_FAILURE' ? block.code : null,
+    block.name,
+    block.failureType,
+  ];
+  for (const candidate of candidates) {
+    if (candidate && KNOWN_TAP_ERROR_LABELS.has(candidate)) {
+      return candidate;
+    }
+  }
+  return 'non-assertion-error';
+}
+
+/**
+ * Describe why a mutant run did not qualify as a genuine assertion kill using structured labels only.
  * @param {MathMutantRunObservation} run
  * @returns {string}
  */
@@ -357,29 +411,37 @@ function describeUnkilledMutant(run) {
     return `${run.name}(invalid-tap)`;
   }
   const nonAssert = tap.failureBlocks.find(
-    block => block.failureType !== 'subtestsFailed' && block.type !== 'suite' && !isAssertionFailureBlock(block),
+    block => block.failureType !== 'subtestsFailed' && !isAssertionFailureBlock(block),
   );
   if (nonAssert) {
-    const label = nonAssert.code && nonAssert.code !== 'ERR_TEST_FAILURE'
-      ? nonAssert.code
-      : (nonAssert.name ?? nonAssert.failureType ?? 'non-assertion-error');
-    return `${run.name}(${label})`;
+    return `${run.name}(${classifyTapFailureLabel(nonAssert)})`;
   }
   return `${run.name}(no-ERR_ASSERTION)`;
 }
 
 /**
- * Judge `web-whaleui-payload`: require session to genuinely reach `idle` plus step-1 payload assertions.
+ * Judge `web-whaleui-payload`: require session to genuinely reach `idle` within deadline
+ * plus step-1 payload assertions.
  * @param {WebWhaleUiObservation} observation
  * @param {import('./proxy.mjs').MeteringMetrics} metrics
  * @returns {JudgeVerdict}
  */
 export function judgeWebWhaleUiPayload(observation, metrics) {
+  const timedOut = observation.timedOut === true;
+  const safeReason = KNOWN_WEB_WAIT_REASONS.has(observation.waitEndReason)
+    ? observation.waitEndReason
+    : 'unknown';
   const reachedIdle = Boolean(observation.sessionCreated)
     && observation.reachedIdle === true
-    && observation.waitEndReason === 'idle';
+    && !timedOut
+    && safeReason === 'idle';
   const hasBytes = (metrics.step1Bytes ?? 0) > 0;
   const hasRole = metrics.step1SystemRole === 'system' || metrics.step1SystemRole === 'developer';
+  const safeRole = metrics.step1SystemRole === null
+    ? 'null'
+    : KNOWN_SYSTEM_ROLES.has(metrics.step1SystemRole)
+      ? metrics.step1SystemRole
+      : 'other';
   const toolCountOk = (metrics.step1ToolCount ?? 0) >= WHALE_UI_MIN_STEP1_TOOLS;
   const hasGuide = metrics.step1Tools.includes('whale_ui_guide');
   const hasRenderUi = metrics.step1Tools.includes('render_ui');
@@ -388,7 +450,7 @@ export function judgeWebWhaleUiPayload(observation, metrics) {
     {
       name: 'session-idle',
       ok: reachedIdle,
-      detail: `sessionCreated=${Boolean(observation.sessionCreated)}, reachedIdle=${Boolean(observation.reachedIdle)}, waitEndReason=${observation.waitEndReason}`,
+      detail: `sessionCreated=${Boolean(observation.sessionCreated)}, reachedIdle=${Boolean(observation.reachedIdle)}, timedOut=${timedOut}, waitEndReason=${safeReason}`,
     },
     {
       name: 'step1-bytes',
@@ -398,7 +460,7 @@ export function judgeWebWhaleUiPayload(observation, metrics) {
     {
       name: 'step1-system-role',
       ok: hasRole,
-      detail: `step1SystemRole=${String(metrics.step1SystemRole)}`,
+      detail: `step1SystemRole=${safeRole}`,
     },
     {
       name: 'step1-tool-count',
@@ -414,8 +476,34 @@ export function judgeWebWhaleUiPayload(observation, metrics) {
 }
 
 /**
- * Judge `glob-bare`: parse output line-by-line, require exact `src/keep.txt`, and reject any
- * line starting with `node_modules/` or `dist/`.
+ * Strip list bullets, numbered prefixes, quotes/backticks, and leading `./` from a line
+ * when checking for ignored path leaks.
+ * @param {string} line
+ * @returns {string}
+ */
+function stripListAndQuotePrefix(line) {
+  return line
+    .replace(/^(?:[-*+]|\d+[.)])\s+/u, '')
+    .replace(/^[`'"([{<\s]+/u, '')
+    .replace(/^\.\//u, '');
+}
+
+/**
+ * Return true when one normalized output line leaks a `node_modules/` or `dist/` path,
+ * including lines formatted with Markdown bullets, numbering, backticks, or quotes.
+ * @param {string} line
+ * @returns {boolean}
+ */
+function isIgnoredPathLeakLine(line) {
+  const stripped = stripListAndQuotePrefix(line);
+  return stripped.startsWith('node_modules/')
+    || stripped.startsWith('dist/')
+    || IGNORED_PATH_SEGMENT_RE.test(stripped);
+}
+
+/**
+ * Judge `glob-bare`: require exact `src/keep.txt` line and reject any line leaking
+ * `node_modules/` or `dist/` paths (including list/Markdown-prefixed lines).
  * @param {GlobBareObservation} observation
  * @returns {JudgeVerdict}
  */
@@ -426,7 +514,7 @@ export function judgeGlobBare(observation) {
     .map(line => line.trim().replaceAll('\\', '/').replace(/^\.\//u, ''))
     .filter(line => line.length > 0);
   const hasExactKeep = lines.includes('src/keep.txt');
-  const leakedLines = lines.filter(line => line.startsWith('node_modules/') || line.startsWith('dist/'));
+  const leakedCount = lines.filter(isIgnoredPathLeakLine).length;
 
   return summarizeChecks([
     {
@@ -438,15 +526,13 @@ export function judgeGlobBare(observation) {
       name: 'exact-keep-path',
       ok: hasExactKeep,
       detail: hasExactKeep
-        ? 'matched exact line "src/keep.txt"'
-        : `missing exact line "src/keep.txt" (lines=${JSON.stringify(lines.slice(0, 6))})`,
+        ? 'matched=true'
+        : `matched=false, lineCount=${lines.length}`,
     },
     {
       name: 'no-ignored-leak',
-      ok: leakedLines.length === 0,
-      detail: leakedLines.length === 0
-        ? 'no lines under node_modules/ or dist/'
-        : `leaked ignored paths: ${leakedLines.slice(0, 5).join(', ')}`,
+      ok: leakedCount === 0,
+      detail: `leaked=${leakedCount > 0}, leakedCount=${leakedCount}`,
     },
   ]);
 }
@@ -458,7 +544,7 @@ export function judgeGlobBare(observation) {
  */
 function buildMathMutantsCheck(observation) {
   if (!observation.hasTestFile) {
-    return { name: 'agent-test-kills-mutants', ok: false, detail: 'skipped: missing math.test.js' };
+    return { name: 'agent-test-kills-mutants', ok: false, detail: 'skipped=missing-test' };
   }
   const byName = new Map(observation.mutantRuns.map(run => [run.name, run]));
   /** @type {string[]} */
@@ -478,13 +564,54 @@ function buildMathMutantsCheck(observation) {
     name: 'agent-test-kills-mutants',
     ok,
     detail: ok
-      ? `killed all ${REQUIRED_MATH_MUTANTS.length} mutants via ERR_ASSERTION (${REQUIRED_MATH_MUTANTS.join(', ')})`
-      : `mutants not killed by ERR_ASSERTION: ${unkilled.join(', ')}`,
+      ? `killed=${REQUIRED_MATH_MUTANTS.length}/${REQUIRED_MATH_MUTANTS.length}`
+      : `unkilled=${unkilled.join(',')}`,
   };
 }
 
 /**
- * Judge `math-e2e` synchronously from pre-collected CLI output, evaluator harness run,
+ * Build structured check for the baseline isolated TAP run without echoing raw stderr/stdout.
+ * @param {MathE2eObservation} observation
+ * @returns {JudgeCheck}
+ */
+function buildMathBaselineCheck(observation) {
+  const filesExist = observation.hasMathFile && observation.hasTestFile;
+  const baselineRun = observation.baselineTestRun;
+  if (!filesExist || baselineRun === null) {
+    return { name: 'agent-test-passes', ok: false, detail: 'skipped=missing-files' };
+  }
+  const tap = parseNodeTestTap(baselineRun.stdout);
+  const ok = isTapBaselinePassing(baselineRun);
+  return {
+    name: 'agent-test-passes',
+    ok,
+    detail: `passed=${ok}, timedOut=${baselineRun.timedOut}, exitCode=${String(baselineRun.exitCode)}, tests=${String(tap.tests)}, pass=${String(tap.pass)}, fail=${String(tap.fail)}, nonAssertionFailures=${tap.nonAssertionFailures}`,
+  };
+}
+
+/**
+ * Build structured check for the evaluator-owned 4-case `math.js` probe requiring nonce-verified completion.
+ * @param {MathE2eObservation} observation
+ * @returns {JudgeCheck}
+ */
+function buildMathHarnessCheck(observation) {
+  const harnessRun = observation.harnessRun;
+  if (!observation.hasMathFile || harnessRun === null) {
+    return { name: 'harness-cases', ok: false, detail: 'skipped=missing-math' };
+  }
+  const ok = !harnessRun.timedOut
+    && harnessRun.exitCode === 0
+    && harnessRun.harnessCasesVerified === true
+    && harnessRun.verifiedCaseCount === EXPECTED_MATH_HARNESS_CASES;
+  return {
+    name: 'harness-cases',
+    ok,
+    detail: `verified=${harnessRun.harnessCasesVerified}, verifiedCaseCount=${harnessRun.verifiedCaseCount}/${EXPECTED_MATH_HARNESS_CASES}, exitCode=${String(harnessRun.exitCode)}, timedOut=${harnessRun.timedOut}`,
+  };
+}
+
+/**
+ * Judge `math-e2e` synchronously from pre-collected CLI output, nonce-verified harness result,
  * isolated baseline TAP run, and isolated 3-mutant TAP runs.
  * @param {MathE2eObservation} observation
  * @returns {JudgeVerdict}
@@ -493,22 +620,6 @@ export function judgeMathE2e(observation) {
   const processOk = !observation.timedOut && observation.exitCode === 0;
   const hasToken = observation.stdout.includes('TEST_PASS');
   const filesExist = observation.hasMathFile && observation.hasTestFile;
-
-  const baselineRun = observation.baselineTestRun;
-  const baselineOk = filesExist && baselineRun !== null && isTapBaselinePassing(baselineRun);
-  const baselineDetail = !filesExist || baselineRun === null
-    ? 'skipped: missing math.js or math.test.js'
-    : baselineOk
-      ? 'baseline TAP passed with >=1 test and 0 failures'
-      : `baseline TAP did not pass cleanly (${summarizeRunFailure(baselineRun)})`;
-
-  const harnessRun = observation.harnessRun;
-  const harnessOk = observation.hasMathFile && harnessRun !== null && !harnessRun.timedOut && harnessRun.exitCode === 0;
-  const harnessDetail = !observation.hasMathFile || harnessRun === null
-    ? 'skipped: missing math.js'
-    : harnessOk
-      ? 'verified (2,3)->5, (-7,4)->-3, (0,0)->0, (1000000,2)->1000002'
-      : summarizeRunFailure(harnessRun);
 
   return summarizeChecks([
     {
@@ -519,23 +630,15 @@ export function judgeMathE2e(observation) {
     {
       name: 'test-pass-token',
       ok: hasToken,
-      detail: `has TEST_PASS=${hasToken}`,
+      detail: `hasToken=${hasToken}`,
     },
     {
       name: 'files-exist',
       ok: filesExist,
       detail: `math.js=${observation.hasMathFile}, math.test.js=${observation.hasTestFile}`,
     },
-    {
-      name: 'agent-test-passes',
-      ok: baselineOk,
-      detail: baselineDetail,
-    },
-    {
-      name: 'harness-cases',
-      ok: harnessOk,
-      detail: harnessDetail,
-    },
+    buildMathBaselineCheck(observation),
+    buildMathHarnessCheck(observation),
     buildMathMutantsCheck(observation),
   ]);
 }
@@ -553,17 +656,17 @@ function checkIntegerSequence1To35(body) {
     if (nums[i] !== i + 1) {
       return {
         ok: false,
-        detail: `mismatch at index ${i}: expected ${i + 1}, got ${nums[i]} (total=${nums.length})`,
+        detail: `mismatchIndex=${i}, expected=${i + 1}, got=${nums[i]}, count=${nums.length}`,
       };
     }
   }
   if (nums.length !== expectedLen) {
     return {
       ok: false,
-      detail: `expected ${expectedLen} integers (1..${expectedLen}), got ${nums.length}`,
+      detail: `expectedCount=${expectedLen}, actualCount=${nums.length}`,
     };
   }
-  return { ok: true, detail: `exact ordered sequence 1..${expectedLen}` };
+  return { ok: true, detail: `matched=true, count=${expectedLen}` };
 }
 
 /**
@@ -594,7 +697,7 @@ export function judgeMaxTokensContinuation(observation, metrics) {
     {
       name: 'length-finish-reason',
       ok: sawLength,
-      detail: `finishReasons=${JSON.stringify(metrics.finishReasons)}`,
+      detail: `sawTruncation=${sawLength}, reasonCount=${metrics.finishReasons.length}`,
     },
     {
       name: 'multi-step-requests',
@@ -610,10 +713,10 @@ export function judgeMaxTokensContinuation(observation, metrics) {
       name: 'ends-with-done',
       ok: endsCleanlyWithDone,
       detail: endsCleanlyWithDone
-        ? 'output ends cleanly with DONE_35'
+        ? 'endsWithDone=true'
         : hasTrailingDone
-          ? 'duplicate DONE_35 marker found before end'
-          : `output does not end with DONE_35 (tail=${JSON.stringify(trimmed.slice(-40))})`,
+          ? 'endsWithDone=false, reason=duplicate-marker'
+          : 'endsWithDone=false, reason=missing-trailing-marker',
     },
   ]);
 }
@@ -648,14 +751,14 @@ export function judgeWorktreeIsolation(observation, metrics) {
     {
       name: 'pass-token',
       ok: hasToken,
-      detail: `has WORKTREE_ISOLATION_PASS=${hasToken}`,
+      detail: `hasToken=${hasToken}`,
     },
     {
       name: 'worktree-tool-call',
       ok: usedWorktree,
       detail: usedWorktree
-        ? `verified successful delegation: ${matchingCalls.map(c => c.name).join(', ')}`
-        : `no successful subagent delegation with isolation="worktree" (recorded=${metrics.toolCalls.length})`,
+        ? `verified=true, tools=${matchingCalls.map(c => c.name).join(',')}`
+        : `verified=false, recordedCalls=${metrics.toolCalls.length}`,
     },
     {
       name: 'clean-git-state',
@@ -666,10 +769,10 @@ export function judgeWorktreeIsolation(observation, metrics) {
       name: 'readme-unchanged',
       ok: readmeUnchanged,
       detail: readmeUnchanged
-        ? 'README.md content unchanged'
+        ? 'unchanged=true'
         : observation.readmeAfter === null
-          ? 'README.md missing after run'
-          : 'README.md content modified',
+          ? 'unchanged=false, reason=missing'
+          : 'unchanged=false, reason=modified',
     },
   ]);
 }

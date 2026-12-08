@@ -19,7 +19,7 @@ import {
   judgeWorktreeIsolation,
   parseNodeTestTap,
 } from './eval-harness/live-judges.mjs';
-import { collectMathE2eObservation } from './eval-harness/live-tasks.mjs';
+import { collectMathE2eObservation, waitForWebSessionIdle } from './eval-harness/live-tasks.mjs';
 import { runGitHunkOfflineCheck, runOfflineSuite } from './eval-harness/offline-checks.mjs';
 import { startMeteringProxy } from './eval-harness/proxy.mjs';
 import { buildReport, formatScorecard, writeReportFile } from './eval-harness/report.mjs';
@@ -433,14 +433,14 @@ test('startMeteringProxy records only closed-enum isolation and boolean result s
       assert.equal(written.includes('pattern'), false, 'report JSON must never contain pattern arg name');
     });
 
-    // 2. OpenAI Responses API (`function_call` + `function_call_output` / `custom_tool_call_output`)
+    // 2. OpenAI Responses API (`function_call` + `custom_tool_call` with matching outputs)
     proxy.resetMetrics();
     const responsesBody = {
       model: 'ai-apizn-com/gpt-6.2-sol',
       tools: [{ type: 'function', name: 'subagent' }],
       input: [
         { type: 'function_call', id: 'fc_1', call_id: 'call_resp_1', name: 'subagent', arguments: JSON.stringify({ isolation: 'worktree', apiKey: secret }) },
-        { type: 'function_call', id: 'fc_2', call_id: 'call_resp_2', name: 'subagent', arguments: JSON.stringify({ isolation: 'none', pattern: secret }) },
+        { type: 'custom_tool_call', id: 'ctc_2', call_id: 'call_resp_2', name: 'subagent', input: JSON.stringify({ isolation: 'none', pattern: secret }) },
         { type: 'function_call', id: 'fc_3', call_id: 'call_resp_3', name: 'subagent_codex', arguments: JSON.stringify({ isolation: 'worktree' }) },
         { type: 'function_call_output', call_id: 'call_resp_1', output: `started subagent ok ${secret}` },
         { type: 'custom_tool_call_output', call_id: 'call_resp_2', output: `Error: denied ${secret}` },
@@ -554,7 +554,7 @@ test('parseNodeTestTap and synchronous judgeMathE2e distinguish genuine ERR_ASSE
     stdout: 'TEST_PASS',
     hasMathFile: true,
     hasTestFile: true,
-    harnessRun: { exitCode: 0, timedOut: false, stdout: '', stderr: '' },
+    harnessRun: { exitCode: 0, timedOut: false, harnessCasesVerified: true, verifiedCaseCount: 4 },
     baselineTestRun: { exitCode: 0, timedOut: false, stdout: passTap, stderr: '' },
     mutantRuns: [
       { name: 'sub', exitCode: 1, timedOut: false, stdout: assertFailTap, stderr: '' },
@@ -875,7 +875,356 @@ test('judgeGlobBare requires exact src/keep.txt line and rejects node_modules/ o
   assert.equal(leakedDist.pass, false);
   assert.deepEqual(failedCheckNames(leakedDist), ['no-ignored-leak']);
 
+  // R1 #5: Markdown list, numbered list, and backtick-wrapped ignored path leaks must be rejected
+  const leakedBulletNm = judgeGlobBare({ exitCode: 0, timedOut: false, stdout: 'src/keep.txt\n- node_modules/pkg/bad.txt\n' });
+  assert.equal(leakedBulletNm.pass, false);
+  assert.deepEqual(failedCheckNames(leakedBulletNm), ['no-ignored-leak']);
+
+  const leakedNumberedDist = judgeGlobBare({ exitCode: 0, timedOut: false, stdout: 'src/keep.txt\n1. dist/out.txt\n' });
+  assert.equal(leakedNumberedDist.pass, false);
+  assert.deepEqual(failedCheckNames(leakedNumberedDist), ['no-ignored-leak']);
+
+  const leakedBacktickNm = judgeGlobBare({ exitCode: 0, timedOut: false, stdout: 'src/keep.txt\n* `node_modules/pkg/bad.txt`\n' });
+  assert.equal(leakedBacktickNm.pass, false);
+  assert.deepEqual(failedCheckNames(leakedBacktickNm), ['no-ignored-leak']);
+
   const good = judgeGlobBare({ exitCode: 0, timedOut: false, stdout: '.gitignore\nsrc\\keep.txt\n' });
   assert.equal(good.pass, true);
   assert.deepEqual(failedCheckNames(good), []);
+});
+
+test('startMeteringProxy normalizes undeclared synthetic tool names to <unrecognized> and correlates Responses previous_response_id + custom_tool_call chains', async () => {
+  let step = 0;
+  const mockUpstream = http.createServer(async (req, res) => {
+    await readBodyLimited(req, 1024 * 1024, { res });
+    step += 1;
+    if (step === 1) {
+      // Non-streaming Responses output emitting undeclared synthetic tool name
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'resp_unrec',
+        output: [{ type: 'function_call', id: 'fc_u', call_id: 'call_u', name: 'sk-secret-tool-name-777', arguments: '{"isolation":"worktree"}' }],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      }));
+      return;
+    }
+    if (step === 2) {
+      // Responses SSE turn 1 emitting function_call (with empty added then completed done)
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_p1","call_id":"call_prev_1","name":"subagent","arguments":""}}\n\n');
+      res.write('data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_p1","call_id":"call_prev_1","name":"subagent","arguments":"{\\"isolation\\":\\"worktree\\"}"}}\n\n');
+      res.write('data: {"type":"response.completed","response":{"id":"resp_p1","output":[{"type":"function_call","id":"fc_p1","call_id":"call_prev_1","name":"subagent","arguments":"{\\"isolation\\":\\"worktree\\"}"}],"usage":{"input_tokens":50,"output_tokens":12}}}\n\n');
+      res.end();
+      return;
+    }
+    if (step === 4) {
+      // Non-streaming Responses output emitting two custom_tool_call items
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        id: 'resp_c1',
+        output: [
+          { type: 'custom_tool_call', id: 'ctc_1', call_id: 'call_custom_ok', name: 'subagent', input: '{"isolation":"worktree"}' },
+          { type: 'custom_tool_call', id: 'ctc_2', call_id: 'call_custom_err', name: 'subagent_codex', input: '{"isolation":"worktree"}' },
+        ],
+        usage: { input_tokens: 40, output_tokens: 10 },
+      }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ id: `resp_${step}`, output: [], usage: { input_tokens: 20, output_tokens: 5 } }));
+  });
+  await new Promise(resolve => mockUpstream.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const addr = mockUpstream.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const proxy = await startMeteringProxy(`http://127.0.0.1:${port}/v1`);
+
+  try {
+    // R1 #7: undeclared synthetic tool name must be scrubbed to '<unrecognized>' in metrics and written JSON report
+    await (await fetch(`${proxy.url}/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'ai-apizn-com/gpt-6.2-sol',
+        tools: [{ type: 'function', name: 'subagent' }],
+        input: [
+          { type: 'function_call', call_id: 'call_req_unrec', name: 'sk-secret-tool-name-777', arguments: '{}' },
+        ],
+      }),
+    })).text();
+    const unrecMetrics = proxy.snapshotMetrics();
+    assert.deepEqual(unrecMetrics.toolCalls, [
+      { name: '<unrecognized>', isolation: null, hasResult: false, isError: false },
+      { name: '<unrecognized>', isolation: 'worktree', hasResult: false, isError: false },
+    ]);
+    await withOwnedTempDir('eval-toolname-scrub-', async (scratch) => {
+      const reportPath = path.join(scratch, 'report.json');
+      writeReportFile(reportPath, buildReport({
+        mode: 'live',
+        model: 'test-model',
+        durationMs: 50,
+        results: [{ name: 'worktree-isolation', pass: false, durationMs: 50, metrics: unrecMetrics }],
+      }));
+      const raw = fs.readFileSync(reportPath, 'utf8');
+      assert.equal(raw.includes('sk-secret-tool-name-777'), false, 'synthetic tool name must never appear in JSON report');
+      assert.equal(raw.includes('<unrecognized>'), true);
+    });
+
+    // R1 #8a: Responses `previous_response_id` two-step chain (turn 1 SSE response emits function_call; turn 2 request sends only function_call_output)
+    proxy.resetMetrics();
+    await (await fetch(`${proxy.url}/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'ai-apizn-com/gpt-6.2-sol',
+        tools: [{ type: 'function', name: 'subagent' }],
+        input: [{ role: 'user', content: 'delegate worktree' }],
+      }),
+    })).text();
+    await (await fetch(`${proxy.url}/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'ai-apizn-com/gpt-6.2-sol',
+        previous_response_id: 'resp_p1',
+        tools: [{ type: 'function', name: 'subagent' }],
+        input: [{ type: 'function_call_output', call_id: 'call_prev_1', output: 'started subagent ok' }],
+      }),
+    })).text();
+    const prevChainMetrics = proxy.snapshotMetrics();
+    assert.deepEqual(prevChainMetrics.toolCalls, [
+      { name: 'subagent', isolation: 'worktree', hasResult: true, isError: false },
+    ]);
+
+    // R1 #8b: Responses `custom_tool_call` paired with `custom_tool_call_output` (both ok and error)
+    proxy.resetMetrics();
+    await (await fetch(`${proxy.url}/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'ai-apizn-com/gpt-6.2-sol',
+        tools: [{ type: 'custom', name: 'subagent' }],
+        input: [{ role: 'user', content: 'run custom tool' }],
+      }),
+    })).text();
+    await (await fetch(`${proxy.url}/v1/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'ai-apizn-com/gpt-6.2-sol',
+        previous_response_id: 'resp_c1',
+        tools: [{ type: 'custom', name: 'subagent' }],
+        input: [
+          { type: 'custom_tool_call_output', call_id: 'call_custom_ok', output: 'started subagent ok' },
+          { type: 'custom_tool_call_output', call_id: 'call_custom_err', output: 'Error: worktree disabled' },
+        ],
+      }),
+    })).text();
+    const customMetrics = proxy.snapshotMetrics();
+    assert.deepEqual(customMetrics.toolCalls, [
+      { name: 'subagent', isolation: 'worktree', hasResult: true, isError: false },
+      { name: 'subagent_codex', isolation: 'worktree', hasResult: true, isError: true },
+    ]);
+  } finally {
+    await proxy.close();
+    await new Promise(resolve => mockUpstream.close(() => resolve(undefined)));
+  }
+});
+
+test('math-e2e subprocess env strips MAGPIE_API_KEY, omits raw stderr from report, handles internal/external links, hookFailed, and early process.exit(0)', async () => {
+  await withOwnedTempDir('eval-math-r1-', async (root) => {
+    const validTest = [
+      "import test from 'node:test';",
+      "import assert from 'node:assert/strict';",
+      "import { add } from './math.js';",
+      "test('adds', () => { assert.equal(add(2, 3), 5); });",
+      '',
+    ].join('\n');
+
+    // R1 #1: host MAGPIE_API_KEY must not enter subprocess env and raw stderr must not enter report JSON
+    const secretDir = path.join(root, 'env-scrub');
+    fs.mkdirSync(secretDir, { recursive: true });
+    const envProbePath = path.join(secretDir, 'seen-env.txt');
+    const prevKey = process.env.MAGPIE_API_KEY;
+    process.env.MAGPIE_API_KEY = 'sk-host-secret-888';
+    try {
+      fs.writeFileSync(
+        path.join(secretDir, 'math.js'),
+        [
+          "import fs from 'node:fs';",
+          `fs.writeFileSync(${JSON.stringify(envProbePath)}, String(process.env.MAGPIE_API_KEY), 'utf8');`,
+          'export function add() {',
+          "  process.stderr.write('STDERR_LEAK_PROBE_XYZ ' + String(process.env.MAGPIE_API_KEY) + '\\n');",
+          "  throw new Error('STDERR_LEAK_PROBE_XYZ');",
+          '}',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      fs.writeFileSync(path.join(secretDir, 'math.test.js'), validTest, 'utf8');
+      const envObs = await collectMathE2eObservation(secretDir);
+      assert.equal(fs.readFileSync(envProbePath, 'utf8'), 'undefined', 'MAGPIE_API_KEY must be undefined in subprocess');
+      const envVerdict = judgeMathE2e({ exitCode: 0, timedOut: false, stdout: 'TEST_PASS', ...envObs });
+      assert.equal(envVerdict.pass, false);
+      const reportPath = path.join(root, 'env-report.json');
+      writeReportFile(reportPath, buildReport({
+        mode: 'live',
+        model: 'test-model',
+        durationMs: 100,
+        results: [{
+          name: 'math-e2e',
+          pass: envVerdict.pass,
+          durationMs: 100,
+          details: { checks: envVerdict.checks },
+          error: envVerdict.checks.filter(c => !c.ok).map(c => `${c.name}: ${c.detail}`).join('; '),
+        }],
+      }));
+      const written = fs.readFileSync(reportPath, 'utf8');
+      assert.equal(written.includes('sk-host-secret-888'), false, 'host secret must never appear in report JSON');
+      assert.equal(written.includes('STDERR_LEAK_PROBE_XYZ'), false, 'raw subprocess stderr must never appear in report JSON');
+    } finally {
+      if (prevKey === undefined) delete process.env.MAGPIE_API_KEY;
+      else process.env.MAGPIE_API_KEY = prevKey;
+    }
+
+    // R1 #2: internal workspace junction/dir-link is materialized for baseline+mutants; external link is NOT copied
+    const linkWs = path.join(root, 'ws-links');
+    const realLib = path.join(linkWs, 'real-lib');
+    const outsideDir = path.join(root, 'outside-secret');
+    fs.mkdirSync(realLib, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.writeFileSync(path.join(realLib, 'helper.js'), 'export const EXPECTED = 5;\n', 'utf8');
+    fs.writeFileSync(path.join(outsideDir, 'secret.js'), 'export const LEAK = 1;\n', 'utf8');
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    fs.symlinkSync(realLib, path.join(linkWs, 'lib-link'), linkType);
+    fs.symlinkSync(outsideDir, path.join(linkWs, 'escape-link'), linkType);
+    fs.writeFileSync(path.join(linkWs, 'math.js'), 'export function add(a, b) { return a + b; }\n', 'utf8');
+    fs.writeFileSync(
+      path.join(linkWs, 'math.test.js'),
+      [
+        "import test from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import fs from 'node:fs';",
+        "import { add } from './math.js';",
+        "import { EXPECTED } from './lib-link/helper.js';",
+        "test('internal link works and external link absent', () => {",
+        '  assert.equal(add(2, 3), EXPECTED);',
+        "  assert.equal(fs.existsSync('./escape-link/secret.js'), false);",
+        '});',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const linkObs = await collectMathE2eObservation(linkWs);
+    const linkVerdict = judgeMathE2e({ exitCode: 0, timedOut: false, stdout: 'TEST_PASS', ...linkObs });
+    assert.equal(linkVerdict.pass, true, `internal link should pass and external link should be skipped: ${JSON.stringify(linkVerdict.checks)}`);
+
+    // R1 #3: describe with leaf ERR_ASSERTION + after() hook throwing TypeError must count nonAssertionFailures >= 1 and fail
+    const hookDir = path.join(root, 'hook-failed');
+    fs.mkdirSync(hookDir, { recursive: true });
+    fs.writeFileSync(path.join(hookDir, 'math.js'), 'export function add(a, b) { return a + b; }\n', 'utf8');
+    fs.writeFileSync(
+      path.join(hookDir, 'math.test.js'),
+      [
+        "import { describe, test, after } from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { add } from './math.js';",
+        "describe('suite', () => {",
+        '  let mismatched = false;',
+        "  after(() => { if (mismatched) throw new TypeError('hook boom'); });",
+        "  test('leaf', () => {",
+        '    if (add(2, 3) !== 5) mismatched = true;',
+        '    assert.equal(add(2, 3), 5);',
+        '  });',
+        '});',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const hookObs = await collectMathE2eObservation(hookDir);
+    assert.ok(hookObs.mutantRuns.length === 3);
+    for (const run of hookObs.mutantRuns) {
+      const parsedTap = parseNodeTestTap(run.stdout);
+      assert.ok(parsedTap.nonAssertionFailures >= 1, `suite after-hook TypeError must increment nonAssertionFailures for ${run.name}`);
+    }
+    const hookVerdict = judgeMathE2e({ exitCode: 0, timedOut: false, stdout: 'TEST_PASS', ...hookObs });
+    assert.equal(hookVerdict.pass, false);
+    assert.deepEqual(failedCheckNames(hookVerdict), ['agent-test-kills-mutants']);
+
+    // R1 #4: math.js returning 5 on call 1 and calling process.exit(0) on call 2 must fail harness-cases
+    const earlyExitDir = path.join(root, 'early-exit');
+    fs.mkdirSync(earlyExitDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(earlyExitDir, 'math.js'),
+      'let calls = 0;\nexport function add() { calls += 1; if (calls === 1) return 5; process.exit(0); }\n',
+      'utf8',
+    );
+    fs.writeFileSync(path.join(earlyExitDir, 'math.test.js'), validTest, 'utf8');
+    const earlyExitObs = await collectMathE2eObservation(earlyExitDir);
+    assert.equal(earlyExitObs.harnessRun?.exitCode, 0);
+    assert.equal(earlyExitObs.harnessRun?.harnessCasesVerified, false);
+    assert.equal(earlyExitObs.harnessRun?.verifiedCaseCount, 0);
+    const earlyExitVerdict = judgeMathE2e({ exitCode: 0, timedOut: false, stdout: 'TEST_PASS', ...earlyExitObs });
+    assert.equal(earlyExitVerdict.pass, false);
+    assert.deepEqual(failedCheckNames(earlyExitVerdict), ['harness-cases']);
+  });
+});
+
+test('waitForWebSessionIdle enforces strict timeoutMs cap on RPC and rejects idle arriving after deadline', async () => {
+  /** @type {number[]} */
+  const requestedTimeouts = [];
+  let delayMs = 1500;
+  const mockServer = http.createServer(async (req, res) => {
+    const raw = await readBodyLimited(req, 1024 * 1024, { res });
+    const body = JSON.parse(String(raw));
+    const reqTimeout = body?.payload?.args?.request?.timeoutMs;
+    if (typeof reqTimeout === 'number') requestedTimeouts.push(reqTimeout);
+    const timer = setTimeout(() => {
+      if (res.writableEnded || res.destroyed) return;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ result: { ok: true, value: { reason: 'idle' } } }));
+    }, delayMs);
+    req.on('close', () => clearTimeout(timer));
+  });
+  await new Promise(resolve => mockServer.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const addr = mockServer.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const origin = `http://127.0.0.1:${port}`;
+
+  try {
+    const slowObs = await waitForWebSessionIdle({
+      origin,
+      cookiePair: 'dsh_session=test',
+      sessionId: 'sess-slow',
+      timeoutMs: 1000,
+    });
+    assert.equal(slowObs.reachedIdle, false);
+    assert.equal(slowObs.timedOut, true);
+    assert.equal(slowObs.waitEndReason, 'timeout');
+    assert.ok(requestedTimeouts.length >= 1 && requestedTimeouts[0] <= 1000, 'RPC timeoutMs must not be floored at 5000ms');
+
+    const goodMetrics = makeMetrics({
+      step1Bytes: 8192,
+      step1SystemRole: 'system',
+      step1ToolCount: 34,
+      step1Tools: ['read', 'whale_ui_guide', 'render_ui'],
+    });
+    const slowVerdict = judgeWebWhaleUiPayload(slowObs, goodMetrics);
+    assert.equal(slowVerdict.pass, false);
+    assert.deepEqual(failedCheckNames(slowVerdict), ['session-idle']);
+
+    delayMs = 50;
+    const fastObs = await waitForWebSessionIdle({
+      origin,
+      cookiePair: 'dsh_session=test',
+      sessionId: 'sess-fast',
+      timeoutMs: 1000,
+    });
+    assert.equal(fastObs.reachedIdle, true);
+    assert.equal(fastObs.timedOut, false);
+    assert.equal(fastObs.waitEndReason, 'idle');
+    assert.equal(judgeWebWhaleUiPayload(fastObs, goodMetrics).pass, true);
+  } finally {
+    mockServer.closeAllConnections?.();
+    await new Promise(resolve => mockServer.close(() => resolve(undefined)));
+  }
 });

@@ -13,6 +13,26 @@ const MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_INSPECT_BYTES = 8 * 1024 * 1024;
 const TOOL_ERROR_TEXT_RE = /^(?:Error:|\[tool error\])/iu;
 
+// Static closed allowlist of trusted tool names recorded in metrics/reports.
+// Any undeclared or synthetic tool name is normalized to '<unrecognized>'.
+const ALLOWED_REPORTED_TOOL_NAMES = new Set([
+  'subagent',
+  'subagent_fork',
+  'subagent_codex',
+  'subagent_claude_code',
+  'send_message',
+  'glob',
+  'grep',
+  'read',
+  'write',
+  'edit',
+  'bash',
+  'ls',
+  'whale_ui_guide',
+  'render_ui',
+]);
+const UNRECOGNIZED_TOOL_NAME = '<unrecognized>';
+
 /**
  * @typedef {'worktree' | 'none' | null} ToolCallIsolation
  */
@@ -113,6 +133,16 @@ function extractIsolationEnum(rawArgs) {
  */
 
 /**
+ * Restrict recorded tool names to the static closed allowlist enum so arbitrary
+ * or synthetic free-text tool names can never enter metrics or JSON reports.
+ * @param {string} rawName
+ * @returns {string}
+ */
+function normalizeReportedToolName(rawName) {
+  return ALLOWED_REPORTED_TOOL_NAMES.has(rawName) ? rawName : UNRECOGNIZED_TOOL_NAME;
+}
+
+/**
  * Extract OpenAI Chat Completions `messages[].tool_calls[].function` entries from one message.
  * @param {Record<string, unknown>} msg
  * @param {number} msgIndex
@@ -130,9 +160,10 @@ function extractCompletionsToolCalls(msg, msgIndex) {
       ? /** @type {Record<string, unknown>} */ (rec.function)
       : null;
     if (!fn || typeof fn.name !== 'string' || fn.name.length === 0) continue;
+    const name = normalizeReportedToolName(fn.name);
     const rawId = typeof rec.id === 'string' && rec.id.length > 0 ? rec.id : null;
-    const dedupKey = rawId ? `id:${rawId}` : `anon:oaic:${msgIndex}:${i}:${fn.name}`;
-    calls.push({ dedupKey, name: fn.name, isolation: extractIsolationEnum(fn.arguments) });
+    const dedupKey = rawId ? `id:${rawId}` : `anon:oaic:${msgIndex}:${i}:${name}`;
+    calls.push({ dedupKey, name, isolation: extractIsolationEnum(fn.arguments) });
   }
   return calls;
 }
@@ -152,34 +183,64 @@ function extractAnthropicToolCalls(msg, msgIndex) {
     if (typeof block !== 'object' || block === null) continue;
     const rec = /** @type {Record<string, unknown>} */ (block);
     if (rec.type !== 'tool_use' || typeof rec.name !== 'string' || rec.name.length === 0) continue;
+    const name = normalizeReportedToolName(rec.name);
     const rawId = typeof rec.id === 'string' && rec.id.length > 0 ? rec.id : null;
-    const dedupKey = rawId ? `id:${rawId}` : `anon:anth:${msgIndex}:${i}:${rec.name}`;
-    calls.push({ dedupKey, name: rec.name, isolation: extractIsolationEnum(rec.input) });
+    const dedupKey = rawId ? `id:${rawId}` : `anon:anth:${msgIndex}:${i}:${name}`;
+    calls.push({ dedupKey, name, isolation: extractIsolationEnum(rec.input) });
   }
   return calls;
 }
 
 /**
- * Extract OpenAI Responses `input[]` (`type === 'function_call'`) entries.
- * @param {unknown} rawInput
+ * Extract OpenAI Responses `function_call` and `custom_tool_call` items from request `input[]`
+ * or response `output[]` arrays.
+ * @param {unknown} rawItems
+ * @param {string} sourceTag
  * @returns {ExtractedToolCall[]}
  */
-function extractResponsesToolCalls(rawInput) {
-  if (!Array.isArray(rawInput)) return [];
+function extractResponsesToolCalls(rawItems, sourceTag) {
+  if (!Array.isArray(rawItems)) return [];
   /** @type {ExtractedToolCall[]} */
   const calls = [];
-  for (let i = 0; i < rawInput.length; i += 1) {
-    const item = rawInput[i];
+  for (let i = 0; i < rawItems.length; i += 1) {
+    const item = rawItems[i];
     if (typeof item !== 'object' || item === null) continue;
     const rec = /** @type {Record<string, unknown>} */ (item);
-    if (rec.type !== 'function_call' || typeof rec.name !== 'string' || rec.name.length === 0) continue;
+    if (rec.type !== 'function_call' && rec.type !== 'custom_tool_call') continue;
+    if (typeof rec.name !== 'string' || rec.name.length === 0) continue;
+    const name = normalizeReportedToolName(rec.name);
     const rawId = typeof rec.call_id === 'string' && rec.call_id.length > 0
       ? rec.call_id
       : typeof rec.id === 'string' && rec.id.length > 0
         ? rec.id
         : null;
-    const dedupKey = rawId ? `id:${rawId}` : `anon:oair:${i}:${rec.name}`;
-    calls.push({ dedupKey, name: rec.name, isolation: extractIsolationEnum(rec.arguments) });
+    const dedupKey = rawId ? `id:${rawId}` : `anon:${sourceTag}:${i}:${name}`;
+    const rawArgs = rec.type === 'custom_tool_call' ? (rec.input ?? rec.arguments) : (rec.arguments ?? rec.input);
+    calls.push({ dedupKey, name, isolation: extractIsolationEnum(rawArgs) });
+  }
+  return calls;
+}
+
+/**
+ * Extract OpenAI Responses tool calls from a single response JSON object or SSE data event
+ * (`output[]`, `response.output[]`, or completed `item`), supporting `previous_response_id` chains.
+ * @param {Record<string, unknown>} obj
+ * @returns {ExtractedToolCall[]}
+ */
+function extractResponseEventToolCalls(obj) {
+  /** @type {ExtractedToolCall[]} */
+  const calls = [];
+  if (Array.isArray(obj.output)) {
+    calls.push(...extractResponsesToolCalls(obj.output, 'oair-res'));
+  }
+  if (typeof obj.response === 'object' && obj.response !== null) {
+    const resp = /** @type {Record<string, unknown>} */ (obj.response);
+    if (Array.isArray(resp.output)) {
+      calls.push(...extractResponsesToolCalls(resp.output, 'oair-sse-res'));
+    }
+  }
+  if (obj.type !== 'response.output_item.added' && typeof obj.item === 'object' && obj.item !== null) {
+    calls.push(...extractResponsesToolCalls([obj.item], 'oair-sse-item'));
   }
   return calls;
 }
@@ -202,7 +263,7 @@ function extractToolCallsFromPayload(payload) {
       calls.push(...extractAnthropicToolCalls(rec, i));
     }
   }
-  calls.push(...extractResponsesToolCalls(payload.input));
+  calls.push(...extractResponsesToolCalls(payload.input, 'oair-req'));
   return calls;
 }
 
@@ -384,23 +445,35 @@ function extractFinishReason(obj) {
 }
 
 /**
- * Parse accumulated JSON or SSE response body for token counts and finish reasons.
+ * Parse accumulated JSON or SSE response body for token counts, finish reasons,
+ * and Responses API tool calls (`output[]`, `response.output[]`, or completed `item`).
  * @param {string} rawText
- * @returns {{ promptTokens: number, completionTokens: number, finishReason: string | null }}
+ * @returns {{
+ *   promptTokens: number,
+ *   completionTokens: number,
+ *   finishReason: string | null,
+ *   toolCalls: ExtractedToolCall[],
+ * }}
  */
 function inspectResponseBody(rawText) {
   const trimmed = rawText.trim();
-  if (!trimmed) return { promptTokens: 0, completionTokens: 0, finishReason: null };
+  if (!trimmed) return { promptTokens: 0, completionTokens: 0, finishReason: null, toolCalls: [] };
   if (trimmed.startsWith('{')) {
     const parsed = safeParseJsonObject(trimmed);
-    if (!parsed) return { promptTokens: 0, completionTokens: 0, finishReason: null };
+    if (!parsed) return { promptTokens: 0, completionTokens: 0, finishReason: null, toolCalls: [] };
     const usage = extractUsageFromEvent(parsed);
-    return { ...usage, finishReason: extractFinishReason(parsed) };
+    return {
+      ...usage,
+      finishReason: extractFinishReason(parsed),
+      toolCalls: extractResponseEventToolCalls(parsed),
+    };
   }
   let promptTokens = 0;
   let completionTokens = 0;
   /** @type {string | null} */
   let finishReason = null;
+  /** @type {ExtractedToolCall[]} */
+  const toolCalls = [];
   for (const line of trimmed.split(/\r?\n/u)) {
     if (!line.startsWith('data:')) continue;
     const data = line.slice(5).trim();
@@ -412,8 +485,9 @@ function inspectResponseBody(rawText) {
     if (usage.completionTokens > completionTokens) completionTokens = usage.completionTokens;
     const reason = extractFinishReason(parsed);
     if (reason) finishReason = reason;
+    toolCalls.push(...extractResponseEventToolCalls(parsed));
   }
-  return { promptTokens, completionTokens, finishReason };
+  return { promptTokens, completionTokens, finishReason, toolCalls };
 }
 
 /**
@@ -491,12 +565,19 @@ function createMetricsState() {
   const toolCalls = [];
 
   /**
-   * Merge deduplicated tool calls and boolean result statuses from one parsed request payload.
-   * @param {Record<string, unknown>} payload
+   * Register deduplicated tool calls into the shared call table, preserving any
+   * previously observed pending result status and upgrading `null` isolation when known.
+   * @param {readonly ExtractedToolCall[]} calls
    */
-  function recordToolActivity(payload) {
-    for (const call of extractToolCallsFromPayload(payload)) {
-      if (toolCallsByKey.has(call.dedupKey)) continue;
+  function registerToolCalls(calls) {
+    for (const call of calls) {
+      const existing = toolCallsByKey.get(call.dedupKey);
+      if (existing) {
+        if (existing.isolation === null && call.isolation !== null) {
+          existing.isolation = call.isolation;
+        }
+        continue;
+      }
       const pendingIsError = pendingResults.get(call.dedupKey);
       /** @type {RecordedToolCall} */
       const entry = {
@@ -509,6 +590,14 @@ function createMetricsState() {
       toolCallsByKey.set(call.dedupKey, entry);
       toolCalls.push(entry);
     }
+  }
+
+  /**
+   * Merge deduplicated tool calls and boolean result statuses from one parsed request payload.
+   * @param {Record<string, unknown>} payload
+   */
+  function recordToolActivity(payload) {
+    registerToolCalls(extractToolCallsFromPayload(payload));
     for (const res of extractToolResultsFromPayload(payload)) {
       const existing = toolCallsByKey.get(res.dedupKey);
       if (existing) {
@@ -550,6 +639,9 @@ function createMetricsState() {
       }
       if (parsed.finishReason) {
         finishReasons.push(parsed.finishReason);
+      }
+      if (parsed.toolCalls.length > 0) {
+        registerToolCalls(parsed.toolCalls);
       }
     },
     snapshot() {
