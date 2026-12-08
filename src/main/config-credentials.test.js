@@ -196,6 +196,34 @@ test('a save while the keychain is unavailable leaves the credentials untouched'
   assert.equal(config.theme, 'midnight');
 });
 
+test('legacy config.json credentials survive a save while credentials.json is unreadable, then migrate', () => {
+  resetDisk();
+  setSafeStorageForTests(fakeSafeStorage({ available: false }));
+  fs.writeFileSync(configPath(), JSON.stringify({ workspace: userData, apiKey: 'sk-legacy-plain', githubToken: 'ghp-legacy' }));
+  fs.writeFileSync(credentialsPath(), 'not json at all');
+
+  const merged = saveConfig({ closeToTray: true });
+  assert.equal(merged.apiKey, 'sk-legacy-plain');
+  const stored = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  assert.equal(stored.apiKey, 'sk-legacy-plain', 'the only copy of the legacy key must not be stripped');
+  assert.equal(stored.githubToken, 'ghp-legacy');
+  assert.equal(Object.prototype.hasOwnProperty.call(stored, 'remoteToken'), false, 'no new credential key enters config.json');
+  assert.equal(stored.closeToTray, true);
+  assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), 'not json at all');
+  assert.equal(loadConfig().apiKey, 'sk-legacy-plain');
+
+  // Once the store is readable again the next save migrates and strips them.
+  fs.rmSync(credentialsPath());
+  saveConfig({ closeToTray: false });
+  const migrated = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  assert.equal(Object.prototype.hasOwnProperty.call(migrated, 'apiKey'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(migrated, 'githubToken'), false);
+  const creds = JSON.parse(fs.readFileSync(credentialsPath(), 'utf8'));
+  assert.equal(creds.apiKey, 'sk-legacy-plain');
+  assert.equal(creds.githubToken, 'ghp-legacy');
+  assert.equal(loadConfig().apiKey, 'sk-legacy-plain');
+});
+
 test('an unparsable config file is moved aside before defaults are saved', () => {
   resetDisk();
   const file = path.join(userData, 'config.json');

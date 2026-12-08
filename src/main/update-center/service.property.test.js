@@ -15,7 +15,7 @@ const fc = require('fast-check');
 
 const { createUpdateCenter } = require('./service');
 const { sanitizeDownloadFilename } = require('../download-path');
-const { fuzzAssert } = require('../../../scripts/lib/fuzz.cjs');
+const { fuzzAssert, commandSequence, commandCoverage } = require('../../../scripts/lib/fuzz.cjs');
 
 const NUM_RUNS = 30;
 const ROUTES = [{ id: 'cnb', label: 'CNB' }, { id: 'github', label: 'GitHub' }];
@@ -409,9 +409,10 @@ const setupArb = fc.record({
 });
 
 test('update center survives random command sequences with faults (state machine + residue invariants)', async () => {
+  const coverage = commandCoverage(['UCCommand', 'MutCommand', 'BurstCommand']);
   await fuzzAssert(fc.asyncProperty(
     setupArb,
-    fc.commands(commandArbs, { maxCommands: 22 }),
+    commandSequence(commandArbs.map(coverage.instrument), { minCommands: 3, maxCommands: 22 }),
     async (setup, commands) => {
       const real = makeReal(setup);
       try {
@@ -427,4 +428,5 @@ test('update center survives random command sequences with faults (state machine
       return true;
     },
   ), 'update center survives random command sequences with faults (state machine + residue invariants)', { numRuns: NUM_RUNS });
+  coverage.assertCovered('update center state machine');
 });

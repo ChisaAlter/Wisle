@@ -35,7 +35,7 @@ const {
   credentialsPath,
   setSafeStorageForTests,
 } = require('./config');
-const { fuzzAssert } = require('../../scripts/lib/fuzz.cjs');
+const { fuzzAssert, commandSequence, commandCoverage } = require('../../scripts/lib/fuzz.cjs');
 
 const NUM_RUNS = 20;
 const CONFIG_FILE = configPath();
@@ -216,7 +216,8 @@ class SaveCommand {
     for (const secret of SECRET_VALUES) {
       if (Object.values(this.patch).includes(secret)) model.secrets.add(secret);
     }
-    model.savedOnce = true;
+    // A save only migrates legacy config.json credentials when the store is readable.
+    if (!model.credsUnreadable) model.savedOnce = true;
     const loaded = checkInvariants(model, this.toString());
     assert.deepEqual(canonicalize(loaded), canonicalize(merged),
       `${this}: reload after save differs from merged result`);
@@ -252,7 +253,7 @@ class ConcurrentSaveCommand {
     for (const value of Object.values(this.patchA).concat(Object.values(this.patchB))) {
       if (SECRET_VALUES.includes(value)) model.secrets.add(value);
     }
-    if (merged.length >= 1) model.savedOnce = true;
+    if (merged.length >= 1 && !model.credsUnreadable) model.savedOnce = true;
     const loaded = checkInvariants(model, this.toString());
     const { creds: credsNow, pub: pubNow } = credSplit(loaded);
     // Atomic writes: each file is a complete result of one writer (or the
@@ -383,9 +384,12 @@ test('config read/migrate/save survives random legacy shapes, corruption and con
     setSafeStorageForTests(undefined);
     fs.rmSync(userData, { recursive: true, force: true });
   });
+  const coverage = commandCoverage([
+    'SeedCommand', 'SaveCommand', 'ConcurrentSaveCommand', 'CorruptCommand', 'EncryptionFlipCommand', 'IdempotentCommand',
+  ]);
   await fuzzAssert(fc.asyncProperty(
     fc.boolean(),
-    fc.commands(configCommandArbs, { minCommands: 3, maxCommands: 18 }),
+    commandSequence(configCommandArbs.map(coverage.instrument), { minCommands: 3, maxCommands: 18 }),
     async (encryptionAvailable, commands) => {
       fs.rmSync(userData, { recursive: true, force: true });
       fs.mkdirSync(userData, { recursive: true });
@@ -402,4 +406,5 @@ test('config read/migrate/save survives random legacy shapes, corruption and con
       return true;
     },
   ), 'config migration keeps credentials out of the public projection and stays idempotent', { numRuns: NUM_RUNS });
+  coverage.assertCovered('config migration state machine');
 });

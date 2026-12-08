@@ -18,7 +18,7 @@ const { pathToFileURL } = require('node:url');
 const fc = require('fast-check');
 
 const { createTaskProtection, inspectionClean, CONTROL_PREFIX } = require('./task-protection');
-const { fuzzAssert } = require('../../scripts/lib/fuzz.cjs');
+const { fuzzAssert, commandSequence, commandCoverage } = require('../../scripts/lib/fuzz.cjs');
 
 const NUM_RUNS = 25;
 const PLUGIN = path.join(__dirname, '..', '..', 'vendor', 'dsh-task-control', 'lib');
@@ -256,9 +256,15 @@ function checkStatus(model) {
 }
 
 const ownerArb = fc.constantFrom('desktop-quit', 'desktop-update', 'desktop-stop', 'watcher');
+const admitArb = fc.constantFrom('work-a', 'work-b', 'long-request').map((label) => new AdmitCommand(label));
+const finishArb = fc.boolean().map((all) => new FinishCommand(all));
+// Admit/Finish are listed twice: Stop and live locks refuse admissions for the
+// rest of a run, so at equal weight a whole property run could skip Finish.
 const hostCommandArbs = [
-  fc.constantFrom('work-a', 'work-b', 'long-request').map((label) => new AdmitCommand(label)),
-  fc.boolean().map((all) => new FinishCommand(all)),
+  admitArb,
+  admitArb,
+  finishArb,
+  finishArb,
   fc.tuple(ownerArb, fc.constantFrom(40, 120, 60000), fc.constantFrom(5, 25, 60))
     .map(([owner, ttl, drain]) => new AcquireCommand(owner, ttl, drain)),
   fc.tuple(fc.shuffledSubarray(['a', 'b', 'c'], { minLength: 2, maxLength: 3 }), fc.constantFrom(5, 30))
@@ -272,8 +278,12 @@ const hostCommandArbs = [
 ];
 
 test('host lock state machine keeps a single holder, reclaims expiry and never drops drained work', async () => {
+  const coverage = commandCoverage([
+    'AdmitCommand', 'FinishCommand', 'AcquireCommand', 'ConcurrentAcquireCommand', 'DrainAcquireCommand',
+    'ReleaseCommand', 'RenewCommand', 'SleepCommand', 'StopCommand',
+  ]);
   await fuzzAssert(fc.asyncProperty(
-    fc.commands(hostCommandArbs, { maxCommands: 26 }),
+    commandSequence(hostCommandArbs.map(coverage.instrument), { minCommands: 3, maxCommands: 26 }),
     async (commands) => {
       const model = { state: stateMod.createControlState(), pending: [], holder: null, stopping: false };
       try {
@@ -285,6 +295,7 @@ test('host lock state machine keeps a single holder, reclaims expiry and never d
       return true;
     },
   ), 'host lock state machine keeps a single holder, reclaims expiry and never drops drained work', { numRuns: NUM_RUNS });
+  coverage.assertCovered('host lock state machine');
 });
 
 // ---------------------------------------------------------------------------
@@ -452,7 +463,7 @@ class BurstCoordinateCommand {
     // always sees busy. Exactly one may proceed.
     assert.equal(b.proceeded, false);
     assert.equal(b.code, 'busy');
-    const dirty = model.work.some((w) => w.kind !== 'request');
+    const dirty = model.work.some((w) => w.kind !== 'request') && model.hostUp;
     const hostWork = model.work.length;
     const aBlocked = model.hostUp && hostWork > 0;
     if (dirty && !model.confirmAnswer) {
@@ -535,8 +546,11 @@ const coordinatorCommandArbs = [
 ];
 
 test('coordinator serializes protected operations, honours drain/confirm gates and never leaks the Host lock', async () => {
+  const coverage = commandCoverage([
+    'CoordinateCommand', 'BurstCoordinateCommand', 'SpawnWorkCommand', 'FinishWorkCommand', 'FlipCommand',
+  ]);
   await fuzzAssert(fc.asyncProperty(
-    fc.commands(coordinatorCommandArbs, { maxCommands: 24 }),
+    commandSequence(coordinatorCommandArbs.map(coverage.instrument), { minCommands: 3, maxCommands: 24 }),
     async (commands) => {
       const fixture = makeCoordinatorFixture();
       const model = fixture.model;
@@ -549,6 +563,7 @@ test('coordinator serializes protected operations, honours drain/confirm gates a
       return true;
     },
   ), 'coordinator serializes protected operations, honours drain/confirm gates and never leaks the Host lock', { numRuns: NUM_RUNS });
+  coverage.assertCovered('task-protection coordinator');
 });
 
 // inspectionClean is the model the coordinator's dirty-gate reads; pin it once

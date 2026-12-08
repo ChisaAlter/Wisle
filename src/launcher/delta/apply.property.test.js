@@ -16,7 +16,7 @@ const fc = require('fast-check');
 const zip = require('./zip');
 const manifest = require('./manifest');
 const { applyDeltaFile, DeltaApplyError } = require('./apply');
-const { fuzzAssert } = require('../../../scripts/lib/fuzz.cjs');
+const { fuzzAssert, commandSequence, commandCoverage } = require('../../../scripts/lib/fuzz.cjs');
 
 const NUM_RUNS = 40;
 const STAGING_PREFIX = '.dshd-delta-';
@@ -295,9 +295,10 @@ const applyCommandArbs = [
 ];
 
 test('delta apply is all-or-nothing under injected filesystem faults', async () => {
+  const coverage = commandCoverage(['ApplyCommand', 'TamperCommand']);
   await fuzzAssert(fc.asyncProperty(
     setupArb,
-    fc.commands(applyCommandArbs, { minCommands: 2, maxCommands: 8 }),
+    commandSequence(applyCommandArbs.map(coverage.instrument), { minCommands: 3, maxCommands: 8 }),
     async (setup, commands) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-delta-prop-'));
       try {
@@ -324,6 +325,7 @@ test('delta apply is all-or-nothing under injected filesystem faults', async () 
       }
     },
   ), 'delta apply is all-or-nothing under injected filesystem faults', { numRuns: NUM_RUNS });
+  coverage.assertCovered('delta apply state machine');
 });
 
 // Regression for #536: a synchronous createWriteStream throw inside
