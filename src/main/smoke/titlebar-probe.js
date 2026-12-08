@@ -14,6 +14,7 @@ const SMOKE_SURFACES = 'right panel|surfaces|inspector|\\u53f3\\u4fa7\\u680f|\\u
 const SMOKE_BRANCH = 'switch branch|\\u5207\\u6362\\u5206\\u652f';
 const SMOKE_GIT = 'git actions|git \\u64cd\\u4f5c';
 const SMOKE_TERMINAL = 'terminal|\\u7ec8\\u7aef';
+const BLANK_SESSION_TITLE_PATTERN = '^(?:\\u65b0\\u4f1a\\u8bdd|\\u65b0\\u5bf9\\u8bdd|new session|new conversation)\\b';
 
 /** @param {number} ms */
 function sleep(ms) {
@@ -389,6 +390,187 @@ async function finalizeTitlebarHitsAfterProbe(wc, titlebarHits, pressEscape, swi
   };
 }
 
+/**
+ * Return match flags for branch / git / terminal / surfaces from a visible button list
+ * plus explicit Scheme 2A / Classic layout button fallbacks.
+ * @param {string[]} buttons
+ * @param {{ hasRightbarBtn?: boolean, hasTerminalCmd?: boolean, hasInspectorCmd?: boolean, hasClassicSurfaces?: boolean }} [fallbacks]
+ * @returns {{ branch: boolean, git: boolean, terminal: boolean, surfaces: boolean }}
+ */
+function summarizeTitlebarControls(buttons, fallbacks = {}) {
+  const list = Array.isArray(buttons) ? buttons : [];
+  return {
+    branch: list.some((label) => new RegExp(SMOKE_BRANCH, 'i').test(label)),
+    git: list.some((label) => new RegExp(SMOKE_GIT, 'i').test(label)),
+    terminal: Boolean(fallbacks.hasTerminalCmd) || list.some((label) => new RegExp(SMOKE_TERMINAL, 'i').test(label)),
+    surfaces: Boolean(fallbacks.hasRightbarBtn || fallbacks.hasInspectorCmd || fallbacks.hasClassicSurfaces)
+      || list.some((label) => new RegExp(SMOKE_SURFACES, 'i').test(label)),
+  };
+}
+
+/**
+ * Read active titlebar mode + control match booleans from the current DOM without side effects.
+ * @param {any} wc
+ * @returns {Promise<{ mode: string, branch: boolean, git: boolean, terminal: boolean, surfaces: boolean, buttons: string[] }>}
+ */
+async function readActiveTitlebarSnapshot(wc) {
+  const state = await readVisibleTitlebarButtons(wc);
+  const fallbacks = await wc.executeJavaScript(`(() => {
+    const visible = (el) => {
+      if (!el) return false;
+      const box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) return false;
+      const st = getComputedStyle(el);
+      return st.display !== 'none' && st.visibility !== 'hidden';
+    };
+    return {
+      hasRightbarBtn: visible(document.querySelector('[data-desktop-header-rightbar-btn="true"]')),
+      hasTerminalCmd: visible(document.querySelector('[data-desktop-command="terminal"]')),
+      hasInspectorCmd: visible(document.querySelector('[data-desktop-command="inspector"]')),
+      hasClassicSurfaces: visible(document.querySelector('#dshd-shell-titlebar-trailing [data-panel-layout-controls] button:nth-of-type(2)')),
+    };
+  })()`);
+  return {
+    mode: state.mode,
+    buttons: state.buttons || [],
+    ...summarizeTitlebarControls(state.buttons, fallbacks || {}),
+  };
+}
+
+/**
+ * Return from a Hero blank composer view into a real active session by clicking a
+ * sidebar session row or topbar session tab (never bypassing via Classic mode toggle).
+ * When Classic already shows an active/ready titlebar and no switchable row exists,
+ * returns immediately as ok.
+ * @param {any} wc
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ ok: boolean, clicked: boolean, mode: string, label?: string, reason?: string }>}
+ */
+async function openActiveSessionForWalk(wc, timeoutMs = 8_000) {
+  const pick = await wc.executeJavaScript(`(() => {
+    const visible = (el) => {
+      if (!el) return false;
+      const box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) return false;
+      const st = getComputedStyle(el);
+      return st.display !== 'none' && st.visibility !== 'hidden';
+    };
+    const alreadyActiveTabs = visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'))
+      && document.querySelector('[data-phase]')?.getAttribute('data-phase') !== 'hero';
+    if (alreadyActiveTabs) {
+      return { ok: true, clicked: false, mode: 'desktop-tabs-active' };
+    }
+    const blankRe = new RegExp(${JSON.stringify(BLANK_SESSION_TITLE_PATTERN)}, 'i');
+    const isBlankTitle = (el) => {
+      const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+      return !text || blankRe.test(text);
+    };
+    const notArchived = (el) => typeof el.closest !== 'function' || !el.closest('[data-row-key="archived-section"]');
+    const sidebarRows = Array.from(document.querySelectorAll('[data-row-key^="session:"][role="treeitem"]'))
+      .filter((el) => visible(el) && notArchived(el));
+    const tabRows = Array.from(document.querySelectorAll('[data-dsh-session-tabs] [role="tab"][data-dsh-session-tab], [role="tab"][data-dsh-session-tab]'))
+      .filter(visible);
+    const pickTarget = (list) => {
+      const unselected = list.filter((el) => el.getAttribute('aria-selected') !== 'true');
+      return unselected.find((el) => (el.textContent || '').includes('Desktop session export check'))
+        || unselected.find((el) => !isBlankTitle(el))
+        || unselected[0]
+        || null;
+    };
+    const target = pickTarget(sidebarRows) || pickTarget(tabRows);
+    if (!target) {
+      if (document.querySelector('#dshd-shell-titlebar-trailing')) {
+        return { ok: true, clicked: false, mode: 'classic' };
+      }
+      return { ok: false, clicked: false, mode: 'desktop-tabs-hero', reason: 'no active session row or tab found' };
+    }
+    if (typeof target.click === 'function') target.click();
+    return {
+      ok: false,
+      clicked: true,
+      mode: 'switching',
+      label: (target.textContent || '').replace(/\\s+/g, ' ').trim(),
+    };
+  })()`);
+  if (!pick || pick.ok || !pick.clicked) {
+    return pick || { ok: false, clicked: false, mode: 'missing', reason: 'DOM evaluation returned null' };
+  }
+  const settled = await waitUntil(() => wc.executeJavaScript(`(() => {
+    const visible = (el) => {
+      if (!el) return false;
+      const box = el.getBoundingClientRect();
+      if (box.width < 1 || box.height < 1) return false;
+      const st = getComputedStyle(el);
+      return st.display !== 'none' && st.visibility !== 'hidden';
+    };
+    const composer = document.querySelector('[data-composer-input]');
+    const composerReady = Boolean(
+      composer && visible(composer)
+      && composer.getAttribute('contenteditable') === 'true'
+      && composer.getAttribute('aria-disabled') !== 'true',
+    );
+    const hasTitlebar = Boolean(document.querySelector('#dshd-shell-titlebar-trailing'))
+      || visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'));
+    return composerReady && hasTitlebar;
+  })()`), timeoutMs);
+  return settled
+    ? { ok: true, clicked: true, mode: 'active', label: pick.label }
+    : { ok: false, clicked: true, mode: 'timeout', label: pick.label, reason: 'timed out waiting for active session titlebar and composer' };
+}
+
+/**
+ * Verify presence of active-session titlebar controls across Classic and Scheme 2A.
+ * In Scheme 2A, temporarily opens `...` overflow menu to wait for all controls and
+ * closes it afterward so subsequent interactions start from a clean UI state.
+ * @param {any} wc
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ mode: string, branch: boolean, git: boolean, terminal: boolean, surfaces: boolean, buttons: string[] }>}
+ */
+async function probeActiveTitlebarControls(wc, timeoutMs = 3_000) {
+  const initial = await readActiveTitlebarSnapshot(wc);
+  if (initial.mode === 'classic' || initial.mode !== 'desktop-tabs-active') return initial;
+  if (!await ensureDesktopOverflowMenu(wc, true)) return initial;
+  try {
+    const settled = await waitUntil(async () => {
+      const snap = await readActiveTitlebarSnapshot(wc);
+      return snap.branch && snap.git && snap.terminal && snap.surfaces ? snap : null;
+    }, timeoutMs);
+    return settled || await readActiveTitlebarSnapshot(wc);
+  } finally {
+    await ensureDesktopOverflowMenu(wc, false).catch(() => {
+      /* Overflow menu may already be unmounted when session closes. */
+    });
+  }
+}
+
+/**
+ * Ensure active titlebar controls are reachable before `probeTitlebarHits` runs
+ * (for example after `connectConfiguredWorkspace` lands on Desktop Tabs Hero).
+ * Prefers clicking back into a persisted active session under Scheme 2A, falling back
+ * to a temporary Classic shell toggle only when no prior session exists.
+ * @param {any} wc
+ * @returns {Promise<{ ok: boolean, mode: string, switchedToClassic: boolean }>}
+ */
+async function ensureTitlebarReadyForSmokeProbe(wc) {
+  const initial = await readVisibleTitlebarButtons(wc);
+  if (initial.mode === 'classic' || initial.mode === 'desktop-tabs-active') {
+    return { ok: true, mode: initial.mode, switchedToClassic: false };
+  }
+  if (initial.mode === 'desktop-tabs-hero' && !initial.orphanInHero) {
+    const active = await openActiveSessionForWalk(wc, 6_000);
+    if (active.ok) {
+      return { ok: true, mode: 'desktop-tabs-active', switchedToClassic: false };
+    }
+    const switched = await setShellLayoutMode(wc, 'classic');
+    return {
+      ok: switched.ok,
+      mode: switched.ok ? 'desktop-tabs-hero-via-classic' : 'desktop-tabs-hero',
+      switchedToClassic: switched.changed,
+    };
+  }
+  return { ok: false, mode: initial.mode || 'missing', switchedToClassic: false };
+}
+
 module.exports = {
   SMOKE_SURFACES,
   SMOKE_BRANCH,
@@ -406,4 +588,7 @@ module.exports = {
   clickTitlebarButton,
   restoreDesktopTabsAfterProbe,
   finalizeTitlebarHitsAfterProbe,
+  openActiveSessionForWalk,
+  probeActiveTitlebarControls,
+  ensureTitlebarReadyForSmokeProbe,
 };

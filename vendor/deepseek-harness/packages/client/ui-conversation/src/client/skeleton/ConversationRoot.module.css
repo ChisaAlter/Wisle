@@ -530,11 +530,6 @@
   min-width: 0;
 }
 
-/* Panels group below already owns Terminal & Inspector rows cleanly; suppress duplicate trailing panel toggles. */
-.overflowTrailingStack :global([data-panel-layout-controls]) {
-  display: none;
-}
-
 /* Normalize "Open Externally" split opener into a full-width 32px borderless vertical command row with text label. */
 .overflowSlotStack > :global([data-slot='conversation.session.header.utilities']) > div {
   display: flex;

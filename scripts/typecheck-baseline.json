@@ -3321,26 +3321,16 @@
       "TS7006": {
         "Parameter 'a' implicitly has an 'any' type.": 1,
         "Parameter 'active' implicitly has an 'any' type.": 1,
-        "Parameter 'alpha' implicitly has an 'any' type.": 1,
         "Parameter 'angle' implicitly has an 'any' type.": 1,
         "Parameter 'b' implicitly has an 'any' type.": 1,
         "Parameter 'buffer' implicitly has an 'any' type.": 1,
-        "Parameter 'color' implicitly has an 'any' type.": 1,
         "Parameter 'colors' implicitly has an 'any' type.": 4,
-        "Parameter 'corner' implicitly has an 'any' type.": 4,
-        "Parameter 'index' implicitly has an 'any' type.": 2,
+        "Parameter 'index' implicitly has an 'any' type.": 1,
         "Parameter 'mode' implicitly has an 'any' type.": 1,
-        "Parameter 'rect' implicitly has an 'any' type.": 3,
         "Parameter 'width' implicitly has an 'any' type.": 1,
         "Parameter 'window' implicitly has an 'any' type.": 2,
         "Parameter 'x' implicitly has an 'any' type.": 1,
         "Parameter 'y' implicitly has an 'any' type.": 1
-      },
-      "TS7031": {
-        "Binding element 'corner' implicitly has an 'any' type.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{}'.": 2
       }
     },
     "scripts/run-composer-official-qa.mjs": {
@@ -6636,7 +6626,7 @@
         "Cannot find name 'dshDialog'.": 11,
         "Cannot find name 'dshDialogNamed'.": 26,
         "Cannot find name 'dshField'.": 1,
-        "Cannot find name 'dshFind'.": 50,
+        "Cannot find name 'dshFind'.": 45,
         "Cannot find name 'dshHeading'.": 4,
         "Cannot find name 'dshInputInventory'.": 1,
         "Cannot find name 'dshLabel'.": 15,

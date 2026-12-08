@@ -215,6 +215,12 @@ describe('ui-layout client apply', () => {
     await fiber.await()
     const host = rendererHost()
     expect(host.root.getSnapshot().hooks.panelInfo).toBeDefined()
+    expect(host.root.getSnapshot().hooks.shellMode).toBeUndefined()
+    expect(host.root.getSnapshot().hooks.layoutChrome).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleShellMode).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleRightbar).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleTerminalDrawer).toBeUndefined()
+    expect(host.root.getSnapshot().props.renderDesktopTrailing).toBeUndefined()
     await fiber.dispose()
     expect(ctx.get('layout')).toBeUndefined()
     expect(slots.entries('root')).toHaveLength(0)
@@ -232,25 +238,40 @@ describe('ui-layout client apply', () => {
     expect(slots.spec('root')).toEqual({ kind: 'single', scope: 'root' })
   })
 
-  it('publishes shellMode single source of truth via provideRoot and derives desktopTabs safely under native titlebar or phone viewports', async () => {
+  it('exposes shellMode, chrome, and desktop trailing through ILayout instead of GlobalStandardProps', async () => {
     window.localStorage.setItem(SHELL_MODE_STORAGE_KEY, 'tabs')
     const { ctx, slots, rendererHost } = await bench()
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     const layout = ctx.get('layout') as LayoutController
     const host = rendererHost()
-    const shellModeHook = host.root.getSnapshot().hooks.shellMode
-    const toggleShellMode = host.root.getSnapshot().props.toggleShellMode as (() => void) | undefined
+    expect(host.root.getSnapshot().hooks.shellMode).toBeUndefined()
+    expect(host.root.getSnapshot().hooks.layoutChrome).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleShellMode).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleRightbar).toBeUndefined()
+    expect(host.root.getSnapshot().props.toggleTerminalDrawer).toBeUndefined()
+    expect(host.root.getSnapshot().props.renderDesktopTrailing).toBeUndefined()
 
-    expect(shellModeHook).toBe(layout.shellMode)
-    expect(typeof toggleShellMode).toBe('function')
     expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'tabs', capable: true, desktopTabs: true })
+    expect(layout.chrome.getSnapshot()).toEqual({ rightbarShown: false, terminalDrawerOpen: false })
 
     // Toggle switches writable preference, persists storage, and mirrors dataset.
-    toggleShellMode!()
+    layout.toggleShellMode()
     expect(layout.shellMode.getSnapshot()).toEqual({ mode: 'classic', capable: true, desktopTabs: false })
     expect(window.localStorage.getItem(SHELL_MODE_STORAGE_KEY)).toBe('classic')
     expect(document.documentElement.dataset.desktopTabs).toBe('false')
+
+    layout.toggleTerminalDrawer()
+    expect(layout.chrome.getSnapshot().terminalDrawerOpen).toBe(true)
+
+    const rootEntry = slots.entries('root')[0]!
+    const rootInjected = (rootEntry.inject as unknown as () => {
+      bindDesktopTrailingRenderer?: (fn: ((only?: string) => unknown) | null) => void
+    })()
+    const renderer = vi.fn((only?: string) => `trailing:${only ?? 'all'}`)
+    rootInjected.bindDesktopTrailingRenderer?.(renderer as never)
+    expect(layout.renderDesktopTrailing('git-actions')).toBe('trailing:git-actions')
+    expect(renderer).toHaveBeenCalledWith('git-actions')
 
     // Re-enable tabs, then drop viewport to phone width: desktopTabs derives false without overwriting mode.
     layout.setShellMode('tabs')

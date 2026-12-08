@@ -1,6 +1,7 @@
 .frame {
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
+  box-sizing: border-box;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -289,6 +290,16 @@
   /* The strip crosses the caption band's top 48px; without the hole that
      segment would drag the window instead of resizing the column. */
   -webkit-app-region: no-drag;
+}
+
+/* Classic rightbar starts in row 2 below the shared header row; keep its
+   drag strip below that row so overlay panels cannot intercept header controls. */
+.frame:not([data-desktop-tabs]) .handle[data-side='rightbar'] {
+  top: 52px;
+}
+
+:global([data-windows-titlebar]) .frame:not([data-desktop-tabs]) .handle[data-side='rightbar'] {
+  top: calc(var(--dsh-windows-titlebar-height) + 52px);
 }
 
 .handle::before {

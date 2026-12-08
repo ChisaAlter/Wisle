@@ -10,10 +10,12 @@ import type {
 } from '@deepseek-ai/dsh-client-store'
 import type {
   ChildrenDecl, FactoryComponentPropsOf, FactoryLocalComponentPropsOf,
-  InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
+  HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {
+  LayoutChromeSnapshot, ShellModeSnapshot, UseLayoutChrome, UseShellMode,
+} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { ComposerBeamStyle, TypingFxStyle } from '../../submission-settings.ts'
@@ -578,6 +580,14 @@ export interface ConversationViewActionsOwnerProps {
   readonly onDismiss: () => void
 }
 
+/** Layout observables injected into the resident conversation header. */
+export interface ConversationHeaderInjected {
+  readonly hooks: {
+    /** Desktop shell layout mode (`tabs` | `classic`) and derived `desktopTabs`. */
+    readonly shellMode: HostObservable<ShellModeSnapshot>
+  }
+}
+
 /** Business callbacks injected into the strict Session header. */
 export interface ConversationSessionHeaderInjected {
   /** Open the clicked title's actions. */
@@ -590,6 +600,10 @@ export interface ConversationSessionHeaderInjected {
     readonly entryPins: ObservableSnapshot<readonly string[]>
     /** Whether `conversation.session.header.views.actions` has registrations. */
     readonly entryActions: ObservableSnapshot<boolean>
+    /** Desktop shell layout mode (`tabs` | `classic`) and derived `desktopTabs`. */
+    readonly shellMode: HostObservable<ShellModeSnapshot>
+    /** Rightbar and terminal drawer open states. */
+    readonly layoutChrome: HostObservable<LayoutChromeSnapshot>
   }
   /**
    * Pin or unpin one View tab in every Session; Chat is ignored.
@@ -601,6 +615,12 @@ export interface ConversationSessionHeaderInjected {
   open: (sessionId: SessionId) => void
   /** Select and activate one registered Conversation View. */
   selectView: (view: string) => void
+  /** Toggle the sole right panel owner (ui-sidebar-right). */
+  toggleRightbar?: (() => void) | undefined
+  /** Toggle the bottom terminal drawer. */
+  toggleTerminalDrawer?: (() => void) | undefined
+  /** Lazily render `shell.titlebar.trailing` inside an active session command menu in desktop tabs mode. */
+  renderDesktopTrailing?: ((only?: string) => ReactNode) | undefined
 }
 
 /** Owner share of the resident composer bar. */
@@ -842,6 +862,7 @@ export type ConversationSessionSlotProps =
 export type ConversationHeaderProps =
   PropsRuntime<'conversation.header'>
   & PropsRenderSlots<'conversation.header.leading' | 'conversation.session.header'>
+  & Partial<InjectFace<ConversationHeaderInjected>>
 
 /** Full props of the strict Session header. */
 export type ConversationSessionHeaderSlotProps =
@@ -856,7 +877,11 @@ export type ConversationSessionHeaderSlotProps =
     | 'conversation.session.header.views.actions'
   >
   & PropsStore<ConversationStore>
-  & InjectFace<ConversationSessionHeaderInjected>
+  & Omit<InjectFace<ConversationSessionHeaderInjected>, 'useShellMode' | 'useLayoutChrome'>
+  & {
+    useShellMode?: UseShellMode | undefined
+    useLayoutChrome?: UseLayoutChrome | undefined
+  }
   & PropsLocale<'conversation'>
 
 /** Full props of the draft-attachment renderer. */

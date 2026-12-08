@@ -423,6 +423,10 @@ function sameFsPath(left, right) {
   return Boolean(a) && a === b;
 }
 
+// Matches legacy `session.jsonl` / `session.jsonl.zstd` as well as versioned
+// persisted logs (`session.v4.jsonl`, `session.v4.jsonl.zstd`, etc.).
+const SESSION_LOG_FILE_RE = /^session(?:\.v\d+)?\.jsonl(?:\.zstd)?$/;
+
 function countSessionJsonl(root) {
   if (!root) return 0;
   const fs = require('fs');
@@ -441,7 +445,7 @@ function countSessionJsonl(root) {
       if (ent.name === 'node_modules' || ent.name === '.git') continue;
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) stack.push(full);
-      else if (ent.name === 'session.jsonl' || ent.name === 'session.jsonl.zstd') n += 1;
+      else if (SESSION_LOG_FILE_RE.test(ent.name)) n += 1;
     }
   }
   return n;
@@ -472,28 +476,53 @@ async function runPersistQa(wc, helpers) {
   } catch (error) {
     jsonlError = String(error).slice(0, 200);
   }
-  const sessionUi = await pageEval(wc, () => {
-    const menus = Array.from(document.querySelectorAll('button')).filter((el) => {
-      const aria = el.getAttribute('aria-label') || '';
-      return dshShown(el) && /会话[“"]|session actions for/i.test(aria);
-    });
+  const readSessionUi = () => pageEval(wc, () => {
+    const matchMenuAria = (/** @type {Element} */ el) =>
+      /会话[“"]|session actions for/i.test(el.getAttribute('aria-label') || '');
+    // `.rowActions` stays CSS `display: none` until `:hover`, so check visible sidebar
+    // session rows that own an action button as well as any directly shown action buttons.
+    const candidates = [
+      ...Array.from(document.querySelectorAll('[data-row-key^="session:"][role="treeitem"]')),
+      ...Array.from(document.querySelectorAll('button')),
+    ];
+    /** @type {Element[]} */
+    const collected = [];
+    for (const node of candidates) {
+      if (!dshShown(node)) continue;
+      if (node.tagName === 'BUTTON') {
+        if (matchMenuAria(node)) collected.push(node);
+      } else {
+        const btn = Array.from(node.querySelectorAll('button')).find(matchMenuAria);
+        if (btn) collected.push(btn);
+      }
+    }
+    const unique = Array.from(new Set(collected));
     return {
-      menus: menus.length,
-      labels: menus.map((el) => el.getAttribute('aria-label') || '').slice(0, 4),
+      menus: unique.length,
+      labels: unique.map((el) => el.getAttribute('aria-label') || '').slice(0, 4),
     };
   });
+  let sessionUi = { menus: 0, labels: [] };
+  await waitUntil(async () => {
+    sessionUi = await readSessionUi();
+    return sessionUi.menus >= 1 ? true : null;
+  }, 6_000);
   rec(
     'persist.sessions',
-    jsonl >= 1,
+    jsonl >= 1 && sessionUi.menus >= 1,
     jsonlError || `jsonl=${jsonl}; sidebarMenus=${sessionUi.menus}; ${sessionUi.labels.join(' | ')}`,
   );
 
-  const model = await pageEval(wc, () => {
+  const readModelLabel = () => pageEval(wc, () => {
     const trigger = composerModelTrigger();
     return trigger
       ? (trigger.getAttribute('aria-label') || dshLabel(trigger)).slice(0, 120)
       : '';
   });
+  const model = await waitUntil(async () => {
+    const current = await readModelLabel();
+    return current && !/加载中|loading/i.test(current) && /grok-4\.6/i.test(current) ? current : null;
+  }, 8_000) || await readModelLabel();
   rec('persist.model', /grok-4\.6/i.test(model), model || 'model trigger missing');
 
   const wallpaper = await pageEval(wc, () => ({

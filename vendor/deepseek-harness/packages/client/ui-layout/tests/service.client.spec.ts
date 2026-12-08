@@ -170,4 +170,27 @@ describe('LayoutController', () => {
     expect(panels.setShellMode).toHaveBeenCalledWith('classic')
     expect(panels.toggleShellMode).toHaveBeenCalledTimes(1)
   })
+
+  it('exposes chrome observable, fallback rightbar toggle, and lazy desktop trailing renderer', () => {
+    const chrome = createSnapshotStore({ rightbarShown: true, terminalDrawerOpen: true })
+    const fallbackToggle = vi.fn(() => true)
+    const service = new LayoutController(
+      fakePanels(),
+      () => true,
+      createSnapshotStore({ activePanelId: null }),
+      undefined,
+      chrome,
+      fallbackToggle,
+    )
+    expect(service.chrome).toBe(chrome)
+    expect(service.toggleRightbar()).toBe(true)
+    expect(fallbackToggle).toHaveBeenCalledOnce()
+
+    expect(service.renderDesktopTrailing()).toBeNull()
+    const renderer = vi.fn((only?: string) => only ?? 'all')
+    service.bindDesktopTrailingRenderer(renderer)
+    expect(service.renderDesktopTrailing('git-actions')).toBe('git-actions')
+    service.dispose()
+    expect(service.renderDesktopTrailing('git-actions')).toBeNull()
+  })
 })

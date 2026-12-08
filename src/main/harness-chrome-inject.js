@@ -212,20 +212,25 @@
     return toHex(current);
   }
 
+  /** @param {Element | null} target */
+  function readElementOrTokenBg(target) {
+    if (!target) {
+      return '';
+    }
+    const style = getComputedStyle(target);
+    const direct = toHex(style?.backgroundColor);
+    if (direct) {
+      return direct;
+    }
+    return resolveTokenHex(style, '--dsw-alias-bg-base')
+      || resolveTokenHex(style, '--dsh-panel-elevated-bg')
+      || resolveTokenHex(style, '--dsw-alias-bg-layer-1');
+  }
+
   function opaqueBg(el) {
-    const target = el || document.body || document.documentElement;
-    if (target) {
-      const style = getComputedStyle(target);
-      const direct = toHex(style?.backgroundColor);
-      if (direct) {
-        return direct;
-      }
-      const tokenBg = resolveTokenHex(style, '--dsw-alias-bg-base')
-        || resolveTokenHex(style, '--dsh-panel-elevated-bg')
-        || resolveTokenHex(style, '--dsw-alias-bg-layer-1');
-      if (tokenBg) {
-        return tokenBg;
-      }
+    const targetBg = readElementOrTokenBg(el || document.body || document.documentElement);
+    if (targetBg) {
+      return targetBg;
     }
     const frameCanvas = document.getElementById(FRAME_CANVAS_ID);
     if (frameCanvas) {
@@ -234,15 +239,9 @@
         return canvasHex;
       }
     }
-    if (document.documentElement) {
-      const rootStyle = getComputedStyle(document.documentElement);
-      const rootHex = toHex(rootStyle?.backgroundColor)
-        || resolveTokenHex(rootStyle, '--dsw-alias-bg-base')
-        || resolveTokenHex(rootStyle, '--dsh-panel-elevated-bg')
-        || resolveTokenHex(rootStyle, '--dsw-alias-bg-layer-1');
-      if (rootHex) {
-        return rootHex;
-      }
+    const rootBg = readElementOrTokenBg(document.documentElement);
+    if (rootBg) {
+      return rootBg;
     }
     if (document.body?.hasAttribute('data-ds-dark-theme') || document.documentElement?.getAttribute('data-theme') === 'dark') {
       return '#181a1f';

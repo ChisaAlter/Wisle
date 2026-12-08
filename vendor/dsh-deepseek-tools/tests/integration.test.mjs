@@ -1,3 +1,4 @@
+import { installHarnessPeerHooks } from '../../../scripts/lib/harness-peer-hook.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
@@ -16,6 +17,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const harness = process.env.DSH_DEEPSEEK_TEST_HARNESS_ROOT || join(root, 'vendor/deepseek-harness');
 // The web-profile case boots a real Harness CLI profile and drives its tools.
 const HARNESS = harnessWorkspace({ harnessRoot: harness });
+installHarnessPeerHooks(harness);
 const require = createRequire(join(harness, 'apps/cli/package.json'));
 const { createLaunchEnvironmentSnapshot } = HARNESS.ok ? await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-launch-environment')).href) : {};
 const { LlmAdapter, createUserMessage } = HARNESS.ok ? await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm')).href) : {};
@@ -245,7 +247,8 @@ test('real web profile: persistent settings, native tools, file permissions, str
   }
 });
 
-test('Audit regression [P2]: deepseek_tts output.render safely handles null and non-object values', async () => {
+test('Audit regression [P2]: deepseek_tts output.render safely handles null and non-object values', async (t) => {
+  if (!requirePrerequisite(t, HARNESS)) return;
   const { apply } = await import('../lib/index.js');
   const registered = new Map();
   const makeField = (val) => ({ get: () => val });

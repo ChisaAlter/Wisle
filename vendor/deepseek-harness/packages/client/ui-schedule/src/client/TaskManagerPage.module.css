@@ -73,7 +73,7 @@
 }
 
 /* The first-level page title, on the Plugins page's own `pageTitle` step
-   (20px/28px/500): this page and that page are sibling first-level entries, so
+   (20px/28px/600): this page and that page are sibling first-level entries, so
    their titles share one size. The theme carries no size token for this step,
    which is why every first-level page states the same literal. */
 .pageHeading h1 {
@@ -83,7 +83,7 @@
   margin: 0;
   font-size: 20px;
   line-height: 28px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* The Plugins toolbar: the heading's trailing group on its 16px gap. */

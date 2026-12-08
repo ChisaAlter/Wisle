@@ -12,10 +12,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { ReactNode } from 'react'
 import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
-import type { PanelInfo, ShellModeSnapshot } from './service.ts'
-import type { UseShellMode } from './shell-mode.ts'
+import type { PanelInfo, ShellModeSnapshot, LayoutChromeSnapshot } from './service.ts'
 import { MinimalModePrompt } from './MinimalModePrompt.tsx'
 import { AppFrame, type AppFrameInjected } from './AppFrame.tsx'
 import { createLayoutStore } from './stores.ts'
@@ -38,7 +36,7 @@ export type { TitlebarDensity }
 // OwnerShare contracts below are the render-side halves registrants compose
 // against; the frame components and the store factory are package-internal.
 export { LayoutController } from './service.ts'
-export type { ILayout, MainPanelId, PanelInfo, ShellMode, ShellModeSnapshot } from './service.ts'
+export type { ILayout, LayoutChromeSnapshot, MainPanelId, PanelInfo, ShellMode, ShellModeSnapshot } from './service.ts'
 export {
   DEFAULT_SHELL_MODE_SNAPSHOT, SHELL_MODE_STORAGE_KEY, deriveShellModeSnapshot,
   isDesktopTabsCapable, normalizeShellMode, persistShellMode, readInitialShellMode,
@@ -48,12 +46,6 @@ export { TITLEBAR_PENDING_ROOM_ATTR } from './titlebar-density.ts'
 
 /** Selector hook over root-scoped panel selection. */
 export type UsePanelInfo = SnapshotSelectorHook<PanelInfo>
-
-/** Lightweight layout visibility flags projected to session headers without full layoutInfo churn. */
-export interface LayoutChromeSnapshot {
-  readonly rightbarShown: boolean
-  readonly terminalDrawerOpen: boolean
-}
 
 /** Selector hook over lightweight shell chrome visibility flags. */
 export type UseLayoutChrome = SnapshotSelectorHook<LayoutChromeSnapshot>
@@ -76,18 +68,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface GlobalStandardProps {
     /** Subscribe to the selected main panel independently of parent renders. */
     usePanelInfo: UsePanelInfo
-    /** Subscribe to desktop shell layout mode (`tabs` | `classic`) and derived `desktopTabs`. */
-    useShellMode?: UseShellMode | undefined
-    /** Toggle desktop shell layout mode between `tabs` and `classic`. */
-    toggleShellMode?: (() => void) | undefined
-    /** Subscribe to rightbar and terminal drawer open states. */
-    useLayoutChrome?: UseLayoutChrome | undefined
-    /** Toggle the sole right panel owner (ui-sidebar-right). */
-    toggleRightbar?: (() => void) | undefined
-    /** Toggle the bottom terminal drawer. */
-    toggleTerminalDrawer?: (() => void) | undefined
-    /** Lazily render `shell.titlebar.trailing` inside an active session command menu in desktop tabs mode. */
-    renderDesktopTrailing?: (() => ReactNode) | undefined
   }
 
   interface SlotMap {
@@ -246,6 +226,11 @@ export interface TitlebarTrailingOwnerProps {
    * Omitted means full labels; AppFrame always writes it.
    */
   density?: TitlebarDensity
+  /**
+   * True when rendered inside the desktop-tabs session overflow menu, where the
+   * menu's own panel group already renders terminal and right-panel controls.
+   */
+  hideLayoutToggles?: boolean
 }
 
 /** Required services (cordis fiber inject — the loader passes all module exports as an object plugin). */
@@ -297,14 +282,7 @@ export function apply(ctx: ClientContext): void {
       },
       subscribe: listener => instance.subscribe(listener),
     }
-    let desktopTrailingRenderer: (() => ReactNode) | null = null
-    const bindDesktopTrailingRenderer = (renderer: (() => ReactNode) | null): void => {
-      desktopTrailingRenderer = renderer
-    }
-    const layout = new LayoutController(instance.actions, id =>
-      ctx.slots.entries('main').some(entry => entry.options.key === id), panelInfo, shellMode)
-    const toggleRightbar = (): void => {
-      if (layout.toggleRightbar()) return
+    const fallbackRightbarToggle = (): boolean => {
       // Fallback when a rightbar service is present on ctx without registering
       // through layout.registerRightbarToggle (e.g. minimal harnesses).
       const getService = (ctx as unknown as { get: (key: string) => unknown }).get
@@ -312,23 +290,30 @@ export function apply(ctx: ClientContext): void {
         isExpanded?: () => boolean
         toggleExpanded?: () => void
       } | undefined
-      if (sidebarRight?.toggleExpanded === undefined) return
-      const activePanelId = layout.panelInfo.getSnapshot().activePanelId
-      if (activePanelId === 'projects' && sidebarRight.isExpanded?.() !== true) return
+      if (sidebarRight?.toggleExpanded === undefined) return false
+      const activePanelId = instance.getSnapshot().panelInfo.activePanelId
+      if (activePanelId === 'projects' && sidebarRight.isExpanded?.() !== true) return false
       try {
         sidebarRight.toggleExpanded()
+        return true
       } catch {
         // Non-conversation panels without an active preview mount no sidebarRight surface.
+        return false
       }
     }
+    const layout = new LayoutController(
+      instance.actions,
+      id => ctx.slots.entries('main').some(entry => entry.options.key === id),
+      panelInfo,
+      shellMode,
+      layoutChrome,
+      fallbackRightbarToggle,
+    )
+    const toggleRightbar = (): void => {
+      layout.toggleRightbar()
+    }
     const disposePanelInfo = ctx.slots.provideRoot({
-      hooks: { panelInfo: layout.panelInfo, shellMode: layout.shellMode, layoutChrome },
-      props: {
-        toggleShellMode: () => { layout.toggleShellMode() },
-        toggleRightbar,
-        toggleTerminalDrawer: () => { layout.toggleTerminalDrawer() },
-        renderDesktopTrailing: () => desktopTrailingRenderer?.() ?? null,
-      },
+      hooks: { panelInfo: layout.panelInfo },
     })
     const disposeService = ctx.reflect.provide('layout', layout)
     const disposeRegistration = ctx.slots.register({
@@ -347,7 +332,10 @@ export function apply(ctx: ClientContext): void {
         'shell.leading': { kind: 'single', scope: 'root' },
       },
       store,
-      inject: (): AppFrameInjected => ({ toggleRightbar, bindDesktopTrailingRenderer }),
+      inject: (): AppFrameInjected => ({
+        toggleRightbar,
+        bindDesktopTrailingRenderer: (renderer) => { layout.bindDesktopTrailingRenderer(renderer) },
+      }),
     }, AppFrame)
     const disposeShortcut = ctx.shortcuts.register({
       id: 'sidebar.left.toggle' as ShortcutCommandId, label: () => t('toggle'), aliases: ['sidebar', 'toggle left sidebar'],

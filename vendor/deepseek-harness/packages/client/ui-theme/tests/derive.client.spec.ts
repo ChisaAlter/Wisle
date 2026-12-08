@@ -319,5 +319,22 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(acrylicTokens['--dsw-alias-label-caption']).toBe('rgba(255, 255, 255, 0.52)')
     expect(acrylicTokens['--dsh-glass-text-shadow']).toBe('none')
     expect(acrylicTokens['--dsh-panel-elevated-bg']).toBeUndefined()
+
+    const crystalDark40 = computeOpticalMaterial({ backdrop: 'crystal', mode: 'dark', glassOpacity: 40 })
+    expect(crystalDark40['--dsw-alias-label-secondary']).toBe('rgba(255, 255, 255, 0.90)')
+    expect(crystalDark40['--dsw-alias-label-tertiary']).toBe('rgba(255, 255, 255, 0.80)')
+    expect(crystalDark40['--dsw-alias-label-caption']).toBe('rgba(255, 255, 255, 0.68)')
+    expect(crystalDark40['--dsw-alias-label-dimmed']).toBe('rgba(255, 255, 255, 0.56)')
+    expect(crystalDark40['--dsh-glass-text-shadow']).toBe('0 1px 2px rgba(0, 0, 0, 0.36)')
+
+    const crystalLight40 = computeOpticalMaterial({ backdrop: 'crystal', mode: 'light', glassOpacity: 40 })
+    expect(crystalLight40['--dsw-alias-label-secondary']).toBe('rgba(16, 22, 34, 0.86)')
+    expect(crystalLight40['--dsw-alias-label-tertiary']).toBe('rgba(20, 28, 44, 0.74)')
+    expect(crystalLight40['--dsw-alias-label-caption']).toBe('rgba(20, 28, 44, 0.62)')
+    expect(crystalLight40['--dsw-alias-label-dimmed']).toBe('rgba(20, 28, 44, 0.50)')
+    expect(crystalLight40['--dsh-glass-text-shadow']).toBe('0 1px 2px rgba(255, 255, 255, 0.45)')
+
+    const crystalDark85 = computeOpticalMaterial({ backdrop: 'crystal', mode: 'dark', glassOpacity: 85 })
+    expect(crystalDark85['--dsh-glass-text-shadow']).toBe('none')
   })
 })

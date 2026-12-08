@@ -233,6 +233,7 @@ function checkForkMarkers(root, violations) {
 function isIgnoredDesignAsset(r) {
   return r.includes('/node_modules/')
     || r.startsWith('src/renderer/openui/')
+    || r.startsWith('src/renderer/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/welcome/welcome.js'
     || r === 'src/renderer/pet-live2d/anime4k.js';
@@ -403,7 +404,7 @@ function collectHostLeakScanFiles(root) {
   for (const dir of LEAK_SCAN_DIRS) {
     for (const full of walk(join(root, dir))) {
       const r = rel(root, full);
-      if (r.includes('/node_modules/') || r.includes('/dist/') || r.includes('/build/') || r.includes('/.tmp/')) continue;
+      if (r.includes('/node_modules/') || r.includes('/dist/') || r.includes('/build/') || r.includes('/.tmp/') || r.startsWith('dsh-acp/artifacts/')) continue;
       if (isIgnoredDesignAsset(r) || r.endsWith('.bundle.js') || r.endsWith('.min.js')) continue;
       if (LEAK_SCAN_EXT_RE.test(r)) files.push(full);
     }

@@ -7,7 +7,8 @@ import type { ConversationConfig } from '../types.ts'
 import type { ISessions, SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import { IconPaperclipOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createSnapshotStore, type BoundActions } from '@deepseek-ai/dsh-client-store'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { LayoutChromeSnapshot, ShellModeSnapshot } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // Type-only service and declaration merges used by this assembly.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -24,8 +25,8 @@ import { collapseWhitespaceRule, trimWhitespaceRule } from './user-text/whitespa
 import type { ViewTab } from './contract/views.ts'
 import { inputBarChildren } from './contract/slots.ts'
 import type {
-  ComposerBarInjected, ConversationInjected, ConversationSessionHeaderInjected, ConversationShellInjected,
-  ConversationSessionInjected, DraftFileUploads, UserTextInjected,
+  ComposerBarInjected, ConversationHeaderInjected, ConversationInjected, ConversationSessionHeaderInjected,
+  ConversationShellInjected, ConversationSessionInjected, DraftFileUploads, UserTextInjected,
 } from './contract/slots.ts'
 import type { InputNotice } from './contract/input.ts'
 import type { ReferenceInsert } from './contract/draft-editor.ts'
@@ -83,6 +84,27 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /** Conversation shell, composer, queue, and dock copy. */
     conversation: ConversationKey
   }
+}
+
+const FALLBACK_SHELL_MODE: ShellModeSnapshot = {
+  mode: 'classic',
+  capable: false,
+  desktopTabs: false,
+}
+
+const DEFAULT_LAYOUT_CHROME_SNAPSHOT: LayoutChromeSnapshot = {
+  rightbarShown: false,
+  terminalDrawerOpen: false,
+}
+
+const FALLBACK_SHELL_MODE_OBSERVABLE: HostObservable<ShellModeSnapshot> = {
+  getSnapshot: () => FALLBACK_SHELL_MODE,
+  subscribe: () => () => {},
+}
+
+const FALLBACK_LAYOUT_CHROME_OBSERVABLE: HostObservable<LayoutChromeSnapshot> = {
+  getSnapshot: () => DEFAULT_LAYOUT_CHROME_SNAPSHOT,
+  subscribe: () => () => {},
 }
 
 /**
@@ -610,6 +632,11 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
       'conversation.header.leading': { kind: 'single', scope: 'root' },
       'conversation.session.header': { kind: 'single', scope: 'session' },
     },
+    inject: (): ConversationHeaderInjected => ({
+      hooks: {
+        shellMode: ctx.get('layout')?.shellMode ?? FALLBACK_SHELL_MODE_OBSERVABLE,
+      },
+    }),
   }, ConversationHeader)
 
   const registerSessionHeader = () => slots.register({
@@ -624,20 +651,28 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
       'conversation.session.header.views.actions': { kind: 'list', scope: 'root' },
     },
     store: conversationStore,
-    inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionHeaderInjected => ({
-      hooks: {
-        conversationViews,
-        viewTabs: submissionPolicy.viewTabs,
-        entryPins: viewPins.unpinned,
-        entryActions: viewActions,
-      },
-      setPinned: viewPins.setPinned,
-      open: (id) => { workspaceNavigation.openSession(id) },
-      selectView: (view) => {
-        activateView(sessionId, view)
-        actions.setView(view)
-      },
-    }),
+    inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionHeaderInjected => {
+      const layout = ctx.get('layout')
+      return {
+        hooks: {
+          conversationViews,
+          viewTabs: submissionPolicy.viewTabs,
+          entryPins: viewPins.unpinned,
+          entryActions: viewActions,
+          shellMode: layout?.shellMode ?? FALLBACK_SHELL_MODE_OBSERVABLE,
+          layoutChrome: layout?.chrome ?? FALLBACK_LAYOUT_CHROME_OBSERVABLE,
+        },
+        setPinned: viewPins.setPinned,
+        open: (id) => { workspaceNavigation.openSession(id) },
+        selectView: (view) => {
+          activateView(sessionId, view)
+          actions.setView(view)
+        },
+        toggleRightbar: () => { ctx.get('layout')?.toggleRightbar?.() },
+        toggleTerminalDrawer: () => { ctx.get('layout')?.toggleTerminalDrawer() },
+        renderDesktopTrailing: only => ctx.get('layout')?.renderDesktopTrailing?.(only) ?? null,
+      }
+    },
   }, ConversationSessionHeader)
 
   const fileIntake = createComposerFileIntake()

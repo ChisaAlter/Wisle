@@ -1966,4 +1966,55 @@ describe('ConversationRoot resident composer', () => {
     expect(heroView.view.container.querySelector('[data-desktop-header-rightbar-btn="true"]')).toBeNull()
     expect(document.querySelector('[data-desktop-header-overflow-menu="true"]')).toBeNull()
   })
+
+  it.each([false, true])('mounts header.actions even when viewTabsChrome is disabled (desktopTabs=%s)', (desktopTabs) => {
+    const b = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs,
+      viewTabsChrome: false,
+    })
+    expect(b.slotCalls).toContain('conversation.session.header.actions')
+    expect(b.view.getAllByTestId('view-conversation.session.header.actions')).toHaveLength(1)
+    expect(b.view.queryByRole('tablist')).toBeNull()
+
+    const managed = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs,
+      viewTabsChrome: false,
+      summaryPresentation: { owner: 'plugin', title: 'Managed', composer: 'managed' },
+    })
+    expect(managed.slotCalls).not.toContain('conversation.session.header.actions')
+  })
+
+  it('desktopTabs Option 2A: separates git actions from session panel and hides git group without working dir', () => {
+    const renderDesktopTrailing = vi.fn((only?: string) => {
+      if (only === 'git-actions') return <button type="button" data-git-part="branch">main</button>
+      if (only === 'session-panel') return <button type="button" data-session-panel-toggle="">会话面板</button>
+      return null
+    })
+    const activeView = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs: true,
+      layoutChrome: { rightbarShown: false, terminalDrawerOpen: false },
+      renderDesktopTrailing,
+    })
+    fireEvent.click(activeView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')!)
+    const menu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')!
+    const gitGroup = menu.querySelector<HTMLElement>('[data-desktop-overflow-group="git"]')!
+    const panelsGroup = menu.querySelector<HTMLElement>('[data-desktop-overflow-group="panels"]')!
+    expect(within(gitGroup).getByRole('button', { name: 'main' })).toBeTruthy()
+    expect(within(gitGroup).queryByRole('button', { name: '会话面板' })).toBeNull()
+    expect(within(panelsGroup).getByRole('button', { name: '会话面板' })).toBeTruthy()
+    expect(within(panelsGroup).getByRole('menuitem', { name: /终端/ })).toBeTruthy()
+    expect(within(panelsGroup).getByRole('menuitem', { name: /差异与预览/ })).toBeTruthy()
+    expect(menu.querySelector('[data-panel-layout-controls]')).toBeNull()
+    activeView.view.unmount()
+
+    const noCwdView = mount(sessionSnapshotOf(), undefined, undefined, {
+      desktopTabs: true,
+      summaryCwd: '',
+      renderDesktopTrailing,
+    })
+    fireEvent.click(noCwdView.view.container.querySelector('[data-desktop-header-overflow-btn="true"]')!)
+    const noCwdMenu = document.querySelector<HTMLElement>('[data-desktop-header-overflow-menu="true"]')!
+    expect(noCwdMenu.querySelector('[data-desktop-overflow-group="git"]')).toBeNull()
+    expect(within(noCwdMenu).getByRole('button', { name: '会话面板' })).toBeTruthy()
+  })
 })

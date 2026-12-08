@@ -14,7 +14,8 @@ import css from './HeaderLeadingControls.module.css'
 /** Full props of the shell.leading occupant. */
 export type HeaderLeadingControlsProps =
   PropsRuntime<'shell.leading'>
-  & InjectFace<SidebarRootInjected>
+  & Omit<InjectFace<SidebarRootInjected>, 'useShellMode'>
+  & { useShellMode?: UseShellMode | undefined }
   & PropsLocale<'sidebar'>
 
 const noopSubscribe = (): (() => void) => () => {}

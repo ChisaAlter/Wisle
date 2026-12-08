@@ -7,6 +7,7 @@ import {
   Button, IconEllipsisOutlineRegular, IconPanelBottomOutline16, IconPanelRightOutline16, Menu, MenuSurface, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
+import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
   LayoutChromeSnapshot, ShellModeSnapshot, UseLayoutChrome, UseShellMode,
 } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -135,6 +136,7 @@ export function ConversationSessionHeader({
   const selectedId = useStore(s => s.view)
   const active = resolveActiveView(tabs, selectedId)
   const ancestry = useSessions(s => deriveAncestry(s, sessionId), equalBreadcrumbs)
+  const hasWorkingDir = useSessions(s => sessionWorkingDirectory(s.byId[sessionId]) !== undefined)
   const managed = ancestry.at(-1)?.managed === true
   const presentationOwned = useSessions(s => s.byId[sessionId]?.presentation !== undefined)
 
@@ -170,7 +172,6 @@ export function ConversationSessionHeader({
       menu.querySelectorAll<HTMLElement>('button:not(:disabled), [role="menuitem"]:not([aria-disabled="true"])'),
     )
     return nodes.filter((node) => {
-      if (node.closest('[data-panel-layout-controls]') !== null) return false
       const style = window.getComputedStyle(node)
       return style.display !== 'none' && style.visibility !== 'hidden'
     })
@@ -288,7 +289,12 @@ export function ConversationSessionHeader({
     const singleViewPill = showTabs && !showTabStrip && !managed ? (tabs[0] ?? active) : undefined
     const rootSummary = !showSubagentCrumbs && !managed ? ancestry.at(-1) : undefined
     const inspectorLabel = rightbarShown ? t('header.hideInspector') : t('header.showInspector')
-    const trailingContent = overflowOpen && renderDesktopTrailing !== undefined ? renderDesktopTrailing() : null
+    const gitTrailingContent = !managed && hasWorkingDir && overflowOpen && renderDesktopTrailing !== undefined
+      ? renderDesktopTrailing('git-actions')
+      : null
+    const panelTrailingContent = !managed && overflowOpen && renderDesktopTrailing !== undefined
+      ? renderDesktopTrailing('session-panel')
+      : null
 
     return (
       <header
@@ -412,7 +418,7 @@ export function ConversationSessionHeader({
                     </button>
                   </div>
                 )}
-                {!managed && showTabs && (
+                {!managed && (
                   <div className={css.headerActions}>
                     {renderSlot('conversation.session.header.actions', {})}
                   </div>
@@ -503,18 +509,23 @@ export function ConversationSessionHeader({
                       </div>
                     </div>
                   )}
-                  {trailingContent !== null && (
-                    <div className={css.overflowGroup}>
+                  {gitTrailingContent !== null && (
+                    <div className={css.overflowGroup} data-desktop-overflow-group="git">
                       {!managed && <div className={css.overflowDivider} role="separator" />}
                       <div className={css.overflowGroupLabel}>{t('header.overflow.group.git')}</div>
                       <div className={css.overflowTrailingStack}>
-                        {trailingContent}
+                        {gitTrailingContent}
                       </div>
                     </div>
                   )}
-                  <div className={css.overflowGroup}>
-                    {(!managed || trailingContent !== null) && <div className={css.overflowDivider} role="separator" />}
+                  <div className={css.overflowGroup} data-desktop-overflow-group="panels">
+                    {(!managed || gitTrailingContent !== null) && <div className={css.overflowDivider} role="separator" />}
                     <div className={css.overflowGroupLabel}>{t('header.overflow.group.panels')}</div>
+                    {panelTrailingContent !== null && (
+                      <div className={css.overflowTrailingStack}>
+                        {panelTrailingContent}
+                      </div>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -635,7 +646,7 @@ export function ConversationSessionHeader({
                 })}
                 {ancestry.length === 0 && <span className={css.crumbCurrent}>{sessionId}</span>}
               </nav>
-              {!managed && showTabs && (
+              {!managed && (
                 <div className={css.headerActions}>
                   {renderSlot('conversation.session.header.actions', {})}
                 </div>

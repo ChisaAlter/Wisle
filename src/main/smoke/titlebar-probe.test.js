@@ -15,6 +15,9 @@ const {
   clickTitlebarButton,
   restoreDesktopTabsAfterProbe,
   finalizeTitlebarHitsAfterProbe,
+  openActiveSessionForWalk,
+  probeActiveTitlebarControls,
+  ensureTitlebarReadyForSmokeProbe,
 } = require('./titlebar-probe');
 
 class MockEl {
@@ -273,4 +276,122 @@ test('inspectSmokeTitlebar preserves switchedFromDesktopHero=true when classic t
   const restored = await restoreDesktopTabsAfterProbe(wc, async () => {}, inspected.switchedFromDesktopHero);
   assert.equal(restored, true);
   assert.equal(desktopTabs, true);
+});
+
+test('openActiveSessionForWalk clicks back from Hero blank into an active session and probeActiveTitlebarControls reads Scheme 2A controls cleanly', async () => {
+  let phase = 'hero';
+  let overflowOpen = false;
+  let classicClicks = 0;
+
+  const toggleBtn = new MockEl({
+    attrs: { 'data-dsh-shell-mode-toggle': 'true' },
+    onClick: () => { classicClicks += 1; },
+  });
+  const heroRow = new MockEl({ attrs: { 'data-row-key': 'session:s-new', 'aria-selected': 'true' }, text: '新会话' });
+  const activeRow = new MockEl({
+    attrs: { 'data-row-key': 'session:s-sent', 'aria-selected': 'false' },
+    text: 'Desktop session export check',
+    onClick: () => {
+      phase = 'active';
+      heroRow.attrs['aria-selected'] = 'false';
+      activeRow.attrs['aria-selected'] = 'true';
+    },
+  });
+  const overflowBtn = new MockEl({
+    attrs: { 'data-desktop-header-overflow-btn': 'true' },
+    onClick: () => { overflowOpen = !overflowOpen; },
+  });
+  const rightbarBtn = new MockEl({ attrs: { 'data-desktop-header-rightbar-btn': 'true', 'aria-label': '展开右侧检查器' } });
+  const trailingBar = new MockEl({ children: [overflowBtn, rightbarBtn] });
+  const overflowMenu = new MockEl({
+    attrs: { 'data-desktop-header-overflow-menu': 'true', role: 'menu' },
+    children: [
+      new MockEl({ attrs: { 'aria-label': '切换分支' } }),
+      new MockEl({ attrs: { 'aria-label': 'Git 操作' } }),
+      new MockEl({ attrs: { 'data-desktop-command': 'terminal' }, text: '底部终端抽屉' }),
+      new MockEl({ attrs: { 'data-desktop-command': 'inspector' }, text: '右侧代码差异与预览' }),
+    ],
+  });
+  const composer = new MockEl({ attrs: { contenteditable: 'true' } });
+  const wc = makeWebContents({
+    query(selector) {
+      if (selector === '[data-dsh-shell-mode-toggle="true"]') return toggleBtn;
+      if (selector === '[data-phase]') return new MockEl({ attrs: { 'data-phase': phase } });
+      if (selector === '[data-row-key^="session:"][role="treeitem"]') return [heroRow, activeRow];
+      if (selector === '[data-desktop-header-overflow-btn="true"]') return phase === 'active' ? overflowBtn : null;
+      if (selector === '[data-desktop-header-rightbar-btn="true"]') return phase === 'active' ? rightbarBtn : null;
+      if (selector === '[data-desktop-trailing-bar]') return phase === 'active' ? trailingBar : null;
+      if (selector === '[data-desktop-header-overflow-menu="true"]') return overflowOpen ? overflowMenu : null;
+      if (selector === '[data-desktop-command="terminal"]') return overflowOpen ? overflowMenu.children[2] : null;
+      if (selector === '[data-desktop-command="inspector"]') return overflowOpen ? overflowMenu.children[3] : null;
+      if (selector === '[data-composer-input]') return composer;
+      return null;
+    },
+  });
+
+  const switched = await openActiveSessionForWalk(wc, 1_000);
+  assert.equal(switched.ok, true);
+  assert.equal(switched.clicked, true);
+  assert.equal(phase, 'active');
+  assert.equal(classicClicks, 0, 'must open active session directly instead of toggling to Classic');
+
+  const controls = await probeActiveTitlebarControls(wc, 1_000);
+  assert.equal(controls.mode, 'desktop-tabs-active');
+  assert.equal(controls.branch, true);
+  assert.equal(controls.git, true);
+  assert.equal(controls.terminal, true);
+  assert.equal(controls.surfaces, true);
+  assert.equal(overflowOpen, false, 'overflow menu must be closed cleanly after probe');
+});
+
+test('ensureTitlebarReadyForSmokeProbe opens persisted session in Scheme 2A after workspace switch, and only falls back to Classic when no session exists', async () => {
+  let phase = 'hero';
+  let desktopTabs = true;
+  let classicClicks = 0;
+
+  const toggleBtn = new MockEl({
+    attrs: { 'data-dsh-shell-mode-toggle': 'true' },
+    onClick: () => {
+      classicClicks += 1;
+      desktopTabs = !desktopTabs;
+    },
+  });
+  const savedRow = new MockEl({
+    attrs: { 'data-row-key': 'session:saved-1', 'aria-selected': 'false' },
+    text: 'Desktop session export check',
+    onClick: () => { phase = 'active'; },
+  });
+  const overflowBtn = new MockEl({ attrs: { 'data-desktop-header-overflow-btn': 'true' } });
+  const composer = new MockEl({ attrs: { contenteditable: 'true' } });
+  const topbar = new MockEl();
+  const classicBar = new MockEl({ children: [new MockEl({ attrs: { 'aria-label': '右侧栏' } })] });
+
+  let hasSavedRow = true;
+  const wc = makeWebContents({
+    query(selector) {
+      if (selector === '[data-dsh-frame]') return new MockEl({ attrs: desktopTabs ? { 'data-desktop-tabs': '' } : {} });
+      if (selector === '[data-desktop-topbar]') return desktopTabs ? topbar : null;
+      if (selector === '[data-dsh-shell-mode-toggle="true"]') return toggleBtn;
+      if (selector === '#dshd-shell-titlebar-trailing') return desktopTabs ? null : classicBar;
+      if (selector === '[data-phase]') return new MockEl({ attrs: { 'data-phase': phase } });
+      if (selector === '[data-row-key^="session:"][role="treeitem"]') return hasSavedRow ? [savedRow] : [];
+      if (selector === '[data-desktop-header-overflow-btn="true"]') return phase === 'active' ? overflowBtn : null;
+      if (selector === '[data-composer-input]') return composer;
+      return null;
+    },
+  });
+
+  const withSaved = await ensureTitlebarReadyForSmokeProbe(wc);
+  assert.equal(withSaved.ok, true);
+  assert.equal(withSaved.mode, 'desktop-tabs-active');
+  assert.equal(withSaved.switchedToClassic, false);
+  assert.equal(classicClicks, 0);
+
+  phase = 'hero';
+  hasSavedRow = false;
+  const freshHero = await ensureTitlebarReadyForSmokeProbe(wc);
+  assert.equal(freshHero.ok, true);
+  assert.equal(freshHero.mode, 'desktop-tabs-hero-via-classic');
+  assert.equal(freshHero.switchedToClassic, true);
+  assert.equal(classicClicks, 1);
 });

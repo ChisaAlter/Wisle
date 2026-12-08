@@ -18,15 +18,11 @@ const {
 } = require('./local-url');
 const { openExternalHttp } = require('./open-external');
 const {
-  WINDOW_MATERIAL_ARGUMENT,
-  WINDOW_CRYSTAL_ARGUMENT,
-  WINDOW_TRANSPARENCY_DISABLED_ARGUMENT,
-  windowsAcrylicSupported,
-  windowsCrystalSupported,
-  applyWindowMaterial,
-  syncWindowMaterialForSystemTransparency,
+  WINDOW_MATERIAL_ARGUMENT, WINDOW_CRYSTAL_ARGUMENT, WINDOW_TRANSPARENCY_DISABLED_ARGUMENT,
+  windowsAcrylicSupported, windowsCrystalSupported, applyWindowMaterial, syncWindowMaterialForSystemTransparency,
 } = require('./window-material');
 const { prepareWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
+const { readSystemTransparencyEnabled, attachWindowTransparencySync } = require('./window-transparency');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
 const { createForegroundPolicy } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
@@ -566,14 +562,10 @@ function watchPluginBoot(view, win) {
   });
 }
 
-function readSystemTransparencyEnabled() {
-  return typeof isSystemTransparencyEnabled === 'function' ? isSystemTransparencyEnabled() : true;
-}
-
 /** @param {any} win */
 function createHarnessBrowserView(win) {
   const acrylicReady = windowsAcrylicSupported() && prepareWindowAcrylic(win);
-  const transparencyDisabled = acrylicReady && !readSystemTransparencyEnabled();
+  const transparencyDisabled = acrylicReady && !readSystemTransparencyEnabled(isSystemTransparencyEnabled);
   const view = new BrowserView({
     webPreferences: {
       preload: preloadFile(),
@@ -662,38 +654,10 @@ function bindHarnessWindowLifecycle(win) {
   win.on('restore', clearThrottle);
   win.on('show', clearThrottle);
   win.on('focus', clearThrottle);
-  let lastSystemTransparency = readSystemTransparencyEnabled();
-  const pushSystemTransparency = (/** @type {boolean} */ enabled) => {
-    try {
-      if (harnessView && !harnessView.webContents.isDestroyed()) {
-        harnessView.webContents.send('shell:window-transparency', enabled);
-      }
-    } catch { /* ignore closed webContents during teardown */ }
-  };
-  const syncSystemTransparency = (/** @type {boolean} */ forcePush = false) => {
-    if (win.isDestroyed()) return;
-    const next = readSystemTransparencyEnabled();
-    const changed = next !== lastSystemTransparency;
-    lastSystemTransparency = next;
-    syncWindowMaterialForSystemTransparency(win, next, {
-      transparent: true,
-      crystalFrost: windowsAcrylicSupported(),
-    });
-    if (changed || forcePush) {
-      pushSystemTransparency(next);
-    }
-  };
-  win._dshSyncSystemTransparency = syncSystemTransparency;
-  const onFocusOrShowTransparency = () => syncSystemTransparency(false);
-  if (process.platform === 'win32') {
-    win.on('focus', onFocusOrShowTransparency);
-    win.on('show', onFocusOrShowTransparency);
-    if (typeof win.hookWindowMessage === 'function') {
-      try {
-        win.hookWindowMessage(0x001A, () => syncSystemTransparency(false));
-      } catch { /* unsupported window stub or closing HWND */ }
-    }
-  }
+  const cleanupTransparency = attachWindowTransparencySync({
+    win, getHarnessView: () => harnessView, isSystemTransparencyEnabled,
+    syncWindowMaterialForSystemTransparency, windowsAcrylicSupported,
+  });
   const relayoutOnMetricsChange = () => {
     if (!win.isDestroyed()) {
       relayout();
@@ -718,13 +682,7 @@ function bindHarnessWindowLifecycle(win) {
   }
   win.once('closed', () => {
     if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
-    if (process.platform === 'win32') {
-      win.removeListener?.('focus', onFocusOrShowTransparency);
-      win.removeListener?.('show', onFocusOrShowTransparency);
-      if (typeof win.unhookWindowMessage === 'function') {
-        try { win.unhookWindowMessage(0x001A); } catch { /* ignore closing HWND */ }
-      }
-    }
+    cleanupTransparency();
     if (hasDisplayMetrics) screen.removeListener('display-metrics-changed', relayoutOnMetricsChange);
     if (resumeRendering) {
       for (const eventName of ['resume', 'unlock-screen']) powerMonitor.removeListener(eventName, resumeRendering);

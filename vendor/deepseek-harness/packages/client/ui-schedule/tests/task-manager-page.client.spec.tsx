@@ -2110,7 +2110,7 @@ describe('Mock detail metrics shared with the task list', () => {
       expect(oursStyle.fontWeight).toBe(theirsStyle.fontWeight)
       expect(oursStyle.fontSize).toBe('20px')
       expect(oursStyle.lineHeight).toBe('28px')
-      expect(oursStyle.fontWeight).toBe('500')
+      expect(oursStyle.fontWeight).toBe('600')
     } finally {
       sheet.remove()
       oursWrapper.remove()

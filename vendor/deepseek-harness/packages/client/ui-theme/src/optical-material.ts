@@ -259,14 +259,21 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
 export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens {
   const m = computeOpticalMetrics(input)
   const nativeWindowMaterial = input.backdrop === 'acrylic' || input.backdrop === 'crystal'
+  const isCrystal = input.backdrop === 'crystal'
   const s = m.effectiveSolidity / 100
-  const textShadow = nativeWindowMaterial
-    ? (input.mode === 'dark' && s < 0.14 ? '0 1px 2px rgba(0, 0, 0, 0.22)' : 'none')
-    : m.highTranslucency
-      ? (input.mode === 'dark'
-          ? '0 1px 3px rgba(0, 0, 0, 0.55)'
-          : '0 1px 2px rgba(255, 255, 255, 0.55)')
-      : 'none'
+  const textShadow = isCrystal
+    ? (s < 0.80
+        ? (input.mode === 'dark'
+            ? '0 1px 2px rgba(0, 0, 0, 0.36)'
+            : '0 1px 2px rgba(255, 255, 255, 0.45)')
+        : 'none')
+    : nativeWindowMaterial
+      ? (input.mode === 'dark' && s < 0.14 ? '0 1px 2px rgba(0, 0, 0, 0.22)' : 'none')
+      : m.highTranslucency
+        ? (input.mode === 'dark'
+            ? '0 1px 3px rgba(0, 0, 0, 0.55)'
+            : '0 1px 2px rgba(255, 255, 255, 0.55)')
+        : 'none'
 
   const tokens: ThemeTokens = {
     '--dsh-material-solidity': `${m.effectiveSolidity}%`,
@@ -329,10 +336,10 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-label-primary'] = 'rgba(255, 255, 255, 0.96)'
       tokens['--dsw-alias-label-primary-bluish'] = 'rgba(255, 255, 255, 0.96)'
       tokens['--dsw-alias-label-primary-dimmed'] = 'rgba(255, 255, 255, 0.88)'
-      tokens['--dsw-alias-label-secondary'] = 'rgba(255, 255, 255, 0.82)'
-      tokens['--dsw-alias-label-tertiary'] = 'rgba(255, 255, 255, 0.66)'
-      tokens['--dsw-alias-label-caption'] = 'rgba(255, 255, 255, 0.52)'
-      tokens['--dsw-alias-label-dimmed'] = 'rgba(255, 255, 255, 0.42)'
+      tokens['--dsw-alias-label-secondary'] = isCrystal ? 'rgba(255, 255, 255, 0.90)' : 'rgba(255, 255, 255, 0.82)'
+      tokens['--dsw-alias-label-tertiary'] = isCrystal ? 'rgba(255, 255, 255, 0.80)' : 'rgba(255, 255, 255, 0.66)'
+      tokens['--dsw-alias-label-caption'] = isCrystal ? 'rgba(255, 255, 255, 0.68)' : 'rgba(255, 255, 255, 0.52)'
+      tokens['--dsw-alias-label-dimmed'] = isCrystal ? 'rgba(255, 255, 255, 0.56)' : 'rgba(255, 255, 255, 0.42)'
       tokens['--dsw-alias-menu-icon'] = 'rgba(255, 255, 255, 0.74)'
       tokens['--dsw-alias-link'] = '#93c5ff'
       tokens['--dsw-alias-markdown-inline-code'] = 'rgba(255, 255, 255, 0.13)'
@@ -355,10 +362,10 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-label-primary'] = 'rgba(12, 16, 24, 0.92)'
       tokens['--dsw-alias-label-primary-bluish'] = 'rgba(12, 16, 24, 0.92)'
       tokens['--dsw-alias-label-primary-dimmed'] = 'rgba(12, 16, 24, 0.86)'
-      tokens['--dsw-alias-label-secondary'] = 'rgba(16, 22, 34, 0.74)'
-      tokens['--dsw-alias-label-tertiary'] = 'rgba(20, 28, 44, 0.58)'
-      tokens['--dsw-alias-label-caption'] = 'rgba(20, 28, 44, 0.46)'
-      tokens['--dsw-alias-label-dimmed'] = 'rgba(20, 28, 44, 0.36)'
+      tokens['--dsw-alias-label-secondary'] = isCrystal ? 'rgba(16, 22, 34, 0.86)' : 'rgba(16, 22, 34, 0.74)'
+      tokens['--dsw-alias-label-tertiary'] = isCrystal ? 'rgba(20, 28, 44, 0.74)' : 'rgba(20, 28, 44, 0.58)'
+      tokens['--dsw-alias-label-caption'] = isCrystal ? 'rgba(20, 28, 44, 0.62)' : 'rgba(20, 28, 44, 0.46)'
+      tokens['--dsw-alias-label-dimmed'] = isCrystal ? 'rgba(20, 28, 44, 0.50)' : 'rgba(20, 28, 44, 0.36)'
       tokens['--dsw-alias-menu-icon'] = 'rgba(16, 22, 34, 0.68)'
       tokens['--dsw-alias-link'] = '#1557f0'
       tokens['--dsw-alias-markdown-inline-code'] = 'rgba(15, 23, 42, 0.08)'

@@ -1,10 +1,6 @@
 import {
   buildMobileWsUrl,
-  isSameOriginCloudServer,
-  loadCloudSession,
-  mergeCloudUserSummary,
   normalizeServerUrl,
-  saveCloudSession,
 } from './cloud-store.js';
 import {
   CloudGatewayError,
@@ -22,16 +18,23 @@ import {
   logoutCloudSession,
   normalizeSafeExternalHttpUrl,
   redeemSubscriptionCode,
-  refreshCloudToken,
   startExternalAuth,
   updateSpaceSandboxConfig,
 } from './cloud-api.js';
 import {
+  fetchWithCloudAuth,
+  refreshGatewayClientToken,
+  subscribeCloudTokenRefresh,
+} from './cloud-token-refresh.js';
+import {
+  applyDevicesUpdatedAck,
   buildWsProtocols,
+  dispatchGatewayRpc,
   dispatchTrackedFrame,
   emitGatewayMuxFrame,
   parseGatewayJson,
   rejectPendingMap,
+  resolveGatewayClientOptions,
   resolveGatewayPong,
   resolveGatewayRpcResponse,
   sendGatewayJson,
@@ -45,444 +48,52 @@ export {
   fetchBillingSummary,
   fetchCloudDevices,
   fetchServerInfo,
+  fetchWithCloudAuth,
   importCloudSessionBundle,
   loginWithPassword,
   loginWithToken,
   logoutCloudSession,
   normalizeSafeExternalHttpUrl,
   redeemSubscriptionCode,
-  refreshCloudToken,
   startExternalAuth,
+  subscribeCloudTokenRefresh,
   updateSpaceSandboxConfig,
 };
-
-const PROACTIVE_REFRESH_WINDOW_MS = 60_000;
-const SAME_ORIGIN_WEBLOCK_NAME = 'wisle_refresh_token_lock';
-
-/** @type {Map<string, Promise<CloudRefreshOutcome>>} */
-const inFlightRefreshes = new Map();
-/** @type {Map<string, string>} */
-const rotationKeyByRefreshToken = new Map();
-/** @type {Set<(session: import('./cloud-store.js').CloudSessionState, raw: any) => void>} */
-const tokenRefreshSubscribers = new Set();
-
-/**
- * @typedef {{
- *   ok: boolean,
- *   status: 'refreshed' | 'reused' | 'stale_session' | 'missing_refresh_token' | 'auth_invalid' | 'transient_error',
- *   session?: import('./cloud-store.js').CloudSessionState | null,
- *   tokens?: any,
- *   error?: Error,
- * }} CloudRefreshOutcome
- */
-
-/**
- * Subscribe to token/profile updates committed by single-flight REST/WS refreshes.
- * @param {(session: import('./cloud-store.js').CloudSessionState, raw: any) => void} listener
- * @returns {() => void}
- */
-export function subscribeCloudTokenRefresh(listener) {
-  if (typeof listener !== 'function') return () => {};
-  tokenRefreshSubscribers.add(listener);
-  return () => {
-    tokenRefreshSubscribers.delete(listener);
-  };
-}
-
-/**
- * @param {unknown} error
- * @returns {boolean}
- */
-export function isCloudTokenExpiredError(error) {
-  if (!error || typeof error !== 'object') return false;
-  const err = /** @type {{ status?: number, code?: string }} */ (error);
-  return err.status === 401;
-}
-
-/**
- * @param {import('./cloud-store.js').CloudSessionState | null | undefined} a
- * @param {import('./cloud-store.js').CloudSessionState | null | undefined} b
- * @returns {boolean}
- */
-function isSameAccountIdentity(a, b) {
-  if (!a || !b) return false;
-  if (String(a.serverOrigin || '') !== String(b.serverOrigin || '')) return false;
-  const uidA = String(a.user?.id || '').trim();
-  const uidB = String(b.user?.id || '').trim();
-  if (uidA && uidB) return uidA === uidB;
-  return true;
-}
-
-/**
- * @param {string} refreshToken
- * @returns {string}
- */
-function getOrCreateRotationKey(refreshToken) {
-  let key = rotationKeyByRefreshToken.get(refreshToken);
-  if (!key) {
-    key = createCloudId('rot');
-    if (rotationKeyByRefreshToken.size > 32) {
-      const oldest = rotationKeyByRefreshToken.keys().next().value;
-      if (oldest !== undefined) rotationKeyByRefreshToken.delete(oldest);
-    }
-    rotationKeyByRefreshToken.set(refreshToken, key);
-  }
-  return key;
-}
-
-/**
- * @template T
- * @param {string} serverOrigin
- * @param {Storage | null | undefined} storage
- * @param {{ origin?: string } | null | undefined} locationLike
- * @param {() => Promise<T>} fn
- * @returns {Promise<T>}
- */
-async function withSameOriginRefreshLock(serverOrigin, storage, locationLike, fn) {
-  const canUseWebLock = Boolean(
-    storage &&
-    storage === globalThis.localStorage &&
-    isSameOriginCloudServer(serverOrigin, locationLike) &&
-    typeof globalThis.navigator?.locks?.request === 'function',
-  );
-  if (!canUseWebLock) return fn();
-  return globalThis.navigator.locks.request(SAME_ORIGIN_WEBLOCK_NAME, async () => fn());
-}
-
-/**
- * Single-flight refresh token rotation with `Idempotency-Key`, cross-tab Web Lock coordination
- * (in same-origin mode), stale-session guards, and user profile (`avatarUrl`/`displayName`/`updatedAtMs`)
- * preservation.
- *
- * @param {{
- *   session: import('./cloud-store.js').CloudSessionState,
- *   failedAccessToken?: string,
- *   storage?: Storage | null,
- *   fetchImpl?: typeof fetch,
- *   location?: { origin?: string } | null,
- *   getLiveSession?: () => import('./cloud-store.js').CloudSessionState | null,
- *   onRefreshed?: (session: import('./cloud-store.js').CloudSessionState, raw: any) => void,
- *   onAuthInvalid?: (error: Error) => void,
- * }} opts
- * @returns {Promise<CloudRefreshOutcome>}
- */
-export async function refreshCloudSessionSingleFlight(opts) {
-  const {
-    session,
-    failedAccessToken = '',
-    storage = globalThis.localStorage,
-    fetchImpl = globalThis.fetch,
-    location: locationLike = globalThis.location,
-    getLiveSession,
-    onRefreshed,
-    onAuthInvalid,
-  } = opts;
-  const serverOrigin = normalizeServerUrl(session.serverOrigin);
-  const userId = String(session.user?.id || '').trim();
-  const staleToken = String(failedAccessToken || session.accessToken || '').trim();
-  const flightKey = `${serverOrigin}::${userId}::${staleToken}`;
-
-  const existing = inFlightRefreshes.get(flightKey);
-  if (existing) {
-    return existing;
-  }
-
-  const readCurrentLive = () => {
-    if (typeof getLiveSession === 'function') return getLiveSession();
-    if (storage) return loadCloudSession(storage, { location: locationLike });
-    return session;
-  };
-
-  const execute = async () => {
-    const live = readCurrentLive();
-    if (storage || typeof getLiveSession === 'function') {
-      if (!live || !isSameAccountIdentity(live, session)) {
-        return /** @type {CloudRefreshOutcome} */ ({ ok: false, status: 'stale_session', session: null });
-      }
-      if (staleToken && live.accessToken && live.accessToken !== staleToken) {
-        return /** @type {CloudRefreshOutcome} */ ({ ok: true, status: 'reused', session: live });
-      }
-    }
-
-    const baseSession = live || session;
-    const currentRefresh = String(baseSession.refreshToken || session.refreshToken || '').trim();
-    if (!currentRefresh) {
-      return /** @type {CloudRefreshOutcome} */ ({ ok: false, status: 'missing_refresh_token', session: null });
-    }
-
-    const idempotencyKey = getOrCreateRotationKey(currentRefresh);
-    let refreshed;
-    try {
-      refreshed = await refreshCloudToken(serverOrigin, currentRefresh, {
-        fetchImpl,
-        idempotencyKey,
-      });
-    } catch (error) {
-      const err = error instanceof Error ? error : new Error(String(error));
-      const status = /** @type {any} */ (err).status;
-      if (status === 400 || status === 401) {
-        rotationKeyByRefreshToken.delete(currentRefresh);
-        onAuthInvalid?.(err);
-        return /** @type {CloudRefreshOutcome} */ ({ ok: false, status: 'auth_invalid', error: err });
-      }
-      return /** @type {CloudRefreshOutcome} */ ({ ok: false, status: 'transient_error', error: err });
-    }
-
-    if (!refreshed?.accessToken) {
-      return /** @type {CloudRefreshOutcome} */ ({
-        ok: false,
-        status: 'transient_error',
-        error: new CloudGatewayError('刷新令牌未返回有效 accessToken', { code: 'INVALID_RESPONSE', status: 500 }),
-      });
-    }
-
-    const postLive = readCurrentLive();
-    if (storage || typeof getLiveSession === 'function') {
-      if (!postLive || !isSameAccountIdentity(postLive, session)) {
-        return /** @type {CloudRefreshOutcome} */ ({ ok: false, status: 'stale_session', session: null });
-      }
-      if (postLive.refreshToken && postLive.refreshToken !== currentRefresh && postLive.accessToken && postLive.accessToken !== staleToken) {
-        return /** @type {CloudRefreshOutcome} */ ({ ok: true, status: 'reused', session: postLive });
-      }
-    }
-
-    const targetBase = postLive || baseSession;
-    const nextRefresh = typeof refreshed.refreshToken === 'string' && refreshed.refreshToken.trim()
-      ? refreshed.refreshToken.trim()
-      : currentRefresh;
-    const nextExpiresAtMs = typeof refreshed.expiresAtMs === 'number' && Number.isFinite(refreshed.expiresAtMs)
-      ? refreshed.expiresAtMs
-      : (typeof refreshed.expiresInSec === 'number' && Number.isFinite(refreshed.expiresInSec)
-        ? Date.now() + refreshed.expiresInSec * 1000
-        : targetBase.expiresAtMs);
-    const nextUser = refreshed.user !== undefined
-      ? mergeCloudUserSummary(targetBase.user, refreshed.user)
-      : targetBase.user;
-
-    /** @type {import('./cloud-store.js').CloudSessionState} */
-    const updatedSession = storage
-      ? saveCloudSession({
-        serverOrigin: targetBase.serverOrigin,
-        serverMode: targetBase.serverMode,
-        accessToken: refreshed.accessToken,
-        refreshToken: nextRefresh,
-        expiresAtMs: nextExpiresAtMs,
-        ...(refreshed.user !== undefined ? { user: nextUser } : {}),
-      }, storage, { location: locationLike })
-      : {
-        ...targetBase,
-        accessToken: refreshed.accessToken,
-        refreshToken: nextRefresh,
-        expiresAtMs: nextExpiresAtMs,
-        user: nextUser,
-        savedAt: Date.now(),
-      };
-
-    if (nextRefresh !== currentRefresh) {
-      rotationKeyByRefreshToken.delete(currentRefresh);
-    }
-
-    onRefreshed?.(updatedSession, refreshed);
-    for (const listener of [...tokenRefreshSubscribers]) {
-      try {
-        listener(updatedSession, refreshed);
-      } catch { /* isolate listener failures */ }
-    }
-
-    return /** @type {CloudRefreshOutcome} */ ({
-      ok: true,
-      status: 'refreshed',
-      session: updatedSession,
-      tokens: refreshed,
-    });
-  };
-
-  const promise = withSameOriginRefreshLock(serverOrigin, storage, locationLike, execute).finally(() => {
-    if (inFlightRefreshes.get(flightKey) === promise) {
-      inFlightRefreshes.delete(flightKey);
-    }
-  });
-  inFlightRefreshes.set(flightKey, promise);
-  return promise;
-}
-
-/**
- * Execute an authenticated Wisle-Cloud REST operation with proactive near-expiry refresh,
- * single-flight 401 `AUTH_TOKEN_EXPIRED` rotation, and one automatic retry.
- *
- * @template T
- * @param {{
- *   session: import('./cloud-store.js').CloudSessionState,
- *   storage?: Storage | null,
- *   fetchImpl?: typeof fetch,
- *   location?: { origin?: string } | null,
- *   getLiveSession?: () => import('./cloud-store.js').CloudSessionState | null,
- *   onRefreshed?: (session: import('./cloud-store.js').CloudSessionState, raw: any) => void,
- *   onAuthInvalid?: (error: Error) => void,
- *   run: (accessToken: string, activeSession: import('./cloud-store.js').CloudSessionState) => Promise<T>,
- * }} opts
- * @returns {Promise<T>}
- */
-export async function fetchWithCloudAuth(opts) {
-  const {
-    session,
-    storage = globalThis.localStorage,
-    fetchImpl = globalThis.fetch,
-    location: locationLike = globalThis.location,
-    getLiveSession,
-    onRefreshed,
-    onAuthInvalid,
-    run,
-  } = opts;
-
-  const liveCandidate = typeof getLiveSession === 'function'
-    ? getLiveSession()
-    : (storage ? loadCloudSession(storage, { location: locationLike }) : null);
-  let activeSession = liveCandidate && isSameAccountIdentity(liveCandidate, session)
-    ? liveCandidate
-    : session;
-
-  const expiresAt = activeSession.expiresAtMs;
-  if (
-    activeSession.refreshToken &&
-    typeof expiresAt === 'number' &&
-    Number.isFinite(expiresAt) &&
-    expiresAt - Date.now() <= PROACTIVE_REFRESH_WINDOW_MS
-  ) {
-    const proactive = await refreshCloudSessionSingleFlight({
-      session: activeSession,
-      failedAccessToken: activeSession.accessToken,
-      storage,
-      fetchImpl,
-      location: locationLike,
-      getLiveSession,
-      onRefreshed,
-      onAuthInvalid,
-    });
-    if (proactive.ok && proactive.session?.accessToken) {
-      activeSession = proactive.session;
-    }
-  }
-
-  try {
-    return await run(activeSession.accessToken, activeSession);
-  } catch (error) {
-    if (!isCloudTokenExpiredError(error)) {
-      throw error;
-    }
-    const latestLive = typeof getLiveSession === 'function'
-      ? getLiveSession()
-      : (storage ? loadCloudSession(storage, { location: locationLike }) : null);
-    const hasRefreshPath = Boolean(
-      activeSession.refreshToken ||
-      (latestLive && isSameAccountIdentity(latestLive, activeSession) && (
-        latestLive.refreshToken ||
-        (latestLive.accessToken && latestLive.accessToken !== activeSession.accessToken)
-      )),
-    );
-    if (!hasRefreshPath) {
-      throw error;
-    }
-    const outcome = await refreshCloudSessionSingleFlight({
-      session: activeSession,
-      failedAccessToken: activeSession.accessToken,
-      storage,
-      fetchImpl,
-      location: locationLike,
-      getLiveSession,
-      onRefreshed,
-      onAuthInvalid,
-    });
-    if (!outcome.ok || !outcome.session?.accessToken) {
-      throw error;
-    }
-    return run(outcome.session.accessToken, outcome.session);
-  }
-}
-
-const LONG_HOST_METHODS = new Set([
-  'pluginManager.installBundle',
-  'pluginManager.removeBundle',
-  'pluginManager.waitForInstall',
-]);
 
 /**
  * @typedef {{ status: 'disconnected' | 'connecting' | 'connected', reason?: string, attempt?: number }} CloudConnectionState
  * @typedef {{ rpcId?: string, envelope: any }} CloudMuxFrame
- * @typedef {{
- *   resolve: (ack: any) => void,
- *   reject: (err: Error) => void,
- *   isReconnect: boolean,
- *   settled: boolean,
- *   handshakeDone: boolean,
- *   canCarrySubprotocol: boolean,
- *   connectTimer: ReturnType<typeof setTimeout>,
- * }} OpenAttemptContext
+ * @typedef {{ resolve: (v?: any) => void, reject: (e?: any) => void, isReconnect: boolean, settled: boolean, handshakeDone: boolean, canCarrySubprotocol: boolean, connectTimer: ReturnType<typeof setTimeout> }} OpenAttemptContext
  */
 
-/**
- * WebSocket client for Wisle-Cloud `WSS /mobile/v2/ws`.
- * Exposes the same transport contract as ChisaCode `DaemonClient` (`hostRpc`,
- * `gitRpc`, `subscribeHostMux`/`onMux`, `subscribeConnectionStatus`,
- * `getConnectionState`, `ensureConnected`, `checkLiveness`,
- * `subscribeTransportMode`, `getTransportMode`, `close`).
- */
 export class CloudGatewayClient {
-  /**
-   * @param {{
-   *   serverUrl: string,
-   *   accessToken: string,
-   *   refreshToken?: string,
-   *   spaceId?: string,
-   *   spaceName?: string,
-   *   serverDisplayName?: string,
-   *   webSocketFactory?: (url: string, protocols?: string[]) => WebSocket,
-   *   fetchImpl?: typeof fetch,
-   *   storage?: Storage | null,
-   *   onTokenRefreshed?: (tokens: { accessToken: string, refreshToken?: string, expiresInSec?: number, expiresAtMs?: number | null, user?: any }) => void,
-   *   onAuthError?: (error: Error) => void,
-   *   onSpaceChanged?: (ack: Record<string, any>) => void,
-   *   onProfileUpdated?: (frame: Record<string, any>) => void,
-   *   onSubscriptionUpdated?: (frame: Record<string, any>) => void,
-   *   onDevicesUpdated?: (frame: Record<string, any>) => void,
-   *   onCloudEvent?: (frame: Record<string, any>) => void,
-   *   connectTimeoutMs?: number,
-   *   rpcTimeoutMs?: number,
-   *   gitTimeoutMs?: number,
-   *   heartbeatIntervalMs?: number,
-   *   heartbeatTimeoutMs?: number,
-   *   reconnectBaseDelayMs?: number,
-   *   reconnectMaxDelayMs?: number,
-   *   firstFrameAuthDelayMs?: number,
-   * }} options
-   */
+  /** @param {Record<string, any>} options */
   constructor(options) {
-    this.serverUrl = normalizeServerUrl(options.serverUrl);
-    this.accessToken = String(options.accessToken || '').trim();
-    this.refreshToken = String(options.refreshToken || '').trim();
-    this.spaceId = String(options.spaceId || '').trim();
-    this.spaceName = String(options.spaceName || '').trim();
-    this.serverDisplayName = String(options.serverDisplayName || 'Wisle Cloud').trim();
-    this.webSocketFactory = options.webSocketFactory
-      || ((url, protocols) => new globalThis.WebSocket(url, protocols));
-    this.fetchImpl = options.fetchImpl || globalThis.fetch;
-    this.storage = options.storage ?? null;
-    this.onTokenRefreshed = options.onTokenRefreshed || null;
-    this.onAuthError = options.onAuthError || null;
-    this.onSpaceChanged = options.onSpaceChanged || null;
-    this.onProfileUpdated = options.onProfileUpdated || null;
-    this.onSubscriptionUpdated = options.onSubscriptionUpdated || null;
-    this.onDevicesUpdated = options.onDevicesUpdated || null;
-    this.onCloudEvent = options.onCloudEvent || null;
-
-    this.connectTimeoutMs = options.connectTimeoutMs ?? 15_000;
-    this.rpcTimeoutMs = options.rpcTimeoutMs ?? 30_000;
-    this.gitTimeoutMs = options.gitTimeoutMs ?? 120_000;
-    this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? 25_000;
-    this.heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 75_000;
-    this.reconnectBaseDelayMs = options.reconnectBaseDelayMs ?? 1_000;
-    this.reconnectMaxDelayMs = options.reconnectMaxDelayMs ?? 15_000;
-    this.firstFrameAuthDelayMs = options.firstFrameAuthDelayMs ?? 80;
+    const cfg = resolveGatewayClientOptions(options);
+    this.serverUrl = normalizeServerUrl(cfg.serverUrl);
+    this.accessToken = cfg.accessToken;
+    this.refreshToken = cfg.refreshToken;
+    this.spaceId = cfg.spaceId;
+    this.spaceName = cfg.spaceName;
+    this.serverDisplayName = cfg.serverDisplayName;
+    this.webSocketFactory = cfg.webSocketFactory;
+    this.fetchImpl = cfg.fetchImpl;
+    this.storage = cfg.storage;
+    this.onTokenRefreshed = cfg.onTokenRefreshed;
+    this.onAuthError = cfg.onAuthError;
+    this.onSpaceChanged = cfg.onSpaceChanged;
+    this.onProfileUpdated = cfg.onProfileUpdated;
+    this.onSubscriptionUpdated = cfg.onSubscriptionUpdated;
+    this.onDevicesUpdated = cfg.onDevicesUpdated;
+    this.onCloudEvent = cfg.onCloudEvent;
+    this.connectTimeoutMs = cfg.connectTimeoutMs;
+    this.rpcTimeoutMs = cfg.rpcTimeoutMs;
+    this.gitTimeoutMs = cfg.gitTimeoutMs;
+    this.heartbeatIntervalMs = cfg.heartbeatIntervalMs;
+    this.heartbeatTimeoutMs = cfg.heartbeatTimeoutMs;
+    this.reconnectBaseDelayMs = cfg.reconnectBaseDelayMs;
+    this.reconnectMaxDelayMs = cfg.reconnectMaxDelayMs;
+    this.firstFrameAuthDelayMs = cfg.firstFrameAuthDelayMs;
 
     this.closed = false;
     this.reconnectEnabled = true;
@@ -716,41 +327,17 @@ export class CloudGatewayClient {
     if (!this.refreshToken || this.refreshAttemptedForAttempt) return false;
     this.refreshAttemptedForAttempt = true;
     try {
-      if (this.storage) {
-        const stored = loadCloudSession(this.storage);
-        if (stored && stored.serverOrigin === this.serverUrl) {
-          const outcome = await refreshCloudSessionSingleFlight({
-            session: stored,
-            failedAccessToken: this.accessToken,
-            storage: this.storage,
-            fetchImpl: this.fetchImpl,
-          });
-          if (!outcome.ok || !outcome.session?.accessToken) return false;
-          this.accessToken = outcome.session.accessToken;
-          if (outcome.session.refreshToken) this.refreshToken = outcome.session.refreshToken;
-          this.onTokenRefreshed?.({
-            accessToken: outcome.session.accessToken,
-            refreshToken: outcome.session.refreshToken,
-            expiresAtMs: outcome.session.expiresAtMs,
-            ...(outcome.tokens?.expiresInSec !== undefined ? { expiresInSec: outcome.tokens.expiresInSec } : {}),
-            ...(outcome.tokens?.user !== undefined ? { user: outcome.tokens.user } : (outcome.session.user ? { user: outcome.session.user } : {})),
-          });
-          return true;
-        }
-      }
-      const idempotencyKey = getOrCreateRotationKey(this.refreshToken);
-      const refreshed = await refreshCloudToken(this.serverUrl, this.refreshToken, {
+      const refreshed = await refreshGatewayClientToken({
+        serverUrl: this.serverUrl,
+        accessToken: this.accessToken,
+        refreshToken: this.refreshToken,
+        storage: this.storage,
         fetchImpl: this.fetchImpl,
-        idempotencyKey,
       });
       if (!refreshed?.accessToken) return false;
-      const oldRefresh = this.refreshToken;
       this.accessToken = refreshed.accessToken;
       if (refreshed.refreshToken) {
         this.refreshToken = refreshed.refreshToken;
-        if (refreshed.refreshToken !== oldRefresh) {
-          rotationKeyByRefreshToken.delete(oldRefresh);
-        }
       }
       this.onTokenRefreshed?.(refreshed);
       return true;
@@ -916,6 +503,21 @@ export class CloudGatewayClient {
   }
 
   /**
+   * @param {((frame: Record<string, any>) => void) | null} handler
+   * @param {Record<string, any>} frame
+   */
+  #emitCloudFrame(handler, frame) {
+    try { handler?.(frame); } catch { /* isolate consumer errors */ }
+    try { this.onCloudEvent?.(frame); } catch { /* isolate consumer errors */ }
+  }
+
+  /** @param {Record<string, any>} frame */
+  #handleDevicesUpdatedFrame(frame) {
+    this.helloAck = applyDevicesUpdatedAck(this.helloAck, frame);
+    this.#emitCloudFrame(this.onDevicesUpdated, frame);
+  }
+
+  /**
    * @param {WebSocket} ws
    * @param {MessageEvent} event
    * @param {OpenAttemptContext} ctx
@@ -925,35 +527,18 @@ export class CloudGatewayClient {
     this.lastInboundAt = Date.now();
     const frame = parseGatewayJson(event.data);
     if (!frame) return;
-    if (frame.type === 'mobile.hello_ack') {
-      this.#handleHelloAckFrame(frame, ctx);
-    } else if (frame.type === 'mobile.pong') {
-      resolveGatewayPong(this.pendingPings, frame);
-    } else if (frame.type === 'dshd.host.rpc.response' || frame.type === 'dshd.git.rpc.response') {
-      resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck);
-    } else if (frame.type === 'dshd.host.mux.frame') {
-      emitGatewayMuxFrame(this.muxListeners, frame);
-    } else if (frame.type === 'account.profile_updated') {
-      try { this.onProfileUpdated?.(frame); } catch { /* isolate consumer errors */ }
-      try { this.onCloudEvent?.(frame); } catch { /* isolate consumer errors */ }
-    } else if (frame.type === 'account.subscription_updated') {
-      try { this.onSubscriptionUpdated?.(frame); } catch { /* isolate consumer errors */ }
-      try { this.onCloudEvent?.(frame); } catch { /* isolate consumer errors */ }
-    } else if (frame.type === 'devices.updated') {
-      if (this.helloAck) {
-        if (typeof frame.boundDeviceId === 'string') {
-          this.helloAck = { ...this.helloAck, boundDeviceId: frame.boundDeviceId };
-        } else if (
-          typeof frame.deviceId === 'string' &&
-          this.helloAck.boundDeviceId === frame.deviceId &&
-          (frame.action === 'revoked' || frame.revoked === true || frame.status === 'revoked')
-        ) {
-          this.helloAck = { ...this.helloAck, boundDeviceId: '' };
-        }
-      }
-      try { this.onDevicesUpdated?.(frame); } catch { /* isolate consumer errors */ }
-      try { this.onCloudEvent?.(frame); } catch { /* isolate consumer errors */ }
-    }
+    /** @type {Record<string, () => void>} */
+    const handlers = {
+      'mobile.hello_ack': () => this.#handleHelloAckFrame(frame, ctx),
+      'mobile.pong': () => resolveGatewayPong(this.pendingPings, frame),
+      'dshd.host.rpc.response': () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck),
+      'dshd.git.rpc.response': () => resolveGatewayRpcResponse(this.pendingSpaceSelects, this.pendingRequests, frame, this.helloAck),
+      'dshd.host.mux.frame': () => emitGatewayMuxFrame(this.muxListeners, frame),
+      'account.profile_updated': () => this.#emitCloudFrame(this.onProfileUpdated, frame),
+      'account.subscription_updated': () => this.#emitCloudFrame(this.onSubscriptionUpdated, frame),
+      'devices.updated': () => this.#handleDevicesUpdatedFrame(frame),
+    };
+    handlers[String(frame.type || '')]?.();
   }
 
   /**
@@ -1070,26 +655,17 @@ export class CloudGatewayClient {
    * @returns {Promise<any>}
    */
   async hostRpc(method, payload = {}, requestId = undefined) {
-    if (!this.isConnected) {
-      throw new CloudGatewayError('云端连接已断开，草稿已保留', { code: 'CONNECTION_CLOSED', retryable: true });
-    }
-    const resolvedId = requestId || createCloudId('rpc');
-    const timeoutMs = LONG_HOST_METHODS.has(method) ? 720_000 : this.rpcTimeoutMs;
-    return dispatchTrackedFrame(
-      this.socket,
-      this.pendingRequests,
-      resolvedId,
-      timeoutMs,
-      `云端请求超时：${method}`,
-      'RPC_TIMEOUT',
-      {
-        type: 'dshd.host.rpc.request',
-        requestId: resolvedId,
-        method,
-        payload,
-        ...(this.spaceId ? { spaceId: this.spaceId } : {}),
-      },
-    );
+    return dispatchGatewayRpc({
+      isConnected: this.isConnected,
+      socket: this.socket,
+      pendingRequests: this.pendingRequests,
+      kind: 'host',
+      actionOrMethod: method,
+      payload,
+      requestId,
+      spaceId: this.spaceId,
+      timeoutMs: this.rpcTimeoutMs,
+    });
   }
 
   /**
@@ -1100,26 +676,18 @@ export class CloudGatewayClient {
    * @returns {Promise<any>}
    */
   async gitRpc(action, cwd = '.', payload = {}, requestId = undefined) {
-    if (!this.isConnected) {
-      throw new CloudGatewayError('云端连接已断开，草稿已保留', { code: 'CONNECTION_CLOSED', retryable: true });
-    }
-    const resolvedId = requestId || createCloudId('git');
-    return dispatchTrackedFrame(
-      this.socket,
-      this.pendingRequests,
-      resolvedId,
-      this.gitTimeoutMs,
-      `云端 Git 请求超时：${action}`,
-      'GIT_TIMEOUT',
-      {
-        type: 'dshd.git.rpc.request',
-        requestId: resolvedId,
-        action,
-        cwd: cwd || '.',
-        payload,
-        ...(this.spaceId ? { spaceId: this.spaceId } : {}),
-      },
-    );
+    return dispatchGatewayRpc({
+      isConnected: this.isConnected,
+      socket: this.socket,
+      pendingRequests: this.pendingRequests,
+      kind: 'git',
+      actionOrMethod: action,
+      cwd,
+      payload,
+      requestId,
+      spaceId: this.spaceId,
+      timeoutMs: this.gitTimeoutMs,
+    });
   }
 
   /**
@@ -1175,14 +743,9 @@ export class CloudGatewayClient {
     const requestId = createCloudId('spc');
     if (spaceName) this.spaceName = spaceName;
     return dispatchTrackedFrame(
-      this.socket,
-      this.pendingSpaceSelects,
-      requestId,
-      this.rpcTimeoutMs,
-      '切换云端空间超时',
-      'SPACE_SELECT_TIMEOUT',
-      { type: 'mobile.space.select', requestId, spaceId: target },
-      { spaceId: target },
+      this.socket, this.pendingSpaceSelects, requestId, this.rpcTimeoutMs,
+      '切换云端空间超时', 'SPACE_SELECT_TIMEOUT',
+      { type: 'mobile.space.select', requestId, spaceId: target }, { spaceId: target },
     );
   }
 
@@ -1197,13 +760,8 @@ export class CloudGatewayClient {
     const timeoutMs = params?.timeoutMs ?? 3_000;
     const seq = ++this.pingSeq;
     return dispatchTrackedFrame(
-      this.socket,
-      this.pendingPings,
-      seq,
-      timeoutMs,
-      '云端心跳探测超时',
-      'PING_TIMEOUT',
-      { type: 'mobile.ping', seq },
+      this.socket, this.pendingPings, seq, timeoutMs,
+      '云端心跳探测超时', 'PING_TIMEOUT', { type: 'mobile.ping', seq },
     );
   }
 

@@ -4,6 +4,29 @@
  * while keeping cloud credentials strictly isolated from local device secrets.
  */
 
+import { constantTimeEqual } from './cloud-secret.js';
+import {
+  WEB_ACCESS_TOKEN_KEY,
+  WEB_EPOCH_KEY,
+  WEB_REFRESH_TOKEN_KEY,
+  WEB_SESSION_RECORD_KEY,
+  WEB_USER_KEY,
+  clearWebSessionRecord,
+  readWebSessionRecord,
+  subscribeWebSessionStorageSync,
+  writeWebSessionRecord,
+} from './cloud-storage-sync.js';
+
+export {
+  WEB_ACCESS_TOKEN_KEY,
+  WEB_EPOCH_KEY,
+  WEB_REFRESH_TOKEN_KEY,
+  WEB_SESSION_RECORD_KEY,
+  WEB_USER_KEY,
+  readWebSessionRecord,
+  subscribeWebSessionStorageSync,
+};
+
 export const OFFICIAL_CLOUD_URL = 'https://whaleisle.net';
 const LEGACY_PLACEHOLDER_OFFICIAL_ORIGINS = new Set([
   'https://cloud.wisle.ai',
@@ -11,18 +34,6 @@ const LEGACY_PLACEHOLDER_OFFICIAL_ORIGINS = new Set([
 ]);
 export const CLOUD_SESSION_KEY = 'dsh-wisle-cloud-session';
 export const CLOUD_LINKED_SERVERS_KEY = 'dsh-wisle-linked-servers';
-export const WEB_SESSION_RECORD_KEY = 'wisle_web_session_record';
-export const WEB_ACCESS_TOKEN_KEY = 'wisle_web_access_token';
-export const WEB_REFRESH_TOKEN_KEY = 'wisle_web_refresh_token';
-export const WEB_USER_KEY = 'wisle_web_user';
-export const WEB_EPOCH_KEY = 'wisle_web_session_epoch';
-const WEB_SESSION_KEYS = new Set([
-  WEB_SESSION_RECORD_KEY,
-  WEB_ACCESS_TOKEN_KEY,
-  WEB_REFRESH_TOKEN_KEY,
-  WEB_USER_KEY,
-  WEB_EPOCH_KEY,
-]);
 
 /**
  * @typedef {{
@@ -157,6 +168,41 @@ export function normalizeUserSummary(user) {
 }
 
 /**
+ * @param {CloudUserSummary} currentUser
+ * @param {CloudUserSummary} normalized
+ * @param {Record<string, unknown>} raw
+ * @returns {string}
+ */
+function resolveMergedDisplayName(currentUser, normalized, raw) {
+  if (Object.prototype.hasOwnProperty.call(raw, 'displayName')) {
+    return pickTrimmed(raw.displayName) || normalized.username || currentUser.username || normalized.email || currentUser.email || normalized.id || currentUser.id;
+  }
+  return currentUser.displayName || normalized.displayName;
+}
+
+/**
+ * @param {CloudUserSummary} currentUser
+ * @param {CloudUserSummary} normalized
+ * @returns {{ avatarUrl?: string | null, hasPassword?: boolean, updatedAtMs?: number | null }}
+ */
+function resolveMergedOptionalProfile(currentUser, normalized) {
+  const avatarUrl = Object.prototype.hasOwnProperty.call(normalized, 'avatarUrl')
+    ? normalized.avatarUrl
+    : currentUser.avatarUrl;
+  const hasPassword = Object.prototype.hasOwnProperty.call(normalized, 'hasPassword')
+    ? normalized.hasPassword
+    : currentUser.hasPassword;
+  const updatedAtMs = Object.prototype.hasOwnProperty.call(normalized, 'updatedAtMs')
+    ? normalized.updatedAtMs
+    : currentUser.updatedAtMs;
+  return {
+    ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+    ...(hasPassword !== undefined ? { hasPassword } : {}),
+    ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
+  };
+}
+
+/**
  * Merge an incoming user profile into an existing same-user summary, preserving
  * omitted fields, honoring explicit `null` clears (such as removing `avatarUrl`),
  * and rejecting out-of-order stale snapshots based on `updatedAtMs`.
@@ -180,32 +226,23 @@ export function mergeCloudUserSummary(currentUser, incomingUser) {
     return currentUser;
   }
   const raw = /** @type {Record<string, unknown>} */ (incomingUser);
-  const hasDisplayNameProp = Object.prototype.hasOwnProperty.call(raw, 'displayName');
-  const nextUsername = normalized.username || currentUser.username;
-  const nextEmail = normalized.email || currentUser.email;
-  const nextId = normalized.id || currentUser.id;
-  const nextDisplayName = hasDisplayNameProp
-    ? (pickTrimmed(raw.displayName) || nextUsername || nextEmail || nextId)
-    : (currentUser.displayName || normalized.displayName);
-  const nextAvatarUrl = Object.prototype.hasOwnProperty.call(normalized, 'avatarUrl')
-    ? normalized.avatarUrl
-    : currentUser.avatarUrl;
-  const nextHasPassword = Object.prototype.hasOwnProperty.call(normalized, 'hasPassword')
-    ? normalized.hasPassword
-    : currentUser.hasPassword;
-  const nextUpdatedAtMs = Object.prototype.hasOwnProperty.call(normalized, 'updatedAtMs')
-    ? normalized.updatedAtMs
-    : currentUser.updatedAtMs;
   return {
-    id: nextId,
-    username: nextUsername,
-    email: nextEmail,
-    displayName: nextDisplayName,
+    id: normalized.id || currentUser.id,
+    username: normalized.username || currentUser.username,
+    email: normalized.email || currentUser.email,
+    displayName: resolveMergedDisplayName(currentUser, normalized, raw),
     authProvider: normalized.authProvider || currentUser.authProvider,
-    ...(nextAvatarUrl !== undefined ? { avatarUrl: nextAvatarUrl } : {}),
-    ...(nextHasPassword !== undefined ? { hasPassword: nextHasPassword } : {}),
-    ...(nextUpdatedAtMs !== undefined ? { updatedAtMs: nextUpdatedAtMs } : {}),
+    ...resolveMergedOptionalProfile(currentUser, normalized),
   };
+}
+
+/**
+ * @param {boolean | undefined} left
+ * @param {boolean | undefined} right
+ * @returns {boolean}
+ */
+function sameOptionalFlag(left, right) {
+  return left === right;
 }
 
 /**
@@ -213,7 +250,7 @@ export function mergeCloudUserSummary(currentUser, incomingUser) {
  * @param {CloudUserSummary | null | undefined} b
  * @returns {boolean}
  */
-function isSameUserSummary(a, b) {
+export function isSameUserSummary(a, b) {
   if (!a && !b) return true;
   if (!a || !b) return false;
   return (
@@ -223,7 +260,7 @@ function isSameUserSummary(a, b) {
     a.displayName === b.displayName &&
     a.authProvider === b.authProvider &&
     (a.avatarUrl ?? null) === (b.avatarUrl ?? null) &&
-    a.hasPassword === b.hasPassword &&
+    sameOptionalFlag(a.hasPassword, b.hasPassword) &&
     (a.updatedAtMs ?? null) === (b.updatedAtMs ?? null)
   );
 }
@@ -255,115 +292,6 @@ export function isSameOriginCloudServer(serverOrigin, locationLike = globalThis.
   } catch {
     return false;
   }
-}
-
-/** @returns {string} */
-function generateWebSessionEpoch() {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return `ep_${globalThis.crypto.randomUUID()}`;
-  }
-  return `ep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-/**
- * Read Wisle-Site `WisleSession` storage keys (`wisle_web_session_record` with split-key fallback).
- * @param {Storage | null | undefined} storage
- * @returns {{
- *   exists: boolean,
- *   hasRecord: boolean,
- *   epoch: string,
- *   accessToken: string,
- *   refreshToken: string,
- *   user: CloudUserSummary | null,
- * }}
- */
-export function readWebSessionRecord(storage = globalThis.localStorage) {
-  if (!storage || typeof storage.getItem !== 'function') {
-    return { exists: false, hasRecord: false, epoch: '', accessToken: '', refreshToken: '', user: null };
-  }
-  try {
-    const rawRecord = storage.getItem(WEB_SESSION_RECORD_KEY);
-    if (rawRecord) {
-      const parsed = JSON.parse(rawRecord);
-      if (parsed && typeof parsed === 'object' && parsed.v === 1 && typeof parsed.epoch === 'string') {
-        return {
-          exists: true,
-          hasRecord: true,
-          epoch: parsed.epoch,
-          accessToken: pickTrimmed(parsed.accessToken),
-          refreshToken: pickTrimmed(parsed.refreshToken),
-          user: normalizeUserSummary(parsed.user),
-        };
-      }
-    }
-  } catch {
-    /* Fall back to legacy split keys if primary record is unreadable. */
-  }
-  const accessToken = pickTrimmed(storage.getItem(WEB_ACCESS_TOKEN_KEY));
-  const refreshToken = pickTrimmed(storage.getItem(WEB_REFRESH_TOKEN_KEY));
-  const epoch = pickTrimmed(storage.getItem(WEB_EPOCH_KEY));
-  let user = null;
-  try {
-    const rawUser = storage.getItem(WEB_USER_KEY);
-    if (rawUser) user = normalizeUserSummary(JSON.parse(rawUser));
-  } catch {
-    user = null;
-  }
-  const exists = Boolean(accessToken || refreshToken || user || epoch);
-  return {
-    exists,
-    hasRecord: false,
-    epoch: epoch || (accessToken || refreshToken ? 'ep_default' : ''),
-    accessToken,
-    refreshToken,
-    user,
-  };
-}
-
-/**
- * Mirror a same-origin mobile cloud session into `WisleSession` keys atomically.
- * @param {Storage | null | undefined} storage
- * @param {CloudSessionState} state
- * @param {{ newSession?: boolean }} [opts]
- */
-function writeWebSessionRecord(storage, state, { newSession = false } = {}) {
-  if (!storage || typeof storage.setItem !== 'function') return;
-  const cur = readWebSessionRecord(storage);
-  const epoch = newSession || !cur.epoch ? generateWebSessionEpoch() : cur.epoch;
-  const normalized = {
-    v: 1,
-    epoch,
-    accessToken: state.accessToken || '',
-    refreshToken: state.refreshToken || '',
-    user: state.user ?? null,
-  };
-  storage.setItem(WEB_SESSION_RECORD_KEY, JSON.stringify(normalized));
-  if (normalized.epoch) storage.setItem(WEB_EPOCH_KEY, normalized.epoch);
-  else storage.removeItem?.(WEB_EPOCH_KEY);
-  if (normalized.accessToken) storage.setItem(WEB_ACCESS_TOKEN_KEY, normalized.accessToken);
-  else storage.removeItem?.(WEB_ACCESS_TOKEN_KEY);
-  if (normalized.refreshToken) storage.setItem(WEB_REFRESH_TOKEN_KEY, normalized.refreshToken);
-  else storage.removeItem?.(WEB_REFRESH_TOKEN_KEY);
-  if (normalized.user) storage.setItem(WEB_USER_KEY, JSON.stringify(normalized.user));
-  else storage.removeItem?.(WEB_USER_KEY);
-}
-
-/**
- * Atomically clear `WisleSession` keys when logging out of a same-origin session.
- * Matches `Wisle-Site/public/session-auth.js#clearSession`.
- * @param {Storage | null | undefined} storage
- */
-function clearWebSessionRecord(storage) {
-  if (!storage || typeof storage.setItem !== 'function') return;
-  const nextEp = generateWebSessionEpoch();
-  storage.setItem(
-    WEB_SESSION_RECORD_KEY,
-    JSON.stringify({ v: 1, epoch: nextEp, accessToken: '', refreshToken: '', user: null }),
-  );
-  storage.setItem(WEB_EPOCH_KEY, nextEp);
-  storage.removeItem?.(WEB_ACCESS_TOKEN_KEY);
-  storage.removeItem?.(WEB_REFRESH_TOKEN_KEY);
-  storage.removeItem?.(WEB_USER_KEY);
 }
 
 /**
@@ -417,7 +345,7 @@ function normalizeSpaces(spaces) {
  * @param {string} [fallback]
  * @returns {string}
  */
-function pickTrimmed(value, fallback = '') {
+export function pickTrimmed(value, fallback = '') {
   return typeof value === 'string' ? value.trim() : fallback;
 }
 
@@ -510,66 +438,75 @@ function parseCloudSessionJson(raw) {
 
 /**
  * @param {Storage | null | undefined} storage
+ * @param {string} pageOrigin
  * @param {{ origin?: string } | null | undefined} locationLike
  * @param {string | null} rawStored
  * @param {CloudSessionState} state
+ * @param {ReturnType<typeof readWebSessionRecord>} webRec
  * @returns {CloudSessionState}
  */
-function reconcileSameOriginWebSession(storage, locationLike, rawStored, state) {
-  const pageOrigin = getCurrentPageOrigin(locationLike);
-  if (!pageOrigin) return state;
-  const webRec = readWebSessionRecord(storage);
-
-  if (!state.accessToken) {
-    // Do not hijack an explicit self-hosted config pointing to another origin.
-    if (rawStored && !isSameOriginCloudServer(state.serverOrigin, locationLike)) {
-      return state;
-    }
-    if (!webRec.accessToken) return state;
-    const serverMode = pageOrigin === OFFICIAL_CLOUD_URL ? 'official' : 'self-hosted';
-    const bootstrapped = {
-      ...state,
-      serverOrigin: pageOrigin,
-      serverMode,
-      serverDisplayName: (rawStored && isSameOriginCloudServer(state.serverOrigin, locationLike) && state.serverDisplayName)
-        ? state.serverDisplayName
-        : (serverMode === 'official' ? 'Wisle Cloud' : pageOrigin),
-      accessToken: webRec.accessToken,
-      refreshToken: webRec.refreshToken,
-      user: webRec.user,
-      savedAt: state.savedAt || Date.now(),
-    };
-    try {
-      storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(bootstrapped));
-    } catch { /* ignore storage write errors during read bootstrap */ }
-    return bootstrapped;
-  }
-
-  if (!isSameOriginCloudServer(state.serverOrigin, locationLike)) {
+function bootstrapSameOriginWebSession(storage, pageOrigin, locationLike, rawStored, state, webRec) {
+  // Do not hijack an explicit self-hosted config pointing to another origin.
+  if (rawStored && !isSameOriginCloudServer(state.serverOrigin, locationLike)) {
     return state;
   }
-
-  // If website explicitly recorded a logged-out session record, mirror logout to same-origin mobile session.
-  if (webRec.hasRecord && !webRec.accessToken && !webRec.refreshToken) {
-    const cleaned = {
-      ...state,
-      accessToken: '',
-      refreshToken: '',
-      expiresAtMs: null,
-      activeSpaceId: '',
-      user: null,
-      spaces: [],
-      savedAt: 0,
-    };
-    try {
-      storage?.removeItem?.(CLOUD_LINKED_SERVERS_KEY);
-      storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
-    } catch { /* ignore */ }
-    return cleaned;
-  }
-
   if (!webRec.accessToken) return state;
+  /** @type {'official' | 'self-hosted'} */
+  const serverMode = pageOrigin === OFFICIAL_CLOUD_URL ? 'official' : 'self-hosted';
+  const keepDisplayName = Boolean(
+    rawStored && isSameOriginCloudServer(state.serverOrigin, locationLike) && state.serverDisplayName,
+  );
+  /** @type {CloudSessionState} */
+  const bootstrapped = {
+    ...state,
+    serverOrigin: pageOrigin,
+    serverMode,
+    serverDisplayName: keepDisplayName
+      ? state.serverDisplayName
+      : (serverMode === 'official' ? 'Wisle Cloud' : pageOrigin),
+    accessToken: webRec.accessToken,
+    refreshToken: webRec.refreshToken,
+    user: webRec.user,
+    savedAt: state.savedAt || Date.now(),
+  };
+  try {
+    storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(bootstrapped));
+  } catch { /* ignore storage write errors during read bootstrap */ }
+  return bootstrapped;
+}
 
+/**
+ * @param {Storage | null | undefined} storage
+ * @param {CloudSessionState} state
+ * @returns {CloudSessionState}
+ */
+function clearReconciledWebSession(storage, state) {
+  /** @type {CloudSessionState} */
+  const cleaned = {
+    ...state,
+    accessToken: '',
+    refreshToken: '',
+    expiresAtMs: null,
+    activeSpaceId: '',
+    user: null,
+    spaces: [],
+    savedAt: 0,
+  };
+  try {
+    storage?.removeItem?.(CLOUD_LINKED_SERVERS_KEY);
+    storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
+  } catch { /* ignore */ }
+  return cleaned;
+}
+
+/**
+ * @param {Storage | null | undefined} storage
+ * @param {CloudSessionState} state
+ * @param {ReturnType<typeof readWebSessionRecord>} webRec
+ * @returns {CloudSessionState}
+ */
+function syncExistingSameOriginWebSession(storage, state, webRec) {
+  if (!webRec.accessToken) return state;
   const accountSwitched = Boolean(webRec.user?.id && state.user?.id && webRec.user.id !== state.user.id);
   const nextUser = accountSwitched
     ? webRec.user
@@ -577,12 +514,12 @@ function reconcileSameOriginWebSession(storage, locationLike, rawStored, state) 
   const nextRefresh = webRec.refreshToken || (accountSwitched ? '' : state.refreshToken);
   const changed =
     accountSwitched ||
-    webRec.accessToken !== state.accessToken ||
-    nextRefresh !== state.refreshToken ||
+    !constantTimeEqual(webRec.accessToken, state.accessToken) ||
+    !constantTimeEqual(nextRefresh, state.refreshToken) ||
     !isSameUserSummary(state.user, nextUser);
-
   if (!changed) return state;
 
+  /** @type {CloudSessionState} */
   const merged = {
     ...state,
     accessToken: webRec.accessToken,
@@ -595,6 +532,31 @@ function reconcileSameOriginWebSession(storage, locationLike, rawStored, state) 
     storage?.setItem?.(CLOUD_SESSION_KEY, JSON.stringify(merged));
   } catch { /* ignore */ }
   return merged;
+}
+
+/**
+ * @param {Storage | null | undefined} storage
+ * @param {{ origin?: string } | null | undefined} locationLike
+ * @param {string | null} rawStored
+ * @param {CloudSessionState} state
+ * @returns {CloudSessionState}
+ */
+function reconcileSameOriginWebSession(storage, locationLike, rawStored, state) {
+  const pageOrigin = getCurrentPageOrigin(locationLike);
+  if (!pageOrigin) return state;
+  const webRec = readWebSessionRecord(storage);
+
+  if (!state.accessToken) {
+    return bootstrapSameOriginWebSession(storage, pageOrigin, locationLike, rawStored, state, webRec);
+  }
+  if (!isSameOriginCloudServer(state.serverOrigin, locationLike)) {
+    return state;
+  }
+  // If website explicitly recorded a logged-out session record, mirror logout to same-origin mobile session.
+  if (webRec.hasRecord && !webRec.accessToken && !webRec.refreshToken) {
+    return clearReconciledWebSession(storage, state);
+  }
+  return syncExistingSameOriginWebSession(storage, state, webRec);
 }
 
 /**
@@ -648,16 +610,11 @@ function resolveMergedServer(patch, current) {
 }
 
 /**
- * Persist/merge Wisle-Cloud session fields.
- * @param {Record<string, unknown>} patch
- * @param {Storage | null | undefined} [storage]
- * @param {{ syncWebSession?: boolean, location?: { origin?: string } | null }} [options]
- * @returns {CloudSessionState}
+ * @param {Record<string, unknown>} safePatch
+ * @param {CloudSessionState} current
+ * @returns {{ next: CloudSessionState, sameServer: boolean }}
  */
-export function saveCloudSession(patch, storage = globalThis.localStorage, options = {}) {
-  const { syncWebSession = true, location: locationLike = globalThis.location } = options;
-  const safePatch = patch && typeof patch === 'object' ? patch : {};
-  const current = loadCloudState(storage, { bootstrapWebSession: false, location: locationLike });
+function buildNextCloudSession(safePatch, current) {
   const { serverOrigin, serverMode } = resolveMergedServer(safePatch, current);
   const spaces = safePatch.spaces !== undefined ? normalizeSpaces(safePatch.spaces) : current.spaces;
   const nextActive = typeof safePatch.activeSpaceId === 'string'
@@ -667,6 +624,7 @@ export function saveCloudSession(patch, storage = globalThis.localStorage, optio
   const nextUser = safePatch.user !== undefined
     ? (sameServer ? mergeCloudUserSummary(current.user, safePatch.user) : normalizeUserSummary(safePatch.user))
     : current.user;
+  /** @type {CloudSessionState} */
   const next = {
     serverOrigin,
     serverMode,
@@ -682,6 +640,21 @@ export function saveCloudSession(patch, storage = globalThis.localStorage, optio
       ? safePatch.savedAt
       : Date.now(),
   };
+  return { next, sameServer };
+}
+
+/**
+ * Persist/merge Wisle-Cloud session fields.
+ * @param {Record<string, unknown>} patch
+ * @param {Storage | null | undefined} [storage]
+ * @param {{ syncWebSession?: boolean, location?: { origin?: string } | null }} [options]
+ * @returns {CloudSessionState}
+ */
+export function saveCloudSession(patch, storage = globalThis.localStorage, options = {}) {
+  const { syncWebSession = true, location: locationLike = globalThis.location } = options;
+  const safePatch = patch && typeof patch === 'object' ? patch : {};
+  const current = loadCloudState(storage, { bootstrapWebSession: false, location: locationLike });
+  const { next, sameServer } = buildNextCloudSession(safePatch, current);
 
   if (storage && typeof storage.setItem === 'function') {
     storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(next));
@@ -778,135 +751,4 @@ export function clearCloudSession(
     storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
   }
   return cleaned;
-}
-
-/**
- * Subscribe to cross-tab `storage` events from same-origin Wisle-Site (`/account`, `/admin`)
- * and sibling `/mobile/` tabs so logout, token rotation, and profile updates (`avatarUrl`,
- * `displayName`, `updatedAtMs`) propagate immediately without disturbing cross-origin sessions.
- *
- * @param {{
- *   onLogout?: (info: { reason: string, previousSession: CloudSessionState | null }) => void,
- *   onSessionUpdated?: (session: CloudSessionState, info: {
- *     source: 'web-storage' | 'cloud-storage',
- *     userChanged: boolean,
- *     tokenChanged: boolean,
- *     accountChanged: boolean,
- *   }) => void,
- * }} [handlers]
- * @param {{
- *   windowObj?: { addEventListener?: Function, removeEventListener?: Function } | null,
- *   storage?: Storage | null,
- *   location?: { origin?: string } | null,
- * }} [options]
- * @returns {() => void}
- */
-export function subscribeWebSessionStorageSync(handlers = {}, options = {}) {
-  const win = options.windowObj !== undefined ? options.windowObj : globalThis.window;
-  const storage = options.storage !== undefined ? options.storage : globalThis.localStorage;
-  const locationLike = options.location !== undefined ? options.location : globalThis.location;
-  if (!win || typeof win.addEventListener !== 'function' || !storage) {
-    return () => {};
-  }
-
-  /** @type {CloudSessionState | null} */
-  let lastKnownSession = loadCloudSession(storage, { bootstrapWebSession: true, location: locationLike });
-
-  /** @param {StorageEvent | { key?: string | null }} event */
-  const onStorage = (event) => {
-    const key = event?.key ?? null;
-    const isWebKey = key === null || WEB_SESSION_KEYS.has(key);
-    const isCloudKey = key === null || key === CLOUD_SESSION_KEY;
-    if (!isWebKey && !isCloudKey) return;
-
-    const rawBefore = loadCloudState(storage, { bootstrapWebSession: false, location: locationLike });
-    const previousSession = rawBefore.accessToken ? rawBefore : lastKnownSession;
-
-    if (isWebKey) {
-      const pageOrigin = getCurrentPageOrigin(locationLike);
-      if (pageOrigin) {
-        // Ignore website storage updates when mobile is actively signed into a different origin.
-        const activeDifferentOrigin = Boolean(
-          previousSession?.accessToken && !isSameOriginCloudServer(previousSession.serverOrigin, locationLike),
-        );
-        if (!activeDifferentOrigin) {
-          const webRec = readWebSessionRecord(storage);
-          if (!webRec.accessToken) {
-            const hadSameOrigin = Boolean(
-              previousSession?.accessToken && isSameOriginCloudServer(previousSession.serverOrigin, locationLike),
-            );
-            if (hadSameOrigin || (rawBefore.accessToken && isSameOriginCloudServer(rawBefore.serverOrigin, locationLike))) {
-              clearCloudSession(storage, { keepServer: true, syncWebSession: false, location: locationLike });
-              lastKnownSession = null;
-              handlers.onLogout?.({ reason: 'web_session_cleared', previousSession });
-              return;
-            }
-          } else {
-            const accountChanged = Boolean(
-              previousSession?.user?.id && webRec.user?.id && previousSession.user.id !== webRec.user.id,
-            );
-            const mergedUser = accountChanged
-              ? webRec.user
-              : (webRec.user ? mergeCloudUserSummary(previousSession?.user ?? null, webRec.user) : (previousSession?.user ?? null));
-            const serverMode = pageOrigin === OFFICIAL_CLOUD_URL ? 'official' : 'self-hosted';
-            const nextSession = saveCloudSession({
-              serverOrigin: pageOrigin,
-              serverMode,
-              serverDisplayName: (previousSession && isSameOriginCloudServer(previousSession.serverOrigin, locationLike) && previousSession.serverDisplayName)
-                ? previousSession.serverDisplayName
-                : (serverMode === 'official' ? 'Wisle Cloud' : pageOrigin),
-              accessToken: webRec.accessToken,
-              refreshToken: webRec.refreshToken || (accountChanged ? '' : (previousSession?.refreshToken || '')),
-              ...(accountChanged ? { expiresAtMs: null, activeSpaceId: '', spaces: [] } : {}),
-              user: mergedUser,
-            }, storage, { syncWebSession: false, location: locationLike });
-            const tokenChanged = (previousSession?.accessToken || '') !== nextSession.accessToken;
-            const userChanged = !isSameUserSummary(previousSession?.user ?? null, nextSession.user);
-            lastKnownSession = nextSession;
-            if (tokenChanged || userChanged || accountChanged) {
-              handlers.onSessionUpdated?.(nextSession, {
-                source: 'web-storage',
-                userChanged,
-                tokenChanged,
-                accountChanged,
-              });
-            }
-            return;
-          }
-        }
-      }
-    }
-
-    if (isCloudKey) {
-      const nextCloud = loadCloudSession(storage, { bootstrapWebSession: false, location: locationLike });
-      if (!nextCloud) {
-        if (previousSession?.accessToken) {
-          lastKnownSession = null;
-          handlers.onLogout?.({ reason: 'cloud_session_cleared', previousSession });
-        }
-        return;
-      }
-      const accountChanged = Boolean(
-        previousSession &&
-        (previousSession.serverOrigin !== nextCloud.serverOrigin ||
-          (previousSession.user?.id && nextCloud.user?.id && previousSession.user.id !== nextCloud.user.id)),
-      );
-      const tokenChanged = (previousSession?.accessToken || '') !== nextCloud.accessToken;
-      const userChanged = !isSameUserSummary(previousSession?.user ?? null, nextCloud.user);
-      lastKnownSession = nextCloud;
-      if (tokenChanged || userChanged || accountChanged) {
-        handlers.onSessionUpdated?.(nextCloud, {
-          source: 'cloud-storage',
-          userChanged,
-          tokenChanged,
-          accountChanged,
-        });
-      }
-    }
-  };
-
-  win.addEventListener('storage', onStorage);
-  return () => {
-    win.removeEventListener?.('storage', onStorage);
-  };
 }

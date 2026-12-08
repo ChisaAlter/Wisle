@@ -34,6 +34,7 @@ function mount(opts: {
   workspaceCount?: number
   terminalToggle?: boolean
   surfacesToggle?: boolean
+  hideLayoutToggles?: boolean
 } = {}) {
   const toggleSurfaces = vi.fn()
   const toggleTerminalDrawer = vi.fn()
@@ -50,6 +51,7 @@ function mount(opts: {
       rightbarShown={opts.rightbarShown ?? false}
       terminalDrawer={opts.terminalDrawer ?? 0}
       managedSession={false}
+      {...(opts.hideLayoutToggles === undefined ? {} : { hideLayoutToggles: opts.hideLayoutToggles })}
       useSessions={neverHook}
       useSessionStatus={sel => sel(new Map())}
       useSessionRetainInfo={() => undefined}
@@ -187,5 +189,16 @@ describe('PanelToggles', () => {
     expect(b.toggleSurfaces).toHaveBeenCalledOnce()
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
     expect(b.toggleSurfaces).toHaveBeenCalledTimes(2)
+  })
+
+  it('unmounts panel layout toggles and skips DOM shortcuts when hideLayoutToggles is true', () => {
+    const b = mount({ hideLayoutToggles: true })
+    expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+    expect(document.querySelector('[data-panel-layout-controls]')).toBeNull()
+    fireEvent.keyDown(window, { key: '`', ctrlKey: true })
+    fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
+    expect(b.toggleTerminalDrawer).not.toHaveBeenCalled()
+    expect(b.toggleSurfaces).not.toHaveBeenCalled()
   })
 })

@@ -21,7 +21,7 @@ import { computeRelayDeviceAuthProof, verifyRelayDeviceAuthProof } from "./relay
 const DEVICE_STORE_FILENAME = "relay-devices.json";
 const MAX_RECENT_CHALLENGES = 32;
 const LOCK_STALE_MS = 10_000;
-const LOCK_WAIT_MS = 2_000;
+const LOCK_WAIT_MS = 4_000;
 const LOCK_POLL_MS = 10;
 const SLEEP_WAIT_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 export const RELAY_DEVICE_STORE_BUSY = "RELAY_DEVICE_STORE_BUSY";
@@ -43,7 +43,30 @@ function isBusyError(error: unknown): boolean {
   );
 }
 
+function parseLockPid(raw: string): number | null {
+  try {
+    const parsed = JSON.parse(raw) as { pid?: unknown };
+    if (
+      typeof parsed.pid === "number" &&
+      Number.isInteger(parsed.pid) &&
+      parsed.pid > 0 &&
+      parsed.pid <= 0x7fffffff
+    ) {
+      return parsed.pid;
+    }
+  } catch {
+    // Incomplete or non-JSON lock payload.
+  }
+  return null;
+}
+
 function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fffffff) {
+    return false;
+  }
+  if (pid === process.pid) {
+    return true;
+  }
   try {
     process.kill(pid, 0);
     return true;
@@ -130,7 +153,7 @@ export class RelayDeviceCredentialStore {
     this.filePath = path.join(chisacodeHome, DEVICE_STORE_FILENAME);
     this.pairingTokenDir = path.join(chisacodeHome, "relay-pairing-tokens");
     this.logger = options.logger;
-    this.data = this.load();
+    this.data = this.loadSafe();
   }
 
   listDevices(): Array<Omit<RelayDeviceRecord, "secret">> {
@@ -232,7 +255,8 @@ export class RelayDeviceCredentialStore {
     }
     const tokenHash = sha256Hex(token);
     return (
-      this.load().pairingTokens.find((entry) => safeEqualHex(entry.tokenHash, tokenHash)) ?? null
+      this.loadSafe().pairingTokens.find((entry) => safeEqualHex(entry.tokenHash, tokenHash)) ??
+      null
     );
   }
 
@@ -406,34 +430,56 @@ export class RelayDeviceCredentialStore {
     const lockPath = `${this.filePath}.lock`;
     mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
     const deadline = Date.now() + LOCK_WAIT_MS;
+    const lockToken = randomToken(12);
+    const lockRecord = JSON.stringify({
+      pid: process.pid,
+      acquiredAt: Date.now(),
+      token: lockToken,
+    });
+    let unconfirmedWinEpermCount = 0;
+
     while (true) {
       try {
         const fd = openSync(lockPath, "wx", 0o600);
         try {
-          writeSync(fd, JSON.stringify({ pid: process.pid, acquiredAt: Date.now() }));
-        } finally {
-          closeSync(fd);
+          writeSync(fd, lockRecord);
+        } catch (writeError) {
+          try {
+            closeSync(fd);
+          } catch {
+            // Best-effort cleanup of aborted lock fd.
+          }
+          try {
+            unlinkSync(lockPath);
+          } catch {
+            // Best-effort cleanup of partial lock file.
+          }
+          throw writeError;
         }
+        closeSync(fd);
+        unconfirmedWinEpermCount = 0;
         return () => {
-          withWindowsRetry(() => {
-            try {
-              unlinkSync(lockPath);
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-                throw error;
-              }
-            }
-          });
+          this.releaseLock(lockPath, lockToken);
         };
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        const retryableLockError =
-          code === "EEXIST" || (process.platform === "win32" && (code === "EPERM" || code === "EACCES"));
-        if (!retryableLockError) {
+        const isWinTransient =
+          process.platform === "win32" && (code === "EPERM" || code === "EACCES");
+        if (code !== "EEXIST" && !isWinTransient) {
           throw error;
         }
-        if (code === "EEXIST" && this.tryReclaimStaleLock(lockPath)) {
-          continue;
+        const lockExists = code === "EEXIST" || existsSync(lockPath);
+        if (lockExists) {
+          unconfirmedWinEpermCount = 0;
+          if (this.tryReclaimStaleLock(lockPath)) {
+            continue;
+          }
+        } else {
+          // Windows exclusive create can briefly hit EPERM while a contender unlinks the lock.
+          unconfirmedWinEpermCount += 1;
+          if (unconfirmedWinEpermCount > 15) {
+            throw error;
+          }
         }
         if (Date.now() >= deadline) {
           this.emitWarning("relay_device_store_busy", { filePath: this.filePath, lockPath });
@@ -444,31 +490,144 @@ export class RelayDeviceCredentialStore {
     }
   }
 
+  private releaseLock(lockPath: string, lockToken: string): void {
+    withWindowsRetry(() => {
+      try {
+        const current = readFileSync(lockPath, "utf8");
+        const parsed = JSON.parse(current) as { token?: unknown };
+        if (typeof parsed.token === "string" && parsed.token !== lockToken) {
+          return;
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return;
+        }
+      }
+      try {
+        unlinkSync(lockPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw error;
+        }
+      }
+    });
+  }
+
   private tryReclaimStaleLock(lockPath: string): boolean {
+    let raw: string;
+    let mtimeMs: number;
     try {
       const stat = statSync(lockPath);
-      const staleByAge = Date.now() - stat.mtimeMs > LOCK_STALE_MS;
-      let ownerDead = false;
-      try {
-        const parsed = JSON.parse(readFileSync(lockPath, "utf8")) as { pid?: unknown };
-        if (typeof parsed.pid === "number" && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-          ownerDead = !isPidAlive(parsed.pid);
-        }
-      } catch {
-        // Corrupt or partially written lock; reclaim only once stale by mtime.
+      mtimeMs = stat.mtimeMs;
+      raw = readFileSync(lockPath, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        // Lock vanished between EEXIST and inspection: retry immediately.
+        return true;
       }
-      if (!ownerDead && !staleByAge) {
+      return false;
+    }
+
+    const pid = parseLockPid(raw);
+    if (pid !== null) {
+      // Never evict a live PID's lock regardless of lock age.
+      if (isPidAlive(pid)) {
         return false;
       }
-      unlinkSync(lockPath);
-      return true;
+    } else if (Date.now() - mtimeMs <= LOCK_STALE_MS) {
+      // Unparseable/empty lock may still be mid-write by a live contender.
+      return false;
+    }
+
+    const claimPath = `${lockPath}.takeover-${sha256Hex(raw).slice(0, 16)}`;
+    try {
+      const claimFd = openSync(claimPath, "wx", 0o600);
+      try {
+        writeSync(claimFd, `${process.pid}\n`);
+      } finally {
+        closeSync(claimFd);
+      }
     } catch (error) {
-      // Lock vanished between EEXIST and inspection: retry immediately.
-      return (error as NodeJS.ErrnoException).code === "ENOENT";
+      const code = (error as NodeJS.ErrnoException).code;
+      if (
+        code === "EEXIST" ||
+        (process.platform === "win32" && (code === "EPERM" || code === "EACCES"))
+      ) {
+        return false;
+      }
+      throw error;
+    }
+
+    try {
+      let currentRaw: string;
+      try {
+        currentRaw = readFileSync(lockPath, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return true;
+        }
+        return false;
+      }
+      if (currentRaw !== raw) {
+        return false;
+      }
+      const currentPid = parseLockPid(currentRaw);
+      if (currentPid !== null && isPidAlive(currentPid)) {
+        return false;
+      }
+      try {
+        withWindowsRetry(() => {
+          try {
+            unlinkSync(lockPath);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+              throw error;
+            }
+          }
+        });
+      } catch {
+        return false;
+      }
+      return true;
+    } finally {
+      try {
+        withWindowsRetry(() => {
+          try {
+            unlinkSync(claimPath);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+              throw error;
+            }
+          }
+        });
+      } catch {
+        // Best-effort cleanup; claim hashes a specific dead lock record.
+      }
     }
   }
 
-  private load(): DeviceStore {
+  private loadSafe(): DeviceStore {
+    const firstAttempt = this.tryLoadParsed();
+    if (firstAttempt.ok) {
+      return firstAttempt.store;
+    }
+    // Never quarantine from an unlocked read; re-check under the writer lock first.
+    const release = this.acquireLock();
+    try {
+      const underLock = this.tryLoadParsed();
+      if (underLock.ok) {
+        return underLock.store;
+      }
+      this.quarantineCorrupt(underLock.error);
+      return { v: 1, devices: [], pairingTokens: [] };
+    } finally {
+      release();
+    }
+  }
+
+  private tryLoadParsed():
+    | { ok: true; store: DeviceStore }
+    | { ok: false; error: unknown } {
     let raw: string;
     try {
       raw = withWindowsRetry(() => {
@@ -477,7 +636,7 @@ export class RelayDeviceCredentialStore {
       });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return { v: 1, devices: [], pairingTokens: [] };
+        return { ok: true, store: { v: 1, devices: [], pairingTokens: [] } };
       }
       this.emitWarning("relay_device_store_read_failed", {
         err: error,
@@ -492,11 +651,19 @@ export class RelayDeviceCredentialStore {
       parsed.devices = parsed.devices.filter(
         (device) => device.secret && device.secret.length >= 32,
       );
-      return parsed;
+      return { ok: true, store: parsed };
     } catch (error) {
-      this.quarantineCorrupt(error);
-      return { v: 1, devices: [], pairingTokens: [] };
+      return { ok: false, error };
     }
+  }
+
+  private load(): DeviceStore {
+    const attempt = this.tryLoadParsed();
+    if (attempt.ok) {
+      return attempt.store;
+    }
+    this.quarantineCorrupt(attempt.error);
+    return { v: 1, devices: [], pairingTokens: [] };
   }
 
   /**

@@ -41,7 +41,7 @@ export interface AppFrameInjected {
   /** Toggle the sole right panel owner (ui-sidebar-right). */
   toggleRightbar?: (() => void) | undefined
   /** Register lazy renderer for `shell.titlebar.trailing` consumed by active session menus in desktop tabs mode. */
-  bindDesktopTrailingRenderer?: ((renderer: (() => ReactNode) | null) => void) | undefined
+  bindDesktopTrailingRenderer?: ((renderer: ((only?: string) => ReactNode) | null) => void) | undefined
 }
 
 /** Full composed props: runtime share + child-slot render share + store share + root inject share. */
@@ -315,10 +315,12 @@ function DragHandle(props: { side: 'sidebar' | 'rightbar' | 'surfaces'; left?: n
     if (capture.current?.id === e.pointerId) endDrag()
   }, [endDrag])
 
+  // Content-box sizing aligns left/right directly with the column seam; prevent
+  // external stylesheets from double-translating handles across center controls.
   return (
     <div
       className={css.handle}
-      style={props.right !== undefined ? { right: props.right } : { left: props.left }}
+      style={props.right !== undefined ? { right: props.right, transform: 'none' } : { left: props.left, transform: 'none' }}
       data-side={props.side}
       data-dragging={dragging || undefined}
       onPointerDown={onPointerDown}
@@ -444,6 +446,7 @@ export function AppFrame({
   const toggleShellMode = useCallback(() => {
     actions.toggleShellMode()
   }, [actions])
+  const [frameLeftInset, setFrameLeftInset] = useState(0)
   const [trailingWidth, setTrailingWidth] = useState(0)
   const publishedTrailingWidth = useRef(0)
   // Transitions running inside the cluster (element → property names). While
@@ -573,13 +576,15 @@ export function AppFrame({
       // The layout solver fits the frame's content box: a skin may inset the
       // grid from a wallpaper, and fixed columns must not overflow that inset.
       const computed = window.getComputedStyle(el)
-      const horizontalPadding = (Number.parseFloat(computed.paddingLeft) || 0)
-        + (Number.parseFloat(computed.paddingRight) || 0)
+      const leftInset = Number.parseFloat(computed.paddingLeft) || 0
+      const rightInset = Number.parseFloat(computed.paddingRight) || 0
+      const horizontalPadding = leftInset + rightInset
       const contentWidth = Math.max(0, frameWidth - horizontalPadding)
       const windowWidth = window.innerWidth
       const width = contentWidth > 0
         ? Math.min(contentWidth, windowWidth > 0 ? windowWidth : contentWidth)
         : windowWidth
+      setFrameLeftInset(prev => (prev === leftInset ? prev : leftInset))
       if (width > 0) actions.setViewportWidth(width)
       else scheduleZeroWidthRetry()
     }
@@ -731,11 +736,15 @@ export function AppFrame({
 
   // Expose lazy trailing-slot renderer to active session command menus in desktop tabs mode
   // so closed menus and non-conversation panels mount zero trailing DOM.
-  const desktopTrailingRef = useRef<(() => ReactNode) | null>(null)
+  const desktopTrailingRef = useRef<((only?: string) => ReactNode) | null>(null)
   desktopTrailingRef.current = desktopTabs
-    ? () => renderSlot('shell.titlebar.trailing', trailingOwnerProps)
+    ? (only?: string) => renderSlot(
+      'shell.titlebar.trailing',
+      { ...trailingOwnerProps, hideLayoutToggles: true },
+      only === undefined ? undefined : { only },
+    )
     : null
-  bindDesktopTrailingRenderer?.(desktopTabs ? () => desktopTrailingRef.current?.() ?? null : null)
+  bindDesktopTrailingRenderer?.(desktopTabs ? (only?: string) => desktopTrailingRef.current?.(only) ?? null : null)
   useEffect(() => () => {
     bindDesktopTrailingRenderer?.(null)
   }, [bindDesktopTrailingRenderer])
@@ -919,9 +928,9 @@ export function AppFrame({
           Phone drawers are overlays — dragging a column edge does not apply.
           The rightbar handle sits on the track's left edge, which stops short
           of the surfaces column when that one is open. */}
-      {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={frameLeftInset + cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
       {!desktopTabs && !phone && layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
-        <DragHandle side="rightbar" left={viewport - normal.rightbar - cols.surfaces} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
+        <DragHandle side="rightbar" left={frameLeftInset + viewport - normal.rightbar - cols.surfaces} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}
     </div>
   )

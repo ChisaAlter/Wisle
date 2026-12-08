@@ -85,7 +85,13 @@ function resize(width: number): void {
   })
 }
 
-function mountFrame(windowWidth = initialWindowWidth ?? frameWidth, options: { toggleRightbar?: () => void } = {}) {
+function mountFrame(
+  windowWidth = initialWindowWidth ?? frameWidth,
+  options: {
+    toggleRightbar?: () => void
+    bindDesktopTrailingRenderer?: (renderer: ((only?: string) => unknown) | null) => void
+  } = {},
+) {
   vi.stubGlobal('innerWidth', windowWidth)
   const instance = createLayoutStore().create()
   const slotCalls: { key: string; props: object; options: RenderOpts | undefined }[] = []
@@ -137,6 +143,7 @@ function mountFrame(windowWidth = initialWindowWidth ?? frameWidth, options: { t
       useContextMenu={contextMenuHook()}
       t={key => key === 'brand.localBuild' ? 'DSH Local Build' : (layoutEn as Record<string, string>)[key] ?? key}
       toggleRightbar={options.toggleRightbar}
+      bindDesktopTrailingRenderer={options.bindDesktopTrailingRenderer as AppFrameProps['bindDesktopTrailingRenderer']}
     />
   )
   const utils = render(element())
@@ -1587,6 +1594,47 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     expect(instance.getSnapshot().shellMode.mode).toBe('classic')
     expect(frame.hasAttribute('data-desktop-tabs')).toBe(false)
     expect(document.documentElement.dataset.desktopTabs).toBe('false')
+  })
+
+  it('passes hideLayoutToggles and optional only filter from desktopTabs lazy trailing renderer', () => {
+    document.documentElement.dataset.desktopTabs = 'true'
+    let boundRenderer: ((only?: string) => unknown) | null = null
+    const controls = mountFrame(1920, {
+      bindDesktopTrailingRenderer: (renderer) => { boundRenderer = renderer },
+    })
+    expect(boundRenderer).not.toBeNull()
+    expect(controls.slotCalls.some(call => call.key === 'shell.titlebar.trailing')).toBe(false)
+
+    act(() => { boundRenderer?.('git-actions') })
+    const call = controls.slotCalls.findLast(entry => entry.key === 'shell.titlebar.trailing')
+    expect(call?.props).toMatchObject({ hideLayoutToggles: true })
+    expect(call?.options).toEqual({ only: 'git-actions' })
+  })
+
+  it('pins resize handles to content-box seams and disables external transforms when frame padding reserves space', () => {
+    frameWidth = 1440
+    const { frame, instance } = mountFrame(1440)
+    act(() => { instance.actions.openRightbar(true, false) })
+
+    frame.style.paddingRight = '364px'
+    resize(1440)
+    expect(tracks(frame)).toEqual([248, 428, 0])
+    expect(handleFor(frame, 'sidebar').style.left).toBe('248px')
+    expect(handleFor(frame, 'sidebar').style.transform).toBe('none')
+    expect(handleFor(frame, 'rightbar').style.left).toBe('648px')
+    expect(handleFor(frame, 'rightbar').style.transform).toBe('none')
+
+    frame.style.paddingLeft = '16px'
+    resize(1440)
+    expect(tracks(frame)).toEqual([248, 412, 0])
+    expect(handleFor(frame, 'sidebar').style.left).toBe('264px')
+    expect(handleFor(frame, 'rightbar').style.left).toBe('664px')
+
+    cleanup()
+    document.documentElement.dataset.desktopTabs = 'true'
+    const tabsFrame = mountFrame(1440)
+    act(() => { tabsFrame.instance.actions.openRightbar(true, false) })
+    expect(handleFor(tabsFrame.frame, 'rightbar').style.transform).toBe('none')
   })
 })
 

@@ -21,6 +21,7 @@ const EXTRA_ANCHORS = [
 const SCOPED_PARENTS = [
   '/vendor/dsh-whale/',
   '/vendor/dsh-task-control/',
+  '/vendor/dsh-deepseek-tools/',
 ];
 
 /**

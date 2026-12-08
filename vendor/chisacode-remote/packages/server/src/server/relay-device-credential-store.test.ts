@@ -117,4 +117,32 @@ describe("RelayDeviceCredentialStore locking & revocation serialization", () => 
     expect(logger.warnings.some((entry) => entry.message === "relay_device_store_busy")).toBe(true);
     expect(readFileSync(storePath, "utf8")).toBe(beforeRaw);
   });
+
+  test("e) live aged lock holder (> LOCK_STALE_MS) is never evicted by age", { timeout: 10_000 }, () => {
+    const home = mkdtempSync(join(tmpdir(), "relay-store-lock-e-"));
+    cleanup.push(home);
+
+    const logger = createTestLogger();
+    const store = new RelayDeviceCredentialStore(home, {
+      logger: logger as unknown as pino.Logger,
+    });
+    const issued = store.issueDevice("Slow Live Holder", "dev_aged_live_lock_1");
+    const storePath = join(home, "relay-devices.json");
+    const beforeRaw = readFileSync(storePath, "utf8");
+
+    const lockPath = join(home, "relay-devices.json.lock");
+    writeFileSync(
+      lockPath,
+      JSON.stringify({ pid: process.pid, acquiredAt: Date.now() - 60_000 }),
+      "utf8",
+    );
+    const oldTime = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, oldTime, oldTime);
+
+    const ok = store.verifyDeviceProof(makeProofInput(issued.deviceId, issued.deviceSecret, "ch-aged"));
+    expect(ok).toBe(false);
+    expect(logger.warnings.some((entry) => entry.message === "relay_device_store_busy")).toBe(true);
+    expect(readFileSync(storePath, "utf8")).toBe(beforeRaw);
+    expect(readFileSync(lockPath, "utf8")).toContain(String(process.pid));
+  });
 });

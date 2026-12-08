@@ -2,8 +2,8 @@
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { resolveSlotLabel, type HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ILayout, MainPanelId, ShellModeSnapshot } from '@deepseek-ai/dsh-client-ui-layout/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots).
@@ -63,6 +63,13 @@ interface WorkspaceNavigation {
   toggleGroupBy?: () => void
   readonly searchRequest?: SidebarRootInjected['searchRequest']
   requestSearch?: () => void
+}
+
+const FALLBACK_SHELL_MODE: ShellModeSnapshot = { mode: 'classic', capable: false, desktopTabs: false }
+
+const FALLBACK_SHELL_MODE_OBSERVABLE: HostObservable<ShellModeSnapshot> = {
+  getSnapshot: () => FALLBACK_SHELL_MODE,
+  subscribe: () => () => {},
 }
 
 /** Services required by the sidebar plugin. */
@@ -127,6 +134,10 @@ export function apply(ctx: ClientContext): void {
       : undefined,
     sidebarChrome,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
+    toggleShellMode: (() => {
+      const layout: Partial<ILayout> = ctx.layout
+      return layout.toggleShellMode !== undefined ? () => { layout.toggleShellMode?.() } : undefined
+    })(),
     hooks: {
       navTabs: {
         getSnapshot: () => {
@@ -159,6 +170,7 @@ export function apply(ctx: ClientContext): void {
       shortcuts: ctx.shortcuts.catalog,
       entryPins: panelPins.unpinned,
       entryActions,
+      shellMode: (ctx.layout as Partial<ILayout>).shellMode ?? FALLBACK_SHELL_MODE_OBSERVABLE,
     },
   })
   ctx.slots.inject('sidebar', function* () {

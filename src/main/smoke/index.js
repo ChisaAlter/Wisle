@@ -33,6 +33,7 @@ const {
   titlebarMenuOpen,
   clickTitlebarButton,
   finalizeTitlebarHitsAfterProbe,
+  ensureTitlebarReadyForSmokeProbe,
 } = require('./titlebar-probe');
 const { waitForHarnessContents } = require('./client-ready');
 const { readLastDesktopStart } = require('../launcher-gate');
@@ -226,6 +227,35 @@ async function probeTitlebarHits(wc) {
       }
     }
   }
+}
+
+/**
+ * Prepare active titlebar controls (handling post-workspace Hero screens under Scheme 2A),
+ * run real-coordinate `probeTitlebarHits`, and restore Desktop Tabs if switched.
+ * @param {any} win
+ * @param {any} wc
+ * @param {(wc: any) => Promise<void>} pressEscape
+ * @param {boolean} alreadySwitched
+ * @returns {Promise<{ hits: { surfaces: number, branch: number, git: number }, error: string | null }>}
+ */
+async function runTitlebarHitsCheck(win, wc, pressEscape, alreadySwitched) {
+  /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} */
+  let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
+  let switchedAfterWorkspace = false;
+  try {
+    await ensureSurfacesViewport(win, wc);
+    const ready = await ensureTitlebarReadyForSmokeProbe(wc);
+    switchedAfterWorkspace = ready.switchedToClassic;
+    titlebarHits = await probeTitlebarHits(wc);
+  } catch (error) {
+    titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: String(error) };
+  }
+  return finalizeTitlebarHitsAfterProbe(
+    wc,
+    titlebarHits,
+    pressEscape,
+    alreadySwitched || switchedAfterWorkspace,
+  );
 }
 
 /** Open both terminal owners and report the colors that actually reach the DOM and canvas. */
@@ -682,20 +712,7 @@ function createSmokeRunner(deps) {
         }
         result.workspaceConnect = connectSteps;
       }
-      /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} */
-      let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
-      try {
-        await ensureSurfacesViewport(win, wc);
-        titlebarHits = await probeTitlebarHits(wc);
-      } catch (error) {
-        titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: String(error) };
-      }
-      titlebarHits = await finalizeTitlebarHitsAfterProbe(
-        wc,
-        titlebarHits,
-        pressEscape,
-        titlebarState.switchedFromDesktopHero,
-      );
+      const titlebarHits = await runTitlebarHitsCheck(win, wc, pressEscape, titlebarState.switchedFromDesktopHero);
       result.titlebarHits = titlebarHits;
       console.log('[DSH_SMOKE_HITS]', JSON.stringify(titlebarHits));
       if (needsComposerQa) {

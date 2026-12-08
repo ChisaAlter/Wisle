@@ -205,6 +205,19 @@ test('personal user path and real #offer= payload guard rejects leaks while allo
   assert.match(out, /docs\/pair\.md: real #offer= pairing payload/);
 });
 
+test('generated whale-ui outputs and dsh-acp/artifacts are excluded while tracked dsh-acp leaks fail', (t) => {
+  const root = makeFixture(t, {
+    'src/renderer/whale-ui/host.css': '.stale { font-weight: 650; } ::-webkit-scrollbar { width: 6px; }\n',
+    'src/renderer/whale-ui/viewer.html': '<!-- C:/Users/realperson/work --><div style="color:var(--boot-bg)"></div>\n',
+    'dsh-acp/artifacts/qa-log.md': 'Build log: C:/Users/realperson/work\n',
+    'dsh-acp/lib/leaked.js': 'const home = "C:/Users/realperson/work";\n',
+  });
+  const out = collect(root);
+  assert.equal(out.some((line) => line.includes('src/renderer/whale-ui/')), false);
+  assert.equal(out.some((line) => line.includes('dsh-acp/artifacts/')), false);
+  assert.match(out.join('\n'), /dsh-acp\/lib\/leaked\.js: hardcoded personal user path/);
+});
+
 test('check-regression-guards runs standalone on a clean checkout without node_modules', (t) => {
   const scriptsDir = dirname(fileURLToPath(import.meta.url));
   const root = makeFixture(t, {

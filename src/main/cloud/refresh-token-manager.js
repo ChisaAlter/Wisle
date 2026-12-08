@@ -297,8 +297,5 @@ function createRefreshTokenManager(deps) {
 }
 
 module.exports = {
-  DEFAULT_PROACTIVE_REFRESH_WINDOW_MS,
-  isExpiredAccessTokenError,
-  isTerminalRefreshRejection,
   createRefreshTokenManager,
 };

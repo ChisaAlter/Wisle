@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button,
@@ -44,6 +44,7 @@ import type { BranchRef } from './branches.ts'
 import { CommitDialog, type CommitFileRow, type LargeFileWarning } from './CommitDialog.tsx'
 import { GitProgressToast, type GitProgressState } from './GitProgressToast.tsx'
 import { PublishDialog } from './PublishDialog.tsx'
+import { createGitStatusStore, type GitStatusStoreHandle } from './status-store.ts'
 import css from './GitActionsControl.module.css'
 import labelCss from './GitLabel.module.css'
 
@@ -145,6 +146,8 @@ export interface GitActionsInjected {
   gitCreateBranch: (cwd: string, name: string) => Promise<GitResult & { refName?: string }>
   openExternal: (url: string) => Promise<boolean>
   openWorkspacePath: (cwd: string, relativePath: string) => Promise<GitResult>
+  /** Optional plugin-owned git status cache so lazy mounts render immediately from cache. */
+  statusStore?: GitStatusStoreHandle | undefined
   hooks: {
     /** Persisted titlebar Git visibility bound as useTitlebarGit. */
     titlebarGit: SnapshotStore<boolean>
@@ -293,6 +296,7 @@ export function GitActionsControl({
   gitCreateBranch,
   openExternal,
   openWorkspacePath,
+  statusStore,
   t,
 }: GitActionsProps): ReactNode {
   const onConversation = usePanelInfo(info => info.activePanelId === null)
@@ -303,9 +307,22 @@ export function GitActionsControl({
     return sessionWorkingDirectory(mainView)
   })
   const showChrome = useTitlebarGit(value => value)
-  const [status, setStatus] = useState<VcsStatus | null>(null)
-  const [loadedCwd, setLoadedCwd] = useState<string | null>(null)
-  const loaded = cwd !== undefined && loadedCwd === cwd
+  const fallbackStore = useMemo(
+    () => (statusStore !== undefined ? null : createGitStatusStore({ gitStatus, gitFetchForStatus, gitReadPullRequest })),
+    [statusStore, gitStatus, gitFetchForStatus, gitReadPullRequest],
+  )
+  useEffect(() => () => {
+    fallbackStore?.dispose()
+  }, [fallbackStore])
+  const activeStore = statusStore ?? fallbackStore!
+  const cachedEntries = useSyncExternalStore(
+    activeStore.snapshot.subscribe,
+    activeStore.snapshot.getSnapshot,
+    activeStore.snapshot.getSnapshot,
+  )
+  const cachedEntry = cwd === undefined ? undefined : cachedEntries[cwd]
+  const status = cwd !== undefined ? (cachedEntry?.status ?? null) : null
+  const loaded = cwd !== undefined && cachedEntry?.loaded === true
   const [busy, setBusy] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [revealedParts, setRevealedParts] = useState({ branch: false, action: false })
@@ -321,7 +338,6 @@ export function GitActionsControl({
   const [publishVisibility, setPublishVisibility] = useState<'public' | 'private'>('private')
   const [publishRemoteUrl, setPublishRemoteUrl] = useState('')
   const actionSeq = useRef(0)
-  const refreshSeq = useRef(0)
   const unwatchLabelRoom = useRef<(() => void) | null>(null)
   const bindToolbar = useCallback((toolbar: HTMLDivElement | null) => {
     unwatchLabelRoom.current?.()
@@ -377,84 +393,34 @@ export function GitActionsControl({
   // and nothing becomes an unhandled rejection. `refresh` is fired with
   // `void` from effects and `finally` blocks, so it must never reject.
   const statusOrNull = (target: string): Promise<VcsStatus | null> => gitStatus(target).catch(() => null)
-  const fetchStatusOrNull = (target: string): Promise<VcsStatus | null> => gitFetchForStatus(target).catch(() => null)
-  const readPullRequestOrFailure = (target: string): ReturnType<typeof gitReadPullRequest> => (
-    gitReadPullRequest(target).catch(() => ({ ok: false }))
+  const refresh = useCallback(
+    (target: string, force = false): Promise<VcsStatus | null> => activeStore.refresh(target, { force }),
+    [activeStore],
+  )
+  const settleStatus = useCallback(
+    (target: string): Promise<VcsStatus | null> => activeStore.settle(target),
+    [activeStore],
   )
 
-  const refresh = async (target: string): Promise<VcsStatus | null> => {
-    const token = refreshSeq.current + 1
-    refreshSeq.current = token
-    const next = await statusOrNull(target)
-    if (token !== refreshSeq.current) return next
-    // Only keep a prior PR badge when still on the same ref.
-    setStatus(prev => (
-      next && prev?.refName && next.refName === prev.refName
-        ? { ...next, pr: next.pr ?? prev.pr ?? null }
-        : next
-    ))
-    setLoadedCwd(target)
-    void fetchStatusOrNull(target).then((fresh) => {
-      if (token !== refreshSeq.current || !fresh) return
-      setStatus(prev => (
-        prev?.refName && fresh.refName === prev.refName
-          ? { ...fresh, pr: prev.pr ?? fresh.pr ?? null }
-          : fresh
-      ))
-    })
-    void readPullRequestOrFailure(target).then((result) => {
-      if (token !== refreshSeq.current || !result.ok) return
-      setStatus(prev => (prev ? { ...prev, pr: result.pr ?? null } : prev))
-    })
-    return next
-  }
-
-  const settleStatus = async (target: string): Promise<VcsStatus | null> => {
-    const token = refreshSeq.current + 1
-    refreshSeq.current = token
-    const local = await statusOrNull(target)
-    if (token !== refreshSeq.current) return local
-    setStatus(prev => (
-      local && prev?.refName && local.refName === prev.refName
-        ? { ...local, pr: local.pr ?? prev.pr ?? null }
-        : local
-    ))
-    setLoadedCwd(target)
-    const [fresh, prResult] = await Promise.all([
-      fetchStatusOrNull(target),
-      readPullRequestOrFailure(target),
-    ])
-    if (token !== refreshSeq.current) return local
-    const pr = prResult.ok ? (prResult.pr ?? null) : (fresh?.pr ?? local?.pr ?? null)
-    const merged = fresh ? { ...fresh, pr } : (local ? { ...local, pr } : null)
-    if (merged) setStatus(merged)
-    return merged
-  }
+  useEffect(() => {
+    activeStore.setBusy(busy)
+  }, [activeStore, busy])
 
   useEffect(() => {
     if (!onConversation) {
       setMenuOpen(false)
       return
     }
-    if (cwd === undefined) {
-      setStatus(null)
-      setLoadedCwd(null)
-      return
-    }
-    setLoadedCwd(null)
+    if (cwd === undefined) return
     void refresh(cwd)
-    return () => { refreshSeq.current += 1 }
-  }, [cwd, onConversation, gitStatus, gitFetchForStatus, gitReadPullRequest])
+  }, [cwd, onConversation, refresh])
 
-  // A newly opened workspace is registered by the harness asynchronously, so
-  // the first status read can race that write and come back unauthorized
-  // (a null snapshot). The desktop pushes this signal when the registry file
-  // changes; re-read status immediately instead of leaving the titlebar
-  // unavailable until the next window focus.
+  // Standalone component mode (unit tests without plugin-level statusStore)
+  // binds workspace-registry and window focus refresh listeners locally.
   useEffect(() => {
-    if (!onConversation || cwd === undefined) return
-    return onWorkspacesChanged(() => { void refresh(cwd) })
-  }, [cwd, onConversation, onWorkspacesChanged, gitStatus, gitFetchForStatus, gitReadPullRequest])
+    if (statusStore !== undefined || !onConversation || cwd === undefined) return
+    return onWorkspacesChanged(() => { void refresh(cwd, true) })
+  }, [statusStore, cwd, onConversation, onWorkspacesChanged, refresh])
 
   useEffect(() => {
     return onGitProgress((event) => {
@@ -495,14 +461,14 @@ export function GitActionsControl({
   }, [progress?.tone, progress?.title])
 
   useEffect(() => {
-    if (!onConversation || cwd === undefined) return
+    if (statusStore !== undefined || !onConversation || cwd === undefined) return
     let timer: number | null = null
     const schedule = (): void => {
       if (busy) return
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        void refresh(cwd)
+        void refresh(cwd, true)
       }, GIT_STATUS_WINDOW_REFRESH_DEBOUNCE_MS)
     }
     const onVisibility = (): void => {
@@ -516,7 +482,7 @@ export function GitActionsControl({
       window.removeEventListener('focus', schedule)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [busy, cwd, onConversation, gitStatus])
+  }, [statusStore, busy, cwd, onConversation, refresh])
 
   const isDefaultRef = status?.isDefaultRef ?? false
   const hasPrimaryRemote = status?.hasPrimaryRemote ?? false
@@ -569,7 +535,7 @@ export function GitActionsControl({
       failProgress(thrownMessage(error, t('error.fallback')))
     }).finally(() => {
       setBusy(false)
-      void refresh(cwd)
+      void refresh(cwd, true)
     })
   }
 
@@ -660,11 +626,7 @@ export function GitActionsControl({
         ? await gitFetchForStatus(cwd)
         : await gitStatus(cwd)
       if (live) {
-        setStatus(prev => (
-          prev?.refName && live.refName === prev.refName
-            ? { ...live, pr: live.pr ?? prev.pr ?? null }
-            : live
-        ))
+        activeStore.applyLive(cwd, live)
       }
       const actionStatus = live ?? previewStatus
       // Always run the commit step for commit_* actions.
@@ -734,13 +696,9 @@ export function GitActionsControl({
         : await settleStatus(cwd)
       if (action === 'commit') {
         if (nextStatus) {
-          setStatus(prev => (
-            prev?.refName && nextStatus.refName === prev.refName
-              ? { ...nextStatus, pr: nextStatus.pr ?? prev.pr ?? null }
-              : nextStatus
-          ))
+          activeStore.applyLive(cwd, nextStatus)
         }
-        void refresh(cwd)
+        void refresh(cwd, true)
       }
       settled = true
       const summary = summarizeGitActionResult(folded, terms)
@@ -763,7 +721,7 @@ export function GitActionsControl({
       failProgress(thrownMessage(error, fallback))
     } finally {
       setBusy(false)
-      if (!settled) await refresh(cwd)
+      if (!settled) await refresh(cwd, true)
     }
   }
 
@@ -822,7 +780,7 @@ export function GitActionsControl({
         failProgress(thrownMessage(error, t('error.fallback')))
       }).finally(() => {
         setBusy(false)
-        void refresh(cwd)
+        void refresh(cwd, true)
       })
       return
     }
@@ -922,7 +880,7 @@ export function GitActionsControl({
             gitBranchList={gitBranchList}
             gitSwitchBranch={gitSwitchBranch}
             gitCreateBranch={gitCreateBranch}
-            onChanged={() => { if (cwd !== undefined) void refresh(cwd) }}
+            onChanged={() => { if (cwd !== undefined) void refresh(cwd, true) }}
             onError={(message, title) => { lastProgressLine.current = null; failProgress(message, title) }}
           />
           <span className={css.rule} aria-hidden="true" />
@@ -946,7 +904,7 @@ export function GitActionsControl({
                   onClick={() => {
                     const next = !menuOpen
                     setMenuOpen(next)
-                    if (next && cwd !== undefined) void refresh(cwd)
+                    if (next && cwd !== undefined) void refresh(cwd, true)
                   }}
                 >
                   <IconChevronDownOutline14 size={14} />
@@ -1094,7 +1052,7 @@ export function GitActionsControl({
             setPublishOpen(true)
           }).finally(() => {
             setBusy(false)
-            void refresh(cwd)
+            void refresh(cwd, true)
           })
         }}
       />

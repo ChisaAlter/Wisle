@@ -296,7 +296,6 @@ async function recordDesktopTabsGeometry(pageEval, wc, rec, options = {}) {
 }
 
 module.exports = {
-  DESKTOP_TABS_MODES,
   checkDesktopTabsGeometry,
   recordDesktopTabsGeometry,
 };

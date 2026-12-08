@@ -26,7 +26,11 @@ const elevationCss = fs.readFileSync(path.join(
   'vendor/deepseek-harness/packages/client/ui-theme/src/styles/gradient-shadow-text.css',
 ), 'utf8');
 
-/** Unwrap CSS-module `:global(...)` syntax so stylesheets apply verbatim in a standalone page. */
+/**
+ * Unwrap CSS-module `:global(...)` syntax so stylesheets apply verbatim in a standalone page.
+ * @param {string} css
+ * @returns {string}
+ */
 function unwrapGlobalSelectors(css) {
   return css.replace(/:global\(([^)]+)\)/g, '$1');
 }
@@ -161,6 +165,10 @@ function difference(a, b) {
   );
 }
 
+/**
+ * @param {string} corner
+ * @returns {number[]}
+ */
 function cornerAngles(corner) {
   const start = corner === 'top-left' ? 185
     : corner === 'top-right' ? 275
@@ -169,6 +177,12 @@ function cornerAngles(corner) {
   return Array.from({ length: 17 }, (_, index) => start + index * 5);
 }
 
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {string} corner
+ * @param {number} radius
+ * @returns {{ x: number, y: number }}
+ */
 function cornerCenter(rect, corner, radius) {
   return {
     x: corner.includes('left') ? rect.x + radius : rect.x + rect.width - radius,
@@ -176,6 +190,12 @@ function cornerCenter(rect, corner, radius) {
   };
 }
 
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {string} corner
+ * @param {number} radius
+ * @returns {Array<Array<[number, number]>>}
+ */
 function cornerArcSamples(rect, corner, radius) {
   const center = cornerCenter(rect, corner, radius);
   // Radial offsets cover both circular arcs and superellipse(1.5) corners cleanly.
@@ -188,8 +208,15 @@ function cornerArcSamples(rect, corner, radius) {
   });
 }
 
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {string} corner
+ * @param {number} radius
+ * @returns {Array<[number, number]>}
+ */
 function cornerInnerSamples(rect, corner, radius) {
   const center = cornerCenter(rect, corner, radius);
+  /** @type {Array<[number, number]>} */
   const points = [];
   for (const angle of cornerAngles(corner)) {
     const radians = angle * Math.PI / 180;
@@ -203,8 +230,15 @@ function cornerInnerSamples(rect, corner, radius) {
   return points;
 }
 
+/**
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {string} corner
+ * @param {number} radius
+ * @returns {Array<[number, number]>}
+ */
 function cornerExteriorSamples(rect, corner, radius) {
   const center = cornerCenter(rect, corner, radius);
+  /** @type {Array<[number, number]>} */
   const points = [];
   for (const angle of cornerAngles(corner)) {
     const radians = angle * Math.PI / 180;
@@ -259,19 +293,9 @@ async function capture(window, angle, active, mode, options = {}) {
   return capturePage(window);
 }
 
-app.whenReady().then(async () => {
-  const window = new BrowserWindow({
-    width: viewportWidth,
-    height: 420,
-    frame: false,
-    useContentSize: true,
-    show: false,
-    webPreferences: {
-      backgroundThrottling: false,
-      partition: 'composer-beam-corners',
-    },
-  });
-  const html = `<!doctype html>
+/** @returns {string} */
+function buildFixtureHtml() {
+  return `<!doctype html>
     <html>
       <head>
         <meta charset="utf-8">
@@ -331,7 +355,19 @@ app.whenReady().then(async () => {
         </div>
       </body>
     </html>`;
-  await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
+/**
+ * @param {Electron.BrowserWindow} window
+ * @returns {Promise<{
+ *   rect: { x: number, y: number, width: number, height: number },
+ *   cardRadius: number,
+ *   expectedCornerShape: string,
+ *   layers: Array<{ selector: string, corner: string, filter: string }>,
+ *   failures: Array<{ selector: string, corner: string, filter: string }>,
+ * }>}
+ */
+async function probeBeamGeometry(window) {
   const { rect, cardRadius, expectedCornerShape } = await window.webContents.executeJavaScript(`
     (() => {
       const card = document.querySelector('.card');
@@ -345,8 +381,8 @@ app.whenReady().then(async () => {
       };
     })()
   `);
-
-  const geometry = await window.webContents.executeJavaScript(`
+  /** @type {Array<{ selector: string, corner: string, filter: string }>} */
+  const layers = await window.webContents.executeJavaScript(`
     ['.card', '.beamLayer', '.beamHalo', '.beamInner', '.beamStroke'].map((selector) => {
       const el = document.querySelector(selector);
       const computed = getComputedStyle(el);
@@ -357,28 +393,32 @@ app.whenReady().then(async () => {
       };
     })
   `);
-  const geometryFailures = geometry.filter(({ corner, filter }) =>
+  const failures = layers.filter((/** @type {{ corner: string, filter: string }} */ { corner, filter }) =>
     (expectedCornerShape && corner !== expectedCornerShape)
     || (filter && filter !== 'none'),
   );
+  return { rect, cardRadius, expectedCornerShape, layers, failures };
+}
 
-  const baselineImage = await capture(window, 0, false, 'stroke');
-  const baseline = baselineImage.toBitmap({ scaleFactor: 1 });
-  const captureSize = baselineImage.getSize(1);
-  pixelScale = captureSize.width / window.getContentSize()[0];
-  if (baseline.length !== captureSize.width * captureSize.height * 4) {
-    throw new Error('Capture dimensions do not match the pixel buffer');
-  }
-
-  // 1. Stroke corner coverage + comet modulation across 360deg rotation.
+/**
+ * @param {Electron.BrowserWindow} window
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {number} cardRadius
+ * @param {number} captureWidth
+ * @param {Buffer} baseline
+ */
+async function measureStrokeCorners(window, rect, cardRadius, captureWidth, baseline) {
+  /** @type {Record<string, number>} */
   const minimumCometCoverage = Object.fromEntries(cornerNames.map((name) => [name, 1]));
+  /** @type {Record<string, number>} */
   const maximumCoverage = Object.fromEntries(cornerNames.map((name) => [name, 0]));
+  /** @type {Record<string, number>} */
   const minimumAngles = Object.fromEntries(cornerNames.map((name) => [name, 0]));
+  /** @type {Record<string, number>} */
   const maximumAngles = Object.fromEntries(cornerNames.map((name) => [name, 0]));
 
   for (const angle of angles) {
-    const activeImage = await capture(window, angle, true, 'stroke');
-    const active = activeImage.toBitmap({ scaleFactor: 1 });
+    const active = (await capture(window, angle, true, 'stroke')).toBitmap({ scaleFactor: 1 });
     for (const corner of cornerNames) {
       const arcs = cornerArcSamples(rect, corner, cardRadius);
       let visible = 0;
@@ -387,8 +427,8 @@ app.whenReady().then(async () => {
         let bestDelta = 0;
         for (const [x, y] of points) {
           bestDelta = Math.max(bestDelta, difference(
-            pixel(active, captureSize.width, x, y),
-            pixel(baseline, captureSize.width, x, y),
+            pixel(active, captureWidth, x, y),
+            pixel(baseline, captureWidth, x, y),
           ));
         }
         if (bestDelta >= strokePixelThreshold) visible += 1;
@@ -406,27 +446,59 @@ app.whenReady().then(async () => {
       }
     }
   }
+  const peakFailures = cornerNames.filter((name) => maximumCoverage[name] < strokePeakCoverageThreshold);
+  const motionFailures = cornerNames.filter((name) => minimumCometCoverage[name] > strokeCometDarkCoverageThreshold);
+  return {
+    pixelThreshold: strokePixelThreshold,
+    peakCoverageThreshold: strokePeakCoverageThreshold,
+    cometPeakThreshold: strokeCometPeakThreshold,
+    cometDarkCoverageThreshold: strokeCometDarkCoverageThreshold,
+    minimumCometCoverage,
+    maximumCoverage,
+    minimumAngles,
+    maximumAngles,
+    peakFailures,
+    motionFailures,
+  };
+}
 
-  // 2. Exterior feathered halo (.beamHalo) visibility outside each corner without blur filters.
+/**
+ * @param {Electron.BrowserWindow} window
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {number} cardRadius
+ * @param {number} captureWidth
+ */
+async function measureHaloCorners(window, rect, cardRadius, captureWidth) {
   const haloBaseline = (await capture(window, 0, false, 'halo')).toBitmap({ scaleFactor: 1 });
-  const haloMaxima = Object.fromEntries(cornerNames.map((name) => [name, 0]));
+  /** @type {Record<string, number>} */
+  const maxima = Object.fromEntries(cornerNames.map((name) => [name, 0]));
   for (const angle of angles) {
     const active = (await capture(window, angle, true, 'halo')).toBitmap({ scaleFactor: 1 });
     for (const corner of cornerNames) {
       for (const [x, y] of cornerExteriorSamples(rect, corner, cardRadius)) {
         const delta = difference(
-          pixel(active, captureSize.width, x, y),
-          pixel(haloBaseline, captureSize.width, x, y),
+          pixel(active, captureWidth, x, y),
+          pixel(haloBaseline, captureWidth, x, y),
         );
-        haloMaxima[corner] = Math.max(haloMaxima[corner], delta);
+        maxima[corner] = Math.max(maxima[corner], delta);
       }
     }
   }
+  const failures = cornerNames.filter((name) => maxima[name] < haloPixelThreshold);
+  return { pixelThreshold: haloPixelThreshold, maxima, failures };
+}
 
-  // 3. Inner glass wall reflection (.beamInner): visible at corners, clean at central editor body.
+/**
+ * @param {Electron.BrowserWindow} window
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {number} cardRadius
+ * @param {number} captureWidth
+ */
+async function measureInnerReflection(window, rect, cardRadius, captureWidth) {
   const innerBaseline = (await capture(window, 0, false, 'inner')).toBitmap({ scaleFactor: 1 });
-  const innerCornerMaxima = Object.fromEntries(cornerNames.map((name) => [name, 0]));
-  let innerCenterMaxDelta = 0;
+  /** @type {Record<string, number>} */
+  const cornerMaxima = Object.fromEntries(cornerNames.map((name) => [name, 0]));
+  let centerMaxDelta = 0;
   const centerX = rect.x + rect.width / 2;
   const centerY = rect.y + rect.height / 2;
   for (const angle of angles) {
@@ -434,32 +506,39 @@ app.whenReady().then(async () => {
     for (const corner of cornerNames) {
       for (const [x, y] of cornerInnerSamples(rect, corner, cardRadius)) {
         const delta = difference(
-          pixel(active, captureSize.width, x, y),
-          pixel(innerBaseline, captureSize.width, x, y),
+          pixel(active, captureWidth, x, y),
+          pixel(innerBaseline, captureWidth, x, y),
         );
-        innerCornerMaxima[corner] = Math.max(innerCornerMaxima[corner], delta);
+        cornerMaxima[corner] = Math.max(cornerMaxima[corner], delta);
       }
     }
-    innerCenterMaxDelta = Math.max(
-      innerCenterMaxDelta,
-      difference(pixel(active, captureSize.width, centerX, centerY), pixel(innerBaseline, captureSize.width, centerX, centerY)),
+    centerMaxDelta = Math.max(
+      centerMaxDelta,
+      difference(pixel(active, captureWidth, centerX, centerY), pixel(innerBaseline, captureWidth, centerX, centerY)),
     );
   }
-
-  const finalImage = await capture(window, 0, true, 'full');
-  fs.mkdirSync(path.join(root, '.tmp'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.tmp', 'composer-beam-corners.png'), finalImage.toPNG());
-
-  const strokePeakFailures = cornerNames.filter((name) => maximumCoverage[name] < strokePeakCoverageThreshold);
-  const strokeMotionFailures = cornerNames.filter((name) => minimumCometCoverage[name] > strokeCometDarkCoverageThreshold);
-  const haloFailures = cornerNames.filter((name) => haloMaxima[name] < haloPixelThreshold);
-  const innerFailures = [
-    ...cornerNames.filter((name) => innerCornerMaxima[name] < innerCornerThreshold),
-    ...(innerCenterMaxDelta > innerCenterMaxThreshold ? ['center-not-clean'] : []),
+  const failures = [
+    ...cornerNames.filter((name) => cornerMaxima[name] < innerCornerThreshold),
+    ...(centerMaxDelta > innerCenterMaxThreshold ? ['center-not-clean'] : []),
   ];
+  return {
+    cornerThreshold: innerCornerThreshold,
+    centerMaxThreshold: innerCenterMaxThreshold,
+    cornerMaxima,
+    centerMaxDelta,
+    failures,
+  };
+}
 
-  // 4. All 8 built-in palettes render vividly through the compositor pipeline.
-  const paletteVisibility = {};
+/**
+ * @param {Electron.BrowserWindow} window
+ * @param {{ x: number, y: number, width: number, height: number }} rect
+ * @param {{ width: number, height: number }} captureSize
+ * @param {Buffer} baseline
+ */
+async function measureBuiltinPalettes(window, rect, captureSize, baseline) {
+  /** @type {Record<string, number>} */
+  const visibility = {};
   for (const [name, colors] of Object.entries(paletteColors)) {
     const palette = (await capture(window, 135, true, 'palette', customBeamOptions(colors))).toBitmap({ scaleFactor: 1 });
     let maximumDelta = 0;
@@ -471,50 +550,70 @@ app.whenReady().then(async () => {
         ));
       }
     }
-    paletteVisibility[name] = maximumDelta;
+    visibility[name] = maximumDelta;
   }
-  const paletteFailures = Object.keys(paletteVisibility).filter((name) => paletteVisibility[name] < strokePixelThreshold);
+  const failures = Object.keys(visibility).filter((name) => visibility[name] < strokePixelThreshold);
+  return { visibility, failures };
+}
 
+async function runBeamCornersAudit() {
+  const window = new BrowserWindow({
+    width: viewportWidth,
+    height: 420,
+    frame: false,
+    useContentSize: true,
+    show: false,
+    webPreferences: {
+      backgroundThrottling: false,
+      partition: 'composer-beam-corners',
+    },
+  });
+  await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(buildFixtureHtml())}`);
+  const geometry = await probeBeamGeometry(window);
+  const baselineImage = await capture(window, 0, false, 'stroke');
+  const baseline = baselineImage.toBitmap({ scaleFactor: 1 });
+  const captureSize = baselineImage.getSize(1);
+  pixelScale = captureSize.width / window.getContentSize()[0];
+  if (baseline.length !== captureSize.width * captureSize.height * 4) {
+    throw new Error('Capture dimensions do not match the pixel buffer');
+  }
+
+  // 1. Stroke corner coverage + comet modulation across 360deg rotation.
+  const stroke = await measureStrokeCorners(window, geometry.rect, geometry.cardRadius, captureSize.width, baseline);
+  // 2. Exterior feathered halo (.beamHalo) visibility outside each corner without blur filters.
+  const halo = await measureHaloCorners(window, geometry.rect, geometry.cardRadius, captureSize.width);
+  // 3. Inner glass wall reflection (.beamInner): visible at corners, clean at central editor body.
+  const inner = await measureInnerReflection(window, geometry.rect, geometry.cardRadius, captureSize.width);
+
+  const finalImage = await capture(window, 0, true, 'full');
+  fs.mkdirSync(path.join(root, '.tmp'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.tmp', 'composer-beam-corners.png'), finalImage.toPNG());
+
+  // 4. All 8 built-in palettes render vividly through the compositor pipeline.
+  const palettes = await measureBuiltinPalettes(window, geometry.rect, captureSize, baseline);
   const report = {
-    card: rect,
-    cardRadius,
+    card: geometry.rect,
+    cardRadius: geometry.cardRadius,
     pixelScale,
-    geometry: { expectedCornerShape, layers: geometry, failures: geometryFailures },
-    inner: {
-      cornerThreshold: innerCornerThreshold,
-      centerMaxThreshold: innerCenterMaxThreshold,
-      cornerMaxima: innerCornerMaxima,
-      centerMaxDelta: innerCenterMaxDelta,
-      failures: innerFailures,
-    },
-    stroke: {
-      pixelThreshold: strokePixelThreshold,
-      peakCoverageThreshold: strokePeakCoverageThreshold,
-      cometPeakThreshold: strokeCometPeakThreshold,
-      cometDarkCoverageThreshold: strokeCometDarkCoverageThreshold,
-      minimumCometCoverage,
-      maximumCoverage,
-      minimumAngles,
-      maximumAngles,
-      peakFailures: strokePeakFailures,
-      motionFailures: strokeMotionFailures,
-    },
-    halo: { pixelThreshold: haloPixelThreshold, maxima: haloMaxima, failures: haloFailures },
-    palettes: { visibility: paletteVisibility, failures: paletteFailures },
+    geometry: { expectedCornerShape: geometry.expectedCornerShape, layers: geometry.layers, failures: geometry.failures },
+    inner,
+    stroke,
+    halo,
+    palettes,
   };
   fs.writeFileSync(path.join(root, '.tmp', 'composer-beam-corners.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
-  app.exit(
-    geometryFailures.length === 0
-      && innerFailures.length === 0
-      && strokePeakFailures.length === 0
-      && strokeMotionFailures.length === 0
-      && haloFailures.length === 0
-      && paletteFailures.length === 0
-      ? 0
-      : 1,
-  );
-}).catch((error) => {
+  const passed =
+    geometry.failures.length === 0
+    && inner.failures.length === 0
+    && stroke.peakFailures.length === 0
+    && stroke.motionFailures.length === 0
+    && halo.failures.length === 0
+    && palettes.failures.length === 0;
+  app.exit(passed ? 0 : 1);
+}
+
+app.whenReady().then(runBeamCornersAudit).catch((error) => {
   console.error(error);
   app.exit(2);
 });

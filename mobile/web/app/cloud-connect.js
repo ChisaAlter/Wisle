@@ -125,6 +125,11 @@ function ensureWebSessionSync() {
   });
 }
 
+/**
+ * @param {unknown} error
+ * @param {string} fallback
+ * @returns {string}
+ */
 function errorMessage(error, fallback) { return formatCloudUiError(error, fallback); }
 function resetCloudUiSessionCache() { resetCloudSessionUiCache(form); }
 

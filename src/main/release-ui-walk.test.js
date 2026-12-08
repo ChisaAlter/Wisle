@@ -125,6 +125,27 @@ test('appearance probe never accepts controls under another active settings sect
   assert.equal(await probeAppearanceControls(world.wc, 10), null);
 });
 
+test('appearance probe matches localized Chinese 壁纸 heading instead of retired 背景图', async () => {
+  const currentDialog = pageNode({ 'aria-label': '设置' }, '', {
+    controls: [pageNode({}, '选择图片'), pageNode({}, '浏览图库')],
+    'h1, h2, h3': [pageNode({}, '壁纸')],
+  });
+  const world = pageWorld({ '[role="dialog"]': [currentDialog],
+    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })] });
+  const result = await probeAppearanceControls(world.wc, 10);
+  assert.equal(result?.heading, true);
+  assert.equal(result?.choose, true);
+  assert.equal(result?.browse, true);
+
+  const staleDialog = pageNode({ 'aria-label': '设置' }, '', {
+    controls: [pageNode({}, '选择图片'), pageNode({}, '浏览图库')],
+    'h1, h2, h3': [pageNode({}, '背景图')],
+  });
+  const staleWorld = pageWorld({ '[role="dialog"]': [staleDialog],
+    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })] });
+  assert.equal(await probeAppearanceControls(staleWorld.wc, 10), null);
+});
+
 test('page names resolve ordered aria-labelledby references before label or text', () => {
   const control = pageNode({ 'aria-labelledby': 'title detail', 'aria-label': 'outdated' });
   // The injected helper gets the same aria-labelledby-only Switch as the UI.
@@ -340,6 +361,23 @@ test('Git Commit probe cannot be satisfied by a primary button or Commit and pus
   const world = pageWorld({ controls: [pageNode({}, 'Commit')],
     '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, 'Commit & push')] })] });
   assert.equal(await probeGitCommitMenu(world.wc, 10), null);
+});
+
+test('Git Commit probe ignores outer Scheme 2A overflow menu even if it contains Commit text', async () => {
+  const outerMenu = pageNode({ 'data-desktop-header-overflow-menu': 'true' }, '', {
+    controls: [pageNode({}, 'Commit')],
+  });
+  const world = pageWorld({ '[role="menu"]': [outerMenu] });
+  assert.equal(await probeGitCommitMenu(world.wc, 10), null);
+
+  let clicked = false;
+  const commitItem = pageNode({}, '提交');
+  commitItem.click = () => { clicked = true; };
+  const gitMenu = pageNode({}, '', { controls: [commitItem] });
+  const nestedWorld = pageWorld({ '[role="menu"]': [outerMenu, gitMenu] });
+  const hit = await probeGitCommitMenu(nestedWorld.wc, 10, true);
+  assert.equal(hit?.present, true);
+  assert.equal(clicked, true);
 });
 
 test('remote gate clicks the account menu and requires its actual pairing dialog', async () => {
@@ -558,4 +596,70 @@ test('hero conversation root nests in the AppFrame center subgrid', () => {
   assert.match(rootBlock, /min-height:\s*0/);
   assert.match(css, /\.header \{[\s\S]*?grid-row:\s*1/);
   assert.match(css, /\.body \{[\s\S]*?grid-row:\s*2/);
+});
+
+test('selectCustomModelInComposer drills into Model pane and switches composer trigger to grok-4.6', async () => {
+  const { selectCustomModelInComposer } = require('./release-ui-models-walk');
+  let pane = 'root';
+  let currentAria = '选择模型，当前 DeepSeek Flash';
+  let closed = false;
+  const trigger = pageNode({ 'aria-label': currentAria });
+  trigger.getAttribute = (name) => (name === 'aria-label' ? currentAria : null);
+
+  const modelMenuRow = pageNode({}, '模型DeepSeek Flash');
+  modelMenuRow.click = () => { pane = 'model'; };
+  const grokRow = pageNode({ 'aria-label': 'grok-4.6' }, 'grok-4.6');
+  grokRow.click = () => { currentAria = '选择模型，当前 grok-4.6'; };
+
+  const menuRoot = {
+    querySelectorAll: (selector) => {
+      if (selector === '[role="menuitem"]') return pane === 'root' ? [modelMenuRow] : [];
+      if (selector === '[role="menuitemradio"], [role="menuitem"]') return pane === 'model' ? [grokRow] : [];
+      return [];
+    },
+  };
+  const world = pageWorld({
+    '[data-composer-input]': [pageNode({ contenteditable: 'true' })],
+    '[data-composer-card]': [pageNode({}, '', { 'button[aria-haspopup="menu"]': [trigger], controls: [trigger] })],
+    '[data-model-menu]': [menuRoot],
+  });
+  const res = await selectCustomModelInComposer(world.wc, {
+    dismiss: async () => {},
+    waitUntil: async (probe) => probe(),
+    pageScript: (wc, body, args = {}) => wc.executeJavaScript(`(() => { const args = ${JSON.stringify(args)}; ${body} })()`),
+    openComposerModelMenu: async () => true,
+    closeComposerModelMenu: async () => { closed = true; },
+  });
+  assert.equal(res.ok, true);
+  assert.match(currentAria, /grok-4\.6/);
+  assert.equal(closed, true);
+});
+
+test('selectCustomModelInComposer handles ModelSelect opening directly into MODEL_PANE without ROOT_PANE drill', async () => {
+  const { selectCustomModelInComposer } = require('./release-ui-models-walk');
+  let currentAria = '请选择模型';
+  let closed = false;
+  const trigger = pageNode({ 'aria-label': currentAria });
+  trigger.getAttribute = (name) => (name === 'aria-label' ? currentAria : null);
+  const grokRadio = pageNode({ 'aria-label': 'grok-4.6', role: 'menuitemradio' }, 'grok-4.6');
+  grokRadio.click = () => { currentAria = '选择模型，当前 grok-4.6'; };
+
+  const menuRoot = {
+    querySelectorAll: (selector) => (selector.includes('[role="menuitemradio"]') ? [grokRadio] : []),
+  };
+  const world = pageWorld({
+    '[data-composer-input]': [pageNode({ contenteditable: 'true' })],
+    '[data-composer-card]': [pageNode({}, '', { 'button[aria-haspopup="menu"]': [trigger], controls: [trigger] })],
+    '[data-model-menu]': [menuRoot],
+  });
+  const res = await selectCustomModelInComposer(world.wc, {
+    dismiss: async () => {},
+    waitUntil: async (probe) => probe(),
+    pageScript: (wc, body, args = {}) => wc.executeJavaScript(`(() => { const args = ${JSON.stringify(args)}; ${body} })()`),
+    openComposerModelMenu: async () => true,
+    closeComposerModelMenu: async () => { closed = true; },
+  });
+  assert.equal(res.ok, true);
+  assert.match(currentAria, /grok-4\.6/);
+  assert.equal(closed, true);
 });
