@@ -76,7 +76,7 @@ if (nativeAndroidApp) {
   // the browser path neither publishes this function nor emits snapshots.
   window.__dshdNativeAction = (raw) => {
     if (!nativeSnapshotEpoch) return false;
-    const pending = state.pendingApprovals[0] || null;
+    const pending = state.pendingApprovals.find((item) => !item.sessionId || item.sessionId === state.sessionId) || null;
     const action = validateNativeAction(raw, {
       connected: state.connected, offline: composerOffline(),
       sessions: state.heldSession ? [...state.sessions, state.heldSession] : state.sessions,

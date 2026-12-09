@@ -11,7 +11,7 @@ import { operationError, setToast, showBanner, updateDocumentTitle } from './chr
 import { renderSlashPop } from './composer.js?v=20261117-app-split';
 import { approval, approvalActions, approvalCommand, approvalTitle, blankEl, composer, el, jumpBottom, logEl, logList, readonlyNote, state, store } from './context.js?v=20261117-app-split';
 import { openSession, renderDrawer } from './drawer.js?v=20261117-app-split';
-import { currentReadOnlyReason } from './header.js?v=20261117-app-split';
+import { currentReadOnlyReason, syncApprovalInboxButton } from './header.js?v=20261117-app-split';
 import { logRowNode, outboxNode, queuePanelNode } from './log-rows.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { historyRequest } from './new-session.js?v=20261117-app-split';
@@ -189,7 +189,8 @@ function approvalActionButton(label, className, onClick, actionId) {
  */
 export function renderApproval() {
   const readOnly = currentReadOnlyReason();
-  const pending = readOnly ? null : state.pendingApprovals[0] || null;
+  const activePending = state.pendingApprovals.find((item) => !item.sessionId || item.sessionId === state.sessionId) || null;
+  const pending = readOnly ? null : activePending;
   readonlyNote.textContent = readOnly;
   readonlyNote.classList.toggle('hidden', !readOnly);
   composer.classList.toggle('hidden', Boolean(pending) || Boolean(readOnly));
@@ -201,8 +202,11 @@ export function renderApproval() {
   // Always re-render the slash popup: it must hide itself when an approval
   // arrives mid-typing and may return once the approval resolves.
   renderSlashPop();
+  syncApprovalInboxButton();
   scheduleNativeSnapshot();
   updateDocumentTitle();
+  renderDrawer();
+  if (state.approvalInboxOpen) renderSheet();
   if (!pending) return;
   approvalTitle.textContent = pending.title || '需要审批';
   approvalCommand.textContent = pending.command || '';

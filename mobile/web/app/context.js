@@ -77,6 +77,10 @@ export const gitPillCount = el('git-pill-count');
 
 export const subagentsBtn = el('subagents-btn');
 
+export const approvalInboxBtn = el('approval-inbox-btn');
+
+export const approvalInboxCount = el('approval-inbox-count');
+
 export const sessionsPage = el('sessions-page');
 
 export const drawerStatus = el('drawer-status');
@@ -252,6 +256,8 @@ export const state = {
   sessionId: '',
   events: [],
   pendingApprovals: [],
+  pendingQuestions: [],
+  approvalInboxOpen: false,
   timelinePage: { hasOlder: false, beforeSeq: null },
   timelineLoadingOlder: false,
   timelineLoading: false,

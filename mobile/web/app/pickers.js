@@ -15,7 +15,7 @@ import { descNode, fieldInput } from './nodes.js?v=20261117-app-split';
 import { setDrawerOpen } from './screens.js?v=20261117-app-split';
 import { startSessionConfirm } from './session-actions.js?v=20261117-app-split';
 import { changeAgentMode, changeAgentModel, loadModelPane, openSettings } from './settings.js?v=20261117-app-split';
-import { closeGitLayer, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
+import { closeGitLayer, renderApprovalInboxSheet, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
 
 /** Row inside a picker sheet: label (+ hint) with the current choice marked. */
 function pickerRow({ label, hint = '', current = false, enabled = true, busy = false, onClick }) {
@@ -329,6 +329,10 @@ export function renderSheet() {
       sheetRoot.append(layer);
       return;
     }
+  }
+  if (state.approvalInboxOpen) {
+    renderApprovalInboxSheet();
+    return;
   }
   if (state.subagentSheet) {
     renderSubagentSheet();

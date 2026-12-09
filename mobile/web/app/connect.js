@@ -125,7 +125,7 @@ export async function switchCloudSpace(spaceId) {
   state.hostName = nextName;
   state.sessionId = '';
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = []; state.pendingQuestions = [];
   state.outbox = [];
   state.heldSession = null;
   state.subagentRow = null;
@@ -322,7 +322,7 @@ export function forceLogout(message, { forget = true } = {}) {
   state.sessions = [];
   state.sessionId = '';
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = []; state.pendingQuestions = [];
   state.sessionValues = {};
   state.outbox = [];
   state.promptIdentity = null;
@@ -715,7 +715,7 @@ export async function openSession(sessionId, options = {}) {
   state.timelinePage = { hasOlder: false, beforeSeq: null };
   state.timelineLoadingOlder = false;
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = state.pendingApprovals.filter((item) => item && item.rpcId);
   state.sessionValues = {};
   state.outbox = [];
   state.promptIdentity = null;
