@@ -97,6 +97,7 @@ export const CSS = [
   '.dsw-ust-heat-legend{display:flex;align-items:center;gap:4px;margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);flex-shrink:0}',
   '.dsw-ust-heat-swatch{width:12px;height:12px;border-radius:var(--dsw-radius-xs);display:inline-block}',
   '.dsw-ust-bar-seg{transform-origin:bottom;transform-box:fill-box;animation:dsw-ust-bar-grow .9s cubic-bezier(.16,1,.3,1) both}',
+  '.dsw-ust-bar-day:focus-visible,.dsw-ust-donut-seg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}',
   '.dsw-ust-donut-seg{transform-box:fill-box;transform-origin:center;animation:dsw-ust-donut-spin .9s cubic-bezier(.16,1,.3,1) both}',
   '@keyframes dsw-ust-bar-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}',
   '@keyframes dsw-ust-donut-spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}',
