@@ -254,6 +254,8 @@
   outline: none;
   width: 100%;
 }
+/* Native <select> popups paint over the UA white fallback when the select background is translucent; give options an opaque system pair that follows color-scheme. */
+.select :is(option, optgroup) { background-color: Canvas; color: CanvasText; }
 
 .input:focus, .select:focus {
   border-color: var(--dsl-g-accent);
