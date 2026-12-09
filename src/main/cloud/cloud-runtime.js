@@ -302,7 +302,7 @@ function createCloudRuntime(options) {
     emitStateChanged,
     withFreshAuth: refreshManager.withFreshAuth,
   });
-  const { ensureDeviceConnected, confirmForeignDevice, listDevices, revokeDevice } = deviceOps;
+  const { ensureDeviceConnected, confirmForeignDevice, repairDevice, listDevices, revokeDevice } = deviceOps;
 
   /**
    * @param {Record<string, any> | null | undefined} me
@@ -733,6 +733,7 @@ function createCloudRuntime(options) {
     signInPassword,
     signOut,
     confirmForeignDevice,
+    repairDevice,
     listDevices,
     revokeDevice,
     setTrustMode,

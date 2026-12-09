@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Main-process IPC bridge mounting the 31 `shell:cloud-*` invoke
+ * Main-process IPC bridge mounting the 32 `shell:cloud-*` invoke
  * channels via `registerChannel` and pushing `shell:cloud-state-changed`
  * events to the primary Harness renderer.
  */
@@ -63,6 +63,10 @@ function registerCloudIpc(options) {
   registerChannel({
     channel: 'shell:cloud-confirm-foreign-device',
     handler: async (_event, payload) => requireRuntime(cloudRuntime).confirmForeignDevice(payload),
+  });
+  registerChannel({
+    channel: 'shell:cloud-repair-device',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).repairDevice(payload),
   });
   registerChannel({
     channel: 'shell:cloud-list-devices',

@@ -1388,3 +1388,94 @@ test('cloud-runtime enforces auth attempt generation across password override, /
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('cloudRuntime recovers broken(unauthorized) device via explicit repairDevice and reconnects tunnel', async () => {
+  await withOwnedTempDir('wisle-cloud-repair-rt-', async (tmpDir) => {
+    let registerCalls = 0;
+    const server = http.createServer(async (req, res) => {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      const ok = (/** @type {any} */ data) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_repair', displayName: 'Repair Cloud', oauth: { enabled: true } });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/auth/login') {
+        return ok({
+          accessToken: 'tok_repair_1',
+          refreshToken: 'ref_repair_1',
+          expiresInSec: 3600,
+          user: { id: 'u_repair', email: 'repair@example.com', username: 'repair', displayName: 'Repair User', avatarUrl: null },
+          spaces: [{ id: 'sp_repair', name: 'Repair Space', role: 'owner' }],
+          defaultSpace: { id: 'sp_repair', name: 'Repair Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/devices/register') {
+        registerCalls += 1;
+        return ok({
+          deviceId: `dev_repair_${registerCalls}`,
+          deviceSecret: `dsec_repair_${registerCalls}`,
+          serverId: 'srv_repair',
+        });
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    /** @type {any[]} */
+    const sockets = [];
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      officialServerOrigin: origin,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+      webSocketFactory: (_url, opts) => {
+        const sock = new (require('node:events'))();
+        /** @type {any} */ (sock).headers = opts.headers;
+        /** @type {any} */ (sock).readyState = 1;
+        /** @type {any} */ (sock).send = (/** @type {string} */ raw) => {
+          const frame = JSON.parse(raw);
+          if (frame.type === 'device.hello') {
+            if (frame.deviceSecret === 'dsec_repair_1') {
+              sock.emit('message', JSON.stringify({ type: 'device.hello_error', code: 'UNAUTHORIZED', message: 'stale secret' }));
+              sock.emit('close', 4001, 'unauthorized');
+            } else {
+              sock.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: frame.deviceId }));
+            }
+          }
+        };
+        /** @type {any} */ (sock).close = () => {};
+        sockets.push(sock);
+        setTimeout(() => sock.emit('open'), 1);
+        return sock;
+      },
+    });
+    await runtime.start();
+    try {
+      await runtime.signInPassword({ email: 'repair@example.com', password: 'Password123!', serverOrigin: origin });
+      await new Promise((r) => setTimeout(r, 25));
+
+      const brokenState = runtime.getState();
+      assert.equal(brokenState.deviceState.state, 'broken');
+      assert.equal(brokenState.deviceState.reason, 'unauthorized');
+      assert.equal(brokenState.tunnelConnected, false);
+
+      await assert.rejects(
+        () => runtime.repairDevice({ spaceId: 'sp_repair', confirmed: false }),
+        (/** @type {any} */ err) => err?.code === 'CONFIRMATION_REQUIRED',
+      );
+
+      const repairedState = await runtime.repairDevice({ spaceId: 'sp_repair', confirmed: true });
+      await new Promise((r) => setTimeout(r, 25));
+      assert.equal(repairedState.deviceState.state, 'active');
+      assert.equal(repairedState.deviceState.deviceId, 'dev_repair_2');
+      assert.equal(runtime.getState().tunnelConnected, true);
+      assert.equal(registerCalls, 2);
+    } finally {
+      await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});

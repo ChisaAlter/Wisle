@@ -305,7 +305,12 @@ function createCloudDeviceOps(deps) {
       clientVersion: deps.clientVersion,
     });
 
-    if (reconciled.state === DEVICE_STATES.TOMBSTONE || reconciled.state === DEVICE_STATES.FOREIGN || reconciled.state === DEVICE_STATES.STOPPED) {
+    if (
+      reconciled.state === DEVICE_STATES.TOMBSTONE
+      || reconciled.state === DEVICE_STATES.FOREIGN
+      || reconciled.state === DEVICE_STATES.STOPPED
+      || ((reconciled.state === DEVICE_STATES.BROKEN || reconciled.state === DEVICE_STATES.ORPHANED) && !reconciled.needsTokenHeal)
+    ) {
       await deps.tunnelClient.stop({ keepDispatcher: true });
       return;
     }
@@ -382,6 +387,54 @@ function createCloudDeviceOps(deps) {
     return deps.getState();
   }
 
+  /** @param {{ spaceId?: string, confirmed?: boolean }} [payload] */
+  async function repairDevice(payload = {}) {
+    if (!isPlainObject(payload) || payload.confirmed !== true) {
+      throw createCloudError('CONFIRMATION_REQUIRED', 'Repairing local device credentials requires explicit confirmation');
+    }
+    const active = deps.getActiveSession();
+    if (!active) {
+      throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Must sign in before repairing device credentials');
+    }
+    const spaceId = normalizeNonEmptyId(payload.spaceId || deps.getActiveSpaceId(), 'spaceId', 256);
+    const current = deps.deviceStore.getDeviceState({
+      serverOrigin: active.serverOrigin,
+      spaceId,
+      currentUserId: active.userId,
+      clientVersion: deps.clientVersion,
+    });
+    const registerFn = (/** @type {{ spaceId: string, deviceId?: string }} */ params) =>
+      registerRemoteDevice(params.spaceId, params.deviceId);
+
+    if (current.state === DEVICE_STATES.TOMBSTONE) {
+      await deps.deviceStore.rePairAfterTombstone({
+        serverOrigin: active.serverOrigin,
+        spaceId,
+        userId: active.userId,
+        confirmed: true,
+        registerDevice: registerFn,
+      });
+    } else if (current.state === DEVICE_STATES.BROKEN || current.state === DEVICE_STATES.ORPHANED) {
+      await deps.deviceStore.repairDeviceSlot({
+        serverOrigin: active.serverOrigin,
+        spaceId,
+        userId: active.userId,
+        confirmed: true,
+        allowCorruptReset: current.reason === 'corrupt-store',
+        registerDevice: registerFn,
+      });
+    } else if (current.state === DEVICE_STATES.FOREIGN) {
+      throw createCloudError('DEVICE_FOREIGN', 'Device belongs to another account; use confirmForeignDevice instead');
+    } else if (current.state === DEVICE_STATES.STOPPED) {
+      throw createCloudError('INVALID_TRANSITION', 'Device is paused pending a client update');
+    }
+
+    deps.setActiveSpaceId(spaceId);
+    await ensureDeviceConnected();
+    deps.emitStateChanged();
+    return deps.getState();
+  }
+
   /** @param {{ spaceId?: string }} [opts] */
   async function listDevices(opts = {}) {
     const active = deps.getActiveSession();
@@ -452,6 +505,7 @@ function createCloudDeviceOps(deps) {
   return {
     ensureDeviceConnected,
     confirmForeignDevice,
+    repairDevice,
     listDevices,
     revokeDevice,
   };
