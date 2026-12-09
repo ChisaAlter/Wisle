@@ -835,9 +835,14 @@ test('assertUpstreamDiffCoverage enforces marker or waiver coverage and skips sh
   assert.equal(shallowRes.skipped, true);
   assert.match(shallowRes.reason, /shallow clone/);
 
-  // Real repository passes cleanly with zero unguarded files
+  // Real repository passes cleanly (or skips gracefully in shallow CI clones)
   const repoRoot = path.resolve(__dirname, '..', '..');
+  const isShallow = git(repoRoot, ['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
   const realRes = assertUpstreamDiffCoverage(repoRoot);
-  assert.equal(realRes.skipped, false);
+  if (isShallow && realRes.skipped) {
+    assert.match(realRes.reason || '', /shallow clone|no git history/);
+  } else {
+    assert.equal(realRes.skipped, false);
+  }
   assert.ok(NON_BEHAVIORAL_UPSTREAM_DIFFS.length > 0);
 });
