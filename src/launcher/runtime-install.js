@@ -26,6 +26,7 @@ function normalizeVersionString(v) {
   return String(v || '').trim().replace(/^v/i, '');
 }
 
+/** @type {{ at: number, value: ReturnType<typeof installDetect.getInstalledAppInfo> | null }} */
 let installedCache = { at: 0, value: null };
 
 function resolveInstalledInfo(deps = {}) {
@@ -689,6 +690,7 @@ async function ensureExternalDesktopExited(deps = {}) {
 
 module.exports = {
   installedInfo,
+  invalidateInstalledCache,
   configuredRoute,
   checkDesktopUpdate,
   installRuntime,
