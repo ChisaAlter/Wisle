@@ -138,6 +138,9 @@ async function resyncAfterReconnect(client, { sessionId = '', address = null } =
   if (sessionId) {
     history = await unwrap('session.history', historyQuery(sessionId, address ? { address } : {}));
   }
+  if (typeof client?.terminalClient?.resubscribeStreams === 'function') {
+    await client.terminalClient.resubscribeStreams().catch(() => {});
+  }
   return { sessions, workspaces, history };
 }
 

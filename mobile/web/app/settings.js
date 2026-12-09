@@ -25,6 +25,8 @@ import { openPicker, renderSheet } from './pickers.js?v=20261117-app-split';
 import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
 import { runHostCommand } from './session-actions.js?v=20261117-app-split';
+import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
+import { openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 
 async function requestHost(name, payload = {}) {
@@ -120,9 +122,12 @@ function openSettingsRow(pane) {
   if (pane === '工作区') {
     refreshGit();
     if (state.wsTab === 'files') openFilesPane();
+    else if (state.wsTab === 'terminal') openTerminalTab();
+    else if (state.wsTab === 'automation') openAutomationPane();
     else openChangesTab();
   }
   if (pane === '文件') openFilesPane();
+  if (pane === '自动化') openAutomationPane();
   if (pane === '模型') state.modelPane = null;
   if (pane === '会话用量') void refreshProjections();
   for (const [kind, name] of Object.entries(EXT_PANES)) {
@@ -499,7 +504,7 @@ function renderWorkspacePane() {
   options.append(gitBlock);
   const tabs = document.createElement('div');
   tabs.className = 'ws-tabs';
-  for (const [id, label] of [['changes', '更改'], ['files', '文件']]) {
+  for (const [id, label] of [['changes', '更改'], ['files', '文件'], ['terminal', '终端'], ['automation', '自动化']]) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.className = 'ws-tab';
@@ -509,6 +514,8 @@ function renderWorkspacePane() {
       state.wsTab = id;
       if (id === 'files') openFilesPane();
       if (id === 'changes') openChangesTab();
+      if (id === 'terminal') openTerminalTab();
+      if (id === 'automation') openAutomationPane();
       renderSettings();
     });
     tabs.append(tab);
@@ -516,6 +523,10 @@ function renderWorkspacePane() {
   options.append(tabs);
   if (state.wsTab === 'files') {
     renderFilesInto(options);
+  } else if (state.wsTab === 'terminal') {
+    renderTerminalInto(options);
+  } else if (state.wsTab === 'automation') {
+    renderAutomationInto(options);
   } else if (state.transport === 'chisacode' || state.transport === 'cloud') {
     renderDiffInto(options);
   } else {
@@ -660,7 +671,7 @@ function renderAboutPane() {
   ));
 }
 
-const TASK_PANES = new Set(['工作区', '文件', 'MCP', '技能', '插件']);
+const TASK_PANES = new Set(['工作区', '文件', '自动化', 'MCP', '技能', '插件']);
 
 export function renderSettings() {
   scheduleNavigation();
@@ -693,6 +704,10 @@ export function renderSettings() {
   }
   if (pane === '文件') {
     renderFilesInto(options);
+    return;
+  }
+  if (pane === '自动化') {
+    renderAutomationInto(options);
     return;
   }
   if (pane === '连接详情') {
