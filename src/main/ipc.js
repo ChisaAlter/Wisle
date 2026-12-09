@@ -425,7 +425,8 @@ function registerIpc({
       onProgress: (payload) => sendPluginProgress(event, payload),
     });
     if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object' && result.pluginId) {
-      require('./plugin-capabilities').setPluginCapabilities(result.pluginId, options.grantedCapabilities);
+      const { setPluginCapabilities } = require('./plugin-capabilities');
+      setPluginCapabilities(result.pluginId, options.grantedCapabilities);
     }
     return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
   });
@@ -445,7 +446,8 @@ function registerIpc({
           ? options.packageName.trim()
           : '';
         if (pkgName) {
-          require('./plugin-capabilities').setPluginCapabilities(pkgName, options.grantedCapabilities);
+          const { setPluginCapabilities } = require('./plugin-capabilities');
+          setPluginCapabilities(pkgName, options.grantedCapabilities);
         }
       }
       return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
@@ -514,7 +516,8 @@ function registerIpc({
   handle('shell:reload-plugin', async (/** @type {any} */ _event, /** @type {any} */ packageName) => {
     const name = typeof packageName === 'string' ? packageName.trim() : '';
     if (!name) return { ok: false, error: '缺少插件包名' };
-    const result = require('./plugin-capabilities').syncPluginToolEffects(name);
+    const { syncPluginToolEffects } = require('./plugin-capabilities');
+    const result = syncPluginToolEffects(name);
     return {
       ok: result.ok,
       pluginId: name,
@@ -550,7 +553,8 @@ function registerIpc({
       onProgress: (/** @type {any} */ payload) => sendPluginProgress(event, payload),
     });
     if (result?.ok === true && result.pluginId && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
-      require('./plugin-capabilities').setPluginCapabilities(result.pluginId, options.grantedCapabilities);
+      const { setPluginCapabilities } = require('./plugin-capabilities');
+      setPluginCapabilities(result.pluginId, options.grantedCapabilities);
     }
     return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
   });

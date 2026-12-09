@@ -129,34 +129,6 @@ function isAllowedMarketplaceSpec(spec, plugin) {
 }
 
 /**
- * Parse a local `link:<path>` sideload spec.
- * Rejects empty paths, null bytes, and explicit `..` traversal segments.
- * @param {unknown} spec
- * @returns {{ rawPath: string, normalizedPath: string } | null}
- */
-function parseLocalLinkSpec(spec) {
-  const value = String(spec || '').trim();
-  if (!value.startsWith('link:')) {
-    return null;
-  }
-  const rawPath = value.slice('link:'.length).trim();
-  if (!rawPath || rawPath.includes('\0')) {
-    return null;
-  }
-  const segments = rawPath.split(/[\\/]+/);
-  if (segments.includes('..')) {
-    return null;
-  }
-  if (!path.isAbsolute(rawPath)) {
-    return null;
-  }
-  return {
-    rawPath,
-    normalizedPath: path.resolve(rawPath),
-  };
-}
-
-/**
  * Check whether `candidate` is equal to or strictly inside `rootDir`.
  * @param {string} rootDir
  * @param {string} candidate
@@ -268,6 +240,5 @@ module.exports = {
   ownerRepoMatches,
   isValidMarketplacePathSpec,
   isAllowedMarketplaceSpec,
-  parseLocalLinkSpec,
   validateLocalSideloadPath,
 };

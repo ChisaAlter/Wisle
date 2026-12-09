@@ -334,8 +334,6 @@ function syncPluginToolEffects(pluginId) {
 
 module.exports = {
   setCapabilitiesStorePath,
-  resolveStorePath,
-  readGrantsStore,
   isCapabilityGranted,
   setPluginCapability,
   setPluginCapabilities,

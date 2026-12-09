@@ -318,15 +318,9 @@ function isReadOnlyProjectPayload(payload) {
 
 module.exports = {
   DESKTOP_API_VERSION,
-  DESKTOP_API_SEMVER,
   THIRD_PARTY_CAPABILITIES,
   THIRD_PARTY_CAPABILITY_SET,
-  THIRD_PARTY_EFFECT_LEVELS,
-  THIRD_PARTY_EFFECT_LEVEL_SET,
-  ROUTE_CAPABILITY_MAP,
-  FIRST_PARTY_ONLY_ROUTES,
   checkDesktopApiCompatibility,
-  validateToolEffects,
   validateDesktopManifest,
   capabilityForRoute,
   isFirstPartyOnlyRoute,
