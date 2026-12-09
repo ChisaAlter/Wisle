@@ -322,5 +322,16 @@ function bindChatDom() {
   // regaining focus drops the caret back into the input so typing
   // continues where it left off.
   petLifetime.listen(window, 'focus', () => { if (chatOpen) { chatPart('#pc-input')?.focus?.(); } });
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => {
+      if (chatOpen || (chatFeedbackEl && !chatFeedbackEl.hidden)) {
+        syncChatPos();
+      }
+    });
+    for (const el of [chatEl, chatPickerEl, chatFeedbackEl]) {
+      if (el) { ro.observe(el); }
+    }
+    petLifetime.keep(() => ro.disconnect());
+  }
 }
 

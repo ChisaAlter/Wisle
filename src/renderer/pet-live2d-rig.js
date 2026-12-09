@@ -349,7 +349,8 @@ function drawLive() {
   // SR 2× when the pipeline is up AND this frame actually went through it.
   // Selecting purely on `srReady` displays the last enhanced image forever
   // once SR is skipped, which reads as a saving that is not real.
-  const src = srReady && frameIsSr ? srOut : outCanvas;
+  const rawSrc = gpuPixels?.rawCanvas || outCanvas;
+  const src = srReady && frameIsSr ? srOut : rawSrc;
   const a = smooth(clamp01(stillCtl.alpha));
   const rot = fx.rot + liveFx.rot * a;
   const dx = fx.dx + liveFx.dx * a;

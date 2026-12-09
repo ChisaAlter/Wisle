@@ -146,6 +146,9 @@ async function mount() {
       }
       requestFrame();
     }
+    if (chatOpen || (chatFeedbackEl && !chatFeedbackEl.hidden)) {
+      syncChatPos();
+    }
   }));
   // While click-through, no DOM mouse events reach this page — the main
   // process polls the real cursor and pushes window-local positions through
@@ -195,10 +198,15 @@ async function mount() {
     const nextPaused = ev?.paused === true;
     if (nextPaused === powerPaused) { return; }
     powerPaused = nextPaused;
-    if (!powerPaused && resumeLoop) {
+    if (!powerPaused && document.hidden !== true && resumeLoop) {
       resumeLoop();
     }
   }));
+  petLifetime.listen(document, 'visibilitychange', () => {
+    if (document.hidden !== true && !powerPaused && resumeLoop) {
+      resumeLoop();
+    }
+  });
   bindChatDom();
   // Live engine first: THA4 renders every pixel continuously (the liveliness
   // the part rig could only fake), and Anime4K restores the line art so it
@@ -245,8 +253,9 @@ async function mount() {
   // speed) reads as flicker.
   let lastFrameAt = 0;
   let loopScheduled = false;
+  const isLoopPaused = () => powerPaused || document.hidden === true;
   const scheduleLoop = () => {
-    if (loopScheduled || powerPaused) { return; }
+    if (loopScheduled || isLoopPaused()) { return; }
     loopScheduled = true;
     petLifetime.frame(loop);
   };
@@ -256,7 +265,7 @@ async function mount() {
   };
   const loop = (now) => {
     loopScheduled = false;
-    if (powerPaused) { return; }
+    if (isLoopPaused()) { return; }
     try {
       if (petPerf.enabled) { petPerf.record('displayRefresh', 0); }
       tickPhysics(now);
@@ -270,8 +279,10 @@ async function mount() {
       if (bk !== loop._bk) {
         loop._bk = bk;
         reportRoam();
+        if (chatOpen || (chatFeedbackEl && !chatFeedbackEl.hidden)) {
+          syncChatPos();
+        }
       }
-      if (chatOpen) { syncChatPos(); }
       rigT = now / 1000;
       stepPose();
       if (session || !rig.ready) {

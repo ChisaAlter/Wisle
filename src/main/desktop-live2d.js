@@ -9,6 +9,7 @@ const petStats = require('./pet-stats');
 const petSettings = require('./pet-settings');
 const { createRegisterIpc } = require('./ipc-register');
 const { createLive2dVoiceBridge } = require('./pet-voice-session');
+const { createWakeRecovery, bindDisplayResize } = require('./desktop-live2d-surface');
 
 // Register privileged pet:// scheme before app ready so WebGPU & ES workers work.
 try {
@@ -98,27 +99,37 @@ function resolvePetAssetTarget(root, rel) {
   if (PET_ALLOWED_ROOT_FILES.has(rel) || PET_LIVE2D_MODULE_RE.test(rel)) return { base: root, file: path.resolve(root, rel), rootOnly: true };
   return null;
 }
+const PET_IMMUTABLE_EXTS = new Set(['.wasm', '.onnx', '.js', '.mjs', '.webp', '.png', '.gif']);
 function createPetProtocolHandler(rendererFile) {
   const root = path.dirname(rendererFile(RENDERER_PAGE));
   return async (request) => {
     try {
       const url = new URL(request.url);
       if (url.hostname !== 'pet') return new Response('not found', { status: 404 });
-      const target = resolvePetAssetTarget(root, decodeURIComponent(url.pathname).replace(/^\/+/, ''));
+      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      const target = resolvePetAssetTarget(root, rel);
       if (!target) return new Response('not found', { status: 404 });
       const realBase = await fs.promises.realpath(target.base);
       const realFile = await fs.promises.realpath(target.file);
       const inside = target.rootOnly
         ? path.dirname(realFile) === realBase
         : (realFile !== realBase && realFile.startsWith(`${realBase}${path.sep}`));
-      if (!inside || !(await fs.promises.stat(realFile)).isFile()) {
-        return new Response('not found', { status: 404 });
+      const stat = inside ? await fs.promises.stat(realFile) : null;
+      if (!inside || !stat?.isFile()) return new Response('not found', { status: 404 });
+      const ext = path.extname(realFile).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      if (rel.startsWith('pet-live2d/') && PET_IMMUTABLE_EXTS.has(ext)) {
+        const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+        const cacheControl = 'public, max-age=31536000, immutable';
+        if (request.headers?.get?.('if-none-match')?.trim() === etag) {
+          return new Response(null, { status: 304, headers: { 'Cache-Control': cacheControl, ETag: etag } });
+        }
+        return new Response(await fs.promises.readFile(realFile), {
+          headers: { 'Content-Type': contentType, 'Cache-Control': cacheControl, ETag: etag },
+        });
       }
       return new Response(await fs.promises.readFile(realFile), {
-        headers: {
-          'Content-Type': MIME_TYPES[path.extname(realFile).toLowerCase()] || 'application/octet-stream',
-          'Cache-Control': 'no-store',
-        },
+        headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
       });
     } catch {
       return new Response('not found', { status: 404 });
@@ -876,28 +887,18 @@ function createLive2dPetManager(options = {}) {
     }
   }
 
-  // Layered-window alpha on Windows can silently die without any renderer
-  // event — a display reconfiguration or session resume is enough to flip
-  // the overlay opaque-black over the whole screen (the sprite still draws).
-  // No event reports that loss, so the risky transitions re-create the
-  // surface outright; a recreate when the surface is healthy just flickers.
   const surfaceWatch = [];
-  function onSurfaceRisk(target, eventName) {
-    if (!target || typeof target.on !== 'function') {
-      return;
-    }
-    const handler = () => {
-      if (state.enabled && win && !win.isDestroyed?.()) {
-        dbg(`pet: surface-risk ${eventName} → recreate`);
-        recreateWindow();
-      }
-    };
-    target.on(eventName, handler);
-    surfaceWatch.push(() => target.removeListener?.(eventName, handler));
-  }
-  for (const eventName of ['display-metrics-changed', 'display-added', 'display-removed']) {
-    onSurfaceRisk(screen, eventName);
-  }
+  bindDisplayResize({
+    screen, surfaceWatch, isEnabled: () => state.enabled, getWindow,
+    overlayBounds, setCachedBounds: (b) => { cachedWinBounds = b; }, sendLayout, dbg,
+  });
+  const wakeOpts = /** @type {any} */ (options);
+  const wakeRecovery = createWakeRecovery({
+    isEnabled: () => state.enabled, getWindow, recreateWindow, dbg,
+    platform: wakeOpts.platform, wakeDebounceMs: wakeOpts.wakeDebounceMs,
+    checkSurfaceHealth: wakeOpts.checkSurfaceHealth,
+  });
+  surfaceWatch.push(wakeRecovery.cancel);
   function startDshWatchIfNeeded() {
     if (!options.sessionsDir || !state.enabled || powerPaused || stopDshWatch) return;
     stopDshWatch = dshWatch.start(2000) || null;
@@ -934,7 +935,7 @@ function createLive2dPetManager(options = {}) {
   }
   bindPowerMonitorEvents(options.powerMonitor || electron.powerMonitor, surfaceWatch, pauseForPower, (ev) => {
     resumeFromPower();
-    if (state.enabled && win && !win.isDestroyed?.()) { dbg(`pet: surface-risk ${ev} → recreate`); recreateWindow(); }
+    wakeRecovery.schedule(ev);
   });
 
   function show() {
@@ -949,6 +950,7 @@ function createLive2dPetManager(options = {}) {
 
   function hide() {
     petRendererReady = false;
+    wakeRecovery.cancel();
     clearInterval(growthTimer);
     growthTimer = 0;
     stopCursorPump();

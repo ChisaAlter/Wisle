@@ -1,5 +1,6 @@
 'use strict';
 
+/** @type {{ x: number, y: number, w: number, h: number } | null} */
 let lastPaintRect = null;
 let lastFeedRect = null;
 let lastParticleRect = null;
@@ -7,6 +8,9 @@ let lastBubbleRect = null;
 let lastPanelRect = null;
 let lastRigRect = null;
 let lastFullClear = 0;
+let needsFullClear = false;
+/** @type {string | null | undefined} */
+let lastPaintedStillName = undefined;
 let renderLoopActive = false;
 let paintRequested = false;
 
@@ -42,7 +46,7 @@ function presentCeilingMs(now) {
 // is dropped rather than queued, so a slow backend stays responsive instead
 // of accumulating a backlog of catch-up frames.
 function inferenceGapMs(now) {
-  if (typeof sleeping === 'boolean' && sleeping) { return 250; }
+  if (typeof sleeping === 'boolean' && sleeping) { return 1000; }
   if (powerSaving(now)) { return 110; }
   if (inferCeilingOverride !== null && inferCeilingOverride > 0) {
     return 1000 / inferCeilingOverride;
@@ -116,6 +120,60 @@ function syncIdleSurfaceRegions() {
   }
 }
 
+/**
+ * @param {{ x: number, y: number, w: number, h: number }} target
+ * @param {{ x: number, y: number, right: number, bottom: number }} bounds
+ */
+function unionClearBounds(target, bounds) {
+  const ux = Math.min(target.x, Math.floor(bounds.x));
+  const uy = Math.min(target.y, Math.floor(bounds.y));
+  target.w = Math.max(target.x + target.w, Math.ceil(bounds.right)) - ux;
+  target.h = Math.max(target.y + target.h, Math.ceil(bounds.bottom)) - uy;
+  target.x = ux;
+  target.y = uy;
+}
+
+/**
+ * @param {boolean} didFullClear
+ * @param {{ x: number, y: number, w: number, h: number }} clearBox
+ */
+function clearDirtyRegions(didFullClear, clearBox) {
+  if (didFullClear) {
+    lastFeedRect = null;
+    lastParticleRect = null;
+    lastBubbleRect = null;
+    lastPanelRect = null;
+    return;
+  }
+  if (rig.ready && lastPaintRect) {
+    unionClearBounds(clearBox, {
+      x: lastPaintRect.x,
+      y: lastPaintRect.y,
+      right: lastPaintRect.x + lastPaintRect.w,
+      bottom: lastPaintRect.y + lastPaintRect.h,
+    });
+  } else if (lastPaintRect) {
+    ctx2d.clearRect(lastPaintRect.x, lastPaintRect.y, lastPaintRect.w, lastPaintRect.h);
+  }
+  if (lastFeedRect) {
+    ctx2d.clearRect(lastFeedRect.x, lastFeedRect.y, lastFeedRect.w, lastFeedRect.h);
+    lastFeedRect = null;
+  }
+  if (lastParticleRect) {
+    ctx2d.clearRect(lastParticleRect.x, lastParticleRect.y, lastParticleRect.w, lastParticleRect.h);
+    lastParticleRect = null;
+  }
+  if (lastBubbleRect) {
+    ctx2d.clearRect(lastBubbleRect.x, lastBubbleRect.y, lastBubbleRect.w, lastBubbleRect.h);
+    lastBubbleRect = null;
+  }
+  if (lastPanelRect) {
+    ctx2d.clearRect(lastPanelRect.x, lastPanelRect.y, lastPanelRect.w, lastPanelRect.h);
+    lastPanelRect = null;
+  }
+  ctx2d.clearRect(clearBox.x, clearBox.y, clearBox.w, clearBox.h);
+}
+
 function paintFrame() {
   const perfStart = petPerf.enabled ? performance.now() : 0;
   const liveAlpha = (session || rig.ready) ? 1 : 1 - stillCtl.alpha;
@@ -127,18 +185,21 @@ function paintFrame() {
     syncIdleSurfaceRegions();
     return;
   }
-  // Self-healing sweep: every ~1.5s clear the WHOLE surface once. Dirty
-  // rects track each painter's ink, but any pixel that slips outside its
-  // tracked rect (shadow bleed, emoji overshoot, transform slips) would
-  // otherwise stay on this layered window forever — the sweep bounds every
-  // leak's lifetime to ~1.5s regardless of which painter missed.
   const nowMs = performance.now();
-  // Rig path: always full-clear. Dirty rects leaked ghosts whenever ink
-  // escaped a tracked rect (fast throws, pose swaps, half-faded tails) —
-  // on a transparent layered window each miss persisted as a splice mark.
-  // One clearRect is ~free at this canvas size and makes ghosts impossible.
-  if (rig.ready || nowMs - lastFullClear > 1500) {
+  // Full-surface clear only on state swaps (`stillCtl.name` change) or
+  // explicit recovery (and canvas resize in `resizeCanvas`). Steady animation
+  // on both live and rig paths clears only the unioned dirty regions.
+  if (lastPaintedStillName === undefined) {
+    lastPaintedStillName = stillCtl.name;
+  } else if (stillCtl.name !== lastPaintedStillName) {
+    lastPaintedStillName = stillCtl.name;
+    needsFullClear = true;
+  }
+  let didFullClear = false;
+  if (needsFullClear) {
+    needsFullClear = false;
     lastFullClear = nowMs;
+    didFullClear = true;
     const clearStart = petPerf.enabled ? performance.now() : 0;
     ctx2d.clearRect(0, 0, window.innerWidth, window.innerHeight);
     petPerf.bump('fullSurfaceClear');
@@ -164,40 +225,15 @@ function paintFrame() {
     rect.x = ux;
     rect.y = uy;
   }
-  // Rig states can reshape the drawn box between frames (sleep swaps the
-  // upright box for a horizontal one, pick-up jumps to the cursor) — the
-  // PREVIOUS state's ink sits outside the new rect, so union the last
-  // state box into the clear region or the old pose smears.
+  // Union previous rig/paint bounds into the dirty clear region without
+  // mutating `rect` itself so `lastPaintRect` does not grow across frames.
+  const clearBox = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
   if (rig.ready && lastRigRect) {
-    const ux = Math.min(rect.x, lastRigRect.x);
-    const uy = Math.min(rect.y, lastRigRect.y);
-    rect.w = Math.max(rect.x + rect.w, lastRigRect.right) - ux;
-    rect.h = Math.max(rect.y + rect.h, lastRigRect.bottom) - uy;
-    rect.x = ux;
-    rect.y = uy;
+    unionClearBounds(clearBox, lastRigRect);
   }
   // ALL clears first, then all draws — a clear after a draw erases part of
   // the character (the spray band once cut her in half).
-  if (lastPaintRect) {
-    ctx2d.clearRect(lastPaintRect.x, lastPaintRect.y, lastPaintRect.w, lastPaintRect.h);
-  }
-  if (lastFeedRect) {
-    ctx2d.clearRect(lastFeedRect.x, lastFeedRect.y, lastFeedRect.w, lastFeedRect.h);
-    lastFeedRect = null;
-  }
-  if (lastParticleRect) {
-    ctx2d.clearRect(lastParticleRect.x, lastParticleRect.y, lastParticleRect.w, lastParticleRect.h);
-    lastParticleRect = null;
-  }
-  if (lastBubbleRect) {
-    ctx2d.clearRect(lastBubbleRect.x, lastBubbleRect.y, lastBubbleRect.w, lastBubbleRect.h);
-    lastBubbleRect = null;
-  }
-  if (lastPanelRect) {
-    ctx2d.clearRect(lastPanelRect.x, lastPanelRect.y, lastPanelRect.w, lastPanelRect.h);
-    lastPanelRect = null;
-  }
-  ctx2d.clearRect(rect.x, rect.y, rect.w, rect.h);
+  clearDirtyRegions(didFullClear, clearBox);
   // The falling bowl lives outside the pet rect — it needs its own cleared
   // column spanning the whole drop path, or each frame's bowl smears down
   // the screen into a capsule-shaped streak.
@@ -208,7 +244,9 @@ function paintFrame() {
       w: 64,
       h: 340,
     };
-    ctx2d.clearRect(fr.x, fr.y, fr.w, fr.h);
+    if (!didFullClear) {
+      ctx2d.clearRect(fr.x, fr.y, fr.w, fr.h);
+    }
     lastFeedRect = fr;
   }
   // Particles roam beyond the pet rect — same rule: their union rect must
@@ -227,7 +265,9 @@ function paintFrame() {
       x: Math.floor(px0) - 36, y: Math.floor(py0) - 36,
       w: Math.ceil(px1 - px0) + 72, h: Math.ceil(py1 - py0) + 72,
     };
-    ctx2d.clearRect(lastParticleRect.x, lastParticleRect.y, lastParticleRect.w, lastParticleRect.h);
+    if (!didFullClear) {
+      ctx2d.clearRect(lastParticleRect.x, lastParticleRect.y, lastParticleRect.w, lastParticleRect.h);
+    }
   }
   if (feed) {
     (feed.kind === 'token' ? drawToken : drawBowl)(feed.bowlX, feed.bowlY, 1);

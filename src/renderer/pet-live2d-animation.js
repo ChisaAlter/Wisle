@@ -217,6 +217,20 @@ function tickPhysics(now) {
   }
 }
 
+/** @type {string | null | undefined} */
+let lastRigStillName = undefined;
+
+/** @param {number} landP @param {number} throwP */
+function shouldRequestStillFrame(landP, throwP) {
+  const stillTransitioning = Math.abs(stillCtl.target - stillCtl.alpha) > 0.005;
+  const stillAnimating = stillCtl.alpha > 0.01
+    && (!sleeping || stillCtl.name !== 'sleep' || stillTransitioning);
+  return Boolean(stillAnimating || feed || lastFeedRect || come
+    || particles.length || lastParticleRect
+    || bubble || lastBubbleRect || panel || lastPanelRect
+    || landP < 1 || throwP < 1 || wander.glide);
+}
+
 // Per-frame driver: cross-fade, sprite physics (dangle/squash/hops/tumble),
 // particles, and the action FSM — feed, come-here, timed stills, sleep.
 function tickStill(now) {
@@ -225,8 +239,11 @@ function tickStill(now) {
   // (sleep rotates her horizontal, pick-up jumps to the cursor). A state
   // change leaves the old pose's ink outside the new draw box — force the
   // next paint's full-canvas sweep so it can't linger.
-  if (stillCtl.name !== tickStill._rigName) {
-    tickStill._rigName = stillCtl.name;
+  if (lastRigStillName === undefined) {
+    lastRigStillName = stillCtl.name;
+  } else if (stillCtl.name !== lastRigStillName) {
+    lastRigStillName = stillCtl.name;
+    needsFullClear = true;
     lastFullClear = 0;
   }
   stillCtl.alpha += (stillCtl.target - stillCtl.alpha) * Math.min(dt * STILL_FADE, 1);
@@ -495,10 +512,7 @@ function tickStill(now) {
     if (p.type === 'drop') { p.vy += 0.08; }
     if (p.type === 'zzz') { p.vx += 0.004; }
   }
-  if (stillCtl.alpha > 0.01 || feed || lastFeedRect || come || sleeping
-      || particles.length || lastParticleRect
-      || bubble || lastBubbleRect || panel || lastPanelRect
-      || landP < 1 || throwP < 1 || wander.glide) {
+  if (shouldRequestStillFrame(landP, throwP)) {
     requestFrame();
   }
 }

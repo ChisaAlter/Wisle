@@ -1257,3 +1257,141 @@ test('render-process-gone recreates the overlay window instead of leaving an opa
   assert.equal(dead[0].destroyed, true);
   assert.equal(created[1].destroyed, false);
 });
+
+test('pet protocol serves pet-live2d runtime assets with immutable caching and ETag 304 while keeping HTML no-store', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-cache-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'pet-live2d', 'ort'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'pet-live2d', 'avatar'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'pet-live2d', 'states'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'pet-live2d.html'), '<html></html>');
+  fs.writeFileSync(path.join(root, 'pet-live2d', 'ort', 'ort-wasm-simd-threaded.jsep.wasm'), Buffer.from([0x00, 0x61, 0x73, 0x6d]));
+  fs.writeFileSync(path.join(root, 'pet-live2d', 'avatar', 'model.onnx'), Buffer.from([1, 2, 3, 4]));
+  fs.writeFileSync(path.join(root, 'pet-live2d', 'anime4k.js'), 'window.Anime4KJS={};');
+  fs.writeFileSync(path.join(root, 'pet-live2d', 'states', 'greet.webp'), Buffer.from([0x52, 0x49, 0x46, 0x46]));
+
+  const handler = createPetProtocolHandler((name) => path.join(root, name));
+  const html = await handler({ url: 'pet://pet/pet-live2d.html' });
+  assert.equal(html.status, 200);
+  assert.equal(html.headers.get('Cache-Control'), 'no-store');
+  assert.equal(html.headers.get('ETag'), null);
+
+  for (const [assetPath, mime] of [
+    ['pet-live2d/ort/ort-wasm-simd-threaded.jsep.wasm', 'application/wasm'],
+    ['pet-live2d/avatar/model.onnx', 'application/octet-stream'],
+    ['pet-live2d/anime4k.js', 'text/javascript'],
+    ['pet-live2d/states/greet.webp', 'image/webp'],
+  ]) {
+    const res = await handler({ url: `pet://pet/${assetPath}` });
+    assert.equal(res.status, 200, `${assetPath} returns 200`);
+    assert.equal(res.headers.get('Content-Type'), mime);
+    assert.equal(res.headers.get('Cache-Control'), 'public, max-age=31536000, immutable');
+    const etag = res.headers.get('ETag');
+    assert.ok(etag && etag.startsWith('"'), `${assetPath} includes an ETag`);
+    const cached = await handler({
+      url: `pet://pet/${assetPath}`,
+      headers: new Headers({ 'If-None-Match': etag }),
+    });
+    assert.equal(cached.status, 304, `${assetPath} returns 304 on matching If-None-Match`);
+    assert.equal(cached.headers.get('ETag'), etag);
+  }
+});
+
+test('display metric events resize the overlay window in place and push layout without recreating it', (t) => {
+  const screenHandlers = new Map();
+  let displays = [{ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }];
+  const created = [];
+  const deps = live2dDeps({
+    screen: {
+      getPrimaryDisplay: () => displays[0],
+      getAllDisplays: () => displays,
+      getDisplayNearestPoint: () => displays[0],
+      getCursorScreenPoint: () => ({ x: 500, y: 500 }),
+      on: (ev, fn) => { screenHandlers.set(ev, fn); },
+      removeListener: (ev) => { screenHandlers.delete(ev); },
+    },
+    BrowserWindow: function () {
+      const w = stubWindow();
+      w.destroyed = false;
+      w.boundsHistory = [];
+      w.setBounds = (b) => { w.bounds = { ...b }; w.boundsHistory.push({ ...b }); };
+      w.getBounds = () => w.bounds;
+      w.destroy = () => { w.destroyed = true; w.closed = true; };
+      created.push(w);
+      return w;
+    },
+  });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.setEnabled(true);
+  manager.show();
+  assert.equal(created.length, 1);
+  const win = created[0];
+  win.boundsHistory.length = 0;
+  win.sends.length = 0;
+
+  displays = [
+    { id: 1, bounds: { x: 0, y: 0, width: 2560, height: 1440 }, workArea: { x: 0, y: 0, width: 2560, height: 1400 } },
+    { id: 2, bounds: { x: 2560, y: 0, width: 1920, height: 1080 }, workArea: { x: 2560, y: 0, width: 1920, height: 1040 } },
+  ];
+  for (const ev of ['display-added', 'display-metrics-changed', 'display-removed']) {
+    screenHandlers.get(ev)();
+  }
+  assert.equal(created.length, 1, 'display events must not destroy/recreate the BrowserWindow');
+  assert.equal(win.destroyed, false);
+  assert.equal(win.boundsHistory.length, 3, 'each display event resizes the existing window in place');
+  assert.deepEqual(win.boundsHistory.at(-1), { x: 0, y: 0, width: 2560, height: 1440 });
+  const layoutPushes = win.sends.filter(([ch]) => ch === 'shell:live2d-layout');
+  assert.equal(layoutPushes.length, 3, 'each display event pushes updated layout to the renderer');
+});
+
+test('debounced wake recovery recreates the window only when surface health check fails', async (t) => {
+  const powerHandlers = new Map();
+  let healthResult = true;
+  let healthChecks = 0;
+  const created = [];
+  const deps = live2dDeps({
+    platform: 'win32',
+    wakeDebounceMs: 20,
+    checkSurfaceHealth: async () => {
+      healthChecks += 1;
+      return healthResult;
+    },
+    powerMonitor: {
+      on: (ev, fn) => { powerHandlers.set(ev, fn); },
+      removeListener: (ev) => { powerHandlers.delete(ev); },
+    },
+    BrowserWindow: function () {
+      const w = stubWindow();
+      w.destroyed = false;
+      w.destroy = () => { w.destroyed = true; w.closed = true; };
+      created.push(w);
+      return w;
+    },
+  });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.setEnabled(true);
+  manager.show();
+  assert.equal(created.length, 1);
+
+  // Back-to-back resume + unlock-screen debounces into a single health check; healthy surface is kept.
+  powerHandlers.get('suspend')();
+  powerHandlers.get('resume')();
+  powerHandlers.get('unlock-screen')();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(healthChecks, 1, 'rapid resume + unlock-screen events debounce into one health check');
+  assert.equal(created.length, 1, 'healthy surface after wake skips recreateWindow');
+
+  // Unhealthy surface after wake triggers recreateWindow.
+  healthResult = false;
+  powerHandlers.get('unlock-screen')();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(healthChecks, 2);
+  assert.equal(created.length, 2, 'unhealthy surface after wake recreates the overlay window');
+  assert.equal(created[0].destroyed, true);
+  assert.equal(created[1].destroyed, false);
+});
