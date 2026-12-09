@@ -648,9 +648,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer2, rgba(128, 128, 128, 0.04));
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-module-platform);
 }
 
 .bundleSourceMeta {
@@ -747,29 +747,30 @@
   height: 20px;
   padding: 0 8px;
   border-radius: 999px;
+  corner-shape: round;
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .badgeInstalled {
-  background: rgba(16, 185, 129, 0.14);
-  color: #059669;
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent);
+  color: var(--dsw-alias-state-success-primary);
 }
 
 .badgeMissing {
-  background: rgba(59, 130, 246, 0.14);
-  color: #2563eb;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, transparent);
+  color: var(--dsw-alias-state-business-primary);
 }
 
 .badgeInvalid {
-  background: rgba(239, 68, 68, 0.14);
-  color: #dc2626;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .badgeRequired {
-  background: rgba(245, 158, 11, 0.16);
-  color: #b45309;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
 }
 
 .bundleApplyCard {
@@ -777,9 +778,9 @@
   flex-direction: column;
   gap: 14px;
   padding: 16px;
-  border-radius: 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-alias-bg-layer1, transparent);
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .bundleApplyTitle {
@@ -793,10 +794,10 @@
   align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  color: #92400e;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
 }
 
 .bundleWarningIcon {
@@ -888,8 +889,8 @@
   padding: 12px;
   max-height: 360px;
   overflow: auto;
-  border-radius: 8px;
-  background: var(--dsw-alias-bg-layer2, rgba(128, 128, 128, 0.08));
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
   font-family: var(--ds-font-family-code, ui-monospace, monospace);
   font-size: 12px;
   line-height: 18px;
@@ -914,8 +915,8 @@
   flex-direction: column;
   max-height: 260px;
   overflow-y: auto;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 8px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
 }
 
 .ideOverwriteRow {
