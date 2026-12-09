@@ -4,6 +4,15 @@
 // 启动器按功能拆分的经典脚本：与页面其余脚本共享同一全局作用域，跨文件函数与状态在调用时解析。
 
 const { h, mount } = window.whaleDom;
+const { setRegionInert } = /** @type {any} */ (window).rendererA11y;
+const RUNTIME_INERT_SELECTOR = [
+  '.needs-runtime .import-toolbar',
+  '.needs-runtime .import-cats',
+  '.needs-runtime .import-board',
+  '.needs-runtime .import-foot',
+  '.needs-runtime .actions',
+  '.needs-runtime .list',
+].join(', ');
 
 function $(id) {
   return document.getElementById(id);
@@ -180,19 +189,21 @@ function showConfirmModal({ title, body, confirmText = '确定', cancelText = '�
   cancelBtn.textContent = cancelText || '';
   cancelBtn.hidden = loading || cancelText === null;
   dialogLoading = loading;
-  const shell = document.querySelector('.shell');
-  if (shell && 'inert' in shell) shell.inert = true;
+  const previousFocus = /** @type {HTMLElement | null} */ (document.activeElement);
   mask.classList.toggle('is-loading', loading);
   mask.hidden = false;
-  const previousFocus = /** @type {HTMLElement | null} */ (document.activeElement);
   const initialFocus = /** @type {HTMLElement | null} */ (loading ? mask.querySelector('.modal-card') : (cancelBtn.hidden ? okBtn : cancelBtn));
-  initialFocus?.focus?.();
+  const shell = document.querySelector('.shell');
+  setRegionInert(shell, true, initialFocus);
+  if (document.activeElement !== initialFocus) {
+    initialFocus?.focus?.();
+  }
   confirmClosed = new Promise((resolve) => {
     confirmResolve = (ok) => {
       confirmResolve = null;
       dialogLoading = false;
       mask.hidden = true;
-      if (shell && 'inert' in shell) shell.inert = false;
+      setRegionInert(shell, false);
       if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
         previousFocus.focus();
       }

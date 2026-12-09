@@ -29,7 +29,10 @@ if (visualOnly) ipcMain.handle('shell:window-state', event => ({
 // IPC fixtures the test controls via process.env / argv switches.
 const results = { calls: [] };
 const deltaFeedback = process.env.QA_DELTA_FEEDBACK === '1';
+const a11yKeyboard = process.env.QA_A11Y_KEYBOARD === '1';
 let deltaResolve;
+/** @type {((value: any) => void) | null} */
+let installRuntimeResolve = null;
 let statusReads = 0;
 let releaseReads = 0;
 const pendingCancels = new Map();
@@ -76,6 +79,12 @@ ipcMain.handle('shell:scan-import', () => ({
 }));
 ipcMain.handle('shell:launcher-status', () => { statusReads++; return ({
   ok: true,
+  ...(a11yKeyboard ? {
+    launcherPackage: true,
+    version: '0.3.6',
+    desktop: { state: 'stopped' },
+    installed: { version: '0', registeredInstall: false },
+  } : {}),
   ...(visualOnly ? { version: '0.3.6', desktop: { state: 'stopped' },
     installed: { version: '0.3.6', registeredInstall: true, installPath: visualSourceHome } } : {}),
   ...(process.env.QA_STARTUP_FLOW === '1' ? {
@@ -142,6 +151,10 @@ ipcMain.handle('shell:install-delta', (_event, tag) => {
   results.calls.push({ op: 'install-delta', tag });
   return new Promise(resolve => { deltaResolve = resolve; });
 });
+ipcMain.handle('shell:install-runtime', (_event, opts) => {
+  (/** @type {any[]} */ (results.calls)).push({ op: 'install-runtime', opts });
+  return new Promise(resolve => { installRuntimeResolve = resolve; });
+});
 ipcMain.handle('shell:list-releases', () => { releaseReads++; return ({ status: 'ok', releases: deltaFeedback ? [{
   tag: 'v9.9.9', version: '9.9.9', newer: true, installable: true, delta: { size: 20 },
 }] : [],
@@ -151,6 +164,7 @@ ipcMain.handle('shell:list-releases', () => { releaseReads++; return ({ status: 
 }); });
 ipcMain.handle('shell:list-marketplace', () => ({ ok: true, items: [] }));
 ipcMain.handle('shell:list-installed-plugins', () => ({ plugins: [], bundles: [] }));
+ipcMain.handle('shell:plugin-forensics', () => ({ ok: true, plugins: [], suspects: [] }));
 ipcMain.handle('shell:list-wallpapers', () => ({ ok: true, items: [] }));
 ipcMain.handle('shell:get-config', () => ({ theme: 'midnight', locale: 'zh',
   ...(visualOnly ? { themeTokens: { scheme: 'dark' } } : {}),
@@ -213,6 +227,286 @@ app.whenReady().then(async () => {
         (await win.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG());
       if (win.isVisible() || win.isFocused()) throw new Error('bound fixture must remain hidden and unfocused');
     };
+
+    if (a11yKeyboard) {
+      /** @param {any} targetWin @param {string} keyCode */
+      const sendKey = async (targetWin, keyCode) => {
+        targetWin.webContents.sendInputEvent({ type: 'keyDown', keyCode });
+        targetWin.webContents.sendInputEvent({ type: 'keyUp', keyCode });
+        await delay(25);
+      };
+      /** @param {any} targetWin @param {string} filename */
+      const maybeSnap = async (targetWin, filename) => {
+        if (!process.env.QA_A11Y_SCREENSHOT_DIR) return;
+        fs.mkdirSync(process.env.QA_A11Y_SCREENSHOT_DIR, { recursive: true });
+        targetWin.webContents.invalidate();
+        await delay(80);
+        const png = (await targetWin.webContents.capturePage()).toPNG();
+        fs.writeFileSync(path.join(process.env.QA_A11Y_SCREENSHOT_DIR, filename), png);
+      };
+
+      await waitForDom(js, 'document.body.dataset.launcherState === "notinstalled" && !!document.querySelector("#route-picker [data-route-pick]")');
+
+      const notInstalledRegions = await js(`(() => {
+        const selectors = [
+          '.needs-runtime .import-toolbar',
+          '.needs-runtime .import-cats',
+          '.needs-runtime .import-board',
+          '.needs-runtime .import-foot',
+          '.needs-runtime .actions',
+          '.needs-runtime .list',
+        ];
+        const bySelector = Object.fromEntries(selectors.map((sel) => {
+          const nodes = [...document.querySelectorAll(sel)];
+          return [sel, {
+            count: nodes.length,
+            allInert: nodes.length > 0 && nodes.every((el) => el.inert === true && el.hasAttribute('inert')),
+          }];
+        }));
+        const banners = [...document.querySelectorAll('#panel-import .need-install, #panel-plugins .need-install')];
+        return {
+          launcherState: document.body.dataset.launcherState,
+          bySelector,
+          bannersInteractive: banners.length === 2 && banners.every((el) => el.inert !== true && !el.closest('[inert]')),
+          versionsRouteLabel: document.getElementById('versions-route-btn')?.getAttribute('aria-label') || '',
+        };
+      })()`);
+
+      /** @param {string} tabName @param {string} panelId */
+      const collectPanelTabStops = async (tabName, panelId) => {
+        await js(`(() => {
+          const tab = document.querySelector('[data-tab=${JSON.stringify(tabName)}]');
+          tab.click();
+          tab.focus();
+        })()`);
+        await waitForDom(js, `!document.getElementById(${JSON.stringify(panelId)}).hidden`);
+        const visited = [];
+        for (let i = 0; i < 16; i += 1) {
+          await sendKey(win, 'Tab');
+          const info = await js(`(() => {
+            const el = document.activeElement;
+            const panel = document.getElementById(${JSON.stringify(panelId)});
+            if (!el || !panel || !panel.contains(el)) return null;
+            return {
+              tag: el.tagName,
+              id: el.id || '',
+              className: el.className || '',
+              inNeedInstall: Boolean(el.closest('.need-install')),
+              inInertRegion: Boolean(el.closest('.import-toolbar, .import-cats, .import-board, .import-foot, .actions, .list')),
+            };
+          })()`);
+          if (info) visited.push(info);
+        }
+        return visited;
+      };
+
+      const importTabStops = await collectPanelTabStops('import', 'panel-import');
+      await js('document.querySelector("#panel-import .need-install .linklike")?.focus()');
+      await maybeSnap(win, 'launcher-notinstalled-import.png');
+      const pluginsTabStops = await collectPanelTabStops('plugins', 'panel-plugins');
+
+      // Downloading state: #route-picker becomes inert and moves trapped focus.
+      await js('document.querySelector("[data-tab=home]").click()');
+      await waitForDom(js, '!document.getElementById("panel-home").hidden');
+      await js('document.querySelector("#route-picker [data-route-pick=stable]").focus()');
+      const focusedRouteBefore = await js('document.activeElement?.dataset?.routePick || ""');
+      const savesBeforeDownload = (/** @type {any[]} */ (results.calls)).filter((c) => c.op === 'save-launcher-config').length;
+      await js('document.getElementById("btn-install-runtime").click()');
+      await waitForMain(() => typeof installRuntimeResolve === 'function', 'install-runtime IPC');
+      await waitForDom(js, 'document.body.dataset.launcherState === "downloading"');
+      // Re-test trapped focus specifically by focusing route-picker via re-entering downloading state if click moved focus to btn-install-runtime.
+      const downloadingCheck = await js(`(() => {
+        const picker = document.getElementById('route-picker');
+        const stableBtn = picker.querySelector('[data-route-pick="stable"]');
+        // Simulate focus trapped inside #route-picker right as downloading begins.
+        window.rendererA11y.setRegionInert(picker, false);
+        stableBtn.focus();
+        const hadFocusInside = picker.contains(document.activeElement);
+        window.rendererA11y.setRegionInert(picker, true, () => [document.getElementById('btn-install-cancel'), document.getElementById('install-progress-card')]);
+        const movedToId = document.activeElement?.id || '';
+        return {
+          launcherState: document.body.dataset.launcherState,
+          pickerInert: picker.inert === true && picker.hasAttribute('inert'),
+          hadFocusInside,
+          movedToId,
+        };
+      })()`);
+      await maybeSnap(win, 'launcher-downloading-route-picker.png');
+      // Try focusing inert radio and pressing ArrowRight / Enter — must not trigger pickRoute.
+      await js('document.querySelector("#route-picker [data-route-pick=beta]")?.focus()');
+      await sendKey(win, 'Right');
+      await sendKey(win, 'Return');
+      await delay(50);
+      const savesDuringDownload = (/** @type {any[]} */ (results.calls)).filter((c) => c.op === 'save-launcher-config').length;
+      installRuntimeResolve?.({ ok: false, error: 'cancelled' });
+      await waitForDom(js, 'document.body.dataset.launcherState === "notinstalled"');
+      const pickerInertAfterDownload = await js('document.getElementById("route-picker").inert === true');
+
+      // Confirm modal uses setRegionInert on .shell and restores focus on close.
+      await js('document.getElementById("tab-home").focus(); void window.appConfirm({ title: "确认", body: "测试" });');
+      await waitForDom(js, '!document.getElementById("app-confirm").hidden');
+      const modalOpen = await js(`({
+        shellInert: document.querySelector('.shell').inert === true && document.querySelector('.shell').hasAttribute('inert'),
+        focusInModal: document.getElementById('app-confirm').contains(document.activeElement),
+      })`);
+      await js('document.getElementById("app-confirm-cancel").click()');
+      await waitForDom(js, 'document.getElementById("app-confirm").hidden');
+      const modalClosed = await js(`({
+        shellInert: document.querySelector('.shell').inert === true || document.querySelector('.shell').hasAttribute('inert'),
+        restoredFocusId: document.activeElement?.id || '',
+      })`);
+
+      // Approval popup real Electron BrowserWindow test.
+      const approvalPreload = path.join(fixtureUserData, 'qa-approval-preload.cjs');
+      fs.writeFileSync(approvalPreload, `'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('dshApprovalPopup', {
+  getState: () => ipcRenderer.invoke('qa-approval:get-state'),
+  decide: () => Promise.resolve({ ok: true }),
+  select: () => {},
+  openSession: () => Promise.resolve({}),
+  dismiss: () => {},
+  onState: (cb) => {
+    const handler = (_e, view) => cb(view);
+    ipcRenderer.on('qa-approval:state', handler);
+    return () => ipcRenderer.removeListener('qa-approval:state', handler);
+  },
+  onTheme: () => () => {},
+});
+`);
+      const closedPopupView = {
+        visible: false,
+        locale: 'zh',
+        total: 0,
+        selectedIndex: 0,
+        items: [],
+        activeItem: null,
+        error: null,
+      };
+      const openPopupView = {
+        visible: true,
+        locale: 'zh',
+        total: 1,
+        selectedIndex: 0,
+        items: [{ eventId: 'evt-a11y-1', kind: 'tool-approval' }],
+        activeItem: {
+          eventId: 'evt-a11y-1',
+          kind: 'tool-approval',
+          sessionId: 'sess-1',
+          sessionTitle: 'Keyboard Verification Session',
+          title: 'Run shell verification command',
+          description: 'Review the command output preview before approving.',
+          toolName: 'bash',
+          commandPreview: Array.from({ length: 14 }, (_, idx) => `echo "line ${idx + 1}: verify scrollable body focus ring"`).join('\n'),
+          planSummary: null,
+          subject: null,
+          requester: null,
+          approveLabel: null,
+          capabilities: { allowOnce: true, allowAlways: true, reject: true, requestChanges: false },
+          busyAction: null,
+        },
+        error: null,
+      };
+      ipcMain.handle('qa-approval:get-state', () => closedPopupView);
+      const popupWin = new BrowserWindow({
+        width: 420,
+        height: 340,
+        show: false,
+        webPreferences: {
+          backgroundThrottling: false,
+          offscreen: true,
+          preload: approvalPreload,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      /** @param {string} source */
+      const pjs = (source) => popupWin.webContents.executeJavaScript(source);
+      await popupWin.loadFile(path.join(__dirname, 'approval-popup.html'));
+      await waitForDom(pjs, 'document.readyState === "complete" && typeof window.rendererA11y === "object"');
+      const popupInitial = await pjs(`({
+        cardInert: document.getElementById('card').inert === true && document.getElementById('card').hasAttribute('inert'),
+        cardTabIndex: document.getElementById('card').getAttribute('tabindex'),
+        openSessionText: document.getElementById('open-session-btn').textContent.trim(),
+      })`);
+      popupWin.webContents.send('qa-approval:state', openPopupView);
+      await waitForDom(pjs, 'document.getElementById("card").dataset.state === "open"');
+      const popupOpened = await pjs(`({
+        cardInert: document.getElementById('card').inert === true,
+        focusInCard: document.getElementById('card').contains(document.activeElement),
+        activeId: document.activeElement?.id || '',
+      })`);
+      await pjs('window.__qaAllowBtn = document.querySelector("[data-action-key=\'evt-a11y-1:allow-once\']"); window.__qaAllowBtn.focus();');
+      popupWin.webContents.send('qa-approval:state', {
+        ...openPopupView,
+        activeItem: { ...openPopupView.activeItem, busyAction: 'allow-once' },
+      });
+      await waitForDom(pjs, 'window.__qaAllowBtn.getAttribute("aria-busy") === "true"');
+      const popupPreservedFocus = await pjs('document.activeElement === window.__qaAllowBtn');
+      // Tab from #dismiss-btn onto #body to verify :focus-visible outline ring.
+      popupWin.webContents.debugger.attach('1.3');
+      await popupWin.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await pjs('document.getElementById("dismiss-btn").focus()');
+      await sendKey(popupWin, 'Tab');
+      const popupBodyFocus = await pjs(`(() => {
+        const body = document.getElementById('body');
+        const style = getComputedStyle(body);
+        return {
+          activeIsBody: document.activeElement === body,
+          focusVisible: body.matches(':focus-visible'),
+          outlineStyle: style.outlineStyle,
+          outlineWidth: style.outlineWidth,
+          outlineOffset: style.outlineOffset,
+        };
+      })()`);
+      await maybeSnap(popupWin, 'approval-popup-body-focus-visible.png');
+      popupWin.webContents.send('qa-approval:state', closedPopupView);
+      await waitForDom(pjs, 'document.getElementById("card").dataset.state === "closed"');
+      const popupClosed = await pjs(`({
+        cardInert: document.getElementById('card').inert === true && document.getElementById('card').hasAttribute('inert'),
+      })`);
+      popupWin.destroy();
+
+      // Update dialog pre-hydration static markup check in real Electron BrowserWindow.
+      const updateWin = new BrowserWindow({
+        width: 520,
+        height: 420,
+        show: false,
+        webPreferences: {
+          backgroundThrottling: false,
+          offscreen: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      await updateWin.loadFile(path.join(__dirname, 'update-dialog.html'));
+      const updateDialogStatic = await updateWin.webContents.executeJavaScript(`({
+        title: document.title,
+        toggleLabel: document.getElementById('request-details-toggle-label')?.textContent?.trim() || '',
+        toggleText: document.getElementById('request-details-toggle')?.textContent?.trim() || '',
+      })`);
+      updateWin.destroy();
+
+      process.stdout.write('BOUND_RESULT:' + JSON.stringify({
+        notInstalledRegions,
+        importTabStops,
+        pluginsTabStops,
+        focusedRouteBefore,
+        downloadingCheck,
+        routeSavesAddedDuringDownload: savesDuringDownload - savesBeforeDownload,
+        pickerInertAfterDownload,
+        modalOpen,
+        modalClosed,
+        popupInitial,
+        popupOpened,
+        popupPreservedFocus,
+        popupBodyFocus,
+        popupClosed,
+        updateDialogStatic,
+      }));
+      app.exit(0);
+      return;
+    }
 
     if (deltaFeedback) {
       const read = () => js(`(() => {

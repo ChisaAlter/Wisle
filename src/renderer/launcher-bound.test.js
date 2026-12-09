@@ -318,3 +318,56 @@ test('bound handlers: a resolved {ok:false} route-save is refused and the same r
   assert.equal(r.routeRetry.savesAfterRetry, 2, 'two save attempts recorded');
   assert.equal(r.routeRetry.radios.some((x) => x.disabled && x.route === 'nightly'), true, 'unverified route stays disabled');
 });
+
+test('real Electron: launcher inert regions, approval popup focus lifecycle, and static labels', { skip: prerequisiteSkip(PREREQ) }, async (t) => {
+  requirePrerequisite(t, PREREQ);
+  const r = await runBound({ QA_A11Y_KEYBOARD: '1' });
+
+  // Launcher notinstalled state: all six .needs-runtime sub-regions are inert, banners stay reachable.
+  assert.equal(r.notInstalledRegions.launcherState, 'notinstalled');
+  for (const [selector, entry] of Object.entries(r.notInstalledRegions.bySelector)) {
+    assert.ok(entry.count > 0, `expected elements for ${selector}`);
+    assert.equal(entry.allInert, true, `expected all elements matching ${selector} to be inert`);
+  }
+  assert.equal(r.notInstalledRegions.bannersInteractive, true, '.need-install banners stay interactive');
+  assert.equal(r.notInstalledRegions.versionsRouteLabel, '切换下载线路');
+
+  assert.equal(r.importTabStops.some((s) => s.inNeedInstall), true, 'Tab reaches .need-install link in #panel-import');
+  assert.equal(r.importTabStops.some((s) => s.inInertRegion), false, 'Tab skips inert .needs-runtime regions in #panel-import');
+  assert.equal(r.pluginsTabStops.some((s) => s.inNeedInstall), true, 'Tab reaches .need-install link in #panel-plugins');
+  assert.equal(r.pluginsTabStops.some((s) => s.inInertRegion), false, 'Tab skips inert .needs-runtime regions in #panel-plugins');
+
+  // Launcher downloading state: #route-picker is inert, trapped focus moves cleanly, keys cannot trigger pickRoute.
+  assert.equal(r.focusedRouteBefore, 'stable');
+  assert.equal(r.downloadingCheck.launcherState, 'downloading');
+  assert.equal(r.downloadingCheck.pickerInert, true);
+  assert.equal(r.downloadingCheck.hadFocusInside, true);
+  assert.ok(['btn-install-cancel', 'install-progress-card'].includes(r.downloadingCheck.movedToId),
+    `expected trapped focus to move to cancel button or progress card, got ${r.downloadingCheck.movedToId}`);
+  assert.equal(r.routeSavesAddedDuringDownload, 0, 'Arrow/Enter cannot trigger pickRoute while downloading');
+  assert.equal(r.pickerInertAfterDownload, false, '#route-picker becomes non-inert after download ends');
+
+  // Confirm modal shares setRegionInert for .shell.
+  assert.equal(r.modalOpen.shellInert, true);
+  assert.equal(r.modalOpen.focusInModal, true);
+  assert.equal(r.modalClosed.shellInert, false);
+  assert.equal(r.modalClosed.restoredFocusId, 'tab-home');
+
+  // Approval popup: starts inert, focuses on open, preserves focus on same-eventId update, shows .body:focus-visible ring, restores inert on close.
+  assert.equal(r.popupInitial.cardInert, true);
+  assert.equal(r.popupInitial.cardTabIndex, '-1');
+  assert.equal(r.popupInitial.openSessionText, '查看会话');
+  assert.equal(r.popupOpened.cardInert, false);
+  assert.equal(r.popupOpened.focusInCard, true);
+  assert.equal(r.popupPreservedFocus, true, 'repeated render for same eventId preserves action button focus');
+  assert.equal(r.popupBodyFocus.activeIsBody, true);
+  assert.equal(r.popupBodyFocus.focusVisible, true);
+  assert.equal(r.popupBodyFocus.outlineStyle, 'solid');
+  assert.equal(r.popupBodyFocus.outlineWidth, '2px');
+  assert.equal(r.popupClosed.cardInert, true);
+
+  // Update dialog pre-hydration static title and toggle label.
+  assert.equal(r.updateDialogStatic.title, 'Wisle');
+  assert.equal(r.updateDialogStatic.toggleLabel, '展开详细内容');
+  assert.equal(r.updateDialogStatic.toggleText, '展开详细内容');
+});

@@ -348,6 +348,14 @@
     }
   }
 
+  /** @param {boolean} isOpen */
+  function syncCardA11y(isOpen) {
+    const a11y = /** @type {any} */ (window).rendererA11y;
+    if (a11y && typeof a11y.syncDialogState === 'function') {
+      a11y.syncDialogState(els.card, { open: isOpen, initialFocus: els.card });
+    }
+  }
+
   /** @param {PopupSnapshot} view */
   function render(view) {
     currentView = view;
@@ -355,9 +363,10 @@
     const locale = view.locale === 'en' ? 'en' : 'zh';
     document.documentElement.lang = locale;
     const copy = COPY[locale];
+    const isOpen = Boolean(view.visible && view.activeItem);
 
     if (els.card) {
-      els.card.setAttribute('data-state', view.visible && view.activeItem ? 'open' : 'closed');
+      els.card.setAttribute('data-state', isOpen ? 'open' : 'closed');
     }
     if (els.dismissBtn) {
       els.dismissBtn.title = copy.dismiss;
@@ -378,7 +387,10 @@
     pruneLockedWidths(view.items);
 
     const item = view.activeItem;
-    if (!item) return;
+    if (!item) {
+      syncCardA11y(false);
+      return;
+    }
 
     if (els.kindLabel) els.kindLabel.textContent = copy[item.kind] || copy['tool-approval'];
     if (els.pager && els.pagerCount && els.prevBtn && els.nextBtn) {
@@ -393,6 +405,7 @@
 
     renderItemBody(item, copy, /** @type {any} */ (view).harnessOrigin);
     renderActions(item, copy);
+    syncCardA11y(isOpen);
 
     if (view.error && view.error.at > lastErrorAt) {
       lastErrorAt = view.error.at;

@@ -146,7 +146,8 @@ body {
 
 .icon-btn:focus-visible,
 .link-btn:focus-visible,
-.action-btn:focus-visible {
+.action-btn:focus-visible,
+.body:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: -2px;
 }

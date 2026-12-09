@@ -92,7 +92,7 @@
               <button type="button" class="ghost" id="btn-install-cancel" hidden>取消</button>
               <span class="row-meta install-meta">下载后校验文件完整性</span>
             </div>
-            <div class="progress-card" id="install-progress-card" hidden>
+            <div class="progress-card" id="install-progress-card" tabindex="-1" hidden>
               <div class="progress-head">
                 <span class="ph-title" id="install-progress-title">正在安装桌面端</span>
                 <span class="badge blue" id="install-progress-kind" hidden>增量包</span>
@@ -136,7 +136,7 @@
             <span class="head-line" id="versions-route-wrap" hidden>
               <span class="row-meta">当前线路</span>
               <span class="route-pop-wrap">
-                <button type="button" class="route-chip" id="versions-route-btn" aria-haspopup="listbox" aria-expanded="false">
+                <button type="button" class="route-chip" id="versions-route-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="切换下载线路">
                   <b class="cur-line" id="versions-route"></b>
                   <svg class="route-chip-chev" viewBox="1 1 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" /></svg>
                 </button>
@@ -373,6 +373,7 @@
     </div>
   </div>
   <script src="../shared/dom.js"></script>
+  <script src="../shared/renderer-a11y.js"></script>
   <script src="../shared/launcher-recovery.js"></script>
   <script src="../shared/release-notes.js"></script>
   <script src="window-controls.js"></script>
