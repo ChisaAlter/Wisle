@@ -122,6 +122,10 @@ export async function runCli({ packageManager }) {
       './plugins': { PROFILE: 'web' },
       './marketplace-allowbuilds': require('../src/main/marketplace-allowbuilds'),
       '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
+      '../shared/login-shell-environment': {
+        awaitLoginShellEnvironment: async () => baseEnv,
+        getCachedLoginShellEnvironment: () => baseEnv,
+      },
       '../shared/process-tree': require('../src/shared/process-tree'),
     };
     const module = { exports: {} };
