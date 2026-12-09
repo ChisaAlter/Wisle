@@ -592,13 +592,21 @@ test('quitting abandons the drain before any ask', async () => {
 
 test('a background second instance does not raise the owner, while ordinary launches still do', () => {
   const source = fs.readFileSync(path.join(__dirname, 'app-events.js'), 'utf8');
-  const start = source.indexOf("app.on('second-instance'");
-  const end = source.indexOf('// The pet overlay', start);
   let listener;
   let raised = 0;
-  vm.runInNewContext(source.slice(start, end), {
-    app: { on(event, fn) { if (event === 'second-instance') listener = fn; } },
+  const mod = { exports: {} };
+  const stubs = {
+    electron: { app: { on(event, fn) { if (event === 'second-instance') listener = fn; } } },
+    './config': { loadConfig: () => ({}) },
+    './window': { getMainWindow: () => null, getLauncherWindow: () => null, getHarnessWebContents: () => null },
+    './desktop-live2d': { getLive2dPet: () => null },
+    './devtools-shortcut': { devToolsShortcutAllowed: () => false, attachDevToolsShortcut() {} },
+  };
+  vm.runInNewContext(source, { require: id => stubs[id], module: mod });
+  mod.exports.registerAppEvents({
+    state: { shellReady: true, quitting: false, backgroundStartup: false, pendingForegroundActivation: false },
     showForeground() { raised++; },
+    log() {},
   });
   assert.equal(typeof listener, 'function');
   listener({}, ['electron.exe', '.', '--background']);
@@ -609,24 +617,34 @@ test('a background second instance does not raise the owner, while ordinary laun
 
 test('background startup ignores initial app activation without changing later user activation', () => {
   const source = fs.readFileSync(path.join(__dirname, 'app-events.js'), 'utf8');
-  const start = source.indexOf("app.on('activate'");
-  const end = source.indexOf('\n}', start);
   let listener, raised = 0;
-  const context = vm.createContext({
-    state: { backgroundStartup: true },
-    app: { on(_event, fn) { listener = fn; } },
+  const state = { backgroundStartup: true, shellReady: true, quitting: false, pendingForegroundActivation: false };
+  const mod = { exports: {} };
+  const stubs = {
+    electron: { app: { on(event, fn) { if (event === 'activate') listener = fn; } } },
+    './config': { loadConfig: () => ({}) },
+    './window': { getMainWindow: () => null, getLauncherWindow: () => null, getHarnessWebContents: () => null },
+    './desktop-live2d': { getLive2dPet: () => null },
+    './devtools-shortcut': { devToolsShortcutAllowed: () => false, attachDevToolsShortcut() {} },
+  };
+  vm.runInNewContext(source, { require: id => stubs[id], module: mod });
+  mod.exports.registerAppEvents({
+    state,
     showForeground() { raised++; },
+    log() {},
   });
-  vm.runInContext(source.slice(start, end), context);
   listener();
   assert.equal(raised, 0);
-  context.state.backgroundStartup = false;
+  state.backgroundStartup = false;
   listener();
   assert.equal(raised, 1);
 });
 
 test('background startup passes inactive presentation only to the initial gate and resets after success or failure', async () => {
-  const source = fs.readFileSync(path.join(__dirname, 'app-ready.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, 'app-ready.js'), 'utf8').replace(/\r\n/g, '\n');
+  const helperStart = source.indexOf('function flushPendingForegroundActivation(');
+  const helperEnd = source.indexOf('\n}', helperStart) + 2;
+  const helperSource = source.slice(helperStart, helperEnd);
   const start = source.indexOf('const startupOptions =');
   const end = source.indexOf('\n}', start);
   for (const direct of [false, true]) {
@@ -637,6 +655,7 @@ test('background startup passes inactive presentation only to the initial gate a
         state: { backgroundStartup: true, updateCenter: null },
         process: { argv: direct ? ['--dshd-from-launcher', '--background'] : ['--background'] },
         harness: {},
+        showForeground() {},
         checkUpdate() {
           updateChecks++;
           return Promise.resolve({ status: 'none' });
@@ -650,7 +669,7 @@ test('background startup passes inactive presentation only to the initial gate a
           return fail ? Promise.reject(new Error('startup failed')) : Promise.resolve();
         },
       });
-      const result = vm.runInContext(`(async () => { ${source.slice(start, end)} })()`, context);
+      const result = vm.runInContext(`${helperSource}\n(async () => { ${source.slice(start, end)} })()`, context);
       if (fail) await assert.rejects(result, /startup failed/);
       else await result;
       assert.deepEqual(calls, [[direct ? 'start' : 'gate', false]]);
