@@ -8,6 +8,7 @@ const { fileURLToPath } = require('node:url');
 const { createRegisterIpc, unauthorizedError } = require('../ipc-register');
 const { IPC_ROLES } = require('../../shared/ipc-roles');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { normalizeLocale, t } = require('../../shared/shell-i18n');
 
 const UPDATE_CENTER_IPC = Object.freeze({
   state: 'shell:update-center-state',
@@ -57,7 +58,7 @@ function decorate(view, releaseNotes) {
 class UpdateCenterWindow {
   /**
    * @param {{ overlays: { create: Function }, preload: string, page: string, theme: () => { scheme: string },
-   *   isMaximized: (win: any) => boolean }} options
+   *   locale?: () => string, isMaximized: (win: any) => boolean }} options
    */
   constructor(options) {
     this.options = options;
@@ -103,8 +104,10 @@ class UpdateCenterWindow {
       }
       this.window.destroy();
     }
-    const { overlays, preload, page, theme, isMaximized } = this.options;
-    const window = overlays.create(parent, preload, '更新', false);
+    const { overlays, preload, page, theme, locale, isMaximized } = this.options;
+    const resolvedLocale = normalizeLocale(typeof locale === 'function' ? locale() : undefined);
+    const windowTitle = t('main.update.windowTitle', undefined, resolvedLocale);
+    const window = overlays.create(parent, preload, windowTitle, false);
     this.window = window;
     this.parent = parent;
     const contents = window.webContents;
@@ -125,6 +128,7 @@ class UpdateCenterWindow {
     });
     const url = new URL(page);
     url.searchParams.set('scheme', theme().scheme === 'dark' ? 'dark' : 'light');
+    url.searchParams.set('locale', resolvedLocale);
     if (isMaximized(parent)) url.searchParams.set('maximized', '1');
     void window.loadURL(url.href).catch((/** @type {unknown} */ error) => { console.warn('[src/main/update-center/ipc.js] background operation failed', error); });
     return window;

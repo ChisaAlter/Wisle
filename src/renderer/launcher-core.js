@@ -13,9 +13,34 @@ function pageShell() {
   return window.shell;
 }
 
+/**
+ * @param {string} key
+ * @param {string} fallback
+ * @param {Record<string, unknown>} [vars]
+ * @returns {string}
+ */
+function lt(key, fallback, vars) {
+  const i18n = /** @type {any} */ (window).shellI18n;
+  if (i18n && typeof i18n.t === 'function') {
+    return i18n.t(key, vars);
+  }
+  if (!vars) return fallback;
+  return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) => (
+    Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== undefined && vars[name] !== null
+      ? String(vars[name])
+      : match
+  ));
+}
+
 /** @param {string} text @param {{ title?: string, tone?: string, fade?: boolean }} [opts] */
 function setHint(text, opts = {}) {
-  if (text) void appNotice({ title: opts.title || '提示', body: String(text), tone: opts.tone || (opts.fade ? 'success' : 'error') });
+  if (text) {
+    void appNotice({
+      title: opts.title || lt('feedback.noticeTitle', '提示'),
+      body: String(text),
+      tone: opts.tone || (opts.fade ? 'success' : 'error'),
+    });
+  }
 }
 
 // Results already written into a visible progress pane are not repeated in a
@@ -165,7 +190,14 @@ let dialogLoading = false;
 /** @typedef {{ title?: string, body?: any, confirmText?: string, cancelText?: string | null, danger?: boolean, loading?: boolean }} ConfirmOptions */
 
 /** @param {ConfirmOptions} [options] */
-function showConfirmModal({ title, body, confirmText = '确定', cancelText = '取消', danger = false, loading = false } = {}) {
+function showConfirmModal({
+  title,
+  body,
+  confirmText = lt('launcher.modal.confirm', '确定'),
+  cancelText = lt('launcher.modal.cancel', '取消'),
+  danger = false,
+  loading = false,
+} = {}) {
   const mask = $('app-confirm');
   if (!mask) {
     return Promise.resolve(false);
@@ -224,7 +256,7 @@ function appConfirm(options = {}) {
 }
 
 /** @param {{ title?: string, body?: any, tone?: string, holdMs?: number | null }} options */
-function appNotice({ title = '提示', body, tone = 'info', holdMs }) {
+function appNotice({ title = lt('feedback.noticeTitle', '提示'), body, tone = 'info', holdMs }) {
   return window.shellFeedback.notice({ title, body, tone, ...(holdMs === undefined ? {} : { holdMs }) });
 }
 
@@ -250,13 +282,19 @@ function syncUpdateNoticeVisibility() {
 
 function mountFeedbackSurfaces() {
   for (const prefix of ['install-progress', 'update-progress']) {
-    progressPanels.set(prefix, window.shellFeedback.mountProgress($(`${prefix}-card`), { title: '安装进度' }));
+    progressPanels.set(prefix, window.shellFeedback.mountProgress($(`${prefix}-card`), {
+      title: lt('launcher.progress.installTitle', '安装进度'),
+    }));
   }
   const installCard = $('install-progress-card');
   const installCancel = $('btn-install-cancel');
   if (installCard && installCancel) installCard.append(installCancel);
-  importProgressPanel = window.shellFeedback.mountProgress($('import-progress-card'), { title: '导入进度' });
-  updateNoticePanel = window.shellFeedback.mountProgress($('home-update'), { title: '更新说明' });
+  importProgressPanel = window.shellFeedback.mountProgress($('import-progress-card'), {
+    title: lt('launcher.import.progressTitle', '导入进度'),
+  });
+  updateNoticePanel = window.shellFeedback.mountProgress($('home-update'), {
+    title: lt('launcher.progress.updateNotesTitle', '更新说明'),
+  });
 }
 
 function settleConfirm(ok) {

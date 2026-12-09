@@ -307,3 +307,40 @@ test('update-center stylesheet themes full-viewport backdrop, 28px rounded close
   assert.match(css, /\.toggle\s+input:checked\s*\{[^}]*background:\s*var\(--dsw-alias-switch-track-checked\);/s);
   assert.match(css, /\.toggle\s+input:checked::after\s*\{[^}]*background:\s*var\(--dsw-alias-switch-thumb-checked\);/s);
 });
+
+test('describe() and formatEta() render English copy with zero Chinese characters when locale is en', () => {
+  const cjk = /[\u4e00-\u9fff]/;
+  const views = [
+    { ...base, phase: 'idle', target: null, plan: null },
+    { ...base, phase: 'current', target: null, plan: null, checkedAt: new Date(2026, 3, 18, 9, 5).getTime() },
+    { ...base, phase: 'checking', target: null, plan: null },
+    { ...base, phase: 'available', plan: { method: 'delta', downloadBytes: 12 * MB, fullBytes: 140 * MB } },
+    { ...base, phase: 'downloading', explicit: false, progress: { received: 20 * MB, total: 100 * MB, bytesPerSecond: 4 * MB, etaSeconds: 20, resumedFrom: 5 * MB, retrying: { attempt: 2, maxAttempts: 3 } } },
+    { ...base, phase: 'paused', progress: { received: 20 * MB, total: 100 * MB } },
+    { ...base, phase: 'verifying' },
+    { ...base, phase: 'ready', platform: 'win32' },
+    { ...base, phase: 'ready', platform: 'darwin', error: { manual: true } },
+    { ...base, phase: 'installing' },
+    { ...base, phase: 'error', plan: { method: 'delta', downloadBytes: 12 * MB, fullBytes: 140 * MB }, progress: { received: 10 * MB, total: 100 * MB }, error: { operation: 'download', message: 'timeout', network: true, canResume: true, suggestRoute: 'github' } },
+  ];
+
+  for (const snapshot of views) {
+    const model = describe(snapshot, 'en');
+    assert.doesNotMatch(model.headline, cjk, `headline: ${model.headline}`);
+    assert.doesNotMatch(model.subline, cjk, `subline: ${model.subline}`);
+    if (model.badge) assert.doesNotMatch(model.badge.text, cjk, `badge: ${model.badge.text}`);
+    if (model.progress) assert.doesNotMatch(model.progress.text, cjk, `progress: ${model.progress.text}`);
+    if (model.problem) {
+      assert.doesNotMatch(model.problem.text, cjk, `problem: ${model.problem.text}`);
+      for (const act of model.problem.actions) assert.doesNotMatch(act.label, cjk);
+    }
+    for (const act of model.actions) assert.doesNotMatch(act.label, cjk, `action: ${act.label}`);
+  }
+
+  assert.equal(formatEta(25, 'en'), '~25s left');
+  assert.equal(formatEta(180, 'en'), '~3m left');
+  assert.equal(formatEta(3700, 'en'), '~1h 2m left');
+  assert.equal(describe({ ...base, phase: 'ready', platform: 'win32' }, 'en').actions[0].label, 'Install and restart');
+  assert.equal(describe({ ...base, phase: 'ready', platform: 'darwin' }, 'en').actions[0].label, 'Open disk image');
+});
+

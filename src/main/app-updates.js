@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { loadConfig } = require('./config');
 const { checkUpdate, updateDownloadMethods, currentVersion } = require('./update');
 const { plainReleaseNotes, releaseNotesTabs } = require('../shared/release-notes');
+const { normalizeLocale, t } = require('../shared/shell-i18n');
 const { isLauncherPackage } = require('../launcher/product');
 const runtimeInstall = require('../launcher/runtime-install');
 const {
@@ -47,9 +48,14 @@ function createUpdateFlow({
   showForeground,
   startDesktopFromLauncher,
 }) {
-  const updateAttention = new UpdateAttention({
-    title: '发现新版本',
-    body: '新版本可用，回到窗口查看更新说明。',
+  const currentLocale = () => normalizeLocale(loadConfig()?.locale);
+
+  const updateAttention = new UpdateAttention(() => {
+    const loc = currentLocale();
+    return {
+      title: t('main.update.availableTitle', undefined, loc),
+      body: t('main.update.availableBody', undefined, loc),
+    };
   });
 
   /**
@@ -63,15 +69,19 @@ function createUpdateFlow({
     shellConfirm().focus();
   }
 
-  const updateReadyAttention = new UpdateAttention({
-    title: '新版本已准备好',
-    body: '新版本已在后台下载完成，点击安装并重启。',
+  const updateReadyAttention = new UpdateAttention(() => {
+    const loc = currentLocale();
+    return {
+      title: t('main.update.readyTitle', undefined, loc),
+      body: t('main.update.readyBody', undefined, loc),
+    };
   });
   const updateCenterWindow = new UpdateCenterWindow({
     overlays: shellOverlays,
     preload: require('node:path').join(__dirname, '..', 'preload', 'update-center.js'),
     page: pathToFileURL(rendererFile('update-center.html')).href,
     theme: () => currentTheme(),
+    locale: currentLocale,
     isMaximized: (win) => require('./chrome').isEffectivelyMaximized(win),
   });
 

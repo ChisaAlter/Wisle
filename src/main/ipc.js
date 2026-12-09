@@ -9,7 +9,7 @@ const {
 } = require('./config');
 const { normalizeRemotePatch } = require('./remote-patch');
 const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings, openMarketplace } = require('./window');
-const { applyAppTheme } = require('./chrome');
+const { applyAppTheme, applyAppLocale } = require('./chrome');
 const { currentVersion } = require('./update');
 const { registerLauncherChannels, configPayload } = require('./ipc-launcher');
 const { registerLauncherBridges } = require('../shared/launcher-bridges');
@@ -141,6 +141,7 @@ function registerIpc({
     const next = await applyRendererConfigPatch(patch, {
       app,
       applyAppTheme,
+      applyAppLocale,
       harness,
       startHarness,
       log: (line) => dsh.log(line, 'app'),

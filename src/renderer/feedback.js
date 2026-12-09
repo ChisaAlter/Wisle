@@ -337,6 +337,50 @@
   }
 
   // Every notice fades on its own unless the caller explicitly requests a
+  function fbI18n() {
+    return typeof window !== 'undefined'
+      ? (/** @type {any} */ (window)).shellI18n
+      : (/** @type {any} */ (globalThis)).shellI18n;
+  }
+
+  function fbLocale() {
+    const i18n = fbI18n();
+    if (i18n && typeof i18n.getLocale === 'function') {
+      return i18n.getLocale();
+    }
+    const raw = String(document.documentElement?.getAttribute?.('lang') || document.documentElement?.lang || '').trim().toLowerCase();
+    return raw === 'en' || raw.startsWith('en-') ? 'en' : 'zh';
+  }
+
+  /**
+   * @param {'noticeTitle' | 'closeNotice' | 'progressTitle' | 'closeProgress' | 'viewPrefix'} key
+   * @param {Record<string, unknown>} [vars]
+   */
+  function fbText(key, vars) {
+    const i18n = fbI18n();
+    if (i18n && typeof i18n.t === 'function') {
+      return i18n.t(`feedback.${key}`, vars);
+    }
+    const en = fbLocale() === 'en';
+    const map = en
+      ? {
+          noticeTitle: 'Notice',
+          closeNotice: 'Close notice',
+          progressTitle: 'Operation progress',
+          closeProgress: 'Close progress',
+          viewPrefix: `View ${vars?.label ?? ''}`,
+        }
+      : {
+          noticeTitle: '提示',
+          closeNotice: '关闭提示',
+          progressTitle: '操作进度',
+          closeProgress: '关闭进度提示',
+          viewPrefix: `查看${vars?.label ?? ''}`,
+        };
+    return map[key];
+  }
+
+  // One bottom-right notice. Pass `holdMs: null` or `holdMs: 0` for a
   // persistent notice (`holdMs: null` or `holdMs: 0`); failures and notices
   // with actions hold longer.
   /**
@@ -354,7 +398,9 @@
     if (icon) node.append(icon);
     const text = document.createElement('span');
     text.className = 'shell-feedback-text';
-    text.textContent = title && title !== '提示' ? title + '：' + body : body;
+    const isDefaultTitle = !title || title === '提示' || title === 'Notice';
+    const sep = fbLocale() === 'en' ? ': ' : '：';
+    text.textContent = !isDefaultTitle ? title + sep + body : body;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
     const close = () => { clearTimeout(timer); node.remove(); };
@@ -375,7 +421,7 @@
       }
       node.append(actionGroup);
     }
-    if (persistent) node.append(closeButton('关闭提示', close));
+    if (persistent) node.append(closeButton(fbText('closeNotice'), close));
     host().append(node);
     if (!persistent) {
       node.style.setProperty('--dsh-toast-hold', hold + 'ms');
@@ -391,7 +437,9 @@
    * @param {HTMLElement} node
    * @param {{ title?: string, panel?: string | HTMLElement | null }} [options]
    */
-  function mountProgress(node, { title = '操作进度', panel = undefined } = {}) {
+  function mountProgress(node, { title, panel = undefined } = {}) {
+    const hasExplicitTitle = title !== undefined && title !== null && title !== '';
+    const resolveTitle = () => (hasExplicitTitle ? String(title) : fbText('progressTitle'));
     const resolvedPanel = panel === undefined
       ? (node.id === 'home-update'
         ? node.closest('.panel')
@@ -411,6 +459,8 @@
     let pending = false;
     let dismissed = false;
     let dismissedAfterCompletion = false;
+    /** @type {string | undefined} */
+    let explicitLabel;
     const isPanelVisible = () => !ownerPanel || (!ownerPanel.hidden && ownerPanel.classList.contains('is-active'));
     const syncVisibility = () => {
       const visible = shown && !dismissedAfterCompletion && isPanelVisible();
@@ -424,7 +474,16 @@
       syncVisibility();
       schedulePlacement();
     };
-    const close = closeButton('关闭进度提示', dismiss);
+    const close = closeButton(fbText('closeProgress'), dismiss);
+    const syncLocale = () => {
+      close.setAttribute('aria-label', fbText('closeProgress'));
+      if (shown) {
+        const currentLabel = explicitLabel !== undefined ? explicitLabel : resolveTitle();
+        summary.textContent = fbText('viewPrefix', { label: currentLabel });
+      }
+    };
+    const i18n = fbI18n();
+    const unsubLocale = i18n && typeof i18n.subscribe === 'function' ? i18n.subscribe(syncLocale) : null;
     wrapper.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') { event.stopPropagation(); dismiss(); }
     });
@@ -451,15 +510,18 @@
       panelObserver.observe(ownerPanel, { attributes: true, attributeFilter: ['hidden', 'class'] });
     }
     return {
-      show({ reset = false, active = true, label = title } = {}) {
+      /** @param {{ reset?: boolean, active?: boolean, label?: string }} [showOpts] */
+      show({ reset = false, active = true, label } = {}) {
         shown = true;
         pending = active;
+        explicitLabel = label;
         node.setAttribute('aria-busy', active ? 'true' : 'false');
         if (reset) {
           dismissed = false;
           dismissedAfterCompletion = false;
         }
-        summary.textContent = '查看' + label;
+        const currentLabel = label !== undefined ? label : resolveTitle();
+        summary.textContent = fbText('viewPrefix', { label: currentLabel });
         summary.setAttribute('aria-busy', active ? 'true' : 'false');
         syncVisibility();
         schedulePlacement();
@@ -471,6 +533,7 @@
       },
       sync: syncVisibility,
       dispose() {
+        unsubLocale?.();
         panelObserver?.disconnect();
         wrapper.remove();
         schedulePlacement();

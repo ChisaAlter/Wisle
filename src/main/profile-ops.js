@@ -297,6 +297,23 @@ function notifyLiveConfigChanged(onConfigChanged, next, safePatch) {
 }
 
 /**
+ * @param {Record<string, any>} safePatch
+ * @param {Record<string, any>} next
+ * @param {{ app?: any, applyAppTheme?: () => unknown, applyAppLocale?: (locale?: unknown) => unknown }} hooks
+ */
+function applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAppLocale }) {
+  if (app && typeof app.setLoginItemSettings === 'function') {
+    app.setLoginItemSettings({ openAtLogin: Boolean(next.openAtLogin) });
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'theme') && typeof applyAppTheme === 'function') {
+    applyAppTheme();
+  }
+  if (Object.prototype.hasOwnProperty.call(safePatch, 'locale') && typeof applyAppLocale === 'function') {
+    applyAppLocale(next.locale);
+  }
+}
+
+/**
  * Apply a renderer-writable config patch with the same normalization and
  * side effects as shell:save-config: login item, theme apply, Harness
  * restart-policy refresh, and a profile-align restart when a built-in plugin
@@ -309,6 +326,7 @@ function notifyLiveConfigChanged(onConfigChanged, next, safePatch) {
  * @param {{
  *   app?: any,
  *   applyAppTheme?: () => unknown,
+ *   applyAppLocale?: (locale?: unknown) => unknown,
  *   harness?: any,
  *   startHarness?: (...args: any[]) => Promise<any>,
  *   log?: (line: string) => void,
@@ -322,6 +340,7 @@ function applyRendererConfigPatch(
   {
     app,
     applyAppTheme,
+    applyAppLocale,
     harness,
     startHarness,
     log,
@@ -346,12 +365,7 @@ function applyRendererConfigPatch(
   const before = toggles.length ? io.load() : {};
   const previous = Object.fromEntries(toggles.map((key) => [key, before[key]]));
   const next = io.save(safePatch);
-  if (app && typeof app.setLoginItemSettings === 'function') {
-    app.setLoginItemSettings({ openAtLogin: Boolean(next.openAtLogin) });
-  }
-  if (Object.prototype.hasOwnProperty.call(safePatch, 'theme') && typeof applyAppTheme === 'function') {
-    applyAppTheme();
-  }
+  applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAppLocale });
   notifyLiveConfigChanged(onConfigChanged, next, safePatch);
   if (harness && [
     'harnessAutoRestart',
