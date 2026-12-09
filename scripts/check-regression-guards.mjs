@@ -189,8 +189,13 @@ function verifyVendorForks(root, mod, violations) {
   if (typeof mod.assertDesktopForks !== 'function') return;
   try {
     const upstreamMeta = JSON.parse(read(upstreamMetaPath));
-    if (typeof upstreamMeta?.npmVersion === 'string') {
-      mod.assertDesktopForks(vendorRoot, upstreamMeta.npmVersion);
+    if (typeof upstreamMeta?.npm !== 'string' || upstreamMeta.npm.trim() === '') {
+      fail(violations, 'vendor/harness-upstream.json', 'missing required "npm" pin key');
+      return;
+    }
+    mod.assertDesktopForks(vendorRoot, upstreamMeta.npm);
+    if (typeof mod.assertUpstreamDiffCoverage === 'function') {
+      mod.assertUpstreamDiffCoverage(root);
     }
   } catch (error) {
     fail(violations, 'src/shared/harness-desktop-forks.js', error instanceof Error ? error.message : String(error));
@@ -223,6 +228,22 @@ function checkForkMarkers(root, violations) {
     for (const token of [...(entry.includes ?? []), ...(entry.excludes ?? [])]) {
       if (typeof token !== 'string' || token.length === 0) {
         fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
+      }
+    }
+  }
+  if (mod.NON_BEHAVIORAL_UPSTREAM_DIFFS !== undefined) {
+    if (!Array.isArray(mod.NON_BEHAVIORAL_UPSTREAM_DIFFS)) {
+      fail(violations, 'src/shared/harness-desktop-forks.js', 'NON_BEHAVIORAL_UPSTREAM_DIFFS must be an array');
+    } else {
+      for (const entry of mod.NON_BEHAVIORAL_UPSTREAM_DIFFS) {
+        const hasFile = typeof entry?.file === 'string' && entry.file.trim().length > 0;
+        const hasPattern = entry?.pattern instanceof RegExp;
+        if (!hasFile && !hasPattern) {
+          fail(violations, 'src/shared/harness-desktop-forks.js', 'NON_BEHAVIORAL_UPSTREAM_DIFFS entry must specify a file path or RegExp pattern');
+        }
+        if (typeof entry?.reason !== 'string' || entry.reason.trim().length === 0) {
+          fail(violations, 'src/shared/harness-desktop-forks.js', `NON_BEHAVIORAL_UPSTREAM_DIFFS entry for "${entry?.file || entry?.pattern}" must include a non-empty reason`);
+        }
       }
     }
   }

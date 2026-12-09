@@ -103,6 +103,7 @@ test('happy path updates only the vendor prefix and pin', (t) => {
   const result = syncHarness({
     root: desktop,
     args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: false },
+    assertForks: () => {},
   });
   assert.equal(result.status, 'applied');
   const pin = readPin(desktop);
@@ -153,6 +154,7 @@ test('continue after resolving keep.txt updates the pin', (t) => {
   const result = syncHarness({
     root: desktop,
     args: { mode: 'continue', dryRun: false },
+    assertForks: () => {},
   });
   assert.equal(result.status, 'applied');
   assert.equal(readPin(desktop).sha, shaB);
@@ -188,11 +190,78 @@ test('dry-run does not change pin or the main tree', (t) => {
   const result = syncHarness({
     root: desktop,
     args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: true },
+    assertForks: () => {},
   });
   assert.equal(result.status, 'dry-run');
   assert.deepEqual(readPin(desktop), before);
   assert.equal(git(desktop, ['status', '--porcelain']).stdout.trim(), '');
   assert.equal(fs.readFileSync(path.join(desktop, 'vendor', 'deepseek-harness', 'keep.txt'), 'utf8'), 'base\n');
+});
+
+test('dropped fork marker fails sync before mutating vendor tree or pin (clean, dry-run, and continue)', (t) => {
+  // 1. Clean merge: real assertDesktopForks fails on missing desktop packages/markers before mutating anything
+  const clean = makeUpstream(t);
+  const cleanDesk = makeDesktop(t, clean.upstream, clean.shaA, 'base\n');
+  const cleanPinBefore = readPin(cleanDesk);
+  assert.throws(
+    () => syncHarness({
+      root: cleanDesk,
+      args: { mode: 'sync', ref: clean.shaB, sha: clean.shaB, dryRun: false },
+    }),
+    /ENOENT|missing desktop packages|no longer contains/,
+  );
+  assert.deepEqual(readPin(cleanDesk), cleanPinBefore);
+  assert.equal(fs.readFileSync(path.join(cleanDesk, 'vendor', 'deepseek-harness', 'keep.txt'), 'utf8'), 'base\n');
+  assert.equal(git(cleanDesk, ['status', '--porcelain']).stdout.trim(), '');
+
+  // 2. Dry-run: dropped fork marker fails and cleans up temporary worktree
+  const dry = makeUpstream(t);
+  const dryDesk = makeDesktop(t, dry.upstream, dry.shaA, 'base\n');
+  const dryPinBefore = readPin(dryDesk);
+  let sawDryWorktree = false;
+  assert.throws(
+    () => syncHarness({
+      root: dryDesk,
+      args: { mode: 'sync', ref: dry.shaB, sha: dry.shaB, dryRun: true },
+      assertForks: (worktree, npm) => {
+        sawDryWorktree = fs.existsSync(worktree) && npm === '0.1.0-rc.7';
+        throw new Error('simulated dropped fork marker in dry-run');
+      },
+    }),
+    /simulated dropped fork marker in dry-run/,
+  );
+  assert.equal(sawDryWorktree, true);
+  assert.deepEqual(readPin(dryDesk), dryPinBefore);
+  assert.equal(git(dryDesk, ['status', '--porcelain']).stdout.trim(), '');
+  const dryGitDir = git(dryDesk, ['rev-parse', '--git-dir']).stdout.trim();
+  assert.equal(fs.existsSync(path.join(path.resolve(dryDesk, dryGitDir), 'dsh-harness-sync-worktree')), false);
+
+  // 3. Continue after conflict resolution: dropped fork marker fails before mutating vendor tree or pin
+  const cont = makeUpstream(t);
+  const contDesk = makeDesktop(t, cont.upstream, cont.shaA, 'ours\n');
+  const contPinBefore = readPin(contDesk);
+  const paused = syncHarness({
+    root: contDesk,
+    args: { mode: 'sync', ref: cont.shaB, sha: cont.shaB, dryRun: false },
+  });
+  assert.equal(paused.status, 'conflict');
+  fs.writeFileSync(path.join(paused.worktree, 'keep.txt'), 'resolved-without-marker\n');
+  git(paused.worktree, ['add', 'keep.txt']);
+  assert.throws(
+    () => syncHarness({
+      root: contDesk,
+      args: { mode: 'continue', dryRun: false },
+      assertForks: (worktree, npm) => {
+        assert.equal(worktree, paused.worktree);
+        assert.equal(npm, '0.1.0-rc.7');
+        throw new Error('simulated dropped fork marker in continue');
+      },
+    }),
+    /simulated dropped fork marker in continue/,
+  );
+  assert.deepEqual(readPin(contDesk), contPinBefore);
+  assert.equal(fs.readFileSync(path.join(contDesk, 'vendor', 'deepseek-harness', 'keep.txt'), 'utf8'), 'ours\n');
+  assert.equal(git(contDesk, ['status', '--porcelain']).stdout.trim(), '');
 });
 
 test('sync without --sha throws and does not fetch', () => {

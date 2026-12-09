@@ -237,3 +237,49 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
   });
   assert.match(out, /check-regression-guards: ok/);
 });
+
+test('verifyVendorForks reads vendor/harness-upstream.json#npm, fails if missing, and validates NON_BEHAVIORAL_UPSTREAM_DIFFS', (t) => {
+  const okRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{"name":"dsh"}\n',
+    'vendor/harness-upstream.json': '{"repo":"r","ref":"v1","sha":"0000000000000000000000000000000000000000","npm":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      "  NON_BEHAVIORAL_UPSTREAM_DIFFS: [{ file: 'pnpm-lock.yaml', reason: 'Lockfile' }],",
+      '  assertDesktopForks: (_root, npm) => {',
+      "    if (npm !== '0.2.3-alpha.2') throw new Error('wrong npm: ' + npm);",
+      '  },',
+      '  assertUpstreamDiffCoverage: () => ({ skipped: false, checked: 0 }),',
+      '};',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(okRoot), []);
+
+  const missingNpmRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{"name":"dsh"}\n',
+    'vendor/harness-upstream.json': '{"repo":"r","ref":"v1","sha":"0000000000000000000000000000000000000000"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      '  assertDesktopForks: () => {},',
+      '};',
+    ].join('\n'),
+  });
+  assert.match(collect(missingNpmRoot).join('\n'), /vendor\/harness-upstream\.json: missing required "npm" pin key/);
+
+  const badWaiverRoot = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      "  NON_BEHAVIORAL_UPSTREAM_DIFFS: [{ file: 'pnpm-lock.yaml', reason: '' }],",
+      '};',
+    ].join('\n'),
+  });
+  assert.match(collect(badWaiverRoot).join('\n'), /must include a non-empty reason/);
+});
