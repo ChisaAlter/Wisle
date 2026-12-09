@@ -446,6 +446,20 @@ const IPC_CONTRACT = Object.freeze([
     validate: prependAuth(firstArg) },
   { channel: 'shell:browser-open-requested', kind: 'event', roles: HARNESS_ONLY },
 
+  // --- Native file actions & drag (harness-owned per sender) --------------------------
+  { channel: 'shell:file-save', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredObject) },
+  { channel: 'shell:clipboard-image-read', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-prepare', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(firstTwoArgs) },
+  { channel: 'shell:file-drag-cancel', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(firstArg) },
+  { channel: 'shell:file-drag-start', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(firstArg) },
+  { channel: 'shell:file-drag-release', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(firstArg) },
+
   // --- Embedded platform doc (own contents.ipc surface + harness callers) --------------
   // `dsh-platform:bootstrap` rides ipcRenderer.sendSync, which hits ipcMain.on;
   // ownership is re-checked inside platformView.bootstrap itself.

@@ -88,3 +88,35 @@ test('createDownloadCollisionHandler reserves unique paths and releases on done 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('createDownloadCollisionHandler skips managed #dsh-download= items without suppressing Save As', () => {
+  const { EventEmitter } = require('node:events');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { createDownloadCollisionHandler } = require('./download-path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-bypass-'));
+  try {
+    const sess = new EventEmitter();
+    sess.on('will-download', createDownloadCollisionHandler({ getPath: () => root }));
+
+    let managedSavePathCalls = 0;
+    const managed = Object.assign(new EventEmitter(), {
+      getURLChain: () => ['https://images.example/photo.png#dsh-download=1234-5678', 'https://cdn.example/photo.png'],
+      getFilename: () => 'photo.png',
+      setSavePath: () => { managedSavePathCalls += 1; },
+    });
+    sess.emit('will-download', {}, managed);
+    assert.equal(managedSavePathCalls, 0);
+
+    let passiveSaved = '';
+    const passive = Object.assign(new EventEmitter(), {
+      getURLChain: () => ['https://images.example/photo.png#section'],
+      getFilename: () => 'photo.png',
+      setSavePath: (dest) => { passiveSaved = dest; },
+    });
+    sess.emit('will-download', {}, passive);
+    assert.equal(path.basename(passiveSaved), 'photo.png');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

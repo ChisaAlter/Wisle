@@ -677,6 +677,24 @@ async function runAppReady({
   const { createDownloadCollisionHandler } = require('./download-path');
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));
 
+  const { installFileActions } = require('./file-actions');
+  installFileActions({
+    ipcMain,
+    app,
+    session: session.defaultSession,
+    getView: () => getHarnessView(),
+    getWindow: () => getMainWindow(),
+    getOrigin: () => getHarnessOrigin(),
+  });
+
+  const { installDesktopFileDrag } = require('./file-drag');
+  state.disposeFileDrag = installDesktopFileDrag({
+    ipcMain,
+    app,
+    getView: () => getHarnessView(),
+    getOrigin: () => getHarnessOrigin(),
+  });
+
   await yieldTurn();
   const launcherWin = await prepareLauncher();
   bindLauncherClose(launcherWin);

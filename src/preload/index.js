@@ -526,6 +526,24 @@ if (role === 'harness' && isMainFrame) {
       setMinimalMode: invoke(ipcRenderer, 'shell:set-render-mode'),
       claimSuggestion: invoke(ipcRenderer, 'shell:claim-minimal-suggestion'),
     },
+    fileActions: {
+      save: invoke(ipcRenderer, 'shell:file-save'),
+      readClipboardImage: invoke(ipcRenderer, 'shell:clipboard-image-read'),
+    },
+    fileDrag: {
+      prepare: invoke(ipcRenderer, 'shell:file-drag-prepare'),
+      cancel: (/** @type {unknown} */ requestId) => {
+        void ipcRenderer.invoke('shell:file-drag-cancel', requestId).catch(() => {
+          // Main-process shutdown cancels any remaining preparations.
+        });
+      },
+      start: invoke(ipcRenderer, 'shell:file-drag-start'),
+      release: (/** @type {unknown} */ handle) => {
+        void ipcRenderer.invoke('shell:file-drag-release', handle).catch(() => {
+          // Main-process shutdown also releases every prepared file.
+        });
+      },
+    },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
       subscribe: subscribe(ipcRenderer, 'shell:shortcuts-input'),

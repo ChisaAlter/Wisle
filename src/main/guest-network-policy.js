@@ -92,5 +92,6 @@ function isBlockedControlUrl(url, options) {
 
 module.exports = {
   FRAME_RESOURCE_TYPES,
+  isLoopbackHost,
   isBlockedControlUrl,
 };

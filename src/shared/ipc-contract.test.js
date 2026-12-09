@@ -210,6 +210,22 @@ test('main-process registrations equal the contract invoke/send rows', () => {
       new m.BrowserGuests(() => 'http://127.0.0.1:1'),
       { ipcMain: {}, getView: () => undefined, getOrigin: () => 'http://127.0.0.1:1' },
     )],
+    ['../main/file-actions', (m) => m.installFileActions({
+      ipcMain: {},
+      app: { getPath: () => tempDir() },
+      session: { on() {} },
+      getView: () => undefined,
+      getOrigin: () => 'http://127.0.0.1:1',
+    })],
+    ['../main/file-drag', (m) => {
+      const dispose = m.installDesktopFileDrag({
+        ipcMain: {},
+        app: { getPath: () => tempDir(), getFileIcon: async () => ({}) },
+        getView: () => undefined,
+        getOrigin: () => 'http://127.0.0.1:1',
+      });
+      void dispose();
+    }],
     ['../main/platform-ipc', (m) => m.registerPlatformIpc({
       ipcMain: {},
       platformView: { bootstrap() {}, async open() {}, setBounds() {}, close() {} },

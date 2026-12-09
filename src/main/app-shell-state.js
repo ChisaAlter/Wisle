@@ -25,6 +25,7 @@
  * @property {any} starPrompt — idle GitHub star prompt coordinator
  * @property {any} cloudRuntime — Wisle Cloud runtime orchestrator (main package)
  * @property {any} bgDesktop — Windows background desktop manager
+ * @property {(() => Promise<void>) | null} disposeFileDrag — native file drag temp cleanup
  */
 
 /**
@@ -56,6 +57,7 @@ function createShellState() {
     starPrompt: null,
     cloudRuntime: null,
     bgDesktop: null,
+    disposeFileDrag: null,
   };
 }
 
