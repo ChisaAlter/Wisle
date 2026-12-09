@@ -406,11 +406,12 @@ body[data-state="error"] .actions .primary {
   cursor: pointer;
   padding: 4px 14px;
   border-radius: 999px;
+  background: var(--boot-ticker-bg);
   -webkit-app-region: no-drag;
 }
 
 .ticker-inner:hover {
-  background: color-mix(in srgb, var(--boot-under) 10%, transparent);
+  background: color-mix(in srgb, var(--boot-under) 10%, var(--boot-ticker-bg));
 }
 
 .ticker-inner:focus-visible {
@@ -444,13 +445,13 @@ body[data-state="error"] .ticker-dot {
 
 .ticker-count {
   color: var(--boot-under);
-  opacity: 0.6;
+  opacity: 0.85;
   letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
 .ticker-open {
-  opacity: 0.55;
+  opacity: 0.85;
   white-space: nowrap;
 }
 

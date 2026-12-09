@@ -8,9 +8,10 @@
   --boot-alert: rgb(198, 46, 36);
   --boot-btn-ink: rgb(244, 249, 251);
   --boot-hairline: rgba(30, 60, 76, 0.38);
-  --boot-under: rgb(230, 244, 249);
+  --boot-under: rgb(242, 249, 252);
   --boot-under-bg: rgba(96, 150, 176, 0.3);
-  --boot-under-alert: rgb(140, 30, 22);
+  --boot-under-alert: rgb(255, 180, 172);
+  --boot-ticker-bg: rgba(16, 42, 58, 0.72);
   --boot-panel: rgba(248, 251, 253, 0.92);
   --boot-scene: linear-gradient(180deg,
     rgb(241, 246, 248) 0%,
@@ -50,6 +51,7 @@ body[data-ds-dark-theme] {
   --boot-under: rgb(132, 194, 214);
   --boot-under-bg: rgba(14, 44, 66, 0.52);
   --boot-under-alert: rgb(255, 140, 128);
+  --boot-ticker-bg: rgba(6, 18, 28, 0.56);
   --boot-panel: rgba(8, 16, 26, 0.88);
   --boot-scene: linear-gradient(180deg,
     rgb(2, 4, 9) 0%,

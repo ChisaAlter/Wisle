@@ -25,6 +25,7 @@
     "setup": "node scripts/setup.mjs",
     "setup:harness": "node scripts/setup-harness.js",
     "sync:harness": "node scripts/sync-upstream.js",
+    "sync:tokens": "node scripts/sync-design-tokens.mjs",
     "prepare:dshd-remote": "node scripts/prepare-dshd-remote.mjs",
     "prepare:preview-guest": "node scripts/prepare-preview-guest-preload.cjs",
     "prepare:office-runtime": "node scripts/prepare-office-runtime.mjs",

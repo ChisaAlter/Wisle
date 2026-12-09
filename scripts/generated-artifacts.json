@@ -212,6 +212,26 @@
         ],
         "artifactHash": "23436cd98f7053ffab92fdb30f8890ffa2f97106884d5e8703444a51584c55c9"
       }
+    },
+    "design-tokens": {
+      "kind": "rebuild",
+      "origin": "Shared desktop (src/shared/dsh-webui-tokens.css) and mobile (mobile/web/tokens.css) design token stylesheets generated from src/shared/design-tokens.json by scripts/sync-design-tokens.mjs",
+      "rebuildCommand": "npm run sync:tokens",
+      "rebuild": {
+        "inputs": [
+          "scripts/sync-design-tokens.mjs",
+          "src/shared/design-tokens.json"
+        ],
+        "commands": [
+          [
+            "scripts/sync-design-tokens.mjs"
+          ]
+        ],
+        "outputs": [
+          "src/shared/dsh-webui-tokens.css",
+          "mobile/web/tokens.css"
+        ]
+      }
     }
   }
 }
