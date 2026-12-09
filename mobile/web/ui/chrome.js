@@ -13,6 +13,9 @@ export function settingsHasDesktopRows(labels) {
   return (labels || []).some((label) => DESKTOP_ONLY_ROWS.includes(label));
 }
 
+/**
+ * @param {{ connPhase?: string, authError?: unknown, transport?: string }} [options]
+ */
 export function connBannerAction({ connPhase, authError, transport } = {}) {
   if (connPhase !== 'offline' && connPhase !== 'disconnected') return null;
   if (authError) {

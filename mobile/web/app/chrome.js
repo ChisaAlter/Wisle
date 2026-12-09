@@ -73,7 +73,7 @@ darkQuery.addEventListener?.('change', () => {
   if (store.scheme === 'system') applyAppearance();
 });
 
-export function showError(message, { retry } = {}) {
+export function showError(message, { retry = /** @type {(() => unknown) | null} */ (null) } = {}) {
   connectError.replaceChildren();
   if (!message) {
     connectError.removeAttribute('role');
@@ -93,7 +93,9 @@ export function showError(message, { retry } = {}) {
     button.textContent = '重试';
     button.addEventListener('click', () => {
       button.disabled = true;
-      void Promise.resolve(retry()).catch(() => {});
+      void Promise.resolve().then(() => retry()).catch((err) => {
+        showError(err?.message || message, { retry });
+      });
     });
     connectError.append(' ', button);
   }
