@@ -426,6 +426,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:preview-state-change', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:preview-recording-frame', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:open-preview-url', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:open-workbench-file', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Keyboard shortcuts (harness-owned per sender) ----------------------------------
   { channel: 'shell:shortcuts-get', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
@@ -462,6 +463,9 @@ const IPC_CONTRACT = Object.freeze([
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-open-in-workbench', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
+    authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-update', kind: 'event', roles: [SURFACES.FILE_PREVIEW] },
 
   // --- Welcome window ------------------------------------------------------------------
   // `dsh-welcome:locale` rides ipcRenderer.sendSync, which hits ipcMain.on;
