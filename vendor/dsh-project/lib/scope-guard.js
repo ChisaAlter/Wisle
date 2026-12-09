@@ -239,6 +239,12 @@ function guardRestrictedCeiling(task, ceiling, toolName, args) {
       return `Task ${task.id} has scopeCeiling="readonly": mutating shared memory (${action}) is not permitted.`;
     }
   }
+  if (ceiling === 'readonly' && toolName === 'projects_artifacts') {
+    const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'list';
+    if (action === 'register') {
+      return `Task ${task.id} has scopeCeiling="readonly": registering task artifacts (${action}) is not permitted.`;
+    }
+  }
   if (isWriteTool(toolName) || isShellTool(toolName)) {
     return `Task ${task.id} has scopeCeiling="${ceiling}": tool "${toolName}" is not permitted.`;
   }

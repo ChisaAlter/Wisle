@@ -19,7 +19,7 @@ const MAX_REFERENCES = 100;
 const MAX_ARTIFACTS = 300;
 const MAX_TITLE = 180;
 const MAX_NOTE = 500;
-const MAX_LIBRARY_INDEX_CHARS = 2_400;
+export const MAX_LIBRARY_INDEX_CHARS = 2_400;
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico']);
 const DOC_EXTS = new Set(['.md', '.mdx', '.txt', '.rst', '.adoc', '.pdf']);
@@ -139,7 +139,7 @@ function normalizeLibraryDoc(raw) {
           relativePath: text(entry.relativePath || basename(entry.path), 512),
           title: text(entry.title || basename(entry.path), MAX_TITLE).trim() || basename(entry.path),
           kind: normalizeArtifactKind(entry.kind, entry.path),
-          source: entry.source === 'worktree' ? 'worktree' : 'explicit',
+          source: entry.source === 'worktree' || entry.source === 'workspace' ? entry.source : 'explicit',
           createdAt: Number(entry.createdAt) || Date.now(),
           updatedAt: Number(entry.updatedAt) || Number(entry.createdAt) || Date.now(),
         }))
@@ -448,6 +448,18 @@ export function createLibraryManager(store) {
     });
   }
 
+  /** @param {any} project @param {any} task @param {any[]} [diffFiles] */
+  async function collectWorkspaceArtifacts(project, task, diffFiles = []) {
+    if (!Array.isArray(diffFiles)) return [];
+    const nonDeleted = diffFiles
+      .filter((entry) => entry && entry.path && String(entry.status || '').toUpperCase() !== 'D')
+      .map((entry) => ({ path: entry.path, title: basename(entry.path) }));
+    return recordTaskArtifacts(project, task, nonDeleted, {
+      source: 'workspace',
+      replaceSource: true,
+    });
+  }
+
   async function removeTaskArtifacts(projectId, taskId) {
     let mutated = false;
     await store.withProjectLock(projectId, async () => {
@@ -495,7 +507,7 @@ export function createLibraryManager(store) {
       }
       const joined = lines.join('\n');
       return joined.length > MAX_LIBRARY_INDEX_CHARS
-        ? `${joined.slice(0, MAX_LIBRARY_INDEX_CHARS).trimEnd()}…`
+        ? `${joined.slice(0, MAX_LIBRARY_INDEX_CHARS - 1).trimEnd()}…`
         : joined;
     } catch {
       return '';
@@ -509,6 +521,7 @@ export function createLibraryManager(store) {
     removeReference,
     recordTaskArtifacts,
     collectWorktreeArtifacts,
+    collectWorkspaceArtifacts,
     removeTaskArtifacts,
     isRegisteredLibraryFile,
     libraryIndexSync,

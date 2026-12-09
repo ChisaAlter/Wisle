@@ -109,7 +109,7 @@ function makeMockCtx(overrides = {}) {
   return { ctx, tools, toolOptions, guards, provided, effects, sections, contexts, registeredPresets, services };
 }
 
-test('apply registers exactly the 8 projects_* tools, coordinator system prompt section, and legacy preset aliases', async (t) => {
+test('apply registers exactly the 9 projects_* tools, coordinator system prompt section, and legacy preset aliases', async (t) => {
   const home = makeTempHome(t);
   const prevHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -127,6 +127,7 @@ test('apply registers exactly the 8 projects_* tools, coordinator system prompt 
     [...tools.keys()].sort(),
     [
       'projects_add_task',
+      'projects_artifacts',
       'projects_create',
       'projects_dispatch',
       'projects_get',
@@ -602,15 +603,15 @@ test('tool scope isolation via when(context), defineTool validation/presentation
   const visibleOrdinary = [...tools.keys()].filter((name) => toolOptions.get(name).when(ordinaryCtx));
   assert.deepEqual(visibleOrdinary, []);
 
-  // - Worker session: ONLY projects_get and projects_memory
+  // - Worker session: ONLY projects_artifacts, projects_get, and projects_memory
   const workerCtx = { agent: { id: 'worker-docs-1', session: { id: 'worker-docs-1' } } };
   const visibleWorker = [...tools.keys()].filter((name) => toolOptions.get(name).when(workerCtx)).sort();
-  assert.deepEqual(visibleWorker, ['projects_get', 'projects_memory']);
+  assert.deepEqual(visibleWorker, ['projects_artifacts', 'projects_get', 'projects_memory']);
 
-  // - Coordinator session: all 8 tools
+  // - Coordinator session: all 9 tools
   const coordCtx = { agent: coord };
   const visibleCoord = [...tools.keys()].filter((name) => toolOptions.get(name).when(coordCtx)).sort();
-  assert.equal(visibleCoord.length, 8);
+  assert.equal(visibleCoord.length, 9);
 
   // Verify defineTool strict validation & presentCall/presentResult
   await assert.rejects(

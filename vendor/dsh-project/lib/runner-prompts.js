@@ -1,6 +1,7 @@
 /**
  * Prompt builders, language rules, and summary formatters for `runner.js`.
  */
+import { MAX_LIBRARY_INDEX_CHARS } from './library.js';
 import { memoryIndex } from './memory.js';
 import {
   counts,
@@ -14,6 +15,7 @@ export const COORDINATOR_SECTION_NAME = 'projects:coordinator';
 export const COORDINATOR_SECTION_ORDER = 700;
 export const COORDINATOR_CONTEXT_NAME = 'projects:coordinator:state';
 export const COORDINATOR_CONTEXT_ORDER = 700;
+export const MAX_UPSTREAM_OUTPUTS_CHARS = 4_000;
 
 /** @type {Readonly<Record<string, string>>} */
 const REPORT_STATUS_LABELS = Object.freeze({
@@ -153,6 +155,79 @@ function scopeRestrictionLines(task) {
   return lines;
 }
 
+/** @param {string} raw @param {number} maxChars */
+function boundText(raw, maxChars) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || maxChars <= 0) return '';
+  if (trimmed.length <= maxChars) return trimmed;
+  if (maxChars === 1) return '…';
+  return `${trimmed.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+/** @param {string} libraryIndexText */
+function formatWorkerLibrarySection(libraryIndexText) {
+  const trimmed = typeof libraryIndexText === 'string' ? libraryIndexText.trim() : '';
+  if (!trimmed) return [];
+  const heading = '## Project library';
+  const bodyBudget = Math.max(0, MAX_LIBRARY_INDEX_CHARS - heading.length - 1);
+  const body = boundText(trimmed, bodyBudget);
+  if (!body) return [];
+  return ['', heading, body];
+}
+
+/** @param {any} project @param {any[]} upstreamDependencies */
+function formatUpstreamDependenciesSection(project, upstreamDependencies) {
+  const deps = Array.isArray(upstreamDependencies) ? upstreamDependencies.filter(Boolean) : [];
+  if (deps.length === 0) return [];
+  const heading = '## Upstream dependency outputs';
+  const footer = `Inspect full task output/artifacts via projects_get {project_id:"${project.id}", task_id:"<task_id>"}.`;
+  const bodyBudget = Math.max(0, MAX_UPSTREAM_OUTPUTS_CHARS - heading.length - 1);
+  const availableForEntries = Math.max(200, bodyBudget - footer.length - 2);
+  const perEntryOutputBudget = Math.max(
+    120,
+    Math.min(1_200, Math.floor(availableForEntries / deps.length) - 180),
+  );
+
+  let anyTruncated = false;
+  const blocks = [];
+  for (const dep of deps) {
+    const title = String(dep.title || dep.id || 'Untitled task').trim();
+    const idTag = dep.id ? ` (${dep.id})` : '';
+    const status = String(dep.status || 'resolved').trim();
+    const entryLines = [`### ${title}${idTag} [${status}]`];
+    if (typeof dep.branch === 'string' && dep.branch.trim()) {
+      entryLines.push(`Branch: ${dep.branch.trim()}`);
+    }
+    const rawOutput = String(dep.output || '').trim();
+    if (rawOutput) {
+      const normalizedOutput = rawOutput.replace(/\r\n/g, '\n');
+      if (normalizedOutput.length > perEntryOutputBudget) anyTruncated = true;
+      entryLines.push(`Output: ${boundText(normalizedOutput, perEntryOutputBudget)}`);
+    } else {
+      entryLines.push('Output: (no output recorded)');
+    }
+    const artifacts = Array.isArray(dep.artifacts)
+      ? dep.artifacts.map(/** @param {any} a */ (a) => String(a || '').trim()).filter(Boolean)
+      : [];
+    if (artifacts.length > 0) {
+      entryLines.push(`Artifacts: ${artifacts.slice(0, 12).join(', ')}${artifacts.length > 12 ? ` (+${artifacts.length - 12} more)` : ''}`);
+    }
+    blocks.push(entryLines.join('\n'));
+  }
+
+  let body = blocks.join('\n\n');
+  if (anyTruncated) {
+    const maxBodyBeforeFooter = Math.max(0, bodyBudget - footer.length - 2);
+    if (body.length > maxBodyBeforeFooter) {
+      body = boundText(body, maxBodyBeforeFooter);
+    }
+    body = `${body}\n\n${footer}`;
+  } else if (body.length > bodyBudget) {
+    body = boundText(body, bodyBudget);
+  }
+  return ['', heading, body];
+}
+
 /**
  * @param {any} project
  * @param {any} task
@@ -160,8 +235,9 @@ function scopeRestrictionLines(task) {
  * @param {string | undefined} workdir
  * @param {string | undefined} branch
  * @param {string[]} [notes]
+ * @param {{ libraryIndexText?: string, upstreamDependencies?: any[] }} [handoff]
  */
-export function workerPrompt(project, task, memoryFiles, workdir, branch, notes = []) {
+export function workerPrompt(project, task, memoryFiles, workdir, branch, notes = [], handoff = {}) {
   const lines = [
     `You are the worker for one task in the project "${project.name}" (project_id: ${project.id}).`,
     'Complete only this task and report back concisely. The coordinator remains free while you work.',
@@ -175,6 +251,8 @@ export function workerPrompt(project, task, memoryFiles, workdir, branch, notes 
     memoryIndex(memoryFiles),
     '',
     `The list above is an index of the shared memory, not its contents. Read a file before relying on it: projects_memory {project_id:"${project.id}", action:"read", name:"<name>"}.`,
+    ...formatWorkerLibrarySection(handoff?.libraryIndexText || ''),
+    ...formatUpstreamDependenciesSection(project, handoff?.upstreamDependencies || []),
     '',
     '## Your task',
     `Title: ${task.title}`,
@@ -191,6 +269,9 @@ export function workerPrompt(project, task, memoryFiles, workdir, branch, notes 
       : []),
     '- Keep changes scoped to this task; do not rewrite unrelated code.',
     `- Before finishing, record durable findings/decisions/gotchas in shared memory via projects_memory: project_id "${project.id}", action "append", name "<topic-slug>", description "<one line>".`,
+    ...(task?.scopeCeiling === 'readonly' || task?.scopeCeiling === 'research'
+      ? []
+      : [`- Register key deliverable files in the Project Library via projects_artifacts: project_id "${project.id}", action "register", artifacts [{path:"<relative-path>", title:"<title>"}].`]),
     '- Do not change the task status directly; your final assistant message is recorded as the task output.',
     '- If blocked, explain precisely what blocked you and what human decision or input is needed.',
     '- End with a concise report: what changed, where, and how you verified it.',
@@ -228,8 +309,18 @@ export function continuationPrompt(project, task, workdir, notes) {
   return lines.join('\n');
 }
 
-/** @param {{ project: any, task: any, memoryFiles: any, envInfo: any, notes: string[], exec: any, controller: AbortController }} opts */
-export function buildActivationParams({ project, task, memoryFiles, envInfo, notes, exec, controller }) {
+/** @param {{ project: any, task: any, memoryFiles: any, envInfo: any, notes: string[], exec: any, controller: AbortController, libraryIndexText?: string, upstreamDependencies?: any[] }} opts */
+export function buildActivationParams({
+  project,
+  task,
+  memoryFiles,
+  envInfo,
+  notes,
+  exec,
+  controller,
+  libraryIndexText = '',
+  upstreamDependencies = [],
+}) {
   const route = modelRoute(task.model || project.model);
   const agentPreset = presetValue(task.agentPreset || project.agentPreset);
   const effort = effortValue(task.reasoningEffort || project.reasoningEffort);
@@ -243,7 +334,18 @@ export function buildActivationParams({ project, task, memoryFiles, envInfo, not
     params: {
       provider: 'spawn',
       label: `${project.name} · ${task.title}`.slice(0, 120),
-      prompt: [{ type: 'text', text: workerPrompt(project, task, memoryFiles, envInfo.cwd, envInfo.preparedWorktree?.branch, notes) }],
+      prompt: [{
+        type: 'text',
+        text: workerPrompt(
+          project,
+          task,
+          memoryFiles,
+          envInfo.cwd,
+          envInfo.preparedWorktree?.branch,
+          notes,
+          { libraryIndexText, upstreamDependencies },
+        ),
+      }],
       parent: exec.agent,
       ...(envInfo.cwd === undefined ? {} : { cwd: envInfo.cwd }),
       ...(agentPreset ? { agentPreset } : {}),
