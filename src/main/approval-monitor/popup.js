@@ -11,6 +11,7 @@ const { BrowserWindow, screen, powerMonitor } = require('electron');
 const { markWindowTransparent } = require('../chrome');
 const { rendererFile } = require('../paths');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { createReloadBudget } = require('../renderer-recovery');
 
 const CARD_WIDTH = 380;
 const CARD_HEIGHT = 300;
@@ -78,6 +79,17 @@ function createApprovalPopupController(deps = {}) {
   let lastBounds = null;
   /** @type {(() => void) | null} */
   let unbindEnvironment = null;
+  const reloadBudget = createReloadBudget();
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let crashRetryTimer = null;
+  let crashCircuitOpen = false;
+
+  function clearCrashRetryTimer() {
+    if (crashRetryTimer) {
+      clearTimeout(crashRetryTimer);
+      crashRetryTimer = null;
+    }
+  }
 
   function currentWorkArea() {
     const display = screenApi?.getPrimaryDisplay?.();
@@ -217,9 +229,26 @@ function createApprovalPopupController(deps = {}) {
       lastBounds = null;
       detachEnvironmentListeners();
       if (!created.isDestroyed()) created.destroy();
-      if (desiredVisible && !disposed) {
-        ensureWindow();
+      const reason = details?.reason;
+      if (reason === 'clean-exit' || reason === 'killed') {
+        return;
       }
+      if (!desiredVisible || disposed || crashCircuitOpen) {
+        return;
+      }
+      clearCrashRetryTimer();
+      const delay = reloadBudget.take();
+      if (delay === null) {
+        crashCircuitOpen = true;
+        log('[approval-monitor] popup crash recovery budget exhausted; halting respawns');
+        return;
+      }
+      crashRetryTimer = setTimeout(() => {
+        crashRetryTimer = null;
+        if (!desiredVisible || disposed || crashCircuitOpen) return;
+        ensureWindow();
+      }, delay);
+      crashRetryTimer.unref?.();
     });
     created.on('closed', () => {
       if (win === created) {
@@ -239,17 +268,29 @@ function createApprovalPopupController(deps = {}) {
 
   /** @param {import('./state').PopupView} view */
   function sync(view) {
+    const wasVisible = desiredVisible;
     latestView = view;
     desiredVisible = Boolean(view.visible);
     if (disposed) return;
 
     if (desiredVisible) {
+      if (!wasVisible) {
+        clearCrashRetryTimer();
+        crashCircuitOpen = false;
+        reloadBudget.reset();
+      }
+      if (crashCircuitOpen || crashRetryTimer) {
+        return;
+      }
       ensureWindow();
       try { win?.webContents?.setBackgroundThrottling?.(false); } catch { /* ignore */ }
       if (loaded) applyBoundsAndPresent();
       return;
     }
 
+    clearCrashRetryTimer();
+    crashCircuitOpen = false;
+    reloadBudget.reset();
     if (win && !win.isDestroyed()) {
       pushView();
       if (win.isVisible()) win.hide();
@@ -259,6 +300,7 @@ function createApprovalPopupController(deps = {}) {
 
   function recreateIfVisible() {
     if (disposed) return;
+    clearCrashRetryTimer();
     const current = win;
     win = null;
     loaded = false;
@@ -267,7 +309,7 @@ function createApprovalPopupController(deps = {}) {
     if (current && !current.isDestroyed()) {
       current.destroy();
     }
-    if (desiredVisible) {
+    if (desiredVisible && !crashCircuitOpen) {
       ensureWindow();
     }
   }
@@ -285,6 +327,7 @@ function createApprovalPopupController(deps = {}) {
   function dispose() {
     disposed = true;
     desiredVisible = false;
+    clearCrashRetryTimer();
     detachEnvironmentListeners();
     const current = win;
     win = null;

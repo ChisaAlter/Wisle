@@ -1233,27 +1233,208 @@ test('cursor hold follows the reported hit islands onto the status card', (t) =>
 
 
 
-test('render-process-gone recreates the overlay window instead of leaving an opaque surface', () => {
+function crashWindowFactory() {
   const created = [];
-  const goneHandlers = [];
-  const deps = live2dDeps({
-    BrowserWindow: function () {
-      const w = stubWindow();
-      w.destroyed = false;
-      w.destroy = () => { w.destroyed = true; w.closed = true; };
-      w.webContents.on = (name, fn) => { if (name === 'render-process-gone') goneHandlers.push([w, fn]); };
-      w.webContents.once = () => {};
-      created.push(w);
-      return w;
-    },
-  });
+  const goneHandlers = new Map();
+  const finishLoadHandlers = new Map();
+  const closedHandlers = new Map();
+  const BrowserWindow = function () {
+    const w = stubWindow();
+    w.destroyed = false;
+    w.webContentsDestroyed = false;
+    w.destroy = () => { w.destroyed = true; w.closed = true; };
+    w.isDestroyed = () => w.destroyed;
+    w.webContents.isDestroyed = () => w.webContentsDestroyed || w.destroyed;
+    w.webContents.on = (name, fn) => {
+      if (name === 'render-process-gone') goneHandlers.set(w, fn);
+    };
+    w.webContents.once = (name, fn) => {
+      if (name === 'did-finish-load') finishLoadHandlers.set(w, fn);
+    };
+    w.on = (name, fn) => {
+      if (name === 'closed') closedHandlers.set(w, fn);
+    };
+    created.push(w);
+    return w;
+  };
+  return { created, goneHandlers, finishLoadHandlers, closedHandlers, BrowserWindow };
+}
+
+test('render-process-gone destroys the overlay immediately and recreates after backoff', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const factory = crashWindowFactory();
+  const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
   const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
   manager.setEnabled(true);
+  assert.equal(factory.created.length, 1);
+  const first = factory.created[0];
+  factory.goneHandlers.get(first)({}, { reason: 'crashed' });
+  // Crashed window is destroyed immediately so Windows never keeps an opaque-black surface.
+  assert.equal(first.destroyed, true);
+  assert.equal(manager.getWindow(), null);
+  assert.equal(factory.created.length, 1);
+  t.mock.timers.tick(999);
+  assert.equal(factory.created.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(factory.created.length, 2);
+  assert.equal(factory.created[1].destroyed, false);
+});
+
+test('render-process-gone destroys the window and skips respawn on clean-exit or killed', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (const reason of ['clean-exit', 'killed']) {
+    const factory = crashWindowFactory();
+    const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+    const manager = createLive2dPetManager(deps);
+    t.after(() => manager.dispose());
+    manager.setEnabled(true);
+    assert.equal(factory.created.length, 1);
+    const first = factory.created[0];
+    factory.goneHandlers.get(first)({}, { reason });
+    assert.equal(first.destroyed, true, `${reason} destroys crashed window`);
+    assert.equal(manager.getWindow(), null);
+    t.mock.timers.tick(30_000);
+    assert.equal(factory.created.length, 1, `${reason} never respawns`);
+  }
+});
+
+test('render-process-gone backs off across retries, opens circuit breaker, stops timers, and resets on show/setEnabled', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const intervals = [];
+  const clearedIntervals = [];
+  t.mock.method(global, 'setInterval', (fn, ms) => {
+    const timer = { fn, ms, unref() {} };
+    intervals.push(timer);
+    return timer;
+  });
+  t.mock.method(global, 'clearInterval', (timer) => clearedIntervals.push(timer));
+  const factory = crashWindowFactory();
+  const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.setEnabled(true);
+  assert.equal(factory.created.length, 1);
+
+  // Backoff schedule from createReloadBudget: 1000ms, 3000ms, 8000ms.
+  for (const [index, delay] of [1000, 3000, 8000].entries()) {
+    const current = factory.created[index];
+    factory.goneHandlers.get(current)({}, { reason: 'crashed' });
+    assert.equal(current.destroyed, true);
+    t.mock.timers.tick(delay - 1);
+    assert.equal(factory.created.length, index + 1, `waits full ${delay}ms before retry ${index + 1}`);
+    t.mock.timers.tick(1);
+    assert.equal(factory.created.length, index + 2, `recreates after ${delay}ms`);
+  }
+
+  const growthTimer = intervals.find((timer) => timer.ms === 60000);
+  const cursorTimer = intervals.find((timer) => timer.ms === 33);
+  assert.ok(growthTimer);
+  assert.ok(cursorTimer);
+
+  // 4th crash exhausts the budget: circuit breaker opens and timers stop.
+  const fourth = factory.created[3];
+  factory.goneHandlers.get(fourth)({}, { reason: 'oom' });
+  assert.equal(fourth.destroyed, true);
+  assert.ok(clearedIntervals.includes(growthTimer), 'growth timer stopped when circuit opens');
+  assert.ok(clearedIntervals.includes(cursorTimer), 'cursor pump stopped when circuit opens');
+  t.mock.timers.tick(60_000);
+  assert.equal(factory.created.length, 4, 'no respawn while circuit breaker is open');
+
+  // Explicit show() resets the budget and circuit breaker.
   manager.show();
-  assert.equal(created.length, 1);
-  const [dead] = goneHandlers;
-  dead[1]({}, { reason: 'crashed' });
-  assert.equal(created.length, 2);
-  assert.equal(dead[0].destroyed, true);
-  assert.equal(created[1].destroyed, false);
+  assert.equal(factory.created.length, 5);
+  factory.goneHandlers.get(factory.created[4])({}, { reason: 'crashed' });
+  t.mock.timers.tick(1000);
+  assert.equal(factory.created.length, 6, 'show() restored the 1000ms initial retry');
+
+  // Explicit setEnabled(true) also resets the budget and circuit breaker.
+  factory.goneHandlers.get(factory.created[5])({}, { reason: 'crashed' });
+  manager.setEnabled(true);
+  assert.equal(factory.created.length, 7);
+});
+
+test('hide and dispose cancel pending crash retry timers', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // Cancel via hide()
+  {
+    const factory = crashWindowFactory();
+    const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+    const manager = createLive2dPetManager(deps);
+    t.after(() => manager.dispose());
+    manager.setEnabled(true);
+    factory.goneHandlers.get(factory.created[0])({}, { reason: 'crashed' });
+    manager.hide();
+    t.mock.timers.tick(10_000);
+    assert.equal(factory.created.length, 1, 'hide cancels pending respawn');
+  }
+  // Cancel via dispose()
+  {
+    const factory = crashWindowFactory();
+    const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+    const manager = createLive2dPetManager(deps);
+    manager.setEnabled(true);
+    factory.goneHandlers.get(factory.created[0])({}, { reason: 'crashed' });
+    manager.dispose();
+    t.mock.timers.tick(10_000);
+    assert.equal(factory.created.length, 1, 'dispose cancels pending respawn');
+  }
+});
+
+test('stale window events are ignored after recreation', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const factory = crashWindowFactory();
+  const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.setEnabled(true);
+  const stale = factory.created[0];
+  manager.recreateWindow();
+  assert.equal(factory.created.length, 2);
+  const active = factory.created[1];
+  active.sends.length = 0;
+
+  // Stale did-finish-load, render-process-gone, and closed must not affect active window.
+  factory.finishLoadHandlers.get(stale)();
+  assert.equal(active.sends.length, 0);
+  factory.goneHandlers.get(stale)({}, { reason: 'crashed' });
+  assert.equal(active.destroyed, false);
+  assert.equal(manager.getWindow(), active);
+  factory.closedHandlers.get(stale)();
+  assert.equal(manager.getWindow(), active);
+  t.mock.timers.tick(10_000);
+  assert.equal(factory.created.length, 2);
+});
+
+test('overlay IPC sends are guarded when window or webContents is destroyed or send throws', async (t) => {
+  const factory = crashWindowFactory();
+  const { deps } = growthDeps(t, { BrowserWindow: factory.BrowserWindow });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.show();
+  const active = factory.created[0];
+  const onFinishLoad = factory.finishLoadHandlers.get(active);
+
+  // Destroyed webContents: pushSettings, moveTo, pollCursor, and did-finish-load must not throw or send.
+  active.webContentsDestroyed = true;
+  active.sends.length = 0;
+  assert.doesNotThrow(() => manager.applySettings({ patch: { scale: 1.2 } }));
+  assert.doesNotThrow(() => manager.moveTo(100, 120));
+  assert.doesNotThrow(() => manager.pollCursor());
+  assert.doesNotThrow(() => onFinishLoad());
+  assert.equal(active.sends.length, 0);
+
+  // Destroyed window during did-finish-load must be ignored.
+  active.webContentsDestroyed = false;
+  active.destroyed = true;
+  assert.doesNotThrow(() => onFinishLoad());
+  assert.doesNotThrow(() => manager.applySettings({ patch: { scale: 1.3 } }));
+  assert.equal(active.sends.length, 0);
+
+  // Throwing webContents.send must be swallowed cleanly.
+  active.destroyed = false;
+  active.webContents.send = () => { throw new Error('Object has been destroyed'); };
+  assert.doesNotThrow(() => manager.applySettings({ patch: { scale: 1.4 } }));
+  assert.doesNotThrow(() => manager.moveTo(50, 60));
+  assert.doesNotThrow(() => onFinishLoad());
 });
