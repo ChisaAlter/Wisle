@@ -65,7 +65,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => () => { files.dispose() }, 'ui-files: draft and close lifecycle')
 
   const injected = (): FilesShellInjected & DesktopFileStateInjected
-    & Pick<SidebarFilesPanelProps, 'openWorkspaceFile' | 'onPathRenamed' | 'onPathDeleted'> => ({
+    & Pick<SidebarFilesPanelProps, 'openWorkspaceFile' | 'onWorkspacePathRenamed' | 'onWorkspacePathDeleted'> => ({
     ...readFilesShell(),
     mentionFile: (targetSessionId, relativePath) => {
       appendToDraft(ctx, targetSessionId, serializeComposerFileLink(relativePath))
@@ -84,7 +84,7 @@ export function apply(ctx: Context): void {
       const options = line === undefined ? { sessionId } : { sessionId, line }
       await workspaces.openPath(resolveWorkspacePath(cwd, relativePath), options)
     },
-    onPathRenamed: (sessionId, cwd, oldRelativePath, newRelativePath) => {
+    onWorkspacePathRenamed: (sessionId, cwd, oldRelativePath, newRelativePath) => {
       const oldAddress = sessionFileAddress(sessionId, resolveWorkspacePath(cwd, oldRelativePath))
       const newAddress = sessionFileAddress(sessionId, resolveWorkspacePath(cwd, newRelativePath))
       files.renamePrefix(oldAddress, newAddress)
@@ -104,7 +104,7 @@ export function apply(ctx: Context): void {
         }
       }
     },
-    onPathDeleted: (sessionId, cwd, relativePath) => {
+    onWorkspacePathDeleted: (sessionId, cwd, relativePath) => {
       const targetAddress = sessionFileAddress(sessionId, resolveWorkspacePath(cwd, relativePath))
       files.deletePrefix(targetAddress)
       const sidebar = ctx.sidebarRight as typeof ctx.sidebarRight & {

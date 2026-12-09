@@ -33,7 +33,7 @@ const WAVE4_FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-files/src/client/FileTree.module.css', includes: ['.inlineRow', '.inlineInput', '.inlineError'] },
   { file: 'packages/client/ui-files/src/client/FilesPanel.tsx', includes: ['data-files-mode-toggle', 'data-files-content-search', 'data-files-search-results', 'confirmDeleteToTrash'] },
   { file: 'packages/client/ui-files/src/client/FilesPanel.module.css', includes: ['.modeToggle', '.searchFlags', '.searchGroups', '.matchHighlight'] },
-  { file: 'packages/client/ui-files/src/client/apply.ts', includes: ['onPathRenamed:', 'onPathDeleted:', 'files.renamePrefix', 'files.deletePrefix'] },
+  { file: 'packages/client/ui-files/src/client/apply.ts', includes: ['onWorkspacePathRenamed:', 'onWorkspacePathDeleted:', 'files.renamePrefix', 'files.deletePrefix'] },
   // Core polish & CI snapshot fix: time-context injection policy, spill-policy read cap, skill-filesystem compatible roots, compaction logging, and mcp-client status helper.
   { file: 'packages/context/time-context/src/index.ts', includes: ['TimeInjectionPolicy', 'injectionPolicy', 'shouldSkipInjection', 'validateInjectionPolicy'] },
   { file: 'packages/spill/spill-policy/src/index.ts', includes: ['maxReadInlineTokens', 'readCap', 'DEFAULT_IMAGE_TOKENS = 1600'] },

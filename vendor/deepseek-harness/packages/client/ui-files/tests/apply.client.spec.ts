@@ -178,14 +178,14 @@ describe('ui-files apply', () => {
       readFileBuffer: (address: string) => { text: string; draft: string } | undefined
     }
     injected.writeFileBuffer(oldAddress, { text: 'v1', draft: 'v2' })
-    injected.onPathRenamed?.('sess-1', '/tmp/proj', 'src/old.ts', 'src/new.ts')
+    injected.onWorkspacePathRenamed?.('sess-1', '/tmp/proj', 'src/old.ts', 'src/new.ts')
     expect(injected.readFileBuffer(oldAddress)).toBeUndefined()
     expect(injected.readFileBuffer(newAddress)).toEqual({ text: 'v1', draft: 'v2' })
     expect(closeIn).toHaveBeenCalledWith('sess-1', 'tab-1')
     expect(openResourceIn).toHaveBeenCalledWith('sess-1', newAddress)
 
     sidebarRight.tabsIn = () => [{ id: 'tab-2', kind: 'desktop-file', contentId: newAddress }]
-    injected.onPathDeleted?.('sess-1', '/tmp/proj', 'src/new.ts')
+    injected.onWorkspacePathDeleted?.('sess-1', '/tmp/proj', 'src/new.ts')
     expect(injected.readFileBuffer(newAddress)).toBeUndefined()
     expect(closeIn).toHaveBeenCalledWith('sess-1', 'tab-2')
     await b.fiber.dispose()

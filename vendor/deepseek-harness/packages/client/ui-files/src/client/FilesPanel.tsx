@@ -108,8 +108,8 @@ export interface SidebarFilesPanelProps extends PropsLocale<typeof NS>, FilesShe
   sessionId: string | undefined
   useSessions: UseSessions
   openWorkspaceFile: (sessionId: string, cwd: string, relativePath: string, line?: number) => Promise<void>
-  onPathRenamed?: ((sessionId: string, cwd: string, oldRelativePath: string, newRelativePath: string) => void) | undefined
-  onPathDeleted?: ((sessionId: string, cwd: string, relativePath: string) => void) | undefined
+  onWorkspacePathRenamed?: ((sessionId: string, cwd: string, oldRelativePath: string, newRelativePath: string) => void) | undefined
+  onWorkspacePathDeleted?: ((sessionId: string, cwd: string, relativePath: string) => void) | undefined
 }
 
 /**
@@ -122,7 +122,7 @@ export interface SidebarFilesPanelProps extends PropsLocale<typeof NS>, FilesShe
  * @returns the Desktop file tree.
  */
 export function SidebarFilesPanel(props: SidebarFilesPanelProps): ReactNode {
-  const { sessionId, useSessions, openWorkspaceFile, onPathRenamed, onPathDeleted, t, ...injected } = props
+  const { sessionId, useSessions, openWorkspaceFile, onWorkspacePathRenamed, onWorkspacePathDeleted, t, ...injected } = props
   const cwd = useSessions(state => sessionId === undefined
     ? undefined
     : sessionWorkingDirectory(state.byId[sessionId as SessionId]))
@@ -131,15 +131,15 @@ export function SidebarFilesPanel(props: SidebarFilesPanelProps): ReactNode {
     if (line === undefined) await openWorkspaceFile(sessionId, cwd, relativePath)
     else await openWorkspaceFile(sessionId, cwd, relativePath, line)
   }
-  const handleRenamed = onPathRenamed === undefined || cwd === undefined || sessionId === undefined
+  const handleRenamed = onWorkspacePathRenamed === undefined || cwd === undefined || sessionId === undefined
     ? undefined
     : (oldRelativePath: string, newRelativePath: string): void => {
-        onPathRenamed(sessionId, cwd, oldRelativePath, newRelativePath)
+        onWorkspacePathRenamed(sessionId, cwd, oldRelativePath, newRelativePath)
       }
-  const handleDeleted = onPathDeleted === undefined || cwd === undefined || sessionId === undefined
+  const handleDeleted = onWorkspacePathDeleted === undefined || cwd === undefined || sessionId === undefined
     ? undefined
     : (relativePath: string): void => {
-        onPathDeleted(sessionId, cwd, relativePath)
+        onWorkspacePathDeleted(sessionId, cwd, relativePath)
       }
   return (
     <FilesPanel

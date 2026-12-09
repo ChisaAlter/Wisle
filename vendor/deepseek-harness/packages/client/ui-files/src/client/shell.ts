@@ -32,11 +32,12 @@ export interface ReadFileMediaResult {
   truncated?: boolean
 }
 
-/** writeFile IPC result. */
+/** writeFile and workspace CRUD IPC result. */
 export interface WriteFileResult {
   ok: boolean
   code?: string
   message?: string
+  path?: string
 }
 
 /** One line match returned by workspace content search. */
