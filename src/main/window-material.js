@@ -12,6 +12,7 @@ const { setWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acry
  * @property {number} [tintArgb]
  * @property {boolean} [systemTransparencyEnabled]
  * @property {boolean} [crystalFrost]
+ * @property {{ setBackgroundColor?: (color: string) => void } | null} [view]
  */
 
 /**
@@ -148,12 +149,14 @@ function windowsAcrylicSupported(platform = process.platform, osRelease = os.rel
 }
 
 /**
- * Whether this host can render full-window crystal transparency (Windows 10 and 11).
+ * Whether this host can render native crystal/mica backdrop material (Windows 11 22H2+ DWM).
+ * Under opaque native Win11 framing, `'crystal'` maps to lightweight DWM `'mica'`.
  * @param {NodeJS.Platform} [platform]
+ * @param {string} [osRelease]
  * @returns {boolean}
  */
-function windowsCrystalSupported(platform = process.platform) {
-  return platform === 'win32';
+function windowsCrystalSupported(platform = process.platform, osRelease = os.release()) {
+  return windowsAcrylicSupported(platform, osRelease);
 }
 
 /**
@@ -280,11 +283,17 @@ function applyTransparentMaterial(win, material, previous, options = {}) {
  */
 function applyOpaqueMaterial(win, material, options) {
   if (typeof win.setBackgroundMaterial !== 'function') return false;
-  win.setBackgroundMaterial(material === 'acrylic' ? 'acrylic' : 'none');
-  if (typeof win.setBackgroundColor === 'function') {
-    const fallback = isValidChromeColor(options.restoreColor) ? options.restoreColor.trim() : '';
-    const color = material === 'none' ? (restoreColors.get(win) || fallback) : '#00000000';
-    if (color) win.setBackgroundColor(color);
+  const nativeMaterial = material === 'acrylic'
+    ? 'acrylic'
+    : material === 'crystal'
+      ? 'mica'
+      : 'none';
+  win.setBackgroundMaterial(nativeMaterial);
+  const fallback = isValidChromeColor(options.restoreColor) ? options.restoreColor.trim() : '';
+  const color = nativeMaterial === 'none' ? (restoreColors.get(win) || fallback) : '#00000000';
+  if (color) {
+    if (typeof win.setBackgroundColor === 'function') win.setBackgroundColor(color);
+    if (typeof options.view?.setBackgroundColor === 'function') options.view.setBackgroundColor(color);
   }
   return true;
 }
@@ -323,7 +332,9 @@ function applyWindowMaterial(win, material, options = {}) {
   }
   if (!isValidWindowMaterial(material)) return false;
 
-  const effectiveMaterial = material === 'acrylic' && !resolveSystemTransparencyEnabled(options)
+  const systemTransparencyOff = !resolveSystemTransparencyEnabled(options);
+  const effectiveMaterial = systemTransparencyOff
+    && (material === 'acrylic' || (material === 'crystal' && !options.transparent))
     ? 'none'
     : material;
   const previous = currentWindowMaterial(win);
@@ -379,9 +390,14 @@ function syncWindowMaterialForSystemTransparency(win, enabled, options = {}) {
     if (hasAcrylicMaterial(win)) {
       return applyWindowMaterial(win, 'none', { ...options, systemTransparencyEnabled: false });
     }
-    if (hasCrystalMaterial(win) && crystalFrostedWindows.has(win)) {
-      crystalFrostedWindows.delete(win);
-      return setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), false);
+    if (hasCrystalMaterial(win)) {
+      if (!transparentMaterialWindows.has(win)) {
+        return applyWindowMaterial(win, 'none', { ...options, systemTransparencyEnabled: false });
+      }
+      if (crystalFrostedWindows.has(win)) {
+        crystalFrostedWindows.delete(win);
+        return setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), false);
+      }
     }
     return true;
   }

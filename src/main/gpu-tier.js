@@ -62,4 +62,14 @@ async function detectGpuTier(app) {
   }
 }
 
-module.exports = { classifyGpu, detectGpuTier };
+/**
+ * Whether the classified GPU is software-only (SwiftShader / WARP / disabled compositing),
+ * where native DWM acrylic/mica backdrops must stay disabled to prevent severe stalls.
+ * @param {{ reason?: unknown } | null | undefined} tier
+ * @returns {boolean}
+ */
+function isSoftwareGpu(tier) {
+  return tier?.reason === 'software-compositing' || tier?.reason === 'software-renderer';
+}
+
+module.exports = { classifyGpu, detectGpuTier, isSoftwareGpu };

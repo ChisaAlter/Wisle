@@ -21,7 +21,8 @@ test('maximized parents lose the scrim radius entirely', () => {
 });
 
 test('view payload carries the effective maximized state and the renderer applies it', () => {
-  assert.match(main, /maximized:\s*isEffectivelyMaximized\(parent\)/);
+  assert.match(main, /function isScrimSquare[\s\S]*isEffectivelyMaximized\(parent\)/);
+  assert.match(main, /maximized:\s*isScrimSquare\(parent\)/);
   assert.match(renderer, /toggleAttribute\('data-window-maximized', Boolean\(state\.maximized\)\)/);
 });
 

@@ -65,6 +65,12 @@ function normalizeRequestSection(raw) {
   };
 }
 
+/** @param {any} parent */
+function isScrimSquare(parent) {
+  return (typeof process !== 'undefined' && process.platform === 'win32')
+    || require('./chrome').isEffectivelyMaximized(parent);
+}
+
 /**
  * One fading backdrop with replaceable confirmation content; a response from
  * an older prompt is rejected via revision.
@@ -157,7 +163,7 @@ class ShellConfirmDialog {
       buttons, cancelId, closeLabel: this.text.close,
       technicalDetails: options.technicalDetails ?? '',
       technicalDetailsLabel: this.text.technicalDetails,
-      maximized: isEffectivelyMaximized(parent),
+      maximized: isScrimSquare(parent),
       // Each prompt decides which (if any) buttons are destructive — the
       // renderer paints them with the danger outline so the risky verb reads
       // as such, not as the safe primary. `options.dangerIds` mirrors Electron
@@ -174,7 +180,7 @@ class ShellConfirmDialog {
       // flip on geometry, so keep pushing the effective state while open.
       const syncMaximized = () => {
         if (this.active?.view !== view || window.isDestroyed()) return;
-        const maximized = isEffectivelyMaximized(parent);
+        const maximized = isScrimSquare(parent);
         if (view.maximized === maximized) return;
         view.maximized = maximized;
         window.webContents.send(UPDATE_DIALOG_IPC.changed, view);

@@ -11,6 +11,7 @@
    *   mode: StarPromptMode,
    *   locale: StarPromptLocale,
    *   errorCode: StarPromptErrorCode,
+   *   retired?: boolean,
    * }} StarPromptView
    * @typedef {{
    *   reportStarPromptActivity?: () => void,
@@ -46,7 +47,8 @@
   const AVATAR_SRC = '/whale-isle-head.png';
   const ACTIVITY_THROTTLE_MS = 500;
   const EXIT_DURATION_MS = 160;
-  const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'];
+  // Omit pointermove so casual cursor movement never sends IPC every 500ms.
+  const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
 
   const COPY = {
     zh: {
@@ -641,6 +643,9 @@
       return;
     }
     currentView = next;
+    if (next.phase === 'success' || nextRaw?.retired === true) {
+      detachActivityListeners();
+    }
     renderView(currentView);
   }
 
@@ -671,9 +676,23 @@
   }
 
   const listenerOpts = { passive: true, capture: true };
-  for (const eventName of ACTIVITY_EVENTS) {
-    win.addEventListener(eventName, reportActivity, listenerOpts);
+  let activityListenersAttached = false;
+  function attachActivityListeners() {
+    if (activityListenersAttached) return;
+    activityListenersAttached = true;
+    for (const eventName of ACTIVITY_EVENTS) {
+      win.addEventListener(eventName, reportActivity, listenerOpts);
+    }
   }
+  function detachActivityListeners() {
+    if (!activityListenersAttached) return;
+    activityListenersAttached = false;
+    if (typeof win.removeEventListener !== 'function') return;
+    for (const eventName of ACTIVITY_EVENTS) {
+      win.removeEventListener(eventName, reportActivity, listenerOpts);
+    }
+  }
+  attachActivityListeners();
 
   if (typeof MutationObserver === 'function') {
     /** @type {Element | null} */

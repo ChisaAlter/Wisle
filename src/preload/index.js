@@ -39,6 +39,10 @@ function windowTransparencyDisabledFlag(argv = process.argv) {
   return argv.includes('--dshd-window-transparency-disabled=1');
 }
 
+function nativeWindowFrameFlag(argv = process.argv) {
+  return argv.includes('--dshd-native-window-frame=1');
+}
+
 /**
  * @param {Electron.IpcRenderer} renderer
  * @param {string} channel
@@ -273,6 +277,7 @@ function harnessApi(renderer, remoteFeature) {
       signInPassword: invoke(renderer, 'shell:cloud-sign-in-password'),
       signOut: invoke(renderer, 'shell:cloud-sign-out'),
       confirmForeignDevice: invoke(renderer, 'shell:cloud-confirm-foreign-device'),
+      repairDevice: invoke(renderer, 'shell:cloud-repair-device'),
       listDevices: invoke(renderer, 'shell:cloud-list-devices'),
       revokeDevice: invoke(renderer, 'shell:cloud-revoke-device'),
       setTrustMode: invoke(renderer, 'shell:cloud-set-trust-mode'),
@@ -449,11 +454,15 @@ if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(rol
   let fullscreen = false;
   // Ambient effects pause while the window is minimized or in the tray.
   let hidden = false;
+  const isNativeFrame = nativeWindowFrameFlag();
   const markWindow = () => {
     if (document.documentElement === null) return;
     document.documentElement.dataset.platform = process.platform;
     document.documentElement.toggleAttribute('data-fullscreen', fullscreen);
     document.documentElement.toggleAttribute('data-dshd-window-hidden', hidden);
+    if (isNativeFrame) {
+      document.documentElement.toggleAttribute('data-native-window-frame', true);
+    }
   };
   /** @param {unknown} state */
   const applyWindowState = (state) => {
@@ -478,12 +487,15 @@ if (isMainFrame && role !== null && ['boot', 'harness', 'launcher'].includes(rol
 // narrow dshDesktop facade — keyboard + shortcuts only, never the full
 // official product API (browser/updates) — routes through the shell channels.
 if (role === 'harness' && isMainFrame) {
+  const isLowPowerGpu = lowPowerGpu();
   const markPlatform = () => {
     if (typeof document === 'undefined' || document.documentElement === null) return;
     const root = document.documentElement;
     root.dataset.platform = process.platform;
-    if (process.platform === 'win32' && typeof root.setAttribute === 'function') {
-      root.setAttribute('data-window-crystal-supported', '');
+    if (isLowPowerGpu && typeof root.toggleAttribute === 'function') {
+      root.toggleAttribute('data-dsh-low-power-gpu', true);
+    } else if (isLowPowerGpu && typeof root.setAttribute === 'function') {
+      root.setAttribute('data-dsh-low-power-gpu', '');
     }
     root.dataset.shortcutPolicy = 'native-first';
     // Read-only pre-paint mirror aligned with ui-layout/shell-mode.ts: once
@@ -509,7 +521,7 @@ if (role === 'harness' && isMainFrame) {
     protocolVersion: 1,
     onboarding: false,
     // Integrated or software GPU: ui-theme starts with heavy effects off.
-    renderHints: { lowPowerGpu: lowPowerGpu() },
+    renderHints: { lowPowerGpu: isLowPowerGpu },
     rendering: {
       setMinimalMode: invoke(ipcRenderer, 'shell:set-render-mode'),
       claimSuggestion: invoke(ipcRenderer, 'shell:claim-minimal-suggestion'),
@@ -583,122 +595,121 @@ if (role === 'harness' && isMainFrame) {
       try { return webUtils.getPathForFile(file); } catch { return ''; }
     },
   });
-  // Native-theme bridge (upstream preload-theme semantics): the Web UI writes
-  // html[data-ds-theme-source]; mirroring it to nativeTheme lets shell chrome
-  // (dialogs, tray icon contrast) follow the app palette. The main process
-  // only accepts this channel from the harness view.
+  // Unified documentElement attribute observer for native-theme + window-material bridges:
+  // mirrors html[data-ds-theme-source] to nativeTheme and html[data-dsh-window-material] /
+  // html[data-dsh-backdrop] back to the main process with a single MutationObserver.
+  const acrylicSupported = windowMaterialSupported();
+  const crystalBridgeSupported = windowCrystalFlagSupported();
+  const transparencyInitiallyDisabled = (acrylicSupported || crystalBridgeSupported) && windowTransparencyDisabledFlag();
   try {
     /** @type {string | undefined} */
     let sentTheme;
     const sendTheme = () => {
-      const value = document.documentElement.getAttribute('data-ds-theme-source');
+      const root = document.documentElement;
+      if (!root) return;
+      const value = root.getAttribute('data-ds-theme-source');
       if (value === null || value === sentTheme) return;
       sentTheme = value;
       ipcRenderer.send('shell:native-theme', value);
     };
-    const observeTheme = () => {
-      new MutationObserver(sendTheme).observe(document.documentElement, { attributeFilter: ['data-ds-theme-source'] });
-      sendTheme();
+
+    const materialBridgeActive = acrylicSupported || crystalBridgeSupported;
+    /** @type {string | undefined} */
+    let sentMaterial;
+    let transparencyDisabledState = transparencyInitiallyDisabled;
+    let liveTransparencyPushSeq = 0;
+
+    const sendMaterial = () => {
+      if (!materialBridgeActive) return;
+      const root = document.documentElement;
+      if (!root) return;
+      const attrMat = root.getAttribute('data-dsh-window-material');
+      const backdrop = root.getAttribute('data-dsh-backdrop');
+      const transparencyDisabled = root.hasAttribute('data-window-transparency-disabled');
+      const value = !transparencyDisabled && (attrMat === 'crystal' || backdrop === 'crystal')
+        ? 'crystal'
+        : (acrylicSupported && !transparencyDisabled && (attrMat === 'acrylic' || backdrop === 'acrylic'))
+          ? 'acrylic'
+          : 'none';
+      if (value === sentMaterial) return;
+      sentMaterial = value;
+      ipcRenderer.send('shell:window-material', value);
     };
-    if (document.readyState === 'loading') {
-      window.addEventListener('DOMContentLoaded', observeTheme, { once: true });
-    } else {
-      observeTheme();
-    }
-  } catch {
-    // Theme mirroring is cosmetic; a missing document root is not a failure.
-  }
-  // Native window material bridge (Win11 22H2+ acrylic or Win10/11 crystal):
-  // mirror html[data-dsh-window-material] / html[data-dsh-backdrop] back to the main process.
-  const acrylicSupported = windowMaterialSupported();
-  const crystalBridgeSupported = windowCrystalFlagSupported();
-  const transparencyInitiallyDisabled = acrylicSupported && windowTransparencyDisabledFlag();
-  if (acrylicSupported || crystalBridgeSupported) {
-    try {
-      /** @type {string | undefined} */
-      let sentMaterial;
-      const sendMaterial = () => {
-        const root = document.documentElement;
-        if (!root) return;
-        const attrMat = root.getAttribute('data-dsh-window-material');
-        const backdrop = root.getAttribute('data-dsh-backdrop');
-        const transparencyDisabled = root.hasAttribute('data-window-transparency-disabled');
-        const value = (attrMat === 'crystal' || backdrop === 'crystal')
-          ? 'crystal'
-          : (acrylicSupported && !transparencyDisabled && (attrMat === 'acrylic' || backdrop === 'acrylic'))
-            ? 'acrylic'
-            : 'none';
-        if (value === sentMaterial) return;
-        sentMaterial = value;
-        ipcRenderer.send('shell:window-material', value);
-      };
-      let transparencyDisabledState = transparencyInitiallyDisabled;
-      let liveTransparencyPushSeq = 0;
-      const applyTransparencyEnabled = (/** @type {boolean} */ enabled) => {
-        transparencyDisabledState = enabled !== true;
-        const root = document.documentElement;
-        if (!root) return;
-        if (transparencyDisabledState) {
-          root.setAttribute('data-window-transparency-disabled', '');
-        } else if (typeof root.removeAttribute === 'function') {
-          root.removeAttribute('data-window-transparency-disabled');
-        } else if (typeof root.toggleAttribute === 'function') {
-          root.toggleAttribute('data-window-transparency-disabled', false);
-        }
-        sendMaterial();
-      };
-      let installed = false;
-      const installMaterial = () => {
-        if (installed) return true;
-        const root = document.documentElement;
-        if (!root) return false;
-        installed = true;
+
+    const applyTransparencyEnabled = (/** @type {boolean} */ enabled) => {
+      transparencyDisabledState = enabled !== true;
+      const root = document.documentElement;
+      if (!root) return;
+      if (transparencyDisabledState) {
+        root.setAttribute('data-window-transparency-disabled', '');
+      } else if (typeof root.removeAttribute === 'function') {
+        root.removeAttribute('data-window-transparency-disabled');
+      } else if (typeof root.toggleAttribute === 'function') {
+        root.toggleAttribute('data-window-transparency-disabled', false);
+      }
+      sendMaterial();
+    };
+
+    const syncRootAttrs = () => {
+      sendTheme();
+      sendMaterial();
+    };
+
+    let installed = false;
+    const installRootBridge = () => {
+      if (installed) return true;
+      const root = document.documentElement;
+      if (!root) return false;
+      installed = true;
+      if (materialBridgeActive) {
         if (acrylicSupported) {
           root.setAttribute('data-window-material-supported', '');
-          if (transparencyDisabledState) {
-            root.setAttribute('data-window-transparency-disabled', '');
-          }
+        }
+        if (transparencyDisabledState) {
+          root.setAttribute('data-window-transparency-disabled', '');
         }
         root.setAttribute('data-window-crystal-supported', '');
-        if (typeof MutationObserver === 'function') {
-          new MutationObserver(sendMaterial).observe(root, {
-            attributeFilter: ['data-dsh-window-material', 'data-dsh-backdrop', 'data-window-transparency-disabled'],
-          });
-        }
-        sendMaterial();
-        return true;
-      };
-      if (typeof ipcRenderer.on === 'function') {
-        ipcRenderer.on('shell:window-transparency', (_event, enabled) => {
-          liveTransparencyPushSeq += 1;
-          applyTransparencyEnabled(enabled);
-        });
       }
-      if (acrylicSupported && typeof ipcRenderer.invoke === 'function') {
-        const seqAtQuery = liveTransparencyPushSeq;
-        void Promise.resolve(ipcRenderer.invoke('shell:get-window-transparency'))
-          .then((enabled) => {
-            if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
-            applyTransparencyEnabled(enabled);
-          })
-          .catch(() => {
-            // Live transparency query is cosmetic; fallback keeps argv and live push sync.
-          });
+      if (typeof MutationObserver === 'function') {
+        const attributeFilter = materialBridgeActive
+          ? ['data-ds-theme-source', 'data-dsh-window-material', 'data-dsh-backdrop', 'data-window-transparency-disabled']
+          : ['data-ds-theme-source'];
+        new MutationObserver(syncRootAttrs).observe(root, { attributeFilter });
       }
-      if (!installMaterial()) {
-        if (typeof MutationObserver === 'function') {
-          const watcher = new MutationObserver(() => {
-            if (installMaterial()) watcher.disconnect();
-          });
-          watcher.observe(document, { childList: true });
-        }
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-          window.addEventListener('DOMContentLoaded', () => { installMaterial(); }, { once: true });
-        }
-      }
-    } catch {
-      // Material bridging is cosmetic; an unavailable document root is not fatal.
+      syncRootAttrs();
+      return true;
+    };
+
+    if (materialBridgeActive && typeof ipcRenderer.on === 'function') {
+      ipcRenderer.on('shell:window-transparency', (_event, enabled) => {
+        liveTransparencyPushSeq += 1;
+        applyTransparencyEnabled(enabled);
+      });
     }
+    if (materialBridgeActive && typeof ipcRenderer.invoke === 'function') {
+      const seqAtQuery = liveTransparencyPushSeq;
+      void Promise.resolve(ipcRenderer.invoke('shell:get-window-transparency'))
+        .then((enabled) => {
+          if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
+          applyTransparencyEnabled(enabled);
+        })
+        .catch(() => {
+          // Live transparency query is cosmetic; fallback keeps argv and live push sync.
+        });
+    }
+    if (!installRootBridge()) {
+      if (typeof MutationObserver === 'function') {
+        const watcher = new MutationObserver(() => {
+          if (installRootBridge()) watcher.disconnect();
+        });
+        watcher.observe(document, { childList: true });
+      }
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('DOMContentLoaded', () => { installRootBridge(); }, { once: true });
+      }
+    }
+  } catch {
+    // Theme & material mirroring is cosmetic; an unavailable document root is not fatal.
   }
 }
 

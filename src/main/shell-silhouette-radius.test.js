@@ -58,31 +58,29 @@ test('launcher shell uses the shared radius, the l2 edge ring, and zeroes out ma
   assert.match(ring, /border:\s*var\(--dsh-window-hairline, 1px\) solid var\(--dsw-alias-border-l2\)/);
   assert.match(ring, /border-radius:\s*inherit/);
   assert.match(ring, /pointer-events:\s*none/);
-  assert.match(launcher, /html\[data-window-maximized\]\s*\.shell\s*\{[^}]*border-radius:\s*0/);
-  assert.match(launcher, /html\[data-window-maximized\]\s*\.shell::after\s*\{[^}]*border:\s*0/);
+  assert.match(launcher, /html\[data-window-maximized\]\s*\.shell[\s\S]*?border-radius:\s*0/);
+  assert.match(launcher, /html\[data-window-maximized\]\s*\.shell::after[\s\S]*?border:\s*0/);
+  assert.match(launcher, /html\[data-platform="win32"\]\s*\.shell[\s\S]*?border-radius:\s*0/);
 });
 
-// Windows 11's DWM corner mask (roundedCorners default) cuts a ~8px arc over
-// the page-painted silhouette — the two curves meeting reads as a stair-stepped
-// edge, and the mask is not alpha-blended on transparent windows. Every
-// transparent window that draws its own silhouette or must reach the window
-// edge opts out; welcome keeps OS rounding (it paints no silhouette).
-test('transparent silhouette windows opt out of the OS corner mask', () => {
+// Transparent non-shell overlays (pet/live2d) opt out of the OS corner mask,
+// while Windows shell windows use opaque native DWM rounding (roundedCorners: true).
+test('transparent silhouette windows opt out of the OS corner mask while Windows shells use native DWM corners', () => {
   assert.match(chrome, /roundedCorners:\s*!overrides\.transparent/);
-  assert.match(updateOverlay, /roundedCorners:\s*false/);
+  assert.match(chrome, /roundedCorners:\s*true/);
+  assert.match(updateOverlay, /roundedCorners:\s*process\.platform === 'win32'/);
   assert.match(live2d, /roundedCorners:\s*false/);
 });
 
-test('dialog scrim and AppFrame carry the shared radius into their own planes', () => {
+test('dialog scrim and AppFrame carry the shared radius into their own planes and clear it on native Windows frames', () => {
   assert.match(scrim, /body::before\s*\{[^}]*border-radius:\s*20px/);
   assert.match(frameModule, /border-radius:\s*20px/);
   assert.match(frameModule, /corner-shape:\s*round/);
+  assert.match(frameModule, /:global\(html\[data-native-window-frame\]\)\s*\.frame\s*\{\s*border-radius:\s*0;/);
   assert.match(frameModule, /--dsh-windows-content-radius:\s*20px/);
 });
 
-test('native animation support never disables the 20px page silhouette or its ring', () => {
-  for (const source of [boot, launcher, inject]) {
-    assert.doesNotMatch(source, /data-native-window-frame/);
-  }
-  assert.match(chrome, /enableNativeWindowMotion\(win\)/);
+test('native Windows frames bypass CSS 20px clipping while transparent windows retain native motion', () => {
+  assert.match(inject, /html\[data-native-window-frame\]/);
+  assert.match(chrome, /if\s*\(transparentWindows\.has\(win\)\)\s*\{\s*enableNativeWindowMotion\(win\);/);
 });

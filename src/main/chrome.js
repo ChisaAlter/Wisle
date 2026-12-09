@@ -12,12 +12,13 @@ const {
   windowsCrystalSupported,
   isValidWindowMaterial,
   hasAcrylicMaterial,
+  hasCrystalMaterial,
   rememberChromeColor,
   applyWindowMaterial,
   resetWindowMaterial,
 } = require('./window-material');
 
-const TITLEBAR_HEIGHT = 48;
+const TITLEBAR_HEIGHT = 44;
 // The inject script builds its window controls through window.whaleDom; the
 // shared builder's source is concatenated ahead of it because an
 // executeJavaScript payload cannot require files itself.
@@ -102,10 +103,28 @@ function windowChrome(overrides = {}) {
   };
 }
 
-// Feature: window-motion. Keep 20px alpha corners; attachIntegratedChrome
-// restores the native animation styles before either shell window is shown.
-/** @param {Electron.BrowserWindowConstructorOptions & { trafficLightPosition?: Electron.Point }} [overrides] */
+// Windows uses opaque native DWM framing (roundedCorners: true + titleBarStyle: 'hidden'
+// with titleBarOverlay: false) so DirectFlip, native 8px anti-aliased corners, native shadows,
+// and lightweight Win11 setBackgroundMaterial('acrylic' | 'mica') all work natively without
+// transparent-window hacks. macOS keeps its transparent vibrancy silhouette and traffic lights.
+/**
+ * @param {Electron.BrowserWindowConstructorOptions & { trafficLightPosition?: Electron.Point }} [overrides]
+ * @returns {Electron.BrowserWindowConstructorOptions}
+ */
 function shellWindowChrome(overrides = {}) {
+  if (process.platform === 'win32') {
+    const theme = currentTheme();
+    return {
+      autoHideMenuBar: true,
+      ...overrides,
+      transparent: false,
+      thickFrame: true,
+      roundedCorners: true,
+      titleBarStyle: 'hidden',
+      titleBarOverlay: false,
+      backgroundColor: theme.bg,
+    };
+  }
   return windowChrome({
     ...overrides,
     transparent: true,
@@ -116,7 +135,7 @@ function shellWindowChrome(overrides = {}) {
       // AppKit needs its titled style for standard buttons. Disabling native
       // corners makes Electron remove that style before creating the buttons.
       roundedCorners: true,
-      titleBarStyle: 'hidden',
+      titleBarStyle: /** @type {'hidden'} */ ('hidden'),
       trafficLightPosition: overrides.trafficLightPosition || { x: 16, y: 18 },
     } : {}),
   });
@@ -135,15 +154,33 @@ function isHarnessUrl(url) {
   return isLoopbackHttpUrl(url);
 }
 
+/** @param {any} win */
+function getOwnedHarnessView(win) {
+  try {
+    const windowMod = require('./window');
+    const owner = typeof windowMod.getMainWindow === 'function' ? windowMod.getMainWindow() : null;
+    if (win && owner && win !== owner) return null;
+    const view = typeof windowMod.getHarnessView === 'function' ? windowMod.getHarnessView() : null;
+    if (!view || view.webContents?.isDestroyed?.()) return null;
+    return view;
+  } catch {
+    return null;
+  }
+}
+
 function paintBackground(win, color) {
   if (!win || win.isDestroyed() || !color) {
     return;
   }
   rememberChromeColor(win, color);
-  if (transparentWindows.has(win) || hasAcrylicMaterial(win)) {
+  if (transparentWindows.has(win) || hasAcrylicMaterial(win) || hasCrystalMaterial(win)) {
     return;
   }
   win.setBackgroundColor(color);
+  const view = getOwnedHarnessView(win);
+  if (view && typeof view.setBackgroundColor === 'function') {
+    view.setBackgroundColor(color);
+  }
 }
 
 const WINDOW_ROLES = [IPC_ROLES.BOOT, IPC_ROLES.HARNESS, IPC_ROLES.LAUNCHER];
@@ -346,6 +383,7 @@ function bindChromeIpc() {
           transparent: transparentWindows.has(win),
           restoreColor: chromeBackgroundFor(win),
           crystalFrost: windowsAcrylicSupported(),
+          view: getOwnedHarnessView(win),
         });
         if (!applied) {
           console.warn('[chrome] Failed to apply native window material:', material);
@@ -396,6 +434,32 @@ async function syncHarnessChrome(win, webContents = win.webContents) {
   }
 }
 
+const CHROME_ALIVE_PROBE = 'Boolean(window.__dshShellChromeBound && document.getElementById("dshd-shell-controls"))';
+
+/**
+ * Lightweight focus/show check: avoid shipping and re-compiling ~50KB of injected
+ * chrome + star-prompt scripts across IPC when the injected nodes are already mounted.
+ * @param {Electron.BrowserWindow} win
+ * @param {Electron.WebContents} [webContents]
+ */
+async function reassertHarnessChrome(win, webContents = win.webContents) {
+  if (!win || win.isDestroyed() || !webContents || webContents.isDestroyed() || injectInflight.has(webContents)) {
+    return;
+  }
+  if (!isHarnessUrl(webContents.getURL())) {
+    return;
+  }
+  try {
+    const alive = await webContents.executeJavaScript(CHROME_ALIVE_PROBE);
+    if (alive === true) {
+      return;
+    }
+  } catch {
+    // Fall through to full sync if the probe raced a frame swap.
+  }
+  await syncHarnessChrome(win, webContents);
+}
+
 function prepareHarnessChrome(win) {
   paintBackground(win, currentTheme().bg);
 }
@@ -441,7 +505,11 @@ function watchSystemTheme({ theme = nativeTheme, apply = applyAppTheme } = {}) {
 }
 
 function attachIntegratedChrome(win, options = {}) {
-  enableNativeWindowMotion(win);
+  // Only transparent frameless Windows windows need the Win32 style + DWMNCRP_DISABLED
+  // shim; opaque native-frame windows already get DWM animations, corners, and shadows.
+  if (transparentWindows.has(win)) {
+    enableNativeWindowMotion(win);
+  }
   if (process.platform === 'darwin') {
     win.setWindowButtonPosition({ x: 16, y: options.role === 'launcher' ? 9 : 18 });
     win.setWindowButtonVisibility(true);
@@ -506,6 +574,7 @@ function clearWindowMaterial(win) {
   return resetWindowMaterial(win, {
     transparent: transparentWindows.has(win),
     restoreColor: chromeBackgroundFor(win),
+    view: getOwnedHarnessView(win),
   });
 }
 
@@ -520,6 +589,7 @@ module.exports = {
   watchSystemTheme,
   prepareHarnessChrome,
   syncHarnessChrome,
+  reassertHarnessChrome,
   isEffectivelyMaximized,
   restorableNormalBounds,
   currentTheme,

@@ -120,8 +120,8 @@ async function runStaticGeometryCheck(pageEval, wc, expectedMode, requireDesktop
       }
     };
     const checkCommon = () => {
-      if (!shown(document.querySelector('[data-dsh-shell-mode-toggle="true"]'))) {
-        issues.push('missing top-left shell mode switch');
+      if (!frameEl.hasAttribute('data-sidebar-collapsed') && !shown(document.querySelector('[data-dsh-shell-mode-toggle="true"]'))) {
+        issues.push('missing sidebar dock shell mode switch');
       }
       checkSurface();
       const tabs = Array.from(document.querySelectorAll('[data-dsh-session-tab]'));

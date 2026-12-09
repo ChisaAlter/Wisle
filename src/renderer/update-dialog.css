@@ -20,6 +20,7 @@ body::before {
   corner-shape: round;
 }
 html[data-window-maximized] body::before { border-radius: 0; }
+html[data-platform="win32"] body::before { border-radius: 0; }
 main {
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);

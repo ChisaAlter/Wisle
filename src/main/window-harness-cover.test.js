@@ -48,67 +48,28 @@ test('covered boot document blanks out so minimize/restore gaps show the window 
   assert.match(css, /body\[data-harness-covered\][\s\S]*?visibility:\s*hidden/);
 });
 
-test('boot stays opaque underneath the token-driven desktop reveal', () => {
+test('boot reveals harness directly via lightweight opacity hold without capturePage curtain', () => {
   const src = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '../renderer/boot.css'), 'utf8');
   assert.match(src, /HARNESS_FADE_CSS/);
   assert.match(src, /insertCSS\(HARNESS_FADE_CSS\)/);
   assert.match(src, /data-dshd-harness-fade/);
-  const revealCss = fs.readFileSync(path.join(__dirname, '../renderer/boot-reveal.css'), 'utf8');
-  assert.match(revealCss, /calc\(var\(--ds-transition-duration, 0\.2s\) \* 3\)/);
-  assert.match(src, /animation\.finished/);
-  assert.doesNotMatch(src, /setTimeout\(finish, HARNESS_FADE_MS\)/);
+  assert.doesNotMatch(src, /capturePage\(/, 'cold startup must not trigger full-window GPU readbacks');
+  assert.doesNotMatch(src, /createBootCurtain/, 'cold startup must not spawn a third temporary BrowserWindow');
   assert.doesNotMatch(css, /body\[data-harness-fade\] \.scene/);
-  assert.match(revealCss, /prefers-reduced-motion: reduce/);
 });
 
-test('curtain waits for native animation completion instead of a wall-clock cutoff', async () => {
-  const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
-  const snippet = source.slice(source.indexOf('const HARNESS_FADE_'), source.indexOf('async function revealHarnessView'));
-  const { script, prepare } = vm.runInNewContext(`${snippet}\n({ script: HARNESS_FADE_SCRIPT, prepare: HARNESS_CURTAIN_PREPARE_SCRIPT })`);
-  const css = fs.readFileSync(path.join(__dirname, '../renderer/boot-reveal.css'), 'utf8');
-  assert.doesNotMatch(css, /clip-path|transition: opacity/);
-  assert.match(css, /will-change: transform/);
-  let sea, curtains, completed = false, removed = false, finish;
-  const finished = new Promise(resolve => { finish = resolve; });
-  const states = [];
-  const root = { setAttribute(_name, state) { states.push(state); }, toggleAttribute() {} };
-  class Image { decode() { return Promise.resolve(); } cloneNode() { return new Image(); } }
-  const document = {
-    documentElement: root, body: { append() {} },
-    getElementById: () => curtains, querySelector: () => sea,
-    createElement() {
-      const element = { setAttribute() {}, append() {}, remove() { removed = true; }, getAnimations: () => [{ finished }] };
-      Object.defineProperty(element, 'id', { set() { curtains = element; } });
-      Object.defineProperty(element, 'className', { set(value) { if (value.includes('-sea')) sea = element; } });
-      return element;
-    },
-  };
-  const context = { document, Image, getComputedStyle: () => ({ transform: 'none' }),
-    requestAnimationFrame: callback => setImmediate(callback), setTimeout, clearTimeout };
-  await vm.runInNewContext(prepare('data:image/png;base64,snapshot', false), context);
-  assert.deepEqual(states, ['ready']);
-  // A pending first frame must not be treated as a completed transition.
-  context.setTimeout = () => { throw new Error('Animation must not use a wall-clock deadline'); };
-  const promise = vm.runInNewContext(script, context).then(() => { completed = true; });
-  await new Promise(setImmediate);
-  assert.equal(completed, false);
-  assert.equal(removed, false);
-  finish();
-  await promise;
-  assert.equal(completed, true);
-  assert.equal(removed, true);
-  assert.deepEqual(states, ['ready', 'in']);
-});
-
-function revealFixture({ rejectCss = false, chrome = Promise.resolve(), animation = Promise.resolve(), reduced = false, lowPowerGpu = false, minimal = false } = {}) {
+function revealFixture({ rejectCss = false, chrome = Promise.resolve(), warm = Promise.resolve() } = {}) {
   const events = [];
   const view = { webContents: {
     isDestroyed: () => false,
     insertCSS() { events.push('hold-css'); return rejectCss ? Promise.reject(new Error('injection')) : Promise.resolve('css-key'); },
     removeInsertedCSS() { events.push('remove-css'); return Promise.resolve(); },
     executeJavaScript(script) {
-      if (script.includes('matchMedia')) return Promise.resolve(reduced);
+      if (script.includes('requestAnimationFrame')) {
+        events.push('warm');
+        return warm;
+      }
       events.push(script.includes('removeAttribute') ? 'clear-hold' : 'hold');
       return Promise.resolve();
     },
@@ -118,32 +79,13 @@ function revealFixture({ rejectCss = false, chrome = Promise.resolve(), animatio
     getBrowserViews: () => [],
     addBrowserView() { events.push('attach'); },
     setTopBrowserView() {}, isMaximized: () => false, getContentBounds: () => ({width: 1440, height: 920}),
-    removeBrowserView() { events.push('remove-curtain'); },
-    webContents: { executeJavaScript: () => Promise.resolve(), capturePage: () => Promise.resolve({ toDataURL: () => 'data:image/png;base64,snapshot' }) },
+    removeBrowserView() {},
+    webContents: { executeJavaScript: () => Promise.resolve() },
   };
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
   const snippet = source.slice(source.indexOf('const HARNESS_FADE_'), source.indexOf('function watchPluginBoot'));
   const context = {
-    require: () => ({ getMinimalMode: () => minimal }),
     harnessView: view, harnessRevealed: false,
-    renderHints: { lowPowerGpu },
-    rendererFile: name => name,
-    BrowserWindow: class {
-      constructor() {
-        events.push('create-curtain');
-        this.webContents = {
-          isDestroyed: () => false, loadFile: () => Promise.resolve(), capturePage() { events.push('paint-curtain'); return Promise.resolve(); }, close() { events.push('close-curtain'); },
-          executeJavaScript(script) {
-            if (script.includes('sea.getAnimations()')) { events.push('animate'); return animation; }
-            events.push('prepare-curtain'); return Promise.resolve();
-          },
-        };
-      }
-      setBounds() {} setIgnoreMouseEvents() {} showInactive() {}
-      loadFile() { return Promise.resolve(); }
-      isDestroyed() { return false; }
-      destroy() { events.push('close-curtain'); }
-    },
     setBootHarnessCovered(_win, covered) { events.push(covered ? 'covered' : 'uncovered'); },
     layoutHarnessView() { events.push('layout'); },
     desktopPet: () => null,
@@ -157,11 +99,11 @@ function revealFixture({ rejectCss = false, chrome = Promise.resolve(), animatio
   return { ...api, win, events };
 }
 
-test('reveal waits for chrome before layout and renderer completion before covering boot', async () => {
-  let chromeReady, fadeDone;
+test('reveal waits for chrome before layout and two-frame warm before covering boot', async () => {
+  let chromeReady, warmDone;
   const fixture = revealFixture({
     chrome: new Promise(resolve => { chromeReady = resolve; }),
-    animation: new Promise(resolve => { fadeDone = resolve; }),
+    warm: new Promise(resolve => { warmDone = resolve; }),
   });
   const outcome = fixture.reveal(fixture.win);
   await new Promise(setImmediate);
@@ -169,36 +111,19 @@ test('reveal waits for chrome before layout and renderer completion before cover
   assert.ok(!fixture.events.includes('layout'));
   chromeReady();
   await new Promise(setImmediate);
-  assert.ok(fixture.events.includes('animate'));
-  assert.ok(fixture.events.indexOf('paint-curtain') < fixture.events.indexOf('animate'));
+  assert.ok(fixture.events.includes('warm'));
   assert.ok(!fixture.events.includes('covered'));
-  fadeDone();
+  warmDone();
   await outcome;
-  assert.ok(fixture.events.indexOf('covered') > fixture.events.indexOf('animate'));
+  assert.ok(fixture.events.indexOf('covered') > fixture.events.indexOf('warm'));
   assert.ok(fixture.events.includes('remove-css'));
 });
 
-test('reduced motion never captures or creates a curtain renderer', async () => {
-  const fixture = revealFixture({ reduced: true });
+test('reveal never creates a curtain renderer or invokes capturePage', async () => {
+  const fixture = revealFixture();
   await fixture.reveal(fixture.win);
-  assert.ok(!fixture.events.includes('create-curtain'));
-  assert.ok(!fixture.events.includes('animate'));
-  assert.ok(fixture.events.includes('covered'));
-});
-
-test('a low-power GPU shows the desktop without the curtain cross-fade', async () => {
-  const fixture = revealFixture({ lowPowerGpu: true });
-  await fixture.reveal(fixture.win);
-  assert.ok(!fixture.events.includes('create-curtain'));
-  assert.ok(!fixture.events.includes('animate'));
-  assert.ok(fixture.events.includes('covered'));
-});
-
-test('Minimal mode reveals the desktop without snapshot curtains', async () => {
-  const fixture = revealFixture({ minimal: true });
-  await fixture.reveal(fixture.win);
-  assert.ok(!fixture.events.includes('create-curtain'));
-  assert.ok(!fixture.events.includes('animate'));
+  assert.ok(fixture.events.includes('attach'));
+  assert.ok(fixture.events.includes('warm'));
   assert.ok(fixture.events.includes('covered'));
 });
 
@@ -223,49 +148,28 @@ test('cancelled reveal never hides the next boot page', async () => {
   assert.ok(!fixture.events.includes('covered'));
 });
 
-test('cancellation during the fade does not cover the next boot page', async () => {
-  let fadeDone;
-  const fixture = revealFixture({ animation: new Promise(resolve => { fadeDone = resolve; }) });
+test('cancellation during warm frames does not cover the next boot page', async () => {
+  let warmDone;
+  const fixture = revealFixture({ warm: new Promise(resolve => { warmDone = resolve; }) });
   const outcome = fixture.reveal(fixture.win);
   await new Promise(setImmediate);
-  assert.ok(fixture.events.includes('animate'));
+  assert.ok(fixture.events.includes('warm'));
   fixture.cancel();
-  fadeDone();
+  warmDone();
   await outcome;
   assert.ok(!fixture.events.includes('covered'));
   assert.ok(fixture.events.includes('remove-css'));
 });
 
-test('failed renderer animation releases the hold before covering boot', async () => {
-  let failFade;
-  const fixture = revealFixture({ animation: new Promise((resolve, reject) => { failFade = reject; }) });
+test('failed renderer warm releases the hold before covering boot', async () => {
+  let failWarm;
+  const fixture = revealFixture({ warm: new Promise((resolve, reject) => { failWarm = reject; }) });
   const outcome = fixture.reveal(fixture.win);
   await new Promise(setImmediate);
-  failFade(new Error('renderer animation failed'));
+  failWarm(new Error('renderer warm failed'));
   await outcome;
   assert.ok(fixture.events.indexOf('clear-hold') < fixture.events.indexOf('covered'));
   assert.ok(fixture.events.includes('remove-css'));
-});
-
-test('reveal prefers JPEG snapshot encoding when NativeImage.toJPEG is available', async () => {
-  const fixture = revealFixture();
-  let jpegQuality = null;
-  let usedPng = false;
-  fixture.win.webContents.capturePage = () => Promise.resolve({
-    toJPEG(quality) {
-      jpegQuality = quality;
-      return Buffer.from('fake-jpeg');
-    },
-    toDataURL() {
-      usedPng = true;
-      return 'data:image/png;base64,unused';
-    },
-  });
-  await fixture.reveal(fixture.win);
-  assert.equal(jpegQuality, 92);
-  assert.equal(usedPng, false);
-  assert.ok(fixture.events.includes('prepare-curtain'));
-  assert.ok(fixture.events.includes('covered'));
 });
 
 test('prepareLauncher defers launcher.html load and queues sendToLauncher until showLauncher loads it', async () => {
@@ -412,37 +316,54 @@ test('sendToLauncher coalesces progress/tab spam, never drops newest control mes
   assert.equal(shown, 1);
 });
 
-test('reveal re-syncs curtain bounds if main window resizes during capturePage', async () => {
-  let bounds = { x: 0, y: 0, width: 1200, height: 800 };
-  const curtainBounds = [];
-  const fixture = revealFixture();
-  fixture.win.getContentBounds = () => ({ ...bounds });
-  const origCapture = fixture.win.webContents.capturePage;
-  fixture.win.webContents.capturePage = async () => {
-    bounds = { x: 40, y: 20, width: 1600, height: 900 };
-    return origCapture();
-  };
-  // Track setBounds by reading the source-level check directly through a fresh fixture with instrumented BrowserWindow.
+test('setBootHarnessCovered loads an explicit no-drag blank document before throttling mainWindow webContents when covered', async () => {
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
-  const snippet = source.slice(source.indexOf('const HARNESS_FADE_'), source.indexOf('function watchPluginBoot'));
-  const view = { webContents: { isDestroyed: () => false, insertCSS: () => Promise.resolve('k'), removeInsertedCSS: () => Promise.resolve(), executeJavaScript: s => Promise.resolve(s.includes('matchMedia') ? false : undefined) } };
-  const context = {
-    require: () => ({ getMinimalMode: () => false }),
-    harnessView: view, harnessRevealed: false, renderHints: { lowPowerGpu: false }, rendererFile: n => n,
-    BrowserWindow: class {
-      constructor() {
-        this.webContents = { isDestroyed: () => false, capturePage: () => Promise.resolve(), executeJavaScript: () => Promise.resolve() };
-      }
-      setBounds(b) { curtainBounds.push(b); }
-      setIgnoreMouseEvents() {} showInactive() {} loadFile() { return Promise.resolve(); }
-      isDestroyed() { return false; } destroy() {}
+  const snippet = source.slice(source.indexOf('function setBootHarnessCovered'), source.indexOf('function disposePrewarmedHarnessView'));
+  const events = [];
+  const loaded = [];
+  const throttled = [];
+  let resolveLoad;
+  const fn = vm.runInNewContext(`${snippet}\nsetBootHarnessCovered`, {
+    isLocalAppNavigationUrl: (u) => u.includes('boot.html'),
+  });
+  const win = {
+    isDestroyed: () => false,
+    webContents: {
+      isDestroyed: () => false,
+      getURL: () => 'file:///app/src/renderer/boot.html',
+      setBackgroundThrottling: (v) => {
+        events.push(`throttle:${v}`);
+        throttled.push(v);
+      },
+      loadURL: (u) => {
+        events.push('loadURL');
+        loaded.push(u);
+        return new Promise((resolve) => { resolveLoad = resolve; });
+      },
+      executeJavaScript: () => Promise.resolve(),
     },
-    setBootHarnessCovered() {}, layoutHarnessView() {}, desktopPet: () => null, prepareHarnessChrome() {},
-    syncHarnessChrome: () => Promise.resolve(), consumePendingMarketplaceJump() {}, consumePendingSessionJump() {}, setTimeout() {},
   };
-  const api = vm.runInNewContext(`${snippet}\n({ reveal: revealHarnessView })`, context);
-  await api.reveal(fixture.win);
-  assert.deepEqual(curtainBounds.at(-1), { x: 40, y: 20, width: 1600, height: 900 });
+  fn(win, true);
+  assert.equal(loaded.length, 1);
+  assert.notEqual(loaded[0], 'about:blank', 'must not load about:blank which leaves stale parent HTCAPTION regions');
+  assert.match(decodeURIComponent(loaded[0]), /-webkit-app-region:\s*no-drag/);
+  assert.deepEqual(throttled, [], 'must not throttle before the no-drag blank document finishes loading');
+
+  resolveLoad();
+  await new Promise(setImmediate);
+  assert.deepEqual(events, ['loadURL', 'throttle:true']);
+
+  // Uncovering cancels any in-flight covered throttle so a stale loadURL resolution cannot re-throttle boot.
+  let resolveStaleLoad;
+  win.webContents.loadURL = (u) => {
+    loaded.push(u);
+    return new Promise((resolve) => { resolveStaleLoad = resolve; });
+  };
+  fn(win, true);
+  fn(win, false);
+  resolveStaleLoad();
+  await new Promise(setImmediate);
+  assert.deepEqual(throttled, [true, false]);
 });
 
 test('harness view keeps painting while the window is hidden so restore does not flash a blank surface', () => {
@@ -798,15 +719,22 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
     assert.equal(harnessContents.probes, 0);
     assert.deepEqual(
       getMainWindow().webContents.ownerOptions.webPreferences.additionalArguments,
-      ['--dshd-shell-role=boot'],
+      [
+        '--dshd-shell-role=boot',
+        ...(process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
+      ],
     );
     const { REMOTE_FEATURE_ENABLED } = require('./config');
+    const { windowsAcrylicSupported, windowsCrystalSupported } = require('./window-material');
     assert.deepEqual(
       harnessContents.ownerOptions.webPreferences.additionalArguments,
       [
         '--dshd-shell-role=harness',
         `--dshd-remote-feature=${REMOTE_FEATURE_ENABLED ? '1' : '0'}`,
-        ...(process.platform === 'win32' ? ['--dshd-window-material=crystal'] : []),
+        ...(process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
+        ...(windowsAcrylicSupported()
+          ? ['--dshd-window-material=acrylic']
+          : (windowsCrystalSupported() ? ['--dshd-window-material=crystal'] : [])),
       ],
     );
 
