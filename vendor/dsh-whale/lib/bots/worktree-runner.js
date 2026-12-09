@@ -632,7 +632,7 @@ async function settleWorkerWorktree({ isolatedWorktree, keepWorktree, worktreeRu
 
 /** @param {any} params */
 export async function executeDispatchedWorker(params) {
-  const { runtime, caller, homeDir, worktreeRunner, dispatchId, sessionId, effectiveCwd, isolatedWorktree, itemUid, args, onError } = params;
+  const { runtime, caller, homeDir, worktreeRunner, dispatchId, sessionId, effectiveCwd, isolatedWorktree, itemUid, args, onError, runWorkerTurn } = params;
   const verifyCmd = args.verifyCmd ? String(args.verifyCmd).trim() : '';
   const workerPrompt = formatWorkerPrompt(args, effectiveCwd);
   /** @type {any} */ let worktree = null;
@@ -648,9 +648,11 @@ export async function executeDispatchedWorker(params) {
   };
 
   try {
-    const turn = await runtime.sessionRuntime.runSingleTurn(sessionId, workerPrompt, {
-      botId: caller.bot.id, sourceKind: 'dsh-bots:worker', source: { kind: 'dsh-bots:worker', dispatchId },
-    });
+    const turn = typeof runWorkerTurn === 'function'
+      ? await runWorkerTurn({ workerPrompt, effectiveCwd, dispatchId, sessionId })
+      : await runtime.sessionRuntime.runSingleTurn(sessionId, workerPrompt, {
+        botId: caller.bot.id, sourceKind: 'dsh-bots:worker', source: { kind: 'dsh-bots:worker', dispatchId },
+      });
     const turnOk = turn?.ok !== false;
     const verify = turnOk && verifyCmd ? await worktreeRunner.verifyWorkerResult(verifyCmd, { cwd: effectiveCwd }) : null;
     const passed = turnOk && (!verify || verify.ok);

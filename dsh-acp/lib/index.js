@@ -40,6 +40,8 @@ import {
 
 export { isAuxiliaryCall, extractLatestUserPromptBlocks, conversationPrompt, prepareConversationPrompt };
 
+export const ACP_DELEGATION_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-acp.delegation-bridge');
+
 export const name = 'dsh-acp-agents';
 export const inject = ['llm', 'connection', 'webServer'];
 
@@ -501,6 +503,7 @@ export function createAcpAgentsManager(ctx, options = {}) {
     ownConnection,
     releaseAgentConnections,
     listDelegationAgents: catalogManager.listDelegationAgents,
+    getAgentById,
     preflightDelegate: delegationRunner.preflightDelegate,
     delegate: delegationRunner.delegate,
     tasks,
@@ -511,6 +514,22 @@ export function createAcpAgentsManager(ctx, options = {}) {
 
 export function apply(ctx, config = {}) {
   const manager = createAcpAgentsManager(ctx, config);
+  ctx.effect(() => {
+    const bridge = {
+      listDelegationAgents: () => manager.listDelegationAgents(),
+      getAgentById: (id) => manager.getAgentById(id),
+      preflightDelegate: (args, parent, subagents) => manager.preflightDelegate(args, parent, subagents),
+      delegate: (args, parent, signal, subagents) => manager.delegate(args, parent, signal, subagents),
+      waitTask: (parent, id, waitMs, signal) => manager.waitTask(parent, id, waitMs, signal),
+      tasks: manager.tasks,
+    };
+    globalThis[ACP_DELEGATION_BRIDGE_SYMBOL] = bridge;
+    return () => {
+      if (globalThis[ACP_DELEGATION_BRIDGE_SYMBOL] === bridge) {
+        delete globalThis[ACP_DELEGATION_BRIDGE_SYMBOL];
+      }
+    };
+  });
   ctx.on('agent/created', ({ agent }) => manager.ownConnection(agent), { global: true });
   ctx.on('agent/disposed', ({ agent }) => manager.releaseAgentConnections(agent), { global: true });
   ctx.inject(['subagents', 'tools'], (scope) => { manager.tasks.install(scope); registerDelegation(scope, manager); });

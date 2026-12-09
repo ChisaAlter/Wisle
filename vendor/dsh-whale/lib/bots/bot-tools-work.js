@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { BOT_WORKER_PRESET_ID } from '../preset.js';
+import { resolveWorkerTarget, runAcpWorkerTurn } from './acp-worker-bridge.js';
 import { botMetaDir } from './fs-home.js';
 import { BOT_OWNER_WORK } from './session-runtime.js';
 import {
@@ -19,8 +20,8 @@ const okOut = (detail) => ({ ok: true, detail });
 /** @param {string} detail */
 const errOut = (detail) => ({ ok: false, detail });
 
-/** @param {any} runtime @param {any} caller @param {any} args @param {any} worktreeRunner @param {string} safeCwd @param {string} verifyCmd @param {any} exec @param {(req: any, exec: any) => Promise<any>} requireConfirm */
-async function confirmWorkStart(runtime, caller, args, worktreeRunner, safeCwd, verifyCmd, exec, requireConfirm) {
+/** @param {any} runtime @param {any} caller @param {any} args @param {any} target @param {any} worktreeRunner @param {string} safeCwd @param {string} verifyCmd @param {any} exec @param {(req: any, exec: any) => Promise<any>} requireConfirm */
+async function confirmWorkStart(runtime, caller, args, target, worktreeRunner, safeCwd, verifyCmd, exec, requireConfirm) {
   const repo = typeof worktreeRunner.detectGitRepository === 'function'
     ? await worktreeRunner.detectGitRepository(safeCwd).catch(() => ({ isGitRepo: false, repoRoot: null, headSha: null }))
     : { isGitRepo: false, repoRoot: null, headSha: null };
@@ -28,13 +29,18 @@ async function confirmWorkStart(runtime, caller, args, worktreeRunner, safeCwd, 
   const modeLabel = willIsolate
     ? '隔离 Git Worktree'
     : '非隔离直写原目录（非 Git 仓库或无提交 HEAD，将直接修改原目录）';
+  const workerLabel = target.kind === 'acp'
+    ? `${target.agentName} (ACP${target.model ? ` · 模型: ${target.model}` : ''})`
+    : 'Wisle Core (Native)';
   const prompt = String(args.prompt ?? '').trim();
   return requireConfirm({
     tool: 'bot_work_start',
     action: 'start',
     effect: 'code',
-    summary: `${caller.bot.name} 请求派发编码 Worker（${modeLabel}）`,
+    summary: `${caller.bot.name} 请求派发编码 Worker：${target.agentName}（${modeLabel}）`,
     details: [
+      `编码 Worker: ${workerLabel}`,
+      ...(target.kind === 'acp' && target.model ? [`模型: ${target.model}`] : []),
       `工作目录: ${safeCwd}`,
       `运行模式: ${modeLabel}`,
       ...(verifyCmd ? [`验证命令: ${verifyCmd}`] : []),
@@ -117,6 +123,51 @@ async function startWorkerSideSession(runtime, caller, args, worktreeRunner, pre
   }
 }
 
+/** @param {any} params */
+async function prepareWorkerExecution({
+  runtime,
+  caller,
+  args,
+  options,
+  exec,
+  initialTarget,
+  worktreeRunner,
+  prepared,
+  workMeta,
+  reportToolAsyncError,
+}) {
+  const { dispatchId } = workMeta;
+  if (initialTarget.kind === 'acp') {
+    const latestTarget = resolveWorkerTarget(runtime, caller, args, options);
+    if (!latestTarget.ok || latestTarget.kind !== 'acp') {
+      await rollbackPreparedWorktree(runtime, worktreeRunner, prepared, dispatchId, reportToolAsyncError);
+      return {
+        ok: false,
+        error: latestTarget.ok ? 'Selected ACP coding worker is no longer available.' : latestTarget.error,
+      };
+    }
+    return {
+      ok: true,
+      activeTarget: latestTarget,
+      workerSessionId: `acp-${dispatchId}`,
+      /** @param {{ workerPrompt: string, effectiveCwd: string }} turnArgs */
+      runWorkerTurn: ({ workerPrompt, effectiveCwd }) => runAcpWorkerTurn({
+        runtime, caller, target: latestTarget, effectiveCwd, workerPrompt, dispatchId, args, exec,
+      }),
+    };
+  }
+  const sessionRes = await startWorkerSideSession(
+    runtime, caller, args, worktreeRunner, prepared, workMeta, reportToolAsyncError,
+  );
+  if (!sessionRes.ok) return { ok: false, error: sessionRes.error };
+  return {
+    ok: true,
+    activeTarget: initialTarget,
+    workerSessionId: sessionRes.started.sessionId,
+    runWorkerTurn: undefined,
+  };
+}
+
 /** @param {any} runtime @param {any} caller @param {any} args @param {any} deps */
 export async function executeWorkStart(runtime, caller, args, deps) {
   const { options, exec, requireConfirm, resolveWorktreeRunner, resolveItemUid, botHomeDir, reportToolAsyncError } = deps;
@@ -124,8 +175,11 @@ export async function executeWorkStart(runtime, caller, args, deps) {
   const validated = validateWorkStartInputs(runtime, worktreeRunner, args);
   if (!validated.ok) return errOut(validated.error);
 
+  const initialTarget = resolveWorkerTarget(runtime, caller, args, options);
+  if (!initialTarget.ok) return errOut(initialTarget.error);
+
   const refused = await confirmWorkStart(
-    runtime, caller, args, worktreeRunner, validated.safeCwd, validated.verifyCmd, exec, requireConfirm,
+    runtime, caller, args, initialTarget, worktreeRunner, validated.safeCwd, validated.verifyCmd, exec, requireConfirm,
   );
   if (refused) return refused;
 
@@ -141,11 +195,20 @@ export async function executeWorkStart(runtime, caller, args, deps) {
     return errOut(String(/** @type {any} */ (error)?.message ?? error));
   }
 
-  const sessionRes = await startWorkerSideSession(
-    runtime, caller, args, worktreeRunner, prepared, { workId, dispatchId, taskId }, reportToolAsyncError,
-  );
-  if (!sessionRes.ok) return errOut(sessionRes.error);
-  const started = sessionRes.started;
+  const execution = await prepareWorkerExecution({
+    runtime,
+    caller,
+    args,
+    options,
+    exec,
+    initialTarget,
+    worktreeRunner,
+    prepared,
+    workMeta: { workId, dispatchId, taskId },
+    reportToolAsyncError,
+  });
+  if (!execution.ok) return errOut(execution.error || 'Failed to prepare coding worker.');
+  const { activeTarget, workerSessionId, runWorkerTurn } = execution;
 
   const work = runtime.workStore.startWork({
     id: workId, botId: caller.bot.id, source: 'app', externalId: caller.sessionId, taskId, dispatchId,
@@ -158,15 +221,24 @@ export async function executeWorkStart(runtime, caller, args, deps) {
 
   const lifecycle = executeDispatchedWorker({
     runtime, caller, homeDir: botHomeDir(runtime, caller.bot), worktreeRunner, dispatchId,
-    sessionId: started.sessionId, effectiveCwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
-    itemUid, args, onError: (/** @type {string} */ tag, /** @type {unknown} */ err, /** @type {Record<string, any>} */ meta) => reportToolAsyncError(runtime, tag, err, meta),
+    sessionId: workerSessionId, effectiveCwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
+    itemUid, args, runWorkerTurn,
+    onError: (/** @type {string} */ tag, /** @type {unknown} */ err, /** @type {Record<string, any>} */ meta) => reportToolAsyncError(runtime, tag, err, meta),
   });
+
+  const workerMeta = {
+    workerRuntime: activeTarget.kind,
+    workerAgent: activeTarget.agentId,
+    workerAgentName: activeTarget.agentName,
+    workerModel: activeTarget.model,
+  };
 
   if (args.awaitCompletion === true) {
     const outcome = await lifecycle;
     const wt = outcome.worktree ?? null;
     return okOut(JSON.stringify({
-      work, sessionId: started.sessionId, dispatchId, preset: BOT_WORKER_PRESET_ID,
+      work, sessionId: workerSessionId, dispatchId, preset: BOT_WORKER_PRESET_ID,
+      ...workerMeta,
       cwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
       worktreeRetained: Boolean(wt?.retained),
       worktreePath: wt?.retained ? wt.worktreePath : null,
@@ -180,7 +252,8 @@ export async function executeWorkStart(runtime, caller, args, deps) {
     ? 'keep'
     : (args.keepWorktree === false ? 'discard' : 'keep-if-changed');
   return okOut(JSON.stringify({
-    work, sessionId: started.sessionId, dispatchId, preset: BOT_WORKER_PRESET_ID,
+    work, sessionId: workerSessionId, dispatchId, preset: BOT_WORKER_PRESET_ID,
+    ...workerMeta,
     cwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
     worktreeRetentionPolicy,
   }));

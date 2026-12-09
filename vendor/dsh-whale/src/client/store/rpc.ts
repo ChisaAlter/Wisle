@@ -163,6 +163,8 @@ export interface BotRecord {
   agent?: string | null;
   model?: string | null;
   reasoningEffort?: string | null;
+  defaultWorkerAgent?: string | null;
+  defaultWorkerModel?: string | null;
   homePath?: string | null;
   chatSessionId?: string | null;
   homeSessionId?: string | null;
@@ -1086,6 +1088,30 @@ export interface BotResolvedPermissions {
   isDefault: boolean;
   harnessPreset?: string | null;
   sourceLabel?: string | null;
+}
+
+export interface BotWorkerAgentOption {
+  id: string;
+  name: string;
+  runtime: 'acp' | 'native';
+  defaultModel?: string;
+  models?: Array<{ id: string; name: string }>;
+}
+
+export async function listBotWorkerAgents(): Promise<BotWorkerAgentOption[]> {
+  try {
+    const res = await callBotRpc<{ workers?: BotWorkerAgentOption[] } | BotWorkerAgentOption[] | null>(
+      RPC_METHODS.WORKER_AGENTS,
+      {},
+    );
+    const rows = Array.isArray(res) ? res : (Array.isArray(res?.workers) ? res.workers : []);
+    return rows.filter((row): row is BotWorkerAgentOption => Boolean(row && typeof row.id === 'string' && row.id.trim().length > 0));
+  } catch (err) {
+    if (err instanceof BotRpcError && (err.code === 'unknown_method' || err.code === 'not_implemented')) {
+      return [];
+    }
+    return [];
+  }
 }
 
 export async function listBotProjects(): Promise<BotProjectOption[]> {

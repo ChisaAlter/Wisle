@@ -30,6 +30,7 @@ import {
 import { acpErrorMessage } from './errors.js';
 import { confirmModelAction, DECLINED_TEXT } from './desktop-confirm.js';
 import { TEAM_TOOLS, executeTeamTool, isTeamTool, listTeamMembers, teamAvailable, teamEnabled } from './team.js';
+import { BOT_DELEGATE_TOOL, createBotDelegateHandler } from './bot-delegate.js';
 
 const MCP_PROTOCOL_VERSION = '2025-06-18';
 const SERVER_INFO = { name: 'whaleisle', title: 'Wisle', version: '0.1.0' };
@@ -40,6 +41,7 @@ const LOOKUP_MISS_MAX_PER_WINDOW = 10;
 const WRITE_CONTROL_TOOLS = new Set([
   'acp_delegate',
   'acp_cancel',
+  'bot_delegate',
   'send_message',
   'interrupt_agent',
   'team_task_create',
@@ -49,6 +51,7 @@ const WRITE_CONTROL_TOOLS = new Set([
 const TOOL_DEFINITIONS = [
   ...AGENT_TOOLS,
   ...CONTROL_TOOLS,
+  BOT_DELEGATE_TOOL,
   {
     name: 'send_message',
     description: 'Send a message to another agent in your subagent tree: your parent ("lead" for the root), a child, or a teammate. A working agent receives it at its next step; an idle agent starts a new turn with it.',
@@ -151,6 +154,8 @@ export function createWhaleIsleMcp({
   preflightDelegate,
   tasks,
   waitTask,
+  getBotsRuntime,
+  confirmBotDelegate,
   livenessWindowMs = DEFAULT_LIVENESS_WINDOW_MS,
   now = () => Date.now(),
 }) {
@@ -420,7 +425,61 @@ export function createWhaleIsleMcp({
     return textResult(JSON.stringify({ messageId }));
   }
 
+  const handleBotDelegate = createBotDelegateHandler({
+    safeGetService,
+    checkOwnershipAndTurn,
+    getBotsRuntime,
+    ...(typeof confirmBotDelegate === 'function' ? { confirmAction: confirmBotDelegate } : {}),
+  });
+
+  async function preflightAcpDelegateCall(args, parent) {
+    if (typeof preflightDelegate === 'function') {
+      const preflight = await preflightDelegate(args, parent, safeGetService('subagents'));
+      return {
+        resolvedCwd: preflight?.resolvedCwd ?? resolveDelegationCwd(args, parent),
+        effectiveModel: preflight?.effectiveModel ?? String(args?.model || ''),
+        existingTask: preflight?.existingTask ?? null,
+      };
+    }
+    if (args.timeout_ms !== undefined && (!Number.isInteger(args.timeout_ms) || args.timeout_ms < 0 || args.timeout_ms > 20000)) {
+      throw new Error('timeout_ms must be an integer from 0 to 20000.');
+    }
+    return {
+      resolvedCwd: resolveDelegationCwd(args, parent),
+      effectiveModel: String(args?.model || ''),
+      existingTask: null,
+    };
+  }
+
+  async function handleAcpDelegateCall(args, session) {
+    const parent = safeGetService('agents')?.get?.(session.dshSession?.id);
+    if (!parent || !session.signal) return errorResult('Delegation requires an active parent conversation.');
+    let preflight;
+    try {
+      preflight = await preflightAcpDelegateCall(args, parent);
+    } catch (error) {
+      return errorResult(String(error instanceof Error ? error.message : error));
+    }
+    if (!preflight.existingTask) {
+      const confirmation = await confirmModelAction(
+        buildDelegateConfirmRequest(args, { resolvedCwd: preflight.resolvedCwd, effectiveModel: preflight.effectiveModel }),
+        { signal: session.signal },
+      );
+      if (confirmation.ok !== true) return errorResult(DECLINED_TEXT);
+      const postRejection = checkOwnershipAndTurn('acp_delegate', session);
+      if (postRejection) return errorResult(postRejection);
+    }
+    const signal = session.signal;
+    const child = await delegate(args, parent, signal);
+    if (args.mode === 'wait') return resultResponse(await waitTask(parent, child.taskId, args.timeout_ms ?? 15000, signal));
+    if (child.recovered || tasks?.get(parent.id, child.taskId).endedAt) return resultResponse(await tasks.snapshot(parent, child.taskId, true));
+    return resultResponse({ subagentId: child.childId, ...(child.name ? { name: child.name } : {}), taskId: child.taskId, status: 'running', output: [] });
+  }
+
   async function callTool(name, args, session) {
+    if (name === 'bot_delegate') {
+      return handleBotDelegate(args, session);
+    }
     const preRejection = checkOwnershipAndTurn(name, session);
     if (preRejection) return errorResult(preRejection);
     if (isTeamTool(name)) {
@@ -437,40 +496,7 @@ export function createWhaleIsleMcp({
       return textResult(JSON.stringify({ agents }), { structuredContent: { agents } });
     }
     if (name === 'acp_delegate') {
-      const parent = safeGetService('agents')?.get?.(session.dshSession?.id);
-      if (!parent || !session.signal) return errorResult('Delegation requires an active parent conversation.');
-      let resolvedCwd = '';
-      let effectiveModel = String(args?.model || '');
-      let existingTask = null;
-      try {
-        if (typeof preflightDelegate === 'function') {
-          const preflight = await preflightDelegate(args, parent, safeGetService('subagents'));
-          resolvedCwd = preflight?.resolvedCwd ?? resolveDelegationCwd(args, parent);
-          effectiveModel = preflight?.effectiveModel ?? effectiveModel;
-          existingTask = preflight?.existingTask ?? null;
-        } else {
-          if (args.timeout_ms !== undefined && (!Number.isInteger(args.timeout_ms) || args.timeout_ms < 0 || args.timeout_ms > 20000)) {
-            throw new Error('timeout_ms must be an integer from 0 to 20000.');
-          }
-          resolvedCwd = resolveDelegationCwd(args, parent);
-        }
-      } catch (error) {
-        return errorResult(String(error instanceof Error ? error.message : error));
-      }
-      if (!existingTask) {
-        const confirmation = await confirmModelAction(
-          buildDelegateConfirmRequest(args, { resolvedCwd, effectiveModel }),
-          { signal: session.signal },
-        );
-        if (confirmation.ok !== true) return errorResult(DECLINED_TEXT);
-        const postRejection = checkOwnershipAndTurn('acp_delegate', session);
-        if (postRejection) return errorResult(postRejection);
-      }
-      const signal = session.signal;
-      const child = await delegate(args, parent, signal);
-      if (args.mode === 'wait') return resultResponse(await waitTask(parent, child.taskId, args.timeout_ms ?? 15000, signal));
-      if (child.recovered || tasks?.get(parent.id, child.taskId).endedAt) return resultResponse(await tasks.snapshot(parent, child.taskId, true));
-      return resultResponse({ subagentId: child.childId, ...(child.name ? { name: child.name } : {}), taskId: child.taskId, status: 'running', output: [] });
+      return handleAcpDelegateCall(args, session);
     }
     if (name === 'whaleisle_skill_list') {
       const skills = safeGetService('skills');

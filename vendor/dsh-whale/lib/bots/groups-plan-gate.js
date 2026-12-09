@@ -206,6 +206,20 @@ function extractJsonPlan(planText) {
   try { return JSON.parse(candidate); } catch { return null; }
 }
 
+/** @param {any} entry @param {any} target */
+function resolvePlanStepWorkerMeta(entry, target) {
+  const workerAgent = cleanStr(entry.workerAgent) || cleanStr(target.defaultWorkerAgent) || null;
+  const workerRuntime = workerAgent ? 'acp' : 'native';
+  const workerLabel = cleanStr(entry.workerLabel) || workerAgent || 'Wisle Core';
+  const verifyCmd = cleanStr(entry.verifyCmd) || null;
+  return {
+    workerAgent,
+    workerRuntime,
+    workerLabel,
+    ...(verifyCmd ? { verifyCmd } : {}),
+  };
+}
+
 /** @param {any} entry @param {number} index @param {Array<any>} memberBots @param {string} coordinatorBotId */
 function mapParsedPlanStep(entry, index, memberBots, coordinatorBotId) {
   if (!entry || typeof entry !== 'object') return null;
@@ -220,9 +234,12 @@ function mapParsedPlanStep(entry, index, memberBots, coordinatorBotId) {
     botId: target.id,
     botName: target.name,
     task,
+    ...resolvePlanStepWorkerMeta(entry, target),
     depth: Number.isInteger(entry.depth) ? entry.depth : 1,
     dependsOn: Array.isArray(entry.dependsOn) ? entry.dependsOn.map(cleanStr).filter(Boolean) : [],
     status: 'pending',
+    verifyStatus: null,
+    verifyExitCode: null,
     reply: null,
     error: null,
   };
@@ -238,18 +255,26 @@ function parseCoordinatorPlanSteps(planText, allMemberBots, coordinatorBotId) {
   }
   const nonCoords = allMemberBots.filter((b) => b.id !== coordinatorBotId && !b.paused);
   const targets = nonCoords.length > 0 ? nonCoords : allMemberBots.filter((b) => !b.paused);
-  return targets.map((bot, idx) => ({
-    stepId: `step-${idx + 1}`,
-    fromBotId: coordinatorBotId,
-    botId: bot.id,
-    botName: bot.name,
-    task: planText || 'Execute your part of the coordinator plan.',
-    depth: 1,
-    dependsOn: [],
-    status: 'pending',
-    reply: null,
-    error: null,
-  }));
+  return targets.map((bot, idx) => {
+    const workerAgent = cleanStr(bot.defaultWorkerAgent) || null;
+    return {
+      stepId: `step-${idx + 1}`,
+      fromBotId: coordinatorBotId,
+      botId: bot.id,
+      botName: bot.name,
+      task: planText || 'Execute your part of the coordinator plan.',
+      workerAgent,
+      workerRuntime: workerAgent ? 'acp' : 'native',
+      workerLabel: workerAgent || 'Wisle Core',
+      depth: 1,
+      dependsOn: [],
+      status: 'pending',
+      verifyStatus: null,
+      verifyExitCode: null,
+      reply: null,
+      error: null,
+    };
+  });
 }
 
 /** @param {Array<any>} stepPlans @param {number} maxConcurrency @param {(plan: any) => Promise<void>} runStep */
@@ -370,11 +395,18 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
       planGate: {
         ...msg.planGate,
         status: 'executing', approvedAt: Date.now(), maxConcurrency,
-        steps: stepPlans.map((/** @type {any} */ p) => ({
-          stepId: p.stepId, fromBotId: p.fromBotId, botId: p.bot.id, botName: p.bot.name,
-          task: p.task, depth: p.depth, dependsOn: p.dependsOn, operationId: p.operationId,
-          status: 'pending', reply: null, error: null,
-        })),
+        steps: stepPlans.map((/** @type {any} */ p) => {
+          const workerAgent = cleanStr(p.workerAgent) || cleanStr(p.bot?.defaultWorkerAgent) || null;
+          return {
+            stepId: p.stepId, fromBotId: p.fromBotId, botId: p.bot.id, botName: p.bot.name,
+            task: p.task, depth: p.depth, dependsOn: p.dependsOn, operationId: p.operationId,
+            workerAgent,
+            workerRuntime: workerAgent ? 'acp' : 'native',
+            workerLabel: cleanStr(p.workerLabel) || workerAgent || 'Wisle Core',
+            ...(p.verifyCmd ? { verifyCmd: p.verifyCmd } : {}),
+            status: 'pending', verifyStatus: null, verifyExitCode: null, reply: null, error: null,
+          };
+        }),
       },
     }));
     for (const p of stepPlans) {
@@ -385,12 +417,26 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
 
   /** @param {string} messageId @param {string} stepId @param {any} res */
   function recordPlanStepResult(messageId, stepId, res) {
+    const verifyStatus = res?.verifyStatus
+      ?? (res?.verify ? (res.verify.ok ? 'passed' : 'failed') : null);
+    const verifyExitCode = typeof res?.verifyExitCode === 'number'
+      ? res.verifyExitCode
+      : (typeof res?.verify?.exitCode === 'number' ? res.verify.exitCode : null);
     groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
       ...msg,
       planGate: {
         ...msg.planGate,
         steps: (msg.planGate?.steps ?? []).map((/** @type {any} */ s) => (
-          s.stepId === stepId ? { ...s, status: res.status ?? 'done', reply: res.reply ?? null, error: res.error ?? null } : s
+          s.stepId === stepId
+            ? {
+              ...s,
+              status: res.status ?? 'done',
+              ...(verifyStatus !== null ? { verifyStatus } : {}),
+              ...(verifyExitCode !== null ? { verifyExitCode } : {}),
+              reply: res.reply ?? null,
+              error: res.error ?? null,
+            }
+            : s
         )),
       },
     }));
