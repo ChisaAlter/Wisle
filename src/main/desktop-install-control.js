@@ -2,119 +2,29 @@
 
 const http = require('http');
 const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
 
 const { isValidGithubSpec, normalizeAllowBuilds } = require('../host/install-dsh-plugin-client.js');
 const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-effects.js');
-const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
-const { tryGetDesktopDshHome } = require('../shared/dsh-home');
+const { isReadOnlyProjectPayload } = require('../shared/desktop-capabilities.js');
+const {
+  resolveAuthContext: resolveScopedAuthContext,
+  mintScopedPluginToken,
+  revokeScopedPluginToken,
+  authorizePluginRoute,
+} = require('./desktop-plugin-auth.js');
+const {
+  setActiveAuditLogPath,
+  redactAuditSecrets,
+  resolveConfirmAuditPath,
+  appendConfirmAudit,
+} = require('./desktop-confirm-audit.js');
+const { readBodyLimited } = require('../shared/secret');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
 
 const RESTART_DELAY_MS = 500;
 const MAX_BODY_BYTES = 64 * 1024;
-const AUDIT_TEXT_LIMIT = 1000;
-const AUDIT_REDACTED = '[REDACTED]';
-
-const AUDIT_SECRET_KEY_RE = /(?:secret|token|password|passwd|apikey|api_key|authorization|cookie|private_?key|credential)/i;
-const AUDIT_SECRET_PATTERNS = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|webhook[_-]?secret|secret|token|password|passwd|cookie)\b\s*[:=]\s*['"]?)([^\s'",;]{6,})(['"]?)/gi,
-];
-
-/**
- * Redact credential-like strings before persisting confirmation audit records.
- * @param {string} raw
- * @returns {string}
- */
-function redactAuditString(raw) {
-  let out = raw;
-  for (const pattern of AUDIT_SECRET_PATTERNS) {
-    out = out.replace(pattern, (...args) => {
-      if (args.length >= 6 && typeof args[1] === 'string' && typeof args[3] === 'string') {
-        return `${args[1]}${AUDIT_REDACTED}${args[3]}`;
-      }
-      return AUDIT_REDACTED;
-    });
-  }
-  return out;
-}
-
-/**
- * Recursively redact secrets from strings, arrays and plain objects.
- * @param {unknown} value
- * @param {number} [depth]
- * @returns {unknown}
- */
-function redactAuditSecrets(value, depth = 0) {
-  if (depth > 6 || value === null || value === undefined) return value;
-  if (typeof value === 'string') return redactAuditString(value).slice(0, AUDIT_TEXT_LIMIT);
-  if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (Array.isArray(value)) {
-    return value.slice(0, 50).map((item) => redactAuditSecrets(item, depth + 1));
-  }
-  if (typeof value === 'object') {
-    /** @type {Record<string, unknown>} */
-    const out = {};
-    for (const [key, entry] of Object.entries(value)) {
-      out[key] = AUDIT_SECRET_KEY_RE.test(key)
-        ? AUDIT_REDACTED
-        : redactAuditSecrets(entry, depth + 1);
-    }
-    return out;
-  }
-  return redactAuditString(String(value)).slice(0, AUDIT_TEXT_LIMIT);
-}
-
-let activeAuditLogPath = '';
-
-/**
- * Resolve `$DSH_HOME/logs/confirm-audit.jsonl` (or an explicit override path).
- * Returns empty string when DSH home is not configured.
- * @param {unknown} [overridePath]
- * @returns {string}
- */
-function resolveConfirmAuditPath(overridePath) {
-  const explicit = typeof overridePath === 'string' && overridePath.trim()
-    ? overridePath.trim()
-    : activeAuditLogPath;
-  if (explicit) {
-    return path.resolve(explicit);
-  }
-  const home = tryGetDesktopDshHome();
-  if (!home) return '';
-  return path.join(home, 'logs', 'confirm-audit.jsonl');
-}
-
-const CONFIRM_AUDIT_MAX_BYTES = 2 * 1024 * 1024;
-
-/**
- * Best-effort JSONL audit append for `/desktop/confirm` and `/desktop/plugin`.
- * @param {Record<string, unknown>} entry
- * @param {unknown} [overridePath]
- */
-function appendConfirmAudit(entry, overridePath) {
-  try {
-    const filePath = resolveConfirmAuditPath(overridePath);
-    if (!filePath) return;
-    const record = /** @type {Record<string, unknown>} */ (redactAuditSecrets({ ts: new Date().toISOString(), ...entry }));
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    try { if (fs.statSync(filePath).size >= CONFIRM_AUDIT_MAX_BYTES) fs.renameSync(filePath, `${filePath}.1`); } catch { /* Missing log or rotation failure falls through to append. */ }
-    fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8');
-  } catch (error) {
-    console.warn('[desktop-install-control] confirm audit log write failed', error);
-  }
-}
 
 /**
  * Run plugin confirmation and persist a redacted audit record.
@@ -122,10 +32,11 @@ function appendConfirmAudit(entry, overridePath) {
  * @param {any} confirmModelAction
  * @param {{ action: string, target: unknown, allowBuilds: string[] }} request
  */
-async function confirmPluginAction(res, confirmModelAction, request) {
+async function confirmPluginAction(res, confirmModelAction, request, pluginId = 'first-party') {
   const confirmation = await confirmForRequest(res, confirmModelAction, request);
   appendConfirmAudit({
     route: '/desktop/plugin',
+    pluginId,
     decision: confirmation.allowed ? 'allowed' : 'declined',
     allowed: confirmation.allowed,
     action: request.action,
@@ -136,7 +47,23 @@ async function confirmPluginAction(res, confirmModelAction, request) {
   return confirmation;
 }
 
+/** @type {any} */
 let active = null;
+
+/** @param {string} pluginId @returns {string} */
+function mintPluginToken(pluginId) {
+  return mintScopedPluginToken(pluginId, active);
+}
+
+/** @param {string} pluginId */
+function revokePluginToken(pluginId) {
+  revokeScopedPluginToken(pluginId, active);
+}
+
+/** @param {any} res @param {string} [error] @param {Record<string, unknown>} [extra] */
+function forbidden(res, error = 'forbidden', extra = {}) {
+  sendJson(res, 403, { ok: false, error, ...extra });
+}
 
 // Only the loopback URL rides the child env (#427): the Bearer token is a
 // credential and reaches the host over the stdin secret channel instead, so
@@ -462,6 +389,7 @@ function buildConfirmRequest(payload, tool, action, level) {
  *   action: string,
  *   effect: string,
  *   scope: string,
+ *   pluginId?: string,
  *   summary?: string,
  *   details?: string,
  *   reason?: string,
@@ -470,6 +398,7 @@ function buildConfirmRequest(payload, tool, action, level) {
 function recordConfirmDecision(meta) {
   appendConfirmAudit({
     route: '/desktop/confirm',
+    pluginId: meta.pluginId || 'first-party',
     decision: meta.decision,
     allowed: meta.allowed,
     always: Boolean(meta.always),
@@ -502,9 +431,10 @@ function interactiveConfirmDecision(confirmation, rememberable) {
  * @param {string} scope
  * @param {{ decision: string, allowed: boolean, always?: boolean, remembered?: boolean, unattended?: boolean, reason?: string }} outcome
  */
-function auditConfirmOutcome(request, scope, outcome) {
+function auditConfirmOutcome(request, scope, outcome, pluginId = 'first-party') {
   recordConfirmDecision({
     ...outcome,
+    pluginId,
     tool: request.tool,
     action: request.action,
     effect: request.effect,
@@ -550,7 +480,7 @@ async function confirmSensitiveConfigPatch(/** @type {any} */ res, /** @type {Re
   const grantedAlways = confirmation.allowed && confirmation.always && rememberable;
   if (grantedAlways) ops.sessionAllowed.add(memoryKey);
   appendConfirmAudit({
-    route: '/desktop/config', decision: interactiveConfirmDecision(confirmation, rememberable),
+    route: '/desktop/config', pluginId: 'first-party', decision: interactiveConfirmDecision(confirmation, rememberable),
     allowed: confirmation.allowed, always: grantedAlways, scope, keys: sensitive, reason: confirmation.error || '',
   });
   if (!confirmation.allowed) { sendJson(res, 200, declinedBody(confirmation.error)); return false; }
@@ -572,30 +502,43 @@ function recordConfigOnceGrant(/** @type {Map<string, number> | undefined} */ on
   onceGrants.set(memoryKey, (onceGrants.get(memoryKey) || 0) + 1);
 }
 
-/** @param {any} req @param {any} res @param {any} ops */
-async function handleDesktopConfirm(req, res, { confirmModelAction, sessionAllowed, onceGrants }) {
-  const payload = await readJsonPayload(req, res);
-  if (!payload) return;
+/**
+ * Parse and validate `/desktop/confirm` payload and resolve plugin-scoped effect level.
+ * @param {any} payload
+ * @param {{ kind: 'host' | 'plugin', pluginId: string | null }} auth
+ */
+function parseConfirmInput(payload, auth) {
   const tool = String(payload?.tool || '').slice(0, 200);
   const effect = String(payload?.effect || '').slice(0, 40);
-  if (!tool || !effect) {
+  if (!tool || !effect) return null;
+  const action = String(payload?.action || '').slice(0, 200);
+  const scope = normalizeConfirmScope(payload?.scope);
+  const pluginId = auth?.pluginId || 'first-party';
+  const level = effectOf(tool, action, auth?.pluginId || undefined) || 'code';
+  const request = buildConfirmRequest(payload, tool, action, level);
+  const rememberable = !NEVER_ALWAYS_LEVELS.has(level);
+  const memoryKey = auth?.pluginId ? `${auth.pluginId} ${tool} ${action} ${scope}` : `${tool} ${action} ${scope}`;
+  return { tool, action, scope, pluginId, request, rememberable, memoryKey };
+}
+
+/** @param {any} req @param {any} res @param {any} ops @param {{ kind: 'host' | 'plugin', pluginId: string | null }} [auth] */
+async function handleDesktopConfirm(req, res, { confirmModelAction, sessionAllowed, onceGrants }, auth = { kind: 'host', pluginId: null }) {
+  const payload = await readJsonPayload(req, res);
+  if (!payload) return;
+  const parsed = parseConfirmInput(payload, auth);
+  if (!parsed) {
     badRequest(res, 'missing tool or effect');
     return;
   }
-  const action = String(payload?.action || '').slice(0, 200);
-  const scope = normalizeConfirmScope(payload?.scope);
-  const level = effectOf(tool, action) || 'code';
-  const request = buildConfirmRequest(payload, tool, action, level);
+  const { tool, action, scope, pluginId, request, rememberable, memoryKey } = parsed;
   if (payload?.unattended === true) {
     const reason = '无人值守回合禁止自动执行需要人工确认的操作';
-    auditConfirmOutcome(request, scope, { decision: 'declined_unattended', allowed: false, unattended: true, reason });
+    auditConfirmOutcome(request, scope, { decision: 'declined_unattended', allowed: false, unattended: true, reason }, pluginId);
     sendJson(res, 200, declinedBody(reason));
     return;
   }
-  const rememberable = !NEVER_ALWAYS_LEVELS.has(level);
-  const memoryKey = `${tool} ${action} ${scope}`;
   if (rememberable && sessionAllowed.has(memoryKey)) {
-    auditConfirmOutcome(request, scope, { decision: 'allowed_remembered', allowed: true, always: true, remembered: true });
+    auditConfirmOutcome(request, scope, { decision: 'allowed_remembered', allowed: true, always: true, remembered: true }, pluginId);
     sendJson(res, 200, { ok: true });
     return;
   }
@@ -608,7 +551,7 @@ async function handleDesktopConfirm(req, res, { confirmModelAction, sessionAllow
     allowed: confirmation.allowed,
     always: grantedAlways,
     reason: confirmation.error,
-  });
+  }, pluginId);
   sendJson(res, 200, confirmation.allowed ? { ok: true } : declinedBody(confirmation.error));
 }
 
@@ -671,20 +614,36 @@ async function handleHtmlPreview(/** @type {any} */ req, /** @type {any} */ res,
   }
 }
 
-async function handleDesktopProject(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ desktop) {
+async function handleDesktopProject(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ desktop, /** @type {{ kind: 'host' | 'plugin', pluginId: string | null }} */ auth = { kind: 'host', pluginId: null }) {
   const payload = await readJsonPayload(req, res);
   if (!payload) return;
   if (typeof payload !== 'object' || Array.isArray(payload) || typeof desktop.project !== 'function') {
     badRequest(res, 'Project capability is unavailable or invalid');
     return;
   }
+  if (auth?.kind === 'plugin' && !isReadOnlyProjectPayload(payload)) {
+    appendConfirmAudit({
+      route: '/desktop/project',
+      pluginId: auth.pluginId || 'unknown',
+      decision: 'forbidden_project_mutation',
+      allowed: false,
+      action: String(payload.action || payload.op || ''),
+      reason: 'project-read capability only allows read-only project actions',
+    });
+    forbidden(res, 'project-read capability only allows read-only actions', {
+      code: 'capability_scope_denied',
+      capability: 'project-read',
+      pluginId: auth.pluginId,
+    });
+    return;
+  }
   sendJson(res, 200, await desktop.project(payload));
 }
 
-async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ res, /** @type {string} */ pathname, /** @type {any} */ desktop, /** @type {any} */ ops) {
+async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ res, /** @type {string} */ pathname, /** @type {any} */ desktop, /** @type {any} */ ops, /** @type {{ kind: 'host' | 'plugin', pluginId: string | null }} */ auth) {
   if (req.method === 'POST' && pathname === '/desktop/html-preview') return handleHtmlPreview(req, res, desktop);
   if (req.method === 'GET' && pathname === '/desktop/state') return sendJson(res, 200, await desktop.state());
-  if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop);
+  if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop, auth);
   if (req.method === 'GET' && pathname === '/desktop/marketplace') {
     const { searchParams } = new URL(req.url ?? '/', 'http://dshd.internal');
     return sendJson(res, 200, await desktop.listMarketplace({
@@ -709,17 +668,16 @@ async function dispatchDesktopSettingsOrPlugin(/** @type {any} */ req, /** @type
   sendJson(res, 404, { ok: false, error: 'not found' });
 }
 
-function createHandler({ installPlugin, startHarness, desktop, restartDelayMs, confirmModelAction, showSecret }) {
+/** @param {Record<string, any>} options */
+function createHandler({ installPlugin, startHarness, desktop, restartDelayMs, confirmModelAction, showSecret, hasPluginCapability }) {
   const delay = Number.isFinite(restartDelayMs) ? restartDelayMs : RESTART_DELAY_MS;
+  const checkCapability = typeof hasPluginCapability === 'function' ? hasPluginCapability : () => false;
   const ops = {
     installPlugin,
     startHarness,
     restartDelayMs: delay,
     confirmModelAction,
     showSecret,
-    // Run-scoped "always allow" grants, keyed "tool action scope". Created
-    // with the control server instance so an app restart re-asks; never
-    // populated for destructive/code effects.
     sessionAllowed: new Set(),
     onceGrants: new Map(),
   };
@@ -730,31 +688,39 @@ function createHandler({ installPlugin, startHarness, desktop, restartDelayMs, c
       sendJson(res, 404, { ok: false, error: 'not found' });
       return;
     }
-    if (!active?.token || !constantTimeEqual(req.headers.authorization || '', `Bearer ${active.token}`)) {
+    const auth = resolveScopedAuthContext(req.headers.authorization || '', active);
+    if (!auth) {
       unauthorized(res);
       return;
     }
+    if (auth.kind === 'plugin') {
+      const verdict = await authorizePluginRoute(req.method || '', pathname, auth.pluginId, checkCapability);
+      if (!verdict.allowed) {
+        if (verdict.audit) appendConfirmAudit(verdict.audit);
+        sendJson(res, 403, verdict.body);
+        return;
+      }
+    }
     if (req.method === 'POST' && pathname === '/install') return handleInstall(req, res, ops);
-    if (req.method === 'POST' && pathname === '/desktop/confirm') return handleDesktopConfirm(req, res, ops);
+    if (req.method === 'POST' && pathname === '/desktop/confirm') return handleDesktopConfirm(req, res, ops, auth);
     if (req.method === 'POST' && pathname === '/desktop/show-secret') return handleShowSecret(req, res, ops);
     if (!desktop) {
       sendJson(res, 404, { ok: false, error: 'not found' });
       return;
     }
     try {
-      await dispatchDesktopRoute(req, res, pathname, desktop, ops);
+      await dispatchDesktopRoute(req, res, pathname, desktop, ops, auth);
     } catch (error) {
       serverError(res, error);
     }
   };
 }
 
+/** @param {Record<string, any>} [options] */
 function startDesktopInstallControl(options = {}) {
   stopDesktopInstallControl();
   const auditOption = /** @type {{ auditLogPath?: unknown }} */ (options).auditLogPath;
-  activeAuditLogPath = typeof auditOption === 'string' && auditOption.trim()
-    ? auditOption.trim()
-    : '';
+  setActiveAuditLogPath(typeof auditOption === 'string' ? auditOption : '');
   const token = crypto.randomBytes(32).toString('hex');
   const server = http.createServer(createHandler(options));
   const ready = new Promise((resolve, reject) => {
@@ -775,12 +741,14 @@ function startDesktopInstallControl(options = {}) {
     server,
     ready,
     restartTimer: null,
+    pluginTokensById: new Map(),
+    pluginIdsByToken: new Map(),
   };
-  return { ready, close: stopDesktopInstallControl };
+  return { ready, close: stopDesktopInstallControl, mintPluginToken, revokePluginToken };
 }
 
 function stopDesktopInstallControl() {
-  activeAuditLogPath = '';
+  setActiveAuditLogPath('');
   if (!active) return;
   if (active.restartTimer) clearTimeout(active.restartTimer);
   try { active.server.close(); } catch { /* already closed */ }
@@ -789,6 +757,7 @@ function stopDesktopInstallControl() {
 
 module.exports = {
   desktopInstallEnv, desktopInstallToken, desktopInstallReady,
+  mintPluginToken, revokePluginToken,
   startDesktopInstallControl, stopDesktopInstallControl,
   redactAuditSecrets, resolveConfirmAuditPath,
 };

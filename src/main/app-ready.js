@@ -360,6 +360,9 @@ async function runAppReady({
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
 
+  const { isCapabilityGranted, syncAllPluginToolEffects } = require('./plugin-capabilities');
+  syncAllPluginToolEffects();
+
   startDesktopInstallControl({
     installPlugin: (/** @type {any} */ spec, /** @type {Record<string, any>} */ options) => installPlugin(spec, {
       ...options,
@@ -368,6 +371,7 @@ async function runAppReady({
     startHarness: restartWithCleanup,
     confirmModelAction,
     showSecret: showDesktopSecret,
+    hasPluginCapability: isCapabilityGranted,
     // The /desktop/* half of the control channel: dsh-whale's management
     // tools reach the same profile-ops implementation as the IPC surface,
     // so config writes and plugin toggles share one serialized align

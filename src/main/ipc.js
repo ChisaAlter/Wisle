@@ -65,6 +65,28 @@ function wallpaperCatalogQuery(query = {}) {
   };
 }
 
+/**
+ * @param {any} event
+ * @param {any} result
+ * @param {Record<string, any>} options
+ * @param {any} startHarness
+ * @param {string} downError
+ * @param {any} [harness]
+ * @param {boolean} [clearPluginSkip]
+ */
+async function finalizeProfileWrite(event, result, options, startHarness, downError, harness, clearPluginSkip = false) {
+  if (result.ok !== true) {
+    return result;
+  }
+  try {
+    require('./plugin-capabilities').syncAllPluginToolEffects();
+  } catch { /* Isolated tests without full profile skip tool-effects sync. */ }
+  if (options?.restart === true) {
+    return restartAfterProfileWrite(event, result, startHarness, downError, harness, clearPluginSkip);
+  }
+  return { ...result, restartPending: true };
+}
+
 async function restartAfterProfileWrite(event, result, startHarness, downError, harness, clearPluginSkip = false) {
   if (result.ok !== true || typeof startHarness !== 'function') {
     return result;
@@ -394,17 +416,21 @@ function registerIpc({
     });
   });
 
-  handle('shell:install-plugin', async (event, spec, options = {}) => {
+  handle('shell:install-plugin', async (/** @type {any} */ event, /** @type {any} */ spec, /** @type {Record<string, any>} */ options = {}) => {
     const config = loadConfig();
     const result = await require('./marketplace-install').installPlugin(spec, {
       token: config.githubToken,
       allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
+      ...(config.developerMode === true ? { developerMode: true } : {}),
       onProgress: (payload) => sendPluginProgress(event, payload),
     });
-    return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_ADD);
+    if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object' && result.pluginId) {
+      require('./plugin-capabilities').setPluginCapabilities(result.pluginId, options.grantedCapabilities);
+    }
+    return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
   });
 
-  handle('shell:install-marketplace-plugin', async (event, id, options = {}) => {
+  handle('shell:install-marketplace-plugin', async (/** @type {any} */ event, /** @type {any} */ id, /** @type {Record<string, any>} */ options = {}) => {
     const config = loadConfig();
     const { recordMarketplaceOperation } = require('./marketplace-state');
     const { installMarketplacePlugin } = require('./marketplace-install');
@@ -412,9 +438,17 @@ function registerIpc({
       const result = await installMarketplacePlugin(id, {
         token: config.githubToken,
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
-        onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
+        onProgress: (/** @type {any} */ payload) => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_ADD);
+      if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
+        const pkgName = typeof options.packageName === 'string' && options.packageName.trim()
+          ? options.packageName.trim()
+          : '';
+        if (pkgName) {
+          require('./plugin-capabilities').setPluginCapabilities(pkgName, options.grantedCapabilities);
+        }
+      }
+      return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
     });
   });
 
@@ -428,7 +462,7 @@ function registerIpc({
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_UPDATE);
+      return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_UPDATE);
     });
   });
 
@@ -442,13 +476,10 @@ function registerIpc({
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
       if (!result.changed || result.rollbackFailed) return result;
-      const restarted = await restartAfterProfileWrite(event, { ok: true }, startHarness, HARNESS_DOWN_AFTER_UPDATE);
-      return {
-        ...result,
-        harnessStarted: restarted.harnessStarted,
-        ...(restarted.proceeded === false ? { proceeded: false, code: restarted.code } : {}),
-        error: restarted.harnessStarted === false ? (restarted.error ?? result.error) : result.error,
-      };
+      try {
+        require('./plugin-capabilities').syncAllPluginToolEffects();
+      } catch { /* Isolated tests without full profile skip tool-effects sync. */ }
+      return { ...result, restartPending: true };
     });
   });
 
@@ -459,8 +490,79 @@ function registerIpc({
       const result = await uninstallPlugin(name, {
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
+      if (result?.ok === true && typeof name === 'string' && name.trim()) {
+        try {
+          require('./plugin-capabilities').clearPluginCapabilities(name.trim());
+          require('./desktop-install-control').revokePluginToken(name.trim());
+        } catch { /* Ignore cleanup failure in isolated tests. */ }
+      }
+      return finalizeProfileWrite(event, result, {}, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
     });
+  });
+
+  handle('shell:reload-harness', async (/** @type {any} */ event, /** @type {Record<string, any>} */ options = {}) => {
+    return restartAfterProfileWrite(
+      event,
+      { ok: true },
+      startHarness,
+      HARNESS_DOWN_AFTER_UPDATE,
+      harness,
+      options?.clearPluginSkip === true,
+    );
+  });
+
+  handle('shell:reload-plugin', async (/** @type {any} */ _event, /** @type {any} */ packageName) => {
+    const name = typeof packageName === 'string' ? packageName.trim() : '';
+    if (!name) return { ok: false, error: '缺少插件包名' };
+    const result = require('./plugin-capabilities').syncPluginToolEffects(name);
+    return {
+      ok: result.ok,
+      pluginId: name,
+      info: result.info,
+      ...(result.error ? { error: result.error } : {}),
+    };
+  });
+
+  handle('shell:pick-local-plugin-dir', async () => {
+    const config = loadConfig();
+    if (config.developerMode !== true) {
+      return { ok: false, canceled: true, error: '请先开启开发者模式' };
+    }
+    const win = getMainWindow();
+    const picked = await dialog.showOpenDialog(win || undefined, {
+      title: '选择本地插件目录',
+      properties: ['openDirectory'],
+    });
+    if (picked.canceled || !Array.isArray(picked.filePaths) || !picked.filePaths[0]) {
+      return { ok: true, canceled: true, path: '' };
+    }
+    return { ok: true, canceled: false, path: picked.filePaths[0] };
+  });
+
+  handle('shell:sideload-local-plugin', async (/** @type {any} */ event, /** @type {any} */ dirPath, /** @type {Record<string, any>} */ options = {}) => {
+    const config = loadConfig();
+    if (config.developerMode !== true) {
+      return { ok: false, error: '仅在开启开发者模式后允许侧载本地插件目录' };
+    }
+    const result = await require('./marketplace-install').sideloadLocalPlugin(dirPath, {
+      developerMode: true,
+      allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
+      onProgress: (/** @type {any} */ payload) => sendPluginProgress(event, payload),
+    });
+    if (result?.ok === true && result.pluginId && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
+      require('./plugin-capabilities').setPluginCapabilities(result.pluginId, options.grantedCapabilities);
+    }
+    return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
+  });
+
+  handle('shell:get-plugin-capabilities', (/** @type {any} */ _event, /** @type {any} */ pluginId) => {
+    const name = typeof pluginId === 'string' ? pluginId.trim() : '';
+    if (!name) return { ok: false, error: '缺少插件包名' };
+    return require('./plugin-capabilities').getPluginCapabilityInfo(name);
+  });
+
+  handle('shell:set-plugin-capability', (/** @type {any} */ _event, /** @type {any} */ pluginId, /** @type {any} */ capability, /** @type {any} */ granted) => {
+    return require('./plugin-capabilities').setPluginCapability(pluginId, capability, granted);
   });
 
   handle('shell:open-marketplace', () => openMarketplace());

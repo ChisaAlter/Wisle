@@ -397,12 +397,149 @@ const LEVEL_RANK = Object.freeze({
 const NEVER_ALWAYS_LEVELS = new Set(['destructive', 'code']);
 
 /**
+ * Reserved first-party tool names that third-party plugins may never override.
+ * @returns {Set<string>}
+ */
+function firstPartyToolNames() {
+  return new Set([
+    ...Object.keys(TOOLS),
+    ...Object.keys(BOT_TOOLS),
+    ...Object.keys(LEGACY_TOOLS),
+  ]);
+}
+
+const VALID_THIRD_PARTY_LEVELS = new Set(['read', 'local', 'external', 'destructive', 'code']);
+
+/**
+ * Layered third-party tool effects registered from validated `dsh.desktop.toolEffects`
+ * manifests, keyed by `pluginId -> Map<toolName, ToolEffect>`.
+ * First-party tables (`TOOLS`, `BOT_TOOLS`, `LEGACY_TOOLS`) ALWAYS take precedence.
+ * @type {Map<string, Record<string, ToolEffect>>}
+ */
+const thirdPartyToolEffects = new Map();
+
+/**
+ * Normalize one third-party tool effect entry. Returns null if invalid or reserved.
+ * @param {string} toolName
+ * @param {unknown} raw
+ * @param {Set<string>} reserved
+ * @returns {ToolEffect | null}
+ */
+function normalizeThirdPartyEntry(toolName, raw, reserved) {
+  if (!toolName || reserved.has(toolName) || !raw || typeof raw !== 'object') {
+    return null;
+  }
+  const entry = /** @type {Record<string, unknown>} */ (raw);
+  const level = typeof entry.level === 'string' ? entry.level : '';
+  if (!VALID_THIRD_PARTY_LEVELS.has(level)) {
+    return null;
+  }
+  /** @type {ToolEffect} */
+  const normalized = {
+    level,
+    confirm: entry.confirm !== false,
+    reason: typeof entry.reason === 'string' ? entry.reason : '',
+  };
+  if (!entry.actions || typeof entry.actions !== 'object') {
+    return Object.freeze(normalized);
+  }
+  /** @type {Record<string, { level: string, reason: string }>} */
+  const actions = {};
+  for (const [actionName, actionRaw] of Object.entries(entry.actions)) {
+    const actionLevel = typeof actionRaw?.level === 'string' ? actionRaw.level : '';
+    if (!VALID_THIRD_PARTY_LEVELS.has(actionLevel)) {
+      return null;
+    }
+    actions[actionName] = {
+      level: actionLevel,
+      reason: typeof actionRaw.reason === 'string' ? actionRaw.reason : '',
+    };
+  }
+  normalized.actions = actions;
+  return Object.freeze(normalized);
+}
+
+/**
+ * Register validated third-party tool effects for a plugin.
+ * Silently rejects any entry that attempts to override a first-party tool or
+ * declare an unknown effect level.
+ * @param {string} pluginId
+ * @param {Record<string, ToolEffect>} effects
+ * @returns {{ registered: string[], rejected: string[] }}
+ */
+function registerThirdPartyToolEffects(pluginId, effects) {
+  const id = String(pluginId || '').trim();
+  if (!id || !effects || typeof effects !== 'object') {
+    return { registered: [], rejected: [] };
+  }
+  const reserved = firstPartyToolNames();
+  /** @type {Record<string, ToolEffect>} */
+  const accepted = {};
+  /** @type {string[]} */
+  const registered = [];
+  /** @type {string[]} */
+  const rejected = [];
+
+  for (const [toolName, raw] of Object.entries(effects)) {
+    const normalized = normalizeThirdPartyEntry(toolName, raw, reserved);
+    if (!normalized) {
+      rejected.push(toolName);
+      continue;
+    }
+    accepted[toolName] = normalized;
+    registered.push(toolName);
+  }
+
+  if (registered.length > 0) {
+    thirdPartyToolEffects.set(id, accepted);
+  } else {
+    thirdPartyToolEffects.delete(id);
+  }
+  return { registered, rejected };
+}
+
+/**
+ * Remove all registered third-party tool effects for a plugin.
+ * @param {string} pluginId
+ */
+function unregisterThirdPartyToolEffects(pluginId) {
+  thirdPartyToolEffects.delete(String(pluginId || '').trim());
+}
+
+/**
+ * Clear all registered third-party tool effects (used on reload/tests).
+ */
+function clearThirdPartyToolEffects() {
+  thirdPartyToolEffects.clear();
+}
+
+/**
+ * Resolve a third-party tool effect entry behind the first-party tables.
+ * @param {string} toolName
+ * @param {string} [pluginId]
+ * @returns {ToolEffect | undefined}
+ */
+function lookupThirdPartyEffect(toolName, pluginId) {
+  if (pluginId) {
+    return thirdPartyToolEffects.get(pluginId)?.[toolName];
+  }
+  for (const table of thirdPartyToolEffects.values()) {
+    if (table[toolName]) return table[toolName];
+  }
+  return undefined;
+}
+
+/**
  * @param {string} toolName
  * @param {string} [action]
+ * @param {string} [pluginId]
  * @returns {string | undefined}
  */
-function effectOf(toolName, action) {
-  const entry = TOOLS[toolName] ?? BOT_TOOLS[toolName] ?? LEGACY_TOOLS[toolName];
+function effectOf(toolName, action, pluginId) {
+  const entry = TOOLS[toolName]
+    ?? BOT_TOOLS[toolName]
+    ?? LEGACY_TOOLS[toolName]
+    ?? lookupThirdPartyEffect(toolName, pluginId);
   if (!entry) return undefined;
   if (action === undefined) return entry.level;
   const actionEntry = entry.actions?.[action];
@@ -419,4 +556,16 @@ function effectOf(toolName, action) {
   );
 }
 
-module.exports = { LEVELS, TOOLS, BOT_TOOLS, LEGACY_TOOLS, ENDPOINTS, effectOf, NEVER_ALWAYS_LEVELS };
+module.exports = {
+  LEVELS,
+  TOOLS,
+  BOT_TOOLS,
+  LEGACY_TOOLS,
+  ENDPOINTS,
+  effectOf,
+  NEVER_ALWAYS_LEVELS,
+  firstPartyToolNames,
+  registerThirdPartyToolEffects,
+  unregisterThirdPartyToolEffects,
+  clearThirdPartyToolEffects,
+};

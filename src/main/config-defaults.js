@@ -66,6 +66,8 @@ const DEFAULTS = {
   acpAgentsEnabled: false,
   // Windows RDP Child Session background desktop host — opt-in.
   backgroundDesktopEnabled: false,
+  // Developer mode — opt-in toggle permitting local link: plugin directory sideloading.
+  developerMode: false,
   starPrompt: {
     starredAt: '',
     dismissedForever: false,
