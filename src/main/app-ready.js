@@ -197,6 +197,30 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
 }
 
 /**
+ * Clear initial background suppression when a user activation was already
+ * queued before the cold-start gate begins.
+ * @param {import('./app-shell-state').ShellState} state
+ */
+function clearBackgroundIfPendingActivation(state) {
+  if (state.pendingForegroundActivation) {
+    state.backgroundStartup = false;
+  }
+}
+
+/**
+ * Flush at most one queued foreground activation after the startup gate
+ * settles, unless the app is already quitting.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {() => void} showForeground
+ * @param {boolean} shouldActivate
+ */
+function flushPendingForegroundActivation(state, showForeground, shouldActivate) {
+  if (shouldActivate && !state.quitting) {
+    showForeground();
+  }
+}
+
+/**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
  * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
  * desktop install control channel, task-control peer, update center, IPC +
@@ -681,7 +705,9 @@ async function runAppReady({
   const launcherWin = await prepareLauncher();
   bindLauncherClose(launcherWin);
   startDesktopCloudRuntime(state, dsh);
+  clearBackgroundIfPendingActivation(state);
   const startupOptions = { activate: !state.backgroundStartup };
+  let shouldActivate = false;
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
       // Spawned by the slim launcher package: its gate already decided — go
@@ -699,7 +725,11 @@ async function runAppReady({
     }
   } finally {
     state.backgroundStartup = false;
+    state.shellReady = true;
+    shouldActivate = state.pendingForegroundActivation;
+    state.pendingForegroundActivation = false;
   }
+  flushPendingForegroundActivation(state, showForeground, shouldActivate);
 }
 
 /**

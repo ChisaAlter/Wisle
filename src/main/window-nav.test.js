@@ -354,3 +354,42 @@ test('window launcher and boot helpers guard destroyed windows and webContents',
     else delete require.cache[winPath];
   }
 });
+
+test('createLauncherWindow refuses to construct BrowserWindow before app.isReady()', () => {
+  const electronPath = require.resolve('electron');
+  const prevElectron = require.cache[electronPath];
+  const winPath = require.resolve('./window.js');
+  const prevWin = require.cache[winPath];
+
+  let constructed = 0;
+  class TrackingBrowserWindow extends EventEmitter {
+    constructor() {
+      super();
+      constructed += 1;
+    }
+  }
+
+  require.cache[electronPath] = {
+    id: electronPath,
+    filename: electronPath,
+    loaded: true,
+    exports: {
+      BrowserView: class {},
+      BrowserWindow: TrackingBrowserWindow,
+      shell: { openExternal() {} },
+      nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      app: { isPackaged: false, isReady: () => false, getAppPath: () => __dirname },
+    },
+  };
+  delete require.cache[winPath];
+  try {
+    const winMod = require('./window.js');
+    assert.throws(() => winMod.createLauncherWindow(), /before Electron app is ready/);
+    assert.equal(constructed, 0);
+  } finally {
+    if (prevElectron) require.cache[electronPath] = prevElectron;
+    else delete require.cache[electronPath];
+    if (prevWin) require.cache[winPath] = prevWin;
+    else delete require.cache[winPath];
+  }
+});

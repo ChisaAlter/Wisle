@@ -16,6 +16,10 @@
  * @property {boolean} qaQuitIntercepted — DSH_QA_SHELL intercepted a quit request
  * @property {boolean} backgroundStartup — --background: only the initial
  *   presentation is inactive; reset after the startup gate settles
+ * @property {boolean} shellReady — startup completed IPC, tray, launcher prep,
+ *   and the cold-start gate
+ * @property {boolean} pendingForegroundActivation — an activation request
+ *   arrived before shellReady and must flush once startup settles
  * @property {any} launcherWindowHandle — launcher window a parked update ask
  *   belongs to; a stale ask must never keep going on a hidden window
  * @property {any} updateCenter — desktop update-center service (full package)
@@ -45,6 +49,8 @@ function createShellState() {
     // Only the initial presentation is inactive; later user entries keep
     // focus.
     backgroundStartup: process.argv.includes('--background'),
+    shellReady: false,
+    pendingForegroundActivation: false,
     // The launcher window a parked update ask belongs to. A stale ask (window
     // closed/recreated, app quitting, install already started) must never keep
     // going on a window the user can no longer see.

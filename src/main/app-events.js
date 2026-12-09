@@ -19,12 +19,21 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  * @param {(argv: string[]) => void} [deps.onSecondInstanceArgv]
  */
 function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv }) {
+  function requestForeground() {
+    if (state.quitting) return;
+    if (!state.shellReady) {
+      state.pendingForegroundActivation = true;
+      return;
+    }
+    showForeground();
+  }
+
   app.on('second-instance', (/** @type {any} */ _event, /** @type {string[]} */ commandLine) => {
     if (typeof onSecondInstanceArgv === 'function') {
       onSecondInstanceArgv(commandLine);
     }
-    if (commandLine.includes('--background')) return;
-    showForeground();
+    if (Array.isArray(commandLine) && commandLine.includes('--background')) return;
+    requestForeground();
   });
 
   app.on('open-url', (/** @type {any} */ event, /** @type {string} */ rawUrl) => {
@@ -32,6 +41,7 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
     if (typeof onDeepLinkUrl === 'function') {
       onDeepLinkUrl(rawUrl);
     }
+    requestForeground();
   });
 
   // The pet overlay is a fullscreen transparent always-on-top window; a GPU
@@ -66,7 +76,7 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
 
   app.on('activate', () => {
     if (state.backgroundStartup) return;
-    showForeground();
+    requestForeground();
   });
 }
 
