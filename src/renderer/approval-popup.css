@@ -329,7 +329,7 @@ body {
 
 .action-btn {
   height: 28px;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: var(--dsw-radius-button-sm);
   font-family: inherit;
   font-size: 12px;
@@ -339,10 +339,45 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 5px;
   cursor: pointer;
   transition:
     background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.action-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--dsw-radius-xs);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.action-kbd[hidden] {
+  display: none;
+}
+
+.action-btn-danger .action-kbd {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, var(--dsw-alias-border-l2));
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.action-btn-primary .action-kbd {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 22%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 16%, transparent);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 
 .action-btn:disabled {
