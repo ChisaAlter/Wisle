@@ -3,6 +3,7 @@
 const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
 const { detectGpuTier } = require('./gpu-tier');
 const {
   getMainWindow,
@@ -292,6 +293,15 @@ async function runAppReady({
   fs.mkdirSync(desktopHome, { recursive: true });
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
+  const loginShellAbort = new AbortController();
+  app.once('will-quit', () => { loginShellAbort.abort(); });
+  void startLoginShellEnvironmentProbe({
+    baseEnv: process.env,
+    options: { signal: loginShellAbort.signal },
+    onFailure: (failure) => {
+      dsh.log(`desktop login shell: ${failure.shell} failed (${failure.reason})`, 'app');
+    },
+  });
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
   // Profile/config mutations must refuse BEFORE writing while a blocked

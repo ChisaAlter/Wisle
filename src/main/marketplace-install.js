@@ -7,6 +7,7 @@ const { resolveNodeBin, sourceHarnessStatus } = require('./dsh');
 const { harnessRoot } = require('./paths');
 const { resolvePnpmEntry, desktopCliArgs } = require('./pnpm-runtime');
 const { childSpawnEnv } = require('../shared/child-spawn-env');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 const { atomicWriteFileSync, createUniqueDir } = require('../shared/fs-safe');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { ensureDirectoryLink } = require('./desktop-plugin-link');
@@ -44,15 +45,15 @@ function isBuildApprovalFailure(code, allowBuilds) {
   return code !== 0 && Array.isArray(allowBuilds) && allowBuilds.length > 0;
 }
 
-function pluginEnv(nodeBin) {
+function pluginEnv(nodeBin, baseEnv = getCachedLoginShellEnvironment()) {
   const extras = [];
   if (nodeBin) {
     extras.push(path.dirname(nodeBin));
   }
-  if (process.env.APPDATA) {
-    extras.push(path.join(process.env.APPDATA, 'npm'));
+  if (baseEnv.APPDATA) {
+    extras.push(path.join(baseEnv.APPDATA, 'npm'));
   }
-  const env = childSpawnEnv(loadConfig(), { extras });
+  const env = childSpawnEnv(loadConfig(), { extras, baseEnv });
   env.CI = env.CI || '1';
   return env;
 }
@@ -105,10 +106,11 @@ function resolveCli() {
   return { ok: true, nodeBin, cli };
 }
 
-function runPlugin(args, onProgress) {
+async function runPlugin(args, onProgress) {
+  await awaitLoginShellEnvironment();
   const resolved = resolveCli();
   if (!resolved.ok) {
-    return Promise.resolve({ ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] });
+    return { ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] };
   }
   const env = pluginEnv(resolved.nodeBin);
   return new Promise((resolve) => {
@@ -935,6 +937,7 @@ module.exports = {
   installMarketplacePlugin,
   updateMarketplacePlugin,
   updateMarketplacePlugins,
+  pluginEnv,
   runPlugin,
   isBuildApprovalFailure,
 };

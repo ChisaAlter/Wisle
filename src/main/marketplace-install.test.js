@@ -1397,3 +1397,31 @@ test('rollback snapshot skips dangling symlinks during fs.promises.cp filter', a
     fs.promises.stat = origStat;
   }
 });
+
+test('pluginEnv inherits cached login-shell variables and preserves desktop DSH_HOME', (t) => {
+  const { pluginEnv } = require('./marketplace-install');
+  const {
+    setCachedLoginShellEnvironment,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const { getDesktopDshHome } = require('../shared/dsh-home');
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+  });
+
+  const loginBinDir = path.join(os.tmpdir(), 'wisle-plugin-login-bin');
+  setCachedLoginShellEnvironment({
+    PATH: [loginBinDir, '/usr/bin'].join(path.delimiter),
+    HTTPS_PROXY: 'http://corp-proxy:8443',
+    npm_config_registry: 'https://registry.internal.example/',
+    DSH_HOME: '/shell/override/dsh-home',
+  });
+
+  const env = pluginEnv(null);
+  assert.equal(env.HTTPS_PROXY, 'http://corp-proxy:8443');
+  assert.equal(env.npm_config_registry, 'https://registry.internal.example/');
+  assert.ok(env.PATH.includes(loginBinDir));
+  assert.equal(env.DSH_HOME, getDesktopDshHome());
+  assert.equal(env.CI, '1');
+});
+

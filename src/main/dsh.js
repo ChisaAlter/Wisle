@@ -10,6 +10,7 @@ const { missingDeclaredEntries } = require('./plugin-runtime-files');
 const { harnessRoot } = require('./paths');
 const { ensurePackagedHarness, harnessArchivePath } = require('./harness-extract');
 const { childSpawnEnv } = require('../shared/child-spawn-env');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 const { desktopInstallEnv, desktopInstallToken } = require('./desktop-install-control');
 const { officeRuntimeEnv } = require('./office-runtime');
 const { taskControlToken } = require('./task-protection');
@@ -40,31 +41,32 @@ function yieldIfSlow(since) {
 }
 
 const whichCache = new Map();
-/** @param {string} cmd */
-const whichKey = (cmd) => `${process.platform}\0${process.env.PATH || ''}\0${process.env.PATHEXT || ''}\0${cmd}`;
+/** @param {string} cmd @param {NodeJS.ProcessEnv} [env] */
+const whichKey = (cmd, env = getCachedLoginShellEnvironment()) => `${process.platform}\0${env.PATH || ''}\0${env.PATHEXT || ''}\0${cmd}`;
 
-/** @param {string} command */
-function whichCandidates(command) {
-  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+/** @param {string} command @param {NodeJS.ProcessEnv} [env] */
+function whichCandidates(command, env = getCachedLoginShellEnvironment()) {
+  const dirs = (env.PATH || '').split(path.delimiter).filter(Boolean);
   const exts = process.platform === 'win32' && !path.extname(command)
-    ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean) : [''];
+    ? (env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean) : [''];
   return dirs.flatMap((dir) => exts.map((ext) => path.join(dir, `${command}${ext}`)));
 }
 
-/** @param {string} command */
-function whichAll(command) {
-  const key = whichKey(command);
+/** @param {string} command @param {NodeJS.ProcessEnv} [env] */
+function whichAll(command, env = getCachedLoginShellEnvironment()) {
+  const key = whichKey(command, env);
   if (whichCache.has(key)) return whichCache.get(key);
-  const matches = whichCandidates(command).filter((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
+  const matches = whichCandidates(command, env).filter((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
   whichCache.set(key, matches);
   return matches;
 }
 
-/** @param {string} command */
-async function whichAllAsync(command) {
-  const key = whichKey(command);
+/** @param {string} command @param {NodeJS.ProcessEnv} [env] */
+async function whichAllAsync(command, env) {
+  const resolvedEnv = env || await awaitLoginShellEnvironment();
+  const key = whichKey(command, resolvedEnv);
   if (whichCache.has(key)) return whichCache.get(key);
-  const stats = await Promise.all(whichCandidates(command).map(async (c) => {
+  const stats = await Promise.all(whichCandidates(command, resolvedEnv).map(async (c) => {
     try { return (await fs.promises.stat(c)).isFile() ? c : null; } catch { return null; }
   }));
   const matches = stats.filter(Boolean);
@@ -907,13 +909,10 @@ class DshManager extends EventEmitter {
   }
 
   spawnEnv(config, nodeBin) {
+    const baseEnv = getCachedLoginShellEnvironment();
     const extras = [];
-    if (process.env.APPDATA) {
-      extras.push(path.join(process.env.APPDATA, 'npm'));
-    }
-    if (nodeBin) {
-      extras.push(path.dirname(nodeBin));
-    }
+    if (baseEnv.APPDATA) extras.push(path.join(baseEnv.APPDATA, 'npm'));
+    if (nodeBin) extras.push(path.dirname(nodeBin));
     let root = null;
     try {
       root = harnessRoot();
@@ -921,7 +920,7 @@ class DshManager extends EventEmitter {
     } catch {
       // app not ready
     }
-    const env = childSpawnEnv(config, { extras });
+    const env = childSpawnEnv(config, { extras, baseEnv });
     env.npm_config_yes = 'true';
     if (root) {
       env.DSH_HARNESS_ROOT = root;
@@ -1020,6 +1019,8 @@ class DshManager extends EventEmitter {
     const preparedHarnessRoot = await this._prepareStartRuntime(isCurrent);
 
     options = await applyPreparedPluginOverlays(options, { harnessRoot: preparedHarnessRoot, isCurrent, cancelledError });
+    await awaitLoginShellEnvironment();
+    if (!isCurrent()) throw cancelledError();
     const launchPrepStart = Date.now();
     const port = Number(options.port) || Number(config.port) || 3080;
     const launch = await this._buildLaunchAsync({ ...config, ...options, port });
@@ -1340,6 +1341,7 @@ module.exports = {
   processStartTime,
   resolveNodeBin,
   resolveDshBin,
+  whichCandidates,
   sourceHarnessStatus,
   missingDesktopForkPackages,
   probePort,

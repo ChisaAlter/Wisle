@@ -1891,3 +1891,68 @@ test('stop() interrupts an in-flight start waiting on ensureMagpieRuntime immedi
   assert.ok(Date.now() - t0 < 500);
   assert.equal(h.manager.state, 'idle');
 });
+
+test('whichCandidates and DshManager.spawnEnv inherit cached login-shell environment and preserve desktop DSH_HOME', (t) => {
+  const { whichCandidates } = require('./dsh');
+  const {
+    setCachedLoginShellEnvironment,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const h = makeHarness();
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+    h.cleanup();
+  });
+
+  const loginBinDir = path.join(os.tmpdir(), 'wisle-login-shell-bin');
+  setCachedLoginShellEnvironment({
+    PATH: [loginBinDir, '/usr/bin'].join(path.delimiter),
+    HTTP_PROXY: 'http://proxy.corp:8080',
+    CUSTOM_LOGIN_VAR: 'from-zshrc',
+    DSH_HOME: '/wrong/shell/dsh-home',
+  });
+
+  const candidates = whichCandidates('node');
+  assert.ok(
+    candidates.some((entry) => entry.startsWith(loginBinDir)),
+    'whichCandidates should include directories from cached login-shell PATH',
+  );
+
+  const env = h.manager.spawnEnv({ workspace: h.workspace }, null);
+  assert.equal(env.HTTP_PROXY, 'http://proxy.corp:8080');
+  assert.equal(env.CUSTOM_LOGIN_VAR, 'from-zshrc');
+  assert.ok(env.PATH.includes(loginBinDir));
+  assert.notEqual(env.DSH_HOME, '/wrong/shell/dsh-home');
+});
+
+test('DshManager.start awaits an in-flight login-shell probe before spawning', { skip: process.platform === 'win32' }, async (t) => {
+  const {
+    startLoginShellEnvironmentProbe,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const h = makeHarness();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-probe-await-'));
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+    h.cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const shellPath = path.join(dir, 'slow-login-shell');
+  fs.writeFileSync(
+    shellPath,
+    '#!/bin/sh\nsleep 0.05\nexport FROM_STARTUP_PROBE=ready-before-spawn\nexec /bin/sh -c "$2"\n',
+  );
+  fs.chmodSync(shellPath, 0o755);
+
+  startLoginShellEnvironmentProbe({
+    baseEnv: { PATH: '/usr/bin:/bin' },
+    config: { timeoutMs: 5_000 },
+    options: { platform: 'linux', shells: [shellPath] },
+  });
+
+  h.setReachable(true);
+  await h.manager.start();
+  assert.equal(h.calls.spawn.options.env.FROM_STARTUP_PROBE, 'ready-before-spawn');
+});
+

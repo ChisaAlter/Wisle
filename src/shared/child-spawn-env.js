@@ -3,6 +3,7 @@
 const { applyDesktopDshHome } = require('./dsh-home');
 const { applyOfficialDeepSeekSpawnEnv } = require('./official-deepseek-env');
 const { prependPath } = require('./env-path');
+const { getCachedLoginShellEnvironment } = require('./login-shell-environment');
 
 /**
  * Shared base environment for every child process the desktop spawns to run
@@ -25,7 +26,7 @@ const { prependPath } = require('./env-path');
  * @param {{ extras?: string[], baseEnv?: NodeJS.ProcessEnv }} [options]
  * @returns {NodeJS.ProcessEnv} a fresh env object; baseEnv is not mutated.
  */
-function childSpawnEnv(config, { extras = [], baseEnv = process.env } = {}) {
+function childSpawnEnv(config, { extras = [], baseEnv = getCachedLoginShellEnvironment() } = {}) {
   const env = applyDesktopDshHome({ ...baseEnv });
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_NO_ASAR;
