@@ -26,17 +26,27 @@ export const inject = ['clientModules']
 export interface Config {
   /** Bundle stat-poll interval in milliseconds (default 500, the build-side watcher's polling default). */
   pollIntervalMs?: number
+  /** Consecutive quiet polls across all watched bundles required before flushing a changed batch (default 2). */
+  settlePolls?: number
 }
 
 export const Config: z<Config> = z.object({
   pollIntervalMs: z.number().step(1).min(1).default(500),
+  settlePolls: z.number().step(1).min(1).default(2),
 })
+
+/** Bootstrap module id flushed first in a multi-package rebuild batch so the page reloads cleanly before tearing down live UI. */
+const BOOTSTRAP_PACKAGE_ID = '@deepseek-ai/dsh-client-modules'
 
 type WatchedBundleStat = Omit<ClientArtifactBaseline, 'path'>
 
 type WatchedBundle = {
   -readonly [K in keyof ClientArtifactBaseline]: ClientArtifactBaseline[K]
-} & { dirty: boolean }
+} & {
+  dirty: boolean
+  /** Latest stat observed that differs from the last published baseline, awaiting batch stability. */
+  pending: WatchedBundleStat | undefined
+}
 
 /** Snapshot the executable bundle metadata that drives reloads. */
 function bundleStat(path: string): WatchedBundleStat {
@@ -57,11 +67,13 @@ function sameBundleStat(left: WatchedBundleStat, right: WatchedBundleStat): bool
  * @param config - validated {@link Config}.
  */
 export function apply(ctx: Context, config: Config): void {
-  // schemastery's .default() guarantees the field is set after validation.
+  // schemastery's .default() guarantees the fields are set after validation.
   const pollIntervalMs = config.pollIntervalMs as number
+  const settlePolls = config.settlePolls as number
 
-  // --- bundle watch: one HMR-owned stat poll ------------------------------
+  // --- bundle watch: one HMR-owned stat poll with batch stability debounce -
   const watched = new Map<string, WatchedBundle>()
+  let quietPolls = 0
 
   const publish = (id: string, watch: WatchedBundle, current: WatchedBundleStat): void => {
     try {
@@ -78,10 +90,11 @@ export function apply(ctx: Context, config: Config): void {
     watch.ctimeMs = current.ctimeMs
     watch.size = current.size
     watch.dirty = false
+    watch.pending = undefined
   }
 
   const watchRow = (id: string, baseline: ClientArtifactBaseline): void => {
-    const watch: WatchedBundle = { ...baseline, dirty: false }
+    const watch: WatchedBundle = { ...baseline, dirty: false, pending: undefined }
     watched.set(id, watch)
     let current: WatchedBundleStat
     try {
@@ -97,16 +110,55 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   const pollWatches = (): void => {
+    let anyActivity = false
+    const pendingBatch: [string, WatchedBundle, WatchedBundleStat][] = []
+
     for (const [id, watch] of watched) {
       let current: WatchedBundleStat
       try {
         current = bundleStat(watch.path)
       } catch (error) {
         watch.dirty = true
+        watch.pending = undefined
+        anyActivity = true
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') ctx.logger.warn(error)
         continue
       }
-      if (!watch.dirty && sameBundleStat(current, watch)) continue
+
+      if (watch.pending !== undefined) {
+        if (!sameBundleStat(current, watch.pending)) {
+          watch.pending = !watch.dirty && sameBundleStat(current, watch) ? undefined : current
+          anyActivity = true
+        }
+      } else if (watch.dirty || !sameBundleStat(current, watch)) {
+        watch.pending = current
+        anyActivity = true
+      }
+
+      if (watch.pending !== undefined) {
+        pendingBatch.push([id, watch, watch.pending])
+      }
+    }
+
+    if (pendingBatch.length === 0 || anyActivity) {
+      quietPolls = 0
+      return
+    }
+
+    quietPolls += 1
+    if (quietPolls < settlePolls) return
+    quietPolls = 0
+
+    // Flush the bootstrap package first when a full build rewrote it alongside UI bundles,
+    // so the browser initiates a clean full-page reload before tearing down live plugins.
+    pendingBatch.sort(([left], [right]) => {
+      if (left === BOOTSTRAP_PACKAGE_ID) return -1
+      if (right === BOOTSTRAP_PACKAGE_ID) return 1
+      return 0
+    })
+
+    for (const [id, watch, current] of pendingBatch) {
+      watch.pending = undefined
       // Stat-before-publication preserves a detectable older baseline for
       // writes that land during the read. The preset stamps the entry after
       // sibling chunks, so a completed build supplies the final stat change.
@@ -143,6 +195,7 @@ export function apply(ctx: Context, config: Config): void {
       unsubscribe()
       clearInterval(timer)
       watched.clear()
+      quietPolls = 0
     }
   }, 'client-hmr: bundle watches')
 

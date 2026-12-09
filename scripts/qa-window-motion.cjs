@@ -135,25 +135,26 @@ app.whenReady().then(async () => {
     assert.ok(native.thickFrame, `${name}: WS_THICKFRAME required for native window transitions`);
     assert.equal(native.layered, false, `${name}: shell must not be a layered window`);
     assert.ok(native.dwmReadOk, `${name}: must inspect the composed native frame`);
-    assert.equal(native.nonClientRendering, false, `${name}: no DWM rectangle outside the page silhouette`);
+    assert.equal(native.nonClientRendering, true, `${name}: Windows shell must keep native DWM non-client framing enabled`);
     win.setBounds({ x: 80, y: 80, width: 1000, height: 700 });
     await delay(300);
     const appearance = await win.webContents.executeJavaScript(`({
+      platform: document.documentElement.dataset.platform,
+      nativeFrame: document.documentElement.hasAttribute('data-native-window-frame'),
       radius: getComputedStyle(document.querySelector('${name === 'main' ? '.scene' : '.shell'}')).borderTopLeftRadius,
       hairlinePixels: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dsh-window-hairline')) * devicePixelRatio,
     })`);
-    assert.equal(appearance.radius, '20px', `${name}: preserve the project silhouette alongside native motion`);
+    assert.equal(appearance.platform, 'win32', `${name}: stamp win32 platform attribute`);
+    assert.equal(appearance.nativeFrame, true, `${name}: mark native Windows DWM frame attribute`);
+    assert.equal(appearance.radius, '0px', `${name}: opaque native Windows DWM frame drops CSS 20px clipping`);
     assert.ok(Math.abs(appearance.hairlinePixels - 1) < 0.002, `${name}: silhouette ring must be one physical pixel`);
     const corner = await win.webContents.capturePage({ x: 0, y: 0, width: 30, height: 30 });
     const size = corner.getSize();
     const pixels = corner.toBitmap();
     /** @param {number} x @param {number} y */
     const alpha = (x, y) => pixels[(Math.floor(y * size.height / 30) * size.width + Math.floor(x * size.width / 30)) * 4 + 3];
-    assert.equal(alpha(3, 3), 0, `${name}: 20px corner cutout must be truly transparent (8px system corner is insufficient)`);
+    assert.ok(alpha(3, 3) > 240, `${name}: opaque native Windows DWM surface paints corner pixels`);
     assert.ok(alpha(20, 20) > 240, `${name}: inside the corner must remain painted`);
-    const coverage = new Set();
-    for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0 && pixels[i] < 255) coverage.add(pixels[i]);
-    assert.ok(coverage.size >= 8, `${name}: preserve alpha antialiasing rather than a binary corner mask`);
     await checkComposed(win, `${name}-active`);
     if (focusSink) {
       focusSink.show();
@@ -193,9 +194,9 @@ app.whenReady().then(async () => {
       path.join(__dirname, 'probe-window-motion.ps1'), '-WindowHandle',
       String(win.getNativeWindowHandle().readBigUInt64LE())], { encoding: 'utf8', windowsHide: true }));
     assert.ok(after.caption && after.thickFrame, `${name}: motion styles must survive transitions`);
-    assert.ok(after.dwmReadOk && !after.nonClientRendering, `${name}: DWM rectangle must remain suppressed after transitions`);
+    assert.ok(after.dwmReadOk && after.nonClientRendering, `${name}: native DWM framing must remain enabled after transitions`);
     await checkComposed(win, `${name}-restored`);
-    console.log(`PASS ${name}: 20px alpha corners AND native maximize/unmaximize/minimize/restore through production factories + IPC`);
+    console.log(`PASS ${name}: native Windows DWM framing AND native maximize/unmaximize/minimize/restore through production factories + IPC`);
     if (stage && name === 'main' && windowsAcrylicSupported()) await checkHarnessAcrylic(win, stage);
     win.destroy();
   }

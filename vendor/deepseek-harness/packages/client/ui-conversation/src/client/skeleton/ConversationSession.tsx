@@ -442,7 +442,7 @@ export function ConversationSessionHeader({
                       }
                     }}
                   >
-                    <IconEllipsisOutlineRegular size={16} />
+                    <IconEllipsisOutlineRegular size={15} />
                   </button>
                 </Tooltip>
                 <Tooltip label={inspectorLabel} side="bottom" delayMs={500} portal>

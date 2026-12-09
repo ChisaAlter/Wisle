@@ -345,6 +345,12 @@ function createDomEnv(options = {}) {
       }
       windowListeners.get(type).push(fn);
     },
+    removeEventListener(type, fn) {
+      const list = windowListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
     dispatchEvent(type) {
       const list = windowListeners.get(type) || [];
       for (const fn of list) {
@@ -451,7 +457,7 @@ test('repeated injection is idempotent and does not duplicate listeners or subsc
   await env.flushMicrotasks();
   assert.deepEqual({ ...first }, { ready: true, reinjected: false });
   assert.equal(env.window.__dshStarPromptBound, true);
-  assert.equal(env.listenerRecords.length, 5);
+  assert.equal(env.listenerRecords.length, 4);
   for (const rec of env.listenerRecords) {
     assert.deepEqual({ ...rec.opts }, { passive: true, capture: true });
   }
@@ -465,21 +471,24 @@ test('repeated injection is idempotent and does not duplicate listeners or subsc
   env.document.getElementById('dshd-star-prompt-card').remove();
   const second = env.runInject();
   assert.deepEqual({ ...second }, { ready: true, reinjected: true });
-  assert.equal(env.listenerRecords.length, 5);
+  assert.equal(env.listenerRecords.length, 4);
   assert.equal(env.changedSubscribers.length, 1);
   assert.equal(env.getGetStateCalls(), 1);
   assert.ok(env.document.getElementById('dshd-star-prompt-style'));
   assert.ok(env.document.getElementById('dshd-star-prompt-card'));
 });
 
-test('activity listeners report throttled activity across all 5 interaction events', async () => {
+test('activity listeners report throttled activity across discrete interaction events without pointermove', async () => {
   const env = createDomEnv();
   env.runInject();
   await env.flushMicrotasks();
 
   env.window.dispatchEvent('pointermove');
-  env.setNow(1200);
+  assert.equal(env.activityCalls.length, 0, 'pointermove must not trigger IPC');
+
   env.window.dispatchEvent('pointerdown');
+  env.setNow(1200);
+  env.window.dispatchEvent('keydown');
   env.setNow(1499);
   env.window.dispatchEvent('keydown');
   assert.equal(env.activityCalls.length, 1);

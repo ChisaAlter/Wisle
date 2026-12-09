@@ -192,4 +192,33 @@ describe('SessionTabBar', () => {
     await Promise.resolve()
     expect(h.openSession).toHaveBeenCalledWith(sid('s2'))
   })
+
+  it('shows the tab overflow menu trigger when the tab strip overflows and lets users jump to any open tab', () => {
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+    ])
+    fireEvent.click(screen.getByRole('button', { name: zh['session.new.label'] }))
+    h.updateSessions([
+      makeSession('s1', '会话一', false),
+      makeSession('s2', '会话二', true),
+    ])
+
+    const strip = document.querySelector<HTMLElement>('[data-dsh-session-tabs] > [role="tablist"]')!
+    expect(strip).not.toBeNull()
+    expect(document.querySelector('[data-dsh-session-tabs-overflow]')).toBeNull()
+
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 180 })
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 360 })
+    fireEvent(window, new Event('resize'))
+
+    const overflowBtn = document.querySelector<HTMLButtonElement>('[data-dsh-session-tabs-overflow]')
+    expect(overflowBtn).not.toBeNull()
+    fireEvent.click(overflowBtn!)
+
+    const menuItems = screen.getAllByRole('menuitem')
+    expect(menuItems.map(el => el.textContent?.trim())).toEqual(['会话一', '会话二'])
+    fireEvent.click(menuItems[0]!)
+    expect(h.openSession).toHaveBeenCalledWith(sid('s1'))
+  })
 })

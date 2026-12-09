@@ -409,6 +409,11 @@ function teardownCursorFx(): void {
   activeFx = null
 }
 
+/** Stop the active fullscreen pointer-effect engine and remove `#dsh-cursor-fx`. */
+export function disposeCursorFxLayer(): void {
+  teardownCursorFx()
+}
+
 function reducedMotion(): boolean {
   return typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'

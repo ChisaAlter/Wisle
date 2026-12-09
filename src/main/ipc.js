@@ -158,7 +158,7 @@ function registerIpc({
   });
 
   handle('shell:get-window-transparency', () => (
-    require('./window-transparency').readSystemTransparencyEnabled(require('./window-acrylic').isSystemTransparencyEnabled)
+    require('./window-transparency').readSystemTransparencyEnabled()
   ));
 
   handle('shell:open-windows-transparency-settings', async () => (

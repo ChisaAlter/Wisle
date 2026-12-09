@@ -90,7 +90,7 @@ describe('SettingsSelect', () => {
     expect(screen.getByRole('button', { name: 'Pick' }).textContent).toContain('stale')
   })
 
-  it('opens a solid block list at the trigger width and keeps keyboard selection and focus return', async () => {
+  it('opens a translucent frosted block list at the trigger width and keeps keyboard selection and focus return', async () => {
     const onChange = vi.fn()
     render(
       <SettingsSelect
@@ -117,7 +117,7 @@ describe('SettingsSelect', () => {
     const menu = screen.getByRole('menu')
     expect(menu.style.width).toBe('480px')
     expect(menu.style.maxWidth).toBe('none')
-    expect(menu.getAttribute('data-menu-material')).toBe('solid')
+    expect(menu.getAttribute('data-menu-material')).toBe('translucent')
     expect(menu.classList.contains(css.list!)).toBe(true)
     trigger.focus()
     fireEvent.keyDown(trigger, { key: 'End' })

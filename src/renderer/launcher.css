@@ -74,13 +74,20 @@ html[data-dsh-minimal] .comp-manage-menu {
 }
 
 html[data-fullscreen] .shell,
-html[data-window-maximized] .shell {
+html[data-window-maximized] .shell,
+html[data-platform="win32"] .shell {
   border-radius: 0;
   box-shadow: none;
 }
 
 html[data-fullscreen] .shell::after,
-html[data-window-maximized] .shell::after { border: 0; }
+html[data-window-maximized] .shell::after,
+html[data-platform="win32"] .shell::after { border: 0; }
+
+html[data-platform="win32"],
+html[data-platform="win32"] body {
+  background: var(--dsw-alias-bg-base);
+}
 
 .rail {
   box-sizing: border-box;

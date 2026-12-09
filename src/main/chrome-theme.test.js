@@ -112,16 +112,18 @@ test('isEffectivelyMaximized treats a work-area-covering transparent window as m
   }
 });
 
-test('shell window policy cannot be overridden to disable native Windows transitions', () => {
+test('shell window policy enforces opaque Win11 native DWM framing on Windows', () => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' });
   const { chrome, restore } = loadChrome();
   try {
     const options = chrome.shellWindowChrome({ transparent: true, thickFrame: false, roundedCorners: false, backgroundColor: '#00000000' });
-    assert.equal(options.transparent, true, 'native motion must not replace the alpha silhouette');
+    assert.equal(options.transparent, false, 'Windows shell windows must stay opaque for DirectFlip and native DWM corners');
     assert.equal(options.thickFrame, true);
-    assert.equal(options.roundedCorners, false, 'OS mask must not cut down the 20px page radius');
-    assert.equal(options.backgroundColor, '#00000000');
+    assert.equal(options.roundedCorners, true, 'Win11 native DWM rounded corners must be enabled');
+    assert.equal(options.titleBarStyle, 'hidden');
+    assert.equal(options.titleBarOverlay, false, 'custom injected controls own the top-right plate without enabling WCO/data-windows-titlebar');
+    assert.notEqual(options.backgroundColor, '#00000000');
     assert.equal(chrome.windowChrome({ transparent: true }).transparent, true, 'pet/overlay transparency stays available');
   } finally {
     restore();
@@ -281,6 +283,27 @@ test('syncHarnessChrome retries the inject after a transient eval rejection', as
     };
     await chrome.syncHarnessChrome(win, wc);
     assert.equal(calls, 2, 'one transient rejection must trigger a retry');
+  } finally {
+    restore();
+  }
+});
+
+test('reassertHarnessChrome skips full ~50KB injection when chrome controls are already mounted', async () => {
+  const { chrome, restore } = loadChrome();
+  try {
+    const scripts = [];
+    const win = { isDestroyed: () => false, setBackgroundColor() {} };
+    const wc = {
+      isDestroyed: () => false,
+      getURL: () => 'http://127.0.0.1:3080/',
+      executeJavaScript: (script) => {
+        scripts.push(script);
+        return Promise.resolve(true);
+      },
+    };
+    await chrome.reassertHarnessChrome(win, wc);
+    assert.equal(scripts.length, 1);
+    assert.ok(scripts[0].length < 200, 'healthy focus return must run only the 1-line probe');
   } finally {
     restore();
   }

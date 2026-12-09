@@ -71,6 +71,7 @@
   --dsh-panel-card-radius: 12px;
   --dsh-tab-radius: 8px;
   --dsh-row-radius: 8px;
+  --dsh-sidebar-row-radius: var(--dsw-radius-inset);
   --dsh-ctrl-radius: 8px;
   --dsh-icon-tile-radius: 10px;
   --dsh-badge-radius: 4px;
@@ -117,4 +118,11 @@ textarea::placeholder {
 [data-dsh-automatic-focus]:focus,
 [data-dsh-automatic-focus]:focus:focus-visible {
   outline: none;
+}
+
+/* Freeze all CSS keyframe animations while the host window is minimized or hidden to tray. */
+html[data-dshd-window-hidden] *,
+html[data-dshd-window-hidden] *::before,
+html[data-dshd-window-hidden] *::after {
+  animation-play-state: paused !important;
 }

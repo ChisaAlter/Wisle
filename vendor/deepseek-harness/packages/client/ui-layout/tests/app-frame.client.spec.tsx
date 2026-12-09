@@ -1565,6 +1565,8 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     const { frame, instance } = controls
 
     expect(frame.hasAttribute('data-desktop-tabs')).toBe(true)
+    expect(frame.style.gridTemplateRows).toBe('44px minmax(0, 1fr) auto')
+    expect(frame.querySelector('[data-desktop-topbar-drag-spacer]')).not.toBeNull()
     expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(true)
     expect(workspaceRightbarTrack(frame)).toBe(0)
 
@@ -1586,11 +1588,10 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(true)
     expect(workspaceRightbarTrack(frame)).toBe(0)
 
-    // Seam 1: clicking the topbar layout toggle flips shellMode store directly to classic.
-    const modeToggle = frame.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
-    expect(modeToggle).not.toBeNull()
-    expect(modeToggle.getAttribute('aria-label')).toBe(layoutEn['layout.switchToClassic'])
-    act(() => { modeToggle.click() })
+    // Seam 1: layout mode toggle lives in the sidebar footer dock (not the topbar),
+    // and toggling shellMode flips the store and html/frame dataset directly to classic.
+    expect(frame.querySelector('[data-dsh-shell-mode-toggle="true"]')).toBeNull()
+    act(() => { instance.actions.toggleShellMode() })
     expect(instance.getSnapshot().shellMode.mode).toBe('classic')
     expect(frame.hasAttribute('data-desktop-tabs')).toBe(false)
     expect(document.documentElement.dataset.desktopTabs).toBe('false')

@@ -3,7 +3,7 @@ const { allowHangCallStacks, attachRendererRecovery } = require('./window-render
 const { rendererFile, assetFile, preloadFile } = require('./paths');
 const { applyWindowsAppDetails } = require('./window-app-details');
 const { REMOTE_FEATURE_ENABLED } = require('./config');
-const { shellWindowChrome, attachIntegratedChrome, hideNativeMenu, prepareHarnessChrome, syncHarnessChrome, currentTheme, markWindowTransparent, paintBackground, resetWindowMaterial } = require('./chrome');
+const { shellWindowChrome, attachIntegratedChrome, hideNativeMenu, prepareHarnessChrome, syncHarnessChrome, reassertHarnessChrome, currentTheme, markWindowTransparent, paintBackground, resetWindowMaterial } = require('./chrome');
 const { normalizeSettingsSection, buildSettingsSectionScript } = require('./settings-jump');
 const { buildMarketplaceScript } = require('./marketplace-jump');
 const { createListenerSet, createSessionJumpQueue } = require('./session-jump');
@@ -19,22 +19,22 @@ const {
 const { openExternalHttp } = require('./open-external');
 const {
   WINDOW_MATERIAL_ARGUMENT, WINDOW_CRYSTAL_ARGUMENT, WINDOW_TRANSPARENCY_DISABLED_ARGUMENT,
-  windowsAcrylicSupported, windowsCrystalSupported, applyWindowMaterial, syncWindowMaterialForSystemTransparency,
+  windowsAcrylicSupported, windowsCrystalSupported, syncWindowMaterialForSystemTransparency,
 } = require('./window-material');
-const { prepareWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
 const { readSystemTransparencyEnabled, attachWindowTransparencySync } = require('./window-transparency');
+const { isSoftwareGpu } = require('./gpu-tier');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
 const { createForegroundPolicy } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
 // Render hints (src/main/gpu-tier.js), resolved once after ready. The Harness
 // view waits briefly for them because its preload reads them from argv.
 const RENDER_HINTS_WAIT_MS = 3000;
-let renderHints = { lowPowerGpu: false };
+let renderHints = { lowPowerGpu: false, softwareRenderer: false };
 let renderHintsReady = Promise.resolve();
 
 function setRenderHintsSource(source) {
   renderHintsReady = Promise.resolve(source).then((tier) => {
-    renderHints = { lowPowerGpu: tier?.lowPower === true };
+    renderHints = { lowPowerGpu: tier?.lowPower === true, softwareRenderer: isSoftwareGpu(tier) };
   }, () => {});
 }
 
@@ -140,7 +140,11 @@ function createMainWindow({ activate = true } = {}) {
     }),
     webPreferences: {
       preload: preloadFile(),
-      additionalArguments: ['--dshd-shell-role=boot', ...(require('./render-mode').getMinimalMode() ? ['--dshd-minimal=1'] : [])],
+      additionalArguments: [
+        '--dshd-shell-role=boot',
+        ...(typeof process !== 'undefined' && process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
+        ...(require('./render-mode').getMinimalMode() ? ['--dshd-minimal=1'] : []),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -149,7 +153,9 @@ function createMainWindow({ activate = true } = {}) {
   });
 
   attachWindowsAppDetails(mainWindow);
-  markWindowTransparent(mainWindow);
+  if (process.platform !== 'win32') {
+    markWindowTransparent(mainWindow);
+  }
   attachIntegratedChrome(mainWindow);
   // Created before the window exists so focus already lost to another app
   // (during a long first start) is known when it becomes ready.
@@ -255,12 +261,39 @@ const harnessPageContents = (win) => getHarnessWebContents(win) || win?.webConte
 const sendPluginBoot = (payload) => sendToBoot('shell:plugin-boot', payload);
 
 function setBootHarnessCovered(win, covered) {
+  const COVERED_BLANK_URL = `data:text/html;charset=utf-8,${encodeURIComponent(
+    '<!doctype html><style>html,body{margin:0;height:100%;background:transparent;-webkit-app-region:no-drag;}</style><body></body>',
+  )}`;
   if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) {
     return;
+  }
+  const seq = (win._dshBootCoverSeq = (win._dshBootCoverSeq || 0) + 1);
+  if (!covered) {
+    try { win.webContents.setBackgroundThrottling?.(false); } catch { /* ignore */ }
   }
   const url = typeof win.webContents.getURL === 'function' ? win.webContents.getURL() : '';
   if (!isLocalAppNavigationUrl(url)) {
     return;
+  }
+  if (covered) {
+    // Release boot.html's DOM, V8 heap, and compositor tiles once the Harness view
+    // fully covers the window; showBoot() reloads boot.html on demand if needed.
+    // Explicitly load a full-viewport no-drag document BEFORE enabling background
+    // throttling so Chromium flushes NativeWindowViews::draggable_region_ (loading
+    // about:blank or throttling first leaves boot.html's 48px HTCAPTION drag region
+    // stuck on the parent BrowserWindow and swallows BrowserView topbar clicks).
+    if (typeof win.webContents.loadURL === 'function') {
+      void Promise.resolve(win.webContents.loadURL(COVERED_BLANK_URL)).then(() => {
+        if (win._dshBootCoverSeq !== seq || win.isDestroyed() || win.webContents.isDestroyed()) {
+          return;
+        }
+        try { win.webContents.setBackgroundThrottling?.(true); } catch { /* ignore */ }
+      }).catch(() => {
+        // boot document may already be closing
+      });
+      return;
+    }
+    try { win.webContents.setBackgroundThrottling?.(true); } catch { /* ignore */ }
   }
   const flag = covered ? 'true' : 'false';
   // Clear the fade marker too: uncovering (runtime death → back to boot)
@@ -308,99 +341,20 @@ function layoutHarnessView(win) {
     return;
   }
   const bounds = win.getContentBounds();
-  // Native resize already relays the final content bounds here. BrowserView
-  // auto-resize would apply the same size delta again after this listener.
-  harnessView.setAutoResize({ width: false, height: false });
+  // Let Electron's native C++ auto-resize track drag-resize frames with zero JS IPC lag,
+  // while layoutHarnessView calibrates bounds on initial mount and DPI/snap transitions.
   harnessView.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height });
+  harnessView.setAutoResize({ width: true, height: true });
   desktopPet()?.layout(win);
 }
 
-// Slide two static pieces of boot away from its horizon. Only these image
-// layers move; the live desktop never needs to repaint an animated clip.
+// Keep the Harness view invisible only while initial chrome injection and two
+// compositor frames settle, avoiding full-window capturePage GPU readbacks and
+// temporary curtain BrowserWindows on cold startup.
 const HARNESS_FADE_CSS = [
   'html[data-dshd-harness-fade] { opacity: 0 !important; transition: none !important; pointer-events: none !important; }',
   'html[data-dshd-harness-fade="ready"], html[data-dshd-harness-fade="in"] { opacity: 1 !important; }',
 ].join('\n');
-
-const HARNESS_CURTAIN_PREPARE_SCRIPT = (snapshot, maximized) => `(async function () {
-  const root = document.documentElement;
-  if (!root) throw new Error('Desktop document is unavailable');
-  root.toggleAttribute('data-window-maximized', ${JSON.stringify(maximized)});
-  let curtains;
-  let sea;
-  {
-    const image = new Image();
-    image.src = ${JSON.stringify(snapshot)};
-    await image.decode();
-    image.alt = '';
-    curtains = document.createElement('div');
-    curtains.id = 'dshd-boot-curtains';
-    curtains.setAttribute('aria-hidden', 'true');
-    const sky = document.createElement('div');
-    sky.className = 'dshd-boot-curtain dshd-boot-curtain-sky';
-    sea = document.createElement('div');
-    sea.className = 'dshd-boot-curtain dshd-boot-curtain-sea';
-    sky.append(image);
-    const seaImage = image.cloneNode();
-    await seaImage.decode();
-    sea.append(seaImage);
-    curtains.append(sky, sea);
-    document.body.append(curtains);
-  }
-  const painted = () => new Promise(resolve => {
-    let done = false;
-    const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
-    // Hidden/minimized windows may not deliver rAF; do not stall startup.
-    const timer = setTimeout(finish, 250);
-    requestAnimationFrame(() => requestAnimationFrame(finish));
-  });
-  // Upload and paint the static curtains before warming the live desktop.
-  root.setAttribute('data-dshd-harness-fade', 'ready');
-  await painted();
-})()`;
-
-const HARNESS_FADE_SCRIPT = `(async function () {
-  const root = document.documentElement;
-  const curtains = document.getElementById('dshd-boot-curtains');
-  const sea = document.querySelector('.dshd-boot-curtain-sea');
-  // Commit the non-animated hold before enabling the enter transition.
-  if (sea) void getComputedStyle(sea).transform;
-  root.setAttribute('data-dshd-harness-fade', 'in');
-  // CSS transitions can start after the first compositor frame. Their native
-  // completion tracks that start; a wall-clock deadline can cut motion short.
-  await Promise.all(sea.getAnimations().map(animation => animation.finished.catch(() => {})));
-  curtains?.remove();
-})()`;
-
-/** @param {any} image */
-const encodeBootSnapshot = (image) => (typeof image.toJPEG === 'function'
-  ? `data:image/jpeg;base64,${image.toJPEG(92).toString('base64')}` : image.toDataURL());
-
-/** @param {any} win */
-function createBootCurtain(win) {
-  const curtain = new BrowserWindow({
-    parent: win, show: false, frame: false, transparent: true, backgroundColor: '#00000000',
-    hasShadow: false, skipTaskbar: true, focusable: false,
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
-  });
-  curtain.setIgnoreMouseEvents(true);
-  curtain.setBounds(win.getContentBounds());
-  const ready = curtain.loadFile(rendererFile('boot-reveal.html'));
-  ready.catch(() => { /* Handled when awaited or discarded if reveal cancels early. */ });
-  return { curtain, ready };
-}
-
-/** @param {any} curtain @param {any} win @param {string} snapshot @param {boolean} maximized @param {() => boolean} current */
-async function presentBootCurtain(curtain, win, snapshot, maximized, current) {
-  if (!curtain) return true;
-  await curtain.ready;
-  if (!current() || curtain.curtain.isDestroyed()) return false;
-  await curtain.curtain.webContents.executeJavaScript(HARNESS_CURTAIN_PREPARE_SCRIPT(snapshot, maximized));
-  if (!current() || curtain.curtain.isDestroyed()) return false;
-  curtain.curtain.setBounds(win.getContentBounds());
-  curtain.curtain.showInactive();
-  return true;
-}
 
 async function revealHarnessView(win) {
   if (!harnessView || !win || win.isDestroyed()) {
@@ -421,7 +375,6 @@ async function revealHarnessView(win) {
     }
   };
   let cssKey;
-  let curtainWindow;
   try {
     cssKey = await view.webContents.insertCSS(HARNESS_FADE_CSS);
     if (!current()) return;
@@ -432,19 +385,8 @@ async function revealHarnessView(win) {
     prepareHarnessChrome(win);
     await syncHarnessChrome(win, view.webContents);
     if (!current()) return;
-    // The cross-fade captures and composites two full-window layers; a
-    // low-power GPU shows the view directly.
-    const reduced = require('./render-mode').getMinimalMode() || renderHints.lowPowerGpu || await view.webContents.executeJavaScript(
-      `matchMedia('(prefers-reduced-motion: reduce)').matches`,
-    );
-    if (!current()) return;
-    const curtain = reduced ? null : createBootCurtain(win);
-    curtainWindow = curtain?.curtain;
-    const snapshot = reduced ? '' : encodeBootSnapshot(await win.webContents.capturePage());
-    if (!current()) return;
     mount();
-    if (!await presentBootCurtain(curtain, win, snapshot, win.isMaximized(), current)) return;
-    // Warm the desktop while the static curtain still covers it.
+    // Warm two compositor frames before revealing so first paint never flashes half-styled chrome.
     await view.webContents.executeJavaScript(`(async () => {
       document.documentElement.setAttribute('data-dshd-harness-fade', 'ready');
       await new Promise(resolve => {
@@ -453,16 +395,8 @@ async function revealHarnessView(win) {
       });
     })()`);
     if (!current()) return;
-    if (curtainWindow) {
-      // Wait for the whole curtain surface, including both images' raster
-      // tiles. A partial readback leaves other tiles cold when motion starts.
-      await curtainWindow.webContents.capturePage();
-      if (!current()) return;
-      await curtainWindow.webContents.executeJavaScript(HARNESS_FADE_SCRIPT);
-    }
-    if (!current()) return;
     await view.webContents.executeJavaScript(
-      `document.getElementById('dshd-boot-curtains')?.remove(); document.documentElement && document.documentElement.removeAttribute('data-dshd-harness-fade')`,
+      `document.documentElement && document.documentElement.removeAttribute('data-dshd-harness-fade')`,
     );
   } catch (error) {
     if (!current()) return;
@@ -472,20 +406,17 @@ async function revealHarnessView(win) {
     // Fallback must release the hold and attach the view, not just hide boot.
     let released = !cssKey;
     if (cssKey) {
-      try { await view.webContents.removeInsertedCSS(cssKey); released = true; } catch { /* Try removing the document curtain below when CSS removal fails. */ }
+      try { await view.webContents.removeInsertedCSS(cssKey); released = true; } catch { /* Try removing the attribute below when CSS removal fails. */ }
     }
     if (!current()) return;
     try {
       await view.webContents.executeJavaScript(
-        `document.getElementById('dshd-boot-curtains')?.remove(); document.documentElement && document.documentElement.removeAttribute('data-dshd-harness-fade')`,
+        `document.documentElement && document.documentElement.removeAttribute('data-dshd-harness-fade')`,
       );
       released = true;
     } catch { /* The original reveal error is rethrown below unless another release path succeeded. */ }
     if (!released) throw error;
   } finally {
-    if (curtainWindow) {
-      if (!curtainWindow.isDestroyed()) curtainWindow.destroy();
-    }
     if (cssKey && !view.webContents.isDestroyed()) {
       await view.webContents.removeInsertedCSS(cssKey).catch(() => { /* The reveal result is already determined; CSS removal may race a destroyed renderer. */ });
     }
@@ -562,23 +493,25 @@ function watchPluginBoot(view, win) {
   });
 }
 
-/** @param {any} win */
-function createHarnessBrowserView(win) {
-  const acrylicReady = windowsAcrylicSupported() && prepareWindowAcrylic(win);
-  const transparencyDisabled = acrylicReady && !readSystemTransparencyEnabled(isSystemTransparencyEnabled);
+/** @param {any} _win */
+function createHarnessBrowserView(_win) {
+  const nativeDwmReady = !renderHints.softwareRenderer && windowsAcrylicSupported();
+  const crystalReady = !renderHints.softwareRenderer && windowsCrystalSupported();
+  const transparencyDisabled = (nativeDwmReady || crystalReady) && !readSystemTransparencyEnabled();
   const view = new BrowserView({
     webPreferences: {
       preload: preloadFile(),
       additionalArguments: [
         '--dshd-shell-role=harness',
         `--dshd-remote-feature=${REMOTE_FEATURE_ENABLED ? '1' : '0'}`,
+        ...(process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
         ...(renderHints.lowPowerGpu ? ['--dshd-low-power-gpu=1'] : []),
-        ...(acrylicReady
+        ...(nativeDwmReady
           ? [
               WINDOW_MATERIAL_ARGUMENT,
               ...(transparencyDisabled ? [WINDOW_TRANSPARENCY_DISABLED_ARGUMENT] : []),
             ]
-          : (windowsCrystalSupported() ? [WINDOW_CRYSTAL_ARGUMENT] : [])),
+          : (crystalReady ? [WINDOW_CRYSTAL_ARGUMENT] : [])),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -588,7 +521,10 @@ function createHarnessBrowserView(win) {
       webviewTag: true,
     },
   });
-  view.setBackgroundColor?.('#00000000');
+  // Opaque hex on Windows unlocks DirectFlip hardware composition in solid/gradient/wallpaper
+  // modes; window-material.js switches both window and view to #00000000 only while native
+  // acrylic/mica is active. macOS keeps transparent so AppKit sidebar vibrancy shows through.
+  view.setBackgroundColor?.(process.platform === 'win32' ? currentTheme().bg : '#00000000');
   return view;
 }
 
@@ -614,7 +550,8 @@ function bindHarnessWindowLifecycle(win) {
   if (win._dshHarnessResizeBound) return;
   win._dshHarnessResizeBound = true;
   const relayout = () => layoutHarnessView(win);
-  win.on('resize', relayout);
+  // setAutoResize({ width: true, height: true }) handles drag-resize frames natively in C++;
+  // keep explicit calibration only on discrete state/DPI transitions.
   win.on('maximize', relayout);
   win.on('unmaximize', relayout);
   // A cross-monitor drag finishes its DIP/DPI transition only when the move
@@ -623,15 +560,15 @@ function bindHarnessWindowLifecycle(win) {
   win.on('moved', relayout);
   win.on('restore', relayout);
   // The reveal/nav inject can still be lost to a frame swap mid-eval or a
-  // page DOM rebuild between navigations; re-assert it (throttled) when the
-  // user returns to the window instead of staying chromeless.
+  // page DOM rebuild between navigations; probe cheaply (1 line) when the user
+  // returns and re-inject only if chrome nodes actually disappeared.
   let lastChromeAssert = 0;
   const reassertChrome = () => {
     if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) return;
     const now = Date.now();
     if (now - lastChromeAssert < 800) return;
     lastChromeAssert = now;
-    syncHarnessChrome(win, harnessView.webContents);
+    void reassertHarnessChrome(win, harnessView.webContents);
   };
   win.on('focus', reassertChrome);
   win.on('show', reassertChrome);
@@ -655,8 +592,12 @@ function bindHarnessWindowLifecycle(win) {
   win.on('show', clearThrottle);
   win.on('focus', clearThrottle);
   const cleanupTransparency = attachWindowTransparencySync({
-    win, getHarnessView: () => harnessView, isSystemTransparencyEnabled,
-    syncWindowMaterialForSystemTransparency, windowsAcrylicSupported,
+    win,
+    getHarnessView: () => harnessView,
+    isTransparent: () => process.platform !== 'win32',
+    getRestoreColor: () => currentTheme().bg,
+    syncWindowMaterialForSystemTransparency,
+    windowsAcrylicSupported,
   });
   const relayoutOnMetricsChange = () => {
     if (!win.isDestroyed()) {
@@ -751,6 +692,7 @@ function showBoot(options = {}) {
   hideHarnessView(win);
   const seq = viewTransitionSeq;
   paintBackground(win, currentTheme().bg);
+  try { win.webContents.setBackgroundThrottling?.(false); } catch { /* ignore */ }
   const loaded = isBootLoaded(win) ? Promise.resolve() : win.loadFile(rendererFile('boot.html'));
   return loaded.then(() => {
     if (seq === viewTransitionSeq && !win.isDestroyed() && !getHarnessView() && isBootLoaded(win)) scheduleHarnessPrewarm(win);
@@ -868,7 +810,11 @@ function createLauncherWindow() {
     }),
     webPreferences: {
       preload: preloadFile(),
-      additionalArguments: ['--dshd-shell-role=launcher', ...(minimalMode ? ['--dshd-minimal=1'] : [])],
+      additionalArguments: [
+        '--dshd-shell-role=launcher',
+        ...(typeof process !== 'undefined' && process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
+        ...(minimalMode ? ['--dshd-minimal=1'] : []),
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -876,7 +822,9 @@ function createLauncherWindow() {
     },
   });
   attachWindowsAppDetails(launcherWindow);
-  markWindowTransparent(launcherWindow);
+  if (typeof process === 'undefined' || process.platform !== 'win32') {
+    markWindowTransparent(launcherWindow);
+  }
   attachIntegratedChrome(launcherWindow, { role: 'launcher' });
   launcherWindow.once('ready-to-show', () => {
     hideNativeMenu(launcherWindow);

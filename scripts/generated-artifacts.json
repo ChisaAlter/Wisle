@@ -84,8 +84,8 @@
           "src/renderer/assets/welcome-brand.svg",
           "src/renderer/assets/window-material.css"
         ],
-        "sourceHash": "4129068e7e83e1d6b50c3411dc6db701c523b8162ed15da27a1d5617541f4033",
-        "artifactHash": "bd88a246c1e1ef4000ff41ad1a9f6f3f2bf2dcfadd8be078284bc5278eb8f690"
+        "sourceHash": "ee396b34c5d99078abbe7c3a021dbd9e8dfaa5be811a9396113ce6bbab537f19",
+        "artifactHash": "d618c2eedfee2dda25b53f8cbf11dc341decc2a099d7540560724ad586deb3a7"
       }
     },
     "dsh-acp/lib/vendor": {

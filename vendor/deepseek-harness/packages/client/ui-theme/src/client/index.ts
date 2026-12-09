@@ -20,7 +20,9 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AppearanceSectionInjected } from './AppearanceSection.tsx'
 import { AppearanceSection } from './AppearanceSection.tsx'
-import { applyAppearanceDocumentExtras, resolveBackdropMode } from '../appearance-apply.ts'
+import {
+  applyAppearanceDocumentExtras, disposeAppearanceDocumentExtras, resolveBackdropMode,
+} from '../appearance-apply.ts'
 import { computeOpticalMaterial } from '../optical-material.ts'
 import { createAppearanceRowStore } from './settings-store.ts'
 import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -68,6 +70,7 @@ import {
   THEME_WALLPAPER_FAVORITES_FIELD, THEME_WALLPAPER_IMAGE_FIELD, THEME_WALLPAPER_PIXELATE_FIELD,
   THEME_SKIN_WALLPAPER_FIELD,
   THEME_WALLPAPER_SOURCES_FIELD,
+  lowPowerGpu,
   resolveThemeSettings,
   windowCrystalSupported,
   windowMaterialSupported,
@@ -1171,6 +1174,7 @@ export class ThemeRuntime {
       terminalOpacity: this.settings.terminalOpacity,
       minimal: this.settings.minimalMode,
       transparent: this.settings.transparentTheme && wallpapered && !crystal && !acrylic,
+      lowPowerGpu: lowPowerGpu(),
       baseTokens: tokens,
     })
     Object.assign(tokens, opticalTokens)
@@ -1447,8 +1451,14 @@ export function apply(ctx: ClientContext): void {
       metallicPaintEnabled: snapshot.metallicPaintEnabled,
     })
   }
-  extras(theme.getTheme())
-  ctx.on('theme/change', extras)
+  ctx.effect(() => {
+    extras(theme.getTheme())
+    const off = ctx.on('theme/change', extras)
+    return () => {
+      off()
+      disposeAppearanceDocumentExtras()
+    }
+  }, 'ui-theme: appearance document extras')
   installMinimalModeLifecycle(ctx, theme, host)
 
   const store = createAppearanceRowStore()

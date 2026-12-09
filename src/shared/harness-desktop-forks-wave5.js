@@ -622,7 +622,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx',
-    includes: ['data-dsh-sidebar-dock', 'data-dsh-dock-view-toggle', 'data-dsh-dock-settings', 'data-dsh-sidebar-top-strip', 'data-dsh-sidebar-search'],
+    includes: ['data-dsh-sidebar-dock', 'data-dsh-shell-mode-toggle', 'data-dsh-sidebar-top-strip', 'data-dsh-sidebar-search'],
   },
   {
     file: 'packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx',

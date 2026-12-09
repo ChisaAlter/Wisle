@@ -61,6 +61,7 @@ function createBgDesktopPanelController(deps = {}) {
 
     loaded = false;
     const parent = getMainWindow();
+    const initialBg = readTheme()?.bg;
     const created = new BrowserWindowCtor({
       width: PANEL_WIDTH,
       height: PANEL_HEIGHT,
@@ -72,6 +73,7 @@ function createBgDesktopPanelController(deps = {}) {
       title: '后台桌面控制台',
       autoHideMenuBar: true,
       show: false,
+      ...(initialBg ? { backgroundColor: initialBg } : {}),
       ...(parent && !parent.isDestroyed() ? { parent } : {}),
       webPreferences: {
         preload: preloadPath,

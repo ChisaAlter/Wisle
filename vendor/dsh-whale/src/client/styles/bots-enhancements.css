@@ -1055,7 +1055,8 @@
   box-sizing: border-box;
   border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
   border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
-  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-2));
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   display: flex;
   flex-direction: column;

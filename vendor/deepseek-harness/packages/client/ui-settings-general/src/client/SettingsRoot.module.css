@@ -168,15 +168,17 @@
    frame's published overlay inset on both sides, so the panel sits centered
    and clear of the strip. */
 .panel {
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   position: relative;
   z-index: 1;
   display: flex;
   width: min(920px, calc(100vw - 48px));
   height: min(710px, calc(100vh - 2 * max(24px, var(--dsh-frame-overlay-top, 24px))));
   max-width: calc(100vw - 48px);
+  border: 0;
   border-radius: var(--dsh-modal-radius, var(--dsw-radius-lg));
   overflow: hidden;
-  box-shadow: var(--dsw-elevation-prominent);
+  box-shadow: var(--dsw-elevation-stroke), var(--dsh-modal-shadow, var(--dsw-elevation-prominent));
   /* Elevated surface: the scrollbar thumb takes the l2 elevation tokens.
      Declared on the panel rather than the scrolling `.options` child so the
      elevation choice sits with the surface; the custom properties inherit
@@ -186,17 +188,13 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-/* L3 elevated modal surface: .mask above owns the modal Gaussian blur pass, so .panel::before paints only the calibrated translucent surface tint without double-blur muddiness. */
+/* Modal panel surface: .mask above owns the modal Gaussian blur pass, so .panel::before paints the calibrated panel base tint (--dsh-modal-panel-bg) beneath raised cards without double-blur muddiness. */
 .panel::before {
   position: absolute;
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  background: color-mix(
-    in srgb,
-    var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1)) var(--dsh-l3-menu-alpha, 100%),
-    transparent
-  );
+  background: var(--dsh-modal-panel-bg, var(--dsh-panel-bg, var(--dsw-alias-bg-base)));
   content: '';
   pointer-events: none;
 }
@@ -213,8 +211,8 @@
   gap: 14px;
   width: 208px;
   padding: 18px 10px 14px;
-  background: var(--dsh-panel-rail-bg, var(--dsw-alias-bg-base));
-  border-right: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsh-panel-rail-bg, transparent);
+  border-right: 0.5px solid var(--dsw-alias-border-l1);
   box-sizing: border-box;
 }
 
@@ -276,7 +274,7 @@
   box-sizing: border-box;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
-  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-subtle-bg, var(--dsw-alias-interactive-bg-hover));
   font-family: inherit;
   font-size: 13px;
   color: var(--dsw-alias-label-primary);
@@ -346,13 +344,14 @@
 
 @media (hover: hover) {
   .navCell:hover {
-    background: var(--dsw-specific-sidebar-nav-item-hover);
+    background: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
     color: var(--dsw-alias-label-primary);
   }
 }
 
 .navCell.active {
-  background: var(--dsw-alias-interactive-bg-active);
+  background: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-active));
+  box-shadow: inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
   color: var(--dsw-alias-label-primary);
   font-weight: 600;
 }
@@ -491,7 +490,7 @@
 
 @media (hover: hover) {
   .result:hover {
-    background: var(--dsw-specific-sidebar-nav-item-hover);
+    background: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 }
 
@@ -562,8 +561,15 @@
   width: auto;
 }
 
+:global([data-dsh-sidebar-dock='true']) .root:not(.railRoot) .noticeRow {
+  position: static;
+}
+
 :global([data-dsh-sidebar-dock='true']) .root:not(.railRoot) .notice {
-  min-width: 244px;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
+  min-width: 0;
+  width: auto;
 }
 
 :global([data-dsh-sidebar-dock='true']) .triggerRow:not(.railRow) {

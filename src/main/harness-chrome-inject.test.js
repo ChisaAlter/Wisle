@@ -29,7 +29,7 @@ test('injected chrome script omits the marketplace window-control', () => {
 });
 
 test('injected chrome owns only the window-control plate', () => {
-  assert.match(injectSource, /const CAPTION_HEIGHT = 40/);
+  assert.match(injectSource, /const CAPTION_HEIGHT = 44/);
   assert.match(injectSource, /addEventListener\('pointerdown'/);
   assert.match(injectSource, /pointer-events:\s*none/);
   assert.match(injectSource, /--dshd-wco-controls/);
@@ -97,21 +97,21 @@ test('injected measure publishes window-control insets with an 8px plate margin'
   const context = vm.createContext(createInjectSandbox({ cssVars }));
   vm.runInContext(domSource, context);
   vm.runInContext(injectSource, context);
-  assert.equal(cssVars['--dshd-wco-controls'], '116px');
-  assert.equal(cssVars['--dshd-wco-caption'], '40px');
+  assert.equal(cssVars['--dshd-wco-controls'], '126px');
+  assert.equal(cssVars['--dshd-wco-caption'], '44px');
   assert.equal(cssVars['--dshd-wco-pad'], undefined);
   const style = context.document.getElementById('dshd-shell-integrated-chrome');
   assert.ok(style);
-  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
+  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*44px;/);
   assert.match(style.textContent, /--dsh-frame-overlay-top:\s*calc\(var\(--dsh-frame-top-clearance\) \+ 20px\);/);
   assert.match(style.textContent, /html\[data-fullscreen\]\s*\{\s*--dsh-frame-overlay-top:\s*20px;/);
   const host = context.document.getElementById('dshd-shell-controls');
   assert.ok(host);
   assert.equal(host.style.top, '0px');
   assert.equal(host.style.right, '0px');
-  assert.equal(host.style.width, '116px');
-  assert.equal(host.style.height, '40px');
-  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(host.style.width, '126px');
+  assert.equal(host.style.height, '44px');
+  assert.equal(host.style.padding, '7px 8px');
   assert.equal(context.document.getElementById('dshd-shell-drag-strip'), null);
   assert.equal(context.document.querySelector('[data-dshd-shell-drag]'), null);
   assert.equal(context.document.querySelector('[data-dshd-shell-hit]'), null);
@@ -130,7 +130,7 @@ test('Mac chrome leaves system controls native and returns the right inset to th
   assert.ok(context.document.getElementById('dshd-frame-ring'));
 });
 
-test('injected window controls dispatch windowAction on pointerdown', () => {
+test('injected window controls defer close to click while keeping minimize/maximize responsive on pointerdown', () => {
   const actions = [];
   const context = vm.createContext(createInjectSandbox({
     shell: {
@@ -144,7 +144,8 @@ test('injected window controls dispatch windowAction on pointerdown', () => {
   const host = context.document.getElementById('dshd-shell-controls');
   assert.ok(host);
   const close = host.querySelector('[data-act="close"]');
-  assert.ok(close);
+  const minimize = host.querySelector('[data-act="minimize"]');
+  assert.ok(close && minimize);
   host.emit('pointerdown', {
     type: 'pointerdown',
     button: 0,
@@ -152,7 +153,28 @@ test('injected window controls dispatch windowAction on pointerdown', () => {
     preventDefault() {},
     stopPropagation() {},
   });
+  assert.deepEqual(actions, [], 'close must not fire prematurely on pointerdown');
+  host.emit('click', {
+    type: 'click',
+    target: close,
+    preventDefault() {},
+    stopPropagation() {},
+  });
   assert.deepEqual(actions, ['close']);
+  host.emit('pointerdown', {
+    type: 'pointerdown',
+    button: 0,
+    target: minimize,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  host.emit('click', {
+    type: 'click',
+    target: minimize,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.deepEqual(actions, ['close', 'minimize']);
 });
 
 test('injected window controls localize aria-labels across all 8+ locales and update dynamically on html[lang] changes', () => {
@@ -342,6 +364,19 @@ test('injected opaqueBg resolves color-mix() and dark theme fallback instead of 
   assert.ok(darkFallbackReported.some((sample) => sample.bg === '#181a1f'));
   const styleNode = darkContext.document.getElementById('dshd-shell-integrated-chrome');
   assert.ok(styleNode?.textContent.includes('html[data-dsh-backdrop="crystal"] #dshd-shell-controls button'));
+});
+
+test('native Windows frame skips frame-canvas and frame-ring injection while preserving controls', () => {
+  const sandbox = createInjectSandbox();
+  const context = vm.createContext(sandbox);
+  context.document.documentElement.setAttribute('data-native-window-frame', '');
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+  assert.ok(context.document.getElementById('dshd-shell-controls'));
+  assert.equal(context.document.getElementById('dshd-frame-canvas'), null);
+  assert.equal(context.document.getElementById('dshd-frame-ring'), null);
+  const styleNode = context.document.getElementById('dshd-shell-integrated-chrome');
+  assert.match(styleNode.textContent, /html\[data-native-window-frame\] body/);
 });
 
 function createInjectSandbox(options = {}) {

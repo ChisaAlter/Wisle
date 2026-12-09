@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background-clip: padding-box;
   box-sizing: border-box;
@@ -13,15 +13,21 @@
   -webkit-user-select: none;
   user-select: none;
   color: var(--dsw-alias-label-primary);
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
   .projectRow:hover {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+    background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 
+  :global([data-dsh-sidebar]) .projectRow:hover,
+  :global([data-dsh-sidebar]) .sessionRow:not(.selected):hover,
   :global([data-desktop-tabs]) .projectRow:hover,
-  :global([data-desktop-tabs]) .sessionRow:not(.selected):hover {
+  :global([data-desktop-tabs]) .sessionRow:not(.selected):hover,
+  :global([data-dsh-sidebar]) .searchResultRow:not(.selected):hover {
     background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 }
@@ -30,7 +36,12 @@
   background-color: var(--dsw-alias-interactive-bg-hover);
 }
 
-:global([data-desktop-tabs]) .sessionRow.selected {
+:global([data-dsh-sidebar]) .sessionRow.selected,
+:global([data-desktop-tabs]) .sessionRow.selected,
+:global([data-dsh-sidebar]) .sessionRow.sessionCard.selected,
+:global([data-desktop-tabs]) .sessionRow.sessionCard.selected,
+:global([data-dsh-sidebar]) .searchResultRow.selected,
+:global([data-desktop-tabs]) .searchResultRow.selected {
   background-color: var(--dsh-sidebar-row-selected-bg);
   box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
 }
@@ -47,7 +58,7 @@
   min-height: 48px;
   box-sizing: border-box;
   border: none;
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   padding: 4px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   background: transparent;
@@ -55,11 +66,14 @@
   cursor: pointer;
   text-align: left;
   color: var(--dsw-alias-label-primary);
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
-  .searchResultRow:hover {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+  .searchResultRow:not(.selected):hover {
+    background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 }
 
@@ -402,8 +416,8 @@
    latches `:hover` on the row after the title has already returned: an
    unguarded rule would strand that row without its ellipsis. */
 @media (hover: hover) {
-  .sessionRow:hover {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+  .sessionRow:not(.selected):hover {
+    background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 
   .sessionRow:hover .rowActions,
@@ -585,6 +599,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .projectRow,
+  .sessionRow,
+  .searchResultRow,
   .arrow,
   .sessionRunInner,
   .iconButton {
@@ -605,19 +622,10 @@
   min-height: 58px;
   gap: 4px;
   padding: 8px 10px;
-  border-inline: none;
-  border-radius: var(--dsw-radius-inset);
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   content-visibility: auto;
   contain-intrinsic-size: auto 58px;
-}
-
-.sessionRow.sessionCard.selected {
-  background-color: var(--dsw-alias-interactive-bg-hover);
-}
-
-:global([data-desktop-tabs]) .sessionRow.sessionCard.selected {
-  background-color: var(--dsh-sidebar-row-selected-bg);
-  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
 }
 
 .cardHeader {

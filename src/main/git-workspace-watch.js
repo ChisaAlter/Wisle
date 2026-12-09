@@ -8,6 +8,8 @@ const { tryGetDesktopDshHome } = require('../shared/dsh-home');
 const WORKSPACE_REGISTRY_FILE = 'workspace.json';
 /** Re-arm interval while the storages directory does not exist yet. */
 const WATCH_RETRY_MS = 2_000;
+/** Low-frequency reconciliation interval when the native watcher is healthy. */
+const WATCH_RECONCILE_MS = 30_000;
 /** Collapse the write+rename burst of one registry save into one signal. */
 const WATCH_DEBOUNCE_MS = 200;
 
@@ -32,6 +34,7 @@ function defaultStoragesDir() {
  * @param {{
  *   storagesDir?: string | null,
  *   retryMs?: number,
+ *   pollMs?: number,
  *   debounceMs?: number,
  * }} [options] - test seams; production callers pass none.
  * @returns {() => void} stop watching.
@@ -39,7 +42,7 @@ function defaultStoragesDir() {
 function watchWorkspaceRegistrations(onChange, options = {}) {
   const storagesDir = options.storagesDir !== undefined ? options.storagesDir : defaultStoragesDir();
   const retryMs = options.retryMs ?? WATCH_RETRY_MS;
-  const pollMs = retryMs;
+  const pollMs = options.pollMs ?? options.retryMs ?? WATCH_RECONCILE_MS;
   const debounceMs = options.debounceMs ?? WATCH_DEBOUNCE_MS;
   let watcher = null;
   let retryTimer = null;

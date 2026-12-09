@@ -10,6 +10,7 @@
  * alongside `unpaired` and `active`.
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 const {
   canUseSafeStorage,
@@ -532,6 +533,112 @@ function createCloudDeviceStore(options) {
   }
 
   /**
+   * Move a corrupt regular file aside as a `.corrupt-<ts>.bak` backup without following symlinks.
+   * @param {string} filePath
+   * @param {number} ts
+   */
+  function backupCorruptFileIfPresent(filePath, ts) {
+    let stat;
+    try {
+      stat = fs.lstatSync(filePath);
+    } catch (error) {
+      if (errorCodeOf(error) === 'ENOENT') return;
+      throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw createCloudError('UNSAFE_FILE_TYPE', `Refusing to reset symlink or non-regular file: ${filePath}`);
+    }
+    const backupPath = `${filePath}.corrupt-${ts}.bak`;
+    fs.renameSync(filePath, backupPath);
+  }
+
+  /**
+   * Repair a corrupted store slot only when `allowCorruptReset` is explicitly set.
+   * @param {{ serverOrigin: string, spaceId: string, userId: string, allowCorruptReset?: boolean, stores: { devicesOk: boolean, idsOk: boolean }, registerDevice: RegisterDeviceFn }} ctx
+   * @returns {Promise<EvaluatedDeviceState>}
+   */
+  async function repairCorruptDeviceSlot(ctx) {
+    if (ctx.allowCorruptReset !== true) {
+      throw createCloudError('CORRUPT_STORE', 'Device store is corrupted');
+    }
+    const nextDeviceId = generateDeviceId();
+    const reg = await ctx.registerDevice({ serverOrigin: ctx.serverOrigin, spaceId: ctx.spaceId, userId: ctx.userId, deviceId: nextDeviceId });
+    const chosenId = optionalString(reg.deviceId) || nextDeviceId;
+    const secretVal = normalizeNonEmptyId(reg.deviceSecret, 'deviceSecret', 4096);
+    const ts = now();
+    if (!ctx.stores.devicesOk) backupCorruptFileIfPresent(devicesFilePath, ts);
+    if (!ctx.stores.idsOk) backupCorruptFileIfPresent(deviceIdsFilePath, ts);
+    return savePairing({ serverOrigin: ctx.serverOrigin, spaceId: ctx.spaceId, userId: ctx.userId, serverId: reg.serverId, deviceId: chosenId, deviceSecret: secretVal });
+  }
+
+  /**
+   * Ensure a readable slot is eligible for explicit `broken`/`orphaned` repair
+   * (never bypassing `tombstone` or `foreign`), and return the previous `deviceId`.
+   * @param {{ stores: { devicesDoc: DevicesDocument, idsDoc: DeviceIdsDocument }, key: string, serverOrigin: string, spaceId: string, userId: string }} ctx
+   * @returns {string | null}
+   */
+  function assertSlotRepairable(ctx) {
+    const tomb = findTombstone(ctx.stores.devicesDoc, ctx.stores.idsDoc, ctx.key);
+    if (tomb) {
+      throw createCloudError('DEVICE_TOMBSTONED', `Slot is tombstoned (${tomb.reason}); use rePairAfterTombstone`);
+    }
+    const existing = ctx.stores.devicesDoc.slots[ctx.key];
+    if (existing && existing.userId !== ctx.userId) {
+      throw createCloudError('DEVICE_FOREIGN', `Slot belongs to another user (${existing.userId}); confirm replacement first`);
+    }
+    const current = getDeviceState({ serverOrigin: ctx.serverOrigin, spaceId: ctx.spaceId, currentUserId: ctx.userId });
+    if (current.state === DEVICE_STATES.FOREIGN) {
+      throw createCloudError('DEVICE_FOREIGN', 'Cannot repair a foreign device slot; confirm replacement first');
+    }
+    if (current.state !== DEVICE_STATES.BROKEN && current.state !== DEVICE_STATES.ORPHANED) {
+      throw createCloudError('INVALID_TRANSITION', `Slot state "${current.state}" does not require repair`);
+    }
+    return existing?.deviceId || ctx.stores.idsDoc.slots[ctx.key]?.deviceId || null;
+  }
+
+  /**
+   * Explicitly repair a `broken` or `orphaned` device slot after user confirmation,
+   * minting a fresh `deviceId` and registering a new encrypted `deviceSecret`.
+   * Never bypasses `tombstone`, `foreign`, or unavailable OS keychain.
+   * @param {{ serverOrigin: string, spaceId: string, userId: string, confirmed: boolean, allowCorruptReset?: boolean, registerDevice: RegisterDeviceFn }} params
+   * @returns {Promise<EvaluatedDeviceState>}
+   */
+  async function repairDeviceSlot(params) {
+    if (params?.confirmed !== true) {
+      throw createCloudError('CONFIRMATION_REQUIRED', 'Repairing a broken or orphaned device slot requires explicit confirmation');
+    }
+    if (typeof params?.registerDevice !== 'function') {
+      throw createCloudError('VALIDATION_ERROR', 'repairDeviceSlot requires registerDevice callback');
+    }
+    const { serverOrigin, spaceId, key } = normalizeSlot(params.serverOrigin, params.spaceId);
+    const userId = normalizeNonEmptyId(params.userId, 'userId', 256);
+    if (!canUseSafeStorage(storage)) {
+      throw createCloudError('KEYCHAIN_UNAVAILABLE', 'OS keychain encryption is unavailable; plaintext fallback is forbidden');
+    }
+    const stores = readStores();
+    if (!stores.devicesOk || !stores.idsOk) {
+      return repairCorruptDeviceSlot({ serverOrigin, spaceId, userId, allowCorruptReset: params.allowCorruptReset, stores, registerDevice: params.registerDevice });
+    }
+    const oldDeviceId = assertSlotRepairable({ stores, key, serverOrigin, spaceId, userId });
+    const nextDeviceId = generateDeviceId();
+    const reg = await params.registerDevice({ serverOrigin, spaceId, userId, deviceId: nextDeviceId });
+    const chosenId = optionalString(reg.deviceId) || nextDeviceId;
+    if ((oldDeviceId && chosenId === oldDeviceId) || stores.idsDoc.tombstonedDeviceIds[chosenId]) {
+      throw createCloudError('DEVICE_TOMBSTONED', 'Server or caller attempted to reuse a retired or tombstoned deviceId');
+    }
+    const secretVal = normalizeNonEmptyId(reg.deviceSecret, 'deviceSecret', 4096);
+    const ts = now();
+    if (oldDeviceId) {
+      stores.idsDoc.tombstonedDeviceIds[oldDeviceId] = { serverOrigin, spaceId, reason: 'repaired-reset', tombstonedAtMs: ts };
+    }
+    stores.idsDoc.slots[key] = { serverOrigin, spaceId, deviceId: chosenId, tombstoned: false, tombstoneReason: null, createdAtMs: ts, updatedAtMs: ts };
+    delete stores.devicesDoc.slots[key];
+    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
+    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    return savePairing({ serverOrigin, spaceId, userId, serverId: reg.serverId, deviceId: chosenId, deviceSecret: secretVal });
+  }
+
+  /**
    * Map server registration rejections during self-heal into terminal/hold states.
    * @param {string} serverOrigin
    * @param {string} spaceId
@@ -663,6 +770,7 @@ function createCloudDeviceStore(options) {
     markStopped,
     confirmReplaceForeign,
     rePairAfterTombstone,
+    repairDeviceSlot,
     healMissingToken,
     listDevices,
   };

@@ -4,8 +4,10 @@ import {
   DEFAULT_CODE_FONT_SIZE,
   DEFAULT_INTERFACE_FONT_SIZE,
 } from './theme-family.ts'
-import { TRANSPARENT_ATTR, WINDOW_MATERIAL_ATTR, applyWallpaperLayer, isWallpaperDataUrl } from './wallpaper.ts'
-import { applyCursorFxLayer } from './cursor-fx.ts'
+import {
+  TRANSPARENT_ATTR, WINDOW_MATERIAL_ATTR, applyWallpaperLayer, disposeWallpaperLayer, isWallpaperDataUrl,
+} from './wallpaper.ts'
+import { applyCursorFxLayer, disposeCursorFxLayer } from './cursor-fx.ts'
 import { BACKDROP_ATTR, resolveBackdropMode, type BackdropMode, type BackdropModeInput } from './boot-theme.ts'
 import { windowCrystalSupported, windowMaterialSupported, windowTransparencyDisabled, type BackgroundEffect } from './theme-settings.ts'
 
@@ -182,4 +184,18 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
     !minimal && !nativeMaterial && extras.transparentTheme === true && isWallpaperDataUrl(wallpaperImage),
   )
   root.toggleAttribute(METALLIC_PAINT_ATTR, !minimal && extras.metallicPaintEnabled === true)
+}
+
+/**
+ * Tear down DOM-mounted backdrop and pointer-effect layers when `ui-theme`
+ * unmounts or hot-replaces, preventing orphaned unstyled canvases and active
+ * animation loops from surviving plugin disposal.
+ */
+export function disposeAppearanceDocumentExtras(): void {
+  disposeWallpaperLayer()
+  disposeCursorFxLayer()
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  root.removeAttribute(TRANSPARENT_ATTR)
+  root.removeAttribute(METALLIC_PAINT_ATTR)
 }

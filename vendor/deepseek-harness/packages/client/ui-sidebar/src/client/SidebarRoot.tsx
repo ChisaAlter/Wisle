@@ -22,8 +22,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import clsx from 'clsx'
 import {
   FishLogo, IconAgentPresetOutlineRegular, IconAppsAddOutlineRegular, IconBranchOutlineRegular,
-  IconCloseFillRegular, IconFlatListOutlineRegular, IconLayoutTabsOutline16, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
-  IconPanelLeftOutlineRegular, IconPinFillRegular, IconSearchOutlineRegular, IconSettingsOutlineRegular, IconWorkspaceTreeOutlineRegular,
+  IconCloseFillRegular, IconLayoutClassicOutline16, IconLayoutTabsOutline16, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  IconPanelLeftOutlineRegular, IconPinFillRegular, IconSearchOutlineRegular,
   focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -210,7 +210,6 @@ export function SidebarRoot({
   setPinned,
   toggleGroupBy,
   openSettings,
-  groupBy,
   searchRequest,
   sidebarChrome,
   trackEntryClick,
@@ -241,8 +240,10 @@ export function SidebarRoot({
   const canStartSession = useRemoteAccess('session/create')
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
   const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
-  const shellDesktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
-  const desktopTabs = !drawer && shellDesktopTabs
+  const shellMode = (useShellMode ?? useShellModeFallback)(s => s)
+  const desktopTabs = !drawer && shellMode.desktopTabs
+  const canToggleShellMode = !drawer && !windowsTitlebar && toggleShellMode !== undefined
+    && (useShellMode === undefined || shellMode.capable)
   // In desktopTabs mode the collapsed sidebar track is 0px (no 56px rail): keep
   // wide content frozen and hidden via AppFrame's `contain: strict` sidebarCol
   // so toggling never unmounts/remounts WorkspaceBrowser or runs a 150ms timer.
@@ -256,11 +257,6 @@ export function SidebarRoot({
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
-  )
-  const currentGroupBy = useSyncExternalStore(
-    groupBy?.subscribe ?? noopSubscribe,
-    () => groupBy?.getSnapshot() ?? 'flat',
-    () => groupBy?.getSnapshot() ?? 'flat',
   )
   // The Windows titlebar hosts the New Session controls while the sidebar is collapsed.
   const openNewSession = (): void => {
@@ -428,8 +424,8 @@ export function SidebarRoot({
             {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
           </span>
         )}
-        {/* Rail icons render at 18 (figma rail spec); expanded keeps the glyph-native sizes. */}
-        <IconPanelLeftOutlineRegular className={css.panelIcon} size={wide || windowsTitlebar ? 16 : 18} />
+        {/* Rail icons render at 18 (figma rail spec); unified top strip matches desktopTopbar's 15px icons. */}
+        <IconPanelLeftOutlineRegular className={css.panelIcon} size={unifiedChrome && wide ? 15 : (wide || windowsTitlebar ? 16 : 18)} />
         {!wide && renderSlot('sidebar.toggle.badge', {})}
       </button>
     </Tooltip>
@@ -453,23 +449,7 @@ export function SidebarRoot({
           }
         }}
       >
-        <IconSearchOutlineRegular size={16} />
-      </button>
-    </Tooltip>
-  )
-
-  const shellModeSwitchBtn = (
-    <Tooltip label={t('layout.switchToTabbed')} side={captionTooltipSide} delayMs={500} portal={drawer}>
-      <button
-        type="button"
-        className={css.iconButton}
-        data-dsh-shell-mode-toggle="true"
-        aria-label={t('layout.switchToTabbed')}
-        onClick={() => {
-          toggleShellMode?.()
-        }}
-      >
-        <IconLayoutTabsOutline16 size={15} />
+        <IconSearchOutlineRegular size={15} />
       </button>
     </Tooltip>
   )
@@ -500,13 +480,10 @@ export function SidebarRoot({
           data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
         >
           {unifiedChrome && wide ? (
-            <>
-              {shellModeSwitchBtn}
-              <div className={css.topActions}>
-                {unifiedSearchBtn}
-                {toggle}
-              </div>
-            </>
+            <div className={css.topActions}>
+              {unifiedSearchBtn}
+              {toggle}
+            </div>
           ) : toggle}
         </div>
       )}
@@ -519,13 +496,10 @@ export function SidebarRoot({
         >
           {unifiedChrome ? (
             wide ? (
-              <>
-                {shellModeSwitchBtn}
-                <div className={css.topActions}>
-                  {unifiedSearchBtn}
-                  {toggle}
-                </div>
-              </>
+              <div className={css.topActions}>
+                {unifiedSearchBtn}
+                {toggle}
+              </div>
             ) : toggle
           ) : (
             <>
@@ -765,9 +739,9 @@ export function SidebarRoot({
               {renderSlot('sidebar.settings', { wide, docked: toggleGroupBy !== undefined })}
             </div>
             <div className={css.dockStrip}>
-              {toggleGroupBy !== undefined && (
+              {canToggleShellMode && (
                 <Tooltip
-                  label={currentGroupBy === 'flat' ? t('dock.viewToTree') : t('dock.viewToFlat')}
+                  label={desktopTabs ? t('layout.switchToClassic') : t('layout.switchToTabbed')}
                   side="top"
                   delayMs={500}
                   portal
@@ -775,15 +749,15 @@ export function SidebarRoot({
                   <button
                     type="button"
                     className={css.dockBtn}
-                    data-dsh-dock-view-toggle="true"
-                    data-group-by={currentGroupBy}
-                    aria-label={currentGroupBy === 'flat' ? t('dock.viewToTree') : t('dock.viewToFlat')}
-                    onClick={() => { toggleGroupBy() }}
+                    data-dsh-shell-mode-toggle="true"
+                    data-shell-mode={desktopTabs ? 'tabs' : 'classic'}
+                    aria-label={desktopTabs ? t('layout.switchToClassic') : t('layout.switchToTabbed')}
+                    onClick={() => { toggleShellMode() }}
                   >
                     <span className={css.dockGlyph} aria-hidden="true">
-                      {currentGroupBy === 'flat'
-                        ? <IconFlatListOutlineRegular size={16} />
-                        : <IconWorkspaceTreeOutlineRegular size={16} />}
+                      {desktopTabs
+                        ? <IconLayoutClassicOutline16 size={15} />
+                        : <IconLayoutTabsOutline16 size={15} />}
                     </span>
                   </button>
                 </Tooltip>
@@ -882,25 +856,6 @@ export function SidebarRoot({
               <div className={css.footerActions}>
                 {renderSlot('sidebar.footer.action', { wide })}
               </div>
-              {toggleGroupBy !== undefined && (
-                <Tooltip label={t('dock.settings')} side="top" delayMs={500} portal>
-                  <button
-                    type="button"
-                    className={css.dockBtn}
-                    data-dsh-dock-settings="true"
-                    aria-label={t('dock.settings')}
-                    onClick={() => {
-                      const trigger = column.current?.querySelector<HTMLButtonElement>('[data-dsh-settings-trigger]')
-                      if (trigger != null) trigger.click()
-                      else openSettings?.()
-                    }}
-                  >
-                    <span className={css.dockGlyph} aria-hidden="true">
-                      <IconSettingsOutlineRegular size={16} />
-                    </span>
-                  </button>
-                </Tooltip>
-              )}
             </div>
           </>
         ) : (

@@ -542,6 +542,20 @@ it.each([undefined, 'darwin', 'win32'] as const)('shows the collapsed-header New
   expect(screen.queryByRole('button', { name: en['session.new.label'] }) !== null).toBe(platform !== undefined)
 })
 
+it('renders [search, sidebarToggle] in desktopTabs mode to match classic top-strip order', () => {
+  const props = makeHeaderProps()
+  render(
+    <HeaderLeadingControls
+      {...props}
+      useShellMode={select => select({ mode: 'tabs', capable: true, desktopTabs: true })}
+    />,
+  )
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-dsh-desktop-leading] button'))
+  expect(buttons).toHaveLength(2)
+  expect(buttons[0]?.hasAttribute('data-dsh-sidebar-search')).toBe(true)
+  expect(buttons[1]?.hasAttribute('data-dsh-sidebar-toggle')).toBe(true)
+})
+
 describe('Windows caption New Session analytics', () => {
   afterEach(() => { document.documentElement.removeAttribute('data-windows-titlebar') })
 
@@ -794,11 +808,12 @@ it.each([false, true])('moves hidden sidebar focus only to an available opener (
   if (hasOpener) expect(expected.hasAttribute('data-dsh-automatic-focus')).toBe(true)
 })
 
-it('tracks flat/workspace grouping state in the dock view toggle from an ObservableSnapshot<string>', () => {
+it('hosts the shell layout toggle in the dock first slot without view-toggle, dock-settings, or top-bar duplicates', () => {
   const nav = createSidebarNavStore().create()
-  const groupBy = createSnapshotStore('flat')
-  const toggleGroupBy = vi.fn(() => {
-    groupBy.set(groupBy.getSnapshot() === 'flat' ? 'workspace' : 'flat')
+  const shellMode = createSnapshotStore({ mode: 'classic' as 'classic' | 'tabs', capable: true, desktopTabs: false })
+  const toggleShellMode = vi.fn(() => {
+    const nextTabs = !shellMode.getSnapshot().desktopTabs
+    shellMode.set({ mode: nextTabs ? 'tabs' : 'classic', capable: true, desktopTabs: nextTabs })
   })
   render(
     <SidebarRoot
@@ -814,9 +829,10 @@ it('tracks flat/workspace grouping state in the dock view toggle from an Observa
       useEntryPins={selector => selector([])}
       useEntryActions={selector => selector(false)}
       setPinned={vi.fn()}
-      toggleGroupBy={toggleGroupBy}
+      toggleGroupBy={vi.fn()}
       openSettings={vi.fn()}
-      groupBy={groupBy}
+      useShellMode={bindSnapshotSelector(shellMode)}
+      toggleShellMode={toggleShellMode}
       useShortcuts={selector => selector([])}
       useContextMenu={contextMenuHook()}
       useResource={useResource}
@@ -833,19 +849,22 @@ it('tracks flat/workspace grouping state in the dock view toggle from an Observa
       renderSlot={() => null}
     />,
   )
-  const btn = document.querySelector<HTMLButtonElement>('[data-dsh-dock-view-toggle="true"]')!
+  // Removed redundant dock buttons and top-strip layout switch.
+  expect(document.querySelector('[data-dsh-dock-view-toggle="true"]')).toBeNull()
+  expect(document.querySelector('[data-dsh-dock-settings="true"]')).toBeNull()
+  expect(document.querySelector('[data-dsh-sidebar-top-strip="true"] [data-dsh-shell-mode-toggle="true"]')).toBeNull()
+
+  const dock = document.querySelector('[data-dsh-sidebar-dock="true"]')!
+  const btn = dock.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
   expect(btn).toBeTruthy()
-  expect(btn.getAttribute('data-group-by')).toBe('flat')
-  expect(btn.hasAttribute('aria-pressed')).toBe(false)
-  expect(btn.className).not.toMatch(/dockBtnActive/)
+  expect(btn.getAttribute('data-shell-mode')).toBe('classic')
+  expect(btn.getAttribute('aria-label')).toBe(t('layout.switchToTabbed'))
   fireEvent.click(btn)
-  expect(toggleGroupBy).toHaveBeenCalledTimes(1)
-  expect(btn.getAttribute('data-group-by')).toBe('workspace')
-  expect(btn.hasAttribute('aria-pressed')).toBe(false)
-  expect(btn.className).not.toMatch(/dockBtnActive/)
+  expect(toggleShellMode).toHaveBeenCalledTimes(1)
+  expect(btn.getAttribute('data-shell-mode')).toBe('tabs')
+  expect(btn.getAttribute('aria-label')).toBe(t('layout.switchToClassic'))
   fireEvent.click(btn)
-  expect(btn.getAttribute('data-group-by')).toBe('flat')
-  expect(btn.className).not.toMatch(/dockBtnActive/)
+  expect(btn.getAttribute('data-shell-mode')).toBe('classic')
 })
 
 it('uses 方案 C top strip without brand artwork and forwards unified top search to sections and workspaces', () => {

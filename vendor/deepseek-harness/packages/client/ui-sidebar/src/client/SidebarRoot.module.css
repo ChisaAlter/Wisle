@@ -860,8 +860,11 @@
   position: relative;
   display: flex;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   background-clip: padding-box;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .panelEntryWide > *:first-child {
@@ -877,7 +880,11 @@
   background: transparent;
 }
 
-.panelEntryActive,
+.panelEntryActive {
+  background-color: var(--dsh-sidebar-row-selected-bg, var(--dsw-alias-interactive-bg-hover));
+  box-shadow: var(--dsh-sidebar-row-selected-shadow, none), inset 0 0 0 0.5px var(--dsh-sidebar-row-selected-border, transparent);
+}
+
 .panelEntry:has(:focus-visible) {
   background-color: var(--dsw-alias-interactive-bg-hover);
 }
@@ -937,7 +944,7 @@
 
 @media (hover: hover) {
   .panelUnpin { opacity: 0; }
-  .panelEntry:hover { background-color: var(--dsw-alias-interactive-bg-hover); }
+  .panelEntry:not(.panelEntryActive):hover { background-color: var(--dsh-sidebar-row-hover-bg, var(--dsw-alias-interactive-bg-hover)); }
   .panelEntry .panelRow:hover { background: transparent; }
   .panelUnpin:hover { color: var(--dsw-alias-label-primary); }
   .panelEntry:hover .panelUnpin,
@@ -977,7 +984,7 @@
   box-sizing: border-box;
   border: none;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   background: transparent;
   background-clip: padding-box;
   color: var(--dsw-alias-label-primary);
@@ -1120,12 +1127,13 @@
 }
 
 .root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] {
+  position: relative;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   height: 44px;
-  padding: 4px 0 2px;
+  padding: 4px 0 2px 4px;
   margin-top: 2px;
   border-top: 0.5px solid var(--dsh-sidebar-dock-divider, var(--dsw-alias-border-l1));
   box-sizing: border-box;
@@ -1218,32 +1226,39 @@
   border-radius: var(--dsw-radius-sm);
 }
 
-/* Classic top strip clears AppFrame's 48px caption drag band while aligning its 40px control row with desktopTopbar. */
+/* Classic top strip matches desktopTopbar's 44px height so switching tabs <-> classic never shifts sidebar content. */
 .logoRow[data-dsh-sidebar-top-strip='true'],
 .topStrip[data-dsh-sidebar-top-strip='true'] {
-  height: 48px;
-  min-height: 48px;
+  height: 44px;
+  min-height: 44px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   margin: 0;
-  padding: 0 0 8px 2px;
+  padding: 0 0 0 2px;
   box-sizing: border-box;
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .topStrip[data-dsh-sidebar-top-strip='true'] {
-  padding: 0 0 8px 70px;
+  padding: 0 0 0 70px;
 }
 
 :global([data-fullscreen]) .topStrip[data-dsh-sidebar-top-strip='true'] {
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 
 .topActions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: none;
+}
+
+.topActions .iconButton {
+  width: 30px;
+  height: 30px;
+  border: 0.5px solid transparent;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
 }
 
 .topBtnOpen {
@@ -1391,6 +1406,7 @@
   .iconButton,
   .newSession,
   .tab,
+  .panelEntry,
   .panelUnpin,
   .dockBtn,
   .unifiedSearchClear,

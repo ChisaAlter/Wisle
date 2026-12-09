@@ -628,6 +628,47 @@ test('harness main frame marks data-window-material-supported and mirrors attrib
     ['shell:window-material', 'acrylic'],
     ['shell:window-material', 'none'],
   ]);
+  // Theme and material bridges must share one consolidated MutationObserver on documentElement.
+  const rootObservers = observers.filter((o) => o.target === root);
+  assert.equal(rootObservers.length, 1, 'theme and material must share a single MutationObserver');
+  assert.ok(rootObservers[0].opts?.attributeFilter?.includes('data-ds-theme-source'));
+});
+
+test('harness preload stamps data-dsh-low-power-gpu and data-native-window-frame from argv flags', (t) => {
+  withMainFrame(t, true);
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedObserver = Object.getOwnPropertyDescriptor(globalThis, 'MutationObserver');
+  t.after(() => {
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else delete globalThis.window;
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+    if (savedObserver) Object.defineProperty(globalThis, 'MutationObserver', savedObserver);
+    else delete globalThis.MutationObserver;
+  });
+
+  const attrs = new Map();
+  const root = {
+    dataset: {},
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+    hasAttribute(name) { return attrs.has(name); },
+    toggleAttribute(name, value) { if (value) attrs.set(name, ''); else attrs.delete(name); },
+  };
+  globalThis.MutationObserver = class FakeMutationObserver {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.window = { addEventListener() {} };
+  globalThis.document = { documentElement: root, readyState: 'complete', createElement: () => ({ dataset: {} }), head: { appendChild() {} }, dispatchEvent() {} };
+
+  loadPreload(
+    ['electron', '--dshd-shell-role=harness', '--dshd-low-power-gpu=1', '--dshd-native-window-frame=1'],
+    { ipcRenderer: fakeRenderer() },
+  );
+  assert.equal(attrs.has('data-dsh-low-power-gpu'), true);
+  assert.equal(attrs.has('data-native-window-frame'), true);
 });
 
 test('window material preload watcher waits for documentElement when preload executes early', (t) => {
@@ -928,6 +969,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
     ['signInPassword', 'shell:cloud-sign-in-password', [{ email: 'a@b.c', password: 'pw' }]],
     ['signOut', 'shell:cloud-sign-out', []],
     ['confirmForeignDevice', 'shell:cloud-confirm-foreign-device', [{ spaceId: 'sp1', action: 'replace' }]],
+    ['repairDevice', 'shell:cloud-repair-device', [{ spaceId: 'sp1', confirmed: true }]],
     ['listDevices', 'shell:cloud-list-devices', [{ spaceId: 'sp1' }]],
     ['revokeDevice', 'shell:cloud-revoke-device', [{ deviceId: 'dev1' }]],
     ['setTrustMode', 'shell:cloud-set-trust-mode', [{ mode: 'observe' }]],

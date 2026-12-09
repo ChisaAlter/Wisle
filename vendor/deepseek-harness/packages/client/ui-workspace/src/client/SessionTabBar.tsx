@@ -7,7 +7,9 @@
  */
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { IconCloseOutlineRegular, IconPlusOutlineRegular, minimalModeActive, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconPlusOutlineRegular, Menu, minimalModeActive, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -239,8 +241,64 @@ const SessionTabItem = memo(function SessionTabItem({
   )
 })
 
+interface SessionTabOverflowMenuProps {
+  readonly open: boolean
+  readonly tabIds: readonly SessionId[]
+  readonly activeId: SessionId | undefined
+  readonly useSessions: SessionTabBarProps['useSessions']
+  readonly onSelect: (id: SessionId) => void
+  readonly onClose: () => void
+  readonly onToggle: () => void
+  readonly t: SessionTabBarProps['t']
+}
+
+function SessionTabOverflowMenu({
+  open, tabIds, activeId, useSessions, onSelect, onClose, onToggle, t,
+}: SessionTabOverflowMenuProps) {
+  const byId = useSessions(s => s.byId)
+  const items = useMemo(() => (open ? tabIds.map((id) => {
+    const summary = byId[id]
+    const label = summary?.displayTitle.trim() || (summary?.blank ? t('session.new') : t('session.untitled'))
+    return { id, label }
+  }) : []), [open, tabIds, byId, t])
+  const label = t('section.sessions')
+
+  return (
+    <Menu
+      open={open}
+      onClose={onClose}
+      align="end"
+      side="bottom"
+      portal
+      compact
+      autoFocus
+      selectedId={activeId}
+      items={items}
+      onSelect={(id) => {
+        onClose()
+        onSelect(id as SessionId)
+      }}
+      anchor={(
+        <Tooltip label={label} side="bottom" delayMs={500} portal>
+          <button
+            type="button"
+            className={css.overflowBtn}
+            data-dsh-session-tabs-overflow=""
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={onToggle}
+          >
+            <IconChevronDownOutlineRegular size={14} />
+          </button>
+        </Tooltip>
+      )}
+    />
+  )
+}
+
 /**
- * Multi-session window tab strip rendered in the desktop 40px top bar.
+ * Multi-session window tab strip rendered in the desktop 44px top bar.
  */
 export function SessionTabBar({
   useSessions,
@@ -301,6 +359,9 @@ export function SessionTabBar({
   const [dropBeforeIndex, setDropBeforeIndex] = useState<number | null>(null)
   const [enteringIds, setEnteringIds] = useState<ReadonlySet<SessionId>>(() => new Set())
   const [exitingTabs, setExitingTabs] = useState<readonly ExitingTabGhost[]>([])
+  const [overflowing, setOverflowing] = useState(false)
+  const [overflowOpen, setOverflowOpen] = useState(false)
+  const scrollStripRef = useRef<HTMLDivElement | null>(null)
   const tabNodesRef = useRef<Map<SessionId, HTMLDivElement>>(new Map())
   const mountedRef = useRef(false)
   const prevVisibleIdsRef = useRef<Set<SessionId>>(new Set())
@@ -405,6 +466,27 @@ export function SessionTabBar({
   )
 
   useLayoutEffect(() => {
+    const el = scrollStripRef.current
+    if (el === null) {
+      setOverflowing(false)
+      return
+    }
+    const measureOverflow = () => {
+      const next = el.scrollWidth > el.clientWidth + 2
+      setOverflowing(prev => (prev === next ? prev : next))
+      if (!next) setOverflowOpen(false)
+    }
+    measureOverflow()
+    window.addEventListener('resize', measureOverflow)
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measureOverflow) : null
+    observer?.observe(el)
+    return () => {
+      window.removeEventListener('resize', measureOverflow)
+      observer?.disconnect()
+    }
+  }, [visibleTabIds])
+
+  useLayoutEffect(() => {
     const disabled = motionDisabled()
     const nextIds = new Set(visibleTabIds)
     if (!mountedRef.current) {
@@ -472,6 +554,10 @@ export function SessionTabBar({
     emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
     pendingNewTabRef.current = { active: false, fromId: undefined }
     lastActiveTabIdRef.current = id
+    const node = tabNodesRef.current.get(id)
+    if (node !== undefined && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ behavior: motionDisabled() ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
+    }
     startTransition(() => {
       if (activePanelId !== null) focusConversation()
       if (id !== currentId) openSession(id)
@@ -565,12 +651,10 @@ export function SessionTabBar({
   return (
     <div
       className={clsx(
-        css.strip,
+        css.bar,
         visibleTabIds.length === 0 && css.stripEmpty,
         dragOverStrip && css.stripDragOver,
       )}
-      role="tablist"
-      aria-label={t('section.sessions')}
       data-dsh-session-tabs=""
       data-empty={visibleTabIds.length === 0 ? 'true' : undefined}
       onDragOver={(event) => {
@@ -592,49 +676,72 @@ export function SessionTabBar({
         acceptDraggedSession(id, dropBeforeIndex)
       }}
     >
-      {visibleTabIds.map((id, index) => (
-        <SessionTabItem
-          key={id}
-          id={id}
-          index={index}
-          active={activePanelId === null && id === currentId}
-          entering={enteringIds.has(id)}
-          dropBefore={dropBeforeIndex === index}
-          workspaceName={workspaceNameBySession.get(id)}
-          useSessions={useSessions}
-          useSessionStatus={useSessionStatus}
-          bindNode={bindTabNode}
-          onSelect={handleSelect}
-          onClose={handleClose}
-          onDragOverTab={handleDragOverTab}
-          onDropTab={acceptDraggedSession}
-          t={t}
-        />
-      ))}
-      {exitingTabs.map(ghost => (
-        <div
-          key={ghost.key}
-          aria-hidden="true"
-          data-dsh-session-tab-closing={ghost.id}
-          className={clsx(css.tab, css.tabClosing, ghost.active && css.tabActive)}
-          style={{ left: ghost.left, top: ghost.top, width: ghost.width, height: ghost.height }}
-        >
-          <span className={ghost.badgeClass}>{ghost.badgeText}</span>
-          <span className={css.title}>{ghost.title}</span>
-        </div>
-      ))}
-      {canCreateSession && visibleTabIds.length > 0 && (
-        <Tooltip label={t('session.new.label')} side="bottom" delayMs={500} portal>
-          <button
-            type="button"
-            className={css.newBtn}
-            data-dsh-session-tab-new=""
-            aria-label={t('session.new.label')}
-            onClick={handleNewTab}
+      <div
+        ref={scrollStripRef}
+        className={clsx(css.strip, overflowing && css.stripOverflow)}
+        role="tablist"
+        aria-label={t('section.sessions')}
+      >
+        {visibleTabIds.map((id, index) => (
+          <SessionTabItem
+            key={id}
+            id={id}
+            index={index}
+            active={activePanelId === null && id === currentId}
+            entering={enteringIds.has(id)}
+            dropBefore={dropBeforeIndex === index}
+            workspaceName={workspaceNameBySession.get(id)}
+            useSessions={useSessions}
+            useSessionStatus={useSessionStatus}
+            bindNode={bindTabNode}
+            onSelect={handleSelect}
+            onClose={handleClose}
+            onDragOverTab={handleDragOverTab}
+            onDropTab={acceptDraggedSession}
+            t={t}
+          />
+        ))}
+        {exitingTabs.map(ghost => (
+          <div
+            key={ghost.key}
+            aria-hidden="true"
+            data-dsh-session-tab-closing={ghost.id}
+            className={clsx(css.tab, css.tabClosing, ghost.active && css.tabActive)}
+            style={{ left: ghost.left, top: ghost.top, width: ghost.width, height: ghost.height }}
           >
-            <IconPlusOutlineRegular size={14} />
-          </button>
-        </Tooltip>
+            <span className={ghost.badgeClass}>{ghost.badgeText}</span>
+            <span className={css.title}>{ghost.title}</span>
+          </div>
+        ))}
+      </div>
+      {visibleTabIds.length > 0 && (canCreateSession || (overflowing && visibleTabIds.length > 1)) && (
+        <div className={css.actions}>
+          {canCreateSession && (
+            <Tooltip label={t('session.new.label')} side="bottom" delayMs={500} portal>
+              <button
+                type="button"
+                className={css.newBtn}
+                data-dsh-session-tab-new=""
+                aria-label={t('session.new.label')}
+                onClick={handleNewTab}
+              >
+                <IconPlusOutlineRegular size={15} />
+              </button>
+            </Tooltip>
+          )}
+          {overflowing && visibleTabIds.length > 1 && (
+            <SessionTabOverflowMenu
+              open={overflowOpen}
+              tabIds={visibleTabIds}
+              activeId={activePanelId === null ? currentId : undefined}
+              useSessions={useSessions}
+              onSelect={handleSelect}
+              onClose={() => { setOverflowOpen(false) }}
+              onToggle={() => { setOverflowOpen(prev => !prev) }}
+              t={t}
+            />
+          )}
+        </div>
       )}
     </div>
   )

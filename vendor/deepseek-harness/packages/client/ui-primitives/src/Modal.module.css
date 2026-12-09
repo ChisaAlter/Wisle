@@ -45,7 +45,7 @@
   box-shadow: var(--dsw-elevation-stroke), var(--dsh-modal-shadow, var(--dsw-elevation-prominent));
 }
 
-/* Isolated solid/calibrated panel fill so fixed descendants keep viewport coordinates without GPU blur readback. */
+/* Isolated frosted panel fill so fixed descendants keep viewport coordinates while the mask stays unblurred. */
 .dialog::before {
   position: absolute;
   z-index: -1;

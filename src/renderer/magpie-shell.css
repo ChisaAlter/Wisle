@@ -33,13 +33,20 @@ body::after {
 }
 
 html[data-fullscreen] body,
-html[data-window-maximized] body {
+html[data-window-maximized] body,
+html[data-platform="win32"] body {
   border-radius: 0;
 }
 
 html[data-fullscreen] body::after,
-html[data-window-maximized] body::after {
+html[data-window-maximized] body::after,
+html[data-platform="win32"] body::after {
   border: 0;
+}
+
+html[data-platform="win32"],
+html[data-platform="win32"] body {
+  background: var(--dsw-alias-bg-base);
 }
 
 .magpie-topbar {

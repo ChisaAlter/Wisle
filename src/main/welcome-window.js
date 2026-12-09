@@ -24,7 +24,41 @@ const IPC = {
   takeNotice: 'dsh-welcome:take-notice',
 };
 
+/** @returns {Electron.BrowserWindowConstructorOptions} */
 function welcomeWindowOptions() {
+  if (process.platform === 'win32') {
+    let supportsAcrylic = false;
+    let fallbackBg = '#ffffff';
+    try {
+      supportsAcrylic = require('./window-material').windowsAcrylicSupported();
+      fallbackBg = require('./chrome').currentTheme().bg || '#ffffff';
+    } catch { /* test stubs may omit window-material/chrome */ }
+    return {
+      width: 600,
+      height: 700,
+      useContentSize: true,
+      center: true,
+      resizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      show: false,
+      title: 'Wisle',
+      transparent: false,
+      roundedCorners: true,
+      titleBarStyle: 'hidden',
+      titleBarOverlay: false,
+      ...(supportsAcrylic
+        ? { backgroundMaterial: /** @type {'acrylic'} */ ('acrylic'), backgroundColor: '#00000000' }
+        : { backgroundColor: fallbackBg }),
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'welcome.js'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        webSecurity: true,
+      },
+    };
+  }
   return {
     width: 600,
     height: 700,

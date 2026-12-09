@@ -23,7 +23,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { IconLayoutClassicOutline16, minimalModeActive } from '@deepseek-ai/dsh-client-ui-primitives'
+import { minimalModeActive } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
@@ -443,9 +443,6 @@ export function AppFrame({
   useLayoutEffect(() => {
     actions.setShellPhone(phone)
   }, [actions, phone])
-  const toggleShellMode = useCallback(() => {
-    actions.toggleShellMode()
-  }, [actions])
   const [frameLeftInset, setFrameLeftInset] = useState(0)
   const [trailingWidth, setTrailingWidth] = useState(0)
   const publishedTrailingWidth = useRef(0)
@@ -785,7 +782,7 @@ export function AppFrame({
         ...(desktopTabs
           ? {
             gridTemplateColumns: `${motion.effectiveSidebarWidth}px minmax(0, 1fr)`,
-            gridTemplateRows: '40px minmax(0, 1fr) auto',
+            gridTemplateRows: '44px minmax(0, 1fr) auto',
           }
           : {
             gridTemplateColumns: phone
@@ -832,21 +829,13 @@ export function AppFrame({
             data-shell-leading-band
             data-window-drag-controls
           >
-            <button
-              type="button"
-              className={css.shellModeToggleBtn}
-              data-dsh-shell-mode-toggle="true"
-              aria-label={t('layout.switchToClassic')}
-              title={t('layout.switchToClassic')}
-              onClick={toggleShellMode}
-            >
-              <IconLayoutClassicOutline16 size={15} />
-            </button>
             {leadingSlot}
+            {sidebarCollapsed && <span className={css.topbarCollapsedSep} aria-hidden="true" />}
           </div>
           <div className={css.topbarTabs} data-desktop-tabs-strip="" data-window-drag-controls>
             {tabsSlot}
           </div>
+          <div className={css.topbarDragSpacer} data-desktop-topbar-drag-spacer="" aria-hidden="true" />
           <div className={css.topbarWindowInset} aria-hidden="true" />
         </header>
       ) : (

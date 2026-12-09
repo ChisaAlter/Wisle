@@ -347,8 +347,8 @@ test('chrome paintBackground skips opaque fills while acrylic is active and rest
   }
 });
 
-test('window advertises acrylic only with OS support and a ready compositor', async () => {
-  for (const [supported, ready] of [[true, true], [true, false], [false, true]]) {
+test('window advertises native DWM material only with OS support and non-software GPU', async () => {
+  for (const [supported, softwareRenderer] of [[true, false], [true, true], [false, false]]) {
     const windowPath = require.resolve('./window');
     const materialPath = require.resolve('./window-material');
     const electronPath = require.resolve('electron');
@@ -357,7 +357,6 @@ test('window advertises acrylic only with OS support and a ready compositor', as
     const shortcutsPath = require.resolve('./shortcuts');
     const guestsPath = require.resolve('./browser-guests');
     const authPath = require.resolve('./ipc-authorization');
-    const acrylicEntry = require.cache[acrylicPath];
     const restoreList = [
       [electronPath, require.cache[electronPath]],
       [chromePath, require.cache[chromePath]],
@@ -365,11 +364,11 @@ test('window advertises acrylic only with OS support and a ready compositor', as
       [shortcutsPath, require.cache[shortcutsPath]],
       [guestsPath, require.cache[guestsPath]],
       [authPath, require.cache[authPath]],
-      [acrylicPath, acrylicEntry],
       [materialPath, require.cache[materialPath]],
       [windowPath, require.cache[windowPath]],
     ];
     let createdViewOptions = null;
+    const viewBgCalls = [];
     const resetCalls = [];
     class FakeWebContents extends EventEmitter {
       constructor() {
@@ -397,6 +396,7 @@ test('window advertises acrylic only with OS support and a ready compositor', as
       constructor(options) { createdViewOptions = options; this.webContents = new FakeWebContents(); }
       setBounds() {}
       setAutoResize() {}
+      setBackgroundColor(c) { viewBgCalls.push(c); }
     }
     class FakeBrowserWindow extends EventEmitter {
       constructor() {
@@ -444,6 +444,7 @@ test('window advertises acrylic only with OS support and a ready compositor', as
           hideNativeMenu() {},
           prepareHarnessChrome() {},
           syncHarnessChrome() {},
+          reassertHarnessChrome() {},
           currentTheme: () => ({ bg: '#ffffff' }),
           markWindowTransparent() {},
           paintBackground() {},
@@ -463,17 +464,28 @@ test('window advertises acrylic only with OS support and a ready compositor', as
       require.cache[shortcutsPath] = { id: shortcutsPath, filename: shortcutsPath, loaded: true, exports: { getShortcutService: () => null } };
       require.cache[guestsPath] = { id: guestsPath, filename: guestsPath, loaded: true, exports: { getBrowserGuests: () => null } };
       require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: { registerPrivilegedSurfaces() {} } };
-      require.cache[acrylicPath] = { ...acrylicEntry, exports: { ...acrylicEntry.exports, prepareWindowAcrylic: () => ready } };
       delete require.cache[materialPath];
       const realMaterial = require('./window-material');
-      require.cache[materialPath].exports = { ...realMaterial, windowsAcrylicSupported: () => supported };
+      require.cache[materialPath].exports = {
+        ...realMaterial,
+        windowsAcrylicSupported: () => supported,
+        windowsCrystalSupported: () => supported,
+      };
       delete require.cache[windowPath];
       const winMod = require('./window');
+      winMod.setRenderHintsSource(Promise.resolve({
+        lowPower: softwareRenderer,
+        reason: softwareRenderer ? 'software-compositing' : 'discrete',
+        device: '',
+      }));
       await winMod.showHarness('http://127.0.0.1:41234/app');
       assert.equal(
         createdViewOptions.webPreferences.additionalArguments.includes(WINDOW_MATERIAL_ARGUMENT),
-        supported && ready,
+        supported && !softwareRenderer,
       );
+      if (process.platform === 'win32') {
+        assert.equal(viewBgCalls[0], '#ffffff', 'Windows BrowserView starts opaque to unlock DirectFlip');
+      }
       const owner = winMod.getMainWindow();
       winMod.hideHarnessView(owner);
       assert.equal(resetCalls.includes(owner), true);
@@ -484,6 +496,26 @@ test('window advertises acrylic only with OS support and a ready compositor', as
       }
     }
   }
+});
+
+test('opaque window material maps crystal to native mica and syncs BrowserView backgroundColor for DirectFlip', () => {
+  const { win, calls } = fakeWindow();
+  const viewBg = [];
+  const view = { setBackgroundColor: (c) => viewBg.push(c) };
+  assert.equal(applyWindowMaterial(win, 'crystal', { transparent: false, restoreColor: '#181a1f', view, systemTransparencyEnabled: true }), true);
+  assert.equal(hasCrystalMaterial(win), true);
+  assert.deepEqual(calls, [
+    ['setBackgroundMaterial', 'mica'],
+    ['setBackgroundColor', '#00000000'],
+  ]);
+  assert.deepEqual(viewBg, ['#00000000']);
+  assert.equal(applyWindowMaterial(win, 'none', { transparent: false, restoreColor: '#181a1f', view, systemTransparencyEnabled: true }), true);
+  assert.equal(hasCrystalMaterial(win), false);
+  assert.deepEqual(calls.slice(2), [
+    ['setBackgroundMaterial', 'none'],
+    ['setBackgroundColor', '#181a1f'],
+  ]);
+  assert.deepEqual(viewBg, ['#00000000', '#181a1f']);
 });
 
 test('window-material catches native DWM errors from setBackgroundMaterial and setBackgroundColor', () => {

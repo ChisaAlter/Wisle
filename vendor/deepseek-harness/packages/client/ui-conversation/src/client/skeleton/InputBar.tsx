@@ -176,6 +176,7 @@ export const InputBar = memo(function InputBar({
   }, [notice, showToast])
   const cardRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const dockShellRef = useRef<HTMLDivElement | null>(null)
 
   const continuable = subagent?.address.mode === 'continuable'
   const disabled = removed || inert || !live || blocked !== undefined
@@ -457,6 +458,15 @@ export const InputBar = memo(function InputBar({
       return
     }
     card.dataset.composerCollapseTransition = isCollapsed ? 'collapse' : 'expand'
+  }, [isCollapsed])
+
+  useLayoutEffect(() => {
+    if (!isCollapsed) return
+    const dockShell = dockShellRef.current
+    const active = document.activeElement
+    if (dockShell !== null && active instanceof HTMLElement && dockShell.contains(active)) {
+      active.blur()
+    }
   }, [isCollapsed])
 
   useEffect(() => {
@@ -843,7 +853,12 @@ export const InputBar = memo(function InputBar({
         </div>
         </div>
       </div>
-      <div className={css.dockShell}>
+      <div
+        ref={dockShellRef}
+        className={css.dockShell}
+        aria-hidden={isCollapsed ? true : undefined}
+        {...(isCollapsed ? { inert: '' } : {})}
+      >
         <div className={css.dock} data-composer-dock data-composer-footer={variant === 'composer' && !managed ? '' : undefined}>
           {!managed && (
             <div className={css.dockLeading}>

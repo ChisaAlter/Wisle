@@ -180,7 +180,7 @@ function createApprovalPopupController(deps = {}) {
         nodeIntegration: false,
         sandbox: true,
         spellcheck: false,
-        backgroundThrottling: false,
+        backgroundThrottling: true,
       },
     });
     win = created;
@@ -245,6 +245,7 @@ function createApprovalPopupController(deps = {}) {
 
     if (desiredVisible) {
       ensureWindow();
+      try { win?.webContents?.setBackgroundThrottling?.(false); } catch { /* ignore */ }
       if (loaded) applyBoundsAndPresent();
       return;
     }
@@ -252,6 +253,7 @@ function createApprovalPopupController(deps = {}) {
     if (win && !win.isDestroyed()) {
       pushView();
       if (win.isVisible()) win.hide();
+      try { win.webContents?.setBackgroundThrottling?.(true); } catch { /* ignore */ }
     }
   }
 

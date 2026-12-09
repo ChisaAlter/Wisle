@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import {
-  IconLayoutTabsOutline16, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
+  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the frame's shell.leading slot declaration and ShellMode types.
@@ -26,11 +26,11 @@ const FALLBACK_CHROME: SidebarChromeState = { searchOpen: false, collapsed: fals
 /**
  * Sidebar-open, unified search, and New Session controls in the frame's window-chrome seat.
  * In desktop top-tabs mode (`useShellMode(s => s.desktopTabs)`), this seat permanently hosts
- * the search + sidebar toggle pair inside the 40px top bar.
+ * the search + sidebar toggle pair inside the 44px top bar.
  */
 export function HeaderLeadingControls({
   toggleSidebar, startSession, requestSearch, sidebarChrome, trackEntryClick,
-  useRemoteAccess, useShortcuts, useShellMode, toggleShellMode, t,
+  useRemoteAccess, useShortcuts, useShellMode, t,
 }: HeaderLeadingControlsProps) {
   const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
   const canStartSession = useRemoteAccess('session/create')
@@ -60,7 +60,7 @@ export function HeaderLeadingControls({
               if (!sidebarChrome?.toggleSearch()) requestSearch?.()
             }}
           >
-            <IconSearchOutlineRegular size={16} />
+            <IconSearchOutlineRegular size={15} />
           </button>
         </Tooltip>
         <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} portal>
@@ -74,7 +74,7 @@ export function HeaderLeadingControls({
             aria-keyshortcuts={shortcut?.aria}
             onClick={() => { toggleSidebar() }}
           >
-            <IconPanelLeftOutlineRegular size={16} />
+            <IconPanelLeftOutlineRegular size={15} />
           </button>
         </Tooltip>
       </div>
@@ -83,19 +83,6 @@ export function HeaderLeadingControls({
 
   return (
     <div className={css.controls}>
-      {desktop && (
-        <Tooltip label={t('layout.switchToTabbed')} side="bottom" delayMs={500} portal>
-          <button
-            type="button"
-            className={css.iconButton}
-            data-dsh-shell-mode-toggle="true"
-            aria-label={t('layout.switchToTabbed')}
-            onClick={() => { toggleShellMode?.() }}
-          >
-            <IconLayoutTabsOutline16 size={15} />
-          </button>
-        </Tooltip>
-      )}
       <Tooltip label={t('toggle.open')} shortcutKeys={shortcut?.keys} delayMs={500}>
         <button
           data-sidebar-opener

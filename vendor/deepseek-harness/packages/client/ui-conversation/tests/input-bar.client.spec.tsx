@@ -13,6 +13,8 @@ import * as uiPrimitives from '@deepseek-ai/dsh-client-ui-primitives'
 import './control-row-dom.ts'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { createPortal } from 'react-dom'
@@ -119,6 +121,7 @@ interface BenchOptions {
   leftItems?: React.ReactNode
   rightItems?: React.ReactNode
   contextPressure?: ContextPressureProjection
+  dockLeading?: React.ReactNode
   footer?: React.ReactNode
   attachments?: readonly ComposerAttachment[]
   /** Upload states served for file-kind drafts (absent = every file is ready). */
@@ -200,6 +203,7 @@ function bench(over?: BenchOptions) {
     if (key === 'conversation.input.overlay') return over?.overlay ?? null
     if (key === 'conversation.input.left') return over?.leftItems ?? null
     if (key === 'conversation.input.right') return over?.rightItems ?? null
+    if (key === 'conversation.composer.dock.leading') return over?.dockLeading ?? null
     if (key === 'conversation.composer.dock') return over?.footer ?? null
     if (key === 'conversation.input.plan') return over?.planEntry ?? null
     if (key === 'conversation.input.permission') return over?.permissionEntry ?? null
@@ -2657,15 +2661,21 @@ describe('scroll collapse pill', () => {
   })
 
   it('does not collapse hero, workspace trigger, or active edit session', () => {
-    const hero = bench({ variant: 'hero', collapsed: true })
+    const hero = bench({ variant: 'hero', collapsed: true, dockLeading: <button type="button">AYASE</button> })
     expect(hero.view.container.querySelector('[data-composer-card]')?.hasAttribute('data-composer-collapsed')).toBe(false)
+    const heroDockShell = hero.view.container.querySelector('[data-composer-dock]')?.parentElement
+    expect(heroDockShell?.hasAttribute('aria-hidden')).toBe(false)
+    expect(heroDockShell?.hasAttribute('inert')).toBe(false)
     cleanup()
 
-    const trigger = bench({ inert: true, onRequestWorkspace: vi.fn(), collapsed: true })
+    const trigger = bench({ inert: true, onRequestWorkspace: vi.fn(), collapsed: true, dockLeading: <button type="button">AYASE</button> })
     expect(trigger.view.container.querySelector('[data-composer-card]')?.hasAttribute('data-composer-collapsed')).toBe(false)
+    const triggerDockShell = trigger.view.container.querySelector('[data-composer-dock]')?.parentElement
+    expect(triggerDockShell?.hasAttribute('aria-hidden')).toBe(false)
+    expect(triggerDockShell?.hasAttribute('inert')).toBe(false)
     cleanup()
 
-    const editing = bench({ collapsed: true })
+    const editing = bench({ collapsed: true, footer: <button type="button">11 轮 26 步</button> })
     act(() => {
       editing.shell.beginEdit({
         key: 'message-edit:1',
@@ -2675,6 +2685,70 @@ describe('scroll collapse pill', () => {
       })
     })
     expect(editing.view.container.querySelector('[data-composer-card]')?.hasAttribute('data-composer-collapsed')).toBe(false)
+    const editingDockShell = editing.view.container.querySelector('[data-composer-dock]')?.parentElement
+    expect(editingDockShell?.hasAttribute('aria-hidden')).toBe(false)
+    expect(editingDockShell?.hasAttribute('inert')).toBe(false)
+  })
+
+  it('hides the bottom dock row in-flow while collapsed, marks it inert and aria-hidden, and blurs focus inside it', () => {
+    const { view, props } = bench({
+      collapsed: false,
+      dockLeading: <button type="button">AYASE · 111</button>,
+      footer: <button type="button">11 轮 26 步 · 113 tok/s</button>,
+    })
+    const dock = view.container.querySelector<HTMLElement>('[data-composer-dock]')!
+    const dockShell = dock.parentElement!
+    const root = dockShell.parentElement!
+    const envButton = view.getByRole('button', { name: 'AYASE · 111' })
+    const statsButton = view.getByRole('button', { name: '11 轮 26 步 · 113 tok/s' })
+
+    expect(root.hasAttribute('data-composer-collapsed')).toBe(false)
+    expect(dockShell.hasAttribute('aria-hidden')).toBe(false)
+    expect(dockShell.hasAttribute('inert')).toBe(false)
+
+    envButton.focus()
+    expect(document.activeElement).toBe(envButton)
+
+    view.rerender(<InputBar {...props} collapsed />)
+    expect(root.hasAttribute('data-composer-collapsed')).toBe(true)
+    expect(view.container.querySelector('[data-composer-dock]')).toBe(dock)
+    expect(dock.contains(envButton)).toBe(true)
+    expect(dock.contains(statsButton)).toBe(true)
+    expect(dockShell.getAttribute('aria-hidden')).toBe('true')
+    expect(dockShell.hasAttribute('inert')).toBe(true)
+    expect(document.activeElement).not.toBe(envButton)
+
+    view.rerender(<InputBar {...props} collapsed={false} />)
+    expect(root.hasAttribute('data-composer-collapsed')).toBe(false)
+    expect(dockShell.hasAttribute('aria-hidden')).toBe(false)
+    expect(dockShell.hasAttribute('inert')).toBe(false)
+  })
+
+  it('preserves dock layout spacing in CSS while hiding it in collapsed state and respects minimal / reduced motion', () => {
+    const cssText = readFileSync(
+      resolve(process.cwd(), 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ')
+
+    const collapsedDockRule = /\.root\[data-composer-collapsed\] \.dockShell\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? ''
+    expect(collapsedDockRule).toContain('opacity: 0')
+    expect(collapsedDockRule).toContain('visibility: hidden')
+    expect(collapsedDockRule).toContain('pointer-events: none')
+    expect(collapsedDockRule).toContain('user-select: none')
+    expect(collapsedDockRule).not.toMatch(/\bdisplay\s*:\s*none\b/)
+    expect(collapsedDockRule).not.toMatch(/\bheight\s*:\s*0\b/)
+    expect(collapsedDockRule).not.toMatch(/\bmargin\b/)
+
+    const collapsedDockChildrenRule = /\.root\[data-composer-collapsed\] \.dockShell \*\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? ''
+    expect(collapsedDockChildrenRule).toContain('pointer-events: none')
+
+    const minimalRule = /:global\(html\[data-dsh-minimal\]\) \.dockShell,\s*:global\(html\[data-dsh-minimal\]\) \.root\[data-composer-collapsed\] \.dockShell\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? ''
+    expect(minimalRule).toContain('transition: none')
+
+    const reducedMotionBlock = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*)\}\s*$/.exec(cssText)?.[1] ?? ''
+    expect(reducedMotionBlock).toContain('.dockShell')
+    expect(reducedMotionBlock).toContain('.root[data-composer-collapsed] .dockShell')
+    expect(reducedMotionBlock).toContain('transition: none')
   })
 
   it('allows direct focusing, typing, and Enter submission in collapsed bar without forced expansion while letting Stop work directly', async () => {

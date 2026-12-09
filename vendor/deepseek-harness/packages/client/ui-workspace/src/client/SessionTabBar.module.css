@@ -1,16 +1,37 @@
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--dsw-radius-inset);
+  transition: background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth), box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
 .strip {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 40px;
-  flex: 1;
+  gap: 3px;
+  height: 44px;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-right: 16px;
-  border-radius: var(--dsw-radius-inset);
-  transition: background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth), box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+  padding: 0 2px;
+}
+
+.stripOverflow {
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+}
+
+.actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
 }
 
 .stripDragOver {
@@ -22,15 +43,15 @@
   display: none;
 }
 
-/* Browser-style equal-width elastic tabs (30px tall, 96-214px, 0.5px inactive hairlines,
-   consumes Layer 1 --dsh-chrome-tab-* tokens with zero nested backdrop-filter). */
+/* Unified elastic session tabs (30px tall, 112-204px natural width so '+' stays tight
+   beside the last tab, concentric 20px badge/close, 0.5px inactive hairlines). */
 .tab {
   position: relative;
-  flex: 1 1 0px;
-  min-width: 96px;
-  max-width: 214px;
+  flex: 0 1 188px;
+  min-width: 112px;
+  max-width: 204px;
   height: 30px;
-  padding: 0 6px 0 8px;
+  padding: 0 6px;
   box-sizing: border-box;
   border-radius: var(--dsh-tab-radius, var(--dsw-radius-sm));
   border: 0.5px solid transparent;
@@ -161,14 +182,15 @@
 
 .tab:focus-visible,
 .closeBtn:focus-visible,
-.newBtn:focus-visible {
+.newBtn:focus-visible,
+.overflowBtn:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
 }
 
 .badge {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: var(--dsh-badge-radius, var(--dsw-radius-xs));
   font-size: 10px;
   font-weight: 700;
@@ -220,8 +242,8 @@
 
 .trailing {
   position: relative;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -261,7 +283,7 @@
   inset: 0;
   border: 0;
   padding: 0;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  border-radius: var(--dsh-badge-radius, var(--dsw-radius-xs));
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   display: inline-flex;
@@ -269,6 +291,7 @@
   justify-content: center;
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
   transition:
     opacity var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
@@ -279,6 +302,7 @@
 @media (hover: hover) {
   .tab:hover .closeBtn {
     opacity: 0.78;
+    pointer-events: auto;
   }
 
   .tab:hover .dot {
@@ -292,24 +316,26 @@
   }
 }
 
+.tab:focus-within .closeBtn,
+.tabActive:not(.hasDot) .closeBtn {
+  opacity: 0.78;
+  pointer-events: auto;
+}
+
 .closeBtn:active {
   transform: scale(0.93);
   transition-duration: var(--ds-duration-instant, 80ms);
   transition-timing-function: var(--ds-ease-micro-press);
 }
 
-.tabActive:not(.hasDot) .closeBtn {
-  opacity: 0.72;
-}
-
-.newBtn {
+.newBtn,
+.overflowBtn {
   flex: none;
-  width: 28px;
-  height: 28px;
-  border: 0;
+  width: 30px;
+  height: 30px;
+  border: 0.5px solid transparent;
   padding: 0;
-  margin-left: 2px;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   display: inline-flex;
@@ -323,27 +349,36 @@
 }
 
 @media (hover: hover) {
-  .newBtn:hover {
+  .newBtn:hover,
+  .overflowBtn:hover {
     background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
 }
 
-.newBtn:active {
+.newBtn:active,
+.overflowBtn:active,
+.overflowBtn[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
+}
+
+.newBtn:active,
+.overflowBtn:active {
   transform: scale(0.93);
   transition-duration: var(--ds-duration-instant, 80ms);
   transition-timing-function: var(--ds-ease-micro-press);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bar,
   .strip,
   .tab,
   .tab::before,
   .dot,
   .closeBtn,
-  .newBtn {
+  .newBtn,
+  .overflowBtn {
     transition: none;
   }
 
@@ -355,7 +390,8 @@
   }
 
   .closeBtn:active,
-  .newBtn:active {
+  .newBtn:active,
+  .overflowBtn:active {
     transform: none;
   }
 }

@@ -596,6 +596,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-sign-in-password', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-sign-out', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:cloud-confirm-foreign-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-repair-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-list-devices', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-revoke-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-set-trust-mode', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },

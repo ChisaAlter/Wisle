@@ -231,4 +231,47 @@ describe('hmr node half', () => {
     await vi.waitFor(() => { expect(clientModuleHost.rebuiltCalls).toEqual(['pkg-a', 'pkg-a']) }, { timeout: 3_000 })
     await fiber.dispose()
   })
+
+  it('coalesces multi-package concurrent rebuilds until files stabilize and flushes bootstrap first', async () => {
+    const uiBundle = join(dir, 'ui.js')
+    const otherBundle = join(dir, 'other.js')
+    const bootstrapBundle = join(dir, 'modules.js')
+    writeFileSync(uiBundle, 'v1')
+    writeFileSync(otherBundle, 'v1')
+    writeFileSync(bootstrapBundle, 'v1')
+    const clientModuleHost = fakeClientModuleHost(new Map([
+      ['pkg-ui', uiBundle],
+      ['pkg-other', otherBundle],
+      ['@deepseek-ai/dsh-client-modules', bootstrapBundle],
+    ]))
+    const fiber = await mount(clientModuleHost)
+    try {
+      expect(clientModuleHost.rebuiltCalls).toEqual([])
+
+      // Staggered writes across multiple poll ticks simulate an active multi-package build:
+      // nothing should flush until all bundles remain quiet for settlePolls consecutive ticks.
+      writeFileSync(uiBundle, 'v2-step-1')
+      await new Promise(resolve => setTimeout(resolve, POLL_MS))
+      expect(clientModuleHost.rebuiltCalls).toEqual([])
+
+      writeFileSync(otherBundle, 'v2-step-2')
+      await new Promise(resolve => setTimeout(resolve, POLL_MS))
+      expect(clientModuleHost.rebuiltCalls).toEqual([])
+
+      writeFileSync(bootstrapBundle, 'v2-bootstrap')
+      writeFileSync(uiBundle, 'v2-final-longer')
+      expect(clientModuleHost.rebuiltCalls).toEqual([])
+
+      await vi.waitFor(() => { expect(clientModuleHost.rebuiltCalls).toHaveLength(3) }, { timeout: 3_000 })
+      // Bootstrap must lead the settled batch so the browser triggers a single clean reload first.
+      expect(clientModuleHost.rebuiltCalls[0]).toBe('@deepseek-ai/dsh-client-modules')
+      expect(new Set(clientModuleHost.rebuiltCalls)).toEqual(new Set([
+        '@deepseek-ai/dsh-client-modules',
+        'pkg-ui',
+        'pkg-other',
+      ]))
+    } finally {
+      await fiber.dispose()
+    }
+  })
 })

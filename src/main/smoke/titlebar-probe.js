@@ -120,7 +120,7 @@ async function ensureDesktopOverflowMenu(wc, wantOpen = true) {
 }
 
 /**
- * Toggle between Desktop Tabs and Classic shell modes via the real top-left mode button.
+ * Toggle between Desktop Tabs and Classic shell modes via the sidebar dock mode button.
  * @param {any} wc
  * @param {'classic' | 'tabs'} targetMode
  * @returns {Promise<{ changed: boolean, ok: boolean }>}

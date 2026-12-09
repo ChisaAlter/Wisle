@@ -31,6 +31,51 @@ interface ModuleIndex {
 const ACTIVE = 2 as FiberState.ACTIVE
 const FAILED = 3 as FiberState.FAILED
 
+const BOOTSTRAP_RELOAD_PATTERN = /client-modules: replacing bootstrap module .+ requires a page reload/
+const BOOTSTRAP_RELOAD_STORAGE_KEY = 'dsh:client-modules:bootstrap-reload'
+const BOOTSTRAP_RELOAD_COOLDOWN_MS = 10_000
+
+/** Whether an error signals that the bootstrap module was rebuilt and requires a full page reload. */
+function isBootstrapReloadError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return BOOTSTRAP_RELOAD_PATTERN.test(message)
+}
+
+/** Resolve the live browser reloader on HTTP(S) origins (skipped in non-browser or jsdom test realms). */
+function defaultBrowserReload(): (() => void) | undefined {
+  if (typeof window === 'undefined') return undefined
+  if (typeof navigator !== 'undefined' && /\bjsdom\b/i.test(navigator.userAgent)) return undefined
+  const protocol = window.location?.protocol
+  if (protocol !== 'http:' && protocol !== 'https:') return undefined
+  if (typeof window.location?.reload !== 'function') return undefined
+  return () => { window.location.reload() }
+}
+
+/**
+ * Trigger a full page reload once per bootstrap revision with a cooldown guard in sessionStorage
+ * so a stale host response can never cause an infinite reload loop.
+ */
+function triggerGuardedBootstrapReload(key: string, reloadPage: () => void, now = Date.now()): boolean {
+  const storage = typeof window !== 'undefined' ? window.sessionStorage : undefined
+  if (storage !== undefined) {
+    try {
+      const raw = storage.getItem(BOOTSTRAP_RELOAD_STORAGE_KEY)
+      if (raw !== null) {
+        const prev = JSON.parse(raw) as { key?: unknown; at?: unknown }
+        if (prev.key === key) return false
+        if (typeof prev.at === 'number' && Number.isFinite(prev.at) && now - prev.at >= 0 && now - prev.at < BOOTSTRAP_RELOAD_COOLDOWN_MS) {
+          return false
+        }
+      }
+      storage.setItem(BOOTSTRAP_RELOAD_STORAGE_KEY, JSON.stringify({ key, at: now }))
+    } catch {
+      // Restricted storage: fall through to the in-memory once-per-page guard.
+    }
+  }
+  reloadPage()
+  return true
+}
+
 /** Revisions and requests identify desired code; URLs only select its immutable delivery resource. */
 function entryTargets(manifest: BootManifest): string {
   return JSON.stringify(manifest.modules.map(row => [row.id, row.rev, row.inject, row.external]))
@@ -60,15 +105,23 @@ export class ClientEntries {
   private desired: BootManifest
   private generation = 0
   private stopped = false
+  private reloadScheduled = false
+  private readonly reloadPage: (() => void) | undefined
 
   /**
    * Construct the page controller before Cordis boot.
    * @param modules - Module arrival and materialization owner.
    * @param index - Private descriptor replacement and unused-module cleanup.
+   * @param reloadPage - Optional full-page reload hook for bootstrap replacement.
    */
-  constructor(private readonly modules: ClientModuleLoader, private readonly index: ModuleIndex) {
+  constructor(
+    private readonly modules: ClientModuleLoader,
+    private readonly index: ModuleIndex,
+    reloadPage?: () => void,
+  ) {
     this.desired = modules.manifest
     this.release = new ReleaseChangeGate(modules.manifest.release)
+    this.reloadPage = reloadPage
   }
 
   /** Host release change to announce; undefined while the Host serves the page's boot release or a dismissed one. */
@@ -180,7 +233,8 @@ export class ClientEntries {
         await this.reconcile(this.generation)
         return
       }
-      if (this.revisions.get(id) === rev) return
+      if (this.revisions.get(id) === rev && entry.fiber !== undefined) return
+      if (this.reloadScheduled) return
       this.publish({ syncing: true, failures: this.snapshot.failures.filter(failure => failure.id !== id) })
       await this.replace(entry, id, rev, this.generation)
       this.publish({ syncing: false, failures: this.snapshot.failures })
@@ -236,6 +290,23 @@ export class ClientEntries {
     return !this.stopped && generation === this.generation
   }
 
+  /** Whether `id` is still in the latest desired manifest at this exact revision. */
+  private stillWanted(id: string, rev: string): boolean {
+    if (this.stopped) return false
+    const row = this.desired.modules.find(candidate => candidate.id === id)
+    return row !== undefined && row.rev === rev
+  }
+
+  /** Request a guarded page reload when bootstrap replacement cannot proceed in place. */
+  private requestBootstrapReload(id: string, rev: string): void {
+    if (this.stopped || this.reloadScheduled) return
+    const reload = this.reloadPage ?? defaultBrowserReload()
+    if (reload === undefined) return
+    if (triggerGuardedBootstrapReload(`${id}@${rev}`, reload)) {
+      this.reloadScheduled = true
+    }
+  }
+
   /** Keep ownership even when Loader rejects a module's plugin exports after inserting its entry. */
   private async create(loader: Loader, id: string): Promise<void> {
     const options = { name: id }
@@ -248,15 +319,26 @@ export class ClientEntries {
   }
 
   private async replace(entry: Entry, id: string, rev: string, generation: number): Promise<void> {
-    this.index.invalidateForReplacement(id, rev)
+    if (this.reloadScheduled) return
+    try {
+      this.index.invalidateForReplacement(id, rev)
+    } catch (error) {
+      if (isBootstrapReloadError(error)) this.requestBootstrapReload(id, rev)
+      throw error
+    }
     await this.modules.prefetch(id)
-    if (!this.current(generation)) return
+    if (!this.current(generation) && !this.stillWanted(id, rev)) return
+    if (this.reloadScheduled) return
     this.releaseConfig(id)
     await tearDownEntryFiber(entry)
+    this.revisions.delete(id)
     this.index.releaseReplaced(id)
-    if (!this.current(generation)) return
+    // Once the old fiber is torn down, finish remounting whenever the latest desired
+    // graph still wants this exact revision — even if an unrelated package bumped
+    // `generation` during async teardown — so core entries like ui-renderer never strand unmounted.
+    if (this.reloadScheduled || !this.stillWanted(id, rev)) return
     await this.modules.import(id, '', {})
-    if (!this.current(generation)) return
+    if (this.reloadScheduled || !this.stillWanted(id, rev)) return
     await entry.refresh()
     await entry.fiber?.await()
     if (entry.fiber === undefined) throw new Error(`client-modules: ${id} import failed (see console)`)
@@ -264,7 +346,7 @@ export class ClientEntries {
   }
 
   private async reconcile(generation: number): Promise<void> {
-    if (!this.current(generation)) return
+    if (!this.current(generation) || this.reloadScheduled) return
     const loader = this.loader
     if (loader === undefined) throw new Error('client-modules: entries have not started')
     const manifest = this.desired
@@ -282,15 +364,27 @@ export class ClientEntries {
       // Removed fibers no longer appear in Loader.getTasks().
       while (fiber?.inertia !== undefined) await fiber.inertia
     }
-    for (const row of manifest.modules) {
-      if (!this.current(generation)) break
+    // Recover any managed entry currently lacking a fiber (e.g. interrupted mid-teardown)
+    // ahead of routine updates so a subsequent generation bump cannot starve its remount.
+    const orderedRows = [
+      ...manifest.modules.filter((row) => {
+        const existing = this.managed.get(row.id)
+        return existing !== undefined && existing.fiber === undefined
+      }),
+      ...manifest.modules.filter((row) => {
+        const existing = this.managed.get(row.id)
+        return existing === undefined || existing.fiber !== undefined
+      }),
+    ]
+    for (const row of orderedRows) {
+      if (!this.current(generation) || this.reloadScheduled) break
       try {
         const entry = this.managed.get(row.id)
         if (entry === undefined) {
           await this.modules.prefetch(row.id)
-          if (!this.current(generation)) break
+          if (!this.current(generation) || this.reloadScheduled) break
           await this.modules.import(row.id, '', {})
-          if (!this.current(generation)) break
+          if (!this.current(generation) || this.reloadScheduled) break
           await this.create(loader, row.id)
           this.revisions.set(row.id, row.rev)
         } else if (this.revisions.get(row.id) !== row.rev) {

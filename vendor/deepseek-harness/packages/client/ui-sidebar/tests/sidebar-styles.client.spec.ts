@@ -327,4 +327,20 @@ describe('SidebarRoot.module.css', () => {
     )
     expect(css.indexOf(claudeHover)).toBeLessThan(css.indexOf(claudeActive))
   })
+
+  it('aligns classic top strip to 44px desktopTopbar height and insets the expanded footer dock', () => {
+    const strip = declarations(".logoRow[data-dsh-sidebar-top-strip='true']")
+    expect(strip?.get('height')).toBe('44px')
+    expect(strip?.get('min-height')).toBe('44px')
+    expect(strip?.get('padding')).toBe('0 0 0 2px')
+    expect(strip?.get('justify-content')).toBe('flex-end')
+
+    expect(declarations('.topActions')?.get('gap')).toBe('4px')
+    const topBtn = declarations('.topActions .iconButton')
+    expect(topBtn?.get('width')).toBe('30px')
+    expect(topBtn?.get('height')).toBe('30px')
+
+    const dock = declarations(".root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true']")
+    expect(dock?.get('padding')).toBe('4px 0 2px 4px')
+  })
 })

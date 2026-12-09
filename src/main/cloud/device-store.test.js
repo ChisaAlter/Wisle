@@ -463,3 +463,146 @@ test('healMissingToken handles missing ciphertext, server revocation/update erro
     assert.equal(revoked.blockedByTombstone, true);
   });
 });
+
+test('repairDeviceSlot repairs broken/orphaned/corrupt-store explicitly while respecting confirmation, keychain, tombstone, and foreign invariants', async () => {
+  await withOwnedTempDir('wisle-device-repair-', async (dir) => {
+    const store = createCloudDeviceStore({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      now: () => 1_796_200_000_000,
+    });
+
+    store.savePairing({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_broken',
+      userId: 'usr_alice',
+      deviceId: 'dev_old_broken',
+      deviceSecret: 'dsec_old_broken',
+    });
+    store.markBroken({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_broken',
+      reason: 'unauthorized',
+    });
+
+    // Requires explicit confirmation
+    await assert.rejects(
+      () => store.repairDeviceSlot({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_broken',
+        userId: 'usr_alice',
+        confirmed: false,
+        registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_should_not_run' }),
+      }),
+      (err) => err.code === 'CONFIRMATION_REQUIRED',
+    );
+
+    // Refuses when keychain is unavailable (no plaintext fallback)
+    const locked = createCloudDeviceStore({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage({ available: false }),
+    });
+    await assert.rejects(
+      () => locked.repairDeviceSlot({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_broken',
+        userId: 'usr_alice',
+        confirmed: true,
+        registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_never' }),
+      }),
+      (err) => err.code === 'KEYCHAIN_UNAVAILABLE',
+    );
+
+    // Refuses to repair foreign slot
+    await assert.rejects(
+      () => store.repairDeviceSlot({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_broken',
+        userId: 'usr_bob',
+        confirmed: true,
+        registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_bob_nope' }),
+      }),
+      (err) => err.code === 'DEVICE_FOREIGN',
+    );
+
+    // Repairs broken(unauthorized) with a fresh deviceId and retires the old deviceId
+    const repaired = await store.repairDeviceSlot({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_broken',
+      userId: 'usr_alice',
+      confirmed: true,
+      registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_fresh_1', serverId: 'srv_1' }),
+    });
+    assert.equal(repaired.state, DEVICE_STATES.ACTIVE);
+    assert.notEqual(repaired.deviceId, 'dev_old_broken');
+    assert.equal(repaired.deviceSecret, 'dsec_fresh_1');
+
+    // Also repairs orphaned slot
+    store.markOrphaned({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_broken',
+      reason: 'device-not-found',
+    });
+    const repairedOrphan = await store.repairDeviceSlot({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_broken',
+      userId: 'usr_alice',
+      confirmed: true,
+      registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_fresh_2', serverId: 'srv_1' }),
+    });
+    assert.equal(repairedOrphan.state, DEVICE_STATES.ACTIVE);
+    assert.notEqual(repairedOrphan.deviceId, repaired.deviceId);
+    assert.equal(repairedOrphan.deviceSecret, 'dsec_fresh_2');
+
+    // Never silently bypasses tombstone via repairDeviceSlot
+    store.markTombstone({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_broken',
+      userId: 'usr_alice',
+      reason: 'revoked',
+    });
+    await assert.rejects(
+      () => store.repairDeviceSlot({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_broken',
+        userId: 'usr_alice',
+        confirmed: true,
+        registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_nope' }),
+      }),
+      (err) => err.code === 'DEVICE_TOMBSTONED',
+    );
+
+    // Corrupt store requires allowCorruptReset and backs up corrupt file before rebuilding
+    fs.writeFileSync(store.devicesFilePath, '{not-valid-json', 'utf8');
+    assert.equal(
+      store.getDeviceState({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_corrupt',
+        currentUserId: 'usr_alice',
+      }).reason,
+      'corrupt-store',
+    );
+    await assert.rejects(
+      () => store.repairDeviceSlot({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_corrupt',
+        userId: 'usr_alice',
+        confirmed: true,
+        allowCorruptReset: false,
+        registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_corrupt_no' }),
+      }),
+      (err) => err.code === 'CORRUPT_STORE',
+    );
+    const rebuilt = await store.repairDeviceSlot({
+      serverOrigin: 'https://cloud.wisle.ai',
+      spaceId: 'spc_corrupt',
+      userId: 'usr_alice',
+      confirmed: true,
+      allowCorruptReset: true,
+      registerDevice: async ({ deviceId }) => ({ deviceId, deviceSecret: 'dsec_rebuilt' }),
+    });
+    assert.equal(rebuilt.state, DEVICE_STATES.ACTIVE);
+    assert.equal(rebuilt.deviceSecret, 'dsec_rebuilt');
+    assert.equal(fs.existsSync(`${store.devicesFilePath}.corrupt-1796200000000.bak`), true);
+  });
+});

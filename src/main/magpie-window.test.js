@@ -187,11 +187,16 @@ test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guard
   assert.equal(view.options.webPreferences.partition, 'persist:magpie');
   assert.equal(win.options.transparent, true);
   assert.equal(win.options.backgroundColor, '#00000000');
-  assert.equal(win.transparentMarked, true);
-  if (process.platform === 'darwin') {
+  if (process.platform === 'win32') {
+    assert.equal(win.transparentMarked, false);
+    assert.deepEqual(view.bounds, { x: 0, y: mod.TOPBAR_HEIGHT, width: 1120, height: 780 - mod.TOPBAR_HEIGHT });
+    assert.equal(view.borderRadius, 0);
+  } else if (process.platform === 'darwin') {
+    assert.equal(win.transparentMarked, true);
     assert.deepEqual(view.bounds, { x: 0, y: mod.TOPBAR_HEIGHT, width: 1120, height: 780 - mod.TOPBAR_HEIGHT });
     assert.equal(view.borderRadius, 0);
   } else {
+    assert.equal(win.transparentMarked, true);
     assert.deepEqual(view.bounds, { x: 1, y: mod.TOPBAR_HEIGHT, width: 1118, height: 780 - mod.TOPBAR_HEIGHT - 1 });
     assert.equal(view.borderRadius, 0);
   }
@@ -254,7 +259,10 @@ test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guard
 
   win.fullscreen = false;
   win.emit('leave-full-screen');
-  if (process.platform !== 'darwin') {
+  if (process.platform === 'win32') {
+    assert.equal(activeView.borderRadius, 0);
+    assert.deepEqual(activeView.bounds, { x: 0, y: mod.TOPBAR_HEIGHT, width: 1120, height: 780 - mod.TOPBAR_HEIGHT });
+  } else if (process.platform !== 'darwin') {
     assert.equal(activeView.borderRadius, 0);
     assert.deepEqual(activeView.bounds, { x: 1, y: mod.TOPBAR_HEIGHT, width: 1118, height: 780 - mod.TOPBAR_HEIGHT - 1 });
   }

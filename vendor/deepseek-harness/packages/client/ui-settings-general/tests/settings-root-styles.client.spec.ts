@@ -17,3 +17,25 @@ it('centers the nav glyph in a fixed 16px seat so it shares the label center', (
     /\.navIcon\s*\{[^}]*display: flex;[^}]*align-items: center;[^}]*justify-content: center;[^}]*width: 16px;[^}]*height: 16px;/,
   )
 })
+
+it('uses the calibrated modal panel base, translucent rail, subtle search slot, and defined hover/active tokens', () => {
+  expect(css).toMatch(/\.panel\s*\{[^}]*--dsw-elevation-stroke-color:\s*var\(--dsw-alias-border-l2\);/)
+  expect(css).toMatch(/\.panel::before\s*\{[^}]*background:\s*var\(--dsh-modal-panel-bg,\s*var\(--dsh-panel-bg,\s*var\(--dsw-alias-bg-base\)\)\);/)
+  expect(css).not.toContain('--dsh-panel-elevated-bg')
+  expect(css).toMatch(/\.nav\s*\{[^}]*background:\s*var\(--dsh-panel-rail-bg,\s*transparent\);[^}]*border-right:\s*0\.5px solid var\(--dsw-alias-border-l1\);/)
+  expect(css).toMatch(/\.searchInput\s*\{[^}]*background:\s*var\(--dsh-panel-subtle-bg,\s*var\(--dsw-alias-interactive-bg-hover\)\);/)
+  expect(css).not.toContain('--dsw-specific-sidebar-nav-item-hover')
+  expect(css).toMatch(/\.navCell:hover\s*\{[^}]*background:\s*var\(--dsh-sidebar-row-hover-bg,\s*var\(--dsw-alias-interactive-bg-hover\)\);/)
+  expect(css).toMatch(/\.navCell\.active\s*\{[^}]*background:\s*var\(--dsh-sidebar-row-selected-bg,\s*var\(--dsw-alias-interactive-bg-active\)\);/)
+  expect(css).toMatch(/\.result:hover\s*\{[^}]*background:\s*var\(--dsh-sidebar-row-hover-bg,\s*var\(--dsw-alias-interactive-bg-hover\)\);/)
+})
+
+it('anchors the docked sidebar notice to the full footer dock without hardcoded overflow min-width', () => {
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.root:not\(\.railRoot\)\s+\.noticeRow\s*\{[^}]*position: static;/,
+  )
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.root:not\(\.railRoot\)\s+\.notice\s*\{[^}]*inset-inline: 0;[^}]*bottom: calc\(100% \+ 6px\);[^}]*min-width: 0;/,
+  )
+  expect(css).not.toMatch(/\.notice\s*\{[^}]*min-width:\s*244px/)
+})

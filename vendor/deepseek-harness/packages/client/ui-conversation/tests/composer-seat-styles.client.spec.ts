@@ -68,7 +68,7 @@ describe('input bar resize and collapsed bar styles', () => {
     expect(expandKeyframes).not.toContain('scale(')
   })
 
-  it('aligns composer dock flush with the card, centers trailing stats, keeps symmetric 6px vertical gaps, and keeps dock visible when collapsed', () => {
+  it('aligns composer dock flush with the card, centers trailing stats, keeps symmetric vertical gaps, and keeps dock box in flow while hidden when collapsed', () => {
     const rootRule = rule(inputBarCss, '.root')
     expect(rootRule).toMatch(/position:\s*relative;/)
     expect(rootRule).not.toMatch(/container-type:/)
@@ -97,6 +97,8 @@ describe('input bar resize and collapsed bar styles', () => {
     const dockLeadingRule = rule(inputBarCss, '.dockLeading')
     expect(dockLeadingRule).toMatch(/grid-column:\s*1;/)
     expect(dockLeadingRule).toMatch(/justify-self:\s*start;/)
+    expect(dockLeadingRule).toMatch(/box-sizing:\s*border-box;/)
+    expect(dockLeadingRule).toMatch(/padding-inline-start:\s*20px;/)
     expect(dockLeadingRule).toMatch(/overflow:\s*hidden;/)
 
     const dockTrailingRule = rule(inputBarCss, '.dockTrailing')
@@ -108,15 +110,25 @@ describe('input bar resize and collapsed bar styles', () => {
     expect(dockTrailingChildRule).toMatch(/min-width:\s*0;/)
     expect(dockTrailingChildRule).toMatch(/max-width:\s*100%;/)
 
+    const heroDockRule = rule(inputBarCss, '.hero .dock')
+    expect(heroDockRule).toMatch(/margin-top:\s*8px;/)
+
     const narrowOneRowSection = /@container\s*\(width\s*<\s*620px\)\s*\{([\s\S]*?\n\})/.exec(inputBarCss)?.[1] ?? ''
     expect(narrowOneRowSection).toContain('grid-template-columns: minmax(96px, auto) minmax(0, 1fr);')
 
     const narrowCompactSection = /@container\s*\(width\s*<\s*480px\)\s*\{([\s\S]*?\n\})/.exec(inputBarCss)?.[1] ?? ''
     expect(narrowCompactSection).toContain('grid-template-columns: minmax(84px, auto) minmax(0, 1fr);')
+    expect(narrowCompactSection).toContain('padding-inline-start: 8px;')
     expect(narrowCompactSection).toContain('max-width: min(176px, 48cqi);')
     expect(narrowCompactSection).toContain('--dsh-stats-secondary-display: none;')
     expect(narrowCompactSection).toContain('--dsh-peak-valley-countdown-display: none;')
 
-    expect(inputBarCss).not.toMatch(/\.root\[data-composer-collapsed\]\s+\.dock/)
+    const collapsedDockShellRule = rule(inputBarCss, '.root[data-composer-collapsed] .dockShell')
+    expect(collapsedDockShellRule).toMatch(/opacity:\s*0;/)
+    expect(collapsedDockShellRule).toMatch(/visibility:\s*hidden;/)
+    expect(collapsedDockShellRule).toMatch(/pointer-events:\s*none;/)
+    expect(collapsedDockShellRule).toMatch(/user-select:\s*none;/)
+    expect(collapsedDockShellRule).not.toMatch(/\bdisplay:\s*none\b/)
+    expect(collapsedDockShellRule).not.toMatch(/\bheight:\s*0\b/)
   })
 })

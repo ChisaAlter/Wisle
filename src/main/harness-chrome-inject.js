@@ -4,32 +4,33 @@
     (/** @type {Window & { whaleDom?: import('../shared/dom.js') }} */ (window)).whaleDom);
   const STYLE_ID = 'dshd-shell-integrated-chrome';
   const CONTROLS_ID = 'dshd-shell-controls';
-  const CONTROL_WIDTH = 32;
-  const CONTROL_HEIGHT = 28;
-  const CONTROL_GAP = 2;
+  const CONTROL_WIDTH = 34;
+  const CONTROL_HEIGHT = 30;
+  const CONTROL_GAP = 4;
   const FRAME_CANVAS_ID = 'dshd-frame-canvas';
   const FRAME_RING_ID = 'dshd-frame-ring';
   const EDGE = 8;
-  const EDGE_Y = 6;
+  const EDGE_Y = 7;
   const CLUSTER = 8;
-  /** Full top tabbar height (40px) so the no-drag plate covers drag padding around the window controls. */
-  const CAPTION_HEIGHT = 40;
+  /** Full top tabbar height (44px) so the no-drag plate covers drag padding around the window controls and clears Win32 HTTOP. */
+  const CAPTION_HEIGHT = 44;
   /** Transparent-window silhouette radius; every injected layer that draws the
       rounded edge shares this value outside the native Windows frame. */
   const FRAME_RADIUS = 20;
   const NATIVE_MAC_CONTROLS = document.documentElement.dataset.platform === 'darwin';
+  const isNativeWindowFrame = () => document.documentElement.hasAttribute('data-native-window-frame');
   const ROOT_THEME_ATTRS = ['data-dsh-skin', 'data-dsh-backdrop', 'data-desktop-tabs', 'data-dsh-minimal', 'lang'];
   const BODY_THEME_ATTRS = ['data-ds-dark-theme'];
 
   const iconMin = () => h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
-    h('line', { x1: '2', y1: '6', x2: '10', y2: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.25', 'stroke-linecap': 'round' }));
+    h('line', { x1: '2', y1: '6', x2: '10', y2: '6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' }));
   const iconMax = () => h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
-    h('rect', { x: '2.2', y: '2.2', width: '7.6', height: '7.6', rx: '1.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.25' }));
+    h('rect', { x: '2.2', y: '2.2', width: '7.6', height: '7.6', rx: '1.6', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' }));
   const iconRestore = () => h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
-    h('rect', { x: '3.4', y: '2.2', width: '6.2', height: '6.2', rx: '1.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.2' }),
-    h('rect', { x: '2.2', y: '3.6', width: '6.2', height: '6.2', rx: '1.2', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.2' }));
+    h('rect', { x: '3.4', y: '2.2', width: '6.2', height: '6.2', rx: '1.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' }),
+    h('rect', { x: '2.2', y: '3.6', width: '6.2', height: '6.2', rx: '1.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' }));
   const iconClose = () => h('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
-    h('path', { d: 'M2.8 2.8l6.4 6.4M9.2 2.8l-6.4 6.4', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.25', 'stroke-linecap': 'round' }));
+    h('path', { d: 'M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' }));
 
   /**
    * Localized accessible labels for the native window-control buttons covering
@@ -297,7 +298,7 @@
         align-items: center;
         justify-content: center;
         border: 0;
-        border-radius: var(--dsh-ctrl-radius, 6px);
+        border-radius: var(--dsh-ctrl-radius, 8px);
         background: transparent;
         color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-primary));
         cursor: pointer;
@@ -309,8 +310,8 @@
           transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, ease);
       }
       #${CONTROLS_ID} button svg {
-        width: 11px;
-        height: 11px;
+        width: 12px;
+        height: 12px;
         display: block;
         pointer-events: none;
       }
@@ -424,6 +425,26 @@
       html[data-window-maximized] #${FRAME_RING_ID} {
         display: none;
       }
+      /* Opaque native Win11 DWM frame: let DWM own the single anti-aliased corner
+         pass and keep html/body opaque in solid/gradient/wallpaper modes for DirectFlip. */
+      html[data-native-window-frame],
+      html[data-native-window-frame] body {
+        background: var(--dsw-alias-bg-base) !important;
+      }
+      html[data-native-window-frame][data-dsh-backdrop="acrylic"],
+      html[data-native-window-frame][data-dsh-backdrop="acrylic"] body,
+      html[data-native-window-frame][data-dsh-backdrop="crystal"],
+      html[data-native-window-frame][data-dsh-backdrop="crystal"] body {
+        background: transparent !important;
+      }
+      html[data-native-window-frame] body,
+      html[data-native-window-frame] #dsh-wallpaper {
+        border-radius: 0;
+      }
+      html[data-native-window-frame] #${FRAME_CANVAS_ID},
+      html[data-native-window-frame] #${FRAME_RING_ID} {
+        display: none;
+      }
     `;
     if (style.textContent !== css) {
       style.textContent = css;
@@ -431,7 +452,7 @@
   }
 
   function ensureFrameCanvas() {
-    if (!document.body || document.getElementById(FRAME_CANVAS_ID)) {
+    if (isNativeWindowFrame() || !document.body || document.getElementById(FRAME_CANVAS_ID)) {
       return;
     }
     const el = document.createElement('div');
@@ -442,7 +463,7 @@
   }
 
   function ensureFrameRing() {
-    if (!document.body || document.getElementById(FRAME_RING_ID)) {
+    if (isNativeWindowFrame() || !document.body || document.getElementById(FRAME_RING_ID)) {
       return;
     }
     const el = document.createElement('div');
@@ -480,16 +501,21 @@
         return;
       }
       if (event.type === 'pointerdown') {
+        if (button.dataset.act === 'close') {
+          // Defer destructive close action until click completes on pointer release.
+          event.stopPropagation();
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
-        host.dataset.pointerAct = '1';
+        host.dataset.pointerAct = button.dataset.act || '1';
         window.shell.windowAction(button.dataset.act);
         window.setTimeout(() => {
           delete host.dataset.pointerAct;
         }, 0);
         return;
       }
-      if (host.dataset.pointerAct === '1') {
+      if (host.dataset.pointerAct && host.dataset.pointerAct === button.dataset.act) {
         return;
       }
       window.shell.windowAction(button.dataset.act);
@@ -622,8 +648,10 @@
         if (
           !document.getElementById(STYLE_ID)
           || !document.getElementById(CONTROLS_ID)
-          || !document.getElementById(FRAME_CANVAS_ID)
-          || !document.getElementById(FRAME_RING_ID)
+          || (!isNativeWindowFrame() && (
+            !document.getElementById(FRAME_CANVAS_ID)
+            || !document.getElementById(FRAME_RING_ID)
+          ))
         ) {
           schedule();
         }

@@ -37,6 +37,18 @@ body {
   overflow: hidden;
 }
 
+/* Windows uses opaque native DWM framing (roundedCorners: true); drop CSS 20px
+   clipping so DWM owns the single anti-aliased corner pass. */
+html[data-platform="win32"],
+html[data-platform="win32"] body {
+  background: var(--boot-scene);
+}
+
+html[data-platform="win32"] body,
+html[data-platform="win32"] .scene {
+  border-radius: 0;
+}
+
 .caption {
   position: fixed;
   top: 0;

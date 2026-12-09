@@ -149,7 +149,7 @@ function createFilePreviewWindowController(options = {}) {
       ...(platform === 'darwin' ? { type: 'panel' } : {}),
       webPreferences: {
         preload: preloadPath,
-        backgroundThrottling: false,
+        backgroundThrottling: true,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,

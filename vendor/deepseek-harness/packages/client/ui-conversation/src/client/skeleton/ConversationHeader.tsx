@@ -32,7 +32,7 @@ export function ConversationHeader({
   return (
     <header
       className={clsx(css.header, blank && css.headerBlank)}
-      data-window-drag
+      data-window-drag={desktopTabs ? undefined : ''}
       data-dsh-header
       data-desktop-single-header={desktopTabs ? 'true' : undefined}
     >

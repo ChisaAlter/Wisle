@@ -371,6 +371,8 @@ export interface ClientModuleCreateOptions {
   loadBundle?: (url: string) => Promise<void>
   /** Package-asset reference hook behind {@link ClientBundleRequire.asset}. Defaults to returning the reference. */
   resolveAsset?: (reference: string) => string
+  /** Page reload hook invoked when bootstrap module replacement requires a full reload; defaults to `window.location.reload` on HTTP(S) origins. */
+  reloadPage?: () => void
 }
 
 /** The modules bundle after its factory has been materialized by the HTML bootstrap facade. */
@@ -521,4 +523,6 @@ export interface ClientModuleSystemOptions {
   loadBundle?: (url: string) => Promise<void>
   /** Package-asset reference hook behind {@link ClientBundleRequire.asset}. Defaults to returning the reference. */
   resolveAsset?: (reference: string) => string
+  /** Page reload hook invoked when bootstrap module replacement requires a full reload; defaults to `window.location.reload` on HTTP(S) origins. */
+  reloadPage?: () => void
 }
