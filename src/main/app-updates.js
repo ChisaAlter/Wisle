@@ -36,6 +36,7 @@ const { getMainWindow, getLauncherWindow, sendToLauncher } = require('./window')
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
+ * @param {{ idle: () => Promise<void> }} [deps.commandManager]
  */
 function createUpdateFlow({
   state,
@@ -46,7 +47,14 @@ function createUpdateFlow({
   openLauncher,
   showForeground,
   startDesktopFromLauncher,
+  commandManager,
 }) {
+  const waitForCommandManagerIdle = async () => {
+    const activeManager = commandManager || state.commandManager;
+    if (activeManager && typeof activeManager.idle === 'function') {
+      await activeManager.idle();
+    }
+  };
   const updateAttention = new UpdateAttention({
     title: '发现新版本',
     body: '新版本可用，回到窗口查看更新说明。',
@@ -127,12 +135,18 @@ function createUpdateFlow({
    * @param {any} onProgress
    * @param {Record<string, any>} check
    */
-  function gateInstallUpdate(onProgress, check) {
-    return state.desktopResources.launcher.installUpdate(onProgress, {
-      confirmUnverified: confirmUnverifiedColdStart,
-      expectedCheck: check,
-      downloadMode: check?.downloadMode,
-    });
+  async function gateInstallUpdate(onProgress, check) {
+    await waitForCommandManagerIdle();
+    state.updateInstalling = true;
+    try {
+      return await state.desktopResources.launcher.installUpdate(onProgress, {
+        confirmUnverified: confirmUnverifiedColdStart,
+        expectedCheck: check,
+        downloadMode: check?.downloadMode,
+      });
+    } finally {
+      state.updateInstalling = false;
+    }
   }
 
   /**
@@ -255,11 +269,18 @@ function createUpdateFlow({
     if (info.status === 'available') {
       const ask = await confirmDialog(win, await updateAskOptions(info));
       if (ask.response !== 0) return;
-      const result = await state.desktopResources.launcher.installUpdate(() => {}, {
-        confirmUnverified: (/** @type {any} */ unverified) => confirmUnverifiedColdStart(unverified, win),
-        expectedCheck: info,
-        downloadMode: ask.downloadMode,
-      });
+      await waitForCommandManagerIdle();
+      state.updateInstalling = true;
+      let result;
+      try {
+        result = await state.desktopResources.launcher.installUpdate(() => {}, {
+          confirmUnverified: (/** @type {any} */ unverified) => confirmUnverifiedColdStart(unverified, win),
+          expectedCheck: info,
+          downloadMode: ask.downloadMode,
+        });
+      } finally {
+        state.updateInstalling = false;
+      }
       if (result.launched || result.declined || (result.cancelled && result.code === 'cancelled')) return;
       await confirmDialog(win, {
         type: result.manualInstall || result.openedPage ? 'info' : 'error',

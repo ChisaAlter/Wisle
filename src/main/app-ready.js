@@ -197,6 +197,48 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
 }
 
 /**
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {((parentWindow: any, options: Record<string, any>) => Promise<any>) | undefined} confirmDialog
+ * @param {(() => any) | undefined} firstVisibleWindow
+ * @param {((options: Record<string, any>) => Promise<any>) | undefined} presentNativeMessageBox
+ * @param {(promise: any) => void} ignoreFailure
+ */
+function installCommandManager(state, confirmDialog, firstVisibleWindow, presentNativeMessageBox, ignoreFailure) {
+  const { resolveDesktopLocale } = require('./desktop-locale');
+  const { DesktopCommandManager } = require('./command-management');
+  const currentDesktopMessages = () => resolveDesktopLocale(loadConfig().locale === 'en' ? 'en' : 'zh').messages;
+  const supportsCliCommand = process.platform === 'darwin' || process.platform === 'win32';
+  const commandManager = new DesktopCommandManager({
+    resources: process.resourcesPath,
+    isPackaged: app.isPackaged,
+    isInstalledLocation: () => process.platform !== 'darwin'
+      || (typeof app.isInApplicationsFolder === 'function' ? app.isInApplicationsFolder() : true),
+    isInstalling: () => state.updateCenter?.snapshot?.()?.phase === 'installing' || Boolean(state.updateInstalling),
+    isQuitting: () => Boolean(state.quitting || state.stoppingForQuit),
+    messages: currentDesktopMessages,
+    show: (options) => {
+      if (typeof confirmDialog === 'function') {
+        return confirmDialog(firstVisibleWindow, options);
+      }
+      if (typeof presentNativeMessageBox === 'function') {
+        return presentNativeMessageBox(options);
+      }
+      return Promise.resolve({ response: 0 });
+    },
+  });
+  state.commandManager = commandManager;
+  const menuCommandProps = () => (supportsCliCommand ? {
+    onManageCommand: () => ignoreFailure(commandManager.show()),
+    manageCommandLabel: currentDesktopMessages().cliCommandMenu,
+  } : {});
+  const trayCommandProps = supportsCliCommand ? {
+    onManageCommand: () => ignoreFailure(commandManager.show()),
+    manageCommandLabel: () => currentDesktopMessages().cliCommandMenu,
+  } : {};
+  return { commandManager, menuCommandProps, trayCommandProps };
+}
+
+/**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
  * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
  * desktop install control channel, task-control peer, update center, IPC +
@@ -230,6 +272,8 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
  * @param {any} deps.updateCenterWindow
  * @param {any} deps.updateReadyAttention
  * @param {any} [deps.shellOverlays]
+ * @param {(parentWindow: any, options: Record<string, any>) => Promise<any>} [deps.confirmDialog]
+ * @param {() => any} [deps.firstVisibleWindow]
  * @param {(request: Record<string, any>) => Promise<any>} deps.confirmModelAction
  * @param {(request: Record<string, any>) => Promise<{ ok: boolean }>} deps.showDesktopSecret
  * @param {(options: Record<string, any>) => Promise<any>} [deps.presentNativeMessageBox]
@@ -262,6 +306,8 @@ async function runAppReady({
   updateCenterWindow,
   updateReadyAttention,
   shellOverlays,
+  confirmDialog,
+  firstVisibleWindow,
   confirmModelAction,
   showDesktopSecret,
   presentNativeMessageBox,
@@ -483,10 +529,22 @@ async function runAppReady({
     });
 
   await yieldTurn();
+  const { commandManager, menuCommandProps, trayCommandProps } = installCommandManager(
+    state,
+    confirmDialog,
+    firstVisibleWindow,
+    presentNativeMessageBox,
+    ignoreFailure,
+  );
   if (!isLauncherPackage()) {
     const { createDesktopUpdateCenter } = require('./update-center');
     state.updateCenter = createDesktopUpdateCenter(/** @type {any} */ ({
-      app, loadConfig, saveConfig, taskProtection, log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+      app,
+      loadConfig,
+      saveConfig,
+      taskProtection,
+      beforeInstall: () => commandManager.idle(),
+      log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
   }
@@ -542,6 +600,7 @@ async function runAppReady({
     onRestart: () => ignoreFailure(restartWithCleanup()),
     onReload: () => ignoreFailure(reloadWithCleanup()),
     onOpenBgDesktop: openBgDesktopPanel,
+    ...menuCommandProps(),
     shortcuts: getShortcutService(),
   });
   rebuildMenu();
@@ -551,6 +610,7 @@ async function runAppReady({
     onShow: showForeground,
     onOpenLauncher: () => ignoreFailure(openLauncher()),
     onBgDesktop: openBgDesktopPanel,
+    ...trayCommandProps,
     ...(state.updateCenter ? {
       updateLabel: () => {
         const view = state.updateCenter.snapshot();
