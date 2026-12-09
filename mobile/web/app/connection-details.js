@@ -5,40 +5,114 @@ import {
   parseCustomIceServersText,
   saveCustomIceServers,
 } from '../chisacode/session.js';
-import { renderCloudDetailsSection } from './cloud-connect.js?v=20261201-wisle-cloud';
+import { h } from '../ui/dom.js';
+import {
+  getCloudConnectionSummary,
+  renderCloudAdvancedPane,
+  resetCloudAccountCache,
+} from './cloud-connect.js?v=20261201-wisle-cloud';
 import { composerOffline, connectionLabel, operationError, setToast } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
-import { descNode, ghostButton, groupNode, hairRow, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { descNode, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
+
+const SUB_PANE_ICONS = {
+  '云端空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
+  '账号与账单': [h('rect', { x: '3', y: '5', width: '14', height: '10', rx: '2' }), h('path', { d: 'M12.5 10h4.5M14.2 10h.01' })],
+  '高级网络与迁移': [h('rect', { x: '7.5', y: '3', width: '5', height: '4', rx: '1' }), h('rect', { x: '3', y: '13', width: '5', height: '4', rx: '1' }), h('rect', { x: '12', y: '13', width: '5', height: '4', rx: '1' }), h('path', { d: 'M10 7v3M5.5 13v-2a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v2' })],
+};
+
+function subPaneIcon(pane) {
+  const children = SUB_PANE_ICONS[pane] || SUB_PANE_ICONS['高级网络与迁移'];
+  return h('svg', { width: '18', height: '18', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
+    h('g', { stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
+      ...children.map((child) => child.cloneNode(true))));
+}
+
+function drillRow(pane, desc, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'link-row';
+  button.append(subPaneIcon(pane));
+  const main = document.createElement('span');
+  main.className = 'link-main';
+  const title = document.createElement('span');
+  title.className = 'link-title';
+  title.textContent = pane;
+  const sub = document.createElement('span');
+  sub.className = 'link-desc';
+  sub.textContent = desc;
+  main.append(title, sub);
+  const chev = document.createElement('span');
+  chev.className = 'chev';
+  chev.textContent = '›';
+  button.append(main, chev);
+  button.addEventListener('click', onClick);
+  return button;
+}
 
 /**
- * @param {{ onLogout: () => void, onRefresh?: () => void, onSwitchSpace?: (spaceId: string) => Promise<void> | void, onLogoutCloudAccount?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void }} handlers
+ * @param {{ onLogout: () => void, onRefresh?: () => void, onOpenSubPane?: (pane: string) => void, onLogoutCloudAccount?: () => void }} handlers
  */
-export function renderConnectionDetailsPane({ onLogout, onRefresh, onSwitchSpace, onLogoutCloudAccount, onSessionImported }) {
+export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane, onLogoutCloudAccount }) {
+  const offline = composerOffline();
+  const hostVal = valueNode(state.hostName);
+  hostVal.dataset.emphasis = 'strong';
+  const statusVal = valueNode(offline ? (state.connLabel || '连接已断开') : '已连接');
+  if (!offline) statusVal.dataset.tone = 'ok';
+
   options.append(sectionNode(
     null,
     null,
     groupNode(
-      hairRow('主机', '', valueNode(state.hostName)),
+      hairRow('主机', '', hostVal),
       hairRow('通道', '', valueNode(connectionLabel())),
-      hairRow('状态', '', valueNode(composerOffline() ? (state.connLabel || '连接已断开') : '已连接')),
+      hairRow('状态', '', statusVal),
     ),
   ));
 
   if (state.transport === 'cloud') {
-    renderCloudDetailsSection({
-      options,
-      state,
-      onSwitchSpace,
-      onDisconnect: onLogout,
-      onLogoutAccount: onLogoutCloudAccount,
-      onRefresh,
-      onSessionImported,
+    const { spaceLabel, balanceText } = getCloudConnectionSummary(state, onRefresh);
+    const spaceDesc = spaceLabel ? `当前：${spaceLabel} · 切换空间与算力规格` : '切换空间与算力规格';
+    const billingDesc = balanceText ? `余额 ${balanceText} · 配额、兑换码与账单记录` : '配额、兑换码与账单记录';
+    options.append(sectionNode(
+      '管理与设置',
+      null,
+      groupNode(
+        drillRow('云端空间', spaceDesc, () => onOpenSubPane?.('云端空间')),
+        drillRow('账号与账单', billingDesc, () => onOpenSubPane?.('账号与账单')),
+        drillRow('高级网络与迁移', '会话备份迁移与自建服务器连接', () => onOpenSubPane?.('高级网络与迁移')),
+      ),
+    ));
+
+    const actions = document.createElement('div');
+    actions.className = 'set-actions';
+    const disconnectBtn = ghostButton('断开云端连接（保留登录）', () => onLogout());
+    const logoutBtn = document.createElement('button');
+    logoutBtn.type = 'button';
+    logoutBtn.className = 'danger-btn';
+    logoutBtn.textContent = '退出 Wisle 账号';
+    logoutBtn.addEventListener('click', () => {
+      resetCloudAccountCache();
+      onLogoutCloudAccount?.();
     });
+    actions.append(disconnectBtn, logoutBtn);
+    options.append(sectionNode(
+      null,
+      null,
+      actions,
+      descNode('退出账号会清除这台手机上的登录状态，云端空间里的会话不受影响。', 'row-desc conn-actions-note'),
+    ));
     return;
   }
 
   if (state.transport === 'chisacode') {
-    renderIceServersSection(onRefresh);
+    options.append(sectionNode(
+      '管理与设置',
+      null,
+      groupNode(
+        drillRow('高级网络与迁移', '自定义直连与中继服务器', () => onOpenSubPane?.('高级网络与迁移')),
+      ),
+    ));
   }
 
   const danger = document.createElement('button');
@@ -50,18 +124,34 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onSwitchSpace
 }
 
 /**
+ * Render Settings -> 高级网络与迁移 full-screen task pane.
+ * @param {{ onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void }} handlers
+ */
+export function renderAdvancedNetworkPane({ onDisconnect, onRefresh, onSessionImported }) {
+  if (state.transport === 'cloud') {
+    renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported });
+    return;
+  }
+  if (state.transport === 'chisacode') {
+    renderCustomRelayServersSection(onRefresh);
+    return;
+  }
+  options.append(noticeNode('当前连接方式无需额外的高级网络配置。'));
+}
+
+/**
  * @param {(() => void) | undefined} onRefresh
  */
-function renderIceServersSection(onRefresh) {
+function renderCustomRelayServersSection(onRefresh) {
   const wrap = document.createElement('div');
   wrap.className = 'ice-servers-editor';
   wrap.style.cssText = 'padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;';
 
   const textarea = document.createElement('textarea');
   textarea.rows = 3;
-  textarea.placeholder = 'stun:stun.cloudflare.com:3478\nturn:example.com:3478?transport=tcp | 用户名 | 密码';
+  textarea.placeholder = '每行填写一条自定义直连或中继服务器地址\n需要账号密码时用 | 分隔：地址 | 用户名 | 密码';
   textarea.value = formatCustomIceServersText(loadCustomIceServers());
-  textarea.setAttribute('aria-label', '自定义 STUN/TURN 服务器');
+  textarea.setAttribute('aria-label', '自定义网络中继服务器');
   textarea.style.cssText = 'width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border, rgba(127,127,127,0.25)); background: transparent; color: inherit;';
 
   const actions = document.createElement('div');
@@ -71,10 +161,10 @@ function renderIceServersSection(onRefresh) {
     try {
       saveCustomIceServers([]);
       textarea.value = '';
-      setToast('已恢复默认 STUN 服务器，下次连接生效', { tone: 'success' });
+      setToast('已恢复默认网络服务器，下次连接生效', { tone: 'success' });
       onRefresh?.();
     } catch {
-      operationError('无法清除 STUN/TURN 配置');
+      operationError('无法清除自定义网络服务器配置');
     }
   });
 
@@ -83,21 +173,22 @@ function renderIceServersSection(onRefresh) {
       const parsed = parseCustomIceServersText(textarea.value);
       saveCustomIceServers(parsed);
       setToast(
-        parsed.length ? `已保存 ${parsed.length} 条 ICE 服务器，下次连接生效` : '已恢复默认 STUN 服务器，下次连接生效',
+        parsed.length ? `已保存 ${parsed.length} 条自定义网络服务器，下次连接生效` : '已恢复默认网络服务器，下次连接生效',
         { tone: 'success' },
       );
       onRefresh?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      operationError(message || 'STUN/TURN 配置格式无效');
+      const safeMsg = message && !/STUN|TURN|ICE|WebRTC/i.test(message) ? message : '服务器地址格式无效，请检查后重试';
+      operationError(safeMsg);
     }
   });
 
   actions.append(resetBtn, saveBtn);
   wrap.append(
     textarea,
-    descNode('每行一条（可选）。TURN 格式：turn:host:port | 用户名 | 密码；留空使用默认公共 STUN。', 'row-desc'),
+    descNode('每行一条（可选）。需要认证时用“地址 | 用户名 | 密码”格式；留空则使用默认公共线路。', 'row-desc'),
     actions,
   );
-  options.append(sectionNode('P2P / ICE 服务器', '自定义 STUN/TURN 会与电脑端下发配置合并，用于 WebRTC 打洞升级。', groupNode(wrap)));
+  options.append(sectionNode('自定义网络中继', '添加自定义直连或中继服务器，与电脑端配置合并，用于改善复杂网络下的连接速度。', groupNode(wrap)));
 }

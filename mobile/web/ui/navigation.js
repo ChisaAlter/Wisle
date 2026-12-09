@@ -1,3 +1,15 @@
+export const CONNECTION_SUB_PANES = new Set(['云端空间', '账号与账单', '高级网络与迁移']);
+
+/** Resolve the parent settings pane when stepping back from a settings sub-pane. */
+export function stepBackSettingsPane(state) {
+  if (!state?.settingsPane) return '';
+  if (state.settingsParentPane) return state.settingsParentPane;
+  if (state.settingsParentPane === undefined && CONNECTION_SUB_PANES.has(state.settingsPane)) {
+    return '连接详情';
+  }
+  return '';
+}
+
 /** Navigation is projected from owned UI state, never from host payloads. */
 export function backTarget(state) {
   if (state.lightbox) return 'lightbox';
@@ -13,7 +25,10 @@ export function backTarget(state) {
   if (state.pickerSheet) return 'picker';
   if (state.attachOpen) return 'attachment';
   if (state.sessionsOpen) return 'sessions';
-  if (state.settingsOpen) return state.settingsPane ? 'settingsPane' : 'settings';
+  if (state.settingsOpen) {
+    if (!state.settingsPane) return 'settings';
+    return stepBackSettingsPane(state) ? 'settingsSubPane' : 'settingsPane';
+  }
   if (state.drawerOpen) return 'drawer';
   if (state.route === 'scan' || state.route === 'permission') return 'scan';
   return 'root';

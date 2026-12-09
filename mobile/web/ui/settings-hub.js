@@ -40,14 +40,23 @@ function hostSettingsSection(pane) {
 
 // 设置首页分组（与 Android 完整设置的分区对应）。每一行都通向可用页面：
 // 手机偏好只存本机，MCP / 技能 / 插件调用已配对 Host 的正式管理服务。
-function settingsGroups({ channel, accessMode, gitLine, scheme, usage } = {}) {
+function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport, spaceName, billingHint } = {}) {
+  const connectionRows = [
+    { pane: '连接详情', desc: channel || '' },
+  ];
+  if (transport === 'cloud') {
+    connectionRows.push(
+      { pane: '云端空间', desc: spaceName ? `当前：${spaceName} · 切换空间与算力规格` : '切换空间与算力规格' },
+      { pane: '账号与账单', desc: billingHint || '余额、配额与兑换码' },
+    );
+  }
+  connectionRows.push(
+    { pane: '断开这台设备', desc: '退出并清除本机登录', danger: true, action: 'logout' },
+  );
   return [
     {
       label: '这次连接',
-      rows: [
-        { pane: '连接详情', desc: channel || '' },
-        { pane: '断开这台设备', desc: '退出并清除本机登录', danger: true, action: 'logout' },
-      ],
+      rows: connectionRows,
     },
     {
       label: '当前会话',
