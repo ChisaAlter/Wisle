@@ -16,7 +16,7 @@ import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-cli
 import { cwdFromSessions } from './cwd.ts'
 import { clampDrawerHeight, maxDrawerHeight, TERMINAL_DRAWER_DEFAULT } from './height.ts'
 import { NS } from './locales.ts'
-import type { TerminalShellInjected } from './shell.ts'
+import type { TerminalRemoteIdentity, TerminalShellInjected } from './shell.ts'
 import {
   acquireCreate,
   MAX_TERMINALS_PER_GROUP,
@@ -27,6 +27,11 @@ import {
 } from './stores.ts'
 import { TerminalPane } from './TerminalPane.tsx'
 import css from './TerminalWorkspace.module.css'
+
+function formatRemoteIdentity(remote: TerminalRemoteIdentity): string {
+  const userHost = remote.username ? `${remote.username}@${remote.host}` : remote.host
+  return `${userHost}:${remote.remotePath}`
+}
 
 export type TerminalWorkspaceProps =
   & Pick<PropsRuntime<'shell.terminalDrawer'>, 'useSessions'>
@@ -183,6 +188,7 @@ export function TerminalWorkspace({
   const [notice, setNotice] = useState<string>()
 
   const activeGroup = groups.find(group => group.terminalIds.includes(activeId)) ?? groups[0]
+  const activeSession = sessions.find(item => item.id === activeId) ?? sessions[0]
   const visibleIds = activeGroup?.terminalIds ?? (activeId ? [activeId] : [])
   const splitDirection: TerminalSplitDirection = activeGroup?.splitDirection ?? 'horizontal'
   const atLimit = visibleIds.length >= MAX_TERMINALS_PER_GROUP
@@ -207,8 +213,8 @@ export function TerminalWorkspace({
       setCreating(kind)
       setNotice(undefined)
       const created = await ptyCreate({ cwd })
-      if (kind === 'ensure' || kind === 'new') actions.newTerminal(created.id, cwd)
-      else actions.split(created.id, cwd, kind)
+      if (kind === 'ensure' || kind === 'new') actions.newTerminal(created.id, cwd, created.remote)
+      else actions.split(created.id, cwd, kind, created.remote)
     } catch {
       actions.failCreate()
       setNotice(t('error.create'))
@@ -334,9 +340,21 @@ export function TerminalWorkspace({
         />
       ) : null}
 
-      {!hasTerminalSidebar ? (
+      {(!hasTerminalSidebar || activeSession?.remote !== undefined) ? (
         <div className={css.headerBar}>
-          {actionBar(false)}
+          {activeSession?.remote ? (
+            <span
+              className={css.remoteBadge}
+              data-terminal-remote
+              title={`${t('remote.label')}: ${formatRemoteIdentity(activeSession.remote)}`}
+            >
+              <span className={css.remoteDot} aria-hidden="true" />
+              <span className={css.remotePrefix}>SSH</span>
+              <span className={css.remoteSep} aria-hidden="true">·</span>
+              <span className={css.remoteTarget}>{formatRemoteIdentity(activeSession.remote)}</span>
+            </span>
+          ) : null}
+          {!hasTerminalSidebar ? actionBar(false) : null}
         </div>
       ) : null}
 

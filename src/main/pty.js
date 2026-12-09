@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createRegisterIpc } = require('./ipc-register');
+const { getSshBridge } = require('./ssh-bridge');
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
 
@@ -368,6 +369,12 @@ function normalizeTerminalDimensions(cols, rows) {
  */
 function createPtyController(options = {}) {
   let spawn = options.spawn;
+  const resolveRemote = typeof options.resolveRemote === 'function'
+    ? options.resolveRemote
+    : (cwd) => getSshBridge().resolveWorkspace(cwd);
+  const spawnRemote = typeof options.spawnRemote === 'function'
+    ? options.spawnRemote
+    : (binding, opts) => getSshBridge().spawnShell(binding, opts);
   const emit = options.emit ?? (() => {});
   const sessions = new Map();
   const eventListeners = new Set();
@@ -637,12 +644,15 @@ function createPtyController(options = {}) {
       if (!cwd) {
         throw new Error('ptyCreate requires a project cwd');
       }
-      let backend;
-      try {
-        backend = resolveSpawn();
-      } catch (error) {
-        console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
-        throw new Error(BACKEND_UNAVAILABLE);
+      const remoteBinding = await resolveRemote(cwd);
+      let backend = null;
+      if (!remoteBinding) {
+        try {
+          backend = resolveSpawn();
+        } catch (error) {
+          console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
+          throw new Error(BACKEND_UNAVAILABLE);
+        }
       }
       const id = randomUUID();
       // Register before spawn: a backend is allowed to emit synchronously.
@@ -650,10 +660,7 @@ function createPtyController(options = {}) {
       let session;
       try {
         const dimensions = normalizeTerminalDimensions(input.cols, input.rows);
-        session = backend({
-          cwd,
-          cols: dimensions.cols,
-          rows: dimensions.rows,
+        const callbacks = {
           onData(data) {
             publishOutput(id, data);
           },
@@ -664,13 +671,38 @@ function createPtyController(options = {}) {
             sessions.delete(id);
             publish('shell:pty-exit', { id, code: Number(code) || 0 });
           },
-        });
+        };
+        if (remoteBinding) {
+          session = await spawnRemote(remoteBinding, {
+            cols: dimensions.cols,
+            rows: dimensions.rows,
+            ...callbacks,
+          });
+        } else {
+          session = backend({
+            cwd,
+            cols: dimensions.cols,
+            rows: dimensions.rows,
+            ...callbacks,
+          });
+        }
       } catch (error) {
         activeOutputIds.delete(id);
         console.error('[pty] spawn failed:', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
       sessions.set(id, session);
+      if (remoteBinding) {
+        return {
+          id,
+          remote: {
+            host: remoteBinding.machine.host,
+            port: remoteBinding.machine.port,
+            username: remoteBinding.machine.username,
+            remotePath: remoteBinding.remoteCwd || remoteBinding.remotePath,
+          },
+        };
+      }
       return { id };
     },
 

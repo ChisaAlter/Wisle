@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { toSftpPath, truncate } from './paths.js'
+import { shq, toSftpPath, truncate } from './paths.js'
 import { createHostKeyGuard } from './hostkey.js'
 
 let sshClientCtor = null
@@ -71,6 +71,8 @@ export class SshPool {
     this._sftpRaw = null
     this._sftpEpoch = 0
     this._sftpTargetEpoch = 0
+    /** Active interactive shell channels (closed automatically on invalidate/close). */
+    this._shells = new Set()
     /** Optional hook called with the live client after a successful connect. */
     this.onReady = null
     /** Optional hook called when the pool closes. */
@@ -394,11 +396,22 @@ export class SshPool {
       }
       if (this.platform === 'windows' && this.gitBashPath) {
         const script = String(command)
+        if (opts.stdin !== undefined) {
+          const stdinPayload = opts.stdin
+          return this._execRaw(`"${this.gitBashPath}" -c ${shq(script)}`, { ...opts, expectedTargetEpoch, timeoutMs: opts.timeoutMs || this.config.commandTimeoutMs }, (stream) => {
+            try { stream.end(stdinPayload) } catch (error) { stream.destroy(error) }
+          })
+        }
         return this._execRaw(`"${this.gitBashPath}" -s`, { ...opts, expectedTargetEpoch, timeoutMs: opts.timeoutMs || this.config.commandTimeoutMs }, (stream) => {
           try { stream.end(script) } catch (error) { stream.destroy(error) }
         })
       }
-      return this._execRaw(command, { ...opts, expectedTargetEpoch })
+      const stdinWriter = opts.stdin !== undefined
+        ? (stream) => {
+            try { stream.end(opts.stdin) } catch (error) { stream.destroy(error) }
+          }
+        : undefined
+      return this._execRaw(command, { ...opts, expectedTargetEpoch }, stdinWriter)
     })
   }
 
@@ -508,6 +521,186 @@ export class SshPool {
         })
       },
     )
+  }
+
+  /**
+   * Open an interactive PTY shell channel on this pool's SSH connection.
+   * Supports PTY allocation, window resize, stream pause/resume, optional initial
+   * working directory, and clean channel teardown (including automatic cleanup
+   * when the pool invalidates or closes).
+   *
+   * @param {{ cols?: number, rows?: number, term?: string, cwd?: string, env?: Record<string, string>, expectedTargetEpoch?: number }} [opts]
+   */
+  shell(opts = {}) {
+    const expectedTargetEpoch = opts.expectedTargetEpoch !== undefined ? opts.expectedTargetEpoch : this.targetEpoch
+    if (this.targetEpoch !== expectedTargetEpoch) {
+      return Promise.reject(new Error('ssh target changed during shell open'))
+    }
+    const cols = Number.isFinite(Number(opts.cols)) && Number(opts.cols) > 0 ? Math.trunc(Number(opts.cols)) : 120
+    const rows = Number.isFinite(Number(opts.rows)) && Number(opts.rows) > 0 ? Math.trunc(Number(opts.rows)) : 30
+    const term = typeof opts.term === 'string' && opts.term.trim() ? opts.term.trim() : 'xterm-256color'
+    const cwd = typeof opts.cwd === 'string' ? opts.cwd.trim() : ''
+    const windowOpts = { cols, rows, term }
+    const shellOpts = opts.env && typeof opts.env === 'object' ? { env: opts.env } : null
+
+    const openRaw = (c) => new Promise((resolve, reject) => {
+      const cb = (err, stream) => (err ? reject(err) : resolve(stream))
+      try {
+        if (shellOpts) c.shell(windowOpts, shellOpts, cb)
+        else c.shell(windowOpts, cb)
+      } catch (err) {
+        reject(err)
+      }
+    })
+
+    return this.connect().then(async (initialClient) => {
+      if (this.targetEpoch !== expectedTargetEpoch) {
+        throw new Error('ssh target changed during shell open')
+      }
+      let stream
+      let retried = false
+      let c = initialClient
+      while (true) {
+        try {
+          stream = await openRaw(c)
+          break
+        } catch (err) {
+          if (!retried && /channel open failure|open failed|unexpected .* session termination|session termination|disconnect/i.test(String((err && err.message) || err))) {
+            if (this.targetEpoch !== expectedTargetEpoch) {
+              throw new Error('ssh target changed during shell open')
+            }
+            retried = true
+            if (this.client === c) this.invalidate()
+            try {
+              c = await this.connect()
+            } catch (e2) {
+              throw new Error('ssh shell failed (reconnect): ' + ((e2 && e2.message) || e2), { cause: e2 })
+            }
+            if (this.targetEpoch !== expectedTargetEpoch) {
+              throw new Error('ssh target changed during shell open')
+            }
+            continue
+          }
+          throw new Error('ssh shell failed: ' + ((err && err.message) || err), { cause: err })
+        }
+      }
+
+      if (this.targetEpoch !== expectedTargetEpoch) {
+        try { stream.close() } catch { /* ignore */ }
+        throw new Error('ssh target changed during shell open')
+      }
+
+      this._shells.add(stream)
+      const dataListeners = new Set()
+      const exitListeners = new Set()
+      let closed = false
+      let exitCode = 0
+      let resolveClosed
+      const closedPromise = new Promise((resolve) => { resolveClosed = resolve })
+
+      const emitExit = (code) => {
+        if (closed) return
+        closed = true
+        this._shells.delete(stream)
+        const finalCode = Number.isFinite(Number(code)) ? Number(code) : exitCode
+        for (const fn of exitListeners) {
+          try { fn(finalCode) } catch { /* listener errors must not break teardown */ }
+        }
+        resolveClosed()
+      }
+
+      const emitData = (chunk) => {
+        if (closed) return
+        const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk)
+        for (const fn of dataListeners) {
+          try { fn(text) } catch { /* listener errors must not break stream delivery */ }
+        }
+      }
+
+      stream.on('data', emitData)
+      if (stream.stderr && typeof stream.stderr.on === 'function') {
+        stream.stderr.on('data', emitData)
+      }
+      stream.on('exit', (code) => {
+        if (Number.isFinite(Number(code))) exitCode = Number(code)
+      })
+      stream.on('close', (code) => {
+        emitExit(code !== undefined && code !== null ? code : exitCode)
+      })
+      stream.on('error', () => {
+        emitExit(exitCode || 1)
+      })
+
+      if (cwd) {
+        try {
+          stream.write(`cd ${shq(cwd)}\n`)
+        } catch { /* ignore initial cd write error if channel closed immediately */ }
+      }
+
+      return {
+        stream,
+        write(data) {
+          if (closed) return
+          stream.write(String(data ?? ''))
+        },
+        resize(nextCols, nextRows) {
+          if (closed) return
+          if (typeof stream.setWindow === 'function') {
+            stream.setWindow(nextRows, nextCols, 0, 0)
+          }
+        },
+        pause() {
+          if (closed) return
+          if (typeof stream.pause === 'function') stream.pause()
+        },
+        resume() {
+          if (closed) return
+          if (typeof stream.resume === 'function') stream.resume()
+        },
+        onData(fn) {
+          if (typeof fn === 'function') dataListeners.add(fn)
+          return () => dataListeners.delete(fn)
+        },
+        onExit(fn) {
+          if (typeof fn === 'function') {
+            if (closed) fn(exitCode)
+            else exitListeners.add(fn)
+          }
+          return () => exitListeners.delete(fn)
+        },
+        kill() {
+          if (closed) return Promise.resolve()
+          try {
+            if (typeof stream.signal === 'function') stream.signal('SIGHUP')
+          } catch { /* server may not support signals */ }
+          try {
+            if (typeof stream.end === 'function') stream.end()
+          } catch { /* ignore */ }
+          try {
+            if (typeof stream.close === 'function') stream.close()
+          } catch { /* ignore */ }
+          return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              emitExit(exitCode)
+              resolve()
+            }, 2000)
+            if (typeof timer.unref === 'function') timer.unref()
+            closedPromise.then(() => {
+              clearTimeout(timer)
+              resolve()
+            })
+          })
+        },
+      }
+    })
+  }
+
+  _closeShells() {
+    for (const stream of [...this._shells]) {
+      this._shells.delete(stream)
+      try { if (typeof stream.end === 'function') stream.end() } catch { /* ignore */ }
+      try { if (typeof stream.close === 'function') stream.close() } catch { /* ignore */ }
+    }
   }
 
   _clearSftp(expectedRaw = null, expectedClient = null) {
@@ -750,6 +943,7 @@ export class SshPool {
    */
   invalidate() {
     this.epoch++
+    this._closeShells()
     this._closeSftp()
     const client = this.client
     this.client = null
@@ -770,6 +964,7 @@ export class SshPool {
   close() {
     this.epoch++
     this.targetEpoch++
+    this._closeShells()
     this._closeSftp()
     const client = this.client
     this.client = null

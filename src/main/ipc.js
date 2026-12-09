@@ -27,6 +27,7 @@ const { gitIpcNull, guardGitIpc } = require('./git-ipc-guard');
 const { watchWorkspaceRegistrations } = require('./git-workspace-watch');
 const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
+const { registerSshForwardIpc } = require('./ssh-forward-ipc');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel } = require('./ipc-register');
@@ -528,6 +529,7 @@ function registerIpc({
   });
   const pty = registerPtyIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const preview = registerPreviewIpc(ipcMain, undefined, { authorize: authorizeHarness });
+  const sshForward = registerSshForwardIpc(ipcMain, undefined, { authorize: authorizeHarness });
 
   handle('shell:get-remote', async () => {
     if (!REMOTE_FEATURE_ENABLED) {
@@ -666,7 +668,7 @@ function registerIpc({
     getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
   });
 
-  return { pty, preview, stopWorkspaceWatch, launcher };
+  return { pty, preview, sshForward, stopWorkspaceWatch, launcher };
 }
 
 module.exports = { registerIpc };

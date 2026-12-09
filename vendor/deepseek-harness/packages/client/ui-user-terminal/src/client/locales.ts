@@ -24,6 +24,7 @@ export const zh = {
   'action.addToChat': '加入对话',
   'action.openLink': '打开链接',
   'action.openPath': '打开文件',
+  'remote.label': '远程 SSH 终端',
 } satisfies Record<string, string>
 
 /** The terminal namespace key union. */
@@ -53,6 +54,7 @@ export const en = {
   'action.addToChat': 'Add to chat',
   'action.openLink': 'Open link',
   'action.openPath': 'Open file',
+  'remote.label': 'Remote SSH terminal',
 } satisfies Record<TerminalKey, string>
 
 /** Dictionary namespace owned by this plugin. */

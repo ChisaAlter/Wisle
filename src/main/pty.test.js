@@ -1012,3 +1012,64 @@ test('output arriving after kill is dropped without recreating state', async () 
   assert.equal(frames.length, beforeLate);
   await pty.killAll();
 });
+
+test('ptyCreate dispatches SSH mirror workspaces to spawnRemote with remote identity and preserves flow-control watermarks', async () => {
+  const frames = [];
+  let paused = 0;
+  let resumed = 0;
+  let emitRemoteData = null;
+  let remoteSpawned = null;
+  let localSpawnCalled = false;
+
+  const pty = createPtyController({
+    highWaterBytes: 1024,
+    lowWaterBytes: 256,
+    coalesceMs: 0,
+    emit(channel, payload) {
+      if (channel === 'shell:pty-data') frames.push(payload);
+    },
+    resolveRemote: async (cwd) => ({
+      machine: { host: 'gpu-node', port: 22, username: 'dev' },
+      remoteCwd: '/srv/api',
+      localMirror: cwd,
+    }),
+    spawnRemote: async (binding, opts) => {
+      remoteSpawned = { binding, cols: opts.cols, rows: opts.rows };
+      emitRemoteData = opts.onData;
+      return {
+        write() {},
+        resize() {},
+        pause() { paused += 1; },
+        resume() { resumed += 1; },
+        kill() { opts.onExit(0); },
+      };
+    },
+    spawn() {
+      localSpawnCalled = true;
+      return { write() {}, resize() {}, kill() {} };
+    },
+  });
+
+  const created = await pty.create({ cwd: ws });
+  assert.equal(localSpawnCalled, false, 'SSH mirror must not spawn local PTY');
+  assert.deepEqual(created.remote, {
+    host: 'gpu-node',
+    port: 22,
+    username: 'dev',
+    remotePath: '/srv/api',
+  });
+  assert.equal(remoteSpawned.binding.remoteCwd, '/srv/api');
+
+  // Exceed high watermark -> pauses SSH shell stream
+  emitRemoteData('x'.repeat(1200));
+  assert.equal(paused, 1);
+  assert.equal(resumed, 0);
+
+  // Acknowledge frame -> resumes SSH shell stream
+  const lastSeq = frames[frames.length - 1].seq;
+  pty.acknowledge(created.id, lastSeq);
+  assert.equal(resumed, 1);
+
+  await pty.killAll();
+});
+

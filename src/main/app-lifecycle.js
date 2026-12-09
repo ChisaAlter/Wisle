@@ -263,6 +263,12 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
     } catch (error) {
       dsh.log(`PTY 清理失败：${/** @type {any} */ (error).message}`, 'app');
     }
+    try {
+      state.desktopResources.sshForward?.stopAll?.();
+      require('./ssh-bridge').getSshBridge().disposeAll();
+    } catch (error) {
+      dsh.log(`SSH 桥接清理失败：${/** @type {any} */ (error).message}`, 'app');
+    }
     await Promise.resolve(state.desktopResources.preview.closeAll()).catch((error) => {
       dsh.log(`预览清理失败：${/** @type {any} */ (error).message}`, 'app');
     });

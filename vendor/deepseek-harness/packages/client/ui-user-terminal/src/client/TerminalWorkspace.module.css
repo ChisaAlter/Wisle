@@ -28,9 +28,52 @@
   flex: none;
   align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   height: 32px;
   padding: 0 8px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.remoteBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  min-width: 0;
+  max-width: min(72%, 440px);
+  padding: 2px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.remoteDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success, #3fb950);
+}
+
+.remotePrefix {
+  flex: none;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.remoteSep {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.remoteTarget {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .toolbar {

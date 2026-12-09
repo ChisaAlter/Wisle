@@ -3,6 +3,7 @@ const path = require('node:path');
 const { withOwnedTempDir } = require('../shared/fs-safe');
 const { generateCommitMessage, generatePrContent } = require('./git-generate');
 const { createTrace2Monitor } = require('./git-trace2');
+const { getSshBridge } = require('./ssh-bridge');
 const { unquoteGitPath } = require('./git-diff');
 const {
   asCwd,
@@ -1189,10 +1190,17 @@ async function gitDiscard(cwd, relativePath) {
     : undefined;
   if (xy === '??') {
     let directory = false;
-    try {
-      directory = fs.statSync(path.join(root, rel)).isDirectory();
-    } catch {
-      return fail('Path is missing.');
+    const remoteBinding = await getSshBridge().resolveWorkspace(root);
+    if (remoteBinding) {
+      const stat = await getSshBridge().statRemotePath(remoteBinding, rel);
+      if (!stat) return fail('Path is missing.');
+      directory = Boolean(stat.isDirectory);
+    } else {
+      try {
+        directory = fs.statSync(path.join(root, rel)).isDirectory();
+      } catch {
+        return fail('Path is missing.');
+      }
     }
     return gitPathOp(cwd, relativePath, directory ? ['clean', '-fd'] : ['clean', '-f'], 'git clean failed.');
   }
@@ -1337,6 +1345,7 @@ async function gitCheckLargeFiles(cwd) {
   if (listed.code !== 0) return fail(gitFailureMessage(listed, 'git status failed.'));
   // The path list was cut short, so "no large files" would be a lie.
   if (listed.truncated) return fail('Too many changed files to check for large files.');
+  const remoteBinding = await getSshBridge().resolveWorkspace(root);
   const files = [];
   for (const entry of parsePorcelainZ(listed.stdout)) {
     // A rename/copy record lists the destination first; that is the path
@@ -1350,11 +1359,18 @@ async function gitCheckLargeFiles(cwd) {
     const target = resolveInsideWorkspace(scanRoot, filePath);
     if (!target) continue;
     try {
-      const stat = fs.lstatSync(target);
-      if (stat.isFile() && stat.size > LARGE_FILE_WARNING_BYTES) {
-        // Report the repository-relative path git itself uses, so the client
-        // can match it against status.workingTree files.
-        files.push({ path: repoPath, size: stat.size });
+      if (remoteBinding) {
+        const stat = await getSshBridge().statRemotePath(remoteBinding, filePath);
+        if (stat && stat.isFile && !stat.isSymbolicLink && stat.size > LARGE_FILE_WARNING_BYTES) {
+          files.push({ path: repoPath, size: stat.size });
+        }
+      } else {
+        const stat = fs.lstatSync(target);
+        if (stat.isFile() && stat.size > LARGE_FILE_WARNING_BYTES) {
+          // Report the repository-relative path git itself uses, so the client
+          // can match it against status.workingTree files.
+          files.push({ path: repoPath, size: stat.size });
+        }
       }
     } catch {
       // Vanished between `git status` and here, or unreadable: nothing to warn about.

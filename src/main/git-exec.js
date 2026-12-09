@@ -4,6 +4,7 @@ const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { spawnTreeOptions, killProcessTree: stopTree } = require('../shared/process-tree');
 const { createCachedWorkspaceAuthority, isPathInside } = require('./workspace-authority');
+const { getSshBridge } = require('./ssh-bridge');
 
 const authorityCache = createCachedWorkspaceAuthority();
 
@@ -271,6 +272,10 @@ function resetGitExecutableProbe() {
 }
 
 async function runGitUncached(cwd, args, limits) {
+  const remoteBinding = await getSshBridge().resolveWorkspace(cwd);
+  if (remoteBinding) {
+    return getSshBridge().execGit(remoteBinding, args, limits);
+  }
   const result = await run(probedGitExe || 'git', args, cwd, limits);
   if (!result.missing) return result;
   probedGitExe = null; // PATH spawn failed or a cached fallback path vanished
@@ -280,6 +285,129 @@ async function runGitUncached(cwd, args, limits) {
 
 function runGit(cwd, args, limits) {
   return runGitUncached(cwd, args, limits);
+}
+
+/**
+ * Spawn a local git process with UTF-8 stdin piped in (used for `git apply`).
+ * @param {string} command
+ * @param {string} cwd
+ * @param {string[]} args
+ * @param {string} inputText
+ * @param {{ timeoutMs?: number, maxBytes?: number }} [limits]
+ */
+function runLocalGitStdin(command, cwd, args, inputText, limits = {}) {
+  const timeoutMs = limits.timeoutMs ?? GIT_TIMEOUT_MS;
+  const maxBytes = limits.maxBytes ?? GIT_MAX_OUTPUT_BYTES;
+  return new Promise((resolve) => {
+    let settled = false;
+    /** @type {ReturnType<typeof setTimeout>} */
+    let timer;
+    /** @param {{ code: number, stdout: string, stderr: string, missing: boolean, timedOut: boolean, truncated: boolean }} result */
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const child = spawn(command, args, {
+      cwd,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: gitChildEnv(),
+      ...spawnTreeOptions(),
+    });
+    /** @type {Buffer[]} */
+    const stdoutChunks = [];
+    /** @type {Buffer[]} */
+    const stderrChunks = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let truncated = false;
+    const decode = () => ({
+      stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+      stderr: Buffer.concat(stderrChunks).toString('utf8'),
+    });
+    timer = setTimeout(() => {
+      killProcessTree(child);
+      finish({
+        code: -1,
+        stdout: decode().stdout,
+        stderr: 'git command timed out',
+        missing: false,
+        timedOut: true,
+        truncated,
+      });
+    }, timeoutMs);
+    /**
+     * @param {Buffer[]} chunks
+     * @param {() => number} getBytes
+     * @param {(next: number) => void} setBytes
+     */
+    const collect = (chunks, getBytes, setBytes) => (/** @type {Buffer} */ chunk) => {
+      const next = getBytes() + chunk.length;
+      if (next > maxBytes) {
+        const remain = Math.max(0, maxBytes - getBytes());
+        if (remain > 0) chunks.push(chunk.subarray(0, remain));
+        setBytes(maxBytes);
+        if (!truncated) {
+          truncated = true;
+          killProcessTree(child);
+        }
+        return;
+      }
+      setBytes(next);
+      chunks.push(chunk);
+    };
+    child.stdout.on('data', collect(stdoutChunks, () => stdoutBytes, (n) => { stdoutBytes = n; }));
+    child.stderr.on('data', collect(stderrChunks, () => stderrBytes, (n) => { stderrBytes = n; }));
+    child.stdin.on('error', () => {
+      // Child exited before consuming all stdin; error/close listeners settle the outcome.
+    });
+    child.stdin.end(Buffer.from(inputText, 'utf8'));
+    child.on('error', (error) => {
+      const decoded = decode();
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+      finish({
+        code: -1,
+        stdout: decoded.stdout,
+        stderr: error.message,
+        missing: code === 'ENOENT',
+        timedOut: false,
+        truncated,
+      });
+    });
+    child.on('close', (code) => {
+      const decoded = decode();
+      finish({
+        code: code ?? 1,
+        stdout: decoded.stdout,
+        stderr: decoded.stderr,
+        missing: false,
+        timedOut: false,
+        truncated,
+      });
+    });
+  });
+}
+
+/**
+ * Execute a Git command with stdin piped in, routing SSH mirror workspaces
+ * over the workspace SSH pool and local workspaces to local git.
+ * @param {string} cwd
+ * @param {string[]} args
+ * @param {string} inputText
+ * @param {{ timeoutMs?: number, maxBytes?: number }} [limits]
+ */
+async function runGitStdin(cwd, args, inputText, limits) {
+  const remoteBinding = await getSshBridge().resolveWorkspace(cwd);
+  if (remoteBinding) {
+    return getSshBridge().execGit(remoteBinding, args, { ...(limits || {}), stdin: inputText });
+  }
+  const result = await runLocalGitStdin(probedGitExe || 'git', cwd, args, inputText, limits);
+  if (!result.missing) return result;
+  probedGitExe = null;
+  const fallback = probeGitExecutable();
+  return fallback ? runLocalGitStdin(fallback, cwd, args, inputText, limits) : result;
 }
 
 function isCrlfAdviceLine(line) {
@@ -358,6 +486,7 @@ module.exports = {
   run,
   runGit,
   runGitUncached,
+  runGitStdin,
   isGitAdviceLine,
   gitFailureMessage,
   sanitizeProgressText,
