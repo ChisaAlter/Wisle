@@ -480,3 +480,338 @@ test('createTunnelDispatcher generates a safe snap_* snapshotId when handoff_cap
     }
   });
 });
+
+/**
+ * Helper to race a promise against a bounded timeout so hangs fail deterministically.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} timeoutMs
+ * @param {string} label
+ * @returns {Promise<T>}
+ */
+async function withTimeout(promise, timeoutMs, label) {
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`)), timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Connect a TCP client to a forwarded port, verify echo round-trip, and return socket + close promise.
+ * @param {number} port
+ */
+async function connectEchoClient(port) {
+  const client = net.connect({ host: '127.0.0.1', port });
+  const closed = new Promise((resolve) => {
+    client.once('close', () => resolve(true));
+  });
+  client.on('error', () => {});
+  await new Promise((resolve, reject) => {
+    client.once('connect', () => resolve(undefined));
+    client.once('error', reject);
+  });
+  const echoed = await new Promise((resolve, reject) => {
+    const onData = (/** @type {Buffer} */ chunk) => {
+      client.off('error', onErr);
+      resolve(chunk.toString('utf8'));
+    };
+    const onErr = (/** @type {Error} */ err) => {
+      client.off('data', onData);
+      reject(err);
+    };
+    client.once('data', onData);
+    client.once('error', onErr);
+    client.write('ping');
+  });
+  assert.equal(echoed, 'ping');
+  return { client, closed };
+}
+
+test('ports.close and dispose terminate active TCP port-forward sockets without hanging and handle post-listen server errors', async () => {
+  await withOwnedTempDir('wisle-tunnel-port-forward-teardown-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const workspaceDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(workspaceDir, { recursive: true });
+
+    const authority = createWorkspaceAuthority({ workspace: workspaceDir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    deviceTrust.ensureInitialized();
+    await deviceTrust.issueStandingGrant({
+      allowedTier: 'run',
+      spaceId: 'sp_1',
+      botId: 'bot_1',
+      toolAllowlist: ['ports.forward', 'ports.list', 'ports.close'],
+      pathPrefixes: ['.'],
+      ttlMs: 86400_000,
+    });
+
+    /** @type {any[]} */
+    const audits = [];
+    /** @type {net.Server[]} */
+    const createdServers = [];
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      auditLog: (entry) => audits.push(entry),
+      createServerImpl: (...args) => {
+        const srv = net.createServer(...args);
+        createdServers.push(srv);
+        return srv;
+      },
+    });
+
+    const echoServer = net.createServer((sock) => sock.pipe(sock));
+    await new Promise((resolve) => echoServer.listen(0, '127.0.0.1', resolve));
+    const echoAddr = /** @type {net.AddressInfo} */ (echoServer.address());
+
+    try {
+      // 1. ports.close must resolve promptly even while a TCP client socket stays open.
+      const fwd1 = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-1',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'ports.forward',
+        params: { workspacePath: workspaceDir, targetPort: echoAddr.port },
+      });
+      const conn1 = await connectEchoClient(fwd1.listenPort);
+      await withTimeout(
+        dispatcher.dispatch({
+          rpcId: 'rpc-fwd-close-1',
+          spaceId: 'sp_1',
+          botId: 'bot_1',
+          method: 'ports.close',
+          params: { forwardId: fwd1.forwardId },
+        }),
+        500,
+        'ports.close with open TCP client',
+      );
+      await withTimeout(conn1.closed, 500, 'client socket close after ports.close');
+      const listAfterClose = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-list-1',
+        spaceId: 'sp_1',
+        method: 'ports.list',
+        params: {},
+      });
+      assert.equal(listAfterClose.forwards.length, 0);
+
+      // 2. Post-listen net.Server 'error' must be audited, remove the forward entry, and destroy open sockets.
+      const fwd2 = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-2',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'ports.forward',
+        params: { workspacePath: workspaceDir, targetPort: echoAddr.port },
+      });
+      const srv2 = createdServers[createdServers.length - 1];
+      const conn2 = await connectEchoClient(fwd2.listenPort);
+      srv2.emit('error', Object.assign(new Error('simulated listener failure'), { code: 'ECONNRESET' }));
+      await withTimeout(conn2.closed, 500, 'client socket close after post-listen server error');
+      const listAfterError = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-list-2',
+        spaceId: 'sp_1',
+        method: 'ports.list',
+        params: {},
+      });
+      assert.equal(listAfterError.forwards.length, 0);
+      assert.ok(audits.some((e) => e.event === 'tunnel.port_forward.error' && e.forwardId === fwd2.forwardId && e.code === 'ECONNRESET'));
+
+      // 3. dispose() must resolve promptly while a TCP client socket stays open.
+      const fwd3 = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-3',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'ports.forward',
+        params: { workspacePath: workspaceDir, targetPort: echoAddr.port },
+      });
+      const conn3 = await connectEchoClient(fwd3.listenPort);
+      await withTimeout(dispatcher.dispose(), 500, 'dispatcher.dispose with open TCP client');
+      await withTimeout(conn3.closed, 500, 'client socket close after dispose');
+      const listAfterDispose = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-list-3',
+        spaceId: 'sp_1',
+        method: 'ports.list',
+        params: {},
+      });
+      assert.equal(listAfterDispose.forwards.length, 0);
+    } finally {
+      await dispatcher.dispose();
+      await new Promise((resolve) => echoServer.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('devLoops evicts stopped, exited, failed, and disposed records within bounded retention and cap', async () => {
+  await withOwnedTempDir('wisle-tunnel-devloop-evict-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const workspaceDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(workspaceDir, { recursive: true });
+
+    const authority = createWorkspaceAuthority({ workspace: workspaceDir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    deviceTrust.ensureInitialized();
+    await deviceTrust.issueStandingGrant({
+      allowedTier: 'run',
+      spaceId: 'sp_1',
+      botId: 'bot_1',
+      toolAllowlist: ['dev_loop_start', 'dev_loop_stop'],
+      pathPrefixes: ['.'],
+      ttlMs: 86400_000,
+    });
+
+    /** @type {Array<{ pid: number, emitter: EventEmitter, killCalled: boolean }>} */
+    const spawned = [];
+    let nextPid = 50000;
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      devLoopRetentionMs: 80,
+      maxFinishedDevLoops: 2,
+      spawnImpl: () => {
+        const emitter = new EventEmitter();
+        const pid = nextPid;
+        nextPid += 1;
+        const child = Object.assign(emitter, {
+          pid,
+          stdout: new EventEmitter(),
+          stderr: new EventEmitter(),
+        });
+        spawned.push({ pid, emitter, killCalled: false });
+        return /** @type {any} */ (child);
+      },
+      killTreeImpl: async (pid) => {
+        const item = spawned.find((s) => s.pid === pid);
+        if (item) item.killCalled = true;
+        return true;
+      },
+    });
+
+    try {
+      // 1. Explicit dev_loop_stop immediately evicts the loop entry.
+      await dispatcher.dispatch({
+        rpcId: 'rpc-dl-start-1',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'dev_loop_start',
+        params: { workspacePath: workspaceDir, loopId: 'loop-stop', command: 'node', args: ['-v'] },
+      });
+      const stoppedChild = spawned[spawned.length - 1];
+      await dispatcher.dispatch({
+        rpcId: 'rpc-dl-stop-1',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'dev_loop_stop',
+        params: { loopId: 'loop-stop' },
+      });
+      assert.equal(stoppedChild.killCalled, true);
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-dl-status-stopped',
+          spaceId: 'sp_1',
+          method: 'dev_loop_status',
+          params: { loopId: 'loop-stop' },
+        }),
+        { code: 'DEV_LOOP_NOT_FOUND' },
+      );
+      // Late close event after stop must not re-insert or keep entry.
+      stoppedChild.emitter.emit('close', 0);
+      const listAfterStop = await dispatcher.dispatch({
+        rpcId: 'rpc-dl-list-stopped',
+        spaceId: 'sp_1',
+        method: 'dev_loop_status',
+        params: {},
+      });
+      assert.deepEqual(listAfterStop.loops, []);
+
+      // 2. Naturally exited / failed loops remain briefly queryable, respect FIFO cap, and evict after TTL.
+      for (const loopId of ['loop-a', 'loop-b', 'loop-c']) {
+        await dispatcher.dispatch({
+          rpcId: `rpc-start-${loopId}`,
+          spaceId: 'sp_1',
+          botId: 'bot_1',
+          method: 'dev_loop_start',
+          params: { workspacePath: workspaceDir, loopId, command: 'node', args: ['-v'] },
+        });
+      }
+      const childA = spawned[spawned.length - 3];
+      const childB = spawned[spawned.length - 2];
+      const childC = spawned[spawned.length - 1];
+      childA.emitter.emit('close', 0);
+      childB.emitter.emit('error', new Error('spawn failed'));
+      childC.emitter.emit('close', 1);
+
+      // With maxFinishedDevLoops = 2, oldest finished ('loop-a') is evicted immediately; 'loop-b' and 'loop-c' remain.
+      const listAtCap = await dispatcher.dispatch({
+        rpcId: 'rpc-dl-list-cap',
+        spaceId: 'sp_1',
+        method: 'dev_loop_status',
+        params: {},
+      });
+      assert.deepEqual(listAtCap.loops.map((l) => l.loopId), ['loop-b', 'loop-c']);
+      const failedStatus = await dispatcher.dispatch({
+        rpcId: 'rpc-dl-status-b',
+        spaceId: 'sp_1',
+        method: 'dev_loop_status',
+        params: { loopId: 'loop-b' },
+      });
+      assert.equal(failedStatus.status, 'failed');
+
+      // After TTL expires, remaining finished entries are evicted automatically.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      const listAfterTtl = await dispatcher.dispatch({
+        rpcId: 'rpc-dl-list-ttl',
+        spaceId: 'sp_1',
+        method: 'dev_loop_status',
+        params: {},
+      });
+      assert.deepEqual(listAfterTtl.loops, []);
+
+      // 3. dispose() clears both running and retained finished loops.
+      await dispatcher.dispatch({
+        rpcId: 'rpc-dl-start-disp-1',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'dev_loop_start',
+        params: { workspacePath: workspaceDir, loopId: 'loop-run', command: 'node', args: ['-v'] },
+      });
+      await dispatcher.dispatch({
+        rpcId: 'rpc-dl-start-disp-2',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        method: 'dev_loop_start',
+        params: { workspacePath: workspaceDir, loopId: 'loop-done', command: 'node', args: ['-v'] },
+      });
+      spawned[spawned.length - 1].emitter.emit('close', 0);
+      await dispatcher.dispose();
+      const listAfterDispose = await dispatcher.dispatch({
+        rpcId: 'rpc-dl-list-dispose',
+        spaceId: 'sp_1',
+        method: 'dev_loop_status',
+        params: {},
+      });
+      assert.deepEqual(listAfterDispose.loops, []);
+    } finally {
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
