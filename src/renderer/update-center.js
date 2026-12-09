@@ -100,6 +100,42 @@
   }
 
   /**
+   * @param {string} id
+   * @param {string} label
+   * @param {any} retry
+   */
+  function buildRetryAction(id, label, retry) {
+    /** @type {any} */
+    const action = { id, label, kind: 'primary' };
+    if (retry?.arg !== undefined) action.arg = retry.arg;
+    return action;
+  }
+
+  /**
+   * @param {any} view
+   * @param {any} target
+   * @param {any} error
+   */
+  function describeErrorActions(view, target, error) {
+    if (error.operation === 'download') {
+      const retryId = error.retry?.id || 'resume';
+      const retryLabel = retryId === 'downloadFull' ? '重新完整下载' : (error.canResume ? '继续下载' : '重新下载');
+      const actions = [buildRetryAction(retryId, retryLabel, error.retry)];
+      if (view.plan?.method === 'delta' && retryId !== 'downloadFull') {
+        actions.push({ id: 'downloadFull', label: '完整下载', kind: 'link' });
+      }
+      return actions;
+    }
+    if (error.operation === 'install') {
+      if (error.retry?.id === 'install' || error.retry?.id === 'installVersion') {
+        return [buildRetryAction(error.retry.id, '重试安装', error.retry)];
+      }
+      return [{ id: target ? 'resume' : 'check', label: '重新下载并安装', kind: 'primary' }];
+    }
+    return [buildRetryAction(error.retry?.id || 'check', '重试', error.retry)];
+  }
+
+  /**
    * @param {any} view
    * @param {any} target
    * @param {string} versionLine
@@ -130,29 +166,7 @@
       text: `${lead}：${error.message || '未知原因'}${error.network ? '。网络连接不稳定或该线路暂时无法访问。' : ''}`,
       actions: problemActions,
     };
-    if (error.operation === 'download') {
-      const retryId = error.retry?.id || 'resume';
-      const retryLabel = retryId === 'downloadFull' ? '重新完整下载' : (error.canResume ? '继续下载' : '重新下载');
-      /** @type {any} */
-      const retryAction = { id: retryId, label: retryLabel, kind: 'primary' };
-      if (error.retry && error.retry.arg !== undefined) retryAction.arg = error.retry.arg;
-      out.actions = [retryAction];
-      if (view.plan?.method === 'delta' && retryId !== 'downloadFull') out.actions.push({ id: 'downloadFull', label: '完整下载', kind: 'link' });
-    } else if (error.operation === 'install') {
-      if (error.retry?.id === 'install' || error.retry?.id === 'installVersion') {
-        /** @type {any} */
-        const retryAction = { id: error.retry.id, label: '重试安装', kind: 'primary' };
-        if (error.retry.arg !== undefined) retryAction.arg = error.retry.arg;
-        out.actions = [retryAction];
-      } else {
-        out.actions = [{ id: target ? 'resume' : 'check', label: '重新下载并安装', kind: 'primary' }];
-      }
-    } else {
-      /** @type {any} */
-      const retryAction = { id: error.retry?.id || 'check', label: '重试', kind: 'primary' };
-      if (error.retry && error.retry.arg !== undefined) retryAction.arg = error.retry.arg;
-      out.actions = [retryAction];
-    }
+    out.actions = describeErrorActions(view, target, error);
   }
 
   /**
