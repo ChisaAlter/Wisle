@@ -75,7 +75,7 @@ function handleScanHit(raw) {
   return true;
 }
 
-async function startScan() {
+export async function startScan() {
   if (!state.scanSupport.supported) return;
   state.route = 'scan';
   lastInvalidScan = '';
