@@ -472,8 +472,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               </div>
               <div className="dsh-bots-muted">
                 {zh
-                  ? '未单独绑定 Bot 或群聊室路由的渠道消息将自动回退到此队友。'
-                  : 'Unassigned IM messages fall back to this bot.'}
+                  ? '未单独绑定 Bot 或群聊室路由的渠道消息将自动回退到此队友；通道凭据请在「设置 › 远程 › 消息渠道」配置。'
+                  : 'Unassigned IM messages fall back to this bot. Configure channel credentials in Settings › Remote › Channels.'}
               </div>
             </div>
             <Switch

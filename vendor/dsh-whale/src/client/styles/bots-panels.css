@@ -2134,7 +2134,7 @@
 }
 
 .dsh-bots-channel-row:hover {
-  background: var(--dsw-alias-bg-hover, rgba(0, 0, 0, 0.02));
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .dsh-bots-channel-meta {
@@ -2159,7 +2159,7 @@
   align-items: center;
   padding: 2px;
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-2, #eeeeef);
+  background: var(--dsw-alias-bg-layer-2);
   gap: 2px;
   flex-shrink: 0;
 }
@@ -2167,7 +2167,7 @@
 .dsh-bots-segmented-btn {
   border: 1px solid transparent;
   background: transparent;
-  color: var(--dsw-alias-text-secondary, #47464b);
+  color: var(--dsw-alias-label-secondary);
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
@@ -2175,17 +2175,20 @@
   border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-segmented-btn:hover {
-  color: var(--dsw-alias-text-primary, #1a1c1d);
+  color: var(--dsw-alias-label-primary);
 }
 
 .dsh-bots-segmented-btn.is-active {
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
-  border-color: var(--dsw-alias-border-l2, #c8c5cb);
-  color: var(--dsw-alias-text-primary, #1a1c1d);
+  background: var(--dsw-alias-bg-layer-1);
+  border-color: var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
 }
 
 .dsh-bots-task-toggle {
@@ -2195,25 +2198,25 @@
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
-  color: var(--dsw-alias-text-secondary, #47464b);
+  color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .dsh-bots-plangate-preview {
-  border: 0.5px solid var(--dsw-alias-border-l2, #c8c5cb);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  background: var(--dsw-alias-bg-layer-1);
   overflow: hidden;
 }
 
 .dsh-bots-plangate-preview-head {
   padding: 10px 14px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1, #e2e2e3);
-  background: var(--dsw-alias-bg-layer-2, #f3f3f4);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-2);
   font-size: 13px;
   font-weight: 600;
-  color: var(--dsw-alias-text-primary, #1a1c1d);
+  color: var(--dsw-alias-label-primary);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2225,10 +2228,10 @@
 }
 
 .dsh-bots-plangate-card {
-  border: 0.5px solid var(--dsw-alias-border-l2, #c8c5cb);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
   padding: 14px;
-  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  background: var(--dsw-alias-bg-layer-1);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2237,9 +2240,9 @@
 .dsh-bots-plangate-card-title {
   font-size: 15px;
   font-weight: 600;
-  color: var(--dsw-alias-text-primary, #1a1c1d);
+  color: var(--dsw-alias-label-primary);
   padding-bottom: 8px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1, #e2e2e3);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 
 .dsh-bots-plangate-steps {
@@ -2260,7 +2263,7 @@
 }
 
 .dsh-bots-plangate-step-num {
-  color: var(--dsw-alias-text-secondary, #47464b);
+  color: var(--dsw-alias-label-secondary);
   font-weight: 500;
   flex-shrink: 0;
 }
@@ -2270,14 +2273,14 @@
   align-items: center;
   gap: 8px;
   padding-top: 10px;
-  border-top: 0.5px solid var(--dsw-alias-border-l1, #e2e2e3);
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
 
 .dsh-bots-plangate-feedback {
   margin: 0;
   font-size: 11px;
   line-height: 16px;
-  color: var(--dsw-alias-text-secondary, #47464b);
+  color: var(--dsw-alias-label-secondary);
 }
 
 /* ---- Group Room Image Attachments & Fleet Ready Card ---- */
