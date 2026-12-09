@@ -1,9 +1,10 @@
 // app/log.js — split from app.js (#442).
-import { groupTurns, foldEvents } from '../conversation/fold.js?v=20261028-mobile';
+import { createEventFolder } from '../conversation/fold.js?v=20261028-mobile';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { resolveLogAnchor } from '../chisacode/timeline.js';
 import { clearButtonBusy, buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { reconcileChildren } from '../ui/keyed-list.js?v=20261028-mobile';
+import { createVirtualList } from '../ui/virtual-list.js';
 import { hostCall } from '../host/backend.js';
 import { hostHistoryPage, mergeOlderHistory } from '../host/history.js?v=20261028-mobile';
 import { responseForAction, genericResponse } from '../chisacode/approvals.js';
@@ -12,12 +13,114 @@ import { renderSlashPop } from './composer.js?v=20261117-app-split';
 import { approval, approvalActions, approvalCommand, approvalTitle, blankEl, composer, el, jumpBottom, logEl, logList, readonlyNote, state, store } from './context.js?v=20261117-app-split';
 import { openSession, renderDrawer } from './drawer.js?v=20261117-app-split';
 import { currentReadOnlyReason } from './header.js?v=20261117-app-split';
-import { logRowNode, outboxNode, queuePanelNode } from './log-rows.js?v=20261117-app-split';
+import { logRowNode, outboxNode, patchLogRowNode, queuePanelNode } from './log-rows.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { historyRequest } from './new-session.js?v=20261117-app-split';
 import { renderSheet } from './pickers.js?v=20261117-app-split';
 import { renderBlankHero } from './session.js?v=20261117-app-split';
 import { answerLegacyApproval, respondToPendingApproval } from './session-actions.js?v=20261117-app-split';
+
+const eventFolder = createEventFolder();
+const virtualList = createVirtualList();
+const rowKey = (row) => `${row.role}:${row.id}`;
+const nodeToKey = new WeakMap();
+const observedNodes = new Set();
+
+let folderSessionId = '';
+let lastRenderedRows = [];
+let lastWindow = null;
+
+/** @type {HTMLDivElement | null} */
+let topSpacer = null;
+/** @type {HTMLDivElement | null} */
+let bottomSpacer = null;
+
+function ensureSpacer(which) {
+  if (which === 'top') {
+    if (!topSpacer) {
+      topSpacer = document.createElement('div');
+      topSpacer.className = 'log-spacer';
+      topSpacer.setAttribute('aria-hidden', 'true');
+    }
+    return topSpacer;
+  }
+  if (!bottomSpacer) {
+    bottomSpacer = document.createElement('div');
+    bottomSpacer.className = 'log-spacer';
+    bottomSpacer.setAttribute('aria-hidden', 'true');
+  }
+  return bottomSpacer;
+}
+
+const rowResizeObserver = typeof ResizeObserver === 'function'
+  ? new ResizeObserver((entries) => {
+    if (logEl.classList.contains('hidden')) return;
+    const wasAtBottom = (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight) <= 48;
+    let aboveDelta = 0;
+    let anyChanged = false;
+    for (const entry of entries) {
+      const target = /** @type {HTMLElement} */ (entry.target);
+      const key = nodeToKey.get(target);
+      if (!key) continue;
+      const measured = entry.borderBoxSize?.[0]?.blockSize || entry.contentRect?.height || target.offsetHeight;
+      const res = virtualList.measure(key, measured);
+      if (res.changed) {
+        anyChanged = true;
+        if (!wasAtBottom && res.delta !== 0 && target.isConnected && target.offsetTop + target.offsetHeight <= logEl.scrollTop + 4) {
+          aboveDelta += res.delta;
+        }
+      }
+    }
+    if (!anyChanged) return;
+    if (wasAtBottom) {
+      logEl.scrollTop = logEl.scrollHeight;
+    } else if (aboveDelta !== 0) {
+      logEl.scrollTop += aboveDelta;
+    }
+    syncJumpBottom();
+  })
+  : null;
+
+function observeMountedRows(rowNodes, sliceRows) {
+  const active = new Set();
+  for (let i = 0; i < rowNodes.length; i += 1) {
+    const node = rowNodes[i];
+    const key = rowKey(sliceRows[i]);
+    nodeToKey.set(node, key);
+    active.add(node);
+    if (rowResizeObserver && !observedNodes.has(node)) {
+      rowResizeObserver.observe(node);
+      observedNodes.add(node);
+    }
+  }
+  if (rowResizeObserver && observedNodes.size > active.size) {
+    for (const node of observedNodes) {
+      if (!active.has(node)) {
+        rowResizeObserver.unobserve(node);
+        observedNodes.delete(node);
+      }
+    }
+  }
+}
+
+function capturePreserveAnchor(scrollTop) {
+  for (const child of logEl.children) {
+    const key = nodeToKey.get(child);
+    if (!key) continue;
+    const bottom = child.offsetTop + child.offsetHeight;
+    if (bottom > scrollTop) {
+      return { key, viewportOffset: child.offsetTop - scrollTop };
+    }
+  }
+  return null;
+}
+
+function findMountedNodeByKey(targetKey) {
+  for (const child of logEl.children) {
+    if (nodeToKey.get(child) === targetKey) return child;
+  }
+  return null;
+}
 
 function hideReasoningRows(rows) {
   return rows
@@ -27,7 +130,16 @@ function hideReasoningRows(rows) {
 }
 
 function visibleLogRows() {
-  const rows = groupTurns(foldEvents(state.events), { running: state.running === true ? true : null });
+  if (folderSessionId !== state.sessionId) {
+    folderSessionId = state.sessionId;
+    eventFolder.reset();
+    virtualList.reset();
+    if (rowResizeObserver) rowResizeObserver.disconnect();
+    observedNodes.clear();
+    lastRenderedRows = [];
+    lastWindow = null;
+  }
+  const rows = eventFolder.foldAndGroup(state.events, { running: state.running === true ? true : null });
   return store.showReasoning ? rows : hideReasoningRows(rows);
 }
 
@@ -110,32 +222,71 @@ export function renderLog({ anchor = 'auto' } = {}) {
     clientHeight: logEl.clientHeight,
   });
   const nodes = [];
+  let preserveAnchor = null;
   clearButtonBusy(logEl);
   logEl.classList.toggle('surface-busy', state.timelineLoading && !rows.length);
   logEl.setAttribute('aria-busy', String(state.timelineLoading));
   if (state.timelineError) {
     nodes.push(timelineErrorNode());
   } else {
+    if (resolved === 'preserve') preserveAnchor = capturePreserveAnchor(prevTop);
     if (['chisacode', 'cloud'].includes(state.transport) && state.timelinePage.hasOlder) {
       const older = ensureOlderBtn();
       older.disabled = state.timelineLoadingOlder;
       buttonBusy(older, state.timelineLoadingOlder, { label: '加载中…' });
       nodes.push(older);
     }
-    // Unchanged rows keep their nodes: a live tick rebuilds only what changed.
-    nodes.push(...logList.nodes(rows, { key: (row) => `${row.role}:${row.id}`, build: (row) => logRowNode(row) }));
+    const viewportHeight = logEl.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0) || 0;
+    let targetScrollTop = prevTop;
+    if (resolved === 'preserve' && preserveAnchor) {
+      const anchorIdx = rows.findIndex((row) => rowKey(row) === preserveAnchor.key);
+      if (anchorIdx >= 0) {
+        targetScrollTop = Math.max(0, virtualList.estimateOffset(rows, anchorIdx, rowKey) - preserveAnchor.viewportOffset);
+      }
+    }
+    const win = virtualList.computeWindow(rows, {
+      key: rowKey,
+      scrollTop: targetScrollTop,
+      clientHeight: viewportHeight,
+      anchor: resolved === 'bottom' ? 'bottom' : 'hold',
+    });
+    if (win.topHeight > 0) {
+      const spacer = ensureSpacer('top');
+      spacer.style.height = `${win.topHeight}px`;
+      nodes.push(spacer);
+    }
+    // Unchanged rows keep their nodes; active .assistant rows patch in place.
+    const rowNodes = logList.nodes(rows.slice(win.start, win.end), {
+      key: rowKey,
+      build: (row) => logRowNode(row),
+      patch: (node, row) => patchLogRowNode(node, row),
+    });
+    observeMountedRows(rowNodes, rows.slice(win.start, win.end));
+    nodes.push(...rowNodes);
+    if (win.bottomHeight > 0) {
+      const spacer = ensureSpacer('bottom');
+      spacer.style.height = `${win.bottomHeight}px`;
+      nodes.push(spacer);
+    }
     nodes.push(...state.outbox.map(outboxNode));
     if (queue.length) nodes.push(queuePanelNode(queue));
+    lastRenderedRows = rows;
+    lastWindow = win;
   }
   reconcileChildren(logEl, nodes);
-  renderBlankHero();
+  renderBlankHero({ empty: rows.length === 0 });
   scheduleNativeSnapshot();
   const tail = `${rows.length}:${rows.at(-1)?.id || ''}:${rows.at(-1)?.text?.length || 0}:${state.outbox.length}:${queue.length}`;
   if (tail !== logTail && resolved === 'hold' && logTail) logUnseen = true;
   logTail = tail;
   if (content) {
     if (resolved === 'preserve') {
-      logEl.scrollTop = prevTop + (logEl.scrollHeight - prevHeight);
+      const anchorNode = preserveAnchor ? findMountedNodeByKey(preserveAnchor.key) : null;
+      if (anchorNode) {
+        logEl.scrollTop = Math.max(0, anchorNode.offsetTop - preserveAnchor.viewportOffset);
+      } else {
+        logEl.scrollTop = prevTop + (logEl.scrollHeight - prevHeight);
+      }
     } else if (resolved === 'hold') {
       logEl.scrollTop = prevTop;
     } else {
@@ -250,15 +401,73 @@ export function renderApproval() {
   renderDrawer();
 }
 
+function syncVirtualWindowOnScroll() {
+  if (!lastRenderedRows.length || state.timelineError || logEl.classList.contains('hidden')) return;
+  const win = virtualList.computeWindow(lastRenderedRows, {
+    key: rowKey,
+    scrollTop: logEl.scrollTop,
+    clientHeight: logEl.clientHeight,
+    anchor: 'hold',
+  });
+  if (
+    lastWindow
+    && win.start === lastWindow.start
+    && win.end === lastWindow.end
+    && win.topHeight === lastWindow.topHeight
+    && win.bottomHeight === lastWindow.bottomHeight
+  ) {
+    return;
+  }
+  const prevTop = logEl.scrollTop;
+  const nodes = [];
+  if (['chisacode', 'cloud'].includes(state.transport) && state.timelinePage.hasOlder) {
+    const older = ensureOlderBtn();
+    older.disabled = state.timelineLoadingOlder;
+    nodes.push(older);
+  }
+  if (win.topHeight > 0) {
+    const spacer = ensureSpacer('top');
+    spacer.style.height = `${win.topHeight}px`;
+    nodes.push(spacer);
+  }
+  const slice = lastRenderedRows.slice(win.start, win.end);
+  const rowNodes = logList.nodes(slice, {
+    key: rowKey,
+    build: (row) => logRowNode(row),
+    patch: (node, row) => patchLogRowNode(node, row),
+  });
+  observeMountedRows(rowNodes, slice);
+  nodes.push(...rowNodes);
+  if (win.bottomHeight > 0) {
+    const spacer = ensureSpacer('bottom');
+    spacer.style.height = `${win.bottomHeight}px`;
+    nodes.push(spacer);
+  }
+  nodes.push(...state.outbox.map(outboxNode));
+  const queue = queuedMessages(state.sessionValues);
+  if (queue.length) nodes.push(queuePanelNode(queue));
+  lastWindow = win;
+  reconcileChildren(logEl, nodes);
+  logEl.scrollTop = prevTop;
+}
+
 let jumpFrame = 0;
 
 logEl.addEventListener('scroll', () => {
   if (jumpFrame) return;
-  jumpFrame = requestAnimationFrame(() => { jumpFrame = 0; syncJumpBottom(); });
+  jumpFrame = requestAnimationFrame(() => {
+    jumpFrame = 0;
+    syncVirtualWindowOnScroll();
+    syncJumpBottom();
+  });
 }, { passive: true });
 
 jumpBottom.addEventListener('click', () => {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   logUnseen = false;
-  logEl.scrollTo({ top: logEl.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+  if (lastWindow && lastWindow.end < lastRenderedRows.length) {
+    renderLog({ anchor: 'bottom' });
+  } else {
+    logEl.scrollTo({ top: logEl.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+  }
 });

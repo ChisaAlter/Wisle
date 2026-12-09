@@ -10,7 +10,15 @@ import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { createCatalogRefreshScheduler, catalogRefreshReason } from '../host/catalog-refresh.js';
 import { sessionTitle } from '../conversation/title.js';
-import { approvalFromMux, approvalResolvedId, muxPayload, muxEventShouldApply, runningFromMux } from '../host/mux.js';
+import {
+  approvalFromMux,
+  approvalResolvedId,
+  isStreamingChunkEvent,
+  muxPayload,
+  muxEventShouldApply,
+  runningFromMux,
+  shouldPollLiveHistory,
+} from '../host/mux.js';
 import { hostFrameNeedsCatalogRefresh, applyHostFrame } from '../host/frames.js';
 import { titleFromProjection } from '../conversation/live.js';
 import { blankGreeting } from '../ui/greeting.js';
@@ -28,6 +36,36 @@ import { renderSettings, renderSettingsForSession } from './settings.js?v=202611
 let historyPollTimer = 0;
 
 let muxUnsub = null;
+
+let lastLiveMuxAt = 0;
+
+let chunkRenderFrame = 0;
+
+function cancelChunkRender() {
+  if (chunkRenderFrame) {
+    cancelAnimationFrame(chunkRenderFrame);
+    chunkRenderFrame = 0;
+  }
+}
+
+function scheduleChunkRender() {
+  if (chunkRenderFrame) return;
+  chunkRenderFrame = requestAnimationFrame(() => {
+    chunkRenderFrame = 0;
+    renderLog();
+  });
+}
+
+function hasDuplicateEventSeq(events, seq) {
+  if (!Number.isInteger(seq) || !events.length) return false;
+  const tail = events[events.length - 1];
+  const tailSeq = tail?.event?.seq ?? tail?.seq;
+  if (Number.isInteger(tailSeq) && seq > tailSeq) return false;
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    if ((events[i]?.event?.seq ?? events[i]?.seq) === seq) return true;
+  }
+  return false;
+}
 
 // —— 主机 RPC / shell —— //
 
@@ -63,6 +101,8 @@ export function stopHistoryPoll() {
 export function stopMux() {
   try { muxUnsub?.(); } catch { /* ignore */ }
   muxUnsub = null;
+  lastLiveMuxAt = 0;
+  cancelChunkRender();
 }
 
 /**
@@ -385,17 +425,29 @@ function handleMuxFrame(frame) {
   }
   if (muxEventShouldApply(payload) && payload.sessionId === state.sessionId && payload.event) {
     const seq = payload.event.seq;
-    const duplicate = Number.isInteger(seq)
-      && state.events.some((entry) => (entry?.event?.seq ?? entry?.seq) === seq);
+    const duplicate = hasDuplicateEventSeq(state.events, seq);
     if (!duplicate) {
+      lastLiveMuxAt = Date.now();
       state.events = [...state.events, { event: payload.event }];
-      const running = runningFromHistoryEvents(state.events);
-      const row = currentRow();
-      if (row && running !== null) row.running = running;
-      renderLog();
-      renderHeader();
-      renderSessions();
-      renderComposer();
+      if (isStreamingChunkEvent(payload.event)) {
+        const row = currentRow();
+        if (row && row.running !== true) {
+          row.running = true;
+          renderHeader();
+          renderSessions();
+          renderComposer();
+        }
+        scheduleChunkRender();
+      } else {
+        cancelChunkRender();
+        const running = runningFromHistoryEvents(state.events);
+        const row = currentRow();
+        if (row && running !== null) row.running = running;
+        renderLog();
+        renderHeader();
+        renderSessions();
+        renderComposer();
+      }
     }
   }
 }
@@ -413,7 +465,14 @@ export function startLiveFollow() {
     // A hidden tab does not need streaming ticks; visibility resumes them.
     if (document.visibilityState === 'hidden') return;
     const row = currentRow();
-    if (row?.running !== true && !state.pendingApprovals.length && !state.outbox.length) return;
+    if (!shouldPollLiveHistory({
+      now: Date.now(),
+      lastLiveMuxAt,
+      running: row?.running === true,
+      hasPendingApprovals: state.pendingApprovals.length > 0,
+      hasOutbox: state.outbox.length > 0,
+      hasMuxSubscription: Boolean(muxUnsub),
+    })) return;
     void pullCurrentHistory();
   }, HISTORY_POLL_MS);
 }
@@ -451,10 +510,12 @@ export function pullCurrentHistory() {
   return historyPullInflight;
 }
 
-export function renderBlankHero() {
-  const empty = foldEvents(state.events).length === 0 && !state.timelineError && !state.timelineLoading;
+export function renderBlankHero({ empty } = {}) {
+  const isEmpty = typeof empty === 'boolean'
+    ? empty && !state.timelineError && !state.timelineLoading
+    : foldEvents(state.events).length === 0 && !state.timelineError && !state.timelineLoading;
   const row = currentRow();
-  const canChange = empty && row && !row.archived && !currentReadOnlyReason();
+  const canChange = isEmpty && row && !row.archived && !currentReadOnlyReason();
   // Keep the greeting fresh whenever the hero is (re)painted — including the
   // initial no-session blank, where renderLog may not have run yet.
   if (blankGreetingEl) blankGreetingEl.textContent = blankGreeting();

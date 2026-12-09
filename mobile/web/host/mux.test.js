@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalFromMux, approvalResolvedId, muxEventShouldApply, runningFromMux } from './mux.js';
+import {
+  approvalFromMux,
+  approvalResolvedId,
+  isStreamingChunkEvent,
+  muxEventShouldApply,
+  runningFromMux,
+  shouldPollLiveHistory,
+} from './mux.js';
+import { hostHistoryPage, mergeLatestHistory } from './history.js';
+import { foldEvents } from '../conversation/fold.js';
 
 test('approvalFromMux reads rpcId and tool name from a mux envelope', () => {
   const pending = approvalFromMux({
@@ -47,15 +56,104 @@ test('runningFromMux reads host/session-status including idle', () => {
   }), true);
 });
 
-test('muxEventShouldApply skips assistant/chunk live events', () => {
+test('muxEventShouldApply accepts assistant/chunk and other session/event frames', () => {
   assert.equal(muxEventShouldApply({
     type: 'session/event',
     sessionId: 's1',
     event: { type: 'assistant/chunk', seq: 9 },
-  }), false);
+  }), true);
   assert.equal(muxEventShouldApply({
     type: 'session/event',
     sessionId: 's1',
     event: { type: 'tool/call', seq: 10 },
   }), true);
+  assert.equal(muxEventShouldApply({
+    type: 'session/event',
+    sessionId: 's1',
+  }), false);
+  assert.equal(isStreamingChunkEvent({ type: 'assistant/chunk' }), true);
+  assert.equal(isStreamingChunkEvent({ type: 'assistant/message' }), false);
+});
+
+test('shouldPollLiveHistory skips polling during active live mux and falls back when stalled or awaiting approvals/outbox', () => {
+  assert.equal(shouldPollLiveHistory({
+    now: 10_000,
+    lastLiveMuxAt: 9_500,
+    running: true,
+    hasMuxSubscription: true,
+  }), false);
+  assert.equal(shouldPollLiveHistory({
+    now: 20_000,
+    lastLiveMuxAt: 9_500,
+    running: true,
+    hasMuxSubscription: true,
+  }), true);
+  assert.equal(shouldPollLiveHistory({
+    now: 10_000,
+    lastLiveMuxAt: 0,
+    running: true,
+    hasMuxSubscription: true,
+  }), true);
+  assert.equal(shouldPollLiveHistory({
+    now: 10_000,
+    lastLiveMuxAt: 9_500,
+    running: true,
+    hasMuxSubscription: false,
+  }), true);
+  assert.equal(shouldPollLiveHistory({
+    now: 10_000,
+    lastLiveMuxAt: 9_500,
+    running: true,
+    hasMuxSubscription: true,
+    hasPendingApprovals: true,
+  }), true);
+  assert.equal(shouldPollLiveHistory({
+    now: 10_000,
+    lastLiveMuxAt: 9_500,
+    running: true,
+    hasMuxSubscription: true,
+    hasOutbox: true,
+  }), true);
+  assert.equal(shouldPollLiveHistory({
+    now: 10_000,
+    lastLiveMuxAt: 0,
+    running: false,
+    hasMuxSubscription: true,
+  }), false);
+});
+
+test('streamed assistant/chunk events reconcile cleanly with assistant/message and mergeLatestHistory', () => {
+  const streamed = [
+    { event: { type: 'turn/start', seq: 10, data: { turn: 1 } } },
+    { event: { type: 'assistant/chunk', seq: 11, data: { turn: 1, chunk: { type: 'text-delta', index: 0, text: 'Hello ' } } } },
+    { event: { type: 'assistant/chunk', seq: 12, data: { turn: 1, chunk: { type: 'text-delta', index: 0, text: 'world' } } } },
+  ];
+  // While turn is still open and history has not committed assistant/message yet,
+  // mergeLatestHistory preserves trailing live chunks without flicker.
+  const midTurnHistory = hostHistoryPage({
+    hasMore: true,
+    events: [{ event: { type: 'turn/start', seq: 10, data: { turn: 1 } } }],
+  });
+  const mergedMid = mergeLatestHistory(streamed, midTurnHistory);
+  const midRows = foldEvents(mergedMid.events);
+  assert.equal(midRows.length, 1);
+  assert.equal(midRows[0].role, 'assistant');
+  assert.equal(midRows[0].text, 'Hello world');
+  assert.equal(midRows[0].running, true);
+
+  // Once assistant/message + turn/end commit, mergeLatestHistory replaces chunks cleanly with no duplicates.
+  const committedHistory = hostHistoryPage({
+    hasMore: true,
+    events: [
+      { event: { type: 'turn/start', seq: 10, data: { turn: 1 } } },
+      { event: { type: 'assistant/message', seq: 13, data: { turn: 1, message: { content: [{ type: 'text', text: 'Hello world!' }] } } } },
+      { event: { type: 'turn/end', seq: 14, data: { turn: 1 } } },
+    ],
+  });
+  const mergedFinal = mergeLatestHistory(streamed, committedHistory);
+  const finalRows = foldEvents(mergedFinal.events);
+  assert.equal(finalRows.length, 1);
+  assert.equal(finalRows[0].role, 'assistant');
+  assert.equal(finalRows[0].text, 'Hello world!');
+  assert.equal(finalRows[0].running, false);
 });
