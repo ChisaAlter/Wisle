@@ -183,6 +183,22 @@ function createLauncherService(deps) {
   // as explicit Start. The controller itself owns the shared maintenance slot.
   harness?.setRecoveryAdmissionCheck?.(blockedStartError);
 
+  /** @param {Record<string, any>} [options] */
+  function normalizeImportSourceOpts(options = {}) {
+    const projectRoot = typeof options.projectRoot === 'string' && options.projectRoot.trim()
+      ? options.projectRoot.trim()
+      : (loadConfig().workspace || undefined);
+    return {
+      sourcePreset: typeof options.sourcePreset === 'string' ? options.sourcePreset : undefined,
+      sourceHome: typeof options.sourceHome === 'string' ? options.sourceHome : undefined,
+      projectRoot,
+      mcpFilePath: typeof options.mcpFilePath === 'string' ? options.mcpFilePath : undefined,
+      extraSkillDirs: Array.isArray(options.extraSkillDirs)
+        ? options.extraSkillDirs.filter((row) => typeof row === 'string')
+        : [],
+    };
+  }
+
   async function runImportTask(options = {}, onProgress) {
     const guard = acquireMaintenanceSlot('import', { opId: options.opId });
     if (!guard) {
@@ -198,23 +214,20 @@ function createLauncherService(deps) {
     importAbortKind = 'import';
     currentImportOpId = typeof options.opId === 'string' && options.opId ? options.opId : '';
     try {
+    const sourceOpts = normalizeImportSourceOpts(options);
     if (!hasSelection) {
       // Empty selection is a no-write operation: claim the slot so concurrent
       // requests still serialize, but skip the protected stop boundary —
       // nothing is about to be copied.
-      const sourceHome = typeof options.sourceHome === 'string' ? options.sourceHome : undefined;
-      const extraSkillDirs = Array.isArray(options.extraSkillDirs)
-        ? options.extraSkillDirs.filter((row) => typeof row === 'string')
-        : [];
       const result = await dataImport.runImport({
-        sourceHome, extraSkillDirs, userDataDir: desktopStateDir(app),
+        ...sourceOpts, userDataDir: desktopStateDir(app),
         opId: typeof options.opId === 'string' ? options.opId : undefined,
         signal: controller.signal, onProgress,
       });
       return {
         ...result,
         kernelStopped: false,
-        hold: dataImport.probeImportHold({ sourceHome, extraSkillDirs }).hold,
+        hold: dataImport.probeImportHold({ sourceHome: sourceOpts.sourceHome, extraSkillDirs: sourceOpts.extraSkillDirs }).hold,
       };
     }
     // Slim cannot establish cross-process quiescence: the desktop runtime is
@@ -262,15 +275,10 @@ function createLauncherService(deps) {
           } else {
             kernelStopped = await stopKernelIfRunning();
           }
-          const sourceHome = typeof options.sourceHome === 'string' ? options.sourceHome : undefined;
-          const extraSkillDirs = Array.isArray(options.extraSkillDirs)
-            ? options.extraSkillDirs.filter((row) => typeof row === 'string')
-            : [];
           const overwrite = options.overwrite === true;
           const userDataDir = desktopStateDir(app);
           result = await dataImport.runImport({
-            sourceHome,
-            extraSkillDirs,
+            ...sourceOpts,
             overwrite,
             userDataDir,
             selectedRels: Array.isArray(options.selectedRels) ? options.selectedRels : [],
@@ -715,11 +723,7 @@ function createLauncherService(deps) {
       if (typeof payload === 'string') {
         return dataImport.scanImportAsync({ sourceHome: payload });
       }
-      const options = payload && typeof payload === 'object' ? payload : {};
-      return dataImport.scanImportAsync({
-        sourceHome: typeof options.sourceHome === 'string' ? options.sourceHome : undefined,
-        extraSkillDirs: Array.isArray(options.extraSkillDirs) ? options.extraSkillDirs : [],
-      });
+      return dataImport.scanImportAsync(normalizeImportSourceOpts(payload && typeof payload === 'object' ? payload : {}));
     },
 
     async pickImportSource() {

@@ -381,6 +381,116 @@ function registerIpc({
   });
 
   handle('shell:list-installed-plugins', () => require('./marketplace-install').listInstalledPlugins());
+
+  const resolveBundleProjectRoot = (/** @type {any} */ candidate) => {
+    const raw = typeof candidate === 'string' && candidate.trim()
+      ? candidate.trim()
+      : (loadConfig().workspace || '');
+    if (!raw) return null;
+    try {
+      const { loadWorkspaceAuthority } = require('./workspace-authority');
+      const authority = loadWorkspaceAuthority();
+      if (authority && typeof authority.resolveAuthorizedCwd === 'function') {
+        return authority.resolveAuthorizedCwd(raw);
+      }
+    } catch {
+      // Fallback to resolved path when authority cannot be loaded.
+    }
+    return path.resolve(raw);
+  };
+
+  handle('shell:workspace-bundle-inspect', (/** @type {any} */ _event, /** @type {any} */ options = {}) => {
+    const projectRoot = resolveBundleProjectRoot(options?.projectRoot);
+    if (!projectRoot) {
+      return { ok: false, exists: false, error: 'workspace-not-configured', plugins: [], skills: [], mcpServers: [], requiredEnvVars: [], summary: { total: 0, installed: 0, missing: 0 }, rawYaml: '' };
+    }
+    const { listInstalledPlugins } = require('./marketplace-install');
+    const { inspectWorkspaceBundle } = require('./workspace-bundle');
+    return inspectWorkspaceBundle({
+      projectRoot,
+      installedPlugins: listInstalledPlugins().plugins || [],
+    });
+  });
+
+  handle('shell:workspace-bundle-apply', async (/** @type {any} */ event, /** @type {any} */ options = {}) => {
+    const projectRoot = resolveBundleProjectRoot(options?.projectRoot);
+    if (!projectRoot) {
+      return { ok: false, error: 'workspace-not-configured', plugins: [], skills: [], mcpServers: [], needsRestart: false };
+    }
+    const config = loadConfig();
+    const { installImportPlugin } = require('./marketplace-install');
+    const { applyWorkspaceBundle } = require('./workspace-bundle');
+    const result = await applyWorkspaceBundle({
+      projectRoot,
+      confirmed: options?.confirmed === true,
+      selectedPlugins: Array.isArray(options?.selectedPlugins) ? options.selectedPlugins : undefined,
+      selectedSkills: Array.isArray(options?.selectedSkills) ? options.selectedSkills : undefined,
+      selectedMcpServers: Array.isArray(options?.selectedMcpServers) ? options.selectedMcpServers : undefined,
+      envValues: options?.envValues && typeof options.envValues === 'object' ? options.envValues : undefined,
+      overwrite: options?.overwrite === true,
+      installPluginFn: (/** @type {string} */ spec) => installImportPlugin(spec, {
+        token: config.githubToken,
+        onProgress: (/** @type {any} */ payload) => sendPluginProgress(event, payload),
+      }),
+    });
+    if (result.needsRestart) {
+      const restarted = await restartAfterProfileWrite(event, { ok: true }, startHarness, HARNESS_DOWN_AFTER_ADD);
+      return {
+        ...result,
+        harnessStarted: restarted.harnessStarted,
+        ...(restarted.proceeded === false ? { proceeded: false, code: restarted.code } : {}),
+      };
+    }
+    return result;
+  });
+
+  handle('shell:workspace-bundle-export', (/** @type {any} */ _event, /** @type {any} */ options = {}) => {
+    const projectRoot = resolveBundleProjectRoot(options?.projectRoot);
+    if (!projectRoot) {
+      return { ok: false, error: 'workspace-not-configured', yaml: '' };
+    }
+    const { listInstalledPlugins } = require('./marketplace-install');
+    const { exportWorkspaceBundle } = require('./workspace-bundle');
+    return exportWorkspaceBundle({
+      projectRoot,
+      name: typeof options?.name === 'string' ? options.name : '',
+      installedPlugins: listInstalledPlugins().plugins || [],
+      selectedPlugins: Array.isArray(options?.selectedPlugins) ? options.selectedPlugins : undefined,
+      selectedSkills: Array.isArray(options?.selectedSkills) ? options.selectedSkills : undefined,
+      selectedMcpServers: Array.isArray(options?.selectedMcpServers) ? options.selectedMcpServers : undefined,
+      write: options?.write === true,
+    });
+  });
+
+  handle('shell:ide-import-scan', async (/** @type {any} */ _event, /** @type {any} */ options = {}) => {
+    const projectRoot = resolveBundleProjectRoot(options?.projectRoot) || undefined;
+    const { scanImportAsync } = require('./data-import');
+    const scan = await scanImportAsync({
+      sourcePreset: typeof options?.sourcePreset === 'string' ? options.sourcePreset : 'cursor',
+      projectRoot,
+      mcpJsonText: typeof options?.mcpJsonText === 'string' ? options.mcpJsonText : undefined,
+    });
+    const { _ideOptions, ...publicScan } = /** @type {Record<string, any>} */ (scan);
+    return publicScan;
+  });
+
+  handle('shell:ide-import-apply', async (/** @type {any} */ _event, /** @type {any} */ options = {}) => {
+    if (options?.confirmed !== true) {
+      return { ok: false, error: 'confirmation-required', mcp: [], skills: [] };
+    }
+    const projectRoot = resolveBundleProjectRoot(options?.projectRoot) || undefined;
+    const { runImport } = require('./data-import');
+    return runImport({
+      sourcePreset: typeof options?.sourcePreset === 'string' ? options.sourcePreset : 'cursor',
+      projectRoot,
+      mcpJsonText: typeof options?.mcpJsonText === 'string' ? options.mcpJsonText : undefined,
+      selectedMcpIds: Array.isArray(options?.selectedMcpIds) ? options.selectedMcpIds : [],
+      selectedSkillIds: Array.isArray(options?.selectedSkillIds) ? options.selectedSkillIds : [],
+      overwrite: options?.overwrite === true,
+      userDataDir: app.getPath('userData'),
+    });
+  });
+
   handle('shell:marketplace-state', () => require('./marketplace-state').listMarketplaceState());
   handle('shell:marketplace-details', (_event, id, options = {}) => require('./marketplace-details').getMarketplaceDetails(id, { force: options?.force === true }));
   handle('shell:marketplace-favorite', (_event, id, favorite) => require('./marketplace-state').setMarketplaceFavorite(id, favorite));

@@ -117,6 +117,7 @@ export function McpSection(props: McpSectionProps) {
   const [query, setQuery] = useState('')
   const [enabledFilter, setEnabledFilter] = useState<EnabledFilter>('all')
   const [editor, setEditor] = useState<EditorTarget | undefined>()
+  const [importOpen, setImportOpen] = useState(false)
   const [deleting, setDeleting] = useState<McpServerEntry | undefined>()
   const [deletePending, setDeletePending] = useState(false)
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>()
@@ -346,6 +347,11 @@ export function McpSection(props: McpSectionProps) {
     }).finally(clearPending)
   }
 
+  const existingIds = useMemo(
+    () => new Set(view.status === 'ready' ? view.snapshot.servers.map(s => s.id) : []),
+    [view],
+  )
+
   const filterOptions = [
     ['all', t('filterAll')],
     ['enabled', t('filterEnabledOnly')],
@@ -362,6 +368,14 @@ export function McpSection(props: McpSectionProps) {
           description={t('intro')}
           actions={(
             <>
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                onClick={() => { setImportOpen(true) }}
+              >
+                {t('importAction')}
+              </Button>
               <Button
                 size="sm"
                 variant="outline"
@@ -510,6 +524,18 @@ export function McpSection(props: McpSectionProps) {
           onSave={async (spec) => {
             await props.upsert(spec)
             setEditor(undefined)
+            void reloadReady().catch(() => {})
+          }}
+        />
+        <ImportMcpModal
+          open={importOpen}
+          existingIds={existingIds}
+          t={t}
+          onClose={() => { setImportOpen(false) }}
+          onUpsert={props.upsert}
+          onImported={(count) => {
+            setImportOpen(false)
+            notify(format(t('importDone'), { count: String(count) }))
             void reloadReady().catch(() => {})
           }}
         />
@@ -1441,4 +1467,428 @@ function messageOf(error: unknown, fallback: string): string {
   const text = error instanceof Error && error.message.length > 0 ? error.message : fallback
   const cleaned = cleanErrorText(text)
   return cleaned.length > 0 ? cleaned : fallback
+}
+
+type ImportSourceKind = 'json' | 'cursor' | 'claude' | 'vscode'
+
+interface IdeMcpPreviewItem {
+  id: string
+  name: string
+  transport: 'stdio' | 'streamable-http'
+  endpoint: string
+  conflict: boolean
+  hasSecrets: boolean
+  record?: McpServerRecord
+}
+
+interface DesktopIdeShell {
+  scanIdeImport?: (options: { sourcePreset: string }) => Promise<{
+    mcp?: Array<{
+      id: string
+      name?: string
+      transport?: string
+      endpoint?: string
+      conflict?: boolean
+      hasSecrets?: boolean
+    }>
+  }>
+  applyIdeImport?: (options: {
+    sourcePreset: string
+    confirmed?: boolean
+    selectedMcpIds: string[]
+    overwrite?: boolean
+  }) => Promise<{ ok?: boolean; mcp?: Array<{ id: string; status: string }>; error?: string }>
+}
+
+function getDesktopIdeShell(): DesktopIdeShell | undefined {
+  if (typeof window === 'undefined') return undefined
+  const shell = (window as { shell?: DesktopIdeShell }).shell
+  if (shell && typeof shell.scanIdeImport === 'function' && typeof shell.applyIdeImport === 'function') {
+    return shell
+  }
+  return undefined
+}
+
+const SECRET_KEY_RE = /(?:token|secret|key|auth|password|passwd|credential|bearer|cookie|private)/i
+const ENV_REF_RE = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/
+
+function mapHasLiteralSecrets(map: Record<string, string> | undefined): boolean {
+  if (!map) return false
+  for (const [key, val] of Object.entries(map)) {
+    if (!val || ENV_REF_RE.test(val.trim())) continue
+    if (SECRET_KEY_RE.test(key) || /^bearer\s+/i.test(val)) return true
+  }
+  return false
+}
+
+function parseMcpBundleJson(
+  text: string,
+  existingIds: ReadonlySet<string>,
+): { ok: true; items: IdeMcpPreviewItem[] } | { ok: false } {
+  const trimmed = text.trim()
+  if (!trimmed) return { ok: true, items: [] }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return { ok: false }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false }
+  const doc = parsed as Record<string, unknown>
+  const container = (doc.mcpServers && typeof doc.mcpServers === 'object' && !Array.isArray(doc.mcpServers))
+    ? doc.mcpServers as Record<string, unknown>
+    : ((doc.servers && typeof doc.servers === 'object' && !Array.isArray(doc.servers))
+      ? doc.servers as Record<string, unknown>
+      : null)
+  if (!container) return { ok: false }
+
+  const items: IdeMcpPreviewItem[] = []
+  for (const [rawId, rawSpec] of Object.entries(container)) {
+    const id = rawId.trim()
+    if (!id || !rawSpec || typeof rawSpec !== 'object' || Array.isArray(rawSpec)) continue
+    const spec = rawSpec as Record<string, unknown>
+    const serverName = typeof spec.serverName === 'string' && spec.serverName.trim()
+      ? spec.serverName.trim()
+      : (typeof spec.name === 'string' && spec.name.trim() ? spec.name.trim() : id)
+    const enabled = spec.disabled === true ? false : spec.enabled !== false
+
+    if (typeof spec.command === 'string' && spec.command.trim()) {
+      const command = spec.command.trim()
+      const args = Array.isArray(spec.args) ? spec.args.map(item => String(item)) : undefined
+      const env = spec.env && typeof spec.env === 'object' && !Array.isArray(spec.env)
+        ? Object.fromEntries(Object.entries(spec.env as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')]))
+        : undefined
+      const cwd = typeof spec.cwd === 'string' && spec.cwd.trim() ? spec.cwd.trim() : undefined
+      const record: StdioRecord = {
+        id,
+        serverName,
+        enabled,
+        transport: 'stdio',
+        command,
+        ...(args && args.length > 0 ? { args } : {}),
+        ...(env && Object.keys(env).length > 0 ? { env } : {}),
+        ...(cwd ? { cwd } : {}),
+      }
+      items.push({
+        id,
+        name: serverName,
+        transport: 'stdio',
+        endpoint: [command, ...(args ?? [])].join(' '),
+        conflict: existingIds.has(id),
+        hasSecrets: mapHasLiteralSecrets(env),
+        record,
+      })
+      continue
+    }
+
+    const rawUrl = typeof spec.url === 'string'
+      ? spec.url.trim()
+      : (typeof spec.serverUrl === 'string' ? spec.serverUrl.trim() : '')
+    if (rawUrl) {
+      let validUrl = false
+      try {
+        const u = new URL(rawUrl)
+        validUrl = u.protocol === 'http:' || u.protocol === 'https:'
+      } catch {
+        validUrl = false
+      }
+      if (!validUrl) continue
+      const headers = spec.headers && typeof spec.headers === 'object' && !Array.isArray(spec.headers)
+        ? Object.fromEntries(Object.entries(spec.headers as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')]))
+        : undefined
+      const record: HttpRecord = {
+        id,
+        serverName,
+        enabled,
+        transport: 'streamable-http',
+        url: rawUrl,
+        ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
+      }
+      items.push({
+        id,
+        name: serverName,
+        transport: 'streamable-http',
+        endpoint: rawUrl,
+        conflict: existingIds.has(id),
+        hasSecrets: mapHasLiteralSecrets(headers),
+        record,
+      })
+    }
+  }
+  return { ok: true, items }
+}
+
+interface ImportMcpModalProps {
+  open: boolean
+  existingIds: ReadonlySet<string>
+  t: McpSectionInjected['t']
+  onClose: () => void
+  onUpsert: (spec: McpServerRecord) => Promise<void>
+  onImported: (count: number) => void
+}
+
+function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }: ImportMcpModalProps): ReactElement {
+  const desktopShell = getDesktopIdeShell()
+  const [source, setSource] = useState<ImportSourceKind>(desktopShell ? 'cursor' : 'json')
+  const [jsonText, setJsonText] = useState('')
+  const [items, setItems] = useState<IdeMcpPreviewItem[]>([])
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [overwrite, setOverwrite] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const runIdeScan = useCallback((preset: Exclude<ImportSourceKind, 'json'>) => {
+    const shell = getDesktopIdeShell()
+    if (!shell?.scanIdeImport) return
+    setScanning(true)
+    setError(undefined)
+    void shell.scanIdeImport({ sourcePreset: preset }).then((res) => {
+      const rows: IdeMcpPreviewItem[] = (res?.mcp ?? []).map(row => ({
+        id: row.id,
+        name: row.name ?? row.id,
+        transport: row.transport === 'streamable-http' ? 'streamable-http' : 'stdio',
+        endpoint: row.endpoint ?? '',
+        conflict: Boolean(row.conflict) || existingIds.has(row.id),
+        hasSecrets: Boolean(row.hasSecrets),
+      }))
+      setItems(rows)
+      setSelected(new Set(rows.filter(r => !r.conflict).map(r => r.id)))
+    }).catch((err: unknown) => {
+      setItems([])
+      setSelected(new Set())
+      setError(messageOf(err, t('importFailed')))
+    }).finally(() => {
+      setScanning(false)
+    })
+  }, [existingIds, t])
+
+  useEffect(() => {
+    if (!open) return
+    setError(undefined)
+    if (source === 'json') {
+      const parsed = parseMcpBundleJson(jsonText, existingIds)
+      if (!parsed.ok) {
+        setItems([])
+        setSelected(new Set())
+        if (jsonText.trim()) setError(t('importJsonInvalid'))
+      } else {
+        setItems(parsed.items)
+        setSelected(new Set(parsed.items.filter(r => !r.conflict).map(r => r.id)))
+      }
+    } else {
+      runIdeScan(source)
+    }
+  }, [open, source, jsonText, existingIds, runIdeScan, t])
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    void file.text().then((content) => {
+      setSource('json')
+      setJsonText(content)
+    })
+    event.target.value = ''
+  }
+
+  const toggleItem = (id: string): void => {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleImport = (): void => {
+    if (importing || selected.size === 0) return
+    setImporting(true)
+    setError(undefined)
+    const ids = [...selected]
+    if (source !== 'json' && desktopShell?.applyIdeImport) {
+      void desktopShell.applyIdeImport({
+        sourcePreset: source,
+        confirmed: true,
+        selectedMcpIds: ids,
+        overwrite,
+      }).then((res) => {
+        if (res?.ok === false) {
+          setError(res.error ?? t('importFailed'))
+          return
+        }
+        const importedCount = (res?.mcp ?? []).filter(r => r.status === 'copied').length
+        onImported(importedCount)
+      }).catch((err: unknown) => {
+        setError(messageOf(err, t('importFailed')))
+      }).finally(() => {
+        setImporting(false)
+      })
+      return
+    }
+
+    const toImport = items.filter(item => selected.has(item.id) && item.record !== undefined && (!item.conflict || overwrite))
+    void (async () => {
+      try {
+        let count = 0
+        for (const item of toImport) {
+          if (item.record) {
+            await onUpsert(item.record)
+            count += 1
+          }
+        }
+        onImported(count)
+      } catch (err: unknown) {
+        setError(messageOf(err, t('importFailed')))
+      } finally {
+        setImporting(false)
+      }
+    })()
+  }
+
+  const sources: Array<{ id: ImportSourceKind; label: string; enabled: boolean }> = [
+    { id: 'cursor', label: t('importSourceCursor'), enabled: Boolean(desktopShell) },
+    { id: 'claude', label: t('importSourceClaude'), enabled: Boolean(desktopShell) },
+    { id: 'vscode', label: t('importSourceVscode'), enabled: Boolean(desktopShell) },
+    { id: 'json', label: t('importSourceJson'), enabled: true },
+  ]
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => { if (!importing) onClose() }}
+      title={t('importTitle')}
+      description={t('importDescription')}
+      closeLabel={t('close')}
+      footer={(
+        <>
+          <Button disabled={importing} onClick={onClose}>{t('cancel')}</Button>
+          <Button
+            variant="primary"
+            shape="pill"
+            disabled={importing || scanning || selected.size === 0}
+            loading={importing}
+            onClick={handleImport}
+          >
+            {importing ? t('importing') : format(t('importConfirm'), { count: String(selected.size) })}
+          </Button>
+        </>
+      )}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          {sources.filter(s => s.enabled).map(opt => (
+            <Button
+              key={opt.id}
+              size="sm"
+              shape="pill"
+              variant={source === opt.id ? 'primary' : 'outline'}
+              onClick={() => { setSource(opt.id) }}
+            >
+              {opt.label}
+            </Button>
+          ))}
+          {source === 'json' ? (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                style={{ display: 'none' }}
+                onChange={handleFileChange}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                onClick={() => { fileInputRef.current?.click() }}
+              >
+                {t('importChooseFile')}
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              disabled={scanning}
+              onClick={() => { runIdeScan(source) }}
+            >
+              {scanning ? t('importScanning') : t('importScan')}
+            </Button>
+          )}
+        </div>
+
+        {source === 'json' ? (
+          <SettingsTextarea
+            label={t('importJsonLabel')}
+            value={jsonText}
+            placeholder={t('importJsonPlaceholder')}
+            rows={5}
+            onChange={(event) => { setJsonText(event.target.value) }}
+          />
+        ) : null}
+
+        <div style={{ fontSize: 12, padding: '8px 10px', borderRadius: 8, background: 'var(--dsh-surface-subtle, rgba(245, 158, 11, 0.1))', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <IconWarningOutline16 />
+          <span>{t('importRiskNotice')}</span>
+        </div>
+
+        {error ? (
+          <div role="alert" style={{ fontSize: 12, color: 'var(--dsh-danger, #dc2626)' }}>
+            {error}
+          </div>
+        ) : null}
+
+        {items.length === 0 ? (
+          <p style={{ fontSize: 13, opacity: 0.7, margin: '4px 0' }}>
+            {scanning ? t('importScanning') : t('importEmpty')}
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 240, overflowY: 'auto' }}>
+            {items.map(item => (
+              <label
+                key={item.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  border: '1px solid var(--dsh-border-subtle, rgba(128, 128, 128, 0.2))',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.has(item.id)}
+                  onChange={() => { toggleItem(item.id) }}
+                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 13 }}>{item.name}</strong>
+                    <Tag>{item.transport === 'stdio' ? t('stdio') : t('http')}</Tag>
+                    {item.conflict ? <Tag>{t('importConflict')}</Tag> : null}
+                    {item.hasSecrets ? <Tag>{t('importSecretsMasked')}</Tag> : null}
+                  </div>
+                  <span style={{ fontSize: 12, opacity: 0.75, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+                    {item.endpoint}
+                  </span>
+                </div>
+              </label>
+            ))}
+          </div>
+        )}
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={overwrite}
+            onChange={(event) => { setOverwrite(event.target.checked) }}
+          />
+          <span>{t('importOverwrite')}</span>
+        </label>
+      </div>
+    </Modal>
+  )
 }

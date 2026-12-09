@@ -1729,6 +1729,58 @@ details.comp-manage[open] > summary svg,
   line-height: 18px;
 }
 
+.import-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.import-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  background: transparent;
+  color: var(--muted, inherit);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.import-preset-btn:hover {
+  border-color: var(--accent, #2563eb);
+  color: var(--fg, inherit);
+}
+
+.import-preset-btn.is-active {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.import-preset-btn .preset-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.18);
+}
+
+.import-preset-btn.is-active .preset-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
 .import-toolbar {
   display: flex;
   flex-wrap: wrap;

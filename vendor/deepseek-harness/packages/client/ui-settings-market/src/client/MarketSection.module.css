@@ -629,3 +629,298 @@
     align-self: flex-end;
   }
 }
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bundleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bundleSourceBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer2, rgba(128, 128, 128, 0.04));
+}
+
+.bundleSourceMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bundlePathCode {
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bundleSummaryText {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.bundleGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 820px) {
+  .bundleGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bundleLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.bundleRight {
+  position: sticky;
+  top: 12px;
+  min-width: 0;
+}
+
+.bundleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  cursor: pointer;
+}
+
+.bundleRow:last-child {
+  border-bottom: none;
+}
+
+.bundleRowMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.bundleRowHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bundleRowTitle {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.bundleRowSub {
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.badgeInstalled,
+.badgeMissing,
+.badgeInvalid,
+.badgeRequired {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.badgeInstalled {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+.badgeMissing {
+  background: rgba(59, 130, 246, 0.14);
+  color: #2563eb;
+}
+
+.badgeInvalid {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.badgeRequired {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.bundleApplyCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer1, transparent);
+}
+
+.bundleApplyTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bundleWarningBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #92400e;
+}
+
+.bundleWarningIcon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.bundleWarningText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.bundleEnvSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bundleEnvTitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.bundleEnvField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bundleEnvHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bundleEnvName {
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.bundleApplyActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bundleResultList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  font-size: 12px;
+}
+
+.bundleResultRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bundleEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 20px;
+}
+
+.bundleEmptyTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bundleEmptyDesc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.bundleYamlPre {
+  margin: 0;
+  padding: 12px;
+  max-height: 360px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer2, rgba(128, 128, 128, 0.08));
+  font-family: var(--ds-font-family-code, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+}
+
+.ideModalBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.idePresetRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ideList {
+  display: flex;
+  flex-direction: column;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+}
+
+.ideOverwriteRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}

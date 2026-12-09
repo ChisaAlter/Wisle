@@ -83,6 +83,12 @@ function bindImportToolbar(api) {
     }
   });
   $('btn-scan')?.addEventListener('click', () => refreshImport());
+  document.querySelectorAll('.import-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = /** @type {HTMLElement} */ (btn).dataset.importPreset;
+      if (preset) setImportPreset(preset);
+    });
+  });
 }
 
 /** @param {HTMLElement | null} button @param {string} progressId */

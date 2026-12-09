@@ -3,6 +3,7 @@
 const { applyDesktopDshHome } = require('./dsh-home');
 const { applyOfficialDeepSeekSpawnEnv } = require('./official-deepseek-env');
 const { prependPath } = require('./env-path');
+const { resolveMarketplaceCatalogUrl } = require('./marketplace-catalog-config');
 
 /**
  * Shared base environment for every child process the desktop spawns to run
@@ -31,7 +32,7 @@ function childSpawnEnv(config, { extras = [], baseEnv = process.env } = {}) {
   delete env.ELECTRON_NO_ASAR;
   applyOfficialDeepSeekSpawnEnv(env, config);
   env.npm_config_update_notifier = 'false';
-  env.DSHD_PLUGIN_MARKET_INDEX = 'https://realguan.github.io/dsh-plugin-market/dsh-index.json';
+  env.DSHD_PLUGIN_MARKET_INDEX = resolveMarketplaceCatalogUrl(env);
   prependPath(env, extras);
   return env;
 }

@@ -4032,7 +4032,7 @@
         "Property 'confirmUnverified' does not exist on type '{}'.": 3,
         "Property 'downloadMode' does not exist on type '{}'.": 2,
         "Property 'expectedCheck' does not exist on type '{}'.": 8,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 6,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
         "Property 'importAttachments' does not exist on type '{}'.": 2,
         "Property 'opId' does not exist on type '{}'.": 9,
         "Property 'overwrite' does not exist on type '{}'.": 1,
@@ -4042,7 +4042,7 @@
         "Property 'selectedRels' does not exist on type '{}'.": 2,
         "Property 'selectedSettingIds' does not exist on type '{}'.": 2,
         "Property 'selectedSkillIds' does not exist on type '{}'.": 2,
-        "Property 'sourceHome' does not exist on type '{}'.": 6
+        "Property 'sourceHome' does not exist on type '{}'.": 2
       },
       "TS2698": {
         "Spread types may only be created from object types.": 1
@@ -4064,7 +4064,7 @@
         "Parameter 'owner' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 3,
+        "Parameter 'row' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 2
@@ -4427,15 +4427,15 @@
       "TS2339": {
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 2,
+        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'destHome' does not exist on type '{}'.": 2,
+        "Property 'destHome' does not exist on type '{}'.": 1,
         "Property 'dir' does not exist on type '{ dir: any; rel: string; } | undefined'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 1,
         "Property 'importAttachments' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'importAttachments' does not exist on type '{}'.": 1,
         "Property 'installPlugin' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
@@ -4469,7 +4469,7 @@
         "Property 'signal' does not exist on type '{}'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'sourceHome' does not exist on type '{}'.": 2,
+        "Property 'sourceHome' does not exist on type '{}'.": 1,
         "Property 'userDataDir' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'userDataDir' does not exist on type '{}'.": 1
       },

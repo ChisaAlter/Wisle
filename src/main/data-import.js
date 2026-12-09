@@ -11,6 +11,12 @@ const { isPathInside } = require('./workspace-authority');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPlugins, listInstalledPluginsAsync } = require('./plugins');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
 const { replaceDirJournaled, commitStagedDir, recoverImportTransactions, reconcileImportTransactionsSync, overlayDir, nextOpId, parentChainIsLinkFree } = require('./import-transaction');
+const {
+  IDE_PRESET_IDS,
+  buildIdeScanPayload,
+  scanIdePreset,
+  detectIdeSources,
+} = require('./ide-importers');
 
 // Harness now persists current sessions as session.v3.jsonl(.zstd); keep the
 // legacy name for older official homes and imported desktop sessions.
@@ -275,13 +281,13 @@ function dumpMcpServersYaml(servers) {
     const out = {};
     for (const [key, value] of Object.entries(server || {})) {
       if (value === undefined || value === null) continue;
-      if (key === 'headers' && typeof value === 'object' && !Array.isArray(value)) {
+      if ((key === 'headers' || key === 'env') && typeof value === 'object' && !Array.isArray(value)) {
         /** @type {Record<string, string>} */
-        const cleanHeaders = {};
-        for (const [hk, hv] of Object.entries(value)) {
-          if (hv !== undefined && hv !== null) cleanHeaders[hk] = String(hv);
+        const cleanMap = {};
+        for (const [mk, mv] of Object.entries(value)) {
+          if (mv !== undefined && mv !== null) cleanMap[mk] = String(mv);
         }
-        if (Object.keys(cleanHeaders).length > 0) out.headers = cleanHeaders;
+        if (Object.keys(cleanMap).length > 0) out[key] = cleanMap;
         continue;
       }
       if (Array.isArray(value)) {
@@ -784,11 +790,43 @@ async function scanImport(options = {}) {
   return scanImportAsync(options);
 }
 
-/** Async non-blocking import scan using streaming JSONL meta, libuv zstd, and async fs I/O. */
-async function scanImportAsync({ sourceHome, destHome: dest, extraSkillDirs, agentsSkillsRoot } = {}) {
-  return scanImportPipelineAsync({
+/**
+ * Async non-blocking import scan using streaming JSONL meta, libuv zstd, and async fs I/O.
+ * @param {Record<string, any>} [options]
+ */
+async function scanImportAsync(options = {}) {
+  const {
+    sourcePreset = 'dsh',
+    sourceHome,
+    destHome: dest,
+    extraSkillDirs,
+    agentsSkillsRoot,
+    homeDir,
+    projectRoot,
+    mcpFilePath,
+    mcpJsonText,
+  } = options;
+  const target = destHome(dest);
+  const preset = typeof sourcePreset === 'string' && sourcePreset.trim() ? sourcePreset.trim() : 'dsh';
+  const ideDetectOptions = { homeDir, projectRoot };
+
+  if (IDE_PRESET_IDS.includes(preset)) {
+    return buildIdeScanPayload({
+      preset,
+      target,
+      ideOptions: { homeDir, projectRoot, mcpFilePath, mcpJsonText },
+      ideDetectOptions,
+      readMcpServers,
+      listSkillPackages,
+      isInside,
+      destHasSkill,
+      hasAnySessionDir,
+    });
+  }
+
+  const base = await scanImportPipelineAsync({
     source: resolveSourceHome(sourceHome),
-    target: destHome(dest),
+    target,
     extraSkillDirs,
     agentsSkillsRoot,
     DROPPED,
@@ -803,6 +841,11 @@ async function scanImportAsync({ sourceHome, destHome: dest, extraSkillDirs, age
     isInside,
     isUnsafeRel,
   });
+  return {
+    ...base,
+    sourcePreset: 'dsh',
+    ideSources: detectIdeSources(ideDetectOptions),
+  };
 }
 
 function shouldHoldForImport(scan) {
@@ -1680,7 +1723,9 @@ function importMcp({ scan, selectedIds, overwrite }) {
   if (!chosen.length) {
     return results;
   }
-  const sourceServers = readMcpServers(scan.sourceHome, { strict: true });
+  const sourceServers = IDE_PRESET_IDS.includes(scan.sourcePreset)
+    ? scanIdePreset(scan.sourcePreset, scan._ideOptions || {}).records.map((item) => item.record)
+    : readMcpServers(scan.sourceHome, { strict: true });
   const destFile = path.join(scan.destHome, MCP_FILE);
   inspectPrivateImportFile(destFile);
   const destServers = readMcpServers(scan.destHome, { strict: true });
@@ -1959,6 +2004,7 @@ async function runImport(options = {}) {
 module.exports = {
   scanImport,
   scanImportAsync,
+  detectIdeSources,
   shouldHoldForImport,
   probeImportHold,
   importSessions,
@@ -1969,4 +2015,9 @@ module.exports = {
   journalIsBlocked,
   runImport,
   journalPath,
+  parseMcpServersYaml,
+  readMcpServers,
+  dumpMcpServersYaml,
+  writeFileAtomicPrivate,
+  inspectPrivateImportFile,
 };

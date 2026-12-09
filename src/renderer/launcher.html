@@ -193,7 +193,13 @@
             <button type="button" class="linklike" data-goto="home">回到首页安装</button>
           </div>
           <header class="import-head">
-            <p class="lede">只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。</p>
+            <p class="lede">只读扫描官方 home 或外部 IDE 配置。勾选后写入桌面 home，不修改原配置，也不复制工程工作区。</p>
+            <div class="import-presets" role="group" aria-label="导入来源预设">
+              <button type="button" class="import-preset-btn is-active" data-import-preset="dsh" aria-pressed="true">官方 ~/.dsh</button>
+              <button type="button" class="import-preset-btn" data-import-preset="cursor" aria-pressed="false">Cursor <span class="preset-count" id="preset-count-cursor" hidden></span></button>
+              <button type="button" class="import-preset-btn" data-import-preset="claude" aria-pressed="false">Claude <span class="preset-count" id="preset-count-claude" hidden></span></button>
+              <button type="button" class="import-preset-btn" data-import-preset="vscode" aria-pressed="false">VS Code <span class="preset-count" id="preset-count-vscode" hidden></span></button>
+            </div>
             <p id="import-slim-note" class="import-scope-note" hidden></p>
             <div class="import-scope-note">将迁移：会话、附件、技能、插件、MCP 与个性化设置；工作区文件不迁移。
               <details class="import-scope-detail">
