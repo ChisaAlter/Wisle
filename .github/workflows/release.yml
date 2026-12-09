@@ -29,7 +29,8 @@ jobs:
        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    environment: release
+    timeout-minutes: 120
     permissions:
       contents: write
       actions: read
@@ -62,9 +63,56 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Publish checked assets
+      - name: Evaluate release eligibility
+        id: decision
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
           WINDOWS_ONLY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only_tag || '' }}
+        run: node scripts/publish-release.mjs --check
+      - name: Install Authenticode verifier
+        if: steps.decision.outputs.should_publish == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osslsigncode
+      - name: Download unsigned Windows payload for SignPath
+        if: steps.decision.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/unsigned-windows"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name Wisle-windows-x64 --dir "${RUNNER_TEMP}/unsigned-windows"
+      - name: Upload unsigned Windows payload for SignPath origin verification
+        id: signpath_input
+        if: steps.decision.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wisle-signpath-unsigned-${{ steps.decision.outputs.version }}
+          path: ${{ runner.temp }}/unsigned-windows/Wisle-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Submit Windows installer to SignPath Foundation (manual approval)
+        if: steps.decision.outputs.should_publish == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'wisle' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'windows-installer' }}
+          github-artifact-id: ${{ steps.signpath_input.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/signed-windows
+      - name: Publish checked assets
+        if: steps.decision.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          WINDOWS_ONLY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only_tag || '' }}
+          SIGNED_WINDOWS_DIR: ${{ runner.temp }}/signed-windows
+          REQUIRE_WINDOWS_SIGNING: '1'
+          EXPECTED_WINDOWS_PUBLISHER: 'SignPath Foundation'
+          REQUIRE_MACOS_SIGNING: '1'
         run: node scripts/publish-release.mjs

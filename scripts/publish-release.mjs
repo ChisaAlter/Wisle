@@ -2,13 +2,18 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, lstat, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import semver from 'semver'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
 import { assertReleaseVersion } from './check-release-version.mjs'
-import { validateReleaseAssets } from './check-release-assets.mjs'
+import {
+  DEFAULT_EXPECTED_PUBLISHER,
+  validateMacReleaseAssets,
+  validateReleaseAssets,
+} from './check-release-assets.mjs'
+import { regenerateWindowsMetadata } from './lib/release-signing.mjs'
 
 // Magpie and Android publish under their own tag schemes; only vX.Y.Z
 // tags are desktop releases for the version comparison below.
@@ -63,7 +68,24 @@ async function scanReleases(request, prefix, tag) {
     if (releases.length < 100) return { existing, latest }
   }
 }
-export async function publish({ repo, runId, request, gh, sha, windowsOnlyTag = '', root = process.cwd(), output = console.log }) {
+/** @param {any} params */
+export async function publish({
+  repo,
+  runId,
+  request,
+  gh,
+  sha,
+  windowsOnlyTag = '',
+  root = process.cwd(),
+  output = console.log,
+  signedWindowsDir = '',
+  requireSignature = false,
+  expectedPublisher = DEFAULT_EXPECTED_PUBLISHER,
+  verifyAuthenticode,
+  requireMacSignature = false,
+  verifyMacSignature,
+  checkOnly = false,
+}) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(String(runId))) throw new Error('Repository and numeric CI run ID are required')
   const prefix = 'repos/' + repo
   const run = await request(prefix + '/actions/runs/' + runId)
@@ -80,21 +102,45 @@ export async function publish({ repo, runId, request, gh, sha, windowsOnlyTag = 
     const tagged = await request(prefix + '/commits/' + tag)
     if (tagged.sha !== sha) throw new Error('Existing tag belongs to another commit')
   }
+  if (checkOnly) {
+    return { ready: true, tag, version, macos: decision.macos }
+  }
 
   return withOwnedTempDir('whale-release-', async (directory) => {
     const windowsDir = join(directory, 'windows')
     await gh(['run', 'download', String(runId), '--repo', repo, '--name', 'Wisle-windows-x64', '--dir', windowsDir])
     const setupName = 'Wisle-Setup-' + version + '.exe'
+    if (signedWindowsDir) {
+      const signedSetupPath = join(signedWindowsDir, setupName)
+      const signedInfo = await lstat(signedSetupPath)
+      if (!signedInfo.isFile() || signedInfo.isSymbolicLink()) {
+        throw new Error('Signed Windows installer is not a regular file: ' + signedSetupPath)
+      }
+      await copyFile(signedSetupPath, join(windowsDir, setupName))
+      await regenerateWindowsMetadata({ assetDir: windowsDir, setupName, version })
+    }
     const digest = await hash(join(windowsDir, setupName), 'sha256')
-    const verified = await validateReleaseAssets({ assetDir: windowsDir, releaseTag: tag, packageVersion: version, expectedSetupSha256: digest })
+    const verified = await validateReleaseAssets({
+      assetDir: windowsDir,
+      releaseTag: tag,
+      packageVersion: version,
+      expectedSetupSha256: digest,
+      requireSignature,
+      expectedPublisher,
+      verifyAuthenticode,
+    })
     const files = [setupName, verified.blockmapName, 'latest.yml'].map(name => join(windowsDir, name))
     if (decision.macos) {
       const macDir = join(directory, 'macos')
       await gh(['run', 'download', String(runId), '--repo', repo, '--name', 'Wisle-macos-arm64', '--dir', macDir])
-      const names = await readdir(macDir)
-      const expected = 'Wisle-' + version + '-mac-arm64.dmg'
-      if (names.length !== 1 || names[0] !== expected) throw new Error('macOS artifact does not match the release version')
-      files.push(join(macDir, expected))
+      const macVerified = await validateMacReleaseAssets({
+        assetDir: macDir,
+        releaseTag: tag,
+        packageVersion: version,
+        requireSignature: requireMacSignature,
+        verifyMacSignature,
+      })
+      files.push(...macVerified.files)
     }
     // The installed updater consumes this filename and SHA-512 format.
     const sums = await Promise.all(files.map(async file => (await hash(file, 'sha512')) + '  ' + basename(file)))
@@ -120,6 +166,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const token = process.env.GH_TOKEN
     if (!token) throw new Error('GH_TOKEN is required')
+    const checkOnly = process.argv.includes('--check')
     const request = async (path, { method = 'GET', body, missing = false } = {}) => {
       const response = await fetch('https://api.github.com/' + path, {
         method, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
@@ -129,11 +176,28 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       if (!response.ok) throw new Error('GitHub ' + method + ' ' + path + ': HTTP ' + response.status)
       return response.json()
     }
-    await publish({
-      repo: process.env.GITHUB_REPOSITORY, runId: process.env.RUN_ID, request,
+    /** @type {any} */
+    const result = await publish({
+      repo: process.env.GITHUB_REPOSITORY,
+      runId: process.env.RUN_ID,
+      request,
       sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       windowsOnlyTag: process.env.WINDOWS_ONLY_TAG || '',
+      signedWindowsDir: process.env.SIGNED_WINDOWS_DIR || '',
+      requireSignature: process.env.REQUIRE_WINDOWS_SIGNING === '1',
+      expectedPublisher: process.env.EXPECTED_WINDOWS_PUBLISHER || DEFAULT_EXPECTED_PUBLISHER,
+      requireMacSignature: process.env.REQUIRE_MACOS_SIGNING === '1',
+      checkOnly,
       gh: args => execFileSync(process.env.GH_PATH || 'gh', args, { stdio: 'inherit' }),
     })
+    if (checkOnly && process.env.GITHUB_OUTPUT) {
+      const shouldPublish = Boolean(result?.ready)
+      const lines = [
+        `should_publish=${shouldPublish}`,
+        `version=${result?.version || ''}`,
+        `tag=${result?.tag || ''}`,
+      ]
+      await appendFile(process.env.GITHUB_OUTPUT, lines.join('\n') + '\n')
+    }
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

@@ -145,8 +145,9 @@
     // builder-util-runtime）：经 require.resolve 在 builder 上下文解析，未直接声明
     "src/launcher/install-detect.test.js": ["unlisted"],
     "src/main/{ci-isolation,package-contract}.test.js": ["unlisted"],
-    "src/main/update-updater{,.test}.js": ["unlisted"],
+    "src/main/update-{mac-,}updater{,.test}.js": ["unlisted"],
     "scripts/{after-pack,bundled-acp.test,production-runtime.test}.{js,mjs}": ["unlisted"],
+    "scripts/lib/release-signing.mjs": ["unlisted"],
     "scripts/windows-directory-installer{,.test}.{cjs,mjs}": ["unlisted"],
     // js-yaml / yaml / @xmldom/xmldom / picomatch：CI/release/guard 脚本实际使用但未在根 manifest 直接声明（传递依赖）
     "scripts/{check-project-guards,check-release-assets,check-release-assets.test,ci-scope.test,sync-cnb.test}.mjs": ["unlisted"],

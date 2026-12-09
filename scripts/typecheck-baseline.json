@@ -2076,13 +2076,9 @@
         "'resolved' is possibly 'undefined'.": 1
       },
       "TS2339": {
-        "Property 'assetDir' does not exist on type '{}'.": 1,
-        "Property 'expectedSetupSha256' does not exist on type '{}'.": 1,
         "Property 'isDirectory' does not exist on type 'void | Stats'.": 1,
         "Property 'isFile' does not exist on type 'void | Stats'.": 1,
         "Property 'isSymbolicLink' does not exist on type 'void | Stats'.": 1,
-        "Property 'packageVersion' does not exist on type '{}'.": 1,
-        "Property 'releaseTag' does not exist on type '{}'.": 1,
         "Property 'size' does not exist on type 'void | Stats'.": 1
       },
       "TS2454": {
@@ -3077,13 +3073,10 @@
       "TS7031": {
         "Binding element 'artifacts' implicitly has an 'any' type.": 1,
         "Binding element 'existing' implicitly has an 'any' type.": 1,
-        "Binding element 'gh' implicitly has an 'any' type.": 1,
         "Binding element 'latest' implicitly has an 'any' type.": 1,
-        "Binding element 'repo' implicitly has an 'any' type.": 2,
-        "Binding element 'request' implicitly has an 'any' type.": 1,
+        "Binding element 'repo' implicitly has an 'any' type.": 1,
         "Binding element 'run' implicitly has an 'any' type.": 1,
-        "Binding element 'runId' implicitly has an 'any' type.": 1,
-        "Binding element 'sha' implicitly has an 'any' type.": 2,
+        "Binding element 'sha' implicitly has an 'any' type.": 1,
         "Binding element 'version' implicitly has an 'any' type.": 1
       }
     },
@@ -7306,7 +7299,6 @@
         "Property 'message' does not exist on type '{ ok: false; reason: string; }'.": 1,
         "Property 'onInstallerLaunch' does not exist on type '{}'.": 2,
         "Property 'onRetry' does not exist on type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 1,
-        "Property 'openPath' does not exist on type '{}'.": 1,
         "Property 'platform' does not exist on type '{}'.": 1,
         "Property 'quitAfterInstall' does not exist on type '{}'.": 2,
         "Property 'resume' does not exist on type '{}'.": 1,
@@ -7327,8 +7319,7 @@
       "TS2353": {
         "Object literal may only specify known properties, and 'agent' does not exist in type '{ timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; connectionTimeoutMs?: number | undefined; keepPartial?: boolean | undefined; }'.": 1,
         "Object literal may only specify known properties, and 'signal' does not exist in type '{ expectedCheck: object; timeoutMs: number; }'.": 1,
-        "Object literal may only specify known properties, and 'signal' does not exist in type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 2,
-        "Object literal may only specify known properties, and 'updater' does not exist in type '{ downloadMode: any; }'.": 1
+        "Object literal may only specify known properties, and 'signal' does not exist in type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 2
       },
       "TS7005": {
         "Variable 'activeRequest' implicitly has an 'any' type.": 1,
@@ -7345,7 +7336,7 @@
       },
       "TS7006": {
         "Parameter '_attempt' implicitly has an 'any' type.": 1,
-        "Parameter 'asset' implicitly has an 'any' type.": 2,
+        "Parameter 'asset' implicitly has an 'any' type.": 1,
         "Parameter 'assetName' implicitly has an 'any' type.": 1,
         "Parameter 'assets' implicitly has an 'any' type.": 3,
         "Parameter 'attempt' implicitly has an 'any' type.": 1,

@@ -584,6 +584,10 @@ async function downloadLatestViaUpdater({ timeoutMs, expectedCheck, signal } = {
 }
 
 module.exports = {
+  DEFAULT_DOWNLOAD_TIMEOUT_MS,
+  feedFor,
+  bindUpdaterRequests,
+  readPackagedFlag,
   downloadLatestViaUpdater,
   differentialAvailability,
   strictNsisUpdaterClass,

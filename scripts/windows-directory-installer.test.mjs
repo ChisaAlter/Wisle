@@ -417,11 +417,13 @@ test('installWindowsDirectoryInstaller reclaims .nsis-directory-installer on bot
   }
 
   await installWindowsDirectoryInstaller()
-  const fakeTarget = { outDir, packager: { signIf: async () => {} } }
+  const signedTools = []
+  const fakeTarget = { outDir, packager: { signIf: async (file) => { signedTools.push(file) } } }
   const minimalScript = '!include "installSection.nsh"\n!include "allowOnlyOneInstallerInstance.nsh"\n!include "installUtil.nsh"\n!include "uninstaller.nsh"\n'
 
   const finalScript = await NsisTarget.prototype.computeFinalScript.call(fakeTarget, minimalScript)
   assert.equal(existsSync(staging), true)
+  assert.deepEqual(signedTools, [], 'bundled third-party 7za.exe must not be re-signed')
   await NsisTarget.prototype.executeMakensis.call(fakeTarget, {}, {}, finalScript)
   assert.equal(sawStagingDuringMakensis, true)
   assert.equal(existsSync(staging), false)

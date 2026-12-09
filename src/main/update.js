@@ -5,6 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app, shell } = require('electron');
 const { downloadLatestViaUpdater, differentialAvailability } = require('./update-updater');
+const { pickMacInstaller, isMacAutoUpdate, prepareMacAutoUpdate, commitDarwinInstaller } = require('./update-mac-updater');
 const { UpdateJournal } = require('./update-journal');
 const { agentFor, systemFetch, hasUpdateProxy, explainUpdateProxyFailure } = require('./system-proxy');
 const { checkInstallSpace } = require('./install-space');
@@ -123,15 +124,7 @@ function compareVersions(left, right) {
 
 function pickInstaller(assets, { platform = process.platform, arch = process.arch } = {}) {
   const list = Array.isArray(assets) ? assets : [];
-  if (platform === 'darwin') {
-    const dmgs = list.filter((asset) => typeof asset?.name === 'string'
-      && /\.dmg$/i.test(asset.name) && typeof asset.browser_download_url === 'string');
-    const matchesArch = (asset) => new RegExp(`(?:^|[-_.])${arch}(?:[-_.]|$)`, 'i').test(asset.name);
-    return dmgs.find(matchesArch)
-      || dmgs.find((asset) => /(?:^|[-_.])universal(?:[-_.]|$)/i.test(asset.name))
-      || dmgs.find((asset) => !/(?:^|[-_.])(?:arm64|aarch64|x64|x86_64|ia32)(?:[-_.]|$)/i.test(asset.name))
-      || null;
-  }
+  if (platform === 'darwin') return pickMacInstaller(list, arch);
   if (platform !== 'win32') return null;
   const exes = list.filter((asset) => typeof asset?.name === 'string'
     && /\.exe$/i.test(asset.name)
@@ -147,13 +140,14 @@ function pickChecksumAsset(assets) {
     && typeof asset.browser_download_url === 'string') || null;
 }
 
-function installerMetadata(assets, asset) {
+function installerMetadata(assets, asset, { platform = process.platform } = {}) {
   const list = Array.isArray(assets) ? assets : [];
   const namedUrl = (name) => list.find((row) => row?.name === name)?.browser_download_url || '';
+  const isMacAsset = platform === 'darwin' || /\.(?:dmg|zip)$/i.test(asset?.name || '');
   return {
     assetSize: Number(asset?.size) || 0,
     blockmapUrl: asset ? namedUrl(`${asset.name}.blockmap`) : '',
-    updaterMetadataUrl: namedUrl('latest.yml'),
+    updaterMetadataUrl: namedUrl(isMacAsset ? 'latest-mac.yml' : 'latest.yml'),
   };
 }
 
@@ -844,7 +838,7 @@ async function installFromAsset(info, onProgress, options = {}) {
   // asynchronous checksum preparation, transfer and installation.
   info = { ...info };
   const downloadMode = options.downloadMode === undefined ? 'full' : options.downloadMode;
-  if (downloadMode !== 'delta' && downloadMode !== 'full') {
+  if (!['delta', 'full'].includes(downloadMode)) {
     throw new Error('更新方式无效，请重新选择增量更新或完全下载。');
   }
   if (!info?.assetUrl) {
@@ -887,8 +881,8 @@ async function installFromAsset(info, onProgress, options = {}) {
       stage = 'installation';
       state = { phase: 'installing', version };
     }
-    if (state) state = { ...state, ...context, stage };
     if (state) {
+      state = { ...state, ...context, stage };
       try { journal()?.state(state); } catch { /* evidence only */ }
       publishState(state);
     }
@@ -896,9 +890,16 @@ async function installFromAsset(info, onProgress, options = {}) {
   };
   let dest;
   let preparedOptions = options;
+  /** @type {any} */
   let extra = { downloadMode };
   try {
-    if (downloadMode === 'delta') {
+    if (isMacAutoUpdate(info, options)) {
+      const mac = await prepareMacAutoUpdate(info, journalProgress, options, {
+        timeoutMs: DOWNLOAD_TIMEOUT_MS, readAssetChecksum, verifyFileChecksum, cancelledError,
+      });
+      dest = mac.dest;
+      extra = { ...extra, updater: true, macUpdater: mac.updater };
+    } else if (downloadMode === 'delta') {
       journalProgress({ phase: 'resolve', stage: 'checksum' });
       const expected = await readAssetChecksum(info.assetName, info.checksumUrl, {
         signal: options.signal,
@@ -961,13 +962,10 @@ async function commitPreparedInstaller(info, dest, onProgress, options = {}, ext
     throw cancelledError();
   }
   if ((options.platform || process.platform) === 'darwin') {
-    if (!/\.dmg$/i.test(info.assetName || dest)) throw new Error('该版本没有适用于 macOS 的安装映像');
-    const error = await (options.openPath || shell.openPath)(dest);
-    if (error) throw new Error(`无法打开安装映像：${error}`);
-    onProgress?.({ phase: 'manual-install', percent: 100 });
-    publishState({ phase: 'available', version: info.latest || info.version });
-    return { ...info, ...extra, launched: false, installer: dest, openedInstaller: true, manualInstall: true,
-      message: '已打开安装映像，请将 Wisle 拖入 Applications 完成更新' };
+    return commitDarwinInstaller(info, dest, onProgress, options, extra, {
+      publishState,
+      onInstallConfirmed: () => { try { journal()?.action('install-confirmed'); } catch { /* evidence only */ } },
+    });
   }
   onProgress?.({ phase: 'install', percent: 100, differential: extra.differential });
   // Caller-side gate (launcher runtime installs stop the managed desktop

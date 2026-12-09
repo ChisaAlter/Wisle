@@ -229,6 +229,8 @@
       "zh-CN"
     ],
     "afterPack": "./scripts/after-pack.js",
+    "afterSign": "./scripts/after-sign.cjs",
+    "afterAllArtifactBuild": "./scripts/after-all-artifact-build.cjs",
     "publish": [
       {
         "provider": "github",
@@ -279,12 +281,19 @@
     "mac": {
       "icon": "assets/icon.png",
       "category": "public.app-category.developer-tools",
-      "identity": null,
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
+      "hardenedRuntime": true,
+      "gatekeeperAssess": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "arm64"
           ]

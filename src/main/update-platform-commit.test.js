@@ -96,3 +96,58 @@ test('macOS reports openPath failure instead of claiming an installer was opened
   await assert.rejects(installFromAsset(info, null, { platform: 'darwin', userDataDir: dir,
     openPath: async () => 'permission denied' }), /permission denied/);
 });
+
+test('macOS prefers signed .zip when latest-mac.yml is present and falls back to .dmg for legacy releases', () => {
+  const signedRelease = [
+    'Wisle-Setup-0.3.18.exe',
+    'Wisle-0.3.18-mac-arm64.dmg',
+    'Wisle-0.3.18-mac-arm64.zip',
+    'Wisle-0.3.18-mac-arm64.zip.blockmap',
+    'latest-mac.yml',
+  ].map((name) => ({ name, browser_download_url: `https://example.test/${name}` }));
+  assert.equal(pickInstaller(signedRelease, { platform: 'darwin', arch: 'arm64' }).name, 'Wisle-0.3.18-mac-arm64.zip');
+
+  const legacyRelease = [
+    'Wisle-Setup-0.3.17.exe',
+    'Wisle-0.3.17-mac-arm64.dmg',
+  ].map((name) => ({ name, browser_download_url: `https://example.test/${name}` }));
+  assert.equal(pickInstaller(legacyRelease, { platform: 'darwin', arch: 'arm64' }).name, 'Wisle-0.3.17-mac-arm64.dmg');
+});
+
+test('macOS applies signed .zip update via electron-updater without manualInstall fallback', async (t) => {
+  const { file, info } = verifiedFixture(t, 'Wisle-9.9.9-mac-arm64.zip');
+  info.assetUrl = 'https://example.test/Wisle-9.9.9-mac-arm64.zip';
+  info.updaterMetadataUrl = 'https://example.test/latest-mac.yml';
+  const updater = new EventEmitter();
+  let feedSet;
+  let quitAndInstallCalled = false;
+  updater.setFeedURL = (feed) => { feedSet = feed; };
+  updater.checkForUpdates = async () => {
+    const updateInfo = { version: '9.9.9' };
+    updater.updateInfoAndProvider = {
+      info: updateInfo,
+      provider: {
+        resolveFiles: () => [{
+          url: new URL('https://example.test/Wisle-9.9.9-mac-arm64.zip'),
+          info: { url: 'Wisle-9.9.9-mac-arm64.zip' },
+        }],
+      },
+    };
+    return { updateInfo };
+  };
+  updater.downloadUpdate = async () => [file];
+  updater.quitAndInstall = () => { quitAndInstallCalled = true; };
+
+  const protection = createTaskProtection({ hostRunning: () => false });
+  const result = await installFromAsset(info, null, {
+    platform: 'darwin',
+    taskProtection: protection,
+    openPath: async () => { throw new Error('DMG openPath must not be called for automated macOS ZIP update'); },
+    updaterDeps: { isPackaged: true, autoUpdater: updater },
+  });
+  assert.equal(feedSet.url, 'https://example.test/');
+  assert.equal(quitAndInstallCalled, true);
+  assert.equal(result.launched, true);
+  assert.equal(result.manualInstall, false);
+  assert.equal(result.updater, true);
+});

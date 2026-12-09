@@ -308,7 +308,8 @@ async function installWindowsDirectoryInstaller() {
       const sourceTool = await getPath7za();
       const tool = join(directory, '7za.exe');
       await copyFile(sourceTool, tool);
-      await this.packager.signIf(tool);
+      // Bundled third-party upstream runtimes (including 7za.exe) are never
+      // re-signed with the SignPath Foundation certificate (CODE_SIGNING_POLICY.md).
       function replaceInclude(text, name, target) {
         const before = `!include "${name}"`;
         if (text.split(before).length !== 2) throw new Error(`NSIS template changed: ${before}`);

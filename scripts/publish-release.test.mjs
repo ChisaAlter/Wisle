@@ -62,7 +62,12 @@ function fixture(t, { corrupt = false, failUpload = false, existing = null, tagS
   const bytes = Buffer.from('installer bytes')
   const setupName = 'Wisle-Setup-1.2.3.exe'
   const dmgName = 'Wisle-1.2.3-mac-arm64.dmg'
+  const zipName = 'Wisle-1.2.3-mac-arm64.zip'
+  const dmgBytes = Buffer.from('dmg bytes')
+  const zipBytes = Buffer.from('zip bytes')
   const sha512 = createHash('sha512').update(bytes).digest('base64')
+  const dmgSha512 = createHash('sha512').update(dmgBytes).digest('base64')
+  const zipSha512 = createHash('sha512').update(zipBytes).digest('base64')
   const calls = []
   const downloads = []
   let uploadedSums
@@ -96,7 +101,34 @@ function fixture(t, { corrupt = false, failUpload = false, existing = null, tagS
       downloads.push(directory)
       mkdirSync(directory, { recursive: true })
       if (args[args.indexOf('--name') + 1] === 'Wisle-macos-arm64') {
-        writeFileSync(join(directory, dmgName), 'dmg bytes')
+        writeFileSync(join(directory, dmgName), dmgBytes)
+        writeFileSync(join(directory, zipName), zipBytes)
+        writeFileSync(join(directory, zipName + '.blockmap'), 'mac-blockmap')
+        writeFileSync(
+          join(directory, 'latest-mac.yml'),
+          [
+            'version: 1.2.3',
+            'files:',
+            `  - url: ${zipName}`,
+            `    sha512: ${zipSha512}`,
+            `    size: ${zipBytes.length}`,
+            `  - url: ${dmgName}`,
+            `    sha512: ${dmgSha512}`,
+            `    size: ${dmgBytes.length}`,
+            `path: ${zipName}`,
+            `sha512: ${zipSha512}`,
+          ].join('\n') + '\n',
+        )
+        writeFileSync(
+          join(directory, 'macos-signing-attestation.json'),
+          JSON.stringify({
+            schemaVersion: 1,
+            platform: 'darwin',
+            notarized: true,
+            dmgs: [{ name: dmgName, sha256: createHash('sha256').update(dmgBytes).digest('hex'), codesign: true, stapled: true, spctl: true }],
+            zips: [{ name: zipName, sha256: createHash('sha256').update(zipBytes).digest('hex'), codesign: true, stapled: true, spctl: true }],
+          }),
+        )
         return
       }
       writeFileSync(join(directory, setupName), corrupt ? 'changed bytes' : bytes)
@@ -112,7 +144,7 @@ function fixture(t, { corrupt = false, failUpload = false, existing = null, tagS
   t.after(() => {
     for (const path of downloads) rmSync(join(path, '..'), { recursive: true, force: true })
   })
-  return { options: { repo, runId: '12', request, gh, sha, root, output: () => {} }, calls, sums: () => uploadedSums }
+  return { options: { repo, runId: '12', request, gh, sha, root, output: () => {} }, calls, sums: () => uploadedSums, root }
 }
 test('actual publication path validates bytes, emits updater checksums and uploads before making public', async t => {
   const f = fixture(t)
@@ -121,6 +153,9 @@ test('actual publication path validates bytes, emits updater checksums and uploa
   assert.equal(result.sha256, createHash('sha256').update('installer bytes').digest('hex'))
   assert.match(f.sums(), new RegExp(createHash('sha512').update('installer bytes').digest('hex') + '  Wisle-Setup-1.2.3.exe'))
   assert.match(f.sums(), new RegExp(createHash('sha512').update('dmg bytes').digest('hex') + '  Wisle-1.2.3-mac-arm64.dmg'))
+  assert.match(f.sums(), new RegExp(createHash('sha512').update('zip bytes').digest('hex') + '  Wisle-1.2.3-mac-arm64.zip'))
+  assert.match(f.sums(), /  Wisle-1\.2\.3-mac-arm64\.zip\.blockmap/)
+  assert.match(f.sums(), /  latest-mac\.yml/)
   const upload = f.calls.findIndex(([name, args]) => name === 'gh' && args[0] === 'release')
   const makePublic = f.calls.findIndex(([, o]) => o.method === 'PATCH')
   assert.ok(upload >= 0 && makePublic > upload)
@@ -129,6 +164,45 @@ test('actual publication path validates bytes, emits updater checksums and uploa
   assert.doesNotMatch(body, /Source:|Build:|Setup SHA256:/)
   assert.ok(f.calls.some(([path, options]) => path.endsWith('/git/ref/tags/v1.2.3') && options.missing))
   assert.ok(!f.calls.some(([path]) => path.endsWith('/commits/v1.2.3')))
+})
+
+test('signed Windows installer regenerates blockmap and latest.yml and enforces signature checks before upload', async t => {
+  const f = fixture(t)
+  const signedDir = mkdtempSync(join(tmpdir(), 'signed-win-'))
+  t.after(() => rmSync(signedDir, { recursive: true, force: true }))
+  const signedBytes = Buffer.from('signpath-signed-installer-payload-' + 'x'.repeat(24_000))
+  writeFileSync(join(signedDir, 'Wisle-Setup-1.2.3.exe'), signedBytes)
+
+  const result = await publish({
+    ...f.options,
+    signedWindowsDir: signedDir,
+    requireSignature: true,
+    verifyAuthenticode: async () => ({ valid: true, publisher: 'CN=SignPath Foundation' }),
+    requireMacSignature: true,
+  })
+  assert.equal(result.sha256, createHash('sha256').update(signedBytes).digest('hex'))
+  assert.match(f.sums(), new RegExp(createHash('sha512').update(signedBytes).digest('hex') + '  Wisle-Setup-1.2.3.exe'))
+
+  // Fail closed if Authenticode verification rejects the signed binary.
+  const f2 = fixture(t)
+  await assert.rejects(
+    publish({
+      ...f2.options,
+      signedWindowsDir: signedDir,
+      requireSignature: true,
+      verifyAuthenticode: async () => { throw new Error('publisher mismatch') },
+    }),
+    /publisher mismatch/,
+  )
+  assert.ok(!f2.calls.some(([name, args]) => name === 'gh' && args[0] === 'release'))
+})
+
+test('checkOnly evaluates release eligibility without downloading or uploading artifacts', async t => {
+  const f = fixture(t)
+  const decision = await publish({ ...f.options, checkOnly: true })
+  assert.deepEqual(decision, { ready: true, tag: 'v1.2.3', version: '1.2.3', macos: true })
+  assert.ok(!f.calls.some(([name]) => name === 'gh'))
+  assert.ok(!f.calls.some(([, o]) => o.method === 'POST'))
 })
 
 test('a version bump whose CI run has no macOS artifact is refused before any upload', async t => {

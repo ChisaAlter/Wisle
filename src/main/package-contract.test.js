@@ -194,3 +194,18 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
   }
   assert.equal(pkg.build?.files?.includes('!src/renderer/openui/**'), true, 'main manifest missing !src/renderer/openui/**');
 });
+
+test('manifest configures macOS hardened runtime, entitlements, notarization hooks, and dmg+zip arm64 targets', () => {
+  const build = pkg.build;
+  assert.equal(build.afterSign, './scripts/after-sign.cjs');
+  assert.equal(build.afterAllArtifactBuild, './scripts/after-all-artifact-build.cjs');
+  assert.equal(build.mac?.identity, undefined, 'build.mac.identity must not be hardcoded to null');
+  assert.equal(build.mac?.hardenedRuntime, true);
+  assert.equal(build.mac?.gatekeeperAssess, true);
+  assert.equal(build.mac?.entitlements, 'build/entitlements.mac.plist');
+  assert.equal(build.mac?.entitlementsInherit, 'build/entitlements.mac.plist');
+  assert.ok(fs.existsSync(path.join(ROOT, build.mac.entitlements)), 'entitlements.mac.plist must exist');
+  const targets = build.mac?.target || [];
+  assert.ok(targets.some((entry) => entry.target === 'dmg' && entry.arch?.includes('arm64')));
+  assert.ok(targets.some((entry) => entry.target === 'zip' && entry.arch?.includes('arm64')));
+});

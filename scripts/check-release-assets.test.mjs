@@ -22,12 +22,17 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 import {
+  DEFAULT_EXPECTED_PUBLISHER,
+  MAC_ATTESTATION_NAME,
+  MAC_METADATA_NAME,
   METADATA_NAME,
   MAX_METADATA_BYTES,
   ReleaseAssetError,
   SETUP_PREFIX,
   SETUP_SUFFIX,
+  validateMacReleaseAssets,
   validateReleaseAssets,
+  verifyAuthenticodeSignature,
 } from './check-release-assets.mjs'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync } from 'node:fs'
@@ -623,3 +628,165 @@ for (const mutationCase of MUTATION_CASES) {
     })
   })
 }
+
+test('verifyAuthenticodeSignature validates publisher on Windows and Linux and fails closed on unsigned/tampered/mismatched binaries', () => {
+  const validWin = verifyAuthenticodeSignature('C:\\dist\\Wisle-Setup-0.3.18.exe', {
+    platform: 'win32',
+    execFileSync: () => JSON.stringify({
+      Status: 'Valid',
+      StatusMessage: 'Signature verified.',
+      Subject: 'CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US',
+    }),
+  })
+  assert.equal(validWin.valid, true)
+  assert.match(validWin.publisher, /SignPath Foundation/)
+
+  assert.throws(
+    () => verifyAuthenticodeSignature('C:\\dist\\Wisle-Setup-0.3.18.exe', {
+      platform: 'win32',
+      execFileSync: () => JSON.stringify({ Status: 'NotSigned', StatusMessage: 'Not signed', Subject: '' }),
+    }),
+    (err) => err instanceof ReleaseAssetError && /not valid/i.test(err.message),
+  )
+
+  assert.throws(
+    () => verifyAuthenticodeSignature('C:\\dist\\Wisle-Setup-0.3.18.exe', {
+      platform: 'win32',
+      execFileSync: () => JSON.stringify({ Status: 'HashMismatch', StatusMessage: 'Tampered', Subject: 'CN=SignPath Foundation' }),
+    }),
+    (err) => err instanceof ReleaseAssetError && /HashMismatch/i.test(err.message),
+  )
+
+  assert.throws(
+    () => verifyAuthenticodeSignature('C:\\dist\\Wisle-Setup-0.3.18.exe', {
+      platform: 'win32',
+      execFileSync: () => JSON.stringify({ Status: 'Valid', StatusMessage: 'OK', Subject: 'CN=Untrusted Publisher' }),
+    }),
+    (err) => err instanceof ReleaseAssetError && /does not match expected publisher/i.test(err.message),
+  )
+
+  const validLinux = verifyAuthenticodeSignature('/tmp/Wisle-Setup-0.3.18.exe', {
+    platform: 'linux',
+    execFileSync: () => [
+      'Signer #0:',
+      '  Subject: /C=US/ST=Delaware/L=Lewes/O=SignPath Foundation/CN=SignPath Foundation',
+      'Signature verification: ok',
+    ].join('\n'),
+  })
+  assert.equal(validLinux.valid, true)
+
+  assert.throws(
+    () => verifyAuthenticodeSignature('/tmp/Wisle-Setup-0.3.18.exe', {
+      platform: 'linux',
+      execFileSync: () => { throw new Error('No signature found') },
+    }),
+    (err) => err instanceof ReleaseAssetError && /No signature found/i.test(err.message),
+  )
+
+  assert.throws(
+    () => verifyAuthenticodeSignature('/tmp/Wisle-Setup-0.3.18.exe', {
+      platform: 'linux',
+      execFileSync: () => 'Subject: /CN=Someone Else\nSignature verification: ok\n',
+    }),
+    (err) => err instanceof ReleaseAssetError && /does not match expected publisher/i.test(err.message),
+  )
+})
+
+test('validateReleaseAssets enforces Authenticode verification when requireSignature is enabled', async (t) => {
+  const f = createFixture(t)
+  const accepted = await validate(f.dir, {
+    requireSignature: true,
+    verifyAuthenticode: async (_file, { expectedPublisher }) => {
+      assert.equal(expectedPublisher, DEFAULT_EXPECTED_PUBLISHER)
+      return { valid: true, publisher: 'CN=SignPath Foundation' }
+    },
+  })
+  assert.equal(accepted.signature.valid, true)
+
+  await rejects(
+    validate(f.dir, {
+      requireSignature: true,
+      verifyAuthenticode: async () => { throw new ReleaseAssetError('unsigned binary') },
+    }),
+    /unsigned binary/,
+  )
+
+  await rejects(
+    validate(f.dir, {
+      requireSignature: true,
+      verifyAuthenticode: async () => ({ valid: false, reason: 'publisher mismatch' }),
+    }),
+    /publisher mismatch/,
+  )
+})
+
+test('validateMacReleaseAssets validates dmg, zip, blockmap, latest-mac.yml and signing attestation', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'wisle-mac-assets-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dmgName = `Wisle-${VERSION}-mac-arm64.dmg`
+  const zipName = `Wisle-${VERSION}-mac-arm64.zip`
+  const blockmapName = `${zipName}.blockmap`
+  const dmgBytes = Buffer.from('mac-dmg-bytes')
+  const zipBytes = Buffer.from('mac-zip-bytes')
+  writeFileSync(path.join(dir, dmgName), dmgBytes)
+  writeFileSync(path.join(dir, zipName), zipBytes)
+  writeFileSync(path.join(dir, blockmapName), Buffer.from('mac-blockmap'))
+  writeFileSync(
+    path.join(dir, MAC_METADATA_NAME),
+    [
+      `version: ${VERSION}`,
+      'files:',
+      `  - url: ${zipName}`,
+      `    sha512: ${sha512(zipBytes)}`,
+      `    size: ${zipBytes.length}`,
+      `  - url: ${dmgName}`,
+      `    sha512: ${sha512(dmgBytes)}`,
+      `    size: ${dmgBytes.length}`,
+      `path: ${zipName}`,
+      `sha512: ${sha512(zipBytes)}`,
+      'releaseDate: 2026-09-20T00:00:00.000Z',
+    ].join('\n') + '\n',
+  )
+  writeFileSync(
+    path.join(dir, MAC_ATTESTATION_NAME),
+    JSON.stringify({
+      schemaVersion: 1,
+      platform: 'darwin',
+      notarized: true,
+      dmgs: [{ name: dmgName, sha256: sha256(dmgBytes), codesign: true, stapled: true, spctl: true }],
+      zips: [{ name: zipName, sha256: sha256(zipBytes), codesign: true, stapled: true, spctl: true }],
+    }),
+  )
+
+  const verified = await validateMacReleaseAssets({
+    assetDir: dir,
+    releaseTag: TAG,
+    packageVersion: VERSION,
+    requireSignature: true,
+  })
+  assert.equal(verified.zipName, zipName)
+  assert.equal(verified.dmgName, dmgName)
+  assert.equal(verified.files.length, 4)
+  assert.equal(verified.signature.notarized, true)
+
+  // Tampered attestation fails closed.
+  writeFileSync(
+    path.join(dir, MAC_ATTESTATION_NAME),
+    JSON.stringify({
+      schemaVersion: 1,
+      platform: 'darwin',
+      notarized: true,
+      dmgs: [{ name: dmgName, sha256: '0'.repeat(64), codesign: true, stapled: true, spctl: true }],
+      zips: [{ name: zipName, sha256: sha256(zipBytes), codesign: true, stapled: true, spctl: true }],
+    }),
+  )
+  await rejects(
+    validateMacReleaseAssets({
+      assetDir: dir,
+      releaseTag: TAG,
+      packageVersion: VERSION,
+      requireSignature: true,
+    }),
+    /does not match verified signature\/notarization status/,
+  )
+})
