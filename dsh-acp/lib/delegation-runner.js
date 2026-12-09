@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { modelsFromConfigOptions } from './acp-session.js';
-import { DELEGATION_PROVIDER } from './delegation.js';
+import { modelsFromConfigOptions } from './acp-config-options.js';
+import { confirmModelAction, DECLINED_TEXT } from './desktop-confirm.js';
 import { resolveDelegationCwd } from './delegate-cwd.js';
 import { TASK_ADMISSION } from './tasks.js';
 import { createTaskCheckout, removeTaskCheckout } from './isolation.js';
@@ -8,20 +8,104 @@ import { acpErrorMessage, preparationError } from './errors.js';
 import { safeGetService } from './host-contract.js';
 import { encodeConnKey } from './catalog-models.js';
 
+/** Configured external agents share the host's managed child lifecycle. */
+export const DELEGATION_PROVIDER = 'configured-acp';
+
+const CONFIRM_PROMPT_PREVIEW_CHARS = 2000;
+const CONFIRM_PROMPT_TAIL_CHARS = 300;
+
+/** Format long user/model text for desktop confirmation with explicit truncation warning + tail preview. */
+export function formatConfirmPromptSection(rawText) {
+  const text = String(rawText ?? '');
+  if (text.length <= CONFIRM_PROMPT_PREVIEW_CHARS) return text;
+  const head = text.slice(0, CONFIRM_PROMPT_PREVIEW_CHARS);
+  const tail = text.slice(-CONFIRM_PROMPT_TAIL_CHARS);
+  return (
+    `${head}\n\n`
+    + `[注意：完整内容共 ${text.length} 字符，以上仅展示前 ${CONFIRM_PROMPT_PREVIEW_CHARS} 字符，中间部分已省略，请谨慎确认]\n`
+    + `……（末尾 ${CONFIRM_PROMPT_TAIL_CHARS} 字符预览）……\n${tail}`
+  );
+}
+
+/** Build the desktop confirmation payload for `acp_delegate`, exposing all security-relevant parameters. */
+export function buildDelegateConfirmRequest(args = {}, { resolvedCwd = '', effectiveModel = '' } = {}) {
+  const agent = String(args?.agent ?? '?');
+  const cwd = String(resolvedCwd || '').trim();
+  const model = String(effectiveModel || args?.model || 'default');
+  const isolation = String(args?.isolation || 'shared');
+  const runtimeMode = String(args?.runtime_mode || 'inherit');
+  const interactionMode = String(args?.interaction_mode || 'default');
+  const metaLines = [
+    ...(cwd ? [`目标目录：${cwd}`] : []),
+    `模型：${model} | 隔离：${isolation} | 权限模式：${runtimeMode} | 交互模式：${interactionMode}`,
+  ];
+  return {
+    tool: 'acp_delegate',
+    action: 'delegate',
+    effect: 'code',
+    summary: `在已配置代理 ${agent} 上启动一个可以执行命令的子任务${cwd ? `（目录：${cwd}）` : ''}`,
+    details: `${metaLines.join('\n')}\n\n${formatConfirmPromptSection(args?.prompt ?? '')}`,
+  };
+}
+
+/**
+ * Shared delegation execution orchestration used by both host `acp_delegate`
+ * tool registration (`lib/delegation.js`) and the MCP server (`lib/mcp-server.js`).
+ */
+export async function executeDelegation({
+  args,
+  parent,
+  signal,
+  subagents,
+  preflightDelegate,
+  delegate,
+  tasks,
+  waitTask,
+  afterConfirm,
+}) {
+  let resolvedCwd = '';
+  let effectiveModel = String(args?.model || '');
+  let existingTask = null;
+  if (typeof preflightDelegate === 'function') {
+    const preflight = await preflightDelegate(args, parent, subagents);
+    resolvedCwd = preflight?.resolvedCwd ?? resolveDelegationCwd(args, parent);
+    effectiveModel = preflight?.effectiveModel ?? effectiveModel;
+    existingTask = preflight?.existingTask ?? null;
+  } else {
+    if (args?.timeout_ms !== undefined && (!Number.isInteger(args.timeout_ms) || args.timeout_ms < 0 || args.timeout_ms > 20000)) {
+      throw new Error('timeout_ms must be an integer from 0 to 20000.');
+    }
+    resolvedCwd = resolveDelegationCwd(args, parent);
+  }
+  if (!existingTask) {
+    const confirmation = await confirmModelAction(
+      buildDelegateConfirmRequest(args, { resolvedCwd, effectiveModel }),
+      { signal },
+    );
+    if (confirmation.ok !== true) throw new Error(DECLINED_TEXT);
+    afterConfirm?.();
+  }
+  const child = await delegate(args, parent, signal, subagents);
+  if (args.mode === 'wait') {
+    return { settled: true, value: await waitTask(parent, child.taskId, args.timeout_ms ?? 15000, signal) };
+  }
+  if (child.recovered || tasks?.get(parent.id, child.taskId).endedAt) {
+    return { settled: true, value: await tasks.snapshot(parent, child.taskId, true) };
+  }
+  return { settled: false, child };
+}
+
 export function createDelegationRunner({
   ctx,
   tasks,
-  sessionConnections,
-  getAgentList,
-  getAgentById,
+  registry,
+  agentStore,
   getEffectiveModels,
   currentSandbox,
   planActive,
   askOperation,
   assertCredentialsStable,
   createConnection,
-  purgePendingToolsForConn,
-  releaseConnMcpToken,
   appendAcpErrorLog,
 }) {
   function validateDelegateChoices(args) {
@@ -46,7 +130,7 @@ export function createDelegationRunner({
 
   function validateDelegateRequest(args, parent, signal, subagents) {
     if (!parent) throw new Error('Agent delegation requires an active parent session.');
-    const agent = getAgentList().find((item) => item.id === args.agent && item.enabled);
+    const agent = agentStore.getAgents().find((item) => item.id === args.agent && item.enabled);
     if (!agent) throw new Error(`Agent "${args.agent}" is not enabled. Call acp_agents for available agents.`);
     if (agent.allowAsSubagent !== true) {
       throw new Error(`Agent "${args.agent}" is not allowed as a subagent. Enable "Allow as subagent" in Settings -> Agent, or call acp_agents for available subagents.`);
@@ -82,14 +166,14 @@ export function createDelegationRunner({
       if (args.isolation === 'worktree') {
         setStage('worktree');
         if (identity.interactionMode === 'plan' || identity.runtimeMode === 'read-only' || currentSandbox(parent) === 'read-only') throw new Error('Worktree creation requires a writable host policy.');
-        if (!(await askOperation(parent, signal, `Create an isolated checkout from committed HEAD for ${agent.name}?`))) throw new Error('Worktree creation was not approved.');
+        if (!(await askOperation(parent, signal, `Create an isolated checkout from committed HEAD for ${agent.name}?`, { requirePrompt: identity.runtimeMode === 'approval-required' }))) throw new Error('Worktree creation was not approved.');
         createdWorktree = await createTaskCheckout(identity.cwd, identity.taskId, signal);
         Object.assign(identity, createdWorktree);
       }
       setStage('connection/authentication');
       await assertCredentialsStable(agent);
       conn = createConnection(agent, identity.cwd, identity.childId, parent, identity);
-      sessionConnections.set(connKey, conn);
+      registry.set(connKey, conn);
       onAbortPreparation = () => { void conn.close().catch(() => { /* The aborted preparation owns its failure; release the pending connection. */ }); };
       signal.addEventListener('abort', onAbortPreparation, { once: true });
       signal.throwIfAborted();
@@ -100,7 +184,7 @@ export function createDelegationRunner({
       for (const setting of identity.options) await conn.syncOption(setting.id, setting.value);
       await conn.syncRuntimeMode(identity.interactionMode, signal);
       signal.throwIfAborted();
-      const latestAgent = getAgentById(agent.id);
+      const latestAgent = agentStore.getAgentById(agent.id);
       if (!latestAgent?.enabled) throw new Error('Agent was disabled while preparing the task.');
       if (latestAgent.allowAsSubagent !== true) throw new Error('Agent was disallowed as a subagent while preparing the task.');
       return conn;
@@ -117,10 +201,7 @@ export function createDelegationRunner({
   }
 
   async function handleFailedDelegationAttempt(error, { connKey, conn, task, parent, signal, stage, agent, identity, activated = false }) {
-    sessionConnections.delete(connKey);
-    purgePendingToolsForConn(conn);
-    releaseConnMcpToken(conn);
-    await conn?.close().catch((closeErr) => appendAcpErrorLog('delegation/close', closeErr, { connKey }));
+    await registry.closeConnection(connKey, conn, (closeErr) => appendAcpErrorLog('delegation/close', closeErr, { connKey }));
     if (!activated && identity.repositoryRoot) {
       if (await removeTaskCheckout(identity.repositoryRoot, identity.cwd)) {
         delete identity.repositoryRoot;
@@ -204,10 +285,7 @@ export function createDelegationRunner({
     }
   }
 
-  async function delegate(args, parent, signal, subagentsOrLegacy, maybeSubagents) {
-    const subagents = (subagentsOrLegacy && typeof subagentsOrLegacy === 'object')
-      ? subagentsOrLegacy
-      : (maybeSubagents ?? safeGetService(ctx, 'subagents'));
+  async function delegate(args, parent, signal, subagents = safeGetService(ctx, 'subagents')) {
     const validated = validateDelegateRequest(args, parent, signal, subagents);
     return tasks.once(parent, args.client_request_id, args, (requestKey, requestArguments) =>
       runDelegationAttempt(args, parent, signal, subagents, validated, requestKey, requestArguments));
