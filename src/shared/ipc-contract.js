@@ -544,11 +544,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:live2d-settings', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-dsh', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-power', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
-  // Preload already exposes these; the main-side tailer/respond handler lands in a
-  // follow-up, so they are declared but `pending` (not yet registered).
-  { channel: 'shell:live2d-respond', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: objectArg, pending: true },
-  { channel: 'shell:live2d-alert', kind: 'event', roles: [SURFACES.PET_LIVE2D], pending: true },
 
   // --- Preview guest protocol (webview contents.ipc / webContents transport) -----------------
   // Main pushes pick/annotation/PiP frames into the preview guest contents;

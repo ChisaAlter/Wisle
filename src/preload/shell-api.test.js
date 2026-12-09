@@ -253,6 +253,12 @@ test('preload no longer exposes the removed proactive dispatch bridge on any rol
   }
 });
 
+test('pet-live2d preload omits unimplemented live2d-respond and live2d-alert bindings', () => {
+  const api = buildShellApi('pet-live2d', fakeRenderer());
+  assert.equal(api.respondApproval, undefined);
+  assert.equal(api.onAlert, undefined);
+});
+
 test('harness preload keeps work loops and remote controls', () => {
   const api = buildShellApi('harness', fakeRenderer(), true);
   assert.equal(api.visualReplyIsolation, true);
