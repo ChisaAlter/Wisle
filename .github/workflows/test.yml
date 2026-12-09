@@ -35,6 +35,7 @@ jobs:
       whale_web: ${{ steps.changes.outputs.whale_web }}
       tools: ${{ steps.changes.outputs.tools }}
       motion: ${{ steps.changes.outputs.motion }}
+      macos: ${{ steps.changes.outputs.macos }}
       release: ${{ steps.changes.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -156,6 +157,18 @@ jobs:
         run: npm run setup:harness
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
+      - name: Whale UI typecheck
+        run: npm run typecheck:whale-ui
+      - name: Whale UI contrast audit
+        run: npm run qa:whale-contrast -- --shots=work/whale-contrast
+      - name: Whale UI contrast failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: whale-contrast-${{ runner.os }}
+          path: work/whale-contrast
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
       - name: Desktop behavior tests
@@ -173,6 +186,20 @@ jobs:
           name: source-ui-walk-${{ runner.os }}
           path: work/source-ui-walk
           if-no-files-found: warn
+          retention-days: 14
+      - name: Desktop shell P0 QA
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm run qa:shell
+      - name: Desktop shell P0 QA failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shell-p0-qa-logs-${{ runner.os }}
+          path: ${{ runner.temp }}/dsh-shell-qa-*
+          if-no-files-found: ignore
           retention-days: 14
       - name: Update download network recovery
         run: npm run qa:update-download
@@ -197,6 +224,11 @@ jobs:
         env:
           DSH_SMOKE_TIMEOUT_MS: '600000'
         run: npm run smoke:packaged
+      - name: Packaged P0 verification
+        if: needs.scope.outputs.packaging == 'true'
+        env:
+          DSH_SMOKE_TIMEOUT_MS: '600000'
+        run: npm run qa:packaged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.scope.outputs.packaging == 'true'
         with:
@@ -285,9 +317,44 @@ jobs:
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - run: npm test
+      - name: Scripted source UI walkthrough
+        env:
+          DSH_QA_EVIDENCE_DIR: work/source-ui-walk
+        run: npm run qa:source
+      - name: Source UI walkthrough evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: source-ui-walk-${{ runner.os }}
+          path: work/source-ui-walk
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Desktop shell P0 QA
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm run qa:shell
+      - name: Desktop shell P0 QA failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shell-p0-qa-logs-${{ runner.os }}
+          path: ${{ runner.temp }}/dsh-shell-qa-*
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Update download network recovery
+        run: npm run qa:update-download
       - id: mac_package
         run: npm run dist:mac
-      - run: npm run smoke:packaged
+      - name: Start the packaged application
+        env:
+          DSH_SMOKE_TIMEOUT_MS: '600000'
+        run: npm run smoke:packaged
+      - name: Packaged P0 verification
+        env:
+          DSH_SMOKE_TIMEOUT_MS: '600000'
+        run: npm run qa:packaged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -360,9 +427,10 @@ jobs:
           npm run test:eval-harness
           node scripts/eval-harness.mjs --mode offline
   macos-tests:
-    # The macOS installer job already runs the desktop tests.
+    # Runs automatically on macOS-relevant PRs and product main pushes when the
+    # macOS installer job is not already running, or on manual dispatch.
     needs: scope
-    if: github.event_name == 'workflow_dispatch' && inputs.include_macos_tests && !inputs.include_macos
+    if: (github.event_name != 'workflow_dispatch' && needs.scope.outputs.macos == 'true' && needs.scope.outputs.release != 'true') || (github.event_name == 'workflow_dispatch' && inputs.include_macos_tests && !inputs.include_macos)
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -386,6 +454,16 @@ jobs:
         run: npm run setup:harness
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
+      - name: Whale UI contrast audit
+        run: npm run qa:whale-contrast -- --shots=work/whale-contrast
+      - name: Whale UI contrast failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: whale-contrast-${{ runner.os }}
+          path: work/whale-contrast
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
       - name: Desktop behavior tests
@@ -401,6 +479,20 @@ jobs:
           name: source-ui-walk-${{ runner.os }}
           path: work/source-ui-walk
           if-no-files-found: warn
+          retention-days: 14
+      - name: Desktop shell P0 QA
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm run qa:shell
+      - name: Desktop shell P0 QA failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shell-p0-qa-logs-${{ runner.os }}
+          path: ${{ runner.temp }}/dsh-shell-qa-*
+          if-no-files-found: ignore
           retention-days: 14
   result:
     name: CI

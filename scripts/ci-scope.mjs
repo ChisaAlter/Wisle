@@ -27,7 +27,7 @@ function collectGeneratedArtifactWatchPaths() {
 
 const generatedWatch = collectGeneratedArtifactWatchPaths()
 
-/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
+/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean, macos: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
 
 const CI_INFRA_RE = /^\.github\/(?:workflows|actions)\//
@@ -172,6 +172,16 @@ function isMotionPath(path) {
 }
 
 /** @param {string} path */
+function isMacosPath(path) {
+  return /^src\/main\/(?:smoke\/macos-chrome\.js|window(?:\.js|-)|chrome(?:\.js|-theme)|shell-silhouette|tray(?:\.js|-menu\.js))/.test(path) ||
+    /^scripts\/(?:check-mac-icon\.js|after-pack.*|run-packaged-p0\.mjs|run-shell-p0-qa\.mjs)$/.test(path) ||
+    /^electron-builder.*\.yml$/.test(path) ||
+    PACKAGE_MANIFEST_RE.test(path) ||
+    path === '.github/workflows/test.yml' ||
+    path.startsWith('.github/actions/')
+}
+
+/** @param {string} path */
 function isVendorProvenancePath(path) {
   return path.startsWith('vendor/')
 }
@@ -203,6 +213,7 @@ const SCOPE_RULES = [
   },
   { scopes: ['tools'], test: isGeneratedWatchPath },
   { scopes: ['motion'], test: isMotionPath },
+  { scopes: ['macos'], test: isMacosPath },
 ]
 
 /**
@@ -236,6 +247,7 @@ function analyzePaths(paths, { manual = false } = {}) {
     whale_web: manual,
     tools: manual,
     motion: manual,
+    macos: manual,
   }
   /** @type {Set<string>} */
   const leafHarnessPackages = new Set()
@@ -300,7 +312,10 @@ export function versionChanged(baseManifest, headManifest) {
  */
 export function applyEventScope(scope, { release = false, mainPush = false } = {}) {
   const result = { ...scope, release: Boolean(release) }
-  if (mainPush && result.product) result.packaging = true
+  if (mainPush && result.product) {
+    result.packaging = true
+    result.macos = true
+  }
   if (mainPush && result.harness) result.harness_full = true
   if (result.release) {
     result.packaging = true
@@ -308,6 +323,7 @@ export function applyEventScope(scope, { release = false, mainPush = false } = {
     result.harness_full = true
     result.whale_web = true
     result.motion = true
+    result.macos = true
   }
   return result
 }
