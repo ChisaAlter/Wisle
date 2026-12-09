@@ -133,6 +133,7 @@ function renameSyncWithRetry(from, to, fsx, deps = {}) {
   return renameWithRetrySync(from, to, {
     rename: fsx.renameSync.bind(fsx),
     sleep: deps.sleep,
+    platform: deps.platform,
   });
 }
 
@@ -308,11 +309,13 @@ function recoverPendingDeltas(targetDir, deps = {}) {
     else recovered += 1;
   }
   if (failed.length > 0) {
-    throw new DeltaApplyError(
+    const err = new DeltaApplyError(
       'apply-failed',
       `delta recovery incomplete (${failed.length} staging dir(s) retained)`,
       { rollbackIncomplete: true, failed },
     );
+    err.rollbackIncomplete = true;
+    throw err;
   }
   return { recovered, failed };
 }
@@ -474,11 +477,11 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
     for (const op of ops) {
       if ((op.op === 'patch' || op.op === 'delete') && op.backup && fsx.existsSync(op.target)) {
         fsx.mkdirSync(path.dirname(op.backup), { recursive: true });
-        renameSyncWithRetry(op.target, op.backup, fsx);
+        renameSyncWithRetry(op.target, op.backup, fsx, deps);
       }
       if ((op.op === 'add' || op.op === 'patch') && op.staged) {
         fsx.mkdirSync(path.dirname(op.target), { recursive: true });
-        renameSyncWithRetry(op.staged, op.target, fsx);
+        renameSyncWithRetry(op.staged, op.target, fsx, deps);
       }
       applied[op.op === 'add' ? 'added' : op.op === 'patch' ? 'patched' : 'deleted'] += 1;
       step += 1;

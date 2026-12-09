@@ -28,8 +28,8 @@ const renderModeChannel = {
   },
 };
 
-/** @param {{launcherConfirm?: {ask?: unknown, register?: (ctx: any) => void}}} [options] */
-function registerSlimIpc({ launcherConfirm } = {}) {
+/** @param {{launcherConfirm?: {ask?: unknown, register?: (ctx: any) => void}, statusContributors?: Array<() => Record<string, unknown> | null | undefined>}} [options] */
+function registerSlimIpc({ launcherConfirm, statusContributors = [] } = {}) {
   // No in-process kernel: status/forensics read the shared product home, and
   // desktop start/stop delegate to the managed runtime process. A stub dsh
   // keeps collectForensics honest (empty log tail, never "running").
@@ -48,7 +48,7 @@ function registerSlimIpc({ launcherConfirm } = {}) {
     startDesktop: startExternal,
     stopDesktopCleanup: () => {},
     configPayload,
-    statusContributors: [ipcComponents.contributeStatus, ipcDelta.contributeStatus],
+    statusContributors: [ipcComponents.contributeStatus, ipcDelta.contributeStatus, ...statusContributors],
     askLauncherConfirm: launcherConfirm ? launcherConfirm.ask : undefined,
   });
   registerLauncherChannels({
