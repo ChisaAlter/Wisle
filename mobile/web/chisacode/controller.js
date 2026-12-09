@@ -138,8 +138,11 @@ async function resyncAfterReconnect(client, { sessionId = '', address = null } =
   if (sessionId) {
     history = await unwrap('session.history', historyQuery(sessionId, address ? { address } : {}));
   }
-  if (typeof client?.terminalClient?.resubscribeStreams === 'function') {
-    await client.terminalClient.resubscribeStreams().catch(() => {});
+  const terminalClient = /** @type {any} */ (client)?.terminalClient;
+  if (typeof terminalClient?.resubscribeStreams === 'function') {
+    await terminalClient.resubscribeStreams().catch(() => {
+      // Best-effort terminal stream resubscription after reconnect; errors surface when opening or using the terminal pane.
+    });
   }
   return { sessions, workspaces, history };
 }

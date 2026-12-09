@@ -25,7 +25,9 @@ import { openPicker, renderSheet } from './pickers.js?v=20261117-app-split';
 import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
 import { runHostCommand } from './session-actions.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
 import { openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 

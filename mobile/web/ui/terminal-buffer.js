@@ -3,8 +3,8 @@
  * for mobile web. Capped scrollback prevents long build logs from freezing mobile browsers.
  */
 
-export const MAX_TERMINAL_LINES = 600;
-export const MAX_TERMINAL_BYTES = 96 * 1024;
+const MAX_TERMINAL_LINES = 600;
+const MAX_TERMINAL_BYTES = 96 * 1024;
 
 /** Touch accessory keys displayed above the mobile soft keyboard. */
 export const TERMINAL_SHORTCUT_KEYS = [

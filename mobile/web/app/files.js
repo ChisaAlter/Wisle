@@ -9,7 +9,9 @@ import { options, state } from './context.js?v=20261117-app-split';
 import { renderLightbox } from './dialogs.js?v=20261117-app-split';
 import { folderIcon } from './drawer.js?v=20261117-app-split';
 import { descNode, fieldInput, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { resetAutomationPane } from './automation.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
 import { resetTerminalPane } from './terminal.js?v=20261209-terminal-auto';
 import { renderSettings } from './settings.js?v=20261117-app-split';
 

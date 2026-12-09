@@ -1,4 +1,5 @@
 // app/automation.js — Schedules & Autonomous Loops pane backed by DaemonClient.automationCommands.
+// @ts-expect-error -- browser cache-busting query string
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import {
   automationStatusBadge,
@@ -9,14 +10,31 @@ import {
   parseCadenceInput,
 } from '../ui/automation-model.js';
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- browser cache-busting query string
 import { setToast } from './chrome.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { state } from './context.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { descNode, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { renderSettings } from './settings.js?v=20261117-app-split';
 
+/**
+ * @param {Element} el
+ * @param {string} event
+ * @param {EventListener} fn
+ */
 function listen(el, event, fn) {
   el.addEventListener(event, fn);
   return el;
+}
+
+/**
+ * @param {unknown} error
+ * @param {string} fallback
+ */
+function errorMessage(error, fallback) {
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 function getAutomationClient() {
@@ -63,7 +81,19 @@ export function resetAutomationPane() {
   state.automationPane = null;
 }
 
-export async function loadAutomation({ force = false } = {}) {
+/**
+ * @param {any} pane
+ * @param {any} schedRes
+ * @param {any} loopRes
+ */
+function applyAutomationLists(pane, schedRes, loopRes) {
+  pane.error = schedRes?.error || loopRes?.error || '';
+  pane.schedules = Array.isArray(schedRes?.schedules) ? schedRes.schedules : [];
+  pane.loops = Array.isArray(loopRes?.loops) ? loopRes.loops : [];
+  pane.loaded = true;
+}
+
+async function loadAutomation({ force = false } = {}) {
   const pane = ensureAutomationPane();
   const api = getAutomationClient();
   if (!api) {
@@ -78,14 +108,10 @@ export async function loadAutomation({ force = false } = {}) {
   try {
     const [schedRes, loopRes] = await Promise.all([api.scheduleList(), api.loopList()]);
     if (state.automationPane !== pane || pane.seq !== seq) return;
-    if (schedRes?.error) pane.error = schedRes.error;
-    if (loopRes?.error && !pane.error) pane.error = loopRes.error;
-    pane.schedules = Array.isArray(schedRes?.schedules) ? schedRes.schedules : [];
-    pane.loops = Array.isArray(loopRes?.loops) ? loopRes.loops : [];
-    pane.loaded = true;
+    applyAutomationLists(pane, schedRes, loopRes);
   } catch (error) {
     if (state.automationPane !== pane || pane.seq !== seq) return;
-    pane.error = error?.message || '读取自动化任务失败';
+    pane.error = errorMessage(error, '读取自动化任务失败');
   }
   pane.loading = false;
   refreshAutomationView();
@@ -96,6 +122,7 @@ export function openAutomationPane() {
   if (!pane.loaded && !pane.loading) void loadAutomation();
 }
 
+/** @param {string} scheduleId */
 async function inspectSchedule(scheduleId) {
   const pane = ensureAutomationPane();
   const api = getAutomationClient();
@@ -122,12 +149,13 @@ async function inspectSchedule(scheduleId) {
     if (detailRes?.error) pane.error = detailRes.error;
   } catch (error) {
     if (state.automationPane !== pane) return;
-    pane.error = error?.message || '读取定时任务日志失败';
+    pane.error = errorMessage(error, '读取定时任务日志失败');
   }
   pane.busyId = '';
   refreshAutomationView();
 }
 
+/** @param {string} loopId */
 async function inspectLoop(loopId) {
   const pane = ensureAutomationPane();
   const api = getAutomationClient();
@@ -154,12 +182,17 @@ async function inspectLoop(loopId) {
     if (detailRes?.error) pane.error = detailRes.error;
   } catch (error) {
     if (state.automationPane !== pane) return;
-    pane.error = error?.message || '读取自主循环日志失败';
+    pane.error = errorMessage(error, '读取自主循环日志失败');
   }
   pane.busyId = '';
   refreshAutomationView();
 }
 
+/**
+ * @param {string} busyId
+ * @param {() => Promise<any>} work
+ * @param {string} successText
+ */
 async function runAutomationAction(busyId, work, successText) {
   const pane = ensureAutomationPane();
   if (pane.busyId) return;
@@ -178,17 +211,22 @@ async function runAutomationAction(busyId, work, successText) {
     }
   } catch (error) {
     if (state.automationPane !== pane) return;
-    pane.error = error?.message || '操作失败';
+    pane.error = errorMessage(error, '操作失败');
   }
   pane.busyId = '';
   refreshAutomationView();
 }
 
+/** @param {string} status */
 function renderStatusPill(status) {
   const badge = automationStatusBadge(status);
   return h('span', { class: `auto-badge tone-${badge.tone}` }, badge.label);
 }
 
+/**
+ * @param {any} pane
+ * @param {any} api
+ */
 function renderConfirmBanner(pane, api) {
   const confirm = pane.confirmAction;
   if (!confirm) return null;
@@ -219,13 +257,17 @@ function renderConfirmBanner(pane, api) {
   );
 }
 
+/**
+ * @param {any} pane
+ * @param {any} api
+ */
 function renderCreateForm(pane, api) {
   const isSchedule = pane.segment === 'schedules';
-  const nameInput = h('input', { type: 'text', class: 'auto-input', placeholder: isSchedule ? '任务名称（可选）' : '循环名称（可选）' });
+  const nameInput = /** @type {HTMLInputElement} */ (h('input', { type: 'text', class: 'auto-input', placeholder: isSchedule ? '任务名称（可选）' : '循环名称（可选）' }));
   const cadenceInput = isSchedule
-    ? h('input', { type: 'text', class: 'auto-input', value: '15m', placeholder: '频率，如 15m / 1h / 0 9 * * *' })
+    ? /** @type {HTMLInputElement} */ (h('input', { type: 'text', class: 'auto-input', value: '15m', placeholder: '频率，如 15m / 1h / 0 9 * * *' }))
     : null;
-  const promptInput = h('textarea', { class: 'auto-textarea', rows: '3', placeholder: isSchedule ? '定时执行的提示词…' : '自主循环目标提示词…' });
+  const promptInput = /** @type {HTMLTextAreaElement} */ (h('textarea', { class: 'auto-textarea', rows: '3', placeholder: isSchedule ? '定时执行的提示词…' : '自主循环目标提示词…' }));
 
   return listen(h('form', {
     class: 'auto-form',
@@ -240,7 +282,7 @@ function renderCreateForm(pane, api) {
       refreshAutomationView();
     }),
     primaryButton(isSchedule ? '创建定时任务' : '启动循环', null, { type: 'submit' }),
-  )), 'submit', (event) => {
+  )), 'submit', (/** @type {Event} */ event) => {
     event.preventDefault();
     const prompt = promptInput.value.trim();
     const name = nameInput.value.trim();
@@ -279,6 +321,10 @@ function renderCreateForm(pane, api) {
   });
 }
 
+/**
+ * @param {any} pane
+ * @param {any} api
+ */
 function renderSchedulesList(pane, api) {
   if (!pane.schedules.length) {
     return descNode('暂无定时任务。点击上方「+ 新建」可在当前工作区创建。', 'row-desc');
@@ -339,6 +385,10 @@ function renderSchedulesList(pane, api) {
   return list;
 }
 
+/**
+ * @param {any} pane
+ * @param {any} api
+ */
 function renderLoopsList(pane, api) {
   if (!pane.loops.length) {
     return descNode('暂无自主循环。点击上方「+ 新建」可在当前工作区启动。', 'row-desc');
@@ -390,6 +440,7 @@ function renderLoopsList(pane, api) {
   return list;
 }
 
+/** @param {HTMLElement} container */
 export function renderAutomationInto(container) {
   if (state.transport !== 'chisacode' && state.transport !== 'cloud') {
     container.append(noticeNode('当前连接模式不支持自动化任务控制。'));

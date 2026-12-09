@@ -1,9 +1,14 @@
 // app/terminal.js — workspace interactive PTY terminal state & DaemonClient.terminalClient wiring.
+// @ts-expect-error -- browser cache-busting query string
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { createTerminalBuffer } from '../ui/terminal-buffer.js';
+// @ts-expect-error -- browser cache-busting query string
 import { setToast } from './chrome.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { options, state } from './context.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { descNode, noticeNode } from './nodes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
 import { renderSettings } from './settings.js?v=20261117-app-split';
 
 /** @type {Promise<any> | null} */
@@ -11,8 +16,17 @@ let rendererPromise = null;
 /** @type {any} */
 let rendererModule = null;
 
+/**
+ * @param {unknown} error
+ * @param {string} fallback
+ */
+function errorMessage(error, fallback) {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 function loadTerminalRenderer() {
   if (!rendererPromise) {
+    // @ts-expect-error -- browser cache-busting query string
     rendererPromise = import('./terminal-renderer.js?v=20261209-terminal-auto').then((mod) => {
       rendererModule = mod;
       return mod;
@@ -56,6 +70,10 @@ function refreshTerminalView() {
   if (terminalTabVisible()) renderSettings();
 }
 
+/**
+ * @param {any} pane
+ * @param {string} terminalId
+ */
 function ensureBuffer(pane, terminalId) {
   let buf = pane.buffers.get(terminalId);
   if (!buf) {
@@ -65,6 +83,10 @@ function ensureBuffer(pane, terminalId) {
   return buf;
 }
 
+/**
+ * @param {any} pane
+ * @param {any} terminalClient
+ */
 function bindStreamListener(pane, terminalClient) {
   if (pane.boundClient === terminalClient && pane.disposeStream) return;
   if (pane.disposeStream) {
@@ -73,7 +95,7 @@ function bindStreamListener(pane, terminalClient) {
   }
   pane.boundClient = terminalClient;
   if (!terminalClient?.onStreamEvent) return;
-  pane.disposeStream = terminalClient.onStreamEvent((event) => {
+  pane.disposeStream = terminalClient.onStreamEvent((/** @type {any} */ event) => {
     if (state.terminalPane !== pane) return;
     const buf = ensureBuffer(pane, event.terminalId);
     if (event.type === 'output') {
@@ -99,6 +121,10 @@ export function resetTerminalPane() {
   state.terminalPane = null;
 }
 
+/**
+ * @param {any} pane
+ * @param {string} terminalId
+ */
 async function subscribeActiveTerminal(pane, terminalId) {
   const terminalClient = getTerminalClient();
   if (!terminalClient || !terminalId) return;
@@ -118,29 +144,46 @@ async function subscribeActiveTerminal(pane, terminalId) {
     pane.subscribedIds.add(terminalId);
   } catch (error) {
     if (state.terminalPane !== pane) return;
-    pane.error = error?.message || '订阅终端输出流失败';
+    pane.error = errorMessage(error, '订阅终端输出流失败');
     refreshTerminalView();
   }
 }
 
-export async function loadWorkspaceTerminals({ force = false } = {}) {
+/**
+ * @param {any} pane
+ * @param {string} cwd
+ */
+function resetTerminalsForCwd(pane, cwd) {
+  pane.cwd = cwd;
+  pane.terminals = [];
+  pane.activeId = '';
+  pane.confirmKillId = '';
+  pane.renaming = false;
+}
+
+/**
+ * @param {any} pane
+ * @param {any} res
+ */
+function applyLoadedTerminals(pane, res) {
+  pane.terminals = Array.isArray(res?.terminals) ? res.terminals : [];
+  pane.loaded = true;
+  const stillExists = pane.activeId && pane.terminals.some((/** @type {any} */ t) => t.id === pane.activeId);
+  if (!stillExists) pane.activeId = pane.terminals[0]?.id || '';
+  if (pane.activeId) void subscribeActiveTerminal(pane, pane.activeId);
+}
+
+async function loadWorkspaceTerminals({ force = false } = {}) {
   const pane = ensureTerminalPane();
   const terminalClient = getTerminalClient();
   const cwd = state.cwd || '';
   if (!terminalClient || !cwd) {
-    pane.cwd = cwd;
-    pane.terminals = [];
-    pane.activeId = '';
+    resetTerminalsForCwd(pane, cwd);
     refreshTerminalView();
     return;
   }
   if (pane.loading && !force) return;
-  if (pane.cwd && pane.cwd !== cwd) {
-    pane.terminals = [];
-    pane.activeId = '';
-    pane.confirmKillId = '';
-    pane.renaming = false;
-  }
+  if (pane.cwd && pane.cwd !== cwd) resetTerminalsForCwd(pane, cwd);
   pane.cwd = cwd;
   bindStreamListener(pane, terminalClient);
   const seq = ++pane.seq;
@@ -150,17 +193,10 @@ export async function loadWorkspaceTerminals({ force = false } = {}) {
   try {
     const res = await terminalClient.listTerminals(cwd);
     if (state.terminalPane !== pane || pane.seq !== seq) return;
-    pane.terminals = Array.isArray(res?.terminals) ? res.terminals : [];
-    pane.loaded = true;
-    if (!pane.activeId || !pane.terminals.some((t) => t.id === pane.activeId)) {
-      pane.activeId = pane.terminals[0]?.id || '';
-    }
-    if (pane.activeId) {
-      void subscribeActiveTerminal(pane, pane.activeId);
-    }
+    applyLoadedTerminals(pane, res);
   } catch (error) {
     if (state.terminalPane !== pane || pane.seq !== seq) return;
-    pane.error = error?.message || '无法读取工作区终端列表';
+    pane.error = errorMessage(error, '无法读取工作区终端列表');
   }
   pane.loading = false;
   refreshTerminalView();
@@ -175,23 +211,6 @@ export function openTerminalTab() {
     void loadWorkspaceTerminals({ force: true });
   } else if (pane.activeId) {
     void subscribeActiveTerminal(pane, pane.activeId);
-  }
-}
-
-export async function resubscribeTerminalStream() {
-  const pane = state.terminalPane;
-  const terminalClient = getTerminalClient();
-  if (!pane || !terminalClient) return;
-  bindStreamListener(pane, terminalClient);
-  try {
-    if (typeof terminalClient.resubscribeStreams === 'function') {
-      await terminalClient.resubscribeStreams();
-    } else if (pane.activeId) {
-      pane.subscribedIds.delete(pane.activeId);
-      await subscribeActiveTerminal(pane, pane.activeId);
-    }
-  } catch {
-    // Reconnect resubscription is best-effort; errors surface on next user action.
   }
 }
 
@@ -211,7 +230,7 @@ async function createWorkspaceTerminal() {
       pane.error = res?.error || '创建终端失败';
     } else {
       const term = res.terminal;
-      pane.terminals = [...pane.terminals.filter((t) => t.id !== term.id), term];
+      pane.terminals = [...pane.terminals.filter((/** @type {any} */ t) => t.id !== term.id), term];
       pane.activeId = term.id;
       ensureBuffer(pane, term.id);
       await subscribeActiveTerminal(pane, term.id);
@@ -219,12 +238,16 @@ async function createWorkspaceTerminal() {
     }
   } catch (error) {
     if (state.terminalPane !== pane) return;
-    pane.error = error?.message || '创建终端失败';
+    pane.error = errorMessage(error, '创建终端失败');
   }
   pane.busy = false;
   refreshTerminalView();
 }
 
+/**
+ * @param {string} terminalId
+ * @param {string} title
+ */
 async function renameWorkspaceTerminal(terminalId, title) {
   const pane = ensureTerminalPane();
   const terminalClient = getTerminalClient();
@@ -238,18 +261,21 @@ async function renameWorkspaceTerminal(terminalId, title) {
     if (!res?.success) {
       pane.error = res?.error || '重命名终端失败';
     } else {
-      pane.terminals = pane.terminals.map((t) => (t.id === terminalId ? { ...t, title } : t));
+      pane.terminals = pane.terminals.map((/** @type {any} */ t) => (t.id === terminalId ? { ...t, title } : t));
       pane.renaming = false;
       setToast('终端名称已更新', { tone: 'success' });
     }
   } catch (error) {
     if (state.terminalPane !== pane) return;
-    pane.error = error?.message || '重命名终端失败';
+    pane.error = errorMessage(error, '重命名终端失败');
   }
   pane.busy = false;
   refreshTerminalView();
 }
 
+/**
+ * @param {string} terminalId
+ */
 async function killWorkspaceTerminal(terminalId) {
   const pane = ensureTerminalPane();
   const terminalClient = getTerminalClient();
@@ -265,7 +291,7 @@ async function killWorkspaceTerminal(terminalId) {
     if (res?.success === false) {
       pane.error = '关闭终端失败';
     } else {
-      pane.terminals = pane.terminals.filter((t) => t.id !== terminalId);
+      pane.terminals = pane.terminals.filter((/** @type {any} */ t) => t.id !== terminalId);
       pane.buffers.delete(terminalId);
       pane.confirmKillId = '';
       pane.renaming = false;
@@ -275,12 +301,15 @@ async function killWorkspaceTerminal(terminalId) {
     }
   } catch (error) {
     if (state.terminalPane !== pane) return;
-    pane.error = error?.message || '关闭终端失败';
+    pane.error = errorMessage(error, '关闭终端失败');
   }
   pane.busy = false;
   refreshTerminalView();
 }
 
+/**
+ * @param {HTMLElement} container
+ */
 export function renderTerminalInto(container) {
   if (state.transport !== 'chisacode' && state.transport !== 'cloud') {
     container.append(noticeNode('当前连接模式不支持交互式远程终端。'));
@@ -302,15 +331,15 @@ export function renderTerminalInto(container) {
     cwd: state.cwd || '',
     busy: pane.busy,
     onCreate: () => void createWorkspaceTerminal(),
-    onSelect: (terminalId) => {
+    onSelect: (/** @type {string} */ terminalId) => {
       pane.activeId = terminalId;
       pane.confirmKillId = '';
       pane.renaming = false;
       void subscribeActiveTerminal(pane, terminalId);
       refreshTerminalView();
     },
-    onRename: (terminalId, title) => void renameWorkspaceTerminal(terminalId, title),
-    onRequestKill: (terminalId) => {
+    onRename: (/** @type {string} */ terminalId, /** @type {string} */ title) => void renameWorkspaceTerminal(terminalId, title),
+    onRequestKill: (/** @type {string} */ terminalId) => {
       pane.confirmKillId = terminalId;
       pane.renaming = false;
       refreshTerminalView();
@@ -319,14 +348,14 @@ export function renderTerminalInto(container) {
       pane.confirmKillId = '';
       refreshTerminalView();
     },
-    onConfirmKill: (terminalId) => void killWorkspaceTerminal(terminalId),
-    onSendText: (data) => {
+    onConfirmKill: (/** @type {string} */ terminalId) => void killWorkspaceTerminal(terminalId),
+    onSendText: (/** @type {string} */ data) => {
       if (pane.activeId) terminalClient.sendInput(pane.activeId, { type: 'input', data });
     },
-    onSendRaw: (data) => {
+    onSendRaw: (/** @type {string} */ data) => {
       if (pane.activeId) terminalClient.sendInput(pane.activeId, { type: 'input', data });
     },
-    onResize: (cols, rows) => {
+    onResize: (/** @type {number} */ cols, /** @type {number} */ rows) => {
       if (pane.activeId) terminalClient.sendInput(pane.activeId, { type: 'resize', rows, cols });
     },
     onRefresh: () => refreshTerminalView(),

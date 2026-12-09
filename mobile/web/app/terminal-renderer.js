@@ -7,6 +7,11 @@ let activeResizeObserver = null;
 /** @type {(() => void) | null} */
 let activeViewportCleanup = null;
 
+/**
+ * @param {Element} el
+ * @param {string} event
+ * @param {EventListener} fn
+ */
 function listen(el, event, fn) {
   el.addEventListener(event, fn);
   return el;
@@ -24,32 +29,10 @@ export function detachTerminalRenderer() {
 }
 
 /**
- * Render the interactive mobile terminal UI into `container`.
- * Matches the approved Stitch design: session strip, dark monospace viewport,
- * and sticky touch shortcut bar + command input.
+ * @param {any} model
  */
-export function renderTerminalView(container, model) {
-  detachTerminalRenderer();
-
-  const {
-    pane,
-    cwd,
-    busy,
-    onCreate,
-    onSelect,
-    onRename,
-    onRequestKill,
-    onCancelKill,
-    onConfirmKill,
-    onSendText,
-    onSendRaw,
-    onResize,
-    onRefresh,
-  } = model;
-
-  const root = h('div', { class: 'term-pane' });
-
-  // 1. Session switcher strip
+function buildSessionStrip(model) {
+  const { pane, cwd, busy, onCreate, onSelect, onRequestKill, onRefresh } = model;
   const strip = h('div', { class: 'term-strip' });
   const pills = h('div', { class: 'term-pills', role: 'tablist', 'aria-label': '终端会话' });
   for (const term of pane.terminals) {
@@ -93,77 +76,100 @@ export function renderTerminalView(container, model) {
     }, '关闭'), 'click', () => onRequestKill(pane.activeId)));
   }
   strip.append(pills, stripActions);
-  root.append(strip);
+  return strip;
+}
 
-  // Inline rename bar
-  if (pane.renaming && pane.activeId) {
-    const current = pane.terminals.find((t) => t.id === pane.activeId);
-    const renameInput = h('input', {
-      type: 'text',
-      class: 'term-inline-input',
-      value: current?.title || current?.name || '',
-      placeholder: '输入新的终端名称…',
-      maxlength: '120',
-    });
-    const renameForm = listen(h('form', {
-      class: 'term-inline-bar',
-    },
-    renameInput,
-    h('button', { type: 'submit', class: 'term-inline-confirm' }, '保存'),
-    listen(h('button', {
-      type: 'button',
-      class: 'term-inline-cancel',
-    }, '取消'), 'click', () => {
-      pane.renaming = false;
-      onRefresh();
-    })), 'submit', (event) => {
-      event.preventDefault();
-      const nextTitle = renameInput.value.trim();
-      if (nextTitle) onRename(pane.activeId, nextTitle);
-    });
-    root.append(renameForm);
-  }
+/**
+ * @param {any} pane
+ */
+function findActiveTerminal(pane) {
+  return pane.terminals.find((/** @type {any} */ t) => t.id === pane.activeId);
+}
 
-  // Inline destructive confirmation for killing a terminal
-  if (pane.confirmKillId && pane.confirmKillId === pane.activeId) {
-    const current = pane.terminals.find((t) => t.id === pane.activeId);
-    const name = current?.title || current?.name || pane.activeId;
-    root.append(h('div', { class: 'term-confirm-bar', role: 'alert' },
-      h('span', { class: 'term-confirm-text' }, `确认关闭终端「${name}」并终止其进程？`),
-      h('div', { class: 'term-confirm-actions' },
-        listen(h('button', { type: 'button', class: 'term-inline-cancel' }, '取消'), 'click', () => onCancelKill()),
-        listen(h('button', { type: 'button', class: 'term-inline-danger' }, '确认关闭'), 'click', () => onConfirmKill(pane.activeId)),
-      ),
-    ));
-  }
+/**
+ * @param {any} model
+ */
+function buildInlineRenameBar(model) {
+  const { pane, onRename, onRefresh } = model;
+  if (!pane.renaming || !pane.activeId) return null;
+  const current = findActiveTerminal(pane);
+  const renameInput = /** @type {HTMLInputElement} */ (h('input', {
+    type: 'text',
+    class: 'term-inline-input',
+    value: current?.title || current?.name || '',
+    placeholder: '输入新的终端名称…',
+    maxlength: '120',
+  }));
+  return listen(h('form', {
+    class: 'term-inline-bar',
+  },
+  renameInput,
+  h('button', { type: 'submit', class: 'term-inline-confirm' }, '保存'),
+  listen(h('button', {
+    type: 'button',
+    class: 'term-inline-cancel',
+  }, '取消'), 'click', () => {
+    pane.renaming = false;
+    onRefresh();
+  })), 'submit', (/** @type {Event} */ event) => {
+    event.preventDefault();
+    const nextTitle = renameInput.value.trim();
+    if (nextTitle) onRename(pane.activeId, nextTitle);
+  });
+}
 
-  if (pane.error) {
-    root.append(h('div', { class: 'term-error', role: 'alert' }, pane.error));
-  }
+/**
+ * @param {any} model
+ */
+function buildKillConfirmBar(model) {
+  const { pane, onCancelKill, onConfirmKill } = model;
+  if (!pane.confirmKillId || pane.confirmKillId !== pane.activeId) return null;
+  const current = findActiveTerminal(pane);
+  const name = current?.title || current?.name || pane.activeId;
+  return h('div', { class: 'term-confirm-bar', role: 'alert' },
+    h('span', { class: 'term-confirm-text' }, `确认关闭终端「${name}」并终止其进程？`),
+    h('div', { class: 'term-confirm-actions' },
+      listen(h('button', { type: 'button', class: 'term-inline-cancel' }, '取消'), 'click', () => onCancelKill()),
+      listen(h('button', { type: 'button', class: 'term-inline-danger' }, '确认关闭'), 'click', () => onConfirmKill(pane.activeId)),
+    ),
+  );
+}
 
-  // 2. Dark monospace terminal viewport
+/**
+ * @param {any} pane
+ * @param {string} cwd
+ */
+function resolveTerminalPlaceholderText(pane, cwd) {
+  if (!cwd) return '先打开一个包含工作目录的会话，即可启动远程终端。';
+  if (pane.loading && !pane.terminals.length) return '正在连接工作区终端…';
+  if (!pane.activeId) return `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」启动交互式 Shell。`;
+  const activeBuffer = pane.buffers.get(pane.activeId);
+  return activeBuffer ? activeBuffer.getText() : '';
+}
+
+/**
+ * @param {any} pane
+ * @param {string} cwd
+ */
+function buildTerminalViewport(pane, cwd) {
   const viewport = h('div', {
     class: 'term-viewport',
     tabindex: '0',
     'aria-label': '远程终端输出',
   });
   const pre = h('pre', { class: 'term-output', 'data-term-output': pane.activeId || '' });
-  const activeBuffer = pane.activeId ? pane.buffers.get(pane.activeId) : null;
-  if (!cwd) {
-    pre.textContent = '先打开一个包含工作目录的会话，即可启动远程终端。';
-  } else if (pane.loading && !pane.terminals.length) {
-    pre.textContent = '正在连接工作区终端…';
-  } else if (!pane.activeId) {
-    pre.textContent = `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」启动交互式 Shell。`;
-  } else {
-    pre.textContent = activeBuffer ? activeBuffer.getText() : '';
-  }
-  const cursor = h('span', { class: 'term-cursor', 'aria-hidden': 'true' });
+  pre.textContent = resolveTerminalPlaceholderText(pane, cwd);
   viewport.append(pre);
-  if (pane.activeId) viewport.append(cursor);
-  root.append(viewport);
+  if (pane.activeId) viewport.append(h('span', { class: 'term-cursor', 'aria-hidden': 'true' }));
+  return viewport;
+}
 
-  // 3. Sticky mobile touch shortcut bar + command input
+/**
+ * @param {any} pane
+ * @param {(seq: string) => void} onSendRaw
+ * @param {(line: string) => void} onSendText
+ */
+function buildTerminalFooter(pane, onSendRaw, onSendText) {
   const footer = h('div', { class: 'term-footer' });
   const keyRow = h('div', { class: 'term-keys', role: 'toolbar', 'aria-label': '终端快捷键' });
   for (const key of TERMINAL_SHORTCUT_KEYS) {
@@ -176,7 +182,7 @@ export function renderTerminalView(container, model) {
   }
   footer.append(keyRow);
 
-  const cmdInput = h('input', {
+  const cmdInput = /** @type {HTMLInputElement} */ (h('input', {
     type: 'text',
     class: 'term-cmd-input',
     placeholder: pane.activeId ? '输入终端命令…' : '新建终端后即可输入命令…',
@@ -184,7 +190,7 @@ export function renderTerminalView(container, model) {
     autocomplete: 'off',
     autocapitalize: 'off',
     spellcheck: 'false',
-  });
+  }));
   const cmdForm = listen(h('form', {
     class: 'term-cmd-form',
   },
@@ -194,7 +200,7 @@ export function renderTerminalView(container, model) {
     class: 'term-send-btn',
     disabled: !pane.activeId,
     'aria-label': '发送命令',
-  }, '↑')), 'submit', (event) => {
+  }, '↑')), 'submit', (/** @type {Event} */ event) => {
     event.preventDefault();
     if (!pane.activeId) return;
     const line = cmdInput.value;
@@ -202,41 +208,69 @@ export function renderTerminalView(container, model) {
     onSendText(`${line}\r`);
   });
   footer.append(cmdForm);
-  root.append(footer);
+  return footer;
+}
 
+/**
+ * @param {Element} viewport
+ * @param {(cols: number, rows: number) => void} onResize
+ */
+function observeTerminalResize(viewport, onResize) {
+  let lastCols = 0;
+  let lastRows = 0;
+  const emitResize = () => {
+    const rect = viewport.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const { cols, rows } = computeTerminalGrid(rect.width, rect.height);
+    if (cols !== lastCols || rows !== lastRows) {
+      lastCols = cols;
+      lastRows = rows;
+      onResize(cols, rows);
+    }
+  };
+  if (typeof ResizeObserver === 'function') {
+    activeResizeObserver = new ResizeObserver(emitResize);
+    activeResizeObserver.observe(viewport);
+  }
+  const onVvResize = () => emitResize();
+  window.visualViewport?.addEventListener('resize', onVvResize);
+  window.addEventListener('resize', onVvResize);
+  activeViewportCleanup = () => {
+    window.visualViewport?.removeEventListener('resize', onVvResize);
+    window.removeEventListener('resize', onVvResize);
+  };
+  requestAnimationFrame(emitResize);
+}
+
+/**
+ * Render the interactive mobile terminal UI into `container`.
+ * Matches the approved Stitch design: session strip, dark monospace viewport,
+ * and sticky touch shortcut bar + command input.
+ * @param {HTMLElement} container
+ * @param {any} model
+ */
+export function renderTerminalView(container, model) {
+  detachTerminalRenderer();
+
+  const { pane, cwd, onSendText, onSendRaw, onResize } = model;
+  const root = h('div', { class: 'term-pane' });
+  root.append(buildSessionStrip(model));
+
+  const renameBar = buildInlineRenameBar(model);
+  if (renameBar) root.append(renameBar);
+  const confirmBar = buildKillConfirmBar(model);
+  if (confirmBar) root.append(confirmBar);
+  if (pane.error) root.append(h('div', { class: 'term-error', role: 'alert' }, pane.error));
+
+  const viewport = buildTerminalViewport(pane, cwd);
+  root.append(viewport, buildTerminalFooter(pane, onSendRaw, onSendText));
   container.append(root);
 
-  // Scroll to bottom and observe viewport/keyboard resize
   queueMicrotask(() => {
     viewport.scrollTop = viewport.scrollHeight;
   });
 
-  if (pane.activeId) {
-    let lastCols = 0;
-    let lastRows = 0;
-    const emitResize = () => {
-      const rect = viewport.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const { cols, rows } = computeTerminalGrid(rect.width, rect.height);
-      if (cols !== lastCols || rows !== lastRows) {
-        lastCols = cols;
-        lastRows = rows;
-        onResize(cols, rows);
-      }
-    };
-    if (typeof ResizeObserver === 'function') {
-      activeResizeObserver = new ResizeObserver(emitResize);
-      activeResizeObserver.observe(viewport);
-    }
-    const onVvResize = () => emitResize();
-    window.visualViewport?.addEventListener('resize', onVvResize);
-    window.addEventListener('resize', onVvResize);
-    activeViewportCleanup = () => {
-      window.visualViewport?.removeEventListener('resize', onVvResize);
-      window.removeEventListener('resize', onVvResize);
-    };
-    requestAnimationFrame(emitResize);
-  }
+  if (pane.activeId) observeTerminalResize(viewport, onResize);
 }
 
 /**
