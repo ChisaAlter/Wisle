@@ -315,7 +315,6 @@ async function runAppReady({
   if (shortcutMigration.status === 'migrated' || shortcutMigration.status === 'failed') {
     dsh.log(`[legacy-notification-shortcut] ${shortcutMigration.status}`, 'app');
   }
-  const keychainMigration = runStartupKeychainMigration(dsh);
   lastYieldAt = Date.now();
   const homeEnv = sanitizePackagedDshHomeEnv({ isPackaged: app.isPackaged });
   setRenderHintsSource(detectGpuTier(app).then((tier) => {
@@ -329,6 +328,7 @@ async function runAppReady({
   fs.mkdirSync(desktopHome, { recursive: true });
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
+  const keychainMigration = runStartupKeychainMigration(dsh);
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
   // Profile/config mutations must refuse BEFORE writing while a blocked
