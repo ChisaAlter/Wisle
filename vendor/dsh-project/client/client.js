@@ -5813,7 +5813,7 @@ ${DISPATCH_SHARED_CSS}
                 : prevLib.references || []
             return { ...cur, library: { ...prevLib, references } }
           })
-          return t('libraryRefAdded')
+          return ''
         })
 
       const handleRemoveReference = (refId) =>
@@ -5831,7 +5831,7 @@ ${DISPATCH_SHARED_CSS}
               : (prevLib.references || []).filter((item) => item && item.id !== refId)
             return { ...cur, library: { ...prevLib, references } }
           })
-          return t('libraryRefRemoved')
+          return ''
         })
 
       const handlePreviewFile = (filePath) =>
@@ -5871,7 +5871,7 @@ ${DISPATCH_SHARED_CSS}
           if (res && res.ok === false) {
             throw new Error((res.error && res.error.message) || t('diffFeedbackUnavailable'))
           }
-          return t('diffFeedbackSent')
+          return ''
         })
 
       const taskList = (project && project.tasks) || []
