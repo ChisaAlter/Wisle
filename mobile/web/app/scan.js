@@ -75,7 +75,7 @@ function handleScanHit(raw) {
   return true;
 }
 
-export async function startScan() {
+async function startScan() {
   if (!state.scanSupport.supported) return;
   state.route = 'scan';
   lastInvalidScan = '';
@@ -159,5 +159,7 @@ scanOpen.addEventListener('click', () => {
 });
 
 el('scan-cancel').addEventListener('click', () => closeScan());
+el('permission-back').addEventListener('click', () => closeScan());
+el('permission-retry').addEventListener('click', () => { void startScan(); });
 
 scanTorch.addEventListener('click', () => toggleTorch());

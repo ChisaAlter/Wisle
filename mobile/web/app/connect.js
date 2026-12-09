@@ -23,7 +23,6 @@ import { currentRow, promoteHeldLive, renderHeader } from './header.js?v=2026111
 import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
 import { clearExclusiveDialogs, historyRequest } from './new-session.js?v=20261117-app-split';
 import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { closeScan, startScan } from './scan.js?v=20261117-app-split';
 import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
 import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, loadSessionModels, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
 import { renderSettings } from './settings.js?v=20261117-app-split';
@@ -758,8 +757,6 @@ export async function openSession(sessionId, options = {}) {
   renderComposer();
 }
 
-el('permission-back').addEventListener('click', () => closeScan());
-el('permission-retry').addEventListener('click', () => { void startScan(); });
 el('permission-paste').addEventListener('click', () => {
   state.route = 'connect';
   renderScreen();

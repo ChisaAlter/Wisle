@@ -108,8 +108,8 @@ test('permission screen provides back, retry, and paste controls wired to closeS
   assert.match(indexHtml, /id="permission-back"[^>]*aria-label="[^"]+"/);
   assert.match(indexHtml, /id="permission-retry"[\s\S]*?重新尝试扫码/);
   assert.match(indexHtml, /id="permission-retry"[\s\S]*?id="permission-paste"/);
-  assert.match(scanJs, /export async function startScan\(/);
-  assert.match(connectJs, /import \{[^}]*closeScan[^}]*startScan[^}]*\} from '\.\/scan\.js\?v=/);
-  assert.match(connectJs, /el\('permission-back'\)\.addEventListener\('click',\s*\(\) => closeScan\(\)\)/);
-  assert.match(connectJs, /el\('permission-retry'\)\.addEventListener\('click',\s*\(\) => \{\s*void startScan\(\);\s*\}\)/);
+  assert.match(scanJs, /async function startScan\(/);
+  assert.match(scanJs, /el\('permission-back'\)\.addEventListener\('click',\s*\(\) => closeScan\(\)\)/);
+  assert.match(scanJs, /el\('permission-retry'\)\.addEventListener\('click',\s*\(\) => \{\s*void startScan\(\);\s*\}\)/);
+  assert.match(connectJs, /el\('permission-paste'\)\.addEventListener\('click',/);
 });

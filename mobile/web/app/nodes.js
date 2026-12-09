@@ -86,6 +86,7 @@ export function primaryButton(label, onClick) {
   return button;
 }
 
+/** @param {string | { label?: string } | undefined} [options] */
 export function fieldInput(value, placeholder, onInput, options) {
   const input = document.createElement('input');
   input.className = 'paste';
