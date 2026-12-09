@@ -48,6 +48,10 @@ export function buildDelegateConfirmRequest(args = {}, { resolvedCwd = '', effec
   };
 }
 
+function invokeConfirm(confirm, request, opts) {
+  return (confirm || confirmModelAction)(request, opts);
+}
+
 /**
  * Shared delegation execution orchestration used by both host `acp_delegate`
  * tool registration (`lib/delegation.js`) and the MCP server (`lib/mcp-server.js`).
@@ -61,6 +65,7 @@ export async function executeDelegation({
   delegate,
   tasks,
   waitTask,
+  confirm,
   afterConfirm,
 }) {
   let resolvedCwd = '';
@@ -78,7 +83,8 @@ export async function executeDelegation({
     resolvedCwd = resolveDelegationCwd(args, parent);
   }
   if (!existingTask) {
-    const confirmation = await confirmModelAction(
+    const confirmation = await invokeConfirm(
+      confirm,
       buildDelegateConfirmRequest(args, { resolvedCwd, effectiveModel }),
       { signal },
     );

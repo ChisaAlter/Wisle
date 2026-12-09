@@ -911,7 +911,7 @@ var SETTINGS_CSS = `
   border-radius: 6px;
   background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.1));
   border: 0.5px solid var(--dsw-alias-border-l2);
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-secondary);
@@ -1097,7 +1097,7 @@ var SETTINGS_CSS = `
   align-items: center;
   padding: 4px 10px;
   border-radius: 6px;
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 1px;
@@ -1116,7 +1116,7 @@ var SETTINGS_CSS = `
   min-width: 180px;
   padding: 5px 8px;
   border-radius: 6px;
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 11px;
   background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.1));
   border: 0.5px solid var(--dsw-alias-border-l2);
@@ -1133,7 +1133,7 @@ var SETTINGS_CSS = `
   border-radius: 6px;
   background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.14));
   border: 0.5px solid var(--dsw-alias-border-l2);
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 15px;
   color: var(--dsw-alias-label-secondary);
@@ -1219,7 +1219,7 @@ input.dsh-acp-raw-input:focus-visible {
   white-space: nowrap;
 }
 .dsh-acp-model-id {
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary);
   overflow: hidden;
@@ -1283,7 +1283,7 @@ input.dsh-acp-raw-input:focus-visible {
   align-items: center;
 }
 .dsh-acp-meta-line {
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
@@ -1338,7 +1338,7 @@ input.dsh-acp-raw-input:focus-visible {
   overflow: hidden;
 }
 .dsh-acp-provider-icon-letter {
-  font-family: var(--dsw-font-family-mono, monospace);
+  font-family: var(--ds-font-family-code);
   font-size: 10px;
   font-weight: 600;
   color: var(--dsw-alias-label-secondary);

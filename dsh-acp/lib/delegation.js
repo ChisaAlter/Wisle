@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { confirmModelAction } from './desktop-confirm.js';
 import {
   DELEGATION_PROVIDER,
   formatConfirmPromptSection,
@@ -165,6 +166,7 @@ export function registerDelegation(ctx, manager, options = {}) {
         delegate: (a, p, s, sub) => manager.delegate(a, p, s, sub),
         tasks: manager.tasks,
         waitTask: (p, id, waitMs, s) => manager.waitTask(p, id, waitMs, s),
+        confirm: (request, opts) => confirmModelAction(request, opts),
       });
       if (outcome.settled) return outcome.value;
       const { child } = outcome;
