@@ -7,6 +7,17 @@ const { getLive2dPet } = require('./desktop-live2d');
 const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-shortcut');
 
 /**
+ * @param {string[]} commandLine
+ * @returns {'import' | 'plugins' | null}
+ */
+function parseLauncherTabArg(commandLine) {
+  if (!Array.isArray(commandLine)) return null;
+  const entry = commandLine.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='));
+  const tab = entry ? entry.slice('--launcher-tab='.length) : '';
+  return tab === 'import' || tab === 'plugins' ? tab : null;
+}
+
+/**
  * App-level event handlers extracted from index.js (#439 P3-4), registered
  * only after the single-instance lock is held. Behavior and registration
  * order unchanged.
@@ -17,13 +28,19 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  * @param {(message: string) => void} deps.log
  * @param {(url: string) => void} [deps.onDeepLinkUrl]
  * @param {(argv: string[]) => void} [deps.onSecondInstanceArgv]
+ * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [deps.openLauncherTab]
  */
-function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv }) {
+function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv, openLauncherTab }) {
   app.on('second-instance', (/** @type {any} */ _event, /** @type {string[]} */ commandLine) => {
     if (typeof onSecondInstanceArgv === 'function') {
       onSecondInstanceArgv(commandLine);
     }
     if (commandLine.includes('--background')) return;
+    const handoffTab = parseLauncherTabArg(commandLine);
+    if (handoffTab && typeof openLauncherTab === 'function') {
+      void openLauncherTab(handoffTab);
+      return;
+    }
     showForeground();
   });
 

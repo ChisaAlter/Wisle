@@ -63,6 +63,20 @@ const yieldTurn = () => {
   return new Promise((resolve) => setTimeout(() => { lastYieldAt = Date.now(); resolve(undefined); }, 0));
 };
 
+/** @param {string[]} argv @returns {'import' | 'plugins' | null} */
+function parseLauncherTabArg(argv) {
+  const entry = Array.isArray(argv)
+    ? argv.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='))
+    : '';
+  const tab = entry ? entry.slice('--launcher-tab='.length) : '';
+  return tab === 'import' || tab === 'plugins' ? tab : null;
+}
+
+/** @param {any} state @param {() => Promise<unknown>} checkUpdate */
+function seedLegacyUpdateCheck(state, checkUpdate) {
+  if (!state.updateCenter) void checkUpdate();
+}
+
 /** @param {string} workspace */
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
@@ -684,16 +698,22 @@ async function runAppReady({
   const startupOptions = { activate: !state.backgroundStartup };
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
+      const handoffTab = parseLauncherTabArg(process.argv);
       // Spawned by the slim launcher package: its gate already decided — go
       // straight to the desktop start instead of opening a second gate.
       if (process.argv.includes('--skip-user-plugins')
         && harness && typeof harness.writePluginSkip === 'function') {
         harness.writePluginSkip(new Error('launcher-skip-user-plugins'));
       }
-      await startDesktopFromLauncher(startupOptions);
+      if (handoffTab) {
+        await openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab: handoffTab });
+      } else {
+        await startDesktopFromLauncher(startupOptions);
+      }
       // The external launcher's gate ran in another process. Seed this
       // desktop's single update status stream without opening another gate.
-      if (!state.updateCenter) void checkUpdate();
+      seedLegacyUpdateCheck(state, checkUpdate);
     } else {
       await runColdStartGate(startupOptions);
     }

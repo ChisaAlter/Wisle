@@ -601,3 +601,27 @@ test('every literal push channel in main/launcher code is a contract event', () 
     assert.ok(events.has(channel), `${channel}: pushed to renderers but not a contract event`);
   }
 });
+
+test('shell:start-desktop validator allows omitted options or allowlisted launcher tabs only', () => {
+  const row = IPC_CONTRACT.find((entry) => entry.channel === 'shell:start-desktop' && entry.kind === 'invoke');
+  assert.ok(row, 'shell:start-desktop row must exist');
+  assert.doesNotThrow(() => row.validate([]));
+  assert.doesNotThrow(() => row.validate([undefined]));
+  assert.doesNotThrow(() => row.validate([{}]));
+  assert.doesNotThrow(() => row.validate([{ tab: 'import' }]));
+  assert.doesNotThrow(() => row.validate([{ tab: 'plugins' }]));
+
+  for (const bad of [
+    ['import'],
+    [null],
+    [['import']],
+    [{ tab: 'home' }],
+    [{ tab: 'settings' }],
+    [{ tab: '../import' }],
+    [{ tab: 42 }],
+    [{ tab: 'import' }, 'extra'],
+  ]) {
+    assert.throws(() => row.validate(bad), TypeError, `expected rejection for ${JSON.stringify(bad)}`);
+  }
+});
+
