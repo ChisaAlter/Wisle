@@ -19,13 +19,21 @@ const WAVE4_FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-diff/src/client/DiffPanel.tsx', includes: ['DEFAULT_PROGRESSIVE_CHUNK_LINES', 'buildSingleHunkPatch', 'formatDiffLineComment', 'canPatchSingleHunk', 'needsSingleFileFetch', 'data-diff-hunk-action'] },
   { file: 'packages/client/ui-diff/src/client/DiffPanel.module.css', includes: ['.hunkAction'] },
   { file: 'packages/client/ui-diff/src/client/locales.ts', includes: ["'hunk.stage'", "'hunk.unstage'", "'line.comment'", "'diff.showMore'", "'diff.expandRemaining'", "'file.loading'"] },
-  // IDE code editor UX inside FilePreview: synchronized line gutter, async syntax highlight backdrop, Tab/Enter ergonomics, and Ctrl/Cmd+F find bar.
-  { file: 'packages/client/ui-files/src/client/codeEditorHelpers.ts', includes: ['CODE_EDITOR_INDENT', 'countLines', 'applyTabIndent', 'applyEnterIndent', 'splitLineSpansWithMatches'] },
-  { file: 'packages/client/ui-files/src/client/CodeEditorSurface.tsx', includes: ['CodeEditorSurfaceHandle', 'useCodeHighlighter', 'data-file-find-bar', 'data-code-gutter', 'data-code-highlight'] },
-  { file: 'packages/client/ui-files/src/client/CodeEditorSurface.module.css', includes: ['.findBar', '.gutter', '.highlight', '.textarea'] },
-  { file: 'packages/client/ui-files/src/client/FilePreview.tsx', includes: ['CodeEditorSurface', 'onFindKeyDown', 'onEscapeCapture'] },
+  // IDE code editor UX inside FilePreview: synchronized line gutter, async syntax highlight backdrop, Tab/Enter ergonomics, and Ctrl/Cmd+F/H find & replace bar.
+  { file: 'packages/client/ui-files/src/client/codeEditorHelpers.ts', includes: ['CODE_EDITOR_INDENT', 'countLines', 'applyTabIndent', 'applyEnterIndent', 'splitLineSpansWithMatches', 'replaceMatchRange', 'replaceAllMatches'] },
+  { file: 'packages/client/ui-files/src/client/CodeEditorSurface.tsx', includes: ['CodeEditorSurfaceHandle', 'useCodeHighlighter', 'data-file-find-bar', 'data-code-gutter', 'data-code-highlight', 'openReplace', 'data-file-replace-row'] },
+  { file: 'packages/client/ui-files/src/client/CodeEditorSurface.module.css', includes: ['.findBar', '.gutter', '.highlight', '.textarea', '.findRow', '.findFlag', '.replaceAction'] },
+  { file: 'packages/client/ui-files/src/client/FilePreview.tsx', includes: ['CodeEditorSurface', 'onFindKeyDown', 'onEscapeCapture', 'openReplace'] },
   { file: 'packages/client/ui-files/src/client/FilePreview.module.css', includes: ['.editorBody > .message'] },
-  { file: 'packages/client/ui-files/src/client/locales.ts', includes: ["'find.label'", "'find.placeholder'", "'find.noResults'"] },
+  { file: 'packages/client/ui-files/src/client/locales.ts', includes: ["'find.label'", "'find.placeholder'", "'find.noResults'", "'replace.one'", "'mode.search'", "'crud.deleteToTrash'"] },
+  // Files panel content search, inline tree CRUD, and open tab sync.
+  { file: 'packages/client/ui-files/src/client/shell.ts', includes: ['SearchLineMatch', 'SearchFileResult', 'searchContent?:', 'cancelSearch?:', 'deleteToTrash?:'] },
+  { file: 'packages/client/ui-files/src/client/desktop-file-state.ts', includes: ['renameAddress(', 'renamePrefix(', 'deleteAddress(', 'deletePrefix('] },
+  { file: 'packages/client/ui-files/src/client/FileTree.tsx', includes: ['FileTreeInlineEdit', 'InlineNameRow', 'onNewFile', 'onRename', 'onDeleteToTrash'] },
+  { file: 'packages/client/ui-files/src/client/FileTree.module.css', includes: ['.inlineRow', '.inlineInput', '.inlineError'] },
+  { file: 'packages/client/ui-files/src/client/FilesPanel.tsx', includes: ['data-files-mode-toggle', 'data-files-content-search', 'data-files-search-results', 'confirmDeleteToTrash'] },
+  { file: 'packages/client/ui-files/src/client/FilesPanel.module.css', includes: ['.modeToggle', '.searchFlags', '.searchGroups', '.matchHighlight'] },
+  { file: 'packages/client/ui-files/src/client/apply.ts', includes: ['onPathRenamed:', 'onPathDeleted:', 'files.renamePrefix', 'files.deletePrefix'] },
   // Core polish & CI snapshot fix: time-context injection policy, spill-policy read cap, skill-filesystem compatible roots, compaction logging, and mcp-client status helper.
   { file: 'packages/context/time-context/src/index.ts', includes: ['TimeInjectionPolicy', 'injectionPolicy', 'shouldSkipInjection', 'validateInjectionPolicy'] },
   { file: 'packages/spill/spill-policy/src/index.ts', includes: ['maxReadInlineTokens', 'readCap', 'DEFAULT_IMAGE_TOKENS = 1600'] },

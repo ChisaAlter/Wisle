@@ -406,4 +406,37 @@ describe('CodeEditorSurface Ctrl/Cmd+F find bar', () => {
     fireEvent.keyDown(editor, { key: 'Escape' })
     expect(screen.queryByRole('button', { name: en['preview.comment'] })).toBeNull()
   })
+
+  it('supports Ctrl/Cmd+H Find & Replace with case sensitivity, Replace, and Replace all', () => {
+    const { container } = render(<StatefulEditor initialValue="Foo bar foo FOO" />)
+    const textarea = screen.getByLabelText('src/app.ts') as HTMLTextAreaElement
+
+    textarea.focus()
+    fireEvent.keyDown(textarea, { key: 'h', ctrlKey: true })
+    expect(container.querySelector('[data-file-find-bar]')).toBeTruthy()
+    expect(container.querySelector('[data-file-replace-row]')).toBeTruthy()
+
+    const findInput = screen.getByLabelText(en['find.placeholder']) as HTMLInputElement
+    const replaceInput = screen.getByLabelText(en['replace.placeholder']) as HTMLInputElement
+    fireEvent.change(findInput, { target: { value: 'foo' } })
+    expect(container.querySelector('[data-file-find-count]')?.textContent).toBe('1/3')
+
+    // Toggle Match case -> only lowercase 'foo' matches (1/1).
+    const matchCaseBtn = screen.getByRole('button', { name: en['find.matchCase'] })
+    fireEvent.click(matchCaseBtn)
+    expect(matchCaseBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-file-find-count]')?.textContent).toBe('1/1')
+
+    // Replace single match.
+    fireEvent.change(replaceInput, { target: { value: 'qux' } })
+    fireEvent.click(screen.getByRole('button', { name: en['replace.one'] }))
+    expect(textarea.value).toBe('Foo bar qux FOO')
+
+    // Turn off Match case and Replace all remaining case-insensitive 'foo' matches.
+    fireEvent.click(matchCaseBtn)
+    expect(container.querySelector('[data-file-find-count]')?.textContent).toBe('1/2')
+    fireEvent.change(replaceInput, { target: { value: 'baz' } })
+    fireEvent.click(screen.getByRole('button', { name: en['replace.all'] }))
+    expect(textarea.value).toBe('baz bar qux baz')
+  })
 })

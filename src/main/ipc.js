@@ -501,6 +501,24 @@ function registerIpc({
   handle('shell:read-file', (_event, cwd, relativePath) => require('./workspace-fs').readFile(cwd, relativePath));
   handle('shell:read-file-media', (_event, cwd, relativePath) => require('./workspace-fs').readFileMedia(cwd, relativePath));
   handle('shell:write-file', (_event, cwd, relativePath, text) => require('./workspace-fs').writeFile(cwd, relativePath, text));
+  handle('shell:create-file', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath, /** @type {string | undefined} */ text) => (
+    require('./workspace-fs').createFile(cwd, relativePath, text)
+  ));
+  handle('shell:create-dir', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath) => (
+    require('./workspace-fs').createDir(cwd, relativePath)
+  ));
+  handle('shell:rename-path', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ oldRelativePath, /** @type {string} */ newRelativePath) => (
+    require('./workspace-fs').renamePath(cwd, oldRelativePath, newRelativePath)
+  ));
+  handle('shell:delete-to-trash', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath) => (
+    require('./workspace-fs').deleteToTrash(cwd, relativePath)
+  ));
+  handle('shell:search-content', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {Record<string, unknown> | undefined} */ options) => (
+    require('./workspace-fs').searchContent(cwd, options)
+  ));
+  handle('shell:cancel-search', (/** @type {unknown} */ _event, /** @type {string} */ searchId) => (
+    require('./workspace-fs').cancelSearch(searchId)
+  ));
   handle('shell:list-editors', () => require('./editors').listAvailableEditors());
   handle('shell:open-in-editor', (_event, input) => require('./editors').openInEditor(input));
   handle('shell:show-item-in-folder', (_event, cwd, relativePath) => require('./editors').revealInFolder(cwd, relativePath));

@@ -33,6 +33,8 @@ import {
   applyTabIndent,
   findAllMatches,
   lineNumberAtOffset,
+  replaceAllMatches,
+  replaceMatchRange,
   selectHighlightTier,
   splitLineSpansWithMatches,
   type TextMatchRange,
@@ -47,6 +49,8 @@ const MAX_RENDERED_FIND_MARKS = 10_000
 export interface CodeEditorSurfaceHandle {
   /** Open or focus the in-file find bar. */
   openFind(): void
+  /** Open or focus the in-file find & replace bar. */
+  openReplace(): void
   /** Close the in-file find bar and return focus to the editor textarea. */
   closeFind(): void
   /** Sync line gutter and highlight layer scroll offsets to the textarea. */
@@ -94,6 +98,14 @@ function isFindShortcut(event: KeyboardEvent<HTMLElement>): boolean {
     && event.key.toLowerCase() === 'f'
 }
 
+function isReplaceShortcut(event: KeyboardEvent<HTMLElement>): boolean {
+  return (event.ctrlKey || event.metaKey)
+    && !event.altKey
+    && !event.shiftKey
+    && !event.nativeEvent.isComposing
+    && event.key.toLowerCase() === 'h'
+}
+
 /**
  * Code editor surface backed by a real controlled `<textarea>` with a scroll-synced
  * line gutter, tiered async Shiki syntax highlighting overlay, indentation ergonomics,
@@ -118,6 +130,7 @@ export function CodeEditorSurface({
   const gutterRef = useRef<HTMLDivElement | null>(null)
   const highlightRef = useRef<HTMLPreElement | null>(null)
   const findInputRef = useRef<HTMLInputElement | null>(null)
+  const replaceInputRef = useRef<HTMLInputElement | null>(null)
   const gutterLineRefs = useRef<(HTMLDivElement | null)[]>([])
   const highlightLineRefs = useRef<(HTMLDivElement | null)[]>([])
   const pendingSelectionRef = useRef<PendingSelection | null>(null)
@@ -140,8 +153,12 @@ export function CodeEditorSurface({
 
   const [activeLine, setActiveLine] = useState(1)
   const [findOpen, setFindOpen] = useState(false)
+  const [replaceOpen, setReplaceOpen] = useState(false)
   const [findFocusNonce, setFindFocusNonce] = useState(0)
+  const [findFocusTarget, setFindFocusTarget] = useState<'find' | 'replace'>('find')
   const [findQuery, setFindQuery] = useState('')
+  const [replaceValue, setReplaceValue] = useState('')
+  const [caseSensitive, setCaseSensitive] = useState(false)
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
 
   const lines = useMemo(() => value.split('\n'), [value])
@@ -193,8 +210,8 @@ export function CodeEditorSurface({
       : undefined
 
   const matches = useMemo(
-    () => (findOpen ? findAllMatches(value, findQuery) : []),
-    [findOpen, value, findQuery],
+    () => (findOpen ? findAllMatches(value, findQuery, caseSensitive) : []),
+    [findOpen, value, findQuery, caseSensitive],
   )
   const safeActiveMatchIndex = matches.length === 0
     ? 0
@@ -250,7 +267,7 @@ export function CodeEditorSurface({
   useLayoutEffect(() => {
     syncGeometry()
     syncScroll()
-  }, [lines.length, value, wordWrap, findOpen, syncGeometry, syncScroll])
+  }, [lines.length, value, wordWrap, findOpen, replaceOpen, syncGeometry, syncScroll])
 
   useEffect(() => {
     const textarea = localTextareaRef.current
@@ -277,11 +294,13 @@ export function CodeEditorSurface({
 
   useLayoutEffect(() => {
     if (!findOpen) return
-    const input = findInputRef.current
+    const input = findFocusTarget === 'replace' && replaceOpen
+      ? replaceInputRef.current ?? findInputRef.current
+      : findInputRef.current
     if (input === null) return
     input.focus()
     input.select()
-  }, [findOpen, findFocusNonce])
+  }, [findOpen, replaceOpen, findFocusNonce, findFocusTarget])
 
   const revealMatch = useCallback((match: TextMatchRange): void => {
     const textarea = localTextareaRef.current
@@ -314,35 +333,52 @@ export function CodeEditorSurface({
     syncScroll()
   }, [syncScroll, value])
 
-  const openFind = useCallback((): void => {
+  const seedFindFromSelection = useCallback((): string => {
     const textarea = localTextareaRef.current
-    if (!findOpen && textarea !== null) {
-      const start = Math.min(textarea.selectionStart, textarea.selectionEnd)
-      const end = Math.max(textarea.selectionStart, textarea.selectionEnd)
-      const selected = value.slice(start, end)
-      if (selected !== '' && !selected.includes('\n') && selected.length <= 200) {
-        const seededMatches = findAllMatches(value, selected)
-        const selectedIndex = seededMatches.findIndex(m => m.start === start && m.end === end)
-        setFindQuery(selected)
-        setActiveMatchIndex(selectedIndex >= 0 ? selectedIndex : 0)
-      }
+    if (findOpen || textarea === null) return findQuery
+    const start = Math.min(textarea.selectionStart, textarea.selectionEnd)
+    const end = Math.max(textarea.selectionStart, textarea.selectionEnd)
+    const selected = value.slice(start, end)
+    if (selected !== '' && !selected.includes('\n') && selected.length <= 200) {
+      const seededMatches = findAllMatches(value, selected, caseSensitive)
+      const selectedIndex = seededMatches.findIndex(m => m.start === start && m.end === end)
+      setFindQuery(selected)
+      setActiveMatchIndex(selectedIndex >= 0 ? selectedIndex : 0)
+      return selected
     }
+    return findQuery
+  }, [caseSensitive, findOpen, findQuery, value])
+
+  const openFind = useCallback((): void => {
+    seedFindFromSelection()
     setFindOpen(true)
+    setFindFocusTarget('find')
     setFindFocusNonce(count => count + 1)
     onFindOpenChangeRef.current?.(true)
-  }, [findOpen, value])
+  }, [seedFindFromSelection])
+
+  const openReplace = useCallback((): void => {
+    const seeded = seedFindFromSelection()
+    setFindOpen(true)
+    setReplaceOpen(true)
+    setFindFocusTarget(seeded !== '' ? 'replace' : 'find')
+    setFindFocusNonce(count => count + 1)
+    onFindOpenChangeRef.current?.(true)
+  }, [seedFindFromSelection])
 
   const closeFind = useCallback((): void => {
     setFindOpen(false)
+    setReplaceOpen(false)
     onFindOpenChangeRef.current?.(false)
     localTextareaRef.current?.focus()
   }, [])
 
   useImperativeHandle(surfaceRef, () => ({
     openFind,
+    openReplace,
     closeFind,
     syncScroll,
-  }), [openFind, closeFind, syncScroll])
+  }), [openFind, openReplace, closeFind, syncScroll])
 
   const stepMatch = useCallback((delta: 1 | -1): void => {
     if (matches.length === 0) return
@@ -356,9 +392,67 @@ export function CodeEditorSurface({
     const nextQuery = event.target.value
     setFindQuery(nextQuery)
     setActiveMatchIndex(0)
-    const nextMatches = findAllMatches(value, nextQuery)
+    const nextMatches = findAllMatches(value, nextQuery, caseSensitive)
     const first = nextMatches[0]
     if (first !== undefined) revealMatch(first)
+  }
+
+  const toggleCaseSensitive = (): void => {
+    const nextCase = !caseSensitive
+    setCaseSensitive(nextCase)
+    setActiveMatchIndex(0)
+    const nextMatches = findAllMatches(value, findQuery, nextCase)
+    const first = nextMatches[0]
+    if (first !== undefined) revealMatch(first)
+  }
+
+  const handleReplaceOne = (): void => {
+    const target = matches[safeActiveMatchIndex]
+    if (target === undefined) return
+    const edit = replaceMatchRange(value, target, replaceValue)
+    const nextMatches = findAllMatches(edit.value, findQuery, caseSensitive)
+    const afterOffset = edit.selectionEnd
+    const nextIdx = nextMatches.findIndex(m => m.start >= afterOffset)
+    const resolvedIndex = nextMatches.length === 0 ? 0 : (nextIdx >= 0 ? nextIdx : 0)
+    const nextHighlight = nextMatches[resolvedIndex]
+    pendingSelectionRef.current = {
+      value: edit.value,
+      start: nextHighlight?.start ?? edit.selectionStart,
+      end: nextHighlight?.end ?? edit.selectionEnd,
+      syncSelection: false,
+    }
+    setActiveMatchIndex(resolvedIndex)
+    onChange(edit.value)
+  }
+
+  const handleReplaceAll = (): void => {
+    if (findQuery === '' || matches.length === 0) return
+    const edit = replaceAllMatches(value, findQuery, replaceValue, caseSensitive)
+    if (edit.count === 0) return
+    const caret = Math.min(localTextareaRef.current?.selectionStart ?? 0, edit.value.length)
+    pendingSelectionRef.current = {
+      value: edit.value,
+      start: caret,
+      end: caret,
+      syncSelection: false,
+    }
+    setActiveMatchIndex(0)
+    onChange(edit.value)
+  }
+
+  const handleReplaceInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (event.altKey || event.ctrlKey || event.metaKey) handleReplaceAll()
+      else handleReplaceOne()
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeFind()
+    }
   }
 
   const handleFindInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -380,6 +474,12 @@ export function CodeEditorSurface({
       event.preventDefault()
       event.stopPropagation()
       openFind()
+      return
+    }
+    if (isReplaceShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      openReplace()
       return
     }
     if (findOpen && event.key === 'Escape' && !event.nativeEvent.isComposing) {
@@ -519,61 +619,121 @@ export function CodeEditorSurface({
           role="search"
           aria-label={t('find.label')}
         >
-          <Input
-            ref={findInputRef}
-            className={css.findInput}
-            type="text"
-            value={findQuery}
-            placeholder={t('find.placeholder')}
-            aria-label={t('find.placeholder')}
-            onChange={handleFindQueryChange}
-            onKeyDown={handleFindInputKeyDown}
-          />
-          {findQuery !== '' ? (
-            <span className={css.findCount} data-file-find-count="" aria-live="polite">
-              {matches.length > 0 ? `${safeActiveMatchIndex + 1}/${matches.length}` : t('find.noResults')}
-            </span>
-          ) : null}
-          <div className={css.findActions}>
-            <Tooltip label={t('find.previous')} side="bottom" delayMs={500} disabled={matches.length === 0}>
+          <div className={css.findRow}>
+            <Tooltip label={t('find.toggleReplace')} side="bottom" delayMs={500}>
               <Button
                 variant="ghost"
                 size="sm"
                 type="button"
                 className={css.findButton}
-                aria-label={t('find.previous')}
-                disabled={matches.length === 0}
-                onClick={() => { stepMatch(-1) }}
+                aria-label={t('find.toggleReplace')}
+                aria-expanded={replaceOpen}
+                onClick={() => { setReplaceOpen(open => !open) }}
               >
-                <IconChevronUpOutline14 />
+                {replaceOpen ? <IconChevronDownOutline14 /> : <IconChevronUpOutline14 />}
               </Button>
             </Tooltip>
-            <Tooltip label={t('find.next')} side="bottom" delayMs={500} disabled={matches.length === 0}>
-              <Button
-                variant="ghost"
-                size="sm"
+            <Input
+              ref={findInputRef}
+              className={css.findInput}
+              type="text"
+              value={findQuery}
+              placeholder={t('find.placeholder')}
+              aria-label={t('find.placeholder')}
+              onChange={handleFindQueryChange}
+              onKeyDown={handleFindInputKeyDown}
+            />
+            <Tooltip label={t('find.matchCase')} side="bottom" delayMs={500}>
+              <button
                 type="button"
-                className={css.findButton}
-                aria-label={t('find.next')}
-                disabled={matches.length === 0}
-                onClick={() => { stepMatch(1) }}
+                className={clsx(css.findFlag, caseSensitive && css.findFlagActive)}
+                aria-label={t('find.matchCase')}
+                aria-pressed={caseSensitive}
+                onClick={toggleCaseSensitive}
               >
-                <IconChevronDownOutline14 />
-              </Button>
+                Aa
+              </button>
             </Tooltip>
-            <Tooltip label={t('find.close')} side="bottom" delayMs={500}>
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                className={css.findButton}
-                aria-label={t('find.close')}
-                onClick={closeFind}
-              >
-                <IconCloseOutline16 size={14} />
-              </Button>
-            </Tooltip>
+            {findQuery !== '' ? (
+              <span className={css.findCount} data-file-find-count="" aria-live="polite">
+                {matches.length > 0 ? `${safeActiveMatchIndex + 1}/${matches.length}` : t('find.noResults')}
+              </span>
+            ) : null}
+            <div className={css.findActions}>
+              <Tooltip label={t('find.previous')} side="bottom" delayMs={500} disabled={matches.length === 0}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  className={css.findButton}
+                  aria-label={t('find.previous')}
+                  disabled={matches.length === 0}
+                  onClick={() => { stepMatch(-1) }}
+                >
+                  <IconChevronUpOutline14 />
+                </Button>
+              </Tooltip>
+              <Tooltip label={t('find.next')} side="bottom" delayMs={500} disabled={matches.length === 0}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  className={css.findButton}
+                  aria-label={t('find.next')}
+                  disabled={matches.length === 0}
+                  onClick={() => { stepMatch(1) }}
+                >
+                  <IconChevronDownOutline14 />
+                </Button>
+              </Tooltip>
+              <Tooltip label={t('find.close')} side="bottom" delayMs={500}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  className={css.findButton}
+                  aria-label={t('find.close')}
+                  onClick={closeFind}
+                >
+                  <IconCloseOutline16 size={14} />
+                </Button>
+              </Tooltip>
+            </div>
           </div>
+          {replaceOpen ? (
+            <div className={css.findRow} data-file-replace-row="">
+              <Input
+                ref={replaceInputRef}
+                className={css.findInput}
+                type="text"
+                value={replaceValue}
+                placeholder={t('replace.placeholder')}
+                aria-label={t('replace.placeholder')}
+                onChange={(event) => { setReplaceValue(event.target.value) }}
+                onKeyDown={handleReplaceInputKeyDown}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                className={css.replaceAction}
+                disabled={matches.length === 0}
+                onClick={handleReplaceOne}
+              >
+                {t('replace.one')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                type="button"
+                className={css.replaceAction}
+                disabled={matches.length === 0}
+                onClick={handleReplaceAll}
+              >
+                {t('replace.all')}
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className={css.editorArea}>

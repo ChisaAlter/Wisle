@@ -16,6 +16,7 @@ import {
   canOpenDesktopFile,
 } from '../src/client/desktop-files.ts'
 import type { FilesShellInjected } from '../src/client/shell.ts'
+import { resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({
@@ -156,6 +157,37 @@ describe('ui-files apply', () => {
     const open = openWorkspaceFile as SidebarFilesPanelProps['openWorkspaceFile']
     await open('owning-session', 'C:\\work\\proj\\', 'docs/page.html')
     expect(b.openPath).toHaveBeenCalledExactlyOnceWith('C:\\work\\proj\\docs/page.html', { sessionId: 'owning-session' })
+    await open('owning-session', 'C:\\work\\proj\\', 'docs/page.html', 42)
+    expect(b.openPath).toHaveBeenLastCalledWith('C:\\work\\proj\\docs/page.html', { sessionId: 'owning-session', line: 42 })
+    await b.fiber.dispose()
+  })
+
+  it('synchronizes open tabs and drafts on rename and delete', async () => {
+    const b = await bench({ cwd: '/tmp/proj' })
+    const closeIn = vi.fn()
+    const openResourceIn = vi.fn()
+    const oldAddress = sessionFileAddress('sess-1', resolveWorkspacePath('/tmp/proj', 'src/old.ts'))
+    const newAddress = sessionFileAddress('sess-1', resolveWorkspacePath('/tmp/proj', 'src/new.ts'))
+    const sidebarRight = b.ctx.get('sidebarRight') as Record<string, unknown>
+    sidebarRight.tabsIn = () => [{ id: 'tab-1', kind: 'desktop-file', contentId: oldAddress }]
+    sidebarRight.closeIn = closeIn
+    sidebarRight.openResourceIn = openResourceIn
+
+    const injected = b.slots.entries('sidebar.right.pane.tab')[0]?.inject?.() as SidebarFilesPanelProps & {
+      writeFileBuffer: (address: string, buffer: { text: string; draft: string }) => void
+      readFileBuffer: (address: string) => { text: string; draft: string } | undefined
+    }
+    injected.writeFileBuffer(oldAddress, { text: 'v1', draft: 'v2' })
+    injected.onPathRenamed?.('sess-1', '/tmp/proj', 'src/old.ts', 'src/new.ts')
+    expect(injected.readFileBuffer(oldAddress)).toBeUndefined()
+    expect(injected.readFileBuffer(newAddress)).toEqual({ text: 'v1', draft: 'v2' })
+    expect(closeIn).toHaveBeenCalledWith('sess-1', 'tab-1')
+    expect(openResourceIn).toHaveBeenCalledWith('sess-1', newAddress)
+
+    sidebarRight.tabsIn = () => [{ id: 'tab-2', kind: 'desktop-file', contentId: newAddress }]
+    injected.onPathDeleted?.('sess-1', '/tmp/proj', 'src/new.ts')
+    expect(injected.readFileBuffer(newAddress)).toBeUndefined()
+    expect(closeIn).toHaveBeenCalledWith('sess-1', 'tab-2')
     await b.fiber.dispose()
   })
 
