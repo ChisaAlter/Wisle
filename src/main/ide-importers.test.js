@@ -17,8 +17,10 @@ const {
 } = require('./ide-importers');
 const { scanImportAsync, runImport } = require('./data-import');
 
-function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+function makeTempDir(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
 }
 
 function writeJson(filePath, data) {
@@ -33,8 +35,8 @@ function writeSkill(rootDir, name, content = '---\nname: Sample Skill\n---\n# Sk
   return dir;
 }
 
-test('Cursor adapter reads ~/.cursor/mcp.json and <project>/.cursor/mcp.json with project precedence and secret masking', async () => {
-  const tmp = makeTempDir('wisle-ide-cursor-');
+test('Cursor adapter reads ~/.cursor/mcp.json and <project>/.cursor/mcp.json with project precedence and secret masking', async (t) => {
+  const tmp = makeTempDir(t, 'wisle-ide-cursor-');
   const homeDir = path.join(tmp, 'home');
   const projectRoot = path.join(tmp, 'project');
   const destHome = path.join(tmp, 'dest-dsh');
@@ -132,8 +134,8 @@ test('Cursor adapter reads ~/.cursor/mcp.json and <project>/.cursor/mcp.json wit
   assert.equal(fs.readFileSync(projCursorPath, 'utf8'), beforeProj);
 });
 
-test('Claude adapter reads ~/.claude.json, <project>/.mcp.json, and ~/.claude/skills', async () => {
-  const tmp = makeTempDir('wisle-ide-claude-');
+test('Claude adapter reads ~/.claude.json, <project>/.mcp.json, and ~/.claude/skills', async (t) => {
+  const tmp = makeTempDir(t, 'wisle-ide-claude-');
   const homeDir = path.join(tmp, 'home');
   const projectRoot = path.join(tmp, 'workspace');
   const destHome = path.join(tmp, 'dest-dsh');
@@ -205,8 +207,8 @@ test('Claude adapter reads ~/.claude.json, <project>/.mcp.json, and ~/.claude/sk
   assert.equal(fs.existsSync(path.join(destHome, 'skills', 'code-review', 'SKILL.md')), true);
 });
 
-test('VS Code adapter reads .vscode/mcp.json (servers key) and OS user mcp.json', () => {
-  const tmp = makeTempDir('wisle-ide-vscode-');
+test('VS Code adapter reads .vscode/mcp.json (servers key) and OS user mcp.json', (t) => {
+  const tmp = makeTempDir(t, 'wisle-ide-vscode-');
   const homeDir = path.join(tmp, 'home');
   const projectRoot = path.join(tmp, 'repo');
 
@@ -242,8 +244,8 @@ test('VS Code adapter reads .vscode/mcp.json (servers key) and OS user mcp.json'
   assert.ok(resolveVscodeUserMcpPath('C:\\Users\\alice', 'win32', { APPDATA: 'C:\\Users\\alice\\AppData\\Roaming' }).endsWith(path.join('Code', 'User', 'mcp.json')));
 });
 
-test('detectIdeSources reports availability counts and parseMcpJsonText rejects invalid entries', () => {
-  const tmp = makeTempDir('wisle-ide-detect-');
+test('detectIdeSources reports availability counts and parseMcpJsonText rejects invalid entries', (t) => {
+  const tmp = makeTempDir(t, 'wisle-ide-detect-');
   const homeDir = path.join(tmp, 'home');
   writeJson(path.join(homeDir, '.cursor', 'mcp.json'), {
     mcpServers: { a: { command: 'node', args: ['a.js'] } },

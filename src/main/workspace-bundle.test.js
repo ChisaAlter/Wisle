@@ -15,8 +15,10 @@ const {
   exportWorkspaceBundle,
 } = require('./workspace-bundle');
 
-function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+function makeTempDir(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
 }
 
 function writeFile(filePath, content) {
@@ -40,8 +42,8 @@ test('validateBundlePluginSpec accepts pinned npm and github specs and rejects u
   assert.equal(validateBundlePluginSpec({ name: '@dsh-external/dsh-genui', spec: '1.0.0' }).valid, false);
 });
 
-test('validateBundleSkill confines project paths and validates GitHub skill sources', () => {
-  const root = makeTempDir('wisle-bundle-skill-');
+test('validateBundleSkill confines project paths and validates GitHub skill sources', (t) => {
+  const root = makeTempDir(t, 'wisle-bundle-skill-');
   const projOk = validateBundleSkill({ id: 'review', source: './skills/review' }, root);
   assert.equal(projOk.valid, true);
   assert.equal(projOk.sourceType, 'project');
@@ -56,8 +58,8 @@ test('validateBundleSkill confines project paths and validates GitHub skill sour
   assert.equal(validateBundleSkill({ id: 'badgh', source: 'github:acme/skills#../escape' }, root).valid, false);
 });
 
-test('inspectWorkspaceBundle diffs installed vs missing items and masks env values', () => {
-  const tmp = makeTempDir('wisle-bundle-inspect-');
+test('inspectWorkspaceBundle diffs installed vs missing items and masks env values', (t) => {
+  const tmp = makeTempDir(t, 'wisle-bundle-inspect-');
   const projectRoot = path.join(tmp, 'repo');
   const dshHome = path.join(tmp, 'dsh-home');
   fs.mkdirSync(dshHome, { recursive: true });
@@ -125,8 +127,8 @@ test('inspectWorkspaceBundle diffs installed vs missing items and masks env valu
   assert.equal(JSON.stringify(diff).includes('ghp_secret_must_not_leak'), false);
 });
 
-test('applyWorkspaceBundle requires explicit confirmation and orchestrates plugins, skills, and MCP servers', async () => {
-  const tmp = makeTempDir('wisle-bundle-apply-');
+test('applyWorkspaceBundle requires explicit confirmation and orchestrates plugins, skills, and MCP servers', async (t) => {
+  const tmp = makeTempDir(t, 'wisle-bundle-apply-');
   const projectRoot = path.join(tmp, 'repo');
   const dshHome = path.join(tmp, 'dsh-home');
   fs.mkdirSync(dshHome, { recursive: true });
@@ -199,8 +201,8 @@ test('applyWorkspaceBundle requires explicit confirmation and orchestrates plugi
   assert.equal(writtenMcp.servers[0].headers.Authorization, 'Bearer lin_api_real_secret');
 });
 
-test('exportWorkspaceBundle writes valid secret-free .dsh/bundle.yaml with ${ENV_VAR} placeholders', () => {
-  const tmp = makeTempDir('wisle-bundle-export-');
+test('exportWorkspaceBundle writes valid secret-free .dsh/bundle.yaml with ${ENV_VAR} placeholders', (t) => {
+  const tmp = makeTempDir(t, 'wisle-bundle-export-');
   const projectRoot = path.join(tmp, 'repo');
   const dshHome = path.join(tmp, 'dsh-home');
   fs.mkdirSync(projectRoot, { recursive: true });

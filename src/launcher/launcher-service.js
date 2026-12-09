@@ -188,14 +188,14 @@ function createLauncherService(deps) {
     const projectRoot = typeof options.projectRoot === 'string' && options.projectRoot.trim()
       ? options.projectRoot.trim()
       : (loadConfig().workspace || undefined);
+    const extraSkillDirs = Array.isArray(options.extraSkillDirs)
+      ? options.extraSkillDirs.filter((row) => typeof row === 'string') : [];
     return {
-      sourcePreset: typeof options.sourcePreset === 'string' ? options.sourcePreset : undefined,
       sourceHome: typeof options.sourceHome === 'string' ? options.sourceHome : undefined,
-      projectRoot,
-      mcpFilePath: typeof options.mcpFilePath === 'string' ? options.mcpFilePath : undefined,
-      extraSkillDirs: Array.isArray(options.extraSkillDirs)
-        ? options.extraSkillDirs.filter((row) => typeof row === 'string')
-        : [],
+      extraSkillDirs,
+      ...(typeof options.sourcePreset === 'string' && options.sourcePreset ? { sourcePreset: options.sourcePreset } : {}),
+      ...(projectRoot ? { projectRoot } : {}),
+      ...(typeof options.mcpFilePath === 'string' && options.mcpFilePath ? { mcpFilePath: options.mcpFilePath } : {}),
     };
   }
 
