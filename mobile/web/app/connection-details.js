@@ -9,25 +9,36 @@ import { h } from '../ui/dom.js';
 import {
   getCloudConnectionSummary,
   renderCloudAdvancedPane,
+  renderCloudBillingPane,
+  renderCloudSpacesPane,
   resetCloudAccountCache,
 } from './cloud-connect.js?v=20261201-wisle-cloud';
 import { composerOffline, connectionLabel, operationError, setToast } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
 import { descNode, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
 
+export { getCloudConnectionSummary, renderCloudBillingPane, renderCloudSpacesPane };
+
+/** @type {Record<string, Element[]>} */
 const SUB_PANE_ICONS = {
   '云端空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
   '账号与账单': [h('rect', { x: '3', y: '5', width: '14', height: '10', rx: '2' }), h('path', { d: 'M12.5 10h4.5M14.2 10h.01' })],
   '高级网络与迁移': [h('rect', { x: '7.5', y: '3', width: '5', height: '4', rx: '1' }), h('rect', { x: '3', y: '13', width: '5', height: '4', rx: '1' }), h('rect', { x: '12', y: '13', width: '5', height: '4', rx: '1' }), h('path', { d: 'M10 7v3M5.5 13v-2a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v2' })],
 };
 
+/** @param {string} pane */
 function subPaneIcon(pane) {
   const children = SUB_PANE_ICONS[pane] || SUB_PANE_ICONS['高级网络与迁移'];
   return h('svg', { width: '18', height: '18', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
     h('g', { stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
-      ...children.map((child) => child.cloneNode(true))));
+      ...children.map((/** @type {Element} */ child) => child.cloneNode(true))));
 }
 
+/**
+ * @param {string} pane
+ * @param {string} desc
+ * @param {() => void} onClick
+ */
 function drillRow(pane, desc, onClick) {
   const button = document.createElement('button');
   button.type = 'button';

@@ -1,6 +1,9 @@
-export const CONNECTION_SUB_PANES = new Set(['云端空间', '账号与账单', '高级网络与迁移']);
+const CONNECTION_SUB_PANES = new Set(['云端空间', '账号与账单', '高级网络与迁移']);
 
-/** Resolve the parent settings pane when stepping back from a settings sub-pane. */
+/**
+ * Resolve the parent settings pane when stepping back from a settings sub-pane.
+ * @param {any} state
+ */
 export function stepBackSettingsPane(state) {
   if (!state?.settingsPane) return '';
   if (state.settingsParentPane) return state.settingsParentPane;

@@ -40,7 +40,11 @@ function hostSettingsSection(pane) {
 
 // 设置首页分组（与 Android 完整设置的分区对应）。每一行都通向可用页面：
 // 手机偏好只存本机，MCP / 技能 / 插件调用已配对 Host 的正式管理服务。
+/**
+ * @param {{ channel?: string, accessMode?: string, gitLine?: string, scheme?: string, usage?: string, transport?: string, spaceName?: string, billingHint?: string }} [opts]
+ */
 function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport, spaceName, billingHint } = {}) {
+  /** @type {Array<{ pane: string, desc: string, danger?: boolean, action?: string }>} */
   const connectionRows = [
     { pane: '连接详情', desc: channel || '' },
   ];

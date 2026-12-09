@@ -9,10 +9,9 @@ import { hostCall } from '../host/backend.js';
 import { flattenModels, modelChipLabel, effortsFor, isRoutable } from '../host/models.js';
 import { sessionUsage, formatTokens } from '../host/projections.js?v=20261028-mobile';
 import { applyAppearance, applyComposerPreferences, connectionLabel, operationError, setToast, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { getCloudConnectionSummary, renderCloudBillingPane, renderCloudSpacesPane } from './cloud-connect.js?v=20261201-wisle-cloud';
 import { renderComposer } from './composer.js?v=20261117-app-split';
 import { forceLogout, logoutCloudAccount, onCloudBundleImported, shell, switchCloudSpace } from './connect.js?v=20261117-app-split';
-import { renderAdvancedNetworkPane, renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
+import { getCloudConnectionSummary, renderAdvancedNetworkPane, renderCloudBillingPane, renderCloudSpacesPane, renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
 import { renderDialog } from './dialogs.js?v=20261117-app-split';
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
@@ -88,6 +87,7 @@ export function closeSettings() {
   renderScreen();
 }
 
+/** @type {Record<string, Element[]>} */
 const SETTINGS_ROW_ICON_CHILDREN = {
   '云端空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
   '账号与账单': [h('rect', { x: '3', y: '5', width: '14', height: '10', rx: '2' }), h('path', { d: 'M12.5 10h4.5M14.2 10h.01' })],
@@ -711,7 +711,7 @@ export function renderSettings() {
     renderConnectionDetailsPane({
       onLogout: logoutDevice,
       onRefresh: renderSettings,
-      onOpenSubPane: (subPane) => openSettingsRow(subPane, '连接详情'),
+      onOpenSubPane: (/** @type {string} */ subPane) => openSettingsRow(subPane, '连接详情'),
       onLogoutCloudAccount: logoutCloudAccount,
     });
     return;
