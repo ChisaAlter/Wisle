@@ -18,7 +18,9 @@ import {
   getPetVoiceState,
   listBotCrew,
   releaseBotCrew,
+  renameBotGroup,
   subscribeBotEvents,
+  sweepQuietBotChats,
   togglePetVoice,
   type BotChangeScope,
   type BotChatRow,
@@ -102,6 +104,7 @@ export interface BotsState extends BotGlobalSettings {
   activeBotId: string | null;
   activeGroupId: string | null;
   activeSessionId: string | null;
+  rightSidebarOpenBeforeBots: boolean | null;
   rightPanelTab: BotRightPanelTab;
   rightPanelItemId: string | null;
   settingsRoute: BotSettingsRoute | null;
@@ -208,6 +211,7 @@ function buildInitialState(): BotsState {
     collapsedBotIds: Array.isArray(savedBotCollapsed) ? savedBotCollapsed : [],
     chatFolds: savedFolds as Record<string, 'open' | 'folded'>,
     activeBotId: null, activeGroupId: null, activeSessionId: null,
+    rightSidebarOpenBeforeBots: null,
     rightPanelTab: 'home', rightPanelItemId: null, settingsRoute: null,
     modal: null, toasts: [], startingSessionIds: [], voiceState: null, changeSeq: 0, lastChangeScope: null,
   };
@@ -369,6 +373,10 @@ class BotsStore {
       this.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
       return null;
     }
+  }
+
+  async setBotMuted(botId: string, muted: boolean): Promise<BotRecord | null> {
+    return this.updateBot(botId, { muted });
   }
 
   async reorderBots(orderedIds: string[]): Promise<void> {
@@ -541,6 +549,32 @@ class BotsStore {
     return null;
   }
 
+  async renameGroup(
+    groupId: string,
+    params: { name?: string; threadId?: string; threadTitle?: string },
+  ): Promise<BotGroupRecord | null> {
+    const res = await renameBotGroup({ groupId, ...params });
+    const updated = res?.group;
+    if (updated?.id) {
+      this.setState((prev) => ({
+        ...prev,
+        groups: prev.groups.map((item) => (item.id === groupId ? { ...item, ...updated } : item)),
+      }));
+      return updated;
+    }
+    if (params.name !== undefined) {
+      this.setState((prev) => ({
+        ...prev,
+        groups: prev.groups.map((item) => (item.id === groupId ? { ...item, name: params.name! } : item)),
+      }));
+    }
+    return null;
+  }
+
+  async sweepQuietChats(openTabSessionIds: string[]): Promise<void> {
+    await sweepQuietBotChats(openTabSessionIds);
+  }
+
   async deleteGroup(groupId: string): Promise<void> {
     const prevGroups = this.state.groups;
     this.setState((prev) => ({
@@ -602,6 +636,10 @@ class BotsStore {
     });
   }
 
+  setRightSidebarOpenBeforeBots(open: boolean | null): void {
+    this.setState((prev) => (prev.rightSidebarOpenBeforeBots === open ? prev : { ...prev, rightSidebarOpenBeforeBots: open }));
+  }
+
   setRightPanelTab(tab: BotRightPanelTab, botId?: string): void {
     this.setState((prev) => ({
       ...prev,
@@ -614,6 +652,17 @@ class BotsStore {
   }
 
   setRightPanelItemId(itemId: string | null): void { this.setState({ rightPanelItemId: itemId }); }
+
+  openGroupWorkbench(itemId?: string | null): void {
+    const activeGroupId = this.state.activeGroupId;
+    if (itemId !== undefined) {
+      this.setState({ rightPanelItemId: itemId });
+    }
+    this.host.openRightPanel?.('', 'home');
+    if (activeGroupId) {
+      this.setState({ activeGroupId });
+    }
+  }
 
   openBotSettings(botId: string, options: { host?: 'panel' | 'page'; page?: string | null; memoryTab?: 'facts' | 'history' } = {}): void {
     const host = options.host ?? 'page';

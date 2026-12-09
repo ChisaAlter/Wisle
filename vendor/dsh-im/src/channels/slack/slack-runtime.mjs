@@ -2,7 +2,7 @@ import { splitMessageText } from '../shared/editable-message-stream.mjs';
 import { getActiveBotOutboundBridge } from '../shared/bot-outbound-bridge.mjs';
 import { guardRuntimeStart } from '../shared/channel-ownership.mjs';
 import { t } from '../shared/i18n.mjs';
-import { SlackApi } from './slack-api.mjs';
+import { SlackApi, buildSlackCardBlocks } from './slack-api.mjs';
 import { createSlackBridgeStatus, SlackHarnessBridge } from './slack-bridge.mjs';
 
 const RECONNECT_DELAYS_MS = Object.freeze([1_000, 3_000, 5_000, 10_000, 30_000]);
@@ -42,8 +42,35 @@ function decodeSlackText(value) {
 
 function stripBotMention(value, botUserId) {
   return decodeSlackText(value)
-    .replace(new RegExp(`<@${botUserId}>`, 'gi'), '')
+    .replace(new RegExp(`<@${escapeRegExp(botUserId)}>`, 'gi'), '')
     .trim();
+}
+
+function escapeRegExp(value) {
+  return String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasBotMention(value, botUserId) {
+  if (typeof value !== 'string' || !botUserId) return false;
+  return new RegExp(`<@${escapeRegExp(botUserId)}>`, 'i').test(value);
+}
+
+export function resolveSlackTarget(payload) {
+  let channelId = typeof (payload?.channelId ?? payload?.targetId ?? payload?.chatId) === 'string'
+    ? String(payload.channelId ?? payload.targetId ?? payload.chatId).trim()
+    : '';
+  let threadTs = typeof (payload?.threadTs ?? payload?.replyTo ?? payload?.replyToMessageId) === 'string'
+    ? String(payload.threadTs ?? payload.replyTo ?? payload.replyToMessageId).trim()
+    : '';
+  if (channelId && channelId.includes(':') && !threadTs) {
+    const idx = channelId.indexOf(':');
+    threadTs = channelId.slice(idx + 1).trim();
+    channelId = channelId.slice(0, idx).trim();
+  }
+  return {
+    channelId: channelId || null,
+    threadTs: threadTs || null,
+  };
 }
 
 function slackFileUrl(file) {
@@ -111,9 +138,12 @@ export function normalizeSlackEvent(payload, botUserId, {
   if (!event || !payload?.event_id || !event.channel || !event.user || !event.ts) return null;
   const direct = event.type === 'message' && event.channel_type === 'im';
   const mentioned = event.type === 'app_mention';
-  if (!direct && !mentioned) return null;
+  const inThread = Boolean(event.thread_ts);
+  const threadFollowup = event.type === 'message' && !direct && inThread;
+  if (!direct && !mentioned && !threadFollowup) return null;
   if ((event.subtype && event.subtype !== 'file_share') || event.bot_id || event.app_id) return null;
   const threadTs = String(event.thread_ts ?? event.ts);
+  const explicitMention = mentioned || (!direct && hasBotMention(event.text ?? '', botUserId));
   return {
     messageId: String(payload.event_id),
     senderId: String(event.user),
@@ -128,7 +158,10 @@ export function normalizeSlackEvent(payload, botUserId, {
     files: Array.isArray(event.files)
       ? event.files.map((file) => slackFileSource(file, loadFileStream, loadFileInfo)).filter(Boolean)
       : [],
-    addressed: direct || mentioned,
+    addressed: direct || explicitMention,
+    explicitMention,
+    inThread,
+    threadTs,
     reactionTarget: {
       channelId: String(event.channel),
       messageTs: String(event.ts),
@@ -290,6 +323,41 @@ export class SlackBotClient {
     return { providerMessageIds };
   }
 
+  async sendCard(target, card, { text = '', fallbackText = '', signal } = {}) {
+    const built = buildSlackCardBlocks(card, fallbackText || text);
+    if (!built.ok && built.text.length > SLACK_MESSAGE_LIMIT) {
+      const sent = await this.sendText(target, built.text);
+      return { ...sent, degraded: true, degradeReason: built.reason };
+    }
+    if (typeof this.#api.postCard === 'function') {
+      const res = await this.#api.postCard({
+        channelId: target.channelId,
+        threadTs: target.threadTs,
+        card,
+        text,
+        fallbackText: built.text,
+        signal: signal ?? this.#signal,
+      });
+      return {
+        providerMessageIds: typeof res?.ts === 'string' && res.ts ? [res.ts] : [],
+        degraded: res?.degraded === true,
+        ...(res?.degradeReason ? { degradeReason: res.degradeReason } : {}),
+      };
+    }
+    const res = await this.#api.postMessage({
+      channelId: target.channelId,
+      threadTs: target.threadTs,
+      text: built.text,
+      ...(built.ok ? { blocks: built.blocks } : {}),
+      signal: signal ?? this.#signal,
+    });
+    return {
+      providerMessageIds: typeof res?.ts === 'string' && res.ts ? [res.ts] : [],
+      degraded: !built.ok,
+      ...(!built.ok ? { degradeReason: built.reason } : {}),
+    };
+  }
+
   async addReaction(target, emoji, { signal } = {}) {
     const reactionKey = String(emoji ?? '').trim();
     await this.#api.addReaction({
@@ -411,6 +479,18 @@ export class SlackRuntime {
 
   get status() {
     return structuredClone(this.#status);
+  }
+
+  isThreadMuted(channelId, threadTs) {
+    return Boolean(this.#state?.isThreadMuted?.(channelId, threadTs));
+  }
+
+  muteThread(channelId, threadTs, meta = {}) {
+    return this.#state?.muteThread?.(channelId, threadTs, meta) ?? null;
+  }
+
+  unmuteThread(channelId, threadTs) {
+    return this.#state?.unmuteThread?.(channelId, threadTs) ?? false;
   }
 
   async sendConnectionTest(text) {
@@ -640,19 +720,68 @@ export class SlackRuntime {
     this.#unregisterOutbound();
     const bridge = this.#outboundBridge ?? getActiveBotOutboundBridge();
     if (!bridge || typeof bridge.registerSender !== 'function') return;
-    this.#unregisterOutboundSender = bridge.registerSender('slack', {
-      sendText: async (payload) => {
-        if (!this.#status.ready || !this.#api) {
-          throw Object.assign(new Error('Slack bot is not connected'), { code: 'channel_not_connected' });
+    const deliver = async (payload) => {
+      if (!this.#status.ready || !this.#api) {
+        throw Object.assign(new Error('Slack bot is not connected'), { code: 'channel_not_connected' });
+      }
+      const { channelId, threadTs } = resolveSlackTarget(payload);
+      if (!channelId) {
+        throw Object.assign(new Error('Slack target channelId is required'), { code: 'invalid_argument' });
+      }
+      const signal = payload?.signal ?? this.#abortController?.signal;
+      const leaveThread = Boolean(payload?.leaveThread);
+      let messageId = null;
+      let degraded = false;
+      let degradeReason = null;
+
+      if (payload?.card) {
+        const built = buildSlackCardBlocks(payload.card, payload.text ?? '');
+        if (!built.ok && built.text.length > SLACK_MESSAGE_LIMIT) {
+          const chunks = splitMessageText(built.text, SLACK_MESSAGE_LIMIT);
+          for (const chunk of chunks) {
+            const res = await this.#api.postMessage({ channelId, threadTs, text: chunk, signal });
+            if (!messageId && typeof res?.ts === 'string' && res.ts) messageId = res.ts;
+          }
+          degraded = true;
+          degradeReason = built.reason;
+        } else {
+          const res = await this.#api.postCard({
+            channelId,
+            threadTs,
+            card: payload.card,
+            text: payload.text ?? '',
+            fallbackText: payload.card?.fallbackText ?? payload.text ?? '',
+            signal,
+          });
+          messageId = typeof res?.ts === 'string' && res.ts ? res.ts : null;
+          degraded = res?.degraded === true;
+          degradeReason = res?.degradeReason ?? null;
         }
-        const res = await this.#api.postMessage({
-          channelId: payload.targetId,
-          threadTs: payload.replyTo,
-          text: payload.text,
-          signal: payload.signal ?? this.#abortController?.signal,
-        });
-        return { messageId: typeof res?.ts === 'string' && res.ts ? res.ts : null };
-      },
+      } else if (typeof payload?.text === 'string' && payload.text.trim()) {
+        const chunks = splitMessageText(payload.text, SLACK_MESSAGE_LIMIT);
+        for (const chunk of chunks) {
+          const res = await this.#api.postMessage({ channelId, threadTs, text: chunk, signal });
+          if (!messageId && typeof res?.ts === 'string' && res.ts) messageId = res.ts;
+        }
+      } else if (!leaveThread) {
+        throw new TypeError('Slack message text or card is required');
+      }
+
+      let mutedThread = false;
+      if (leaveThread && threadTs) {
+        await this.#state?.muteThread?.(channelId, threadTs, { reason: 'leave_thread' });
+        mutedThread = true;
+      }
+      return {
+        messageId,
+        ...(degraded ? { degraded: true, degradeReason } : {}),
+        ...(mutedThread ? { mutedThread: true, channelId, threadTs } : {}),
+      };
+    };
+    this.#unregisterOutboundSender = bridge.registerSender('slack', {
+      sendCard: deliver,
+      sendText: deliver,
+      deliverReply: deliver,
     }, { accountId: this.#config.botId });
   }
 

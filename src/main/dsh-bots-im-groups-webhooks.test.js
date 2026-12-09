@@ -854,3 +854,188 @@ test('event-bus tracks active desktop SSE clients and foreground state for exter
   assert.equal(hasActiveDesktopClient(), false);
   assert.equal(shouldSuppressExternalPush(), false);
 });
+
+test('Wave 2 [P0-1, P1-4, P1-5, P1-6]: strict NO_REPLY, muted bot notification passthrough, group turns/quietWake/renameGroup, webhook contains', async () => {
+  const { normalizeGroupTurnOutcome } = await importBots('groups-handoff.js');
+  const { createBotsEventBus, shouldSuppressExternalPush, shouldSuppressDesktopNotification } = await importBots('event-bus.js');
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createGroupsStore } = await importBots('groups-store.js');
+  const { createGroupsService } = await importBots('groups-service.js');
+  const { createWorkStore } = await importBots('work-store.js');
+  const { createConnectorsService, signWebhookPayload, matchesWebhookContains } = await importBots('connectors-service.js');
+  const { createAutomationsService } = await importBots('automations-service.js');
+
+  // 1. P0-1 strict NO_REPLY in groups-handoff
+  assert.equal(normalizeGroupTurnOutcome({ ok: true, reply: 'NO_REPLY' }).quiet, true);
+  assert.equal(normalizeGroupTurnOutcome({ ok: true, reply: '---\nNO_REPLY' }).quiet, true);
+  const bodyPlusMarker = normalizeGroupTurnOutcome({ ok: true, reply: '检查完成，无异常。\n\nNO_REPLY' });
+  assert.equal(bodyPlusMarker.quiet, false);
+  assert.equal(bodyPlusMarker.status, 'done');
+  assert.equal(bodyPlusMarker.reply, '检查完成，无异常。');
+  const inlineCode = normalizeGroupTurnOutcome({ ok: true, reply: '请保留 `NO_REPLY` 作为静默约定' });
+  assert.equal(inlineCode.quiet, false);
+  assert.equal(inlineCode.reply, '请保留 `NO_REPLY` 作为静默约定');
+
+  await withTempDir('w2c-all', async ({ root, onClose }) => {
+    const dbHandle = openBotsDatabase({ dshHome: root });
+    onClose(() => dbHandle.close());
+    const workStore = createWorkStore(dbHandle.db);
+    const groupsStore = createGroupsStore(dbHandle.db);
+    const botA = dbHandle.bots.insertBot({ id: 'bot-a', name: 'Alpha', folder: 'alpha', muted: true });
+    const botB = dbHandle.bots.insertBot({ id: 'bot-b', name: 'Beta', folder: 'beta', muted: false });
+    workStore.startWork({
+      id: 'wrk-muted', botId: botA.id, source: 'chat', externalId: 'ext-m1', taskId: 'tsk-m1', dispatchId: 'dsp-muted',
+    }, Date.now());
+
+    // 2. P1-4 event-bus mute suppression (never suppresses critical approval / owner gates)
+    const bus = createBotsEventBus({ botsStore: dbHandle.bots, workStore });
+    onClose(() => bus.close());
+    assert.equal(bus.shouldSuppressExternalPush({ botId: botA.id, category: 'taskComplete' }), true);
+    assert.equal(shouldSuppressDesktopNotification(bus, { dispatchId: 'dsp-muted', kind: 'taskComplete' }), true);
+    assert.equal(shouldSuppressExternalPush(bus, { botId: botB.id, kind: 'taskComplete' }), false);
+
+    assert.equal(bus.shouldSuppressExternalPush({ botId: botA.id, kind: 'approval' }), false);
+    assert.equal(bus.shouldSuppressDesktopNotification({ botId: botA.id, requiresApproval: true }), false);
+    assert.equal(bus.shouldSuppressDesktopNotification({ dispatchId: 'dsp-muted', kind: 'needs_you' }), false);
+    assert.equal(bus.shouldSuppressExternalPush({ botId: botA.id, agentState: 'blocked' }), false);
+
+    const extDispatched = [];
+    const deskDispatched = [];
+    const suppressedRes = bus.dispatchNotification(
+      { botId: botA.id, category: 'taskComplete', text: 'Done' },
+      { externalHandler: (e) => extDispatched.push(e), desktopHandler: (e) => deskDispatched.push(e) },
+    );
+    assert.equal(suppressedRes.externalSuppressed, true);
+    assert.equal(suppressedRes.desktopSuppressed, true);
+    assert.equal(extDispatched.length, 0);
+    assert.equal(deskDispatched.length, 0);
+
+    const gateRes = bus.dispatchNotification(
+      { botId: botA.id, kind: 'needs_you', needsOwnerDecision: true, text: 'Approve rm?' },
+      { externalHandler: (e) => extDispatched.push(e), desktopHandler: (e) => deskDispatched.push(e) },
+    );
+    assert.equal(gateRes.externalDispatched, true);
+    assert.equal(gateRes.desktopDispatched, true);
+    assert.equal(extDispatched.length, 1);
+    assert.equal(deskDispatched.length, 1);
+
+    // 3. P1-5 groups-service turn timing, quietWake: true, renameGroup (group + thread)
+    let replyMode = 'quiet';
+    const sessionRuntime = {
+      async openHomeChat(botId) { return { ok: true, sessionId: `home-${botId}` }; },
+      async startSideChat(botId, opts) { return { ok: true, sessionId: opts?.sessionId || `side-${botId}` }; },
+      async runSingleTurn(_sid, _prompt) {
+        await new Promise((r) => setTimeout(r, 15));
+        return replyMode === 'quiet' ? { ok: true, reply: 'NO_REPLY' } : { ok: true, reply: '实质结论\nNO_REPLY' };
+      },
+    };
+    const busEvents = [];
+    bus.subscribe((ev) => busEvents.push(ev));
+    const groupsSvc = createGroupsService({
+      botsStore: dbHandle.bots,
+      groupsStore,
+      sessionRuntime,
+      eventBus: bus,
+    });
+
+    const grp = await groupsSvc.create({ name: 'Ops Room', botIds: [botA.id, botB.id] });
+    const wakeQuiet = await groupsSvc.send({
+      groupId: grp.id,
+      text: '@Alpha 请检查后台状态',
+      wake: true,
+      readOnly: true,
+      waitForReplies: true,
+    });
+    assert.equal(wakeQuiet.message.quietWake, true);
+    assert.equal(wakeQuiet.message.turns[0].status, 'quiet');
+    assert.ok(Number.isFinite(wakeQuiet.message.turns[0].startedAt));
+    assert.ok(Number.isFinite(wakeQuiet.message.turns[0].finishedAt));
+    assert.ok(wakeQuiet.message.turns[0].durationMs >= 0);
+
+    replyMode = 'substantive';
+    const wakeReal = await groupsSvc.send({
+      groupId: grp.id,
+      text: '@Beta 汇报结果',
+      wake: true,
+      readOnly: true,
+      waitForReplies: true,
+    });
+    assert.notEqual(wakeReal.message.quietWake, true);
+    assert.equal(wakeReal.message.turns[0].reply, '实质结论');
+    assert.ok(wakeReal.message.turns[0].finishedAt >= wakeReal.message.turns[0].startedAt);
+
+    const threadCreated = await groupsSvc.newThread({ groupId: grp.id, title: 'Old Thread' });
+    const renamed = await groupsSvc.renameGroup({
+      groupId: grp.id,
+      name: 'Renamed Ops',
+      threadId: threadCreated.thread.id,
+      threadTitle: 'Renamed Thread',
+    });
+    assert.equal(renamed.ok, true);
+    assert.equal(renamed.group.name, 'Renamed Ops');
+    assert.equal(renamed.thread.title, 'Renamed Thread');
+    assert.equal(groupsSvc.read({ groupId: grp.id }).group.name, 'Renamed Ops');
+
+    // 4. P1-6 webhook contains matching (raw + JSON unescaped) with HMAC-SHA256 preserved
+    const connectors = createConnectorsService({ dshHome: root, botsStore: dbHandle.bots, workStore, eventBus: bus });
+    const autoSvc = createAutomationsService({
+      botsStore: dbHandle.bots, workStore, sessionRuntime, eventBus: bus, enableScheduler: false, enableFolderWatcher: false,
+    });
+    onClose(() => autoSvc.close());
+
+    assert.equal(matchesWebhookContains({
+      contains: ['紧急告警', 'fatal'],
+      rawBody: Buffer.from('{"msg":"\\u7d27\\u6025\\u544a\\u8b66: disk full"}', 'utf8'),
+    }), true);
+
+    const createdHook = connectors.createWebhook(botB.id, {
+      name: 'Alert Hook',
+      contains: ['deploy:prod', '紧急告警'],
+    });
+    assert.deepEqual(createdHook.webhook.contains, ['deploy:prod', '紧急告警']);
+
+    const hookAuto = autoSvc.create({
+      botId: botB.id,
+      name: 'Filtered Hook Auto',
+      prompt: 'Handle event',
+      triggers: [{ kind: 'webhook', webhookId: createdHook.webhook.id, contains: '紧急告警' }],
+    });
+
+    const ts = Math.floor(1_760_000_000_000 / 1000);
+    const missBody = Buffer.from(JSON.stringify({ msg: 'routine heartbeat' }), 'utf8');
+    const missSig = signWebhookPayload({ secret: createdHook.secret, timestamp: ts, rawBody: missBody });
+
+    // Invalid HMAC is still rejected even before/despite contains
+    const badSig = connectors.verifyInboundWebhook({
+      webhookId: createdHook.webhook.id, timestamp: ts, signature: 'sha256=' + '0'.repeat(64), eventId: 'evt-bad', rawBody: missBody, now: ts * 1000,
+    });
+    assert.equal(badSig.ok, false);
+    assert.equal(badSig.status, 401);
+
+    const missVer = connectors.verifyInboundWebhook({
+      webhookId: createdHook.webhook.id, timestamp: ts, signature: missSig, eventId: 'evt-miss', rawBody: missBody, now: ts * 1000,
+    });
+    assert.equal(missVer.ok, true);
+    assert.equal(missVer.containsMatched, false);
+    assert.equal(missVer.filtered, true);
+
+    const missTrigger = await autoSvc.triggerWebhook({
+      botId: botB.id, webhookId: createdHook.webhook.id, eventId: 'evt-miss', payload: { msg: 'routine heartbeat' }, rawBody: missBody,
+    });
+    assert.equal(missTrigger.matched, 0);
+
+    const hitBody = Buffer.from('{"msg":"\\u7d27\\u6025\\u544a\\u8b66 triggered"}', 'utf8');
+    const hitSig = signWebhookPayload({ secret: createdHook.secret, timestamp: ts, rawBody: hitBody });
+    const hitVer = connectors.verifyInboundWebhook({
+      webhookId: createdHook.webhook.id, timestamp: ts, signature: hitSig, eventId: 'evt-hit', rawBody: hitBody, now: ts * 1000 + 10,
+    });
+    assert.equal(hitVer.ok, true);
+    assert.equal(hitVer.containsMatched, true);
+    const hitTrigger = await autoSvc.triggerWebhook({
+      botId: botB.id, webhookId: createdHook.webhook.id, eventId: 'evt-hit', payload: JSON.parse(hitBody.toString('utf8')), rawBody: hitBody,
+    });
+    assert.equal(hitTrigger.matched, 1);
+    assert.equal(hitTrigger.dispatches[0].automationId, hookAuto.id);
+    assert.equal(hitTrigger.dispatches[0].ok, true);
+  });
+});

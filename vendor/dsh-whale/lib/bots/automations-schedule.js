@@ -5,39 +5,17 @@
 import crypto from 'node:crypto';
 
 const MAX_SCAN_DAYS = 366 * 4 + 2;
+export const CRON_STAGGER_MIN_INTERVAL_MS = 15 * 60_000;
+export const CRON_STAGGER_WINDOW_MS = 180_000;
 
 const RRULE_FREQS = new Set(['MINUTELY', 'HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY']);
 const RRULE_ALLOWED_KEYS = new Set(['FREQ', 'INTERVAL', 'BYDAY', 'BYHOUR', 'BYMINUTE', 'BYMONTHDAY', 'WKST']);
 /** @type {Readonly<Record<string, number>>} */
-const RRULE_DAY_MAP = Object.freeze({
-  SU: 0,
-  MO: 1,
-  TU: 2,
-  WE: 3,
-  TH: 4,
-  FR: 5,
-  SA: 6,
-});
+const RRULE_DAY_MAP = Object.freeze({ SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 });
 /** @type {Readonly<Record<string, number>>} */
-const CRON_DAY_ALIASES = Object.freeze({
-  SUN: 0,
-  MON: 1,
-  TUE: 2,
-  WED: 3,
-  THU: 4,
-  FRI: 5,
-  SAT: 6,
-});
+const CRON_DAY_ALIASES = Object.freeze({ SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 });
 /** @type {Readonly<Record<string, number>>} */
-const WEEKDAY_SHORT_TO_DOW = Object.freeze({
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-});
+const WEEKDAY_SHORT_TO_DOW = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
 
 /** @type {Map<string, Intl.DateTimeFormat>} */
 const formatterCache = new Map();
@@ -572,6 +550,105 @@ function nextFromParsedSchedule(parsed, now, timeZone, anchorAt) {
 }
 
 /**
+ * Deterministic 32-bit FNV-1a hash used for Cron jitter staggering.
+ * @param {string} value
+ * @returns {number}
+ */
+export function fnv1a32(value) {
+  let hash = 0x811c9dc5;
+  const text = String(value ?? '');
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/** @param {any} parsed */
+function canCronMatchConsecutiveDays(parsed) {
+  if (parsed.domWildcard && parsed.dowWildcard && parsed.months.size === 12) return true;
+  let prevMatched = false;
+  for (let offset = 0; offset < 370; offset += 1) {
+    const date = dateFromDayIndex(20454 + offset);
+    if (!parsed.months.has(date.month)) {
+      prevMatched = false;
+      continue;
+    }
+    const domMatch = parsed.doms.has(date.day);
+    const dowMatch = parsed.dows.has(date.dow);
+    const dayOk = (!parsed.domWildcard && !parsed.dowWildcard)
+      ? (domMatch || dowMatch)
+      : (domMatch && dowMatch);
+    if (dayOk && prevMatched) return true;
+    prevMatched = dayOk;
+  }
+  return false;
+}
+
+/**
+ * Compute the minimum interval (ms) between consecutive occurrences of a Cron expression.
+ * Returns `null` when the input is not a Cron rule (for example RRULE).
+ * @param {any} parsedOrExpr
+ * @returns {number | null}
+ */
+export function getCronMinIntervalMs(parsedOrExpr) {
+  const parsed = typeof parsedOrExpr === 'string'
+    ? parseScheduleExpression(parsedOrExpr)
+    : parsedOrExpr;
+  if (!parsed || parsed.kind !== 'cron') return null;
+  if (!Array.isArray(parsed.hours) || parsed.hours.length === 0 || !Array.isArray(parsed.minutes) || parsed.minutes.length === 0) {
+    return 0;
+  }
+  /** @type {number[]} */
+  const slots = [];
+  for (const h of parsed.hours) {
+    for (const m of parsed.minutes) {
+      slots.push(h * 60 + m);
+    }
+  }
+  let minMinutes = Infinity;
+  for (let i = 1; i < slots.length; i += 1) {
+    const diff = slots[i] - slots[i - 1];
+    if (diff < minMinutes) minMinutes = diff;
+  }
+  const daySpan = canCronMatchConsecutiveDays(parsed) ? 1440 : 2880;
+  const wrapDiff = daySpan - slots[slots.length - 1] + slots[0];
+  if (wrapDiff < minMinutes) minMinutes = wrapDiff;
+  return Number.isFinite(minMinutes) ? minMinutes * 60_000 : 0;
+}
+
+/** @param {any} input */
+function resolveStaggerTargetExpr(input) {
+  if (!input || typeof input !== 'object' || input.once || input.disableStagger === true) return null;
+  const rawId = typeof input.id === 'string' && input.id.trim()
+    ? input.id.trim()
+    : (typeof input.automationId === 'string' && input.automationId.trim() ? input.automationId.trim() : '');
+  if (!rawId) return null;
+  if (input.parsed) return { automationId: rawId, parsed: input.parsed };
+  const rawExpr = input.schedule ?? input.rrule ?? null;
+  if (typeof rawExpr !== 'string' || !rawExpr.trim()) return null;
+  try {
+    return { automationId: rawId, parsed: parseScheduleExpression(rawExpr) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compute deterministic FNV-1a stagger offset (`0..180_000ms`) keyed by `automation.id`
+ * for Cron rules whose minimum cadence is `>= 15 * 60 * 1000` ms.
+ * @param {any} input
+ * @returns {number}
+ */
+export function computeCronStaggerMs(input) {
+  const target = resolveStaggerTargetExpr(input);
+  if (!target || target.parsed?.kind !== 'cron') return 0;
+  const minIntervalMs = getCronMinIntervalMs(target.parsed);
+  if (minIntervalMs === null || minIntervalMs < CRON_STAGGER_MIN_INTERVAL_MS) return 0;
+  return fnv1a32(target.automationId) % (CRON_STAGGER_WINDOW_MS + 1);
+}
+
+/**
  * Compute next run timestamp from an automation spec (explicit `once.by`,
  * RFC 5545 RRULE, 5-field Cron, or `intervalMinutes`).
  * Strictly validates `schedule`/`rrule` and `timezone`.
@@ -587,12 +664,17 @@ export function computeNextRunAt(input, now = Date.now()) {
   const timezone = validateTimezone(input.timezone);
   if (typeof rawExpr === 'string' && rawExpr.trim()) {
     const parsed = parseScheduleExpression(rawExpr);
+    const staggerMs = parsed.kind === 'cron'
+      ? computeCronStaggerMs({ ...input, parsed })
+      : 0;
+    const searchNow = staggerMs > 0 ? now - staggerMs : now;
     const anchorAt = Number.isFinite(input.anchorAt)
       ? input.anchorAt
       : (Number.isFinite(input.lastRunAt)
         ? input.lastRunAt
-        : (Number.isFinite(input.createdAt) ? input.createdAt : now));
-    return nextFromParsedSchedule(parsed, now, timezone, anchorAt);
+        : (Number.isFinite(input.createdAt) ? input.createdAt : searchNow));
+    const baseNext = nextFromParsedSchedule(parsed, searchNow, timezone, anchorAt);
+    return baseNext !== null ? baseNext + staggerMs : null;
   }
   if (Number.isFinite(input.nextRunAt) && input.nextRunAt > now) {
     return input.nextRunAt;

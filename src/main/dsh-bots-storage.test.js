@@ -887,28 +887,47 @@ test('legacy-migration.js: lossless read-only migration from data/whale/ and ide
   });
 });
 
-test('db.js v2 migration: fresh v0->v2 and v1->v2 idempotent upgrade with FTS5 and all v2 tables', async () => {
+test('db.js v3 migration: fresh v0->v3 and v1->v3 idempotent upgrade with FTS5, v2 tables, and v3 waiting/assignee columns & indexes', async () => {
   const { DatabaseSync } = require('node:sqlite');
   const { openBotsDatabase, botsDbPath, BOTS_SCHEMA_VERSION } = await importBotsModule('db.js');
-  assert.equal(BOTS_SCHEMA_VERSION, 2);
+  assert.equal(BOTS_SCHEMA_VERSION, 3);
 
-  const v2Tables = [
+  const v3Tables = [
     'automation_claims', 'webhook_events', 'memory_index_meta', 'memory_fts',
     'tool_wal', 'bot_budgets', 'bot_usage_daily', 'crew_adoptions',
   ];
+  const v3Indexes = [
+    'idx_bot_items_owner_open',
+    'idx_bot_items_needs_you',
+    'idx_bot_items_needs_you_covering',
+    'idx_bot_items_working',
+    'idx_bot_items_waiting',
+    'idx_bot_work_live_bot',
+  ];
 
-  // 1. Fresh v0 -> v2 migration + FTS5 query check
-  await withTempWorkspace('db-v0-v2', async ({ root, registerClose }) => {
+  // 1. Fresh v0 -> v3 migration + FTS5 + v3 columns & indexes check
+  await withTempWorkspace('db-v0-v3', async ({ root, registerClose }) => {
     const handle = openBotsDatabase({ dshHome: root });
     registerClose(() => handle.close());
 
-    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 3);
     const tables = handle.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all()
       .map((r) => r.name);
-    for (const t of v2Tables) {
-      assert.ok(tables.includes(t), `v0->v2 missing table ${t}`);
+    for (const t of v3Tables) {
+      assert.ok(tables.includes(t), `v0->v3 missing table ${t}`);
+    }
+    const cols = handle.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
+    for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
+      assert.ok(cols.includes(col), `v0->v3 missing bot_items column ${col}`);
+    }
+    const indexes = handle.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+      .all()
+      .map((r) => r.name);
+    for (const idx of v3Indexes) {
+      assert.ok(indexes.includes(idx), `v0->v3 missing index ${idx}`);
     }
 
     handle.db.prepare(
@@ -918,8 +937,8 @@ test('db.js v2 migration: fresh v0->v2 and v1->v2 idempotent upgrade with FTS5 a
     assert.equal(hit.entry_id, 'e1');
   });
 
-  // 2. Existing v1 -> v2 upgrade preserves v1 data and is idempotent on re-open
-  await withTempWorkspace('db-v1-v2', async ({ root, registerClose }) => {
+  // 2. Existing v1 -> v3 upgrade preserves v1 data and is idempotent on re-open
+  await withTempWorkspace('db-v1-v3', async ({ root, registerClose }) => {
     const dbFile = botsDbPath(root);
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
     const legacy = new DatabaseSync(dbFile);
@@ -940,23 +959,27 @@ test('db.js v2 migration: fresh v0->v2 and v1->v2 idempotent upgrade with FTS5 a
 
     const upgraded = openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 2);
+      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 3);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const tables = upgraded.db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         .all()
         .map((r) => r.name);
-      for (const t of v2Tables) {
-        assert.ok(tables.includes(t), `v1->v2 missing table ${t}`);
+      for (const t of v3Tables) {
+        assert.ok(tables.includes(t), `v1->v3 missing table ${t}`);
+      }
+      const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
+      for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
+        assert.ok(cols.includes(col), `v1->v3 missing bot_items column ${col}`);
       }
     } finally {
       upgraded.close();
     }
 
-    // Second open at v2 is a no-op
+    // Second open at v3 is a no-op
     const reopened = openBotsDatabase({ dshHome: root });
     registerClose(() => reopened.close());
-    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 2);
+    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 3);
     assert.equal(reopened.bots.getBot('b-old').name, 'Old Bot');
   });
 });
@@ -1459,7 +1482,15 @@ test('items-store.js: snooze null mail, endSnooze early vs expired, ownerComment
     assert.equal(ownerStart.statusChanged, true);
     assert.equal(ownerStart.item.status, 'working');
 
-    // 7. onItemClosed hook + early unsnooze on close + reject link/linkStartedWorker on closed item
+    // 7. open_work_blocking guard when linked workers are open + onItemClosed hook + early unsnooze on close
+    assert.throws(
+      () => items.close(delegated.item.uid, { status: 'done', note: 'Merged early' }, botA, t0 + 3350),
+      (err) => err instanceof BotItemError && err.code === 'open_work_blocking',
+    );
+    work.closeWorkByDispatch('disp-a-1', { reason: 'task_gone', now: t0 + 3360 });
+    work.closeWorkByDispatch('disp-b-1', { reason: 'task_gone', now: t0 + 3361 });
+    work.closeWorkByDispatch('disp-c-1', { reason: 'task_gone', now: t0 + 3362 });
+
     items.ownerSnooze({ items: [delegated.item.uid], until: t0 + 99_999 }, owner, t0 + 3400);
     const extraClosed = [];
     const unsub = items.onItemClosed((item) => extraClosed.push(item.uid));
@@ -1532,7 +1563,7 @@ test('items-queries.js: json_each batch viewRows (0 N+1), fast latestEventId, an
     // Extended list filters: botIds (Group Items), chatIds, uids, link, closedOnly + closedCursor, counts
     const groupList = items.list({ botIds: ['bot-a', 'bot-b'], openOnly: true });
     assert.equal(groupList.items.length, 4);
-    assert.deepEqual(groupList.counts, { planned: 3, working: 0, needs_you: 1, done: 1, canceled: 1 });
+    assert.deepEqual(groupList.counts, { planned: 3, working: 0, needs_you: 1, waiting: 0, done: 1, canceled: 1 });
 
     const byChats = items.list({ chatIds: ['chat-a1', 'chat-a2'] });
     assert.equal(byChats.items.length, 3);
@@ -1937,5 +1968,206 @@ test('db.js & fs-home.js: avatarColor transparent persists in SQLite and bot.jso
     writeManagedFiles(homeDir, updated);
     const botJsonAfter = JSON.parse(fs.readFileSync(path.join(homeDir, 'bot.json'), 'utf8'));
     assert.equal(botJsonAfter.avatarColor, '#f4c4cf');
+  });
+});
+
+test('P0-3 & P1-2 storage: waiting status, 1000 links, 1x planned stale, system/snooze lastActivityAt preservation, reassignItem, completeItem guard, sweepWaitingCheckBacks, and bot_reply card/leaveThread schemas', async () => {
+  const { openBotsDatabase } = await importBotsModule('db.js');
+  const { createItemsStore, BotItemError, ITEM_LIMITS, ITEM_STATUSES, OPEN_ITEM_STATUSES } = await importBotsModule('items-store.js');
+  const { staleThresholdMs } = await importBotsModule('items-validation.js');
+  const { createWorkStore } = await importBotsModule('work-store.js');
+  const { buildBotItemTools } = await importBotsModule('bot-tools-items.js');
+  const { createBotsEventBus } = await importBotsModule('event-bus.js');
+  const { initBotHome, readDecisionTsv, botsRootDir } = await importBotsModule('fs-home.js');
+  const sharedDir = path.resolve(__dirname, '../../vendor/dsh-whale/src/shared');
+  const toolsSchema = await import(pathToFileURL(path.join(sharedDir, 'bot-tools-schema.js')).href);
+
+  // 1. Constants & schema parity
+  assert.ok(ITEM_STATUSES.includes('waiting'));
+  assert.ok(OPEN_ITEM_STATUSES.includes('waiting'));
+  assert.equal(ITEM_LIMITS.links, 1000);
+  const DAY = 86_400_000;
+  assert.equal(staleThresholdMs(5, 'planned'), 5 * DAY, 'planned stale threshold must use 1x multiplier');
+  assert.equal(staleThresholdMs(5, 'waiting'), null, 'waiting items do not go stale');
+
+  // 2. bot_tools_schema extensions (bot_item_set, bot_item_done, bot_reply card/leaveThread)
+  assert.ok(toolsSchema.BOT_ITEM_TOOL_SCHEMAS.bot_item_set.reassignTo);
+  assert.ok(toolsSchema.BOT_ITEM_TOOL_SCHEMAS.bot_item_set.waitNote);
+  assert.ok(toolsSchema.BOT_ITEM_TOOL_SCHEMAS.bot_item_set.waitUntil);
+  assert.ok(toolsSchema.BOT_ITEM_TOOL_SCHEMAS.bot_item_done.force);
+  assert.ok(toolsSchema.BOT_ITEM_TOOL_SCHEMAS.bot_item_done.reason);
+  assert.ok(toolsSchema.BOT_REPLY_TOOL_SCHEMA.leaveThread);
+  assert.ok(toolsSchema.BOT_REPLY_TOOL_SCHEMA.card);
+
+  const cardOnly = toolsSchema.validateBotReplyArgs({
+    card: { title: 'Deploy Ready', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'v3 ok' } }] },
+    leaveThread: true,
+  });
+  assert.equal(cardOnly.ok, true);
+  assert.equal(cardOnly.data.leaveThread, true);
+  assert.equal(cardOnly.data.card.title, 'Deploy Ready');
+  assert.equal(toolsSchema.validateBotReplyArgs({ leaveThread: 'yes' }).code, 'invalid_leave_thread');
+  assert.equal(toolsSchema.validateBotReplyArgs({ card: {} }).code, 'invalid_card');
+
+  await withTempWorkspace('items-v3-p03', async ({ root, registerClose }) => {
+    const handle = openBotsDatabase({ dshHome: root });
+    registerClose(() => handle.close());
+    const items = createItemsStore(handle.db, { dshHome: root, botsStore: handle.bots });
+    const work = createWorkStore(handle.db);
+    const eventBus = createBotsEventBus({ coalesceMs: 50 });
+    registerClose(() => eventBus.close());
+
+    const botA = { id: 'bot-a', folder: 'alpha', name: 'Alpha', chatSessionId: 'chat-a', hostId: 'local', agent: 'deepseek-harness' };
+    const botB = { id: 'bot-b', folder: 'beta', name: 'Beta', chatSessionId: 'chat-b', hostId: 'local', agent: 'deepseek-harness' };
+    handle.bots.insertBot(botA, 1000);
+    handle.bots.insertBot(botB, 1001);
+    initBotHome(path.join(botsRootDir(root), 'alpha'), botA);
+    initBotHome(path.join(botsRootDir(root), 'beta'), botB);
+
+    const t0 = 1_900_000_000_000;
+    const actorA = { kind: 'bot', botId: 'bot-a', chatId: 'chat-a' };
+    const owner = { kind: 'owner' };
+
+    // 3. waiting status defaults waitUntil = now + 7d, waitNote, and blocks early completeItem
+    const waitRes = items.add({
+      ownerBotId: 'bot-a',
+      chatId: 'chat-a',
+      source: { kind: 'home', title: null },
+      title: 'Await vendor sign-off',
+      status: 'waiting',
+      waitNote: 'Waiting for security review',
+    }, actorA, t0);
+    assert.equal(waitRes.item.status, 'waiting');
+    assert.equal(waitRes.item.waitNote, 'Waiting for security review');
+    assert.equal(waitRes.item.waitUntil, t0 + 7 * DAY);
+    assert.equal(waitRes.item.waitCheckedAt, null);
+    assert.equal(waitRes.item.assigneeKind, 'bot');
+
+    // snooze and orca system events must NOT reset last_activity_at
+    items.ownerSnooze({ items: [waitRes.item.uid], until: t0 + 50_000 }, owner, t0 + 1000);
+    assert.equal(items.get(waitRes.item.uid).lastActivityAt, t0);
+    items.comment(waitRes.item.uid, { text: 'System tick note' }, { kind: 'orca', why: 'system_probe' }, t0 + 2000);
+    assert.equal(items.get(waitRes.item.uid).lastActivityAt, t0);
+
+    // completeItem guard on active wait
+    assert.throws(
+      () => items.completeItem(waitRes.item.uid, { note: 'Premature' }, actorA, t0 + 3000),
+      (err) => err instanceof BotItemError && err.code === 'open_work_blocking',
+    );
+    // force: true without reason still blocked
+    assert.throws(
+      () => items.completeItem(waitRes.item.uid, { force: true, reason: '   ' }, actorA, t0 + 3001),
+      (err) => err instanceof BotItemError && err.code === 'open_work_blocking',
+    );
+
+    // 4. sweepWaitingCheckBacks: skips items with active triggers; triggers once after 3 days for triggerless items
+    const triggeredItem = items.add({
+      ownerBotId: 'bot-a',
+      chatId: 'chat-a',
+      source: { kind: 'home', title: null },
+      title: 'Wait with active automation trigger',
+      status: 'waiting',
+      waitNote: 'Has timer',
+    }, actorA, t0);
+    work.upsertAutomation({
+      id: 'auto-wait-trigger',
+      botId: 'bot-a',
+      name: 'Wait wakeup',
+      prompt: 'Check vendor',
+      once: { by: t0 + 5 * DAY },
+      itemUid: triggeredItem.item.uid,
+    }, t0);
+
+    const earlySweep = items.sweepWaitingCheckBacks({ now: t0 + 2 * DAY });
+    assert.equal(earlySweep.checkedCount, 0);
+
+    const day3Sweep = items.sweepWaitingCheckBacks({ now: t0 + 3 * DAY + 10 });
+    assert.equal(day3Sweep.checkedCount, 1);
+    assert.deepEqual(day3Sweep.checkedItemUids, [waitRes.item.uid]);
+    assert.equal(day3Sweep.skippedWithTrigger, 1);
+    const afterCheckBack = items.get(waitRes.item.uid);
+    assert.equal(afterCheckBack.waitCheckedAt, t0 + 3 * DAY + 10);
+    assert.equal(afterCheckBack.lastActivityAt, t0, '3-day system check-back must NOT reset last_activity_at');
+    const checkBackMail = items.owedMail(0).find((g) => g.itemUids.includes(waitRes.item.uid));
+    assert.ok(checkBackMail, '3-day check-back must queue wake mail for responsible bot');
+    items.markMailSent(checkBackMail.eventIds);
+
+    // Idempotent: second sweep does not emit duplicate check-back comment
+    const secondSweep = items.sweepWaitingCheckBacks({ now: t0 + 4 * DAY });
+    assert.equal(secondSweep.checkedCount, 0);
+
+    // Expired wait allows normal completeItem without force
+    const doneAfterExpiry = items.completeItem(waitRes.item.uid, { note: 'Wait expired & settled' }, actorA, t0 + 8 * DAY);
+    assert.equal(doneAfterExpiry.item.status, 'done');
+
+    // 5. reassignItem: bot -> another bot (writes decisions/<uid>.tsv + queues mail) and bot -> owner
+    const itemRe = items.add({
+      ownerBotId: 'bot-a',
+      chatId: 'chat-a',
+      source: { kind: 'home', title: null },
+      title: 'Cross-team handoff item',
+      status: 'planned',
+    }, actorA, t0 + 100);
+    const reBot = items.reassignItem(
+      itemRe.item.uid,
+      { toBotId: 'bot-b', reason: 'Beta owns billing' },
+      actorA,
+      t0 + 200,
+    );
+    assert.equal(reBot.item.ownerBotId, 'bot-b');
+    assert.equal(reBot.item.chatId, 'chat-b');
+    assert.equal(reBot.item.assigneeKind, 'bot');
+    assert.equal(reBot.event.kind, 'reassigned');
+    assert.equal(reBot.mailQueued, true);
+    const wakeForB = items.owedMail(0).find((g) => g.ownerBotId === 'bot-b' && g.itemUids.includes(itemRe.item.uid));
+    assert.ok(wakeForB, 'reassigned bot must receive owed wake mail');
+    const decB = readDecisionTsv(path.join(botsRootDir(root), 'beta'), itemRe.item.uid);
+    assert.equal(decB.rows.length, 1);
+    assert.equal(decB.rows[0].phase, 'reassign');
+    assert.equal(decB.rows[0].decision, 'reassigned_to_bot-b');
+
+    const reOwner = items.reassignItem(
+      itemRe.item.uid,
+      { assigneeKind: 'owner', reason: 'Owner will handle manually' },
+      owner,
+      t0 + 300,
+    );
+    assert.equal(reOwner.item.assigneeKind, 'owner');
+    assert.equal(reOwner.mailQueued, false);
+
+    // 6. Native tools bot_item_set (waiting + reassignTo) & bot_item_done (open_work_blocking + force/reason)
+    const runtime = { dshHome: root, botsStore: handle.bots, itemsStore: items, workStore: work, eventBus };
+    const tools = new Map(buildBotItemTools(() => runtime, (_rt, exec) => exec.caller).map((t) => [t.name, t]));
+    const callerA = { caller: { bot: handle.bots.getBot('bot-a'), sessionId: 'chat-a' } };
+    const callerB = { caller: { bot: handle.bots.getBot('bot-b'), sessionId: 'chat-b' } };
+
+    const toolAdded = JSON.parse((await tools.get('bot_item_add').execute({ title: 'Tool guarded item' }, callerA)).detail);
+    work.startWork({ botId: 'bot-a', source: 'app', externalId: 'chat-a', taskId: 'tw-1', dispatchId: 'dw-1' }, t0 + 400);
+    items.link(toolAdded.uid, [{ kind: 'dispatch', ref: 'dw-1' }], actorA, t0 + 410);
+
+    const blockedDone = await tools.get('bot_item_done').execute({ id: toolAdded.uid }, callerA);
+    assert.equal(blockedDone.ok, false);
+    assert.match(blockedDone.detail, /open_work_blocking/);
+
+    const setWaitAndReassign = await tools.get('bot_item_set').execute({
+      id: `#${toolAdded.number}`,
+      status: 'waiting',
+      waitNote: 'Need Beta check',
+      reassignTo: 'Beta',
+      reason: 'Transferring to Beta',
+    }, callerA);
+    assert.equal(setWaitAndReassign.ok, true);
+    const parsedSet = JSON.parse(setWaitAndReassign.detail);
+    assert.equal(parsedSet.status, 'waiting');
+    assert.equal(parsedSet.ownerBotId, 'bot-b');
+    assert.equal(parsedSet.reassigned, true);
+
+    const forcedDone = await tools.get('bot_item_done').execute({
+      id: toolAdded.uid,
+      force: true,
+      reason: 'Superseded by manual hotfix',
+    }, callerB);
+    assert.equal(forcedDone.ok, true);
+    assert.equal(JSON.parse(forcedDone.detail).status, 'done');
   });
 });

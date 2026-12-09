@@ -80,6 +80,12 @@ test('bot-types: constants, folder slug Windows guard, name validation, normaliz
   assert.equal(shared.DEFAULT_LOOK_AROUND.every, 'every-4h');
   assert.equal(shared.DEFAULT_TIDY_UP.every, 'night');
   assert.equal(shared.RPC_METHODS.LIST, 'bots.list');
+  assert.equal(shared.RPC_METHODS.ITEMS_OWNER_REASSIGN, 'bots.items.owner.reassign');
+  assert.equal(shared.RPC_METHODS.ITEMS_REASSIGN, 'bots.items.reassign');
+  assert.equal(shared.RPC_METHODS.PERMISSIONS_RESOLVED, 'bots.permissions.resolved');
+  assert.equal(shared.RPC_METHODS.PROJECTS_LIST, 'bots.projects.list');
+  assert.equal(shared.RPC_METHODS.GROUPS_RENAME, 'bots.groups.rename');
+  assert.equal(shared.RPC_METHODS.CHATS_SWEEP_QUIET, 'bots.chats.sweepQuiet');
   assert.equal(shared.createDefaultGlobalSettings().botsEnabled, true);
   assert.equal(shared.BOT_CREATED_KICKOFF, 'Wisle：你刚刚加入团队，请完成首次初始化并简短打个招呼。');
   assert.equal(shared.isBotCreatedKickoff(shared.BOT_CREATED_KICKOFF), true);
@@ -113,6 +119,24 @@ test('bot-types: constants, folder slug Windows guard, name validation, normaliz
   ], 1000);
   assert.equal(persisted.length, 1);
   assert.equal(persisted[0].members[0].workspaceId, 'T1');
+  assert.equal(persisted[0].projectId, null);
+  assert.equal(persisted[0].muted, false);
+
+  const modernBot = shared.normalizeBotRecord({
+    id: 'b2',
+    name: 'Project Bot',
+    projectId: '  proj-alpha  ',
+    muted: true,
+    unknownFutureFlag: { nested: 1 },
+  }, 1500);
+  assert.equal(modernBot.projectId, 'proj-alpha');
+  assert.equal(modernBot.muted, true);
+  assert.equal(shared.normalizeBotRecord({ id: 'b3', name: 'Bad Fields', projectId: 42, muted: 'yes' }, 1500).projectId, null);
+  assert.equal(shared.normalizeBotRecord({ id: 'b3', name: 'Bad Fields', projectId: '   ', muted: 'yes' }, 1500).muted, false);
+  assert.equal(shared.validateBotProjectId('  proj-1 ').projectId, 'proj-1');
+  assert.equal(shared.validateBotProjectId('   ').projectId, null);
+  assert.equal(shared.validateBotProjectId(123).code, 'invalid_project_id');
+  assert.equal(shared.isBotAttentionSilenced([{ ...modernBot, notifications: { taskComplete: true } }], 'bot-ws:b2', { outcome: 'success' }), true);
 
   const pending = new Map();
   shared.addBotChange(pending, { botIds: ['b1'], kinds: ['items'] });
@@ -426,6 +450,31 @@ test('bot-quiet-result: NO_REPLY matching, streaming holdback, final stripping',
 
   const autoSettled = shared.quietBotAnswer('NO_REPLY', { botAnswer: true, streaming: false, inAutomationTurn: true });
   assert.equal(autoSettled.nothingToReport, false);
+
+  // Strict NO_REPLY protocol & delivery normalization
+  assert.equal(shared.isStrictlyQuietResult('NO_REPLY'), true);
+  assert.equal(shared.isStrictlyQuietResult('**NO_REPLY.**'), true);
+  assert.equal(shared.isStrictlyQuietResult('> NO_REPLY'), true);
+  assert.equal(shared.isStrictlyQuietResult('- NO_REPLY\nNO_REPLY'), true);
+  assert.equal(shared.isStrictlyQuietResult('`NO_REPLY`!'), true);
+  assert.equal(shared.isStrictlyQuietResult('---\nNO_REPLY'), true);
+  assert.equal(shared.isStrictlyQuietResult('Checked PRs\nNO_REPLY'), false);
+  assert.equal(shared.isStrictlyQuietResult('已完成检查 NO_REPLY'), false);
+  assert.equal(shared.isStrictlyQuietResult('Use `NO_REPLY`'), false);
+  assert.equal(shared.isStrictlyQuietResult('Hello'), false);
+  assert.equal(shared.isStrictlyQuietResult(''), false);
+
+  assert.deepEqual(shared.normalizeQuietDelivery('NO_REPLY'), { quiet: true, text: '' });
+  assert.deepEqual(shared.normalizeQuietDelivery('**NO_REPLY.**'), { quiet: true, text: '' });
+  assert.deepEqual(shared.normalizeQuietDelivery('> NO_REPLY'), { quiet: true, text: '' });
+  assert.deepEqual(shared.normalizeQuietDelivery('Checked PRs\nNO_REPLY'), { quiet: false, text: 'Checked PRs' });
+  assert.deepEqual(shared.normalizeQuietDelivery('已完成检查 NO_REPLY'), { quiet: false, text: '已完成检查' });
+  assert.deepEqual(shared.normalizeQuietDelivery('Use `NO_REPLY`'), { quiet: false, text: 'Use `NO_REPLY`' });
+  assert.deepEqual(shared.normalizeQuietDelivery('End quiet turns with `NO_REPLY`.\nNO_REPLY'), {
+    quiet: false,
+    text: 'End quiet turns with `NO_REPLY`.',
+  });
+  assert.deepEqual(shared.normalizeQuietDelivery('Normal report'), { quiet: false, text: 'Normal report' });
 });
 
 test('bot-sidebar-logic: search, 5-avatar preview, 11-tier row line, sort/filter, chat ordering', () => {
@@ -625,9 +674,18 @@ test('bot-sidebar-logic: search, 5-avatar preview, 11-tier row line, sort/filter
 });
 
 test('bot-items: statuses, Ask validation, Snooze presets, and Stale calculation', () => {
-  assert.deepEqual(shared.BOT_ITEM_STATUSES, ['planned', 'working', 'needs_you', 'done', 'canceled']);
-  assert.equal(shared.validateBotItemFields({ title: 'Ship v1', status: 'working', links: [{ kind: 'pr', ref: 'a/b#1' }] }).ok, true);
-  assert.equal(shared.validateBotItemFields({ title: 'Too many', links: Array.from({ length: 51 }, (_, i) => ({ kind: 'file', ref: `f${i}` })) }).code, 'too_many_links');
+  assert.deepEqual(shared.BOT_ITEM_STATUSES, ['planned', 'working', 'needs_you', 'waiting', 'done', 'canceled']);
+  assert.deepEqual(shared.BOT_ITEM_OPEN_STATUSES, ['planned', 'working', 'needs_you', 'waiting']);
+  assert.equal(shared.BOT_ITEM_PLANNED_STALE_FACTOR, 1);
+  assert.equal(shared.BOT_ITEM_WAITING_CHECK_BACK_MS, 3 * 86400_000);
+  assert.equal(shared.BOT_ITEM_WAIT_DEFAULT_MS, 7 * 86400_000);
+  assert.equal(shared.BOT_ITEM_LINKS_LIMIT, 1000);
+  assert.equal(shared.BOT_ITEM_LIMITS.links, 1000);
+  assert.equal(shared.isValidBotItemStatus('waiting'), true);
+  assert.equal(shared.isOpenBotItemStatus('waiting'), true);
+  assert.equal(shared.validateBotItemFields({ title: 'Ship v1', status: 'waiting', links: [{ kind: 'pr', ref: 'a/b#1' }] }).ok, true);
+  assert.equal(shared.validateBotItemFields({ title: 'At limit', links: Array.from({ length: 1000 }, (_, i) => ({ kind: 'file', ref: `f${i}` })) }).ok, true);
+  assert.equal(shared.validateBotItemFields({ title: 'Too many', links: Array.from({ length: 1001 }, (_, i) => ({ kind: 'file', ref: `f${i}` })) }).code, 'too_many_links');
 
   const validAsk = {
     context: 'Need your call on rollout.',
@@ -656,8 +714,9 @@ test('bot-items: statuses, Ask validation, Snooze presets, and Stale calculation
   const DAY = 24 * 60 * 60_000;
   const now = 20 * DAY;
   assert.equal(shared.isBotItemStale({ status: 'needs_you', lastActivityAt: 14 * DAY, snoozedUntil: null, links: [] }, 5, now), true);
-  assert.equal(shared.isBotItemStale({ status: 'planned', lastActivityAt: 10 * DAY, snoozedUntil: null, links: [] }, 5, now), false);
-  assert.equal(shared.isBotItemStale({ status: 'planned', lastActivityAt: 4 * DAY, snoozedUntil: null, links: [] }, 5, now), true);
+  assert.equal(shared.isBotItemStale({ status: 'planned', lastActivityAt: 16 * DAY, snoozedUntil: null, links: [] }, 5, now), false);
+  assert.equal(shared.isBotItemStale({ status: 'planned', lastActivityAt: 14 * DAY, snoozedUntil: null, links: [] }, 5, now), true);
+  assert.equal(shared.isBotItemStale({ status: 'waiting', lastActivityAt: 1 * DAY, snoozedUntil: null, links: [] }, 5, now), false);
   assert.equal(
     shared.isBotItemStale({ status: 'working', lastActivityAt: 1 * DAY, snoozedUntil: null, links: [{ kind: 'dispatch', state: 'working' }] }, 5, now),
     false,
@@ -854,6 +913,23 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
   assert.equal(shared.t('zh-CN', 'bots.items.needsYou'), '需要你处理');
   assert.equal(shared.t('zh-CN', 'bots.panel.needYou', { count: 3 }), '3 项需要你处理');
   assert.equal(shared.t('en-US', 'bots.panel.needYou', { count: 1 }), '1 needs you');
+
+  // Wave 1 P0+P1 locale parity & Wisle terminology
+  const zhKeys = Object.keys(shared.LOCALES['zh-CN']).sort();
+  const enKeys = Object.keys(shared.LOCALES['en-US']).sort();
+  assert.deepEqual(zhKeys, enKeys);
+  for (const key of zhKeys) {
+    assert.ok(typeof shared.LOCALES['zh-CN'][key] === 'string' && shared.LOCALES['zh-CN'][key].length > 0, `empty zh-CN key: ${key}`);
+    assert.ok(typeof shared.LOCALES['en-US'][key] === 'string' && shared.LOCALES['en-US'][key].length > 0, `empty en-US key: ${key}`);
+  }
+  assert.equal(shared.t('zh-CN', 'bots.items.status.waiting'), '等待回访');
+  assert.equal(shared.t('en-US', 'bots.items.status.waiting'), 'Waiting');
+  assert.equal(shared.t('zh-CN', 'bots.items.reassign'), '移交负责人');
+  assert.equal(shared.t('zh-CN', 'bots.items.answerAll'), '全部回答');
+  assert.equal(shared.t('zh-CN', 'bots.new.project'), '关联项目');
+  assert.equal(shared.t('zh-CN', 'settings.bots.notifications.muteAll'), '静音通知');
+  assert.equal(shared.t('zh-CN', 'bots.groups.rename'), '重命名鱼群');
+  assert.ok(shared.t('zh-CN', 'bots.chats.handoverNotice').includes('主对话'));
 });
 
 // ---- Wave 1: Memory 2.0, Tidy-Up Ops & Deadlock Fix, Prompt Engine, Live Work, Quiet Result, Security Scan, Tools Lock ----
@@ -1511,5 +1587,193 @@ test('fs-home: writeBotToolsConfig optimistic version lock, credential rollback 
       /simulated-disk-full/,
     );
     assert.equal(fsHome.readBotToolCredentials(metaRoot, 'b1')[saved1.credentialIds[0]].headers.Authorization, 'Bearer token-v1');
+  });
+});
+
+test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering indexes) and 10s idle shrink_memory scheduler', async (t) => {
+  const { DatabaseSync } = require('node:sqlite');
+  const dbMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db.js')).href);
+  const schemaMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db-schema.js')).href);
+
+  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 3);
+  assert.equal(dbMod.BOTS_SHRINK_MEMORY_IDLE_MS, 10_000);
+
+  const expectedV3Indexes = [
+    'idx_bot_items_owner_open',
+    'idx_bot_items_needs_you',
+    'idx_bot_items_needs_you_covering',
+    'idx_bot_items_working',
+    'idx_bot_items_waiting',
+    'idx_bot_work_live_bot',
+  ];
+
+  // 1. Fresh v0 -> v3 database has v3 columns, CHECK constraints, and all indexes
+  await withTempDir('db-v3-fresh', async (root) => {
+    const handle = dbMod.openBotsDatabase({ dshHome: root });
+    try {
+      assert.equal(handle.schemaVersion, 3);
+      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(handle.db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+
+      const cols = handle.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
+      for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
+        assert.ok(cols.includes(col), `missing column ${col}`);
+      }
+
+      const idxs = handle.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+        .all()
+        .map((r) => r.name);
+      for (const idx of expectedV3Indexes) {
+        assert.ok(idxs.includes(idx), `missing index ${idx}`);
+      }
+
+      // Supports waiting status and owner/bot assignee_kind
+      handle.db.prepare(`
+        INSERT INTO bot_items (
+          uid, number, owner_bot_id, chat_id, source, title, status,
+          version, last_event_id, last_activity_at, created_at, updated_at,
+          wait_note, wait_until, wait_checked_at, assignee_kind
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run('u-wait', 1, 'b1', 'c1', '{}', 'Wait CI', 'waiting', 1, 1, 1000, 1000, 1000, 'CI run', 5000, 2000, 'owner');
+      const row = handle.db.prepare('SELECT status, assignee_kind, wait_note, wait_until, wait_checked_at FROM bot_items WHERE uid = ?').get('u-wait');
+      assert.equal(row.status, 'waiting');
+      assert.equal(row.assignee_kind, 'owner');
+      assert.equal(row.wait_note, 'CI run');
+
+      assert.throws(() => {
+        handle.db.prepare(`
+          INSERT INTO bot_items (
+            uid, number, owner_bot_id, chat_id, source, title, status,
+            version, last_event_id, last_activity_at, created_at, updated_at, assignee_kind
+          ) VALUES ('u-bad', 2, 'b1', 'c1', '{}', 'Bad', 'waiting', 1, 1, 1, 1, 1, 'team')
+        `).run();
+      });
+    } finally {
+      handle.close();
+    }
+  });
+
+  // 2. Existing v2 -> v3 migration losslessly preserves existing bot_items & v2 tables (with foreign_keys=ON)
+  await withTempDir('db-v2-v3', async (root) => {
+    const dbFile = dbMod.botsDbPath(root);
+    fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+    const legacy = new DatabaseSync(dbFile);
+    legacy.exec(schemaMod.SCHEMA_V1_SQL);
+    legacy.exec(schemaMod.SCHEMA_V2_SQL);
+    legacy.prepare(`
+      INSERT INTO bot_items (
+        uid, number, owner_bot_id, chat_id, source, made_by, title, description, done_means,
+        status, question_event, close_note, version, last_event_id, last_activity_at,
+        created_at, updated_at, closed_at, others_last_event_id, snoozed_until
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('u-old-1', 7, 'b1', 'c1', '{"kind":"home"}', null, 'Legacy Item', 'Desc', 'Done means', 'needs_you', 11, null, 2, 12, 9000, 1000, 9000, null, 4, 12000);
+    legacy.prepare(`
+      INSERT INTO tool_wal (wal_id, bot_id, session_id, tool_name, action, idempotency_key, effect, args_digest, status, created_at, updated_at)
+      VALUES ('w1', 'b1', 's1', 't', 'a', null, 'read', 'd', 'committed', 1, 1)
+    `).run();
+    legacy.exec('PRAGMA user_version = 2');
+    legacy.close();
+
+    const upgraded = dbMod.openBotsDatabase({ dshHome: root });
+    try {
+      assert.equal(upgraded.schemaVersion, 3);
+      const item = upgraded.db.prepare('SELECT * FROM bot_items WHERE uid = ?').get('u-old-1');
+      assert.equal(item.number, 7);
+      assert.equal(item.title, 'Legacy Item');
+      assert.equal(item.status, 'needs_you');
+      assert.equal(item.assignee_kind, 'bot');
+      assert.equal(item.wait_note, null);
+      assert.equal(item.wait_until, null);
+      assert.equal(item.wait_checked_at, null);
+      assert.equal(item.others_last_event_id, 4);
+      assert.equal(item.snoozed_until, 12000);
+      assert.equal(upgraded.db.prepare('SELECT wal_id FROM tool_wal WHERE wal_id = ?').get('w1').wal_id, 'w1');
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  // 2b. Partial v1 -> v3 migration (synthetic legacy DB lacking bot_items/bot_work) upgrades cleanly
+  await withTempDir('db-v1-v3-partial', async (root) => {
+    const dbFile = dbMod.botsDbPath(root);
+    fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+    const legacy = new DatabaseSync(dbFile);
+    legacy.exec(`
+      CREATE TABLE bots (id TEXT PRIMARY KEY, folder TEXT NOT NULL UNIQUE, name TEXT NOT NULL, record TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE bot_global_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE bot_chats (
+        session_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'side',
+        title TEXT, origin TEXT NOT NULL DEFAULT 'side', external_source TEXT, external_id TEXT,
+        record TEXT NOT NULL DEFAULT '{}', closed_at INTEGER, seen_at INTEGER,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      );
+      INSERT INTO bots (id, folder, name, record, created_at, updated_at)
+      VALUES ('b-old', 'old-bot', 'Old Bot', '{"id":"b-old","folder":"old-bot","name":"Old Bot"}', 100, 100);
+      PRAGMA user_version = 1;
+    `);
+    legacy.close();
+
+    const upgraded = dbMod.openBotsDatabase({ dshHome: root });
+    try {
+      assert.equal(upgraded.schemaVersion, 3);
+      assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
+      const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
+      assert.ok(cols.includes('assignee_kind'));
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  // 3. 10s idle PRAGMA shrink_memory scheduler: reset on writes, skipped on read-only, cleared on close
+  await withTempDir('db-shrink-timers', async (root) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let shrinkCount = 0;
+    const handle = dbMod.openBotsDatabase({
+      dshHome: root,
+      onShrinkMemory: () => { shrinkCount += 1; },
+    });
+    try {
+      handle.bots.insertBot({ id: 'b1', folder: 'b1', name: 'Bot One' }, 1000);
+      t.mock.timers.tick(6_000);
+      assert.equal(shrinkCount, 0);
+
+      // Write transaction resets the 10s idle countdown
+      handle.transaction(() => {
+        handle.bots.setSetting('botsEnabled', true, 2000);
+      });
+      t.mock.timers.tick(6_000);
+      assert.equal(shrinkCount, 0);
+      t.mock.timers.tick(4_000);
+      assert.equal(shrinkCount, 1);
+
+      // touchActivity schedules another 10s cycle, cancelled on close()
+      assert.equal(handle.touchActivity(), true);
+      t.mock.timers.tick(5_000);
+      handle.close();
+      t.mock.timers.tick(10_000);
+      assert.equal(shrinkCount, 1);
+    } finally {
+      t.mock.timers.reset();
+    }
+
+    // Read-only future-version DB skips scheduling shrink_memory
+    const dbFile = dbMod.botsDbPath(root);
+    const bump = new DatabaseSync(dbFile);
+    bump.exec('PRAGMA user_version = 99');
+    bump.close();
+
+    let roShrinkCount = 0;
+    const roHandle = dbMod.openBotsDatabase({
+      dshHome: root,
+      onShrinkMemory: () => { roShrinkCount += 1; },
+    });
+    try {
+      assert.equal(roHandle.isReadOnly, true);
+      assert.equal(roHandle.touchActivity(), false);
+    } finally {
+      roHandle.close();
+    }
+    assert.equal(roShrinkCount, 0);
   });
 });

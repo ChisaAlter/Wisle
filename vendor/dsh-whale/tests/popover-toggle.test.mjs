@@ -1404,3 +1404,160 @@ domTest('Existing bot keeps newly uploaded custom avatar selectable when browsin
     resolve({ botId: 'bot-whale', dataUrl: null, sha256: null });
   }
 });
+
+domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Recommended pinned, Other textarea, direct cancel & reassign', async (t) => {
+  const fixtures = defaultFixtures();
+  fixtures.bots.push({
+    id: 'bot-helper',
+    name: '海豚二号',
+    purpose: '辅助测试',
+    avatar: 'mascot:W2',
+    avatarColor: '#10b981',
+    paused: false,
+    dotState: 'idle',
+    homeSessionId: 'sess-helper-home',
+    chatSessionId: 'sess-helper-home',
+  });
+  const itemsList = [
+    {
+      uid: 'item-ask-1',
+      number: 11,
+      title: '发布前确认事项',
+      status: 'needs_you',
+      lastActivityAt: Date.now(),
+      questionEventId: 901,
+      question: {
+        id: 901,
+        eventId: 901,
+        ask: {
+          context: '请一次性确认以下两个决定：',
+          questions: [
+            {
+              prompt: '采用哪个部署渠道？',
+              multi: false,
+              recommended: 1,
+              options: [
+                { label: '灰度通道', detail: '先发布给 10% 用户验证稳定性' },
+                { label: '稳定通道', detail: '直接全量推送给所有桌面端用户\n含自动回滚机制' },
+              ],
+            },
+            {
+              prompt: '附带说明或自定义需求',
+              multi: false,
+              options: [
+                { label: '默认即可' },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      uid: 'item-wait-2',
+      number: 12,
+      title: '等待上游 CI 归档',
+      status: 'waiting',
+      waitNote: '等待 nightly 流水线完成签名',
+      waitUntil: Date.now() + 86400_000,
+      lastActivityAt: Date.now() - 1000,
+    },
+  ];
+  const { dom, doc, root, act, h, rpcCalls, flush, pressAndClick, slotComp } = createDomHarness(t, {
+    fixtures,
+    rpcOverride: (method, params) => {
+      if (method === 'bots.items.owner.list') {
+        return { items: itemsList, latestEventId: 901 };
+      }
+      if (method === 'bots.items.owner.show' || method === 'bots.items.detail') {
+        const found = itemsList.find((i) => i.uid === params.uid) ?? itemsList[0];
+        return { item: found, events: [], links: [] };
+      }
+      if (method === 'bots.items.decisions') {
+        return { path: 'decisions/item-wait-2.tsv', rows: [] };
+      }
+      if (method === 'bots.items.owner.status') {
+        const found = itemsList.find((i) => i.uid === params.uid);
+        if (found) found.status = params.status;
+        return { ok: true };
+      }
+      if (method === 'bots.items.owner.reassign') {
+        return { ok: true };
+      }
+      return undefined;
+    },
+  });
+
+  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  await act(async () => {
+    root.render(h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })));
+  });
+  await flush();
+
+  // 1. Single-screen expansion: zero < 1/N > stepper controls, both questions rendered simultaneously.
+  assert.equal(doc.querySelector('.dsh-bots-qstep-nav'), null, 'stepper navigation < 1/N > must be removed');
+  const blocks = [...doc.querySelectorAll('.dsh-bots-qstep-block')];
+  assert.equal(blocks.length, 2, 'all unanswered decisions must expand vertically on one screen');
+
+  // 2. First question sorts Recommended option to top and assigns 1..n shortcut badges + full detail.
+  const firstOptions = [...blocks[0].querySelectorAll('.dsh-bots-qstep-option')];
+  assert.equal(firstOptions[0].getAttribute('data-recommended'), 'true', 'recommended option must be pinned first');
+  assert.equal(firstOptions[0].querySelector('.dsh-bots-qstep-key')?.textContent, '1');
+  assert.equal(firstOptions[1].querySelector('.dsh-bots-qstep-key')?.textContent, '2');
+  assert.match(firstOptions[0].querySelector('.dsh-bots-qstep-opt-detail')?.textContent || '', /含自动回滚机制/);
+
+  // 3. Select first option on Q1, type custom "Other..." text on Q2, submit all via single bottom button.
+  await pressAndClick(firstOptions[0]);
+  const secondOther = blocks[1].querySelector('.dsh-bots-qstep-other-input');
+  assert.ok(secondOther, 'each question must expose an auto-growing Other textarea');
+  const taSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
+  await act(async () => {
+    taSetter.call(secondOther, '自定义补充说明');
+    secondOther.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const propsKey = Object.keys(secondOther).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey && typeof secondOther[propsKey]?.onChange === 'function') {
+      secondOther[propsKey].onChange({ target: secondOther, currentTarget: secondOther });
+    }
+  });
+  await flush();
+
+  const submitBtn = doc.querySelector('.dsh-bots-qstep-submit');
+  assert.ok(submitBtn && !submitBtn.disabled);
+  assert.match(submitBtn.textContent || '', /2\/2/);
+  await pressAndClick(submitBtn);
+
+  const commentCall = rpcCalls.find((c) => c.method === 'bots.items.owner.comment' && c.params?.uid === 'item-ask-1');
+  assert.ok(commentCall, 'single bottom submit button must send combined answer');
+  assert.deepEqual(commentCall.params?.decisions?.[0]?.picks, [1], 'recommended original index 1 preserved even after pinning first');
+  assert.equal(commentCall.params?.decisions?.[1]?.otherText, '自定义补充说明');
+
+  // 4. Waiting section & badge visible in BotActivityTab; drill into waiting item detail.
+  const waitingRow = [...doc.querySelectorAll('.dsh-bots-item-row')].find((el) => el.textContent?.includes('等待上游 CI 归档'));
+  assert.ok(waitingRow, 'waiting status item must appear in activity groups');
+  assert.ok(waitingRow.querySelector('.dsh-bots-badge-waiting .dsh-bots-waiting-ring'), 'waiting row must display gray ring badge');
+  await act(async () => { waitingRow.click(); });
+  await flush();
+
+  assert.match(doc.querySelector('.dsh-bots-wait-banner')?.textContent || '', /等待 nightly 流水线完成签名/);
+
+  // 5. Reassign owner menu calls bots.items.owner.reassign.
+  const reassignBtn = [...doc.querySelectorAll('button')].find((b) => /移交负责人|Reassign/.test(b.textContent || ''));
+  assert.ok(reassignBtn);
+  await pressAndClick(reassignBtn);
+  const ownerChoice = [...doc.querySelectorAll('.dsh-bots-pmenu-item')].find((b) => /你（负责人）|You \(owner\)/.test(b.textContent || ''));
+  assert.ok(ownerChoice);
+  await pressAndClick(ownerChoice);
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.items.owner.reassign' && c.params?.uid === 'item-wait-2' && c.params?.assigneeKind === 'owner'),
+    'reassign menu must invoke bots.items.owner.reassign',
+  );
+
+  // 6. Direct one-click cancel: NO cancel reason modal opens.
+  const directCancelBtn = [...doc.querySelectorAll('button')].find((b) => /取消工作项|Cancel item/.test(b.textContent || ''));
+  assert.ok(directCancelBtn);
+  await pressAndClick(directCancelBtn);
+  assert.equal(doc.querySelector('.dsh-bots-cancel-dialog'), null, 'cancel reason modal must not open on click');
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.items.owner.status' && c.params?.uid === 'item-wait-2' && c.params?.status === 'canceled'),
+    'clicking cancel must directly cancel item',
+  );
+});

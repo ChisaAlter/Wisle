@@ -9,6 +9,8 @@ import {
   normalizeBotItems,
   normalizeAccessRequests,
   normalizeBotGroups,
+  normalizeItemQuestions,
+  buildQuickAnswerPayload,
   buildBotsDigest,
   createBotsBridge,
   ensureBotsState,
@@ -37,12 +39,17 @@ const REQUIRED_SAFE_METHODS = [
   'bots.items.ownerComment',
   'bots.items.ownerStatus',
   'bots.items.ownerSnooze',
+  'bots.items.ownerReassign',
+  'bots.items.owner.reassign',
   'bots.access.list',
   'bots.access.decide',
   'bots.groups.list',
+  'bots.groups.create',
   'bots.groups.messages',
   'bots.groups.send',
   'bots.groups.approvePlan',
+  'bots.groups.newThread',
+  'bots.groups.rename',
   'bots.budget.get',
   'bots.budget.usage',
   'bots.decisions.read',
@@ -177,6 +184,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
     assert.equal(resolveDshBotsWireMethod('bots.items.ownerComment'), 'bots.items.owner.comment');
     assert.equal(resolveDshBotsWireMethod('bots.items.ownerStatus'), 'bots.items.owner.status');
     assert.equal(resolveDshBotsWireMethod('bots.items.ownerSnooze'), 'bots.items.owner.snooze');
+    assert.equal(resolveDshBotsWireMethod('bots.items.ownerReassign'), 'bots.items.owner.reassign');
     assert.equal(resolveDshBotsWireMethod('bots.groups.messages'), 'bots.groups.read');
 
     let fetchCalls = 0;
@@ -274,12 +282,16 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
         'bots.budget.get': { botId: 'cap', dailyLimitUsd: 5 },
         'bots.items.owner.show': { item: { uid: 'it-1', title: '确认发布 v0.4' } },
         'bots.decisions.read': { rows: [{ ts: '2026-11-22T10:00:00Z', actor: 'cap', phase: 'verify', decision: 'needs_you' }] },
-        'bots.items.owner.comment': { ok: true },
+        'bots.items.owner.comment': { ok: true, saved: true, params },
         'bots.items.owner.status': { ok: true },
         'bots.items.owner.snooze': { ok: true },
+        'bots.items.owner.reassign': { ok: true, toBotId: params.toBotId ?? null, assigneeKind: params.assigneeKind },
         'bots.access.decide': { ok: true, decision: params.decision },
+        'bots.groups.create': { group: { id: 'grp-new', name: params.name || '新鱼群', botIds: params.botIds } },
         'bots.groups.read': { messages: [{ senderName: '船长', text: 'Plan 已就绪' }] },
         'bots.groups.send': { ok: true },
+        'bots.groups.newThread': { group: { id: params.groupId }, thread: { id: 'th-2', title: params.title || null } },
+        'bots.groups.rename': { ok: true, name: params.name, threadTitle: params.threadTitle },
         'bots.groups.approvePlan': { ok: true, planId: params.planId },
       };
       return new Response(JSON.stringify({ ok: true, result: fixtures[method] }));
@@ -294,7 +306,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       }),
     };
 
-    assert.equal(MOBILE_BOTS_RPC_ALLOWLIST.length, 15);
+    assert.equal(MOBILE_BOTS_RPC_ALLOWLIST.length, 20);
     assert.equal(normalizeMobileAccessDecision('denied'), 'declined');
     assert.equal(normalizeMobileAccessDecision('approve'), 'granted');
     await assert.rejects(() => callBotsRpc(pairedClient, 'bots.delete', { botId: 'cap' }), /不允许/);
@@ -323,6 +335,37 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
     const budget = await bridge.getBudget('cap');
     assert.equal(budget.dailyLimitUsd, 5);
     assert.ok(dispatched.some((call) => call.method === 'bots.access.decide' && call.params.decision === 'declined'));
+
+    // New P1-7 RPC methods: reassign, structured answer, group create/newThread/rename
+    const answerRes = await bridge.answerItem('it-1', {
+      text: '批准上线',
+      questionEventId: 'e12',
+      decisions: [{ picks: [0] }],
+      requestId: 'ask:it-1:e12:0:0',
+    });
+    assert.equal(answerRes.saved, true);
+    assert.equal(answerRes.params.answers, 'e12');
+
+    const reassignOwner = await bridge.reassignItem('it-1', { assigneeKind: 'owner' });
+    assert.equal(reassignOwner.assigneeKind, 'owner');
+    assert.equal(reassignOwner.toBotId, null);
+
+    const createdGroup = await bridge.createGroup({ name: '研发鱼群', botIds: ['cap', 'qa'] });
+    assert.equal(createdGroup.group.id, 'grp-new');
+
+    const threadRes = await bridge.createGroupThread('grp-1', { title: '发布验收' });
+    assert.equal(threadRes.thread.id, 'th-2');
+
+    await bridge.loadGroupMessages('grp-1', { threadId: 'th-2' });
+    await bridge.sendGroupMessage('grp-1', '开始线程检查', { threadId: 'th-2' });
+    const renamed = await bridge.renameGroup({ groupId: 'grp-1', threadId: 'th-2', threadTitle: '最终验收' });
+    assert.equal(renamed.threadTitle, '最终验收');
+
+    assert.ok(dispatched.some((c) => c.method === 'bots.items.owner.reassign' && c.params.assigneeKind === 'owner'));
+    assert.ok(dispatched.some((c) => c.method === 'bots.groups.create' && c.params.name === '研发鱼群'));
+    assert.ok(dispatched.some((c) => c.method === 'bots.groups.newThread' && c.params.title === '发布验收'));
+    assert.ok(dispatched.some((c) => c.method === 'bots.groups.rename' && c.params.threadTitle === '最终验收'));
+    assert.ok(dispatched.some((c) => c.method === 'bots.groups.send' && c.params.threadId === 'th-2'));
   });
 
   test('bots-view state helpers, back stack stepping, and DOM overlay rendering work without raw HTML', () => {
@@ -372,6 +415,192 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       }
       renderBotsOverlay({ phone, state, visible: false, onBack: () => {} });
       assert.equal(getBotsOverlayElement(phone).classList.contains('hidden'), true);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  test('Needs You inline quick-answer chips (5s undo toast + immediate submit), quick reassign, and Group thread/create/rename/hide flows', async () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = createMockDocument();
+    const rpcCalls = [];
+    const setMockInput = (el, value) => {
+      el.value = value;
+      for (const fn of el.listeners.get('input') || []) fn();
+    };
+    try {
+      const fakeClient = {
+        hostRpc: async (_method, payload) => {
+          rpcCalls.push(payload);
+          const method = payload.method;
+          if (method === 'bots.list') {
+            return {
+              ok: true,
+              value: {
+                bots: [
+                  { id: 'b1', name: '船长', status: 'ready', needsYouCount: 1 },
+                  { id: 'b2', name: '大副', status: 'ready', needsYouCount: 0 },
+                ],
+              },
+            };
+          }
+          if (method === 'bots.items.list') {
+            return {
+              ok: true,
+              value: {
+                items: [{
+                  uid: 'u-ask',
+                  ownerBotId: 'b1',
+                  title: '是否合并 PR',
+                  status: 'needs_you',
+                  questionEventId: 'e9',
+                  ask: {
+                    questions: [{
+                      prompt: '选择发布策略',
+                      recommended: 0,
+                      options: [
+                        { label: '立即合并' },
+                        { label: '等待夜间回归' },
+                      ],
+                    }],
+                  },
+                }],
+              },
+            };
+          }
+          if (method === 'bots.groups.list') {
+            return {
+              ok: true,
+              value: {
+                groups: [{
+                  id: 'g1',
+                  name: '发布室',
+                  botIds: ['b1', 'b2'],
+                  threads: [
+                    { id: '', title: null },
+                    { id: 'th-1', title: '灰度验证' },
+                  ],
+                }],
+              },
+            };
+          }
+          if (method === 'bots.groups.newThread') {
+            return { ok: true, value: { thread: { id: 'th-new', title: payload.params.title } } };
+          }
+          if (method === 'bots.groups.messages') {
+            return { ok: true, value: { messages: [{ senderName: '船长', text: '收到', durationMs: 2_000 }] } };
+          }
+          return { ok: true, value: { ok: true } };
+        },
+      };
+
+      const state = { botsOpen: true, chisacode: { client: fakeClient } };
+      const view = ensureBotsState(state);
+      view.bots = normalizeBotsList([{ id: 'b1', name: '船长', status: 'ready' }, { id: 'b2', name: '大副', status: 'ready' }]);
+      view.items = normalizeBotItems([{
+        uid: 'u-ask',
+        ownerBotId: 'b1',
+        title: '是否合并 PR',
+        status: 'needs_you',
+        questionEventId: 'e9',
+        ask: {
+          questions: [{
+            prompt: '选择发布策略',
+            recommended: 0,
+            options: [{ label: '立即合并' }, { label: '等待夜间回归' }],
+          }],
+        },
+      }]);
+      assert.equal(normalizeItemQuestions(view.items[0]).length, 0);
+      assert.equal(view.items[0].questions[0].options[0].recommended, true);
+      assert.equal(buildQuickAnswerPayload(view.items[0], { 0: [0] }).text, '立即合并');
+
+      view.groups = normalizeBotGroups([{
+        id: 'g1',
+        name: '发布室',
+        botIds: ['b1', 'b2'],
+        threads: [{ id: '', title: null }, { id: 'th-1', title: '灰度验证' }],
+      }]);
+      view.digest = buildBotsDigest(view);
+
+      const phone = globalThis.document.createElement('div');
+      view.tab = 'needs_you';
+      renderBotsOverlay({ phone, state, visible: true, onBack: () => {} });
+      const overlay = getBotsOverlayElement(phone);
+
+      // 1. Click quick option -> opens 5s undo countdown toast; clicking 撤销 cancels without RPC
+      overlay.querySelector('[data-quick-option="u-ask:0:0"]').click();
+      assert.ok(overlay.querySelector('[data-bots-undo-toast="true"]'));
+      assert.equal(view.pendingUndo.remainingSec, 5);
+      overlay.querySelector('[data-undo-cancel="true"]').click();
+      assert.equal(view.pendingUndo, null);
+      assert.equal(rpcCalls.some((c) => c.method === 'bots.items.ownerComment'), false);
+
+      // 2. Click quick option again and click 立即提交 -> invokes bots.items.ownerComment
+      overlay.querySelector('[data-quick-option="u-ask:0:1"]').click();
+      overlay.querySelector('[data-undo-submit="true"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(rpcCalls.some((c) => (
+        c.method === 'bots.items.ownerComment'
+        && c.params.uid === 'u-ask'
+        && c.params.text === '等待夜间回归'
+        && c.params.answers === 'e9'
+      )));
+
+      // 3. Reassign picker -> click 转派 -> click 大副 (b2) -> invokes bots.items.ownerReassign
+      overlay.querySelector('[data-reassign-toggle="u-ask"]').click();
+      assert.ok(overlay.querySelector('[data-reassign-panel="u-ask"]'));
+      overlay.querySelector('[data-reassign-target="u-ask:b2"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(rpcCalls.some((c) => (
+        c.method === 'bots.items.ownerReassign'
+        && c.params.uid === 'u-ask'
+        && c.params.toBotId === 'b2'
+        && c.params.assigneeKind === 'bot'
+      )));
+
+      // 4. Groups tab: create group form
+      view.tab = 'groups';
+      renderBotsOverlay({ phone, state, visible: true, onBack: () => {} });
+      overlay.querySelector('[data-new-group-toggle="true"]').click();
+      assert.ok(overlay.querySelector('[data-create-group-form="true"]'));
+      setMockInput(overlay.querySelector('[data-create-group-name="true"]'), '值班小队');
+      overlay.querySelector('[data-create-group-bot="b1"]').click();
+      overlay.querySelector('[data-create-group-bot="b2"]').click();
+      overlay.querySelector('[data-create-group-submit="true"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(rpcCalls.some((c) => (
+        c.method === 'bots.groups.create'
+        && c.params.name === '值班小队'
+        && c.params.botIds.length === 2
+      )));
+
+      // 5. Enter group -> switch thread -> new thread -> rename -> hide & reopen thread
+      view.selectedGroupId = 'g1';
+      renderBotsOverlay({ phone, state, visible: true, onBack: () => {} });
+      overlay.querySelector('[data-thread-chip="th-1"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(view.selectedThreadId, 'th-1');
+
+      setMockInput(overlay.querySelector('[data-new-thread-input="true"]'), '热修追踪');
+      overlay.querySelector('[data-new-thread-submit="true"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.newThread' && c.params.title === '热修追踪'));
+
+      overlay.querySelector('[data-rename-room-btn="true"]').click();
+      setMockInput(overlay.querySelector('[data-rename-input="true"]'), '发布总控室');
+      overlay.querySelector('[data-rename-submit="true"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.rename' && c.params.name === '发布总控室'));
+
+      view.selectedThreadId = 'th-1';
+      renderBotsOverlay({ phone, state, visible: true, onBack: () => {} });
+      overlay.querySelector('[data-hide-thread-btn="true"]').click();
+      assert.equal(overlay.querySelector('[data-thread-chip="th-1"]'), null);
+      overlay.querySelector('[data-toggle-closed-threads="true"]').click();
+      overlay.querySelector('[data-reopen-thread="th-1"]').click();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(overlay.querySelector('[data-thread-chip="th-1"]'));
     } finally {
       globalThis.document = prevDoc;
     }

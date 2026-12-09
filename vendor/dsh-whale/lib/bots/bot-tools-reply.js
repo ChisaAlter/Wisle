@@ -42,11 +42,19 @@ export const resolveImOutboundBridge = (runtime, options) => (
 
 /** @param {any} payload */
 export function formatReplyConfirmDetails(payload) {
+  const card = payload?.card && typeof payload.card === 'object' && !Array.isArray(payload.card)
+    ? payload.card
+    : null;
+  const cardLabel = card
+    ? `[card: ${String(card.title ?? card.header ?? card.kind ?? 'interactive').trim() || 'interactive'}]`
+    : '';
   return [
     payload.text,
-    payload.choices.length ? `[choices: ${payload.choices.join(' | ')}]` : '',
-    payload.files.length ? `[files: ${payload.files.join(', ')}]` : '',
+    payload.choices?.length ? `[choices: ${payload.choices.join(' | ')}]` : '',
+    payload.files?.length ? `[files: ${payload.files.join(', ')}]` : '',
     payload.react ? `[react: ${payload.react}]` : '',
+    cardLabel,
+    payload.leaveThread ? '[leaveThread]' : '',
   ].filter(Boolean).join(' ').slice(0, 400);
 }
 
@@ -61,6 +69,8 @@ function formatReplyAck(transport, channel, payload, receipt, walId = null) {
     choicesCount: payload.choices.length,
     filesCount: payload.files.length,
     ...(payload.react ? { react: payload.react } : {}),
+    ...(payload.card ? { hasCard: true } : {}),
+    ...(payload.leaveThread ? { leaveThread: true } : {}),
     ...(receipt !== undefined ? { receipt } : {}),
     ...(walId ? { walId } : {}),
   }));
@@ -94,6 +104,8 @@ async function deliverViaImSender(imSender, caller, payload, targetChannel, wal,
       choices: payload.choices,
       files: payload.files,
       react: payload.react,
+      ...(payload.card ? { card: payload.card } : {}),
+      ...(payload.leaveThread ? { leaveThread: true } : {}),
     });
     wal?.commit(walId, { transport: 'dsh-im', channel, receipt: receipt ?? null });
     return formatReplyAck('dsh-im', channel, payload, receipt ?? null, walId);
@@ -107,8 +119,8 @@ async function deliverViaImSender(imSender, caller, payload, targetChannel, wal,
 /** @param {any} delivery @param {string | null} fallbackChannel */
 const resolvedBridgeChannel = (delivery, fallbackChannel) => delivery?.channel ?? fallbackChannel ?? 'im';
 
-/** @param {any} caller @param {any} args @param {string} text @param {string | null} channel */
-function buildBridgeDeliveryPayload(caller, args, text, channel) {
+/** @param {any} caller @param {any} args @param {any} payload @param {string | null} channel */
+function buildBridgeDeliveryPayload(caller, args, payload, channel) {
   return {
     botId: caller.bot.id,
     sessionId: caller.sessionId,
@@ -116,27 +128,39 @@ function buildBridgeDeliveryPayload(caller, args, text, channel) {
     accountId: args.accountId ?? null,
     chatId: args.chatId ?? caller.chat?.externalId ?? null,
     replyToMessageId: args.replyToMessageId ?? null,
-    text,
+    text: payload.text,
+    ...(payload.card ? { card: payload.card } : {}),
+    ...(payload.leaveThread ? { leaveThread: true } : {}),
   };
 }
 
+/** @param {{ delivered: boolean, channel: string, delivery?: any, payload: any, walId: string | null, reason?: string }} opts */
+function buildBridgeReplySummary({ delivered, channel, delivery = null, payload, walId, reason = '' }) {
+  const text = typeof payload?.text === 'string' ? payload.text : '';
+  return okOut(JSON.stringify({
+    ok: true,
+    delivered,
+    transport: 'im',
+    channel,
+    ...(delivered ? { messageId: delivery?.messageId ?? null } : { reason }),
+    chars: text.length,
+    ...(payload?.card ? { hasCard: true } : {}),
+    ...(payload?.leaveThread ? { leaveThread: true } : {}),
+    walId,
+  }));
+}
+
 /** @param {any} sendFn @param {any} ctx */
-async function deliverReplyViaBridge(sendFn, { caller, args, text, channel, wal, walId }) {
-  const delivery = await sendFn(buildBridgeDeliveryPayload(caller, args, text, channel));
+async function deliverReplyViaBridge(sendFn, { caller, args, payload, channel, wal, walId }) {
+  const delivery = await sendFn(buildBridgeDeliveryPayload(caller, args, payload, channel));
   const outChannel = resolvedBridgeChannel(delivery, channel);
   if (delivery?.ok || delivery?.delivered) {
     wal?.commit(walId, { transport: 'im', channel: outChannel, messageId: delivery?.messageId ?? null });
-    return okOut(JSON.stringify({
-      ok: true, delivered: true, transport: 'im', channel: outChannel,
-      messageId: delivery?.messageId ?? null, chars: text.length, walId,
-    }));
+    return buildBridgeReplySummary({ delivered: true, channel: outChannel, delivery, payload, walId });
   }
   const reason = String(delivery?.error ?? delivery?.reason ?? 'im_delivery_failed');
   wal?.fail(walId, reason);
-  return okOut(JSON.stringify({
-    ok: true, delivered: false, transport: 'im', channel: channel ?? 'external',
-    reason, chars: text.length, walId,
-  }));
+  return buildBridgeReplySummary({ delivered: false, channel: channel ?? 'external', payload, walId, reason });
 }
 
 /** @param {any} runtime @param {any} caller @param {any} text @param {string | null} channel @param {any} wal @param {string | null} walId */
@@ -152,8 +176,9 @@ function handleMissingImBridge(runtime, caller, text, channel, wal, walId) {
 
 /** @param {any} runtime @param {any} payload @param {string} channel @param {any} wal @param {string | null} walId */
 function deliverLocalPetFallback(runtime, payload, channel, wal, walId) {
-  const petText = payload.text || payload.react || (payload.files.length ? `Sent ${payload.files.length} file(s)` : '');
-  runtime.legacyCompat?.notifyPet?.('say', petText.slice(0, 240));
+  const cardFallback = payload.card?.fallbackText ?? payload.card?.text ?? payload.card?.title ?? (payload.card ? '[card]' : '');
+  const petText = payload.text || cardFallback || payload.react || (payload.files.length ? `Sent ${payload.files.length} file(s)` : '');
+  runtime.legacyCompat?.notifyPet?.('say', String(petText).slice(0, 240));
   wal?.commit(walId, { transport: 'pet', chars: payload.text.length });
   return formatReplyAck('pet', channel, payload, undefined, walId);
 }
@@ -166,7 +191,7 @@ async function routeBotReplyDelivery(runtime, caller, args, payload, targetChann
   const bridge = resolveImOutboundBridge(runtime, options);
   const sendFn = bridge?.sendText ?? bridge?.deliver;
   if (typeof sendFn === 'function') {
-    return await deliverReplyViaBridge(sendFn, { caller, args, text: payload.text, channel: targetChannel, wal, walId });
+    return await deliverReplyViaBridge(sendFn, { caller, args, payload, channel: targetChannel, wal, walId });
   }
   const imSender = resolveDshImSender(runtime);
   if (imSender) {
@@ -184,21 +209,52 @@ async function routeBotReplyDelivery(runtime, caller, args, payload, targetChann
   );
 }
 
+/** @param {any} rawCard */
+const sanitizeReplyCard = (rawCard) => (
+  rawCard && typeof rawCard === 'object' && !Array.isArray(rawCard) ? rawCard : null
+);
+
+/** @param {any} payload @param {any} args */
+function normalizeReplyPayload(payload, args) {
+  return {
+    ...payload,
+    text: typeof payload?.text === 'string' ? payload.text : '',
+    choices: Array.isArray(payload?.choices) ? payload.choices : [],
+    files: Array.isArray(payload?.files) ? payload.files : [],
+    react: payload?.react ?? null,
+    leaveThread: Boolean(payload?.leaveThread ?? args?.leaveThread),
+    card: sanitizeReplyCard(payload?.card ?? args?.card ?? null),
+  };
+}
+
+/** @param {any} wal @param {any} caller @param {any} args @param {any} resolvedPayload @param {string | null} targetChannel */
+function beginReplyWal(wal, caller, args, resolvedPayload, targetChannel) {
+  if (!wal) return { walId: null, deduplicated: null };
+  const intent = wal.beginIntent({
+    botId: caller.bot.id, sessionId: caller.sessionId, toolName: 'bot_reply', action: 'reply', effect: 'external',
+    idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey).trim() : null,
+    args: {
+      text: resolvedPayload.text,
+      channel: targetChannel,
+      accountId: args.accountId ?? null,
+      chatId: args.chatId ?? null,
+      ...(resolvedPayload.card ? { card: resolvedPayload.card } : {}),
+      ...(resolvedPayload.leaveThread ? { leaveThread: true } : {}),
+    },
+  });
+  return intent.deduplicated
+    ? { walId: null, deduplicated: formatDeduplicatedReply(intent.entry) }
+    : { walId: intent.entry.walId, deduplicated: null };
+}
+
 /** @param {any} runtime @param {any} caller @param {any} args @param {any} payload @param {string | null} targetChannel @param {any} options @param {(r: any, o: any) => any} resolveWal */
 export async function executeBotReply(runtime, caller, args, payload, targetChannel, options, resolveWal) {
+  const resolvedPayload = normalizeReplyPayload(payload, args);
   const wal = resolveWal(runtime, options);
-  let walId = null;
-  if (wal) {
-    const intent = wal.beginIntent({
-      botId: caller.bot.id, sessionId: caller.sessionId, toolName: 'bot_reply', action: 'reply', effect: 'external',
-      idempotencyKey: args.idempotencyKey ? String(args.idempotencyKey).trim() : null,
-      args: { text: payload.text, channel: targetChannel, accountId: args.accountId ?? null, chatId: args.chatId ?? null },
-    });
-    if (intent.deduplicated) return formatDeduplicatedReply(intent.entry);
-    walId = intent.entry.walId;
-  }
+  const { walId, deduplicated } = beginReplyWal(wal, caller, args, resolvedPayload, targetChannel);
+  if (deduplicated) return deduplicated;
   try {
-    return await routeBotReplyDelivery(runtime, caller, args, payload, targetChannel, options, wal, walId);
+    return await routeBotReplyDelivery(runtime, caller, args, resolvedPayload, targetChannel, options, wal, walId);
   } catch (error) {
     const msg = String(/** @type {any} */ (error)?.message ?? error);
     wal?.fail(walId, msg);

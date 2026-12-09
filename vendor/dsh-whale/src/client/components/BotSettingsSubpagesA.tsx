@@ -20,7 +20,11 @@ import {
   BotRpcError,
   RPC_METHODS,
   callBotRpc,
+  getResolvedBotPermissions,
+  listBotProjects,
+  type BotProjectOption,
   type BotRecord,
+  type BotResolvedPermissions,
 } from '../store/rpc';
 import {
   IconAlertTriangle,
@@ -96,8 +100,96 @@ const LOOK_LABELS_ZH: Record<string, string> = {
   mornings: '每天早晨 8:00',
 };
 
+function formatPermissionPresetLabel(
+  preset: string | null | undefined,
+  tr: (key: string, fb?: string) => string,
+): string {
+  switch (preset) {
+    case 'read-only':
+      return tr('settings.bots.permissions.readOnly', 'Read-only');
+    case 'workspace-write':
+      return tr('settings.bots.permissions.workspaceWrite', 'Workspace write');
+    case 'auto-review':
+      return tr('settings.bots.permissions.autoReview', 'Auto review');
+    case 'full-access':
+      return tr('settings.bots.permissions.fullAccess', 'Full access');
+    default:
+      return preset || tr('settings.bots.permissions.workspaceWrite', 'Workspace write');
+  }
+}
+
+export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
+  const { tr } = useBotsLocale();
+  const [projects, setProjects] = useState<BotProjectOption[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void listBotProjects()
+      .then((list) => {
+        if (active) {
+          setProjects(list);
+          setLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setProjects([]);
+          setLoaded(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [bot.id]);
+
+  const currentProjectId = bot.projectId ?? '';
+  const options = [
+    { id: '', label: tr('settings.bots.project.none', 'None') },
+    ...projects.map((p) => ({
+      id: p.id,
+      label: p.path && p.title !== p.path ? `${p.title} (${p.path})` : p.title,
+    })),
+    ...(currentProjectId && !projects.some((p) => p.id === currentProjectId)
+      ? [{ id: currentProjectId, label: currentProjectId }]
+      : []),
+  ];
+
+  return (
+    <SettingsRow
+      title={tr('settings.bots.project.title', 'Linked project')}
+      description={tr('settings.bots.project.description', 'Link a project so this bot shares its workspace context and memory.')}
+      control={(
+        <div className="dsh-bots-project-control">
+          <SettingsSelect
+            aria-label={tr('settings.bots.project.title', 'Linked project')}
+            variant="inline"
+            size="sm"
+            align="end"
+            disabled={!loaded && options.length <= 1}
+            value={currentProjectId}
+            options={options}
+            onChange={(next) => {
+              void botsStore.updateBot(bot.id, { projectId: next || null });
+            }}
+          />
+          {currentProjectId && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void botsStore.updateBot(bot.id, { projectId: null })}
+            >
+              {tr('settings.bots.project.unbind', 'Unlink')}
+            </Button>
+          )}
+        </div>
+      )}
+    />
+  );
+}
+
 const PERMISSION_MODES = [
-  { id: '', zhTitle: '与普通聊天相同', enTitle: 'Same as ordinary chat', zhDesc: '继承 Wisle 默认权限策略。', enDesc: 'Inherits the default Wisle permission policy.' },
+  { id: '', zhTitle: '继承默认策略', enTitle: 'Inherited default', zhDesc: '随宿主默认权限策略自动解析。', enDesc: 'Follows the inherited Harness permission preset.' },
   { id: 'read-only', zhTitle: '只读模式', enTitle: 'Read-only', zhDesc: '仅允许读取文件与查询，不修改磁盘或执行命令。', enDesc: 'Read files and inspect context without writing.' },
   { id: 'workspace-write', zhTitle: '工作区可写', enTitle: 'Workspace write', zhDesc: '允许在工作区和队友 Home 目录内读写。', enDesc: 'Allow edits inside workspace and bot home directory.' },
   { id: 'auto-review', zhTitle: '自动审批（高危确认）', enTitle: 'Auto review', zhDesc: '常规操作放行，高危操作弹出确认。', enDesc: 'Routine actions proceed; high-risk tools require confirmation.' },
@@ -201,17 +293,67 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
 }
 
 export function BotPermissionsSubpage({ bot }: SubpageProps) {
-  const { locale } = useBotsLocale();
+  const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const currentMode = (bot as ExtendedBot).permissionMode ?? '';
+  const [resolved, setResolved] = useState<BotResolvedPermissions | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getResolvedBotPermissions(bot.id)
+      .then((res) => {
+        if (active) setResolved(res);
+      })
+      .catch(() => {
+        if (active) setResolved(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bot.id, currentMode]);
+
+  const effectivePreset = resolved?.harnessPreset ?? resolved?.mode ?? (currentMode || 'workspace-write');
+  const effectiveLabel = formatPermissionPresetLabel(effectivePreset, tr);
+  const isDefault = resolved ? resolved.isDefault : !currentMode;
 
   return (
     <div className="dsh-bots-psection">
+      <div className="dsh-bots-pcard" style={{ gap: 6 }}>
+        <div className="dsh-bots-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 600 }}>
+              {tr('settings.bots.permissions.resolved', `Effective: ${effectiveLabel}`, { preset: effectiveLabel })}
+            </span>
+            {isDefault && (
+              <span className="dsh-bots-badge dsh-bots-badge-accent">
+                {zh ? '默认' : 'Default'}
+              </span>
+            )}
+          </div>
+          {(!isDefault || Boolean(currentMode)) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void botsStore.updateBot(bot.id, { permissionMode: null } as Partial<BotRecord>)}
+            >
+              {zh ? '恢复默认' : 'Restore default'}
+            </Button>
+          )}
+        </div>
+        {resolved?.sourceLabel && (
+          <div className="dsh-bots-muted">{resolved.sourceLabel}</div>
+        )}
+      </div>
+
       <div className="dsh-bots-muted">
-        {zh ? '配置该队友会话启动时的默认权限等级：' : 'Choose the starting permission mode for this bot:'}
+        {zh ? '配置该队友会话启动时的权限等级：' : 'Choose the starting permission mode for this bot:'}
       </div>
       {PERMISSION_MODES.map((opt) => {
         const active = currentMode === opt.id;
+        const isInheritOpt = opt.id === '';
+        const optTitle = isInheritOpt
+          ? tr('settings.bots.permissions.inherited', `Inherited (${effectiveLabel})`, { preset: effectiveLabel })
+          : (zh ? opt.zhTitle : opt.enTitle);
         return (
           <button
             key={opt.id || 'default'}
@@ -222,7 +364,12 @@ export function BotPermissionsSubpage({ bot }: SubpageProps) {
           >
             <input type="radio" className="dsh-bots-radio" readOnly checked={active} style={{ marginTop: 3 }} />
             <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 600 }}>{zh ? opt.zhTitle : opt.enTitle}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                <span>{optTitle}</span>
+                {isInheritOpt && (
+                  <span className="dsh-bots-badge">{zh ? '默认' : 'Default'}</span>
+                )}
+              </div>
               <div className="dsh-bots-muted">{zh ? opt.zhDesc : opt.enDesc}</div>
             </div>
           </button>
@@ -279,6 +426,10 @@ export function BotComputerSubpage({ bot }: SubpageProps) {
             : 'Stores instructions, memory, topic notes, skills, and configuration. Preserved when removing the teammate.'}
         </div>
       </div>
+
+      <SettingsGroup title={tr('settings.bots.project.title', 'Linked project')}>
+        <BotProjectBindingRow bot={bot} />
+      </SettingsGroup>
     </div>
   );
 }
@@ -698,20 +849,28 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
     if (savingRef.current) {
       return 'saved';
     }
+    const prevDisk = conflictRef.current?.diskContent ?? diskTextRef.current;
+    if (forceSignature === undefined && contentToSave === prevDisk) {
+      setUnsavedSoulDraftFlag(bot.id, false);
+      return 'saved';
+    }
     setSaving(true);
     try {
-      const res = await callBotRpc<{ content?: string; signature?: string }>(RPC_METHODS.SOUL_WRITE, {
+      const res = await callBotRpc<{ content?: string; signature?: string; changed?: boolean }>(RPC_METHODS.SOUL_WRITE, {
         botId: bot.id,
         content: contentToSave,
         ...(forceSignature === null ? {} : { expectedSignature: forceSignature ?? signatureRef.current }),
       });
       const persisted = res?.content ?? contentToSave;
+      const changedOnDisk = typeof res?.changed === 'boolean' ? res.changed : persisted !== prevDisk;
       setDiskText(persisted);
       setDraft(persisted);
       setSignature(res?.signature);
       setConflict(null);
       setUnsavedSoulDraftFlag(bot.id, false);
-      botsStore.pushToast({ message: zh ? '人设与指令已保存' : 'Instructions saved', tone: 'success' });
+      if (changedOnDisk) {
+        botsStore.pushToast({ message: tr('settings.bots.soulUpdatedApplied', 'Updated soul applied'), tone: 'success' });
+      }
       void botsStore.refresh();
       return 'saved';
     } catch (err) {
@@ -729,7 +888,7 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
     } finally {
       setSaving(false);
     }
-  }, [bot.id]);
+  }, [bot.id, tr]);
 
   // Register leave guard with BotSettingsView: auto-save on leave, block & prompt on disk conflict.
   useEffect(() => {

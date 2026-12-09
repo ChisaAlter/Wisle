@@ -1,6 +1,6 @@
 // Combined Group Work Items workbench for the Right Panel when a multi-bot group is selected.
-// Aggregates items across all group member bots via `bots.groups.items`, with scope switch
-// ("本群相关" / "全部工作"), per-member avatar capsules with open counts, "仅看需你处理" filter,
+// Aggregates all group member work items via `bots.groups.items` (`scope: 'all'`),
+// with per-member avatar capsules with open counts, status / "仅看需你处理" filters,
 // quick status/snooze actions, and drill-in reuse of `BotItemDetailView` with owner banner.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -59,7 +59,6 @@ export interface GroupItemsCounts {
 export interface BotGroupItemsPanelProps {
   group: BotGroupRecord;
   memberBots: BotRecord[];
-  threadId?: string | null;
   onSelectedItemChange?: (selected: { botId: string; uid: string } | null) => void;
 }
 
@@ -68,6 +67,7 @@ const RPC_GROUPS_ITEMS = RPC_METHODS.GROUPS_ITEMS;
 const STATUS_GROUPS: Array<WorkItemFull['status']> = [
   'needs_you',
   'working',
+  'waiting',
   'planned',
   'done',
   'canceled',
@@ -198,17 +198,17 @@ function collectGroupSessionIds(group: BotGroupRecord): Set<string> {
 export function BotGroupItemsPanel({
   group,
   memberBots,
-  threadId,
   onSelectedItemChange,
 }: BotGroupItemsPanelProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const now = useNow(60_000);
   const changeSeq = useBotsState((state) => state.changeSeq);
+  const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
 
-  const [scope, setScope] = useState<GroupItemsScope>('group');
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [onlyNeedsYou, setOnlyNeedsYou] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'waiting'>('all');
   const [items, setItems] = useState<GroupWorkItem[]>([]);
   const [rawCounts, setRawCounts] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -228,10 +228,26 @@ export function BotGroupItemsPanel({
   useEffect(() => {
     setSelectedItem(null);
     setSelectedBotId(null);
-    setScope('group');
     setOnlyNeedsYou(false);
+    setStatusFilter('all');
     setSnoozeTargetUid(null);
   }, [group.id]);
+
+  // Open an item directly when clicked from a group room message chip
+  useEffect(() => {
+    if (!rightPanelItemId) {
+      return;
+    }
+    const matched = items.find((entry) => (
+      entry.uid === rightPanelItemId
+      || entry.id === rightPanelItemId
+      || (entry.number !== undefined && `#${entry.number}` === rightPanelItemId)
+      || (entry.number !== undefined && String(entry.number) === rightPanelItemId)
+    ));
+    if (matched) {
+      setSelectedItem({ botId: matched.botId, uid: matched.uid });
+    }
+  }, [items, rightPanelItemId]);
 
   // Clear member filter if that member leaves the group
   useEffect(() => {
@@ -252,10 +268,9 @@ export function BotGroupItemsPanel({
     try {
       const res = await callBotRpc<{ items?: unknown[]; counts?: unknown }>(RPC_GROUPS_ITEMS, {
         groupId: group.id,
-        scope,
+        scope: 'all',
         ...(selectedBotId ? { botId: selectedBotId } : {}),
         ...(onlyNeedsYou ? { onlyNeedsYou: true } : {}),
-        ...(threadId ? { threadId } : {}),
       });
       setItems(normalizeGroupItems(res?.items ?? []));
       setRawCounts(res?.counts ?? null);
@@ -280,16 +295,9 @@ export function BotGroupItemsPanel({
             combined.push(...result.value);
           }
         }
-        const groupSessionIds = collectGroupSessionIds(group);
-        const scoped = scope === 'group'
-          ? combined.filter((item) => (
-            item.groupId === group.id
-            || (item.chatId && groupSessionIds.has(item.chatId))
-          ))
-          : combined;
         const finalRows = onlyNeedsYou
-          ? scoped.filter((item) => item.status === 'needs_you')
-          : scoped;
+          ? combined.filter((item) => item.status === 'needs_you')
+          : combined;
         finalRows.sort((a, b) => (b.lastActivityAt ?? b.updatedAt ?? 0) - (a.lastActivityAt ?? a.updatedAt ?? 0));
         setItems(finalRows);
         setRawCounts(null);
@@ -299,11 +307,11 @@ export function BotGroupItemsPanel({
     } finally {
       setLoading(false);
     }
-  }, [group, memberBots, memberIdsKey, onlyNeedsYou, scope, selectedBotId, threadId]);
+  }, [group.id, memberBots, memberIdsKey, onlyNeedsYou, selectedBotId]);
 
   useEffect(() => {
     void loadItems(true);
-  }, [group.id, scope, selectedBotId, onlyNeedsYou, threadId]);
+  }, [group.id, selectedBotId, onlyNeedsYou]);
 
   useEffect(() => {
     if (changeSeq > 0) {
@@ -321,9 +329,12 @@ export function BotGroupItemsPanel({
       if (onlyNeedsYou && item.status !== 'needs_you') {
         return false;
       }
+      if (statusFilter === 'waiting' && item.status !== 'waiting') {
+        return false;
+      }
       return true;
     });
-  }, [items, onlyNeedsYou, selectedBotId]);
+  }, [items, onlyNeedsYou, selectedBotId, statusFilter]);
 
   const orderedUids = useMemo(() => visibleItems.map((i) => i.uid), [visibleItems]);
 
@@ -417,7 +428,10 @@ export function BotGroupItemsPanel({
               setSelectedItem({ botId: matched.botId, uid: matched.uid });
             }
           }}
-          onBack={() => setSelectedItem(null)}
+          onBack={() => {
+            setSelectedItem(null);
+            botsStore.setRightPanelItemId(null);
+          }}
           onMutated={() => void loadItems(false)}
         />
       </div>
@@ -428,27 +442,8 @@ export function BotGroupItemsPanel({
 
   return (
     <div className="dsh-bots-panel-scroll" data-dsh-bots-group-items={group.id}>
-      {/* Scope switch + Only needs you toggle */}
+      {/* Status filters + Only needs you toggle */}
       <div className="dsh-bots-group-scope-bar">
-        <div className="dsh-bots-seg-group" role="group" aria-label={zh ? '工作范围' : 'Work scope'}>
-          <button
-            type="button"
-            className="dsh-bots-seg-btn"
-            aria-pressed={scope === 'group'}
-            onClick={() => setScope('group')}
-          >
-            <span>{zh ? '本群相关' : 'This group'}</span>
-          </button>
-          <button
-            type="button"
-            className="dsh-bots-seg-btn"
-            aria-pressed={scope === 'all'}
-            onClick={() => setScope('all')}
-          >
-            <span>{zh ? '全部工作' : 'All their work'}</span>
-          </button>
-        </div>
-
         <button
           type="button"
           className="dsh-bots-chip"
@@ -462,6 +457,16 @@ export function BotGroupItemsPanel({
               {counts.needsYou}
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          className="dsh-bots-chip"
+          data-active={statusFilter === 'waiting' ? 'true' : 'false'}
+          aria-pressed={statusFilter === 'waiting'}
+          onClick={() => setStatusFilter((prev) => (prev === 'waiting' ? 'all' : 'waiting'))}
+        >
+          <span className="dsh-bots-waiting-ring" aria-hidden="true" />
+          <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
         </button>
       </div>
 
@@ -551,9 +556,7 @@ export function BotGroupItemsPanel({
         <div className="dsh-bots-empty">
           {onlyNeedsYou
             ? (zh ? '目前没有需要你处理的群聊工作项。' : 'No group items need you right now.')
-            : scope === 'group'
-              ? (zh ? '本群暂无关联工作项，可切换「全部工作」查看群成员的其它任务。' : 'No items for this group yet. Switch to "All their work" to view all member tasks.')
-              : (zh ? '群成员当前暂无工作项。' : 'No items across group members yet.')}
+            : (zh ? '群成员当前暂无工作项。' : 'No items across group members yet.')}
         </div>
       ) : (
         <div className="dsh-bots-psection">
@@ -621,6 +624,12 @@ export function BotGroupItemsPanel({
                               <span className="dsh-bots-group-item-owner">
                                 {ownerBot?.name ?? item.botId}
                               </span>
+                              {item.status === 'waiting' && (
+                                <span className="dsh-bots-badge dsh-bots-badge-waiting">
+                                  <span className="dsh-bots-waiting-ring" aria-hidden="true" />
+                                  <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
+                                </span>
+                              )}
                               {stale && (
                                 <span className="dsh-bots-badge dsh-bots-badge-warn">
                                   {tr('bots.items.stale', 'Stale')}

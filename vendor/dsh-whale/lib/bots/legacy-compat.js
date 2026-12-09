@@ -63,10 +63,11 @@ function buildLaunchFromLegacyModelPatch(modelPatch) {
  *   botsStore: any,
  *   botsService: any,
  *   sessionRuntime: any,
+ *   eventBus?: any,
  * }} deps
  */
 export function createLegacyCompat(deps) {
-  const { dshHome, botsStore, botsService, sessionRuntime } = deps;
+  const { dshHome, botsStore, botsService, sessionRuntime, eventBus = null } = deps;
 
   function resolvePetBot() {
     const petBotId = botsStore.getGlobalConfig().petBotId;
@@ -235,6 +236,15 @@ export function createLegacyCompat(deps) {
   /** @param {string} kind @param {string} text @param {any} [extra] */
   function notifyPet(kind, text, extra) {
     if (!dshHome) return;
+    const extraObj = extra && typeof extra === 'object' ? extra : {};
+    const targetBotId = extraObj.botId ?? extraObj.ownerBotId ?? resolvePetBot()?.id ?? null;
+    if (eventBus?.shouldSuppressDesktopNotification?.({
+      ...extraObj,
+      ...(targetBotId ? { botId: targetBotId } : {}),
+      kind,
+    })) {
+      return;
+    }
     appendPetOutbox(dshHome, kind, text, extra);
   }
 

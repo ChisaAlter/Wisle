@@ -237,7 +237,7 @@ test('cron-rrule: 5-field Cron, RRule, timezone conversion, macros, and missed-s
 });
 
 test('automations-service: claim deduplication, startup interrupted recovery, sleep coalescing, budgetGuard, webhook & resultsTo', async () => {
-  const { createAutomationsService } = await importBots('automations-service.js');
+  const { createAutomationsService, computeCronStaggerMs } = await importBots('automations-service.js');
 
   await withTempDir('automations', async ({ root, onClose }) => {
     let budgetDecision = { allowed: true };
@@ -282,26 +282,28 @@ test('automations-service: claim deduplication, startup interrupted recovery, sl
       timezone: 'UTC',
       resultsTo: 'item',
     }, Date.UTC(2026, 10, 22, 8, 10, 0));
-    assert.equal(hourly.nextRunAt, Date.UTC(2026, 10, 22, 9, 0, 0));
+    const hourlyStaggerMs = computeCronStaggerMs(hourly);
+    assert.ok(hourlyStaggerMs >= 0 && hourlyStaggerMs <= 180_000);
+    assert.equal(hourly.nextRunAt, Date.UTC(2026, 10, 22, 9, 0, 0) + hourlyStaggerMs);
 
     const firstSlot = await rt.automationsService.runNow(hourly.id, {
-      now: Date.UTC(2026, 10, 22, 9, 0, 0),
+      now: hourly.nextRunAt,
       triggerKind: 'schedule',
-      slotAt: Date.UTC(2026, 10, 22, 9, 0, 0),
+      slotAt: hourly.nextRunAt,
     });
     assert.equal(firstSlot.ok, true);
     assert.equal(firstSlot.routed.kind, 'item');
     assert.ok(firstSlot.routed.itemUid);
 
     const dupSlot = await rt.automationsService.runNow(hourly.id, {
-      now: Date.UTC(2026, 10, 22, 9, 0, 5),
+      now: hourly.nextRunAt + 5_000,
       triggerKind: 'schedule',
-      slotAt: Date.UTC(2026, 10, 22, 9, 0, 0),
+      slotAt: hourly.nextRunAt,
     });
     assert.equal(dupSlot.deduplicated, true);
     assert.equal(dupSlot.alreadyClaimed, true);
 
-    // 3. Sleep coalescing: nextRunAt is 10:00, wake up at 13:20 -> 4 missed slots (10, 11, 12, 13) run ONCE with coalescedCount=4
+    // 3. Sleep coalescing: nextRunAt is 10:00 (+stagger), wake up at 13:20 -> 4 missed slots (10, 11, 12, 13) run ONCE with coalescedCount=4
     const turnsBefore = rt.mock.turns.length;
     const tickRes = await rt.automationsService.tick(Date.UTC(2026, 10, 22, 13, 20, 0));
     assert.equal(tickRes.length, 1);
@@ -310,7 +312,7 @@ test('automations-service: claim deduplication, startup interrupted recovery, sl
     assert.equal(rt.mock.turns.length, turnsBefore + 1);
     assert.match(rt.mock.turns.at(-1).promptText, /Coalesced 4 missed scheduled slots/);
     const updatedHourly = rt.workStore.getAutomation(hourly.id);
-    assert.equal(updatedHourly.nextRunAt, Date.UTC(2026, 10, 22, 14, 0, 0));
+    assert.equal(updatedHourly.nextRunAt, Date.UTC(2026, 10, 22, 14, 0, 0) + hourlyStaggerMs);
 
     // 4. BudgetGuard blocks & defers off_peak_only automation -> status = skipped_budget
     const deferUntil = Date.UTC(2026, 10, 22, 18, 0, 0);
@@ -891,5 +893,269 @@ test('Audit regressions [P1 #27/#28/#29]: long-gap RRule skip, folder-watcher re
     assert.equal(updated.lastError, null);
     assert.equal(updated.nextRunAt, null);
     assert.ok(rt.workStore.getAutomation(auto.id));
+  });
+});
+
+test('Wave 2 [P0-5]: Cron FNV-1a stagger (idempotent, timezone & RRULE safe), phased launch timeouts, and short-window recovery', async () => {
+  const { computeNextRunAt, computeCronStaggerMs } = await importBots('automations-schedule.js');
+  const { createAutomationsService } = await importBots('automations-service.js');
+
+  // 1. Deterministic stagger for Cron >= 15m only, idempotent, preserves timezone, ignores <15m and RRULE
+  const baseNow = Date.UTC(2026, 10, 22, 8, 5, 0);
+  const sA = computeCronStaggerMs({ id: 'cron-a', schedule: '0 * * * *', timezone: 'Asia/Shanghai' });
+  const sB = computeCronStaggerMs({ id: 'cron-b', schedule: '*/15 * * * *', timezone: 'UTC' });
+  assert.ok(sA >= 0 && sA <= 180_000);
+  assert.ok(sB >= 0 && sB <= 180_000);
+  assert.equal(sA, computeCronStaggerMs({ id: 'cron-a', schedule: '0 * * * *', timezone: 'Asia/Shanghai' }));
+  assert.notEqual(sA, sB);
+
+  const nextA1 = computeNextRunAt({ id: 'cron-a', schedule: '0 17 * * *', timezone: 'Asia/Shanghai' }, baseNow);
+  const nextA2 = computeNextRunAt({ id: 'cron-a', schedule: '0 17 * * *', timezone: 'Asia/Shanghai' }, Date.UTC(2026, 10, 22, 9, 0, 10));
+  assert.equal(nextA1, Date.UTC(2026, 10, 22, 9, 0, 0) + sA);
+  assert.equal(nextA2, nextA1, 'staggered schedule must remain idempotent prior to staggered trigger time');
+
+  assert.equal(computeCronStaggerMs({ id: 'cron-fast', schedule: '*/10 * * * *' }), 0);
+  assert.equal(computeCronStaggerMs({ id: 'rrule-1', schedule: 'RRULE:FREQ=HOURLY;INTERVAL=1' }), 0);
+
+  // 2. Phased launch timeouts: prepare_session, deliver_prompt, first_packet safely withdraw & mark interrupted
+  await withTempDir('launch-phases', async ({ root, onClose }) => {
+    const rt = await buildTestRuntime(root, onClose);
+    const bot = (await rt.botsService.createBot({ name: 'PhaseBot', skipKickoff: true })).bot;
+    const cancelledSessions = [];
+    let mode = 'hang_prepare';
+
+    const fakeSessionRuntime = {
+      async openHomeChat() {
+        if (mode === 'hang_prepare') return new Promise(() => {});
+        return { ok: true, sessionId: `home-${bot.id}` };
+      },
+      async startSideChat() {
+        if (mode === 'hang_prepare') return new Promise(() => {});
+        return { ok: true, sessionId: `side-${mode}` };
+      },
+      async cancelSession(sid) {
+        cancelledSessions.push(sid);
+        return { ok: true, sessionId: sid, cancelled: true };
+      },
+      async runSingleTurn(sid, _prompt, opts) {
+        if (mode === 'hang_deliver') return new Promise(() => {});
+        if (mode === 'hang_first_packet') {
+          opts?.onLaunchPhase?.('prompt_delivered');
+          return new Promise(() => {});
+        }
+        opts?.onLaunchPhase?.('prompt_delivered');
+        opts?.onLaunchPhase?.('first_packet');
+        return { ok: true, reply: 'launched-ok' };
+      },
+    };
+
+    const phasedSvc = createAutomationsService({
+      botsStore: rt.botsStore,
+      workStore: rt.workStore,
+      sessionRuntime: fakeSessionRuntime,
+      eventBus: rt.eventBus,
+      launchPrepareTimeoutMs: 25,
+      launchDeliverTimeoutMs: 25,
+      launchFirstPacketTimeoutMs: 25,
+      enableScheduler: false,
+      enableFolderWatcher: false,
+    });
+    onClose(() => phasedSvc.close());
+
+    const auto = phasedSvc.create({ botId: bot.id, name: 'Phased', prompt: 'Ping', intervalMinutes: 30, runsIn: 'new' });
+
+    const r1 = await phasedSvc.runNow(auto.id);
+    assert.equal(r1.ok, false);
+    assert.equal(r1.interrupted, true);
+    assert.equal(r1.phase, 'prepare_session');
+    assert.equal(rt.workStore.getAutomationClaim(r1.claimId).status, 'interrupted');
+
+    mode = 'hang_deliver';
+    const r2 = await phasedSvc.runNow(auto.id);
+    assert.equal(r2.ok, false);
+    assert.equal(r2.interrupted, true);
+    assert.equal(r2.phase, 'deliver_prompt');
+    assert.equal(rt.workStore.getAutomationClaim(r2.claimId).status, 'interrupted');
+    assert.ok(cancelledSessions.includes('side-hang_deliver'));
+
+    mode = 'hang_first_packet';
+    const r3 = await phasedSvc.runNow(auto.id);
+    assert.equal(r3.ok, false);
+    assert.equal(r3.interrupted, true);
+    assert.equal(r3.phase, 'first_packet');
+    assert.equal(rt.workStore.getAutomationClaim(r3.claimId).status, 'interrupted');
+    assert.ok(cancelledSessions.includes('side-hang_first_packet'));
+
+    // Next normal run still succeeds (runningIds released cleanly)
+    mode = 'ok';
+    const r4 = await phasedSvc.runNow(auto.id);
+    assert.equal(r4.ok, true);
+  });
+
+  // 3. Short-window restart recovery executes once idempotently via automation_claims and settles stale claims
+  await withTempDir('short-recovery', async ({ root, onClose }) => {
+    const rt = await buildTestRuntime(root, onClose);
+    const bot = (await rt.botsService.createBot({ name: 'RecoverBot', skipKickoff: true })).bot;
+    const baseNow = 1_760_000_000_000;
+    const enabledAuto = rt.automationsService.create({ botId: bot.id, name: 'Active', prompt: 'Check logs', intervalMinutes: 30 }, baseNow - 120_000);
+    const disabledAuto = rt.automationsService.create({ botId: bot.id, name: 'Disabled', prompt: 'Skip', intervalMinutes: 30, enabled: false }, baseNow - 120_000);
+
+    const recentClaim = rt.workStore.claimAutomationSlot({
+      automationId: enabledAuto.id, botId: bot.id, slotAt: baseNow - 60_000, triggerKind: 'schedule',
+    }, baseNow - 60_000);
+    rt.workStore.updateAutomationClaim(recentClaim.claim.claimId, { status: 'running' }, baseNow - 59_000);
+
+    const expiredClaim = rt.workStore.claimAutomationSlot({
+      automationId: enabledAuto.id, botId: bot.id, slotAt: baseNow - 3_600_000, triggerKind: 'schedule',
+    }, baseNow - 3_600_000);
+
+    const disabledClaim = rt.workStore.claimAutomationSlot({
+      automationId: disabledAuto.id, botId: bot.id, slotAt: baseNow - 30_000, triggerKind: 'schedule',
+    }, baseNow - 30_000);
+
+    const turnsBefore = rt.mock.turns.length;
+    const recSvc = createAutomationsService({
+      botsStore: rt.botsStore,
+      workStore: rt.workStore,
+      sessionRuntime: rt.sessionRuntime,
+      eventBus: rt.eventBus,
+      now: () => baseNow,
+      recoveryWindowMs: 15 * 60_000,
+      autoRecover: false,
+      enableScheduler: false,
+      enableFolderWatcher: false,
+    });
+    onClose(() => recSvc.close());
+
+    const rec1 = await recSvc.recoverInterrupted({ now: baseNow });
+    assert.equal(rec1.rerunCount, 1);
+    assert.equal(rec1.settledCount, 2);
+    assert.equal(rt.mock.turns.length, turnsBefore + 1);
+    assert.match(rt.workStore.getAutomationClaim(recentClaim.claim.claimId).error, /^recovered:/);
+    assert.equal(rt.workStore.getAutomationClaim(expiredClaim.claim.claimId).error, 'settled:outside_recovery_window');
+    assert.equal(rt.workStore.getAutomationClaim(disabledClaim.claim.claimId).error, 'settled:automation_disabled');
+
+    // Second recovery pass on same or newly restarted service must NOT re-execute catch-up
+    const rec2 = await recSvc.recoverInterrupted({ now: baseNow + 1_000 });
+    assert.equal(rec2.rerunCount, 0);
+    assert.equal(rt.mock.turns.length, turnsBefore + 1);
+  });
+});
+
+test('Wave 2 [P0-6]: sweepSettledWorktrees preserves #669 retention, skips active/unsettled, and cleans merged or aged closed items', async () => {
+  const { createWorktreeRunner, sweepSettledWorktrees } = await importBots('worktree-runner.js');
+  const { botMetaDir, botsRootDir, resolveWorktreePath } = await importBots('fs-home.js');
+
+  await withTempDir('sweep-wt', async ({ root, onClose }) => {
+    const rt = await buildTestRuntime(root, onClose);
+    const bot = (await rt.botsService.createBot({ name: 'SweeperBot', skipKickoff: true })).bot;
+    const repoDir = path.join(root, 'repo');
+    initTempGitRepo(repoDir);
+
+    const metaRoot = botMetaDir(rt.dshHome);
+    const botsRoot = botsRootDir(rt.dshHome);
+    const runner = createWorktreeRunner({ metaRoot, workStore: rt.workStore });
+    onClose(() => runner.cleanupAll());
+
+    const baseNow = Date.UTC(2026, 11, 10, 0, 0, 0);
+
+    // Helper to create worktree on a local branch
+    const createBranchWorktree = (dispatchId, branchName) => {
+      const wtPath = resolveWorktreePath(metaRoot, dispatchId);
+      fs.mkdirSync(path.dirname(wtPath), { recursive: true });
+      execFileSync('git', ['worktree', 'add', '-b', branchName, wtPath, 'HEAD'], { cwd: repoDir, stdio: 'ignore' });
+      return wtPath;
+    };
+
+    // Case 1: Clean branch merged into main -> swept while preserving local branch
+    const wtMerged = createBranchWorktree('dsp-merged', 'worker/merged');
+    fs.writeFileSync(path.join(wtMerged, 'merged.txt'), 'done\n', 'utf8');
+    execFileSync('git', ['add', 'merged.txt'], { cwd: wtMerged, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'worker feature'], { cwd: wtMerged, stdio: 'ignore' });
+    execFileSync('git', ['merge', '--no-ff', 'worker/merged', '-m', 'merge worker'], { cwd: repoDir, stdio: 'ignore' });
+    rt.workStore.startWork({
+      id: 'w-merged', botId: bot.id, source: 'chat', externalId: 'ext-1', taskId: 't-1', dispatchId: 'dsp-merged',
+    }, baseNow - 60_000);
+    rt.workStore.closeWorkByDispatch('dsp-merged', { reason: 'task_gone', now: baseNow - 30_000 });
+
+    // Case 2: Unmerged clean branch -> retained (fail-closed)
+    const wtUnmerged = createBranchWorktree('dsp-unmerged', 'worker/unmerged');
+    fs.writeFileSync(path.join(wtUnmerged, 'wip.txt'), 'unmerged\n', 'utf8');
+    execFileSync('git', ['add', 'wip.txt'], { cwd: wtUnmerged, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'unmerged commit'], { cwd: wtUnmerged, stdio: 'ignore' });
+
+    // Case 3: Active bot_work (closed_at IS NULL) even if clean & ancestor -> skipped
+    const wtActive = createBranchWorktree('dsp-active', 'worker/active');
+    rt.workStore.startWork({
+      id: 'w-active', botId: bot.id, source: 'chat', externalId: 'ext-2', taskId: 't-2', dispatchId: 'dsp-active',
+    }, baseNow - 10_000);
+
+    // Helper to age every entry in a worktree directory to simulate idle age
+    const ageWorktree = (dirPath, mtimeMs) => {
+      const sec = mtimeMs / 1000;
+      for (const name of fs.readdirSync(dirPath)) {
+        fs.utimesSync(path.join(dirPath, name), sec, sec);
+      }
+      fs.utimesSync(dirPath, sec, sec);
+    };
+
+    // Case 4: Dirty unmerged worktree with closed linked bot_item AND idle > settledMs -> swept
+    const wtAgedClosed = createBranchWorktree('dsp-aged', 'worker/aged');
+    const agedFile = path.join(wtAgedClosed, 'notes.tmp');
+    fs.writeFileSync(agedFile, 'dirty draft\n', 'utf8');
+    ageWorktree(wtAgedClosed, baseNow - 8 * 86_400_000);
+    const actor = { kind: 'bot', botId: bot.id, chatId: bot.chatSessionId || 'home-1' };
+    const closedItem = rt.itemsStore.add({
+      ownerBotId: bot.id, chatId: actor.chatId, source: { kind: 'home', title: null }, title: 'Closed work', status: 'planned',
+    }, actor, baseNow - 9 * 86_400_000);
+    rt.itemsStore.linkStartedWorker(closedItem.item.uid, 'dsp-aged', null, baseNow - 9 * 86_400_000);
+    rt.itemsStore.close(closedItem.item.uid, { status: 'done' }, actor, baseNow - 8 * 86_400_000);
+
+    // Case 4b: Closed linked bot_item BUT dirty file modified recently (<= settledMs) -> kept
+    const wtRecentClosed = createBranchWorktree('dsp-recent-closed', 'worker/recent-closed');
+    const recentFile = path.join(wtRecentClosed, 'fresh.tmp');
+    fs.writeFileSync(recentFile, 'just edited\n', 'utf8');
+    ageWorktree(wtRecentClosed, baseNow - 8 * 86_400_000);
+    const freshSec = (baseNow - 1_000) / 1000;
+    fs.utimesSync(recentFile, freshSec, freshSec);
+    const closedRecentItem = rt.itemsStore.add({
+      ownerBotId: bot.id, chatId: actor.chatId, source: { kind: 'home', title: null }, title: 'Recent closed work', status: 'planned',
+    }, actor, baseNow - 9 * 86_400_000);
+    rt.itemsStore.linkStartedWorker(closedRecentItem.item.uid, 'dsp-recent-closed', null, baseNow - 9 * 86_400_000);
+    rt.itemsStore.close(closedRecentItem.item.uid, { status: 'done' }, actor, baseNow - 8 * 86_400_000);
+
+    // Case 5: Dirty unmerged worktree with still-open bot_item even if idle > settledMs -> kept
+    const wtOpenItem = createBranchWorktree('dsp-open-item', 'worker/open-item');
+    const openFile = path.join(wtOpenItem, 'wip.tmp');
+    fs.writeFileSync(openFile, 'still open\n', 'utf8');
+    ageWorktree(wtOpenItem, baseNow - 8 * 86_400_000);
+    const openItem = rt.itemsStore.add({
+      ownerBotId: bot.id, chatId: actor.chatId, source: { kind: 'home', title: null }, title: 'Open work', status: 'working',
+    }, actor, baseNow - 9 * 86_400_000);
+    rt.itemsStore.linkStartedWorker(openItem.item.uid, 'dsp-open-item', null, baseNow - 9 * 86_400_000);
+
+    const res = await sweepSettledWorktrees({
+      now: baseNow,
+      db: rt.db,
+      botsStore: rt.botsStore,
+      workStore: rt.workStore,
+      itemsStore: rt.itemsStore,
+      botsRoot,
+      settledMs: 7 * 86_400_000,
+    });
+
+    const removedIds = new Set(res.removed.map((r) => r.dispatchId));
+    assert.deepEqual([...removedIds].sort(), ['dsp-aged', 'dsp-merged']);
+    assert.equal(fs.existsSync(wtMerged), false);
+    assert.equal(fs.existsSync(wtAgedClosed), false);
+    assert.equal(fs.existsSync(wtRecentClosed), true);
+    assert.equal(fs.existsSync(wtUnmerged), true);
+    assert.equal(fs.existsSync(wtActive), true);
+    assert.equal(fs.existsSync(wtOpenItem), true);
+
+    // Local branches preserved after git worktree remove
+    const branchesOut = execFileSync('git', ['branch', '--list'], { cwd: repoDir, encoding: 'utf8' });
+    assert.match(branchesOut, /worker\/merged/);
+    assert.match(branchesOut, /worker\/aged/);
   });
 });

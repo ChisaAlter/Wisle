@@ -59,9 +59,115 @@ export function hasActiveDesktopClient(bus = activeEventBus) {
   return typeof bus?.hasActiveDesktopClient === 'function' ? bus.hasActiveDesktopClient() : false;
 }
 
+const CRITICAL_GATE_KINDS = new Set([
+  'approval',
+  'security_approval',
+  'security-approval',
+  'needs_permission',
+  'needspermission',
+  'needs-permission',
+  'permission',
+  'needs_you',
+  'needsyou',
+  'needs-you',
+  'owner_gate',
+  'owner-gate',
+  'owner_decision',
+  'owner-decision',
+  'plan_gate',
+  'plan-gate',
+  'access_request',
+  'access-request',
+]);
+
+/** @param {any} opts */
+export function isCriticalNotificationGate(opts) {
+  if (!opts || typeof opts !== 'object') return false;
+  if (opts.urgency === 'critical') return true;
+  if (opts.requiresApproval === true || opts.securityApproval === true || opts.needsOwnerDecision === true) return true;
+  if (opts.agentState === 'blocked') return true;
+  if (opts.status === 'needs_you' || opts.status === 'awaiting_approval') return true;
+  const rawKinds = [opts.kind, opts.category, opts.eventKind, opts.notificationType, opts.type];
+  for (const raw of rawKinds) {
+    if (typeof raw === 'string' && CRITICAL_GATE_KINDS.has(raw.trim().toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** @param {any} opts @param {{ botsStore?: any, getBot?: ((id: string) => any) | null }} stores */
+function resolveGetBotFn(opts, stores) {
+  if (typeof opts?.getBot === 'function') return opts.getBot;
+  if (typeof stores?.getBot === 'function') return stores.getBot;
+  const effectiveBotsStore = opts?.botsStore ?? stores?.botsStore ?? null;
+  if (typeof effectiveBotsStore?.getBot !== 'function') return null;
+  /** @type {(id: string) => any} */
+  const lookup = (id) => effectiveBotsStore.getBot(id);
+  return lookup;
+}
+
+/** @param {unknown} rawId @param {((id: string) => any) | null} getBotFn */
+function checkBotIdMuted(rawId, getBotFn) {
+  if (typeof rawId !== 'string' || !rawId.trim() || !getBotFn) return false;
+  try {
+    return getBotFn(rawId.trim())?.muted === true;
+  } catch {
+    return false;
+  }
+}
+
+/** @param {any} opts @param {any} effectiveWorkStore @param {((id: string) => any) | null} getBotFn */
+function checkWorkStoreMuted(opts, effectiveWorkStore, getBotFn) {
+  const dispatchId = opts.dispatchId ?? opts.worker?.dispatchId ?? null;
+  if (dispatchId && typeof effectiveWorkStore?.getWorkByDispatch === 'function') {
+    const work = effectiveWorkStore.getWorkByDispatch(String(dispatchId));
+    if (checkBotIdMuted(work?.botId, getBotFn)) return true;
+  }
+  const workId = opts.workId ?? opts.worker?.workId ?? null;
+  if (workId && typeof effectiveWorkStore?.getWorkById === 'function') {
+    const work = effectiveWorkStore.getWorkById(String(workId));
+    if (checkBotIdMuted(work?.botId, getBotFn)) return true;
+  }
+  return false;
+}
+
+/** @param {any} opts @param {any} effectiveBotsStore @param {((id: string) => any) | null} getBotFn */
+function checkChatSessionMuted(opts, effectiveBotsStore, getBotFn) {
+  const sessionId = opts.sessionId ?? opts.chatId ?? opts.worker?.sessionId ?? null;
+  if (!sessionId || typeof effectiveBotsStore?.getChat !== 'function') return false;
+  const chat = effectiveBotsStore.getChat(String(sessionId));
+  return checkBotIdMuted(chat?.botId, getBotFn);
+}
+
+/** @param {any} opts @param {any} effectiveWorkStore @param {any} effectiveBotsStore @param {((id: string) => any) | null} getBotFn */
+function checkWorkerOrChatMuted(opts, effectiveWorkStore, effectiveBotsStore, getBotFn) {
+  return checkWorkStoreMuted(opts, effectiveWorkStore, getBotFn)
+    || checkChatSessionMuted(opts, effectiveBotsStore, getBotFn);
+}
+
+/** @param {any} opts @param {{ botsStore?: any, workStore?: any, getBot?: ((id: string) => any) | null }} [stores] */
+function resolveTargetBotMuteState(opts, stores = {}) {
+  if (!opts || typeof opts !== 'object') return false;
+  if (opts.muted === true || opts.bot?.muted === true) return true;
+  const getBotFn = resolveGetBotFn(opts, stores);
+  const directBotId = opts.ownerBotId ?? opts.botId ?? opts.worker?.ownerBotId ?? opts.worker?.botId ?? null;
+  if (checkBotIdMuted(directBotId, getBotFn)) return true;
+
+  if (Array.isArray(opts.botIds) && getBotFn) {
+    const validIds = opts.botIds.filter((/** @type {any} */ id) => typeof id === 'string' && id.trim());
+    if (validIds.length > 0 && validIds.every((/** @type {string} */ id) => checkBotIdMuted(id, getBotFn))) {
+      return true;
+    }
+  }
+  return checkWorkerOrChatMuted(opts, opts.workStore ?? stores.workStore, opts.botsStore ?? stores.botsStore, getBotFn);
+}
+
 /**
  * Decide whether external IM/push notifications should be suppressed because
- * the desktop client is actively connected and in the foreground.
+ * the target bot is muted (for non-critical notifications) or the desktop client
+ * is actively connected and in the foreground.
+ * Never suppresses security approvals or critical owner-decision gates.
  * @param {any} [busOrOptions]
  * @param {Record<string, any>} [options]
  */
@@ -73,7 +179,32 @@ export function shouldSuppressExternalPush(busOrOptions = activeEventBus, option
     const opts = busOrOptions && typeof busOrOptions === 'object' ? busOrOptions : options;
     return activeEventBus.shouldSuppressExternalPush(opts);
   }
-  return false;
+  const opts = busOrOptions && typeof busOrOptions === 'object' && busOrOptions !== activeEventBus
+    ? busOrOptions
+    : (options ?? {});
+  if (isCriticalNotificationGate(opts)) return false;
+  return resolveTargetBotMuteState(opts);
+}
+
+/**
+ * Decide whether a desktop notification should be suppressed when the target bot
+ * (or worker owning bot) has `muted === true`. Critical gates are never suppressed.
+ * @param {any} [busOrOptions]
+ * @param {Record<string, any>} [options]
+ */
+export function shouldSuppressDesktopNotification(busOrOptions = activeEventBus, options = undefined) {
+  if (busOrOptions && typeof busOrOptions.shouldSuppressDesktopNotification === 'function') {
+    return busOrOptions.shouldSuppressDesktopNotification(options);
+  }
+  if (typeof activeEventBus?.shouldSuppressDesktopNotification === 'function') {
+    const opts = busOrOptions && typeof busOrOptions === 'object' ? busOrOptions : options;
+    return activeEventBus.shouldSuppressDesktopNotification(opts);
+  }
+  const opts = busOrOptions && typeof busOrOptions === 'object' && busOrOptions !== activeEventBus
+    ? busOrOptions
+    : (options ?? {});
+  if (isCriticalNotificationGate(opts)) return false;
+  return resolveTargetBotMuteState(opts);
 }
 
 /**
@@ -81,9 +212,25 @@ export function shouldSuppressExternalPush(busOrOptions = activeEventBus, option
  * @param {{
  *   getNeedsYou?: (() => any) | null,
  *   coalesceMs?: number,
+ *   botsStore?: any,
+ *   workStore?: any,
+ *   getBot?: ((id: string) => any) | null,
+ *   onDesktopNotification?: ((event: any) => void) | null,
+ *   onExternalPush?: ((event: any) => void) | null,
  * }} [options]
  */
-export function createBotsEventBus({ getNeedsYou = null, coalesceMs = TAIL_COALESCE_MS } = {}) {
+export function createBotsEventBus({
+  getNeedsYou = null,
+  coalesceMs = TAIL_COALESCE_MS,
+  botsStore = null,
+  workStore = null,
+  getBot = null,
+  onDesktopNotification = null,
+  onExternalPush = null,
+} = {}) {
+  let boundBotsStore = botsStore;
+  let boundWorkStore = workStore;
+  let boundGetBot = getBot;
   /** @type {Map<any, { clientKind: string, focused: boolean, connectedAt: number, lastSeenAt: number }>} */
   const sseClients = new Map();
   /** @type {Set<(payload: any) => void>} */
@@ -342,9 +489,60 @@ export function createBotsEventBus({ getNeedsYou = null, coalesceMs = TAIL_COALE
     return getDesktopPresence();
   }
 
-  function suppressExternalPush({ forceExternal = false, urgency = 'normal' } = {}) {
-    if (forceExternal === true || urgency === 'critical') return false;
+  /** @param {{ botsStore?: any, workStore?: any, getBot?: ((id: string) => any) | null }} [next] */
+  function attachStores(next = {}) {
+    if (next.botsStore !== undefined) boundBotsStore = next.botsStore;
+    if (next.workStore !== undefined) boundWorkStore = next.workStore;
+    if (next.getBot !== undefined) boundGetBot = next.getBot;
+  }
+
+  /** @param {Record<string, any>} [opts] */
+  function suppressDesktopNotification(opts = {}) {
+    if (isCriticalNotificationGate(opts)) return false;
+    return resolveTargetBotMuteState(opts, {
+      botsStore: boundBotsStore,
+      workStore: boundWorkStore,
+      getBot: boundGetBot,
+    });
+  }
+
+  /** @param {Record<string, any>} [opts] */
+  function suppressExternalPush(opts = {}) {
+    if (isCriticalNotificationGate(opts)) return false;
+    if (resolveTargetBotMuteState(opts, {
+      botsStore: boundBotsStore,
+      workStore: boundWorkStore,
+      getBot: boundGetBot,
+    })) {
+      return true;
+    }
+    if (opts?.forceExternal === true) return false;
     return hasDesktopClient() && isDesktopFocused();
+  }
+
+  /**
+   * Gate external push and desktop notification dispatch against muted bots while preserving critical approvals/gates.
+   * @param {Record<string, any>} event
+   * @param {{ externalHandler?: (ev: any) => any, desktopHandler?: (ev: any) => any }} [handlers]
+   */
+  function dispatchNotification(event = {}, handlers = {}) {
+    const extSuppressed = suppressExternalPush(event);
+    const desktopSuppressed = suppressDesktopNotification(event);
+    const extFn = handlers.externalHandler ?? onExternalPush;
+    const deskFn = handlers.desktopHandler ?? onDesktopNotification;
+    if (!extSuppressed && typeof extFn === 'function') {
+      extFn(event);
+    }
+    if (!desktopSuppressed && typeof deskFn === 'function') {
+      deskFn(event);
+    }
+    return {
+      externalDispatched: !extSuppressed && typeof extFn === 'function',
+      desktopDispatched: !desktopSuppressed && typeof deskFn === 'function',
+      externalSuppressed: extSuppressed,
+      desktopSuppressed,
+      criticalGate: isCriticalNotificationGate(event),
+    };
   }
 
   function getDesktopPresence() {
@@ -388,6 +586,10 @@ export function createBotsEventBus({ getNeedsYou = null, coalesceMs = TAIL_COALE
     },
     hasActiveDesktopClient: hasDesktopClient,
     shouldSuppressExternalPush: suppressExternalPush,
+    shouldSuppressDesktopNotification: suppressDesktopNotification,
+    shouldSuppressNotification: suppressDesktopNotification,
+    dispatchNotification,
+    attachStores,
     setDesktopForeground,
     getDesktopPresence,
   };

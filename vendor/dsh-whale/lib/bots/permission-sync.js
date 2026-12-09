@@ -37,6 +37,21 @@ function samePath(a, b) {
   return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
 }
 
+/** @type {Record<string, string>} */
+const HARNESS_TO_BOT_MODE = Object.freeze({
+  'read-only': 'read-only',
+  'workspace-write': 'workspace-write',
+  auto: 'auto-review',
+  'danger-full-access': 'full-access',
+  'full-access': 'full-access',
+});
+
+/** @param {unknown} preset */
+function mapHarnessPresetToBotMode(preset) {
+  const clean = typeof preset === 'string' ? preset.trim().toLowerCase() : '';
+  return HARNESS_TO_BOT_MODE[clean] ?? 'workspace-write';
+}
+
 /**
  * Resolve the Harness permission preset name for a Bot `permissionMode`.
  * @param {unknown} mode
@@ -51,6 +66,39 @@ export function resolveHarnessPermissionPreset(mode, ctx = null, { fallbackDefau
   if (!fallbackDefault) return null;
   const def = service && typeof service.defaultPreset === 'string' ? service.defaultPreset.trim() : '';
   return def || 'workspace-write';
+}
+
+/**
+ * Resolve the effective Bot permission mode and host Harness preset for UI/RPC display,
+ * combining `bot.permissionMode` with the host's active `permissionPresets.defaultPreset`.
+ * @param {any} bot
+ * @param {any} [ctx]
+ * @returns {{ mode: string, isDefault: boolean, harnessPreset: string, sourceLabel: string }}
+ */
+export function resolveEffectiveBotPermission(bot, ctx = null) {
+  const service = getCtxService(ctx, 'permissionPresets');
+  const rawDefault = service && typeof service.defaultPreset === 'string'
+    ? service.defaultPreset.trim()
+    : (service && typeof service.default === 'string' ? service.default.trim() : '');
+  const hostDefaultPreset = rawDefault || 'workspace-write';
+  const explicitMode = typeof bot?.permissionMode === 'string' ? bot.permissionMode.trim() : '';
+
+  if (explicitMode) {
+    const harnessPreset = resolveHarnessPermissionPreset(explicitMode, ctx, { fallbackDefault: true }) || hostDefaultPreset;
+    return {
+      mode: explicitMode,
+      isDefault: false,
+      harnessPreset,
+      sourceLabel: `bot (${explicitMode})`,
+    };
+  }
+
+  return {
+    mode: mapHarnessPresetToBotMode(hostDefaultPreset),
+    isDefault: true,
+    harnessPreset: hostDefaultPreset,
+    sourceLabel: `Harness default (${hostDefaultPreset})`,
+  };
 }
 
 /** @param {any} ctx @param {string} sessionId @param {any} explicitSession */

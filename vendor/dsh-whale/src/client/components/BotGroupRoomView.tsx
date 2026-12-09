@@ -51,6 +51,8 @@ import {
   IconChevronDown,
   IconClock,
   IconCopy,
+  IconEdit,
+  IconLink,
   IconMessageSquare,
   IconPlus,
   IconSend,
@@ -85,6 +87,15 @@ interface GroupHandoffMeta {
   label?: string;
 }
 
+interface GroupTurnItemRef {
+  uid?: string;
+  id?: string;
+  botId?: string;
+  number?: number;
+  title?: string;
+  label?: string;
+}
+
 interface GroupTurnRecord {
   botId: string;
   botName?: string;
@@ -94,8 +105,14 @@ interface GroupTurnRecord {
   reply?: string | null;
   error?: string | null;
   revoked?: boolean;
+  quietWake?: boolean;
   startedAt?: number;
   finishedAt?: number;
+  durationMs?: number;
+  itemUid?: string;
+  itemId?: string;
+  itemNumber?: number;
+  items?: GroupTurnItemRef[];
   thinking?: string | null;
   reasoning?: string | null;
   steps?: GroupTurnStep[];
@@ -148,6 +165,13 @@ interface GroupMessageRecord {
   handoff?: GroupHandoffMeta | null;
   handoffStopped?: boolean | { count?: number; reason?: string };
   handoffPaused?: boolean | { count?: number; reason?: string };
+  quietWake?: boolean;
+  durationMs?: number;
+  itemUid?: string;
+  itemId?: string;
+  itemNumber?: number;
+  items?: GroupTurnItemRef[];
+  linkedItems?: GroupTurnItemRef[];
   createdAt?: number;
 }
 
@@ -237,6 +261,63 @@ function formatElapsedDuration(ms: number): string {
   return `${hours}h ${String(remMins).padStart(2, '0')}m`;
 }
 
+function formatMeasuredDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0s';
+  if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`;
+  if (ms < 60_000) {
+    const sec = ms / 1000;
+    return `${sec < 10 ? sec.toFixed(1).replace(/\.0$/, '') : Math.round(sec)}s`;
+  }
+  return formatElapsedDuration(ms);
+}
+
+function extractGroupItemChips(src: {
+  items?: GroupTurnItemRef[];
+  linkedItems?: GroupTurnItemRef[];
+  itemUid?: string;
+  itemId?: string;
+  itemNumber?: number;
+}): Array<{ uid: string; label: string }> {
+  const out: Array<{ uid: string; label: string }> = [];
+  const seen = new Set<string>();
+  const push = (uidRaw: unknown, labelRaw?: unknown, numRaw?: unknown) => {
+    const uid = typeof uidRaw === 'string' && uidRaw.trim() ? uidRaw.trim() : '';
+    const num = typeof numRaw === 'number' && Number.isFinite(numRaw) ? numRaw : undefined;
+    const key = uid || (num !== undefined ? `#${num}` : '');
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    const numTag = num !== undefined ? `#${num}` : '';
+    const title = typeof labelRaw === 'string' && labelRaw.trim() ? labelRaw.trim() : '';
+    const label = numTag && title ? `${numTag} ${title}` : (title || numTag || key.slice(0, 8));
+    out.push({ uid: key, label });
+  };
+  for (const list of [src.items, src.linkedItems]) {
+    if (Array.isArray(list)) {
+      for (const entry of list) {
+        if (entry && typeof entry === 'object') {
+          push(entry.uid ?? entry.id, entry.title ?? entry.label, entry.number);
+        }
+      }
+    }
+  }
+  if (src.itemUid || src.itemId || src.itemNumber !== undefined) {
+    push(src.itemUid ?? src.itemId, undefined, src.itemNumber);
+  }
+  return out;
+}
+
+function isQuietWakeTurn(turn: GroupTurnRecord): boolean {
+  return Boolean(turn.quietWake) && !(turn.reply ?? '').trim() && !turn.error && !isTurnLive(turn);
+}
+
+function isQuietWakeMessage(msg: GroupMessageRecord): boolean {
+  if (!msg.quietWake || (msg.text ?? '').trim() || (msg.images?.length ?? 0) > 0) {
+    return false;
+  }
+  const turns = msg.turns ?? [];
+  return turns.length === 0 || turns.every(isQuietWakeTurn);
+}
+
 function isSafeLinkUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw, 'https://invalid.local');
@@ -248,21 +329,72 @@ function isSafeLinkUrl(raw: string): boolean {
 
 // ---- Lightweight Safe Markdown Renderer (Pure React nodes, zero dangerouslySetInnerHTML) ----
 
-function renderTextWithMentions(text: string, memberNames: string[], keyPrefix: string): ReactNode {
-  if (!text.includes('@')) {
+function renderInlineSegmentWithItems(
+  text: string,
+  keyPrefix: string,
+  onClickItemRef?: (itemRef: string) => void,
+): ReactNode {
+  if (!onClickItemRef || !text.includes('#')) {
     return text;
+  }
+  const ITEM_REF_RE = /(^|[\s(（])(#\d{1,6})(?=$|[\s.,;!?，。！？)）])/gu;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  let matchIdx = 0;
+  for (const m of text.matchAll(ITEM_REF_RE)) {
+    const start = m.index ?? 0;
+    const prefix = m[1] ?? '';
+    const refToken = m[2] ?? '';
+    const tokenStart = start + prefix.length;
+    if (tokenStart > cursor) {
+      parts.push(<Fragment key={`${keyPrefix}-itxt-${matchIdx++}`}>{text.slice(cursor, tokenStart)}</Fragment>);
+    }
+    parts.push(
+      <button
+        key={`${keyPrefix}-iref-${matchIdx++}`}
+        type="button"
+        className="dsh-bots-group-item-chip dsh-bots-group-item-chip-inline"
+        onClick={() => onClickItemRef(refToken)}
+      >
+        {refToken}
+      </button>,
+    );
+    cursor = tokenStart + refToken.length;
+  }
+  if (cursor === 0) {
+    return text;
+  }
+  if (cursor < text.length) {
+    parts.push(<Fragment key={`${keyPrefix}-itail`}>{text.slice(cursor)}</Fragment>);
+  }
+  return parts;
+}
+
+function renderTextWithMentions(
+  text: string,
+  memberNames: string[],
+  keyPrefix: string,
+  onClickItemRef?: (itemRef: string) => void,
+): ReactNode {
+  if (!text.includes('@')) {
+    return renderInlineSegmentWithItems(text, keyPrefix, onClickItemRef);
   }
   const segs = botGroupMentionSegments(text, memberNames, true) as Array<{ text: string; mention: boolean }>;
   return segs.map((seg, idx) => (
     seg.mention
       ? <span key={`${keyPrefix}-m-${idx}`} className="dsh-bots-group-mention">{seg.text}</span>
-      : <Fragment key={`${keyPrefix}-t-${idx}`}>{seg.text}</Fragment>
+      : <Fragment key={`${keyPrefix}-t-${idx}`}>{renderInlineSegmentWithItems(seg.text, `${keyPrefix}-s-${idx}`, onClickItemRef)}</Fragment>
   ));
 }
 
 const INLINE_TOKEN_RE = /(`[^`\n]+`)|(\[([^\]\n]+)\]\(([^)\s]+)\))|(\*\*([^*\n]+)\*\*|__([^_\n]+)__)|(~~([^~\n]+)~~)|(\*([^*\n]+)\*)/gu;
 
-function renderInlineMarkdown(text: string, memberNames: string[], keyPrefix: string): ReactNode[] {
+function renderInlineMarkdown(
+  text: string,
+  memberNames: string[],
+  keyPrefix: string,
+  onClickItemRef?: (itemRef: string) => void,
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   let cursor = 0;
   let tokenIdx = 0;
@@ -271,7 +403,7 @@ function renderInlineMarkdown(text: string, memberNames: string[], keyPrefix: st
     if (start > cursor) {
       nodes.push(
         <Fragment key={`${keyPrefix}-p-${tokenIdx++}`}>
-          {renderTextWithMentions(text.slice(cursor, start), memberNames, `${keyPrefix}-pm-${tokenIdx}`)}
+          {renderTextWithMentions(text.slice(cursor, start), memberNames, `${keyPrefix}-pm-${tokenIdx}`, onClickItemRef)}
         </Fragment>,
       );
     }
@@ -292,7 +424,7 @@ function renderInlineMarkdown(text: string, memberNames: string[], keyPrefix: st
     } else if (boldStar || boldUnder) {
       nodes.push(
         <strong key={k}>
-          {renderTextWithMentions(boldStar || boldUnder, memberNames, `${k}-b`)}
+          {renderTextWithMentions(boldStar || boldUnder, memberNames, `${k}-b`, onClickItemRef)}
         </strong>,
       );
     } else if (strike) {
@@ -307,7 +439,7 @@ function renderInlineMarkdown(text: string, memberNames: string[], keyPrefix: st
   if (cursor < text.length) {
     nodes.push(
       <Fragment key={`${keyPrefix}-tail`}>
-        {renderTextWithMentions(text.slice(cursor), memberNames, `${keyPrefix}-tm`)}
+        {renderTextWithMentions(text.slice(cursor), memberNames, `${keyPrefix}-tm`, onClickItemRef)}
       </Fragment>,
     );
   }
@@ -346,7 +478,17 @@ function CodeBlockView({ lang, code, zh }: { lang: string; code: string; zh: boo
   );
 }
 
-function SafeMarkdown({ text, memberNames, zh }: { text: string; memberNames: string[]; zh: boolean }) {
+function SafeMarkdown({
+  text,
+  memberNames,
+  zh,
+  onClickItemRef,
+}: {
+  text: string;
+  memberNames: string[];
+  zh: boolean;
+  onClickItemRef?: (itemRef: string) => void;
+}) {
   const blocks = useMemo(() => {
     const src = String(text ?? '').replace(/\r\n/g, '\n');
     const lines = src.split('\n');
@@ -459,7 +601,7 @@ function SafeMarkdown({ text, memberNames, zh }: { text: string; memberNames: st
           return <hr key={key} />;
         }
         if (block.kind === 'heading') {
-          const inner = renderInlineMarkdown(block.content, memberNames, key);
+          const inner = renderInlineMarkdown(block.content, memberNames, key, onClickItemRef);
           if (block.level === 1) return <h1 key={key}>{inner}</h1>;
           if (block.level === 2) return <h2 key={key}>{inner}</h2>;
           if (block.level === 3) return <h3 key={key}>{inner}</h3>;
@@ -469,7 +611,7 @@ function SafeMarkdown({ text, memberNames, zh }: { text: string; memberNames: st
           return (
             <blockquote key={key}>
               {block.lines.map((l, li) => (
-                <div key={`${key}-q-${li}`}>{renderInlineMarkdown(l, memberNames, `${key}-q-${li}`)}</div>
+                <div key={`${key}-q-${li}`}>{renderInlineMarkdown(l, memberNames, `${key}-q-${li}`, onClickItemRef)}</div>
               ))}
             </blockquote>
           );
@@ -478,7 +620,7 @@ function SafeMarkdown({ text, memberNames, zh }: { text: string; memberNames: st
           return (
             <ul key={key}>
               {block.items.map((item, ii) => (
-                <li key={`${key}-ul-${ii}`}>{renderInlineMarkdown(item, memberNames, `${key}-ul-${ii}`)}</li>
+                <li key={`${key}-ul-${ii}`}>{renderInlineMarkdown(item, memberNames, `${key}-ul-${ii}`, onClickItemRef)}</li>
               ))}
             </ul>
           );
@@ -487,7 +629,7 @@ function SafeMarkdown({ text, memberNames, zh }: { text: string; memberNames: st
           return (
             <ol key={key}>
               {block.items.map((item, ii) => (
-                <li key={`${key}-ol-${ii}`}>{renderInlineMarkdown(item, memberNames, `${key}-ol-${ii}`)}</li>
+                <li key={`${key}-ol-${ii}`}>{renderInlineMarkdown(item, memberNames, `${key}-ol-${ii}`, onClickItemRef)}</li>
               ))}
             </ol>
           );
@@ -497,7 +639,7 @@ function SafeMarkdown({ text, memberNames, zh }: { text: string; memberNames: st
             {block.lines.map((l, li) => (
               <Fragment key={`${key}-p-${li}`}>
                 {li > 0 && <br />}
-                {renderInlineMarkdown(l, memberNames, `${key}-p-${li}`)}
+                {renderInlineMarkdown(l, memberNames, `${key}-p-${li}`, onClickItemRef)}
               </Fragment>
             ))}
           </p>
@@ -673,6 +815,19 @@ export function BotGroupRoomView() {
   const [stopNotice, setStopNotice] = useState<string | null>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [unseenCount, setUnseenCount] = useState(0);
+  const [showQuietWakes, setShowQuietWakes] = useState(false);
+  const [renamingGroup, setRenamingGroup] = useState(false);
+  const [groupNameDraft, setGroupNameDraft] = useState('');
+  const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
+  const [threadTitleDraft, setThreadTitleDraft] = useState('');
+  const [threadMenu, setThreadMenu] = useState<{ id: string; title: string; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    setRenamingGroup(false);
+    setRenamingThreadId(null);
+    setThreadMenu(null);
+    setShowQuietWakes(false);
+  }, [storeGroup?.id]);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
@@ -1111,9 +1266,73 @@ export function BotGroupRoomView() {
 
   const memberNames = memberBots.map((b) => b.name);
 
+  const openItemWorkbench = useCallback((itemRef: string) => {
+    botsStore.openGroupWorkbench(itemRef);
+  }, []);
+
+  const startGroupRename = () => {
+    setGroupNameDraft(group.name);
+    setRenamingGroup(true);
+  };
+
+  const commitGroupRename = async () => {
+    const trimmed = groupNameDraft.trim();
+    setRenamingGroup(false);
+    if (!trimmed || trimmed === group.name) {
+      return;
+    }
+    setGroupDetail((prev) => (prev ? { ...prev, name: trimmed } : prev));
+    try {
+      await botsStore.renameGroup(group.id, { name: trimmed });
+      void loadMessages({ reset: false });
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    }
+  };
+
+  const startThreadRename = (tid: string, currentTitle: string) => {
+    setThreadMenu(null);
+    setRenamingThreadId(tid);
+    setThreadTitleDraft(currentTitle);
+  };
+
+  const commitThreadRename = async (tid: string, previousTitle: string) => {
+    const trimmed = threadTitleDraft.trim();
+    setRenamingThreadId(null);
+    if (!trimmed || trimmed === previousTitle) {
+      return;
+    }
+    setGroupDetail((prev) => (prev
+      ? {
+        ...prev,
+        threads: (prev.threads ?? []).map((t) => (t.id === tid ? { ...t, title: trimmed } : t)),
+      }
+      : prev));
+    try {
+      await botsStore.renameGroup(group.id, { threadId: tid, threadTitle: trimmed });
+      void loadMessages({ reset: false });
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    }
+  };
+
+  const hiddenQuietCount = useMemo(
+    () => messages.filter(isQuietWakeMessage).length,
+    [messages],
+  );
+  const visibleMessages = useMemo(
+    () => (showQuietWakes ? messages : messages.filter((m) => !isQuietWakeMessage(m))),
+    [messages, showQuietWakes],
+  );
+
   const renderTurnStatusBadge = (turn: GroupTurnRecord, msgCreatedAt?: number) => {
     const startTs = turn.startedAt ?? msgCreatedAt;
-    const elapsedMs = typeof startTs === 'number' && startTs > 0
+    const measuredMs = typeof turn.durationMs === 'number' && Number.isFinite(turn.durationMs)
+      ? Math.max(0, turn.durationMs)
+      : (typeof turn.finishedAt === 'number' && typeof startTs === 'number' && turn.finishedAt > startTs
+        ? turn.finishedAt - startTs
+        : null);
+    const liveElapsedMs = typeof startTs === 'number' && startTs > 0
       ? Math.max(0, (turn.finishedAt ?? liveNow) - startTs)
       : null;
 
@@ -1135,8 +1354,8 @@ export function BotGroupRoomView() {
             <IconSpinner size={10} />
             <span>{zh ? '思考中…' : 'Thinking…'}</span>
           </span>
-          {elapsedMs !== null && (
-            <span className="dsh-bots-turn-elapsed">{formatElapsedDuration(elapsedMs)}</span>
+          {liveElapsedMs !== null && (
+            <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(liveElapsedMs)}</span>
           )}
         </>
       );
@@ -1148,8 +1367,8 @@ export function BotGroupRoomView() {
             <IconSpinner size={10} />
             <span>{zh ? '回复中…' : 'Replying…'}</span>
           </span>
-          {elapsedMs !== null && (
-            <span className="dsh-bots-turn-elapsed">{formatElapsedDuration(elapsedMs)}</span>
+          {liveElapsedMs !== null && (
+            <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(liveElapsedMs)}</span>
           )}
         </>
       );
@@ -1158,18 +1377,39 @@ export function BotGroupRoomView() {
       return <span className="dsh-bots-badge dsh-bots-badge-warn">{zh ? '待批准计划' : 'Awaiting approval'}</span>;
     }
     if (turn.status === 'stopped') {
-      return <span className="dsh-bots-badge">{zh ? '已停止' : 'Stopped'}</span>;
+      return (
+        <>
+          <span className="dsh-bots-badge">{zh ? '已停止' : 'Stopped'}</span>
+          {measuredMs !== null && (
+            <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(measuredMs)}</span>
+          )}
+        </>
+      );
     }
     if (turn.status === 'quiet') {
-      return <span className="dsh-bots-badge">{zh ? '无需补充' : 'Quiet'}</span>;
+      return (
+        <>
+          <span className="dsh-bots-badge">{zh ? '无需补充' : 'Quiet'}</span>
+          {measuredMs !== null && (
+            <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(measuredMs)}</span>
+          )}
+        </>
+      );
     }
     if (turn.error || turn.status === 'error') {
-      return <span className="dsh-bots-badge dsh-bots-badge-danger">{zh ? '错误' : 'Error'}</span>;
+      return (
+        <>
+          <span className="dsh-bots-badge dsh-bots-badge-danger">{zh ? '错误' : 'Error'}</span>
+          {measuredMs !== null && (
+            <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(measuredMs)}</span>
+          )}
+        </>
+      );
     }
-    if (turn.finishedAt && startTs && turn.finishedAt > startTs) {
+    if (measuredMs !== null) {
       return (
         <span className="dsh-bots-turn-elapsed">
-          {formatElapsedDuration(turn.finishedAt - startTs)}
+          {formatMeasuredDuration(measuredMs)}
         </span>
       );
     }
@@ -1182,7 +1422,47 @@ export function BotGroupRoomView() {
         <div className="dsh-bots-row-left" style={{ gap: 10 }}>
           <BotGroupAvatar members={memberBots} size={36} unread={group.unread} />
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 15, fontWeight: 600 }}>{group.name}</div>
+            {renamingGroup ? (
+              <input
+                type="text"
+                className="dsh-bots-inline-rename dsh-bots-group-title-input"
+                placeholder={tr('bots.groups.renamePlaceholder', 'Group name')}
+                value={groupNameDraft}
+                maxLength={64}
+                autoFocus
+                onChange={(e) => setGroupNameDraft(e.target.value)}
+                onBlur={() => void commitGroupRename()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void commitGroupRename();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setRenamingGroup(false);
+                  }
+                }}
+              />
+            ) : (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <div
+                  className="dsh-bots-group-title"
+                  style={{ fontSize: 15, fontWeight: 600 }}
+                  title={tr('bots.groups.rename', 'Rename group')}
+                  onDoubleClick={startGroupRename}
+                >
+                  {group.name}
+                </div>
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                  aria-label={tr('bots.groups.rename', 'Rename group')}
+                  title={tr('bots.groups.rename', 'Rename group')}
+                  onClick={startGroupRename}
+                >
+                  <IconEdit size={12} />
+                </button>
+              </div>
+            )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 2 }}>
               {memberBots.map((m) => (
                 <button
@@ -1237,22 +1517,87 @@ export function BotGroupRoomView() {
           <IconMessageSquare size={11} />
           <span>{zh ? '主房间' : 'Main room'}</span>
         </button>
-        {(group.threads ?? []).filter((th) => typeof th?.id === 'string' && th.id.trim() !== '').map((th) => (
-          <button
-            key={th.id}
-            type="button"
-            className="dsh-bots-chip"
-            data-active={threadId === th.id ? 'true' : 'false'}
-            onClick={() => setThreadId(th.id)}
-          >
-            <span>{th.title || th.id.slice(0, 8)}</span>
-          </button>
-        ))}
+        {(group.threads ?? []).filter((th) => typeof th?.id === 'string' && th.id.trim() !== '').map((th) => {
+          const title = th.title || th.id.slice(0, 8);
+          if (renamingThreadId === th.id) {
+            return (
+              <input
+                key={th.id}
+                type="text"
+                className="dsh-bots-inline-rename dsh-bots-group-thread-input"
+                value={threadTitleDraft}
+                maxLength={64}
+                autoFocus
+                onChange={(e) => setThreadTitleDraft(e.target.value)}
+                onBlur={() => void commitThreadRename(th.id, title)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void commitThreadRename(th.id, title);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setRenamingThreadId(null);
+                  }
+                }}
+              />
+            );
+          }
+          return (
+            <button
+              key={th.id}
+              type="button"
+              className="dsh-bots-chip"
+              data-active={threadId === th.id ? 'true' : 'false'}
+              title={tr('bots.groups.renameThread', 'Rename thread')}
+              onClick={() => setThreadId(th.id)}
+              onDoubleClick={(e) => {
+                e.preventDefault();
+                startThreadRename(th.id, title);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setThreadMenu({ id: th.id, title, x: e.clientX, y: e.clientY });
+              }}
+            >
+              <span>{title}</span>
+            </button>
+          );
+        })}
         <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-xs" onClick={() => void handleNewThread()}>
           <IconPlus size={11} />
           <span>{zh ? '新建话题' : 'New thread'}</span>
         </button>
+        {hiddenQuietCount > 0 && (
+          <button
+            type="button"
+            className="dsh-bots-chip dsh-bots-quiet-wake-toggle"
+            data-active={showQuietWakes ? 'true' : 'false'}
+            onClick={() => setShowQuietWakes((prev) => !prev)}
+          >
+            <span>
+              {tr('bots.groups.quietWakeHidden', 'Quiet item wake hidden')} ({hiddenQuietCount})
+            </span>
+          </button>
+        )}
       </div>
+
+      {threadMenu && (
+        <div
+          className="dsh-bots-popover"
+          style={{ left: Math.max(8, threadMenu.x), top: Math.max(8, threadMenu.y) }}
+          onMouseLeave={() => setThreadMenu(null)}
+        >
+          <button
+            type="button"
+            className="dsh-bots-menu-item"
+            onClick={() => startThreadRename(threadMenu.id, threadMenu.title)}
+          >
+            <IconEdit size={13} />
+            <span>{tr('bots.groups.renameThread', 'Rename thread')}</span>
+          </button>
+        </div>
+      )}
 
       <div className="dsh-bots-group-feed-wrap">
         <div ref={feedRef} className="dsh-bots-group-feed" onScroll={handleFeedScroll}>
@@ -1270,14 +1615,14 @@ export function BotGroupRoomView() {
             </div>
           )}
 
-          {messages.length === 0 ? (
+          {visibleMessages.length === 0 ? (
             <div className="dsh-bots-empty" style={{ maxWidth: 460, margin: '40px auto' }}>
               {zh
                 ? '输入消息开始多鱼协作，输入 @ 可精准呼叫指定大肥鱼队友或 @everyone，支持直接粘贴或上传图片。'
                 : 'Send a message to start collaborating. Type @ to mention a bot or paste/upload images.'}
             </div>
           ) : (
-            messages.map((msg) => {
+            visibleMessages.map((msg) => {
               // Dedicated standalone handoff / system event message
               if (
                 msg.kind === 'handoff'
@@ -1297,16 +1642,16 @@ export function BotGroupRoomView() {
               const stoppedMeta = msg.handoffStopped || msg.handoffPaused;
               const awaitingPlan = isMessageAwaitingPlanApproval(msg);
               const planSteps = msg.plan?.steps ?? [];
+              const msgItemChips = extractGroupItemChips(msg);
+              const visibleTurns = showQuietWakes
+                ? (msg.turns ?? [])
+                : (msg.turns ?? []).filter((t) => !isQuietWakeTurn(t));
 
               return (
                 <div key={msg.id} className="dsh-bots-group-msg">
-                  {(msg.text || (msg.images?.length ?? 0) > 0) && (
+                  {(msg.text || (msg.images?.length ?? 0) > 0 || msgItemChips.length > 0) && (
                     <div className="dsh-bots-group-user-bubble">
-                      {msg.text && (botGroupMentionSegments(msg.text, memberNames, true) as Array<{ text: string; mention: boolean }>).map((seg, i) => (
-                        seg.mention
-                          ? <span key={i} className="dsh-bots-group-mention">{seg.text}</span>
-                          : <span key={i}>{seg.text}</span>
-                      ))}
+                      {msg.text && renderTextWithMentions(msg.text, memberNames, `msg-${msg.id}`, openItemWorkbench)}
                       {(msg.images?.length ?? 0) > 0 && (
                         <div className="dsh-bots-group-msg-images">
                           {(msg.images ?? []).map((img, idx) => (
@@ -1320,8 +1665,26 @@ export function BotGroupRoomView() {
                           ))}
                         </div>
                       )}
-                      <div className="dsh-bots-muted" style={{ textAlign: 'right', marginTop: 4, fontSize: 10.5 }}>
-                        {formatRelativeTime(msg.createdAt, now, locale)}
+                      {msgItemChips.length > 0 && (
+                        <div className="dsh-bots-group-item-chips">
+                          {msgItemChips.map((chip) => (
+                            <button
+                              key={`${msg.id}-item-${chip.uid}`}
+                              type="button"
+                              className="dsh-bots-group-item-chip"
+                              onClick={() => openItemWorkbench(chip.uid)}
+                            >
+                              <IconLink size={11} />
+                              <span>{chip.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="dsh-bots-muted" style={{ textAlign: 'right', marginTop: 4, fontSize: 10.5, display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                        {typeof msg.durationMs === 'number' && Number.isFinite(msg.durationMs) && (
+                          <span className="dsh-bots-turn-elapsed">{formatMeasuredDuration(msg.durationMs)}</span>
+                        )}
+                        <span>{formatRelativeTime(msg.createdAt, now, locale)}</span>
                       </div>
                     </div>
                   )}
@@ -1377,7 +1740,7 @@ export function BotGroupRoomView() {
                     </div>
                   )}
 
-                  {(msg.turns ?? []).map((turn, tIdx) => {
+                  {visibleTurns.map((turn, tIdx) => {
                     const bot = bots.find((b) => b.id === turn.botId);
                     const live = isTurnLive(turn);
                     const isRemoved = Boolean(turn.revoked || turn.status === 'removed');
@@ -1464,7 +1827,7 @@ export function BotGroupRoomView() {
                             {turn.error ? (
                               <span className="dsh-bots-error-text">{turn.error}</span>
                             ) : turn.reply ? (
-                              <SafeMarkdown text={turn.reply} memberNames={memberNames} zh={zh} />
+                              <SafeMarkdown text={turn.reply} memberNames={memberNames} zh={zh} onClickItemRef={openItemWorkbench} />
                             ) : turn.status === 'queued' ? (
                               <span className="dsh-bots-muted">{zh ? '已入队，等待轮次开始…' : 'Queued, waiting to start…'}</span>
                             ) : live ? (
@@ -1478,6 +1841,25 @@ export function BotGroupRoomView() {
                             ) : (
                               <span className="dsh-bots-muted">{zh ? '（无回复）' : '(No reply)'}</span>
                             )}
+                            {(() => {
+                              const turnChips = extractGroupItemChips(turn);
+                              if (turnChips.length === 0) return null;
+                              return (
+                                <div className="dsh-bots-group-item-chips">
+                                  {turnChips.map((chip) => (
+                                    <button
+                                      key={`${msg.id}-${turn.botId}-item-${chip.uid}`}
+                                      type="button"
+                                      className="dsh-bots-group-item-chip"
+                                      onClick={() => openItemWorkbench(chip.uid)}
+                                    >
+                                      <IconLink size={11} />
+                                      <span>{chip.label}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
                       </Fragment>

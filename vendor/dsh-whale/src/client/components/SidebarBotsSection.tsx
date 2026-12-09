@@ -32,9 +32,10 @@ import type { BotGroupRecord, BotRecord, BotSidebarSort, BotSidebarView } from '
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure, useBotsPresence } from './BotDisclosure';
 import { BotGroupSidebarCard } from './BotGroupSidebarCard';
-import { BotSidebarCard, type BotCardSearchMatch } from './BotSidebarCard';
+import { BotContextMenu, BotSidebarCard, type BotCardSearchMatch } from './BotSidebarCard';
 import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
 import {
+  IconBellOff,
   IconBot,
   IconCheck,
   IconChevronsUpDown,
@@ -233,10 +234,12 @@ function CollapsedPreviewStrip({
   needsYou: Record<string, number>;
   activeBotId: string | null;
 }) {
-  const { locale } = useBotsLocale();
+  const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const triggerElRef = useRef<HTMLElement | null>(null);
   const [stripWidth, setStripWidth] = useState(120);
+  const [menuState, setMenuState] = useState<{ bot: BotRecord; x: number; y: number } | null>(null);
 
   useEffect(() => {
     const el = stripRef.current;
@@ -306,8 +309,15 @@ function CollapsedPreviewStrip({
           type="button"
           className="dsh-bots-preview-item"
           data-paused={item.paused ? 'true' : 'false'}
-          title={item.bot.name}
+          data-muted={item.bot.muted ? 'true' : 'false'}
+          title={item.bot.muted ? `${item.bot.name} (${tr('bots.row.muted', 'Muted')})` : item.bot.name}
           onClick={(e) => { e.stopPropagation(); botsStore.setSectionCollapsed(false); void botsStore.openBotHome(item.bot.id); }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerElRef.current = e.currentTarget;
+            setMenuState({ bot: item.bot, x: e.clientX, y: e.clientY });
+          }}
         >
           <BotAvatar
             botId={item.bot.id}
@@ -317,7 +327,15 @@ function CollapsedPreviewStrip({
             size={20}
             radius={5}
             status={botPreviewSignal(item) as 'attention' | 'unread' | 'working' | null}
+            unread={item.unread}
+            paused={item.paused}
+            usageLimit={Boolean(item.bot.usageLimit)}
           />
+          {item.bot.muted && (
+            <span className="dsh-bots-preview-muted" aria-label={tr('bots.row.muted', 'Muted')}>
+              <IconBellOff size={8} />
+            </span>
+          )}
         </button>
       ))}
       {preview.hidden.length > 0 && (
@@ -341,6 +359,14 @@ function CollapsedPreviewStrip({
             />
           )}
         </button>
+      )}
+      {menuState && (
+        <BotContextMenu
+          bot={menuState.bot}
+          position={{ x: menuState.x, y: menuState.y }}
+          triggerRef={triggerElRef}
+          onClose={() => setMenuState(null)}
+        />
       )}
     </div>
   );

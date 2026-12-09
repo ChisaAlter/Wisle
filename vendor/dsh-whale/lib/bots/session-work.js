@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
+import { createSessionHandoverOps } from './session-handover.js';
 
-const freshSignal = () => new AbortController().signal;
 const LEGACY_WORKER_MATCH_BEFORE_MS = 5_000;
 const LEGACY_WORKER_MATCH_AFTER_MS = 60_000;
 const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -47,148 +47,32 @@ export function liveKindFromDot(state) {
   return 'idle';
 }
 
-/** @param {any} chat @param {any} work @param {string} sid @param {any} matchedChat */
-function chatMatchesStopTarget(chat, work, sid, matchedChat) {
-  if (chat.kind !== 'worker') return false;
-  if (sid && chat.sessionId === sid) return true;
-  if (matchedChat && chat.sessionId === matchedChat.sessionId) return true;
-  if (!work) return false;
-  return chat.dispatchId === work.dispatchId
-    || chat.workId === work.id
-    || chat.taskId === work.taskId
-    || chat.sessionId === work.taskId
-    || chat.sessionId === work.dispatchId;
-}
-
 /**
  * Create chat/work management and view projection helpers bound to a session runtime.
- * @param {{ botsStore: any, workStore: any, eventBus: any, liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>, startingSessions: Set<string>, inFlightTurns: Map<string, Set<{ abort: () => void }>>, controllerOf: () => any, requireBot: (botId: string) => any, cancelSession: (sessionId: string) => Promise<any>, getAutomations?: (botId: string) => any[], getLookAroundUpNext?: (botId: string) => any[] }} deps
+ * @param {{ ctx?: any, db?: any, botsStore: any, itemsStore?: any, workStore: any, eventBus: any, liveBySession: Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>, startingSessions: Set<string>, inFlightTurns: Map<string, Set<{ abort: () => void }>>, controllerOf: () => any, requireBot: (botId: string) => any, cancelSession: (sessionId: string) => Promise<any>, openHomeChat?: (botId: string, opts?: any) => Promise<any>, getAutomations?: (botId: string) => any[], getLookAroundUpNext?: (botId: string) => any[] }} deps
  */
 export function createSessionWorkOps(deps) {
   const {
-    botsStore, workStore, eventBus, liveBySession, startingSessions,
-    inFlightTurns, controllerOf, requireBot, cancelSession,
+    ctx = null, db = null, botsStore, itemsStore = null, workStore, eventBus, liveBySession, startingSessions,
+    inFlightTurns, controllerOf, requireBot, cancelSession, openHomeChat = null,
   } = deps;
-
-  /** @param {string} botId @param {string} wid @param {string} sid */
-  function resolveWorkForStop(botId, wid, sid) {
-    const direct = wid ? (workStore.getWorkById(wid) ?? workStore.getWorkByDispatch(wid)) : null;
-    if (direct && direct.botId === botId) return { work: direct, matchedChat: null };
-
-    const lookupSid = sid || wid;
-    const chat = lookupSid ? botsStore.getChat(lookupSid) : null;
-    const ownedChat = chat && chat.botId === botId ? chat : null;
-    if (ownedChat) {
-      const fromChat = (ownedChat.workId ? workStore.getWorkById(ownedChat.workId) : null)
-        ?? (ownedChat.dispatchId ? workStore.getWorkByDispatch(ownedChat.dispatchId) : null);
-      if (fromChat && fromChat.botId === botId) return { work: fromChat, matchedChat: ownedChat };
-    }
-
-    const allWork = workStore.listWork({ botId, limit: 200 });
-    const matched = allWork.find((/** @type {any} */ w) => (
-      w.taskId === wid
-      || (lookupSid && (w.taskId === lookupSid || w.dispatchId === lookupSid || w.id === lookupSid))
-      || (ownedChat?.taskId && w.taskId === ownedChat.taskId)
-    )) ?? null;
-    return { work: matched, matchedChat: ownedChat };
-  }
-
-  /** @param {string} botId @param {any} work @param {string} sid @param {any} matchedChat @param {number} now */
-  async function cancelMatchedWorkerSessions(botId, work, sid, matchedChat, now) {
-    /** @type {string[]} */
-    const cancelledSessionIds = [];
-    /** @type {Set<string>} */
-    const seenSessions = new Set();
-
-    const chats = botsStore.listChats(botId, { includeClosed: true });
-    for (const chat of chats) {
-      if (!chatMatchesStopTarget(chat, work, sid, matchedChat)) continue;
-      seenSessions.add(chat.sessionId);
-      await cancelSession(chat.sessionId);
-      cancelledSessionIds.push(chat.sessionId);
-      if (!chat.closedAt) botsStore.closeChat(chat.sessionId, now);
-    }
-
-    for (const extraSid of [sid, work?.taskId].filter(Boolean)) {
-      if (!seenSessions.has(extraSid) && inFlightTurns.has(extraSid)) {
-        await cancelSession(extraSid);
-        cancelledSessionIds.push(extraSid);
-      }
-    }
-    return cancelledSessionIds;
-  }
-
-  /** @param {string} botId @param {string} workId @param {{ sessionId?: string | null }} [options] */
-  async function stopWork(botId, workId, options = {}) {
-    const bot = requireBot(botId);
-    const wid = String(workId ?? '').trim();
-    const sid = String(options?.sessionId ?? '').trim();
-    if (!wid && !sid) {
-      throw Object.assign(new Error('workId or sessionId is required'), { code: 'invalid_argument' });
-    }
-    const { work, matchedChat } = resolveWorkForStop(bot.id, wid, sid);
-    if (!work && (!matchedChat || matchedChat.kind !== 'worker')) {
-      throw Object.assign(new Error(`Work not found: ${wid || sid}`), { code: 'not_found' });
-    }
-
-    const now = Date.now();
-    const cancelledSessionIds = await cancelMatchedWorkerSessions(bot.id, work, sid, matchedChat, now);
-    const closedWork = !work
-      ? null
-      : (work.closedAt ? work : (workStore.closeWork(work.id, { reason: 'owner_reset', now }) ?? workStore.getWorkById(work.id) ?? work));
-
-    eventBus.emit({ botIds: [bot.id], kinds: ['workers', 'chats', 'status'] });
-    return {
-      ok: true, stopped: true, botId: bot.id, workId: work?.id ?? null,
-      dispatchId: work?.dispatchId ?? null, cancelledSessionIds, work: closedWork,
-    };
-  }
-
-  /** @param {string} botId @param {string} sessionId */
-  async function deleteChat(botId, sessionId) {
-    const bot = requireBot(botId);
-    const sid = String(sessionId ?? '').trim();
-    if (!sid) {
-      throw Object.assign(new Error('sessionId is required'), { code: 'invalid_argument' });
-    }
-    if (bot.chatSessionId && bot.chatSessionId === sid) {
-      throw Object.assign(
-        new Error('Cannot delete the active Home Chat. Reset Home Chat first if you want a fresh conversation.'),
-        { code: 'cannot_delete_home_chat' },
-      );
-    }
-    const chat = botsStore.getChat(sid);
-    if (!chat || chat.botId !== bot.id) {
-      throw Object.assign(new Error(`Chat not found: ${sid}`), { code: 'not_found' });
-    }
-
-    const now = Date.now();
-    await cancelSession(sid);
-
-    const chatWorkers = workStore.listChatWorkersByBot(bot.id, { chatIds: [sid], openOnly: true }).get(sid) ?? [];
-    for (const w of chatWorkers) {
-      await stopWork(bot.id, w.id).catch(() => null);
-    }
-    const ownWorkRef = chat.workId ?? chat.dispatchId ?? null;
-    if (ownWorkRef) {
-      await stopWork(bot.id, ownWorkRef, { sessionId: sid }).catch(() => null);
-    }
-
-    liveBySession.delete(sid);
-    startingSessions.delete(sid);
-    try { workStore.deleteActsFor?.(sid); } catch { /* Best-effort acts_for cleanup. */ }
-
-    const controller = controllerOf();
-    if (typeof controller?.delete === 'function') {
-      await controller.delete({ sessionId: sid }, freshSignal()).catch(() => null);
-    } else if (typeof controller?.close === 'function') {
-      await controller.close({ sessionId: sid }, freshSignal()).catch(() => null);
-    }
-
-    botsStore.deleteChat(sid);
-    eventBus.emit({ botIds: [bot.id], kinds: ['chats', 'workers', 'status'] });
-    return { ok: true, deleted: true, botId: bot.id, sessionId: sid, deletedAt: now };
-  }
+  const handoverOps = createSessionHandoverOps({
+    ctx,
+    db,
+    botsStore,
+    itemsStore,
+    workStore,
+    eventBus,
+    liveBySession,
+    startingSessions,
+    inFlightTurns,
+    controllerOf,
+    requireBot,
+    cancelSession,
+    openHomeChat,
+    resolveLiveAgent,
+    buildInternalUserMessage,
+  });
 
   /** @param {any} w @param {any[]} legacyPool @param {Map<string, any>} matchedWorkByChatSessionId */
   function matchLegacyWorkerChat(w, legacyPool, matchedWorkByChatSessionId) {
@@ -411,7 +295,15 @@ export function createSessionWorkOps(deps) {
     return { workers, inProgress, completed, automations: regularAutomations, waits, upNext };
   }
 
-  return { deleteChat, stopWork, listChats, searchChats, markSeen, markUnseen, buildChatTree, buildActivity };
+  return {
+    ...handoverOps,
+    listChats,
+    searchChats,
+    markSeen,
+    markUnseen,
+    buildChatTree,
+    buildActivity,
+  };
 }
 
 /** @type {Promise<((input: any) => any) | null> | null} */

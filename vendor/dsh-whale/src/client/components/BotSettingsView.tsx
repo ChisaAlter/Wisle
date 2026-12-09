@@ -35,6 +35,7 @@ import {
   BotComputerSubpage,
   BotLookAroundSubpage,
   BotPermissionsSubpage,
+  BotProjectBindingRow,
   BotSoulSubpage,
   BotTidyUpSubpage,
   type BotSettingsLeaveGuard,
@@ -507,9 +508,11 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
               )}
             />
 
+            <BotProjectBindingRow bot={bot} />
+
             <SettingsRow
               title={zh ? '长期无活动条目阈值' : 'Stale items threshold'}
-              description={zh ? '已计划条目自动使用 3 倍时长。' : 'Planned items use 3× this duration.'}
+              description={zh ? '已计划与进行中条目统一使用该时长。' : 'Applies uniformly to planned and active items.'}
               control={(
                 <SettingsSelect
                   aria-label={zh ? '长期无活动条目阈值' : 'Stale items threshold'}
@@ -531,6 +534,17 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
           </SettingsGroup>
 
           <SettingsGroup title={tr('settings.bots.notifications.title', 'Notifications')}>
+            <SettingsRow
+              title={tr('settings.bots.notifications.muteAll', 'Mute notifications')}
+              description={tr('settings.bots.notifications.muteAllDesc', 'Silence desktop notifications for this teammate and its workers.')}
+              control={(
+                <Switch
+                  checked={Boolean(bot.muted)}
+                  label={tr('settings.bots.notifications.muteAll', 'Mute notifications')}
+                  onChange={() => void botsStore.setBotMuted(bot.id, !bot.muted)}
+                />
+              )}
+            />
             {([
               ['needsPermission', tr('settings.bots.notifications.needsPermission', 'Needs permission')],
               ['taskComplete', tr('settings.bots.notifications.taskComplete', 'Task complete')],

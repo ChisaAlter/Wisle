@@ -104,19 +104,31 @@ function formatMailActor(actor) {
   return actor?.kind ?? 'System';
 }
 
-/** @param {any} ev */
-function formatSingleMailEventLine(ev) {
-  const actor = formatMailActor(ev.actor);
-  if (ev.kind === 'commented') return formatCommentEventLine(ev, actor);
+/** @param {any} ev @param {string} actor */
+function formatReassignedMailLine(ev, actor) {
+  const dest = ev.data?.assigneeKind === 'owner' ? 'owner' : (ev.data?.toBotId ?? '?');
+  const note = ev.data?.reason ? ` (${ev.data.reason})` : '';
+  return `- ${actor} reassigned item from ${ev.data?.fromBotId ?? '?'} to ${dest}${note}`;
+}
+
+/** @param {any} ev @param {string} actor */
+function formatMailTransitionLine(ev, actor) {
   if (ev.kind === 'status') {
     const note = ev.data?.note || ev.data?.reason || '';
     return `- ${actor} changed status ${ev.data?.from ?? '?'} -> ${ev.data?.to ?? '?'}${note ? ` (${note})` : ''}`;
   }
+  if (ev.kind === 'reassigned') return formatReassignedMailLine(ev, actor);
   if (ev.kind === 'linked') {
     const refs = (ev.data?.links ?? []).map((/** @type {any} */ l) => `${l.kind}:${l.ref}`).join(', ');
     return `- ${actor} linked ${refs}`;
   }
   return `- ${actor} recorded ${ev.kind}`;
+}
+
+/** @param {any} ev */
+function formatSingleMailEventLine(ev) {
+  const actor = formatMailActor(ev.actor);
+  return ev.kind === 'commented' ? formatCommentEventLine(ev, actor) : formatMailTransitionLine(ev, actor);
 }
 
 /** @param {any} group @param {any} store */
@@ -161,7 +173,7 @@ export function createOwedMailDrainer(deps) {
     const askedSessionId = askedCandidates.at(-1) || '';
     if (askedSessionId) {
       const askedChat = bStore.getChat?.(askedSessionId);
-      if (!askedChat || !askedChat.closedAt) {
+      if (!askedChat || (!askedChat.closedAt && askedChat.botId === bot.id)) {
         return { sessionId: askedSessionId, route: 'askedInConversation' };
       }
     }

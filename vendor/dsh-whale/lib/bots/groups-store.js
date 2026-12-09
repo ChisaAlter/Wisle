@@ -415,6 +415,61 @@ export function createGroupsStore(db) {
     });
   }
 
+  /**
+   * Atomically rename a group (`name`) and/or a group thread (`threadId` + `threadTitle`).
+   * @param {string} groupId
+   * @param {{ name?: string, threadId?: string, threadTitle?: string | null, expectedRevision?: number, now?: number }} [opts]
+   */
+  function renameGroup(groupId, { name, threadId = '', threadTitle, expectedRevision = undefined, now = Date.now() } = {}) {
+    return withTransaction(db, () => {
+      const current = requireGroup(groupId);
+      if (expectedRevision !== undefined && expectedRevision !== null && current.revision !== expectedRevision) {
+        throw new BotGroupError('conflict', `Group revision conflict: expected ${expectedRevision}, got ${current.revision}`);
+      }
+      const tid = String(threadId ?? '').trim();
+      const hasGroupRename = name !== undefined;
+      const hasThreadRename = Boolean(tid) && threadTitle !== undefined;
+      if (!hasGroupRename && !hasThreadRename) {
+        throw new BotGroupError('invalid_argument', 'name or (threadId + threadTitle) is required');
+      }
+
+      let nextName = current.name;
+      if (hasGroupRename) {
+        nextName = String(name ?? '').trim();
+        if (!nextName || nextName.length > 64) {
+          throw new BotGroupError('invalid_argument', 'Group name must be 1..64 characters');
+        }
+      }
+
+      let nextThreads = current.threads;
+      if (hasThreadRename) {
+        const targetIndex = current.threads.findIndex((/** @type {any} */ t) => t.id === tid);
+        if (targetIndex < 0) {
+          throw new BotGroupError('not_found', `Thread not found: ${tid}`);
+        }
+        const cleanTitle = threadTitle === null ? null : String(threadTitle).trim();
+        if (threadTitle !== null && !cleanTitle) {
+          throw new BotGroupError('invalid_argument', 'threadTitle cannot be empty');
+        }
+        nextThreads = current.threads.map((/** @type {any} */ t, /** @type {number} */ idx) => (
+          idx === targetIndex
+            ? { ...t, title: cleanTitle ? cleanTitle.slice(0, 120) : null, updatedAt: now }
+            : t
+        ));
+      }
+
+      const next = {
+        ...current,
+        name: nextName,
+        threads: nextThreads,
+        revision: current.revision + 1,
+        updatedAt: now,
+      };
+      updateGroupStmt.run(JSON.stringify(next), current.id);
+      return decorateWithSidebar(next, selectSidebarStmt.get(current.id));
+    });
+  }
+
   function setStoppedThrough(groupId, { botId = null, sequence, now = Date.now() }) {
     if (!Number.isInteger(sequence) || sequence < 0) {
       throw new BotGroupError('invalid_argument', 'sequence must be a non-negative integer');
@@ -481,7 +536,7 @@ export function createGroupsStore(db) {
         ).run(String(operationId), msgId);
       }
 
-      if (record.text !== undefined || record.preview !== undefined) {
+      if (!record.quietWake && (record.text !== undefined || record.preview !== undefined)) {
         updateSidebarLatest(groupId, {
           authorName: record.authorName ?? record.author ?? '',
           text: record.preview ?? record.text ?? '',
@@ -609,6 +664,7 @@ export function createGroupsStore(db) {
     getGroup,
     listGroups,
     updateGroup,
+    renameGroup,
     deleteGroup,
     reorderGroups,
     createThread,

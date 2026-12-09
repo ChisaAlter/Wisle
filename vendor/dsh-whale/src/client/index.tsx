@@ -158,6 +158,8 @@ interface SidebarRightTabsLike {
 interface SidebarRightControllerLike {
   openTab?: (kind: string, options?: { expand?: boolean }) => void;
   openTabIn?: (sessionId: string, kind: string, options?: { expand?: boolean }) => boolean;
+  isExpanded?: () => boolean;
+  toggleExpanded?: () => void;
 }
 
 interface WorkspaceContextMenuTarget {
@@ -214,6 +216,13 @@ interface HarnessClientContext {
       getSnapshot?: () => { activePanelId?: string | null };
       subscribe?: (listener: () => void) => () => void;
     };
+    chrome?: {
+      getSnapshot?: () => { rightbarShown?: boolean };
+      subscribe?: (listener: () => void) => () => void;
+    };
+    openRightbar?: (track: boolean, fullscreen: boolean) => void;
+    closeRightbar?: () => void;
+    toggleRightbar?: () => boolean;
   };
   settingsNavigation?: {
     open?: (section?: string) => Promise<void> | void;
@@ -227,6 +236,18 @@ interface HarnessClientContext {
 }
 
 function readOptionalService<T>(ctx: HarnessClientContext, key: string): T | undefined {
+  if (typeof ctx.get === 'function') {
+    try {
+      const resolved = ctx.get(key) as T | undefined;
+      if (resolved !== undefined) {
+        return resolved;
+      }
+    } catch (err) {
+      console.warn(`[dsh-whale] Optional service "${key}" unavailable`, err);
+    }
+    const ownDesc = Object.getOwnPropertyDescriptor(ctx, key);
+    return ownDesc && 'value' in ownDesc ? (ownDesc.value as T | undefined) : undefined;
+  }
   try {
     const direct = (ctx as unknown as Record<string, unknown>)[key];
     if (direct !== undefined) {
@@ -235,15 +256,7 @@ function readOptionalService<T>(ctx: HarnessClientContext, key: string): T | und
   } catch (err) {
     console.warn(`[dsh-whale] Optional service "${key}" direct lookup blocked`, err);
   }
-  if (typeof ctx.get !== 'function') {
-    return undefined;
-  }
-  try {
-    return ctx.get(key) as T | undefined;
-  } catch (err) {
-    console.warn(`[dsh-whale] Optional service "${key}" unavailable`, err);
-    return undefined;
-  }
+  return undefined;
 }
 
 function readLocaleActive(locale: LocaleServiceLike | undefined): string {
@@ -402,18 +415,111 @@ function openSessionViaHost(
     });
 }
 
+function readRightbarExpanded(
+  ctx: HarnessClientContext,
+  rightbar: SidebarRightControllerLike | null | undefined,
+): boolean | null {
+  try {
+    if (typeof rightbar?.isExpanded === 'function') {
+      return Boolean(rightbar.isExpanded());
+    }
+    if (typeof ctx.layout?.chrome?.getSnapshot === 'function') {
+      const snap = ctx.layout.chrome.getSnapshot();
+      if (snap && typeof snap.rightbarShown === 'boolean') {
+        return snap.rightbarShown;
+      }
+    }
+  } catch (err) {
+    console.warn('[dsh-whale] Failed to read rightbar expanded state', err);
+  }
+  return null;
+}
+
+function setRightbarExpanded(
+  ctx: HarnessClientContext,
+  rightbar: SidebarRightControllerLike | null | undefined,
+  wantOpen: boolean,
+): void {
+  const current = readRightbarExpanded(ctx, rightbar);
+  if (current !== null && current === wantOpen) {
+    return;
+  }
+  try {
+    if (typeof rightbar?.isExpanded === 'function' && typeof rightbar?.toggleExpanded === 'function') {
+      rightbar.toggleExpanded();
+      return;
+    }
+    if (current !== null && typeof ctx.layout?.toggleRightbar === 'function') {
+      if (ctx.layout.toggleRightbar()) {
+        return;
+      }
+    }
+    if (wantOpen) {
+      ctx.layout?.openRightbar?.(true, false);
+    } else {
+      ctx.layout?.closeRightbar?.();
+    }
+  } catch (err) {
+    console.warn('[dsh-whale] Failed to restore rightbar expanded state', err);
+  }
+}
+
+export function readOpenSessionTabIds(activeSessionId?: string | null): string[] {
+  const collected: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    const trimmed = value.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    collected.push(trimmed);
+  };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const raw = window.localStorage.getItem('dsh.desktop.sessionTabs.v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          add(item);
+        }
+      }
+    } catch {
+      // Ignore malformed sessionTabs storage
+    }
+  }
+  if (typeof document !== 'undefined') {
+    try {
+      const els = document.querySelectorAll('[data-dsh-session-tab]');
+      for (const el of els) {
+        add(el.getAttribute('data-dsh-session-tab'));
+      }
+    } catch {
+      // Ignore DOM query errors
+    }
+  }
+  add(activeSessionId);
+  return collected;
+}
+
 function openNativeRightPanel(
   ctx: HarnessClientContext,
   sessions: SessionsServiceLike | undefined,
   capturedRightbar: SidebarRightControllerLike | null,
   botId: string,
   _tab?: BotRightPanelTab,
+  lastOrdinaryRightbarOpen?: boolean | null,
 ): void {
   const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
   if (!rightbar) {
     return;
   }
   const state = botsStore.getState();
+  if (!state.activeBotId && !state.activeGroupId && state.rightSidebarOpenBeforeBots === null) {
+    const snap = readRightbarExpanded(ctx, rightbar) ?? lastOrdinaryRightbarOpen ?? null;
+    if (snap !== null) {
+      botsStore.setRightSidebarOpenBeforeBots(snap);
+    }
+  }
   const targetBot = botId ? state.bots.find((entry) => entry.id === botId) : undefined;
   const botSessionId = targetBot?.chatSessionId ?? targetBot?.homeSessionId;
   const candidateSessionId = (botId ? botSessionId : null)
@@ -681,6 +787,7 @@ export function apply(ctx: HarnessClientContext): void {
   const sessions = readOptionalService<SessionsServiceLike>(ctx, 'sessions');
   const getWorkspaces = () => readOptionalService<WorkspacesServiceLike>(ctx, 'workspaces');
   let capturedRightbar: SidebarRightControllerLike | null = null;
+  let lastOrdinaryRightbarOpen: boolean | null = null;
   let lastFocusedWorkspace: { workspaceId: string; path: string } | null = null;
 
   ctx.effect(() => ctx.locale?.register?.(NS, {
@@ -720,7 +827,7 @@ export function apply(ctx: HarnessClientContext): void {
         console.warn(`[dsh-whale] Failed to select panel "${panelId}"`, err);
       }
     },
-    openRightPanel: (botId, tab) => openNativeRightPanel(ctx, sessions, capturedRightbar, botId, tab),
+    openRightPanel: (botId, tab) => openNativeRightPanel(ctx, sessions, capturedRightbar, botId, tab, lastOrdinaryRightbarOpen),
     openGlobalSettings: () => {
       void Promise.resolve(ctx.settingsNavigation?.open?.('pet')).catch((err) => {
         console.warn('[dsh-whale] Failed to open pet/bots settings', err);
@@ -769,6 +876,7 @@ export function apply(ctx: HarnessClientContext): void {
     let prevState = botsStore.getState();
     let lastMainSessionId: string | null | undefined;
     let lastPanelId: string | null | undefined;
+    let lastSweepSid: string | null | undefined;
 
     const syncMainSelection = (force = false) => {
       const currentState = botsStore.getState();
@@ -792,6 +900,8 @@ export function apply(ctx: HarnessClientContext): void {
         return;
       }
 
+      const prevActiveBotId = currentState.activeBotId;
+      const prevActiveGroupId = currentState.activeGroupId;
       const settingsBotId = currentState.settingsRoute?.host === 'page' ? currentState.settingsRoute.botId : null;
       if (sid && panelId === null) {
         const row = sessions?.list?.getSnapshot?.()?.byId?.[sid];
@@ -818,6 +928,30 @@ export function apply(ctx: HarnessClientContext): void {
         closePageSettings: boolean;
       };
 
+      const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
+      const wasInBotContext = Boolean(prevActiveBotId || prevActiveGroupId);
+      const nextInBotContext = Boolean(next.botId || next.groupId);
+      if (!wasInBotContext && nextInBotContext) {
+        if (currentState.rightSidebarOpenBeforeBots === null) {
+          const snap = lastOrdinaryRightbarOpen ?? readRightbarExpanded(ctx, rightbar);
+          if (snap !== null) {
+            botsStore.setRightSidebarOpenBeforeBots(snap);
+          }
+        }
+      } else if (wasInBotContext && !nextInBotContext && sid && panelId === null) {
+        const restoreOpen = botsStore.getState().rightSidebarOpenBeforeBots;
+        if (restoreOpen !== null) {
+          botsStore.setRightSidebarOpenBeforeBots(null);
+          setRightbarExpanded(ctx, rightbar, restoreOpen);
+        }
+      }
+      if (!nextInBotContext && sid && panelId === null) {
+        const expanded = readRightbarExpanded(ctx, rightbar);
+        if (expanded !== null) {
+          lastOrdinaryRightbarOpen = expanded;
+        }
+      }
+
       if (next.closePageSettings && settingsBotId) {
         botsStore.closeBotSettings();
       }
@@ -827,15 +961,43 @@ export function apply(ctx: HarnessClientContext): void {
         sessionId: next.sessionId,
       });
       markEnteredBotSessionSeen(currentState, prevSid, sid, next);
+
+      if (prevSid !== undefined && sid !== prevSid && sid !== lastSweepSid && currentState.bots.length > 0) {
+        lastSweepSid = sid;
+        void botsStore.sweepQuietChats(readOpenSessionTabIds(sid));
+      }
     };
 
     syncMainSelection(true);
     const unsubSessions = sessions?.list?.subscribe?.(() => syncMainSelection(true));
     const unsubPanel = ctx.layout?.panelInfo?.subscribe?.(() => syncMainSelection(true));
+    const unsubChrome = ctx.layout?.chrome?.subscribe?.(() => {
+      const state = botsStore.getState();
+      const sid = readMainSessionId(sessions);
+      const panelId = readActivePanelId(ctx.layout);
+      if (!state.activeBotId && !state.activeGroupId && sid && panelId === null) {
+        const rightbar = capturedRightbar ?? readOptionalService<SidebarRightControllerLike>(ctx, 'sidebarRight');
+        const expanded = readRightbarExpanded(ctx, rightbar);
+        if (expanded !== null) {
+          lastOrdinaryRightbarOpen = expanded;
+        }
+      }
+    });
     const unsubStore = botsStore.subscribe(() => syncMainSelection(false));
+    const sweepTimer = typeof window !== 'undefined' && typeof window.setInterval === 'function'
+      ? window.setInterval(() => {
+        if (botsStore.getState().bots.length > 0) {
+          void botsStore.sweepQuietChats(readOpenSessionTabIds(readMainSessionId(sessions)));
+        }
+      }, 5 * 60_000)
+      : null;
     return () => {
+      if (sweepTimer !== null && typeof window !== 'undefined') {
+        window.clearInterval(sweepTimer);
+      }
       unsubSessions?.();
       unsubPanel?.();
+      unsubChrome?.();
       unsubStore();
     };
   }, 'dsh-whale: active session sync');

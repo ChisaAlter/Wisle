@@ -27,9 +27,17 @@ import {
   botsStore,
   formatRelativeTime,
   useBotsLocale,
+  useBotsState,
   useNow,
 } from '../store/bots-store';
-import { RPC_METHODS, callBotRpc, readItemDecisions, type BotDecisionRow } from '../store/rpc';
+import {
+  BotRpcError,
+  RPC_METHODS,
+  callBotRpc,
+  readItemDecisions,
+  reassignBotItem,
+  type BotDecisionRow,
+} from '../store/rpc';
 import {
   askLockKey,
   buildOwnerAnswerPayload,
@@ -57,6 +65,7 @@ import {
   IconSend,
   IconShield,
   IconUpload,
+  IconUsers,
   IconX,
 } from './Icons';
 
@@ -85,8 +94,13 @@ export interface WorkItemFull {
   description?: string | null;
   summary?: string | null;
   doneMeans?: string | null;
-  status: 'planned' | 'working' | 'needs_you' | 'done' | 'canceled';
+  status: 'planned' | 'working' | 'needs_you' | 'waiting' | 'done' | 'canceled';
   snoozedUntil?: number | null;
+  waitNote?: string | null;
+  waitUntil?: number | null;
+  waitCheckedAt?: number | null;
+  assigneeKind?: 'bot' | 'owner';
+  ownerBotId?: string | null;
   lastActivityAt?: number;
   updatedAt?: number;
   createdAt?: number;
@@ -205,6 +219,15 @@ function eventSummaryText(ev: WorkItemEvent, zh: boolean): string {
   if (ev.kind === 'linked' && typeof data.ref === 'string') {
     return `${zh ? '关联' : 'Linked'}: ${data.ref}`;
   }
+  if (ev.kind === 'reassigned') {
+    if (data.assigneeKind === 'owner') {
+      return zh ? '已移交给你本人负责' : 'Reassigned to you';
+    }
+    const target = typeof data.toBotId === 'string' ? data.toBotId : '';
+    return target
+      ? (zh ? `已移交至队友 ${target}` : `Reassigned to ${target}`)
+      : (zh ? '已移交负责人' : 'Owner reassigned');
+  }
   if (typeof data.text === 'string' && data.text.trim()) {
     return data.text;
   }
@@ -264,13 +287,13 @@ export function BotItemDetailView({
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const now = useNow(60_000);
+  const allBots = useBotsState((state) => state.bots);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const prevBtnRef = useRef<HTMLButtonElement | null>(null);
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
-  const cancelInputRef = useRef<HTMLTextAreaElement | null>(null);
   const focusAfterStepRef = useRef<'prev' | 'next' | 'root' | null>(null);
   const flashTimerRef = useRef<number | null>(null);
 
@@ -293,9 +316,12 @@ export function BotItemDetailView({
   const answeredAskRef = useRef<Set<string>>(new Set());
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [customSnooze, setCustomSnooze] = useState('');
-  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
-  const [canceling, setCanceling] = useState(false);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassigning, setReassigning] = useState(false);
+  const [closeBlockedReason, setCloseBlockedReason] = useState('');
+  const [closeBlockedMsg, setCloseBlockedMsg] = useState<string | null>(null);
+  const [linksExpanded, setLinksExpanded] = useState(false);
+  const [linksFilter, setLinksFilter] = useState('');
   const [dismissedQuestionKey, setDismissedQuestionKey] = useState<string | null>(null);
   const [flashedEventId, setFlashedEventId] = useState<string | null>(null);
   const [composerGlow, setComposerGlow] = useState(false);
@@ -306,8 +332,11 @@ export function BotItemDetailView({
     setAttachments([]);
     setPendingComments([]);
     setSnoozeOpen(false);
-    setCancelDialogOpen(false);
-    setCancelReason('');
+    setReassignOpen(false);
+    setCloseBlockedMsg(null);
+    setCloseBlockedReason('');
+    setLinksExpanded(false);
+    setLinksFilter('');
     setDismissedQuestionKey(null);
   }, [botId, itemUid]);
 
@@ -471,13 +500,6 @@ export function BotItemDetailView({
     el.style.height = `${next}px`;
   }, [comment, replyingActive, itemUid]);
 
-  // Focus cancel reason input when dialog opens.
-  useEffect(() => {
-    if (cancelDialogOpen) {
-      window.setTimeout(() => cancelInputRef.current?.focus(), 0);
-    }
-  }, [cancelDialogOpen]);
-
   // Keyboard flow: Esc / Alt+Left / Cmd+[ back, Alt+Cmd/Ctrl+Up/Down step, type anywhere -> composer.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -485,11 +507,9 @@ export function BotItemDetailView({
         return;
       }
 
-      if (cancelDialogOpen) {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          setCancelDialogOpen(false);
-        }
+      if (reassignOpen && event.key === 'Escape') {
+        event.preventDefault();
+        setReassignOpen(false);
         return;
       }
 
@@ -546,35 +566,51 @@ export function BotItemDetailView({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cancelDialogOpen, nextUid, onBack, onSelectUid, prevUid, snoozeOpen]);
+  }, [nextUid, onBack, onSelectUid, prevUid, reassignOpen, snoozeOpen]);
 
-  const updateStatus = async (status: WorkItemFull['status'], reason?: string) => {
+  const updateStatus = async (status: WorkItemFull['status'], reason?: string, force?: boolean) => {
+    setCloseBlockedMsg(null);
     try {
       await callBotRpc(RPC_METHODS.ITEMS_OWNER_STATUS, {
         botId,
         uid: itemUid,
         uids: [itemUid],
         status,
+        ...(force ? { force: true } : {}),
         ...(reason?.trim() ? { reason: reason.trim() } : {}),
+      });
+      setCloseBlockedReason('');
+      await load();
+      onMutated();
+    } catch (err) {
+      if (err instanceof BotRpcError && (err.code === 'open_work_blocking' || err.message.includes('open_work_blocking'))) {
+        setCloseBlockedMsg(err.message || tr('bots.items.closeBlockedWorkers', 'Stop or finish linked workers before closing this item.'));
+        return;
+      }
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    }
+  };
+
+  const handleReassign = async (target: { toBotId?: string; assigneeKind: 'bot' | 'owner'; label: string }) => {
+    if (reassigning) return;
+    setReassigning(true);
+    setReassignOpen(false);
+    try {
+      await reassignBotItem({
+        botId,
+        uid: itemUid,
+        toBotId: target.toBotId,
+        assigneeKind: target.assigneeKind,
+      });
+      botsStore.pushToast({
+        message: tr('bots.items.reassignTo', `Reassign to ${target.label}`, { name: target.label }),
       });
       await load();
       onMutated();
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    }
-  };
-
-  const handleConfirmCancel = async () => {
-    if (canceling) {
-      return;
-    }
-    setCanceling(true);
-    try {
-      await updateStatus('canceled', cancelReason);
-      setCancelDialogOpen(false);
-      setCancelReason('');
     } finally {
-      setCanceling(false);
+      setReassigning(false);
     }
   };
 
@@ -752,7 +788,7 @@ export function BotItemDetailView({
 
   const submitComment = async (
     textOverride?: string,
-    options: { decisions?: Array<{ picks: number[] }>; forceReply?: boolean } = {},
+    options: { decisions?: Array<{ picks: number[]; otherText?: string }>; forceReply?: boolean } = {},
   ) => {
     const rawBody = (textOverride ?? comment).trim();
     const hasFiles = !textOverride && attachments.length > 0;
@@ -960,9 +996,22 @@ export function BotItemDetailView({
         <>
           <div className="dsh-bots-pcard">
             <div className="dsh-bots-row">
-              <span className="dsh-bots-muted" style={{ fontFamily: 'var(--ds-font-family-code)' }}>
-                {item.number !== undefined ? formatBotItemNumber(item.number) : itemUid.slice(0, 8)}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span className="dsh-bots-muted" style={{ fontFamily: 'var(--ds-font-family-code)' }}>
+                  {item.number !== undefined ? formatBotItemNumber(item.number) : itemUid.slice(0, 8)}
+                </span>
+                {item.status === 'waiting' && (
+                  <span className="dsh-bots-badge dsh-bots-badge-waiting">
+                    <span className="dsh-bots-waiting-ring" aria-hidden="true" />
+                    <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
+                  </span>
+                )}
+                {item.assigneeKind === 'owner' && (
+                  <span className="dsh-bots-badge">
+                    {tr('bots.items.assigneeOwner', 'Assigned to you')}
+                  </span>
+                )}
+              </div>
               {isBotItemSnoozed(item, now) && (
                 <span className="dsh-bots-badge dsh-bots-badge-accent">
                   {tr('bots.items.snoozed', 'Snoozed')}
@@ -970,6 +1019,23 @@ export function BotItemDetailView({
               )}
             </div>
             <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.4 }}>{item.title}</div>
+
+            {item.status === 'waiting' && (item.waitNote || item.waitUntil) && (
+              <div className="dsh-bots-wait-banner">
+                {item.waitNote && (
+                  <div>
+                    <strong>{tr('bots.items.waitNote', 'Waiting on')}:</strong> {item.waitNote}
+                  </div>
+                )}
+                {item.waitUntil && (
+                  <div className="dsh-bots-muted">
+                    {tr('bots.items.waitUntil', `Check back by ${new Date(item.waitUntil).toLocaleString(locale)}`, {
+                      time: new Date(item.waitUntil).toLocaleString(locale),
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
               <SettingsSelect
@@ -982,11 +1048,7 @@ export function BotItemDetailView({
                 options={BOT_ITEM_STATUSES.map((st) => ({ id: st, label: statusLabel(st, tr) }))}
                 onChange={(next) => {
                   const nextStatus = next as WorkItemFull['status'];
-                  if (nextStatus === 'canceled') {
-                    setCancelDialogOpen(true);
-                  } else {
-                    void updateStatus(nextStatus);
-                  }
+                  void updateStatus(nextStatus);
                 }}
               />
 
@@ -1002,17 +1064,59 @@ export function BotItemDetailView({
               <button
                 type="button"
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                onClick={() => setCancelDialogOpen(true)}
+                onClick={() => void updateStatus('canceled')}
               >
                 <IconX size={11} />
-                <span>{tr('bots.items.status.canceled', 'Canceled')}</span>
+                <span>{tr('bots.items.cancelDirect', tr('bots.items.status.canceled', 'Canceled'))}</span>
               </button>
 
               <div className="dsh-bots-pmenu-wrap">
                 <button
                   type="button"
                   className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                  onClick={() => setSnoozeOpen((prev) => !prev)}
+                  disabled={reassigning}
+                  onClick={() => {
+                    setSnoozeOpen(false);
+                    setReassignOpen((prev) => !prev);
+                  }}
+                >
+                  <IconUsers size={11} />
+                  <span>{tr('bots.items.reassign', 'Reassign owner')}</span>
+                </button>
+                {reassignOpen && (
+                  <div className="dsh-bots-pmenu" role="menu">
+                    <button
+                      type="button"
+                      className="dsh-bots-pmenu-item"
+                      onClick={() => void handleReassign({ assigneeKind: 'owner', label: tr('bots.items.reassignOwner', 'You (owner)') })}
+                    >
+                      {tr('bots.items.reassignOwner', 'You (owner)')}
+                    </button>
+                    {allBots.filter((b) => b.id !== botId).length > 0 && <div className="dsh-bots-pmenu-sep" />}
+                    {allBots
+                      .filter((b) => b.id !== botId)
+                      .map((candidate) => (
+                        <button
+                          key={candidate.id}
+                          type="button"
+                          className="dsh-bots-pmenu-item"
+                          onClick={() => void handleReassign({ toBotId: candidate.id, assigneeKind: 'bot', label: candidate.name })}
+                        >
+                          {candidate.name}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="dsh-bots-pmenu-wrap">
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                  onClick={() => {
+                    setReassignOpen(false);
+                    setSnoozeOpen((prev) => !prev);
+                  }}
                 >
                   <IconClock size={11} />
                   <span>{zh ? '延后' : 'Snooze'}</span>
@@ -1070,56 +1174,28 @@ export function BotItemDetailView({
             </div>
           </div>
 
-          {cancelDialogOpen && (
-            <div className="dsh-bots-pcard dsh-bots-cancel-dialog" role="dialog" aria-label={zh ? '取消工作条目' : 'Cancel item'}>
-              <div className="dsh-bots-row">
-                <span style={{ fontWeight: 600, fontSize: 12.5 }}>
-                  {zh ? '取消该工作条目' : 'Cancel this item'}
-                </span>
-                <button
-                  type="button"
-                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                  aria-label={zh ? '关闭' : 'Close'}
-                  onClick={() => setCancelDialogOpen(false)}
-                >
-                  <IconX size={12} />
-                </button>
+          {closeBlockedMsg && (
+            <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert">
+              <div style={{ fontWeight: 600, fontSize: 12.5 }}>
+                {tr('bots.items.closeBlockedTitle', 'Cannot mark as done yet')}
               </div>
-              <div className="dsh-bots-muted">
-                {zh
-                  ? '大肥鱼队友会看到你填写的取消原因，历史记录不会被删除。'
-                  : 'The bot will see your reason. History will not be deleted.'}
-              </div>
-              <textarea
-                ref={cancelInputRef}
-                className="dsh-bots-ptextarea"
-                rows={2}
-                placeholder={zh ? '可选：填写取消原因，例如需求已变更或改由人工处理…' : 'Optional reason for canceling…'}
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleConfirmCancel();
-                  }
-                }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-                <button
-                  type="button"
-                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                  disabled={canceling}
-                  onClick={() => setCancelDialogOpen(false)}
-                >
-                  {zh ? '返回' : 'Back'}
-                </button>
+              <div className="dsh-bots-muted">{closeBlockedMsg}</div>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="dsh-bots-pinput"
+                  style={{ flex: 1 }}
+                  placeholder={zh ? '强制结单原因（必填）' : 'Reason to mark done anyway'}
+                  value={closeBlockedReason}
+                  onChange={(e) => setCloseBlockedReason(e.target.value)}
+                />
                 <button
                   type="button"
                   className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-danger"
-                  disabled={canceling}
-                  onClick={() => void handleConfirmCancel()}
+                  disabled={!closeBlockedReason.trim()}
+                  onClick={() => void updateStatus('done', closeBlockedReason, true)}
                 >
-                  {canceling ? (zh ? '取消中…' : 'Canceling…') : (zh ? '确认取消' : 'Confirm cancel')}
+                  {tr('bots.items.forceClose', 'Mark done anyway')}
                 </button>
               </div>
             </div>
@@ -1143,38 +1219,66 @@ export function BotItemDetailView({
             </div>
           )}
 
-          {links.length > 0 && (
-            <div className="dsh-bots-psection">
-              <span className="dsh-bots-section-title">
-                <IconLink size={12} />
-                <span>{tr('bots.items.links', 'Links')}</span>
-              </span>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {links.map((link, i) => {
-                  const href = resolveLinkHref(link);
-                  const text = link.label || link.ref || link.url || 'Link';
-                  return (
-                    <div key={`${link.ref ?? link.url ?? i}`} className="dsh-bots-settings-row" style={{ padding: '6px 9px' }}>
-                      <span className="dsh-bots-ellipsis" style={{ fontSize: 12 }}>{text}</span>
-                      {href ? (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                          title={href}
-                        >
-                          <IconExternalLink size={12} />
-                        </a>
-                      ) : (
-                        <span className="dsh-bots-badge">{link.kind || 'ref'}</span>
-                      )}
-                    </div>
-                  );
-                })}
+          {links.length > 0 && (() => {
+            const q = linksFilter.trim().toLowerCase();
+            const matchingLinks = q
+              ? links.filter((link) => `${link.label ?? ''} ${link.ref ?? ''} ${link.url ?? ''}`.toLowerCase().includes(q))
+              : links;
+            const visibleLinks = linksExpanded || q ? matchingLinks : matchingLinks.slice(0, 10);
+            return (
+              <div className="dsh-bots-psection">
+                <div className="dsh-bots-section-head">
+                  <span className="dsh-bots-section-title">
+                    <IconLink size={12} />
+                    <span>{tr('bots.items.links', 'Links')}</span>
+                    <span className="dsh-bots-badge">{links.length}</span>
+                  </span>
+                  {links.length > 10 && !linksExpanded && (
+                    <button
+                      type="button"
+                      className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                      onClick={() => setLinksExpanded(true)}
+                    >
+                      {tr('bots.items.showAllLinks', `All ${links.length}`, { count: links.length })}
+                    </button>
+                  )}
+                </div>
+                {links.length > 10 && (
+                  <input
+                    type="search"
+                    className="dsh-bots-pinput"
+                    placeholder={tr('bots.items.searchLinks', 'Search links…')}
+                    value={linksFilter}
+                    onChange={(e) => setLinksFilter(e.target.value)}
+                  />
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {visibleLinks.map((link, i) => {
+                    const href = resolveLinkHref(link);
+                    const text = link.label || link.ref || link.url || 'Link';
+                    return (
+                      <div key={`${link.ref ?? link.url ?? i}`} className="dsh-bots-settings-row" style={{ padding: '6px 9px' }}>
+                        <span className="dsh-bots-ellipsis" style={{ fontSize: 12 }}>{text}</span>
+                        {href ? (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                            title={href}
+                          >
+                            <IconExternalLink size={12} />
+                          </a>
+                        ) : (
+                          <span className="dsh-bots-badge">{link.kind || 'ref'}</span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {item.status === 'needs_you' && askShape.decisions.length > 0 && (
             <div className="dsh-bots-pcard dsh-bots-pcard-warn">

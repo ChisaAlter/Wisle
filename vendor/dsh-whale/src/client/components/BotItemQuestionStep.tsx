@@ -1,12 +1,12 @@
-// Multi-step Ask question stepper for Bot Work Items:
-// single-step navigation ("< 2 / 4 >"), locally held answers collapsed above as editable pills,
-// combined single-comment submission to wake the bot once, early "send anyway" action,
-// Alt/Shift+Click to fill comment composer, inline star recommended marker, and key-repeat guard.
+// Single-screen vertical Ask question panel for Bot Work Items:
+// expands all unanswered decisions on one screen, 1..n shortcut badges, Recommended pinned first,
+// full wrapped option details, auto-growing "Other..." input (up to ~6 lines),
+// single bottom "Submit answers (X/Y)" button, Alt/Shift+Click to fill comment composer, and key-repeat guard.
 
-import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { botItemQuestionLine } from '../../shared/bot-items.js';
 import { useBotsLocale } from '../store/bots-store';
-import { IconCheck, IconChevronLeft, IconChevronRight, IconSend } from './Icons';
+import { IconCheck, IconSend } from './Icons';
 
 export interface AskReplyOption {
   label: string;
@@ -27,37 +27,51 @@ export interface AskQuestionShape {
 
 export interface AskSubmitPayload {
   text: string;
-  decisions: Array<{ picks: number[] }>;
+  decisions: Array<{ picks: number[]; otherText?: string }>;
 }
 
 export interface BotItemQuestionStepProps {
-  /** Unique key per item + question event so step state resets on new questions. */
+  /** Unique key per item + question event so form state resets on new questions. */
   questionKey: string;
   shape: AskQuestionShape;
   submitting?: boolean;
   submitted?: boolean;
   compact?: boolean;
-  /** Called when all decisions are answered or user clicks "send anyway". */
+  /** Called when user submits answers from the unified bottom submit button. */
   onSubmit: (payload: AskSubmitPayload) => void | Promise<void>;
   /** Called on Alt+Click or Shift+Click of an option to populate comment box for editing. */
   onFillComment?: (text: string) => void;
 }
 
-function buildOptionSummary(decision: AskDecisionItem, picks: number[]): string {
-  return picks
+const OTHER_TEXTAREA_MAX_PX = 126;
+
+function sortDecisionOptions(replies: AskReplyOption[]): Array<{ opt: AskReplyOption; origIdx: number }> {
+  const indexed = replies.map((opt, origIdx) => ({ opt, origIdx }));
+  indexed.sort((a, b) => Number(Boolean(b.opt.recommended)) - Number(Boolean(a.opt.recommended)));
+  return indexed;
+}
+
+function buildOptionSummary(decision: AskDecisionItem, picks: number[], otherText?: string): string {
+  const labels = picks
     .map((idx) => decision.replies[idx]?.label)
-    .filter((label): label is string => Boolean(label))
-    .join('、');
+    .filter((label): label is string => Boolean(label));
+  const extra = typeof otherText === 'string' ? otherText.trim() : '';
+  if (extra) {
+    labels.push(extra);
+  }
+  return labels.join('、');
 }
 
 function buildCombinedPayload(
   shape: AskQuestionShape,
-  heldPicks: Record<number, number[]>,
+  picksByIdx: Record<number, number[]>,
+  otherTexts: Record<number, string>,
 ): AskSubmitPayload {
   const lines: string[] = [];
-  const decisions: Array<{ picks: number[] }> = shape.decisions.map((dec, idx) => {
-    const picks = heldPicks[idx] ?? [];
-    const summary = buildOptionSummary(dec, picks);
+  const decisions: Array<{ picks: number[]; otherText?: string }> = shape.decisions.map((dec, idx) => {
+    const picks = picksByIdx[idx] ?? [];
+    const otherText = (otherTexts[idx] ?? '').trim();
+    const summary = buildOptionSummary(dec, picks, otherText);
     if (summary) {
       lines.push(
         shape.decisions.length > 1
@@ -65,12 +79,27 @@ function buildCombinedPayload(
           : summary,
       );
     }
-    return { picks };
+    return otherText ? { picks, otherText } : { picks };
   });
   return {
     text: lines.join('\n').trim(),
     decisions,
   };
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function autoResizeTextarea(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  el.style.height = 'auto';
+  const next = Math.min(OTHER_TEXTAREA_MAX_PX, Math.max(30, el.scrollHeight));
+  el.style.height = `${next}px`;
 }
 
 export function BotItemQuestionStep({
@@ -82,126 +111,122 @@ export function BotItemQuestionStep({
   onSubmit,
   onFillComment,
 }: BotItemQuestionStepProps) {
-  const { locale } = useBotsLocale();
+  const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const total = shape.decisions.length;
   const locked = submitting || submitted;
 
-  const [step, setStep] = useState(0);
-  const [heldPicks, setHeldPicks] = useState<Record<number, number[]>>({});
+  const [picksByIdx, setPicksByIdx] = useState<Record<number, number[]>>({});
+  const [otherTexts, setOtherTexts] = useState<Record<number, string>>({});
+  const otherRefs = useRef<Record<number, HTMLTextAreaElement | null>>({});
 
-  // Reset stepper state whenever item or question event changes.
   useEffect(() => {
-    setStep(0);
-    setHeldPicks({});
+    setPicksByIdx({});
+    setOtherTexts({});
   }, [questionKey]);
 
-  const safeStep = Math.min(Math.max(step, 0), Math.max(0, total - 1));
-  const currentDecision = shape.decisions[safeStep];
-
-  const answeredIndices = useMemo(() => {
-    const list: number[] = [];
-    for (let i = 0; i < total; i += 1) {
-      if ((heldPicks[i]?.length ?? 0) > 0) {
-        list.push(i);
-      }
-    }
-    return list;
-  }, [heldPicks, total]);
-
-  const heldOtherIndices = useMemo(
-    () => answeredIndices.filter((idx) => idx !== safeStep),
-    [answeredIndices, safeStep],
+  const sortedByQuestion = useMemo(
+    () => shape.decisions.map((dec) => sortDecisionOptions(dec.replies)),
+    [shape.decisions],
   );
 
-  const allAnswered = total > 0 && answeredIndices.length === total;
-  const currentPicks = heldPicks[safeStep] ?? [];
+  const answeredCount = useMemo(() => {
+    let count = 0;
+    for (let i = 0; i < total; i += 1) {
+      const hasPick = (picksByIdx[i]?.length ?? 0) > 0;
+      const hasOther = (otherTexts[i] ?? '').trim().length > 0;
+      if (hasPick || hasOther) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [otherTexts, picksByIdx, total]);
 
-  const guardKeyRepeat = (e: KeyboardEvent<HTMLButtonElement>) => {
+  const guardKeyRepeat = (e: KeyboardEvent<HTMLElement>) => {
     if (e.repeat) {
       e.preventDefault();
     }
   };
 
-  const findNextUnanswered = (nextHeld: Record<number, number[]>, fromIndex: number): number | null => {
-    for (let offset = 1; offset <= total; offset += 1) {
-      const candidate = (fromIndex + offset) % total;
-      if ((nextHeld[candidate]?.length ?? 0) === 0) {
-        return candidate;
-      }
-    }
-    return null;
-  };
-
-  const handleSubmitHeld = (picksMap: Record<number, number[]>) => {
-    if (locked) {
+  const toggleOption = (qIdx: number, origIdx: number, multi: boolean) => {
+    if (locked) return;
+    if (multi) {
+      setPicksByIdx((prev) => {
+        const cur = prev[qIdx] ?? [];
+        const next = cur.includes(origIdx)
+          ? cur.filter((x) => x !== origIdx)
+          : [...cur, origIdx].sort((a, b) => a - b);
+        return { ...prev, [qIdx]: next };
+      });
       return;
     }
-    const payload = buildCombinedPayload(shape, picksMap);
+    setPicksByIdx((prev) => ({
+      ...prev,
+      [qIdx]: prev[qIdx]?.[0] === origIdx ? [] : [origIdx],
+    }));
+    setOtherTexts((prev) => (prev[qIdx] ? { ...prev, [qIdx]: '' } : prev));
+    if (otherRefs.current[qIdx]) {
+      otherRefs.current[qIdx]!.style.height = 'auto';
+    }
+  };
+
+  const handleOptionClick = (
+    event: MouseEvent<HTMLButtonElement>,
+    qIdx: number,
+    origIdx: number,
+  ) => {
+    const decision = shape.decisions[qIdx];
+    if (!decision || locked) {
+      return;
+    }
+    const opt = decision.replies[origIdx];
+    if (!opt) {
+      return;
+    }
+    if ((event.altKey || event.shiftKey) && onFillComment) {
+      event.preventDefault();
+      const fillText = total > 1
+        ? `${botItemQuestionLine(decision.question)} → ${opt.label}`
+        : opt.label;
+      onFillComment(fillText);
+      return;
+    }
+    toggleOption(qIdx, origIdx, decision.multi);
+  };
+
+  const handleSubmitAll = () => {
+    if (locked || answeredCount === 0) {
+      return;
+    }
+    const payload = buildCombinedPayload(shape, picksByIdx, otherTexts);
     if (!payload.text) {
       return;
     }
     void onSubmit(payload);
   };
 
-  const handleOptionClick = (
-    event: MouseEvent<HTMLButtonElement>,
-    optIdx: number,
-  ) => {
-    if (!currentDecision || locked) {
+  const handleContainerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.repeat || locked) return;
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      if (answeredCount > 0) {
+        event.preventDefault();
+        handleSubmitAll();
+      }
       return;
     }
-    const opt = currentDecision.replies[optIdx];
-    if (!opt) {
-      return;
-    }
-
-    // Alt+Click or Shift+Click fills the comment box for manual editing instead of immediate submit.
-    if ((event.altKey || event.shiftKey) && onFillComment) {
-      event.preventDefault();
-      const fillText = total > 1
-        ? `${botItemQuestionLine(currentDecision.question)} → ${opt.label}`
-        : opt.label;
-      onFillComment(fillText);
-      return;
-    }
-
-    if (currentDecision.multi) {
-      setHeldPicks((prev) => {
-        const cur = prev[safeStep] ?? [];
-        const next = cur.includes(optIdx)
-          ? cur.filter((x) => x !== optIdx)
-          : [...cur, optIdx].sort((a, b) => a - b);
-        return { ...prev, [safeStep]: next };
-      });
-      return;
-    }
-
-    const nextHeld: Record<number, number[]> = { ...heldPicks, [safeStep]: [optIdx] };
-    setHeldPicks(nextHeld);
-
-    const nextUnanswered = findNextUnanswered(nextHeld, safeStep);
-    if (nextUnanswered !== null) {
-      setStep(nextUnanswered);
-    } else {
-      // Last question answered: combine into a single comment to wake the bot once.
-      handleSubmitHeld(nextHeld);
+    if (total === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && !isEditableTarget(event.target)) {
+      if (/^[1-9]$/.test(event.key)) {
+        const displayIdx = Number(event.key) - 1;
+        const row = sortedByQuestion[0]?.[displayIdx];
+        if (row) {
+          event.preventDefault();
+          toggleOption(0, row.origIdx, Boolean(shape.decisions[0]?.multi));
+        }
+      }
     }
   };
 
-  const handleMultiConfirm = () => {
-    if (!currentDecision || currentPicks.length === 0 || locked) {
-      return;
-    }
-    const nextUnanswered = findNextUnanswered(heldPicks, safeStep);
-    if (nextUnanswered !== null) {
-      setStep(nextUnanswered);
-    } else {
-      handleSubmitHeld(heldPicks);
-    }
-  };
-
-  if (!currentDecision) {
+  if (total === 0) {
     return null;
   }
 
@@ -210,154 +235,128 @@ export function BotItemQuestionStep({
       className={`dsh-bots-qstep ${compact ? 'dsh-bots-qstep-compact' : ''}`.trim()}
       data-submitting={submitting ? 'true' : 'false'}
       data-submitted={submitted ? 'true' : 'false'}
+      onKeyDown={handleContainerKeyDown}
     >
       {shape.body && (
         <div className="dsh-bots-qstep-body">{shape.body}</div>
       )}
 
-      {heldOtherIndices.length > 0 && (
-        <div className="dsh-bots-qstep-held-list" role="list" aria-label={zh ? '已暂存的回答' : 'Held answers'}>
-          {heldOtherIndices.map((qIdx) => {
-            const dec = shape.decisions[qIdx];
-            const summary = buildOptionSummary(dec, heldPicks[qIdx] ?? []);
-            return (
-              <button
-                key={`held-${qIdx}`}
-                type="button"
-                role="listitem"
-                className="dsh-bots-qstep-held-pill"
-                disabled={locked}
-                title={zh ? '点击返回修改此题回答' : 'Click to edit this answer'}
-                onKeyDown={guardKeyRepeat}
-                onClick={() => setStep(qIdx)}
-              >
-                <span className="dsh-bots-qstep-held-q">{botItemQuestionLine(dec.question)}</span>
-                <span className="dsh-bots-qstep-held-arrow" aria-hidden="true">→</span>
-                <span className="dsh-bots-qstep-held-a">{summary}</span>
-                <span className="dsh-bots-qstep-held-tag">
-                  · {zh ? '尚未发送' : 'not sent yet'}
-                </span>
-              </button>
-            );
-          })}
+      {total > 1 && (
+        <div className="dsh-bots-qstep-summary-bar">
+          <span className="dsh-bots-badge">
+            {tr('bots.items.allQuestionsCount', `${total} questions`, { count: total })}
+          </span>
+          <span className="dsh-bots-qstep-hint">
+            {zh ? `已答 ${answeredCount} / ${total}` : `${answeredCount} / ${total} answered`}
+          </span>
         </div>
       )}
 
-      <div className="dsh-bots-qstep-head">
-        <div className="dsh-bots-qstep-question">
-          <span>{currentDecision.question}</span>
-          {currentDecision.multi && (
-            <span className="dsh-bots-badge" style={{ marginLeft: 6 }}>
-              {zh ? '可多选' : 'Multi'}
-            </span>
-          )}
-        </div>
-        {total > 1 && (
-          <div className="dsh-bots-qstep-nav" aria-label={zh ? '问题步进' : 'Question stepper'}>
-            <button
-              type="button"
-              className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-              disabled={safeStep <= 0 || locked}
-              aria-label={zh ? '上一题' : 'Previous question'}
-              onKeyDown={guardKeyRepeat}
-              onClick={() => setStep((prev) => Math.max(0, prev - 1))}
-            >
-              <IconChevronLeft size={12} />
-            </button>
-            <span className="dsh-bots-qstep-counter">
-              {safeStep + 1} / {total}
-            </span>
-            <button
-              type="button"
-              className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-              disabled={safeStep >= total - 1 || locked}
-              aria-label={zh ? '下一题' : 'Next question'}
-              onKeyDown={guardKeyRepeat}
-              onClick={() => setStep((prev) => Math.min(total - 1, prev + 1))}
-            >
-              <IconChevronRight size={12} />
-            </button>
-          </div>
-        )}
+      <div className="dsh-bots-qstep-list">
+        {shape.decisions.map((decision, qIdx) => {
+          const orderedOptions = sortedByQuestion[qIdx] ?? [];
+          const qPicks = picksByIdx[qIdx] ?? [];
+          const otherVal = otherTexts[qIdx] ?? '';
+          return (
+            <div key={`q-${qIdx}-${decision.question}`} className="dsh-bots-qstep-block" data-q-index={qIdx}>
+              <div className="dsh-bots-qstep-head">
+                <div className="dsh-bots-qstep-question">
+                  {total > 1 && <span className="dsh-bots-qstep-qnum">{qIdx + 1}.</span>}
+                  <span>{decision.question}</span>
+                  {decision.multi && (
+                    <span className="dsh-bots-badge" style={{ marginLeft: 6 }}>
+                      {zh ? '可多选' : 'Multi-select'}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {orderedOptions.length > 0 && (
+                <div className="dsh-bots-qstep-options" role="group" aria-label={decision.question}>
+                  {orderedOptions.map(({ opt, origIdx }, displayIdx) => {
+                    const selected = qPicks.includes(origIdx);
+                    return (
+                      <button
+                        key={`${qIdx}-${origIdx}-${opt.label}`}
+                        type="button"
+                        className="dsh-bots-ask-option dsh-bots-qstep-option"
+                        data-selected={selected ? 'true' : 'false'}
+                        data-recommended={opt.recommended ? 'true' : 'false'}
+                        disabled={locked}
+                        title={onFillComment
+                          ? (zh ? '点击选择；按住 Alt 或 Shift 点击可填入评论框继续编辑' : 'Click to select; Alt/Shift+Click to fill comment box')
+                          : undefined}
+                        onKeyDown={guardKeyRepeat}
+                        onClick={(e) => handleOptionClick(e, qIdx, origIdx)}
+                      >
+                        <span className="dsh-bots-qstep-key" aria-hidden="true">{displayIdx + 1}</span>
+                        <span
+                          className="dsh-bots-qstep-marker"
+                          data-multi={decision.multi ? 'true' : 'false'}
+                          data-selected={selected ? 'true' : 'false'}
+                        >
+                          {selected && <IconCheck size={10} />}
+                        </span>
+                        <span className="dsh-bots-qstep-opt-content">
+                          <span className="dsh-bots-qstep-opt-label">
+                            <span>{opt.label}</span>
+                            {opt.recommended && (
+                              <span className="dsh-bots-badge dsh-bots-badge-accent dsh-bots-qstep-rec">
+                                {tr('bots.items.recommended', 'Recommended')}
+                              </span>
+                            )}
+                          </span>
+                          {opt.detail && (
+                            <span className="dsh-bots-qstep-opt-detail">{opt.detail}</span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="dsh-bots-qstep-other-wrap">
+                <textarea
+                  ref={(el) => {
+                    otherRefs.current[qIdx] = el;
+                  }}
+                  rows={1}
+                  disabled={locked}
+                  className="dsh-bots-ptextarea dsh-bots-qstep-other-input"
+                  aria-label={zh ? `${decision.question}：其他回答` : `${decision.question}: Other answer`}
+                  placeholder={zh ? '其他…（自由输入补充）' : 'Other… (type a custom answer)'}
+                  value={otherVal}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    autoResizeTextarea(e.currentTarget);
+                    setOtherTexts((prev) => ({ ...prev, [qIdx]: nextVal }));
+                    if (!decision.multi && nextVal.trim().length > 0) {
+                      setPicksByIdx((prev) => ((prev[qIdx]?.length ?? 0) > 0 ? { ...prev, [qIdx]: [] } : prev));
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {currentDecision.replies.length > 0 ? (
-        <div className="dsh-bots-qstep-options" role="group" aria-label={currentDecision.question}>
-          {currentDecision.replies.map((opt, optIdx) => {
-            const selected = currentPicks.includes(optIdx);
-            return (
-              <button
-                key={`${safeStep}-${opt.label}`}
-                type="button"
-                className="dsh-bots-ask-option dsh-bots-qstep-option"
-                data-selected={selected ? 'true' : 'false'}
-                disabled={locked}
-                title={onFillComment
-                  ? (zh ? '点击选择；按住 Alt 或 Shift 点击可填入评论框继续编辑' : 'Click to select; Alt/Shift+Click to fill comment box')
-                  : undefined}
-                onKeyDown={guardKeyRepeat}
-                onClick={(e) => handleOptionClick(e, optIdx)}
-              >
-                <span className="dsh-bots-qstep-marker" data-multi={currentDecision.multi ? 'true' : 'false'} data-selected={selected ? 'true' : 'false'}>
-                  {selected && <IconCheck size={10} />}
-                </span>
-                <span className="dsh-bots-qstep-opt-content">
-                  <span className="dsh-bots-qstep-opt-label">
-                    {opt.label}
-                    {opt.recommended && (
-                      <>
-                        <span className="dsh-bots-ask-star" aria-hidden="true"> ★</span>
-                        <span className="dsh-bots-sr-only">
-                          {zh ? '（推荐选项）' : ' (Recommended)'}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  {opt.detail && (
-                    <span className="dsh-bots-qstep-opt-detail">{opt.detail}</span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="dsh-bots-muted">
-          {zh ? '本题无预设选项，请直接在下方评论框输入你的回复。' : 'No preset choices — type your reply below.'}
-        </div>
-      )}
-
       <div className="dsh-bots-qstep-footer">
-        {currentDecision.multi && (
-          <button
-            type="button"
-            className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
-            disabled={currentPicks.length === 0 || locked}
-            onKeyDown={guardKeyRepeat}
-            onClick={handleMultiConfirm}
-          >
-            <IconSend size={11} />
-            <span>
-              {findNextUnanswered(heldPicks, safeStep) !== null
-                ? (zh ? '暂存并继续下一题' : 'Hold & next')
-                : (zh ? '提交全部回答' : 'Submit answers')}
-            </span>
-          </button>
-        )}
-
-        {answeredIndices.length > 0 && !allAnswered && (
-          <button
-            type="button"
-            className="dsh-bots-qstep-send-early"
-            disabled={locked}
-            onKeyDown={guardKeyRepeat}
-            onClick={() => handleSubmitHeld(heldPicks)}
-          >
+        <button
+          type="button"
+          className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary dsh-bots-qstep-submit"
+          disabled={answeredCount === 0 || locked}
+          onKeyDown={guardKeyRepeat}
+          onClick={handleSubmitAll}
+        >
+          <IconSend size={11} />
+          <span>
             {zh
-              ? `已有 ${answeredIndices.length} 项回答未发送，立即发送`
-              : `${answeredIndices.length} answer${answeredIndices.length > 1 ? 's' : ''} not sent yet — send anyway`}
-          </button>
-        )}
+              ? `提交全部回答（已答 ${answeredCount}/${total}）`
+              : `${tr('bots.items.submitAnswers', 'Submit answers')} (${answeredCount}/${total})`}
+          </span>
+        </button>
 
         {submitted && (
           <span className="dsh-bots-badge dsh-bots-badge-accent" role="status">
@@ -372,9 +371,9 @@ export function BotItemQuestionStep({
           </span>
         )}
 
-        {onFillComment && currentDecision.replies.length > 0 && !compact && !locked && (
+        {!locked && (
           <span className="dsh-bots-qstep-hint">
-            {zh ? 'Alt / Shift + 点击选项可填入评论框再编辑' : 'Alt/Shift+Click to edit in comment box'}
+            {tr('bots.items.shortcutSubmit', 'Cmd/Ctrl+Enter to send all')}
           </span>
         )}
       </div>

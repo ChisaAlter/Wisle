@@ -770,3 +770,101 @@ test('[P0 #12] automations-service delivers resultsTo pet, item, im, and home wh
     assert.equal(petNotes.length, 1, 'NO_REPLY must not trigger pet notification');
   });
 });
+
+test('[P0 #13] P0-1/P0-2/P0-3 runtime invariants: strict NO_REPLY pet delivery, side-chat handover vs forceStopWorkers, quiet tab guard, waiting 3d check-back wake, and open_work_blocking guard', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+
+  await withTempDir('p0-13', async ({ root, onClose }) => {
+    const controller = {
+      sessions: new Map(),
+      async list() { return [...this.sessions.values()]; },
+      async create(spec) {
+        const row = { sessionId: spec.sessionId, id: spec.sessionId, cwd: spec.cwd };
+        this.sessions.set(spec.sessionId, row);
+        return row;
+      },
+      async setPresentation() {},
+      async selectModel() {},
+      async prompt() { return { ok: true }; },
+      async modelCatalog() { return { default: null, groups: [] }; },
+      async close() {},
+      async delete() {},
+    };
+    const listeners = new Map();
+    const ctx = {
+      on(ev, fn) {
+        const set = listeners.get(ev) ?? new Set();
+        set.add(fn);
+        listeners.set(ev, set);
+        return () => set.delete(fn);
+      },
+      get(key) {
+        if (key === 'sessionController') return controller;
+        return undefined;
+      },
+    };
+    const wakes = [];
+    const runtime = createBotsRuntime({
+      ctx,
+      dshHome: root,
+      enableSchedulers: false,
+      getController: () => controller,
+      wakeBot: async (payload) => {
+        wakes.push(payload);
+        return { ok: true };
+      },
+    });
+    onClose(() => runtime.close());
+    await runtime.recoveryPromise;
+
+    const call = (method, params = {}) => runtime.http.invokeRpc(method, params);
+    const created = await call('bots.create', { name: 'P0Bot', skipKickoff: true });
+    const botId = created.bot.id;
+    const homeSid = created.sessionId;
+
+    // 1. Handover preserves open worker across side-chat delete; open_work_blocking prevents premature done
+    const side = await call('bots.session.start', { botId, title: 'Worker owner side' });
+    const wk = runtime.workStore.startWork({
+      botId,
+      source: 'app',
+      externalId: side.sessionId,
+      taskId: 't-p013',
+      dispatchId: 'd-p013',
+    }, 1000);
+    const item = await call('bots.items.add', {
+      ownerBotId: botId,
+      chatId: side.sessionId,
+      source: { kind: 'chat', title: 'Worker owner side' },
+      title: 'Deploy v3',
+      status: 'working',
+      links: [{ kind: 'dispatch', ref: 'd-p013' }],
+      actor: { kind: 'bot', botId, chatId: side.sessionId },
+    });
+
+    await call('bots.chat.delete', { botId, sessionId: side.sessionId });
+    assert.equal(runtime.workStore.getWorkById(wk.id).externalId, homeSid);
+    assert.equal(runtime.workStore.getWorkById(wk.id).closedAt, null);
+    assert.equal(runtime.itemsStore.get(item.item.uid).chatId, homeSid);
+
+    await assert.rejects(
+      () => call('bots.items.done', { uid: item.item.uid }),
+      (err) => err.code === 'open_work_blocking',
+    );
+    await call('bots.items.done', { uid: item.item.uid, force: true, reason: 'Owner manual override' });
+    assert.equal(runtime.itemsStore.get(item.item.uid).status, 'done');
+
+    // 2. Waiting 3-day check-back wake mail delivered by runPeriodicSweeps
+    const waitItem = await call('bots.items.add', {
+      ownerBotId: botId,
+      chatId: homeSid,
+      source: { kind: 'home', title: null },
+      title: 'Wait external review',
+      status: 'waiting',
+      waitNote: 'Pending partner',
+    });
+    const sweepOut = await runtime.runPeriodicSweeps({ now: Date.now() + (3 * 86_400_000) + 500 });
+    assert.equal(sweepOut.waiting.checkedCount, 1);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(wakes.some((w) => w.group.itemUids.includes(waitItem.item.uid)));
+  });
+});

@@ -35,6 +35,8 @@ import { BotHoverCard } from './BotHoverCard';
 import { BotSubChatList } from './BotSubChatList';
 import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
 import {
+  IconBell,
+  IconBellOff,
   IconCopy,
   IconEdit,
   IconEye,
@@ -85,7 +87,7 @@ function HighlightedSegments({ segments }: { segments: SearchTextSegment[] }) {
   );
 }
 
-function BotContextMenu({
+export function BotContextMenu({
   bot,
   position,
   triggerRef,
@@ -96,7 +98,7 @@ function BotContextMenu({
   position: { x: number; y: number };
   triggerRef?: { current: HTMLElement | null };
   onClose: () => void;
-  onStartRename: () => void;
+  onStartRename?: () => void;
 }) {
   const { locale, tr } = useBotsLocale();
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -123,7 +125,12 @@ function BotContextMenu({
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
-          onStartRename();
+          if (onStartRename) {
+            onStartRename();
+          } else {
+            botsStore.setSectionCollapsed(false);
+            botsStore.openBotSettings(bot.id, { host: 'page' });
+          }
         }}
       >
         <IconEdit size={14} />
@@ -150,6 +157,17 @@ function BotContextMenu({
       >
         {bot.paused ? <IconPlay size={14} /> : <IconPause size={14} />}
         <span>{bot.paused ? tr('bots.row.resume', 'Resume bot') : tr('bots.row.pause', 'Pause bot')}</span>
+      </button>
+      <button
+        type="button"
+        className="dsh-bots-menu-item"
+        onClick={() => {
+          onClose();
+          void botsStore.setBotMuted(bot.id, !bot.muted);
+        }}
+      >
+        {bot.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
+        <span>{bot.muted ? tr('bots.row.unmute', 'Unmute notifications') : tr('bots.row.mute', 'Mute notifications')}</span>
       </button>
       <div className="dsh-bots-menu-sep" />
       <button
@@ -479,6 +497,15 @@ export function BotSidebarCard({
                 ) : (
                   bot.name
                 )}
+              </span>
+            )}
+            {!renaming && bot.muted && (
+              <span
+                className="dsh-bots-muted-badge"
+                title={tr('bots.row.mutedTooltip', 'Notifications muted for this bot')}
+                aria-label={tr('bots.row.muted', 'Muted')}
+              >
+                <IconBellOff size={11} />
               </span>
             )}
             {!renaming && timeText && (

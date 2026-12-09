@@ -30,6 +30,7 @@ import {
   writeSoul,
 } from './fs-home.js';
 import { MEMORY_MAX_LOADED_LINES, parseMemoryLine } from './memory-service.js';
+import { listBindableProjects } from './service-projects.js';
 import {
   applyBotFieldPatch,
   createBotFromTemplateWithRollback,
@@ -458,9 +459,9 @@ export function createBotsService(deps) {
     });
   }
 
-  /** @param {string} botId @param {string} sessionId */
-  async function deleteChat(botId, sessionId) {
-    return serialize(() => sessionRuntime.deleteChat(botId, sessionId));
+  /** @param {string} botId @param {string} sessionId @param {{ forceStopWorkers?: boolean }} [options] */
+  async function deleteChat(botId, sessionId, options = {}) {
+    return serialize(() => sessionRuntime.deleteChat(botId, sessionId, options));
   }
 
   /** @param {string} botId @param {string} workId @param {{ sessionId?: string | null }} [options] */
@@ -477,11 +478,21 @@ export function createBotsService(deps) {
         avatar: bot.avatar ?? null,
         avatarColor: bot.avatarColor ?? null,
         paused: Boolean(bot.paused),
+        muted: Boolean(bot.muted),
+        projectId: bot.projectId ?? null,
         description: soulDescription(readSoul(homeDir).text),
         chatSessionId: bot.chatSessionId ?? null,
         homePath: homeDir,
       };
     });
+  }
+
+  /**
+   * List bindable `dsh-project` projects and Harness workspaces, gracefully
+   * degrading to workspaces alone when the `projects` plugin is unavailable.
+   */
+  async function listProjects() {
+    return listBindableProjects(deps.ctx ?? null);
   }
 
   function avatarRead(botId) {
@@ -744,6 +755,7 @@ export function createBotsService(deps) {
     deleteChat,
     stopWork,
     roster,
+    listProjects,
     avatarRead,
     avatarUpload,
     soulRead,

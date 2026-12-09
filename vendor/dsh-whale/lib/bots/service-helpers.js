@@ -26,6 +26,7 @@ import {
   resolveTemplateSkillFiles,
   starterSoul,
   validateBotName,
+  validateBotProjectId,
 } from '../../src/shared/index.js';
 import {
   BotFsError,
@@ -454,6 +455,10 @@ function pickInitialAvatar(params, template, existing) {
 
 /** @param {{ params: any, name: string, folder: string, template: any, existing: any[], now: number }} args */
 export function buildNewBotRecord({ params, name, folder, template, existing, now }) {
+  const projectCheck = validateBotProjectId(params.projectId);
+  if (!projectCheck.ok) {
+    throw Object.assign(new Error(projectCheck.reason), { code: projectCheck.code });
+  }
   return {
     id: crypto.randomUUID(),
     name,
@@ -463,6 +468,8 @@ export function buildNewBotRecord({ params, name, folder, template, existing, no
     avatar: pickInitialAvatar(params, template, existing),
     avatarColor: params.avatarColor ? normalizeBotAvatarColor(params.avatarColor) : null,
     paused: false,
+    muted: params.muted === true,
+    projectId: projectCheck.projectId,
     ...(params.launch ? { launch: params.launch } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
     ...(typeof params.imDefault === 'boolean' ? { imDefault: params.imDefault } : {}),
@@ -501,11 +508,17 @@ export function mergeMembersPatch(currentMembers, patch) {
   return list.slice(0, BOT_LIMITS.maxMembers);
 }
 
-/** @param {any} existing @param {any} patch @param {number} now */
-export function applyBotFieldPatch(existing, patch, now) {
-  const next = { ...existing };
-  for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
-    if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+/** @param {any} existing @param {any} patch @param {any} next @param {number} now */
+function applyStructuredBotPatchFields(existing, patch, next, now) {
+  if (Object.prototype.hasOwnProperty.call(patch, 'muted')) {
+    next.muted = patch.muted === true;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'projectId')) {
+    const projectCheck = validateBotProjectId(patch.projectId);
+    if (!projectCheck.ok) {
+      throw Object.assign(new Error(projectCheck.reason), { code: projectCheck.code });
+    }
+    next.projectId = projectCheck.projectId;
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'avatarColor')) {
     next.avatarColor = patch.avatarColor ? normalizeBotAvatarColor(patch.avatarColor) : null;
@@ -525,6 +538,15 @@ export function applyBotFieldPatch(existing, patch, now) {
   if (Array.isArray(patch.skillProjects)) {
     next.skillProjects = [...new Set(patch.skillProjects.map(String).filter(Boolean))].slice(0, BOT_LIMITS.maxSkillProjects);
   }
+}
+
+/** @param {any} existing @param {any} patch @param {number} now */
+export function applyBotFieldPatch(existing, patch, now) {
+  const next = { ...existing };
+  for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+  }
+  applyStructuredBotPatchFields(existing, patch, next, now);
   return next;
 }
 

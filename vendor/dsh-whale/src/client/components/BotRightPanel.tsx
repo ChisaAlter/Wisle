@@ -85,6 +85,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
   const activeGroupId = useBotsState((state) => state.activeGroupId);
   const bots = useBotsState((state) => state.bots);
   const activeTab = useBotsState((state) => state.rightPanelTab);
+  const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
   const settingsRoute = useBotsState((state) => state.settingsRoute);
   const needsYouMap = useBotsState((state) => state.needsYou);
   const explicitBot = useBotById(explicitBotId ?? activeBotId);
@@ -97,6 +98,12 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
   useEffect(() => {
     setGroupTab('items');
   }, [activeGroup?.id]);
+
+  useEffect(() => {
+    if (activeGroup?.id && rightPanelItemId) {
+      setGroupTab('items');
+    }
+  }, [activeGroup?.id, rightPanelItemId]);
 
   // When a group is explicitly active in the store (and no explicit botId prop overrides),
   // render the Group Right Panel workbench instead of falling back to bots[0].

@@ -6,7 +6,25 @@
  * only after delivery succeeds so restarts or concurrent triggers never double-wake.
  */
 
+import { isStrictlyQuietResult, normalizeQuietDelivery } from '../../src/shared/bot-quiet-result.js';
 import { partitionGroupByOpenItems } from './session-mail.js';
+
+/** @param {string} kind @param {string} actorKind @param {any} data */
+function summarizeTransitionEvent(kind, actorKind, data) {
+  if (kind === 'status') {
+    const note = data.reason || data.note || '';
+    return `[status by ${actorKind}] ${data.from ?? '?'} -> ${data.to ?? '?'}${note ? ` (${note})` : ''}`;
+  }
+  if (kind === 'reassigned') {
+    const dest = data.assigneeKind === 'owner' ? 'owner' : (data.toBotId ?? '?');
+    const note = data.reason ? ` (${data.reason})` : '';
+    return `[reassigned by ${actorKind}] ${data.fromBotId ?? '?'} -> ${dest}${note}`;
+  }
+  if (kind === 'snoozed') {
+    return `[snoozed by ${actorKind}] until ${data.until ? new Date(data.until).toISOString() : 'later'}`;
+  }
+  return kind === 'unsnoozed' ? `[unsnoozed by ${actorKind}]` : `[${kind} by ${actorKind}]`;
+}
 
 /** @param {any} ev */
 function summarizeEvent(ev) {
@@ -17,17 +35,7 @@ function summarizeEvent(ev) {
     const text = String(data.text ?? '').trim();
     return text ? `[comment by ${actorKind}] ${text}` : `[comment by ${actorKind}] (attachment)`;
   }
-  if (kind === 'status') {
-    const note = data.reason || data.note || '';
-    return `[status by ${actorKind}] ${data.from ?? '?'} -> ${data.to ?? '?'}${note ? ` (${note})` : ''}`;
-  }
-  if (kind === 'snoozed') {
-    return `[snoozed by ${actorKind}] until ${data.until ? new Date(data.until).toISOString() : 'later'}`;
-  }
-  if (kind === 'unsnoozed') {
-    return `[unsnoozed by ${actorKind}]`;
-  }
-  return `[${kind} by ${actorKind}]`;
+  return summarizeTransitionEvent(kind, actorKind, data);
 }
 
 /**
@@ -47,7 +55,7 @@ export function formatOwedMailPrompt(group, itemsStore = null) {
     ...itemLines,
     'Updates:',
     ...eventLines,
-    'Review the updates and continue work or reply accordingly. End with NO_REPLY if no owner-facing response is needed.',
+    'Review the updates and continue work or reply accordingly. Only if no owner-facing response is needed, output ONLY `NO_REPLY` by itself (never combine `NO_REPLY` with other text).',
   ].join('\n');
 }
 
@@ -58,7 +66,7 @@ export function formatOwedMailPrompt(group, itemsStore = null) {
  *   botsStore?: any,
  *   sessionRuntime: any,
  *   eventBus?: any,
- *   wakeBot?: (payload: { botId: string, chatId: string, group: any, prompt: string }) => Promise<{ ok?: boolean, error?: string } | void>,
+ *   wakeBot?: (payload: { botId: string, chatId: string, group: any, prompt: string }) => Promise<{ ok?: boolean, error?: string, reply?: string } | void>,
  * }} deps
  */
 export function createMailReconciler(deps) {
@@ -79,19 +87,35 @@ export function createMailReconciler(deps) {
     return explicit || null;
   }
 
-  /** @param {any} group */
+  /**
+   * @param {any} res
+   * @param {number[]} eventIds
+   * @param {string} defaultErr
+   * @returns {{ status: 'failed', error: string } | { status: 'delivered', eventIds: number[], quiet?: boolean, replyText?: string }}
+   */
+  function buildDeliveryOutcome(res, eventIds, defaultErr) {
+    if (res && res.ok === false) {
+      return { status: 'failed', error: String(res.error || defaultErr) };
+    }
+    const rawReply = res && typeof res === 'object' ? /** @type {any} */ (res).reply : undefined;
+    const delivery = typeof rawReply === 'string' ? normalizeQuietDelivery(rawReply) : null;
+    return {
+      status: 'delivered',
+      eventIds,
+      ...(delivery ? { quiet: delivery.quiet || isStrictlyQuietResult(rawReply), replyText: delivery.text } : {}),
+    };
+  }
+
+  /**
+   * @param {any} group
+   * @returns {Promise<{ status: 'skipped', reason: string, eventIds: number[] } | { status: 'failed', error: string } | { status: 'delivered', eventIds: number[], quiet?: boolean, replyText?: string }>}
+   */
   async function deliverGroup(group) {
     const openGroup = partitionGroupByOpenItems(group, itemsStore);
-    if (!openGroup) {
-      return { status: 'skipped', reason: 'item_closed', eventIds: [] };
-    }
+    if (!openGroup) return { status: 'skipped', reason: 'item_closed', eventIds: [] };
     const bot = botsStore?.getBot?.(openGroup.ownerBotId) ?? null;
-    if (botsStore && !bot) {
-      return { status: 'skipped', reason: 'bot_not_found', eventIds: [] };
-    }
-    if (bot?.paused) {
-      return { status: 'skipped', reason: 'bot_paused', eventIds: [] };
-    }
+    if (botsStore && !bot) return { status: 'skipped', reason: 'bot_not_found', eventIds: [] };
+    if (bot?.paused) return { status: 'skipped', reason: 'bot_paused', eventIds: [] };
 
     const prompt = formatOwedMailPrompt(openGroup, itemsStore);
     if (typeof wakeBot === 'function') {
@@ -101,10 +125,7 @@ export function createMailReconciler(deps) {
         group: openGroup,
         prompt,
       });
-      if (res && res.ok === false) {
-        return { status: 'failed', error: res.error || 'wake_failed' };
-      }
-      return { status: 'delivered', eventIds: openGroup.eventIds };
+      return buildDeliveryOutcome(res, openGroup.eventIds, 'wake_failed');
     }
 
     const sessionId = await resolveTargetSessionId(openGroup);
@@ -124,10 +145,7 @@ export function createMailReconciler(deps) {
         eventIds: openGroup.eventIds,
       },
     });
-    if (res && res.ok === false) {
-      return { status: 'failed', error: res.error || 'turn_failed' };
-    }
-    return { status: 'delivered', eventIds: openGroup.eventIds };
+    return buildDeliveryOutcome(res, openGroup.eventIds, 'turn_failed');
   }
 
   async function runReconcile({ afterAction = 0 } = {}) {
@@ -156,7 +174,7 @@ export function createMailReconciler(deps) {
             skippedGroups += 1;
             continue;
           }
-          if (outcome.status !== 'delivered') {
+          if (outcome.status === 'failed') {
             failedGroups += 1;
             errors.push({ action: group.action, botId: group.ownerBotId, error: outcome.error });
             continue;

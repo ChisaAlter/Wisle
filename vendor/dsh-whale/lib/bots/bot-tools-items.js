@@ -94,13 +94,102 @@ function formatToolError(err) {
   return errOut(`${code}${err?.message ?? String(err)}`);
 }
 
+/** @param {any} caller */
+function botItemActorOf(caller) {
+  return { kind: 'bot', botId: caller.bot.id, chatId: caller.sessionId };
+}
+
+/** @param {any} runtime @param {any} caller @param {string} uid @param {any} args */
+function applyBotItemSetStep(runtime, caller, uid, args) {
+  const rawReassign = args.reassignTo !== undefined && args.reassignTo !== null ? String(args.reassignTo).trim() : '';
+  const hasReassign = rawReassign.length > 0;
+  const hasFieldOrStatusChanges = [
+    args.title, args.description, args.doneMeans, args.status,
+    args.waitNote, args.waitUntil, args.comment, args.ask, args.files, args.note,
+  ].some((v) => v !== undefined);
+  if (!hasFieldOrStatusChanges && hasReassign) return null;
+  return runtime.itemsStore.set(uid, {
+    title: args.title,
+    description: args.description,
+    doneMeans: args.doneMeans,
+    status: args.status,
+    waitNote: args.waitNote,
+    waitUntil: args.waitUntil,
+    comment: args.comment,
+    ask: args.ask,
+    files: args.files,
+    reason: hasReassign && args.status !== 'canceled' ? undefined : args.reason,
+    note: args.note,
+  }, botItemActorOf(caller));
+}
+
+/** @param {any} runtime @param {any} caller @param {string} uid @param {any} args @param {string} rawReassign */
+function applyBotItemReassignStep(runtime, caller, uid, args, rawReassign) {
+  const toOwner = rawReassign.toLowerCase() === 'owner';
+  let toBot = null;
+  if (!toOwner) {
+    toBot = runtime.botsStore.getBot(rawReassign) ?? runtime.botsStore.getBotByName?.(rawReassign);
+    if (!toBot) return { error: `Target bot not found: ${rawReassign}` };
+  }
+  const reassignedRes = runtime.itemsStore.reassignItem(uid, {
+    toBotId: toOwner ? undefined : toBot.id,
+    assigneeKind: toOwner ? 'owner' : 'bot',
+    reason: args.reason ?? args.note,
+    dshHome: runtime.dshHome,
+    botsStore: runtime.botsStore,
+  }, botItemActorOf(caller));
+  return { reassignedRes };
+}
+
+/** @param {any} runtime @param {any} latestRes @param {any} reassignedRes */
+function emitItemSetSideEffects(runtime, latestRes, reassignedRes) {
+  const affectedBots = new Set();
+  if (latestRes?.item?.ownerBotId) affectedBots.add(latestRes.item.ownerBotId);
+  if (reassignedRes?.previousOwnerBotId) affectedBots.add(reassignedRes.previousOwnerBotId);
+  if (reassignedRes?.item?.ownerBotId) affectedBots.add(reassignedRes.item.ownerBotId);
+  if (affectedBots.size > 0) runtime.eventBus.emit({ botIds: [...affectedBots], kinds: ['items'] });
+  if (reassignedRes?.mailQueued) {
+    void Promise.resolve(runtime.sessionRuntime?.triggerOwedMail?.()).catch(() => null);
+  }
+}
+
+/** @param {any} runtime @param {any} caller @param {any} args */
+function executeBotItemSet(runtime, caller, args) {
+  const uid = resolveItemUid(runtime.itemsStore, args.id);
+  const rawReassign = args.reassignTo !== undefined && args.reassignTo !== null ? String(args.reassignTo).trim() : '';
+  const latestRes = applyBotItemSetStep(runtime, caller, uid, args);
+
+  let reassignedRes = null;
+  if (rawReassign.length > 0) {
+    const step = applyBotItemReassignStep(runtime, caller, uid, args, rawReassign);
+    if (step.error) return { err: step.error };
+    reassignedRes = step.reassignedRes;
+  }
+
+  emitItemSetSideEffects(runtime, latestRes, reassignedRes);
+  const finalItem = reassignedRes?.item ?? latestRes?.item;
+  const needsAskTip = finalItem.status === 'needs_you' && (args.status === 'needs_you' || args.comment || args.ask);
+  const tip = needsAskTip ? botItemAskAdvice({ comment: args.comment, ask: args.ask }) : null;
+  return {
+    result: {
+      uid: finalItem.uid,
+      number: finalItem.number,
+      status: finalItem.status,
+      ownerBotId: finalItem.ownerBotId,
+      assigneeKind: finalItem.assigneeKind,
+      ...(reassignedRes ? { reassigned: true } : {}),
+      ...(tip ? { tip } : {}),
+    },
+  };
+}
+
 /**
  * Build the 8 `bot_item_*` native tools.
  * @param {() => any} getRuntime
  * @param {(runtime: any, exec: any, explicitBotId?: string) => { bot: any, sessionId: string } | null} resolveCaller
  */
 export function buildBotItemTools(getRuntime, resolveCaller) {
-  const actorOf = (caller) => ({ kind: 'bot', botId: caller.bot.id, chatId: caller.sessionId });
+  const actorOf = botItemActorOf;
 
   return [
     makeTool(
@@ -124,6 +213,8 @@ export function buildBotItemTools(getRuntime, resolveCaller) {
             description: args.description,
             doneMeans: args.doneMeans,
             status: args.status,
+            waitNote: args.waitNote,
+            waitUntil: args.waitUntil,
             comment: args.comment,
             ask: args.ask,
             files: args.files,
@@ -147,35 +238,15 @@ export function buildBotItemTools(getRuntime, resolveCaller) {
 
     makeTool(
       'bot_item_set',
-      'Update fields, status, or structured needs_you question on an existing Work Item.',
+      'Update fields, status, waiting window, reassignment, or structured needs_you question on an existing Work Item.',
       BOT_ITEM_TOOL_SCHEMAS.bot_item_set,
       async (args, exec) => {
         const runtime = getRuntime();
         const caller = resolveCaller(runtime, exec);
         if (!caller) return errOut('Bot runtime or caller bot context unavailable.');
-        const uid = resolveItemUid(runtime.itemsStore, args.id);
         try {
-          const res = runtime.itemsStore.set(uid, {
-            title: args.title,
-            description: args.description,
-            doneMeans: args.doneMeans,
-            status: args.status,
-            comment: args.comment,
-            ask: args.ask,
-            files: args.files,
-            reason: args.reason,
-            note: args.note,
-          }, actorOf(caller));
-          runtime.eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-          const tip = res.item.status === 'needs_you' && (args.status === 'needs_you' || args.comment || args.ask)
-            ? botItemAskAdvice({ comment: args.comment, ask: args.ask })
-            : null;
-          return okOut(JSON.stringify({
-            uid: res.item.uid,
-            number: res.item.number,
-            status: res.item.status,
-            ...(tip ? { tip } : {}),
-          }));
+          const outcome = executeBotItemSet(runtime, caller, args);
+          return outcome.err ? errOut(outcome.err) : okOut(JSON.stringify(outcome.result));
         } catch (err) {
           return formatToolError(err);
         }
@@ -214,7 +285,7 @@ export function buildBotItemTools(getRuntime, resolveCaller) {
 
     makeTool(
       'bot_item_done',
-      'Mark a Work Item as done with an optional closing note.',
+      'Mark a Work Item as done (guarded against open linked workers or active waits unless force=true with non-empty reason).',
       BOT_ITEM_TOOL_SCHEMAS.bot_item_done,
       async (args, exec) => {
         const runtime = getRuntime();
@@ -222,7 +293,11 @@ export function buildBotItemTools(getRuntime, resolveCaller) {
         if (!caller) return errOut('Bot runtime or caller bot context unavailable.');
         const uid = resolveItemUid(runtime.itemsStore, args.id);
         try {
-          const res = runtime.itemsStore.close(uid, { status: 'done', note: args.note }, actorOf(caller));
+          const res = runtime.itemsStore.completeItem(
+            uid,
+            { note: args.note, force: args.force === true, reason: args.reason },
+            actorOf(caller),
+          );
           runtime.eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
           return okOut(JSON.stringify({ uid: res.item.uid, status: res.item.status }));
         } catch (err) {

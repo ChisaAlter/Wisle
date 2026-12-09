@@ -417,6 +417,7 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     targetId,
     text = '',
     card = null,
+    leaveThread = false,
     replyTo = undefined,
     signal = undefined,
   } = {}) {
@@ -443,7 +444,8 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       };
     }
     const cleanText = typeof text === 'string' ? text.trim() : '';
-    if (!cleanText && !card) {
+    const shouldLeaveThread = Boolean(leaveThread);
+    if (!cleanText && !card && !shouldLeaveThread) {
       return {
         ok: false,
         delivered: false,
@@ -474,6 +476,7 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       targetId: normTarget,
       text: cleanText,
       ...(card ? { card } : {}),
+      ...(shouldLeaveThread ? { leaveThread: true } : {}),
       ...(replyTo !== undefined ? { replyTo } : {}),
       ...(signal ? { signal } : {}),
     };

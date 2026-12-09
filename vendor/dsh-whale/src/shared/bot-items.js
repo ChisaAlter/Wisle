@@ -1,8 +1,20 @@
-// Work Items domain: 5 statuses, field limits, Ask structured questions validation,
-// Snooze presets/slots, Stale clock (with 3x planned factor), and link helpers.
+// Work Items domain: 6 statuses (with waiting), field limits, Ask structured questions validation,
+// Snooze presets/slots, Stale clock (with 1x planned factor), and link helpers.
 
-export const BOT_ITEM_STATUSES = Object.freeze(['planned', 'working', 'needs_you', 'done', 'canceled']);
-export const BOT_ITEM_OPEN_STATUSES = Object.freeze(['planned', 'working', 'needs_you']);
+export const BOT_ITEM_STATUSES = Object.freeze([
+  'planned',
+  'working',
+  'needs_you',
+  'waiting',
+  'done',
+  'canceled',
+]);
+export const BOT_ITEM_OPEN_STATUSES = Object.freeze(['planned', 'working', 'needs_you', 'waiting']);
+export const BOT_ITEM_ASSIGNEE_KINDS = Object.freeze(['bot', 'owner']);
+
+export const BOT_ITEM_LINKS_LIMIT = 1000;
+export const BOT_ITEM_WAITING_CHECK_BACK_MS = 3 * 86400_000;
+export const BOT_ITEM_WAIT_DEFAULT_MS = 7 * 86400_000;
 
 export const BOT_ITEM_ERROR_CODES = Object.freeze([
   'not_found',
@@ -28,7 +40,7 @@ export const BOT_ITEM_LIMITS = Object.freeze({
   description: 20_000,
   doneMeans: 2_000,
   text: 8_000,
-  links: 50,
+  links: BOT_ITEM_LINKS_LIMIT,
   listPage: 50,
   listPageMax: 100,
   eventsPage: 50,
@@ -50,7 +62,7 @@ export const BOT_ITEM_COMMENT_FILE_MAX_COUNT = 10;
 
 export const BOT_ITEM_STALE_DAY_CHOICES = Object.freeze([3, 5, 7, 14]);
 export const BOT_ITEM_DEFAULT_STALE_DAYS = 5;
-export const BOT_ITEM_PLANNED_STALE_FACTOR = 3;
+export const BOT_ITEM_PLANNED_STALE_FACTOR = 1;
 
 export const BOT_ITEM_ASK_LIMITS = Object.freeze({
   questions: 5,
@@ -516,10 +528,10 @@ export function botItemActivityAt(item, now = Date.now()) {
 
 /**
  * Computes whether an item is stale:
- * - `staleDays === null` or `'never'` or snoozed or closed -> false
+ * - `staleDays === null` or `'never'` or snoozed or closed or `'waiting'` -> false
  * - `needs_you` -> idle >= `staleDays` days
  * - `working` -> idle >= `staleDays` days and no live linked worker dispatch
- * - `planned` -> idle >= `staleDays * 3` days
+ * - `planned` -> idle >= `staleDays * BOT_ITEM_PLANNED_STALE_FACTOR` days
  */
 export function isBotItemStale(item, staleDays = BOT_ITEM_DEFAULT_STALE_DAYS, now = Date.now()) {
   if (staleDays === null || staleDays === 'never' || isBotItemSnoozed(item, now)) {

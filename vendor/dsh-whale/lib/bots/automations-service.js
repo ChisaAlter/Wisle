@@ -14,11 +14,32 @@
  *   shared-turn merged answer settlement
  */
 import crypto from 'node:crypto';
-import { isQuietResult, stripQuietMarker } from '../../src/shared/index.js';
-import { collectDueScheduleSlots } from './cron-rrule.js';
-import { createFolderWatcher } from './folder-watcher.js';
-import { BOT_OWNER_AUTOMATION } from './session-runtime.js';
 import {
+  isStrictlyQuietResult,
+  normalizeQuietDelivery,
+} from '../../src/shared/bot-quiet-result.js';
+import { collectDueScheduleSlots, computeNextScheduleAt } from './cron-rrule.js';
+import { matchesWebhookContains } from './connectors-service.js';
+import { createFolderWatcher } from './folder-watcher.js';
+import {
+  DEFAULT_LAUNCH_DELIVER_TIMEOUT_MS,
+  DEFAULT_LAUNCH_FIRST_PACKET_TIMEOUT_MS,
+  DEFAULT_LAUNCH_PREPARE_TIMEOUT_MS,
+  DEFAULT_RECOVERY_WINDOW_MS,
+  automationMatchesWebhookContains,
+  buildAutomationPrompt,
+  evaluateBudgetGuard,
+  executePhasedAutomationTurn,
+  findWebhookRuleMeta,
+  normalizeTriggers,
+  positiveTimeoutOr,
+  recoverInterruptedClaims,
+  resolveAutomationServiceConfig,
+  resolveUpdatedNextRunAt,
+  routeAutomationOutcome,
+} from './automations-recovery.js';
+import {
+  computeCronStaggerMs,
   computeNextRunAt,
   computeSafeNextRunAt,
   invalidArg,
@@ -32,159 +53,23 @@ import {
   validateTimezone,
 } from './automations-schedule.js';
 
-export { computeNextRunAt, parseScheduleExpression };
+export {
+  DEFAULT_LAUNCH_DELIVER_TIMEOUT_MS,
+  DEFAULT_LAUNCH_FIRST_PACKET_TIMEOUT_MS,
+  DEFAULT_LAUNCH_PREPARE_TIMEOUT_MS,
+  DEFAULT_RECOVERY_WINDOW_MS,
+  computeCronStaggerMs,
+  computeNextRunAt,
+  parseScheduleExpression,
+};
 
 const SCHEDULER_TICK_MS = 60_000;
 export const DEFAULT_MISSED_RUN_GRACE_MS = 15 * 60_000;
-const MAX_SUMMARY_CHARS = 8_000;
-
-/** @param {any} triggers */
-function normalizeTriggers(triggers) {
-  if (!Array.isArray(triggers)) return [];
-  const out = [];
-  for (const item of triggers) {
-    if (!item || typeof item !== 'object') continue;
-    const kind = String(item.kind ?? '').trim().toLowerCase();
-    if (!kind) continue;
-    out.push({ ...item, kind });
-  }
-  return out;
-}
-
-/** @param {any} budgetGuard @param {{ botId: string, automation: any, triggerKind: string, now: number }} ctx */
-async function evaluateBudgetGuard(budgetGuard, ctx) {
-  if (!budgetGuard) return { allowed: true };
-  let res;
-  if (typeof budgetGuard === 'function') {
-    res = await budgetGuard(ctx);
-  } else if (typeof budgetGuard.checkAutomationBudget === 'function') {
-    res = await budgetGuard.checkAutomationBudget(ctx);
-  } else if (typeof budgetGuard.evaluateDispatch === 'function') {
-    res = await budgetGuard.evaluateDispatch({
-      botId: ctx.botId,
-      sourceKind: 'automation',
-      automationId: ctx.automation.id,
-      triggerKind: ctx.triggerKind,
-      now: ctx.now,
-    });
-  } else {
-    return { allowed: true };
-  }
-  if (!res || res.allowed !== false) return { allowed: true };
-  return {
-    allowed: false,
-    reason: String(res.reason ?? (res.offPeakDeferred ? 'off_peak_only' : 'budget_exceeded')),
-    deferUntilMs: Number.isFinite(res.deferUntilMs) ? Math.trunc(res.deferUntilMs) : null,
-    offPeakDeferred: Boolean(res.offPeakDeferred),
-  };
-}
-
-/** @param {any} auto @param {{ triggerKind: string, coalescedCount: number, triggerContext?: any }} meta */
-function buildAutomationPrompt(auto, meta) {
-  const header = meta.triggerKind === 'manual' && !meta.triggerContext && meta.coalescedCount <= 1
-    ? `[Wisle: Automation "${auto.name}"]`
-    : `[Wisle: Automation "${auto.name}" (${meta.triggerKind})]`;
-  const lines = [header];
-  if (meta.coalescedCount > 1) {
-    lines.push(`[Coalesced ${meta.coalescedCount} missed scheduled slots into this single run.]`);
-  }
-  if (meta.triggerKind === 'folder' && meta.triggerContext) {
-    const paths = Array.isArray(meta.triggerContext.changedPaths)
-      ? meta.triggerContext.changedPaths.slice(0, 20).join(', ')
-      : '';
-    lines.push(`<folder_trigger untrusted="true" path="${String(meta.triggerContext.watchPath ?? '')}">${paths}</folder_trigger>`);
-  } else if (meta.triggerKind === 'webhook' && meta.triggerContext) {
-    const preview = typeof meta.triggerContext.payload === 'string'
-      ? meta.triggerContext.payload.slice(0, 2000)
-      : JSON.stringify(meta.triggerContext.payload ?? {}).slice(0, 2000);
-    lines.push(`<webhook_trigger untrusted="true" webhookId="${String(meta.triggerContext.webhookId ?? '')}" eventId="${String(meta.triggerContext.eventId ?? '')}">${preview}</webhook_trigger>`);
-  }
-  lines.push(auto.prompt);
-  return lines.join('\n');
-}
-
-/** @param {any} resultsTo */
-function parseResultsTo(resultsTo) {
-  if (!resultsTo || resultsTo === 'chat' || resultsTo === 'home') {
-    return { kind: resultsTo === 'home' ? 'home' : 'chat' };
-  }
-  if (typeof resultsTo === 'string') {
-    if (resultsTo === 'item' || resultsTo === 'pet' || resultsTo === 'im') return { kind: resultsTo };
-    if (resultsTo.startsWith('im:')) return { kind: 'im', channel: resultsTo.slice(3).trim() };
-    return { kind: 'chat' };
-  }
-  if (typeof resultsTo === 'object') {
-    return { kind: String(resultsTo.kind ?? 'chat').toLowerCase(), ...resultsTo };
-  }
-  return { kind: 'chat' };
-}
-
-/** @param {any} deps @param {string} clean */
-function routeResultToPet(deps, clean) {
-  const notify = deps.notifyPet ?? deps.legacyCompat?.notifyPet;
-  if (typeof notify === 'function') {
-    notify('say', clean.slice(0, 240));
-    return { routed: true, kind: 'pet' };
-  }
-  return { routed: false, kind: 'pet', reason: 'pet_notifier_unavailable' };
-}
-
-/** @param {any} deps @param {any} bot @param {any} auto @param {any} target @param {string} sessionId @param {string} clean */
-function routeResultToItem(deps, bot, auto, target, sessionId, clean) {
-  const created = deps.itemsStore.add({
-    ownerBotId: bot.id,
-    chatId: sessionId,
-    source: { kind: 'automation', title: auto.name },
-    title: String(target.title ?? auto.name ?? 'Automation result').slice(0, 200),
-    description: clean.slice(0, 4000),
-    status: target.status || 'needs_you',
-  }, { kind: 'bot', botId: bot.id, chatId: sessionId });
-  deps.eventBus.emit({ botIds: [bot.id], kinds: ['items'] });
-  return { routed: true, kind: 'item', itemUid: created.item.uid };
-}
-
-/** @param {any} deps @param {any} bot @param {any} target @param {string} sessionId @param {string} clean */
-async function routeResultToIm(deps, bot, target, sessionId, clean) {
-  const sendFn = deps.imOutboundBridge?.sendText ?? deps.imOutboundBridge?.deliver;
-  if (typeof sendFn !== 'function') {
-    return { routed: false, kind: 'im', delivered: false, reason: 'im_bridge_unavailable' };
-  }
-  const delivery = await sendFn({
-    botId: bot.id,
-    sessionId,
-    channel: target.channel ?? null,
-    accountId: target.accountId ?? null,
-    chatId: target.chatId ?? null,
-    text: clean,
-  });
-  const ok = Boolean(delivery?.ok || delivery?.delivered);
-  return { routed: ok, kind: 'im', delivered: ok, reason: delivery?.error ?? delivery?.reason ?? null };
-}
-
-/** @param {Record<string, any>} nextPatch */
-function hasScheduleFieldChanges(nextPatch) {
-  return (
-    nextPatch.schedule !== undefined
-    || nextPatch.rrule !== undefined
-    || nextPatch.timezone !== undefined
-    || nextPatch.intervalMinutes !== undefined
-    || nextPatch.once !== undefined
-  );
-}
-
-/** @param {any} merged @param {Record<string, any>} nextPatch @param {number} now */
-function resolveUpdatedNextRunAt(merged, nextPatch, now) {
-  if (merged.enabled === false) return null;
-  if (nextPatch.nextRunAt !== undefined) return nextPatch.nextRunAt;
-  if (hasScheduleFieldChanges(nextPatch) || (nextPatch.enabled === true && !merged.nextRunAt)) {
-    return computeNextRunAt(merged, now);
-  }
-  return merged.nextRunAt;
-}
 
 /**
  * Create the Bot Automations & Waits service.
  * @param {{
+ *   ctx?: any,
  *   botsStore: any,
  *   workStore: any,
  *   sessionRuntime: any,
@@ -197,6 +82,17 @@ function resolveUpdatedNextRunAt(merged, nextPatch, now) {
  *   groupsService?: any,
  *   getGroupsService?: () => any,
  *   missedRunGraceMs?: number,
+ *   launchPrepareTimeoutMs?: number,
+ *   prepareSessionTimeoutMs?: number,
+ *   launchDeliverTimeoutMs?: number,
+ *   deliverPromptTimeoutMs?: number,
+ *   launchFirstPacketTimeoutMs?: number,
+ *   firstPacketTimeoutMs?: number,
+ *   turnTimeoutMs?: number,
+ *   recoveryWindowMs?: number,
+ *   recoverySpacingMs?: number,
+ *   recoveryDelayMs?: number,
+ *   autoRecover?: boolean,
  *   enableScheduler?: boolean,
  *   enableFolderWatcher?: boolean,
  *   folderDebounceMs?: number,
@@ -212,11 +108,8 @@ export function createAutomationsService(deps) {
   const reportError = typeof deps.onError === 'function'
     ? deps.onError
     : (err, ctx) => { console.error('[dsh-bots:automations]', ctx?.phase ?? '', err); };
-  const missedRunGraceMs = typeof deps.missedRunGraceMs === 'number'
-    && Number.isFinite(deps.missedRunGraceMs)
-    && deps.missedRunGraceMs >= 0
-    ? deps.missedRunGraceMs
-    : null;
+  const cfg = resolveAutomationServiceConfig(deps);
+  const { missedRunGraceMs, timeouts, recoveryWindowMs, recoverySpacingMs } = cfg;
   const groupsServiceOf = () => (
     typeof deps.getGroupsService === 'function' ? deps.getGroupsService() : (deps.groupsService ?? null)
   );
@@ -224,6 +117,10 @@ export function createAutomationsService(deps) {
   const runningIds = new Set();
   let lastManualSlot = 0;
   let closed = false;
+  /** @type {Promise<any> | null} */
+  let recoveryInFlight = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let startupRecoveryTimer = null;
 
   // Startup recovery: mark any crash-interrupted claimed/running slots as `interrupted`.
   const startupRecovery = typeof workStore.markInterruptedAutomationClaims === 'function'
@@ -337,52 +234,6 @@ export function createAutomationsService(deps) {
     return { deleted };
   }
 
-  /** @param {{ auto: any, bot: any, sourceSessionId: string | null, deliveryPrompt: string }} args */
-  async function deliverResultToHomeChat({ auto, bot, sourceSessionId, deliveryPrompt }) {
-    const home = await sessionRuntime.openHomeChat(bot.id);
-    if (!home || home.ok === false || !home.sessionId || home.sessionId === sourceSessionId) return null;
-    if (typeof sessionRuntime.deliverAutomationResult === 'function') {
-      await sessionRuntime.deliverAutomationResult(home.sessionId, deliveryPrompt, {
-        botId: bot.id, automationId: auto.id, automationName: auto.name,
-      });
-    } else {
-      await sessionRuntime.runSingleTurn(home.sessionId, deliveryPrompt, {
-        timeoutMs: 60_000, botId: bot.id, isBackground: true, origin: 'automation-result',
-        sourceKind: 'dsh-bots:automation', source: { kind: 'dsh-bots:automation', automationId: auto.id, phase: 'deliver-result' },
-      });
-    }
-    return { kind: 'chat', sessionId: home.sessionId };
-  }
-
-  /** @param {{ auto: any, bot: any, sourceSessionId: string | null, cleanReply: string }} args */
-  async function deliverResult({ auto, bot, sourceSessionId, cleanReply }) {
-    if (!cleanReply) return null;
-    const summary = cleanReply.length > MAX_SUMMARY_CHARS ? `${cleanReply.slice(0, MAX_SUMMARY_CHARS)}…` : cleanReply;
-    const deliveryPrompt = `[Wisle: Automation "${auto.name}" result]\n${summary}`;
-    const groupDest = resolveGroupDestination(auto);
-    if (groupDest) {
-      const groupsSvc = groupsServiceOf();
-      if (groupsSvc && typeof groupsSvc.postAutomationResult === 'function') {
-        const res = await groupsSvc.postAutomationResult({
-          groupId: groupDest.groupId, threadId: groupDest.threadId, botId: bot.id, automation: auto, text: summary,
-        });
-        return { kind: 'group', groupId: groupDest.groupId, threadId: groupDest.threadId, messageId: res?.message?.id ?? null };
-      }
-      if (groupsSvc && typeof groupsSvc.send === 'function') {
-        const res = await groupsSvc.send({
-          groupId: groupDest.groupId, threadId: groupDest.threadId, text: deliveryPrompt, authorName: bot.name,
-        });
-        return { kind: 'group', groupId: groupDest.groupId, threadId: groupDest.threadId, messageId: res?.message?.id ?? null };
-      }
-      return null;
-    }
-    const target = parseResultsTo(auto.resultsTo);
-    if (target.kind === 'chat' || target.kind === 'home') {
-      return deliverResultToHomeChat({ auto, bot, sourceSessionId, deliveryPrompt });
-    }
-    return null;
-  }
-
   /** @param {string} triggerKind */
   function resolveAutomationSourceKind(triggerKind) {
     if (triggerKind === 'webhook') return 'dsh-bots:webhook';
@@ -392,42 +243,22 @@ export function createAutomationsService(deps) {
 
   /** @param {any} auto @param {any} bot @param {{ groupId: string, threadId: string } | null} groupDest @param {string} prompt @param {string | null} [claimId] @param {string} [triggerKind] */
   async function executeAutomationTurn(auto, bot, groupDest, prompt, claimId = null, triggerKind = 'schedule') {
-    const sourceKind = resolveAutomationSourceKind(triggerKind);
-    const groupsSvc = groupsServiceOf();
-    if (auto.runsIn === 'chat' && groupDest && typeof groupsSvc?.runAutomationInGroup === 'function') {
-      const groupRun = await groupsSvc.runAutomationInGroup({
-        groupId: groupDest.groupId,
-        threadId: groupDest.threadId,
-        botId: bot.id,
-        automation: auto,
-        prompt,
-        triggerKind,
-        sourceKind,
-      });
-      return { targetSessionId: groupRun?.sessionId ?? null, turn: groupRun };
-    }
-    const target = auto.runsIn === 'new'
-      ? await sessionRuntime.startSideChat(bot.id, {
-        title: auto.name || 'Automation',
-        kind: 'automation',
-        origin: 'automation',
-        owner: BOT_OWNER_AUTOMATION,
-      })
-      : await sessionRuntime.openHomeChat(bot.id);
-    if (!target || target.ok === false || !target.sessionId) {
-      return {
-        targetSessionId: null,
-        turn: { ok: false, error: String(target?.error ?? 'session_unavailable'), reply: '' },
-      };
-    }
-    const targetSessionId = target.sessionId;
-    if (claimId) {
-      workStore.updateAutomationClaim?.(claimId, { status: 'running', sessionId: targetSessionId }, nowFn());
-    }
-    const turn = await sessionRuntime.runSingleTurn(targetSessionId, prompt, {
-      timeoutMs: 120_000, botId: bot.id, isBackground: true, sourceKind, source: { kind: sourceKind, automationId: auto.id, triggerKind },
+    return executePhasedAutomationTurn({
+      auto,
+      bot,
+      groupDest,
+      prompt,
+      claimId,
+      triggerKind,
+      sourceKind: resolveAutomationSourceKind(triggerKind),
+      groupsSvc: groupsServiceOf(),
+      sessionRuntime,
+      workStore,
+      ctx: deps.ctx ?? null,
+      nowFn,
+      timeouts,
+      isClosed: () => closed,
     });
-    return { targetSessionId, turn };
   }
 
   /** @param {any} auto @param {boolean} ok @param {string | null} lastError @param {number} now @param {number | null | undefined} [nextRunAtOverride] */
@@ -461,33 +292,43 @@ export function createAutomationsService(deps) {
     return { ok: false, runId, claimId: claim.claimId, automationId: auto.id, status: 'failed', error: msg };
   }
 
-  /** @param {any} input */
-  async function routeClaimedOutcome({ auto, bot, targetSessionId, groupDest, ok, quiet, cleanReply }) {
-    if (!ok) return { routed: { routed: false, kind: 'failed' }, deliveredTo: null };
-    if (quiet || !cleanReply) return { routed: { routed: false, kind: quiet ? 'quiet' : 'chat' }, deliveredTo: null };
-    const target = parseResultsTo(auto.resultsTo);
-    if (groupDest) {
-      const deliveredTo = await deliverResult({ auto, bot, sourceSessionId: targetSessionId, cleanReply }).catch(() => null);
-      return { deliveredTo, routed: { routed: Boolean(deliveredTo), kind: 'group' } };
-    }
-    if (target.kind === 'pet') {
-      const routed = routeResultToPet(deps, cleanReply);
-      return { deliveredTo: routed.routed ? { kind: 'pet' } : null, routed };
-    }
-    if (target.kind === 'item') {
-      if (!deps.itemsStore) return { deliveredTo: null, routed: { routed: false, kind: 'item', reason: 'items_store_unavailable' } };
-      const routed = routeResultToItem(deps, bot, auto, target, targetSessionId, cleanReply);
-      return { deliveredTo: routed.routed ? { kind: 'item', itemUid: routed.itemUid } : null, routed };
-    }
-    if (target.kind === 'im') {
-      const routed = await routeResultToIm(deps, bot, target, targetSessionId, cleanReply);
-      return { deliveredTo: routed.routed ? { kind: 'im', channel: target.channel ?? null } : null, routed };
-    }
-    if (auto.runsIn === 'new' && (target.kind === 'chat' || target.kind === 'home')) {
-      const deliveredTo = await deliverResult({ auto, bot, sourceSessionId: targetSessionId, cleanReply }).catch(() => null);
-      return { deliveredTo, routed: { routed: Boolean(deliveredTo), kind: target.kind } };
-    }
-    return { deliveredTo: null, routed: { routed: true, kind: target.kind } };
+  /** @param {any} auto @param {any} bot @param {any} claim @param {string | null} targetSessionId @param {any} turn @param {any} opts */
+  function recordInterruptedLaunchClaim(auto, bot, claim, targetSessionId, turn, opts) {
+    const { now, runId, triggerKind, coalescedCount, nextRunAtOverride } = opts;
+    const phase = String(turn?.phase || 'launch');
+    const errCode = String(turn?.error || `launch_timeout:${phase}`);
+    workStore.updateAutomationClaim?.(claim.claimId, {
+      status: 'interrupted',
+      sessionId: targetSessionId,
+      error: errCode,
+    }, now);
+    const nextRunAt = nextRunAtOverride !== undefined
+      ? nextRunAtOverride
+      : (auto.once ? auto.nextRunAt : computeSafeNextRunAt({ ...auto, lastRunAt: now }, now));
+    const latestAuto = workStore.getAutomation(auto.id) ?? auto;
+    persistAutomationState(latestAuto, {
+      enabled: auto.enabled,
+      lastRunAt: now,
+      lastStatus: 'interrupted',
+      lastError: errCode,
+      nextRunAt,
+    }, now);
+    eventBus.emit({ botIds: [bot.id], kinds: ['automations', 'chats'] });
+    return {
+      ok: false,
+      interrupted: true,
+      timedOut: Boolean(turn?.timedOut),
+      phase,
+      runId,
+      claimId: claim.claimId,
+      coalescedCount,
+      triggerKind,
+      automationId: auto.id,
+      sessionId: targetSessionId,
+      status: 'interrupted',
+      nextRunAt,
+      error: errCode,
+    };
   }
 
   /** @param {any} auto @param {any} bot @param {any} claim @param {any} opts */
@@ -501,14 +342,30 @@ export function createAutomationsService(deps) {
     if (closed) {
       return { ok: false, closed: true, runId, claimId: claim.claimId, automationId: auto.id };
     }
+    if (turn?.interrupted || turn?.timedOut) {
+      return recordInterruptedLaunchClaim(auto, bot, claim, targetSessionId, turn, opts);
+    }
     const merged = isSharedTurnMerged(turn);
     const ok = isSharedTurnCompleted(turn);
     const rawReply = String(turn?.reply ?? '').trim();
-    const quiet = ok && isQuietResult(rawReply);
-    const cleanReply = quiet ? stripQuietMarker(rawReply).trim() : rawReply;
+    const normalizedQuiet = normalizeQuietDelivery(rawReply);
+    const cleanReply = normalizedQuiet.text.trim();
+    const quiet = ok && (isStrictlyQuietResult(rawReply) || !cleanReply);
     const lastError = ok ? null : (turn?.error || 'turn-failed');
 
-    const { routed, deliveredTo } = await routeClaimedOutcome({ auto, bot, targetSessionId, groupDest, ok, quiet, cleanReply });
+    const { routed, deliveredTo } = await routeAutomationOutcome({
+      deps,
+      groupsSvc: groupsServiceOf(),
+      sessionRuntime,
+      eventBus,
+      auto,
+      bot,
+      targetSessionId,
+      groupDest,
+      ok,
+      quiet,
+      cleanReply,
+    });
 
     workStore.updateAutomationClaim?.(claim.claimId, {
       status: ok ? 'completed' : 'failed',
@@ -570,7 +427,9 @@ export function createAutomationsService(deps) {
         };
       }
 
-      const budgetCheck = await evaluateBudgetGuard(deps.budgetGuard, { botId: bot.id, automation: auto, triggerKind, now });
+      const budgetCheck = deps.budgetGuard
+        ? await evaluateBudgetGuard(deps.budgetGuard, { botId: bot.id, automation: auto, triggerKind, now })
+        : { allowed: true };
       if (closed) return { ok: false, closed: true, runId, claimId: claimRes.claim.claimId, automationId: auto.id };
       if (!budgetCheck.allowed) return recordBudgetSkip(auto, bot, claimRes.claim, budgetCheck, options, now);
 
@@ -628,6 +487,41 @@ export function createAutomationsService(deps) {
 
   /** @param {any} auto @param {number} now */
   function resolveDuePlan(auto, now) {
+    const staggerMs = computeCronStaggerMs(auto);
+    if (staggerMs > 0 && auto.schedule && !auto.once) {
+      try {
+        const rawDueAt = Math.trunc(auto.nextRunAt);
+        const candidateBaseDue = rawDueAt - staggerMs;
+        const timezone = validateTimezone(auto.timezone);
+        let baseDueAt = rawDueAt;
+        if (candidateBaseDue % 60_000 === 0) {
+          const check = computeNextScheduleAt(auto.schedule, {
+            afterMs: candidateBaseDue - 60_000,
+            timezone,
+          });
+          if (check === candidateBaseDue) {
+            baseDueAt = candidateBaseDue;
+          }
+        }
+        const effectiveNow = baseDueAt > now - staggerMs && rawDueAt <= now ? now : now - staggerMs;
+        const plan = collectDueScheduleSlots({
+          schedule: auto.schedule,
+          intervalMinutes: auto.intervalMinutes,
+          timezone: auto.timezone,
+          dueAt: baseDueAt,
+          nowMs: effectiveNow,
+          anchorMs: auto.createdAt ?? baseDueAt,
+          once: auto.once,
+        });
+        return {
+          slotAt: plan.slotAt !== null ? plan.slotAt + staggerMs : null,
+          coalescedCount: plan.coalescedCount,
+          nextRunAt: plan.nextRunAt !== null ? plan.nextRunAt + staggerMs : null,
+        };
+      } catch {
+        // Fall through to unstaggered fallback.
+      }
+    }
     try {
       return collectDueScheduleSlots({
         schedule: auto.schedule,
@@ -697,15 +591,39 @@ export function createAutomationsService(deps) {
     });
   }
 
-  /** @param {{ automationId?: string | null, botId?: string | null, webhookId?: string | null, eventId?: string | null, payload?: any, slotAt?: number, now?: number }} params */
-  async function triggerWebhook({ automationId = null, botId = null, webhookId = null, eventId = null, payload = null, slotAt, now = nowFn() }) {
-    const targets = automationId
+  /** @param {{ automationId?: string | null, botId?: string | null, webhookId?: string | null, eventId?: string | null, payload?: any, rawBody?: string | Buffer | null, contains?: string | string[] | null, slotAt?: number, now?: number }} params */
+  async function triggerWebhook({
+    automationId = null,
+    botId = null,
+    webhookId = null,
+    eventId = null,
+    payload = null,
+    rawBody = null,
+    contains = undefined,
+    slotAt,
+    now = nowFn(),
+  }) {
+    const webhookMeta = findWebhookRuleMeta(botsStore, botId, webhookId);
+    const effectiveWebhookContains = contains !== undefined ? contains : webhookMeta?.contains;
+    if (effectiveWebhookContains !== undefined && effectiveWebhookContains !== null) {
+      if (!matchesWebhookContains({ contains: effectiveWebhookContains, rawBody, payload })) {
+        return { matched: 0, dispatches: [], filtered: true, reason: 'contains_mismatch' };
+      }
+    }
+
+    const candidates = automationId
       ? [workStore.getAutomation(automationId)].filter((a) => a && a.enabled)
       : workStore.listAutomations({ botId, enabledOnly: true }).filter((/** @type {any} */ auto) => (
         Array.isArray(auto.triggers) && auto.triggers.some((/** @type {any} */ t) => (
           t.kind === 'webhook' && (!t.webhookId || !webhookId || t.webhookId === webhookId)
         ))
       ));
+    let filteredCount = 0;
+    const targets = candidates.filter((/** @type {any} */ auto) => {
+      const ok = automationMatchesWebhookContains(auto, webhookId, rawBody, payload);
+      if (!ok) filteredCount += 1;
+      return ok;
+    });
     const dispatches = [];
     for (const auto of targets) {
       const bot = botsStore.getBot(auto.botId);
@@ -717,7 +635,11 @@ export function createAutomationsService(deps) {
         triggerContext: { webhookId, eventId, payload },
       }));
     }
-    return { matched: targets.length, dispatches };
+    return {
+      matched: targets.length,
+      dispatches,
+      ...(filteredCount > 0 ? { filteredCount } : {}),
+    };
   }
 
   /** @param {string} botId @param {string} waitId @param {number} [now] */
@@ -764,7 +686,51 @@ export function createAutomationsService(deps) {
       : { count: 0, claimIds: [] };
   }
 
+  /**
+   * Recover short-window interrupted claims sequentially using `automation_claims` deduplication
+   * and settle expired/orphaned claims without concurrent stampede.
+   * @param {{ now?: number, recoveryWindowMs?: number, spacingMs?: number }} [options]
+   */
+  async function recoverInterrupted(options = {}) {
+    if (closed) {
+      return { rerunCount: 0, settledCount: 0, deduplicatedCount: 0, results: [], closed: true };
+    }
+    if (recoveryInFlight) {
+      return recoveryInFlight;
+    }
+    const now = typeof options.now === 'number' && Number.isFinite(options.now) ? options.now : nowFn();
+    const windowMs = positiveTimeoutOr(options.recoveryWindowMs, recoveryWindowMs);
+    const spacingMs = typeof options.spacingMs === 'number' && Number.isFinite(options.spacingMs) && options.spacingMs >= 0
+      ? Math.trunc(options.spacingMs)
+      : recoverySpacingMs;
+    const promise = recoverInterruptedClaims({
+      now,
+      windowMs,
+      spacingMs,
+      workStore,
+      botsStore,
+      runNow,
+      eventBus,
+      isClosed: () => closed,
+    }).finally(() => {
+      if (recoveryInFlight === promise) recoveryInFlight = null;
+    });
+    recoveryInFlight = promise;
+    return promise;
+  }
+
   syncFolderWatches();
+
+  if (cfg.autoRecover && startupRecovery.count > 0) {
+    startupRecoveryTimer = setTimeout(() => {
+      startupRecoveryTimer = null;
+      if (closed) return;
+      void recoverInterrupted().catch((err) => {
+        reportError(err, { phase: 'startup_recovery' });
+      });
+    }, cfg.recoveryDelayMs);
+    startupRecoveryTimer.unref?.();
+  }
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let timer = null;
@@ -779,6 +745,10 @@ export function createAutomationsService(deps) {
 
   function close() {
     closed = true;
+    if (startupRecoveryTimer) {
+      clearTimeout(startupRecoveryTimer);
+      startupRecoveryTimer = null;
+    }
     if (timer) clearInterval(timer);
     timer = null;
     folderWatcher?.close();
@@ -787,7 +757,7 @@ export function createAutomationsService(deps) {
   return {
     list, create, update, delete: remove, runNow, tick,
     handleFolderEvent, triggerWebhook, cancelWait, sendRunAgain,
-    listClaims, reconcileInterrupted, syncFolderWatches, close,
+    listClaims, reconcileInterrupted, recoverInterrupted, syncFolderWatches, close,
     getStartupRecovery: () => ({ ...startupRecovery }),
   };
 }
