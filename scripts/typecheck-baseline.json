@@ -6685,12 +6685,7 @@
         "Parameter 'details' implicitly has an 'any' type.": 1,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 1,
-        "Parameter 'why' implicitly has an 'any' type.": 2
-      },
-      "TS7031": {
-        "Binding element 'label' implicitly has an 'any' type.": 1,
-        "Binding element 'reportPath' implicitly has an 'any' type.": 1,
-        "Binding element 'why' implicitly has an 'any' type.": 1
+        "Parameter 'why' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'hangTimer' implicitly has type 'any' in some locations where its type cannot be determined.": 1,

@@ -3,8 +3,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { trayMenuTemplate } = require('./tray-menu');
+const { resolveDesktopLocale } = require('./desktop-locale');
+const { setActiveDesktopLocale } = require('./desktop-locale-state');
 
-test('tray menu lists show, launcher, settings, marketplace, restart, and quit', () => {
+test('tray menu lists show, launcher, settings, marketplace, restart, and quit in zh-CN', () => {
+  setActiveDesktopLocale('zh', { persist: false });
   const clicks = [];
   const items = trayMenuTemplate({
     onShow: () => clicks.push('show'),
@@ -28,7 +31,31 @@ test('tray menu lists show, launcher, settings, marketplace, restart, and quit',
   assert.deepEqual(clicks, ['show', 'launcher', 'settings', 'market', 'restart', 'pet-off', 'quit']);
 });
 
+test('tray menu localizes labels for English and Japanese', () => {
+  const base = {
+    onShow: () => {},
+    onOpenLauncher: () => {},
+    onSettings: () => {},
+    onMarketplace: () => {},
+    onRestart: () => {},
+    onQuit: () => {},
+    onPetToggle: () => {},
+    petEnabled: () => false,
+    onBgDesktop: () => {},
+  };
+  const labels = (items) => items.map((item) => item.label || item.type);
+  assert.deepEqual(labels(trayMenuTemplate({ ...base, locale: resolveDesktopLocale('en') })), [
+    'Show Window', 'Open Launcher', 'Settings…', 'Plugin Marketplace', 'Restart Harness',
+    'Background Desktop…', 'Desktop Pet', 'separator', 'Quit',
+  ]);
+  assert.deepEqual(labels(trayMenuTemplate({ ...base, locale: resolveDesktopLocale('ja') })), [
+    'ウィンドウを表示', 'ランチャーを開く', '設定…', 'プラグインマーケット', 'Harness を再起動',
+    'バックグラウンドデスクトップ…', 'デスクトップペット', 'separator', '終了',
+  ]);
+});
+
 test('tray menu omits the desktop pet item when pet actions are missing', () => {
+  setActiveDesktopLocale('zh', { persist: false });
   const base = {
     onShow: () => {},
     onOpenLauncher: () => {},
@@ -45,6 +72,7 @@ test('tray menu omits the desktop pet item when pet actions are missing', () => 
 });
 
 test('tray menu inserts background desktop entry only when onBgDesktop is provided', () => {
+  setActiveDesktopLocale('zh', { persist: false });
   const clicks = [];
   const items = trayMenuTemplate({
     onShow: () => {},

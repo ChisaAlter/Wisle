@@ -9,7 +9,7 @@ const {
   writeCrashReport,
   desktopErrorState,
 } = require('./crash-report');
-const { attachRecovery, UNRESPONSIVE } = require('./renderer-recovery');
+const { attachRecovery, isUnresponsiveReason } = require('./renderer-recovery');
 
 // One hour of five-minute readings shows whether memory climbed before an OOM.
 const RENDERER_MEMORY_INTERVAL_MS = 5 * 60 * 1000;
@@ -77,7 +77,7 @@ function allowHangCallStacks(session) {
 /**
  * Attach crash/hang/load-failure recovery and periodic memory sampling to a WebContents.
  * @param {(Electron.WebContents & { __dshdRecoveryAttached?: boolean }) | null | undefined} contents
- * @param {string} label
+ * @param {string | ((locale: import('./desktop-locale').DesktopLocale) => string)} label
  */
 function attachRendererRecovery(contents, label) {
   if (!contents || contents.__dshdRecoveryAttached) {
@@ -100,7 +100,7 @@ function attachRendererRecovery(contents, label) {
     label,
     report: async (why) => {
       sampleMemory();
-      const stack = why === UNRESPONSIVE ? await collectHangStack(contents.mainFrame) : undefined;
+      const stack = isUnresponsiveReason(why) ? await collectHangStack(contents.mainFrame) : undefined;
       return writeRendererReport(why, contents, { stack, memory: memory.snapshot() });
     },
   });

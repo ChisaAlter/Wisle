@@ -241,6 +241,7 @@ if (!gotLock) {
       deepLinks,
       welcomeClientMetadata: account.welcomeClientMetadata,
       getWelcomeLocaleId: account.getWelcomeLocaleId,
+      readLocalePreference: account.readLocalePreference,
     });
     if (qaEnv('DSH_SMOKE')) {
       // QA / smoke orchestration lives in ./smoke and is only required inside

@@ -236,6 +236,7 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
  * @param {any} [deps.deepLinks]
  * @param {() => Record<string, any>} deps.welcomeClientMetadata
  * @param {() => string|undefined} deps.getWelcomeLocaleId
+ * @param {(origin?: string) => Promise<string|null>} [deps.readLocalePreference]
  */
 async function runAppReady({
   state,
@@ -268,7 +269,19 @@ async function runAppReady({
   deepLinks,
   welcomeClientMetadata,
   getWelcomeLocaleId,
+  readLocalePreference,
 }) {
+  const {
+    initActiveDesktopLocale,
+    getActiveDesktopLocale,
+    setActiveDesktopLocale,
+    readSystemLanguages,
+  } = require('./desktop-locale-state');
+  const { formatDesktopMessage } = require('./desktop-locale');
+  initActiveDesktopLocale({
+    userData: app.getPath('userData'),
+    languages: readSystemLanguages(app),
+  });
   const shortcutMigration = await migrateLegacyNotificationShortcut(/** @type {Record<string, any>} */ ({
     isPackaged: app.isPackaged,
     launcher: require('../launcher/product').isLauncherPackage(),
@@ -554,7 +567,10 @@ async function runAppReady({
     ...(state.updateCenter ? {
       updateLabel: () => {
         const view = state.updateCenter.snapshot();
-        return view.phase === 'ready' && view.target ? `安装 v${view.target.version} 并重启…` : '检查更新…';
+        const messages = getActiveDesktopLocale().messages;
+        return view.phase === 'ready' && view.target
+          ? formatDesktopMessage(messages.trayInstallAndRestart, { version: view.target.version })
+          : messages.checkUpdatesMenu;
       },
       onUpdate: () => openUpdateCenter(),
     } : {}),
@@ -642,10 +658,30 @@ async function runAppReady({
   const { registerPlatformIpc } = require('./platform-ipc');
   state.platformView = new DesktopPlatformView(
     require('node:path').join(__dirname, '..', 'preload', 'platform.js'),
-    () => getWelcomeLocaleId() === 'zh-CN' ? 'zh_CN' : 'en_US',
+    () => (getWelcomeLocaleId() || getActiveDesktopLocale().id) === 'zh-CN' ? 'zh_CN' : 'en_US',
     process.platform === 'win32' ? 'win32' : 'darwin',
     welcomeClientMetadata,
   );
+  const refreshNativeShellLocale = () => {
+    rebuildMenu();
+    refreshTrayMenu();
+    state.platformView?.notifyLocaleChanged();
+  };
+  state.onLocaleChanged = refreshNativeShellLocale;
+  const { registerLocaleIpc } = require('./locale-ipc');
+  registerLocaleIpc({
+    ipcMain,
+    getHarnessView,
+    getHarnessOrigin,
+    getSystemLanguages: () => readSystemLanguages(app),
+    readLocalePreference: () => (readLocalePreference ? readLocalePreference(getHarnessOrigin()) : Promise.resolve(null)),
+    onLocaleChanged: (nextLocale) => {
+      const { changed } = setActiveDesktopLocale(nextLocale, { userData: app.getPath('userData') });
+      if (changed) {
+        refreshNativeShellLocale();
+      }
+    },
+  });
   state.platformSessionRefresh = async () => {
     try {
       state.platformView?.setSession(await fetchPlatformSession(getHarnessOrigin()));

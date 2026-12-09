@@ -6,10 +6,13 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadMenu(platform, shortcuts) {
+const { resolveDesktopLocale, formatDesktopMessage } = require('./desktop-locale');
+
+function loadMenu(platform, shortcuts, localeCode = 'zh') {
   const calls = [];
   let applicationMenu;
   let dockMenu;
+  const activeLocale = resolveDesktopLocale(localeCode);
   const modules = {
     electron: {
       Menu: {
@@ -32,6 +35,8 @@ function loadMenu(platform, shortcuts) {
       openMarketplace: () => calls.push(['marketplace']),
     },
     './config': { loadConfig: () => ({ workspace: '/workspace/project' }) },
+    './desktop-locale': { formatDesktopMessage },
+    './desktop-locale-state': { getActiveDesktopLocale: () => activeLocale },
   };
   const context = {
     require: id => {
@@ -137,3 +142,22 @@ for (const platform of ['win32', 'linux']) {
     assert.ok(file.submenu.some(item => item.label === '在资源管理器中打开工作区'));
   });
 }
+
+test('buildMenu localizes application, platform, and macOS dock menus for English and Japanese', () => {
+  const enMac = loadMenu('darwin', undefined, 'en');
+  assert.equal(enMac.applicationMenu[0].submenu.find(i => i.role === 'about').label, 'About Wisle');
+  assert.equal(enMac.applicationMenu[0].submenu.find(i => i.role === 'quit').label, 'Quit Wisle');
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'File'));
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'Run'));
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'View'));
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'Help'));
+  assert.deepEqual([...enMac.dockMenu.map(i => i.label)], ['Open Workspace…', 'Open Launcher']);
+
+  const jaWin = loadMenu('win32', undefined, 'ja');
+  const jaFile = jaWin.applicationMenu.find(i => i.label === 'ファイル');
+  assert.ok(jaFile);
+  assert.ok(jaFile.submenu.some(i => i.label === 'ワークスペースを開く…'));
+  assert.ok(jaFile.submenu.some(i => i.label === '設定…'));
+  assert.ok(jaWin.applicationMenu.some(i => i.label === '実行'));
+  assert.ok(jaWin.applicationMenu.some(i => i.label === 'ヘルプ'));
+});

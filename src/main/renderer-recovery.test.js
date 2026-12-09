@@ -6,8 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const {
-  UNRESPONSIVE, RETRY_URL, createReloadBudget, failurePageHtml, reasonDetail, attachRecovery,
+  UNRESPONSIVE, unresponsiveReason, isUnresponsiveReason, RETRY_URL, createReloadBudget, failurePageHtml, reasonDetail, attachRecovery,
 } = require('./renderer-recovery');
+const { SUPPORTED_LOCALES, resolveDesktopLocale } = require('./desktop-locale');
+const { setActiveDesktopLocale } = require('./desktop-locale-state');
 
 function fakeContents(url = 'http://127.0.0.1:3081/') {
   const contents = new EventEmitter();
@@ -20,6 +22,7 @@ function fakeContents(url = 'http://127.0.0.1:3081/') {
 }
 
 function attach(contents, extra = {}) {
+  setActiveDesktopLocale('zh', { persist: false });
   const reasons = [];
   const recovery = attachRecovery(contents, {
     label: '桌面端主',
@@ -150,15 +153,63 @@ test('each automatic reload waits longer than the one before', async () => {
 });
 
 test('the failure page escapes what it prints and long reasons keep their tail', () => {
+  setActiveDesktopLocale('zh', { persist: false });
   const html = failurePageHtml({ label: '<b>', why: '<script>alert(1)</script>', reportPath: 'C:\\a&b' });
   assert.doesNotMatch(html, /<script>alert/u);
   assert.match(html, /&lt;script&gt;/u);
   assert.match(html, /C:\\a&amp;b/u);
+  assert.match(html, /<html lang="zh-CN">/u);
   const long = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n');
   const detail = reasonDetail(long);
   assert.match(detail, /^（已截断）/u);
   assert.match(detail, /line 39$/u);
   assert.doesNotMatch(detail, /line 0\b/u);
+});
+
+test('failurePageHtml emits active <html lang> and localized recovery copy across all 8 languages', () => {
+  const long = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n');
+  for (const code of SUPPORTED_LOCALES) {
+    const locale = resolveDesktopLocale(code);
+    const html = failurePageHtml({
+      label: (active) => active.messages.recoverySurfaceMain,
+      why: long,
+      reportPath: '/tmp/report.log',
+      locale,
+    });
+    assert.ok(html.includes(`<html lang="${locale.id}">`), `${code}: expected lang=${locale.id}`);
+    assert.ok(html.includes("content=\"default-src 'none'; style-src 'unsafe-inline'\""), `${code}: CSP preserved`);
+    assert.ok(html.includes(`href="${RETRY_URL}">${locale.messages.recoveryRetry}</a>`), `${code}: retry link localized`);
+    assert.ok(html.includes(locale.messages.recoveryPageTitle), `${code}: title localized`);
+    assert.ok(html.includes(locale.messages.recoveryTruncated), `${code}: truncated marker localized`);
+    assert.ok(isUnresponsiveReason(unresponsiveReason(locale)), `${code}: unresponsive reason recognized`);
+  }
+});
+
+test('attachRecovery emits localized load-failure, process-exit, and unresponsive reasons in English', async () => {
+  setActiveDesktopLocale('en', { persist: false });
+  const contents = fakeContents();
+  const reasons = [];
+  attachRecovery(contents, {
+    label: (active) => active.messages.recoverySurfaceMain,
+    report: async (why) => { reasons.push(why); return undefined; },
+    budget: createReloadBudget({ delaysMs: [0, 0, 0] }),
+    wait: async () => {},
+    graceMs: 10,
+  });
+  contents.emit('did-finish-load');
+  contents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', 'http://127.0.0.1:3081/', true);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reasons[0], 'Page failed to load (ERR_CONNECTION_REFUSED)');
+
+  contents.emit('render-process-gone', {}, {});
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reasons[1], 'Renderer process exited');
+
+  contents.emit('unresponsive');
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(reasons[2], 'Interface unresponsive');
 });
 
 test('crash recovery never raises a dialog', () => {
