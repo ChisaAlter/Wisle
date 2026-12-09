@@ -128,6 +128,7 @@
   flex: none;
   padding: 1px 6px;
   border-radius: 999px;
+  corner-shape: round;
   font-size: 10px;
   line-height: 14px;
 }
@@ -138,9 +139,9 @@
 }
 
 .recentCommandStatusFail {
-  border: 0.5px solid var(--dsw-alias-status-error, #cf4a54);
+  border: 0.5px solid var(--dsw-alias-state-error-primary, #cf4a54);
   background: rgba(207, 74, 84, 0.16);
-  color: var(--dsw-alias-status-error, #ff989e);
+  color: var(--dsw-alias-state-error-primary, #ff989e);
 }
 
 .recentCommandText {
@@ -383,10 +384,11 @@
   align-items: center;
   height: 20px;
   padding: 0 8px;
-  border: 0.5px solid var(--dsw-alias-status-error, #cf4a54);
+  border: 0.5px solid var(--dsw-alias-state-error-primary, #cf4a54);
   border-radius: 999px;
+  corner-shape: round;
   background: rgba(207, 74, 84, 0.2);
-  color: var(--dsw-alias-status-error, #ff989e);
+  color: var(--dsw-alias-state-error-primary, #ff989e);
   font-size: 11px;
   line-height: 16px;
 }
@@ -413,7 +415,7 @@
   border: none;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: var(--dsw-alias-brand-primary, #7aa2f7);
-  color: var(--dsw-alias-brand-on-primary, #001a43);
+  color: var(--dsw-alias-brand-primary-invert, #001a43);
   font-family: var(--ds-font-family-sans, inherit);
   font-size: 12px;
   font-weight: 500;

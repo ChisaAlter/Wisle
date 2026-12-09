@@ -2,12 +2,8 @@ const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createRegisterIpc } = require('./ipc-register');
 const {
-  MAX_COMMAND_HISTORY,
-  MAX_COMMAND_OUTPUT_BYTES,
-  stripAnsi,
   isShellIntegrationEnabled,
   applyShellIntegration,
-  createOsc133Parser,
 } = require('./pty-shell-integration');
 const { createPtyCommandStore } = require('./pty-command-tracker');
 const {
@@ -846,8 +842,6 @@ module.exports = {
   BACKEND_UNAVAILABLE,
   DEFAULT_OPEN_COLS,
   DEFAULT_OPEN_ROWS,
-  MAX_COMMAND_HISTORY,
-  MAX_COMMAND_OUTPUT_BYTES,
   createPtyController,
   registerPtyIpc,
   setWorkspaceAuthority,
@@ -858,6 +852,4 @@ module.exports = {
   resolveShellCandidates,
   isShellIntegrationEnabled,
   applyShellIntegration,
-  createOsc133Parser,
-  stripAnsi,
 };
