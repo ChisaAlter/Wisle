@@ -29,10 +29,43 @@ const EASING_VALUES: Record<ComposerBeamStyle['easing'], string> = {
 
 const opacity = (value: number): number => Number(value.toFixed(4))
 
-const withAlpha = (color: string, alpha: string): string => `${color}${alpha}`
+const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
+
+function parseHexRgb(hex: string): readonly [number, number, number] | undefined {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())
+  const rHex = match?.[1]
+  const gHex = match?.[2]
+  const bHex = match?.[3]
+  if (rHex === undefined || gHex === undefined || bHex === undefined) return undefined
+  return [
+    Number.parseInt(rHex, 16),
+    Number.parseInt(gHex, 16),
+    Number.parseInt(bHex, 16),
+  ]
+}
+
+/**
+ * Pure-JS W3C CSS Filter Effects Level 1 equivalent of `brightness(1.3) saturate(1.2)`
+ * in sRGB space with Rec.709 luma coefficients, preserving zero CSS filter cost.
+ */
+export function boostNeonColor(hex: string, brightness = 1.3, saturate = 1.2): string {
+  const rgb = parseHexRgb(hex)
+  if (!rgb) return hex
+  const r = clamp01((rgb[0] / 255) * brightness)
+  const g = clamp01((rgb[1] / 255) * brightness)
+  const b = clamp01((rgb[2] / 255) * brightness)
+
+  const nr = clamp01((0.213 + 0.787 * saturate) * r + (0.715 - 0.715 * saturate) * g + (0.072 - 0.072 * saturate) * b)
+  const ng = clamp01((0.213 - 0.213 * saturate) * r + (0.715 + 0.285 * saturate) * g + (0.072 - 0.072 * saturate) * b)
+  const nb = clamp01((0.213 - 0.213 * saturate) * r + (0.715 - 0.715 * saturate) * g + (0.072 + 0.928 * saturate) * b)
+
+  const toHex = (channel: number): string =>
+    Math.round(channel * 255).toString(16).padStart(2, '0')
+  return `#${toHex(nr)}${toHex(ng)}${toHex(nb)}`
+}
 
 function prefersReducedMotion(): boolean {
-  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 function srgbToLinear(c: number): number {
@@ -86,7 +119,7 @@ function shiftHexHueOklch(hex: string, deltaDeg: number): string {
     const m3 = m_ * m_ * m_
     const s3 = s_ * s_ * s_
     return [
-      +4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+      4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
       -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
       -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
     ]
@@ -125,84 +158,159 @@ function paletteColors(style: ComposerBeamStyle): readonly string[] {
   return raw.map(color => shiftHexHueOklch(color, style.hue))
 }
 
+type WindowStop = readonly [percent: number, alpha: number]
+
+export const STROKE_WINDOW: readonly WindowStop[] = [
+  [0, 0],
+  [30, 0],
+  [36, 0.1],
+  [44, 0.35],
+  [52, 1],
+  [80, 1],
+  [86, 0.35],
+  [92, 0.1],
+  [96, 0],
+  [100, 0],
+]
+
+export const HALO_WINDOW: readonly WindowStop[] = [
+  [0, 0],
+  [50, 0],
+  [58, 0.18],
+  [64, 0.56],
+  [69, 0.92],
+  [71, 1],
+  [75, 0.78],
+  [80, 0.36],
+  [86, 0],
+  [100, 0],
+]
+
+export const INNER_WINDOW: readonly WindowStop[] = [
+  [0, 0],
+  [12, 0],
+  [22, 0.14],
+  [34, 0.38],
+  [46, 0.76],
+  [56, 0.96],
+  [74, 0.96],
+  [82, 0.62],
+  [88, 0.22],
+  [94, 0],
+  [100, 0],
+]
+
+function sampleWindowAlpha(percent: number, windowStops: readonly WindowStop[]): number {
+  const first = windowStops[0]
+  const last = windowStops[windowStops.length - 1]
+  if (!first || !last) return 0
+  if (percent <= first[0]) return first[1]
+  if (percent >= last[0]) return last[1]
+  for (let index = 1; index < windowStops.length; index += 1) {
+    const prev = windowStops[index - 1]
+    const curr = windowStops[index]
+    if (!prev || !curr) continue
+    if (percent <= curr[0]) {
+      const span = curr[0] - prev[0]
+      if (span <= 0) return curr[1]
+      return prev[1] + (curr[1] - prev[1]) * ((percent - prev[0]) / span)
+    }
+  }
+  return last[1]
+}
+
+function sampleClosedRgb(
+  percent: number,
+  palette: readonly (readonly [number, number, number])[],
+): readonly [number, number, number] {
+  const fallback: readonly [number, number, number] = [59, 130, 246]
+  const count = palette.length
+  if (count === 1) return palette[0] ?? fallback
+  const pos = (Math.min(100, Math.max(0, percent)) / 100) * count
+  const baseIndex = Math.floor(pos)
+  const left = palette[baseIndex % count] ?? fallback
+  const right = palette[(baseIndex + 1) % count] ?? fallback
+  const frac = pos - baseIndex
+  return [
+    Math.round(left[0] + (right[0] - left[0]) * frac),
+    Math.round(left[1] + (right[1] - left[1]) * frac),
+    Math.round(left[2] + (right[2] - left[2]) * frac),
+  ]
+}
+
+/** Sample a closed-loop palette spectrum through a single-arc optical intensity window. */
+function windowedConicGradient(colors: readonly string[], windowStops: readonly WindowStop[]): string {
+  const samples = new Set<number>()
+  for (const [percent] of windowStops) {
+    samples.add(Number(percent.toFixed(2)))
+  }
+  const count = Math.max(1, colors.length)
+  for (let index = 0; index <= count; index += 1) {
+    samples.add(Number(((index / count) * 100).toFixed(2)))
+  }
+  for (let percent = 0; percent <= 100; percent += 3) {
+    if (sampleWindowAlpha(percent, windowStops) > 0.001) {
+      samples.add(percent)
+    }
+  }
+  const sorted = [...samples].sort((left, right) => left - right)
+  const parsed = (colors.length > 0 ? colors : ['#3b82f6']).map(color => parseHexRgb(color) ?? [59, 130, 246] as const)
+
+  const evaluated = sorted.map((percent) => {
+    const alpha = sampleWindowAlpha(percent, windowStops)
+    if (alpha <= 0.001) {
+      return { transparent: true, text: `transparent ${percent}%` }
+    }
+    const [r, g, b] = sampleClosedRgb(percent, parsed)
+    return { transparent: false, text: `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(3))}) ${percent}%` }
+  })
+
+  const stops: string[] = []
+  for (let index = 0; index < evaluated.length; index += 1) {
+    const current = evaluated[index]
+    if (!current) continue
+    const prevTransparent = evaluated[index - 1]?.transparent === true
+    const nextTransparent = evaluated[index + 1]?.transparent === true
+    if (current.transparent && prevTransparent && nextTransparent) continue
+    stops.push(current.text)
+  }
+  return `conic-gradient(from 0deg, ${stops.join(', ')})`
+}
+
 /**
- * Dual-layer stroke conic: crisp incandescent comet head (`65%..77%`) over a
- * continuous luminous prism spectrum with a subtle ambient rim floor so the
- * composer edge stays optically cohesive all the way around.
+ * Dual-layer stroke conic: focused luminous comet head (`54%..76%`) over a
+ * single-arc aurora spectrum with true transparent negative space.
  */
 function strokeGradient(colors: readonly string[]): string {
-  const count = Math.max(1, colors.length)
-  const pick = (index: number): string => colors[index % count] ?? '#3b82f6'
-  const headColor = pick(0)
-  const midColor = pick(1)
-  const tailColor = pick(Math.min(2, count - 1))
-  const farColor = pick(Math.min(3, count - 1))
-
   const cometLayer = [
     'conic-gradient(from 0deg, ',
-    'transparent 0%, transparent 62%, ',
-    'rgba(255, 255, 255, 0.14) 66%, ',
-    'rgba(255, 255, 255, 0.56) 69.5%, ',
-    'rgba(255, 255, 255, 0.92) 71.5%, ',
-    'rgba(255, 255, 255, 0.42) 74.5%, ',
-    'transparent 79%, transparent 100%)',
+    'transparent 0%, transparent 54%, ',
+    'rgba(255, 255, 255, 0.08) 58%, ',
+    'rgba(255, 255, 255, 0.5) 64%, ',
+    'rgba(255, 255, 255, 0.16) 70%, ',
+    'transparent 76%, transparent 100%)',
   ].join('')
 
-  const spectrumLayer = [
-    'conic-gradient(from 0deg, ',
-    `${withAlpha(farColor, '2b')} 0%, `,
-    `${withAlpha(tailColor, '22')} 22%, `,
-    `${withAlpha(midColor, '30')} 42%, `,
-    `${withAlpha(farColor, '66')} 52%, `,
-    `${withAlpha(tailColor, 'cc')} 61%, `,
-    `${withAlpha(midColor, 'f2')} 69%, `,
-    `${withAlpha(headColor, 'ff')} 73%, `,
-    `${withAlpha(pick(count - 1), 'b8')} 82%, `,
-    `${withAlpha(farColor, '40')} 91%, `,
-    `${withAlpha(farColor, '2b')} 100%)`,
-  ].join('')
-
-  return `${cometLayer}, ${spectrumLayer}`
+  return `${cometLayer}, ${windowedConicGradient(colors, STROKE_WINDOW)}`
 }
 
-/** Pre-feathered wide-angle halo conic aligned to the comet peak at 71.5%. */
+/** Focused wide-angle exterior halo conic with a bright core at 70.5%. */
 function haloGradient(colors: readonly string[]): string {
-  const count = Math.max(1, colors.length)
-  const first = colors[0] ?? '#3b82f6'
-  const second = colors[1 % count] ?? first
-  const third = colors[2 % count] ?? second
-  return [
+  const coreLayer = [
     'conic-gradient(from 0deg, ',
-    'transparent 0%, transparent 46%, ',
-    `${withAlpha(third, '1f')} 56%, `,
-    `${withAlpha(second, '52')} 64%, `,
-    `${withAlpha(first, '94')} 70%, `,
-    'rgba(255, 255, 255, 0.72) 71.5%, ',
-    `${withAlpha(second, '7a')} 74%, `,
-    `${withAlpha(third, '33')} 83%, `,
-    'transparent 92%, transparent 100%)',
+    'transparent 0%, transparent 65%, ',
+    'rgba(255, 255, 255, 0.16) 68.5%, ',
+    'rgba(255, 255, 255, 0.44) 70.5%, ',
+    'rgba(255, 255, 255, 0.14) 73.5%, ',
+    'transparent 77%, transparent 100%)',
   ].join('')
+
+  return `${coreLayer}, ${windowedConicGradient(colors, HALO_WINDOW)}`
 }
 
-/** Soft wide-arc ambient reflection that glides along the card's inner glass walls. */
+/** Single-arc ambient reflection gliding along the card's inner glass walls & corner puddles. */
 function innerGradient(colors: readonly string[]): string {
-  const count = Math.max(1, colors.length)
-  const first = colors[0] ?? '#3b82f6'
-  const second = colors[1 % count] ?? first
-  const third = colors[2 % count] ?? second
-  const fourth = colors[3 % count] ?? first
-  return [
-    'conic-gradient(from 0deg, ',
-    `${withAlpha(fourth, '14')} 0%, `,
-    'transparent 18%, ',
-    'transparent 38%, ',
-    `${withAlpha(third, '30')} 50%, `,
-    `${withAlpha(second, '61')} 62%, `,
-    `${withAlpha(first, '78')} 71.5%, `,
-    `${withAlpha(second, '52')} 80%, `,
-    `${withAlpha(fourth, '24')} 90%, `,
-    `${withAlpha(fourth, '14')} 100%)`,
-  ].join('')
+  return windowedConicGradient(colors, INNER_WINDOW)
 }
 
 /** Resolve the local-clock dimming factor for an injected clock value. */
@@ -224,16 +332,17 @@ function variables(style: ComposerBeamStyle, now: number): BeamVariables {
   const bloom = style.bloom / 100
   const nightFactor = composerBeamNightFactor(style, new Date(now))
   const strokeOpacity = opacity(Math.min(1, 0.88 * intensity))
-  const innerOpacity = opacity(Math.min(0.65, 0.36 * intensity * (0.55 + 0.45 * bloom)))
+  const innerOpacity = opacity(Math.min(0.68, 0.48 * intensity * (0.65 + 0.35 * bloom)))
   const bloomOpacity = opacity(Math.min(0.92, 0.62 * intensity * bloom))
   // Breathing envelope wraps all 3 optical layers; 100% night dimming scales the floor to 0.
   const breatheFloorRatio = Math.max(0.18, 1 - style.breathing.amplitude * 0.72)
   const breatheLow = opacity(Math.min(nightFactor, nightFactor * breatheFloorRatio))
   const haloOutset = style.bloom > 0 && style.glowBlur > 0
-    ? Number(Math.min(14, Math.max(2, style.glowBlur * 1.15)).toFixed(2))
+    ? Math.min(16, Math.max(4, Math.round(style.glowBlur * 1.5)))
     : 0
-  const haloFeather = Number(Math.max(4, haloOutset * 1.1).toFixed(2))
-  const baseColors = paletteColors(style)
+  const haloFeather = Number(Math.max(4, haloOutset * 0.96).toFixed(2))
+  const huedColors = paletteColors(style)
+  const baseColors = huedColors.map(color => boostNeonColor(color))
   const showHueCycle = style.hueCycle.enabled && style.hueCycle.range > 0
   const useTriPhase = showHueCycle && style.hueCycle.range > TRI_PHASE_HUE_THRESHOLD
 
@@ -260,8 +369,8 @@ function variables(style: ComposerBeamStyle, now: number): BeamVariables {
   }
 
   if (showHueCycle) {
-    const shiftedNeg = baseColors.map(color => shiftHexHueOklch(color, -style.hueCycle.range))
-    const shiftedPos = baseColors.map(color => shiftHexHueOklch(color, style.hueCycle.range))
+    const shiftedNeg = huedColors.map(color => boostNeonColor(shiftHexHueOklch(color, -style.hueCycle.range)))
+    const shiftedPos = huedColors.map(color => boostNeonColor(shiftHexHueOklch(color, style.hueCycle.range)))
     result['--dsh-composer-beam-neg-gradient'] = strokeGradient(shiftedNeg)
     result['--dsh-composer-beam-alt-gradient'] = strokeGradient(shiftedPos)
     result['--dsh-composer-beam-inner-neg-gradient'] = innerGradient(shiftedNeg)
