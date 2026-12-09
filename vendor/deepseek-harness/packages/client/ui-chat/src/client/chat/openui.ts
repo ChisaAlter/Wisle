@@ -1,5 +1,6 @@
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
+import type {} from '@deepseek-ai/dsh-client-ui-surfaces/client'
 import type { WhalePanelOperation } from './whale-ui-store.ts'
 
 /** Host acknowledgement of one completed Whale UI action. */
@@ -15,15 +16,6 @@ export interface WhaleUiToolOwner {
   readonly metadata: unknown
 }
 
-/** Owner props passed by ui-surfaces to the pinned `surfaces.whale-ui` tab occupant. */
-export interface WhaleUiSurfaceOwner {
-  readonly instanceId: string
-  readonly title: string
-  readonly code: string
-  readonly active: boolean
-  readonly onClose: () => void
-}
-
 /** Payload shared when pinning a Whale UI frame into the workbench or popping it out. */
 export interface WhaleUiPanelTarget {
   readonly instanceId: string
@@ -35,8 +27,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
     /** One settled render_ui result, declared by its Tool card and rendered by Whale UI. */
     'tool.call.whale-ui': { kind: 'single'; scope: 'session'; owner: WhaleUiToolOwner }
-    /** Pinned Whale UI interactive viewer occupant in the right-hand workbench panel. */
-    'surfaces.whale-ui': { kind: 'single'; scope: 'session-maybe'; owner: WhaleUiSurfaceOwner }
   }
 }
 

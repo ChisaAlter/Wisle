@@ -666,12 +666,24 @@ const WAVE5_FORK_FILE_MARKERS = [
     includes: ["describe('surfaces.whale-ui'"],
   },
   {
+    file: 'packages/client/ui-surfaces/src/client/index.ts',
+    includes: ['WhaleUiOwnerProps'],
+  },
+  {
     file: 'packages/client/ui-chat/src/client/chat/openui.ts',
     includes: [
-      'export interface WhaleUiSurfaceOwner',
-      "'surfaces.whale-ui'",
+      "import type {} from '@deepseek-ai/dsh-client-ui-surfaces/client'",
+      'export interface WhaleUiPanelTarget',
       'export function validateWorkspaceSavePath',
     ],
+  },
+  {
+    file: 'packages/client/ui-chat/tsconfig.client.json',
+    includes: ['"path": "../ui-surfaces"'],
+  },
+  {
+    file: 'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
+    includes: ["key: 'surfaces.whale-ui'", "'client-ui-chat WhaleUiSurfaceView'"],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/OpenUiFrame.tsx',
