@@ -580,10 +580,6 @@ function createFilePreviewWindowController(options = {}) {
 
 module.exports = {
   FILE_PREVIEW_STATE_CHANNEL,
-  FILE_PREVIEW_UPDATE_CHANNEL,
-  FILE_PREVIEW_OPEN_WORKBENCH_CHANNEL,
-  MAX_PREVIEW_WINDOWS,
   previewFileKind,
-  watchPreviewFile,
   createFilePreviewWindowController,
 };

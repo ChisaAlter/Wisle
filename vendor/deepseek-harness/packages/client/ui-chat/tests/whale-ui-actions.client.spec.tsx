@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { allowAllAccess, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en } from '../src/client/locale.ts'
 import { OpenUiFrame } from '../src/client/chat/OpenUiFrame.tsx'
 import { WhaleUiSurfaceView } from '../src/client/chat/WhaleUiSurfaceView.tsx'
@@ -11,7 +13,7 @@ import {
   type AssistantOpenUi,
 } from '../src/client/chat/openui.ts'
 
-const t = (key: keyof typeof en): string => en[key]
+const t = makeTranslate(en)
 
 function installMockShell(): void {
   Object.defineProperty(window, 'shell', {
@@ -251,9 +253,11 @@ describe('Whale UI workspace actions and Pin/Pop out', () => {
     inlineView.unmount()
 
     // Render pinned WhaleUiSurfaceView with the same instanceId and verify state is restored on ready.
+    const neverHook = (() => { throw new Error('unexpected hook read') }) as never
     const surfaceView = render(
       <WhaleUiSurfaceView
-        sessionId="s1"
+        {...allowAllAccess}
+        sessionId={'s1' as SessionId}
         instanceId={instanceId}
         title="Rate Limit Simulator"
         code="root = Text('sim')"
@@ -261,8 +265,18 @@ describe('Whale UI workspace actions and Pin/Pop out', () => {
         onClose={onClose}
         useOpenUiTheme={selector => selector(null)}
         useOpenUiLocale={selector => selector('en')}
+        useSession={neverHook}
         useSessions={(() => undefined) as never}
-        useContextMenu={(() => ({ getTriggerProps: () => ({}) })) as never}
+        useWorkspaces={neverHook}
+        useProjection={neverHook}
+        useConversation={neverHook}
+        useSessionStatus={neverHook}
+        useSessionRetainInfo={neverHook}
+        useInput={neverHook}
+        inputActions={undefined}
+        useContextMenu={contextMenuHook()}
+        usePanelInfo={((selector: (s: unknown) => unknown) => selector({ activePanelId: null })) as never}
+        useResource={(() => ({ status: 'none' as const, value: undefined, failure: undefined })) as never}
         sendOpenUiAction={vi.fn(async () => ({ ok: true as const }))}
         readOpenUiState={readOpenUiState}
         saveOpenUiState={saveOpenUiState}

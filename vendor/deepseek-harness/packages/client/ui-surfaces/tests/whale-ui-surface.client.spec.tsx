@@ -1,14 +1,35 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSurfacesStore } from '../src/client/stores.ts'
 import { readBucket, writeSession } from '../src/client/persist.ts'
-import { en, type SurfacesKey } from '../src/client/locales.ts'
-import { SurfacesRoot } from '../src/client/SurfacesRoot.tsx'
+import { en } from '../src/client/locales.ts'
+import { SurfacesRoot, type SurfacesRootProps } from '../src/client/SurfacesRoot.tsx'
 import { surfaceTitle } from '../src/client/SurfaceTabs.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 
-const t = (key: SurfacesKey): string => en[key]
+const t: SurfacesRootProps['t'] = key => (en as Record<string, string>)[key] ?? key
+const SESSION_ID = 's1' as SessionId
+const neverHook = (() => { throw new Error('unexpected hook read') }) as never
+const panelInfoStub = ((selector: (s: unknown) => unknown) => selector({ activePanelId: null })) as never
+const resourceStub = (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as never
+const STANDARD_PROPS = {
+  SessionProvider: ({ children }: { children: React.ReactNode }) => children,
+  ...allowAllAccess,
+  useContextMenu: contextMenuHook(),
+  usePanelInfo: panelInfoStub,
+  useResource: resourceStub,
+  useSession: neverHook,
+  useWorkspaces: neverHook,
+  useProjection: neverHook,
+  useConversation: neverHook,
+  useSessionStatus: neverHook,
+  useSessionRetainInfo: neverHook,
+  useInput: neverHook,
+  inputActions: undefined,
+}
 
 afterEach(() => {
   cleanup()
@@ -126,11 +147,11 @@ describe('surfaces.whale-ui', () => {
 
     const view = render(
       <SurfacesRoot
-        sessionId="s1"
+        {...STANDARD_PROPS}
+        sessionId={SESSION_ID}
         useStore={selector => selector(store.getSnapshot())}
         actions={actions}
         useSessions={selector => selector(sessions.getSnapshot() as never)}
-        useContextMenu={() => ({ getTriggerProps: () => ({}) } as never)}
         renderSlot={renderSlot as never}
         openSurfaces={openSurfaces}
         previewAvailable
@@ -153,11 +174,11 @@ describe('surfaces.whale-ui', () => {
     })
     view.rerender(
       <SurfacesRoot
-        sessionId="s1"
+        {...STANDARD_PROPS}
+        sessionId={SESSION_ID}
         useStore={selector => selector(store.getSnapshot())}
         actions={actions}
         useSessions={selector => selector(sessions.getSnapshot() as never)}
-        useContextMenu={() => ({ getTriggerProps: () => ({}) } as never)}
         renderSlot={renderSlot as never}
         openSurfaces={openSurfaces}
         previewAvailable
@@ -182,11 +203,11 @@ describe('surfaces.whale-ui', () => {
     })
     view.rerender(
       <SurfacesRoot
-        sessionId="s1"
+        {...STANDARD_PROPS}
+        sessionId={SESSION_ID}
         useStore={selector => selector(store.getSnapshot())}
         actions={actions}
         useSessions={selector => selector(sessions.getSnapshot() as never)}
-        useContextMenu={() => ({ getTriggerProps: () => ({}) } as never)}
         renderSlot={renderSlot as never}
         openSurfaces={openSurfaces}
         previewAvailable
