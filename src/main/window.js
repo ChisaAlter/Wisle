@@ -702,9 +702,10 @@ function showBoot(options = {}) {
   const seq = viewTransitionSeq;
   paintBackground(win, currentTheme().bg);
   try { win.webContents.setBackgroundThrottling?.(false); } catch { /* ignore */ }
+  const locale = typeof currentLocale === 'function' ? currentLocale() : 'zh';
   const loaded = isBootLoaded(win)
     ? Promise.resolve()
-    : win.loadFile(rendererFile('boot.html'), { query: { locale: currentLocale() } });
+    : win.loadFile(rendererFile('boot.html'), { query: { locale } });
   return loaded.then(() => {
     if (seq === viewTransitionSeq && !win.isDestroyed() && !getHarnessView() && isBootLoaded(win)) scheduleHarnessPrewarm(win);
   });
@@ -718,9 +719,10 @@ function showHarness(baseUrl, options = {}) {
   const win = createMainWindow(options);
   hideHarnessView(win, { keepPrewarmed: true });
   const seq = viewTransitionSeq;
+  const locale = typeof currentLocale === 'function' ? currentLocale() : 'zh';
   const bootReady = isBootLoaded(win)
     ? Promise.resolve()
-    : win.loadFile(rendererFile('boot.html'), { query: { locale: currentLocale() } });
+    : win.loadFile(rendererFile('boot.html'), { query: { locale } });
   return bootReady.then(async () => {
     await renderHintsSettled();
     if (seq !== viewTransitionSeq || win.isDestroyed()) throw pluginBootCancelled();
@@ -861,7 +863,7 @@ function showLauncher({ activate = true } = {}) {
   const ready = isLauncherLoaded(win) && !win._dshLauncherLoad
     ? Promise.resolve()
     : (win._dshLauncherLoad ||= Promise.resolve(win.loadFile(rendererFile('launcher.html'), {
-      query: { dark: isDark ? '1' : '0', locale: currentLocale() },
+      query: { dark: isDark ? '1' : '0', locale: typeof currentLocale === 'function' ? currentLocale() : 'zh' },
     })).then(() => {
       win._dshLauncherLoad = null;
       if (win.isDestroyed()) {

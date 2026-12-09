@@ -50,13 +50,14 @@ function createUpdateFlow({
 }) {
   const currentLocale = () => normalizeLocale(loadConfig()?.locale);
 
-  const updateAttention = new UpdateAttention(() => {
-    const loc = currentLocale();
-    return {
-      title: t('main.update.availableTitle', undefined, loc),
-      body: t('main.update.availableBody', undefined, loc),
-    };
-  });
+  const updateAttention = new UpdateAttention(() => (
+    typeof currentLocale === 'function' && typeof t === 'function'
+      ? {
+          title: t('main.update.availableTitle', undefined, currentLocale()),
+          body: t('main.update.availableBody', undefined, currentLocale()),
+        }
+      : { title: '发现新版本', body: '新版本可用，回到窗口查看更新说明。' }
+  ));
 
   /**
    * @param {any} win
@@ -69,13 +70,14 @@ function createUpdateFlow({
     shellConfirm().focus();
   }
 
-  const updateReadyAttention = new UpdateAttention(() => {
-    const loc = currentLocale();
-    return {
-      title: t('main.update.readyTitle', undefined, loc),
-      body: t('main.update.readyBody', undefined, loc),
-    };
-  });
+  const updateReadyAttention = new UpdateAttention(() => (
+    typeof currentLocale === 'function' && typeof t === 'function'
+      ? {
+          title: t('main.update.readyTitle', undefined, currentLocale()),
+          body: t('main.update.readyBody', undefined, currentLocale()),
+        }
+      : { title: '更新已就绪', body: '已下载完成，回到窗口点击安装即可更新。' }
+  ));
   const updateCenterWindow = new UpdateCenterWindow({
     overlays: shellOverlays,
     preload: require('node:path').join(__dirname, '..', 'preload', 'update-center.js'),

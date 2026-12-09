@@ -333,7 +333,12 @@ function openMagpieWindow(options) {
     }
   });
 
-  const locale = require('../shared/shell-i18n').normalizeLocale(require('./config').loadConfig()?.locale);
+  let locale = 'zh';
+  try {
+    locale = require('../shared/shell-i18n').normalizeLocale(require('./config').loadConfig()?.locale);
+  } catch {
+    locale = 'zh';
+  }
   void win.loadFile(rendererFile('magpie-shell.html'), { query: { locale } });
 }
 

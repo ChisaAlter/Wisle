@@ -13,13 +13,30 @@ const retryEl = /** @type {HTMLButtonElement | null} */ (document.getElementById
 const cancelRestartEl = document.getElementById('cancel-restart');
 const openLauncherEl = document.getElementById('open-launcher');
 const saveLogEl = document.getElementById('save-log');
+const BOOT_FALLBACK_ZH = {
+  'boot.failure.detailsTitle': '错误详情',
+  'boot.drawer.lineCount': '{count} 行',
+  'boot.busy.saving': '保存中…',
+  'boot.busy.retrying': '重启中…',
+  'boot.busy.canceling': '取消中…',
+  'boot.busy.opening': '打开中…',
+  'boot.notice.logSaved': '日志已保存：{path}',
+  'boot.error.saveLogFailed': '保存日志失败：{message}',
+  'boot.error.retryFailed': '重新启动失败：{message}',
+  'boot.error.cancelFailed': '取消自动重启失败：{message}',
+  'boot.error.openLauncherFailed': '打开启动器失败：{message}',
+  'boot.error.unknown': '未知错误',
+};
+
 /**
  * @param {string} key
  * @param {Record<string, unknown>} [vars]
  */
 function bootT(key, vars) {
   const i18n = (/** @type {any} */ (window)).shellI18n;
-  return i18n && typeof i18n.t === 'function' ? i18n.t(key, vars) : key;
+  if (i18n && typeof i18n.t === 'function') return i18n.t(key, vars);
+  const template = /** @type {Record<string, string>} */ (BOOT_FALLBACK_ZH)[key] || key;
+  return vars ? template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`)) : template;
 }
 
 const failurePanel = document.createElement('div');
@@ -399,7 +416,7 @@ function isImportantLog(line) {
 }
 
 function updateLogCount() {
-  const total = logEl.children.length;
+  const total = logEl?.children?.length ?? 0;
   tickerCountEl.textContent = `L ${String(total).padStart(2, '0')}`;
   logCountEl.textContent = bootT('boot.drawer.lineCount', { count: total });
 }
