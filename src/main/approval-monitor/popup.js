@@ -11,6 +11,7 @@ const { BrowserWindow, screen, powerMonitor } = require('electron');
 const { markWindowTransparent } = require('../chrome');
 const { rendererFile } = require('../paths');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { watchDisplayChanges } = require('../window-geometry-guard');
 
 const CARD_WIDTH = 380;
 const CARD_HEIGHT = 300;
@@ -88,10 +89,14 @@ function createApprovalPopupController(deps = {}) {
     return { x: 0, y: 0, width: 1440, height: 900 };
   }
 
-  /** @param {{ x: number, y: number, width: number, height: number }} bounds */
-  function syncBounds(bounds) {
+  /**
+   * @param {{ x: number, y: number, width: number, height: number }} bounds
+   * @param {{ force?: boolean }} [options]
+   */
+  function syncBounds(bounds, { force = false } = {}) {
     if (!win || win.isDestroyed()) return;
-    const same = lastBounds
+    const same = !force
+      && lastBounds
       && lastBounds.x === bounds.x
       && lastBounds.y === bounds.y
       && lastBounds.width === bounds.width
@@ -130,22 +135,30 @@ function createApprovalPopupController(deps = {}) {
 
   function bindEnvironmentListeners() {
     detachEnvironmentListeners();
-    const reposition = () => {
+    const reposition = ({ force = false } = {}) => {
       if (!win || win.isDestroyed()) return;
+      if (force) {
+        lastBounds = null;
+      }
       if (desiredVisible && loaded) {
-        syncBounds(computePopupBounds(currentWorkArea()));
+        syncBounds(computePopupBounds(currentWorkArea()), { force });
       }
       if (win.webContents && !win.webContents.isDestroyed()) {
         win.webContents.invalidate?.();
       }
     };
-    screenApi?.on?.('display-metrics-changed', reposition);
-    powerApi?.on?.('resume', reposition);
-    powerApi?.on?.('unlock-screen', reposition);
+    const onDisplayChange = (/** @type {string} */ eventName) => {
+      const topologyChanged = eventName === 'display-removed' || eventName === 'display-added';
+      reposition({ force: topologyChanged });
+    };
+    const onPowerChange = () => reposition();
+    const unwatchDisplay = watchDisplayChanges(screenApi, onDisplayChange);
+    powerApi?.on?.('resume', onPowerChange);
+    powerApi?.on?.('unlock-screen', onPowerChange);
     unbindEnvironment = () => {
-      screenApi?.removeListener?.('display-metrics-changed', reposition);
-      powerApi?.removeListener?.('resume', reposition);
-      powerApi?.removeListener?.('unlock-screen', reposition);
+      unwatchDisplay();
+      powerApi?.removeListener?.('resume', onPowerChange);
+      powerApi?.removeListener?.('unlock-screen', onPowerChange);
     };
   }
 
