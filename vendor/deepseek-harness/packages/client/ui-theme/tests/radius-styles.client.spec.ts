@@ -56,6 +56,10 @@ describe('component radius scale', () => {
       'ui-preview/src/client/PreviewPanel.module.css': [
         '.miniPlayerViewport: border-radius: calc(var(--dsw-radius-panel) - 6px)',
       ],
+      // Exterior composer beam halo expands the shared composer radius by its dynamic halo outset.
+      'ui-conversation/src/client/ComposerBeam.module.css': [
+        '.beamHalo: border-radius: calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px))',
+      ],
     }
     const failures = Object.fromEntries(packageStylesheets()
       .filter(file => file.includes('/packages/client/') && file.includes('/src/') && !file.includes('/src/styles/'))
