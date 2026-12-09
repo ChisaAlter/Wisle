@@ -10,6 +10,7 @@ const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-e
 const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
+const { handleDesktopTerminalList, handleDesktopTerminalRead } = require('./desktop-terminal-control');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
 
@@ -54,14 +55,15 @@ function redactAuditString(raw) {
  * Recursively redact secrets from strings, arrays and plain objects.
  * @param {unknown} value
  * @param {number} [depth]
+ * @param {number} [maxStringLength]
  * @returns {unknown}
  */
-function redactAuditSecrets(value, depth = 0) {
+function redactAuditSecrets(value, depth = 0, maxStringLength = AUDIT_TEXT_LIMIT) {
   if (depth > 6 || value === null || value === undefined) return value;
-  if (typeof value === 'string') return redactAuditString(value).slice(0, AUDIT_TEXT_LIMIT);
+  if (typeof value === 'string') return redactAuditString(value).slice(0, maxStringLength);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
   if (Array.isArray(value)) {
-    return value.slice(0, 50).map((item) => redactAuditSecrets(item, depth + 1));
+    return value.slice(0, 50).map((item) => redactAuditSecrets(item, depth + 1, maxStringLength));
   }
   if (typeof value === 'object') {
     /** @type {Record<string, unknown>} */
@@ -69,11 +71,11 @@ function redactAuditSecrets(value, depth = 0) {
     for (const [key, entry] of Object.entries(value)) {
       out[key] = AUDIT_SECRET_KEY_RE.test(key)
         ? AUDIT_REDACTED
-        : redactAuditSecrets(entry, depth + 1);
+        : redactAuditSecrets(entry, depth + 1, maxStringLength);
     }
     return out;
   }
-  return redactAuditString(String(value)).slice(0, AUDIT_TEXT_LIMIT);
+  return redactAuditString(String(value)).slice(0, maxStringLength);
 }
 
 let activeAuditLogPath = '';
@@ -685,6 +687,8 @@ async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ r
   if (req.method === 'POST' && pathname === '/desktop/html-preview') return handleHtmlPreview(req, res, desktop);
   if (req.method === 'GET' && pathname === '/desktop/state') return sendJson(res, 200, await desktop.state());
   if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop);
+  if (req.method === 'GET' && pathname === '/desktop/terminal/list') return handleDesktopTerminalList(res, desktop, { sendJson, redactAuditSecrets });
+  if (req.method === 'POST' && pathname === '/desktop/terminal/read') return handleDesktopTerminalRead(req, res, desktop, { readJsonPayload, sendJson, badRequest, redactAuditSecrets });
   if (req.method === 'GET' && pathname === '/desktop/marketplace') {
     const { searchParams } = new URL(req.url ?? '/', 'http://dshd.internal');
     return sendJson(res, 200, await desktop.listMarketplace({

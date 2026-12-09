@@ -1012,3 +1012,170 @@ test('output arriving after kill is dropped without recreating state', async () 
   assert.equal(frames.length, beforeLate);
   await pty.killAll();
 });
+
+test('applyShellIntegration injects opt-outable OSC 133 hooks for zsh, bash, pwsh.exe, and powershell.exe', () => {
+  const {
+    isShellIntegrationEnabled,
+    applyShellIntegration,
+  } = require('./pty.js');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-osc133-hooks-'));
+  try {
+    assert.equal(isShellIntegrationEnabled({}, {}, true), true);
+    assert.equal(isShellIntegrationEnabled({ shellIntegration: false }, {}, true), false);
+    assert.equal(isShellIntegrationEnabled({}, { WISLE_DISABLE_SHELL_INTEGRATION: '1' }, true), false);
+    assert.equal(isShellIntegrationEnabled({}, {}, false), false);
+
+    // zsh preserves user ZDOTDIR via WISLE_ORIG_ZDOTDIR and injects precmd/preexec hooks
+    const zsh = applyShellIntegration(
+      { shell: '/bin/zsh', args: ['-o', 'nopromptsp'] },
+      { env: { ZDOTDIR: '/Users/dev/.config/zsh', PATH: '/usr/bin' } },
+      { platform: 'darwin', enabled: true, integrationDir: tmpDir },
+    );
+    assert.equal(zsh.injected, true);
+    assert.equal(zsh.env.WISLE_ORIG_ZDOTDIR, '/Users/dev/.config/zsh');
+    assert.equal(zsh.env.ZDOTDIR, path.join(tmpDir, 'zsh'));
+    assert.ok(fs.existsSync(path.join(tmpDir, 'zsh', '.zshrc')));
+    assert.match(fs.readFileSync(path.join(tmpDir, 'zsh', '.zshrc'), 'utf8'), /133;D;/);
+
+    // bash uses --init-file
+    const bash = applyShellIntegration(
+      { shell: '/bin/bash' },
+      { env: { PATH: '/usr/bin' } },
+      { platform: 'linux', enabled: true, integrationDir: tmpDir },
+    );
+    assert.equal(bash.injected, true);
+    assert.equal(bash.args[0], '--init-file');
+    assert.ok(fs.existsSync(bash.args[1]));
+    assert.match(fs.readFileSync(bash.args[1], 'utf8'), /PROMPT_COMMAND/);
+
+    // pwsh.exe & powershell.exe preserve -NoLogo and dot-source init script
+    for (const psShell of ['pwsh.exe', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']) {
+      const ps = applyShellIntegration(
+        { shell: psShell, args: ['-NoLogo'] },
+        { env: { PATH: 'C:\\Windows' } },
+        { platform: 'win32', enabled: true, integrationDir: tmpDir },
+      );
+      assert.equal(ps.injected, true);
+      assert.equal(ps.args[0], '-NoLogo');
+      assert.equal(ps.args[1], '-NoExit');
+      assert.equal(ps.args[2], '-Command');
+      assert.match(ps.args[3], /wisle-pwsh-init\.ps1/);
+    }
+
+    // cmd.exe is untouched (fallback)
+    const cmd = applyShellIntegration(
+      { shell: 'cmd.exe' },
+      { env: { PATH: 'C:\\Windows' } },
+      { platform: 'win32', enabled: true, integrationDir: tmpDir },
+    );
+    assert.equal(cmd.injected, false);
+    assert.deepEqual(cmd.args, []);
+
+    // Opt-out leaves zsh untouched
+    const optedOut = applyShellIntegration(
+      { shell: '/bin/zsh', args: ['-o', 'nopromptsp'] },
+      { env: { ZDOTDIR: '/Users/dev/.config/zsh' } },
+      { platform: 'darwin', enabled: false, integrationDir: tmpDir },
+    );
+    assert.equal(optedOut.injected, false);
+    assert.equal(optedOut.env.ZDOTDIR, '/Users/dev/.config/zsh');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('OSC 133 parser tracks split markers, exit codes, command ring buffer cap, and read-only session inspection', async () => {
+  const events = [];
+  let emitData = null;
+  const pty = createPtyController({
+    coalesceMs: 0,
+    maxCommandHistory: 3,
+    maxCommandOutputBytes: 128,
+    emit(channel, payload) {
+      events.push({ channel, payload });
+    },
+    spawn({ onData }) {
+      emitData = (text) => onData(text);
+      return { write() {}, resize() {}, kill() {} };
+    },
+  });
+
+  const created = await pty.create({ cwd: ws });
+  // Feed split OSC 133 markers across chunk boundaries
+  emitData('\u001b]133;A\u0007$ ');
+  emitData('\u001b]133;E;npm test\u0007\u001b]133;');
+  emitData('C\u0007\u001b[31mFAIL\u001b[0m formatUser\r\nTypeError: boom\r\n');
+  emitData('\u001b]133;D;');
+  emitData('1\u0007');
+
+  const commandEvents = events.filter((e) => e.channel === 'shell:pty-command');
+  assert.equal(commandEvents.length, 2);
+  assert.equal(commandEvents[0].payload.phase, 'start');
+  assert.equal(commandEvents[0].payload.command, 'npm test');
+  assert.equal(commandEvents[1].payload.phase, 'end');
+  assert.equal(commandEvents[1].payload.exitCode, 1);
+  assert.match(commandEvents[1].payload.outputTail, /FAIL formatUser/);
+  assert.doesNotMatch(commandEvents[1].payload.outputTail, /\u001b\[31m/);
+
+  // Emit 3 more commands to verify ring buffer cap at 3
+  for (let i = 1; i <= 3; i += 1) {
+    emitData(`\u001b]133;E;cmd-${i}\u0007\u001b]133;C\u0007${'x'.repeat(200)}\nline-${i}\n\u001b]133;D;0\u0007`);
+  }
+
+  const list = pty.listSessions();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, created.id);
+  assert.equal(list[0].hasShellIntegration, true);
+  assert.equal(list[0].commandCount, 3);
+  assert.equal(list[0].latestCommand.command, 'cmd-3');
+  assert.equal(list[0].latestCommand.exitCode, 0);
+  // Never expose raw node-pty handles
+  assert.equal('write' in list[0], false);
+  assert.equal('kill' in list[0], false);
+
+  const read = pty.readSession(created.id, { maxLines: 20, maxCommands: 10 });
+  assert.equal(read.ok, true);
+  assert.equal(read.commands.length, 3);
+  assert.deepEqual(read.commands.map((c) => c.command), ['cmd-1', 'cmd-2', 'cmd-3']);
+  assert.ok(Buffer.byteLength(read.commands[2].outputTail, 'utf8') <= 128);
+  assert.match(read.commands[2].outputTail, /line-3/);
+
+  // Unknown session returns 404
+  const missing = pty.readSession('nonexistent-id');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.status, 404);
+
+  await pty.killAll();
+});
+
+test('shells without OSC 133 markers fall back cleanly to raw tail capture and route shell:pty-command to owning sender only', async () => {
+  const { handlers, ipcMain } = ptyHandlers();
+  let emitData = null;
+  const pty = createPtyController({
+    coalesceMs: 0,
+    spawn({ onData }) {
+      emitData = (text) => onData(text);
+      return { write() {}, resize() {}, kill() {} };
+    },
+  });
+  registerPtyIpc(ipcMain, pty);
+  const owner = lifecycleSender(101);
+  const foreign = lifecycleSender(102);
+
+  const created = await handlers.get('shell:pty-create')({ sender: owner }, { cwd: ws });
+  emitData('plain cmd output line 1\r\nplain cmd output line 2\r\n');
+
+  const read = pty.readSession(created.id);
+  assert.equal(read.ok, true);
+  assert.equal(read.hasShellIntegration, false);
+  assert.deepEqual(read.commands, []);
+  assert.match(read.outputTail, /plain cmd output line 2/);
+
+  // Now emit an OSC 133 command and verify only the owner sender receives shell:pty-command
+  emitData('\u001b]133;E;echo hi\u0007\u001b]133;C\u0007hi\n\u001b]133;D;0\u0007');
+  assert.ok(owner.sent.some(([ch]) => ch === 'shell:pty-command'));
+  assert.equal(foreign.sent.length, 0);
+
+  await pty.killAll();
+});
+
