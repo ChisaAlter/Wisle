@@ -289,6 +289,14 @@ async function routeTaskEndpoint(service, method, projectId, parts, req, res, se
   throw httpError(404, 'not_found');
 }
 
+/**
+ * @param {any} service
+ * @param {string} method
+ * @param {string} projectId
+ * @param {string[]} parts
+ * @param {any} req
+ * @param {any} res
+ */
 async function routeIntegrationEndpoint(service, method, projectId, parts, req, res) {
   if (parts.length === 3) {
     if (method !== 'GET') throw httpError(405, 'method_not_allowed');
@@ -423,19 +431,24 @@ function checkConnection(ctx, req, res, peer, requireConnection) {
   return true;
 }
 
+const ERROR_BOOL_FIELDS = ['conflict', 'dirtyWorkspace', 'dirtyWorktree', 'verificationRequired'];
+const ERROR_STRING_FIELDS = ['code', 'taskId', 'branch'];
+const ERROR_ARRAY_FIELDS = ['conflictFiles', 'dependentTaskIds'];
+
 function formatErrorBody(error) {
-  return {
-    error: messageOf(error),
-    ...(typeof error?.code === 'string' && error.code ? { code: error.code } : {}),
-    ...(error?.conflict === true ? { conflict: true } : {}),
-    ...(Array.isArray(error?.conflictFiles) ? { conflictFiles: error.conflictFiles } : {}),
-    ...(error?.dirtyWorkspace === true ? { dirtyWorkspace: true } : {}),
-    ...(error?.dirtyWorktree === true ? { dirtyWorktree: true } : {}),
-    ...(error?.verificationRequired === true ? { verificationRequired: true } : {}),
-    ...(typeof error?.taskId === 'string' && error.taskId ? { taskId: error.taskId } : {}),
-    ...(typeof error?.branch === 'string' && error.branch ? { branch: error.branch } : {}),
-    ...(Array.isArray(error?.dependentTaskIds) ? { dependentTaskIds: error.dependentTaskIds } : {}),
-  };
+  /** @type {Record<string, any>} */
+  const body = { error: messageOf(error) };
+  if (!error || typeof error !== 'object') return body;
+  for (const key of ERROR_BOOL_FIELDS) {
+    if (error[key] === true) body[key] = true;
+  }
+  for (const key of ERROR_STRING_FIELDS) {
+    if (typeof error[key] === 'string' && error[key]) body[key] = error[key];
+  }
+  for (const key of ERROR_ARRAY_FIELDS) {
+    if (Array.isArray(error[key])) body[key] = error[key];
+  }
+  return body;
 }
 
 export function createProjectsHttpHandler(ctx, service, { requireConnection = true } = {}) {

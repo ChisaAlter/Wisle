@@ -5,32 +5,32 @@
  * on branch `project/<taskId>`, outside the user's repository so they never
  * pollute `git status` or require `.gitignore` modifications.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readFile, realpath, rm, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { withinPath } from '../../dsh-shared/lib/path-guard.mjs';
-import { MAX_CONCURRENCY, PROJECT_ID_RE, TASK_ID_RE, defaultIntegrationBranch, httpError, messageOf } from './schema.js';
+import { PROJECT_ID_RE, TASK_ID_RE, httpError, messageOf } from './schema.js';
 import { isDirectory, pathExists } from './store.js';
+import {
+  INTEGRATION_WORKTREE_DIR,
+  createIntegrationWorktreeHelpers,
+  probeMergeTreeWith,
+} from './worktree-integration.js';
 
 const execFileAsync = promisify(execFile);
 
 export const WORKTREE_BRANCH_PREFIX = 'project/';
 export const WORKTREE_INCLUDE_FILE = '.worktreeinclude';
-export const INTEGRATION_WORKTREE_DIR = '_integration';
+export { INTEGRATION_WORKTREE_DIR };
 const GIT_TIMEOUT_MS = 120_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
 const MAX_DIFF_BYTES = 512 * 1024;
 const MAX_INCLUDE_RULES = 200;
 const MAX_INCLUDE_FILES = 100;
 const MAX_INCLUDE_FILE_BYTES = 10 * 1024 * 1024;
-const MAX_PAIRWISE_BRANCHES = MAX_CONCURRENCY;
-const MAX_CONFLICT_FILES = 20;
-const MAX_VERIFY_OUTPUT_BYTES = 64 * 1024;
-const DEFAULT_VERIFY_TIMEOUT_MS = 120_000;
-const MAX_VERIFY_TIMEOUT_MS = 300_000;
 
 const GIT_UNSET_KEYS = [
   'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
@@ -279,130 +279,22 @@ function parseMergeTreeConflicts(stdout) {
   const lines = String(stdout || '').split(/\r?\n/);
   /** @type {string[]} */
   const files = [];
-  // Output format of `git merge-tree --write-tree --name-only`:
-  // line 0: <tree-oid>
-  // lines 1..k: conflicted file paths (terminated by an empty line)
   for (let i = 1; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (!line) break;
     if (!files.includes(line)) files.push(line);
-    if (files.length >= MAX_CONFLICT_FILES) break;
+    if (files.length >= 20) break;
   }
   return files;
 }
 
-export async function probeMergeTree(mainRoot, leftRef, rightRef) {
-  const probe = await runGit(mainRoot, ['merge-tree', '--write-tree', '--name-only', leftRef, rightRef], {
-    allowFailure: true,
-    trim: false,
-  });
-  if (probe.ok) {
-    return { status: 'clean', conflictFiles: [] };
-  }
-  if (probe.code === 1) {
-    return { status: 'conflicts', conflictFiles: parseMergeTreeConflicts(probe.stdout) };
-  }
-  return { status: 'unavailable', conflictFiles: [] };
-}
-
-async function computeBranchDiffStats(mainRoot, baseRef, branch) {
-  const res = await runGit(mainRoot, ['diff', '--numstat', `${baseRef}...${branch}`], { allowFailure: true });
-  if (!res.ok || !res.stdout) return { additions: 0, deletions: 0, changedFiles: 0 };
-  let additions = 0;
-  let deletions = 0;
-  let changedFiles = 0;
-  for (const line of res.stdout.split(/\r?\n/).filter(Boolean)) {
-    const parts = line.split('\t');
-    if (parts.length < 3) continue;
-    changedFiles += 1;
-    if (parts[0] !== '-') additions += Number(parts[0]) || 0;
-    if (parts[1] !== '-') deletions += Number(parts[1]) || 0;
-  }
-  return { additions, deletions, changedFiles };
-}
-
-function runBoundedShellCommand(cwd, command, timeoutMs) {
-  return new Promise((resolveRun) => {
-    const startedAt = Date.now();
-    let settled = false;
-    let timedOut = false;
-    let truncated = false;
-    let totalBytes = 0;
-    /** @type {Buffer[]} */
-    const chunks = [];
-
-    const child = spawn(command, {
-      cwd,
-      shell: true,
-      env: gitEnv(),
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: process.platform !== 'win32',
-    });
-
-    const appendChunk = (chunk) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
-      if (totalBytes >= MAX_VERIFY_OUTPUT_BYTES) {
-        truncated = true;
-        return;
-      }
-      const remaining = MAX_VERIFY_OUTPUT_BYTES - totalBytes;
-      if (buf.length > remaining) {
-        chunks.push(buf.subarray(0, remaining));
-        totalBytes += remaining;
-        truncated = true;
-      } else {
-        chunks.push(buf);
-        totalBytes += buf.length;
-      }
-    };
-
-    child.stdout?.on('data', appendChunk);
-    child.stderr?.on('data', appendChunk);
-
-    const killChild = () => {
-      try {
-        if (process.platform !== 'win32' && child.pid) {
-          process.kill(-child.pid, 'SIGKILL');
-        } else {
-          child.kill('SIGKILL');
-        }
-      } catch {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          // Process already exited.
-        }
-      }
-    };
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killChild();
-    }, timeoutMs);
-    timer.unref?.();
-
-    const finish = (exitCode, errorMessage = '') => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      let output = Buffer.concat(chunks).toString('utf8');
-      if (errorMessage) {
-        output = output ? `${output}\n${errorMessage}` : errorMessage;
-      }
-      resolveRun({
-        ok: exitCode === 0 && !timedOut,
-        exitCode: typeof exitCode === 'number' ? exitCode : null,
-        timedOut,
-        durationMs: Math.max(0, Date.now() - startedAt),
-        output,
-        truncated,
-      });
-    };
-
-    child.on('error', (err) => finish(null, messageOf(err)));
-    child.on('close', (code) => finish(code));
-  });
+/**
+ * @param {string} mainRoot
+ * @param {string} leftRef
+ * @param {string} rightRef
+ */
+export function probeMergeTree(mainRoot, leftRef, rightRef) {
+  return probeMergeTreeWith(runGit, parseMergeTreeConflicts, mainRoot, leftRef, rightRef);
 }
 
 async function checkWorktreeMergeability(mainRoot, wtPath, branch, changedFiles) {
@@ -536,85 +428,26 @@ export function createWorktreeManager(store) {
     }
   }
 
-  function integrationBranchOf(project) {
-    const custom = typeof project?.integrationBranch === 'string' ? project.integrationBranch.trim() : '';
-    if (custom) return custom;
-    const projectId = typeof project?.id === 'string' ? project.id : '';
-    return defaultIntegrationBranch(projectId);
-  }
-
-  function integrationWorktreePlan(project) {
-    const projectId = typeof project?.id === 'string' ? project.id : '';
-    if (!PROJECT_ID_RE.test(projectId)) {
-      throw new Error(`Project id ${JSON.stringify(projectId)} cannot be used as an integration worktree directory.`);
-    }
-    const poolRoot = resolve(store.worktreesRootDir());
-    const projectPool = resolve(poolRoot, projectId);
-    const targetPath = resolve(projectPool, INTEGRATION_WORKTREE_DIR);
-    if (!withinPath(poolRoot, targetPath) || dirname(targetPath) !== projectPool || basename(targetPath) !== INTEGRATION_WORKTREE_DIR) {
-      throw new Error(`Integration worktree path for ${projectId} escapes ${poolRoot}.`);
-    }
-    return {
-      projectId,
-      poolRoot,
-      projectPool,
-      path: targetPath,
-      branch: integrationBranchOf(project),
-    };
-  }
-
-  async function resolveBaseBranchName(mainRoot, project) {
-    const configured = typeof project?.prBaseBranch === 'string' ? project.prBaseBranch.trim() : '';
-    if (configured) return configured;
-    const cur = await runGit(mainRoot, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFailure: true });
-    if (cur.ok && cur.stdout && cur.stdout !== 'HEAD') return cur.stdout;
-    return 'main';
-  }
-
-  async function resolveDependencyStartRef(repoRoot, project, task, fallbackHeadSha) {
-    const deps = Array.isArray(task?.dependsOn) ? task.dependsOn : [];
-    if (deps.length === 0) return { startRef: 'HEAD', baseCommit: fallbackHeadSha };
-
-    const tasks = Array.isArray(project?.tasks) ? project.tasks : [];
-    const byId = new Map(tasks.map((candidate) => [candidate.id, candidate]));
-    /** @type {Array<{ id: string, branch: string, sha: string }>} */
-    const upstreamBranches = [];
-    for (const depId of deps) {
-      const dep = byId.get(depId);
-      const branch = typeof dep?.branch === 'string' ? dep.branch.trim() : '';
-      if (!branch) continue;
-      const rev = await runGit(repoRoot, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], { allowFailure: true });
-      if (rev.ok && rev.stdout) {
-        upstreamBranches.push({ id: depId, branch, sha: rev.stdout });
-      }
-    }
-
-    const integrationBranch = integrationBranchOf(project);
-    const integrationRev = await runGit(repoRoot, ['rev-parse', '--verify', `refs/heads/${integrationBranch}^{commit}`], { allowFailure: true });
-    if (integrationRev.ok && integrationRev.stdout) {
-      let allUpstreamInIntegration = true;
-      for (const up of upstreamBranches) {
-        const anc = await runGit(repoRoot, ['merge-base', '--is-ancestor', up.sha, integrationRev.stdout], { allowFailure: true });
-        if (!anc.ok) {
-          allUpstreamInIntegration = false;
-          break;
-        }
-      }
-      if (allUpstreamInIntegration && (upstreamBranches.length > 0 || integrationRev.stdout !== fallbackHeadSha)) {
-        return { startRef: integrationRev.stdout, baseCommit: integrationRev.stdout };
-      }
-    }
-
-    if (upstreamBranches.length === 1) {
-      return { startRef: upstreamBranches[0].sha, baseCommit: upstreamBranches[0].sha };
-    }
-
-    if (integrationRev.ok && integrationRev.stdout) {
-      return { startRef: integrationRev.stdout, baseCommit: integrationRev.stdout };
-    }
-
-    return { startRef: 'HEAD', baseCommit: fallbackHeadSha };
-  }
+  const {
+    integrationBranchOf,
+    integrationWorktreePlan,
+    resolveDependencyStartRef,
+    isTaskBranchUnmerged,
+    getIntegrationStatus,
+    stageTaskBranches,
+    verifyIntegrationWorktree,
+    removeIntegrationWorktree,
+  } = createIntegrationWorktreeHelpers({
+    store,
+    runGit,
+    gitEnv,
+    gitMainRepositoryRoot,
+    syncWorktreeIncludeFiles,
+    cleanupFailedWorktree,
+    deleteBranchIfPresent,
+    parseMergeTreeConflicts,
+    WORKTREE_BRANCH_PREFIX,
+  });
 
   async function createTaskWorktree(project, task) {
     const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
@@ -903,403 +736,6 @@ export function createWorktreeManager(store) {
     const removed = await removeWorktreeCheckout(repoRoot, project, task, wtPath);
     await runGit(repoRoot, ['worktree', 'prune'], { allowFailure: true });
     const branchDeleted = await deleteBranchIfPresent(repoRoot, branch);
-    return { removed, branchDeleted };
-  }
-
-  async function ensureIntegrationWorktree(mainRoot, project) {
-    const plan = integrationWorktreePlan(project);
-    const refCheck = await runGit(mainRoot, ['check-ref-format', `refs/heads/${plan.branch}`], { allowFailure: true });
-    if (!refCheck.ok) {
-      throw httpError(400, `"${plan.branch}" is not a valid git branch name for project integration.`);
-    }
-
-    const existsOnDisk = await pathExists(plan.path);
-    const branchExists = (
-      await runGit(mainRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${plan.branch}`], { allowFailure: true })
-    ).ok;
-
-    if (existsOnDisk) {
-      const head = await runGit(plan.path, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFailure: true });
-      if (!head.ok || head.stdout !== plan.branch) {
-        throw httpError(
-          409,
-          `Integration worktree ${plan.path} is not checked out on ${plan.branch}.`,
-        );
-      }
-      const rev = await runGit(plan.path, ['rev-parse', 'HEAD']);
-      return { ...plan, created: false, commit: rev.stdout };
-    }
-
-    const configuredBase = typeof project?.prBaseBranch === 'string' ? project.prBaseBranch.trim() : '';
-    let startRef = 'HEAD';
-    if (configuredBase) {
-      const baseValid = await runGit(mainRoot, ['rev-parse', '--verify', `${configuredBase}^{commit}`], { allowFailure: true });
-      if (baseValid.ok && baseValid.stdout) startRef = baseValid.stdout;
-    }
-
-    await mkdir(plan.projectPool, { recursive: true });
-    try {
-      if (branchExists) {
-        await runGit(mainRoot, [
-          '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false',
-          'worktree', 'add', '--', plan.path, plan.branch,
-        ]);
-      } else {
-        await runGit(mainRoot, [
-          '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false',
-          'worktree', 'add', '-b', plan.branch, '--', plan.path, startRef,
-        ]);
-      }
-      const head = await runGit(plan.path, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFailure: true });
-      if (!head.ok || head.stdout !== plan.branch) {
-        throw new Error(`the integration checkout is not on ${plan.branch}`);
-      }
-    } catch (error) {
-      await cleanupFailedWorktree(mainRoot, plan, branchExists);
-      throw httpError(500, `Could not create integration worktree: ${messageOf(error)}`);
-    }
-
-    await syncWorktreeIncludeFiles(mainRoot, plan.path);
-    const rev = await runGit(plan.path, ['rev-parse', 'HEAD']);
-    return { ...plan, created: true, commit: rev.stdout };
-  }
-
-  async function isTaskBranchUnmerged(project, task) {
-    const branch = typeof task?.branch === 'string' ? task.branch.trim() : '';
-    const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
-    if (!branch || !workspace || !(await isDirectory(workspace))) return false;
-    const mainRoot = await gitMainRepositoryRoot(workspace);
-    if (!mainRoot) return false;
-    const ref = await runGit(mainRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFailure: true });
-    if (!ref.ok) return false;
-
-    const inHead = await runGit(mainRoot, ['merge-base', '--is-ancestor', branch, 'HEAD'], { allowFailure: true });
-    if (inHead.ok) return false;
-
-    const integrationBranch = integrationBranchOf(project);
-    const intRef = await runGit(mainRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${integrationBranch}`], { allowFailure: true });
-    if (intRef.ok) {
-      const inIntegration = await runGit(mainRoot, ['merge-base', '--is-ancestor', branch, integrationBranch], { allowFailure: true });
-      if (inIntegration.ok) return false;
-    }
-    return true;
-  }
-
-  async function getIntegrationStatus(project, { lastVerification = null, lastPr = null } = {}) {
-    const integrationBranch = integrationBranchOf(project);
-    const verifyCommand = typeof project?.verifyCommand === 'string' ? project.verifyCommand.trim() : '';
-    const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
-    const emptyBase = {
-      available: false,
-      integrationBranch,
-      integrationExists: false,
-      integrationCommit: '',
-      baseBranch: typeof project?.prBaseBranch === 'string' && project.prBaseBranch.trim() ? project.prBaseBranch.trim() : 'main',
-      verifyCommand,
-      lastVerification: lastVerification || project?.lastVerification || null,
-      lastPr: lastPr || project?.lastPr || null,
-      branches: [],
-      matrix: [],
-      updatedAt: Date.now(),
-    };
-    if (!workspace || !(await isDirectory(workspace))) {
-      return { ...emptyBase, reason: 'Project workspace is missing.' };
-    }
-    const mainRoot = await gitMainRepositoryRoot(workspace);
-    if (!mainRoot) {
-      return { ...emptyBase, reason: 'Project workspace is not a git repository.' };
-    }
-    const headRev = await runGit(mainRoot, ['rev-parse', '--verify', 'HEAD'], { allowFailure: true });
-    if (!headRev.ok || !headRev.stdout) {
-      return { ...emptyBase, reason: 'Git repository has no commits yet.' };
-    }
-
-    const baseBranch = await resolveBaseBranchName(mainRoot, project);
-    const intRev = await runGit(mainRoot, ['rev-parse', '--verify', `refs/heads/${integrationBranch}^{commit}`], { allowFailure: true });
-    const integrationExists = intRev.ok && Boolean(intRev.stdout);
-    const integrationCommit = integrationExists ? intRev.stdout : '';
-
-    let targetRef = integrationExists ? integrationBranch : 'HEAD';
-    if (!integrationExists && baseBranch) {
-      const baseCheck = await runGit(mainRoot, ['rev-parse', '--verify', `${baseBranch}^{commit}`], { allowFailure: true });
-      if (baseCheck.ok && baseCheck.stdout) targetRef = baseBranch;
-    }
-
-    const tasks = Array.isArray(project?.tasks) ? project.tasks : [];
-    const byId = new Map(tasks.map((t) => [t.id, t]));
-    /** @type {any[]} */
-    const branchEntries = [];
-
-    for (const task of tasks) {
-      const branch = typeof task?.branch === 'string' ? task.branch.trim() : '';
-      const wtPath = typeof task?.worktreePath === 'string' ? task.worktreePath.trim() : '';
-      const unresolvedDeps = (task.dependsOn || [])
-        .map((id) => byId.get(id))
-        .filter((dep) => dep && dep.status !== 'resolved')
-        .map((dep) => ({ taskId: dep.id, title: dep.title, status: dep.status }));
-
-      if (!branch && unresolvedDeps.length === 0) continue;
-
-      let branchExists = false;
-      if (branch) {
-        branchExists = (
-          await runGit(mainRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFailure: true })
-        ).ok;
-      }
-
-      if (!branchExists && unresolvedDeps.length === 0) continue;
-
-      let staged = false;
-      let dirtyWorktree = false;
-      let stats = { additions: 0, deletions: 0, changedFiles: 0 };
-      let vsIntegration = { status: 'unavailable', conflictFiles: [] };
-
-      if (branchExists) {
-        if (wtPath && (await isDirectory(wtPath))) {
-          const wtStatus = await runGit(wtPath, ['status', '--porcelain'], { allowFailure: true });
-          dirtyWorktree = wtStatus.ok && wtStatus.stdout.length > 0;
-        }
-        if (integrationExists) {
-          const anc = await runGit(mainRoot, ['merge-base', '--is-ancestor', branch, integrationBranch], { allowFailure: true });
-          staged = anc.ok;
-        }
-        const statBase = task.baseCommit || (integrationExists ? baseBranch : targetRef);
-        const statBaseValid = await runGit(mainRoot, ['rev-parse', '--verify', `${statBase}^{commit}`], { allowFailure: true });
-        stats = await computeBranchDiffStats(mainRoot, statBaseValid.ok ? statBaseValid.stdout : 'HEAD', branch);
-
-        if (staged) {
-          vsIntegration = { status: 'already_merged', conflictFiles: [] };
-        } else {
-          vsIntegration = await probeMergeTree(mainRoot, targetRef, branch);
-        }
-      }
-
-      branchEntries.push({
-        taskId: task.id,
-        title: task.title,
-        taskStatus: task.status,
-        branch: branch || `${WORKTREE_BRANCH_PREFIX}${task.id}`,
-        branchExists,
-        worktreePath: wtPath,
-        dependsOn: Array.isArray(task.dependsOn) ? task.dependsOn : [],
-        staged,
-        dirtyWorktree,
-        additions: stats.additions,
-        deletions: stats.deletions,
-        changedFiles: stats.changedFiles,
-        vsIntegration,
-        siblingConflicts: [],
-        blockedBy: unresolvedDeps,
-        state: 'ready',
-      });
-    }
-
-    // Cap pairwise checks to active unmerged review branches (up to MAX_CONCURRENCY = 8).
-    const activeUnmerged = branchEntries
-      .filter((entry) => entry.branchExists && !entry.staged && entry.taskStatus === 'review')
-      .slice(0, MAX_PAIRWISE_BRANCHES);
-
-    /** @type {any[]} */
-    const matrix = [];
-    for (let i = 0; i < activeUnmerged.length; i += 1) {
-      for (let j = i + 1; j < activeUnmerged.length; j += 1) {
-        const left = activeUnmerged[i];
-        const right = activeUnmerged[j];
-        const probe = await probeMergeTree(mainRoot, left.branch, right.branch);
-        const clean = probe.status === 'clean';
-        const conflictFiles = probe.conflictFiles;
-        matrix.push({
-          leftTaskId: left.taskId,
-          rightTaskId: right.taskId,
-          leftBranch: left.branch,
-          rightBranch: right.branch,
-          status: probe.status,
-          clean,
-          conflictFiles,
-        });
-        if (probe.status === 'conflicts') {
-          left.siblingConflicts.push({
-            taskId: right.taskId,
-            title: right.title,
-            branch: right.branch,
-            conflictFiles,
-          });
-          right.siblingConflicts.push({
-            taskId: left.taskId,
-            title: left.title,
-            branch: left.branch,
-            conflictFiles,
-          });
-        }
-      }
-    }
-
-    for (const entry of branchEntries) {
-      if (entry.staged) {
-        entry.state = 'staged';
-      } else if (entry.taskStatus === 'running') {
-        entry.state = 'running';
-      } else if (!entry.branchExists && entry.blockedBy.length > 0) {
-        entry.state = 'blocked';
-      } else if (entry.dirtyWorktree) {
-        entry.state = 'dirty';
-      } else if (entry.vsIntegration.status === 'conflicts' || entry.siblingConflicts.length > 0) {
-        entry.state = 'conflict';
-      } else if (entry.blockedBy.length > 0) {
-        entry.state = 'blocked';
-      } else if (entry.branchExists) {
-        entry.state = 'ready';
-      } else {
-        entry.state = 'unavailable';
-      }
-    }
-
-    return {
-      available: true,
-      integrationBranch,
-      integrationExists,
-      integrationCommit,
-      baseBranch,
-      verifyCommand,
-      lastVerification: lastVerification || project?.lastVerification || null,
-      lastPr: lastPr || project?.lastPr || null,
-      branches: branchEntries,
-      matrix,
-      updatedAt: Date.now(),
-    };
-  }
-
-  async function stageTaskBranches(project, taskIds = []) {
-    const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
-    if (!workspace || !(await isDirectory(workspace))) {
-      throw httpError(400, 'Project workspace is missing; cannot stage task branches.');
-    }
-    const mainRoot = await gitMainRepositoryRoot(workspace);
-    if (!mainRoot) throw httpError(400, 'Project workspace is not a git repository.');
-
-    const tasks = Array.isArray(project?.tasks) ? project.tasks : [];
-    const requestedIds = Array.isArray(taskIds) && taskIds.length > 0
-      ? taskIds.filter((id) => typeof id === 'string' && id.trim())
-      : tasks.filter((t) => t.status === 'review' && t.branch).map((t) => t.id);
-
-    if (requestedIds.length === 0) {
-      throw httpError(400, 'No task branches selected to stage.');
-    }
-
-    const targets = [];
-    for (const id of requestedIds) {
-      const task = tasks.find((t) => t.id === id);
-      if (!task) throw httpError(404, `Task ${id} not found.`);
-      const branch = typeof task.branch === 'string' ? task.branch.trim() : '';
-      if (!branch) throw httpError(400, `Task ${id} has no worktree branch to stage.`);
-      const branchRef = await runGit(mainRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { allowFailure: true });
-      if (!branchRef.ok) throw httpError(404, `Branch "${branch}" no longer exists in the repository.`);
-      const wtPath = typeof task.worktreePath === 'string' ? task.worktreePath.trim() : '';
-      if (wtPath && (await isDirectory(wtPath))) {
-        const wtStatus = await runGit(wtPath, ['status', '--porcelain'], { allowFailure: true });
-        if (wtStatus.ok && wtStatus.stdout.length > 0) {
-          throw httpError(
-            409,
-            `Worktree for task ${task.id} has uncommitted changes. Commit or recover them before staging ${branch}.`,
-            { dirtyWorktree: true, taskId: task.id, branch },
-          );
-        }
-      }
-      targets.push({ task, branch });
-    }
-
-    const integration = await ensureIntegrationWorktree(mainRoot, project);
-    const staged = [];
-
-    for (const { task, branch } of targets) {
-      const already = await runGit(integration.path, ['merge-base', '--is-ancestor', branch, 'HEAD'], { allowFailure: true });
-      if (already.ok) {
-        const cur = await runGit(integration.path, ['rev-parse', 'HEAD']);
-        staged.push({ taskId: task.id, branch, alreadyStaged: true, commit: cur.stdout });
-        continue;
-      }
-
-      const mergeRes = await runGit(
-        integration.path,
-        ['-c', 'core.hooksPath=/dev/null', 'merge', '--no-edit', '--', branch],
-        { allowFailure: true },
-      );
-      if (!mergeRes.ok) {
-        const unmerged = await runGit(integration.path, ['diff', '--name-only', '--diff-filter=U'], { allowFailure: true });
-        const conflictFiles = unmerged.ok
-          ? unmerged.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, MAX_CONFLICT_FILES)
-          : [];
-        await runGit(integration.path, ['merge', '--abort'], { allowFailure: true });
-        throw httpError(
-          409,
-          `Staging "${branch}" into "${integration.branch}" hit conflicts and was aborted cleanly: ${mergeRes.stderr || mergeRes.stdout}`,
-          { conflict: true, taskId: task.id, branch, conflictFiles },
-        );
-      }
-
-      const newHead = await runGit(integration.path, ['rev-parse', 'HEAD']);
-      staged.push({ taskId: task.id, branch, alreadyStaged: false, commit: newHead.stdout });
-    }
-
-    const finalHead = await runGit(integration.path, ['rev-parse', 'HEAD']);
-    return {
-      integrationBranch: integration.branch,
-      integrationWorktreePath: integration.path,
-      integrationCommit: finalHead.stdout,
-      staged,
-    };
-  }
-
-  async function verifyIntegrationWorktree(project, { command = '', timeoutMs = DEFAULT_VERIFY_TIMEOUT_MS } = {}) {
-    const effectiveCommand = String(command || project?.verifyCommand || '').trim();
-    if (!effectiveCommand) {
-      throw httpError(400, 'No verification command is configured for this project. Set verifyCommand in Project Settings.');
-    }
-    const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
-    if (!workspace || !(await isDirectory(workspace))) {
-      throw httpError(400, 'Project workspace is missing; cannot run verification.');
-    }
-    const mainRoot = await gitMainRepositoryRoot(workspace);
-    if (!mainRoot) throw httpError(400, 'Project workspace is not a git repository.');
-
-    const integration = await ensureIntegrationWorktree(mainRoot, project);
-    const boundedTimeout = Math.min(Math.max(Number(timeoutMs) || DEFAULT_VERIFY_TIMEOUT_MS, 1000), MAX_VERIFY_TIMEOUT_MS);
-    const runResult = await runBoundedShellCommand(integration.path, effectiveCommand, boundedTimeout);
-
-    return {
-      ...runResult,
-      command: effectiveCommand,
-      integrationBranch: integration.branch,
-      integrationCommit: integration.commit,
-      at: Date.now(),
-    };
-  }
-
-  async function removeIntegrationWorktree(project) {
-    const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
-    let plan;
-    try {
-      plan = integrationWorktreePlan(project);
-    } catch {
-      return null;
-    }
-    const start = (await isDirectory(plan.path)) ? plan.path : workspace;
-    const repoRoot = start && (await isDirectory(start)) ? await gitMainRepositoryRoot(start) : null;
-    if (!repoRoot) {
-      if (await pathExists(plan.path)) {
-        await rm(plan.path, { recursive: true, force: true });
-        return { removed: true, branchDeleted: false };
-      }
-      return null;
-    }
-    let removed = false;
-    if (await pathExists(plan.path)) {
-      const res = await runGit(repoRoot, ['worktree', 'remove', '--force', '--', plan.path], { allowFailure: true });
-      if (!res.ok) await rm(plan.path, { recursive: true, force: true });
-      removed = true;
-    }
-    await runGit(repoRoot, ['worktree', 'prune'], { allowFailure: true });
-    const branchDeleted = await deleteBranchIfPresent(repoRoot, plan.branch);
     return { removed, branchDeleted };
   }
 

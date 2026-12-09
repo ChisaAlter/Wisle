@@ -2404,14 +2404,14 @@ ${DISPATCH_SHARED_CSS}
       project,
       taskList,
       threadsOpen,
-      workspaceTab,
+      workspaceTab = /** @type {any} */ (undefined),
       containerWidth,
       busy,
       onShowOverview,
       onSelectProject,
       onNewProject,
       onOpenWorkspace,
-      onChangeWorkspaceTab,
+      onChangeWorkspaceTab = /** @type {any} */ (undefined),
       onToggleAutonomy,
       onTogglePaused,
       onOpenSettings,
@@ -2574,7 +2574,7 @@ ${DISPATCH_SHARED_CSS}
       )
     }
 
-    function TaskDiffPanel({ projectId, task, refreshToken, onMerge, onCleanup, onRecover, canSendFeedback, onSendFeedback, busy, t }) {
+    function TaskDiffPanel({ projectId, task, refreshToken, onMerge, onCleanup, onRecover = /** @type {any} */ (undefined), canSendFeedback, onSendFeedback, busy, t }) {
       const [loading, setLoading] = useState(true)
       const [data, setData] = useState(null)
       const [error, setError] = useState('')
@@ -2862,7 +2862,7 @@ ${DISPATCH_SHARED_CSS}
       onCopyBranch,
       onRequestMergeWorktree,
       onRequestCleanupWorktree,
-      onRecoverWorktree,
+      onRecoverWorktree = /** @type {any} */ (undefined),
       onSendWorkerFeedback,
       SessionProvider,
       renderSlot,
@@ -3038,6 +3038,7 @@ ${DISPATCH_SHARED_CSS}
       )
     }
 
+    /** @param {any} props */
     function IntegrationView({
       project,
       refreshToken,
@@ -3081,14 +3082,14 @@ ${DISPATCH_SHARED_CSS}
         return () => { seqRef.current += 1 }
       }, [fetchIntegration, refreshToken, project && project.updatedAt])
 
-      const handleStage = async (taskIds) => {
+      const handleStage = async (/** @type {any} */ taskIds) => {
         if (!project || !project.id || stagingTaskId) return
         setStagingTaskId(taskIds && taskIds.length === 1 ? taskIds[0] : '__all__')
         try {
-          const result = await api(`/projects/${project.id}/integration/stage`, {
+          const result = /** @type {any} */ (await api(`/projects/${project.id}/integration/stage`, {
             method: 'POST',
             body: JSON.stringify(taskIds && taskIds.length > 0 ? { taskIds } : {}),
-          })
+          }))
           if (result && result.integration) setData(result.integration)
           else await fetchIntegration()
           if (typeof onRefreshProject === 'function') await onRefreshProject()
@@ -3105,10 +3106,10 @@ ${DISPATCH_SHARED_CSS}
         if (!project || !project.id || verifying) return
         setVerifying(true)
         try {
-          const result = await api(`/projects/${project.id}/integration/verify`, {
+          const result = /** @type {any} */ (await api(`/projects/${project.id}/integration/verify`, {
             method: 'POST',
             body: '{}',
-          })
+          }))
           await fetchIntegration()
           if (typeof onRefreshProject === 'function') await onRefreshProject()
           if (typeof onNotify === 'function') {
@@ -3126,17 +3127,18 @@ ${DISPATCH_SHARED_CSS}
         if (!project || !project.id || publishing) return
         setPublishing(true)
         try {
-          const result = await api(`/projects/${project.id}/integration/publish-pr`, {
+          const result = /** @type {any} */ (await api(`/projects/${project.id}/integration/publish-pr`, {
             method: 'POST',
             body: JSON.stringify(overrideVerification ? { overrideVerification: true } : {}),
-          })
+          }))
           await fetchIntegration()
           if (typeof onRefreshProject === 'function') await onRefreshProject()
           if (typeof onNotify === 'function') {
             onNotify(result && result.status === 'opened_existing' ? t('integrationPrExisting') : t('integrationPrCreated'), 'success')
           }
         } catch (err) {
-          if (!overrideVerification && err && (err.code === 'verification_required' || err.status === 409) && typeof onRequestConfirm === 'function') {
+          const e = /** @type {any} */ (err)
+          if (!overrideVerification && e && (e.code === 'verification_required' || e.status === 409) && typeof onRequestConfirm === 'function') {
             onRequestConfirm({
               title: t('integrationOverrideTitle'),
               description: t('integrationOverrideDesc'),
@@ -3176,9 +3178,9 @@ ${DISPATCH_SHARED_CSS}
               ? { cls: 'pj-int-badge pj-int-badge-warn', text: t('integrationChecksStale') }
               : { cls: 'pj-int-badge pj-int-badge-neutral', text: t('integrationChecksPending') }
 
-      const readyCleanIds = branches.filter((b) => b.state === 'ready').map((b) => b.taskId)
+      const readyCleanIds = branches.filter((/** @type {any} */ b) => b.state === 'ready').map((/** @type {any} */ b) => b.taskId)
 
-      const renderStateLabel = (entry) => {
+      const renderStateLabel = (/** @type {any} */ entry) => {
         if (entry.state === 'staged') return h('span', null, t('integrationStateStaged'))
         if (entry.state === 'ready') return h('span', null, t('integrationStateReady'))
         if (entry.state === 'conflict') return h('span', { className: 'pj-int-state-conflict' }, t('integrationStateConflict'))
@@ -3188,7 +3190,7 @@ ${DISPATCH_SHARED_CSS}
         return h('span', null, '—')
       }
 
-      const renderHealthBadge = (entry) => {
+      const renderHealthBadge = (/** @type {any} */ entry) => {
         if (entry.state === 'staged' || entry.state === 'ready') {
           return h('span', { className: 'pj-int-badge pj-int-badge-ok' }, h('span', { className: 'pj-int-badge-dot' }), t('integrationHealthClean'))
         }
@@ -3202,7 +3204,7 @@ ${DISPATCH_SHARED_CSS}
         return h('span', { className: 'pj-int-badge pj-int-badge-neutral' }, t('integrationHealthWaiting'))
       }
 
-      const renderSubtitle = (entry) => {
+      const renderSubtitle = (/** @type {any} */ entry) => {
         if (entry.siblingConflicts && entry.siblingConflicts.length > 0) {
           const first = entry.siblingConflicts[0]
           const files = (first.conflictFiles || []).slice(0, 3).join(', ') || 'shared files'
@@ -3213,13 +3215,13 @@ ${DISPATCH_SHARED_CSS}
           return h('span', { className: 'pj-int-sub' }, formatCopy(t('integrationConflictBase'), { files }))
         }
         if (entry.blockedBy && entry.blockedBy.length > 0) {
-          const deps = entry.blockedBy.map((d) => d.title || d.taskId).join(', ')
+          const deps = entry.blockedBy.map((/** @type {any} */ d) => d.title || d.taskId).join(', ')
           return h('span', { className: 'pj-int-sub' }, formatCopy(t('integrationBlockedOn'), { deps }))
         }
         return null
       }
 
-      const renderAction = (entry) => {
+      const renderAction = (/** @type {any} */ entry) => {
         if (entry.state === 'staged') {
           return h(
             'span',
@@ -3243,9 +3245,9 @@ ${DISPATCH_SHARED_CSS}
         if (entry.state === 'conflict' || entry.state === 'dirty') {
           const allConflictFiles = [
             ...(entry.vsIntegration && Array.isArray(entry.vsIntegration.conflictFiles) ? entry.vsIntegration.conflictFiles : []),
-            ...(entry.siblingConflicts || []).flatMap((s) => s.conflictFiles || []),
+            ...(entry.siblingConflicts || []).flatMap((/** @type {any} */ s) => s.conflictFiles || []),
           ]
-          const taskObj = (project && Array.isArray(project.tasks) ? project.tasks : []).find((x) => x.id === entry.taskId) || { id: entry.taskId, branch: entry.branch, title: entry.title }
+          const taskObj = (project && Array.isArray(project.tasks) ? project.tasks : []).find((/** @type {any} */ x) => x.id === entry.taskId) || { id: entry.taskId, branch: entry.branch, title: entry.title }
           return h(
             UIButton,
             {
@@ -3390,7 +3392,7 @@ ${DISPATCH_SHARED_CSS}
                           h(
                             'tbody',
                             null,
-                            branches.map((entry) =>
+                            branches.map((/** @type {any} */ entry) =>
                               h(
                                 'tr',
                                 { key: entry.taskId, 'data-integration-task': entry.taskId, 'data-integration-state': entry.state },
@@ -3410,7 +3412,7 @@ ${DISPATCH_SHARED_CSS}
                                           className: 'pj-int-link pj-int-task-name',
                                           style: { color: 'inherit' },
                                           onClick: () => {
-                                            const found = (project && Array.isArray(project.tasks) ? project.tasks : []).find((x) => x.id === entry.taskId)
+                                            const found = (project && Array.isArray(project.tasks) ? project.tasks : []).find((/** @type {any} */ x) => x.id === entry.taskId)
                                             if (found && typeof onSelectTask === 'function') onSelectTask(found)
                                           },
                                         },
@@ -3459,7 +3461,7 @@ ${DISPATCH_SHARED_CSS}
                     {
                       type: 'button',
                       className: 'pj-int-link',
-                      onClick: () => setShowLog((cur) => !cur),
+                      onClick: () => setShowLog((/** @type {any} */ cur) => !cur),
                     },
                     showLog ? t('integrationHideLog') : t('integrationViewLog'),
                   ),
@@ -5093,7 +5095,7 @@ ${DISPATCH_SHARED_CSS}
                 placeholder: t('verifyCommandPlaceholder'),
                 'aria-label': t('verifyCommand'),
                 disabled: busy,
-                onBlur: (e) => {
+                onBlur: (/** @type {any} */ e) => {
                   const v = e.target.value.trim()
                   if (v !== (project.verifyCommand || '')) onPatchProject({ verifyCommand: v })
                 },
@@ -5114,7 +5116,7 @@ ${DISPATCH_SHARED_CSS}
                   placeholder: t('integrationBranchPlaceholder'),
                   'aria-label': t('integrationBranch'),
                   disabled: busy,
-                  onBlur: (e) => {
+                  onBlur: (/** @type {any} */ e) => {
                     const v = e.target.value.trim()
                     if (v !== (project.integrationBranch || '')) onPatchProject({ integrationBranch: v })
                   },
@@ -5131,7 +5133,7 @@ ${DISPATCH_SHARED_CSS}
                   placeholder: t('prBaseBranchPlaceholder'),
                   'aria-label': t('prBaseBranch'),
                   disabled: busy,
-                  onBlur: (e) => {
+                  onBlur: (/** @type {any} */ e) => {
                     const v = e.target.value.trim()
                     if (v !== (project.prBaseBranch || '')) onPatchProject({ prBaseBranch: v })
                   },
@@ -6257,12 +6259,13 @@ ${DISPATCH_SHARED_CSS}
           })
           if (data && data.task) applyTaskLocally(data.task)
           await refresh(projectId)
-          if (data && data.stagingWarning && data.stagingWarning.code === 'upstream_unmerged') {
+          const stagingWarning = data && /** @type {any} */ (data).stagingWarning
+          if (stagingWarning && stagingWarning.code === 'upstream_unmerged') {
             setConfirmState({
               title: t('upstreamUnmergedTitle'),
               description: formatCopy(t('upstreamUnmergedDesc'), {
-                branch: data.stagingWarning.branch || task.branch || task.id,
-                count: (data.stagingWarning.dependentTaskIds || []).length,
+                branch: stagingWarning.branch || task.branch || task.id,
+                count: (stagingWarning.dependentTaskIds || []).length,
               }),
               confirmLabel: t('upstreamStageAndResolve'),
               onConfirm: () => {
@@ -6272,7 +6275,7 @@ ${DISPATCH_SHARED_CSS}
                     method: 'PATCH',
                     body: JSON.stringify({ status: 'resolved', stage: true }),
                   })
-                  setDiffRefreshToken((n) => n + 1)
+                  setDiffRefreshToken((/** @type {any} */ n) => n + 1)
                   await refresh(projectId)
                   return t('integrationStagedToast')
                 })
@@ -6328,14 +6331,14 @@ ${DISPATCH_SHARED_CSS}
         })
       }
 
-      const handleRecoverWorktree = (task, opts = {}) =>
+      const handleRecoverWorktree = (/** @type {any} */ task, /** @type {any} */ opts = {}) =>
         void run(async () => {
-          const data = await api(`/projects/${projectId}/tasks/${task.id}/worktree/recover`, {
+          const data = /** @type {any} */ (await api(`/projects/${projectId}/tasks/${task.id}/worktree/recover`, {
             method: 'POST',
             body: JSON.stringify(opts || {}),
-          })
+          }))
           if (data && data.task) applyTaskLocally(data.task)
-          setDiffRefreshToken((n) => n + 1)
+          setDiffRefreshToken((/** @type {any} */ n) => n + 1)
           await refresh(projectId)
           return t('worktreeRecoverStarted')
         })
@@ -6591,7 +6594,7 @@ ${DISPATCH_SHARED_CSS}
                 onSelectProject: (entry) => handleSelectProject(entry),
                 onNewProject: () => setShowNewProject(true),
                 onOpenWorkspace: handleOpenWorkspace,
-                onChangeWorkspaceTab: (nextTab) => {
+                onChangeWorkspaceTab: (/** @type {any} */ nextTab) => {
                   setExecTarget(null)
                   setWorkspaceTab(nextTab)
                 },
@@ -6637,10 +6640,10 @@ ${DISPATCH_SHARED_CSS}
                           busy,
                           onRecoverWorktree: handleRecoverWorktree,
                           onOpenSettings: () => setShowSettings(true),
-                          onSelectTask: (task) => openTaskDetail(task),
+                          onSelectTask: (/** @type {any} */ task) => openTaskDetail(task),
                           onRefreshProject: () => refresh(projectId),
-                          onNotify: (text, tone) => showToast(text, { tone }),
-                          onRequestConfirm: (next) => setConfirmState(next),
+                          onNotify: (/** @type {any} */ text, /** @type {any} */ tone) => showToast(text, { tone }),
+                          onRequestConfirm: (/** @type {any} */ next) => setConfirmState(next),
                           t,
                         })
                     : h(

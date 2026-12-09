@@ -95,14 +95,17 @@ export function effortValue(value) {
   return text(value, MAX_EFFORT).trim();
 }
 
+/** @param {any} value */
 export function verifyCommandValue(value) {
   return text(value, MAX_VERIFY_COMMAND).trim();
 }
 
+/** @param {any} value */
 export function branchNameValue(value) {
   return text(value, MAX_BRANCH_NAME).trim();
 }
 
+/** @param {string} projectId */
 export function defaultIntegrationBranch(projectId) {
   return `dsh/project-${projectId}/integration`;
 }
@@ -218,8 +221,44 @@ export function memoryBudgetOf(project) {
   return intIn(project?.memoryBudget, MEMORY_BUDGET_MIN, MEMORY_BUDGET_MAX, MEMORY_BUDGET);
 }
 
+/** @param {any} raw */
+function normalizeLastVerification(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    ok: raw.ok === true,
+    exitCode: Number.isFinite(Number(raw.exitCode)) ? Number(raw.exitCode) : null,
+    timedOut: raw.timedOut === true,
+    durationMs: Number(raw.durationMs) || 0,
+    command: verifyCommandValue(raw.command),
+    output: text(raw.output, 65_536),
+    truncated: raw.truncated === true,
+    integrationCommit: text(raw.integrationCommit, 64).trim(),
+    at: Number(raw.at) || 0,
+  };
+}
+
+/** @param {any} raw */
+function normalizeLastPr(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.url !== 'string' || !raw.url.trim()) {
+    return undefined;
+  }
+  const num = Number(raw.number);
+  return {
+    url: text(raw.url, 1024).trim(),
+    ...(Number.isFinite(num) && num > 0 ? { number: num } : {}),
+    title: text(raw.title, 300).trim(),
+    status: text(raw.status, 40).trim(),
+    branch: branchNameValue(raw.branch),
+    baseBranch: branchNameValue(raw.baseBranch),
+    at: Number(raw.at) || 0,
+  };
+}
+
 export function normalizeProject(raw = {}) {
   const id = typeof raw.id === 'string' && PROJECT_ID_RE.test(raw.id) ? raw.id : newId('p');
+  const rawAny = /** @type {any} */ (raw);
+  const lastVerification = normalizeLastVerification(rawAny.lastVerification);
+  const lastPr = normalizeLastPr(rawAny.lastPr);
   return {
     version: 2,
     id,
@@ -231,44 +270,16 @@ export function normalizeProject(raw = {}) {
     paused: raw.paused === true,
     archived: raw.archived === true,
     worktreeIsolation: raw.worktreeIsolation === true,
-    verifyCommand: verifyCommandValue(raw.verifyCommand),
-    integrationBranch: branchNameValue(raw.integrationBranch),
-    prBaseBranch: branchNameValue(raw.prBaseBranch),
+    verifyCommand: verifyCommandValue(rawAny.verifyCommand),
+    integrationBranch: branchNameValue(rawAny.integrationBranch),
+    prBaseBranch: branchNameValue(rawAny.prBaseBranch),
     model: modelValue(raw.model),
     agentPreset: presetValue(raw.agentPreset),
     reasoningEffort: effortValue(raw.reasoningEffort),
     autoCompact: raw.autoCompact !== false,
     memoryBudget: memoryBudgetOf(raw),
-    ...(raw.lastVerification && typeof raw.lastVerification === 'object'
-      ? {
-          lastVerification: {
-            ok: raw.lastVerification.ok === true,
-            exitCode: Number.isFinite(Number(raw.lastVerification.exitCode)) ? Number(raw.lastVerification.exitCode) : null,
-            timedOut: raw.lastVerification.timedOut === true,
-            durationMs: Number(raw.lastVerification.durationMs) || 0,
-            command: verifyCommandValue(raw.lastVerification.command),
-            output: text(raw.lastVerification.output, 65_536),
-            truncated: raw.lastVerification.truncated === true,
-            integrationCommit: text(raw.lastVerification.integrationCommit, 64).trim(),
-            at: Number(raw.lastVerification.at) || 0,
-          },
-        }
-      : {}),
-    ...(raw.lastPr && typeof raw.lastPr === 'object' && typeof raw.lastPr.url === 'string' && raw.lastPr.url.trim()
-      ? {
-          lastPr: {
-            url: text(raw.lastPr.url, 1024).trim(),
-            ...(Number.isFinite(Number(raw.lastPr.number)) && Number(raw.lastPr.number) > 0
-              ? { number: Number(raw.lastPr.number) }
-              : {}),
-            title: text(raw.lastPr.title, 300).trim(),
-            status: text(raw.lastPr.status, 40).trim(),
-            branch: branchNameValue(raw.lastPr.branch),
-            baseBranch: branchNameValue(raw.lastPr.baseBranch),
-            at: Number(raw.lastPr.at) || 0,
-          },
-        }
-      : {}),
+    ...(lastVerification ? { lastVerification } : {}),
+    ...(lastPr ? { lastPr } : {}),
     ...(raw.lastCompaction && typeof raw.lastCompaction === 'object'
       ? {
           lastCompaction: {
