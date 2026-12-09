@@ -4,6 +4,7 @@ import { transportModeLabel } from '../chisacode/controller.js';
 import { schemeIsDark, channelLabel } from '../ui/settings-hub.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { clearButtonBusy, buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
+import { connBannerAction } from '../ui/chrome.js';
 import { h } from '../ui/dom.js';
 import { BASE_TITLE, bannerEl, connBanner, connectError, darkQuery, dialogRoot, draft, origin, phone, sheetRoot, state, store, toastRoot } from './context.js?v=20261117-app-split';
 import { currentRow } from './header.js?v=20261117-app-split';
@@ -72,10 +73,30 @@ darkQuery.addEventListener?.('change', () => {
   if (store.scheme === 'system') applyAppearance();
 });
 
-export function showError(message) {
-  connectError.textContent = '';
-  connectError.classList.add('hidden');
-  if (message) setToast(message, { tone: 'error', holdMs: 5000 });
+export function showError(message, { retry } = {}) {
+  connectError.replaceChildren();
+  if (!message) {
+    connectError.removeAttribute('role');
+    connectError.classList.add('hidden');
+    return;
+  }
+  connectError.setAttribute('role', 'alert');
+  connectError.classList.remove('hidden');
+  const text = document.createElement('span');
+  text.className = 'connect-error-text';
+  text.textContent = message;
+  connectError.append(text);
+  if (typeof retry === 'function') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'connect-retry';
+    button.textContent = '重试';
+    button.addEventListener('click', () => {
+      button.disabled = true;
+      void Promise.resolve(retry()).catch(() => {});
+    });
+    connectError.append(' ', button);
+  }
 }
 
 export function surfaceBusy(content, busy) {
@@ -114,14 +135,20 @@ export function renderConnBanner() {
   const visible = (state.transport === 'chisacode' || state.transport === 'cloud') && state.connected && state.connPhase !== 'online';
   connBanner.classList.toggle('hidden', !visible);
   if (visible) {
+    const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
+    const authError = paired?.getAuthError?.() || null;
+    const action = connBannerAction({ connPhase: state.connPhase, authError, transport: state.transport });
     connBanner.dataset.phase = state.connPhase;
-    connBanner.replaceChildren(document.createTextNode(state.connLabel || ''));
-    if (state.connPhase === 'offline' || state.connPhase === 'disconnected') {
+    const text = document.createElement('span');
+    text.className = 'conn-banner-text';
+    text.textContent = authError?.message || state.connLabel || '';
+    connBanner.replaceChildren(text);
+    if (action) {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'conn-retry';
-      retry.textContent = '重新连接';
-      retry.addEventListener('click', () => window.dispatchEvent(new Event('dshd-resume')));
+      retry.textContent = action.label;
+      retry.addEventListener('click', () => window.dispatchEvent(new Event(action.event)));
       connBanner.append(' ', retry);
     }
   } else {
