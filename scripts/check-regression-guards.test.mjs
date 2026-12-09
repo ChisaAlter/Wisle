@@ -82,6 +82,85 @@ test('unindexed feature card, invalid feature index target, and empty fork marke
   assert.match(noIndexOut, /docs\/features\/new-unindexed\.md: active feature card requires docs\/features\/README\.md index/);
 });
 
+test('fork marker guard rejects empty or omitted token lists while allowing excludes-only entries', (t) => {
+  const excludesOnly = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'a', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', excludes: ['forbidden'] }],",
+      '};',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(excludesOnly), []);
+
+  const emptyMarkers = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'a', id: 'a', name: 'a' }],",
+      '  FORK_FILE_MARKERS: [',
+      "    { file: 'packages/a/index.ts', includes: [] },",
+      "    { file: 'packages/b/index.ts' },",
+      '  ],',
+      '};',
+    ].join('\n'),
+  });
+  const out = collect(emptyMarkers).join('\n');
+  assert.match(out, /fork marker entry for "packages\/a\/index\.ts" must define at least one include or exclude token/);
+  assert.match(out, /fork marker entry for "packages\/b\/index\.ts" must define at least one include or exclude token/);
+});
+
+test('vendor fork guard validates npm pin, rejects missing/empty/invalid pins, and surfaces assertDesktopForks errors', (t) => {
+  const baseForksModule = (assertBody) => [
+    'module.exports = {',
+    "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+    "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+    "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+    `  assertDesktopForks(vendorRoot, npmVersion) { ${assertBody} },`,
+    '};',
+  ].join('\n');
+
+  const valid = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{"npm":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': baseForksModule(
+      "if (npmVersion !== '0.2.3-alpha.2') throw new Error('unexpected npm ' + npmVersion);",
+    ),
+  });
+  assert.deepEqual(collect(valid), []);
+
+  const missingNpm = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{"npmVersion":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': baseForksModule(''),
+  });
+  assert.match(collect(missingNpm).join('\n'), /vendor\/harness-upstream\.json: upstream pin must declare a non-empty "npm" version/);
+
+  const whitespaceNpm = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{"npm":"   "}\n',
+    'src/shared/harness-desktop-forks.js': baseForksModule(''),
+  });
+  assert.match(collect(whitespaceNpm).join('\n'), /vendor\/harness-upstream\.json: upstream pin must declare a non-empty "npm" version/);
+
+  const invalidJson = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{not-json\n',
+    'src/shared/harness-desktop-forks.js': baseForksModule(''),
+  });
+  assert.match(collect(invalidJson).join('\n'), /vendor\/harness-upstream\.json: invalid JSON:/);
+
+  const forkError = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{"npm":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': baseForksModule(
+      "throw new Error('desktop fork marker drifted for ' + npmVersion);",
+    ),
+  });
+  assert.match(collect(forkError).join('\n'), /src\/shared\/harness-desktop-forks\.js: desktop fork marker drifted for 0\.2\.3-alpha\.2/);
+});
+
 test('design invariants guard blocks boot token leaks, parallel palette, fw 650, backdrop animation, and custom scrollbars', (t) => {
   const clean = makeFixture(t, {
     'src/renderer/boot.css': '.x { color: var(--boot-fg); }\n',

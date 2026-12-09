@@ -187,11 +187,20 @@ function verifyVendorForks(root, mod, violations) {
   const upstreamMetaPath = join(root, 'vendor/harness-upstream.json');
   if (!existsSync(join(vendorRoot, 'package.json')) || !existsSync(upstreamMetaPath)) return;
   if (typeof mod.assertDesktopForks !== 'function') return;
+  let upstreamMeta;
   try {
-    const upstreamMeta = JSON.parse(read(upstreamMetaPath));
-    if (typeof upstreamMeta?.npmVersion === 'string') {
-      mod.assertDesktopForks(vendorRoot, upstreamMeta.npmVersion);
-    }
+    upstreamMeta = JSON.parse(read(upstreamMetaPath));
+  } catch (error) {
+    fail(violations, 'vendor/harness-upstream.json', `invalid JSON: ${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  const npmVersion = typeof upstreamMeta?.npm === 'string' ? upstreamMeta.npm.trim() : '';
+  if (!npmVersion) {
+    fail(violations, 'vendor/harness-upstream.json', 'upstream pin must declare a non-empty "npm" version');
+    return;
+  }
+  try {
+    mod.assertDesktopForks(vendorRoot, npmVersion);
   } catch (error) {
     fail(violations, 'src/shared/harness-desktop-forks.js', error instanceof Error ? error.message : String(error));
   }
@@ -220,7 +229,14 @@ function checkForkMarkers(root, violations) {
       fail(violations, 'src/shared/harness-desktop-forks.js', 'fork marker entry is missing a valid file path');
       continue;
     }
-    for (const token of [...(entry.includes ?? []), ...(entry.excludes ?? [])]) {
+    const includes = Array.isArray(entry.includes) ? entry.includes : [];
+    const excludes = Array.isArray(entry.excludes) ? entry.excludes : [];
+    const tokens = [...includes, ...excludes];
+    if (tokens.length === 0) {
+      fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" must define at least one include or exclude token`);
+      continue;
+    }
+    for (const token of tokens) {
       if (typeof token !== 'string' || token.length === 0) {
         fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
       }
