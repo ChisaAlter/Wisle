@@ -5,20 +5,31 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const { createDeepLinkCoordinator } = require('./cloud/deep-link');
 
-test('GPU recovery failures reach the existing app log without crashing the event handler', () => {
-  const app = new EventEmitter();
-  const logs = [];
+function loadAppEvents({ app, live2dPet } = {}) {
   const module = { exports: {} };
   const stubs = {
     electron: { app },
-    './config': {}, './window': {}, './devtools-shortcut': {},
-    './desktop-live2d': { getLive2dPet: () => ({ recreateWindow() { throw new Error('synthetic recovery failure'); } }) },
+    './config': { loadConfig: () => ({}) },
+    './window': {},
+    './devtools-shortcut': { devToolsShortcutAllowed: () => false, attachDevToolsShortcut: () => {} },
+    './desktop-live2d': { getLive2dPet: () => live2dPet || null },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app-events.js'), 'utf8'), {
     require: id => stubs[id], module,
   });
-  module.exports.registerAppEvents({ state: {}, showForeground() {}, log: text => logs.push(text) });
+  return module.exports.registerAppEvents;
+}
+
+test('GPU recovery failures reach the existing app log without crashing the event handler', () => {
+  const app = new EventEmitter();
+  const logs = [];
+  const registerAppEvents = loadAppEvents({
+    app,
+    live2dPet: { recreateWindow() { throw new Error('synthetic recovery failure'); } },
+  });
+  registerAppEvents({ state: {}, showForeground() {}, log: text => logs.push(text) });
   app.emit('gpu-process-crashed');
   app.emit('child-process-gone', {}, { type: 'GPU' });
   assert.equal(logs.length, 2);
@@ -26,4 +37,73 @@ test('GPU recovery failures reach the existing app log without crashing the even
     assert.match(message, /synthetic recovery failure/);
     assert.match(message, /关闭再启用桌宠/);
   }
+});
+
+test('second-instance forwards wisle:// argv and suppresses showForeground when --background is present', async () => {
+  const app = new EventEmitter();
+  const registerAppEvents = loadAppEvents({ app });
+  const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => false });
+  let foregroundCalls = 0;
+
+  registerAppEvents({
+    state: {},
+    showForeground: () => { foregroundCalls += 1; },
+    log: () => {},
+    onSecondInstanceArgv: (argv) => deepLinks.enqueueArgv(argv),
+  });
+
+  app.emit('second-instance', {}, ['Wisle.exe', '--background', 'wisle://cloud/callback?code=bg1']);
+  assert.equal(foregroundCalls, 0, '--background must not raise foreground window');
+  assert.equal(deepLinks.pendingCount(), 1, 'wisle:// args must still be forwarded on --background relaunch');
+
+  app.emit('second-instance', {}, ['Wisle.exe', 'wisle://cloud/callback?code=fg1']);
+  assert.equal(foregroundCalls, 1, 'ordinary second-instance must raise foreground window');
+  assert.equal(deepLinks.pendingCount(), 2);
+
+  const received = [];
+  await deepLinks.flush((link) => { received.push(link.rawUrl); });
+  assert.deepEqual(received, [
+    'wisle://cloud/callback?code=bg1',
+    'wisle://cloud/callback?code=fg1',
+  ]);
+});
+
+test('open-url calls event.preventDefault() and buffers wisle:// URLs in createDeepLinkCoordinator', async () => {
+  const app = new EventEmitter();
+  const registerAppEvents = loadAppEvents({ app });
+  const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => false });
+
+  registerAppEvents({
+    state: {},
+    showForeground: () => {},
+    log: () => {},
+    onDeepLinkUrl: (rawUrl) => deepLinks.enqueueUrl(rawUrl),
+  });
+
+  let prevented = false;
+  app.emit('open-url', { preventDefault: () => { prevented = true; } }, 'wisle://cloud/handoff?token=abc');
+  assert.equal(prevented, true);
+  assert.equal(deepLinks.pendingCount(), 1);
+
+  const received = [];
+  await deepLinks.flush((link) => { received.push(link.rawUrl); });
+  assert.deepEqual(received, ['wisle://cloud/handoff?token=abc']);
+});
+
+test('open-url still prevents default while launcher-package deepLinks discards wisle:// URLs', () => {
+  const app = new EventEmitter();
+  const registerAppEvents = loadAppEvents({ app });
+  const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => true });
+
+  registerAppEvents({
+    state: {},
+    showForeground: () => {},
+    log: () => {},
+    onDeepLinkUrl: (rawUrl) => deepLinks.enqueueUrl(rawUrl),
+  });
+
+  let prevented = false;
+  app.emit('open-url', { preventDefault: () => { prevented = true; } }, 'wisle://cloud/handoff?token=ignored');
+  assert.equal(prevented, true);
+  assert.equal(deepLinks.pendingCount(), 0);
 });

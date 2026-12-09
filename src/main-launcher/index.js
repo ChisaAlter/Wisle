@@ -280,13 +280,15 @@ const drainParkedUpdateCheck = createParkedUpdateDrainer({
   }),
 });
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    void openLauncher();
-  });
+const { bootstrapSingleInstance } = require('../shared/single-instance-bootstrap');
+const { gotLock } = bootstrapSingleInstance({
+  app,
+  processObj: process,
+  isLauncherPackage: () => true,
+  showForeground: openLauncher,
+  log: (message) => trace(message),
+});
+if (gotLock) {
 
   app.on('before-quit', () => {
     quitting = true;
@@ -319,7 +321,11 @@ if (!gotLock) {
     trace('launcher-prepared');
     try {
       tray = createLauncherTray({
-        onShow: () => void openLauncher(),
+        onShow: () => {
+          void openLauncher().catch((error) => {
+            trace(`openLauncher failed: ${error instanceof Error ? error.message : String(error)}`);
+          });
+        },
         onQuit: quitApp,
         toolTip: LAUNCHER_NAME,
         statusLabel: supervisedComponentsLabel,

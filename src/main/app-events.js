@@ -20,10 +20,11 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  */
 function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv }) {
   app.on('second-instance', (/** @type {any} */ _event, /** @type {string[]} */ commandLine) => {
+    const argv = Array.isArray(commandLine) ? commandLine : [];
     if (typeof onSecondInstanceArgv === 'function') {
-      onSecondInstanceArgv(commandLine);
+      onSecondInstanceArgv(argv);
     }
-    if (commandLine.includes('--background')) return;
+    if (argv.includes('--background')) return;
     showForeground();
   });
 
