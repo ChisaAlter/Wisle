@@ -194,6 +194,26 @@ function removeWorktree(git, root, worktree) {
 
 /**
  * @param {GitRunner} git
+ * @param {string} root
+ * @param {string} gitDir
+ * @param {string | undefined} worktree
+ * @param {typeof import('node:fs')} io
+ * @returns {void}
+ */
+function cleanupSyncArtifacts(git, root, gitDir, worktree, io) {
+  const targetWorktree = worktree || path.join(gitDir, WORKTREE_NAME);
+  if (targetWorktree) {
+    removeWorktree(git, root, targetWorktree);
+  }
+  const statePath = path.join(gitDir, STATE_RELATIVE);
+  if (io.existsSync(statePath)) {
+    io.rmSync(statePath, { force: true });
+  }
+  git(['update-ref', '-d', BACKUP_REF], { cwd: root });
+}
+
+/**
+ * @param {GitRunner} git
  * @param {string} worktree
  * @returns {string[]}
  */
@@ -364,6 +384,7 @@ function continueSync(git, root, io) {
   const mergedTree = writeTree(git, /** @type {string} */ (state.worktree));
   const next = applyMergedTree(git, root, /** @type {HarnessPin} */ (state.pinBefore),
     /** @type {string} */ (state.targetRef), /** @type {string} */ (state.targetSha), mergedTree, io);
+  cleanupSyncArtifacts(git, root, gitDir, state.worktree, io);
   return { status: 'applied', pin: next, worktree: state.worktree };
 }
 
@@ -423,6 +444,7 @@ function startSync(git, root, args, io) {
     return { status: 'dry-run', worktree };
   }
   const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io);
+  cleanupSyncArtifacts(git, root, gitDir, worktree, io);
   return { status: 'applied', pin: next, worktree };
 }
 
