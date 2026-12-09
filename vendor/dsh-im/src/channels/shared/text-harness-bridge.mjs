@@ -18,7 +18,10 @@ import {
   runPresetCommand,
 } from './preset-command.mjs';
 import { askInWorkspaceSession } from './workspace-session.mjs';
-import { sharedWhaleSessionId } from './whale-session.mjs';
+import { resolveImBotRoute, sharedWhaleSessionId } from './whale-session.mjs';
+import { getActiveBotOutboundBridge } from './bot-outbound-bridge.mjs';
+import { getActiveBotGroupBridge } from './bot-group-bridge.mjs';
+import { getSharedActionTokenRegistry, parseActionCommand } from './action-tokens.mjs';
 import {
   attachImmutableSpeaker,
   isWhaleEnforcedForHarness,
@@ -145,6 +148,10 @@ export class TextHarnessBridge {
   #approvals;
   #batches = new BatchInputManager();
   #accessGate;
+  #taskAdapter;
+  #outboundBridge;
+  #groupBridge;
+  #actionTokenRegistry;
 
   constructor({
     descriptor,
@@ -156,6 +163,10 @@ export class TextHarnessBridge {
     replyTimeoutMs = 600_000,
     signal,
     accessGate = null,
+    taskAdapter = null,
+    outboundBridge = null,
+    groupBridge = null,
+    actionTokenRegistry = null,
   }) {
     if (!descriptor?.key || !descriptor?.label) throw new TypeError('A channel descriptor is required');
     if (!bot || typeof bot.sendText !== 'function') throw new TypeError('A bot client is required');
@@ -169,6 +180,10 @@ export class TextHarnessBridge {
     this.#replyTimeoutMs = replyTimeoutMs;
     this.#signal = signal;
     this.#accessGate = accessGate ?? harness?.accessGate ?? null;
+    this.#taskAdapter = taskAdapter;
+    this.#outboundBridge = outboundBridge;
+    this.#groupBridge = groupBridge;
+    this.#actionTokenRegistry = actionTokenRegistry;
     this.#approvals = new HarnessApprovalQueue({
       label: descriptor.key,
       logger,
@@ -638,6 +653,137 @@ export class TextHarnessBridge {
       if (compactCommand) {
         await this.#bot.sendText(target, compactCommand.message);
         return;
+      }
+
+      // Signed action token commands (/approve, /reject, /snooze, /answer) for command-fallback channels.
+      const parsedAction = !hasImages && !hasFiles ? parseActionCommand(text) : null;
+      if (parsedAction) {
+        const isOwner = message.speaker?.role === 'owner'
+          || (typeof this.#accessGate?.isOwner === 'function' && this.#accessGate.isOwner(senderId));
+        if (!isOwner) {
+          await this.#bot.sendText(target, t('仅配对的唯一主人可以执行审批操作。'));
+          return;
+        }
+        const bridge = this.#outboundBridge ?? getActiveBotOutboundBridge();
+        const tokenRegistry = this.#actionTokenRegistry ?? bridge?.actionTokenRegistry ?? getSharedActionTokenRegistry();
+        const verified = tokenRegistry.verify({
+          code: parsedAction.code,
+          verb: parsedAction.verb,
+          channel: this.#descriptor.key,
+          accountId: this.#accessGate?.botId ?? null,
+          targetId: message.conversationId,
+        });
+        if (!verified.ok) {
+          await this.#bot.sendText(target, verified.error || t('操作码无效或已过期。'));
+          return;
+        }
+        if (verified.duplicate) {
+          await this.#bot.sendText(target, t('该操作码已处理，无需重复操作。'));
+          return;
+        }
+        if (parsedAction.verb === 'answer' && !parsedAction.text) {
+          await this.#bot.sendText(target, t('请提供回答内容，例如：/answer <code> 你的回复'));
+          return;
+        }
+        const rec = verified.record;
+        const outcome = typeof bridge?.dispatchNeedsYouAction === 'function'
+          ? await bridge.dispatchNeedsYouAction({
+              action: rec.action,
+              botId: rec.botId,
+              itemUid: rec.itemUid,
+              groupId: rec.groupId,
+              planMessageId: rec.planMessageId,
+              threadId: rec.threadId,
+              answerText: parsedAction.text || null,
+              channel: this.#descriptor.key,
+              accountId: this.#accessGate?.botId ?? rec.accountId ?? null,
+              operatorId: senderId,
+              chatId: message.conversationId,
+              targetId: rec.targetId ?? message.conversationId,
+              replyTo: rec.replyTo ?? messageId,
+              messageId,
+            })
+          : { ok: false, handled: false, code: 'no_action_handler' };
+        if (outcome?.handled && outcome.ok) {
+          if (!outcome.deduplicated) {
+            const replyMap = {
+              needs_you_approve: t('✅ 已批准并处理该事项。'),
+              needs_you_snooze: t('⏰ 已延后提醒该事项。'),
+              needs_you_answer: t('✅ 已记录你的回答并继续处理该事项。'),
+              plan_gate_approve: t('✅ 已批准执行计划，完成后将回传最终总结。'),
+              plan_gate_reject: t('🛑 已拒绝该执行计划。'),
+            };
+            await this.#bot.sendText(target, replyMap[rec.action] ?? t('✅ 操作已完成。'));
+          }
+          return;
+        }
+        await this.#bot.sendText(
+          target,
+          outcome?.error || t('⚠️ 桌面端未注册回调处理器，请在桌面端确认处理。'),
+        );
+        return;
+      }
+
+      // Shared background /task adapter across all text-bridge channels.
+      if (this.#taskAdapter && /^\/task(?:\s|$)/u.test(text)) {
+        const taskCmd = typeof this.#taskAdapter.command === 'function'
+          ? await this.#taskAdapter.command({
+              actor: senderId,
+              chatId: message.conversationId,
+              messageId,
+              message,
+            })
+          : null;
+        if (taskCmd) {
+          if (typeof taskCmd === 'string') {
+            await this.#bot.sendText(target, taskCmd);
+          }
+          return;
+        }
+        if (typeof this.#taskAdapter.handle === 'function') {
+          const taskReply = await this.#taskAdapter.handle({
+            actor: senderId,
+            chatId: message.conversationId,
+            messageId,
+            message,
+            harness: this.#harness,
+          });
+          if (taskReply) {
+            await this.#bot.sendText(target, taskReply);
+            return;
+          }
+        }
+      }
+
+      // Group Room routing: forward inbound messages to botGroupBridge when im-routes.json binds to a group.
+      const imRoute = resolveImBotRoute({
+        channel: this.#descriptor.key,
+        accountId: this.#accessGate?.botId ?? null,
+      });
+      if (imRoute?.targetKind === 'group' && imRoute.groupId) {
+        const groupBridge = this.#groupBridge ?? getActiveBotGroupBridge();
+        if (groupBridge && typeof groupBridge.handleInboundMessage === 'function') {
+          await groupBridge.handleInboundMessage({
+            channel: this.#descriptor.key,
+            accountId: this.#accessGate?.botId ?? null,
+            targetId: message.conversationId,
+            chatId: message.conversationId,
+            groupId: imRoute.groupId,
+            threadId: imRoute.threadId || '',
+            text,
+            authorName: message.senderName ?? message.displayName ?? senderId,
+            messageId,
+            operatorId: senderId,
+            replyTo: messageId,
+            deliverText: (chunk) => this.#bot.sendText(target, chunk),
+            deliverCard: typeof this.#bot.sendCard === 'function'
+              ? (built) => this.#bot.sendCard(target, built.card, { text: built.text, signal: this.#signal })
+              : (built) => this.#bot.sendText(target, built.text),
+          });
+          this.#status.messagesReplied += 1;
+          this.#status.lastReplyAt = new Date().toISOString();
+          return;
+        }
       }
 
       await this.#bot.sendTyping?.(target).catch((error) => {

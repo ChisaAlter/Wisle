@@ -2089,13 +2089,195 @@
 }
 
 .dsh-bots-route-select {
-  width: auto;
-  min-width: 120px;
-  max-width: 168px;
+  width: 236px;
+  min-width: 180px;
+  max-width: 248px;
   height: 28px;
   padding: 0 8px;
   font-size: 12px;
   flex-shrink: 0;
+}
+
+/* ---- Unified IM Connectors (v2 Group Routing + Capability + Plan-Gate Preview) ---- */
+.dsh-bots-connectors-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .dsh-bots-connectors-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.dsh-bots-connectors-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.dsh-bots-channel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-bots-channel-row:first-of-type {
+  border-top: none;
+}
+
+.dsh-bots-channel-row:hover {
+  background: var(--dsw-alias-bg-hover, rgba(0, 0, 0, 0.02));
+}
+
+.dsh-bots-channel-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 148px;
+  flex: 0 1 auto;
+}
+
+.dsh-bots-channel-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.dsh-bots-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2, #eeeeef);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.dsh-bots-segmented-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dsw-alias-text-secondary, #47464b);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.dsh-bots-segmented-btn:hover {
+  color: var(--dsw-alias-text-primary, #1a1c1d);
+}
+
+.dsh-bots-segmented-btn.is-active {
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  border-color: var(--dsw-alias-border-l2, #c8c5cb);
+  color: var(--dsw-alias-text-primary, #1a1c1d);
+}
+
+.dsh-bots-task-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-text-secondary, #47464b);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.dsh-bots-plangate-preview {
+  border: 0.5px solid var(--dsw-alias-border-l2, #c8c5cb);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  overflow: hidden;
+}
+
+.dsh-bots-plangate-preview-head {
+  padding: 10px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1, #e2e2e3);
+  background: var(--dsw-alias-bg-layer-2, #f3f3f4);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #1a1c1d);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsh-bots-plangate-preview-body {
+  padding: 14px;
+}
+
+.dsh-bots-plangate-card {
+  border: 0.5px solid var(--dsw-alias-border-l2, #c8c5cb);
+  border-radius: 8px;
+  padding: 14px;
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dsh-bots-plangate-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-text-primary, #1a1c1d);
+  padding-bottom: 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1, #e2e2e3);
+}
+
+.dsh-bots-plangate-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.dsh-bots-plangate-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.dsh-bots-plangate-step-num {
+  color: var(--dsw-alias-text-secondary, #47464b);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.dsh-bots-plangate-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1, #e2e2e3);
+}
+
+.dsh-bots-plangate-feedback {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-text-secondary, #47464b);
 }
 
 /* ---- Group Room Image Attachments & Fleet Ready Card ---- */

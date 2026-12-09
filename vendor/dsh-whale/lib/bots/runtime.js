@@ -37,6 +37,7 @@ import { installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
 import { botPresetDefinition, botWorkerPresetDefinition } from '../preset.js';
 import { bindImNeedsYouActionHandler, resolveRawImOutboundBridge } from './im-needs-you.js';
+import { bindImGroupBridge } from './im-group-bridge.js';
 
 const SKILL_RECORDER_SYMBOL = Symbol.for('whaleisle.desktop.skill-recorder');
 const PET_VOICE_BRIDGE_SYMBOL = Symbol.for('whaleisle.desktop.pet-voice');
@@ -83,6 +84,10 @@ function createLazyImOutboundBridge({ explicitBridge = null, ctx = null }) {
     get sendNeedsYouCard() {
       const raw = resolveRaw();
       return typeof raw?.sendNeedsYouCard === 'function' ? raw.sendNeedsYouCard.bind(raw) : undefined;
+    },
+    get sendPlanGateCard() {
+      const raw = resolveRaw();
+      return typeof raw?.sendPlanGateCard === 'function' ? raw.sendPlanGateCard.bind(raw) : undefined;
     },
   };
 }
@@ -411,6 +416,7 @@ export function createBotsRuntime(options) {
   runtime.connectorsService = createConnectorsService({
     dshHome,
     botsStore,
+    groupsStore,
     workStore,
     eventBus,
     onBotUpdated: (bot) => {
@@ -461,6 +467,15 @@ export function createBotsRuntime(options) {
         explicitBridge: options.imOutboundBridge ?? null,
         getRuntime: () => runtime,
       });
+
+  const groupBridgeBinding = options._skipImActionBinding === true
+    ? { bridge: null, dispose: () => {} }
+    : bindImGroupBridge({
+        ctx,
+        explicitOutboundBridge: options.imOutboundBridge ?? null,
+        getRuntime: () => runtime,
+      });
+  runtime.imGroupBridge = groupBridgeBinding.bridge;
 
   if (options.autoRecovery === false && options.reconcileMailOnStart !== false && typeof options.wakeBot === 'function' && itemsStore.owedMail().length > 0) {
     void Promise.resolve()
@@ -622,6 +637,7 @@ export function createBotsRuntime(options) {
       sweepTimer = null;
     }
     try { disposeImActionBinding(); } catch { /* Best-effort IM action teardown. */ }
+    try { groupBridgeBinding.dispose(); } catch { /* Best-effort IM group bridge teardown. */ }
     runtime.tidyUpService.stopScheduler();
     runtime.automationsService.close();
     runtime.lookAroundService.close();

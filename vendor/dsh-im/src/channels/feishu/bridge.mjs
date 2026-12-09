@@ -1614,7 +1614,12 @@ export class FeishuHarnessBridge {
       ?? nonEmptyString(event?.header?.event_id)
       ?? nonEmptyString(event?.uuid)
       ?? nonEmptyString(event?.header?.uuid);
-    if (action === 'needs_you_approve' || action === 'needs_you_snooze') {
+    if (
+      action === 'needs_you_approve'
+      || action === 'needs_you_snooze'
+      || action === 'plan_gate_approve'
+      || action === 'plan_gate_reject'
+    ) {
       const chatId = nonEmptyString(event?.context?.open_chat_id)
         ?? nonEmptyString(event?.open_chat_id)
         ?? nonEmptyString(event?.chat_id);
@@ -1624,18 +1629,26 @@ export class FeishuHarnessBridge {
         this.#logger.warn?.('[dsh-feishu] blocked group card action in Whale single-owner mode');
         return Promise.resolve();
       }
+      const isPlanGate = action === 'plan_gate_approve' || action === 'plan_gate_reject';
       const itemUid = nonEmptyString(actionValue.itemUid ?? actionValue.item_uid);
+      const groupId = nonEmptyString(actionValue.groupId ?? actionValue.group_id);
+      const planMessageId = nonEmptyString(actionValue.planMessageId ?? actionValue.groupMessageId ?? actionValue.messageId);
+      const threadId = nonEmptyString(actionValue.threadId ?? actionValue.thread_id) ?? '';
       const cardBotId = nonEmptyString(actionValue.botId) ?? this.#botId;
       const entry = {
-        key: chatId ? `p2p:${chatId}` : `needs_you:${messageId ?? itemUid ?? 'card'}`,
+        key: chatId ? `p2p:${chatId}` : `${isPlanGate ? 'plan_gate' : 'needs_you'}:${messageId ?? itemUid ?? planMessageId ?? 'card'}`,
         chatId,
         messageId,
         operatorOpenId,
       };
-      const identity = JSON.stringify({ messageId, action, botId: cardBotId, itemUid });
+      const identity = JSON.stringify({ messageId, action, botId: cardBotId, itemUid, groupId, planMessageId });
       return this.#queueCardAction(entry, identity, async () => {
-        if (!itemUid) {
+        if (!isPlanGate && !itemUid) {
           if (chatId) await this.#send(chatId, t('⚠️ 无法识别待确认事项编号。'));
+          return;
+        }
+        if (isPlanGate && (!groupId || !planMessageId)) {
+          if (chatId) await this.#send(chatId, t('⚠️ 无法识别群组计划编号。'));
           return;
         }
         const bridge = this.#outboundBridge ?? getActiveBotOutboundBridge();
@@ -1644,26 +1657,41 @@ export class FeishuHarnessBridge {
               action,
               botId: cardBotId,
               itemUid,
+              groupId,
+              planMessageId,
+              threadId,
               channel: 'feishu',
               accountId: this.#botId,
               operatorId: operatorOpenId,
               chatId,
+              targetId: chatId,
               messageId,
+              eventId,
             })
           : { ok: false, handled: false, code: 'no_action_handler' };
         if (!chatId) return;
         if (outcome?.handled && outcome.ok) {
-          await this.#send(
-            chatId,
-            action === 'needs_you_approve' ? t('✅ 已批准并处理该事项。') : t('⏰ 已延后提醒该事项。'),
-          );
+          if (outcome.deduplicated) return;
+          const okMessage = action === 'needs_you_approve'
+            ? t('✅ 已批准并处理该事项。')
+            : (action === 'needs_you_snooze'
+                ? t('⏰ 已延后提醒该事项。')
+                : (action === 'plan_gate_approve'
+                    ? t('✅ 已批准执行计划，完成后将回传最终总结。')
+                    : t('🛑 已拒绝该执行计划。')));
+          await this.#send(chatId, okMessage);
           return;
         }
         if (outcome?.handled) {
           await this.#send(chatId, outcome.error || t('⚠️ 处理失败，请稍后重试。'));
           return;
         }
-        await this.#send(chatId, t('⚠️ 桌面端未注册 Needs You 回调处理器，请在桌面端确认处理。'));
+        await this.#send(
+          chatId,
+          isPlanGate
+            ? t('⚠️ 桌面端未注册 Plan-Gate 回调处理器，请在桌面端确认处理。')
+            : t('⚠️ 桌面端未注册 Needs You 回调处理器，请在桌面端确认处理。'),
+        );
       }, { eventId, operatorOpenId });
     }
     const route = messageId ? this.#cardKeys.get(messageId) : null;
