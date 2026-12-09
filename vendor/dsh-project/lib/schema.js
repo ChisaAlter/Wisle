@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 
 export const STATUSES = Object.freeze(['queued', 'running', 'review', 'failed', 'blocked', 'resolved']);
-export const HUMAN_TASK_FIELDS = Object.freeze(['status']);
+export const HUMAN_TASK_FIELDS = Object.freeze(['status', 'stage', 'force']);
 export const HUMAN_STATUSES = Object.freeze(['resolved', 'review']);
 export const AUTONOMY = Object.freeze(['manual', 'auto']);
 export const SCOPE_CEILINGS = Object.freeze(['readonly', 'research', 'docs', 'development']);
@@ -20,6 +20,8 @@ export const MAX_DEPENDS_ON = 20;
 export const MAX_MODEL = 200;
 export const MAX_PRESET = 120;
 export const MAX_EFFORT = 60;
+export const MAX_VERIFY_COMMAND = 500;
+export const MAX_BRANCH_NAME = 200;
 export const MAX_CONCURRENCY = 8;
 export const DEFAULT_CONCURRENCY = 3;
 
@@ -91,6 +93,18 @@ export function presetValue(value) {
 
 export function effortValue(value) {
   return text(value, MAX_EFFORT).trim();
+}
+
+export function verifyCommandValue(value) {
+  return text(value, MAX_VERIFY_COMMAND).trim();
+}
+
+export function branchNameValue(value) {
+  return text(value, MAX_BRANCH_NAME).trim();
+}
+
+export function defaultIntegrationBranch(projectId) {
+  return `dsh/project-${projectId}/integration`;
 }
 
 /**
@@ -217,11 +231,44 @@ export function normalizeProject(raw = {}) {
     paused: raw.paused === true,
     archived: raw.archived === true,
     worktreeIsolation: raw.worktreeIsolation === true,
+    verifyCommand: verifyCommandValue(raw.verifyCommand),
+    integrationBranch: branchNameValue(raw.integrationBranch),
+    prBaseBranch: branchNameValue(raw.prBaseBranch),
     model: modelValue(raw.model),
     agentPreset: presetValue(raw.agentPreset),
     reasoningEffort: effortValue(raw.reasoningEffort),
     autoCompact: raw.autoCompact !== false,
     memoryBudget: memoryBudgetOf(raw),
+    ...(raw.lastVerification && typeof raw.lastVerification === 'object'
+      ? {
+          lastVerification: {
+            ok: raw.lastVerification.ok === true,
+            exitCode: Number.isFinite(Number(raw.lastVerification.exitCode)) ? Number(raw.lastVerification.exitCode) : null,
+            timedOut: raw.lastVerification.timedOut === true,
+            durationMs: Number(raw.lastVerification.durationMs) || 0,
+            command: verifyCommandValue(raw.lastVerification.command),
+            output: text(raw.lastVerification.output, 65_536),
+            truncated: raw.lastVerification.truncated === true,
+            integrationCommit: text(raw.lastVerification.integrationCommit, 64).trim(),
+            at: Number(raw.lastVerification.at) || 0,
+          },
+        }
+      : {}),
+    ...(raw.lastPr && typeof raw.lastPr === 'object' && typeof raw.lastPr.url === 'string' && raw.lastPr.url.trim()
+      ? {
+          lastPr: {
+            url: text(raw.lastPr.url, 1024).trim(),
+            ...(Number.isFinite(Number(raw.lastPr.number)) && Number(raw.lastPr.number) > 0
+              ? { number: Number(raw.lastPr.number) }
+              : {}),
+            title: text(raw.lastPr.title, 300).trim(),
+            status: text(raw.lastPr.status, 40).trim(),
+            branch: branchNameValue(raw.lastPr.branch),
+            baseBranch: branchNameValue(raw.lastPr.baseBranch),
+            at: Number(raw.lastPr.at) || 0,
+          },
+        }
+      : {}),
     ...(raw.lastCompaction && typeof raw.lastCompaction === 'object'
       ? {
           lastCompaction: {
@@ -266,6 +313,9 @@ export function summarizeProject(project) {
     paused: project.paused === true,
     archived: project.archived === true,
     worktreeIsolation: project.worktreeIsolation === true,
+    verifyCommand: verifyCommandValue(project.verifyCommand),
+    integrationBranch: branchNameValue(project.integrationBranch),
+    prBaseBranch: branchNameValue(project.prBaseBranch),
     model: project.model || '',
     agentPreset: project.agentPreset || '',
     reasoningEffort: project.reasoningEffort || '',

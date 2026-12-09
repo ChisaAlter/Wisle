@@ -257,12 +257,14 @@ async function routeTaskEndpoint(service, method, projectId, parts, req, res, se
     const taskId = parts[3];
     if (method === 'PATCH') {
       const body = await readJson(req, res);
-      const { task, dispatchedTaskIds } = await service.resolveTask(projectId, taskId, body);
+      const { task, dispatchedTaskIds, staged, stagingWarning } = await service.resolveTask(projectId, taskId, body);
       return {
         status: 200,
         body: {
           task,
           ...(dispatchedTaskIds === undefined ? {} : { dispatchedTaskIds }),
+          ...(staged === undefined ? {} : { staged }),
+          ...(stagingWarning === undefined ? {} : { stagingWarning }),
         },
       };
     }
@@ -278,6 +280,34 @@ async function routeTaskEndpoint(service, method, projectId, parts, req, res, se
   if (parts.length === 6 && parts[4] === 'worktree' && parts[5] === 'merge') {
     if (method !== 'POST') throw httpError(405, 'method_not_allowed');
     return { status: 200, body: await service.mergeTaskWorktree(projectId, parts[3]) };
+  }
+  if (parts.length === 6 && parts[4] === 'worktree' && parts[5] === 'recover') {
+    if (method !== 'POST') throw httpError(405, 'method_not_allowed');
+    const body = await readJson(req, res);
+    return { status: 200, body: await service.recoverTaskWorktree(projectId, parts[3], body) };
+  }
+  throw httpError(404, 'not_found');
+}
+
+async function routeIntegrationEndpoint(service, method, projectId, parts, req, res) {
+  if (parts.length === 3) {
+    if (method !== 'GET') throw httpError(405, 'method_not_allowed');
+    return { status: 200, body: await service.getIntegration(projectId) };
+  }
+  if (parts.length === 4 && parts[3] === 'stage') {
+    if (method !== 'POST') throw httpError(405, 'method_not_allowed');
+    const body = await readJson(req, res);
+    return { status: 200, body: await service.stageIntegration(projectId, body) };
+  }
+  if (parts.length === 4 && parts[3] === 'verify') {
+    if (method !== 'POST') throw httpError(405, 'method_not_allowed');
+    const body = await readJson(req, res);
+    return { status: 200, body: await service.verifyIntegration(projectId, body) };
+  }
+  if (parts.length === 4 && parts[3] === 'publish-pr') {
+    if (method !== 'POST') throw httpError(405, 'method_not_allowed');
+    const body = await readJson(req, res);
+    return { status: 200, body: await service.publishIntegrationPr(projectId, body) };
   }
   throw httpError(404, 'not_found');
 }
@@ -355,6 +385,7 @@ async function routeProjectEndpoint(service, method, parts, req, res, searchPara
   if (parts[2] === 'memory') return routeMemoryEndpoint(service, method, projectId, parts, req, res, searchParams);
   if (parts[2] === 'library') return routeLibraryEndpoint(service, method, projectId, parts, req, res);
   if (parts[2] === 'tasks') return routeTaskEndpoint(service, method, projectId, parts, req, res, searchParams);
+  if (parts[2] === 'integration') return routeIntegrationEndpoint(service, method, projectId, parts, req, res);
   throw httpError(404, 'not_found');
 }
 
@@ -397,8 +428,13 @@ function formatErrorBody(error) {
     error: messageOf(error),
     ...(typeof error?.code === 'string' && error.code ? { code: error.code } : {}),
     ...(error?.conflict === true ? { conflict: true } : {}),
+    ...(Array.isArray(error?.conflictFiles) ? { conflictFiles: error.conflictFiles } : {}),
     ...(error?.dirtyWorkspace === true ? { dirtyWorkspace: true } : {}),
     ...(error?.dirtyWorktree === true ? { dirtyWorktree: true } : {}),
+    ...(error?.verificationRequired === true ? { verificationRequired: true } : {}),
+    ...(typeof error?.taskId === 'string' && error.taskId ? { taskId: error.taskId } : {}),
+    ...(typeof error?.branch === 'string' && error.branch ? { branch: error.branch } : {}),
+    ...(Array.isArray(error?.dependentTaskIds) ? { dependentTaskIds: error.dependentTaskIds } : {}),
   };
 }
 

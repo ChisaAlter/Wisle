@@ -1004,6 +1004,146 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
   });
 }
 
+/**
+ * Push a specific local branch (e.g. a project integration branch) and create
+ * or reuse an open GitHub pull request without touching the main workspace HEAD.
+ * @param {string} cwd
+ * @param {{ branch: string, baseBranch?: string, title?: string, body?: string, preserveProvided?: boolean }} input
+ * @param {(event: object) => void} [onProgress]
+ */
+async function gitPublishBranchPullRequest(cwd, input, onProgress) {
+  const emit = typeof onProgress === 'function' ? onProgress : () => {};
+  const root = asCwd(cwd);
+  if (!root) return fail('Git status is unavailable.');
+  const branch = safeRefName(input?.branch);
+  if (!branch) return fail('Invalid target branch name.');
+
+  const refCheck = await runGit(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+  if (refCheck.code !== 0) {
+    return fail(`Branch "${branch}" does not exist in this repository.`);
+  }
+
+  const selected = await selectProviderContext(root);
+  const terms = changeRequestTerms(selected?.provider);
+  if (selected?.provider?.kind !== 'github') {
+    return fail(
+      `Creating a ${terms.singular} for ${selected?.provider?.name || selected?.provider?.kind || 'this remote'} is not supported yet (requires GitHub via gh).`,
+    );
+  }
+
+  const remote = await resolvePushRemoteName(root, branch);
+  if (!remote) {
+    return fail('Cannot push because no git remote is configured for this repository.');
+  }
+
+  emit({ kind: 'phase', title: `Pushing ${branch}...` });
+  invalidateReadContext(root);
+  const pushed = await runGitWithProgress(
+    root,
+    ['push', '-u', remote, `refs/heads/${branch}:refs/heads/${branch}`],
+    emit,
+    { timeoutMs: COMMIT_TIMEOUT_MS },
+  );
+  if (pushed.missing) return fail(GIT_UNAVAILABLE);
+  if (pushed.timedOut) return fail('Git command timed out.');
+  if (pushed.code !== 0) return fail(gitFailureMessage(pushed, 'git push failed.'));
+
+  const existingLookup = await lookupOpenPullRequest(root, branch);
+  const targetRepository = existingLookup.targetRepository;
+  const headContext = existingLookup.headContext
+    || await resolveBranchHeadContext(root, branch, targetRepository);
+  const branchKey = `${root}\u0000${branch}`;
+
+  if (existingLookup.failed) {
+    return fail('Could not look up existing pull requests (gh failed). Try again.');
+  }
+  if (existingLookup.pr) {
+    rememberLastKnownPr(branchKey, {
+      pr: existingLookup.pr,
+      upstreamRef: headContext.upstreamRef,
+      headBranch: headContext.headBranch,
+      remoteName: headContext.remoteName,
+      headRemoteUrlKey: headContext.headRemoteUrlKey,
+      targetRepositoryUrlKey: headContext.targetRepositoryUrlKey,
+    });
+  }
+  const existing = existingLookup.pr;
+  if (existing && existing.state === 'open' && existing.url) {
+    return ok({
+      status: 'opened_existing',
+      url: existing.url,
+      number: existing.number,
+      title: existing.title,
+      branch,
+      skipped: true,
+    });
+  }
+
+  const requestedBase = typeof input?.baseBranch === 'string' && input.baseBranch.trim()
+    ? safeRefName(input.baseBranch.trim())
+    : '';
+  const baseBranch = requestedBase
+    || await resolvePrBaseBranch(root, branch, true, /** @type {{ url: string, defaultBranch: string } | undefined} */ (targetRepository));
+
+  const preserveProvided = Boolean(input?.preserveProvided);
+  const providedTitle = typeof input?.title === 'string' ? input.title.trim() : '';
+  const providedBody = typeof input?.body === 'string' ? input.body : '';
+  let title = '';
+  let body = '';
+  if (preserveProvided && providedTitle) {
+    title = providedTitle;
+    body = providedBody;
+  } else {
+    emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content...` });
+    const baseRangeRef = (await runGit(root, ['rev-parse', '--verify', '--quiet', `${remote}/${baseBranch}`])).code === 0
+      ? `${remote}/${baseBranch}`
+      : baseBranch;
+    const range = await collectRangeContext(root, `${baseRangeRef}..refs/heads/${branch}`);
+    const generated = await generatePrContent({
+      ...range,
+      fallbackTitle: providedTitle || branch,
+      changeRequestTemplate: await readPrTemplate(root, baseRangeRef),
+    });
+    if (generated.error) return fail(generated.error);
+    title = generated.title;
+    body = generated.body;
+  }
+  if (!title) return fail('Change request title is required.');
+  if (!targetRepository) return fail('Could not resolve the pull request target repository.');
+
+  emit({ kind: 'phase', title: `Creating ${terms.singular}...` });
+  const headSelector = headContext.preferredHeadSelector;
+  const created = await withOwnedTempDir('dshd-pr-body-', async (dir) => {
+    const bodyFile = path.join(dir, 'pr-body.md');
+    fs.writeFileSync(bodyFile, body, 'utf8');
+    const prArgs = ['pr', 'create', '--repo', targetRepository.url, '--title', title, '--body-file', bodyFile, '--head', headSelector];
+    if (baseBranch) prArgs.push('--base', baseBranch);
+    return run('gh', prArgs, root, { timeoutMs: COMMIT_TIMEOUT_MS });
+  });
+  if (created.missing) return fail('gh is unavailable.');
+  if (created.code !== 0) return fail(created.stderr.trim() || created.stdout.trim() || 'gh pr create failed.');
+  const viewed = await readPullRequest(root, branch, targetRepository);
+  const url = viewed?.url || created.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
+  if (viewed?.url && typeof viewed.number === 'number' && viewed.number > 0) {
+    rememberLastKnownPr(branchKey, {
+      pr: viewed,
+      upstreamRef: headContext.upstreamRef,
+      headBranch: headContext.headBranch,
+      remoteName: headContext.remoteName,
+      headRemoteUrlKey: headContext.headRemoteUrlKey,
+      targetRepositoryUrlKey: headContext.targetRepositoryUrlKey,
+    });
+  }
+  return ok({
+    status: 'created',
+    url,
+    number: viewed?.number,
+    title: viewed?.title || title,
+    branch,
+    baseBranch,
+  });
+}
+
 function hasControlChars(/** @type {string} */ value) {
   return [...value].some((ch) => { const n = ch.charCodeAt(0); return n < 0x20 || n === 0x7f; });
 }
@@ -1366,7 +1506,7 @@ async function gitCheckLargeFiles(cwd) {
 
 module.exports = {
   gitStatus, gitFetchForStatus, gitReadPullRequest, gitInit, gitDiff, gitCommit,
-  gitPush, gitPull, gitGenerateChangeRequestDraft, gitCreateChangeRequest, gitPublishRepository, openWorkspacePath,
+  gitPush, gitPull, gitGenerateChangeRequestDraft, gitCreateChangeRequest, gitPublishBranchPullRequest, gitPublishRepository, openWorkspacePath,
   gitStage, gitStagePatch, gitUnstage, gitUnstagePatch, gitDiscard,
   gitStatusEntries, gitBranchList, gitSwitchBranch, gitCreateBranch, gitCheckLargeFiles,
   summarizeCommitMessage, sanitizeFeatureBranchName, uniqueFeatureBranchName,

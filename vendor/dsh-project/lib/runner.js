@@ -718,6 +718,88 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     }
   }
 
+  async function recoverTaskWorktree(projectId, taskId, { note = '', targetRef = '', mode = 'rebase', conflictFiles = [] } = {}) {
+    const subagents = getService('subagents');
+    if (!subagents) {
+      throw httpError(503, 'The subagent service is unavailable in this profile, so no worker can recover this worktree.');
+    }
+
+    const key = taskKey(projectId, taskId);
+    const preflight = await store.withProjectLock(projectId, async () => {
+      const project = await store.readProject(projectId);
+      const task = project.tasks.find((candidate) => candidate.id === taskId);
+      if (!task) throw httpError(404, 'task_not_found');
+      if (project.archived) throw httpError(409, 'project_archived');
+      if (workerIsLive(task) || inFlightDispatches.has(key)) {
+        throw httpError(409, 'task_already_running');
+      }
+      if (!task.branch && !task.worktreePath) {
+        throw httpError(400, 'task_has_no_worktree');
+      }
+      inFlightDispatches.add(key);
+      return { project: structuredClone(project), task: structuredClone(task) };
+    });
+
+    const { project, task } = preflight;
+    let permit = null;
+    try {
+      const coordinatorAgent = await resolveCoordinatorAgent(project);
+      if (!coordinatorAgent) {
+        throw httpError(409, 'Coordinator session is not active; open the project coordinator before recovering a worker.');
+      }
+      permit = beginDesktopAdmission(ctx, `projects:recover:${project.id}:${task.id}`, {
+        lockedMessage: 'Desktop task admission is currently locked; cannot recover worker.',
+      });
+      const exec = { agent: coordinatorAgent };
+      const cont = await tryContinueWorker({ subagents, exec, project, task, note, key, permit });
+      if (cont.continued) {
+        permit = null;
+        const latest = await store.readProject(projectId);
+        const updatedTask = latest.tasks.find((candidate) => candidate.id === taskId) || task;
+        return {
+          recovered: true,
+          continued: true,
+          mode,
+          targetRef,
+          conflictFiles,
+          message: cont.message,
+          task: updatedTask,
+        };
+      }
+      const message = await spawnFreshWorker({
+        subagents,
+        exec,
+        project,
+        task,
+        note,
+        key,
+        permit,
+        continueFailure: cont.reason,
+      });
+      permit = null;
+      const latest = await store.readProject(projectId);
+      const updatedTask = latest.tasks.find((candidate) => candidate.id === taskId) || task;
+      return {
+        recovered: true,
+        continued: false,
+        mode,
+        targetRef,
+        conflictFiles,
+        message,
+        task: updatedTask,
+      };
+    } finally {
+      inFlightDispatches.delete(key);
+      if (permit) {
+        try {
+          permit.release();
+        } catch {
+          // Best-effort cleanup.
+        }
+      }
+    }
+  }
+
   function listActiveWork() {
     const seen = new Set();
     const details = [];
@@ -761,6 +843,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     scheduleReadyTasks,
     stopTask,
     retryTask,
+    recoverTaskWorktree,
     settleWorker,
     listActiveWork,
     dispose,

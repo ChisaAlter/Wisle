@@ -29,6 +29,7 @@ import {
   MEMORY_BUDGET_MIN,
   SCOPE_CEILINGS,
   STATUSES,
+  branchNameValue,
   dependencyIds,
   effortValue,
   httpError,
@@ -40,6 +41,7 @@ import {
   normalizeTask,
   presetValue,
   text,
+  verifyCommandValue,
   workerIsLive,
 } from './schema.js';
 import { createProjectStore, isDirectory } from './store.js';
@@ -184,6 +186,9 @@ function applyProjectPatch(project, patch) {
   if (typeof patch.paused === 'boolean') project.paused = patch.paused;
   if (typeof patch.archived === 'boolean') project.archived = patch.archived;
   if (typeof patch.worktreeIsolation === 'boolean') project.worktreeIsolation = patch.worktreeIsolation;
+  if (patch.verifyCommand !== undefined) project.verifyCommand = verifyCommandValue(patch.verifyCommand);
+  if (patch.integrationBranch !== undefined) project.integrationBranch = branchNameValue(patch.integrationBranch);
+  if (patch.prBaseBranch !== undefined) project.prBaseBranch = branchNameValue(patch.prBaseBranch);
   applyProjectRouteAndMemoryPatch(project, patch);
 }
 
@@ -445,6 +450,9 @@ export class ProjectService {
       autoCompact: input?.autoCompact,
       memoryBudget: input?.memoryBudget,
       worktreeIsolation: input?.worktreeIsolation,
+      verifyCommand: input?.verifyCommand,
+      integrationBranch: input?.integrationBranch,
+      prBaseBranch: input?.prBaseBranch,
       createdAt: Date.now(),
       updatedAt: Date.now(),
       tasks: [],
@@ -628,7 +636,7 @@ export class ProjectService {
 
   /**
    * Narrow human write door for `PATCH /projects-api/projects/:id/tasks/:taskId`:
-   * only `status` is accepted, and only `resolved` or `review`.
+   * only `status` (plus optional `stage` / `force` flags) is accepted, and only `resolved` or `review`.
    */
   async resolveTask(projectId, taskId, patch) {
     const body = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
@@ -646,16 +654,52 @@ export class ProjectService {
         `the page may only set status to "resolved" or "review" (rejected: ${JSON.stringify(body.status)})`,
       );
     }
-    const updated = await this.updateTask(projectId, taskId, { status: body.status });
+
+    let stagedResult;
+    let stagingWarning;
     if (body.status === 'resolved') {
+      const snapshot = await this.store.readProject(projectId);
+      const target = snapshot.tasks.find((candidate) => candidate.id === taskId);
+      if (!target) throw httpError(404, 'task_not_found');
+      const queuedDependents = (snapshot.tasks || []).filter(
+        (candidate) => candidate.status === 'queued' && (candidate.dependsOn || []).includes(taskId),
+      );
+      if (target.branch && queuedDependents.length > 0) {
+        const unmerged = await this.worktree.isTaskBranchUnmerged(snapshot, target);
+        if (unmerged) {
+          if (body.stage === true) {
+            stagedResult = await this.stageIntegration(projectId, { taskIds: [taskId] });
+          } else if (body.force !== true) {
+            stagingWarning = {
+              code: 'upstream_unmerged',
+              branch: target.branch,
+              dependentTaskIds: queuedDependents.map((d) => d.id),
+              message: `Branch "${target.branch}" is not staged into the integration branch yet; ${queuedDependents.length} dependent task(s) are waiting for staging before dispatch.`,
+            };
+          }
+        }
+      }
+    }
+
+    const updated = await this.updateTask(projectId, taskId, { status: body.status });
+    if (body.status === 'resolved' && !stagingWarning) {
       const dispatchedTaskIds = await this.runner.scheduleReadyTasks(projectId);
       if (dispatchedTaskIds.length > 0) {
         const latestProject = await this.store.readProject(projectId);
         const latestTask = latestProject.tasks.find((item) => item.id === taskId) || updated.task;
-        return { project: latestProject, task: latestTask, dispatchedTaskIds };
+        return {
+          project: latestProject,
+          task: latestTask,
+          dispatchedTaskIds,
+          ...(stagedResult ? { staged: stagedResult } : {}),
+        };
       }
     }
-    return updated;
+    return {
+      ...updated,
+      ...(stagedResult ? { staged: stagedResult } : {}),
+      ...(stagingWarning ? { stagingWarning } : {}),
+    };
   }
 
   async approveTask(projectId, taskId) {
@@ -829,6 +873,221 @@ export class ProjectService {
     });
     this.store.emitChange({ type: 'task.worktree_cleaned', projectId, taskId });
     return result;
+  }
+
+  async recoverTaskWorktree(projectId, taskId, options = {}) {
+    const project = await this.store.readProject(projectId);
+    const task = project.tasks.find((candidate) => candidate.id === taskId);
+    if (!task) throw httpError(404, 'task_not_found');
+
+    const diff = await this.worktree.getTaskDiff(project, task);
+    const mergeability = diff?.mergeability || {};
+    const integration = await this.worktree.getIntegrationStatus(project);
+
+    const requestedMode = options?.mode === 'commit' || options?.mode === 'rebase' ? options.mode : '';
+    const mode = requestedMode || (mergeability.status === 'dirty_worktree' ? 'commit' : 'rebase');
+
+    const branchEntry = (integration.branches || []).find((entry) => entry.taskId === taskId);
+    const detectedConflicts = [];
+    if (Array.isArray(options?.conflictFiles) && options.conflictFiles.length > 0) {
+      for (const file of options.conflictFiles) {
+        if (typeof file === 'string' && file.trim() && !detectedConflicts.includes(file.trim())) {
+          detectedConflicts.push(file.trim());
+        }
+      }
+    } else {
+      for (const file of mergeability.conflictFiles || []) {
+        if (file && !detectedConflicts.includes(file)) detectedConflicts.push(file);
+      }
+      for (const file of branchEntry?.vsIntegration?.conflictFiles || []) {
+        if (file && !detectedConflicts.includes(file)) detectedConflicts.push(file);
+      }
+      for (const sibling of branchEntry?.siblingConflicts || []) {
+        for (const file of sibling.conflictFiles || []) {
+          if (file && !detectedConflicts.includes(file)) detectedConflicts.push(file);
+        }
+      }
+    }
+    const conflictFiles = detectedConflicts.slice(0, 20);
+
+    const targetRef = (typeof options?.targetRef === 'string' && options.targetRef.trim())
+      ? options.targetRef.trim()
+      : integration.integrationExists
+        ? integration.integrationBranch
+        : integration.baseBranch || 'HEAD';
+
+    const instructions = mode === 'commit'
+      ? [
+          `Your worktree (${task.worktreePath || task.branch}) has uncommitted changes that block merging/staging.`,
+          '1. Inspect `git status` and `git diff` in your worktree.',
+          '2. Commit all intended changes on your task branch (or discard unintended temporary files) so `git status --porcelain` is clean.',
+          '3. Run relevant verification checks and summarize what was committed.',
+        ].join('\n')
+      : [
+          `Your task branch (${task.branch}) has merge conflicts and needs to be rebased onto \`${targetRef}\`.`,
+          ...(conflictFiles.length > 0
+            ? [`Conflicting files: ${conflictFiles.join(', ')}`]
+            : []),
+          `1. Run \`git rebase ${targetRef}\` inside your worktree (${task.worktreePath || task.branch}).`,
+          '2. Resolve all conflicts carefully while preserving both upstream changes and this task\'s requirements.',
+          '3. Stage resolved files, finish with `git rebase --continue`, and ensure `git status --porcelain` is clean.',
+          '4. Re-run relevant tests and report the resolved files.',
+        ].join('\n');
+
+    return this.runner.recoverTaskWorktree(projectId, taskId, {
+      note: instructions,
+      targetRef,
+      mode,
+      conflictFiles,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Project Integration branch, conflict matrix, verification, and PR publish
+
+  async getIntegration(projectId) {
+    const project = await this.store.readProject(projectId);
+    return this.worktree.getIntegrationStatus(project, {
+      lastVerification: project.lastVerification || null,
+      lastPr: project.lastPr || null,
+    });
+  }
+
+  async stageIntegration(projectId, body = {}) {
+    const rawIds = Array.isArray(body?.taskIds)
+      ? body.taskIds
+      : typeof body?.taskId === 'string' && body.taskId.trim()
+        ? [body.taskId.trim()]
+        : [];
+
+    const staged = await this.store.withProjectLock(projectId, async () => {
+      const project = await this.store.readProject(projectId);
+      const result = await this.worktree.stageTaskBranches(project, rawIds);
+      const anyNewCommit = (result.staged || []).some((entry) => !entry.alreadyStaged);
+      if (anyNewCommit && project.lastVerification && project.lastVerification.integrationCommit !== result.integrationCommit) {
+        project.updatedAt = Date.now();
+        await this.store.writeProject(project);
+      }
+      return result;
+    });
+
+    this.store.emitChange({ type: 'project.integration_staged', projectId });
+    const integration = await this.getIntegration(projectId);
+    return { ...staged, integration };
+  }
+
+  async verifyIntegration(projectId, body = {}) {
+    const project = await this.store.readProject(projectId);
+    const verification = await this.worktree.verifyIntegrationWorktree(project, {
+      command: typeof body?.command === 'string' ? body.command : '',
+      timeoutMs: body?.timeoutMs,
+    });
+
+    await this.store.withProjectLock(projectId, async () => {
+      const latest = await this.store.readProject(projectId);
+      latest.lastVerification = {
+        ok: verification.ok,
+        exitCode: verification.exitCode,
+        timedOut: verification.timedOut,
+        durationMs: verification.durationMs,
+        command: verification.command,
+        output: verification.output,
+        truncated: verification.truncated,
+        integrationCommit: verification.integrationCommit,
+        at: verification.at,
+      };
+      latest.updatedAt = Date.now();
+      await this.store.writeProject(latest);
+    });
+
+    this.store.emitChange({ type: 'project.integration_verified', projectId });
+    return verification;
+  }
+
+  async publishIntegrationPr(projectId, body = {}) {
+    const project = await this.store.readProject(projectId);
+    const status = await this.worktree.getIntegrationStatus(project, {
+      lastVerification: project.lastVerification || null,
+      lastPr: project.lastPr || null,
+    });
+    if (!status.available) {
+      throw httpError(400, status.reason || 'Integration workspace is unavailable.');
+    }
+    if (!status.integrationExists) {
+      throw httpError(400, `Integration branch "${status.integrationBranch}" has no staged commits yet. Stage at least one branch first.`);
+    }
+
+    const overrideVerification = body?.overrideVerification === true;
+    const verifyCmd = (project.verifyCommand || '').trim();
+    if (verifyCmd && !overrideVerification) {
+      const last = project.lastVerification;
+      const isFresh = Boolean(last && last.integrationCommit && last.integrationCommit === status.integrationCommit);
+      if (!last || !last.ok || !isFresh) {
+        throw httpError(
+          409,
+          !last
+            ? 'Run project verification checks before publishing a PR (or override explicitly).'
+            : !isFresh
+              ? 'Integration branch changed since the last verification run. Re-run checks before publishing (or override explicitly).'
+              : 'Project verification failed. Fix failures and re-run checks before publishing (or override explicitly).',
+          { code: 'verification_required', verificationRequired: true },
+        );
+      }
+    }
+
+    if (!this.desktop) throw httpError(503, 'desktop_bridge_unavailable');
+
+    const stagedTasks = (status.branches || []).filter((b) => b.staged);
+    const defaultTitle = (typeof body?.title === 'string' && body.title.trim())
+      ? body.title.trim()
+      : `${project.name} (${stagedTasks.length} integrated task${stagedTasks.length === 1 ? '' : 's'})`;
+    const defaultBody = (typeof body?.body === 'string' && body.body.trim())
+      ? body.body
+      : [
+          `## Project: ${project.name}`,
+          '',
+          stagedTasks.length > 0
+            ? ['### Integrated tasks', ...stagedTasks.map((b) => `- **${b.title}** (\`${b.branch}\`)`)].join('\n')
+            : `Integrated branch \`${status.integrationBranch}\`.`,
+          ...(project.lastVerification
+            ? [
+                '',
+                `### Verification`,
+                `- Command: \`${project.lastVerification.command}\``,
+                `- Result: ${project.lastVerification.ok ? 'Passed' : 'Failed (overridden)'}`,
+              ]
+            : []),
+        ].join('\n');
+
+    const response = await this.desktop('publish-pr', {
+      projectId: project.id,
+      workingDirectory: project.workspace,
+      branch: status.integrationBranch,
+      baseBranch: status.baseBranch,
+      title: defaultTitle,
+      body: defaultBody,
+      preserveProvided: true,
+    });
+
+    if (response?.url) {
+      await this.store.withProjectLock(projectId, async () => {
+        const latest = await this.store.readProject(projectId);
+        latest.lastPr = {
+          url: response.url,
+          ...(response.number ? { number: response.number } : {}),
+          title: response.title || defaultTitle,
+          status: response.status || 'created',
+          branch: status.integrationBranch,
+          baseBranch: status.baseBranch,
+          at: Date.now(),
+        };
+        latest.updatedAt = Date.now();
+        await this.store.writeProject(latest);
+      });
+      this.store.emitChange({ type: 'project.pr_published', projectId });
+    }
+
+    return response;
   }
 
   // -------------------------------------------------------------------------
