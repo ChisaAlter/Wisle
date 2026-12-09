@@ -34,7 +34,12 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-async function bench(initial: WebBootGraph, factories: Record<string, FixtureModule>, start = true) {
+async function bench(
+  initial: WebBootGraph,
+  factories: Record<string, FixtureModule>,
+  start = true,
+  reloadPage?: () => void,
+) {
   const ctx = new Context()
   contexts.push(ctx)
   const fetched: string[] = []
@@ -45,6 +50,7 @@ async function bench(initial: WebBootGraph, factories: Record<string, FixtureMod
   let arrival: (url: string) => Promise<void> = async () => {}
   const modules = target.create({
     boot: initial, staticModules: [],
+    ...(reloadPage === undefined ? {} : { reloadPage }),
     loadBundle: async (url) => {
       fetched.push(url)
       const ids = url === '/batch' ? initial.entries.map(row => row.id).filter(id => id !== 'bootstrap') : [url.split('??')[1]!.split('/client.js')[0]!]
@@ -933,5 +939,93 @@ describe('Host release changes', () => {
     await b.modules.entries.sync(built(r2))
     expect(listener).toHaveBeenCalledOnce()
     expect(error).toHaveBeenCalledWith('client-modules: release change subscriber failed', failure)
+  })
+})
+
+describe('HMR teardown race and bootstrap auto-reload recovery', () => {
+  afterEach(() => {
+    window.sessionStorage.clear()
+  })
+
+  it('finishes remounting a torn-down entry when an unrelated graph sync bumps generation mid-teardown', async () => {
+    const ui = { mounted: 0, disposed: 0, hits: 0 }
+    const other = { mounted: 0, disposed: 0, hits: 0 }
+    const cleanup = deferred()
+    const b = await bench(graph(row('ui-renderer', 'r0'), row('other', 'r0')), {
+      'ui-renderer': visible('ui-renderer', ui, () => cleanup.promise),
+      other: visible('other', other),
+    })
+
+    const reloading = b.modules.entries.reload('ui-renderer', 'r1')
+    await vi.waitFor(() => { expect(document.querySelector('[data-live=ui-renderer]')).toBeNull() })
+
+    // Another package updates while ui-renderer is awaiting async teardown, bumping generation++.
+    const concurrentSync = b.modules.entries.sync(graph(row('ui-renderer', 'r1'), row('other', 'r1')))
+    cleanup.resolve()
+    await Promise.all([reloading, concurrentSync])
+
+    expect(ui).toEqual({ mounted: 2, disposed: 1, hits: 0 })
+    expect(other).toEqual({ mounted: 2, disposed: 1, hits: 0 })
+    expect(document.querySelectorAll('[data-live=ui-renderer]')).toHaveLength(1)
+    expect(b.modules.entries.state.getSnapshot().failures).toEqual([])
+    const uiEntry = [...b.ctx.loader.entries()].find(entry => entry.options.name === 'ui-renderer')
+    expect(uiEntry?.fiber?.state).toBe(2)
+  })
+
+  it('recovers an entry onto its newer revision when the same entry advances during async teardown', async () => {
+    const ui = { mounted: 0, disposed: 0, hits: 0 }
+    const cleanup = deferred()
+    const b = await bench(graph(row('ui-renderer', 'r0')), {
+      'ui-renderer': visible('ui-renderer', ui, () => cleanup.promise),
+    })
+
+    const reloading = b.modules.entries.reload('ui-renderer', 'r1')
+    await vi.waitFor(() => { expect(document.querySelector('[data-live=ui-renderer]')).toBeNull() })
+
+    const newerSync = b.modules.entries.sync(graph(row('ui-renderer', 'r2')))
+    cleanup.resolve()
+    await Promise.all([reloading, newerSync])
+
+    expect(ui).toEqual({ mounted: 2, disposed: 1, hits: 0 })
+    expect(document.querySelectorAll('[data-live=ui-renderer]')).toHaveLength(1)
+    expect(b.modules.entries.state.getSnapshot().failures).toEqual([])
+    const uiEntry = [...b.ctx.loader.entries()].find(entry => entry.options.name === 'ui-renderer')
+    expect(uiEntry?.fiber?.state).toBe(2)
+  })
+
+  it('triggers a guarded page reload on bootstrap replacement, suppresses destructive teardown, and blocks reload loops', async () => {
+    const reloadPage = vi.fn()
+    const ui = { mounted: 0, disposed: 0, hits: 0 }
+    const b1 = await bench(
+      graph(row('bootstrap', 'r0'), row('ui-renderer', 'r0')),
+      { 'ui-renderer': visible('ui-renderer', ui) },
+      true,
+      reloadPage,
+    )
+
+    await expect(b1.modules.entries.reload('bootstrap', 'r1')).rejects.toThrow('requires a page reload')
+    expect(reloadPage).toHaveBeenCalledTimes(1)
+
+    // Subsequent queued UI reloads while page reload is already scheduled must not tear down the live UI.
+    await b1.modules.entries.reload('ui-renderer', 'r1')
+    expect(ui).toEqual({ mounted: 1, disposed: 0, hits: 0 })
+    expect(document.querySelectorAll('[data-live=ui-renderer]')).toHaveLength(1)
+
+    // Anti-loop guard: a fresh page hitting the same bootstrap revision or within the cooldown does not reload again.
+    const reloadPage2 = vi.fn()
+    const b2 = await bench(graph(row('bootstrap', 'r0')), {}, true, reloadPage2)
+    await expect(b2.modules.entries.reload('bootstrap', 'r1')).rejects.toThrow('requires a page reload')
+    await b2.modules.entries.sync(graph(row('bootstrap', 'r2')))
+    expect(reloadPage2).not.toHaveBeenCalled()
+
+    // Once the cooldown expires and a new revision arrives, guarded reload works again via sync() too.
+    window.sessionStorage.setItem(
+      'dsh:client-modules:bootstrap-reload',
+      JSON.stringify({ key: 'bootstrap@r1', at: Date.now() - 20_000 }),
+    )
+    const reloadPage3 = vi.fn()
+    const b3 = await bench(graph(row('bootstrap', 'r0')), {}, true, reloadPage3)
+    await b3.modules.entries.sync(graph(row('bootstrap', 'r2')))
+    expect(reloadPage3).toHaveBeenCalledTimes(1)
   })
 })

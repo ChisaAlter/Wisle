@@ -100,7 +100,7 @@ export class ClientModuleSystem implements ClientModuleLoader {
         if (this.replaced.delete(this.resolveModuleId(id))) this.publishModules()
       },
       prune: (roots) => { this.prune(roots) },
-    })
+    }, options.reloadPage)
     this.mainRealm = new MainScriptRealm(options.loadBundle)
     this.resolveAsset = options.resolveAsset ?? (reference => reference)
 

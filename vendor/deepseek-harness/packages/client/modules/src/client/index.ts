@@ -50,6 +50,7 @@ export function createClientModuleSystem(
     bootstrapModule,
     ...(options.loadBundle === undefined ? {} : { loadBundle: options.loadBundle }),
     ...(options.resolveAsset === undefined ? {} : { resolveAsset: options.resolveAsset }),
+    ...(options.reloadPage === undefined ? {} : { reloadPage: options.reloadPage }),
   })
 }
 
