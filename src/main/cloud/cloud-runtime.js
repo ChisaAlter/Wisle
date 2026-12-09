@@ -575,6 +575,17 @@ function createCloudRuntime(options) {
     return getState();
   }
 
+  /** @param {{ reason?: string }} [payload] */
+  async function resetTrustAfterTamper(payload = {}) {
+    const reason = isPlainObject(payload) && typeof payload.reason === 'string' && payload.reason.trim()
+      ? payload.reason.trim()
+      : undefined;
+    await deviceTrust.resetAfterTamper(reason ? { reason } : {});
+    tunnelClient.notifyTrustStateChanged();
+    emitStateChanged();
+    return getState();
+  }
+
   /** @param {Record<string, any>} payload */
   async function grantStanding(payload) {
     if (!isPlainObject(payload)) {
@@ -737,6 +748,7 @@ function createCloudRuntime(options) {
     listDevices,
     revokeDevice,
     setTrustMode,
+    resetTrustAfterTamper,
     grantStanding,
     revokeStanding,
     listSyncedCredentials: (/** @type {{ spaceId?: string }} */ opts = {}) => credentialBroker.listSyncedCredentials(opts),

@@ -973,6 +973,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
     ['listDevices', 'shell:cloud-list-devices', [{ spaceId: 'sp1' }]],
     ['revokeDevice', 'shell:cloud-revoke-device', [{ deviceId: 'dev1' }]],
     ['setTrustMode', 'shell:cloud-set-trust-mode', [{ mode: 'observe' }]],
+    ['resetTrust', 'shell:cloud-reset-trust', [{ reason: 'macos-rebrand-key-mismatch' }]],
     ['grantStanding', 'shell:cloud-grant-standing', [{ scope: 'run', ttlDays: 7 }]],
     ['revokeStanding', 'shell:cloud-revoke-standing', [{ grantId: 'g1' }]],
     ['listSyncedCredentials', 'shell:cloud-credential-sync-list', [{ spaceId: 'sp1' }]],

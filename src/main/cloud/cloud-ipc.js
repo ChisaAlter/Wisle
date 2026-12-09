@@ -81,6 +81,10 @@ function registerCloudIpc(options) {
     handler: async (_event, payload) => requireRuntime(cloudRuntime).setTrustMode(payload),
   });
   registerChannel({
+    channel: 'shell:cloud-reset-trust',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).resetTrustAfterTamper(payload || {}),
+  });
+  registerChannel({
     channel: 'shell:cloud-grant-standing',
     handler: async (_event, payload) => requireRuntime(cloudRuntime).grantStanding(payload),
   });

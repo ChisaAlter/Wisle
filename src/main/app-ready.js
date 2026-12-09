@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, safeStorage, session, shell, nativeTheme, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { detectGpuTier } = require('./gpu-tier');
@@ -21,6 +21,7 @@ const {
   setRenderHintsSource,
 } = require('./window');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
+const { migrateMacosKeychainSecrets } = require('./macos-keychain-migration');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const {
   DESKTOP_PET_FEATURE,
@@ -141,6 +142,41 @@ function installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow }) {
   if (existingMainWin) {
     controller.attachMainWindow(existingMainWin);
   }
+}
+
+/**
+ * Run macOS legacy Keychain migration at startup and log non-trivial outcomes.
+ * @param {import('./dsh').DshManager} dsh
+ */
+function runStartupKeychainMigration(dsh) {
+  const result = migrateMacosKeychainSecrets({
+    userDataDir: app.getPath('userData'),
+    safeStorage,
+    log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+  });
+  if (['migrated', 'partial', 'denied', 'failed'].includes(result.status)) {
+    dsh.log(
+      `[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`,
+      'app',
+    );
+  }
+  return result;
+}
+
+/**
+ * When `device-trust.json.seal` cannot be migrated on macOS, offer the native
+ * resetAfterTamper confirmation so the user can exit `lockedToEnforce`.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {import('./dsh').DshManager} dsh
+ * @param {{ trustSealMigrationFailed?: boolean }} migration
+ */
+function offerTrustSealRecovery(state, dsh, migration) {
+  if (!migration.trustSealMigrationFailed || !state.cloudRuntime?.deviceTrust?.load().lockedToEnforce) return;
+  void state.cloudRuntime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }).catch((/** @type {any} */ error) => {
+    if (error?.code !== 'NATIVE_CONFIRMATION_REQUIRED') {
+      dsh.log(`重置设备信任密封失败：${error?.message || String(error)}`, 'error');
+    }
+  });
 }
 
 /**
@@ -279,6 +315,7 @@ async function runAppReady({
   if (shortcutMigration.status === 'migrated' || shortcutMigration.status === 'failed') {
     dsh.log(`[legacy-notification-shortcut] ${shortcutMigration.status}`, 'app');
   }
+  const keychainMigration = runStartupKeychainMigration(dsh);
   lastYieldAt = Date.now();
   const homeEnv = sanitizePackagedDshHomeEnv({ isPackaged: app.isPackaged });
   setRenderHintsSource(detectGpuTier(app).then((tier) => {
@@ -489,6 +526,7 @@ async function runAppReady({
       app, loadConfig, saveConfig, taskProtection, log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
+    offerTrustSealRecovery(state, dsh, keychainMigration);
   }
   await yieldTurn();
   const openBgDesktopPanel = installBackgroundDesktop(state, dsh, taskProtection);
@@ -496,6 +534,7 @@ async function runAppReady({
   state.desktopResources = registerIpc(/** @type {any} */ ({
     updateCenter: state.updateCenter,
     cloudRuntime: state.cloudRuntime,
+    presentNativeMessageBox,
     openUpdateCenter,
     dsh,
     harness,
