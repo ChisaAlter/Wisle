@@ -1194,6 +1194,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
   // Verify createLauncherWindow preserves transparent shellWindowChrome (20px alpha corners),
   // passes --dshd-minimal=1, deduplicates desktop-stopped, and showLauncher passes dark/light query hints.
   const winSrc = require('node:fs').readFileSync(path.join(__dirname, '..', 'main', 'window.js'), 'utf8');
+  const { presentWindow } = require('../main/window-geometry-guard');
   const EventEmitter = require('node:events');
   const vm = require('node:vm');
   class FakeWin extends EventEmitter {
@@ -1227,6 +1228,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
     isLauncherLoaded: () => false,
     currentTheme: () => ({ scheme, bg }),
     getMinimalMode: () => true,
+    presentWindow,
   });
   const darkWin = api.createLauncherWindow();
   assert.equal(darkWin.options.transparent, true);
