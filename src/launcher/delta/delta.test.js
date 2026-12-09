@@ -83,6 +83,49 @@ test('readEntry throws on corrupted payload crc', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('extractEntryTo extracts valid 0-byte entries and rejects forged or corrupt 0-byte entries', async () => {
+  const dir = tmpdir();
+  try {
+    const file = path.join(dir, 'empty.zip');
+    zip.writeZip(file, [{ name: 'payload/0', data: Buffer.alloc(0) }]);
+    const entry = zip.readZip(file)[0];
+    assert.equal(entry.method, zip.METHOD_STORE);
+    assert.equal(entry.compressedSize, 0);
+    assert.equal(entry.size, 0);
+    assert.equal(entry.crc32, 0);
+
+    const dest = path.join(dir, 'out', 'empty.bin');
+    await zip.extractEntryTo(file, entry, dest);
+    assert.deepEqual(fs.readFileSync(dest), Buffer.alloc(0));
+
+    // Forged 0-byte entry claiming non-zero size must fail and unlink dest.
+    const badSizeDest = path.join(dir, 'out', 'bad-size.bin');
+    await assert.rejects(
+      () => zip.extractEntryTo(file, { ...entry, size: 4 }, badSizeDest),
+      /crc32 mismatch/,
+    );
+    assert.equal(fs.existsSync(badSizeDest), false);
+
+    // Forged 0-byte entry claiming non-zero crc32 must fail and unlink dest.
+    const badCrcDest = path.join(dir, 'out', 'bad-crc.bin');
+    await assert.rejects(
+      () => zip.extractEntryTo(file, { ...entry, crc32: 0x12345678 }, badCrcDest),
+      /crc32 mismatch/,
+    );
+    assert.equal(fs.existsSync(badCrcDest), false);
+
+    // Corrupt METHOD_DEFLATE entry with 0 compressed bytes must fail with zlib error and unlink dest.
+    const badDeflateDest = path.join(dir, 'out', 'bad-deflate.bin');
+    await assert.rejects(
+      () => zip.extractEntryTo(file, { ...entry, method: zip.METHOD_DEFLATE }, badDeflateDest),
+      /unexpected end of file|Z_BUF_ERROR/i,
+    );
+    assert.equal(fs.existsSync(badDeflateDest), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // --- manifest ----------------------------------------------------------------
 
 test('validateManifest accepts a well-formed document', () => {
@@ -266,6 +309,53 @@ test('buildDelta emits add/patch/delete ops and applyDeltaFile reproduces the to
   assert.equal(fs.readdirSync(target).filter((n) => n.startsWith('.dshd-delta-')).length, 0);
   assert.ok(progress.some((p) => p.phase === 'apply'));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('buildDelta and applyDeltaFile round-trip adding and patching 0-byte files', async () => {
+  const dir = tmpdir();
+  try {
+    const fromDir = path.join(dir, 'from');
+    const toDir = path.join(dir, 'to');
+    const target = path.join(dir, 'target');
+    writeTree(fromDir, {
+      'app.exe': 'exe-v1',
+      'to-empty.txt': 'was-non-empty',
+      'from-empty.txt': '',
+      'stay-empty.txt': '',
+    });
+    writeTree(toDir, {
+      'app.exe': 'exe-v2',
+      'to-empty.txt': '',
+      'from-empty.txt': 'now-non-empty',
+      'stay-empty.txt': '',
+      'nested/added-empty.txt': '',
+    });
+    fs.cpSync(fromDir, target, { recursive: true });
+
+    const out = path.join(dir, 'delta-empty.zip');
+    const built = await buildDelta({
+      fromDir, toDir, outFile: out, product: 'Test', fromVersion: '1.0.0', toVersion: '2.0.0',
+    });
+    const ops = Object.fromEntries(built.manifest.files.map((f) => [f.path, f.op]));
+    assert.equal(ops['nested/added-empty.txt'], 'add');
+    assert.equal(ops['to-empty.txt'], 'patch');
+    assert.equal(ops['from-empty.txt'], 'patch');
+    assert.equal(ops['stay-empty.txt'], undefined);
+
+    const result = await applyDeltaFile(out, target, {
+      expectedSha512: built.sha512,
+      expectedProduct: 'Test',
+      expectedFromVersion: '1.0.0',
+      expectedToVersion: '2.0.0',
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(await treeHashes(target), await treeHashes(toDir));
+    assert.equal(fs.readFileSync(path.join(target, 'nested', 'added-empty.txt')).length, 0);
+    assert.equal(fs.readFileSync(path.join(target, 'to-empty.txt')).length, 0);
+    assert.equal(fs.readFileSync(path.join(target, 'from-empty.txt'), 'utf8'), 'now-non-empty');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('applyDeltaFile refuses a different product or version without modifying the installed tree', async () => {
