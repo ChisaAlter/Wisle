@@ -52,7 +52,7 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onSwitchSpace
 /**
  * @param {(() => void) | undefined} onRefresh
  */
-function renderIceServersSection(onRefresh) {
+export function renderIceServersSection(onRefresh) {
   const wrap = document.createElement('div');
   wrap.className = 'ice-servers-editor';
   wrap.style.cssText = 'padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;';
