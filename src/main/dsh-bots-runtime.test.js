@@ -2487,3 +2487,412 @@ test('Sidebar upNextCount: tracks unseen open suggestions and broadcasts bot ref
   });
 });
 
+test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved, projects.list, projectId prompt/memory, muted, and groups.rename', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { BOT_RULES_TEXT, inspectPrompt, maybeNotifyPetOutbox } = await importBots('prompt-engine.js');
+  const { formatOwedMailPrompt } = await importBots('mail-reconciler.js');
+  const { whaleOutboxFile } = await import(pathToFileURL(path.resolve(__dirname, '../../vendor/dsh-whale/lib/preset.js')).href);
+
+  // 1. P0-1 prompt rules & mail-reconciler prompt forbid trailing-on-body phrasing
+  assert.doesNotMatch(BOT_RULES_TEXT, /end your final message with `NO_REPLY`/i);
+  assert.match(BOT_RULES_TEXT, /output ONLY `NO_REPLY`/);
+  const mailPrompt = formatOwedMailPrompt({ itemUids: ['u1'], events: [] });
+  assert.doesNotMatch(mailPrompt, /End with NO_REPLY/i);
+  assert.match(mailPrompt, /output ONLY `NO_REPLY`/);
+
+  await withTempDir('p01-p07-p11-p14', async ({ root, onClose }) => {
+    const mock = createMockHarness();
+    const projDir = path.join(root, 'proj-alpha');
+    fs.mkdirSync(projDir, { recursive: true });
+    fs.writeFileSync(path.join(projDir, 'PROJECT_MEMORY.md'), '- 2026-12-01 Decided: Use SQLite WAL for billing queue\n', 'utf8');
+
+    const mockProjects = {
+      inspectBridgeProject: ({ projectId }) => (
+        projectId === 'proj-1'
+          ? { available: true, found: true, project: { id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' } }
+          : { available: true, found: false, project: null }
+      ),
+      listProjects: async () => [{ id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' }],
+    };
+    const mockWsReg = {
+      list: () => [
+        { id: 'bot-ws:ignored', name: 'Bot Internal', path: path.join(root, 'bot-internal') },
+        { id: 'ws-local-1', name: 'Local Repo', path: projDir },
+      ],
+    };
+    const mockPermPresets = {
+      names: ['read-only', 'workspace-write', 'auto', 'danger-full-access'],
+      defaultPreset: 'auto',
+      set: () => {},
+      setPreset: () => {},
+    };
+    let projectsEnabled = true;
+    const origGet = mock.ctx.get.bind(mock.ctx);
+    mock.ctx.get = (key) => {
+      if (key === 'projects') return projectsEnabled ? mockProjects : undefined;
+      if (key === 'workspaceRegistry') return mockWsReg;
+      if (key === 'permissionPresets') return mockPermPresets;
+      return origGet(key);
+    };
+
+    const runtime = createBotsRuntime({
+      ctx: mock.ctx,
+      dshHome: root,
+      enableSchedulers: false,
+      getController: () => mock.controller,
+    });
+    onClose(() => runtime.close());
+    await runtime.recoveryPromise;
+    const call = (method, params = {}) => runtime.http.invokeRpc(method, params);
+
+    // 2. P1-1 bots.projects.list with projects plugin and graceful fallback without it
+    const withProj = await call('bots.projects.list');
+    assert.equal(withProj.projects.length, 2);
+    assert.deepEqual(withProj.projects[0], { id: 'proj-1', title: 'Billing Core', path: projDir, kind: 'project' });
+    assert.deepEqual(withProj.projects[1], { id: 'ws-local-1', title: 'Local Repo', path: projDir, kind: 'workspace' });
+
+    projectsEnabled = false;
+    const fallbackProj = await call('bots.projects.list');
+    assert.equal(fallbackProj.projects.length, 1);
+    assert.equal(fallbackProj.projects[0].kind, 'workspace');
+    projectsEnabled = true;
+
+    // 3. P1-1 projectId + P1-4 muted create/update persistence
+    const created = await call('bots.create', {
+      name: 'BillingBot',
+      projectId: 'proj-1',
+      muted: true,
+      skipKickoff: true,
+    });
+    assert.equal(created.bot.projectId, 'proj-1');
+    assert.equal(created.bot.muted, true);
+
+    // 4. P0-1 & P1-4 maybeNotifyPetOutbox suppresses normal turn bubble when muted, then honors strict NO_REPLY when unmuted
+    assert.equal(maybeNotifyPetOutbox(runtime, created.bot, 'Muted completion', 'completed'), false);
+    const activeForPet = await call('bots.update', { botId: created.bot.id, muted: false });
+    assert.equal(maybeNotifyPetOutbox(runtime, activeForPet, 'NO_REPLY', 'completed'), false);
+    assert.equal(maybeNotifyPetOutbox(runtime, activeForPet, 'Billing build passed\nNO_REPLY', 'completed'), true);
+    const outboxLines = fs.readFileSync(whaleOutboxFile(root), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    assert.equal(outboxLines.length, 1);
+    assert.match(outboxLines[0].text, /Billing build passed/);
+    assert.doesNotMatch(outboxLines[0].text, /NO_REPLY/);
+
+    // 5. P0-7 bots.permissions.resolved
+    const defPerm = await call('bots.permissions.resolved', { botId: created.bot.id });
+    assert.deepEqual(defPerm, {
+      mode: 'auto-review',
+      isDefault: true,
+      harnessPreset: 'auto',
+      sourceLabel: 'Harness default (auto)',
+    });
+    await call('bots.update', { botId: created.bot.id, permissionMode: 'full-access', muted: false });
+    const overridePerm = await call('bots.permissions.resolved', { botId: created.bot.id });
+    assert.deepEqual(overridePerm, {
+      mode: 'full-access',
+      isDefault: false,
+      harnessPreset: 'danger-full-access',
+      sourceLabel: 'bot (full-access)',
+    });
+    const unmuted = (await call('bots.roster')).find((b) => b.id === created.bot.id);
+    assert.equal(unmuted.muted, false);
+    assert.equal(unmuted.projectId, 'proj-1');
+
+    // 6. P1-1 prompt injection + project memory FTS coordination
+    const inspected = inspectPrompt(runtime, created.bot.id);
+    assert.match(inspected.live.identityPrompt, /## Bound Project/);
+    assert.match(inspected.live.identityPrompt, /Billing Core/);
+    assert.match(inspected.live.identityPrompt, /Zero-downtime settlement/);
+    assert.match(inspected.live.memoryPrompt, /## Project Memory/);
+    assert.match(inspected.live.memoryPrompt, /SQLite WAL/);
+
+    const memSearch = await call('bots.memory.search', {
+      botId: created.bot.id,
+      scope: 'project',
+      query: 'SQLite WAL',
+    });
+    assert.equal(memSearch.results.length, 1);
+    assert.equal(memSearch.results[0].scopeId, 'proj-1');
+
+    // Unbinding projectId clears it cleanly
+    const unbound = await call('bots.update', { botId: created.bot.id, projectId: null });
+    assert.equal(unbound.projectId, null);
+
+    // 7. P1-5 bots.groups.rename safe delegation
+    const origRename = runtime.groupsService.renameGroup;
+    let renamePayload = null;
+    runtime.groupsService.renameGroup = (p) => {
+      renamePayload = p;
+      return { ok: true, renamed: p };
+    };
+    const renamed = await call('bots.groups.rename', { groupId: 'g-1', name: 'Renamed Crew' });
+    assert.equal(renamed.ok, true);
+    assert.deepEqual(renamePayload, { groupId: 'g-1', name: 'Renamed Crew' });
+    runtime.groupsService.renameGroup = origRename;
+  });
+});
+
+test('P0-2, P0-3 & periodic sweeps: side-chat handover to Home, sweepQuiet (task & 7d quiet, openTab protection), reassign RPC, and zero leaked timers', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { readDecisionTsv, botsRootDir } = await importBots('fs-home.js');
+
+  await withTempDir('p02-handover-sweep', async ({ root, onClose }) => {
+    const mock = createMockHarness();
+    const deletedByController = [];
+    const closedByController = [];
+    mock.controller.delete = async ({ sessionId }) => { deletedByController.push(sessionId); };
+    mock.controller.close = async ({ sessionId }) => { closedByController.push(sessionId); };
+
+    const wakeCalls = [];
+    let worktreeSweepCalls = 0;
+    const runtime = createBotsRuntime({
+      ctx: mock.ctx,
+      dshHome: root,
+      enableSchedulers: false,
+      getController: () => mock.controller,
+      wakeBot: async (payload) => {
+        wakeCalls.push(payload);
+        return { ok: true };
+      },
+    });
+    runtime.worktreeRunner.sweepSettledWorktrees = async () => {
+      worktreeSweepCalls += 1;
+      return { removedCount: 0 };
+    };
+    onClose(() => runtime.close());
+    await runtime.recoveryPromise;
+
+    const call = (method, params = {}) => runtime.http.invokeRpc(method, params);
+    const botA = await call('bots.create', { name: 'Alpha', skipKickoff: true });
+    const botB = await call('bots.create', { name: 'Beta', skipKickoff: true });
+    const homeSid = botA.sessionId;
+
+    // Pre-existing active work on Home Chat (`app`) to verify UNIQUE constraint safety during handover
+    runtime.workStore.startWork({
+      id: 'work-home-existing',
+      botId: botA.bot.id,
+      source: 'app',
+      externalId: homeSid,
+      taskId: 'task-home-0',
+      dispatchId: 'disp-home-0',
+    }, 1000);
+
+    // 1. Delete side chat WITHOUT forceStopWorkers -> hands over active work, open item, automation, and owed mail to Home
+    const side1 = await call('bots.session.start', { botId: botA.bot.id, title: 'Feature branch chat' });
+    runtime.workStore.startWork({
+      id: 'work-side-1',
+      botId: botA.bot.id,
+      source: 'app',
+      externalId: side1.sessionId,
+      taskId: 'task-side-1',
+      dispatchId: 'disp-side-1',
+    }, 2000);
+    const sideItem = await call('bots.items.add', {
+      ownerBotId: botA.bot.id,
+      chatId: side1.sessionId,
+      source: { kind: 'chat', title: 'Feature branch chat' },
+      title: 'Side item handed over',
+      status: 'needs_you',
+      comment: 'Proceed?',
+      actor: { kind: 'bot', botId: botA.bot.id, chatId: side1.sessionId },
+    });
+    await call('bots.items.owner.comment', {
+      uid: sideItem.item.uid,
+      text: 'Hold for owner context',
+      plain: true,
+      askedInConversation: side1.sessionId,
+    });
+    const sideAuto = await call('bots.automations.create', {
+      botId: botA.bot.id,
+      name: 'Side Poll',
+      prompt: 'Check PR',
+      intervalMinutes: 30,
+      resultsTo: { kind: 'chat', sessionId: side1.sessionId },
+    });
+
+    const delSide1 = await call('bots.chat.delete', { botId: botA.bot.id, sessionId: side1.sessionId });
+    assert.equal(delSide1.deleted, true);
+    assert.equal(delSide1.handover.movedWorksCount, 1);
+    assert.equal(delSide1.handover.movedItemsCount, 1);
+    assert.equal(delSide1.handover.movedAutomationsCount, 1);
+    assert.equal(delSide1.handover.noticeWritten, true);
+
+    const movedWork = runtime.workStore.getWorkById('work-side-1');
+    assert.equal(movedWork.closedAt, null, 'side-chat delete must NOT kill running worker by default');
+    assert.equal(movedWork.externalId, homeSid);
+    assert.equal(runtime.itemsStore.get(sideItem.item.uid).chatId, homeSid);
+    assert.equal(runtime.workStore.getAutomation(sideAuto.id).resultsTo.sessionId, homeSid);
+    const homeRecord = runtime.botsStore.getChat(homeSid);
+    assert.ok(Array.isArray(homeRecord.handoverNotices) && homeRecord.handoverNotices.length >= 1);
+
+    // 2. Delete side chat WITH forceStopWorkers: true -> explicitly stops worker
+    const side2 = await call('bots.session.start', { botId: botA.bot.id, title: 'Force-stop side' });
+    runtime.workStore.startWork({
+      id: 'work-side-2',
+      botId: botA.bot.id,
+      source: 'app',
+      externalId: side2.sessionId,
+      taskId: 'task-side-2',
+      dispatchId: 'disp-side-2',
+    }, 3000);
+    await call('bots.chat.delete', { botId: botA.bot.id, sessionId: side2.sessionId, forceStopWorkers: true });
+    assert.ok(runtime.workStore.getWorkById('work-side-2').closedAt, 'explicit forceStopWorkers: true stops worker');
+
+    // 3. Reset side chat hands over open bindings to Home without killing workers
+    const side3 = await call('bots.session.start', { botId: botA.bot.id, title: 'Resettable side' });
+    runtime.workStore.startWork({
+      id: 'work-side-3',
+      botId: botA.bot.id,
+      source: 'app',
+      externalId: side3.sessionId,
+      taskId: 'task-side-3',
+      dispatchId: 'disp-side-3',
+    }, 4000);
+    const resetSideRes = await call('bots.chat.reset', { botId: botA.bot.id, sessionId: side3.sessionId });
+    assert.equal(resetSideRes.ok, true);
+    assert.notEqual(resetSideRes.sessionId, side3.sessionId);
+    assert.equal(runtime.workStore.getWorkById('work-side-3').closedAt, null);
+    assert.equal(runtime.workStore.getWorkById('work-side-3').externalId, homeSid);
+
+    // 4. bots.chats.sweepQuiet: closes finished ('task') and 7d silent ('quiet'), preserves transcripts, skips Home & open tabs
+    const sideTaskDone = await call('bots.session.start', { botId: botA.bot.id, title: 'Finished Task Chat' });
+    const doneItem = await call('bots.items.add', {
+      ownerBotId: botA.bot.id,
+      chatId: sideTaskDone.sessionId,
+      source: { kind: 'chat', title: 'Finished Task Chat' },
+      title: 'Already done',
+      status: 'working',
+      actor: { kind: 'bot', botId: botA.bot.id, chatId: sideTaskDone.sessionId },
+    });
+    await call('bots.items.done', { uid: doneItem.item.uid, note: 'All clear' });
+
+    const sideOpenTab = await call('bots.session.start', { botId: botA.bot.id, title: 'Open Tab Protected' });
+    const openTabItem = await call('bots.items.add', {
+      ownerBotId: botA.bot.id,
+      chatId: sideOpenTab.sessionId,
+      source: { kind: 'chat', title: 'Open Tab Protected' },
+      title: 'Done in open tab',
+      status: 'working',
+      actor: { kind: 'bot', botId: botA.bot.id, chatId: sideOpenTab.sessionId },
+    });
+    await call('bots.items.done', { uid: openTabItem.item.uid });
+
+    const sideQuiet7d = await call('bots.session.start', { botId: botA.bot.id, title: '7d Quiet Chat' });
+    const eightDaysAgo = Date.now() - (8 * 86_400_000);
+    runtime.db.prepare('UPDATE bot_chats SET updated_at = ?, created_at = ? WHERE session_id = ?').run(eightDaysAgo, eightDaysAgo, sideQuiet7d.sessionId);
+    runtime.db.prepare('UPDATE bot_chats SET updated_at = ?, created_at = ? WHERE session_id = ?').run(eightDaysAgo, eightDaysAgo, homeSid);
+
+    deletedByController.length = 0;
+    const sweepRes = await call('bots.chats.sweepQuiet', {
+      openTabSessionIds: [sideOpenTab.sessionId],
+    });
+    assert.equal(sweepRes.ok, true);
+    assert.deepEqual(
+      sweepRes.closed.map((c) => ({ sessionId: c.sessionId, reason: c.reason })).sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
+      [
+        { sessionId: sideQuiet7d.sessionId, reason: 'quiet' },
+        { sessionId: sideTaskDone.sessionId, reason: 'task' },
+      ].sort((a, b) => a.sessionId.localeCompare(b.sessionId)),
+    );
+    assert.equal(runtime.botsStore.getChat(homeSid).closedAt, null, 'Home Chat must never be swept');
+    assert.equal(runtime.botsStore.getChat(sideOpenTab.sessionId).closedAt, null, 'open SessionTabBar tab must be skipped');
+    assert.ok(runtime.botsStore.getChat(sideTaskDone.sessionId).closedAt, 'closed side chat keeps history row');
+    assert.equal(runtime.botsStore.getChat(sideTaskDone.sessionId).closeReason, 'task');
+    assert.equal(runtime.botsStore.getChat(sideQuiet7d.sessionId).closeReason, 'quiet');
+    assert.equal(deletedByController.length, 0, 'sweepQuiet must never delete session transcripts');
+    assert.ok(closedByController.includes(sideTaskDone.sessionId));
+
+    // 5. bots.items.owner.reassign RPC wakes new bot and writes decisions TSV
+    wakeCalls.length = 0;
+    const reassignRes = await call('bots.items.owner.reassign', {
+      uid: sideItem.item.uid,
+      toBotId: botB.bot.id,
+      reason: 'Handing over to Beta',
+    });
+    assert.equal(reassignRes.item.ownerBotId, botB.bot.id);
+    assert.equal(reassignRes.event.kind, 'reassigned');
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(wakeCalls.some((w) => w.botId === botB.bot.id && w.group.itemUids.includes(sideItem.item.uid)));
+    const betaTsv = readDecisionTsv(path.join(botsRootDir(root), botB.bot.folder), sideItem.item.uid);
+    assert.equal(betaTsv.rows.length, 1);
+
+    // 6. runtime.runPeriodicSweeps integrates waiting check-back, quiet sweep (using remembered openTabSessionIds), and optional worktree sweep
+    const waitItem = await call('bots.items.add', {
+      ownerBotId: botA.bot.id,
+      chatId: homeSid,
+      source: { kind: 'home', title: null },
+      title: 'Waiting 3d test',
+      status: 'waiting',
+      waitNote: 'Awaiting client',
+    });
+    const futureNow = Date.now() + (3 * 86_400_000) + 1000;
+    const periodic = await runtime.runPeriodicSweeps({ now: futureNow });
+    assert.equal(periodic.ok, true);
+    assert.equal(periodic.waiting.checkedCount, 1);
+    assert.equal(worktreeSweepCalls, 1);
+    assert.equal(runtime.botsStore.getChat(sideOpenTab.sessionId).closedAt, null, 'remembered openTabSessionIds stay protected across periodic sweeps');
+    assert.ok(waitItem.item.uid);
+  });
+});
+
+test('Wave 3.5 wiring: imOutboundBridge preserves leaveThread and legacyCompat.notifyPet gates muted bots except critical approvals', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { whaleOutboxFile } = await import(pathToFileURL(path.resolve(__dirname, '../../vendor/dsh-whale/lib/preset.js')).href);
+
+  await withTempDir('w35-wiring', async ({ root, onClose }) => {
+    const mock = createMockHarness();
+    const delivered = [];
+    const runtime = createBotsRuntime({
+      ctx: mock.ctx,
+      dshHome: root,
+      enableSchedulers: false,
+      getController: () => mock.controller,
+      imOutboundBridge: {
+        async deliverReply(payload) {
+          delivered.push(payload);
+          return { ok: true, messageId: `msg-${delivered.length}` };
+        },
+      },
+    });
+    onClose(() => runtime.close());
+    await runtime.recoveryPromise;
+
+    const call = (method, params = {}) => runtime.http.invokeRpc(method, params);
+    const created = await call('bots.create', { name: 'MutePet', muted: true, skipKickoff: true });
+
+    // 1. leaveThread pass-through in createLazyImOutboundBridge
+    await runtime.imOutboundBridge.sendText({
+      botId: created.bot.id,
+      channel: 'slack',
+      accountId: 'acct-1',
+      chatId: 'C123:1700.1',
+      text: 'Wrapping up thread',
+      leaveThread: true,
+    });
+    await runtime.imOutboundBridge.deliver({
+      botId: created.bot.id,
+      channel: 'slack',
+      targetId: 'C123:1700.2',
+      text: '',
+      leaveThread: true,
+    });
+    assert.equal(delivered.length, 2);
+    assert.equal(delivered[0].leaveThread, true);
+    assert.equal(delivered[1].leaveThread, true);
+
+    // 2. eventBus + legacyCompat.notifyPet suppresses non-critical bubbles when muted, preserves critical gates
+    runtime.legacyCompat.notifyPet('say', 'Muted FYI ping');
+    assert.equal(fs.existsSync(whaleOutboxFile(root)), false, 'muted bot should suppress non-critical notifyPet');
+
+    runtime.legacyCompat.notifyPet('notify', 'Needs owner approval', {
+      botId: created.bot.id,
+      requiresApproval: true,
+    });
+    runtime.legacyCompat.notifyPet('needs_you', 'Need quick pick', { botId: created.bot.id });
+    const entries = fs.readFileSync(whaleOutboxFile(root), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    assert.equal(entries.length, 2);
+    assert.match(entries[0].text, /Needs owner approval/);
+    assert.match(entries[1].text, /Need quick pick/);
+  });
+});
+
+

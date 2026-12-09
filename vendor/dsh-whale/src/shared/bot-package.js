@@ -38,6 +38,7 @@ export const BOT_TEXT_SCAN_KINDS = Object.freeze([
   'sudo',
   'sends-file',
   'hidden-unicode',
+  'download-execute',
 ]);
 
 const PART_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -413,7 +414,21 @@ const PIPE_TO_SHELL_PATTERNS = [
   /\b(?:curl|wget|fetch)\b[^\n|]*\|\s*(?:sudo\s+)?(?:\/(?:usr\/)?bin\/)?(?:ba|z|da|k|a)?sh\b/i,
   /\b(?:curl|wget|fetch)\b[^\n|]*\|\s*(?:sudo\s+)?(?:python3?|node|perl|ruby|pwsh|powershell)\b/i,
   /\b(?:(?:ba|z|da|k)?sh|source|\.)\s+<\(\s*(?:curl|wget)\b/i,
-  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^\n|]*\|\s*(?:iex|invoke-expression)\b/i,
+  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^\n|]*\|\s*(?:iex|invoke-expression|pwsh|powershell)\b/i,
+];
+
+const WINDOWS_DOWNLOAD_EXECUTE_PATTERNS = [
+  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^\n|]*\|\s*(?:iex|invoke-expression|pwsh|powershell)\b/i,
+  /\b(?:iex|invoke-expression)\b[^\n(]*\(\s*[^\n)]*\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring)\b/i,
+  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^\n]*(?:-outfile|-o)\s+\S[^\n]*(?:;|&&|\|\||\bstart-process\b|\biex\b|\bcmd\b|\bpowershell\b|\bpwsh\b)/i,
+  /\b(?:new-object\s+(?:system\.)?net\.webclient|\[(?:system\.)?net\.webclient\])\b[^\n]*\bdownload(?:string|file|data)\b/i,
+  /\bcertutil(?:\.exe)?\b[^\n]*(?:-urlcache|\/urlcache|-split[^\n]*-f|-f\s+https?:\/\/)/i,
+  /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-(?:enc|encodedcommand|encodedarguments)(?:\b|$)/i,
+  /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-e\s+[A-Za-z0-9+/=]{8,}/i,
+  /\bbitsadmin(?:\.exe)?\b[^\n]*\/(?:transfer|addfile)\b/i,
+  /\bmshta(?:\.exe)?\b[^\n]*(?:https?:\/\/|javascript:|vbscript:)/i,
+  /\bregsvr32(?:\.exe)?\b[^\n]*\/i:https?:/i,
+  /\brundll32(?:\.exe)?\b[^\n]*(?:https?:\/\/|javascript:|mshtml\s*,\s*RunHTMLApplication)/i,
 ];
 
 const SUDO_PATTERN = /(?:^|[\s;&|`($])sudo(?:\s+-[A-Za-z0-9]+)*\s+[A-Za-z0-9_./-]+/i;
@@ -501,7 +516,7 @@ export function redactBotText(text) {
 export function scanBotText(text, options = {}) {
   const safe = String(text ?? '');
   const lines = safe.split(/\r?\n/);
-  /** @type {Array<{ kind: string, severity: 'block' | 'warn', line: number, file?: string, sample: string }>} */
+  /** @type {Array<{ kind: string, rule?: string, reasonKey?: string, severity: 'block' | 'warn', line: number, file?: string, sample: string }>} */
   const findings = [];
   /** @type {boolean} */
   let inKeyBlock = false;
@@ -548,6 +563,17 @@ export function scanBotText(text, options = {}) {
     }
     if (PIPE_TO_SHELL_PATTERNS.some((re) => re.test(raw))) {
       pushFinding('pipe-to-shell', 'warn', lineNo, raw);
+    }
+    if (WINDOWS_DOWNLOAD_EXECUTE_PATTERNS.some((re) => re.test(raw))) {
+      findings.push({
+        kind: 'download-execute',
+        rule: 'riskDownloadExecute',
+        reasonKey: 'bots.share.riskDownloadExecute',
+        severity: 'warn',
+        line: lineNo,
+        ...(options.file ? { file: options.file } : {}),
+        sample: withoutUnsafeText(raw).trim().slice(0, 120),
+      });
     }
     if (SUDO_PATTERN.test(raw)) {
       pushFinding('sudo', 'warn', lineNo, raw);

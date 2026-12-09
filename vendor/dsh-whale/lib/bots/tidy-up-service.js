@@ -31,11 +31,25 @@ import { isOffPeakNow } from './budget-service.js';
 import { botMetaDir, botsRootDir, writeAtomicFile } from './fs-home.js';
 import { resolveBotLaunchRoute } from './launch-route.js';
 import { createProposalItems, parseReflectionProposals } from './tidy-up-proposals.js';
+import {
+  PrioritySemaphore,
+  TIDY_PRIORITY_HIGH,
+  TIDY_PRIORITY_LOW,
+  TIDY_SEMAPHORE_CONCURRENCY,
+  TIDY_TIMEOUT_MS,
+  callModelForTidyUp,
+  runWithBotTimeout,
+} from './tidy-up-semaphore.js';
 
-export { parseReflectionProposals };
+export {
+  PrioritySemaphore,
+  TIDY_PRIORITY_HIGH,
+  TIDY_PRIORITY_LOW,
+  TIDY_SEMAPHORE_CONCURRENCY,
+  parseReflectionProposals,
+};
 
 const MAX_CONSECUTIVE_FAILURES = 3;
-const TIDY_TIMEOUT_MS = 60_000;
 const DEFAULT_SCHEDULER_INTERVAL_MS = 15 * 60_000;
 const MAX_ARCHIVE_TAIL_LINES = 40;
 const MAX_ARCHIVE_TAIL_CHARS = 3000;
@@ -252,51 +266,6 @@ export function buildTidyPrompt(bot, memoryText, topicsText = '') {
   return buildTidyDraftPrompt(bot, memoryText, { topicsText });
 }
 
-/** @param {any} chunk */
-function extractStreamChunkText(chunk) {
-  if (typeof chunk?.delta === 'string') return chunk.delta;
-  if (typeof chunk?.text === 'string') return chunk.text;
-  return '';
-}
-
-/** @param {any} ctx @param {string} prompt @param {any} route @param {string} [systemText] */
-async function callModelForTidyUp(ctx, prompt, route, systemText = 'Output only the requested BEGIN/END blocks without commentary.') {
-  const llm = ctx?.get?.('llm');
-  if (typeof llm?.stream !== 'function' || !route?.provider || !route?.model) return null;
-  let llmPkg = null;
-  try {
-    llmPkg = await import('@deepseek-ai/dsh-llm');
-  } catch {
-    llmPkg = null;
-  }
-  const userMsg = llmPkg?.createUserMessage
-    ? llmPkg.createUserMessage({ source: { kind: 'dsh-bots:tidy-up' }, content: [{ type: 'text', text: prompt }] })
-    : { role: 'user', content: [{ type: 'text', text: prompt }] };
-  const assembler = llmPkg?.BlockAssembler ? new llmPkg.BlockAssembler() : null;
-  const fallbackTexts = [];
-  /** @type {Record<string, any>} */
-  const req = {
-    provider: route.provider,
-    model: route.model,
-    messages: [userMsg],
-    system: systemText,
-    maxTokens: 4096,
-    purpose: 'bot-tidy-up',
-    signal: AbortSignal.timeout(TIDY_TIMEOUT_MS),
-  };
-  if (route.reasoningEffort) req.reasoningEffort = route.reasoningEffort;
-
-  for await (const chunk of llm.stream(req)) {
-    if (assembler) assembler.push(chunk);
-    else {
-      const piece = extractStreamChunkText(chunk);
-      if (piece) fallbackTexts.push(piece);
-    }
-  }
-  if (!assembler) return fallbackTexts.join('').trim();
-  return assembler.blocks().filter((/** @type {any} */ b) => b?.type === 'text').map((/** @type {any} */ b) => b.text).join('\n').trim();
-}
-
 /**
  * Create the Memory Tidy-up service.
  * @param {{
@@ -308,7 +277,10 @@ async function callModelForTidyUp(ctx, prompt, route, systemText = 'Output only 
  *   eventBus?: any,
  *   itemsStore?: any,
  *   budgetService?: any,
- *   runModel?: (bot: any, prompt: string, meta?: any) => Promise<string | null>,
+ *   concurrency?: number,
+ *   botTimeoutMs?: number,
+ *   tidyTimeoutMs?: number,
+ *   runModel?: (bot: any, prompt: string, meta?: any, options?: { signal?: AbortSignal }) => Promise<string | null>,
  *   getRecentOwnerMessages?: (bot: any, opts?: { since?: number, limit?: number }) => Promise<any[]> | any[],
  *   enableScheduler?: boolean,
  *   schedulerIntervalMs?: number,
@@ -319,6 +291,16 @@ export function createTidyUpService(deps) {
   const { ctx, dshHome, botsStore, memoryService, sessionRuntime, eventBus, itemsStore = null, budgetService = null } = deps;
   const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
   const stateFile = tidyStateFile(botMetaDir(dshHome));
+  const botTimeoutMs = typeof deps.botTimeoutMs === 'number' && Number.isFinite(deps.botTimeoutMs) && deps.botTimeoutMs > 0
+    ? Math.trunc(deps.botTimeoutMs)
+    : (typeof deps.tidyTimeoutMs === 'number' && Number.isFinite(deps.tidyTimeoutMs) && deps.tidyTimeoutMs > 0
+      ? Math.trunc(deps.tidyTimeoutMs)
+      : TIDY_TIMEOUT_MS);
+  const tidySemaphore = new PrioritySemaphore(
+    typeof deps.concurrency === 'number' && Number.isFinite(deps.concurrency) && deps.concurrency >= 1
+      ? Math.trunc(deps.concurrency)
+      : TIDY_SEMAPHORE_CONCURRENCY,
+  );
   /** @type {ReturnType<typeof setInterval> | null} */
   let schedulerTimer = null;
   let ticking = false;
@@ -406,16 +388,17 @@ export function createTidyUpService(deps) {
    * @param {string} prompt
    * @param {'ops' | 'draft'} mode
    * @param {any} [route]
+   * @param {AbortSignal | null} [signal]
    */
-  async function invokeModel(bot, prompt, mode, route = null) {
+  async function invokeModel(bot, prompt, mode, route = null, signal = null) {
     if (typeof deps.runModel === 'function') {
-      return deps.runModel(bot, prompt, route ?? undefined);
+      return deps.runModel(bot, prompt, route ?? undefined, signal ? { signal } : undefined);
     }
     const resolvedRoute = route ?? await resolveRoute(bot);
     const systemText = mode === 'ops'
       ? 'Output ONLY a valid JSON array of tidy-up operations (merge/retire/demote) without commentary.'
       : 'Output only the requested BEGIN/END blocks without commentary.';
-    return callModelForTidyUp(ctx, prompt, resolvedRoute, systemText);
+    return callModelForTidyUp(ctx, prompt, resolvedRoute, systemText, botTimeoutMs, signal);
   }
 
   /**
@@ -564,57 +547,90 @@ export function createTidyUpService(deps) {
   /**
    * @param {string} botId
    * @param {number} [now]
-   * @param {{ migrateStatus?: boolean, mode?: 'ops' | 'draft', fallbackToDraft?: boolean }} [options]
+   * @param {{ migrateStatus?: boolean, mode?: 'ops' | 'draft', fallbackToDraft?: boolean, priority?: number, timeoutMs?: number, signal?: AbortSignal }} [options]
    */
   async function runNow(botId, now = nowFn(), options = {}) {
     const bot = botsStore.getBot(botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
-    const homeDir = path.join(botsRootDir(dshHome), bot.folder);
-    const state = readState(bot.id);
-    const migratedStatus = runPreTidyStatusMigration(bot.id, homeDir, now, options);
-    const snap = memoryService.snapshotMemory(homeDir, now);
-    const promptContext = await collectPromptContext(bot, homeDir, state);
-    const preferMode = options.mode === 'draft' ? 'draft' : 'ops';
+    const priority = typeof options.priority === 'number' && Number.isFinite(options.priority)
+      ? options.priority
+      : TIDY_PRIORITY_HIGH;
+    const effectiveTimeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+      ? Math.trunc(options.timeoutMs)
+      : botTimeoutMs;
 
-    try {
-      const route = await resolveRoute(bot);
-      const primaryPrompt = preferMode === 'ops'
-        ? buildTidyOpsPrompt(bot, snap.text, promptContext)
-        : buildTidyDraftPrompt(bot, snap.text, promptContext);
-      const rawOutput = await invokeModel(bot, primaryPrompt, preferMode, route);
-      if (!rawOutput) {
-        const msg = 'Model unavailable or returned empty tidy-up draft';
+    return tidySemaphore.run(priority, async () => {
+      const homeDir = path.join(botsRootDir(dshHome), bot.folder);
+      const state = readState(bot.id);
+      const migratedStatus = runPreTidyStatusMigration(bot.id, homeDir, now, options);
+      const snap = memoryService.snapshotMemory(homeDir, now);
+      const preferMode = options.mode === 'draft' ? 'draft' : 'ops';
+
+      try {
+        return await runWithBotTimeout(effectiveTimeoutMs, options.signal, async (signal) => {
+          const promptContext = await collectPromptContext(bot, homeDir, state);
+          if (signal.aborted) {
+            throw Object.assign(new Error('Tidy-up aborted'), { code: 'tidy_up_aborted', aborted: true });
+          }
+          const route = await resolveRoute(bot);
+          const primaryPrompt = preferMode === 'ops'
+            ? buildTidyOpsPrompt(bot, snap.text, promptContext)
+            : buildTidyDraftPrompt(bot, snap.text, promptContext);
+          const rawOutput = await invokeModel(bot, primaryPrompt, preferMode, route, signal);
+          if (signal.aborted) {
+            throw Object.assign(new Error('Tidy-up aborted'), { code: 'tidy_up_aborted', aborted: true });
+          }
+          if (!rawOutput) {
+            const msg = 'Model unavailable or returned empty tidy-up draft';
+            recordFailure(bot, state, msg, now);
+            return { ok: false, error: msg, turnedOff: state.consecutiveFailures + 1 >= MAX_CONSECUTIVE_FAILURES };
+          }
+
+          const { applied, emptyError } = await applyModelTidyOutput({
+            bot,
+            homeDir,
+            snap,
+            rawOutput,
+            preferMode,
+            promptContext,
+            fallbackToDraft: options.fallbackToDraft !== false,
+            now,
+          });
+          if (emptyError) {
+            recordFailure(bot, state, emptyError, now);
+            return { ok: false, error: emptyError, turnedOff: state.consecutiveFailures + 1 >= MAX_CONSECUTIVE_FAILURES };
+          }
+          const proposals = parseReflectionProposals(applied.proposals ?? []);
+          const proposalItems = createProposalItems(itemsStore, bot, proposals, now);
+          const summary = recordRunSuccess(bot, state, applied, migratedStatus, preferMode, now);
+          if (proposalItems.length > 0) {
+            eventBus?.emit?.({ botIds: [bot.id], kinds: ['bot', 'items'] });
+          }
+          return { ...summary, route, proposals, proposalItems };
+        });
+      } catch (error) {
+        const err = /** @type {any} */ (error);
+        const msg = String(err?.message ?? err);
         recordFailure(bot, state, msg, now);
-        return { ok: false, error: msg, turnedOff: state.consecutiveFailures + 1 >= MAX_CONSECUTIVE_FAILURES };
+        return {
+          ok: false,
+          error: msg,
+          code: err?.code ?? 'tidy_up_failed',
+          timedOut: Boolean(err?.timedOut),
+          aborted: Boolean(err?.aborted),
+        };
       }
+    }, { signal: options.signal });
+  }
 
-      const { applied, emptyError } = await applyModelTidyOutput({
-        bot,
-        homeDir,
-        snap,
-        rawOutput,
-        preferMode,
-        promptContext,
-        fallbackToDraft: options.fallbackToDraft !== false,
-        now,
-      });
-      if (emptyError) {
-        recordFailure(bot, state, emptyError, now);
-        return { ok: false, error: emptyError, turnedOff: state.consecutiveFailures + 1 >= MAX_CONSECUTIVE_FAILURES };
-      }
-      const proposals = parseReflectionProposals(applied.proposals ?? []);
-      const proposalItems = createProposalItems(itemsStore, bot, proposals, now);
-      const summary = recordRunSuccess(bot, state, applied, migratedStatus, preferMode, now);
-      if (proposalItems.length > 0) {
-        eventBus?.emit?.({ botIds: [bot.id], kinds: ['bot', 'items'] });
-      }
-      return { ...summary, route, proposals, proposalItems };
-    } catch (error) {
-      const err = /** @type {any} */ (error);
-      const msg = String(err?.message ?? err);
-      recordFailure(bot, state, msg, now);
-      return { ok: false, error: msg, code: err?.code ?? 'tidy_up_failed' };
-    }
+  /**
+   * Manual high-priority tidy trigger (alias of `runNow` with high semaphore priority).
+   * @param {string} botId
+   * @param {number} [now]
+   * @param {{ migrateStatus?: boolean, mode?: 'ops' | 'draft', fallbackToDraft?: boolean, timeoutMs?: number, signal?: AbortSignal }} [options]
+   */
+  function tidyNow(botId, now = nowFn(), options = {}) {
+    return runNow(botId, now, { ...options, priority: TIDY_PRIORITY_HIGH });
   }
 
   async function tickScheduler(now = nowFn()) {
@@ -626,8 +642,8 @@ export function createTidyUpService(deps) {
       return { skipped: true, reason: 'peak_window', ran: [] };
     }
     ticking = true;
-    const ran = [];
     const deferred = [];
+    const dueBots = [];
     try {
       for (const bot of botsStore.listBots()) {
         const cfg = botTidyUp(bot);
@@ -643,9 +659,12 @@ export function createTidyUpService(deps) {
             continue;
           }
         }
-        const res = await runNow(bot.id, now);
-        ran.push({ botId: bot.id, ok: res.ok });
+        dueBots.push(bot);
       }
+      const ran = await Promise.all(dueBots.map(async (bot) => {
+        const res = await runNow(bot.id, now, { priority: TIDY_PRIORITY_LOW });
+        return { botId: bot.id, ok: res.ok, timedOut: Boolean(res?.timedOut) };
+      }));
       return { skipped: false, ran, deferred };
     } finally {
       ticking = false;
@@ -653,24 +672,32 @@ export function createTidyUpService(deps) {
   }
 
   /**
-   * Check all enabled, non-paused bots via `isTidyUpDue` and execute due tidy-ups sequentially.
+   * Check all enabled, non-paused bots via `isTidyUpDue` and execute due tidy-ups through the priority semaphore.
    * @param {number} [now]
    */
   async function runDueNow(now = nowFn()) {
     if (schedulerInFlight) return { ran: [], skipped: true };
     schedulerInFlight = true;
-    const ran = [];
     try {
       const bots = botsStore.listBots?.() ?? [];
+      const dueBots = [];
       for (const bot of bots) {
         if (!bot || bot.paused) continue;
         const cfg = botTidyUp(bot);
         if (!cfg.on) continue;
         const state = readState(bot.id);
         if (!isTidyUpDue(state, now, cfg.every, cfg.since ?? 0)) continue;
-        const res = await runNow(bot.id, now);
-        ran.push({ botId: bot.id, ok: Boolean(res?.ok), changesCount: res?.changesCount ?? 0 });
+        dueBots.push(bot);
       }
+      const ran = await Promise.all(dueBots.map(async (bot) => {
+        const res = await runNow(bot.id, now, { priority: TIDY_PRIORITY_LOW });
+        return {
+          botId: bot.id,
+          ok: Boolean(res?.ok),
+          changesCount: res?.changesCount ?? 0,
+          timedOut: Boolean(res?.timedOut),
+        };
+      }));
       return { ran, skipped: false };
     } finally {
       schedulerInFlight = false;
@@ -727,12 +754,14 @@ export function createTidyUpService(deps) {
   return {
     getStatus,
     runNow,
+    tidyNow,
     runDueNow,
     undoLast,
     resolveRoute,
     startScheduler,
     stopScheduler,
     tickScheduler,
+    getSemaphoreStats: () => tidySemaphore.getStats(),
     close: stopScheduler,
   };
 }

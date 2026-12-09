@@ -375,7 +375,9 @@ export const BOT_ITEM_TOOL_SCHEMAS = Object.freeze({
     title: { type: 'string', description: 'Short item title (<=200 chars).', required: true },
     description: { type: 'string', description: 'Optional markdown description.' },
     doneMeans: { type: 'string', description: 'Optional acceptance criteria.' },
-    status: { type: 'string', description: 'Initial status: planned | working | needs_you.' },
+    status: { type: 'string', description: 'Initial status: planned | working | needs_you | waiting.' },
+    waitNote: { type: 'string', description: 'Optional note explaining what this item is waiting on (when status=waiting).' },
+    waitUntil: { type: 'number', description: 'Optional epoch ms deadline when status=waiting (defaults to 7 days).' },
     comment: { type: 'string', description: 'Optional initial question/note (for needs_you).' },
     ask: BOT_ITEM_ASK_SCHEMA,
     files: BOT_ITEM_FILES_SCHEMA,
@@ -387,11 +389,14 @@ export const BOT_ITEM_TOOL_SCHEMAS = Object.freeze({
     title: { type: 'string', description: 'Updated title.' },
     description: { type: 'string', description: 'Updated description (empty string clears).' },
     doneMeans: { type: 'string', description: 'Updated acceptance criteria.' },
-    status: { type: 'string', description: 'planned | working | needs_you | done | canceled.' },
+    status: { type: 'string', description: 'planned | working | needs_you | waiting | done | canceled.' },
+    waitNote: { type: 'string', description: 'Optional note explaining what this item is waiting on (when status=waiting).' },
+    waitUntil: { type: 'number', description: 'Optional epoch ms deadline when status=waiting (defaults to 7 days).' },
+    reassignTo: { type: 'string', description: "Optional reassignment target: another bot id/name or 'owner'." },
     comment: { type: 'string', description: 'Comment attached to a status change.' },
     ask: BOT_ITEM_ASK_SCHEMA,
     files: BOT_ITEM_FILES_SCHEMA,
-    reason: { type: 'string', description: 'Required reason when status=canceled.' },
+    reason: { type: 'string', description: 'Required reason when status=canceled, or optional reason when reassigning / forcing completion.' },
     note: { type: 'string', description: 'Optional closing note when status=done.' },
   }),
   bot_item_comment: Object.freeze({
@@ -403,6 +408,8 @@ export const BOT_ITEM_TOOL_SCHEMAS = Object.freeze({
   bot_item_done: Object.freeze({
     id: { type: 'string', description: 'Item uid or #number.', required: true },
     note: { type: 'string', description: 'Optional completion note.' },
+    force: { type: 'boolean', description: 'Force completion even if open workers or an active wait block closing (requires non-empty reason).' },
+    reason: { type: 'string', description: 'Required explanation when force=true.' },
   }),
   bot_item_cancel: Object.freeze({
     id: { type: 'string', description: 'Item uid or #number.', required: true },
@@ -436,9 +443,42 @@ export const BOT_REPLY_LIMITS = Object.freeze({
   maxReactLength: 64,
 });
 
-/** Canonical parameter schema for `bot_reply` (including optional choices, files, and react). */
+const BOT_CARD_ARRAY_FIELDS = ['blocks', 'sections', 'fields', 'actions'];
+
+/**
+ * Validate optional Block Kit `card` payload for `bot_reply`.
+ * @param {unknown} rawCard
+ * @returns {{ ok: true, card: Record<string, any> | null } | { ok: false, code: string, reason: string }}
+ */
+function validateBotReplyCard(rawCard) {
+  if (rawCard === undefined || rawCard === null) {
+    return { ok: true, card: null };
+  }
+  if (typeof rawCard !== 'object' || Array.isArray(rawCard)) {
+    return { ok: false, code: 'invalid_card', reason: 'card must be a Block Kit object.' };
+  }
+  const obj = /** @type {Record<string, any>} */ (rawCard);
+  for (const field of ['title', 'text', 'fallbackText']) {
+    if (obj[field] !== undefined && obj[field] !== null && typeof obj[field] !== 'string') {
+      return { ok: false, code: 'invalid_card', reason: `card.${field} must be a string.` };
+    }
+  }
+  for (const arrField of BOT_CARD_ARRAY_FIELDS) {
+    if (obj[arrField] !== undefined && obj[arrField] !== null && !Array.isArray(obj[arrField])) {
+      return { ok: false, code: 'invalid_card', reason: `card.${arrField} must be an array.` };
+    }
+  }
+  const hasText = ['title', 'text', 'fallbackText'].some((f) => typeof obj[f] === 'string' && obj[f].trim().length > 0);
+  const hasArrayItems = BOT_CARD_ARRAY_FIELDS.some((f) => Array.isArray(obj[f]) && obj[f].length > 0);
+  if (!hasText && !hasArrayItems) {
+    return { ok: false, code: 'invalid_card', reason: 'card must include title, text, fallbackText, blocks, sections, fields, or actions.' };
+  }
+  return { ok: true, card: obj };
+}
+
+/** Canonical parameter schema for `bot_reply` (including optional choices, files, react, leaveThread, and card). */
 export const BOT_REPLY_TOOL_SCHEMA = Object.freeze({
-  text: { type: 'string', description: 'Reply text (required unless files or react is provided).' },
+  text: { type: 'string', description: 'Reply text (required unless card, files, or react is provided).' },
   channel: { type: 'string', description: 'Optional external channel/thread identifier.' },
   choices: {
     type: 'array',
@@ -454,12 +494,30 @@ export const BOT_REPLY_TOOL_SCHEMA = Object.freeze({
     type: 'string',
     description: 'Optional emoji reaction to add to the triggering message (e.g. :thumbsup: or 👍).',
   },
+  leaveThread: {
+    type: 'boolean',
+    description: 'Optional flag to mute/leave the current IM thread after sending this reply.',
+  },
+  card: {
+    type: 'object',
+    description: 'Optional structured Block Kit card payload (supports title, fallbackText, blocks/sections, fields, actions).',
+    additionalProperties: true,
+    properties: {
+      title: { type: 'string' },
+      text: { type: 'string' },
+      fallbackText: { type: 'string' },
+      blocks: { type: 'array', items: { type: 'object', additionalProperties: true } },
+      sections: { type: 'array', items: { type: 'object', additionalProperties: true } },
+      fields: { type: 'array', items: { type: 'object', additionalProperties: true } },
+      actions: { type: 'array', items: { type: 'object', additionalProperties: true } },
+    },
+  },
 });
 
 /**
- * Validate `bot_reply` arguments (choices/files mutual exclusion, bounds, uniqueness, react).
+ * Validate `bot_reply` arguments (choices/files mutual exclusion, bounds, uniqueness, react, leaveThread, card).
  * @param {any} args
- * @returns {{ ok: true, data: { text: string, channel: string | null, choices: string[], files: string[], react: string | null } } | { ok: false, code: string, reason: string }}
+ * @returns {{ ok: true, data: { text: string, channel: string | null, choices: string[], files: string[], react: string | null, leaveThread: boolean, card: Record<string, any> | null } } | { ok: false, code: string, reason: string }}
  */
 export function validateBotReplyArgs(args) {
   const raw = args && typeof args === 'object' ? args : {};
@@ -470,6 +528,17 @@ export function validateBotReplyArgs(args) {
   if (react && react.length > BOT_REPLY_LIMITS.maxReactLength) {
     return { ok: false, code: 'invalid_react', reason: `Reaction must be at most ${BOT_REPLY_LIMITS.maxReactLength} characters.` };
   }
+
+  if (raw.leaveThread !== undefined && raw.leaveThread !== null && typeof raw.leaveThread !== 'boolean') {
+    return { ok: false, code: 'invalid_leave_thread', reason: 'leaveThread must be a boolean.' };
+  }
+  const leaveThread = raw.leaveThread === true;
+
+  const cardCheck = validateBotReplyCard(raw.card);
+  if (!cardCheck.ok) {
+    return cardCheck;
+  }
+  const card = cardCheck.card;
 
   /** @type {string[]} */
   const choices = [];
@@ -516,11 +585,11 @@ export function validateBotReplyArgs(args) {
   if (choices.length > 0 && files.length > 0) {
     return { ok: false, code: 'choices_files_conflict', reason: 'choices and files cannot be sent in the same reply.' };
   }
-  if (!text && files.length === 0 && !react) {
-    return { ok: false, code: 'empty_reply', reason: 'Reply requires text, files, or react.' };
+  if (!text && !card && files.length === 0 && !react) {
+    return { ok: false, code: 'empty_reply', reason: 'Reply requires text, card, files, or react.' };
   }
 
-  return { ok: true, data: { text, channel, choices, files, react } };
+  return { ok: true, data: { text, channel, choices, files, react, leaveThread, card } };
 }
 
 export const BOT_NATIVE_TOOL_PARAM_SCHEMAS = Object.freeze({

@@ -25,6 +25,7 @@ import { resolveBotLaunchRoute } from './launch-route.js';
 import { applySessionPermissionPreset, installAgentPermissionSync, resolveHarnessPermissionPreset, syncBotSessionsPermissionMode, syncHomeChatPresentation } from './permission-sync.js';
 import { BOT_PRESET_ID } from './prompt-engine.js';
 import { createOwedMailDrainer } from './session-mail.js';
+import { createResetHomeChatHelper } from './session-handover.js';
 import {
   buildSideChatSpec,
   createSessionWorkOps,
@@ -162,6 +163,7 @@ function formatKickoffView(entry) {
  * Create the Harness session runtime for Bots.
  * @param {{
  *   ctx: any,
+ *   db?: any,
  *   dshHome: string,
  *   botsStore: any,
  *   itemsStore: any,
@@ -360,48 +362,6 @@ export function createSessionRuntime(deps) {
     }
     eventBus.emit({ botIds: [bot.id], kinds: ['chats', 'bot'] });
     return { ok: true, botId: bot.id, sessionId, created: ensured.created };
-  }
-
-  async function resetHomeChat(botId) {
-    const bot = requireBot(botId);
-    const previousSessionId = bot.chatSessionId || null;
-    const now = Date.now();
-    const requestedSessionId = `bot-home-${bot.id.slice(0, 8)}-${crypto.randomUUID().slice(0, 8)}`;
-    const ensured = await ensureControllerSession({
-      sessionId: requestedSessionId,
-      cwd: homeDirFor(bot),
-      title: bot.name,
-      owner: BOT_OWNER_HOME,
-      launch: bot.launch,
-      permissionMode: bot.permissionMode,
-      botId: bot.id,
-    });
-    if (!ensured.ok) {
-      return {
-        ok: false,
-        botId: bot.id,
-        sessionId: null,
-        previousSessionId,
-        error: ensured.error,
-        ...(ensured.refusal ? { refusal: ensured.refusal } : {}),
-      };
-    }
-    const nextSessionId = ensured.sessionId || requestedSessionId;
-    if (previousSessionId && previousSessionId !== nextSessionId) {
-      botsStore.closeChat(previousSessionId, now);
-    }
-    botsStore.upsertChat({
-      sessionId: nextSessionId,
-      botId: bot.id,
-      kind: 'home',
-      origin: 'home',
-      title: 'Home Chat',
-      createdAt: now,
-      updatedAt: now,
-    }, now);
-    botsStore.updateBot(bot.id, { chatSessionId: nextSessionId }, now);
-    eventBus.emit({ botIds: [bot.id], kinds: ['chats', 'bot'] });
-    return { ok: true, botId: bot.id, sessionId: nextSessionId, previousSessionId };
   }
 
   /** @param {string} botId @param {Record<string, any>} [options] */
@@ -631,6 +591,10 @@ export function createSessionRuntime(deps) {
 
   const {
     deleteChat,
+    handOverBotChatToHome,
+    sweepQuietChats,
+    setOpenTabSessionIds,
+    getOpenTabSessionIds,
     stopWork,
     listChats,
     searchChats,
@@ -639,7 +603,10 @@ export function createSessionRuntime(deps) {
     buildChatTree,
     buildActivity,
   } = createSessionWorkOps({
+    ctx,
+    db: deps.db ?? null,
     botsStore,
+    itemsStore,
     workStore,
     eventBus,
     liveBySession,
@@ -648,8 +615,23 @@ export function createSessionRuntime(deps) {
     controllerOf,
     requireBot,
     cancelSession,
+    openHomeChat,
     getAutomations: deps.getAutomations,
     getLookAroundUpNext: deps.getLookAroundUpNext,
+  });
+
+  const resetHomeChat = createResetHomeChatHelper({
+    botsStore,
+    workStore,
+    eventBus,
+    requireBot,
+    ensureControllerSession,
+    homeDirFor,
+    stopWork,
+    cancelSession,
+    startSideChat,
+    handOverBotChatToHome,
+    botOwnerHome: BOT_OWNER_HOME,
   });
 
   async function listModels() {
@@ -781,6 +763,10 @@ export function createSessionRuntime(deps) {
     pruneStaleInboxMail,
     registerCustomMailReconciler,
     deleteChat,
+    handOverBotChatToHome,
+    sweepQuietChats,
+    setOpenTabSessionIds,
+    getOpenTabSessionIds,
     stopWork,
     applyLaunchModel,
     applyPermissionMode: (/** @type {string} */ sessionId, /** @type {unknown} */ mode, opts = {}) => applySessionPermissionPreset({ ctx, sessionId, mode, ...opts }),

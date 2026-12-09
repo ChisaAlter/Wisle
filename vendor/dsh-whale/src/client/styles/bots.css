@@ -1952,3 +1952,47 @@
     opacity: 0.85;
 }
 }
+
+/* ---- P1-4 Avatar Warning Ring, Cutout Icons & Muted Badges ---- */
+.dsh-bots-avatar-wrap[data-ring='warning'] {
+  box-shadow:
+    0 0 0 1.5px var(--dsw-alias-state-warn-primary),
+    0 0 8px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 42%, transparent);
+}
+
+.dsh-bots-avatar-dot[data-state='usage-limit'] {
+  background: var(--dsw-alias-state-warn-primary);
+  color: var(--dsw-alias-label-on-color);
+}
+
+.dsh-bots-avatar-dot[data-state='paused'] {
+  color: var(--dsw-alias-label-on-color);
+}
+
+.dsh-bots-muted-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-tertiary);
+  flex-shrink: 0;
+}
+
+.dsh-bots-preview-item {
+  position: relative;
+}
+
+.dsh-bots-preview-muted {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  corner-shape: round;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--dsw-alias-bg-panel-solid);
+  color: var(--dsw-alias-label-secondary);
+  pointer-events: none;
+}

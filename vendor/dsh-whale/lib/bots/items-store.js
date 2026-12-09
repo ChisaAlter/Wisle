@@ -4,6 +4,7 @@
  */
 import { isDatabaseReadOnly, withTransaction } from './db.js';
 import { createItemQueries } from './items-queries.js';
+import { createItemReassignOps } from './items-reassign.js';
 import {
   applyStatusAndQuestion,
   assertBotItemAttach,
@@ -12,6 +13,7 @@ import {
   collectFieldEdits,
   createTxContext,
   endSnooze,
+  isSystemActor,
   itemMutableState,
   parseAddParams,
   parseOwnerCommentParams,
@@ -54,10 +56,17 @@ export {
 
 /**
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ onItemClosed?: (item: any, event: any) => void }} [options]
+ * @param {{
+ *   dshHome?: string | null,
+ *   botsStore?: any,
+ *   onItemClosed?: (item: any, event: any) => void,
+ *   onItemReassigned?: (item: any, event: any) => void,
+ * }} [options]
  */
 export function createItemsStore(db, options = {}) {
   const queries = createItemQueries(db);
+  const defaultDshHome = options?.dshHome ?? null;
+  const defaultBotsStore = options?.botsStore ?? null;
   /** @type {Set<(item: any, event: any) => void>} */
   const closeListeners = new Set();
   if (typeof options?.onItemClosed === 'function') {
@@ -93,6 +102,7 @@ export function createItemsStore(db, options = {}) {
   }
 
   const selectByUid = db.prepare('SELECT * FROM bot_items WHERE uid = ?');
+  const selectByNumber = db.prepare('SELECT * FROM bot_items WHERE number = ?');
   const selectNextNumber = db.prepare('SELECT coalesce(max(number), 0) + 1 AS next FROM bot_items');
   const countLinksStmt = db.prepare('SELECT count(*) AS cnt FROM bot_item_links WHERE item_uid = ?');
   const insertLinkStmt = db.prepare(
@@ -121,6 +131,20 @@ export function createItemsStore(db, options = {}) {
   const selectWorkOwnerByDispatch = db.prepare(
     'SELECT bot_id FROM bot_work WHERE dispatch_id = ? ORDER BY created_at DESC LIMIT 1',
   );
+  const selectWaitingUncheckedStmt = db.prepare(
+    "SELECT * FROM bot_items WHERE status = 'waiting' AND wait_checked_at IS NULL ORDER BY last_activity_at ASC, number ASC",
+  );
+
+  /** @param {string} ref */
+  function resolveUidRef(ref) {
+    const raw = String(ref ?? '').trim();
+    const numMatch = /^#(\d+)$/.exec(raw);
+    if (numMatch) {
+      const found = mapItemRow(selectByNumber.get(Number(numMatch[1])));
+      if (found) return found.uid;
+    }
+    return raw;
+  }
 
   /** @param {string} dispatchRef */
   function lookupDispatchOwner(dispatchRef) {
@@ -134,7 +158,8 @@ export function createItemsStore(db, options = {}) {
 
   /** @param {string} uid */
   function requireItem(uid) {
-    const item = mapItemRow(selectByUid.get(String(uid)));
+    const resolved = resolveUidRef(uid);
+    const item = mapItemRow(selectByUid.get(resolved));
     if (!item) throw new BotItemError('not_found', `Item not found: ${uid}`);
     return item;
   }
@@ -174,17 +199,47 @@ export function createItemsStore(db, options = {}) {
     const nextOthersLast = Math.max(item.othersLastEventId, tx.othersLastEventId);
     db.prepare(`
       UPDATE bot_items SET
-        title = ?, description = ?, done_means = ?, status = ?,
+        owner_bot_id = ?, chat_id = ?, title = ?, description = ?, done_means = ?, status = ?,
         question_event = ?, close_note = ?, version = ?, last_event_id = ?,
         others_last_event_id = ?, snoozed_until = ?,
+        wait_note = ?, wait_until = ?, wait_checked_at = ?, assignee_kind = ?,
         last_activity_at = ?, updated_at = ?, closed_at = ?
       WHERE uid = ?
     `).run(
-      fields.title, fields.description, fields.doneMeans, fields.status,
-      fields.questionEvent, fields.closeNote, nextVersion, nextLastEvent,
-      nextOthersLast, fields.snoozedUntil, fields.lastActivityAt ?? now, now, fields.closedAt, item.uid,
+      fields.ownerBotId ?? item.ownerBotId,
+      fields.chatId ?? item.chatId,
+      fields.title,
+      fields.description,
+      fields.doneMeans,
+      fields.status,
+      fields.questionEvent,
+      fields.closeNote,
+      nextVersion,
+      nextLastEvent,
+      nextOthersLast,
+      fields.snoozedUntil,
+      fields.waitNote ?? null,
+      fields.waitUntil ?? null,
+      fields.waitCheckedAt ?? null,
+      fields.assigneeKind || item.assigneeKind || 'bot',
+      fields.lastActivityAt ?? item.lastActivityAt ?? now,
+      now,
+      fields.closedAt,
+      item.uid,
     );
   }
+
+  const reassignOps = createItemReassignOps({
+    db,
+    defaultDshHome,
+    defaultBotsStore,
+    options,
+    assertWritable,
+    requireItem,
+    persistItemMeta,
+    selectByUid,
+    selectWaitingUncheckedStmt,
+  });
 
   function markMailSent(eventIds) {
     assertWritable();
@@ -203,7 +258,7 @@ export function createItemsStore(db, options = {}) {
   function add(params, actor, now = Date.now()) {
     assertWritable();
     const validActor = validateActor(actor);
-    const p = parseAddParams(params);
+    const p = parseAddParams(params, now);
     return withTransaction(db, () => {
       const number = Number(selectNextNumber.get()?.next ?? 1);
       const mail = shouldQueueMail({ chatId: p.chatId, ownerBotId: p.ownerBotId }, validActor) ? 'owed' : null;
@@ -211,12 +266,14 @@ export function createItemsStore(db, options = {}) {
         INSERT INTO bot_items (
           uid, number, owner_bot_id, chat_id, source, made_by, title, description, done_means,
           status, question_event, close_note, version, last_event_id, last_activity_at,
-          created_at, updated_at, closed_at, others_last_event_id, snoozed_until
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?, ?, NULL, 0, NULL)
+          created_at, updated_at, closed_at, others_last_event_id, snoozed_until,
+          wait_note, wait_until, wait_checked_at, assignee_kind
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, 0, ?, ?, ?, NULL, 0, NULL, ?, ?, NULL, ?)
       `).run(
         p.uid, number, p.ownerBotId, p.chatId, JSON.stringify(p.source),
         p.madeBy ? JSON.stringify(p.madeBy) : null,
         p.title, p.description, p.doneMeans, p.status, now, now, now,
+        p.waitNote, p.waitUntil, p.assigneeKind,
       );
 
       const tx = createTxContext(db, p.uid);
@@ -237,10 +294,16 @@ export function createItemsStore(db, options = {}) {
         if (added.length > 0) tx.append('linked', validActor, { links: added }, mail, now);
       }
 
-      const draft = { uid: p.uid, version: 0, lastEventId: 0, othersLastEventId: 0 };
+      const draft = {
+        uid: p.uid, ownerBotId: p.ownerBotId, chatId: p.chatId,
+        version: 0, lastEventId: 0, othersLastEventId: 0, lastActivityAt: now, assigneeKind: p.assigneeKind,
+      };
       persistItemMeta(draft, {
+        ownerBotId: p.ownerBotId, chatId: p.chatId,
         title: p.title, description: p.description, doneMeans: p.doneMeans, status: p.status,
-        questionEvent, closeNote: null, snoozedUntil: null, lastActivityAt: now, closedAt: null,
+        questionEvent, closeNote: null, snoozedUntil: null,
+        waitNote: p.waitNote, waitUntil: p.waitUntil, waitCheckedAt: null, assigneeKind: p.assigneeKind,
+        lastActivityAt: now, closedAt: null,
       }, tx, now);
       return { item: requireItem(p.uid), events: tx.events };
     }, { readOnlyCode: 'items_read_only' });
@@ -257,13 +320,16 @@ export function createItemsStore(db, options = {}) {
     if (parsed.hasStatus && parsed.status !== item.status) {
       assertBotNotOwnerCanceled(item, validActor);
     }
+    if (parsed.hasStatus && parsed.status === 'done' && item.status !== 'done') {
+      reassignOps.assertCanCompleteItem(item, params, now);
+    }
     const mail = shouldQueueMail(item, validActor) ? 'owed' : null;
     const tx = createTxContext(db, item.uid);
     const next = itemMutableState(item);
     const edits = collectFieldEdits(params ?? {}, next);
     if (Object.keys(edits).length > 0) {
       tx.append('edited', validActor, edits, mail, now);
-      next.lastActivityAt = now;
+      if (!isSystemActor(validActor)) next.lastActivityAt = now;
     }
     const closeEvent = applyStatusAndQuestion(item, parsed, next, tx, validActor, mail, now);
     if (tx.versionDelta > 0) persistItemMeta(item, next, tx, now);
@@ -314,7 +380,10 @@ export function createItemsStore(db, options = {}) {
       }
       const mail = !isClosedStatus(item.status) && shouldQueueMail(item, validActor) ? 'owed' : null;
       const tx = createTxContext(db, item.uid);
-      const next = { ...itemMutableState(item), lastActivityAt: now };
+      const next = {
+        ...itemMutableState(item),
+        ...(isSystemActor(validActor) ? {} : { lastActivityAt: now }),
+      };
       if (ask) {
         endSnooze(next, tx, validActor, now, 'new_question');
       }
@@ -343,7 +412,22 @@ export function createItemsStore(db, options = {}) {
     if (isClosedStatus(current.status)) {
       throw new BotItemError('item_closed', `Item ${uid} is already closed`);
     }
-    return set(uid, { status, reason: params?.reason, note: params?.note }, actor, now);
+    return set(uid, {
+      status,
+      reason: params?.reason,
+      note: params?.note,
+      force: params?.force === true,
+    }, actor, now);
+  }
+
+  /** @param {string} uid @param {{ note?: string, force?: boolean, reason?: string }} [params] @param {any} [actor] @param {number} [now] */
+  function completeItem(uid, params = {}, actor = { kind: 'owner' }, now = Date.now()) {
+    return close(uid, {
+      status: 'done',
+      note: params?.note,
+      force: params?.force === true,
+      reason: params?.reason,
+    }, actor, now);
   }
 
   /**
@@ -375,7 +459,10 @@ export function createItemsStore(db, options = {}) {
       const ev = tx.append('linked', validActor, { links: added }, mail, now);
       const updateLinkEv = db.prepare('UPDATE bot_item_links SET added_event = ? WHERE item_uid = ? AND kind = ? AND ref = ?');
       for (const entry of added) updateLinkEv.run(ev.id, item.uid, entry.kind, entry.ref);
-      persistItemMeta(item, { ...itemMutableState(item), lastActivityAt: now }, tx, now);
+      persistItemMeta(item, {
+        ...itemMutableState(item),
+        ...(isSystemActor(validActor) ? {} : { lastActivityAt: now }),
+      }, tx, now);
       return { item: requireItem(item.uid), added, event: ev };
     }, { readOnlyCode: 'items_read_only' });
   }
@@ -431,7 +518,6 @@ export function createItemsStore(db, options = {}) {
         tx.append('status', actor, { from: item.status, to: 'working', cause: 'worker_started' }, mail, now);
       }
       if (tx.versionDelta > 0) {
-        next.lastActivityAt = now;
         persistItemMeta(item, next, tx, now);
       }
       return { item: requireItem(item.uid), linked, statusChanged, events: tx.events };
@@ -542,7 +628,10 @@ export function createItemsStore(db, options = {}) {
         ...(parsed.askedInConversation ? { askedInConversation: parsed.askedInConversation } : {}),
       };
       const ev = tx.append('commented', validActor, commentData, mail, now);
-      const next = { ...itemMutableState(item), lastActivityAt: now };
+      const next = {
+        ...itemMutableState(item),
+        ...(isSystemActor(validActor) ? {} : { lastActivityAt: now }),
+      };
       if (answersRef) {
         next.status = 'working';
         next.questionEvent = null;
@@ -651,6 +740,10 @@ export function createItemsStore(db, options = {}) {
     set,
     comment,
     close,
+    completeItem,
+    reassignItem: reassignOps.reassignItem,
+    sweepWaitingCheckBacks: reassignOps.sweepWaitingCheckBacks,
+    rehomeChatItems: reassignOps.rehomeChatItems,
     link,
     linkStartedWorker,
     ownerComment,

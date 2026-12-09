@@ -32,7 +32,9 @@ import {
   RPC_METHODS,
   callBotRpc,
   getBotBudgetUsage,
+  listBotProjects,
   type BotBudgetUsageSummary,
+  type BotProjectOption,
   type BotRecord,
 } from '../store/rpc';
 import {
@@ -59,6 +61,7 @@ import {
   IconChevronDown,
   IconClock,
   IconExternalLink,
+  IconFolder,
   IconLink,
   IconShield,
   IconSparkles,
@@ -92,6 +95,7 @@ type DigestWorkItem = WorkItemFull & {
 const STATUS_GROUPS: Array<WorkItemFull['status']> = [
   'needs_you',
   'working',
+  'waiting',
   'planned',
   'done',
   'canceled',
@@ -165,7 +169,9 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   const changeSeq = useBotsState((state) => state.changeSeq);
 
   const [scopeFilter, setScopeFilter] = useState<'all' | 'home' | 'side'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'waiting'>('all');
   const [onlyNeedsYou, setOnlyNeedsYou] = useState(false);
+  const [projects, setProjects] = useState<BotProjectOption[]>([]);
   const [items, setItems] = useState<DigestWorkItem[]>([]);
   const [automations, setAutomations] = useState<AutomationRow[]>([]);
   const [accessRequests, setAccessRequests] = useState<AccessRequestRow[]>([]);
@@ -188,6 +194,32 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   const [answeredAskKeys, setAnsweredAskKeys] = useState<Record<string, boolean>>({});
   const inFlightAskRef = useRef<Set<string>>(new Set());
   const answeredAskRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let active = true;
+    if (!bot.projectId) {
+      setProjects([]);
+      return undefined;
+    }
+    void listBotProjects()
+      .then((list) => {
+        if (active) setProjects(list);
+      })
+      .catch(() => {
+        if (active) setProjects([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bot.projectId]);
+
+  const boundProjectName = useMemo(() => {
+    if (!bot.projectId) return null;
+    const matched = projects.find((p) => p.id === bot.projectId);
+    if (matched?.title) return matched.title;
+    const cleaned = bot.projectId.split(/[\\/]/).filter(Boolean).pop();
+    return cleaned || bot.projectId;
+  }, [bot.projectId, projects]);
 
   const reloadAll = useCallback(async () => {
     const [itemsRes, autoRes, accessRes, upNextRes, budgetRes] = await Promise.allSettled([
@@ -259,6 +291,9 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       if (onlyNeedsYou && item.status !== 'needs_you') {
         return false;
       }
+      if (statusFilter === 'waiting' && item.status !== 'waiting') {
+        return false;
+      }
       if (scopeFilter === 'home' && homeChatId && item.chatId && item.chatId !== homeChatId) {
         return false;
       }
@@ -267,7 +302,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       }
       return true;
     });
-  }, [homeChatId, items, onlyNeedsYou, scopeFilter]);
+  }, [homeChatId, items, onlyNeedsYou, scopeFilter, statusFilter]);
 
   const needsYouItems = useMemo(
     () => filteredItems.filter((item) => item.status === 'needs_you' && !isBotItemSnoozed(item, now)),
@@ -412,6 +447,20 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
 
   return (
     <div className="dsh-bots-panel-scroll dsh-bots-activity-scroll">
+      {boundProjectName && (
+        <div className="dsh-bots-project-chip-row">
+          <button
+            type="button"
+            className="dsh-bots-project-chip"
+            title={bot.projectId ?? boundProjectName}
+            onClick={() => botsStore.openBotSettings(bot.id, { host: 'panel', page: null })}
+          >
+            <IconFolder size={11} />
+            <span>{tr('bots.activity.projectChip', `Project: ${boundProjectName}`, { name: boundProjectName })}</span>
+          </button>
+        </div>
+      )}
+
       {filterOpen && (
         <div className="dsh-bots-filter-bar">
           {([['all', zh ? '全部' : 'All'], ['home', zh ? '主对话' : 'Home Chat'], ['side', zh ? '支线' : 'Side']] as const).map(([key, label]) => (
@@ -432,6 +481,15 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             onClick={() => setOnlyNeedsYou((prev) => !prev)}
           >
             {zh ? '仅看需要你处理' : 'Only needs you'}
+          </button>
+          <button
+            type="button"
+            className="dsh-bots-chip"
+            data-active={statusFilter === 'waiting' ? 'true' : 'false'}
+            onClick={() => setStatusFilter((prev) => (prev === 'waiting' ? 'all' : 'waiting'))}
+          >
+            <span className="dsh-bots-waiting-ring" aria-hidden="true" />
+            <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
           </button>
         </div>
       )}
@@ -760,9 +818,20 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                                 {item.title}
                               </span>
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 1, flexWrap: 'wrap' }}>
+                              {item.status === 'waiting' && (
+                                <span className="dsh-bots-badge dsh-bots-badge-waiting">
+                                  <span className="dsh-bots-waiting-ring" aria-hidden="true" />
+                                  <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
+                                </span>
+                              )}
                               {stale && <span className="dsh-bots-badge dsh-bots-badge-warn">{tr('bots.items.stale', 'Stale')}</span>}
                               {snoozed && <span className="dsh-bots-badge dsh-bots-badge-accent">{tr('bots.items.snoozed', 'Snoozed')}</span>}
+                              {item.status === 'waiting' && item.waitNote && (
+                                <span className="dsh-bots-muted dsh-bots-ellipsis" style={{ maxWidth: 160 }}>
+                                  {item.waitNote}
+                                </span>
+                              )}
                               <span className="dsh-bots-muted">
                                 {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
                               </span>
@@ -770,6 +839,16 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                           </div>
 
                           <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
+                            {item.status !== 'done' && (
+                              <button
+                                type="button"
+                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                                title={tr('bots.items.status.done', 'Done')}
+                                onClick={() => void batchStatus([item.uid], 'done')}
+                              >
+                                <IconCheck size={12} />
+                              </button>
+                            )}
                             <div className="dsh-bots-pmenu-wrap">
                               <button
                                 type="button"
@@ -817,16 +896,6 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                                 </div>
                               )}
                             </div>
-                            {item.status !== 'done' && (
-                              <button
-                                type="button"
-                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                                title={tr('bots.items.status.done', 'Done')}
-                                onClick={() => void batchStatus([item.uid], 'done')}
-                              >
-                                <IconCheck size={12} />
-                              </button>
-                            )}
                             {item.status !== 'canceled' && (
                               <button
                                 type="button"

@@ -140,6 +140,106 @@ export function inspectLocalImChannels(dshHome) {
   });
 }
 
+/** @param {any} raw */
+export function normalizeWebhookContains(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string') {
+    return raw.trim() ? raw : null;
+  }
+  if (Array.isArray(raw)) {
+    /** @type {string[]} */
+    const out = [];
+    const seen = new Set();
+    for (const item of raw) {
+      if (typeof item !== 'string' || !item.trim() || seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+    }
+    return out.length > 0 ? out : null;
+  }
+  return null;
+}
+
+/** @param {any} value @param {string[]} out @param {number} [depth] */
+function collectJsonSearchTexts(value, out, depth = 0) {
+  if (depth > 20 || value === null || value === undefined) return;
+  if (typeof value === 'string') {
+    out.push(value);
+    return;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    out.push(String(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectJsonSearchTexts(item, out, depth + 1);
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      out.push(k);
+      collectJsonSearchTexts(v, out, depth + 1);
+    }
+  }
+}
+
+/** @param {string | Buffer | null} rawBody @param {any} payload @param {string[]} candidates */
+function appendRawBodyCandidates(rawBody, payload, candidates) {
+  const rawText = Buffer.isBuffer(rawBody)
+    ? rawBody.toString('utf8')
+    : (typeof rawBody === 'string' ? rawBody : (typeof payload === 'string' ? payload : ''));
+  if (!rawText) return;
+  candidates.push(rawText);
+  const trimmed = rawText.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('"')) {
+    try {
+      collectJsonSearchTexts(JSON.parse(trimmed), candidates);
+    } catch {
+      /* Non-JSON payload uses raw text matching only. */
+    }
+  }
+}
+
+/** @param {any} payload @param {string | Buffer | null} rawBody @param {string[]} candidates */
+function appendPayloadCandidates(payload, rawBody, candidates) {
+  if (payload === null || payload === undefined) return;
+  if (typeof payload !== 'string') {
+    collectJsonSearchTexts(payload, candidates);
+    try {
+      candidates.push(JSON.stringify(payload));
+    } catch {
+      /* Ignore unstringifiable objects. */
+    }
+    return;
+  }
+  if (!rawBody && payload.trim().startsWith('"')) {
+    try {
+      collectJsonSearchTexts(JSON.parse(payload), candidates);
+    } catch {
+      /* Ignore non-JSON scalar string. */
+    }
+  }
+}
+
+/**
+ * Evaluate optional webhook `contains` filter (string or array of substrings)
+ * against both the raw serialized payload AND JSON-parsed unescaped text.
+ * @param {{ contains?: string | string[] | null, rawBody?: string | Buffer | null, payload?: any }} params
+ * @returns {boolean}
+ */
+export function matchesWebhookContains({ contains = null, rawBody = null, payload = null } = {}) {
+  const normalized = normalizeWebhookContains(contains);
+  if (!normalized) return true;
+  const filters = Array.isArray(normalized) ? normalized : [normalized];
+  if (filters.length === 0) return true;
+
+  /** @type {string[]} */
+  const candidates = [];
+  appendRawBodyCandidates(rawBody, payload, candidates);
+  appendPayloadCandidates(payload, rawBody, candidates);
+  return filters.some((needle) => candidates.some((text) => text.includes(needle)));
+}
+
 /** @param {any} webhooks */
 function sanitizeWebhooksForView(webhooks) {
   return (Array.isArray(webhooks) ? webhooks : []).map((w) => ({
@@ -149,6 +249,7 @@ function sanitizeWebhooksForView(webhooks) {
     path: `/dsh-bots/webhooks/${encodeURIComponent(String(w.id ?? ''))}`,
     hasSecret: Boolean(w.secretHash || w.secret),
     automationId: w.automationId ?? null,
+    contains: normalizeWebhookContains(w.contains),
     createdAt: w.createdAt ?? null,
   }));
 }
@@ -377,12 +478,14 @@ export function createConnectorsService(deps) {
     creds[id] = { botId: bot.id, secret, createdAt: now, updatedAt: now };
     writeWebhookCredentials(metaRoot, creds);
 
+    const normalizedContains = normalizeWebhookContains(params.contains);
     const record = {
       id,
       name: String(params.name || 'Webhook').trim().slice(0, 80) || 'Webhook',
       enabled: params.enabled !== false,
       secretHash: crypto.createHash('sha256').update(secret).digest('hex'),
       automationId: cleanStr(params.automationId) || null,
+      ...(normalizedContains !== null ? { contains: normalizedContains } : {}),
       createdAt: now,
     };
     const updated = botsStore.updateBot(bot.id, { connectors: { ...prev, webhooks: [...existing, record] } });
@@ -429,12 +532,14 @@ export function createConnectorsService(deps) {
         secretHash = crypto.createHash('sha256').update(rawSecret).digest('hex');
         credsDirty = true;
       }
+      const normalizedContains = normalizeWebhookContains(w.contains);
       return {
         id,
         name: String(w.name || 'Webhook').trim().slice(0, 80) || 'Webhook',
         enabled: w.enabled !== false,
         secretHash,
         automationId: cleanStr(w.automationId) || null,
+        ...(normalizedContains !== null ? { contains: normalizedContains } : {}),
         createdAt: w.createdAt ?? Date.now(),
       };
     });
@@ -557,6 +662,8 @@ export function createConnectorsService(deps) {
     if (recorded.duplicate) {
       return { ok: false, status: 409, code: 'duplicate_event', duplicate: true, event: recorded.event, error: `Duplicate webhook event: ${env.eventId}` };
     }
+    const configuredContains = normalizeWebhookContains(resolved.meta?.contains);
+    const containsMatched = matchesWebhookContains({ contains: configuredContains, rawBody: rawBodyBuf });
     return {
       ok: true,
       status: 200,
@@ -564,6 +671,9 @@ export function createConnectorsService(deps) {
       webhookId: env.webhookId,
       eventId: env.eventId,
       automationId: resolved.meta?.automationId ?? null,
+      contains: configuredContains,
+      containsMatched,
+      filtered: !containsMatched,
       payloadSha256,
       event: recorded.event,
     };

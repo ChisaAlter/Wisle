@@ -40,6 +40,7 @@ import { bindImNeedsYouActionHandler, resolveRawImOutboundBridge } from './im-ne
 
 const SKILL_RECORDER_SYMBOL = Symbol.for('whaleisle.desktop.skill-recorder');
 const PET_VOICE_BRIDGE_SYMBOL = Symbol.for('whaleisle.desktop.pet-voice');
+const PERIODIC_SWEEP_INTERVAL_MS = 15 * 60_000;
 
 /**
  * Create a lazy IM outbound bridge facade that dynamically resolves
@@ -63,6 +64,7 @@ function createLazyImOutboundBridge({ explicitBridge = null, ctx = null }) {
         targetId: payload?.targetId ?? payload?.chatId ?? payload?.sessionId ?? '',
         text: payload?.text,
         card: payload?.card,
+        ...(payload?.leaveThread ? { leaveThread: true } : {}),
         replyTo: payload?.replyTo ?? payload?.replyToMessageId,
         signal: payload?.signal,
       });
@@ -222,7 +224,8 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
  *   installAgentPermissionSync?: boolean,
  *   getRecentOwnerMessages?: (bot: any, opts?: any) => Promise<any[]> | any[],
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
- *   runTidyUpModel?: (bot: any, prompt: string) => Promise<string | null>,
+ *   runTidyUpModel?: (bot: any, prompt: string, route?: any, options?: any) => Promise<string | null>,
+ *   sweepIntervalMs?: number,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -242,7 +245,7 @@ export function createBotsRuntime(options) {
   const metaRoot = botMetaDir(dshHome);
   const dbHandle = openBotsDatabase({ dshHome });
   const { db, bots: botsStore } = dbHandle;
-  const itemsStore = createItemsStore(db);
+  const itemsStore = createItemsStore(db, { dshHome, botsStore });
   const groupsStore = createGroupsStore(db);
   const workStore = createWorkStore(db);
   const memoryService = createMemoryService({ metaRoot, db });
@@ -268,6 +271,8 @@ export function createBotsRuntime(options) {
   });
 
   const eventBus = createBotsEventBus({
+    botsStore,
+    workStore,
     getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()),
   });
 
@@ -310,6 +315,7 @@ export function createBotsRuntime(options) {
 
   runtime.sessionRuntime = createSessionRuntime({
     ctx,
+    db,
     dshHome,
     botsStore,
     itemsStore,
@@ -349,6 +355,7 @@ export function createBotsRuntime(options) {
     botsStore,
     botsService: runtime.botsService,
     sessionRuntime: runtime.sessionRuntime,
+    eventBus,
   });
 
   runtime.lookAroundService = createLookAroundService({
@@ -549,6 +556,60 @@ export function createBotsRuntime(options) {
     return run;
   };
 
+  /** @param {any} waiting */
+  function notifyWaitingCheckBackMail(waiting) {
+    if (!waiting?.checkedCount) return;
+    const affectedBots = [...new Set(waiting.items.map((/** @type {any} */ it) => it.ownerBotId).filter(Boolean))];
+    if (affectedBots.length > 0) eventBus.emit({ botIds: affectedBots, kinds: ['items'] });
+    const wakePromise = options.wakeBot
+      ? runtime.mailReconciler.reconcileOwedMail()
+      : runtime.sessionRuntime?.triggerOwedMail?.();
+    if (wakePromise && typeof wakePromise.catch === 'function') {
+      void wakePromise.catch((/** @type {unknown} */ err) => reportRuntimeError('waiting_check_back_mail', err));
+    }
+  }
+
+  /**
+   * Periodic maintenance sweep:
+   * 1. Auto-close completed/7-day quiet side chats (skipping Home & open tabs)
+   * 2. Trigger 3-day check-backs on waiting items without triggers
+   * 3. Sweep settled/merged retained worktrees via `worktreeRunner?.sweepSettledWorktrees?.()`
+   * @param {{ now?: number, quiet?: any, waiting?: any }} [sweepOpts]
+   */
+  runtime.runPeriodicSweeps = async (sweepOpts = {}) => {
+    if (closed || dbHandle.isReadOnly) {
+      return { ok: false, skipped: true };
+    }
+    const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
+    const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
+    const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
+    notifyWaitingCheckBackMail(waiting);
+    const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({
+      now,
+      db,
+      botsStore,
+      workStore,
+      itemsStore,
+      botsRoot: botsRootDir(dshHome),
+    });
+    return { ok: true, quiet, waiting, worktrees };
+  };
+
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let sweepTimer = null;
+  if (options.enableSchedulers !== false) {
+    const intervalMs = Number.isFinite(options.sweepIntervalMs) && Number(options.sweepIntervalMs) > 0
+      ? Number(options.sweepIntervalMs)
+      : PERIODIC_SWEEP_INTERVAL_MS;
+    sweepTimer = setInterval(() => {
+      if (closed) return;
+      void runtime.runPeriodicSweeps().catch((/** @type {unknown} */ error) => {
+        reportRuntimeError('periodic_sweep', error);
+      });
+    }, intervalMs);
+    sweepTimer.unref?.();
+  }
+
   if (options.autoRecovery !== false) {
     runtime.recoveryPromise = runtime.startRecovery().catch(() => null);
   }
@@ -556,6 +617,10 @@ export function createBotsRuntime(options) {
   runtime.close = () => {
     if (closed) return;
     closed = true;
+    if (sweepTimer) {
+      clearInterval(sweepTimer);
+      sweepTimer = null;
+    }
     try { disposeImActionBinding(); } catch { /* Best-effort IM action teardown. */ }
     runtime.tidyUpService.stopScheduler();
     runtime.automationsService.close();

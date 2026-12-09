@@ -106,7 +106,7 @@ function createFakeEventSourceClass(bucket) {
   };
 }
 
-function mountWhaleInDom(t) {
+function mountWhaleInDom(t, options = {}) {
   const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost:3123/',
     pretendToBeVisual: true,
@@ -116,7 +116,11 @@ function mountWhaleInDom(t) {
   }
 
   const eventSources = [];
+  const rpcCalls = [];
   const fixtures = buildFixtures();
+  if (typeof options.prepareFixtures === 'function') {
+    options.prepareFixtures(fixtures);
+  }
   const FakeEventSource = createFakeEventSourceClass(eventSources);
 
   const fetchImpl = async (url, init = {}) => {
@@ -125,9 +129,14 @@ function mountWhaleInDom(t) {
       return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
     }
     const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
     let result = { ok: true, items: [], chats: [], files: [], requests: [], automations: [], suggestions: [] };
     if (body.method === 'bots.list') {
       result = fixtures;
+    } else if (body.method === 'bots.update') {
+      const target = fixtures.bots.find((b) => b.id === body.params?.botId);
+      if (target) Object.assign(target, body.params);
+      result = { bot: target };
     } else if (body.method === 'bots.chats.tree' || body.method === 'bots.chatTree') {
       result = fixtures.chatsByBot['bot-whale'];
     } else if (body.method === 'bots.crew.list') {
@@ -265,7 +274,7 @@ function mountWhaleInDom(t) {
     }
   };
 
-  return { dom, root, registrations, rightTabs, flush };
+  return { dom, root, registrations, rightTabs, flush, rpcCalls, fixtures };
 }
 
 async function dispatchRightClick(dom, target, x, y, flush) {
@@ -423,5 +432,89 @@ domTest('all 4 dsh-whale context menu surfaces keep popover mounted on repeated 
     'BotChatsTab-row',
     () => dom.window.document.querySelector('.dsh-bots-chat-row'),
     { checkNoBubble: true },
+  );
+});
+
+domTest('collapsed strip supports right-click mute context menu, muted badge, warning glow ring, and gauge/pause dots', async (t) => {
+  const harness = mountWhaleInDom(t, {
+    prepareFixtures: (fixtures) => {
+      fixtures.bots.push({
+        id: 'bot-limit',
+        name: '限额队友',
+        purpose: '用量检查',
+        avatar: 'mascot:W2',
+        avatarColor: '#f59e0b',
+        paused: false,
+        usageLimit: { resetAt: Date.now() + 3600_000 },
+        dotState: 'idle',
+        homeSessionId: 'sess-limit-home',
+        chatSessionId: 'sess-limit-home',
+        homePath: 'C:/bots/bot-limit',
+      });
+      fixtures.bots.push({
+        id: 'bot-paused',
+        name: '暂停队友',
+        purpose: '已暂停',
+        avatar: 'mascot:W3',
+        avatarColor: '#64748b',
+        paused: true,
+        dotState: 'paused',
+        homeSessionId: 'sess-paused-home',
+        chatSessionId: 'sess-paused-home',
+        homePath: 'C:/bots/bot-paused',
+      });
+    },
+  });
+  const { dom, root, registrations, flush, rpcCalls } = harness;
+
+  const SidebarComp = registrations.find((r) => r.decl.name === 'sidebar.sections.before')?.component;
+  await act(async () => {
+    root.render(h('div', null, h(SidebarComp, { wide: true })));
+  });
+  await flush();
+
+  const cardByName = (name) => [...dom.window.document.querySelectorAll('.dsh-bots-card')]
+    .find((el) => el.querySelector('.dsh-bots-card-name')?.textContent === name);
+
+  // Verify 1.5px warning glow ring on usage-limit bot, gauge dot, and pause badge (zero literal ? badge).
+  const limitWrap = cardByName('限额队友')?.querySelector('.dsh-bots-avatar-wrap');
+  assert.equal(limitWrap?.getAttribute('data-ring'), 'warning', 'usage-limit avatar must expose 1.5px warning glow ring');
+  assert.equal(limitWrap?.querySelector('.dsh-bots-avatar-dot')?.getAttribute('data-state'), 'usage-limit');
+  assert.ok(limitWrap?.querySelector('.dsh-bots-avatar-dot svg'), 'usage-limit dot must render gauge icon');
+  assert.doesNotMatch(limitWrap?.textContent || '', /\?/, 'avatar badges must not show literal ?');
+
+  const pausedDot = cardByName('暂停队友')?.querySelector('.dsh-bots-avatar-dot');
+  assert.equal(pausedDot?.getAttribute('data-state'), 'paused');
+  assert.ok(pausedDot?.querySelector('svg'), 'paused avatar dot must render clear pause icon');
+
+  // Collapse bots section to render CollapsedPreviewStrip.
+  const toggleBtn = dom.window.document.querySelector('.dsh-bots-header-toggle');
+  assert.ok(toggleBtn);
+  await act(async () => { toggleBtn.click(); });
+  await flush();
+
+  const previewItems = [...dom.window.document.querySelectorAll('.dsh-bots-preview-item')];
+  assert.ok(previewItems.length >= 1, 'collapsed sidebar must render preview strip items');
+  await dispatchRightClick(dom, previewItems[0], 140, 120, flush);
+
+  const popover = dom.window.document.querySelector('.dsh-bots-popover');
+  assert.ok(popover, 'right-clicking collapsed preview item must open context menu');
+  const muteBtn = [...popover.querySelectorAll('.dsh-bots-menu-item')].find((b) => /静音通知|Mute notifications/.test(b.textContent || ''));
+  assert.ok(muteBtn, 'collapsed context menu must include mute option');
+  await act(async () => { muteBtn.click(); });
+  await flush();
+
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.update' && c.params?.botId === 'bot-whale' && c.params?.muted === true),
+    'clicking mute must persist muted=true via bots.update',
+  );
+  assert.ok(dom.window.document.querySelector('.dsh-bots-preview-muted'), 'muted bot in collapsed strip must display muted indicator');
+
+  // Re-expand section and confirm expanded card shows muted badge too.
+  await act(async () => { toggleBtn.click(); });
+  await flush();
+  assert.ok(
+    cardByName('鲸鱼娘')?.querySelector('.dsh-bots-muted-badge'),
+    'expanded sidebar card must show muted badge when muted=true',
   );
 });

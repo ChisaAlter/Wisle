@@ -3064,3 +3064,382 @@ domTest('BotAvatar webp rendering across templates, GlobalBotsSettings preserves
   assert.match(memberSourceProp.className, /\bdsh-bots-who-channel-select\b/);
   assert.equal(memberSourceProp.options.find((o) => o.id === 'feishu')?.label, '飞书');
 });
+
+domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff toast, project chip, rightbar memory, sweepQuiet tabs, and GroupRoomView enhancements', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+    url: 'http://localhost:3123/',
+    pretendToBeVisual: true,
+  });
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  const eventSources = [];
+  const rpcCalls = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  let rightbarExpanded = false;
+  let soulDisk = '初始灵魂设定';
+  let soulSig = 'sig-1';
+  const fixtures = {
+    botsEnabled: true,
+    skipNewHomeChatConfirm: false,
+    hideBotCreatedWorkspaces: true,
+    sidebarProjectsFirst: false,
+    petBotId: 'bot-whale',
+    botSidebarView: { sortBy: 'smart', hidePausedBots: false, hideSleepingWorkers: false },
+    bots: [
+      {
+        id: 'bot-whale',
+        name: '鲸鱼娘',
+        purpose: '全栈助手',
+        avatar: 'mascot:W1',
+        avatarColor: '#3b82f6',
+        paused: false,
+        projectId: 'proj-core',
+        permissionMode: null,
+        dotState: 'idle',
+        homeSessionId: 'sess-whale-home',
+        chatSessionId: 'sess-whale-home',
+        homePath: 'C:/bots/bot-whale',
+        needsYouCount: 0,
+      },
+    ],
+    groups: [
+      {
+        id: 'grp-1',
+        name: '架构讨论群',
+        replyMode: 'mentions',
+        members: [{ botId: 'bot-whale' }],
+        threads: [{ id: 'th-1', title: '初始话题' }],
+      },
+    ],
+    chatsByBot: {
+      'bot-whale': {
+        homeSessionId: 'sess-whale-home',
+        chats: [{ chatId: 'sess-whale-home', sessionId: 'sess-whale-home', origin: 'home', title: '主对话', closed: false }],
+        workers: [],
+      },
+    },
+    models: [{ id: 'deepseek-chat', label: 'DeepSeek Chat', default: true }],
+  };
+  const groupMessages = [
+    {
+      id: 'gmsg-quiet',
+      sequence: 1,
+      kind: 'message',
+      quietWake: true,
+      text: '',
+      turns: [{ botId: 'bot-whale', status: 'quiet', quietWake: true, reply: '', durationMs: 120 }],
+    },
+    {
+      id: 'gmsg-1',
+      sequence: 2,
+      kind: 'message',
+      text: '请检查 #9 接口改造',
+      turns: [
+        {
+          botId: 'bot-whale',
+          status: 'done',
+          reply: '已完成 #9 接口梳理',
+          durationMs: 450,
+          items: [{ uid: 'item-grp-9', number: 9, title: '接口重构' }],
+        },
+      ],
+      createdAt: Date.now(),
+    },
+  ];
+  const groupItems = [
+    { uid: 'item-grp-9', botId: 'bot-whale', number: 9, title: '接口重构', status: 'working', lastActivityAt: Date.now() },
+    { uid: 'item-grp-wait', botId: 'bot-whale', number: 10, title: '等待外部审批', status: 'waiting', waitNote: '等法务反馈', lastActivityAt: Date.now() - 1000 },
+  ];
+
+  dom.window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['sess-ordinary-1', 'sess-whale-side-open']));
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!String(url).endsWith('/dsh-bots/rpc')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
+    let result = { ok: true, items: [], chats: [], files: [], requests: [], automations: [], suggestions: [] };
+    if (body.method === 'bots.list') result = fixtures;
+    else if (body.method === 'bots.projects.list') result = { projects: [{ id: 'proj-core', title: '核心架构项目', kind: 'project' }] };
+    else if (body.method === 'bots.permissions.resolved') {
+      const target = fixtures.bots.find((b) => b.id === body.params?.botId);
+      const custom = target?.permissionMode;
+      result = {
+        mode: custom || 'workspace-write',
+        isDefault: !custom,
+        harnessPreset: custom || 'workspace-write',
+        sourceLabel: custom ? '队友独立配置' : '继承工作区默认权限策略',
+      };
+    } else if (body.method === 'bots.update') {
+      const target = fixtures.bots.find((b) => b.id === body.params?.botId);
+      if (target) Object.assign(target, body.params);
+      result = { bot: target };
+    } else if (body.method === 'bots.soul.read') {
+      result = { content: soulDisk, signature: soulSig };
+    } else if (body.method === 'bots.soul.write') {
+      const changed = body.params?.content !== soulDisk;
+      soulDisk = body.params?.content ?? '';
+      soulSig = 'sig-2';
+      result = { content: soulDisk, signature: soulSig, changed };
+    } else if (body.method === 'bots.items.owner.list') {
+      result = { items: groupItems, latestEventId: 10 };
+    } else if (body.method === 'bots.items.owner.show' || body.method === 'bots.items.detail') {
+      result = { item: groupItems[0], events: [], links: [] };
+    } else if (body.method === 'bots.items.decisions') {
+      result = { path: 'decisions/item-grp-9.tsv', rows: [] };
+    } else if (body.method === 'bots.groups.read') {
+      result = { group: fixtures.groups[0], messages: groupMessages, hasMore: false };
+    } else if (body.method === 'bots.groups.items') {
+      result = { items: groupItems };
+    } else if (body.method === 'bots.groups.rename') {
+      if (body.params?.name) fixtures.groups[0].name = body.params.name;
+      if (body.params?.threadId && body.params?.threadTitle) {
+        fixtures.groups[0].threads[0].title = body.params.threadTitle;
+      }
+      result = { group: fixtures.groups[0] };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  };
+
+  const savedGlobals = {
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    document: Object.getOwnPropertyDescriptor(globalThis, 'document'),
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+    EventSource: Object.getOwnPropertyDescriptor(globalThis, 'EventSource'),
+    fetch: Object.getOwnPropertyDescriptor(globalThis, 'fetch'),
+    IS_REACT_ACT_ENVIRONMENT: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT'),
+  };
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    localStorage: dom.window.localStorage,
+    EventSource: FakeEventSource,
+    fetch: fetchImpl,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  let spec = null;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: dom.window.document,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      setTimeout: dom.window.setTimeout.bind(dom.window),
+      clearTimeout: dom.window.clearTimeout.bind(dom.window),
+      setInterval: dom.window.setInterval.bind(dom.window),
+      clearInterval: dom.window.clearInterval.bind(dom.window),
+      AbortController,
+      URL,
+      URLSearchParams,
+      CustomEvent: dom.window.CustomEvent,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  let sessionsState = { byId: { 'sess-ordinary-1': { id: 'sess-ordinary-1', retainedBy: { mainView: 1 } } } };
+  const sessionListeners = new Set();
+  const disposers = [];
+  const registrations = [];
+  const declared = new Set(ALL_SLOT_SPECS);
+  const sidebarRight = {
+    openTab: () => { rightbarExpanded = true; },
+    openTabIn: (_sid, _kind, opts) => {
+      if (opts?.expand) rightbarExpanded = true;
+      return true;
+    },
+    isExpanded: () => rightbarExpanded,
+    toggleExpanded: () => { rightbarExpanded = !rightbarExpanded; },
+  };
+  const ctx = {
+    locale: { register: () => () => {}, getLocale: () => ({ active: 'zh-CN' }), subscribe: () => () => {} },
+    layout: { selectPanel: () => {}, panelInfo: { getSnapshot: () => ({ activePanelId: null }), subscribe: () => () => {} } },
+    settingsNavigation: { open: () => {}, close: () => {} },
+    sessions: {
+      list: {
+        getSnapshot: () => sessionsState,
+        subscribe: (l) => { sessionListeners.add(l); return () => sessionListeners.delete(l); },
+      },
+    },
+    sidebarRight,
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      spec: (n) => (declared.has(n) ? {} : undefined),
+      subscribe: () => () => {},
+      inject: (_n, fn) => fn(),
+      register: (decl, component) => { registrations.push({ decl, component }); return () => {}; },
+    },
+    inject: (_d, cb) => { cb(ctx); return () => {}; },
+    effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => d?.(); },
+  };
+  pluginExports.apply(ctx);
+
+  const slotComp = (pred) => registrations.find((r) => pred(r.decl))?.component;
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const GroupRoomComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:group');
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
+  const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
+
+  const root = createRoot(dom.window.document.querySelector('main'));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    dom.window.close();
+    for (const [k, desc] of Object.entries(savedGlobals)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+  });
+  const flush = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => { await new Promise((r) => setImmediate(r)); });
+    }
+  };
+
+  await act(async () => {
+    root.render(h('div', null,
+      h(SidebarComp, { wide: true }),
+      h(RightPanelComp, { sessionId: 'sess-whale-home' }),
+      h(OverlayComp, {}),
+    ));
+  });
+  await flush();
+
+  // 1. Switch from ordinary workspace (collapsed rightbar) -> bot home -> back to ordinary workspace.
+  rightbarExpanded = false;
+  sessionsState = { byId: { 'sess-whale-home': { id: 'sess-whale-home', retainedBy: { mainView: 1 } } } };
+  await act(async () => { for (const l of sessionListeners) l(); });
+  await flush();
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.chats.sweepQuiet' && c.params?.openTabSessionIds?.includes('sess-whale-side-open')),
+    'session switch must report SessionTabBar open tab IDs to bots.chats.sweepQuiet',
+  );
+  // Bot panel expanded rightbar; switching back to ordinary session must restore collapsed rightbar.
+  rightbarExpanded = true;
+  sessionsState = { byId: { 'sess-ordinary-1': { id: 'sess-ordinary-1', retainedBy: { mainView: 1 } } } };
+  await act(async () => { for (const l of sessionListeners) l(); });
+  await flush();
+  assert.equal(rightbarExpanded, false, 'leaving bot context must restore ordinary rightSidebarOpenBeforeBots=false');
+
+  // 2. Project chip renders cleanly in BotActivityTab without growing BotPanelHeader.
+  const projectChip = dom.window.document.querySelector('.dsh-bots-project-chip');
+  assert.ok(projectChip, 'BotActivityTab must show borderless project chip when projectId is set');
+  assert.match(projectChip.textContent || '', /核心架构项目/);
+
+  // 3. Permissions resolved + SOUL.md no-change guard + update toast.
+  await act(async () => {
+    root.render(h('div', null, h(SettingsPageComp, {}), h(OverlayComp, {})));
+  });
+  await flush();
+  const permRow = [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')].find((b) => b.textContent?.includes('权限'));
+  await act(async () => { permRow.click(); });
+  await flush();
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.permissions.resolved' && c.params?.botId === 'bot-whale'));
+  assert.match(dom.window.document.body.textContent || '', /默认/);
+
+  // Navigate back to BotSettings root then enter Soul subpage.
+  const crumbBack = dom.window.document.querySelector('.dsh-bots-settings-crumb-link');
+  await act(async () => { crumbBack.click(); });
+  await flush();
+  const soulRow = [...dom.window.document.querySelectorAll('.dsh-bots-settings-nav-row')].find((b) => b.textContent?.includes('灵魂'));
+  await act(async () => { soulRow.click(); });
+  await flush();
+  const editModeBtn = [...dom.window.document.querySelectorAll('.dsh-bots-picker-seg-btn')].find((b) => b.textContent?.includes('编辑'));
+  await act(async () => { editModeBtn.click(); });
+  await flush();
+  const soulTa = dom.window.document.querySelector('.dsh-bots-ptextarea');
+  await act(async () => { soulTa.dispatchEvent(new dom.window.FocusEvent('blur', { bubbles: true })); });
+  await flush();
+  assert.equal(
+    dom.window.document.querySelector('.dsh-bots-toast')?.textContent ?? null,
+    null,
+    'saving SOUL.md without changes must not show Updated soul applied toast',
+  );
+  const taSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set;
+  await act(async () => {
+    taSetter.call(soulTa, '新的灵魂设定内容');
+    soulTa.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const propsKey = Object.keys(soulTa).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey && typeof soulTa[propsKey]?.onChange === 'function') {
+      soulTa[propsKey].onChange({ target: soulTa, currentTarget: soulTa });
+    }
+  });
+  await flush();
+  const saveSoulBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent?.trim() === '保存');
+  await act(async () => { saveSoulBtn.click(); });
+  await flush();
+  assert.match(dom.window.document.querySelector('.dsh-bots-toast')?.textContent || '', /灵魂设定已更新并生效/);
+
+  // 4. P1-5 GroupRoomView: quietWake hidden, durationMs formatted, item chip opens workbench, rename calls bots.groups.rename, scope dropdown removed.
+  await act(async () => {
+    root.render(h('div', null,
+      h(SidebarComp, { wide: true }),
+      h(GroupRoomComp, {}),
+      h(RightPanelComp, {}),
+      h(OverlayComp, {}),
+    ));
+  });
+  await flush();
+  const groupCard = [...dom.window.document.querySelectorAll('.dsh-bots-card')].find((el) => el.textContent?.includes('架构讨论群'));
+  await act(async () => { groupCard.click(); });
+  await flush();
+
+  assert.equal(dom.window.document.querySelector('.dsh-bots-seg-group'), null, 'redundant scope switcher must be removed from BotGroupItemsPanel');
+  assert.ok(rpcCalls.some((c) => c.method === 'bots.groups.items' && c.params?.scope === 'all'), 'BotGroupItemsPanel must request all group items by default');
+  assert.ok(dom.window.document.querySelector('.dsh-bots-quiet-wake-toggle'), 'quietWake empty turn must be hidden with toggle bar');
+  assert.match(dom.window.document.querySelector('.dsh-bots-turn-elapsed')?.textContent || '', /450ms/);
+
+  // Double-click group title to rename via bots.groups.rename.
+  const titleEl = dom.window.document.querySelector('.dsh-bots-group-title');
+  await act(async () => { titleEl.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true })); });
+  const titleInput = dom.window.document.querySelector('.dsh-bots-group-title-input');
+  assert.ok(titleInput, 'double-clicking group title must open inline rename input');
+  const inpSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+  await act(async () => {
+    inpSetter.call(titleInput, '新架构讨论群');
+    titleInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const propsKey = Object.keys(titleInput).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey && typeof titleInput[propsKey]?.onChange === 'function') {
+      titleInput[propsKey].onChange({ target: titleInput, currentTarget: titleInput });
+    }
+  });
+  await act(async () => {
+    titleInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const propsKey = Object.keys(titleInput).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey && typeof titleInput[propsKey]?.onKeyDown === 'function') {
+      titleInput[propsKey].onKeyDown({ key: 'Enter', preventDefault: () => {} });
+    }
+  });
+  await flush();
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.groups.rename' && c.params?.groupId === 'grp-1' && c.params?.name === '新架构讨论群'),
+    'group rename must call bots.groups.rename',
+  );
+
+  // Clicking item chip in group message opens right workbench onto that item detail.
+  const itemChip = dom.window.document.querySelector('.dsh-bots-group-item-chip');
+  assert.ok(itemChip, 'group message must render clickable item chip');
+  await act(async () => { itemChip.click(); });
+  await flush();
+  assert.ok(
+    dom.window.document.querySelector('[data-dsh-bots-group-item-detail="item-grp-9"]'),
+    'clicking item chip must drill right group workbench into that item detail',
+  );
+});

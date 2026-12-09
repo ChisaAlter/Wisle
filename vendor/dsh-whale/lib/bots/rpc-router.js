@@ -10,6 +10,7 @@ import {
   searchTemplates,
 } from '../../src/shared/index.js';
 import { diffPromptSnapshots, inspectPrompt } from './prompt-engine.js';
+import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
 import { scanTextForSecrets } from './share-import-service.js';
 
@@ -80,6 +81,20 @@ function isRowSnoozed(row, now) {
   return row.snoozedUntil !== null && row.snoozedUntil !== undefined && Number(row.snoozedUntil) > now;
 }
 
+/** @param {any} row @param {Record<string, { open: number, needsYou: number, total: number }>} byBot @param {number} now */
+function accumulateGroupItemCounts(row, byBot, now) {
+  const bid = String(row.ownerBotId ?? row.botId ?? '');
+  if (!bid) return { openDelta: 0, needsYouDelta: 0, totalDelta: 0 };
+  const bucket = byBot[bid] ?? { open: 0, needsYou: 0, total: 0 };
+  bucket.total += 1;
+  const openDelta = row.status !== 'done' && row.status !== 'canceled' ? 1 : 0;
+  const needsYouDelta = row.status === 'needs_you' && !isRowSnoozed(row, now) ? 1 : 0;
+  bucket.open += openDelta;
+  bucket.needsYou += needsYouDelta;
+  byBot[bid] = bucket;
+  return { openDelta, needsYouDelta, totalDelta: 1 };
+}
+
 /** @param {any[]} rows @param {Record<string, number>} statusCounts @param {number} now */
 function buildGroupItemsCounts(rows, statusCounts, now) {
   /** @type {Record<string, { open: number, needsYou: number, total: number }>} */
@@ -88,25 +103,16 @@ function buildGroupItemsCounts(rows, statusCounts, now) {
   let open = 0;
   let needsYou = 0;
   for (const row of rows) {
-    const bid = String(row.ownerBotId ?? row.botId ?? '');
-    if (!bid) continue;
-    const bucket = byBot[bid] ?? { open: 0, needsYou: 0, total: 0 };
-    bucket.total += 1;
-    total += 1;
-    if (row.status !== 'done' && row.status !== 'canceled') {
-      bucket.open += 1;
-      open += 1;
-    }
-    if (row.status === 'needs_you' && !isRowSnoozed(row, now)) {
-      bucket.needsYou += 1;
-      needsYou += 1;
-    }
-    byBot[bid] = bucket;
+    const d = accumulateGroupItemCounts(row, byBot, now);
+    total += d.totalDelta;
+    open += d.openDelta;
+    needsYou += d.needsYouDelta;
   }
   return {
     planned: Number(statusCounts?.planned ?? 0),
     working: Number(statusCounts?.working ?? 0),
     needs_you: Number(statusCounts?.needs_you ?? 0),
+    waiting: Number(statusCounts?.waiting ?? 0),
     done: Number(statusCounts?.done ?? 0),
     canceled: Number(statusCounts?.canceled ?? 0),
     total,
@@ -401,6 +407,23 @@ function buildItemRpcHandlers(runtime, ownerActor) {
     return res;
   };
 
+  /** @param {any} p @param {any} actor */
+  const reassignItem = (p, actor) => {
+    const uid = String(p?.uid ?? p?.id ?? p?.itemUid ?? '');
+    const res = itemsStore.reassignItem(uid, {
+      toBotId: p?.toBotId ?? p?.ownerBotId ?? p?.targetBotId,
+      assigneeKind: p?.assigneeKind,
+      reason: p?.reason ?? p?.note,
+      toChatId: p?.toChatId,
+      dshHome: runtime.dshHome,
+      botsStore,
+    }, actor);
+    const affected = [...new Set([res.previousOwnerBotId, res.item.ownerBotId].filter(Boolean))];
+    if (affected.length) eventBus.emit({ botIds: affected, kinds: ['items'] });
+    if (res.mailQueued) triggerOwedMail(runtime, 'reassign');
+    return res;
+  };
+
   return {
     'bots.items.owner.list': (p) => ({
       items: itemsStore.viewRows(buildOwnerItemsListQuery(p)),
@@ -421,6 +444,9 @@ function buildItemRpcHandlers(runtime, ownerActor) {
     'bots.items.ownerSnooze': ownerSnooze,
     'bots.items.owner.comment': ownerComment,
     'bots.items.ownerComment': ownerComment,
+    'bots.items.owner.reassign': (p) => reassignItem(p, ownerActor),
+    'bots.items.ownerReassign': (p) => reassignItem(p, ownerActor),
+    'bots.items.reassign': (p) => reassignItem(p, p?.actor ?? ownerActor),
     'bots.items.add': (p) => {
       const res = itemsStore.add(p, p?.actor ?? ownerActor);
       eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
@@ -437,7 +463,11 @@ function buildItemRpcHandlers(runtime, ownerActor) {
       return res;
     },
     'bots.items.done': (p) => {
-      const res = itemsStore.close(p?.uid ?? p?.id, { status: 'done', note: p?.note }, p?.actor ?? ownerActor);
+      const res = itemsStore.completeItem(
+        p?.uid ?? p?.id,
+        { note: p?.note, force: p?.force === true, reason: p?.reason },
+        p?.actor ?? ownerActor,
+      );
       eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
       return res;
     },
@@ -470,6 +500,25 @@ function buildItemRpcHandlers(runtime, ownerActor) {
       return { item, links: itemsStore.links(uid), ...itemsStore.events(uid, { after: p?.after ?? 0 }) };
     },
   };
+}
+
+/** @param {any} runtime @param {any} botId @param {string | null} scope @param {any} p */
+function resolveSearchProjectId(runtime, botId, scope, p) {
+  if (p?.projectId !== undefined && p?.projectId !== null) return p.projectId;
+  if (scope === 'project' && p?.scopeId !== undefined && p?.scopeId !== null) return p.scopeId;
+  const bot = botId && runtime.botsStore?.getBot ? runtime.botsStore.getBot(String(botId)) : null;
+  return bot?.projectId ?? null;
+}
+
+/** @param {any} runtime @param {any} memoryService @param {any} p */
+function handleMemorySearchRpc(runtime, memoryService, p) {
+  const rawScope = typeof p?.scope === 'string' ? p.scope.trim().toLowerCase() : '';
+  const scope = !rawScope || rawScope === 'all' ? null : rawScope;
+  const botId = p?.botId ?? p?.id ?? null;
+  const groupId = p?.groupId ?? (scope === 'team' ? (p?.scopeId ?? null) : null);
+  const projectId = resolveSearchProjectId(runtime, botId, scope, p);
+  const results = memoryService.searchMemory({ botId, scope, groupId, projectId, query: p?.query ?? '', limit: p?.limit ?? 20 });
+  return { results, hits: results };
 }
 
 /**
@@ -519,19 +568,7 @@ function buildMemoryAndGovernanceRpcHandlers(runtime) {
     'bots.memory.forget': (p) => botsService.memoryForget(p?.botId ?? p?.id, p),
     'bots.memory.history': (p) => botsService.memoryHistory(p?.botId ?? p?.id, p),
     'bots.memory.undo': (p) => botsService.memoryUndo(p?.botId ?? p?.id, p),
-    'bots.memory.search': (p) => {
-      const rawScope = typeof p?.scope === 'string' ? p.scope.trim().toLowerCase() : '';
-      const scope = !rawScope || rawScope === 'all' ? null : rawScope;
-      const results = memoryService.searchMemory({
-        botId: p?.botId ?? p?.id ?? null,
-        query: p?.query ?? '',
-        scope,
-        groupId: p?.groupId ?? null,
-        projectId: p?.projectId ?? null,
-        limit: p?.limit ?? 20,
-      });
-      return { results, hits: results };
-    },
+    'bots.memory.search': (p) => handleMemorySearchRpc(runtime, memoryService, p),
     'bots.memory.teamRead': readTeam,
     'bots.memory.team.read': readTeam,
     'bots.memory.teamWrite': writeTeam,
@@ -580,6 +617,15 @@ export function buildRpcDispatchTable(runtime) {
     'bots.agentChoices': () => sessionRuntime.listModels(),
     'bots.templates.suggest': (p) => searchTemplates(p?.query ?? '', p?.category ?? 'all'),
     'bots.templates.list': () => BOT_ALL_TEMPLATES,
+    'bots.projects.list': () => botsService.listProjects(),
+    'bots.permissions.resolved': (p) => {
+      const botId = p?.botId ?? p?.id ?? null;
+      const bot = botId ? runtime.botsStore?.getBot?.(String(botId)) : null;
+      if (botId && !bot) {
+        throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
+      }
+      return resolveEffectiveBotPermission(bot, ctx);
+    },
 
     // Bot lifecycle
     'bots.create': (p) => botsService.createBot(p),
@@ -609,14 +655,22 @@ export function buildRpcDispatchTable(runtime) {
 
     // Chats & activity
     'bots.chat.open': (p) => sessionRuntime.openHomeChat(p?.botId ?? p?.id, p),
-    'bots.chat.reset': (p) => sessionRuntime.resetHomeChat(p?.botId ?? p?.id),
-    'bots.chat.delete': (/** @type {any} */ p) => botsService.deleteChat(p?.botId ?? p?.id, p?.sessionId ?? p?.chatId),
+    'bots.chat.reset': (p) => sessionRuntime.resetHomeChat(p?.botId ?? p?.id, {
+      sessionId: p?.sessionId ?? p?.chatId,
+      forceStopWorkers: p?.forceStopWorkers === true,
+    }),
+    'bots.chat.delete': (/** @type {any} */ p) => botsService.deleteChat(
+      p?.botId ?? p?.id,
+      p?.sessionId ?? p?.chatId,
+      { forceStopWorkers: p?.forceStopWorkers === true },
+    ),
     'bots.session.start': (p) => sessionRuntime.startSideChat(p?.botId ?? p?.id, p),
     'bots.chats': (p) => sessionRuntime.listChats(p?.botId ?? p?.id, p),
     'bots.chats.own': (p) => sessionRuntime.listChats(p?.botId ?? p?.id, { includeClosed: false }),
     'bots.chats.search': (p) => sessionRuntime.searchChats(p),
     'bots.chats.seen': (p) => sessionRuntime.markSeen(p?.sessionId ?? p?.chatId, p?.botId ?? p?.id),
     'bots.chats.unseen': (p) => sessionRuntime.markUnseen(p?.sessionId ?? p?.chatId),
+    'bots.chats.sweepQuiet': (p) => sessionRuntime.sweepQuietChats(p ?? {}),
     'bots.chatTree': (p) => sessionRuntime.buildChatTree(p?.botId ?? p?.id),
     'bots.activity': (p) => sessionRuntime.buildActivity(p?.botId ?? p?.id),
     'bots.request.outcome': (p) => workStore.getRequestOutcome(p?.messageId),
@@ -651,6 +705,12 @@ export function buildRpcDispatchTable(runtime) {
     'bots.groups.list': () => groupsService.list(),
     'bots.groups.create': (p) => groupsService.create(p),
     'bots.groups.update': (p) => groupsService.update(p),
+    'bots.groups.rename': (p) => {
+      if (typeof groupsService?.renameGroup !== 'function') {
+        throw Object.assign(new Error('groupsService.renameGroup is unavailable'), { code: 'not_implemented' });
+      }
+      return groupsService.renameGroup(p);
+    },
     'bots.groups.delete': (p) => groupsService.delete(p),
     'bots.groups.reorder': (p) => groupsService.reorder(p?.orderedIds ?? p?.ids ?? []),
     'bots.groups.read': (p) => groupsService.read(p),

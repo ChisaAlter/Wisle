@@ -10095,11 +10095,6 @@
         "Parameter 'value' implicitly has an 'any' type.": 1
       }
     },
-    "vendor/dsh-whale/lib/bots/bot-tools-items.js": {
-      "TS7006": {
-        "Parameter 'caller' implicitly has an 'any' type.": 1
-      }
-    },
     "vendor/dsh-whale/lib/bots/db.js": {
       "TS2345": {
         "Argument of type 'SQLOutputValue' is not assignable to parameter of type 'string | null | undefined'.": 6
@@ -10311,7 +10306,7 @@
       },
       "TS7006": {
         "Parameter 'bot' implicitly has an 'any' type.": 2,
-        "Parameter 'botId' implicitly has an 'any' type.": 5,
+        "Parameter 'botId' implicitly has an 'any' type.": 4,
         "Parameter 'e' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 2,
         "Parameter 'g' implicitly has an 'any' type.": 2,

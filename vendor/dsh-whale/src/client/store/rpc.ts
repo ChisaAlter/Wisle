@@ -150,6 +150,9 @@ export interface BotRecord {
   avatarColor?: string | null;
   description?: string | null;
   purpose?: string | null;
+  muted?: boolean;
+  projectId?: string | null;
+  permissionMode?: string | null;
   paused?: boolean;
   disconnected?: boolean;
   hostName?: string | null;
@@ -1066,5 +1069,89 @@ export async function togglePetVoice(enabled: boolean): Promise<PetVoiceState> {
       return { ok: false, available: false, enabled: false, state: 'unavailable', reason: err.code || 'voice_unavailable', message: err.message };
     }
     return { ok: false, available: false, enabled: false, state: 'unavailable', reason: 'voice_unavailable' };
+  }
+}
+
+export type BotItemStatus = 'planned' | 'working' | 'needs_you' | 'waiting' | 'done' | 'canceled';
+
+export interface BotProjectOption {
+  id: string;
+  title: string;
+  path?: string | null;
+  kind?: 'project' | 'workspace';
+}
+
+export interface BotResolvedPermissions {
+  mode: string;
+  isDefault: boolean;
+  harnessPreset?: string | null;
+  sourceLabel?: string | null;
+}
+
+export async function listBotProjects(): Promise<BotProjectOption[]> {
+  try {
+    const res = await callBotRpc<{ projects?: BotProjectOption[]; items?: BotProjectOption[] } | BotProjectOption[] | null>(
+      RPC_METHODS.PROJECTS_LIST,
+      {},
+    );
+    const rows = Array.isArray(res) ? res : (Array.isArray(res?.projects) ? res.projects : (Array.isArray(res?.items) ? res.items : []));
+    return rows.filter((row): row is BotProjectOption => Boolean(row && typeof row.id === 'string' && row.id.trim().length > 0));
+  } catch (err) {
+    if (err instanceof BotRpcError && (err.code === 'unknown_method' || err.code === 'not_implemented')) {
+      return [];
+    }
+    throw err;
+  }
+}
+
+export async function getResolvedBotPermissions(botId: string): Promise<BotResolvedPermissions | null> {
+  try {
+    const res = await callBotRpc<BotResolvedPermissions | null>(RPC_METHODS.PERMISSIONS_RESOLVED, { botId });
+    if (res && typeof res === 'object' && typeof res.mode === 'string') {
+      return res;
+    }
+    return null;
+  } catch (err) {
+    if (err instanceof BotRpcError && (err.code === 'unknown_method' || err.code === 'not_implemented')) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function reassignBotItem(params: {
+  botId: string;
+  uid: string;
+  toBotId?: string | null;
+  assigneeKind?: 'bot' | 'owner';
+  reason?: string;
+}): Promise<unknown> {
+  return callBotRpc(RPC_METHODS.ITEMS_OWNER_REASSIGN, {
+    botId: params.botId,
+    uid: params.uid,
+    id: params.uid,
+    itemId: params.uid,
+    ...(params.toBotId !== undefined ? { toBotId: params.toBotId } : {}),
+    ...(params.assigneeKind ? { assigneeKind: params.assigneeKind } : {}),
+    ...(params.reason?.trim() ? { reason: params.reason.trim() } : {}),
+  });
+}
+
+export async function renameBotGroup(params: {
+  groupId: string;
+  name?: string;
+  threadId?: string;
+  threadTitle?: string;
+}): Promise<{ group?: BotGroupRecord; thread?: BotGroupThread } | null> {
+  return callBotRpc<{ group?: BotGroupRecord; thread?: BotGroupThread } | null>(RPC_METHODS.GROUPS_RENAME, params);
+}
+
+export async function sweepQuietBotChats(openTabSessionIds: string[]): Promise<{ closedCount?: number; ok?: boolean } | null> {
+  try {
+    return await callBotRpc<{ closedCount?: number; ok?: boolean } | null>(RPC_METHODS.CHATS_SWEEP_QUIET, {
+      openTabSessionIds: [...new Set(openTabSessionIds.filter((id) => typeof id === 'string' && id.trim().length > 0))],
+    });
+  } catch {
+    return null;
   }
 }

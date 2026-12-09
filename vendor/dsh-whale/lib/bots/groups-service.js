@@ -10,11 +10,13 @@ import crypto from 'node:crypto';
 import {
   BOT_GROUP_MEMBER_SESSION_PREFIX,
   buildQuotedRoomHistory,
-  isQuietResult,
   parseGroupMentions,
-  stripQuietMarker,
   suggestGroupName,
 } from '../../src/shared/index.js';
+import {
+  isStrictlyQuietResult,
+  normalizeQuietDelivery,
+} from '../../src/shared/bot-quiet-result.js';
 import { isStoppedAt } from './groups-store.js';
 import { BOT_OWNER_GROUP_MEMBER } from './session-runtime.js';
 import {
@@ -33,6 +35,7 @@ import {
   normalizeGroupTurnOutcome,
   parsePendingContext,
   shouldDiscardPending,
+  shouldMarkQuietWake,
   sweepDeadTurnsInMessages,
   toSharedGroupShape,
   updateMessageTurn,
@@ -41,15 +44,13 @@ import {
   COORDINATOR_META_KEY,
   MAX_PLAN_CONCURRENCY,
   MAX_PLAN_DEPTH,
-  cleanStr,
   createCoordinatorPlanGate,
   firstText,
-  formatImageLines,
-  normalizeGroupImages,
   parseCoordinatorReplyMode,
   resolveStoredCoordinatorId,
   validatePlanSteps,
 } from './groups-plan-gate.js';
+import { annotateWakeMessageIfNeeded, createGroupTurnDriver, normalizeInputImages } from './groups-turns.js';
 
 export {
   HANDOFF_EXCERPT_AFTER,
@@ -73,18 +74,6 @@ function buildMemberSessionStartError(bot, started) {
     ...(started?.refusal ? { refusal: started.refusal } : {}),
     ...(started?.blocked ? { blocked: true } : {}),
   });
-}
-
-/** @param {any} rawImages */
-function normalizeInputImages(rawImages) {
-  if (!Array.isArray(rawImages)) return [];
-  const coerced = rawImages.map((img) => {
-    if (!img || typeof img !== 'object' || img.dataUrl || img.path || img.url) return img;
-    const data = typeof img.data === 'string' ? img.data.replace(/\s+/gu, '') : '';
-    const mt = cleanStr(img.mediaType ?? img.mimeType);
-    return data && mt ? { ...img, mimeType: mt, dataUrl: `data:${mt};base64,${data}` } : img;
-  });
-  return normalizeGroupImages(coerced);
 }
 
 /** Create a per-group serialized queue that never leaks unhandled rejections on `finally`. */
@@ -112,7 +101,7 @@ export function createGroupsService(deps) {
   const { botsStore, groupsStore, sessionRuntime, eventBus, logger = console } = deps;
 
   const enqueueGroupOp = createSafeGroupOpQueue();
-  /** @type {Map<string, { operationId: string, groupId: string, botId: string, sessionId: string, messageId: string, rootSequence: number }>} */
+  /** @type {Map<string, { operationId: string, groupId: string, botId: string, sessionId: string, messageId: string, rootSequence: number, startedAt?: number }>} */
   const activeTurns = new Map();
 
   /** @param {any} group */
@@ -197,6 +186,35 @@ export function createGroupsService(deps) {
     const listRes = groupsStore.reorderGroups(orderedIds).map(enrichGroup);
     eventBus.emit({ kinds: ['groups'] });
     return listRes;
+  }
+
+  /**
+   * Rename a group (`name`) and/or a specific thread (`threadId` + `threadTitle`).
+   * @param {{ groupId?: string, id?: string, name?: string, threadId?: string, threadTitle?: string | null, title?: string | null, expectedRevision?: number }} [params]
+   */
+  function renameGroup(params = {}) {
+    const groupId = String(params.groupId ?? params.id ?? '').trim();
+    if (!groupId) throw Object.assign(new Error('groupId is required'), { code: 'invalid_argument' });
+    const tid = params.threadId !== undefined && params.threadId !== null ? String(params.threadId).trim() : '';
+    const threadTitle = params.threadTitle !== undefined ? params.threadTitle : (tid ? params.title : undefined);
+    return enqueueGroupOp(groupId, () => {
+      const updated = typeof groupsStore.renameGroup === 'function'
+        ? groupsStore.renameGroup(groupId, {
+          name: params.name,
+          threadId: tid,
+          threadTitle,
+          expectedRevision: params.expectedRevision,
+        })
+        : groupsStore.updateGroup(groupId, { name: params.name }, { expectedRevision: params.expectedRevision });
+      eventBus.emit({ kinds: ['groups'] });
+      const enriched = enrichGroup(updated);
+      const thread = tid ? (enriched.threads ?? []).find((/** @type {any} */ t) => t.id === tid) ?? null : undefined;
+      return {
+        ok: true,
+        group: enriched,
+        ...(thread !== undefined ? { thread } : {}),
+      };
+    });
   }
 
   /**
@@ -439,93 +457,19 @@ export function createGroupsService(deps) {
     return { botId, stopped: true };
   }
 
-  /**
-   * Execute a single session turn while tracking activeTurns and pending cleanup.
-   * @param {{ operationId: string, groupId: string, botId: string, sessionId: string, ownerMessage: any, prompt: string, images?: any[] }} ctx
-   */
-  async function executeTrackedGroupTurn({ operationId, groupId, botId, sessionId, ownerMessage, prompt, images = [] }) {
-    activeTurns.set(operationId, {
-      operationId,
-      groupId,
-      botId,
-      sessionId,
-      messageId: ownerMessage.id,
-      rootSequence: ownerMessage.sequence,
-    });
-    try {
-      const turnOpts = images.length > 0
-        ? { timeoutMs: 120_000, botId, images, sourceKind: 'dsh-bots:group', source: { kind: 'dsh-bots:group', groupId, operationId } }
-        : { timeoutMs: 120_000, botId, sourceKind: 'dsh-bots:group', source: { kind: 'dsh-bots:group', groupId, operationId } };
-      return await sessionRuntime.runSingleTurn(sessionId, prompt, turnOpts);
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error), reply: '' };
-    } finally {
-      activeTurns.delete(operationId);
-      groupsStore.deletePending(operationId);
-    }
-  }
-
-  /** @param {any} groupNow @param {any} bot @param {any} ownerMessage @param {string} quotedHistory @param {{ triggerText?: string | null, authorName?: string | null, handoff?: any, customPrompt?: string | null }} opts */
-  function buildMemberReplyInput(groupNow, bot, ownerMessage, quotedHistory, { triggerText, authorName, handoff, customPrompt }) {
-    const teammateNames = (groupNow.botIds ?? [])
-      .filter((/** @type {string} */ id) => id !== bot.id)
-      .map((/** @type {string} */ id) => botsStore.getBot(id)?.name)
-      .filter(Boolean);
-    const images = normalizeInputImages(ownerMessage.images);
-    if (customPrompt) return { prompt: customPrompt, images };
-    const basePrompt = buildGroupTurnPrompt({
-      groupName: groupNow.name ?? groupNow.id,
-      botName: bot.name,
-      teammateNames,
-      quotedHistory,
-      authorName: authorName ?? ownerMessage.authorName ?? 'Owner',
-      messageText: triggerText ?? ownerMessage.text ?? '',
-      handoff,
-    });
-    const imgLine = formatImageLines(images);
-    return { prompt: imgLine ? `${basePrompt}\n${imgLine}` : basePrompt, images };
-  }
-
-  /** @param {string} groupId @param {any} ownerMessage @param {any} bot @param {string} operationId @param {any} outcome */
-  function persistMemberOutcome(groupId, ownerMessage, bot, operationId, outcome) {
-    updateMessageTurn(groupsStore, ownerMessage.id, operationId, (t) => ({
-      ...t, status: outcome.status, reply: outcome.reply, error: outcome.error, finishedAt: Date.now(),
-    }));
-    if (outcome.status === 'done' && outcome.cleanReply) {
-      groupsStore.updateSidebarLatest(groupId, {
-        authorName: bot.name, text: outcome.cleanReply, at: Date.now(), sequence: ownerMessage.sequence, tie: 1,
-      });
-    } else if (outcome.status === 'error') {
-      logger?.warn?.(`[dsh-bots:groups] turn ${operationId} failed:`, outcome.error);
-    }
-    eventBus.emit({ kinds: ['groups'] });
-  }
-
-  /** @param {Record<string, any>} args @returns {Promise<any>} */
-  async function driveMemberReply({
-    groupId, threadId = '', ownerMessage, bot, sessionId, operationId, quotedHistory,
-    triggerText = null, authorName = null, handoff = null, customPrompt = null, enableHandoff = true,
-  }) {
-    const groupNow = groupsStore.getGroup(groupId);
-    if (!groupNow || isStoppedAt(groupNow, bot.id, ownerMessage.sequence)) {
-      groupsStore.deletePending(operationId);
-      return finishStoppedMemberTurn(ownerMessage.id, operationId, bot.id);
-    }
-    const { prompt, images } = buildMemberReplyInput(groupNow, bot, ownerMessage, quotedHistory, { triggerText, authorName, handoff, customPrompt });
-    const turn = await executeTrackedGroupTurn({ operationId, groupId, botId: bot.id, sessionId, ownerMessage, prompt, images });
-
-    const latestGroup = groupsStore.getGroup(groupId);
-    if (!latestGroup || isStoppedAt(latestGroup, bot.id, ownerMessage.sequence)) {
-      return finishStoppedMemberTurn(ownerMessage.id, operationId, bot.id);
-    }
-    const outcome = normalizeGroupTurnOutcome(turn);
-    persistMemberOutcome(groupId, ownerMessage, bot, operationId, outcome);
-
-    const handoffs = enableHandoff && outcome.status === 'done' && outcome.cleanReply
-      ? await scheduleMentionHandoffs({ groupId, threadId, ownerMessage, senderBot: bot, sourceOperationId: operationId, cleanReply: outcome.cleanReply })
-      : [];
-    return { botId: bot.id, status: outcome.status, reply: outcome.cleanReply, error: outcome.error, handoffs };
-  }
+  /** @type {(args: any) => Promise<any>} */
+  let scheduleHandoffsRef = async () => [];
+  const { driveMemberReply } = createGroupTurnDriver({
+    botsStore,
+    groupsStore,
+    sessionRuntime,
+    eventBus,
+    logger,
+    activeTurns,
+    finishStoppedMemberTurn,
+    scheduleMentionHandoffs: (/** @type {any} */ args) => scheduleHandoffsRef(args),
+  });
+  scheduleHandoffsRef = scheduleMentionHandoffs;
 
   const { findGroupMessage, driveCoordinatorPhase1, prepareCoordinatorDispatch, prepareDirectDispatch, approveGroupPlan } = createCoordinatorPlanGate({
     botsStore, groupsStore, eventBus, enrichGroup, ensureMemberSession, driveMemberReply,
@@ -556,6 +500,7 @@ export function createGroupsService(deps) {
     if (prepared.deduplicated) {
       return { message: prepared.appended.message, deduplicated: true, targetBotIds: prepared.targetBotIds };
     }
+    prepared.appended.message = annotateWakeMessageIfNeeded(params, prepared.appended.message, groupsStore);
 
     if (prepared.kind === 'coordinator') {
       const job = driveCoordinatorPhase1({
@@ -640,9 +585,11 @@ export function createGroupsService(deps) {
       source: { kind: sourceKind, automationId: automation?.id ?? null, groupId: cleanGroupId, triggerKind },
     });
     const rawReply = String(turn?.reply ?? '').trim();
-    const quiet = Boolean(turn?.ok) && isQuietResult(rawReply);
-    const cleanReply = quiet ? stripQuietMarker(rawReply).trim() : rawReply;
-    if (turn?.ok && !quiet && cleanReply) {
+    const ok = Boolean(turn?.ok);
+    const normalized = normalizeQuietDelivery(rawReply);
+    const cleanReply = normalized.text.trim();
+    const quiet = ok && (isStrictlyQuietResult(rawReply) || !cleanReply);
+    if (ok && !quiet && cleanReply) {
       await postAutomationResult({ groupId: cleanGroupId, threadId, botId: bot.id, automation, text: cleanReply });
     }
     return { ...turn, sessionId };
@@ -783,7 +730,7 @@ export function createGroupsService(deps) {
   }
 
   return {
-    list, create, update, delete: remove, reorder, read, newThread, send,
+    list, create, update, renameGroup, delete: remove, reorder, read, newThread, send,
     approveGroupPlan, approvePlan: approveGroupPlan, stop, resumePending,
     postAutomationResult, runAutomationInGroup,
   };

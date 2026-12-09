@@ -3,11 +3,13 @@
  * helpers for `groups-service.js`.
  */
 import {
-  isQuietResult,
   maskUnaddressedGroupProse,
   parseGroupMentions,
-  stripQuietMarker,
 } from '../../src/shared/index.js';
+import {
+  isStrictlyQuietResult,
+  normalizeQuietDelivery,
+} from '../../src/shared/bot-quiet-result.js';
 
 export const HANDOFF_EXCERPT_LIMIT = 2_400;
 export const HANDOFF_EXCERPT_BEFORE = 900;
@@ -170,15 +172,17 @@ export function buildGroupTurnPrompt({
  */
 export function normalizeGroupTurnOutcome(turn) {
   const rawReply = String(turn?.reply ?? '').trim();
-  const quiet = Boolean(turn?.ok) && isQuietResult(rawReply);
-  const cleanReply = quiet ? stripQuietMarker(rawReply).trim() : rawReply;
-  const status = turn?.ok ? (cleanReply && !quiet ? 'done' : 'quiet') : 'error';
+  const ok = Boolean(turn?.ok);
+  const normalized = normalizeQuietDelivery(rawReply);
+  const cleanReply = normalized.text.trim();
+  const quiet = ok && (isStrictlyQuietResult(rawReply) || !cleanReply);
+  const status = ok ? (cleanReply && !quiet ? 'done' : 'quiet') : 'error';
   return {
     status,
     quiet,
-    cleanReply,
-    reply: quiet && !cleanReply ? '' : cleanReply,
-    error: turn?.ok ? null : (turn?.error || 'failed'),
+    cleanReply: quiet ? '' : cleanReply,
+    reply: quiet ? '' : cleanReply,
+    error: ok ? null : (turn?.error || 'failed'),
   };
 }
 
@@ -198,6 +202,35 @@ export function updateMessageTurn(groupsStore, messageId, operationId, updater) 
   }));
 }
 
+/** @param {any} msg */
+export function isInternalWakeMessage(msg) {
+  if (!msg || typeof msg !== 'object') return false;
+  if (msg.wake === true || msg.internalWake === true || msg.readOnly === true || msg.readOnlyWake === true) {
+    return true;
+  }
+  const kind = String(msg.kind ?? msg.source ?? msg.author?.kind ?? '').trim().toLowerCase();
+  return kind === 'wake' || kind === 'item_wake' || kind === 'quiet_wake' || kind === 'readonly_wake';
+}
+
+/**
+ * Determine whether a group message represents an internal/read-only wake that
+ * finished without any substantive reply and should therefore be tagged `quietWake: true`.
+ * @param {any} msg
+ * @returns {boolean}
+ */
+export function shouldMarkQuietWake(msg) {
+  if (!msg || typeof msg !== 'object') return false;
+  if (msg.quietWake === true) return true;
+  if (!isInternalWakeMessage(msg)) return false;
+  const turns = Array.isArray(msg.turns) ? msg.turns : [];
+  if (turns.length === 0) return msg.readOnly === true || !String(msg.text ?? '').trim();
+  if (turns.some((/** @type {any} */ t) => DEAD_TURN_STATUSES.has(t.status))) return false;
+  return turns.every((/** @type {any} */ t) => (
+    (t.status === 'quiet' || t.status === 'stopped' || t.status === 'done')
+    && !String(t.reply ?? '').trim()
+  ));
+}
+
 /**
  * Mark a turn as `stopped` if it matches `operationId` (and optionally only when still dead/active).
  * @param {any} groupsStore
@@ -206,9 +239,18 @@ export function updateMessageTurn(groupsStore, messageId, operationId, updater) 
  * @param {{ onlyIfDead?: boolean }} [opts]
  */
 export function markTurnStopped(groupsStore, messageId, operationId, { onlyIfDead = false } = {}) {
-  updateMessageTurn(groupsStore, messageId, operationId, (t) => {
-    if (onlyIfDead && !DEAD_TURN_STATUSES.has(t.status)) return t;
-    return { ...t, status: 'stopped', finishedAt: Date.now() };
+  const finishedAt = Date.now();
+  groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => {
+    const turns = (msg.turns ?? []).map((/** @type {any} */ t) => {
+      if (t.operationId !== operationId) return t;
+      if (onlyIfDead && !DEAD_TURN_STATUSES.has(t.status)) return t;
+      const startedAt = Number.isFinite(t.startedAt) ? t.startedAt : finishedAt;
+      const durationMs = Math.max(0, finishedAt - startedAt);
+      return { ...t, status: 'stopped', startedAt, finishedAt, durationMs };
+    });
+    const nextMsg = { ...msg, turns };
+    if (shouldMarkQuietWake(nextMsg)) nextMsg.quietWake = true;
+    return nextMsg;
   });
 }
 
@@ -227,17 +269,22 @@ export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pen
     && !activeTurns.has(t.operationId)
     && !pendingOps.has(t.operationId)
   );
+  const finishedAt = Date.now();
   for (const msg of messages) {
     const turns = Array.isArray(msg.turns) ? msg.turns : [];
     if (!turns.some(isOrphaned)) continue;
-    groupsStore.updateMessage(msg.id, (/** @type {any} */ current) => ({
-      ...current,
-      turns: (current.turns ?? []).map((/** @type {any} */ t) => {
+    groupsStore.updateMessage(msg.id, (/** @type {any} */ current) => {
+      const nextTurns = (current.turns ?? []).map((/** @type {any} */ t) => {
         if (!isOrphaned(t)) return t;
         cleaned += 1;
-        return { ...t, status: 'stopped', error: 'interrupted_on_restart', finishedAt: Date.now() };
-      }),
-    }));
+        const startedAt = Number.isFinite(t.startedAt) ? t.startedAt : finishedAt;
+        const durationMs = Math.max(0, finishedAt - startedAt);
+        return { ...t, status: 'stopped', error: 'interrupted_on_restart', startedAt, finishedAt, durationMs };
+      });
+      const nextMsg = { ...current, turns: nextTurns };
+      if (shouldMarkQuietWake(nextMsg)) nextMsg.quietWake = true;
+      return nextMsg;
+    });
   }
   return cleaned;
 }

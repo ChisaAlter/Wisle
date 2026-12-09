@@ -9,6 +9,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { BOT_WORKER_MAX_CONCURRENCY } from '../../src/shared/bot-types.js';
 import { appendDecisionTsv, resolveWorktreePath } from './fs-home.js';
+import { DEFAULT_SETTLED_WORKTREE_MS, sweepSettledWorktrees } from './worktree-sweep.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -25,7 +26,8 @@ const FORBIDDEN_VERIFY_SHELL_EXECUTABLES = new Set([
 ]);
 const UNQUOTED_SHELL_META_RE = /[;&|`$()<>~!*?{}\r\n]/u;
 
-export { BOT_WORKER_MAX_CONCURRENCY };
+export { BOT_WORKER_MAX_CONCURRENCY, DEFAULT_SETTLED_WORKTREE_MS, sweepSettledWorktrees };
+const MAX_IDLE_SCAN_ENTRIES = 5_000;
 
 /** @param {string} root @param {string} target */
 function isWithinBoundary(root, target) {
@@ -751,6 +753,8 @@ export function createWorktreeRunner(deps) {
   /** @param {string} verifyCmd @param {{ cwd: string, timeoutMs?: number }} opts */
   const verifyWorkerResult = (verifyCmd, opts) => runVerifyCommand(verifyCmd, { ...opts, execCommand });
 
+  const runnerExecGit = typeof execGit === 'function' ? execGit : defaultExecGit;
+
   return {
     /** @param {string} cwd */
     detectGitRepository: (cwd) => detectGitRepository(cwd, { execGit }),
@@ -758,6 +762,16 @@ export function createWorktreeRunner(deps) {
     validateWorkerCwd: (cwd) => validateWorkerCwd(cwd, { metaRoot }),
     checkConcurrency, prepareWorkerCwd, inspectWorktreeChanges, markWorktreeRetained,
     verifyWorkerResult, cleanupWorktree, cleanupAll,
+    sweepSettledWorktrees: (opts = {}) => sweepSettledWorktrees({
+      metaRoot,
+      workStore,
+      execGit: (args, gitOpts = {}) => runnerExecGit(args, {
+        cwd: gitOpts.cwd ?? '',
+        ...(gitOpts.timeoutMs !== undefined ? { timeoutMs: gitOpts.timeoutMs } : {}),
+      }),
+      activeWorktrees,
+      ...opts,
+    }),
     listActiveWorktrees: () => [...activeWorktrees.entries()].map(([dispatchId, info]) => ({ dispatchId, ...info })),
   };
 }

@@ -43,10 +43,12 @@ const DSH_BOTS_RPC_METHODS = new Set([
   'bots.items.list', 'bots.items.detail', 'bots.items.show',
   'bots.items.owner.list', 'bots.items.owner.show', 'bots.items.owner.opened',
   'bots.items.ownerComment', 'bots.items.ownerStatus', 'bots.items.ownerSnooze',
+  'bots.items.ownerReassign',
   'bots.items.owner.comment', 'bots.items.owner.status', 'bots.items.owner.snooze',
+  'bots.items.owner.reassign',
   'bots.access.list', 'bots.access.decide',
-  'bots.groups.list', 'bots.groups.messages', 'bots.groups.read',
-  'bots.groups.send', 'bots.groups.approvePlan',
+  'bots.groups.list', 'bots.groups.create', 'bots.groups.messages', 'bots.groups.read',
+  'bots.groups.send', 'bots.groups.approvePlan', 'bots.groups.newThread', 'bots.groups.rename',
   'bots.budget.get', 'bots.budget.usage',
   'bots.decisions.read',
 ]);
@@ -57,6 +59,7 @@ const DSH_BOTS_RPC_WIRE_ALIAS = {
   'bots.items.ownerComment': 'bots.items.owner.comment',
   'bots.items.ownerStatus': 'bots.items.owner.status',
   'bots.items.ownerSnooze': 'bots.items.owner.snooze',
+  'bots.items.ownerReassign': 'bots.items.owner.reassign',
   'bots.groups.messages': 'bots.groups.read',
 };
 

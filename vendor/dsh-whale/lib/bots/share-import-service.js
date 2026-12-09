@@ -156,6 +156,9 @@ function scanPackageContents(manifest, files) {
     if (typeof content !== 'string') continue;
     findings.push(...scanBotText(content, { file: filePath }).findings);
   }
+  if (typeof manifest?.purpose === 'string') {
+    findings.push(...scanBotText(manifest.purpose, { file: 'purpose' }).findings);
+  }
   for (const sched of manifest?.schedules ?? []) {
     if (typeof sched?.prompt === 'string') {
       findings.push(...scanBotText(sched.prompt, { file: `schedule:${sched.id}` }).findings);
@@ -171,13 +174,43 @@ function scanPackageContents(manifest, files) {
   }
   const blocks = findings.filter((f) => f.severity === 'block');
   const warnings = findings.filter((f) => f.severity === 'warn');
+  const downloadExecuteFindings = findings.filter((f) => (
+    f.kind === 'download-execute' || f.kind === 'pipe-to-shell' || f.rule === 'riskDownloadExecute'
+  ));
   return {
     ok: blocks.length === 0,
     blocked: blocks.length > 0,
     findings,
     blocks,
     warnings,
+    hasDownloadExecuteRisk: downloadExecuteFindings.length > 0,
+    downloadExecuteCount: downloadExecuteFindings.length,
   };
+}
+
+/** @param {string} srcPath */
+function collectDirectorySkillTexts(srcPath) {
+  /** @type {Record<string, string>} */
+  const files = {};
+  const skillsDir = path.join(srcPath, 'skills');
+  if (!fs.existsSync(skillsDir)) return files;
+  try {
+    const entries = fs.readdirSync(skillsDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || !entry.isDirectory()) continue;
+      const skillFile = path.join(skillsDir, entry.name, 'SKILL.md');
+      if (fs.existsSync(skillFile)) {
+        try {
+          files[`skills/${entry.name}/SKILL.md`] = fs.readFileSync(skillFile, 'utf8');
+        } catch {
+          // Ignore unreadable individual skill files.
+        }
+      }
+    }
+  } catch {
+    // Best-effort directory scan.
+  }
+  return files;
 }
 
 /** @param {string} dir @param {string} sourceKind @param {string} [fallbackName] */
@@ -545,6 +578,12 @@ export function createShareImportService(deps) {
     }
     const soulRaw = safeReadFile(matched.path, 'SOUL.md');
     const memoryRaw = safeReadFile(matched.path, 'MEMORY.md');
+    const scanFiles = {
+      ...(soulRaw ? { 'SOUL.md': soulRaw } : {}),
+      ...(memoryRaw ? { 'MEMORY.md': memoryRaw } : {}),
+      ...collectDirectorySkillTexts(matched.path),
+    };
+    const scan = scanPackageContents({ name: params.name || matched.name }, scanFiles);
     const created = await botsService.createBot({
       name: params.name || matched.name,
       avatar: matched.avatar || undefined,
@@ -562,7 +601,7 @@ export function createShareImportService(deps) {
     copyImportedSkills(matched.path, destHome);
     importExtraAutomationsDisabled(created.bot.id, params.automations);
     disableAllBotAutomations(created.bot.id);
-    return { ok: true, bot: created.bot, sourceKind: matched.sourceKind };
+    return { ok: true, bot: created.bot, sourceKind: matched.sourceKind, scan };
   }
 
   return {

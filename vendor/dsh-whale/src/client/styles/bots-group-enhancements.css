@@ -1126,3 +1126,61 @@
 :root[data-dsh-minimal] .dsh-bots-hand-create-btn {
   transition: none;
 }
+
+/* ---- P1-5 Group Item Chips, Quiet Wake Toggle & Inline Rename ---- */
+.dsh-bots-group-item-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.dsh-bots-group-item-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  corner-shape: round;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-brand-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dsh-bots-group-item-chip-inline {
+  margin: 0 2px;
+  padding: 0 6px;
+  vertical-align: baseline;
+}
+
+@media (hover: hover) {
+  .dsh-bots-group-item-chip:hover {
+    background: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, var(--dsw-alias-bg-layer-1));
+  }
+}
+
+.dsh-bots-quiet-wake-toggle {
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.dsh-bots-group-title {
+  cursor: text;
+}
+
+.dsh-bots-group-title-input {
+  font-size: 15px;
+  font-weight: 600;
+  min-width: 160px;
+}
+
+.dsh-bots-group-thread-input {
+  font-size: 12px;
+  min-width: 96px;
+  height: 26px;
+}

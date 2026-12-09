@@ -72,14 +72,21 @@ export function buildQuickAskRequestId(
 
 export function buildOwnerAnswerPayload(
   questionEventId: number | string | undefined | null,
-  decisions: ReadonlyArray<{ picks: readonly number[] }> | undefined,
+  decisions: ReadonlyArray<{ picks: readonly number[]; otherText?: string }> | undefined,
 ): {
-  decisions?: Array<{ picks: number[] }>;
+  decisions?: Array<{ picks: number[]; otherText?: string }>;
   questionEventId?: number | string;
   answers?: number | string;
 } {
   return {
-    ...(decisions ? { decisions: decisions.map((d) => ({ picks: [...d.picks] })) } : {}),
+    ...(decisions
+      ? {
+        decisions: decisions.map((d) => ({
+          picks: [...d.picks],
+          ...(typeof d.otherText === 'string' && d.otherText.trim() ? { otherText: d.otherText.trim() } : {}),
+        })),
+      }
+      : {}),
     ...(questionEventId !== undefined && questionEventId !== null
       ? { questionEventId, answers: questionEventId }
       : {}),

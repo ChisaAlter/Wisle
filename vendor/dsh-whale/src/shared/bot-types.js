@@ -22,6 +22,7 @@ export const BOT_LIMITS = Object.freeze({
   projectsMinListHeight: 120,
   sidebarMaxStoredHeight: 4000,
   lookAroundFocusMaxLength: 500,
+  projectIdMaxLength: 256,
 });
 
 export const BOT_HELD_BACK_AGENTS = Object.freeze(['kimi']);
@@ -291,6 +292,47 @@ function hasBotNameConflict(trimmed, options) {
   );
 }
 
+/**
+ * Validates an optional bot-linked `projectId` (`string | null | undefined`).
+ * Empty or whitespace-only strings normalize to `null`.
+ * @param {unknown} projectId
+ * @returns {{ ok: true, projectId: string | null } | { ok: false, code: string, reason: string }}
+ */
+export function validateBotProjectId(projectId) {
+  if (projectId === null || projectId === undefined) {
+    return { ok: true, projectId: null };
+  }
+  if (typeof projectId !== 'string') {
+    return { ok: false, code: 'invalid_project_id', reason: 'Project ID must be a string or null' };
+  }
+  const trimmed = projectId.trim();
+  if (trimmed.length === 0) {
+    return { ok: true, projectId: null };
+  }
+  if (trimmed.length > BOT_LIMITS.projectIdMaxLength) {
+    return {
+      ok: false,
+      code: 'project_id_too_long',
+      reason: `Project ID must be at most ${BOT_LIMITS.projectIdMaxLength} characters`,
+    };
+  }
+  if (CONTROL_CHAR_RE.test(trimmed)) {
+    return { ok: false, code: 'control_characters', reason: 'Project ID cannot contain control characters' };
+  }
+  return { ok: true, projectId: trimmed };
+}
+
+/**
+ * Normalizes a persisted or incoming `projectId` to `string | null`, defaulting to `null`.
+ * Invalid values gracefully fall back to `null` to keep legacy and unknown-field records compatible.
+ * @param {unknown} projectId
+ * @returns {string | null}
+ */
+export function normalizeBotProjectId(projectId) {
+  const checked = validateBotProjectId(projectId);
+  return checked.ok ? checked.projectId : null;
+}
+
 export function newBotName(requested, bots = []) {
   if (typeof requested === 'string' && requested.trim()) {
     return requested.trim();
@@ -557,6 +599,8 @@ export function normalizeBotRecord(raw, now = Date.now()) {
     agent: isBotAgent(raw.agent) ? raw.agent : 'deepseek-harness',
     avatar: typeof raw.avatar === 'string' ? raw.avatar : null,
     paused: raw.paused === true,
+    muted: raw.muted === true,
+    projectId: normalizeBotProjectId(raw.projectId),
     notifications: normalizeNotifications(raw.notifications),
     members: normalizeMembersField(raw.members),
     chatSessionId: typeof raw.chatSessionId === 'string' && raw.chatSessionId ? raw.chatSessionId : null,
@@ -613,5 +657,5 @@ export function isBotAttentionSilenced(bots, workspaceId, news) {
   const bot = (Array.isArray(bots) ? bots : []).find(
     (candidate) => candidate.folderWorkspaceId === workspaceId || `folder:${candidate.folderWorkspaceId}` === workspaceId,
   );
-  return bot !== undefined && !bot.notifications[botNotificationFor(news)];
+  return bot !== undefined && (bot.muted === true || !bot.notifications?.[botNotificationFor(news)]);
 }

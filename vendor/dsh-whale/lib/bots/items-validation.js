@@ -3,13 +3,24 @@
  * Mirrors Orca's `bot-item-schema.js`, `bot-item-ask.js`, and `bots-db-worker-entry.js`.
  */
 
-export const ITEM_STATUSES = Object.freeze(['planned', 'working', 'needs_you', 'done', 'canceled']);
-export const OPEN_ITEM_STATUSES = Object.freeze(['planned', 'working', 'needs_you']);
+import {
+  BOT_ITEM_ASSIGNEE_KINDS,
+  BOT_ITEM_LINKS_LIMIT,
+  BOT_ITEM_OPEN_STATUSES,
+  BOT_ITEM_PLANNED_STALE_FACTOR,
+  BOT_ITEM_STATUSES,
+  BOT_ITEM_WAIT_DEFAULT_MS,
+  BOT_ITEM_WAITING_CHECK_BACK_MS,
+} from '../../src/shared/bot-items.js';
+
+export const ITEM_STATUSES = BOT_ITEM_STATUSES;
+export const OPEN_ITEM_STATUSES = BOT_ITEM_OPEN_STATUSES;
 export const CLOSED_ITEM_STATUSES = Object.freeze(['done', 'canceled']);
+export const ITEM_ASSIGNEE_KINDS = BOT_ITEM_ASSIGNEE_KINDS;
 export const ITEM_LINK_KINDS = Object.freeze(['dispatch', 'pr', 'url', 'file']);
 export const CROSS_BOT_ATTACH_LINK_KINDS = Object.freeze(['dispatch', 'pr', 'url']);
 export const ITEM_EVENT_KINDS = Object.freeze([
-  'made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed',
+  'made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed', 'reassigned',
 ]);
 
 export const ITEM_ERROR_CODES = Object.freeze([
@@ -21,6 +32,7 @@ export const ITEM_ERROR_CODES = Object.freeze([
   'items_unavailable',
   'item_changed',
   'question_closed',
+  'open_work_blocking',
 ]);
 
 export const ITEM_LIMITS = Object.freeze({
@@ -29,7 +41,9 @@ export const ITEM_LIMITS = Object.freeze({
   doneMeans: 2000,
   text: 8000,
   note: 8000,
-  links: 50,
+  links: BOT_ITEM_LINKS_LIMIT,
+  waitDefaultMs: BOT_ITEM_WAIT_DEFAULT_MS,
+  waitCheckBackMs: BOT_ITEM_WAITING_CHECK_BACK_MS,
   listPage: 50,
   listPageMax: 100,
   eventsPage: 50,
@@ -135,6 +149,38 @@ export function validateStatus(status) {
     throw new BotItemError('invalid_argument', `Invalid item status: ${String(status)}`);
   }
   return status;
+}
+
+/** @param {unknown} kind */
+export function validateAssigneeKind(kind) {
+  if (typeof kind !== 'string' || !ITEM_ASSIGNEE_KINDS.includes(kind)) {
+    throw new BotItemError('invalid_argument', `Invalid assigneeKind: ${String(kind)}`);
+  }
+  return kind;
+}
+
+/**
+ * Parse an optional `waitUntil` timestamp (epoch ms or ISO date string).
+ * @param {unknown} value
+ * @returns {number | null}
+ */
+export function parseWaitUntil(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new BotItemError('invalid_argument', `Invalid waitUntil timestamp: ${value}`);
+    }
+    return Math.trunc(value);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const asNum = Number(trimmed);
+    if (Number.isFinite(asNum) && asNum > 0) return Math.trunc(asNum);
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) return Math.trunc(parsed);
+  }
+  throw new BotItemError('invalid_argument', `Invalid waitUntil value: ${String(value)}`);
 }
 
 /** @param {any} actor */
@@ -304,6 +350,10 @@ export function mapItemRow(row) {
     othersLastEventId: row.others_last_event_id ?? 0,
     othersLastEventRef: formatEventId(row.others_last_event_id ?? 0),
     snoozedUntil: row.snoozed_until ?? null,
+    waitNote: row.wait_note ?? null,
+    waitUntil: row.wait_until ?? null,
+    waitCheckedAt: row.wait_checked_at ?? null,
+    assigneeKind: row.assignee_kind || 'bot',
     lastActivityAt: row.last_activity_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -415,10 +465,9 @@ export function parseLinkFilter(raw) {
  * @param {string} status
  */
 export function staleThresholdMs(itemsStale, status) {
-  if (itemsStale === 'never') return null;
+  if (itemsStale === 'never' || status === 'waiting' || isClosedStatus(status)) return null;
   const days = VALID_STALE_DAYS.has(itemsStale) ? itemsStale : ITEM_LIMITS.defaultStaleDays;
-  const multiplier = status === 'planned' ? 3 : 1;
-  return days * multiplier * DAY_MS;
+  return days * BOT_ITEM_PLANNED_STALE_FACTOR * DAY_MS;
 }
 
 /**

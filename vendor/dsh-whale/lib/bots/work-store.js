@@ -60,6 +60,51 @@ export function normalizeAccessDecision(decision) {
   return raw === 'denied' ? 'declined' : raw;
 }
 
+/** @param {import('node:sqlite').DatabaseSync} db @param {string} bid @param {string} fromSid @param {string} toSid @param {number} now */
+function rehomeAutomationRecords(db, bid, fromSid, toSid, now) {
+  /** @type {string[]} */
+  const movedAutomationIds = [];
+  const autoRows = db.prepare('SELECT id, record FROM bot_automations WHERE bot_id = ?').all(bid);
+  const updateAutoStmt = db.prepare('UPDATE bot_automations SET record = ?, updated_at = max(updated_at, ?) WHERE id = ?');
+  for (const row of autoRows) {
+    let rec = null;
+    try { rec = JSON.parse(String(row.record ?? '{}')); } catch { rec = null; }
+    if (!rec || typeof rec !== 'object') continue;
+    let changed = false;
+    for (const field of ['chatId', 'sessionId', 'targetSessionId', 'originSessionId', 'runsInSessionId']) {
+      if (rec[field] === fromSid) { rec[field] = toSid; changed = true; }
+    }
+    if (rec.resultsTo && typeof rec.resultsTo === 'object') {
+      if (rec.resultsTo.sessionId === fromSid) { rec.resultsTo.sessionId = toSid; changed = true; }
+      if (rec.resultsTo.chatId === fromSid) { rec.resultsTo.chatId = toSid; changed = true; }
+    }
+    if (changed) {
+      updateAutoStmt.run(JSON.stringify(rec), now, row.id);
+      movedAutomationIds.push(String(row.id));
+    }
+  }
+  return movedAutomationIds;
+}
+
+/** @param {import('node:sqlite').DatabaseSync} db @param {string} bid @param {string} fromSid @param {string} toSid @param {number} now */
+function rehomeWorkerParentRefs(db, bid, fromSid, toSid, now) {
+  const workerChatRows = db.prepare(
+    "SELECT session_id, record FROM bot_chats WHERE bot_id = ? AND kind = 'worker' AND json_extract(record, '$.parentSessionId') = ?",
+  ).all(bid, fromSid);
+  const updateChatRecordStmt = db.prepare('UPDATE bot_chats SET record = ?, updated_at = max(updated_at, ?) WHERE session_id = ?');
+  for (const row of workerChatRows) {
+    try {
+      const rec = JSON.parse(String(row.record ?? '{}'));
+      if (rec && typeof rec === 'object' && rec.parentSessionId === fromSid) {
+        rec.parentSessionId = toSid;
+        updateChatRecordStmt.run(JSON.stringify(rec), now, row.session_id);
+      }
+    } catch {
+      // Ignore malformed JSON row.
+    }
+  }
+}
+
 /** @param {import('node:sqlite').DatabaseSync} db */
 function createCoreWorkAccess(db) {
   const selectCurrentWorkStmt = db.prepare(
@@ -328,6 +373,51 @@ function createCoreWorkAccess(db) {
     return closeWork(String(row.id), { reason: validReason, generation, now });
   }
 
+  /**
+   * Atomically rebind open `bot_work`, `bot_automations` chat references, and worker-chat
+   * `parentSessionId` links from `fromSessionId` to `toSessionId` without killing running workers.
+   * @param {string} botId
+   * @param {string} fromSessionId
+   * @param {string} toSessionId
+   * @param {number} [now]
+   */
+  function rehomeChatBindings(botId, fromSessionId, toSessionId, now = Date.now()) {
+    assertDatabaseWritable(db, 'db_read_only');
+    const bid = String(botId ?? '').trim();
+    const fromSid = String(fromSessionId ?? '').trim();
+    const toSid = String(toSessionId ?? '').trim();
+    if (!bid || !fromSid || !toSid || fromSid === toSid) {
+      return { movedWorksCount: 0, movedWorkIds: [], movedAutomationsCount: 0, movedAutomationIds: [] };
+    }
+    return withTransaction(db, () => {
+      const openWorks = db.prepare(
+        'SELECT * FROM bot_work WHERE bot_id = ? AND external_id = ? AND closed_at IS NULL ORDER BY generation ASC',
+      ).all(bid, fromSid);
+      const movedWorkIds = [];
+      const updateWorkStmt = db.prepare(
+        'UPDATE bot_work SET external_id = ?, generation = ?, current = ? WHERE id = ?',
+      );
+      for (const row of openWorks) {
+        const source = String(row.source);
+        const targetMaxGen = Number(selectMaxGenStmt.get(bid, source, toSid)?.max_gen ?? 0);
+        const existingTargetCurrent = selectCurrentWorkStmt.get(bid, source, toSid);
+        const nextCurrent = existingTargetCurrent ? 0 : (row.current ? 1 : 0);
+        updateWorkStmt.run(toSid, targetMaxGen + 1, nextCurrent, row.id);
+        movedWorkIds.push(String(row.id));
+      }
+
+      const movedAutomationIds = rehomeAutomationRecords(db, bid, fromSid, toSid, now);
+      rehomeWorkerParentRefs(db, bid, fromSid, toSid, now);
+
+      return {
+        movedWorksCount: movedWorkIds.length,
+        movedWorkIds,
+        movedAutomationsCount: movedAutomationIds.length,
+        movedAutomationIds,
+      };
+    });
+  }
+
   return {
     bindWork,
     bind: bindWork,
@@ -343,6 +433,7 @@ function createCoreWorkAccess(db) {
     forgetWork,
     closeWork,
     closeWorkByDispatch,
+    rehomeChatBindings,
   };
 }
 

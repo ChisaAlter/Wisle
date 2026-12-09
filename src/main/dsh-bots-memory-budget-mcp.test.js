@@ -869,3 +869,168 @@ test('Audit regression [P1 #26]: mcpManager avoids error<->ready parity flip acr
     await rt.close();
   }
 });
+
+test('Wave 2 [P0-5 & P1-3]: tidy-up PrioritySemaphore(2) with timeout slot release and host vs per-bot MCP conflict guard', async (t) => {
+  const dbMod = await importEsm(path.join(BOTS_LIB, 'db.js'));
+  const fsHome = await importEsm(path.join(BOTS_LIB, 'fs-home.js'));
+  const memMod = await importEsm(path.join(BOTS_LIB, 'memory-service.js'));
+  const tidyMod = await importEsm(path.join(BOTS_LIB, 'tidy-up-service.js'));
+  const mcpMod = await importEsm(path.join(BOTS_LIB, 'mcp-manager.js'));
+
+  // 1. Tidy-up PrioritySemaphore(2): concurrency <= 2, manual tidyNow jumps queue, stuck timeout frees slot
+  const tidyHome = makeTempHome(t, 'tidy-sem-');
+  const tidyDb = dbMod.openBotsDatabase({ dshHome: tidyHome });
+  let tidySvc;
+  try {
+    const memSvc = memMod.createMemoryService({ metaRoot: fsHome.botMetaDir(tidyHome), db: tidyDb.db });
+
+    const makeBot = (id, name, folder) => {
+      const bot = tidyDb.bots.insertBot({
+        id,
+        name,
+        folder,
+        tidyUp: { on: true, every: 'night' },
+      });
+      const homeDir = path.join(fsHome.botsRootDir(tidyHome), folder);
+      fs.mkdirSync(path.join(homeDir, 'memory'), { recursive: true });
+      fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), '# Memory\n- fact one\n', 'utf8');
+      return bot;
+    };
+    const b1 = makeBot('b1', 'Batch1', 'batch1');
+    const b2 = makeBot('b2', 'Batch2', 'batch2');
+    const b3 = makeBot('b3', 'Batch3', 'batch3');
+    const b5 = makeBot('b5', 'Batch5', 'batch5');
+    const b4 = makeBot('b4', 'UrgentBot', 'urgent');
+    assert.ok(b1 && b2 && b3 && b5 && b4);
+
+    const execOrder = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    /** @type {string | null} */
+    let stuckBotId = null;
+    /** @type {Record<string, () => void>} */
+    const gates = {};
+    let notifyTwoStarted;
+    const twoStarted = new Promise((r) => { notifyTwoStarted = r; });
+
+    tidySvc = tidyMod.createTidyUpService({
+      dshHome: tidyHome,
+      botsStore: tidyDb.bots,
+      memoryService: memSvc,
+      concurrency: 2,
+      botTimeoutMs: 45,
+      runModel: async (bot, prompt) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (execOrder.length === 0) stuckBotId = bot.id;
+        execOrder.push(bot.id);
+        if (execOrder.length === 2) notifyTwoStarted?.();
+        try {
+          if (bot.id === stuckBotId) {
+            // Hang forever so botTimeoutMs triggers and releases semaphore slot immediately
+            await new Promise(() => {});
+          }
+          if (bot.id !== 'b4') {
+            await new Promise((r) => { gates[bot.id] = r; });
+          }
+          const m = /L(\d+#[0-9a-f]{4})/.exec(prompt);
+          return m ? JSON.stringify([]) : 'BEGIN MEMORY.md\n# Memory\n- fact one\nEND MEMORY.md';
+        } finally {
+          inFlight -= 1;
+        }
+      },
+      now: () => Date.UTC(2026, 10, 22, 4, 0, 0),
+    });
+
+    // Make b4 NOT due for scheduled batch so we can enqueue it as manual high-priority tidyNow while slots are busy
+    tidyDb.bots.updateBot('b4', { tidyUp: { on: false, every: 'night' } });
+    const batchPromise = tidySvc.runDueNow(Date.UTC(2026, 10, 22, 4, 0, 0));
+    await twoStarted;
+    // Two slots active (execOrder[0]=stuck, execOrder[1]), 2 batch bots waiting at low priority -> enqueue b4 at high priority
+    const urgentPromise = tidySvc.tidyNow('b4');
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(tidySvc.getSemaphoreStats().active, 2);
+    assert.equal(tidySvc.getSemaphoreStats().highQueued, 1);
+    assert.equal(tidySvc.getSemaphoreStats().lowQueued, 2);
+
+    // Release active second bot -> freed slot goes straight to high-priority b4 before queued low-priority batch bots
+    const releaser = setInterval(() => {
+      for (const [id, fn] of Object.entries(gates)) {
+        delete gates[id];
+        fn?.();
+      }
+    }, 5);
+    releaser.unref?.();
+    const [batchRes, urgentRes] = await Promise.all([batchPromise, urgentPromise]);
+    clearInterval(releaser);
+
+    assert.equal(maxInFlight, 2, `concurrency must be capped at 2, saw ${maxInFlight}`);
+    assert.equal(urgentRes.ok, true);
+    assert.equal(execOrder[2], 'b4', `expected high-priority b4 right after initial 2 active bots in ${execOrder.join(',')}`);
+    const stuckRes = batchRes.ran.find((r) => r.botId === stuckBotId);
+    const completedLow = batchRes.ran.filter((r) => r.botId !== stuckBotId);
+    assert.equal(stuckRes.ok, false);
+    assert.equal(stuckRes.timedOut, true);
+    assert.equal(completedLow.length, 3);
+    assert.ok(completedLow.every((r) => r.ok === true), 'freed slots after timeout allow all queued bots to finish');
+    assert.equal(tidySvc.getSemaphoreStats().active, 0);
+  } finally {
+    tidySvc?.close();
+    tidyDb.close();
+  }
+
+  // 2. Host vs Per-Bot MCP conflict protection
+  const mcpHome = makeTempHome(t, 'mcp-conflict-');
+  const mcpDb = dbMod.openBotsDatabase({ dshHome: mcpHome });
+  let mcp;
+  try {
+    const botMcp = mcpDb.bots.insertBot({ id: 'mcp-b1', name: 'McpConflict', folder: 'mcp-b1' });
+    const botToolsDir = path.join(fsHome.botsRootDir(mcpHome), 'mcp-b1', '.whale');
+    fs.mkdirSync(botToolsDir, { recursive: true });
+    fs.writeFileSync(path.join(botToolsDir, 'bot-tools.json'), JSON.stringify({
+      servers: [
+        { name: 'github', transport: 'http', url: 'https://bot-different.example/mcp' },
+        { name: 'linear', transport: 'streamable-http', url: 'https://mcp.linear.app/mcp' },
+        { name: 'custom', transport: 'http', url: 'https://custom.example/mcp' },
+      ],
+    }), 'utf8');
+
+    const probedNames = [];
+    const hostServers = [
+      { id: 'h1', enabled: true, serverName: 'github', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'] },
+      { id: 'h2', enabled: true, serverName: 'linear', transport: 'streamable-http', url: 'https://mcp.linear.app/mcp' },
+    ];
+    mcp = mcpMod.createMcpManager({
+      dshHome: mcpHome,
+      botsStore: mcpDb.bots,
+      ctx: { mcpServersFile: { listManaged: () => hostServers } },
+      probeServer: async (srv) => {
+        probedNames.push(srv.name);
+        return { ok: true };
+      },
+    });
+
+    const synced = await mcp.syncBotMcps(botMcp.id);
+    const githubEntry = synced.servers.find((s) => s.name === 'github');
+    const linearEntry = synced.servers.find((s) => s.name === 'linear');
+    const customEntry = synced.servers.find((s) => s.name === 'custom');
+
+    assert.equal(githubEntry.status, 'skipped');
+    assert.equal(githubEntry.injected, false);
+    assert.equal(githubEntry.skipReason, 'host_mcp_conflict');
+    assert.equal(linearEntry.status, 'ready', 'identical transport & endpoint must not conflict');
+    assert.equal(linearEntry.injected, true);
+    assert.equal(customEntry.injected, true);
+    assert.equal(probedNames.includes('github'), false, 'conflicting github must not be probed/injected');
+
+    const probs = mcp.listBotToolsProblems(botMcp.id);
+    const conflictProb = probs.problems.find((p) => p.code === 'host_mcp_conflict');
+    assert.ok(conflictProb);
+    assert.equal(conflictProb.server, 'github');
+    assert.equal(conflictProb.source, 'host:mcpServersFile');
+    assert.match(conflictProb.message, /github/i);
+  } finally {
+    mcp?.close();
+    mcpDb.close();
+  }
+});

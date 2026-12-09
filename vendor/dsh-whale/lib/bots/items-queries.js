@@ -22,6 +22,7 @@ function emptyStatusCounts() {
     planned: 0,
     working: 0,
     needs_you: 0,
+    waiting: 0,
     done: 0,
     canceled: 0,
   };
@@ -436,6 +437,7 @@ export function createItemQueries(db) {
       question: item.questionEvent ? (questionByUid.get(item.uid) ?? null) : null,
       lastComment: lastCommentByUid.get(item.uid) ?? null,
       isSnoozed: item.snoozedUntil !== null && item.snoozedUntil > now,
+      isWaiting: item?.status === 'waiting',
     }));
   }
 

@@ -50,9 +50,9 @@ function detectInlineSensitiveHeaders(server) {
   return Object.keys(server.headers).filter((k) => isSensitiveHeaderName(k) && String(server.headers[k] ?? '').trim() !== '');
 }
 
-/** @param {string} botId @param {string | null} server @param {string} code @param {string} severity @param {string} message @param {number} checkedAt */
-function makeProblem(botId, server, code, severity, message, checkedAt) {
-  return { botId, server, code, severity, message, checkedAt };
+/** @param {string} botId @param {string | null} server @param {string} code @param {string} severity @param {string} message @param {number} checkedAt @param {Record<string, any>} [extra] */
+function makeProblem(botId, server, code, severity, message, checkedAt, extra = undefined) {
+  return { botId, server, code, severity, message, checkedAt, ...(extra ?? {}) };
 }
 
 /** @param {string} botId @param {string} name @param {string} transport @param {any} server @param {number} checkedAt */
@@ -104,6 +104,162 @@ function validateServerCredentials(botId, name, server, creds, checkedAt) {
   return { credId: credId || null, resolvedCreds, problems };
 }
 
+/** @param {unknown} rawTransport @param {any} entry */
+function normalizeMcpTransport(rawTransport, entry = null) {
+  const clean = typeof rawTransport === 'string' && rawTransport.trim()
+    ? rawTransport.trim().toLowerCase()
+    : (entry?.command ? 'stdio' : 'http');
+  return clean;
+}
+
+/** @param {string} transport */
+function canonicalTransportFamily(transport) {
+  if (transport === 'streamable-http' || transport === 'http') return 'http';
+  return transport;
+}
+
+/** @param {string} transport @param {any} entry */
+function normalizeMcpEndpoint(transport, entry) {
+  if (transport === 'stdio') {
+    const cmd = typeof entry?.command === 'string' ? entry.command.trim() : '';
+    const args = Array.isArray(entry?.args) ? entry.args.map((/** @type {any} */ a) => String(a)) : null;
+    return args && args.length > 0 ? `${cmd}\u0000${args.join('\u0000')}` : cmd;
+  }
+  const rawUrl = typeof entry?.url === 'string' ? entry.url.trim() : '';
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname.replace(/\/+$/u, '') || '/';
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${pathname}${parsed.search}`;
+  } catch {
+    return rawUrl.replace(/\/+$/u, '').toLowerCase();
+  }
+}
+
+/** @param {any} rawList @param {string} defaultSource @param {Map<string, any>} out */
+function collectHostEntries(rawList, defaultSource, out) {
+  const entries = Array.isArray(rawList)
+    ? rawList
+    : (rawList && typeof rawList === 'object'
+      ? Object.entries(rawList).map(([key, val]) => (
+        val && typeof val === 'object' ? { serverName: key, name: key, ...val } : null
+      ))
+      : []);
+  for (const item of entries) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.enabled === false) continue;
+    const rawName = item.serverName ?? item.name ?? item.id;
+    const name = typeof rawName === 'string' ? rawName.trim() : '';
+    if (!name) continue;
+    const transport = normalizeMcpTransport(item.transport ?? item.type, item);
+    const endpoint = normalizeMcpEndpoint(transport, item);
+    out.set(name.toLowerCase(), {
+      name,
+      transport,
+      transportFamily: canonicalTransportFamily(transport),
+      endpoint,
+      url: typeof item.url === 'string' ? item.url : undefined,
+      command: typeof item.command === 'string' ? item.command : undefined,
+      args: Array.isArray(item.args) ? [...item.args] : undefined,
+      source: typeof item.source === 'string' && item.source.trim() ? item.source.trim() : defaultSource,
+    });
+  }
+}
+
+/** @param {any} ctx @param {Map<string, any>} hostMap */
+function collectCtxHostMcpEntries(ctx, hostMap) {
+  if (!ctx || typeof ctx !== 'object') return;
+  try {
+    if (typeof ctx.mcpServersFile?.listManaged === 'function') {
+      collectHostEntries(ctx.mcpServersFile.listManaged(), 'host:mcpServersFile', hostMap);
+    }
+    const managedSvc = typeof ctx.get === 'function' ? ctx.get('mcpServersFile') : null;
+    if (typeof managedSvc?.listManaged === 'function') {
+      collectHostEntries(managedSvc.listManaged(), 'host:mcpServersFile', hostMap);
+    }
+    const ctxHostList = typeof ctx.get === 'function' ? ctx.get('hostMcpServers') : ctx.hostMcpServers;
+    if (ctxHostList !== undefined) {
+      collectHostEntries(typeof ctxHostList === 'function' ? ctxHostList() : ctxHostList, 'host:ctx', hostMap);
+    }
+    if (typeof ctx.listHostMcpServers === 'function') {
+      collectHostEntries(ctx.listHostMcpServers(), 'host:ctx', hostMap);
+    }
+  } catch {
+    /* Best-effort host MCP inspection; fall through to remaining sources. */
+  }
+}
+
+/** @param {any} deps @param {Record<string, any>} [options] */
+function resolveHostMcpMap(deps, options = {}) {
+  /** @type {Map<string, any>} */
+  const hostMap = new Map();
+  collectCtxHostMcpEntries(deps?.ctx, hostMap);
+  collectCtxHostMcpEntries(options?.ctx, hostMap);
+  for (const src of [
+    { val: deps?.hostMcpServers, source: 'host:config' },
+    { val: options?.hostMcpServers, source: 'host:options' },
+  ]) {
+    if (src.val === undefined) continue;
+    try {
+      const resolved = typeof src.val === 'function' ? src.val() : src.val;
+      collectHostEntries(resolved, src.source, hostMap);
+    } catch {
+      /* Ignore faulty host provider callback. */
+    }
+  }
+  return hostMap;
+}
+
+/**
+ * Detect whether a per-bot MCP entry conflicts with a host MCP entry of the same name.
+ * @param {string} botId
+ * @param {string} name
+ * @param {string} transport
+ * @param {any} server
+ * @param {Map<string, any>} hostMap
+ * @param {number} checkedAt
+ */
+function detectHostMcpConflict(botId, name, transport, server, hostMap, checkedAt) {
+  if (!name || server.enabled === false || hostMap.size === 0) {
+    return { conflict: null, problem: null };
+  }
+  const hostEntry = hostMap.get(name.toLowerCase()) ?? null;
+  if (!hostEntry) return { conflict: null, problem: null };
+
+  const botFamily = canonicalTransportFamily(transport);
+  const botEndpoint = normalizeMcpEndpoint(transport, server);
+  const transportDiffers = botFamily !== hostEntry.transportFamily;
+  const endpointDiffers = Boolean(botEndpoint || hostEntry.endpoint) && botEndpoint !== hostEntry.endpoint;
+  if (!transportDiffers && !endpointDiffers) {
+    return { conflict: null, problem: null };
+  }
+
+  const reason = transportDiffers && endpointDiffers
+    ? 'transport_and_endpoint_mismatch'
+    : (transportDiffers ? 'transport_mismatch' : 'endpoint_mismatch');
+  const conflict = {
+    serverName: name,
+    source: hostEntry.source,
+    reason,
+    hostTransport: hostEntry.transport,
+    botTransport: transport,
+    hostEndpoint: hostEntry.url ?? hostEntry.command ?? hostEntry.endpoint,
+    botEndpoint: typeof server.url === 'string'
+      ? server.url
+      : (typeof server.command === 'string' ? server.command : botEndpoint),
+  };
+  const problem = makeProblem(
+    botId,
+    name,
+    'host_mcp_conflict',
+    'warn',
+    `Skipped "${name}": conflicts with host MCP server (${hostEntry.source}, ${reason}: bot=${transport}/${conflict.botEndpoint || '-'} vs host=${hostEntry.transport}/${conflict.hostEndpoint || '-'}).`,
+    checkedAt,
+    { source: hostEntry.source, conflict },
+  );
+  return { conflict, problem };
+}
+
 /**
  * Validate a single MCP server entry against its bot's credential map.
  * @param {string} botId
@@ -111,8 +267,9 @@ function validateServerCredentials(botId, name, server, creds, checkedAt) {
  * @param {Record<string, any>} creds
  * @param {Set<string>} seenNames
  * @param {number} checkedAt
+ * @param {Map<string, any>} [hostMap]
  */
-function validateServerConfig(botId, server, creds, seenNames, checkedAt) {
+function validateServerConfig(botId, server, creds, seenNames, checkedAt, hostMap = new Map()) {
   if (!server || typeof server !== 'object') {
     return {
       name: '',
@@ -120,15 +277,14 @@ function validateServerConfig(botId, server, creds, seenNames, checkedAt) {
       enabled: false,
       hasCredential: false,
       resolvedCreds: null,
+      conflict: null,
       problems: [makeProblem(botId, null, 'invalid_server_entry', 'error', 'Server entry must be an object', checkedAt)],
     };
   }
 
   const problems = [];
   const name = typeof server.name === 'string' ? server.name.trim() : '';
-  const transport = typeof server.transport === 'string' && server.transport.trim()
-    ? server.transport.trim().toLowerCase()
-    : (server.command ? 'stdio' : 'http');
+  const transport = normalizeMcpTransport(server.transport, server);
 
   if (!name) {
     problems.push(makeProblem(botId, null, 'missing_server_name', 'error', 'MCP server is missing a non-empty name', checkedAt));
@@ -142,6 +298,9 @@ function validateServerConfig(botId, server, creds, seenNames, checkedAt) {
   const credRes = validateServerCredentials(botId, name, server, creds, checkedAt);
   problems.push(...credRes.problems);
 
+  const conflictRes = detectHostMcpConflict(botId, name, transport, server, hostMap, checkedAt);
+  if (conflictRes.problem) problems.push(conflictRes.problem);
+
   return {
     name,
     transport,
@@ -151,6 +310,7 @@ function validateServerConfig(botId, server, creds, seenNames, checkedAt) {
     credential: credRes.credId,
     hasCredential: Boolean(credRes.resolvedCreds),
     resolvedCreds: credRes.resolvedCreds,
+    conflict: conflictRes.conflict,
     problems,
   };
 }
@@ -160,6 +320,8 @@ function validateServerConfig(botId, server, creds, seenNames, checkedAt) {
  * @param {{
  *   dshHome: string,
  *   botsStore: any,
+ *   ctx?: any,
+ *   hostMcpServers?: any[] | (() => any[]),
  *   probeServer?: (server: any, creds: any, context: { botId: string }) => Promise<{ ok: boolean, code?: string, severity?: string, message?: string }>,
  *   now?: () => number,
  * }} deps
@@ -183,11 +345,45 @@ export function createMcpManager(deps) {
     return bot;
   }
 
-  /** @param {any} bot @param {number} checkedAt */
-  function inspectBot(bot, checkedAt) {
+  /** @param {any} bot @param {any} entry @param {Record<string, any>} creds @param {Set<string>} seenNames @param {Map<string, any>} hostMap @param {number} checkedAt @param {any} cached */
+  function buildInspectedServerRecord(bot, entry, creds, seenNames, hostMap, checkedAt, cached) {
+    const validated = validateServerConfig(bot.id, entry, creds, seenNames, checkedAt, hostMap);
+    const probeProblems = !validated.conflict && validated.name
+      ? (cached?.runtimeProblems.get(validated.name) ?? [])
+      : [];
+    const combinedProblems = [...validated.problems, ...probeProblems];
+    const skipped = Boolean(validated.conflict);
+    let status = 'ready';
+    if (!validated.enabled) status = 'disabled';
+    else if (skipped) status = 'skipped';
+    else if (combinedProblems.some((p) => p.severity === 'error')) status = 'error';
+
+    return {
+      name: validated.name,
+      transport: validated.transport,
+      enabled: validated.enabled,
+      skipped,
+      injected: validated.enabled && !skipped && status !== 'error',
+      ...(validated.conflict ? { skipReason: 'host_mcp_conflict', conflict: validated.conflict } : {}),
+      ...(validated.url !== undefined ? { url: validated.url } : {}),
+      ...(validated.command !== undefined ? { command: validated.command } : {}),
+      credential: validated.credential,
+      hasCredential: validated.hasCredential,
+      status,
+      problems: combinedProblems,
+      lastSyncedAt: cached?.syncedAt ?? null,
+      _raw: entry,
+      _resolvedCreds: validated.resolvedCreds,
+      _staticProblems: validated.problems,
+    };
+  }
+
+  /** @param {any} bot @param {number} checkedAt @param {Record<string, any>} [options] */
+  function inspectBot(bot, checkedAt, options = {}) {
     const homeDir = path.join(botsRoot, bot.folder);
     const raw = readRawBotToolsFile(homeDir);
     const creds = readBotToolCredentials(metaRoot, bot.id);
+    const hostMap = resolveHostMcpMap(deps, options);
     const cached = runtimeState.get(bot.id) ?? null;
 
     if (raw.parseError) {
@@ -195,9 +391,11 @@ export function createMcpManager(deps) {
       return {
         botId: bot.id,
         servers: [],
+        injectedServers: [],
         problems: [problem],
         healthyCount: 0,
         errorCount: 1,
+        skippedCount: 0,
         checkedAt,
         lastSyncedAt: cached?.syncedAt ?? null,
       };
@@ -206,42 +404,23 @@ export function createMcpManager(deps) {
     const seenNames = new Set();
     const allProblems = [];
     const servers = [];
+    const injectedServers = [];
 
     for (const entry of raw.servers) {
-      const validated = validateServerConfig(bot.id, entry, creds, seenNames, checkedAt);
-      const probeProblems = (validated.name ? cached?.runtimeProblems.get(validated.name) : null) ?? [];
-      const combinedProblems = [...validated.problems, ...probeProblems];
-      allProblems.push(...combinedProblems);
-
-      let status = 'ready';
-      if (!validated.enabled) status = 'disabled';
-      else if (combinedProblems.some((p) => p.severity === 'error')) status = 'error';
-
-      servers.push({
-        name: validated.name,
-        transport: validated.transport,
-        enabled: validated.enabled,
-        ...(validated.url !== undefined ? { url: validated.url } : {}),
-        ...(validated.command !== undefined ? { command: validated.command } : {}),
-        credential: validated.credential,
-        hasCredential: validated.hasCredential,
-        status,
-        problems: combinedProblems,
-        lastSyncedAt: cached?.syncedAt ?? null,
-        _raw: entry,
-        _resolvedCreds: validated.resolvedCreds,
-        _staticProblems: validated.problems,
-      });
+      const record = buildInspectedServerRecord(bot, entry, creds, seenNames, hostMap, checkedAt, cached);
+      allProblems.push(...record.problems);
+      servers.push(record);
+      if (record.injected) injectedServers.push(record);
     }
 
-    const healthyCount = servers.filter((s) => s.status === 'ready').length;
-    const errorCount = servers.filter((s) => s.status === 'error').length;
     return {
       botId: bot.id,
       servers,
+      injectedServers,
       problems: allProblems,
-      healthyCount,
-      errorCount,
+      healthyCount: servers.filter((s) => s.status === 'ready').length,
+      errorCount: servers.filter((s) => s.status === 'error').length,
+      skippedCount: servers.filter((s) => s.skipped).length,
       checkedAt,
       lastSyncedAt: cached?.syncedAt ?? null,
     };
@@ -249,45 +428,48 @@ export function createMcpManager(deps) {
 
   /** @param {any} snapshot */
   function stripInternalFields(snapshot) {
+    /** @param {any} item */
+    const pub = ({ _raw, _resolvedCreds, _staticProblems, ...rest }) => rest;
     return {
       ...snapshot,
-      servers: snapshot.servers.map((/** @type {any} */ { _raw, _resolvedCreds, _staticProblems, ...pub }) => pub),
+      servers: snapshot.servers.map(pub),
+      ...(Array.isArray(snapshot.injectedServers) ? { injectedServers: snapshot.injectedServers.map(pub) } : {}),
     };
   }
 
-  /** @param {string} botId */
-  function getBotMcpStatus(botId) {
+  /** @param {string} botId @param {Record<string, any>} [options] */
+  function getBotMcpStatus(botId, options = {}) {
     const bot = requireBot(botId);
-    return stripInternalFields(inspectBot(bot, nowFn()));
+    return stripInternalFields(inspectBot(bot, nowFn(), options));
   }
 
-  /** @param {string | null} [botId] */
-  function listBotToolsProblems(botId = null) {
+  /** @param {string | null} [botId] @param {Record<string, any>} [options] */
+  function listBotToolsProblems(botId = null, options = {}) {
     const checkedAt = nowFn();
     if (botId) {
       const bot = requireBot(botId);
-      const snap = inspectBot(bot, checkedAt);
+      const snap = inspectBot(bot, checkedAt, options);
       return { botId: bot.id, problems: snap.problems, checkedAt };
     }
     const problems = [];
     for (const bot of botsStore.listBots()) {
-      const snap = inspectBot(bot, checkedAt);
+      const snap = inspectBot(bot, checkedAt, options);
       problems.push(...snap.problems);
     }
     return { botId: null, problems, checkedAt };
   }
 
-  /** @param {string} botId */
-  async function syncBotMcps(botId) {
+  /** @param {string} botId @param {Record<string, any>} [options] */
+  async function syncBotMcps(botId, options = {}) {
     const bot = requireBot(botId);
     const checkedAt = nowFn();
-    const initial = inspectBot(bot, checkedAt);
+    const initial = inspectBot(bot, checkedAt, options);
     /** @type {Map<string, any[]>} */
     const runtimeProblems = new Map();
 
     if (typeof probeServer === 'function') {
       for (const srv of initial.servers) {
-        if (!srv.enabled || !srv.name || srv._staticProblems.some((/** @type {any} */ p) => p.severity === 'error')) continue;
+        if (!srv.enabled || srv.skipped || !srv.name || srv._staticProblems.some((/** @type {any} */ p) => p.severity === 'error')) continue;
         try {
           const res = await probeServer(srv._raw, srv._resolvedCreds, { botId: bot.id });
           if (res && res.ok === false) {
@@ -319,7 +501,7 @@ export function createMcpManager(deps) {
     }
 
     runtimeState.set(bot.id, { syncedAt: checkedAt, runtimeProblems });
-    return stripInternalFields(inspectBot(bot, checkedAt));
+    return stripInternalFields(inspectBot(bot, checkedAt, options));
   }
 
   function close() {

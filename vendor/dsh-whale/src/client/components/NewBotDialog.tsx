@@ -31,7 +31,9 @@ import {
   RPC_METHODS,
   callBotRpc,
   invalidateUploadedAvatarCache,
+  listBotProjects,
   type BotImportSource,
+  type BotProjectOption,
 } from '../store/rpc';
 import {
   AvatarPickerPopover,
@@ -94,6 +96,8 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
   }));
   const [selectedModel, setSelectedModel] = useState('');
   const [reasoningEffort, setReasoningEffort] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [projects, setProjects] = useState<BotProjectOption[]>([]);
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [includeSchedules, setIncludeSchedules] = useState(true);
   const [includeEvents, setIncludeEvents] = useState(true);
@@ -130,7 +134,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
 
   useEffect(() => {
     if (!open) {
-      return;
+      return undefined;
     }
     setError(null);
     setSubmitting(false);
@@ -138,6 +142,16 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
     setActiveChipPopover(null);
     setIncludeSchedules(true);
     setIncludeEvents(true);
+    setSelectedProjectId(draft?.takeOverWorkspace?.workspaceId ?? '');
+
+    let projectsActive = true;
+    void listBotProjects()
+      .then((list) => {
+        if (projectsActive) setProjects(list);
+      })
+      .catch(() => {
+        if (projectsActive) setProjects([]);
+      });
 
     const hasPrefilledName = Boolean(template || draft?.initialName || draft?.takeOverWorkspace?.name);
     const initialColor = normalizeBotAvatarColor(draft?.initialAvatarColor);
@@ -194,6 +208,9 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
     if (!hasPrefilledName) {
       window.setTimeout(() => nameRef.current?.focus(), 30);
     }
+    return () => {
+      projectsActive = false;
+    };
   }, [draft, models.length, open, template]);
 
   useEffect(() => {
@@ -324,6 +341,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
         avatarColor: avatarVal.avatarColor,
         ...(selectedModel ? { model: selectedModel } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
         ...(template
           ? {
             fromTemplate: {
@@ -621,6 +639,31 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                 )}
               </div>
             )}
+
+            <div>
+              <label className="dsh-bots-field-label">
+                {tr('bots.new.project', 'Linked project')}
+              </label>
+              <SettingsSelect
+                aria-label={tr('bots.new.project', 'Linked project')}
+                variant="block"
+                size="md"
+                align="start"
+                fallbackClassName="dsh-bots-select"
+                value={selectedProjectId}
+                options={[
+                  { id: '', label: tr('bots.new.projectPlaceholder', 'No linked project') },
+                  ...projects.map((p) => ({
+                    id: p.id,
+                    label: p.path && p.title !== p.path ? `${p.title} (${p.path})` : p.title,
+                  })),
+                ]}
+                onChange={(next) => setSelectedProjectId(next)}
+              />
+              <div className="dsh-bots-muted" style={{ marginTop: 4 }}>
+                {tr('bots.new.projectHint', 'Automatically shares project rules, workspace context, and project memory.')}
+              </div>
+            </div>
 
             {isTakeOver && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

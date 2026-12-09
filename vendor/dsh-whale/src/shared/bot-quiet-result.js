@@ -33,19 +33,17 @@ export function stripQuietMarker(message) {
 export const quietBotResultText = stripQuietMarker;
 
 /**
- * Extracts real words from a bot reply to an addressed turn (direct chat / @mention):
- * - Iteratively strips trailing `NO_REPLY` markers (handling multiple stacked markers).
- * - Protects inline backtick references on the same line (e.g. ``Use `NO_REPLY` ``)
- *   so prose mentioning the token is never mutilated.
- * - Returns `null` if nothing containing letters, digits, or CJK characters remains
- *   after stripping (e.g. `NO_REPLY`, `> NO_REPLY`, `- NO_REPLY`).
+ * Iteratively strips trailing `NO_REPLY` markers while protecting inline backtick references
+ * on the same line (e.g. ``Use `NO_REPLY` ``).
  * @param {unknown} message
+ * @returns {{ stripped: string, changed: boolean }}
  */
-export function addressedBotWords(message) {
+function stripTrailingQuietMarkers(message) {
   if (typeof message !== 'string') {
-    return null;
+    return { stripped: '', changed: false };
   }
   let current = message.trimEnd();
+  let changed = false;
   while (QUIET_ENDING.test(current)) {
     const match = QUIET_ENDING.exec(current);
     if (!match) break;
@@ -63,12 +61,62 @@ export function addressedBotWords(message) {
     const next = current.slice(0, match.index).trimEnd();
     if (next === current) break;
     current = next;
+    changed = true;
   }
-  const trimmed = current.trim();
-  if (!trimmed || !HAS_WORD_CHAR.test(trimmed)) {
+  return { stripped: current.trim(), changed };
+}
+
+/**
+ * Extracts real words from a bot reply to an addressed turn (direct chat / @mention):
+ * - Iteratively strips trailing `NO_REPLY` markers (handling multiple stacked markers).
+ * - Protects inline backtick references on the same line (e.g. ``Use `NO_REPLY` ``)
+ *   so prose mentioning the token is never mutilated.
+ * - Returns `null` if nothing containing letters, digits, or CJK characters remains
+ *   after stripping (e.g. `NO_REPLY`, `> NO_REPLY`, `- NO_REPLY`).
+ * @param {unknown} message
+ */
+export function addressedBotWords(message) {
+  const { stripped } = stripTrailingQuietMarkers(message);
+  if (!stripped || !HAS_WORD_CHAR.test(stripped)) {
     return null;
   }
-  return trimmed;
+  return stripped;
+}
+
+/**
+ * Returns `true` strictly when a message ends with `NO_REPLY` and contains no letters,
+ * digits, or CJK content after stripping trailing markers (protecting inline backtick refs).
+ * @param {unknown} message
+ * @returns {boolean}
+ */
+export function isStrictlyQuietResult(message) {
+  if (typeof message !== 'string') {
+    return false;
+  }
+  const { stripped, changed } = stripTrailingQuietMarkers(message);
+  return changed && !HAS_WORD_CHAR.test(stripped);
+}
+
+/**
+ * Normalizes backend/group/automation delivery for a bot reply:
+ * - Pure `NO_REPLY` (no letters/digits/CJK left after stripping) -> `{ quiet: true, text: '' }`
+ * - Body text + trailing `NO_REPLY` -> `{ quiet: false, text: stripped }`
+ * - No trailing marker (or protected inline backtick ref like ``Use `NO_REPLY` ``) -> `{ quiet: false, text }`
+ * @param {unknown} message
+ * @returns {{ quiet: boolean, text: string }}
+ */
+export function normalizeQuietDelivery(message) {
+  if (typeof message !== 'string') {
+    return { quiet: false, text: '' };
+  }
+  const { stripped, changed } = stripTrailingQuietMarkers(message);
+  if (!changed) {
+    return { quiet: false, text: message };
+  }
+  if (!HAS_WORD_CHAR.test(stripped)) {
+    return { quiet: true, text: '' };
+  }
+  return { quiet: false, text: stripped };
 }
 
 /**

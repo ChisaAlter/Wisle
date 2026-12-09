@@ -12,12 +12,19 @@ import {
   normalizeAttachmentList,
   normalizeOptionalText,
   parseEventId,
+  parseWaitUntil,
   requireString,
   validateAsk,
+  validateAssigneeKind,
   validateLinks,
   validateSource,
   validateStatus,
 } from './items-validation.js';
+
+/** @param {any} actor */
+export function isSystemActor(actor) {
+  return actor?.kind === 'orca';
+}
 
 /** @param {any} actor @param {any} item */
 export function assertCanBotWrite(actor, item) {
@@ -114,13 +121,22 @@ export function parseAddQuestionAndLinks(p, status) {
   return { validLinks, ask, commentText, images, files };
 }
 
-/** @param {any} params */
-export function parseAddParams(params) {
+/** @param {any} params @param {number} [now] */
+export function parseAddParams(params, now = Date.now()) {
   const p = params ?? {};
   const status = p.status ? validateStatus(p.status) : 'planned';
   if (isClosedStatus(status)) {
     throw new BotItemError('invalid_argument', 'Cannot create an item directly in a closed status');
   }
+  const waitNote = p.waitNote !== undefined ? normalizeOptionalText(p.waitNote, 'waitNote', ITEM_LIMITS.note) : null;
+  const parsedWaitUntil = p.waitUntil !== undefined ? parseWaitUntil(p.waitUntil) : null;
+  if (status !== 'waiting' && (waitNote !== null || parsedWaitUntil !== null)) {
+    throw new BotItemError('invalid_argument', 'waitNote and waitUntil can only be set when status is waiting');
+  }
+  const waitUntil = status === 'waiting' ? (parsedWaitUntil ?? (now + ITEM_LIMITS.waitDefaultMs)) : null;
+  const assigneeKind = p.assigneeKind !== undefined && p.assigneeKind !== null
+    ? validateAssigneeKind(p.assigneeKind)
+    : 'bot';
   const extra = parseAddQuestionAndLinks(p, status);
   return {
     uid: p.uid ? requireString(p.uid, 'uid', 128) : crypto.randomUUID(),
@@ -131,25 +147,50 @@ export function parseAddParams(params) {
     description: normalizeOptionalText(p.description, 'description', ITEM_LIMITS.description),
     doneMeans: normalizeOptionalText(p.doneMeans, 'doneMeans', ITEM_LIMITS.doneMeans),
     status,
+    waitNote,
+    waitUntil,
+    waitCheckedAt: null,
+    assigneeKind,
     ...extra,
     madeBy: p.madeBy ?? null,
   };
+}
+
+/** @param {any} params @param {string | undefined} status @param {boolean} force @param {boolean} hasReassign */
+function validateReasonAndAskOnSet(params, status, force, hasReassign) {
+  const hasReason = params.reason !== undefined && params.reason !== null && String(params.reason).trim() !== '';
+  if (status === 'canceled' && !hasReason) {
+    throw new BotItemError('invalid_argument', 'Canceling an item requires a non-empty reason');
+  }
+  if (hasReason && status !== 'canceled' && !(status === 'done' && force) && !hasReassign) {
+    throw new BotItemError('invalid_argument', 'reason can only be set when status is canceled, force completing, or reassigning');
+  }
+  if (params.ask !== undefined && status !== 'needs_you') {
+    throw new BotItemError('invalid_argument', 'ask can only be provided when setting status to needs_you');
+  }
+  return hasReason ? requireString(params.reason, 'reason', ITEM_LIMITS.note) : null;
+}
+
+/** @param {any} params @param {boolean} hasStatus @param {string | undefined} status */
+function validateWaitArgsOnSet(params, hasStatus, status) {
+  const waitNote = params.waitNote !== undefined
+    ? normalizeOptionalText(params.waitNote, 'waitNote', ITEM_LIMITS.note)
+    : undefined;
+  const waitUntil = params.waitUntil !== undefined ? parseWaitUntil(params.waitUntil) : undefined;
+  if (hasStatus && status !== 'waiting' && (waitNote != null || waitUntil != null)) {
+    throw new BotItemError('invalid_argument', 'waitNote and waitUntil can only be set when status is waiting');
+  }
+  return { waitNote, waitUntil };
 }
 
 /** @param {any} params */
 export function validateSetArgs(params) {
   const hasStatus = params.status !== undefined;
   const status = hasStatus ? validateStatus(params.status) : undefined;
-  const hasReason = params.reason !== undefined && params.reason !== null && String(params.reason).trim() !== '';
-  if (status === 'canceled' && !hasReason) {
-    throw new BotItemError('invalid_argument', 'Canceling an item requires a non-empty reason');
-  }
-  if (hasReason && status !== 'canceled') {
-    throw new BotItemError('invalid_argument', 'reason can only be set when status is canceled');
-  }
-  if (params.ask !== undefined && status !== 'needs_you') {
-    throw new BotItemError('invalid_argument', 'ask can only be provided when setting status to needs_you');
-  }
+  const force = params.force === true;
+  const hasReassign = params.reassignTo != null && String(params.reassignTo).trim() !== '';
+  const reason = validateReasonAndAskOnSet(params, status, force, hasReassign);
+  const { waitNote, waitUntil } = validateWaitArgsOnSet(params, hasStatus, status);
   const images = normalizeAttachmentList(params.images, 'images', 20);
   const files = normalizeAttachmentList(params.files, 'files', 10);
   if (params.comment !== undefined && !hasStatus) {
@@ -161,8 +202,11 @@ export function validateSetArgs(params) {
   return {
     hasStatus,
     status,
+    force,
+    waitNote,
+    waitUntil,
     ask: params.ask !== undefined ? validateAsk(params.ask) : undefined,
-    reason: hasReason ? requireString(params.reason, 'reason', ITEM_LIMITS.note) : null,
+    reason,
     note: params.note !== undefined ? normalizeOptionalText(params.note, 'note', ITEM_LIMITS.note) : null,
     commentText: params.comment !== undefined ? normalizeOptionalText(params.comment, 'comment', ITEM_LIMITS.text) : null,
     images,
@@ -186,6 +230,26 @@ export function collectFieldEdits(params, next) {
     const dm = normalizeOptionalText(params.doneMeans, 'doneMeans', ITEM_LIMITS.doneMeans);
     if (dm !== next.doneMeans) { edits.doneMeans = dm; next.doneMeans = dm; }
   }
+  const updatingWaitingWithoutTransition = next.status === 'waiting' && (params.status === undefined || params.status === 'waiting');
+  if (updatingWaitingWithoutTransition) {
+    if (params.waitNote !== undefined) {
+      const wn = normalizeOptionalText(params.waitNote, 'waitNote', ITEM_LIMITS.note);
+      if (wn !== next.waitNote) { edits.waitNote = wn; next.waitNote = wn; }
+    }
+    if (params.waitUntil !== undefined) {
+      const wu = parseWaitUntil(params.waitUntil);
+      if (wu !== next.waitUntil) {
+        edits.waitUntil = wu;
+        next.waitUntil = wu;
+        next.waitCheckedAt = null;
+      }
+    }
+  } else if (!params.status && (
+    (params.waitNote !== undefined && params.waitNote !== null && String(params.waitNote).trim() !== '')
+    || (params.waitUntil !== undefined && params.waitUntil !== null)
+  )) {
+    throw new BotItemError('invalid_argument', 'waitNote and waitUntil require item status to be waiting');
+  }
   return edits;
 }
 
@@ -196,16 +260,32 @@ function applyStatusTransition(item, parsed, next, tx, actor, mail, now) {
   const statusData = { from: item.status, to: parsed.status };
   if (parsed.reason) statusData.reason = parsed.reason;
   if (parsed.note) statusData.note = parsed.note;
+  if (parsed.force) statusData.force = true;
+  if (parsed.status === 'waiting') {
+    next.waitNote = parsed.waitNote !== undefined ? parsed.waitNote : null;
+    next.waitUntil = parsed.waitUntil !== undefined && parsed.waitUntil !== null
+      ? parsed.waitUntil
+      : (now + ITEM_LIMITS.waitDefaultMs);
+    next.waitCheckedAt = null;
+    if (next.waitNote) statusData.waitNote = next.waitNote;
+    statusData.waitUntil = next.waitUntil;
+  } else {
+    next.waitNote = null;
+    next.waitUntil = null;
+    next.waitCheckedAt = null;
+  }
   const statusEv = tx.append('status', actor, statusData, mail, now);
   next.status = parsed.status;
-  next.lastActivityAt = now;
+  if (!isSystemActor(actor)) next.lastActivityAt = now;
   if (parsed.status !== 'needs_you') {
     next.questionEvent = null;
     endSnooze(next, tx, actor, now, isClosedStatus(parsed.status) ? 'closed' : 'status');
   }
   if (isClosedStatus(parsed.status)) {
     next.closedAt = now;
-    next.closeNote = parsed.status === 'canceled' ? parsed.reason : parsed.note;
+    next.closeNote = parsed.status === 'canceled'
+      ? parsed.reason
+      : (parsed.note ?? (parsed.force ? parsed.reason : null));
     return isClosedStatus(item.status) ? null : statusEv;
   }
   next.closedAt = null;
@@ -227,7 +307,7 @@ function applySetCommentOrQuestion(parsed, next, tx, actor, mail, now) {
       ...(parsed.files.length ? { files: parsed.files } : {}),
     };
     next.questionEvent = tx.append('commented', actor, qData, mail, now).id;
-    next.lastActivityAt = now;
+    if (!isSystemActor(actor)) next.lastActivityAt = now;
     return;
   }
   if (parsed.hasStatus && (parsed.commentText || hasAttachments)) {
@@ -237,7 +317,7 @@ function applySetCommentOrQuestion(parsed, next, tx, actor, mail, now) {
       ...(parsed.files.length ? { files: parsed.files } : {}),
     };
     tx.append('commented', actor, cData, mail, now);
-    next.lastActivityAt = now;
+    if (!isSystemActor(actor)) next.lastActivityAt = now;
   }
 }
 
@@ -319,6 +399,8 @@ export function createTxContext(db, uid) {
 /** @param {any} item */
 export function itemMutableState(item) {
   return {
+    ownerBotId: item.ownerBotId,
+    chatId: item.chatId,
     title: item.title,
     description: item.description,
     doneMeans: item.doneMeans,
@@ -326,6 +408,10 @@ export function itemMutableState(item) {
     questionEvent: item.questionEvent,
     closeNote: item.closeNote,
     snoozedUntil: item.snoozedUntil,
+    waitNote: item.waitNote ?? null,
+    waitUntil: item.waitUntil ?? null,
+    waitCheckedAt: item.waitCheckedAt ?? null,
+    assigneeKind: item.assigneeKind || 'bot',
     closedAt: item.closedAt,
     lastActivityAt: item.lastActivityAt,
   };

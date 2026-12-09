@@ -1,5 +1,5 @@
 /**
- * SQLite schema DDL (v1 baseline + v2 Organic extensions) for WhaleIsle Bots.
+ * SQLite schema DDL (v1 baseline + v2 Organic extensions + v3 P0/P1 Work Items & indexes) for WhaleIsle Bots.
  */
 
 export const SCHEMA_V1_SQL = `
@@ -324,4 +324,101 @@ CREATE TABLE IF NOT EXISTS crew_adoptions (
   released_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_crew_adoptions_bot ON crew_adoptions(bot_id, status);
+`;
+
+export const SCHEMA_V3_SQL = `
+CREATE TABLE IF NOT EXISTS bot_items (
+  uid TEXT PRIMARY KEY,
+  number INTEGER NOT NULL UNIQUE,
+  owner_bot_id TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  made_by TEXT,
+  title TEXT NOT NULL,
+  description TEXT,
+  done_means TEXT,
+  status TEXT NOT NULL CHECK(status IN ('planned', 'working', 'needs_you', 'done', 'canceled')),
+  question_event INTEGER,
+  close_note TEXT,
+  version INTEGER NOT NULL,
+  last_event_id INTEGER NOT NULL,
+  last_activity_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  others_last_event_id INTEGER NOT NULL DEFAULT 0,
+  snoozed_until INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS bot_work (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  task_id TEXT NOT NULL,
+  dispatch_id TEXT NOT NULL,
+  host TEXT NOT NULL DEFAULT 'local',
+  asked_in_app INTEGER NOT NULL DEFAULT 0,
+  current INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  close_reason TEXT,
+  UNIQUE (bot_id, source, external_id, generation)
+);
+
+DROP TABLE IF EXISTS bot_items_v3;
+CREATE TABLE bot_items_v3 (
+  uid TEXT PRIMARY KEY,
+  number INTEGER NOT NULL UNIQUE,
+  owner_bot_id TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  made_by TEXT,
+  title TEXT NOT NULL,
+  description TEXT,
+  done_means TEXT,
+  status TEXT NOT NULL CHECK(status IN ('planned', 'working', 'needs_you', 'waiting', 'done', 'canceled')),
+  question_event INTEGER,
+  close_note TEXT,
+  version INTEGER NOT NULL,
+  last_event_id INTEGER NOT NULL,
+  last_activity_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  others_last_event_id INTEGER NOT NULL DEFAULT 0,
+  snoozed_until INTEGER,
+  wait_note TEXT,
+  wait_until INTEGER,
+  wait_checked_at INTEGER,
+  assignee_kind TEXT NOT NULL DEFAULT 'bot' CHECK(assignee_kind IN ('bot', 'owner'))
+);
+
+INSERT INTO bot_items_v3 (
+  uid, number, owner_bot_id, chat_id, source, made_by, title, description, done_means,
+  status, question_event, close_note, version, last_event_id, last_activity_at,
+  created_at, updated_at, closed_at, others_last_event_id, snoozed_until
+)
+SELECT
+  uid, number, owner_bot_id, chat_id, source, made_by, title, description, done_means,
+  status, question_event, close_note, version, last_event_id, last_activity_at,
+  created_at, updated_at, closed_at, others_last_event_id, snoozed_until
+FROM bot_items;
+
+DROP TABLE bot_items;
+ALTER TABLE bot_items_v3 RENAME TO bot_items;
+
+CREATE INDEX IF NOT EXISTS idx_bot_items_owner_open
+  ON bot_items(owner_bot_id, status, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_items_needs_you
+  ON bot_items(owner_bot_id, last_activity_at, snoozed_until) WHERE status = 'needs_you';
+CREATE INDEX IF NOT EXISTS idx_bot_items_needs_you_covering
+  ON bot_items(owner_bot_id, last_activity_at, snoozed_until, uid, number, title) WHERE status = 'needs_you';
+CREATE INDEX IF NOT EXISTS idx_bot_items_working
+  ON bot_items(owner_bot_id, last_activity_at DESC) WHERE status = 'working';
+CREATE INDEX IF NOT EXISTS idx_bot_items_waiting
+  ON bot_items(owner_bot_id, wait_until, wait_checked_at) WHERE status = 'waiting';
+CREATE INDEX IF NOT EXISTS idx_bot_work_live_bot
+  ON bot_work(bot_id, created_at DESC) WHERE closed_at IS NULL;
 `;

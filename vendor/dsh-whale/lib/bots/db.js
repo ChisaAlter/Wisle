@@ -14,9 +14,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_V1_SQL, SCHEMA_V2_SQL } from './db-schema.js';
+import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL } from './db-schema.js';
 
-export const BOTS_SCHEMA_VERSION = 2;
+export const BOTS_SCHEMA_VERSION = 3;
+export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
 const DEFAULT_GLOBAL_CONFIG = Object.freeze({
   botsEnabled: true,
@@ -27,6 +28,7 @@ const DEFAULT_GLOBAL_CONFIG = Object.freeze({
 
 const txDepthMap = new WeakMap();
 const readOnlyDbMap = new WeakMap();
+const shrinkSchedulerMap = new WeakMap();
 
 export class BotsDbReadOnlyError extends Error {
   /**
@@ -87,7 +89,67 @@ export function botsDbPath(dshHome) {
 const MIGRATIONS = [
   { version: 1, sql: SCHEMA_V1_SQL },
   { version: 2, sql: SCHEMA_V2_SQL },
+  { version: 3, sql: SCHEMA_V3_SQL },
 ];
+
+/**
+ * Notify the idle memory-shrink scheduler associated with `db`, if any.
+ * @param {DatabaseSync} db
+ * @returns {boolean}
+ */
+export function touchDatabaseActivity(db) {
+  const scheduler = db ? shrinkSchedulerMap.get(db) : null;
+  return scheduler ? scheduler.touchActivity() : false;
+}
+
+/**
+ * Create a debounced idle `PRAGMA shrink_memory` scheduler for an open database handle.
+ * @param {DatabaseSync} conn
+ * @param {{ isReadOnly: boolean, idleMs: number, onShrinkMemory?: () => void }} options
+ */
+function createShrinkMemoryScheduler(conn, { isReadOnly, idleMs, onShrinkMemory }) {
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+  let closed = false;
+
+  function clear() {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  function touchActivity() {
+    if (closed || isReadOnly || isDatabaseReadOnly(conn)) {
+      return false;
+    }
+    clear();
+    timer = setTimeout(() => {
+      timer = null;
+      if (closed || isReadOnly || isDatabaseReadOnly(conn)) return;
+      if ((txDepthMap.get(conn) ?? 0) > 0) return;
+      try {
+        conn.exec('PRAGMA shrink_memory');
+        if (typeof onShrinkMemory === 'function') {
+          onShrinkMemory();
+        }
+      } catch {
+        // Ignore shrink errors if handle closed concurrently.
+      }
+    }, idleMs);
+    if (typeof timer?.unref === 'function') {
+      timer.unref();
+    }
+    return true;
+  }
+
+  function close() {
+    closed = true;
+    clear();
+  }
+
+  return { touchActivity, close };
+}
 
 /**
  * Run `fn` inside an atomic transaction (supports nested calls via savepoints).
@@ -107,10 +169,12 @@ export function withTransaction(db, fn, options = {}) {
     db.exec(`SAVEPOINT ${savepoint}`);
   }
   txDepthMap.set(db, depth + 1);
+  let committed = false;
   try {
     const result = fn();
     if (depth === 0) {
       db.exec('COMMIT');
+      committed = true;
     } else {
       db.exec(`RELEASE SAVEPOINT ${savepoint}`);
     }
@@ -121,6 +185,9 @@ export function withTransaction(db, fn, options = {}) {
   } finally {
     if (depth === 0) {
       txDepthMap.delete(db);
+      if (committed) {
+        touchDatabaseActivity(db);
+      }
     } else {
       txDepthMap.set(db, depth);
     }
@@ -174,87 +241,124 @@ function runMigrations(db) {
 }
 
 /**
+ * Parse `openBotsDatabase` path and options safely.
+ * @param {string | { dbPath?: string, dshHome?: string, shrinkIdleMs?: number, onShrinkMemory?: () => void }} pathOrOptions
+ */
+function resolveOpenOptions(pathOrOptions) {
+  const opts = typeof pathOrOptions === 'object' && pathOrOptions !== null ? pathOrOptions : {};
+  const targetPath = typeof pathOrOptions === 'string'
+    ? pathOrOptions
+    : (opts.dbPath || botsDbPath(opts.dshHome ?? ''));
+  if (!targetPath) {
+    throw new Error('openBotsDatabase requires a dbPath or dshHome');
+  }
+  const rawIdleMs = opts.shrinkIdleMs;
+  const shrinkIdleMs = typeof rawIdleMs === 'number' && Number.isFinite(rawIdleMs) && rawIdleMs > 0
+    ? rawIdleMs
+    : BOTS_SHRINK_MEMORY_IDLE_MS;
+  const onShrinkMemory = typeof opts.onShrinkMemory === 'function' ? opts.onShrinkMemory : undefined;
+  return { targetPath, shrinkIdleMs, onShrinkMemory };
+}
+
+/** @param {DatabaseSync | undefined} db */
+function cleanupDatabaseHandle(db) {
+  if (!db) return;
+  shrinkSchedulerMap.get(db)?.close();
+  shrinkSchedulerMap.delete(db);
+  txDepthMap.delete(db);
+  readOnlyDbMap.delete(db);
+  try {
+    db.close();
+  } catch {
+    /* Best-effort close on failed open. */
+  }
+}
+
+/**
+ * Open a read-only probe when an existing file has a newer schema, or open read-write and migrate.
+ * @param {string} targetPath
+ * @returns {{ db: DatabaseSync, isReadOnly: boolean, schemaVersion: number }}
+ */
+function openDatabaseConnection(targetPath) {
+  if (targetPath !== ':memory:' && fs.existsSync(targetPath)) {
+    const probe = new DatabaseSync(targetPath, { readOnly: true });
+    let existingVersion = 0;
+    try {
+      existingVersion = readUserVersion(probe);
+    } catch (err) {
+      try { probe.close(); } catch { /* Best-effort close on probe failure. */ }
+      throw err;
+    }
+    if (existingVersion > BOTS_SCHEMA_VERSION) {
+      probe.exec('PRAGMA busy_timeout = 5000');
+      probe.exec('PRAGMA query_only = ON');
+      readOnlyDbMap.set(probe, { readOnly: true, schemaVersion: existingVersion });
+      return { db: probe, isReadOnly: true, schemaVersion: existingVersion };
+    }
+    probe.close();
+  }
+
+  const db = new DatabaseSync(targetPath);
+  try {
+    if (targetPath !== ':memory:') {
+      db.exec('PRAGMA journal_mode = WAL');
+      db.exec('PRAGMA synchronous = NORMAL');
+    }
+    db.exec('PRAGMA busy_timeout = 5000');
+    db.exec('PRAGMA foreign_keys = ON');
+    const migrated = runMigrations(db);
+    return { db, isReadOnly: migrated.isReadOnly, schemaVersion: migrated.schemaVersion };
+  } catch (error) {
+    cleanupDatabaseHandle(db);
+    throw error;
+  }
+}
+
+/**
  * Open and migrate the bots SQLite database.
  * If the on-disk database has `user_version > BOTS_SCHEMA_VERSION`, degrades
  * cleanly to read-only mode (`isReadOnly: true`) without running migrations or
  * mutating the database file.
- * @param {string | { dbPath?: string, dshHome?: string }} pathOrOptions
- * @returns {{ db: DatabaseSync, dbPath: string, bots: ReturnType<typeof createBotsStore>, isReadOnly: boolean, schemaVersion: number, transaction: <T>(fn: () => T) => T, close: () => void }}
+ * @param {string | { dbPath?: string, dshHome?: string, shrinkIdleMs?: number, onShrinkMemory?: () => void }} pathOrOptions
+ * @returns {{ db: DatabaseSync, dbPath: string, bots: ReturnType<typeof createBotsStore>, isReadOnly: boolean, schemaVersion: number, touchActivity: () => boolean, transaction: <T>(fn: () => T) => T, close: () => void }}
  */
 export function openBotsDatabase(pathOrOptions) {
-  const targetPath = typeof pathOrOptions === 'string'
-    ? pathOrOptions
-    : (pathOrOptions?.dbPath || botsDbPath(pathOrOptions?.dshHome ?? ''));
-  if (!targetPath) throw new Error('openBotsDatabase requires a dbPath or dshHome');
+  const { targetPath, shrinkIdleMs, onShrinkMemory } = resolveOpenOptions(pathOrOptions);
   if (targetPath !== ':memory:') {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   }
 
-  /** @type {DatabaseSync | undefined} */
-  let db;
-  let isReadOnly = false;
-  let schemaVersion = BOTS_SCHEMA_VERSION;
-
+  const { db, isReadOnly, schemaVersion } = openDatabaseConnection(targetPath);
   try {
-    if (targetPath !== ':memory:' && fs.existsSync(targetPath)) {
-      const probe = new DatabaseSync(targetPath, { readOnly: true });
-      let existingVersion = 0;
-      try {
-        existingVersion = readUserVersion(probe);
-      } catch (err) {
-        try { probe.close(); } catch { /* Best-effort close on probe failure. */ }
-        throw err;
-      }
-      if (existingVersion > BOTS_SCHEMA_VERSION) {
-        db = probe;
-        isReadOnly = true;
-        schemaVersion = existingVersion;
-        db.exec('PRAGMA busy_timeout = 5000');
-        db.exec('PRAGMA query_only = ON');
-        readOnlyDbMap.set(db, { readOnly: true, schemaVersion: existingVersion });
-      } else {
-        probe.close();
-        db = new DatabaseSync(targetPath);
-      }
-    } else {
-      db = new DatabaseSync(targetPath);
-    }
-
-    if (!isReadOnly) {
-      if (targetPath !== ':memory:') {
-        db.exec('PRAGMA journal_mode = WAL');
-        db.exec('PRAGMA synchronous = NORMAL');
-      }
-      db.exec('PRAGMA busy_timeout = 5000');
-      db.exec('PRAGMA foreign_keys = ON');
-      const migrated = runMigrations(db);
-      isReadOnly = migrated.isReadOnly;
-      schemaVersion = migrated.schemaVersion;
-    }
-
-    const conn = db;
-    const bots = createBotsStore(conn);
+    const scheduler = createShrinkMemoryScheduler(db, {
+      isReadOnly,
+      idleMs: shrinkIdleMs,
+      onShrinkMemory,
+    });
+    shrinkSchedulerMap.set(db, scheduler);
+    const bots = createBotsStore(db);
     return {
-      db: conn,
+      db,
       dbPath: targetPath,
       bots,
       isReadOnly,
       schemaVersion,
+      touchActivity() {
+        return scheduler.touchActivity();
+      },
       transaction(fn) {
-        return withTransaction(conn, fn);
+        return withTransaction(db, fn);
       },
       close() {
-        txDepthMap.delete(conn);
-        readOnlyDbMap.delete(conn);
-        conn.close();
+        scheduler.close();
+        shrinkSchedulerMap.delete(db);
+        txDepthMap.delete(db);
+        readOnlyDbMap.delete(db);
+        db.close();
       },
     };
   } catch (error) {
-    if (db) {
-      txDepthMap.delete(db);
-      readOnlyDbMap.delete(db);
-      try { db.close(); } catch { /* Best-effort close on failed open. */ }
-    }
+    cleanupDatabaseHandle(db);
     throw error;
   }
 }
@@ -438,6 +542,7 @@ export function createBotsStore(db) {
       createdAt,
       updatedAt,
     );
+    touchDatabaseActivity(db);
     return normalized;
   }
 
@@ -460,6 +565,7 @@ export function createBotsStore(db) {
   function deleteBot(id) {
     assertDatabaseWritable(db, 'db_read_only');
     const info = deleteBotStmt.run(String(id));
+    touchDatabaseActivity(db);
     return Number(info.changes ?? 0) > 0;
   }
 
@@ -471,12 +577,14 @@ export function createBotsStore(db) {
   function setSetting(key, value, now = Date.now()) {
     assertDatabaseWritable(db, 'db_read_only');
     upsertSettingStmt.run(String(key), JSON.stringify(value), now);
+    touchDatabaseActivity(db);
     return value;
   }
 
   function deleteSetting(key) {
     assertDatabaseWritable(db, 'db_read_only');
     const info = deleteSettingStmt.run(String(key));
+    touchDatabaseActivity(db);
     return Number(info.changes ?? 0) > 0;
   }
 
@@ -519,6 +627,7 @@ export function createBotsStore(db) {
       norm.externalSource, norm.externalId, JSON.stringify(norm.rest),
       norm.closedAt, norm.seenAt, norm.createdAt, norm.updatedAt,
     );
+    touchDatabaseActivity(db);
     return mapChatRow(selectChatStmt.get(norm.sessionId));
   }
 
@@ -538,18 +647,21 @@ export function createBotsStore(db) {
   function markChatSeen(sessionId, seenAt = Date.now()) {
     assertDatabaseWritable(db, 'db_read_only');
     const info = markChatSeenStmt.run(seenAt, seenAt, String(sessionId));
+    touchDatabaseActivity(db);
     return Number(info.changes ?? 0) > 0;
   }
 
   function closeChat(sessionId, closedAt = Date.now()) {
     assertDatabaseWritable(db, 'db_read_only');
     const info = closeChatStmt.run(closedAt, closedAt, String(sessionId));
+    touchDatabaseActivity(db);
     return Number(info.changes ?? 0) > 0;
   }
 
   function deleteChat(sessionId) {
     assertDatabaseWritable(db, 'db_read_only');
     const info = deleteChatStmt.run(String(sessionId));
+    touchDatabaseActivity(db);
     return Number(info.changes ?? 0) > 0;
   }
 

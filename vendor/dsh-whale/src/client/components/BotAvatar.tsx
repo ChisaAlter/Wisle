@@ -15,7 +15,7 @@ import {
   type BotDotState,
   type BotRecord,
 } from '../store/rpc';
-import { IconAlertTriangle } from './Icons';
+import { IconGauge, IconPause } from './Icons';
 
 export type AvatarStatusKind =
   | 'attention'
@@ -111,7 +111,7 @@ export function AvatarCutoutDot({
   size: number;
   status: AvatarStatusKind;
 }) {
-  if (!status) {
+  if (!status || status === 'attention') {
     return null;
   }
   const dotSize = size <= 24 ? 6 : size <= 44 ? 8 : 10;
@@ -119,13 +119,27 @@ export function AvatarCutoutDot({
     return (
       <span
         className="dsh-bots-avatar-dot"
-        data-state="attention"
+        data-state="usage-limit"
         style={{
           width: dotSize + 4,
           height: dotSize + 4,
         }}
       >
-        <IconAlertTriangle size={Math.max(8, dotSize)} strokeWidth={2.2} />
+        <IconGauge size={Math.max(8, dotSize)} strokeWidth={2.2} />
+      </span>
+    );
+  }
+  if (status === 'paused') {
+    return (
+      <span
+        className="dsh-bots-avatar-dot"
+        data-state="paused"
+        style={{
+          width: dotSize + 3,
+          height: dotSize + 3,
+        }}
+      >
+        <IconPause size={Math.max(7, dotSize - 1)} strokeWidth={2.4} />
       </span>
     );
   }
@@ -208,12 +222,15 @@ export function BotAvatar({
   const resolvedBg = normalizeBotAvatarColor(avatarColor) ?? DEFAULT_BOT_AVATAR_COLOR;
   const isTransparent = isTransparentBotAvatarColor(resolvedBg);
   const isDarkBg = !isTransparent && isDarkBotAvatarColor(resolvedBg);
-  const maskStyle = getAvatarMaskStyle(size, Boolean(effectiveStatus));
+  const showWarningRing = effectiveStatus === 'attention' || effectiveStatus === 'usage-limit';
+  const hasCutoutDot = Boolean(effectiveStatus && effectiveStatus !== 'attention');
+  const maskStyle = getAvatarMaskStyle(size, hasCutoutDot);
 
   return (
     <span
       className={`dsh-bots-avatar-wrap ${className ?? ''}`.trim()}
-      style={{ width: size, height: size, ...style }}
+      data-ring={showWarningRing ? 'warning' : undefined}
+      style={{ width: size, height: size, borderRadius, ...style }}
     >
       <span
         className={isTransparent ? 'dsh-bots-avatar-tile dsh-bots-avatar-tile-transparent' : 'dsh-bots-avatar-tile'}
