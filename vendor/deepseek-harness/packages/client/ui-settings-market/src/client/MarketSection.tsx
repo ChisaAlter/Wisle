@@ -476,8 +476,10 @@ export function MarketSection({
   const startInstall = useCallback((item: MarketItem, allowBuilds?: string[], grantedCapabilities?: string[]) => {
     const opts: { allowBuilds?: string[]; grantedCapabilities?: string[]; packageName?: string } = {}
     if (allowBuilds && allowBuilds.length > 0) opts.allowBuilds = allowBuilds
-    if (grantedCapabilities && grantedCapabilities.length > 0) opts.grantedCapabilities = grantedCapabilities
-    if (item.packageName) opts.packageName = item.packageName
+    if (grantedCapabilities && grantedCapabilities.length > 0) {
+      opts.grantedCapabilities = grantedCapabilities
+      if (item.packageName) opts.packageName = item.packageName
+    }
     void runOp(
       { kind: 'install', id: item.id },
       () => install(item.id, Object.keys(opts).length > 0 ? opts : undefined),
