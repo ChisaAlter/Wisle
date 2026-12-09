@@ -574,6 +574,7 @@ async function runAppReady({
       },
     } : {}),
   }));
+  state.startupUiReady = true;
 
   installApprovalMonitor(state, dsh);
   installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow });
@@ -679,6 +680,7 @@ async function runAppReady({
 
   await yieldTurn();
   const launcherWin = await prepareLauncher();
+  state.startupUiReady = true;
   bindLauncherClose(launcherWin);
   startDesktopCloudRuntime(state, dsh);
   const startupOptions = { activate: !state.backgroundStartup };

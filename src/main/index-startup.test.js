@@ -212,6 +212,25 @@ test('启动顺序：smoke 编排只在 DSH_SMOKE 门禁内惰性加载 ./smoke'
   assert.match(index.source, /resetQuitIntercepted:\s*\(\)\s*=>\s*\{\s*(?:state\.)?qaQuitIntercepted = false;\s*\}/);
 });
 
+test('启动容错：whenReady 挂载 catch、pre-UI 异常与未处理拒绝接入 fatal startup 且 UI 就绪后置位', () => {
+  const index = entryFile('createFatalStartupHandler(');
+  assert.match(index.source, /isStartupPhase:\s*\(\)\s*=>\s*!state\.startupUiReady/);
+  assert.match(index.source, /onFatalStartup:\s*\(err\)\s*=>\s*handleFatalStartup\(err,\s*'uncaughtException'\)/);
+  assert.match(index.source, /process\.on\('unhandledRejection'/);
+  assert.match(index.source, /handleFatalStartup\(reason,\s*'unhandledRejection'\)/);
+  assert.match(index.source, /\}\)\.catch\(\(error\)\s*=>\s*\{\s*void handleFatalStartup\(error,\s*'whenReady'\);\s*\}\);/);
+
+  const ready = entryFile('await prepareLauncher()');
+  const trayAt = ready.source.indexOf('createTray(');
+  const readyAfterTray = ready.source.indexOf('state.startupUiReady = true;', trayAt);
+  const launcherAt = ready.source.indexOf('await prepareLauncher()');
+  const readyAfterLauncher = ready.source.indexOf('state.startupUiReady = true;', launcherAt);
+  assert.ok(trayAt > 0 && readyAfterTray > trayAt && readyAfterTray < launcherAt,
+    'createTray 成功后应置位 state.startupUiReady');
+  assert.ok(readyAfterLauncher > launcherAt,
+    'prepareLauncher 成功后应置位 state.startupUiReady');
+});
+
 // ---------------------------------------------------------------------------
 // 退出流程
 
