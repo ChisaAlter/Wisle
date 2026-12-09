@@ -195,6 +195,10 @@ function lstatUntrackedTarget(target) {
   }
 }
 
+/**
+ * @param {string} root
+ * @param {string} rel
+ */
 function untrackedAsDiff(root, rel) {
   if (typeof rel !== 'string' || rel.trim() === '' || rel.includes('\0')) return null;
   if (!isSafePatchTarget(root, rel)) return null;
@@ -291,6 +295,11 @@ function buildDiffArgs(baseArgs, targetPath) {
   return ['--literal-pathspecs', ...baseArgs, '--', targetPath];
 }
 
+/**
+ * @param {any} binding
+ * @param {string} root
+ * @param {string} rel
+ */
 async function remoteUntrackedAsDiff(binding, root, rel) {
   if (typeof rel !== 'string' || rel.trim() === '' || rel.includes('\0')) return null;
   if (!isSafePatchTarget(root, rel)) return null;

@@ -22,17 +22,18 @@ function defaultDshRemoteDir() {
 function defaultRemoteWorkspacesRoot() {
   const desktopHome = tryGetDesktopDshHome();
   if (desktopHome) return path.join(desktopHome, 'remote-workspaces');
-  const envHome = process.env.DSH_HOME;
-  if (typeof envHome === 'string' && envHome.trim()) {
-    return path.join(path.resolve(envHome.trim()), 'remote-workspaces');
-  }
   return path.join(os.homedir(), '.dsh', 'remote-workspaces');
 }
 
+/** @param {unknown} p */
 function normPath(p) {
   return path.resolve(String(p || '')).replace(/[\\/]+$/, '') || '';
 }
 
+/**
+ * @param {string} candidate
+ * @param {string} root
+ */
 function isPathUnderRoot(candidate, root) {
   if (!candidate || !root) return false;
   const c = normPath(candidate);
@@ -46,7 +47,10 @@ function isPathUnderRoot(candidate, root) {
   return c === r || c.startsWith(`${r}${path.sep}`) || c.startsWith(`${r}/`);
 }
 
-/** Single-quote one POSIX shell argument verbatim. */
+/**
+ * Single-quote one POSIX shell argument verbatim.
+ * @param {unknown} value
+ */
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, "'\\''")}'`;
 }
@@ -72,13 +76,14 @@ function buildRemoteGitCommand(remoteCwd, args) {
   return `cd ${shellQuote(remoteCwd)} && ${NON_INTERACTIVE_GIT_ENV} git -c core.quotepath=false ${quotedArgs.join(' ')}`;
 }
 
+/** @type {Promise<Record<string, any>> | null} */
 let cachedModsPromise = null;
 async function loadDshRemoteModules(dshRemoteDir = defaultDshRemoteDir()) {
   if (dshRemoteDir === defaultDshRemoteDir() && cachedModsPromise) {
     return cachedModsPromise;
   }
   const load = async () => {
-    const lib = (file) => pathToFileURL(path.join(dshRemoteDir, 'lib', file)).href;
+    const lib = (/** @type {string} */ file) => pathToFileURL(path.join(dshRemoteDir, 'lib', file)).href;
     const [binding, pool, forwards, registry, credential, paths] = await Promise.all([
       import(lib('binding.js')),
       import(lib('pool.js')),
@@ -97,6 +102,76 @@ async function loadDshRemoteModules(dshRemoteDir = defaultDshRemoteDir()) {
     return cachedModsPromise;
   }
   return load();
+}
+
+/**
+ * @param {Record<string, any>} m
+ * @param {string} machinesFile
+ * @param {{ host: string, port: number, username: string }} target
+ */
+function findMachineRecord(m, machinesFile, target) {
+  const store = m.registry.loadMachines(machinesFile);
+  return (store.list || []).find((/** @type {any} */ entry) => (
+    entry.host === target.host
+    && (Number(entry.port) || 22) === (Number(target.port) || 22)
+    && (entry.username || '') === (target.username || '')
+  )) || null;
+}
+
+/**
+ * @param {any} poolConfig
+ * @param {any} rec
+ */
+function applyRecordToPoolConfig(poolConfig, rec) {
+  poolConfig.password = rec.password || '';
+  poolConfig.privateKeyPath = rec.privateKeyPath || '';
+  poolConfig.passphrase = rec.passphrase || '';
+  poolConfig.useAgent = !!rec.useAgent;
+  poolConfig.keyboardInteractive = !!rec.keyboardInteractive;
+  poolConfig.proxy = rec.proxy || undefined;
+  if (rec.hostKeyMode) poolConfig.hostKeyMode = rec.hostKeyMode;
+}
+
+/**
+ * @param {{ host: string, port: number, username: string }} target
+ * @param {any} rec
+ */
+function buildPoolConfig(target, rec) {
+  const cfg = {
+    host: target.host,
+    port: Number(target.port) || 22,
+    username: target.username || (rec && rec.username) || 'root',
+    password: '',
+    privateKeyPath: '',
+    passphrase: '',
+    useAgent: false,
+    keyboardInteractive: false,
+    proxy: undefined,
+    hostKeyMode: 'accept-new',
+    shell: (rec && rec.shell) || '',
+    connectTimeoutMs: 15_000,
+    commandTimeoutMs: DEFAULT_GIT_TIMEOUT_MS,
+    maxOutputChars: DEFAULT_GIT_MAX_OUTPUT_BYTES,
+    workspace: '',
+  };
+  if (rec) applyRecordToPoolConfig(cfg, rec);
+  return cfg;
+}
+
+/**
+ * @param {any} rec
+ * @param {unknown} plainValue
+ * @param {string} secretKey
+ * @param {Function} readSecret
+ * @param {string} secretsDir
+ */
+async function resolveMachineSecret(rec, plainValue, secretKey, readSecret, secretsDir) {
+  if (plainValue) return plainValue;
+  if (rec && rec.id && rec.credentialBackend && rec.credentialBackend !== 'plain') {
+    const val = await readSecret(secretKey, secretsDir);
+    if (val) return val;
+  }
+  return '';
 }
 
 /**
@@ -216,82 +291,42 @@ function createSshBridge(deps = {}) {
     const knownHostsFile = path.join(root, 'known_hosts.json');
     const secretsDir = path.join(root, '.secrets');
     const readSecret = deps.getSecret || m.credential.getSecret;
-
-    const findRecord = () => {
-      const store = m.registry.loadMachines(machinesFile);
-      return (store.list || []).find((entry) => (
-        entry.host === target.host
-        && (Number(entry.port) || 22) === (Number(target.port) || 22)
-        && (entry.username || '') === (target.username || '')
-      )) || null;
-    };
-
-    const resolveSecret = async (rec, plainValue, secretKey) => {
-      if (plainValue) return plainValue;
-      if (rec && rec.id && rec.credentialBackend && rec.credentialBackend !== 'plain') {
-        const val = await readSecret(secretKey, secretsDir);
-        if (val) return val;
-      }
-      return '';
-    };
+    const findRecord = () => findMachineRecord(m, machinesFile, target);
 
     const rec = findRecord();
     const existing = machineEntries.get(key);
     if (existing) {
-      if (rec) {
-        existing.pool.config.password = rec.password || '';
-        existing.pool.config.privateKeyPath = rec.privateKeyPath || '';
-        existing.pool.config.passphrase = rec.passphrase || '';
-        existing.pool.config.useAgent = !!rec.useAgent;
-        existing.pool.config.keyboardInteractive = !!rec.keyboardInteractive;
-        existing.pool.config.proxy = rec.proxy || undefined;
-        if (rec.hostKeyMode) existing.pool.config.hostKeyMode = rec.hostKeyMode;
-      }
+      if (rec) applyRecordToPoolConfig(existing.pool.config, rec);
       return existing;
     }
 
-    const poolConfig = {
-      host: target.host,
-      port: Number(target.port) || 22,
-      username: target.username || (rec && rec.username) || 'root',
-      password: (rec && rec.password) || '',
-      privateKeyPath: (rec && rec.privateKeyPath) || '',
-      passphrase: (rec && rec.passphrase) || '',
-      useAgent: rec ? !!rec.useAgent : false,
-      keyboardInteractive: rec ? !!rec.keyboardInteractive : false,
-      proxy: (rec && rec.proxy) || undefined,
-      hostKeyMode: (rec && rec.hostKeyMode) || 'accept-new',
-      shell: (rec && rec.shell) || '',
-      connectTimeoutMs: 15_000,
-      commandTimeoutMs: DEFAULT_GIT_TIMEOUT_MS,
-      maxOutputChars: DEFAULT_GIT_MAX_OUTPUT_BYTES,
-      workspace: '',
-    };
-
+    const poolConfig = buildPoolConfig(target, rec);
     const pool = new m.pool.SshPool(poolConfig, {
       knownHostsFile,
       Client: deps.Client || null,
     });
     pool.passwordResolver = async () => {
       const current = findRecord();
-      return resolveSecret(current, current && current.password, m.registry.passwordSecretId(current));
+      return resolveMachineSecret(current, current && current.password, m.registry.passwordSecretId(current), readSecret, secretsDir);
     };
     pool.passphraseResolver = async () => {
       const current = findRecord();
-      return resolveSecret(current, current && current.passphrase, m.registry.passphraseSecretId(current));
+      return resolveMachineSecret(current, current && current.passphrase, m.registry.passphraseSecretId(current), readSecret, secretsDir);
     };
     pool.proxyPasswordResolver = async () => {
       const current = findRecord();
-      return resolveSecret(
+      return resolveMachineSecret(
         current,
         current && current.proxy && current.proxy.password,
         m.registry.proxyPasswordSecretId(current),
+        readSecret,
+        secretsDir,
       );
     };
 
     // File is explicitly null: ephemeral tunnels must NEVER touch forwards.json.
     const forwards = new m.forwards.ForwardManager(pool, { file: null });
-    pool.onReady = (client) => {
+    pool.onReady = (/** @type {any} */ client) => {
       try { forwards.attach(client); } catch { /* ignore */ }
     };
     pool.onCloseHook = () => {
@@ -330,8 +365,8 @@ function createSshBridge(deps = {}) {
     handle.onData(opts.onData);
     handle.onExit(opts.onExit);
     return {
-      write(data) { handle.write(data); },
-      resize(cols, rows) { handle.resize(cols, rows); },
+      write(/** @type {string} */ data) { handle.write(data); },
+      resize(/** @type {number} */ cols, /** @type {number} */ rows) { handle.resize(cols, rows); },
       pause() { handle.pause(); },
       resume() { handle.resume(); },
       kill() { return handle.kill(); },
@@ -349,6 +384,7 @@ function createSshBridge(deps = {}) {
     const maxBytes = limits.maxBytes ?? DEFAULT_GIT_MAX_OUTPUT_BYTES;
     const { pool } = await getMachineEntry(binding.machine);
     const command = buildRemoteGitCommand(binding.remoteCwd, args);
+    /** @type {{ timeoutMs: number, stdin?: string | Buffer }} */
     const execOpts = { timeoutMs };
     if (limits.stdin !== undefined) execOpts.stdin = limits.stdin;
     let res;
@@ -565,7 +601,46 @@ function getSshBridge() {
   return activeBridge;
 }
 
-/** Test seam: replace the process-wide SSH bridge. */
+/**
+ * Stat a file inside a local or SSH-remote workspace.
+ * @param {string} localTarget
+ * @param {string} relPath
+ * @param {{ remoteBinding?: any, followSymlinks?: boolean }} [opts]
+ */
+async function statWorkspacePath(localTarget, relPath, opts = {}) {
+  if (opts.remoteBinding) {
+    return activeBridge.statRemotePath(opts.remoteBinding, relPath);
+  }
+  try {
+    const st = opts.followSymlinks ? fs.statSync(localTarget) : fs.lstatSync(localTarget);
+    return {
+      isDirectory: st.isDirectory(),
+      isFile: st.isFile(),
+      isSymbolicLink: st.isSymbolicLink(),
+      size: st.size,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Return regular (non-symlink) file size in bytes, or null if missing/not a regular file.
+ * @param {string} localTarget
+ * @param {string} relPath
+ * @param {any} remoteBinding
+ * @returns {Promise<number | null>}
+ */
+async function statRegularFileSize(localTarget, relPath, remoteBinding) {
+  const stat = await statWorkspacePath(localTarget, relPath, { remoteBinding });
+  if (!stat || !stat.isFile || stat.isSymbolicLink) return null;
+  return stat.size;
+}
+
+/**
+ * Test seam: replace the process-wide SSH bridge.
+ * @param {any} bridge
+ */
 function setSshBridge(bridge) {
   activeBridge = bridge || createSshBridge();
 }
@@ -580,10 +655,11 @@ module.exports = {
   getSshBridge,
   setSshBridge,
   resetSshBridge,
+  statWorkspacePath,
+  statRegularFileSize,
   shellQuote,
   buildRemoteGitCommand,
   parseLoopbackForwardTarget,
   rewriteForwardedUrl,
   isPathUnderRoot,
-  NON_INTERACTIVE_GIT_ENV,
 };

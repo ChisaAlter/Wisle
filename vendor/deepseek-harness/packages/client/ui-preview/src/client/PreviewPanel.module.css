@@ -40,7 +40,8 @@
   height: 6px;
   flex: none;
   border-radius: 50%;
-  background: var(--dsw-alias-state-success, #3fb950);
+  corner-shape: round;
+  background: var(--dsw-alias-state-success-primary);
 }
 
 .forwardText {

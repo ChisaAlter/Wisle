@@ -248,7 +248,10 @@ function gitProbeCandidates() {
   return roots.map((parts) => path.join(...parts, 'Git', 'cmd', 'git.exe'));
 }
 
-/** Absolute git path confirmed by a fallback probe; null until one hits. */
+/**
+ * Absolute git path confirmed by a fallback probe; null until one hits.
+ * @type {string | null}
+ */
 let probedGitExe = null;
 
 /**

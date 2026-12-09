@@ -139,6 +139,15 @@ export class ForwardManager {
     return 'eph-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
   }
 
+  _findActiveEphemeral(sid, host, port) {
+    for (const eph of this.ephemerals.values()) {
+      if (eph.sessionId === sid && eph.targetHost === host && eph.targetPort === port && this.servers.has(eph.id)) {
+        return eph
+      }
+    }
+    return null
+  }
+
   /**
    * Create or reuse an ephemeral session-scoped local SSH tunnel bound to an
    * OS-assigned loopback port (`127.0.0.1:0`). Never persisted to `forwards.json`.
@@ -152,17 +161,14 @@ export class ForwardManager {
     }
     const sid = sessionId != null && String(sessionId).trim() ? String(sessionId).trim() : null
 
-    for (const eph of this.ephemerals.values()) {
-      if (eph.sessionId === sid && eph.targetHost === host && eph.targetPort === port && this.servers.has(eph.id)) {
-        return { ok: true, reused: true, ...eph }
-      }
+    const existing = this._findActiveEphemeral(sid, host, port)
+    if (existing) {
+      return { ok: true, reused: true, ...existing }
     }
 
     let client = await this.pool.connect()
     if (!this.client) this.attach(client)
-    if (this.client !== client && this.client) {
-      client = this.client
-    }
+    if (this.client) client = this.client
     const def = {
       id: this._ephemeralId(),
       direction: 'local',

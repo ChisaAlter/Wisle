@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createRegisterIpc } = require('./ipc-register');
-const { getSshBridge } = require('./ssh-bridge');
+const { defaultResolveRemote, defaultSpawnRemote, formatPtyCreateResult, spawnPtySession } = require('./pty-remote');
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
 
@@ -365,16 +365,12 @@ function normalizeTerminalDimensions(cols, rows) {
  * In-process PTY table used by Electron IPC. Tests inject a fake spawn that
  * echoes writes; production lazy-loads node-pty / conpty on the first create
  * so a missing optional native module cannot take down registerIpc.
- * @param {{ spawn?: Function | null, emit?: Function }} [options]
+ * @param {{ spawn?: Function | null, emit?: Function, resolveRemote?: (cwd: string) => Promise<any>, spawnRemote?: (binding: any, opts: any) => Promise<any>, coalesceMs?: any, coalesceBytes?: any, highWaterBytes?: any, lowWaterBytes?: any }} [options]
  */
 function createPtyController(options = {}) {
   let spawn = options.spawn;
-  const resolveRemote = typeof options.resolveRemote === 'function'
-    ? options.resolveRemote
-    : (cwd) => getSshBridge().resolveWorkspace(cwd);
-  const spawnRemote = typeof options.spawnRemote === 'function'
-    ? options.spawnRemote
-    : (binding, opts) => getSshBridge().spawnShell(binding, opts);
+  const resolveRemote = typeof options.resolveRemote === 'function' ? options.resolveRemote : defaultResolveRemote;
+  const spawnRemote = typeof options.spawnRemote === 'function' ? options.spawnRemote : defaultSpawnRemote;
   const emit = options.emit ?? (() => {});
   const sessions = new Map();
   const eventListeners = new Set();
@@ -647,9 +643,7 @@ function createPtyController(options = {}) {
       const remoteBinding = await resolveRemote(cwd);
       let backend = null;
       if (!remoteBinding) {
-        try {
-          backend = resolveSpawn();
-        } catch (error) {
+        try { backend = resolveSpawn(); } catch (error) {
           console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
           throw new Error(BACKEND_UNAVAILABLE);
         }
@@ -661,49 +655,21 @@ function createPtyController(options = {}) {
       try {
         const dimensions = normalizeTerminalDimensions(input.cols, input.rows);
         const callbacks = {
-          onData(data) {
-            publishOutput(id, data);
-          },
+          onData(data) { publishOutput(id, data); },
           onExit(code) {
-            // Exit must not overtake buffered output: the tail of a command is
-            // exactly what the user is waiting to see.
             retireOutput(id);
             sessions.delete(id);
             publish('shell:pty-exit', { id, code: Number(code) || 0 });
           },
         };
-        if (remoteBinding) {
-          session = await spawnRemote(remoteBinding, {
-            cols: dimensions.cols,
-            rows: dimensions.rows,
-            ...callbacks,
-          });
-        } else {
-          session = backend({
-            cwd,
-            cols: dimensions.cols,
-            rows: dimensions.rows,
-            ...callbacks,
-          });
-        }
+        session = await spawnPtySession({ cwd, dimensions, remoteBinding, backend, spawnRemote, callbacks });
       } catch (error) {
         activeOutputIds.delete(id);
         console.error('[pty] spawn failed:', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
       sessions.set(id, session);
-      if (remoteBinding) {
-        return {
-          id,
-          remote: {
-            host: remoteBinding.machine.host,
-            port: remoteBinding.machine.port,
-            username: remoteBinding.machine.username,
-            remotePath: remoteBinding.remoteCwd || remoteBinding.remotePath,
-          },
-        };
-      }
-      return { id };
+      return formatPtyCreateResult(id, remoteBinding);
     },
 
     async write(id, data) {

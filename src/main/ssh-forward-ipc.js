@@ -36,6 +36,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
   /** @type {Set<any>} */
   const watchedSenders = new Set();
 
+  /** @param {any} event */
   function requireSender(event) {
     authorize(event);
     const sender = event && event.sender ? event.sender : null;
@@ -47,6 +48,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
     return sender;
   }
 
+  /** @param {string} id */
   function untrackForward(id) {
     const owner = owners.get(id);
     if (!owner) return;
@@ -58,6 +60,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
     }
   }
 
+  /** @param {any} sender */
   function reapSender(sender) {
     watchedSenders.delete(sender);
     const ids = senderForwards.get(sender);
@@ -74,6 +77,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
     }
   }
 
+  /** @param {any} sender */
   function watchSender(sender) {
     if (watchedSenders.has(sender)) return;
     watchedSenders.add(sender);
@@ -85,6 +89,10 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
     }
   }
 
+  /**
+   * @param {any} sender
+   * @param {string} id
+   */
   function trackForward(sender, id) {
     owners.set(id, sender);
     let ids = senderForwards.get(sender);
@@ -101,7 +109,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
   register({
     channel: 'shell:ssh-forward-open',
     authorize: requireSender,
-    handler: async (_event, sender, input) => {
+    handler: async (/** @type {any} */ _event, /** @type {any} */ sender, /** @type {any} */ input) => {
       const body = input && typeof input === 'object' ? input : {};
       const rawUrl = typeof body.url === 'string' ? body.url.trim() : '';
       const rawCwd = typeof body.cwd === 'string' ? body.cwd : '';
@@ -142,7 +150,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
   register({
     channel: 'shell:ssh-forward-stop',
     authorize: requireSender,
-    handler: (_event, sender, id) => {
+    handler: (/** @type {any} */ _event, /** @type {any} */ sender, /** @type {unknown} */ id) => {
       if (!id || typeof id !== 'string') {
         return { ok: false };
       }
@@ -159,13 +167,13 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
   register({
     channel: 'shell:ssh-forward-list',
     authorize: requireSender,
-    handler: (_event, sender, sessionId) => {
+    handler: (/** @type {any} */ _event, /** @type {any} */ sender, /** @type {unknown} */ sessionId) => {
       const ownedIds = senderForwards.get(sender);
       if (!ownedIds || ownedIds.size === 0) return [];
       const active = resolveBridge().listEphemeralForwards(
         typeof sessionId === 'string' && sessionId ? sessionId : undefined,
       );
-      return active.filter((item) => ownedIds.has(item.id));
+      return active.filter((/** @type {{ id: string }} */ item) => ownedIds.has(item.id));
     },
   });
 

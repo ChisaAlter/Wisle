@@ -5009,9 +5009,7 @@
         "Parameter 'cwd' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'rel' implicitly has an 'any' type.": 1,
         "Parameter 'rest' implicitly has an 'any' type.": 1,
-        "Parameter 'root' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 3,
         "Parameter 'text' implicitly has an 'any' type.": 1
       }
@@ -5029,7 +5027,6 @@
         "Argument of type 'string | undefined' is not assignable to parameter of type 'string'.": 1
       },
       "TS7005": {
-        "Variable 'probedGitExe' implicitly has an 'any' type.": 2,
         "Variable 'stderrChunks' implicitly has an 'any[]' type.": 1,
         "Variable 'stdoutChunks' implicitly has an 'any[]' type.": 1
       },
@@ -5049,7 +5046,6 @@
         "Parameter 'truncated' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'probedGitExe' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'stderrChunks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'stdoutChunks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
@@ -6539,13 +6535,9 @@
     "src/main/pty.js": {
       "TS2339": {
         "Property 'authorize' does not exist on type '{}'.": 2,
-        "Property 'coalesceBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
-        "Property 'coalesceMs' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 2,
         "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'cols' does not exist on type '{}'.": 1,
         "Property 'cwd' does not exist on type '{}'.": 1,
-        "Property 'highWaterBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
-        "Property 'lowWaterBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
         "Property 'message' does not exist on type '{}'.": 4,
         "Property 'rows' does not exist on type '{}'.": 1
       },
