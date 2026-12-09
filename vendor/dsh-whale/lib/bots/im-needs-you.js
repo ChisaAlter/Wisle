@@ -167,11 +167,49 @@ function answerNeedsYouItem(rt, item, actor, event) {
   };
 }
 
+/** @param {any} event */
+function parsePlanGateTarget(event) {
+  return {
+    groupId: String(event?.groupId ?? '').trim(),
+    planMessageId: String(event?.planMessageId ?? event?.groupMessageId ?? '').trim(),
+    threadId: String(event?.threadId ?? '').trim(),
+  };
+}
+
+/** @param {any} event @param {any} origin */
+function resolvePlanGateDeliveryTarget(event, origin) {
+  const ev = event ?? {};
+  const orig = origin ?? {};
+  const channel = String(ev.channel ?? orig.channel ?? '').trim().toLowerCase();
+  const targetId = String(ev.targetId ?? ev.chatId ?? orig.targetId ?? '').trim();
+  if (!channel || !targetId) return null;
+  const accountId = String(ev.accountId ?? orig.accountId ?? '').trim() || null;
+  const replyTo = String(ev.replyTo ?? orig.replyTo ?? '').trim() || undefined;
+  return { channel, accountId, targetId, replyTo };
+}
+
+/** @param {any} rt @param {any} event @param {{ groupId: string, planMessageId: string, summary: string }} params */
+async function deliverPlanGateSummary(rt, event, { groupId, planMessageId, summary }) {
+  if (!summary) return null;
+  const origin = rt.imGroupBridge?.getPlanGateOrigin?.(groupId, planMessageId) ?? null;
+  const target = resolvePlanGateDeliveryTarget(event, origin);
+  if (!target) return null;
+
+  const outbound = rt.imOutboundBridge?.current ?? resolveRawImOutboundBridge({ ctx: rt.ctx });
+  if (!outbound || typeof outbound.deliverReply !== 'function') return null;
+
+  return outbound.deliverReply({
+    channel: target.channel,
+    accountId: target.accountId,
+    targetId: target.targetId,
+    text: summary,
+    ...(target.replyTo ? { replyTo: target.replyTo } : {}),
+  }).catch((/** @type {any} */ err) => ({ ok: false, error: err?.message ?? String(err) }));
+}
+
 /** @param {any} rt @param {any} event @param {{ kind: 'owner', device: string }} actor */
 async function handlePlanGateApprove(rt, event, actor) {
-  const groupId = String(event?.groupId ?? '').trim();
-  const planMessageId = String(event?.planMessageId ?? event?.groupMessageId ?? '').trim();
-  const threadId = String(event?.threadId ?? '').trim();
+  const { groupId, planMessageId, threadId } = parsePlanGateTarget(event);
   if (!groupId || !planMessageId) {
     return { ok: false, handled: false, code: 'invalid_argument', error: 'groupId and planMessageId are required.' };
   }
@@ -184,24 +222,7 @@ async function handlePlanGateApprove(rt, event, actor) {
     ...(threadId ? { threadId } : {}),
   });
   const summary = String(approved?.summary ?? approved?.planGate?.summary ?? '').trim();
-  const origin = rt.imGroupBridge?.getPlanGateOrigin?.(groupId, planMessageId) ?? null;
-  const deliverChannel = String(event?.channel ?? origin?.channel ?? '').trim().toLowerCase();
-  const deliverAccountId = String(event?.accountId ?? origin?.accountId ?? '').trim() || null;
-  const deliverTargetId = String(event?.targetId ?? event?.chatId ?? origin?.targetId ?? '').trim();
-  const deliverReplyTo = String(event?.replyTo ?? origin?.replyTo ?? '').trim() || undefined;
-  let summaryDelivery = null;
-  if (summary && deliverChannel && deliverTargetId) {
-    const outbound = rt.imOutboundBridge?.current ?? resolveRawImOutboundBridge({ ctx: rt.ctx });
-    if (outbound && typeof outbound.deliverReply === 'function') {
-      summaryDelivery = await outbound.deliverReply({
-        channel: deliverChannel,
-        accountId: deliverAccountId,
-        targetId: deliverTargetId,
-        text: summary,
-        ...(deliverReplyTo ? { replyTo: deliverReplyTo } : {}),
-      }).catch((err) => ({ ok: false, error: err?.message ?? String(err) }));
-    }
-  }
+  const summaryDelivery = await deliverPlanGateSummary(rt, event, { groupId, planMessageId, summary });
   return {
     ok: true,
     handled: true,
@@ -216,11 +237,20 @@ async function handlePlanGateApprove(rt, event, actor) {
   };
 }
 
+/** @param {any} rt @param {any} group @param {string} groupId @param {string} planMessageId @param {string} threadId */
+function findGroupPlanMessage(rt, group, groupId, planMessageId, threadId) {
+  const threadIds = threadId ? [threadId] : (group.threads ?? [{ id: '' }]).map((/** @type {any} */ t) => String(t.id ?? ''));
+  for (const tid of threadIds) {
+    const res = rt.groupsStore.readMessages(groupId, { threadId: tid, limit: 200 });
+    const found = res.messages.find((/** @type {any} */ m) => m.id === planMessageId);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** @param {any} rt @param {any} event @param {{ kind: 'owner', device: string }} actor */
 function handlePlanGateReject(rt, event, actor) {
-  const groupId = String(event?.groupId ?? '').trim();
-  const planMessageId = String(event?.planMessageId ?? event?.groupMessageId ?? '').trim();
-  const threadId = String(event?.threadId ?? '').trim();
+  const { groupId, planMessageId, threadId } = parsePlanGateTarget(event);
   if (!groupId || !planMessageId) {
     return { ok: false, handled: false, code: 'invalid_argument', error: 'groupId and planMessageId are required.' };
   }
@@ -228,17 +258,11 @@ function handlePlanGateReject(rt, event, actor) {
   if (!group) {
     return { ok: false, handled: true, code: 'not_found', error: `未找到群组：${groupId}` };
   }
-  const threadIds = threadId ? [threadId] : (group.threads ?? [{ id: '' }]).map((/** @type {any} */ t) => String(t.id ?? ''));
-  let found = null;
-  for (const tid of threadIds) {
-    const res = rt.groupsStore.readMessages(groupId, { threadId: tid, limit: 200 });
-    found = res.messages.find((/** @type {any} */ m) => m.id === planMessageId);
-    if (found) break;
-  }
+  const found = findGroupPlanMessage(rt, group, groupId, planMessageId, threadId);
   if (!found) {
     return { ok: false, handled: true, code: 'not_found', error: `未找到对应的计划消息：${planMessageId}` };
   }
-  if (!found.planGate || found.planGate.status !== 'awaiting_approval') {
+  if (found.planGate?.status !== 'awaiting_approval') {
     return {
       ok: false,
       handled: true,
@@ -246,14 +270,15 @@ function handlePlanGateReject(rt, event, actor) {
       error: `当前计划状态为 ${found.planGate?.status ?? 'unknown'}，无需重复拒绝。`,
     };
   }
+  const now = Date.now();
   rt.groupsStore.updateMessage(planMessageId, (/** @type {any} */ msg) => ({
     ...msg,
     planGate: {
       ...(msg.planGate ?? {}),
       status: 'rejected',
-      rejectedAt: Date.now(),
+      rejectedAt: now,
       rejectedBy: actor.device,
-      updatedAt: Date.now(),
+      updatedAt: now,
     },
   }));
   rt.eventBus?.emit({ kinds: ['groups'] });
@@ -266,6 +291,59 @@ function handlePlanGateReject(rt, event, actor) {
     planMessageId,
     status: 'rejected',
   };
+}
+
+/** @param {any} rt @param {string} action @param {any} event @param {{ kind: 'owner', device: string }} actor @param {Map<string, any>} dedupCache @param {string} dedupKey */
+async function executePlanGateAction(rt, action, event, actor, dedupCache, dedupKey) {
+  const { groupId, planMessageId } = parsePlanGateTarget(event);
+  if (dedupKey) {
+    // Reserve key synchronously before awaiting approveGroupPlan so concurrent duplicates are ignored.
+    recordDedupResult(dedupCache, dedupKey, {
+      ok: true,
+      handled: true,
+      action,
+      deduplicated: true,
+      groupId,
+      planMessageId,
+      status: action === 'plan_gate_approve' ? 'executing' : 'rejected',
+    });
+  }
+  try {
+    const outcome = action === 'plan_gate_approve'
+      ? await handlePlanGateApprove(rt, event, actor)
+      : handlePlanGateReject(rt, event, actor);
+    if (dedupKey) {
+      if (outcome?.ok) recordDedupResult(dedupCache, dedupKey, outcome);
+      else dedupCache.delete(dedupKey);
+    }
+    return outcome;
+  } catch (error) {
+    if (dedupKey) dedupCache.delete(dedupKey);
+    throw error;
+  }
+}
+
+/** @param {any} rt @param {string} action @param {any} event @param {{ kind: 'owner', device: string }} actor @param {Map<string, any>} dedupCache @param {string} dedupKey */
+function executeNeedsYouItemAction(rt, action, event, actor, dedupCache, dedupKey) {
+  const itemUid = String(event?.itemUid ?? '').trim();
+  if (!itemUid) {
+    return { ok: false, handled: false, code: 'invalid_argument', error: 'itemUid and valid action are required.' };
+  }
+  const item = rt.itemsStore?.get?.(itemUid);
+  if (!item) {
+    return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作事项，可能已被移除。' };
+  }
+  if (item.status === 'done' || item.status === 'canceled') {
+    return { ok: false, handled: true, code: 'item_closed', error: `该事项当前已处于 ${item.status} 状态，无需重复操作。` };
+  }
+  let outcome;
+  if (action === 'needs_you_snooze') outcome = snoozeNeedsYouItem(rt, item, actor);
+  else if (action === 'needs_you_answer') outcome = answerNeedsYouItem(rt, item, actor, event);
+  else outcome = approveNeedsYouItem(rt, item, actor, event);
+  if (dedupKey && outcome?.ok) {
+    recordDedupResult(dedupCache, dedupKey, outcome);
+  }
+  return outcome;
 }
 
 /**
@@ -285,62 +363,16 @@ export async function handleImNeedsYouAction(rt, event) {
   const dedupCache = getDedupCache(rt);
   const dedupKey = buildDedupKey(action, event);
   if (dedupKey && dedupCache.has(dedupKey)) {
-    const prior = dedupCache.get(dedupKey);
-    return { ...prior, deduplicated: true };
+    return { ...dedupCache.get(dedupKey), deduplicated: true };
   }
 
   /** @type {{ kind: 'owner', device: string }} */
   const actor = { kind: 'owner', device: event?.channel ? `im:${String(event.channel)}` : 'im' };
 
   if (action === 'plan_gate_approve' || action === 'plan_gate_reject') {
-    if (dedupKey) {
-      // Reserve key synchronously before awaiting approveGroupPlan so concurrent duplicates are ignored.
-      recordDedupResult(dedupCache, dedupKey, {
-        ok: true,
-        handled: true,
-        action,
-        deduplicated: true,
-        groupId: String(event?.groupId ?? '').trim(),
-        planMessageId: String(event?.planMessageId ?? event?.groupMessageId ?? '').trim(),
-        status: action === 'plan_gate_approve' ? 'executing' : 'rejected',
-      });
-    }
-    try {
-      const outcome = action === 'plan_gate_approve'
-        ? await handlePlanGateApprove(rt, event, actor)
-        : handlePlanGateReject(rt, event, actor);
-      if (dedupKey) {
-        if (outcome?.ok) recordDedupResult(dedupCache, dedupKey, outcome);
-        else dedupCache.delete(dedupKey);
-      }
-      return outcome;
-    } catch (error) {
-      if (dedupKey) dedupCache.delete(dedupKey);
-      throw error;
-    }
+    return executePlanGateAction(rt, action, event, actor, dedupCache, dedupKey);
   }
-
-  const itemUid = String(event?.itemUid ?? '').trim();
-  if (!itemUid) {
-    return { ok: false, handled: false, code: 'invalid_argument', error: 'itemUid and valid action are required.' };
-  }
-  const item = rt.itemsStore?.get?.(itemUid);
-  if (!item) {
-    return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作事项，可能已被移除。' };
-  }
-  if (item.status === 'done' || item.status === 'canceled') {
-    return { ok: false, handled: true, code: 'item_closed', error: `该事项当前已处于 ${item.status} 状态，无需重复操作。` };
-  }
-
-  const outcome = action === 'needs_you_snooze'
-    ? snoozeNeedsYouItem(rt, item, actor)
-    : (action === 'needs_you_answer'
-        ? answerNeedsYouItem(rt, item, actor, event)
-        : approveNeedsYouItem(rt, item, actor, event));
-  if (dedupKey && outcome?.ok) {
-    recordDedupResult(dedupCache, dedupKey, outcome);
-  }
-  return outcome;
+  return executeNeedsYouItemAction(rt, action, event, actor, dedupCache, dedupKey);
 }
 
 /** @returns {Set<(bridge: any) => void>} */

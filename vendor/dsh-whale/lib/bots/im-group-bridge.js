@@ -64,6 +64,88 @@ export function formatGroupReplyMessages(segments) {
   ));
 }
 
+/** @param {Record<string, any>} payload */
+function parseInboundGroupPayload(payload) {
+  const groupId = cleanStr(payload.groupId);
+  const text = cleanStr(payload.text);
+  const images = Array.isArray(payload.images) ? payload.images : [];
+  if (!groupId || (!text && images.length === 0)) return null;
+  return {
+    groupId,
+    channel: cleanStr(payload.channel).toLowerCase(),
+    accountId: cleanStr(payload.accountId) || null,
+    targetId: cleanStr(payload.targetId || payload.chatId),
+    threadId: cleanStr(payload.threadId),
+    text,
+    images,
+    authorName: cleanStr(payload.authorName) || 'Owner',
+    messageId: cleanStr(payload.messageId) || undefined,
+    replyTo: cleanStr(payload.replyTo) || undefined,
+  };
+}
+
+/** @param {any} payload @param {any} outbound @param {{ channel: string, accountId: string | null, targetId: string, replyTo?: string }} target */
+function resolveTextDeliverer(payload, outbound, { channel, accountId, targetId, replyTo }) {
+  if (typeof payload.deliverText === 'function') return payload.deliverText;
+  if (outbound && typeof outbound.deliverReply === 'function' && channel && targetId) {
+    return (/** @type {string} */ chunk) => outbound.deliverReply({ channel, accountId, targetId, text: chunk, replyTo });
+  }
+  return null;
+}
+
+/** @param {any} msg @param {((text: string) => Promise<any>) | null} deliverTextFn */
+async function deliverFormattedGroupReplies(msg, deliverTextFn) {
+  const formattedReplies = formatGroupReplyMessages(collectGroupReplySegments(msg));
+  const deliveredReplies = [];
+  for (const replyText of formattedReplies) {
+    const res = deliverTextFn ? await deliverTextFn(replyText) : null;
+    deliveredReplies.push({ text: replyText, result: res ?? null });
+  }
+  return { formattedReplies, deliveredReplies };
+}
+
+/**
+ * @param {{
+ *   msg: any,
+ *   groupName: string,
+ *   parsed: NonNullable<ReturnType<typeof parseInboundGroupPayload>>,
+ *   outbound: any,
+ *   deliverCard: unknown,
+ *   deliverTextFn: ((text: string) => Promise<any>) | null,
+ *   rememberPlanGateOrigin: (key: string, origin: any) => void,
+ * }} params
+ */
+async function dispatchAwaitingPlanGateCard({ msg, groupName, parsed, outbound, deliverCard, deliverTextFn, rememberPlanGateOrigin }) {
+  if (msg?.planGate?.status !== 'awaiting_approval') return null;
+  const { groupId, channel, accountId, targetId, replyTo, threadId } = parsed;
+  rememberPlanGateOrigin(planGateOriginKey(groupId, msg.id), { channel, accountId, targetId, replyTo, threadId });
+
+  const planPayload = {
+    groupId,
+    groupName,
+    messageId: msg.id,
+    threadId: msg.threadId ?? threadId,
+    steps: Array.isArray(msg.planGate.steps) ? msg.planGate.steps : [],
+    summary: cleanStr(msg.planGate.planText) || '',
+    channel,
+    accountId,
+    targetId,
+    replyTo,
+  };
+
+  if (outbound && typeof outbound.sendPlanGateCard === 'function' && channel && targetId) {
+    return outbound.sendPlanGateCard(planPayload);
+  }
+  if (typeof deliverCard === 'function' && outbound && typeof outbound.buildPlanGateCardPayload === 'function') {
+    return deliverCard(outbound.buildPlanGateCardPayload(planPayload));
+  }
+  if (deliverTextFn) {
+    const stepLines = planPayload.steps.map((/** @type {any} */ s, /** @type {number} */ i) => `${i + 1}. ${s.botName || s.botId}: ${s.task}`);
+    return deliverTextFn([`[Coordinator Plan · ${groupName}]`, ...stepLines].join('\n'));
+  }
+  return null;
+}
+
 /**
  * Mount the process-level `botGroupBridge` for a `BotsRuntime` instance.
  * @param {{
@@ -110,90 +192,42 @@ export function bindImGroupBridge({ ctx = null, explicitOutboundBridge = null, g
     if (!rt || rt.isClosed?.()) {
       return { ok: false, handled: false, code: 'runtime_unavailable', error: 'Bots runtime is unavailable.' };
     }
-    const groupId = cleanStr(payload.groupId);
-    const channel = cleanStr(payload.channel).toLowerCase();
-    const accountId = cleanStr(payload.accountId) || null;
-    const targetId = cleanStr(payload.targetId || payload.chatId);
-    const threadId = cleanStr(payload.threadId);
-    const text = cleanStr(payload.text);
-    const images = Array.isArray(payload.images) ? payload.images : [];
-    const authorName = cleanStr(payload.authorName) || 'Owner';
-    const messageId = cleanStr(payload.messageId) || undefined;
-    const replyTo = cleanStr(payload.replyTo) || undefined;
-
-    if (!groupId || (!text && images.length === 0)) {
+    const parsed = parseInboundGroupPayload(payload);
+    if (!parsed) {
       return { ok: false, handled: false, code: 'invalid_argument', error: 'groupId and message text/images are required.' };
     }
 
     const sendRes = await rt.groupsService.send({
-      groupId,
-      threadId,
-      text,
-      images,
-      authorName,
-      ...(messageId ? { messageId } : {}),
+      groupId: parsed.groupId,
+      threadId: parsed.threadId,
+      text: parsed.text,
+      images: parsed.images,
+      authorName: parsed.authorName,
+      ...(parsed.messageId ? { messageId: parsed.messageId } : {}),
       waitForReplies: true,
     });
 
-    const group = rt.groupsStore?.getGroup?.(groupId) ?? null;
-    const groupName = cleanStr(group?.name) || groupId;
+    const group = rt.groupsStore?.getGroup?.(parsed.groupId) ?? null;
+    const groupName = cleanStr(group?.name) || parsed.groupId;
     const msg = sendRes?.message ?? null;
     const outbound = resolveRawImOutboundBridge({ explicitBridge: explicitOutboundBridge, ctx });
+    const deliverTextFn = resolveTextDeliverer(payload, outbound, parsed);
 
-    const deliverTextFn = typeof payload.deliverText === 'function'
-      ? payload.deliverText
-      : (outbound && typeof outbound.deliverReply === 'function' && channel && targetId
-          ? (chunk) => outbound.deliverReply({ channel, accountId, targetId, text: chunk, replyTo })
-          : null);
-
-    // 1. Stream/deliver member replies & handoff dividers.
-    const segments = collectGroupReplySegments(msg);
-    const formattedReplies = formatGroupReplyMessages(segments);
-    const deliveredReplies = [];
-    for (const replyText of formattedReplies) {
-      if (deliverTextFn) {
-        const res = await deliverTextFn(replyText);
-        deliveredReplies.push({ text: replyText, result: res ?? null });
-      } else {
-        deliveredReplies.push({ text: replyText, result: null });
-      }
-    }
-
-    // 2. If Coordinator Plan-Gate entered awaiting_approval, send the Plan-Gate card.
-    let planGateCardResult = null;
-    if (msg?.planGate?.status === 'awaiting_approval') {
-      const originKey = planGateOriginKey(groupId, msg.id);
-      rememberPlanGateOrigin(originKey, { channel, accountId, targetId, replyTo, threadId });
-
-      const planPayload = {
-        groupId,
-        groupName,
-        messageId: msg.id,
-        threadId: msg.threadId ?? threadId,
-        steps: Array.isArray(msg.planGate.steps) ? msg.planGate.steps : [],
-        summary: cleanStr(msg.planGate.planText) || '',
-        channel,
-        accountId,
-        targetId,
-        replyTo,
-      };
-
-      if (outbound && typeof outbound.sendPlanGateCard === 'function' && channel && targetId) {
-        planGateCardResult = await outbound.sendPlanGateCard(planPayload);
-      } else if (typeof payload.deliverCard === 'function' && outbound && typeof outbound.buildPlanGateCardPayload === 'function') {
-        const built = outbound.buildPlanGateCardPayload(planPayload);
-        planGateCardResult = await payload.deliverCard(built);
-      } else if (deliverTextFn) {
-        const stepLines = planPayload.steps.map((/** @type {any} */ s, /** @type {number} */ i) => `${i + 1}. ${s.botName || s.botId}: ${s.task}`);
-        const fallbackText = [`[Coordinator Plan · ${groupName}]`, ...stepLines].join('\n');
-        planGateCardResult = await deliverTextFn(fallbackText);
-      }
-    }
+    const { formattedReplies, deliveredReplies } = await deliverFormattedGroupReplies(msg, deliverTextFn);
+    const planGateCardResult = await dispatchAwaitingPlanGateCard({
+      msg,
+      groupName,
+      parsed,
+      outbound,
+      deliverCard: payload.deliverCard,
+      deliverTextFn,
+      rememberPlanGateOrigin,
+    });
 
     return {
       ok: true,
       handled: true,
-      groupId,
+      groupId: parsed.groupId,
       groupName,
       messageId: msg?.id ?? null,
       deduplicated: Boolean(sendRes?.deduplicated),

@@ -10,6 +10,7 @@ import {
   searchTemplates,
 } from '../../src/shared/index.js';
 import { diffPromptSnapshots, inspectPrompt } from './prompt-engine.js';
+import { formatImChannelRouteFields } from './im-routes.js';
 import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
 import { scanTextForSecrets } from './share-import-service.js';
@@ -270,18 +271,7 @@ function formatConnectorsListResult(connectorsService, botId) {
     }
   }
   const imChannels = Array.isArray(base.imChannels)
-    ? base.imChannels.map((/** @type {any} */ ch) => {
-      const fullRoute = allRoutes[ch.kind] ?? ch.route ?? null;
-      const targetKind = fullRoute?.targetKind ?? ch.routeTargetKind ?? 'bot';
-      return {
-        ...ch,
-        routeTargetKind: targetKind,
-        routeBotId: targetKind === 'bot' ? (fullRoute?.botId ?? routes[ch.kind] ?? ch.routes?.[0]?.botId ?? null) : null,
-        routeGroupId: targetKind === 'group' ? (fullRoute?.groupId ?? ch.routeGroupId ?? null) : null,
-        routeGroupName: targetKind === 'group' ? (fullRoute?.groupName ?? ch.routeGroupName ?? null) : null,
-        routeThreadId: targetKind === 'group' ? (fullRoute?.threadId ?? ch.routeThreadId ?? '') : '',
-      };
-    })
+    ? base.imChannels.map((/** @type {any} */ ch) => formatImChannelRouteFields(ch, allRoutes, routes))
     : [];
   return { ...base, routes, channelRoutes: allRoutes, imChannels };
 }

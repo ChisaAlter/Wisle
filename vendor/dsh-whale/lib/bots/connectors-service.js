@@ -18,6 +18,17 @@ import {
   writeImRoutes,
   writeWebhookCredentials,
 } from './fs-home.js';
+import {
+  IM_CHANNEL_CARD_CAPABILITIES,
+  IM_ROUTES_SCHEMA_VERSION,
+  buildPersistedRouteEntry,
+  buildRouteKey,
+  formatConnectorChannelView,
+  hydrateRouteEntry,
+  resolveTasksEnabled,
+} from './im-routes.js';
+
+export { IM_CHANNEL_CARD_CAPABILITIES };
 
 /** @type {Readonly<Record<string, string>>} */
 const CHANNEL_LABELS = Object.freeze({
@@ -26,22 +37,6 @@ const CHANNEL_LABELS = Object.freeze({
   qq: 'QQ', weixin: 'Weixin', whatsapp: 'WhatsApp',
 });
 
-/** @type {Readonly<Record<string, 'interactive_card' | 'command_fallback'>>} */
-export const IM_CHANNEL_CARD_CAPABILITIES = Object.freeze({
-  feishu: 'interactive_card',
-  slack: 'interactive_card',
-  telegram: 'interactive_card',
-  discord: 'interactive_card',
-  dingtalk: 'command_fallback',
-  wecom: 'command_fallback',
-  qq: 'command_fallback',
-  weixin: 'command_fallback',
-  whatsapp: 'command_fallback',
-});
-
-const IM_ROUTES_SCHEMA_VERSION = 2;
-
-const CHANNEL_SET = new Set(BOT_IM_CHANNELS);
 const RATE_WINDOW_MS = 60_000;
 const HEX_SIG_RE = /^(?:(?:sha256|v1)=)?([0-9a-f]{64})$/iu;
 
@@ -299,70 +294,6 @@ function parseTimestampSeconds(rawTimestamp) {
   return { raw, seconds };
 }
 
-/** @param {string} channel @param {string | null | undefined} accountId */
-function buildRouteKey(channel, accountId) {
-  const normChannel = cleanStr(channel).toLowerCase();
-  if (!CHANNEL_SET.has(normChannel)) {
-    throw Object.assign(new Error(`Unsupported IM channel: ${String(channel ?? '')}`), { code: 'invalid_argument' });
-  }
-  const normAccount = cleanStr(accountId);
-  return {
-    channel: normChannel,
-    accountId: normAccount || null,
-    routeKey: normAccount ? `${normChannel}:${normAccount}` : normChannel,
-  };
-}
-
-/** @param {string} routeKey @param {any} entry @param {any} botsStore @param {any} groupsStore @param {number} fallbackUpdatedAt @param {Record<string, any>} [channelSettings] */
-function hydrateRouteEntry(routeKey, entry, botsStore, groupsStore, fallbackUpdatedAt, channelSettings = {}) {
-  const colonIdx = routeKey.indexOf(':');
-  const channel = entry.channel ?? (colonIdx >= 0 ? routeKey.slice(0, colonIdx) : routeKey);
-  const accountId = entry.accountId ?? (colonIdx >= 0 ? routeKey.slice(colonIdx + 1) : null);
-  const inferredGroup = entry.targetKind === 'group' || (!cleanStr(entry.botId) && Boolean(cleanStr(entry.groupId)));
-  const targetKind = inferredGroup ? 'group' : 'bot';
-  const settingsEntry = channelSettings?.[routeKey] ?? channelSettings?.[channel] ?? null;
-  const tasksEnabled = entry.tasksEnabled !== undefined
-    ? entry.tasksEnabled !== false
-    : (settingsEntry?.tasksEnabled !== undefined ? settingsEntry.tasksEnabled !== false : true);
-
-  if (targetKind === 'group') {
-    const groupId = cleanStr(entry.groupId) || null;
-    const liveGroup = groupId ? groupsStore?.getGroup?.(groupId) ?? null : null;
-    return {
-      routeKey,
-      channel,
-      accountId,
-      targetKind: 'group',
-      botId: null,
-      botName: null,
-      groupId,
-      groupName: liveGroup?.name ?? entry.groupName ?? null,
-      threadId: cleanStr(entry.threadId),
-      sessionId: '',
-      enabled: entry.enabled !== false,
-      tasksEnabled,
-      updatedAt: entry.updatedAt ?? fallbackUpdatedAt,
-    };
-  }
-
-  const liveBot = entry.botId ? botsStore.getBot(entry.botId) : null;
-  return {
-    routeKey,
-    channel,
-    accountId,
-    targetKind: 'bot',
-    botId: entry.botId ?? null,
-    botName: liveBot?.name ?? entry.botName ?? null,
-    groupId: null,
-    groupName: null,
-    threadId: '',
-    sessionId: liveBot?.chatSessionId ?? entry.sessionId ?? '',
-    enabled: liveBot ? !liveBot.paused : (entry.enabled !== false),
-    tasksEnabled,
-    updatedAt: entry.updatedAt ?? fallbackUpdatedAt,
-  };
-}
-
 /**
  * @param {any} rawInput
  * @returns {{ ok: true, webhookId: string, eventId: string, signature: string, rawBody: any } | { ok: false, rejection: Record<string, any> }}
@@ -388,6 +319,7 @@ function validateWebhookEnvelope(rawInput) {
  *   botsStore: any,
  *   workStore: any,
  *   eventBus: any,
+ *   groupsStore?: any,
  *   onBotUpdated?: (bot: any) => void,
  *   webhookMaxSkewSec?: number,
  *   webhookRateLimitPerMin?: number,
@@ -440,6 +372,30 @@ export function createConnectorsService(deps) {
     return { version: doc.version ?? 1, updatedAt: fallbackTs, routes: hydrated, items, channelSettings };
   }
 
+  /** @param {string} routeKey @param {Record<string, any>} channelSettings @param {boolean | undefined} tasksEnabled @param {number} now */
+  function applyTaskSetting(routeKey, channelSettings, tasksEnabled, now) {
+    if (typeof tasksEnabled !== 'boolean') return;
+    const prevSetting = channelSettings[routeKey] && typeof channelSettings[routeKey] === 'object' ? channelSettings[routeKey] : {};
+    channelSettings[routeKey] = { ...prevSetting, tasksEnabled, updatedAt: now };
+  }
+
+  /** @param {{ routeKey: string, channel: string, accountId: string | null, targetKind: 'bot' | 'group', routes: Record<string, any>, channelSettings: Record<string, any>, prev: any, now: number }} ctx */
+  function clearChannelRoute({ routeKey, channel, accountId, targetKind, routes, channelSettings, prev, now }) {
+    delete routes[routeKey];
+    writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
+    eventBus.emit({ ...(prev?.botId ? { botIds: [prev.botId] } : {}), kinds: ['bot', 'threads', 'groups'] });
+    return {
+      routeKey,
+      channel,
+      accountId,
+      targetKind,
+      botId: null,
+      groupId: null,
+      removed: Boolean(prev),
+      routes,
+    };
+  }
+
   /**
    * @param {{
    *   channel?: string,
@@ -453,113 +409,51 @@ export function createConnectorsService(deps) {
    * @param {number} [now]
    */
   function setChannelBotRoute(params = {}, now = Date.now()) {
-    const {
-      channel = '',
-      accountId = null,
-      targetKind = null,
-      botId = null,
-      groupId = null,
-      threadId = null,
-      tasksEnabled,
-    } = params;
-    const { channel: normChannel, accountId: normAccount, routeKey } = buildRouteKey(channel, accountId);
+    const { channel: normChannel, accountId: normAccount, routeKey } = buildRouteKey(params.channel ?? '', params.accountId ?? null);
     const doc = readImRoutes(metaRoot);
     const routes = doc.routes && typeof doc.routes === 'object' ? { ...doc.routes } : {};
     const channelSettings = doc.channelSettings && typeof doc.channelSettings === 'object' ? { ...doc.channelSettings } : {};
-    const cleanBotId = cleanStr(botId);
-    const cleanGroupId = cleanStr(groupId);
-    const cleanThreadId = cleanStr(threadId);
+    const cleanBotId = cleanStr(params.botId);
+    const cleanGroupId = cleanStr(params.groupId);
     const prev = routes[routeKey] ?? null;
 
-    if (typeof tasksEnabled === 'boolean') {
-      channelSettings[routeKey] = {
-        ...(channelSettings[routeKey] && typeof channelSettings[routeKey] === 'object' ? channelSettings[routeKey] : {}),
-        tasksEnabled,
-        updatedAt: now,
-      };
-    }
+    applyTaskSetting(routeKey, channelSettings, params.tasksEnabled, now);
+    const effectiveTasksEnabled = resolveTasksEnabled({
+      explicit: params.tasksEnabled,
+      entryTasksEnabled: prev?.tasksEnabled,
+      settingTasksEnabled: channelSettings[routeKey]?.tasksEnabled,
+    });
+    const resolvedKind = params.targetKind === 'group' || (!cleanBotId && Boolean(cleanGroupId)) ? 'group' : 'bot';
+    const targetId = resolvedKind === 'group' ? cleanGroupId : cleanBotId;
 
-    const effectiveTasksEnabled = typeof tasksEnabled === 'boolean'
-      ? tasksEnabled
-      : (channelSettings[routeKey]?.tasksEnabled !== undefined
-          ? channelSettings[routeKey].tasksEnabled !== false
-          : (prev?.tasksEnabled !== undefined ? prev.tasksEnabled !== false : true));
-
-    const resolvedKind = targetKind === 'group' || (!cleanBotId && Boolean(cleanGroupId))
-      ? 'group'
-      : 'bot';
-
-    if (resolvedKind === 'group') {
-      if (!cleanGroupId) {
-        delete routes[routeKey];
-        writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
-        eventBus.emit({ ...(prev?.botId ? { botIds: [prev.botId] } : {}), kinds: ['bot', 'threads', 'groups'] });
-        return {
-          routeKey,
-          channel: normChannel,
-          accountId: normAccount,
-          targetKind: 'group',
-          botId: null,
-          groupId: null,
-          removed: Boolean(prev),
-          routes,
-        };
-      }
-      const group = requireGroup(cleanGroupId);
-      const entry = {
-        channel: normChannel,
-        accountId: normAccount,
-        targetKind: 'group',
-        botId: null,
-        botName: null,
-        groupId: group.id,
-        groupName: group.name ?? cleanGroupId,
-        threadId: cleanThreadId,
-        sessionId: '',
-        enabled: true,
-        tasksEnabled: effectiveTasksEnabled,
-        updatedAt: now,
-      };
-      routes[routeKey] = entry;
-      writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
-      eventBus.emit({ kinds: ['bot', 'threads', 'groups'] });
-      return { routeKey, route: entry, routes };
-    }
-
-    if (!cleanBotId) {
-      delete routes[routeKey];
-      writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
-      eventBus.emit({ ...(prev?.botId ? { botIds: [prev.botId] } : {}), kinds: ['bot', 'threads', 'groups'] });
-      return {
+    if (!targetId) {
+      return clearChannelRoute({
         routeKey,
         channel: normChannel,
         accountId: normAccount,
-        targetKind: 'bot',
-        botId: null,
-        groupId: null,
-        removed: Boolean(prev),
+        targetKind: resolvedKind,
         routes,
-      };
+        channelSettings,
+        prev,
+        now,
+      });
     }
 
-    const bot = requireBot(cleanBotId);
-    const entry = {
+    const bot = resolvedKind === 'bot' ? requireBot(targetId) : null;
+    const group = resolvedKind === 'group' ? requireGroup(targetId) : null;
+    const entry = buildPersistedRouteEntry({
       channel: normChannel,
       accountId: normAccount,
-      targetKind: 'bot',
-      botId: bot.id,
-      botName: bot.name,
-      groupId: null,
-      groupName: null,
-      threadId: '',
-      sessionId: bot.chatSessionId ?? '',
-      enabled: !bot.paused,
+      targetKind: resolvedKind,
+      bot,
+      group,
+      threadId: cleanStr(params.threadId),
       tasksEnabled: effectiveTasksEnabled,
-      updatedAt: now,
-    };
+      now,
+    });
     routes[routeKey] = entry;
     writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
-    eventBus.emit({ botIds: [bot.id], kinds: ['bot', 'threads'] });
+    eventBus.emit(bot ? { botIds: [bot.id], kinds: ['bot', 'threads'] } : { kinds: ['bot', 'threads', 'groups'] });
     return { routeKey, route: entry, routes };
   }
 
@@ -612,34 +506,10 @@ export function createConnectorsService(deps) {
     const bound = bot.connectors && typeof bot.connectors === 'object' ? bot.connectors : {};
     const allRouteDoc = listChannelBotRoutes();
     const botRoutes = allRouteDoc.items.filter((r) => r.targetKind !== 'group' && r.botId === bot.id);
-    const channelSettings = allRouteDoc.channelSettings ?? {};
     return {
       botId: bot.id,
       imDefault: bot.imDefault === true,
-      imChannels: imChannels.map((ch) => {
-        const channelRoutes = botRoutes.filter((r) => r.channel === ch.kind);
-        const primaryRoute = allRouteDoc.routes[ch.kind]
-          ?? allRouteDoc.items.find((r) => r.channel === ch.kind)
-          ?? null;
-        const setting = channelSettings[ch.kind] ?? null;
-        const tasksEnabled = primaryRoute?.tasksEnabled !== undefined
-          ? primaryRoute.tasksEnabled !== false
-          : (setting?.tasksEnabled !== undefined ? setting.tasksEnabled !== false : true);
-        return {
-          ...ch,
-          cardCapability: IM_CHANNEL_CARD_CAPABILITIES[ch.kind] ?? 'command_fallback',
-          tasksEnabled,
-          route: primaryRoute,
-          targetKind: primaryRoute?.targetKind ?? 'bot',
-          routeTargetKind: primaryRoute?.targetKind ?? 'bot',
-          routeBotId: primaryRoute?.targetKind === 'bot' ? primaryRoute.botId : null,
-          routeGroupId: primaryRoute?.targetKind === 'group' ? primaryRoute.groupId : null,
-          routeGroupName: primaryRoute?.targetKind === 'group' ? primaryRoute.groupName : null,
-          routeThreadId: primaryRoute?.targetKind === 'group' ? (primaryRoute.threadId ?? '') : '',
-          bound: Boolean(channelRoutes.length > 0 || bound.im?.[ch.kind] || (bot.imDefault === true && ch.configured && primaryRoute?.targetKind !== 'group')),
-          routes: channelRoutes,
-        };
-      }),
+      imChannels: imChannels.map((ch) => formatConnectorChannelView({ ch, bot, bound, botRoutes, allRouteDoc })),
       imRoutes: botRoutes,
       allRoutes: allRouteDoc.routes,
       webhooks: sanitizeWebhooksForView(bound.webhooks),
