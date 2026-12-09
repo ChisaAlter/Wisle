@@ -168,12 +168,12 @@ describe('ui-files apply', () => {
     const openResourceIn = vi.fn()
     const oldAddress = sessionFileAddress('sess-1', resolveWorkspacePath('/tmp/proj', 'src/old.ts'))
     const newAddress = sessionFileAddress('sess-1', resolveWorkspacePath('/tmp/proj', 'src/new.ts'))
-    const sidebarRight = b.ctx.get('sidebarRight') as Record<string, unknown>
+    const sidebarRight = b.ctx.get('sidebarRight') as unknown as Record<string, unknown>
     sidebarRight.tabsIn = () => [{ id: 'tab-1', kind: 'desktop-file', contentId: oldAddress }]
     sidebarRight.closeIn = closeIn
     sidebarRight.openResourceIn = openResourceIn
 
-    const injected = b.slots.entries('sidebar.right.pane.tab')[0]?.inject?.() as SidebarFilesPanelProps & {
+    const injected = b.slots.entries('sidebar.right.pane.tab')[0]?.inject?.() as unknown as SidebarFilesPanelProps & {
       writeFileBuffer: (address: string, buffer: { text: string; draft: string }) => void
       readFileBuffer: (address: string) => { text: string; draft: string } | undefined
     }
