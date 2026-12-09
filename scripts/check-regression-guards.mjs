@@ -203,6 +203,46 @@ function verifyVendorForks(root, mod, violations) {
 }
 
 /**
+ * @param {any[]} markers
+ * @param {string[]} violations
+ */
+function checkForkMarkerEntries(markers, violations) {
+  for (const entry of markers) {
+    if (!entry?.file || typeof entry.file !== 'string') {
+      fail(violations, 'src/shared/harness-desktop-forks.js', 'fork marker entry is missing a valid file path');
+      continue;
+    }
+    for (const token of [...(entry.includes ?? []), ...(entry.excludes ?? [])]) {
+      if (typeof token !== 'string' || token.length === 0) {
+        fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
+      }
+    }
+  }
+}
+
+/**
+ * @param {any} nonBehavioralDiffs
+ * @param {string[]} violations
+ */
+function checkNonBehavioralDiffs(nonBehavioralDiffs, violations) {
+  if (nonBehavioralDiffs === undefined) return;
+  if (!Array.isArray(nonBehavioralDiffs)) {
+    fail(violations, 'src/shared/harness-desktop-forks.js', 'NON_BEHAVIORAL_UPSTREAM_DIFFS must be an array');
+    return;
+  }
+  for (const entry of nonBehavioralDiffs) {
+    const hasFile = typeof entry?.file === 'string' && entry.file.trim().length > 0;
+    const hasPattern = entry?.pattern instanceof RegExp;
+    if (!hasFile && !hasPattern) {
+      fail(violations, 'src/shared/harness-desktop-forks.js', 'NON_BEHAVIORAL_UPSTREAM_DIFFS entry must specify a file path or RegExp pattern');
+    }
+    if (typeof entry?.reason !== 'string' || entry.reason.trim().length === 0) {
+      fail(violations, 'src/shared/harness-desktop-forks.js', `NON_BEHAVIORAL_UPSTREAM_DIFFS entry for "${entry?.file || entry?.pattern}" must include a non-empty reason`);
+    }
+  }
+}
+
+/**
  * @param {string} root
  * @param {string[]} violations
  */
@@ -220,33 +260,8 @@ function checkForkMarkers(root, violations) {
     fail(violations, 'src/shared/harness-desktop-forks.js', 'FORK_FILE_MARKERS must not be empty');
     return;
   }
-  for (const entry of mod.FORK_FILE_MARKERS) {
-    if (!entry?.file || typeof entry.file !== 'string') {
-      fail(violations, 'src/shared/harness-desktop-forks.js', 'fork marker entry is missing a valid file path');
-      continue;
-    }
-    for (const token of [...(entry.includes ?? []), ...(entry.excludes ?? [])]) {
-      if (typeof token !== 'string' || token.length === 0) {
-        fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
-      }
-    }
-  }
-  if (mod.NON_BEHAVIORAL_UPSTREAM_DIFFS !== undefined) {
-    if (!Array.isArray(mod.NON_BEHAVIORAL_UPSTREAM_DIFFS)) {
-      fail(violations, 'src/shared/harness-desktop-forks.js', 'NON_BEHAVIORAL_UPSTREAM_DIFFS must be an array');
-    } else {
-      for (const entry of mod.NON_BEHAVIORAL_UPSTREAM_DIFFS) {
-        const hasFile = typeof entry?.file === 'string' && entry.file.trim().length > 0;
-        const hasPattern = entry?.pattern instanceof RegExp;
-        if (!hasFile && !hasPattern) {
-          fail(violations, 'src/shared/harness-desktop-forks.js', 'NON_BEHAVIORAL_UPSTREAM_DIFFS entry must specify a file path or RegExp pattern');
-        }
-        if (typeof entry?.reason !== 'string' || entry.reason.trim().length === 0) {
-          fail(violations, 'src/shared/harness-desktop-forks.js', `NON_BEHAVIORAL_UPSTREAM_DIFFS entry for "${entry?.file || entry?.pattern}" must include a non-empty reason`);
-        }
-      }
-    }
-  }
+  checkForkMarkerEntries(mod.FORK_FILE_MARKERS, violations);
+  checkNonBehavioralDiffs(mod.NON_BEHAVIORAL_UPSTREAM_DIFFS, violations);
   verifyVendorForks(root, mod, violations);
 }
 

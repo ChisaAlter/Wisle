@@ -1,14 +1,16 @@
 'use strict';
 
-const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
 const { WAVE1_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave1');
 const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
 const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
 const { WAVE5_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave5');
 const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
+const { runDesktopForkAssertions } = require('./harness-desktop-forks-assert');
+const {
+  NON_BEHAVIORAL_UPSTREAM_DIFFS,
+  runUpstreamDiffCoverage,
+} = require('./harness-upstream-diff-coverage');
 
 /** @type {Array<{ dir: string, name: string, version?: string, skipTsconfig?: boolean }>} */
 const DESKTOP_PACKAGES = [
@@ -680,249 +682,20 @@ const FORK_FILE_MARKERS = [
   ...WAVE6_FORK_FILE_MARKERS,
 ];
 
-// Explicit, reviewed waivers for non-behavioral or non-text upstream changes
-// under vendor/deepseek-harness/. Every entry must specify a concrete file path
-// (or narrow RegExp pattern) and a non-empty rationale.
-/** @type {Array<{ file?: string, pattern?: RegExp, reason: string }>} */
-const NON_BEHAVIORAL_UPSTREAM_DIFFS = [
-  { file: 'DESKTOP-FORK.md', reason: 'Colocated Wisle desktop fork reconciliation and sync runbook.' },
-  { file: 'pnpm-lock.yaml', reason: 'Generated workspace dependency lockfile refreshed for desktop packages.' },
-  { file: 'packages/client/ui-brand-official/src/client/assets/breach-atlas.webp', reason: 'Binary raster artwork asset for the home pixel whale; not text-assertable.' },
-  { file: '.agents/notes/implemented/architecture/2026-08-14-web-motion-presence-and-recipes.i18n.yaml', reason: 'Vendored architecture note i18n metadata; no runtime behavior.' },
-  { file: '.agents/notes/implemented/architecture/2026-08-14-web-motion-presence-and-recipes.md', reason: 'Vendored architecture note documentation; no runtime behavior.' },
-  { file: '.agents/notes/implemented/architecture/2026-08-14-web-motion-presence-and-recipes.zh.md', reason: 'Vendored architecture note documentation (zh); no runtime behavior.' },
-  { file: '.agents/skills/dsh-client-ui-ux/SKILL.md', reason: 'Vendored agent skill documentation; no runtime behavior.' },
-  { file: '.agents/skills/dsh-client-ui-ux/references/alignment.md', reason: 'Vendored agent skill reference doc; no runtime behavior.' },
-  { file: '.agents/skills/dsh-client-ui-ux/references/icons.md', reason: 'Vendored agent skill reference doc; no runtime behavior.' },
-  { file: '.agents/skills/dsh-client-ui-ux/references/spacing.md', reason: 'Vendored agent skill reference doc; no runtime behavior.' },
-  { file: '.agents/skills/dsh-official-plugin-artwork/SKILL.md', reason: 'Vendored agent skill documentation; no runtime behavior.' },
-  { file: '.agents/skills/dsh-responsive-ui/SKILL.md', reason: 'Vendored agent skill documentation; no runtime behavior.' },
-  { file: 'docs/defensive-patterns/client-components.md', reason: 'Vendored client defensive-patterns doc; no runtime behavior.' },
-  { file: 'docs/defensive-patterns/client-components.zh.md', reason: 'Vendored client defensive-patterns doc (zh); no runtime behavior.' },
-  { file: 'packages/client/AGENTS.md', reason: 'Vendored package agent notes; no runtime behavior.' },
-  { file: 'packages/client/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-brand-official/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-brand-official/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-chat/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-chat/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-commands/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-commands/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-conversation/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-conversation/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-deliverables/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-deliverables/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-dockkit/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-dockkit/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-input-trigger/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-input-trigger/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-jobs/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-jobs/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-layout/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-layout/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-model-selection/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-model-selection/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-plan/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-plan/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-primitives/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-primitives/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-schedule/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-schedule/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-session-panel/README.i18n.yaml', reason: 'Vendored package README i18n metadata; no runtime behavior.' },
-  { file: 'packages/client/ui-session-panel/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-session-panel/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-settings-account/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-settings-account/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-settings-general/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-sidebar/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-sidebar/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/ui-subagent/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/ui-subagent/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-  { file: 'packages/client/web/README.md', reason: 'Vendored package README; no runtime behavior.' },
-  { file: 'packages/client/web/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
-];
-
-const VENDOR_HARNESS_PREFIX = 'vendor/deepseek-harness/';
-const UPSTREAM_PIN_PATH = 'vendor/harness-upstream.json';
-const TEST_OR_SNAPSHOT_RE = /(?:^|\/)(?:tests|__tests__|snapshots|__snapshots__|benchmarks)\/|\.(?:spec|test|e2e|bench)\.[cm]?[jt]sx?$/;
-
-/**
- * @param {string} vendorRoot
- * @param {string} rel
- * @returns {string}
- */
-function readRel(vendorRoot, rel) {
-  return fs.readFileSync(path.join(vendorRoot, ...rel.split('/')), 'utf8');
-}
-
-/**
- * @param {string} text
- * @param {string} id
- * @returns {string | null}
- */
-function rowBlock(text, id) {
-  const pattern = new RegExp(`^\\s*- id: ${id}\\s*$`, 'm');
-  const match = pattern.exec(text);
-  if (!match) {
-    return null;
-  }
-  const start = match.index;
-  const after = text.slice(start + match[0].length);
-  const next = after.search(/^\s*- id:/m);
-  return text.slice(start, start + match[0].length + (next === -1 ? after.length : next));
-}
-
 /**
  * @param {string} vendorRoot
  * @param {string} npmVersion
  */
 function assertDesktopForks(vendorRoot, npmVersion) {
-  const missing = [];
-  const webApp = JSON.parse(readRel(vendorRoot, 'packages/bundle/web-app/package.json'));
-  const baseApp = JSON.parse(readRel(vendorRoot, 'packages/bundle/base/package.json'));
-  const deps = {
-    ...baseApp.dependencies,
-    ...baseApp.devDependencies,
-    ...webApp.dependencies,
-    ...webApp.devDependencies,
-  };
-  const clientTsconfig = readRel(vendorRoot, 'tsconfig.client.json');
-  const layout = readRel(vendorRoot, 'packages/client/ui-layout/src/client/index.ts');
-  const scoped = readRel(vendorRoot, 'packages/client/ui-renderer/src/client/scoped-slots.tsx');
-
-  for (const pkg of DESKTOP_PACKAGES) {
-    const manifestPath = path.join(vendorRoot, ...pkg.dir.split('/'), 'package.json');
-    if (!fs.existsSync(manifestPath)) {
-      missing.push(pkg.dir);
-      continue;
-    }
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    if (manifest.name !== pkg.name) {
-      throw new Error(`${pkg.dir} name is ${manifest.name}, expected ${pkg.name}`);
-    }
-    const expectedVersion = pkg.version ?? npmVersion;
-    if (manifest.version !== expectedVersion) {
-      throw new Error(`${pkg.dir} version is ${manifest.version}, expected ${expectedVersion}`);
-    }
-    if (!deps[pkg.name]) {
-      throw new Error(`bundle package.json is missing ${pkg.name}`);
-    }
-    if (!pkg.skipTsconfig && pkg.dir.startsWith('packages/client/') && !clientTsconfig.includes(`./${pkg.dir}`)) {
-      throw new Error(`tsconfig.client.json is missing ${pkg.dir}`);
-    }
-  }
-  if (missing.length > 0) {
-    throw new Error(`missing desktop packages: ${missing.join(', ')}`);
-  }
-
-  const files = new Map();
-  for (const row of COMPOSITION_ROWS) {
-    if (!files.has(row.file)) {
-      files.set(row.file, readRel(vendorRoot, row.file));
-    }
-    const block = rowBlock(files.get(row.file), row.id);
-    if (!block) {
-      throw new Error(`${row.file} is missing composition id ${row.id}`);
-    }
-    if (!block.includes(row.name)) {
-      throw new Error(`${row.file} id ${row.id} does not name ${row.name}`);
-    }
-    for (const snippet of row.configIncludes || []) {
-      if (!block.includes(snippet)) {
-        throw new Error(`${row.file} id ${row.id} is missing ${snippet}`);
-      }
-    }
-  }
-
-  for (const marker of LAYOUT_MARKERS) {
-    if (!layout.includes(marker)) {
-      throw new Error(`ui-layout is missing ${marker}`);
-    }
-  }
-  if (!scoped.includes('session-maybe') || !scoped.includes("{ key: '' }")) {
-    throw new Error('scoped-slots.tsx no longer binds session-maybe to an empty string');
-  }
-
-  for (const marker of FORK_FILE_MARKERS) {
-    const text = readRel(vendorRoot, marker.file);
-    for (const snippet of marker.includes || []) {
-      if (!text.includes(snippet)) {
-        throw new Error(`${marker.file} no longer contains ${JSON.stringify(snippet)}`);
-      }
-    }
-    for (const snippet of marker.excludes || []) {
-      if (text.includes(snippet)) {
-        throw new Error(`${marker.file} must not contain ${JSON.stringify(snippet)}`);
-      }
-    }
-  }
-}
-
-/**
- * @param {string} cwd
- * @param {string[]} args
- * @returns {{ status: number, stdout: string, stderr: string }}
- */
-function runGit(cwd, args) {
-  const result = spawnSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    shell: false,
-    maxBuffer: 32 * 1024 * 1024,
+  runDesktopForkAssertions(vendorRoot, npmVersion, {
+    desktopPackages: DESKTOP_PACKAGES,
+    compositionRows: COMPOSITION_ROWS,
+    layoutMarkers: LAYOUT_MARKERS,
+    forkFileMarkers: FORK_FILE_MARKERS,
   });
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout || '',
-    stderr: result.stderr || '',
-  };
 }
 
 /**
- * Validates that every waiver entry carries a concrete target and non-empty reason.
- * @param {Array<{ file?: string, pattern?: RegExp, reason?: string }>} allowlist
- */
-function assertValidNonBehavioralAllowlist(allowlist) {
-  if (!Array.isArray(allowlist)) {
-    throw new Error('NON_BEHAVIORAL_UPSTREAM_DIFFS must be an array');
-  }
-  for (let i = 0; i < allowlist.length; i += 1) {
-    const entry = allowlist[i];
-    if (!entry || typeof entry !== 'object') {
-      throw new Error(`NON_BEHAVIORAL_UPSTREAM_DIFFS[${i}] must be an object`);
-    }
-    const hasFile = typeof entry.file === 'string' && entry.file.trim().length > 0;
-    const hasPattern = entry.pattern instanceof RegExp;
-    if (!hasFile && !hasPattern) {
-      throw new Error(`NON_BEHAVIORAL_UPSTREAM_DIFFS[${i}] must specify a non-empty file path or RegExp pattern`);
-    }
-    if (typeof entry.reason !== 'string' || entry.reason.trim().length === 0) {
-      throw new Error(`NON_BEHAVIORAL_UPSTREAM_DIFFS[${i}] (${entry.file || entry.pattern}) is missing a non-empty reason`);
-    }
-  }
-}
-
-/**
- * @param {string} relPath
- * @param {Array<{ file?: string, pattern?: RegExp, reason: string }>} allowlist
- * @returns {boolean}
- */
-function isNonBehavioralWaived(relPath, allowlist) {
-  for (const entry of allowlist) {
-    if (typeof entry.file === 'string' && entry.file === relPath) return true;
-    if (entry.pattern instanceof RegExp && entry.pattern.test(relPath)) return true;
-  }
-  return false;
-}
-
-/**
- * Verifies that every modified non-test, non-snapshot upstream file under
- * vendor/deepseek-harness/ since the pinned sync baseline is either owned by
- * DESKTOP_PACKAGES, guarded in FORK_FILE_MARKERS, or explicitly waived with a
- * rationale in NON_BEHAVIORAL_UPSTREAM_DIFFS.
- *
- * Skips git-history comparison gracefully only when the repository is not a
- * git checkout or is a shallow clone missing the baseline commit object.
- *
  * @param {string} repoRoot
  * @param {{
  *   baselineCommit?: string,
@@ -934,83 +707,12 @@ function isNonBehavioralWaived(relPath, allowlist) {
  * @returns {{ skipped: boolean, reason?: string, baseline?: string, checked?: number }}
  */
 function assertUpstreamDiffCoverage(repoRoot, options = {}) {
-  const desktopPackages = options.desktopPackages || DESKTOP_PACKAGES;
-  const forkMarkers = options.forkMarkers || FORK_FILE_MARKERS;
-  const nonBehavioralDiffs = options.nonBehavioralDiffs || NON_BEHAVIORAL_UPSTREAM_DIFFS;
-  const git = options.git || runGit;
-
-  assertValidNonBehavioralAllowlist(nonBehavioralDiffs);
-
-  const inside = git(repoRoot, ['rev-parse', '--is-inside-work-tree']);
-  if (inside.status !== 0 || inside.stdout.trim() !== 'true') {
-    return { skipped: true, reason: 'not a git repository' };
-  }
-
-  let baseline = options.baselineCommit;
-  if (baseline) {
-    const exists = git(repoRoot, ['cat-file', '-e', `${baseline}^{commit}`]);
-    if (exists.status !== 0) {
-      return { skipped: true, reason: `baseline commit ${baseline} is absent` };
-    }
-  } else {
-    const logResult = git(repoRoot, ['log', '--first-parent', '-n', '1', '--format=%H', '--', UPSTREAM_PIN_PATH]);
-    baseline = logResult.status === 0 ? logResult.stdout.trim() : '';
-    if (!baseline) {
-      return { skipped: true, reason: `no git history found for ${UPSTREAM_PIN_PATH}` };
-    }
-    const shallow = git(repoRoot, ['rev-parse', '--is-shallow-repository']);
-    if (shallow.status === 0 && shallow.stdout.trim() === 'true') {
-      const hasParent = git(repoRoot, ['rev-parse', '--verify', `${baseline}^`]);
-      if (hasParent.status !== 0) {
-        return { skipped: true, reason: 'shallow clone missing baseline commit history' };
-      }
-    }
-  }
-
-  const diffResult = git(repoRoot, [
-    '-c', 'core.quotepath=false',
-    'diff', '--name-only', '--diff-filter=ACMR',
-    baseline, '--', 'vendor/deepseek-harness',
-  ]);
-  if (diffResult.status !== 0) {
-    throw new Error(`git diff against upstream baseline ${baseline} failed: ${(diffResult.stderr || diffResult.stdout).trim()}`);
-  }
-
-  const untrackedResult = git(repoRoot, [
-    '-c', 'core.quotepath=false',
-    'ls-files', '--others', '--exclude-standard',
-    '--', 'vendor/deepseek-harness',
-  ]);
-  if (untrackedResult.status !== 0) {
-    throw new Error(`git ls-files under vendor/deepseek-harness failed: ${(untrackedResult.stderr || untrackedResult.stdout).trim()}`);
-  }
-
-  const changedSet = new Set();
-  for (const rawLine of [...diffResult.stdout.split(/\r?\n/), ...untrackedResult.stdout.split(/\r?\n/)]) {
-    const line = rawLine.trim();
-    if (!line || !line.startsWith(VENDOR_HARNESS_PREFIX)) continue;
-    changedSet.add(line.slice(VENDOR_HARNESS_PREFIX.length));
-  }
-
-  const desktopPrefixes = desktopPackages.map((pkg) => `${pkg.dir}/`);
-  const guardedFiles = new Set(forkMarkers.map((marker) => marker.file));
-  const unguarded = [];
-
-  for (const relPath of [...changedSet].sort()) {
-    if (desktopPrefixes.some((prefix) => relPath.startsWith(prefix))) continue;
-    if (TEST_OR_SNAPSHOT_RE.test(relPath)) continue;
-    if (guardedFiles.has(relPath)) continue;
-    if (isNonBehavioralWaived(relPath, nonBehavioralDiffs)) continue;
-    unguarded.push(relPath);
-  }
-
-  if (unguarded.length > 0) {
-    throw new Error(
-      `unguarded upstream modifications under vendor/deepseek-harness/ (${unguarded.length} file${unguarded.length === 1 ? '' : 's'} not in DESKTOP_PACKAGES, FORK_FILE_MARKERS, or NON_BEHAVIORAL_UPSTREAM_DIFFS):\n${unguarded.map((p) => `  - ${p}`).join('\n')}`,
-    );
-  }
-
-  return { skipped: false, baseline, checked: changedSet.size };
+  return runUpstreamDiffCoverage(repoRoot, {
+    ...options,
+    desktopPackages: options.desktopPackages || DESKTOP_PACKAGES,
+    forkMarkers: options.forkMarkers || FORK_FILE_MARKERS,
+    nonBehavioralDiffs: options.nonBehavioralDiffs || NON_BEHAVIORAL_UPSTREAM_DIFFS,
+  });
 }
 
 module.exports = {
