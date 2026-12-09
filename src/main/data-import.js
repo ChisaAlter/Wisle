@@ -2004,7 +2004,6 @@ async function runImport(options = {}) {
 module.exports = {
   scanImport,
   scanImportAsync,
-  detectIdeSources,
   shouldHoldForImport,
   probeImportHold,
   importSessions,
@@ -2015,7 +2014,6 @@ module.exports = {
   journalIsBlocked,
   runImport,
   journalPath,
-  parseMcpServersYaml,
   readMcpServers,
   dumpMcpServersYaml,
   writeFileAtomicPrivate,

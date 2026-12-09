@@ -514,13 +514,8 @@ function exportWorkspaceBundle({
 }
 
 module.exports = {
-  BUNDLE_SCHEMA_VERSION,
-  BUNDLE_REL_PATH,
-  extractEnvPlaceholders,
-  sanitizeMcpServerForBundle,
   validateBundlePluginSpec,
   validateBundleSkill,
-  parseBundleYaml,
   inspectWorkspaceBundle,
   applyWorkspaceBundle,
   exportWorkspaceBundle,

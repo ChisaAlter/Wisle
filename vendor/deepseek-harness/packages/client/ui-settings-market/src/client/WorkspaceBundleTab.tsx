@@ -28,8 +28,8 @@ type Translate = (key: MarketLocaleKey, vars?: Record<string, string | number>) 
 
 export interface WorkspaceBundleTabProps {
   t: Translate
-  inspectWorkspaceBundle?: (options?: { projectRoot?: string }) => Promise<WorkspaceBundleInspectResult>
-  applyWorkspaceBundle?: (options: WorkspaceBundleApplyOptions) => Promise<WorkspaceBundleApplyResult>
+  inspectWorkspaceBundle?: ((options?: { projectRoot?: string }) => Promise<WorkspaceBundleInspectResult>) | undefined
+  applyWorkspaceBundle?: ((options: WorkspaceBundleApplyOptions) => Promise<WorkspaceBundleApplyResult>) | undefined
   onOpenExport: () => void
   onNotify: (notice: { kind: 'ok' | 'error'; text: string }) => void
   onPluginsChanged: () => void
@@ -372,7 +372,7 @@ export function WorkspaceBundleTab({
 export interface ExportBundleModalProps {
   open: boolean
   t: Translate
-  exportWorkspaceBundle?: (options?: { projectRoot?: string; name?: string; write?: boolean }) => Promise<WorkspaceBundleExportResult>
+  exportWorkspaceBundle?: ((options?: { projectRoot?: string; name?: string; write?: boolean }) => Promise<WorkspaceBundleExportResult>) | undefined
   onClose: () => void
   onWritten: () => void
   onNotify: (notice: { kind: 'ok' | 'error'; text: string }) => void
@@ -451,8 +451,8 @@ export function ExportBundleModal({
 export interface IdeImportModalProps {
   open: boolean
   t: Translate
-  scanIdeImport?: (options?: { sourcePreset?: string }) => Promise<IdeImportScanResult>
-  applyIdeImport?: (options: { sourcePreset?: string; confirmed?: boolean; selectedMcpIds?: string[]; selectedSkillIds?: string[]; overwrite?: boolean }) => Promise<IdeImportApplyResult>
+  scanIdeImport?: ((options?: { sourcePreset?: string }) => Promise<IdeImportScanResult>) | undefined
+  applyIdeImport?: ((options: { sourcePreset?: string; confirmed?: boolean; selectedMcpIds?: string[]; selectedSkillIds?: string[]; overwrite?: boolean }) => Promise<IdeImportApplyResult>) | undefined
   onClose: () => void
   onNotify: (notice: { kind: 'ok' | 'error'; text: string }) => void
 }

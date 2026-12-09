@@ -1820,13 +1820,17 @@ function ImportMcpModal({ open, existingIds, t, onClose, onUpsert, onImported }:
         </div>
 
         {source === 'json' ? (
-          <SettingsTextarea
-            label={t('importJsonLabel')}
-            value={jsonText}
-            placeholder={t('importJsonPlaceholder')}
-            rows={5}
-            onChange={(event) => { setJsonText(event.target.value) }}
-          />
+          <label className={styles.field}>
+            <span className={styles.label}>{t('importJsonLabel')}</span>
+            <SettingsTextarea
+              mono
+              aria-label={t('importJsonLabel')}
+              value={jsonText}
+              placeholder={t('importJsonPlaceholder')}
+              rows={5}
+              onChange={(event) => { setJsonText(event.target.value) }}
+            />
+          </label>
         ) : null}
 
         <div style={{ fontSize: 12, padding: '8px 10px', borderRadius: 8, background: 'var(--dsh-surface-subtle, rgba(245, 158, 11, 0.1))', display: 'flex', alignItems: 'center', gap: 8 }}>

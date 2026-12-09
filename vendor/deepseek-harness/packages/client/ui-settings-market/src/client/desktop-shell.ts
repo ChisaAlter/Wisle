@@ -268,7 +268,7 @@ export function desktopShell(): DesktopShell | null {
 }
 
 /** Desktop shell object that actually implements the marketplace IPC methods. */
-type MarketDesktopApi = Required<Pick<
+type MarketDesktopApi = DesktopShell & Required<Pick<
   DesktopShell,
   'listMarketplace' | 'listInstalledPlugins' | 'checkMarketplaceUpdates'
   | 'getMarketplaceState' | 'setMarketplaceFavorite' | 'updateMarketplacePlugins'
