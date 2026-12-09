@@ -144,11 +144,11 @@ function mergeApprovalPending(existing, fromHistory, sessionId = '') {
     const byId = new Map(live.map((item) => [item.approvalId, item]));
     return asked.map((item) => byId.get(item.approvalId) || item);
   }
-  const otherSessions = live.filter((item) => item.sessionId && item.sessionId !== sessionId);
-  const activeLive = live.filter((item) => !item.sessionId || item.sessionId === sessionId);
+  const otherSessions = live.filter((/** @type {any} */ item) => item.sessionId && item.sessionId !== sessionId);
+  const activeLive = live.filter((/** @type {any} */ item) => !item.sessionId || item.sessionId === sessionId);
   if (!asked.length) return [...otherSessions, ...activeLive];
-  const byId = new Map(activeLive.map((item) => [item.approvalId, item]));
-  const mergedActive = asked.map((item) => byId.get(item.approvalId) || item);
+  const byId = new Map(activeLive.map((/** @type {any} */ item) => [item.approvalId, item]));
+  const mergedActive = asked.map((/** @type {any} */ item) => byId.get(item.approvalId) || item);
   return [...otherSessions, ...mergedActive];
 }
 

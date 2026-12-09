@@ -32,12 +32,13 @@ let muxUnsub = null;
 
 const attentionNotifier = createAttentionNotifier({
   onSelectSession: (sessionId) => {
-    openSession(sessionId).catch((error) => showBanner(error?.message || '无法打开会话'));
+    openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
   },
 });
 
+/** @param {string} sessionId */
 function sessionLabelFor(sessionId) {
-  const row = state.sessions.find((item) => item.sessionId === sessionId)
+  const row = state.sessions.find((/** @type {any} */ item) => item.sessionId === sessionId)
     || (state.heldSession?.sessionId === sessionId ? state.heldSession : null);
   return row ? sessionTitle(row) : '后台会话';
 }
@@ -290,12 +291,8 @@ if (muxDebug) {
   };
 }
 
-function handleMuxFrame(frame) {
-  if (muxDebug) {
-    const { payload: dbg } = muxPayload(frame);
-    window.__dshdMux.push({ at: Date.now(), type: dbg?.type || '', event: dbg?.event?.type || '', sessionId: dbg?.sessionId || '', key: dbg?.key || '' });
-    if (window.__dshdMux.length > 400) window.__dshdMux.shift();
-  }
+/** @param {any} frame */
+function handleMuxApprovalFrame(frame) {
   const pending = approvalFromMux(frame);
   if (pending) {
     const duplicate = state.pendingApprovals.some((item) => (
@@ -326,9 +323,13 @@ function handleMuxFrame(frame) {
     attentionNotifier.dismiss(`approval:${resolved}`);
     if (state.pendingApprovals.length !== before) renderApproval();
   }
+}
+
+/** @param {any} frame */
+function handleMuxQuestionFrame(frame) {
   const pendingQuestion = questionFromMux(frame);
   if (pendingQuestion) {
-    const duplicate = state.pendingQuestions.some((item) => (
+    const duplicate = state.pendingQuestions.some((/** @type {any} */ item) => (
       item.rpcId === pendingQuestion.rpcId
       || (item.requestId === pendingQuestion.requestId && item.sessionId === pendingQuestion.sessionId)
     ));
@@ -351,10 +352,20 @@ function handleMuxFrame(frame) {
   const resolvedQuestion = questionResolvedId(frame);
   if (resolvedQuestion) {
     const before = state.pendingQuestions.length;
-    state.pendingQuestions = state.pendingQuestions.filter((item) => item.requestId !== resolvedQuestion);
+    state.pendingQuestions = state.pendingQuestions.filter((/** @type {any} */ item) => item.requestId !== resolvedQuestion);
     attentionNotifier.dismiss(`question:${resolvedQuestion}`);
     if (state.pendingQuestions.length !== before) renderApproval();
   }
+}
+
+function handleMuxFrame(frame) {
+  if (muxDebug) {
+    const { payload: dbg } = muxPayload(frame);
+    window.__dshdMux.push({ at: Date.now(), type: dbg?.type || '', event: dbg?.event?.type || '', sessionId: dbg?.sessionId || '', key: dbg?.key || '' });
+    if (window.__dshdMux.length > 400) window.__dshdMux.shift();
+  }
+  handleMuxApprovalFrame(frame);
+  handleMuxQuestionFrame(frame);
   const { payload } = muxPayload(frame);
   // Desktop-side title / first-turn frames for *other* sessions promote the
   // blank rows announced by host/session-added (DEF-SYNC-REVERSE).

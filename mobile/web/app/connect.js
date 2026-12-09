@@ -715,7 +715,7 @@ export async function openSession(sessionId, options = {}) {
   state.timelinePage = { hasOlder: false, beforeSeq: null };
   state.timelineLoadingOlder = false;
   state.events = [];
-  state.pendingApprovals = state.pendingApprovals.filter((item) => item && item.rpcId);
+  state.pendingApprovals = state.pendingApprovals.filter((/** @type {any} */ item) => item && item.rpcId);
   state.sessionValues = {};
   state.outbox = [];
   state.promptIdentity = null;

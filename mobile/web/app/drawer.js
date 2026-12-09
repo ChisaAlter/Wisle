@@ -124,8 +124,8 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
   const hasPending = Boolean(row.sessionId) && (
-    state.pendingApprovals.some((item) => (item.sessionId || state.sessionId) === row.sessionId)
-    || state.pendingQuestions.some((item) => item.sessionId === row.sessionId)
+    state.pendingApprovals.some((/** @type {any} */ item) => (item.sessionId || state.sessionId) === row.sessionId)
+    || state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === row.sessionId)
   );
   const status = hasPending ? 'wait' : row.running ? 'run' : '';
   const meta = document.createElement('span');

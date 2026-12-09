@@ -314,12 +314,20 @@ export function renderHistorySheet() {
   sheetRoot.append(layer);
 }
 
+/** @param {string} sessionId */
 function inboxSessionTitle(sessionId) {
   if (!sessionId) return '当前会话';
   const row = sessionRowById(sessionId);
   return row ? sessionTitle(row) : '后台会话';
 }
 
+/**
+ * @param {string} label
+ * @param {string} className
+ * @param {() => void} onClick
+ * @param {string} actionId
+ * @param {any} pending
+ */
 function approvalInboxActionButton(label, className, onClick, actionId, pending) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -373,7 +381,7 @@ export function renderApprovalInboxSheet() {
       jump.addEventListener('click', () => {
         state.approvalInboxOpen = false;
         renderSheet();
-        openSession(item.sessionId).catch((error) => showBanner(error?.message || '无法打开会话'));
+        openSession(item.sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
       });
       top.append(jump);
     }
@@ -396,10 +404,10 @@ export function renderApprovalInboxSheet() {
     if (item.legacy) {
       actions.append(
         approvalInboxActionButton('拒绝', 'ghost-btn', () => {
-          answerLegacyApproval('rejected', item).catch((error) => showBanner(error.message));
+          answerLegacyApproval('rejected', item).catch((/** @type {any} */ error) => showBanner(error.message));
         }, 'rejected', item),
         approvalInboxActionButton('允许一次', 'primary-btn', () => {
-          answerLegacyApproval('allowed-once', item).catch((error) => showBanner(error.message));
+          answerLegacyApproval('allowed-once', item).catch((/** @type {any} */ error) => showBanner(error.message));
         }, 'allowed-once', item),
       );
     } else if (Array.isArray(item.actions) && item.actions.length) {
@@ -409,18 +417,18 @@ export function renderApprovalInboxSheet() {
           : action.variant === 'danger' ? 'danger-btn' : 'ghost-btn';
         actions.append(approvalInboxActionButton(action.label, className, () => {
           respondToPendingApproval(item, responseForAction(action))
-            .catch((error) => showBanner(error.message));
+            .catch((/** @type {any} */ error) => showBanner(error.message));
         }, action.id, item));
       }
     } else {
       actions.append(
         approvalInboxActionButton('拒绝', 'ghost-btn', () => {
           respondToPendingApproval(item, genericResponse('deny'))
-            .catch((error) => showBanner(error.message));
+            .catch((/** @type {any} */ error) => showBanner(error.message));
         }, 'deny', item),
         approvalInboxActionButton('允许一次', 'primary-btn', () => {
           respondToPendingApproval(item, genericResponse('allow'))
-            .catch((error) => showBanner(error.message));
+            .catch((/** @type {any} */ error) => showBanner(error.message));
         }, 'allow', item),
       );
     }
@@ -449,7 +457,7 @@ export function renderApprovalInboxSheet() {
     jump.addEventListener('click', () => {
       state.approvalInboxOpen = false;
       renderSheet();
-      openSession(question.sessionId).catch((error) => showBanner(error?.message || '无法打开会话'));
+      openSession(question.sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
     });
     top.append(sessionWrap, jump);
     const body = document.createElement('div');

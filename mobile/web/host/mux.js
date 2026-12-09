@@ -32,6 +32,7 @@ function approvalResolvedId(frame) {
   return typeof payload.approvalId === 'string' ? payload.approvalId : '';
 }
 
+/** @param {any} frame */
 function questionFromMux(frame) {
   const { rpcId, payload } = muxPayload(frame);
   if (!rpcId || payload?.type !== 'question/requested') return null;
@@ -56,6 +57,7 @@ function questionFromMux(frame) {
   };
 }
 
+/** @param {any} frame */
 function questionResolvedId(frame) {
   const { payload } = muxPayload(frame);
   if (payload?.type !== 'question/resolved') return '';

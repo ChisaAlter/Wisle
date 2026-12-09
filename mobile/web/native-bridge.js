@@ -110,7 +110,7 @@ export function projectNativeSnapshot({ state, rows, title, draft, model, permis
     readOnly: string(readOnly),
     approval: projectNativeApproval(
       (Array.isArray(state.pendingApprovals) ? state.pendingApprovals : [])
-        .find((item) => !item?.sessionId || item.sessionId === sessionId),
+        .find((/** @type {any} */ item) => !item?.sessionId || item.sessionId === sessionId),
       readOnly,
     ),
     model: label(model).slice(0, 256), permission: label(permission).slice(0, 128), planOn: state.permission?.planOn === true,

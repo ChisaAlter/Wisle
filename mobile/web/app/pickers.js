@@ -283,6 +283,37 @@ export function openPicker(kind) {
   renderSheet();
 }
 
+function renderWorkspaceMenuSheet() {
+  const workspace = (state.workspaces.items || []).find((item) => item.workspaceId === state.workspaceMenu);
+  if (!workspace) {
+    state.workspaceMenu = '';
+    return false;
+  }
+  const { layer, sheet } = sheetLayer(workspace.title || workspace.path, () => {
+    state.workspaceMenu = '';
+    renderSheet();
+  });
+  sheet.append(
+    sheetItem({
+      label: '重命名工作区',
+      onClick: () => startWorkspaceRename(workspace),
+    }),
+    sheetItem({
+      label: '从列表移除',
+      hint: '不删除磁盘上的文件夹',
+      onClick: () => {
+        state.workspaceMenu = '';
+        startSessionConfirm('workspace-delete', {
+          sessionId: workspace.workspaceId,
+          projections: { values: { title: workspace.title || workspace.path } },
+        });
+      },
+    }),
+  );
+  sheetRoot.append(layer);
+  return true;
+}
+
 export function renderSheet() {
   scheduleNavigation();
   preserveSurfaceInput(sheetRoot);
@@ -300,36 +331,7 @@ export function renderSheet() {
     renderSessionMenuSheet();
     if (state.sessionMenu) return;
   }
-  if (state.workspaceMenu) {
-    const workspace = (state.workspaces.items || []).find((item) => item.workspaceId === state.workspaceMenu);
-    if (!workspace) {
-      state.workspaceMenu = '';
-    } else {
-      const { layer, sheet } = sheetLayer(workspace.title || workspace.path, () => {
-        state.workspaceMenu = '';
-        renderSheet();
-      });
-      sheet.append(
-        sheetItem({
-          label: '重命名工作区',
-          onClick: () => startWorkspaceRename(workspace),
-        }),
-        sheetItem({
-          label: '从列表移除',
-          hint: '不删除磁盘上的文件夹',
-          onClick: () => {
-            state.workspaceMenu = '';
-            startSessionConfirm('workspace-delete', {
-              sessionId: workspace.workspaceId,
-              projections: { values: { title: workspace.title || workspace.path } },
-            });
-          },
-        }),
-      );
-      sheetRoot.append(layer);
-      return;
-    }
-  }
+  if (state.workspaceMenu && renderWorkspaceMenuSheet()) return;
   if (state.approvalInboxOpen) {
     renderApprovalInboxSheet();
     return;

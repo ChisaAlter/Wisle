@@ -26,12 +26,13 @@ export async function requestNotificationPermission(win = typeof window !== 'und
  * Create a lightweight controller that tracks active Web Notifications by key
  * so resolved approvals/questions automatically dismiss stale OS alerts.
  *
- * @param {{ win?: any, onSelectSession?: (sessionId: string) => void }} [options]
+ * @param {{ win?: any, onSelectSession?: ((sessionId: string) => void) | null }} [options]
  */
 export function createAttentionNotifier({ win = typeof window !== 'undefined' ? window : null, onSelectSession = null } = {}) {
   /** @type {Map<string, any>} */
   const active = new Map();
 
+  /** @param {{ key: string, sessionId?: string, title?: string, body?: string }} payload */
   function notify({ key, sessionId, title, body }) {
     if (!key || !notificationSupported(win)) return false;
     const Ctor = win.Notification;
@@ -64,6 +65,7 @@ export function createAttentionNotifier({ win = typeof window !== 'undefined' ? 
     }
   }
 
+  /** @param {string} key */
   function dismiss(key) {
     const note = active.get(key);
     if (!note) return;

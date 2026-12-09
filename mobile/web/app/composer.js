@@ -80,7 +80,7 @@ export function renderComposer({ nativeSnapshot = true } = {}) {
 
 export function renderSlashPop() {
   const slash = state.slash;
-  const hasActiveApproval = state.pendingApprovals.some((item) => !item.sessionId || item.sessionId === state.sessionId);
+  const hasActiveApproval = state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId);
   const visible = slash.open && !currentReadOnlyReason() && !hasActiveApproval;
   slashPop.classList.toggle('hidden', !visible);
   if (!visible) return;

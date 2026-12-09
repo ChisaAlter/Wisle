@@ -189,7 +189,7 @@ function approvalActionButton(label, className, onClick, actionId) {
  */
 export function renderApproval() {
   const readOnly = currentReadOnlyReason();
-  const activePending = state.pendingApprovals.find((item) => !item.sessionId || item.sessionId === state.sessionId) || null;
+  const activePending = state.pendingApprovals.find((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId) || null;
   const pending = readOnly ? null : activePending;
   readonlyNote.textContent = readOnly;
   readonlyNote.classList.toggle('hidden', !readOnly);
