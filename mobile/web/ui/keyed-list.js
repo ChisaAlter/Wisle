@@ -3,6 +3,7 @@
 // tick rebuilds only the rows that changed; expanded disclosures, loaded
 // images and text selection inside untouched rows survive the repaint.
 
+/** @param {string} str */
 function fnv1a(str) {
   let hash = 0x811c9dc5;
   for (let i = 0; i < str.length; i += 1) {
@@ -12,12 +13,14 @@ function fnv1a(str) {
   return (hash >>> 0).toString(36);
 }
 
+/** @param {any} value */
 function textSig(value) {
   if (typeof value !== 'string' || !value) return '';
   if (value.length <= 64) return value;
   return `${value.length}:${fnv1a(value)}:${value.slice(-16)}`;
 }
 
+/** @param {any} image */
 function imageSig(image) {
   if (!image || typeof image !== 'object') return '';
   const data = typeof image.data === 'string'
@@ -26,6 +29,7 @@ function imageSig(image) {
   return `${image.mediaType || ''}|${image.attachmentId || ''}|${data}`;
 }
 
+/** @param {any} result */
 function toolResultSig(result) {
   if (!result || typeof result !== 'object') return 'P';
   const content = Array.isArray(result.content) ? result.content : [];
@@ -41,43 +45,63 @@ function toolResultSig(result) {
   return `${result.isError ? 'E' : 'O'}|${contentSig}|${errSig}|${uiSig}`;
 }
 
+/** @param {any} ui */
 function whaleUiSig(ui) {
   if (!ui || typeof ui !== 'object') return '';
   return `${ui.language || ''}|${ui.streaming ? 1 : 0}|${ui.title || ''}|${textSig(ui.program || '')}`;
 }
 
-/** Lightweight structural content signature (no JSON.stringify). */
+/** @param {any} c */
+function callSig(c) {
+  if (!c || typeof c !== 'object') return '';
+  return `\u001eC:${c.callId || ''}|${c.name || ''}|${c.interrupted ? 1 : 0}|${textSig(c.argsRaw)}|${toolResultSig(c.result)}`;
+}
+
+/** @param {any} d */
+function detailSig(d) {
+  if (!d || typeof d !== 'object') return '';
+  return `\u001eD:${d.bodyKind || ''}|${textSig(d.summary)}|${textSig(d.body)}|${d.childSessionId || ''}`;
+}
+
+/** @param {any} row */
+function childRowsSig(row) {
+  if (!Array.isArray(row.rows)) return '';
+  let out = `\u001eR:${row.toolCalls || 0}:${row.subagents || 0}:${row.messages || 0}:`;
+  for (let i = 0; i < row.rows.length; i += 1) {
+    out += `${i > 0 ? '\u001d' : ''}${rowSignature(row.rows[i])}`;
+  }
+  return out;
+}
+
+/** @param {any} row */
+function collectionsSig(row) {
+  let out = '';
+  if (Array.isArray(row.images) && row.images.length) {
+    out += `\u001eI:${row.images.map(imageSig).join(',')}`;
+  }
+  if (Array.isArray(row.items)) {
+    out += `\u001eT:${row.items.map((/** @type {any} */ item) => `${item?.completed ? 1 : 0}:${textSig(item?.text)}`).join(',')}`;
+  }
+  if (Array.isArray(row.files)) {
+    out += `\u001eF:${row.files.map((/** @type {any} */ file) => `${file?.path || ''}:${file?.additions ?? ''}:${file?.deletions ?? ''}`).join(',')}`;
+  }
+  return out;
+}
+
+/**
+ * Lightweight structural content signature (no JSON.stringify).
+ * @param {any} row
+ * @returns {string}
+ */
 function rowSignature(row) {
   if (row == null) return String(row);
   if (typeof row !== 'object') return `${typeof row}:${String(row)}`;
-  let sig = `${row.role || ''}\u001f${row.id ?? ''}\u001f${row.running ? 1 : 0}\u001f${row.status || ''}\u001f${row.card || ''}\u001f${row.title || ''}\u001f${row.code || ''}\u001f${textSig(row.text)}`;
-  if (Array.isArray(row.images) && row.images.length) {
-    sig += `\u001eI:${row.images.map(imageSig).join(',')}`;
-  }
-  if (row.call && typeof row.call === 'object') {
-    const c = row.call;
-    sig += `\u001eC:${c.callId || ''}|${c.name || ''}|${c.interrupted ? 1 : 0}|${textSig(c.argsRaw)}|${toolResultSig(c.result)}`;
-  }
-  if (row.detail && typeof row.detail === 'object') {
-    const d = row.detail;
-    sig += `\u001eD:${d.bodyKind || ''}|${textSig(d.summary)}|${textSig(d.body)}|${d.childSessionId || ''}`;
-  }
-  if (row.whaleUi) {
-    sig += `\u001eW:${whaleUiSig(row.whaleUi)}`;
-  }
-  if (Array.isArray(row.rows)) {
-    sig += `\u001eR:${row.toolCalls || 0}:${row.subagents || 0}:${row.messages || 0}:`;
-    for (let i = 0; i < row.rows.length; i += 1) {
-      sig += `${i > 0 ? '\u001d' : ''}${rowSignature(row.rows[i])}`;
-    }
-  }
-  if (Array.isArray(row.items)) {
-    sig += `\u001eT:${row.items.map((item) => `${item?.completed ? 1 : 0}:${textSig(item?.text)}`).join(',')}`;
-  }
-  if (Array.isArray(row.files)) {
-    sig += `\u001eF:${row.files.map((file) => `${file?.path || ''}:${file?.additions ?? ''}:${file?.deletions ?? ''}`).join(',')}`;
-  }
-  return sig;
+  return `${row.role || ''}\u001f${row.id ?? ''}\u001f${row.running ? 1 : 0}\u001f${row.status || ''}\u001f${row.card || ''}\u001f${row.title || ''}\u001f${row.code || ''}\u001f${textSig(row.text)}`
+    + collectionsSig(row)
+    + callSig(row.call)
+    + detailSig(row.detail)
+    + (row.whaleUi ? `\u001eW:${whaleUiSig(row.whaleUi)}` : '')
+    + childRowsSig(row);
 }
 
 function createKeyedList() {

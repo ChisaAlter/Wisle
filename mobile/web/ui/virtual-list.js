@@ -2,6 +2,7 @@
 // Maintains a measured row-height cache and computes the visible slice plus
 // top/bottom spacer heights compatible with a flex-column gap layout.
 
+/** @type {Record<string, number>} */
 const DEFAULT_ROW_HEIGHTS = {
   user: 56,
   assistant: 96,
@@ -14,6 +15,7 @@ const DEFAULT_ROW_HEIGHTS = {
   meta: 32,
 };
 
+/** @param {any} row */
 function defaultRowHeight(row) {
   return DEFAULT_ROW_HEIGHTS[row?.role] || 48;
 }
@@ -24,11 +26,20 @@ function createVirtualList({
   overscanCount = 4,
   minRowsToVirtualize = 24,
 } = {}) {
+  /** @type {Map<string, number>} */
   const heights = new Map();
 
+  /**
+   * @param {any} row
+   * @param {string} rowKey
+   */
   const heightOf = (row, rowKey) => heights.get(rowKey) ?? defaultRowHeight(row);
 
   return {
+    /**
+     * @param {string} rowKey
+     * @param {number} height
+     */
     measure(rowKey, height) {
       const next = Math.ceil(Number(height) || 0);
       if (!Number.isFinite(next) || next <= 0) return { changed: false, delta: 0 };
@@ -40,6 +51,11 @@ function createVirtualList({
 
     heightOf,
 
+    /**
+     * @param {any[]} rows
+     * @param {number} targetIndex
+     * @param {(row: any) => string} key
+     */
     estimateOffset(rows, targetIndex, key) {
       let y = 0;
       const limit = Math.min(targetIndex, rows.length);
@@ -49,7 +65,11 @@ function createVirtualList({
       return y;
     },
 
-    computeWindow(rows, { key, scrollTop = 0, clientHeight = 0, anchor = 'hold', topOffset = 0 } = {}) {
+    /**
+     * @param {any[]} rows
+     * @param {{ key: (row: any) => string, scrollTop?: number, clientHeight?: number, anchor?: string, topOffset?: number }} options
+     */
+    computeWindow(rows, { key, scrollTop = 0, clientHeight = 0, anchor = 'hold', topOffset = 0 }) {
       const n = rows.length;
       if (n === 0 || n <= minRowsToVirtualize || clientHeight <= 0) {
         return { start: 0, end: n, topHeight: 0, bottomHeight: 0, totalHeight: 0, virtualized: false };
@@ -101,4 +121,4 @@ function createVirtualList({
   };
 }
 
-export { createVirtualList, defaultRowHeight };
+export { createVirtualList };

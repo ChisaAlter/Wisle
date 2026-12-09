@@ -35,6 +35,7 @@ import { renderSettings, renderSettingsForSession } from './settings.js?v=202611
 
 let historyPollTimer = 0;
 
+/** @type {(() => void) | null} */
 let muxUnsub = null;
 
 let lastLiveMuxAt = 0;
@@ -56,6 +57,10 @@ function scheduleChunkRender() {
   });
 }
 
+/**
+ * @param {any[]} events
+ * @param {any} seq
+ */
 function hasDuplicateEventSeq(events, seq) {
   if (!Number.isInteger(seq) || !events.length) return false;
   const tail = events[events.length - 1];
@@ -65,6 +70,33 @@ function hasDuplicateEventSeq(events, seq) {
     if ((events[i]?.event?.seq ?? events[i]?.seq) === seq) return true;
   }
   return false;
+}
+
+/** @param {any} payload */
+function applyLiveMuxEvent(payload) {
+  if (!muxEventShouldApply(payload) || payload.sessionId !== state.sessionId || !payload.event) return;
+  if (hasDuplicateEventSeq(state.events, payload.event.seq)) return;
+  lastLiveMuxAt = Date.now();
+  state.events = [...state.events, { event: payload.event }];
+  if (isStreamingChunkEvent(payload.event)) {
+    const row = currentRow();
+    if (row && row.running !== true) {
+      row.running = true;
+      renderHeader();
+      renderSessions();
+      renderComposer();
+    }
+    scheduleChunkRender();
+    return;
+  }
+  cancelChunkRender();
+  const running = runningFromHistoryEvents(state.events);
+  const row = currentRow();
+  if (row && running !== null) row.running = running;
+  renderLog();
+  renderHeader();
+  renderSessions();
+  renderComposer();
 }
 
 // —— 主机 RPC / shell —— //
@@ -423,33 +455,7 @@ function handleMuxFrame(frame) {
     renderComposer();
     renderSettingsForSession();
   }
-  if (muxEventShouldApply(payload) && payload.sessionId === state.sessionId && payload.event) {
-    const seq = payload.event.seq;
-    const duplicate = hasDuplicateEventSeq(state.events, seq);
-    if (!duplicate) {
-      lastLiveMuxAt = Date.now();
-      state.events = [...state.events, { event: payload.event }];
-      if (isStreamingChunkEvent(payload.event)) {
-        const row = currentRow();
-        if (row && row.running !== true) {
-          row.running = true;
-          renderHeader();
-          renderSessions();
-          renderComposer();
-        }
-        scheduleChunkRender();
-      } else {
-        cancelChunkRender();
-        const running = runningFromHistoryEvents(state.events);
-        const row = currentRow();
-        if (row && running !== null) row.running = running;
-        renderLog();
-        renderHeader();
-        renderSessions();
-        renderComposer();
-      }
-    }
-  }
+  applyLiveMuxEvent(payload);
 }
 
 export function startLiveFollow() {
@@ -510,10 +516,18 @@ export function pullCurrentHistory() {
   return historyPullInflight;
 }
 
+/** @param {any} row */
+function blankWorkspaceChipText(row) {
+  // A no-directory task never shows the scratch directory path (desktop parity).
+  const scratch = state.workspaces?.scratchCwd;
+  const noDirectory = !row.workspaceTitle && (!row.cwd || (scratch && row.cwd === scratch));
+  return noDirectory ? '无工作区文件夹' : (row.workspaceTitle || row.cwd);
+}
+
+/** @param {{ empty?: boolean }} [options] */
 export function renderBlankHero({ empty } = {}) {
-  const isEmpty = typeof empty === 'boolean'
-    ? empty && !state.timelineError && !state.timelineLoading
-    : foldEvents(state.events).length === 0 && !state.timelineError && !state.timelineLoading;
+  const hasEmpty = typeof empty === 'boolean' ? empty : foldEvents(state.events).length === 0;
+  const isEmpty = hasEmpty && !state.timelineError && !state.timelineLoading;
   const row = currentRow();
   const canChange = isEmpty && row && !row.archived && !currentReadOnlyReason();
   // Keep the greeting fresh whenever the hero is (re)painted — including the
@@ -526,10 +540,7 @@ export function renderBlankHero({ empty } = {}) {
   if (!blankWorkspaceChip) return;
   blankWorkspaceChip.classList.toggle('hidden', !canChange);
   if (canChange) {
-    // A no-directory task never shows the scratch directory path (desktop parity).
-    const scratch = state.workspaces?.scratchCwd;
-    const noDirectory = !row.workspaceTitle && (!row.cwd || (scratch && row.cwd === scratch));
-    (blankWorkspaceChipLabel || blankWorkspaceChip).textContent = noDirectory ? '无工作区文件夹' : (row.workspaceTitle || row.cwd);
+    (blankWorkspaceChipLabel || blankWorkspaceChip).textContent = blankWorkspaceChipText(row);
   }
 }
 

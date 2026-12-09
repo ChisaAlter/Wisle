@@ -39,11 +39,13 @@ function markdownSpanNodes(spans) {
   });
 }
 
+/** @type {WeakMap<HTMLElement, { codeText: string, codeEl: HTMLElement, langEl: HTMLElement, copyBtn: HTMLButtonElement }>} */
+const codeBlockMeta = new WeakMap();
+
 /** Fenced code: language caption + copy, horizontally scrolling body. */
 function markdownCodeNode(block) {
   const wrap = document.createElement('div');
   wrap.className = 'md-code-block';
-  wrap._codeText = block.text;
   const head = document.createElement('div');
   head.className = 'md-code-head';
   const lang = document.createElement('span');
@@ -53,16 +55,17 @@ function markdownCodeNode(block) {
   copy.className = 'md-code-copy';
   copy.textContent = '复制';
   copy.setAttribute('aria-label', `复制${block.lang ? ` ${block.lang} ` : ''}代码`);
-  copy.addEventListener('click', () => { void copyText(wrap._codeText, { done: '代码已复制' }); });
+  copy.addEventListener('click', () => {
+    const meta = codeBlockMeta.get(wrap);
+    void copyText(meta ? meta.codeText : block.text, { done: '代码已复制' });
+  });
   head.append(lang, copy);
   const pre = document.createElement('pre');
   pre.className = 'md-code';
   const code = document.createElement('code');
   code.textContent = block.text;
   pre.append(code);
-  wrap._codeEl = code;
-  wrap._langEl = lang;
-  wrap._copyBtn = copy;
+  codeBlockMeta.set(wrap, { codeText: block.text, codeEl: code, langEl: lang, copyBtn: copy });
   wrap.append(head, pre);
   return wrap;
 }
@@ -128,21 +131,7 @@ function markdownTableNode(block) {
   return wrap;
 }
 
-export function reconcileWithPinnedChildren(parent, nextNodes) {
-  const nextSet = new Set(nextNodes);
-  for (const child of Array.from(parent.childNodes)) {
-    if (!nextSet.has(child)) parent.removeChild(child);
-  }
-  let cursor = parent.firstChild;
-  for (const node of nextNodes) {
-    if (node === cursor) {
-      cursor = cursor.nextSibling;
-    } else {
-      parent.insertBefore(node, cursor);
-    }
-  }
-}
-
+/** @param {any} spans */
 function spansSignature(spans) {
   if (!Array.isArray(spans) || !spans.length) return '';
   let out = '';
@@ -153,31 +142,52 @@ function spansSignature(spans) {
   return out;
 }
 
-function blockSignature(block, { streaming = false, fenceIndex = -1 } = {}) {
-  if (block.kind === 'code') {
-    const ui = Boolean(block.uiFence || isUiFenceLang(block.lang));
-    const isStreaming = Boolean(block.streaming || streaming);
-    return `code|${block.lang || ''}|${ui ? `ui:${fenceIndex}:${isStreaming ? 1 : 0}` : 'txt'}|${block.text || ''}`;
+/**
+ * @param {any} block
+ * @param {boolean} streaming
+ * @param {number} fenceIndex
+ */
+function codeBlockSignature(block, streaming, fenceIndex) {
+  const ui = Boolean(block.uiFence || isUiFenceLang(block.lang));
+  const isStreaming = Boolean(block.streaming || streaming);
+  return `code|${block.lang || ''}|${ui ? `ui:${fenceIndex}:${isStreaming ? 1 : 0}` : 'txt'}|${block.text || ''}`;
+}
+
+/** @param {any} block */
+function listBlockSignature(block) {
+  let items = '';
+  for (let i = 0; i < block.items.length; i += 1) {
+    const m = block.meta?.[i] || {};
+    items += `${i > 0 ? '\u001e' : ''}${m.depth || 0}:${m.ordered ? 1 : 0}:${m.checked}:${spansSignature(block.items[i])}`;
   }
+  return `list|${block.ordered ? 1 : 0}|${block.start || 1}|${items}`;
+}
+
+/** @param {any} block */
+function tableBlockSignature(block) {
+  const head = block.header.map(spansSignature).join('\u001f');
+  const rows = block.rows.map((/** @type {any} */ r) => r.map(spansSignature).join('\u001f')).join('\u001e');
+  return `table|${(block.align || []).join(',')}|${head}|${rows}`;
+}
+
+/**
+ * @param {any} block
+ * @param {{ streaming?: boolean, fenceIndex?: number }} [options]
+ */
+function blockSignature(block, { streaming = false, fenceIndex = -1 } = {}) {
+  if (block.kind === 'code') return codeBlockSignature(block, streaming, fenceIndex);
   if (block.kind === 'heading') return `h${block.level}|${spansSignature(block.spans)}`;
   if (block.kind === 'rule') return 'rule';
   if (block.kind === 'quote') return `quote|${spansSignature(block.spans)}`;
-  if (block.kind === 'list') {
-    let items = '';
-    for (let i = 0; i < block.items.length; i += 1) {
-      const m = block.meta?.[i] || {};
-      items += `${i > 0 ? '\u001e' : ''}${m.depth || 0}:${m.ordered ? 1 : 0}:${m.checked}:${spansSignature(block.items[i])}`;
-    }
-    return `list|${block.ordered ? 1 : 0}|${block.start || 1}|${items}`;
-  }
-  if (block.kind === 'table') {
-    const head = block.header.map(spansSignature).join('\u001f');
-    const rows = block.rows.map((r) => r.map(spansSignature).join('\u001f')).join('\u001e');
-    return `table|${(block.align || []).join(',')}|${head}|${rows}`;
-  }
+  if (block.kind === 'list') return listBlockSignature(block);
+  if (block.kind === 'table') return tableBlockSignature(block);
   return `p|${spansSignature(block.spans)}`;
 }
 
+/**
+ * @param {any} block
+ * @param {{ rowId?: string, streaming?: boolean, fenceIndex?: number }} [options]
+ */
 function buildMarkdownBlockNode(block, { rowId = '', streaming = false, fenceIndex = 0 } = {}) {
   if (block.kind === 'code') {
     if (block.uiFence || isUiFenceLang(block.lang)) {
@@ -210,33 +220,113 @@ function buildMarkdownBlockNode(block, { rowId = '', streaming = false, fenceInd
   return paragraph;
 }
 
-function patchBlockNodeInPlace(node, prevBlock, nextBlock, { rowId = '', streaming = false, fenceIndex = 0 } = {}) {
+/**
+ * @param {any} node
+ * @param {any} nextBlock
+ */
+function patchParagraphInPlace(node, nextBlock) {
+  if (node.tagName !== 'P') return null;
+  const spans = nextBlock.spans || [];
+  if (spans.length === 1 && spans[0].kind === 'text' && node.childNodes.length === 1 && node.firstChild.nodeType === 3) {
+    node.firstChild.nodeValue = spans[0].text;
+  } else {
+    node.replaceChildren(...markdownSpanNodes(spans));
+  }
+  return node;
+}
+
+/**
+ * @param {any} node
+ * @param {any} prevBlock
+ * @param {any} nextBlock
+ * @param {{ rowId?: string, streaming?: boolean, fenceIndex?: number }} options
+ */
+function patchCodeBlockInPlace(node, prevBlock, nextBlock, { rowId = '', streaming = false, fenceIndex = 0 }) {
+  const prevUi = Boolean(prevBlock.uiFence || isUiFenceLang(prevBlock.lang));
+  const nextUi = Boolean(nextBlock.uiFence || isUiFenceLang(nextBlock.lang));
+  if (prevUi && nextUi) {
+    const key = `${rowId || 'md'}:fence:${fenceIndex}`;
+    return markdownUiCardNode(nextBlock, { cardKey: key, streaming: Boolean(nextBlock.streaming || streaming) });
+  }
+  const meta = !prevUi && !nextUi ? codeBlockMeta.get(node) : null;
+  if (!meta) return null;
+  meta.codeText = nextBlock.text;
+  meta.codeEl.textContent = nextBlock.text;
+  meta.langEl.textContent = nextBlock.lang || '代码';
+  meta.copyBtn.setAttribute('aria-label', `复制${nextBlock.lang ? ` ${nextBlock.lang} ` : ''}代码`);
+  return node;
+}
+
+/**
+ * @param {any} node
+ * @param {any} prevBlock
+ * @param {any} nextBlock
+ * @param {{ rowId?: string, streaming?: boolean, fenceIndex?: number }} [options]
+ */
+function patchBlockNodeInPlace(node, prevBlock, nextBlock, options = {}) {
   if (!prevBlock || prevBlock.kind !== nextBlock.kind) return null;
-  if (nextBlock.kind === 'paragraph' && node.tagName === 'P') {
-    const spans = nextBlock.spans || [];
-    if (spans.length === 1 && spans[0].kind === 'text' && node.childNodes.length === 1 && node.firstChild.nodeType === 3) {
-      node.firstChild.nodeValue = spans[0].text;
-    } else {
-      node.replaceChildren(...markdownSpanNodes(spans));
-    }
+  if (nextBlock.kind === 'paragraph') return patchParagraphInPlace(node, nextBlock);
+  if (nextBlock.kind === 'code') return patchCodeBlockInPlace(node, prevBlock, nextBlock, options);
+  return null;
+}
+
+/**
+ * @param {any[]} blocks
+ * @param {boolean} streaming
+ */
+function computeBlockPlan(blocks, streaming) {
+  /** @type {string[]} */
+  const sigs = [];
+  /** @type {number[]} */
+  const fenceIndices = [];
+  let fenceIndex = 0;
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
+    const isUi = block.kind === 'code' && Boolean(block.uiFence || isUiFenceLang(block.lang));
+    const fi = isUi ? fenceIndex++ : -1;
+    fenceIndices.push(fi);
+    sigs.push(blockSignature(block, { streaming, fenceIndex: fi }));
+  }
+  return { sigs, fenceIndices };
+}
+
+/**
+ * @param {any} container
+ * @param {any} prev
+ * @param {number} index
+ * @param {any} block
+ * @param {string} sig
+ * @param {any} anchorTrailing
+ * @param {{ rowId: string, streaming: boolean, fenceIndex: number }} opts
+ */
+function reconcileBlockAt(container, prev, index, block, sig, anchorTrailing, opts) {
+  const prevNode = prev && index < prev.nodes.length && prev.nodes[index].parentNode === container
+    ? prev.nodes[index]
+    : null;
+  if (prevNode && prev.sigs[index] === sig) return prevNode;
+  if (prevNode) {
+    const patched = patchBlockNodeInPlace(prevNode, prev.blocks[index], block, opts);
+    const node = patched || buildMarkdownBlockNode(block, opts);
+    if (node !== prevNode) container.replaceChild(node, prevNode);
     return node;
   }
-  if (nextBlock.kind === 'code') {
-    const prevUi = Boolean(prevBlock.uiFence || isUiFenceLang(prevBlock.lang));
-    const nextUi = Boolean(nextBlock.uiFence || isUiFenceLang(nextBlock.lang));
-    if (prevUi && nextUi) {
-      const key = `${rowId || 'md'}:fence:${fenceIndex}`;
-      return markdownUiCardNode(nextBlock, { cardKey: key, streaming: Boolean(nextBlock.streaming || streaming) });
-    }
-    if (!prevUi && !nextUi && node._codeEl) {
-      node._codeText = nextBlock.text;
-      node._codeEl.textContent = nextBlock.text;
-      if (node._langEl) node._langEl.textContent = nextBlock.lang || '代码';
-      if (node._copyBtn) node._copyBtn.setAttribute('aria-label', `复制${nextBlock.lang ? ` ${nextBlock.lang} ` : ''}代码`);
-      return node;
-    }
+  const node = buildMarkdownBlockNode(block, opts);
+  if (node.parentNode !== container) container.insertBefore(node, anchorTrailing);
+  return node;
+}
+
+/**
+ * @param {any} container
+ * @param {any} prevTrailing
+ * @param {any} trailingNode
+ */
+function syncTrailingNode(container, prevTrailing, trailingNode) {
+  if (prevTrailing && prevTrailing !== trailingNode && prevTrailing.parentNode === container) {
+    container.removeChild(prevTrailing);
   }
-  return null;
+  if (trailingNode && (trailingNode.parentNode !== container || container.lastChild !== trailingNode)) {
+    container.appendChild(trailingNode);
+  }
 }
 
 const markdownPatchState = new WeakMap();
@@ -246,46 +336,26 @@ const markdownPatchState = new WeakMap();
  * above the active tail keep their exact DOM nodes; only the trailing changed
  * block is patched or appended, and pinned `.whale-ui-card` iframes are never
  * detached or reloaded.
+ * @param {any} container
+ * @param {string} text
+ * @param {{ rowId?: string, streaming?: boolean, trailingNode?: any }} [options]
  */
 export function patchMarkdownContainer(container, text, { rowId = '', streaming = false, trailingNode = null } = {}) {
   const prev = markdownPatchState.get(container) || null;
   const nextBlocks = parseMarkdown(text);
-  const nextSigs = [];
-  const nextFenceIndices = [];
-  let fenceIndex = 0;
-  for (let i = 0; i < nextBlocks.length; i += 1) {
-    const block = nextBlocks[i];
-    const isUi = block.kind === 'code' && Boolean(block.uiFence || isUiFenceLang(block.lang));
-    const fi = isUi ? fenceIndex++ : -1;
-    nextFenceIndices.push(fi);
-    nextSigs.push(blockSignature(block, { streaming, fenceIndex: fi }));
-  }
+  const { sigs: nextSigs, fenceIndices: nextFenceIndices } = computeBlockPlan(nextBlocks, streaming);
 
+  /** @type {any[]} */
   const nextNodes = [];
   let hasWhaleCard = false;
   const anchorTrailing = prev?.trailingNode && prev.trailingNode.parentNode === container ? prev.trailingNode : null;
 
   for (let i = 0; i < nextBlocks.length; i += 1) {
-    const block = nextBlocks[i];
-    const fi = nextFenceIndices[i];
-    const prevNode = prev && i < prev.nodes.length && prev.nodes[i].parentNode === container ? prev.nodes[i] : null;
-    let node = null;
-    if (prevNode && prev.sigs[i] === nextSigs[i]) {
-      node = prevNode;
-    } else if (prevNode) {
-      node = patchBlockNodeInPlace(prevNode, prev.blocks[i], block, { rowId, streaming, fenceIndex: fi });
-      if (!node) {
-        node = buildMarkdownBlockNode(block, { rowId, streaming, fenceIndex: fi });
-        if (node !== prevNode) container.replaceChild(node, prevNode);
-      } else if (node !== prevNode) {
-        container.replaceChild(node, prevNode);
-      }
-    } else {
-      node = buildMarkdownBlockNode(block, { rowId, streaming, fenceIndex: fi });
-      if (node.parentNode !== container) {
-        container.insertBefore(node, anchorTrailing);
-      }
-    }
+    const node = reconcileBlockAt(container, prev, i, nextBlocks[i], nextSigs[i], anchorTrailing, {
+      rowId,
+      streaming,
+      fenceIndex: nextFenceIndices[i],
+    });
     if (node.classList?.contains('whale-ui-card')) hasWhaleCard = true;
     nextNodes.push(node);
   }
@@ -297,15 +367,7 @@ export function patchMarkdownContainer(container, text, { rowId = '', streaming 
     }
   }
 
-  if (prev?.trailingNode && prev.trailingNode !== trailingNode && prev.trailingNode.parentNode === container) {
-    container.removeChild(prev.trailingNode);
-  }
-  if (trailingNode) {
-    if (trailingNode.parentNode !== container || container.lastChild !== trailingNode) {
-      container.appendChild(trailingNode);
-    }
-  }
-
+  syncTrailingNode(container, prev?.trailingNode || null, trailingNode);
   markdownPatchState.set(container, {
     blocks: nextBlocks,
     sigs: nextSigs,
@@ -315,7 +377,11 @@ export function patchMarkdownContainer(container, text, { rowId = '', streaming 
   return { hasWhaleCard };
 }
 
-export function buildMarkdownNodes(text, { rowId = '', streaming = false } = {}) {
+/**
+ * @param {string} text
+ * @param {{ rowId?: string, streaming?: boolean }} [options]
+ */
+function buildMarkdownNodes(text, { rowId = '', streaming = false } = {}) {
   const out = [];
   let fenceIndex = 0;
   for (const block of parseMarkdown(text)) {

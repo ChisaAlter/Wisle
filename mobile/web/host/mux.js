@@ -39,6 +39,7 @@ function runningFromMux(frame) {
   return payload.running;
 }
 
+/** @param {any} event */
 function isStreamingChunkEvent(event) {
   return event?.type === 'assistant/chunk';
 }
@@ -73,7 +74,6 @@ function shouldPollLiveHistory({
 }
 
 export {
-  LIVE_MUX_STALL_MS,
   approvalFromMux,
   approvalResolvedId,
   isStreamingChunkEvent,

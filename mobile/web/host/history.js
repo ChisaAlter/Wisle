@@ -72,6 +72,10 @@ function newestSeq(events) {
   return max;
 }
 
+/**
+ * @param {any[]} current
+ * @param {any[]} pageEvents
+ */
 function trailingLiveChunks(current, pageEvents) {
   if (!Array.isArray(current) || !current.length) return [];
   // Only preserve live chunks if the incoming history page still has an open

@@ -22,12 +22,15 @@ import { answerLegacyApproval, respondToPendingApproval } from './session-action
 
 const eventFolder = createEventFolder();
 const virtualList = createVirtualList();
+/** @param {any} row */
 const rowKey = (row) => `${row.role}:${row.id}`;
 const nodeToKey = new WeakMap();
 const observedNodes = new Set();
 
 let folderSessionId = '';
+/** @type {any[]} */
 let lastRenderedRows = [];
+/** @type {{ start: number, end: number, topHeight: number, bottomHeight: number, totalHeight: number, virtualized: boolean } | null} */
 let lastWindow = null;
 
 /** @type {HTMLDivElement | null} */
@@ -35,6 +38,7 @@ let topSpacer = null;
 /** @type {HTMLDivElement | null} */
 let bottomSpacer = null;
 
+/** @param {'top' | 'bottom'} which */
 function ensureSpacer(which) {
   if (which === 'top') {
     if (!topSpacer) {
@@ -81,6 +85,10 @@ const rowResizeObserver = typeof ResizeObserver === 'function'
   })
   : null;
 
+/**
+ * @param {any[]} rowNodes
+ * @param {any[]} sliceRows
+ */
 function observeMountedRows(rowNodes, sliceRows) {
   const active = new Set();
   for (let i = 0; i < rowNodes.length; i += 1) {
@@ -103,21 +111,24 @@ function observeMountedRows(rowNodes, sliceRows) {
   }
 }
 
+/** @param {number} scrollTop */
 function capturePreserveAnchor(scrollTop) {
   for (const child of logEl.children) {
-    const key = nodeToKey.get(child);
+    const elChild = /** @type {HTMLElement} */ (child);
+    const key = nodeToKey.get(elChild);
     if (!key) continue;
-    const bottom = child.offsetTop + child.offsetHeight;
+    const bottom = elChild.offsetTop + elChild.offsetHeight;
     if (bottom > scrollTop) {
-      return { key, viewportOffset: child.offsetTop - scrollTop };
+      return { key, viewportOffset: elChild.offsetTop - scrollTop };
     }
   }
   return null;
 }
 
+/** @param {string} targetKey */
 function findMountedNodeByKey(targetKey) {
   for (const child of logEl.children) {
-    if (nodeToKey.get(child) === targetKey) return child;
+    if (nodeToKey.get(child) === targetKey) return /** @type {HTMLElement} */ (child);
   }
   return null;
 }
@@ -197,6 +208,81 @@ function timelineErrorNode() {
 }
 
 /**
+ * @param {any[]} rows
+ * @param {string} resolved
+ * @param {number} prevTop
+ * @param {{ key: string, viewportOffset: number } | null} preserveAnchor
+ */
+function resolveTargetScrollTop(rows, resolved, prevTop, preserveAnchor) {
+  if (resolved !== 'preserve' || !preserveAnchor) return prevTop;
+  const anchorIdx = rows.findIndex((/** @type {any} */ row) => rowKey(row) === preserveAnchor.key);
+  if (anchorIdx < 0) return prevTop;
+  return Math.max(0, virtualList.estimateOffset(rows, anchorIdx, rowKey) - preserveAnchor.viewportOffset);
+}
+
+/**
+ * @param {any[]} rows
+ * @param {string} resolved
+ * @param {number} targetScrollTop
+ */
+function computeVirtualWindow(rows, resolved, targetScrollTop) {
+  const viewportHeight = logEl.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0) || 0;
+  return virtualList.computeWindow(rows, {
+    key: rowKey,
+    scrollTop: targetScrollTop,
+    clientHeight: viewportHeight,
+    anchor: resolved === 'bottom' ? 'bottom' : 'hold',
+  });
+}
+
+/**
+ * @param {any[]} rowNodes
+ * @param {any[]} queue
+ * @param {{ topHeight: number, bottomHeight: number }} win
+ */
+function assembleLogNodes(rowNodes, queue, win) {
+  /** @type {any[]} */
+  const nodes = [];
+  if (['chisacode', 'cloud'].includes(state.transport) && state.timelinePage.hasOlder) {
+    const older = ensureOlderBtn();
+    older.disabled = state.timelineLoadingOlder;
+    buttonBusy(older, state.timelineLoadingOlder, { label: '加载中…' });
+    nodes.push(older);
+  }
+  if (win.topHeight > 0) {
+    const spacer = ensureSpacer('top');
+    spacer.style.height = `${win.topHeight}px`;
+    nodes.push(spacer);
+  }
+  nodes.push(...rowNodes);
+  if (win.bottomHeight > 0) {
+    const spacer = ensureSpacer('bottom');
+    spacer.style.height = `${win.bottomHeight}px`;
+    nodes.push(spacer);
+  }
+  nodes.push(...state.outbox.map(outboxNode));
+  if (queue.length) nodes.push(queuePanelNode(queue));
+  return nodes;
+}
+
+/**
+ * @param {string} resolved
+ * @param {{ key: string, viewportOffset: number } | null} preserveAnchor
+ * @param {number} prevTop
+ * @param {number} prevHeight
+ */
+function applyLogScrollAnchor(resolved, preserveAnchor, prevTop, prevHeight) {
+  if (resolved === 'preserve') {
+    const anchorNode = preserveAnchor ? findMountedNodeByKey(preserveAnchor.key) : null;
+    logEl.scrollTop = anchorNode && preserveAnchor
+      ? Math.max(0, anchorNode.offsetTop - preserveAnchor.viewportOffset)
+      : prevTop + (logEl.scrollHeight - prevHeight);
+    return;
+  }
+  logEl.scrollTop = resolved === 'hold' ? prevTop : logEl.scrollHeight;
+}
+
+/**
  * @param {{ anchor?: 'auto' | 'bottom' | 'preserve' | 'hold' }} options
  * 'preserve' keeps the visual scroll position across a prepend (load-older),
  * 'bottom' follows the newest message, 'hold' keeps scrollTop as-is across an
@@ -221,55 +307,27 @@ export function renderLog({ anchor = 'auto' } = {}) {
     scrollHeight: prevHeight,
     clientHeight: logEl.clientHeight,
   });
-  const nodes = [];
+  /** @type {{ key: string, viewportOffset: number } | null} */
   let preserveAnchor = null;
   clearButtonBusy(logEl);
   logEl.classList.toggle('surface-busy', state.timelineLoading && !rows.length);
   logEl.setAttribute('aria-busy', String(state.timelineLoading));
+  /** @type {any[]} */
+  let nodes;
   if (state.timelineError) {
-    nodes.push(timelineErrorNode());
+    nodes = [timelineErrorNode()];
   } else {
     if (resolved === 'preserve') preserveAnchor = capturePreserveAnchor(prevTop);
-    if (['chisacode', 'cloud'].includes(state.transport) && state.timelinePage.hasOlder) {
-      const older = ensureOlderBtn();
-      older.disabled = state.timelineLoadingOlder;
-      buttonBusy(older, state.timelineLoadingOlder, { label: '加载中…' });
-      nodes.push(older);
-    }
-    const viewportHeight = logEl.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0) || 0;
-    let targetScrollTop = prevTop;
-    if (resolved === 'preserve' && preserveAnchor) {
-      const anchorIdx = rows.findIndex((row) => rowKey(row) === preserveAnchor.key);
-      if (anchorIdx >= 0) {
-        targetScrollTop = Math.max(0, virtualList.estimateOffset(rows, anchorIdx, rowKey) - preserveAnchor.viewportOffset);
-      }
-    }
-    const win = virtualList.computeWindow(rows, {
-      key: rowKey,
-      scrollTop: targetScrollTop,
-      clientHeight: viewportHeight,
-      anchor: resolved === 'bottom' ? 'bottom' : 'hold',
-    });
-    if (win.topHeight > 0) {
-      const spacer = ensureSpacer('top');
-      spacer.style.height = `${win.topHeight}px`;
-      nodes.push(spacer);
-    }
+    const targetScrollTop = resolveTargetScrollTop(rows, resolved, prevTop, preserveAnchor);
+    const win = computeVirtualWindow(rows, resolved, targetScrollTop);
     // Unchanged rows keep their nodes; active .assistant rows patch in place.
     const rowNodes = logList.nodes(rows.slice(win.start, win.end), {
       key: rowKey,
-      build: (row) => logRowNode(row),
-      patch: (node, row) => patchLogRowNode(node, row),
+      build: (/** @type {any} */ row) => logRowNode(row),
+      patch: (/** @type {any} */ node, /** @type {any} */ row) => patchLogRowNode(node, row),
     });
     observeMountedRows(rowNodes, rows.slice(win.start, win.end));
-    nodes.push(...rowNodes);
-    if (win.bottomHeight > 0) {
-      const spacer = ensureSpacer('bottom');
-      spacer.style.height = `${win.bottomHeight}px`;
-      nodes.push(spacer);
-    }
-    nodes.push(...state.outbox.map(outboxNode));
-    if (queue.length) nodes.push(queuePanelNode(queue));
+    nodes = assembleLogNodes(rowNodes, queue, win);
     lastRenderedRows = rows;
     lastWindow = win;
   }
@@ -279,20 +337,7 @@ export function renderLog({ anchor = 'auto' } = {}) {
   const tail = `${rows.length}:${rows.at(-1)?.id || ''}:${rows.at(-1)?.text?.length || 0}:${state.outbox.length}:${queue.length}`;
   if (tail !== logTail && resolved === 'hold' && logTail) logUnseen = true;
   logTail = tail;
-  if (content) {
-    if (resolved === 'preserve') {
-      const anchorNode = preserveAnchor ? findMountedNodeByKey(preserveAnchor.key) : null;
-      if (anchorNode) {
-        logEl.scrollTop = Math.max(0, anchorNode.offsetTop - preserveAnchor.viewportOffset);
-      } else {
-        logEl.scrollTop = prevTop + (logEl.scrollHeight - prevHeight);
-      }
-    } else if (resolved === 'hold') {
-      logEl.scrollTop = prevTop;
-    } else {
-      logEl.scrollTop = logEl.scrollHeight;
-    }
-  }
+  if (content) applyLogScrollAnchor(resolved, preserveAnchor, prevTop, prevHeight);
   syncJumpBottom();
   updateDocumentTitle();
 }
@@ -433,8 +478,8 @@ function syncVirtualWindowOnScroll() {
   const slice = lastRenderedRows.slice(win.start, win.end);
   const rowNodes = logList.nodes(slice, {
     key: rowKey,
-    build: (row) => logRowNode(row),
-    patch: (node, row) => patchLogRowNode(node, row),
+    build: (/** @type {any} */ row) => logRowNode(row),
+    patch: (/** @type {any} */ node, /** @type {any} */ row) => patchLogRowNode(node, row),
   });
   observeMountedRows(rowNodes, slice);
   nodes.push(...rowNodes);

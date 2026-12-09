@@ -450,6 +450,11 @@ function messageActionsNode(text) {
   return actions;
 }
 
+/**
+ * @param {any} target
+ * @param {any} row
+ * @param {{ nested?: boolean }} [options]
+ */
 function patchAssistantNode(target, row, { nested = false } = {}) {
   const cacheKey = `${state.sessionId || 'local'}:assistant:${nested ? 'nested' : 'top'}:${row.id}`;
   target.className = 'assistant';
@@ -465,6 +470,11 @@ function patchAssistantNode(target, row, { nested = false } = {}) {
   return target;
 }
 
+/**
+ * @param {any} existingNode
+ * @param {any} row
+ * @param {{ nested?: boolean }} [options]
+ */
 export function patchLogRowNode(existingNode, row, { nested = false } = {}) {
   if (row.role === 'assistant' && existingNode?.classList?.contains('assistant')) {
     return patchAssistantNode(existingNode, row, { nested });
