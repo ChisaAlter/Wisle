@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import semver from 'semver';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 
@@ -296,6 +296,123 @@ function assertTrimmedRuntime(targetRoot = runtimeRoot) {
   console.log(`[dshd-remote] trimmed production runtime: ${(bytes / 1024 / 1024).toFixed(1)} MiB`);
 }
 
+/**
+ * Verify that the pruned `werift` ESM bundle (`werift/lib/index.mjs`) can
+ * instantiate `RTCPeerConnection`, open a loopback `RTCDataChannel`, and
+ * exchange a payload inside the Electron Node runtime (`ELECTRON_RUN_AS_NODE=1`).
+ * @param {string} [targetRoot]
+ * @param {{ timeoutMs?: number }} [options]
+ */
+export async function probeElectronWeriftRuntime(targetRoot = runtimeRoot, { timeoutMs = 20_000 } = {}) {
+  const executable = electronExecutable();
+  if (!fs.existsSync(executable)) {
+    throw new Error(`[dshd-remote] Electron binary is missing at ${executable}`);
+  }
+  const weriftEntry = path.join(targetRoot, 'node_modules', 'werift', 'lib', 'index.mjs');
+  if (!fs.existsSync(weriftEntry)) {
+    throw new Error(`[dshd-remote] pruned werift entry is missing at ${weriftEntry}`);
+  }
+  ensureExecutableIntegrity(executable, {
+    scope: 'file',
+    forbiddenRoots: [root, path.join(root, 'build')],
+  });
+  const probeScript = [
+    'const weriftUrl = process.argv[1];',
+    'const { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } = await import(weriftUrl);',
+    'if (typeof RTCPeerConnection !== "function") throw new Error("RTCPeerConnection export is missing from werift");',
+    'const pcOpts = { iceServers: [], iceUseIpv4: true, iceUseIpv6: false, iceAdditionalHostAddresses: ["127.0.0.1"] };',
+    'const pcA = new RTCPeerConnection(pcOpts);',
+    'const pcB = new RTCPeerConnection(pcOpts);',
+    'try {',
+    '  const forward = (from, to) => {',
+    '    from.onIceCandidate.subscribe((cand) => {',
+    '      if (!cand || !cand.candidate) return;',
+    '      void to.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});',
+    '    });',
+    '  };',
+    '  forward(pcA, pcB);',
+    '  forward(pcB, pcA);',
+    '  const roundTrip = new Promise((resolve, reject) => {',
+    '    const timer = setTimeout(() => reject(new Error("werift loopback RTCDataChannel timed out")), 15000);',
+    '    pcB.onDataChannel.subscribe((dcB) => {',
+    '      dcB.onMessage.subscribe((raw) => {',
+    '        const text = Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw);',
+    '        if (text === "ping-werift") dcB.send("pong-werift");',
+    '      });',
+    '    });',
+    '    const dcA = pcA.createDataChannel("dshd-werift-probe", { ordered: true });',
+    '    dcA.error.subscribe((err) => {',
+    '      clearTimeout(timer);',
+    '      reject(err instanceof Error ? err : new Error(String(err)));',
+    '    });',
+    '    dcA.stateChanged.subscribe((state) => {',
+    '      if (state === "open") dcA.send("ping-werift");',
+    '    });',
+    '    dcA.onMessage.subscribe((raw) => {',
+    '      const text = Buffer.isBuffer(raw) ? raw.toString("utf8") : String(raw);',
+    '      if (text === "pong-werift") {',
+    '        clearTimeout(timer);',
+    '        resolve();',
+    '      }',
+    '    });',
+    '  });',
+    '  const offer = await pcA.createOffer();',
+    '  await pcA.setLocalDescription(offer);',
+    '  await pcB.setRemoteDescription(new RTCSessionDescription(offer.sdp, offer.type));',
+    '  const answer = await pcB.createAnswer();',
+    '  await pcB.setLocalDescription(answer);',
+    '  await pcA.setRemoteDescription(new RTCSessionDescription(answer.sdp, answer.type));',
+    '  await roundTrip;',
+    '  process.stdout.write("werift-probe-ok\\n");',
+    '} finally {',
+    '  await Promise.allSettled([pcA.close(), pcB.close()]);',
+    '}',
+  ].join('\n');
+
+  await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
+    const child = spawn(
+      executable,
+      ['--input-type=module', '-e', probeScript, pathToFileURL(weriftEntry).href],
+      {
+        cwd: root,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    /** @param {unknown} [err] */
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err); else resolve();
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish(new Error(`[dshd-remote] Electron werift loopback probe timed out\n${stderr.slice(-4000)}`));
+    }, timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { stdout = `${stdout}${chunk}`.slice(-4000); });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { stderr = `${stderr}${chunk}`.slice(-8000); });
+    child.on('error', (err) => finish(err));
+    child.on('close', (code, signal) => {
+      if (code === 0 && stdout.trim() === 'werift-probe-ok') {
+        finish();
+        return;
+      }
+      finish(new Error(formatWindowsProcessFailure(
+        { status: code, signal, stderr, stdout },
+        { label: '[dshd-remote] Electron werift loopback probe failed', binary: executable, cwd: root },
+      )));
+    });
+  }));
+  console.log('[dshd-remote] Electron werift loopback probe passed after pruning');
+}
+
 async function probeDshdDaemonRuntime(targetRoot = runtimeRoot) {
   const targetServerRoot = path.join(targetRoot, 'node_modules', '@chisacode', 'server');
   const targetServerExport = path.join(targetServerRoot, 'dist', 'server', 'server', 'exports.js');
@@ -339,6 +456,9 @@ async function probeDshdDaemonRuntime(targetRoot = runtimeRoot) {
       let stderr = '';
       let daemonError = '';
       let sawReady = false;
+      let weriftProbePassed = false;
+      /** @type {unknown} */
+      let weriftProbeError = null;
       let settled = false;
       const finish = (err) => {
         if (settled) return;
@@ -363,7 +483,16 @@ async function probeDshdDaemonRuntime(targetRoot = runtimeRoot) {
             }
             if (record.msg === 'dshd_daemon_ready' && !sawReady) {
               sawReady = true;
-              child.stdin.write('stop\n');
+              void probeElectronWeriftRuntime(targetRoot).then(
+                () => {
+                  weriftProbePassed = true;
+                  if (!settled) child.stdin.write('stop\n');
+                },
+                (err) => {
+                  weriftProbeError = err;
+                  if (!settled) child.stdin.write('stop\n');
+                },
+              );
             }
           } catch {
             // Keep waiting for a lifecycle record.
@@ -374,7 +503,11 @@ async function probeDshdDaemonRuntime(targetRoot = runtimeRoot) {
       child.stderr.on('data', (chunk) => { stderr = `${stderr}${chunk}`.slice(-8000); });
       child.on('error', (err) => finish(err));
       child.on('close', (code, signal) => {
-        if (sawReady && code === 0) {
+        if (weriftProbeError) {
+          finish(weriftProbeError);
+          return;
+        }
+        if (sawReady && weriftProbePassed && code === 0) {
           finish();
           return;
         }

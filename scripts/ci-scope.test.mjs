@@ -12,6 +12,7 @@ const EMPTY = {
   harness_full: false,
   vendor_plugins: false,
   whale_web: false,
+  remote: false,
   tools: false,
   motion: false,
 }
@@ -110,7 +111,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['vendor/dsh-whale client tsx', ['vendor/dsh-whale/src/client/BotSidebarCard.tsx'], scope({ product: true, vendor_plugins: true, whale_web: true, tools: true })],
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
-    ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, tools: true })],
+    ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, remote: true, tools: true })],
     ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true })],
     ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
   ]
@@ -131,8 +132,8 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
 
   const rel = applyReleaseScope(selectChecks(['src/main/update.js']), true)
   assert.deepEqual(
-    { packaging: rel.packaging, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, motion: rel.motion, release: rel.release },
-    { packaging: true, harness: true, harness_full: true, whale_web: true, motion: true, release: true },
+    { packaging: rel.packaging, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, remote: rel.remote, motion: rel.motion, release: rel.release },
+    { packaging: true, harness: true, harness_full: true, whale_web: true, remote: true, motion: true, release: true },
   )
 })
 
@@ -354,4 +355,33 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => String(s.run || '').includes('npm run check:guards')))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
+})
+
+test('remote transport, mobile/web, and remote desktop changes trigger the targeted remote Vitest CI gate', () => {
+  for (const file of [
+    'vendor/chisacode-remote/packages/server/src/server/relay-transport.ts',
+    'vendor/chisacode-remote/packages/server/src/server/lan-e2ee-transport.ts',
+    'mobile/web/chisacode/daemon-client.bundle.js',
+    'mobile/web/app.js',
+    'src/main/mobile-web-server.js',
+    'src/main/dshd-remote.js',
+    'src/main/dshd-remote.test.js',
+    'src/shared/lan.js',
+    'scripts/prepare-dshd-remote.mjs',
+    'scripts/test-remote-ci.mjs',
+  ]) {
+    const selected = selectChecks([file])
+    assert.equal(selected.remote, true, `expected remote scope for ${file}`)
+    assert.equal(selected.product, true, `expected product scope for ${file}`)
+  }
+  assert.equal(selectChecks(['src/main/update.js']).remote, false)
+
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  assert.equal(ci.jobs.scope.outputs.remote, '${{ steps.changes.outputs.remote }}')
+  const winSteps = ci.jobs.windows.steps
+  const prepareIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run prepare:dshd-remote')
+  const remoteTestIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run test:remote:ci')
+  const desktopTestIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm test')
+  assert.ok(prepareIdx >= 0 && remoteTestIdx > prepareIdx && remoteTestIdx < desktopTestIdx)
+  assertActiveStep(winSteps[remoteTestIdx], "needs.scope.outputs.remote == 'true'")
 })

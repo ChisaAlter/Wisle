@@ -1463,59 +1463,289 @@ test('LAN mode disables external relay, marks lanReady, and mints LAN-only Offer
   await remote.stopDaemon();
 });
 
-test('mobile-web-server bridges /ws Upgrade 1:1 to loopback /lan-ws and rejects invalid paths/hosts', async () => {
-  const { WebSocket, WebSocketServer } = require('ws');
+test('mobile-web-server bridges /ws to startLanE2eeTransport /lan-ws with real Curve25519 E2EE and DaemonClient', async (t) => {
+  if (prerequisiteSkip(t, VENDOR_BUILD)) return;
+
+  const { pathToFileURL } = require('node:url');
+  const { WebSocket } = require('ws');
   const { createMobileWebServer, listenMobileWebServer } = require('./mobile-web-server');
 
-  const daemonMock = new WebSocketServer({ host: '127.0.0.1', port: 0, path: '/lan-ws' });
-  await new Promise((resolve) => daemonMock.once('listening', resolve));
-  const daemonPort = daemonMock.address().port;
+  const serverApi = await loadServerApi();
+  const lanTransportMod = await import(
+    pathToFileURL(path.join(
+      VENDOR_ROOT,
+      'packages',
+      'server',
+      'dist',
+      'server',
+      'server',
+      'lan-e2ee-transport.js',
+    )).href,
+  );
+  const e2eeMod = await import(
+    pathToFileURL(path.join(VENDOR_ROOT, 'packages', 'relay', 'dist', 'e2ee.js')).href,
+  );
+  const mobileClientMod = await import(
+    pathToFileURL(path.join(__dirname, '..', '..', 'mobile', 'web', 'chisacode', 'daemon-client.bundle.js')).href,
+  );
 
-  let seenQuery = '';
-  daemonMock.on('connection', (ws, req) => {
-    seenQuery = req.url || '';
-    ws.on('message', (data, isBinary) => {
-      ws.send(isBinary ? data : `echo:${data.toString('utf8')}`, { binary: isBinary });
-    });
+  const { startLanE2eeTransport } = lanTransportMod;
+  const { RelayDeviceCredentialStore } = serverApi;
+  const { generateKeyPair, exportPublicKey } = e2eeMod;
+  const { DaemonClient } = mobileClientMod;
+
+  const home = tempDir('dsh-lan-e2ee-contract-');
+  const serverId = 'srv_lan_e2ee_contract';
+  const daemonKeyPair = generateKeyPair();
+  const daemonPublicKeyB64 = exportPublicKey(daemonKeyPair.publicKey);
+  const store = new RelayDeviceCredentialStore(home);
+  const pairing = store.issuePairingToken(60_000);
+
+  const silentLogger = {
+    child() { return silentLogger; },
+    debug() {},
+    info() {},
+    warn() {},
+    error() {},
+  };
+
+  const daemonHttp = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise((resolve) => daemonHttp.listen(0, '127.0.0.1', resolve));
+  const daemonPort = daemonHttp.address().port;
+
+  let authenticatedDeviceId = '';
+  const hostModes = [];
+  const lanTransport = startLanE2eeTransport({
+    httpServer: daemonHttp,
+    logger: silentLogger,
+    serverId,
+    daemonKeyPair,
+    chisacodeHome: home,
+    daemonPublicKeyB64,
+    requireDeviceAuth: true,
+    onTransportModeChange: ({ mode }) => hostModes.push(mode),
+    attachSocket: async (encryptedWs, metadata) => {
+      encryptedWs.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.type === 'hello') {
+          const auth = msg.relayDeviceAuth;
+          if (
+            !auth ||
+            auth.clientPublicKeyB64 !== metadata?.relayClientPublicKeyB64 ||
+            auth.challenge !== metadata?.relayAuthChallenge
+          ) {
+            encryptedWs.close(4401, 'Relay device auth channel binding failed');
+            return;
+          }
+          if (!auth.pairingToken || !store.consumePairingToken(auth.pairingToken)) {
+            encryptedWs.close(4401, 'Invalid pairing token');
+            return;
+          }
+          const issued = store.issueDevice(auth.deviceName || 'mobile-contract', auth.deviceId);
+          authenticatedDeviceId = issued.deviceId;
+          encryptedWs.send(JSON.stringify({
+            type: 'relay_device_auth_result',
+            version: 1,
+            ok: true,
+            deviceId: issued.deviceId,
+            deviceSecret: issued.deviceSecret,
+            securityLevel: 'v2',
+          }));
+          metadata?.onAuthenticated?.(issued.deviceId);
+          encryptedWs.send(JSON.stringify({
+            type: 'session',
+            message: {
+              type: 'status',
+              payload: {
+                status: 'server_info',
+                serverId,
+                hostname: 'Wisle-Contract-Host',
+                version: '1.0.3',
+                capabilities: {},
+              },
+            },
+          }));
+          return;
+        }
+        if (msg.type === 'session' && msg.message?.type === 'dshd.host.rpc.request') {
+          encryptedWs.send(JSON.stringify({
+            type: 'session',
+            message: {
+              type: 'dshd.host.rpc.response',
+              payload: {
+                requestId: msg.message.requestId,
+                ok: true,
+                value: {
+                  method: msg.message.method,
+                  echo: msg.message.payload,
+                },
+              },
+            },
+          }));
+        }
+      });
+    },
   });
 
   const mobileRoot = path.join(__dirname, '..', '..', 'mobile', 'web');
-  const server = createMobileWebServer({
+  const webServer = createMobileWebServer({
     root: mobileRoot,
     lanWsTarget: `ws://127.0.0.1:${daemonPort}/lan-ws`,
   });
-  await listenMobileWebServer(server, '127.0.0.1', 0);
-  const webPort = server.address().port;
+  await listenMobileWebServer(webServer, '127.0.0.1', 0);
+  const webPort = webServer.address().port;
+
+  let issuedSecret = '';
+  const clientModes = [];
+  const clientSockets = [];
+  const client = new DaemonClient({
+    url: '',
+    clientId: 'contract-lan-client-1',
+    clientType: 'mobile',
+    e2ee: { enabled: true, daemonPublicKeyB64 },
+    lanEndpoints: [`127.0.0.1:${webPort}`],
+    lanUseTls: false,
+    relayDeviceAuth: {
+      version: 1,
+      serverId,
+      deviceId: 'dev_lan_contract',
+      pairingToken: pairing.token,
+      deviceName: 'LAN Contract Phone',
+    },
+    onRelayDeviceAuthResult: (res) => {
+      if (res.ok && res.deviceSecret) issuedSecret = res.deviceSecret;
+    },
+    onTransportModeChange: (mode) => clientModes.push(mode),
+    webSocketFactory: (url, options) => {
+      const ws = new WebSocket(url, options?.protocols, {
+        headers: options?.headers,
+        perMessageDeflate: false,
+      });
+      clientSockets.push({ url, ws });
+      return ws;
+    },
+    reconnect: { enabled: false },
+  });
 
   try {
-    // Valid /ws upgrade bridges cleanly
-    const client = new WebSocket(`ws://127.0.0.1:${webPort}/ws?serverId=srv1&role=client&v=2`);
-    await new Promise((resolve, reject) => {
-      client.once('open', resolve);
-      client.once('error', reject);
-    });
-    client.send('hello-lan-e2ee');
-    const reply = await new Promise((resolve) => {
-      client.once('message', (data) => resolve(data.toString('utf8')));
-    });
-    assert.equal(reply, 'echo:hello-lan-e2ee');
-    assert.match(seenQuery, /serverId=srv1/);
-    assert.match(seenQuery, /role=client/);
-    client.close();
+    await client.connect();
 
-    // Non-/ws path upgrade must be rejected cleanly with 404
+    assert.equal(client.getTransportMode(), 'lan');
+    assert.deepEqual(clientModes, ['lan']);
+    assert.ok(hostModes.includes('lan'));
+    assert.equal(authenticatedDeviceId, 'dev_lan_contract');
+    assert.ok(issuedSecret.length >= 32);
+    assert.equal(clientSockets.length, 1);
+    assert.equal(
+      clientSockets[0].url,
+      `ws://127.0.0.1:${webPort}/ws?serverId=${encodeURIComponent(serverId)}&role=client&v=2`,
+    );
+
+    const rpcRes = await client.hostRpc('session.ping', { greeting: 'hello-lan-e2ee' });
+    assert.equal(rpcRes.ok, true);
+    assert.deepEqual(rpcRes.value, {
+      method: 'session.ping',
+      echo: { greeting: 'hello-lan-e2ee' },
+    });
+  } finally {
+    await client.close();
+    for (const entry of clientSockets) {
+      try { entry.ws.terminate(); } catch { /* ignore */ }
+    }
+    await new Promise((resolve) => webServer.close(() => resolve()));
+    await lanTransport.stop();
+    daemonHttp.closeAllConnections?.();
+    await new Promise((resolve) => daemonHttp.close(() => resolve()));
+  }
+});
+
+test('startLanE2eeTransport rejects mismatched serverId and createMobileWebServer rejects non-/ws upgrade paths with 404', async (t) => {
+  if (prerequisiteSkip(t, VENDOR_BUILD)) return;
+
+  const { pathToFileURL } = require('node:url');
+  const { WebSocket } = require('ws');
+  const { createMobileWebServer, listenMobileWebServer } = require('./mobile-web-server');
+
+  const lanTransportMod = await import(
+    pathToFileURL(path.join(
+      VENDOR_ROOT,
+      'packages',
+      'server',
+      'dist',
+      'server',
+      'server',
+      'lan-e2ee-transport.js',
+    )).href,
+  );
+  const e2eeMod = await import(
+    pathToFileURL(path.join(VENDOR_ROOT, 'packages', 'relay', 'dist', 'e2ee.js')).href,
+  );
+
+  const { startLanE2eeTransport } = lanTransportMod;
+  const { generateKeyPair, exportPublicKey } = e2eeMod;
+
+  const daemonKeyPair = generateKeyPair();
+  const silentLogger = {
+    child() { return silentLogger; },
+    debug() {},
+    info() {},
+    warn() {},
+    error() {},
+  };
+
+  const daemonHttp = http.createServer((_req, res) => {
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise((resolve) => daemonHttp.listen(0, '127.0.0.1', resolve));
+  const daemonPort = daemonHttp.address().port;
+
+  let attachedCount = 0;
+  const lanTransport = startLanE2eeTransport({
+    httpServer: daemonHttp,
+    logger: silentLogger,
+    serverId: 'srv_expected',
+    daemonKeyPair,
+    daemonPublicKeyB64: exportPublicKey(daemonKeyPair.publicKey),
+    requireDeviceAuth: true,
+    attachSocket: async () => {
+      attachedCount += 1;
+    },
+  });
+
+  const mobileRoot = path.join(__dirname, '..', '..', 'mobile', 'web');
+  const webServer = createMobileWebServer({
+    root: mobileRoot,
+    lanWsTarget: `ws://127.0.0.1:${daemonPort}/lan-ws`,
+  });
+  await listenMobileWebServer(webServer, '127.0.0.1', 0);
+  const webPort = webServer.address().port;
+
+  try {
+    // Mismatched serverId directly on /lan-ws must be rejected with 404
+    const mismatchStatus = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${daemonPort}/lan-ws?serverId=srv_wrong&role=client&v=2`);
+      ws.once('unexpected-response', (_req, res) => resolve(res.statusCode));
+      ws.once('error', () => {});
+    });
+    assert.equal(mismatchStatus, 404);
+
+    // Non-/ws path upgrade on mobile-web-server must be rejected cleanly with 404
     const badPathStatus = await new Promise((resolve) => {
       const ws = new WebSocket(`ws://127.0.0.1:${webPort}/api/status`);
       ws.once('unexpected-response', (_req, res) => resolve(res.statusCode));
       ws.once('error', () => {});
     });
     assert.equal(badPathStatus, 404);
+    assert.equal(attachedCount, 0);
   } finally {
-    await new Promise((resolve) => server.close(() => resolve()));
-    await new Promise((resolve) => {
-      for (const c of daemonMock.clients) c.terminate();
-      daemonMock.close(() => resolve());
-    });
+    await new Promise((resolve) => webServer.close(() => resolve()));
+    await lanTransport.stop();
+    daemonHttp.closeAllConnections?.();
+    await new Promise((resolve) => daemonHttp.close(() => resolve()));
   }
 });
 
