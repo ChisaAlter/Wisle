@@ -7,17 +7,6 @@ const { getLive2dPet } = require('./desktop-live2d');
 const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-shortcut');
 
 /**
- * @param {string[]} commandLine
- * @returns {'import' | 'plugins' | null}
- */
-function parseLauncherTabArg(commandLine) {
-  if (!Array.isArray(commandLine)) return null;
-  const entry = commandLine.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='));
-  const tab = entry ? entry.slice('--launcher-tab='.length) : '';
-  return tab === 'import' || tab === 'plugins' ? tab : null;
-}
-
-/**
  * App-level event handlers extracted from index.js (#439 P3-4), registered
  * only after the single-instance lock is held. Behavior and registration
  * order unchanged.
@@ -36,10 +25,15 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
       onSecondInstanceArgv(commandLine);
     }
     if (commandLine.includes('--background')) return;
-    const handoffTab = parseLauncherTabArg(commandLine);
-    if (handoffTab && typeof openLauncherTab === 'function') {
-      void openLauncherTab(handoffTab);
-      return;
+    if (typeof openLauncherTab === 'function') {
+      const tabEntry = Array.isArray(commandLine)
+        ? commandLine.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='))
+        : '';
+      const handoffTab = tabEntry ? tabEntry.slice('--launcher-tab='.length) : '';
+      if (handoffTab === 'import' || handoffTab === 'plugins') {
+        void openLauncherTab(handoffTab);
+        return;
+      }
     }
     showForeground();
   });

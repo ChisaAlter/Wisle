@@ -63,20 +63,6 @@ const yieldTurn = () => {
   return new Promise((resolve) => setTimeout(() => { lastYieldAt = Date.now(); resolve(undefined); }, 0));
 };
 
-/** @param {string[]} argv @returns {'import' | 'plugins' | null} */
-function parseLauncherTabArg(argv) {
-  const entry = Array.isArray(argv)
-    ? argv.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='))
-    : '';
-  const tab = entry ? entry.slice('--launcher-tab='.length) : '';
-  return tab === 'import' || tab === 'plugins' ? tab : null;
-}
-
-/** @param {any} state @param {() => Promise<unknown>} checkUpdate */
-function seedLegacyUpdateCheck(state, checkUpdate) {
-  if (!state.updateCenter) void checkUpdate();
-}
-
 /** @param {string} workspace */
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
@@ -290,7 +276,7 @@ async function runAppReady({
     userDataDir: app.getPath('userData'),
     readShortcutLink: (/** @type {string} */ path) => shell.readShortcutLink(path),
   }));
-  if (shortcutMigration.status === 'migrated' || shortcutMigration.status === 'failed') {
+  if (['migrated', 'failed'].includes(shortcutMigration.status)) {
     dsh.log(`[legacy-notification-shortcut] ${shortcutMigration.status}`, 'app');
   }
   lastYieldAt = Date.now();
@@ -698,7 +684,7 @@ async function runAppReady({
   const startupOptions = { activate: !state.backgroundStartup };
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
-      const handoffTab = parseLauncherTabArg(process.argv);
+      const handoffTab = ['import', 'plugins'].find((tab) => process.argv.includes(`--launcher-tab=${tab}`));
       // Spawned by the slim launcher package: its gate already decided — go
       // straight to the desktop start instead of opening a second gate.
       if (process.argv.includes('--skip-user-plugins')
@@ -713,7 +699,7 @@ async function runAppReady({
       }
       // The external launcher's gate ran in another process. Seed this
       // desktop's single update status stream without opening another gate.
-      seedLegacyUpdateCheck(state, checkUpdate);
+      if (!state.updateCenter) void checkUpdate();
     } else {
       await runColdStartGate(startupOptions);
     }
