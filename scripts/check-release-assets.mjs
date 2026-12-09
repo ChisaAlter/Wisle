@@ -181,28 +181,28 @@ function requireSingleCandidate(candidates, label) {
 }
 
 /** Bounded read + data-only YAML parse. Duplicate keys, custom tags, and YAML 1.1 extras throw. */
-async function readMetadata(metadataPath) {
+async function readMetadata(metadataPath, metadataName = METADATA_NAME) {
   let info
   try {
     info = await lstat(metadataPath)
   } catch (error) {
-    fail(`cannot read ${METADATA_NAME}: ${error.message}`)
+    fail(`cannot read ${metadataName}: ${error.message}`)
   }
-  if (info.isSymbolicLink()) fail(`${METADATA_NAME} must not be a symlink or junction`)
-  if (!info.isFile()) fail(`${METADATA_NAME} must be a regular file`)
+  if (info.isSymbolicLink()) fail(`${metadataName} must not be a symlink or junction`)
+  if (!info.isFile()) fail(`${metadataName} must be a regular file`)
   if (info.size > MAX_METADATA_BYTES) {
-    fail(`${METADATA_NAME} is ${info.size} bytes; limit is ${MAX_METADATA_BYTES}`)
+    fail(`${metadataName} is ${info.size} bytes; limit is ${MAX_METADATA_BYTES}`)
   }
   let raw
   try {
     raw = await readFile(metadataPath)
   } catch (error) {
-    fail(`cannot read ${METADATA_NAME}: ${error.message}`)
+    fail(`cannot read ${metadataName}: ${error.message}`)
   }
   // Re-check after the read so a file that grew between lstat and read cannot
   // slip past the bound.
   if (raw.length > MAX_METADATA_BYTES) {
-    fail(`${METADATA_NAME} is ${raw.length} bytes; limit is ${MAX_METADATA_BYTES}`)
+    fail(`${metadataName} is ${raw.length} bytes; limit is ${MAX_METADATA_BYTES}`)
   }
   let parsed
   try {
@@ -221,12 +221,49 @@ async function readMetadata(metadataPath) {
     if (doc.warnings.length > 0) throw doc.warnings[0]
     parsed = doc.toJS({ maxAliasCount: 100 })
   } catch (error) {
-    fail(`cannot parse ${METADATA_NAME}: ${error.message}`)
+    fail(`cannot parse ${metadataName}: ${error.message}`)
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    fail(`${METADATA_NAME} must parse to a mapping`)
+    fail(`${metadataName} must parse to a mapping`)
   }
   return parsed
+}
+
+/**
+ * @param {{
+ *   assetDir?: string,
+ *   releaseTag?: string,
+ *   packageVersion?: string,
+ *   expectedSetupSha256?: string,
+ *   setupPrefix?: string,
+ *   metadataName?: string,
+ * }} [options]
+ * @returns {{
+ *   assetDir: string,
+ *   releaseTag: string,
+ *   packageVersion: string,
+ *   expectedSetupSha256: string,
+ *   setupPrefix: string,
+ *   metadataName: string,
+ * }}
+ */
+function resolveAssetOptions(options) {
+  const {
+    assetDir,
+    releaseTag,
+    packageVersion,
+    expectedSetupSha256,
+    setupPrefix = SETUP_PREFIX,
+    metadataName = METADATA_NAME,
+  } = options || {}
+  return {
+    assetDir: assertNonEmptyString(assetDir, 'assetDir'),
+    releaseTag: assertNonEmptyString(releaseTag, 'releaseTag'),
+    packageVersion: assertNonEmptyString(packageVersion, 'packageVersion'),
+    expectedSetupSha256: assertNonEmptyString(expectedSetupSha256, 'expectedSetupSha256'),
+    setupPrefix: assertNonEmptyString(setupPrefix, 'setupPrefix'),
+    metadataName: localNameOf(metadataName, 'metadataName'),
+  }
 }
 
 /**
@@ -234,17 +271,24 @@ async function readMetadata(metadataPath) {
  * version and expected Setup SHA256. Resolves with a summary on success and
  * rejects with a `ReleaseAssetError` otherwise. Pure read-only: nothing is
  * written, network and GitHub credentials are never used.
+ * @param {{
+ *   assetDir?: string,
+ *   releaseTag?: string,
+ *   packageVersion?: string,
+ *   expectedSetupSha256?: string,
+ *   setupPrefix?: string,
+ *   metadataName?: string,
+ * }} [options]
  */
-export async function validateReleaseAssets({
-  assetDir,
-  releaseTag,
-  packageVersion,
-  expectedSetupSha256,
-} = {}) {
-  assertNonEmptyString(assetDir, 'assetDir')
-  assertNonEmptyString(releaseTag, 'releaseTag')
-  assertNonEmptyString(packageVersion, 'packageVersion')
-  assertNonEmptyString(expectedSetupSha256, 'expectedSetupSha256')
+export async function validateReleaseAssets(options) {
+  const {
+    assetDir,
+    releaseTag,
+    packageVersion,
+    expectedSetupSha256,
+    setupPrefix,
+    metadataName,
+  } = resolveAssetOptions(options)
 
   const tag = releaseTag.trim()
   if (!STABLE_TAG.test(tag)) fail(`releaseTag must be a stable vMAJOR.MINOR.PATCH tag: ${releaseTag}`)
@@ -280,14 +324,14 @@ export async function validateReleaseAssets({
   const metadataCandidates = []
   for (const dirent of dirents) {
     const matches = []
-    if (dirent.name.startsWith(SETUP_PREFIX) && dirent.name.endsWith(SETUP_SUFFIX)) {
+    if (dirent.name.startsWith(setupPrefix) && dirent.name.endsWith(SETUP_SUFFIX)) {
       matches.push({ label: 'Windows Setup executable', candidates: setupCandidates })
     }
     if (dirent.name.endsWith(BLOCKMAP_FILE_SUFFIX)) {
       matches.push({ label: 'blockmap', candidates: blockmapCandidates })
     }
-    if (dirent.name === METADATA_NAME) {
-      matches.push({ label: METADATA_NAME, candidates: metadataCandidates })
+    if (dirent.name === metadataName) {
+      matches.push({ label: metadataName, candidates: metadataCandidates })
     }
     if (matches.length === 0) continue
     if (matches.length > 1) {
@@ -305,7 +349,7 @@ export async function validateReleaseAssets({
     matches[0].candidates.push({ name: dirent.name, absolute, info })
   }
 
-  const expectedName = `${SETUP_PREFIX}${version}${SETUP_SUFFIX}`
+  const expectedName = `${setupPrefix}${version}${SETUP_SUFFIX}`
   const setupCandidate = requireSingleCandidate(setupCandidates, 'Windows Setup executable')
   const setupName = setupCandidate.name
   if (setupName !== expectedName) {
@@ -321,66 +365,66 @@ export async function validateReleaseAssets({
     fail(`blockmap ${blockmapCandidate.name} does not match Setup ${setupName}; expected ${expectedBlockmap}`)
   }
 
-  requireSingleCandidate(metadataCandidates, METADATA_NAME)
+  requireSingleCandidate(metadataCandidates, metadataName)
 
   const setup = await requireRegularAsset(lexicalRoot, realRoot, setupName, 'Setup executable')
   await requireRegularAsset(lexicalRoot, realRoot, expectedBlockmap, 'blockmap')
-  const metadata = await requireRegularAsset(lexicalRoot, realRoot, METADATA_NAME, 'metadata')
-  const doc = await readMetadata(metadata.absolute)
+  const metadata = await requireRegularAsset(lexicalRoot, realRoot, metadataName, 'metadata')
+  const doc = await readMetadata(metadata.absolute, metadataName)
 
   if (typeof doc.version !== 'string' || doc.version.length === 0) {
-    fail(`${METADATA_NAME} version must be a non-empty string`)
+    fail(`${metadataName} version must be a non-empty string`)
   }
   if (doc.version !== version) {
-    fail(`${METADATA_NAME} version ${doc.version} does not match package version ${version}`)
+    fail(`${metadataName} version ${doc.version} does not match package version ${version}`)
   }
 
   if (!Array.isArray(doc.files) || doc.files.length === 0) {
-    fail(`${METADATA_NAME} files must be a non-empty array`)
+    fail(`${metadataName} files must be a non-empty array`)
   }
   for (const entry of doc.files) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      fail(`${METADATA_NAME} files[] entries must be mappings`)
+      fail(`${metadataName} files[] entries must be mappings`)
     }
   }
   const setupEntries = doc.files.filter(
     (entry) => typeof entry.url === 'string' && entry.url.endsWith(SETUP_SUFFIX),
   )
   if (setupEntries.length !== 1) {
-    fail(`${METADATA_NAME} must reference exactly one Setup in files[], found ${setupEntries.length}`)
+    fail(`${metadataName} must reference exactly one Setup in files[], found ${setupEntries.length}`)
   }
   const entry = setupEntries[0]
-  const entryName = localNameOf(entry.url, `${METADATA_NAME} files[].url`)
+  const entryName = localNameOf(entry.url, `${metadataName} files[].url`)
   if (entryName !== setupName) {
-    fail(`${METADATA_NAME} references ${entryName}, not the local Setup ${setupName}`)
+    fail(`${metadataName} references ${entryName}, not the local Setup ${setupName}`)
   }
-  const entrySha512 = assertSha512(entry.sha512, `${METADATA_NAME} files[].sha512`)
-  const entrySize = assertSize(entry.size, `${METADATA_NAME} files[].size`)
+  const entrySha512 = assertSha512(entry.sha512, `${metadataName} files[].sha512`)
+  const entrySize = assertSize(entry.size, `${metadataName} files[].size`)
   if (entrySize !== setup.size) {
-    fail(`${METADATA_NAME} size ${entrySize} does not match Setup bytes ${setup.size}`)
+    fail(`${metadataName} size ${entrySize} does not match Setup bytes ${setup.size}`)
   }
 
   // Any other files[] entry is an unexpected reference even when it is not an
   // executable; the promotion path promotes a single Setup.
   for (const candidate of doc.files) {
-    const name = localNameOf(candidate.url, `${METADATA_NAME} files[].url`)
-    if (name !== setupName) fail(`${METADATA_NAME} references an unexpected asset: ${name}`)
+    const name = localNameOf(candidate.url, `${metadataName} files[].url`)
+    if (name !== setupName) fail(`${metadataName} references an unexpected asset: ${name}`)
   }
 
   // Legacy top-level fields are optional (electron-updater accepts files[]
   // only) but must never contradict the modern entry.
   if (doc.path !== undefined) {
-    const legacyName = localNameOf(doc.path, `${METADATA_NAME} path`)
-    if (legacyName !== entryName) fail(`${METADATA_NAME} path ${legacyName} contradicts files[].url ${entryName}`)
+    const legacyName = localNameOf(doc.path, `${metadataName} path`)
+    if (legacyName !== entryName) fail(`${metadataName} path ${legacyName} contradicts files[].url ${entryName}`)
   }
   if (doc.sha512 !== undefined) {
-    const legacySha = assertSha512(doc.sha512, `${METADATA_NAME} sha512`)
-    if (legacySha !== entrySha512) fail(`${METADATA_NAME} sha512 contradicts files[].sha512`)
+    const legacySha = assertSha512(doc.sha512, `${metadataName} sha512`)
+    if (legacySha !== entrySha512) fail(`${metadataName} sha512 contradicts files[].sha512`)
   }
 
   const actualSha512 = await hashAsset(setup.absolute, 'sha512', 'base64', setupName)
   if (actualSha512 !== entrySha512) {
-    fail(`Setup SHA512 does not match ${METADATA_NAME} files[].sha512`)
+    fail(`Setup SHA512 does not match ${metadataName} files[].sha512`)
   }
   const actualSha256 = await hashAsset(setup.absolute, 'sha256', 'hex', setupName)
   if (actualSha256 !== digest) {
@@ -396,6 +440,7 @@ export async function validateReleaseAssets({
     setupName,
     setupPath: setup.absolute,
     blockmapName: expectedBlockmap,
+    metadataName,
     metadataPath: metadata.absolute,
     sha256: actualSha256,
     sha512: actualSha512,

@@ -2076,13 +2076,9 @@
         "'resolved' is possibly 'undefined'.": 1
       },
       "TS2339": {
-        "Property 'assetDir' does not exist on type '{}'.": 1,
-        "Property 'expectedSetupSha256' does not exist on type '{}'.": 1,
         "Property 'isDirectory' does not exist on type 'void | Stats'.": 1,
         "Property 'isFile' does not exist on type 'void | Stats'.": 1,
         "Property 'isSymbolicLink' does not exist on type 'void | Stats'.": 1,
-        "Property 'packageVersion' does not exist on type '{}'.": 1,
-        "Property 'releaseTag' does not exist on type '{}'.": 1,
         "Property 'size' does not exist on type 'void | Stats'.": 1
       },
       "TS2454": {

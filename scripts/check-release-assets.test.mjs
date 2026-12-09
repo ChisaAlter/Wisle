@@ -589,7 +589,7 @@ const MUTATION_CASES = [
       {
         // This one-line statement sits inside the files[] loop, so it is
         // disabled with `continue` rather than a dangling `if (false)`.
-        before: 'if (name !== setupName) fail(`${METADATA_NAME} references an unexpected asset: ${name}`)',
+        before: 'if (name !== setupName) fail(`${metadataName} references an unexpected asset: ${name}`)',
         after: 'continue',
       },
     ],
@@ -623,3 +623,71 @@ for (const mutationCase of MUTATION_CASES) {
     })
   })
 }
+
+test('accepts parameterized Launcher setupPrefix and metadataName (launcher.yml)', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dshd-launcher-assets-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const launcherPrefix = 'Wisle-Launcher-Setup-'
+  const launcherMetadata = 'launcher.yml'
+  const launcherSetupName = `${launcherPrefix}${VERSION}${SETUP_SUFFIX}`
+  const launcherBytes = Buffer.from('synthetic-launcher-installer-bytes')
+  writeFileSync(path.join(dir, launcherSetupName), launcherBytes)
+  writeFileSync(path.join(dir, `${launcherSetupName}.blockmap`), Buffer.from('synthetic-launcher-blockmap'))
+  writeFileSync(
+    path.join(dir, launcherMetadata),
+    renderMetadata({ setupBytes: launcherBytes, url: launcherSetupName }),
+  )
+  const result = await validateReleaseAssets({
+    assetDir: dir,
+    releaseTag: TAG,
+    packageVersion: VERSION,
+    expectedSetupSha256: sha256(launcherBytes),
+    setupPrefix: launcherPrefix,
+    metadataName: launcherMetadata,
+  })
+  assert.equal(result.setupName, launcherSetupName)
+  assert.equal(result.blockmapName, `${launcherSetupName}.blockmap`)
+  assert.equal(result.metadataName, launcherMetadata)
+  assert.equal(result.size, launcherBytes.length)
+  assert.equal(result.sha256, sha256(launcherBytes))
+  assert.equal(result.sha512, sha512(launcherBytes))
+})
+
+test('rejects missing or mismatched parameterized Launcher metadata', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dshd-launcher-bad-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const launcherPrefix = 'Wisle-Launcher-Setup-'
+  const launcherMetadata = 'launcher.yml'
+  const launcherSetupName = `${launcherPrefix}${VERSION}${SETUP_SUFFIX}`
+  const launcherBytes = Buffer.from('synthetic-launcher-installer-bytes')
+  writeFileSync(path.join(dir, launcherSetupName), launcherBytes)
+  writeFileSync(path.join(dir, `${launcherSetupName}.blockmap`), Buffer.from('synthetic-launcher-blockmap'))
+  // Writing latest.yml instead of launcher.yml must fail when launcher.yml is requested
+  writeFileSync(
+    path.join(dir, METADATA_NAME),
+    renderMetadata({ setupBytes: launcherBytes, url: launcherSetupName }),
+  )
+  await rejects(
+    validateReleaseAssets({
+      assetDir: dir,
+      releaseTag: TAG,
+      packageVersion: VERSION,
+      expectedSetupSha256: sha256(launcherBytes),
+      setupPrefix: launcherPrefix,
+      metadataName: launcherMetadata,
+    }),
+    /launcher\.yml/,
+  )
+  // Reject traversal in metadataName
+  await rejects(
+    validateReleaseAssets({
+      assetDir: dir,
+      releaseTag: TAG,
+      packageVersion: VERSION,
+      expectedSetupSha256: sha256(launcherBytes),
+      setupPrefix: launcherPrefix,
+      metadataName: '../launcher.yml',
+    }),
+    /traverse|directories/,
+  )
+})

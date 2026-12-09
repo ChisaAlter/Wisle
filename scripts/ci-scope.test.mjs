@@ -8,6 +8,8 @@ import { applyEventScope, applyReleaseScope, parseTargetedHarnessArgs, selectChe
 const EMPTY = {
   product: false,
   packaging: false,
+  macos: false,
+  launcher: false,
   harness: false,
   harness_full: false,
   vendor_plugins: false,
@@ -31,11 +33,11 @@ test('documentation and retired governance records do not build the product', ()
 
 test('desktop code gets product and typecheck checks without PR installer packaging or upstream matrix', () => {
   assert.deepEqual(selectChecks(['src/main/update.js']), scope({ product: true, tools: true }))
-  assert.deepEqual(selectChecks(['src/launcher/components/index.js', 'src/main/update.test.js']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['src/launcher/components/index.js', 'src/main/update.test.js']), scope({ product: true, launcher: true, tools: true }))
 })
 
 test('desktop CI scheduling changes run Windows packaging and tools without rebuilding the upstream matrix', () => {
-  assert.deepEqual(selectChecks(['.github/workflows/test.yml', 'scripts/ci-scope.mjs']), scope({ product: true, packaging: true, tools: true }))
+  assert.deepEqual(selectChecks(['.github/workflows/test.yml', 'scripts/ci-scope.mjs']), scope({ product: true, packaging: true, macos: true, launcher: true, tools: true }))
   assert.equal(selectChecks(['.github/workflows/test.yml', 'vendor/deepseek-harness/apps/web/src/index.ts']).harness, true)
   assert.equal(selectChecks(['.github/workflows/test.yml', 'vendor/deepseek-harness/apps/web/src/index.ts']).harness_full, true)
 })
@@ -43,7 +45,7 @@ test('desktop CI scheduling changes run Windows packaging and tools without rebu
 test('setup-whale composite action edits run full scope while Markdown and *.test.(js|mjs) files keep their routing', () => {
   assert.deepEqual(
     selectChecks(['.github/actions/setup-whale/action.yml']),
-    scope({ product: true, packaging: true, harness: true, harness_full: true, whale_web: true, tools: true }),
+    scope({ product: true, packaging: true, macos: true, launcher: true, harness: true, harness_full: true, whale_web: true, tools: true }),
   )
   assert.deepEqual(selectChecks(['.github/actions/setup-whale/README.md']), EMPTY)
   for (const testFile of ['.github/actions/setup-whale/helper.test.js', '.github/actions/setup-whale/helper.test.mjs']) {
@@ -96,11 +98,11 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['plugin README.md', ['vendor/dsh-whale/README.md'], EMPTY],
     ['src/main/update.js', ['src/main/update.js'], scope({ product: true, tools: true })],
     ['src/native/window-acrylic.cpp', ['src/native/window-acrylic.cpp'], scope({ product: true, motion: true })],
-    ['scripts/build-window-acrylic.cjs', ['scripts/build-window-acrylic.cjs'], scope({ product: true, tools: true, motion: true })],
-    ['scripts/after-pack.js', ['scripts/after-pack.js'], scope({ product: true, packaging: true, tools: true })],
-    ['build/installer.nsh', ['build/installer.nsh'], scope({ product: true, packaging: true })],
-    ['root package.json', ['package.json'], scope({ product: true, packaging: true, tools: true, motion: true })],
-    ['root package-lock.json', ['package-lock.json'], scope({ product: true, packaging: true, tools: true, motion: true })],
+    ['scripts/build-window-acrylic.cjs', ['scripts/build-window-acrylic.cjs'], scope({ product: true, packaging: true, macos: true, launcher: true, tools: true, motion: true })],
+    ['scripts/after-pack.js', ['scripts/after-pack.js'], scope({ product: true, packaging: true, macos: true, launcher: true, tools: true })],
+    ['build/installer.nsh', ['build/installer.nsh'], scope({ product: true, packaging: true, macos: true, launcher: true })],
+    ['root package.json', ['package.json'], scope({ product: true, packaging: true, macos: true, launcher: true, tools: true, motion: true })],
+    ['root package-lock.json', ['package-lock.json'], scope({ product: true, packaging: true, macos: true, launcher: true, tools: true, motion: true })],
     ['.nvmrc', ['.nvmrc'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['deepseek-harness core source', ['vendor/deepseek-harness/packages/core/session/src/index.ts'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['deepseek-harness web shell source', ['vendor/deepseek-harness/packages/client/web/src/index.ts'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true, motion: true })],
@@ -121,6 +123,8 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
 
   const mainDesktop = applyEventScope(selectChecks(['src/main/update.js']), { mainPush: true })
   assert.equal(mainDesktop.packaging, true, 'main push touching product must build installers')
+  assert.equal(mainDesktop.launcher, true, 'main push touching product must build launcher installer')
+  assert.equal(mainDesktop.macos, false, 'non-release main push without macOS/packaging changes must not trigger macOS runner')
 
   const mainLeafHarness = applyEventScope(selectChecks(['vendor/deepseek-harness/packages/client/ui-sidebar/src/index.ts']), { mainPush: true })
   assert.equal(mainLeafHarness.packaging, true)
@@ -128,11 +132,13 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
 
   const mainDocs = applyEventScope(selectChecks(['docs/features/remote.md']), { mainPush: true })
   assert.equal(mainDocs.packaging, false)
+  assert.equal(mainDocs.launcher, false)
+  assert.equal(mainDocs.macos, false)
 
   const rel = applyReleaseScope(selectChecks(['src/main/update.js']), true)
   assert.deepEqual(
-    { packaging: rel.packaging, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, motion: rel.motion, release: rel.release },
-    { packaging: true, harness: true, harness_full: true, whale_web: true, motion: true, release: true },
+    { packaging: rel.packaging, macos: rel.macos, launcher: rel.launcher, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, motion: rel.motion, release: rel.release },
+    { packaging: true, macos: true, launcher: true, harness: true, harness_full: true, whale_web: true, motion: true, release: true },
   )
 })
 
@@ -210,22 +216,28 @@ test('the main push that bumps the version also builds the macOS installer', () 
   assert.equal(runResultScript({ ...baseResults, 'windows-harness': { result: 'cancelled' } }).status, 1)
 })
 
-test('only Windows desktop checks run automatically on development changes', () => {
+test('only Windows desktop checks run automatically on unrelated development changes while macOS runs when scoped', () => {
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.equal(ci.jobs.windows.if, "needs.scope.outputs.product == 'true'")
-  for (const [name, runner, input, extra] of [
-    ['linux-tests', 'ubuntu-latest', 'include_linux_tests', ''],
-    ['macos-tests', 'macos-latest', 'include_macos_tests', ' && !inputs.include_macos'],
-  ]) {
-    const job = ci.jobs[name]
-    assert.equal(job['runs-on'], runner)
-    assert.equal(job.needs, 'scope')
-    assert.equal(ci.on.workflow_dispatch.inputs[input].type, 'boolean')
-    assert.equal(ci.on.workflow_dispatch.inputs[input].default, false)
-    assert.equal(job.if, `github.event_name == 'workflow_dispatch' && inputs.${input}${extra}`)
-    assert.ok(job.steps.some(s => /npm test$/.test(s.run || '')))
-    assert.ok(ci.jobs.result.needs.includes(name))
-  }
+
+  const linuxJob = ci.jobs['linux-tests']
+  assert.equal(linuxJob['runs-on'], 'ubuntu-latest')
+  assert.equal(linuxJob.needs, 'scope')
+  assert.equal(ci.on.workflow_dispatch.inputs.include_linux_tests.type, 'boolean')
+  assert.equal(ci.on.workflow_dispatch.inputs.include_linux_tests.default, false)
+  assert.equal(linuxJob.if, "github.event_name == 'workflow_dispatch' && inputs.include_linux_tests")
+  assert.ok(linuxJob.steps.some(s => /npm test$/.test(s.run || '')))
+  assert.ok(ci.jobs.result.needs.includes('linux-tests'))
+
+  const macTestsJob = ci.jobs['macos-tests']
+  assert.equal(macTestsJob['runs-on'], 'macos-latest')
+  assert.equal(macTestsJob.needs, 'scope')
+  assert.equal(ci.on.workflow_dispatch.inputs.include_macos_tests.type, 'boolean')
+  assert.equal(ci.on.workflow_dispatch.inputs.include_macos_tests.default, false)
+  assert.match(macTestsJob.if, /github\.event_name == 'workflow_dispatch' && inputs\.include_macos_tests && !inputs\.include_macos/)
+  assert.match(macTestsJob.if, /needs\.scope\.outputs\.macos == 'true' && needs\.scope\.outputs\.packaging != 'true' && needs\.scope\.outputs\.release != 'true'/)
+  assert.ok(macTestsJob.steps.some(s => /npm test$/.test(s.run || '')))
+  assert.ok(ci.jobs.result.needs.includes('macos-tests'))
 })
 
 test('development CI produces release assets on packaging runs; release has no rebuild and no PR trigger', () => {
@@ -354,4 +366,83 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => String(s.run || '').includes('npm run check:guards')))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
+})
+
+test('all 11 previously omitted packaging scripts trigger packaging, macos, and launcher scopes', () => {
+  const packagingScripts = [
+    'scripts/production-runtime.js',
+    'scripts/runtime-archive.js',
+    'scripts/runtime-instance-graph.js',
+    'scripts/install-harness.cjs',
+    'scripts/build-window-acrylic.cjs',
+    'scripts/build-bg-desktop-host.cjs',
+    'scripts/lib/windows-integrity.cjs',
+    'scripts/check-harness-client-freshness.mjs',
+    'scripts/check-mac-icon.js',
+    'scripts/plugin-build-esbuild.mjs',
+    'scripts/smoke-workspace.mjs',
+  ]
+  for (const file of packagingScripts) {
+    const s = selectChecks([file])
+    assert.equal(s.packaging, true, `${file} must trigger packaging`)
+    assert.equal(s.macos, true, `${file} must trigger macos`)
+    assert.equal(s.launcher, true, `${file} must trigger launcher`)
+    assert.equal(s.product, true, `${file} must trigger product`)
+    assert.equal(s.tools, true, `${file} must trigger tools`)
+  }
+})
+
+test('macos and launcher scopes route PRs accurately without triggering macOS on unrelated edits', () => {
+  // Unrelated renderer and docs edits do not trigger macos or launcher
+  assert.deepEqual(selectChecks(['src/renderer/app.js']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['docs/README.md']), EMPTY)
+
+  // macOS platform source/test edits trigger macos without packaging (routes to macos-tests)
+  assert.deepEqual(selectChecks(['src/main/smoke/macos-chrome.js']), scope({ product: true, macos: true, tools: true }))
+  assert.deepEqual(selectChecks(['src/main/smoke/macos-chrome.test.js']), scope({ product: true, macos: true }))
+  assert.deepEqual(selectChecks(['scripts/render-icon.js']), scope({ product: true, macos: true, tools: true }))
+
+  // Packaging and icon/macOS build files trigger both macos and packaging (routes to macos job)
+  for (const file of ['scripts/check-mac-icon.js', 'scripts/after-pack.js', 'assets/icon.png', 'electron-builder.launcher.yml']) {
+    const s = selectChecks([file])
+    assert.equal(s.macos, true, `${file} must set macos=true`)
+    assert.equal(s.packaging, true, `${file} must set packaging=true`)
+    assert.equal(s.launcher, true, `${file} must set launcher=true`)
+  }
+
+  // Launcher source/test edits trigger launcher without full desktop packaging
+  assert.deepEqual(selectChecks(['src/main-launcher/index.js']), scope({ product: true, launcher: true, tools: true }))
+  assert.deepEqual(selectChecks(['src/main-launcher/tray.test.js']), scope({ product: true, launcher: true }))
+  assert.deepEqual(selectChecks(['src/launcher/runtime-install.js']), scope({ product: true, launcher: true, tools: true }))
+  assert.deepEqual(selectChecks(['build/installer.nsh']), scope({ product: true, packaging: true, macos: true, launcher: true }))
+})
+
+test('windows-launcher job and macos PR gating are wired into Development CI with separate launcher updater channel', () => {
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  assert.equal(ci.jobs.scope.outputs.macos, '${{ steps.changes.outputs.macos }}')
+  assert.equal(ci.jobs.scope.outputs.launcher, '${{ steps.changes.outputs.launcher }}')
+
+  assert.match(ci.jobs.macos.if, /github\.event_name != 'workflow_dispatch' && needs\.scope\.outputs\.macos == 'true' && needs\.scope\.outputs\.packaging == 'true'/)
+
+  const wl = ci.jobs['windows-launcher']
+  assert.ok(wl, 'windows-launcher job must exist')
+  assert.equal(wl.needs, 'scope')
+  assert.equal(wl['runs-on'], 'windows-latest')
+  assert.equal(
+    wl.if,
+    "needs.scope.outputs.launcher == 'true' || needs.scope.outputs.packaging == 'true' || needs.scope.outputs.release == 'true'",
+  )
+  assert.ok(ci.jobs.result.needs.includes('windows-launcher'))
+  const buildIdx = wl.steps.findIndex(s => String(s.run || '').trim() === 'npm run dist:launcher')
+  const verifyIdx = wl.steps.findIndex(s => String(s.run || '').includes('Wisle-Launcher-Setup-') && String(s.run || '').includes('launcher.yml'))
+  const uploadIdx = wl.steps.findIndex(s => s.with?.name === 'Wisle-launcher-windows-x64')
+  assert.ok(buildIdx >= 0 && verifyIdx > buildIdx && uploadIdx > verifyIdx, 'windows-launcher must build, verify, and upload in order')
+  const upload = wl.steps[uploadIdx]
+  assert.equal(upload.with['if-no-files-found'], 'error')
+  assert.match(upload.with.path, /dist-launcher\/Wisle-Launcher-Setup-\*\.exe/)
+  assert.match(upload.with.path, /dist-launcher\/Wisle-Launcher-Setup-\*\.exe\.blockmap/)
+  assert.match(upload.with.path, /dist-launcher\/launcher\.yml/)
+
+  const launcherBuilder = load(readFileSync(new URL('../electron-builder.launcher.yml', import.meta.url), 'utf8'))
+  assert.equal(launcherBuilder.publish?.[0]?.channel, 'launcher')
 })

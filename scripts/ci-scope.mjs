@@ -27,7 +27,7 @@ function collectGeneratedArtifactWatchPaths() {
 
 const generatedWatch = collectGeneratedArtifactWatchPaths()
 
-/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
+/** @typedef {{ product: boolean, packaging: boolean, macos: boolean, launcher: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
 
 const CI_INFRA_RE = /^\.github\/(?:workflows|actions)\//
@@ -132,7 +132,32 @@ function isPackagingPath(path) {
     /^(pnpm(-lock\.yaml|-workspace\.yaml)|\.npmrc|electron-builder.*\.yml)$/.test(path) ||
     /^(build\/|assets\/icon)/.test(path) ||
     CI_INFRA_RE.test(path) ||
-    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|run-packaged-smoke\.mjs|windows-directory-installer\.cjs|check-release-assets\.mjs)$/.test(path)
+    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|run-packaged-smoke\.mjs|windows-directory-installer\.cjs|check-release-assets\.mjs|production-runtime\.js|runtime-archive\.js|runtime-instance-graph\.js|install-harness\.cjs|build-window-acrylic\.cjs|build-bg-desktop-host\.cjs|lib\/windows-integrity\.cjs|check-harness-client-freshness\.mjs|check-mac-icon\.js|plugin-build-esbuild\.mjs|smoke-workspace\.mjs)$/.test(path)
+}
+
+/** @param {string} path */
+function isMacosSourcePath(path) {
+  return /^src\/.*(?:^|[\/._-])(?:macos|darwin)(?:$|[\/._-])/i.test(path)
+}
+
+/** @param {string} path */
+function isMacosPath(path) {
+  return isPackagingPath(path) ||
+    isMacosSourcePath(path) ||
+    /^scripts\/(?:check-mac-icon\.js|generate-icon\.py|render-icon\.js|run-render-icon\.js)$/.test(path)
+}
+
+/** @param {string} path */
+function isLauncherSourcePath(path) {
+  return /^(?:src\/main-launcher\/|src\/launcher\/)/.test(path)
+}
+
+/** @param {string} path */
+function isLauncherPath(path) {
+  return isPackagingPath(path) ||
+    isLauncherSourcePath(path) ||
+    path === 'electron-builder.launcher.yml' ||
+    path === 'build/installer.nsh'
 }
 
 /**
@@ -154,6 +179,8 @@ function markHarnessTrigger(path, scope, leafHarnessPackages) {
  */
 function classifyTestPath(path, scope, leafHarnessPackages) {
   if (!path.startsWith('scripts/')) scope.product = true
+  if (isMacosSourcePath(path)) scope.macos = true
+  if (isLauncherSourcePath(path)) scope.launcher = true
   if (isDeepseekHarnessPath(path)) {
     markHarnessTrigger(path, scope, leafHarnessPackages)
     scope.whale_web = true
@@ -195,6 +222,8 @@ const SCOPE_RULES = [
     test: (path) => PACKAGE_MANIFEST_RE.test(path),
   },
   { scopes: ['packaging'], test: isPackagingPath },
+  { scopes: ['macos'], test: isMacosPath },
+  { scopes: ['launcher'], test: isLauncherPath },
   { scopes: ['vendor_plugins'], test: isVendorPluginPath },
   {
     scopes: ['whale_web'],
@@ -230,6 +259,8 @@ function analyzePaths(paths, { manual = false } = {}) {
   const scope = {
     product: manual,
     packaging: manual,
+    macos: manual,
+    launcher: manual,
     harness: manual,
     harness_full: manual,
     vendor_plugins: manual,
@@ -300,10 +331,15 @@ export function versionChanged(baseManifest, headManifest) {
  */
 export function applyEventScope(scope, { release = false, mainPush = false } = {}) {
   const result = { ...scope, release: Boolean(release) }
-  if (mainPush && result.product) result.packaging = true
+  if (mainPush && result.product) {
+    result.packaging = true
+    result.launcher = true
+  }
   if (mainPush && result.harness) result.harness_full = true
   if (result.release) {
     result.packaging = true
+    result.macos = true
+    result.launcher = true
     result.harness = true
     result.harness_full = true
     result.whale_web = true

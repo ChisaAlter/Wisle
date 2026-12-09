@@ -28,6 +28,8 @@ jobs:
     outputs:
       product: ${{ steps.changes.outputs.product }}
       packaging: ${{ steps.changes.outputs.packaging }}
+      macos: ${{ steps.changes.outputs.macos }}
+      launcher: ${{ steps.changes.outputs.launcher }}
       harness: ${{ steps.changes.outputs.harness }}
       harness_full: ${{ steps.changes.outputs.harness_full }}
       harness_targets: ${{ steps.changes.outputs.harness_targets }}
@@ -253,11 +255,109 @@ jobs:
           DSH_COVERAGE_TEST_TIMEOUT_MS: '15000'
         run: |
           node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/compaction/compaction-basic packages/compaction/compaction-image-offload packages/compaction/compaction-tool-result-pruner packages/spill/spill-policy packages/fs/fs-observation-policy packages/fs/tool-fs-search packages/fs/tool-str-replace-editor packages/plan/plan-mode packages/todo/tool-todo packages/mcp/mcp-client packages/lsp/lsp packages/lsp/lsp-stdio packages/lsp/tool-lsp packages/subagent/tool-subagent packages/subagent/tool-subagent-control packages/subagent/subagent-dsh-sdk packages/team/tool-agent-team packages/context/time-context packages/skill/skill-filesystem packages/subprocess/subprocess-local/tests/native-windows.spec.ts packages/subprocess/subprocess-local/tests/windows-inspector.spec.ts packages/sandbox/sandbox-windows-acl/tests/acl-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/acl-skill.spec.ts packages/sandbox/sandbox-windows-acl/tests/ffi.spec.ts packages/sandbox/sandbox-windows-acl/tests/grant-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/index-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/path-boundary.spec.ts packages/sandbox/sandbox-windows-acl/tests/provider-chain.spec.ts packages/sandbox/sandbox-windows-acl/tests/workspace-sid.spec.ts --maxWorkers 2
-  macos:
-    # Manual runs on request; the main push that bumps the version always, so
-    # Release publishes the DMG with the Windows installer.
+  windows-launcher:
     needs: scope
-    if: (github.event_name == 'workflow_dispatch' && inputs.include_macos) || needs.scope.outputs.release == 'true'
+    if: needs.scope.outputs.launcher == 'true' || needs.scope.outputs.packaging == 'true' || needs.scope.outputs.release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-whale
+        with:
+          cache-electron: 'true'
+          cache-harness: 'false'
+          cache-office: 'false'
+          is-release: ${{ needs.scope.outputs.release }}
+          harness-changed: 'false'
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - name: Build Windows Launcher installer
+        run: npm run dist:launcher
+      - name: Verify Windows Launcher installer and startup
+        run: |
+          node --input-type=module -e '
+            import { execFileSync, spawn } from "node:child_process";
+            import { createHash } from "node:crypto";
+            import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+            import { tmpdir } from "node:os";
+            import path from "node:path";
+            import { validateReleaseAssets } from "./scripts/check-release-assets.mjs";
+            import { killProcessTree, spawnTreeOptions } from "./src/shared/process-tree.js";
+
+            const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+            const setupName = `Wisle-Launcher-Setup-${version}.exe`;
+            const setupPath = path.resolve("dist-launcher", setupName);
+            const digest = createHash("sha256").update(readFileSync(setupPath)).digest("hex");
+            await validateReleaseAssets({
+              assetDir: path.resolve("dist-launcher"),
+              releaseTag: `v${version}`,
+              packageVersion: version,
+              expectedSetupSha256: digest,
+              setupPrefix: "Wisle-Launcher-Setup-",
+              metadataName: "launcher.yml",
+            });
+
+            const sandbox = mkdtempSync(path.join(tmpdir(), "wisle-launcher-ci-"));
+            const installDir = path.join(sandbox, "install");
+            const userDataDir = path.join(sandbox, "user-data");
+            let child = null;
+            try {
+              execFileSync(setupPath, ["/S", `/D=${installDir}`], { stdio: "inherit", timeout: 120_000 });
+              const exePath = path.join(installDir, "Wisle Launcher.exe");
+              if (!existsSync(exePath)) throw new Error(`Installed launcher executable missing: ${exePath}`);
+              const logPath = path.join(userDataDir, "logs", "main.log");
+              child = spawn(exePath, [`--user-data-dir=${userDataDir}`, "--no-first-run"], {
+                ...spawnTreeOptions(),
+                stdio: "ignore",
+                windowsHide: true,
+              });
+              let exited = null;
+              child.once("exit", (code, signal) => { exited = { code, signal }; });
+              const deadline = Date.now() + 60_000;
+              let ready = false;
+              while (Date.now() < deadline) {
+                if (existsSync(logPath)) {
+                  const log = readFileSync(logPath, "utf8");
+                  if (/uncaughtException:|whenReady chain failed:/.test(log)) {
+                    throw new Error(`Launcher fatal startup error:\n${log}`);
+                  }
+                  if (log.includes("launcher-prepared")) {
+                    ready = true;
+                    break;
+                  }
+                }
+                if (exited) {
+                  throw new Error(`Launcher exited before ready (code=${exited.code}, signal=${exited.signal})`);
+                }
+                await new Promise((r) => setTimeout(r, 250));
+              }
+              if (!ready) throw new Error("Timed out waiting for Wisle Launcher startup (launcher-prepared)");
+              console.log("Wisle Launcher installer and startup verified.");
+            } finally {
+              if (child && child.exitCode === null) {
+                await killProcessTree(child.pid).catch(() => {});
+              }
+              rmSync(sandbox, { recursive: true, force: true });
+            }
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-launcher-windows-x64
+          path: |
+            dist-launcher/Wisle-Launcher-Setup-*.exe
+            dist-launcher/Wisle-Launcher-Setup-*.exe.blockmap
+            dist-launcher/launcher.yml
+          if-no-files-found: error
+          retention-days: 30
+  macos:
+    # Runs on manual request, release commits, and PRs/pushes with macOS + packaging scope.
+    needs: scope
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.include_macos) ||
+      needs.scope.outputs.release == 'true' ||
+      (github.event_name != 'workflow_dispatch' && needs.scope.outputs.macos == 'true' && needs.scope.outputs.packaging == 'true')
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -362,7 +462,9 @@ jobs:
   macos-tests:
     # The macOS installer job already runs the desktop tests.
     needs: scope
-    if: github.event_name == 'workflow_dispatch' && inputs.include_macos_tests && !inputs.include_macos
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.include_macos_tests && !inputs.include_macos) ||
+      (github.event_name != 'workflow_dispatch' && needs.scope.outputs.macos == 'true' && needs.scope.outputs.packaging != 'true' && needs.scope.outputs.release != 'true')
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -405,7 +507,7 @@ jobs:
   result:
     name: CI
     if: always()
-    needs: [scope, tools, web, windows, windows-harness, macos, linux-tests, macos-tests]
+    needs: [scope, tools, web, windows, windows-harness, windows-launcher, macos, linux-tests, macos-tests]
     runs-on: ubuntu-latest
     steps:
       - env:

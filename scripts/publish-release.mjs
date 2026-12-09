@@ -14,6 +14,13 @@ import { validateReleaseAssets } from './check-release-assets.mjs'
 // tags are desktop releases for the version comparison below.
 const DESKTOP_TAG = /^v\d+\.\d+\.\d+$/
 
+/** @param {{ name?: string, expired?: boolean }[]} artifacts @param {string} name @param {string} missingError @param {string} expiredError */
+function requireArtifact(artifacts, name, missingError, expiredError) {
+  const matches = artifacts.filter(artifact => artifact.name === name)
+  if (matches.length !== 1) throw new Error(missingError)
+  if (matches[0].expired) throw new Error(expiredError)
+}
+
 export function releaseDecision({ run, repo, sha, version, latest, existing, artifacts, windowsOnlyTag = '' }) {
   if (run.status !== 'completed' || run.conclusion !== 'success' ||
       run.path !== '.github/workflows/test.yml' || run.head_branch !== 'main' ||
@@ -28,9 +35,15 @@ export function releaseDecision({ run, repo, sha, version, latest, existing, art
   if (!windows.length) return { skip: 'This CI run has no installer (documentation or tools only)' }
   if (windows.length !== 1) throw new Error('Expected one Windows installer artifact')
   if (windows[0].expired) throw new Error('Installer artifact expired; a new development build is needed')
+  requireArtifact(
+    artifacts,
+    'Wisle-launcher-windows-x64',
+    'Expected one Windows Launcher installer artifact',
+    'Launcher installer artifact expired; a new development build is needed',
+  )
   if (existing && existing.target_commitish !== sha) throw new Error('Existing draft belongs to another commit')
   const macos = artifacts.some(a => a.name === 'Wisle-macos-arm64' && !a.expired)
-  return { tag, macos: macosPublishRequirement({ tag, latestDesktop, macos, windowsOnlyTag }) }
+  return { tag, macos: macosPublishRequirement({ tag, latestDesktop, macos, windowsOnlyTag }), launcher: true }
 }
 /** @param {{ tag: string, latestDesktop: { tag_name?: string } | null, macos: boolean, windowsOnlyTag: string }} gate @returns {boolean} */
 function macosPublishRequirement({ tag, latestDesktop, macos, windowsOnlyTag }) {
@@ -88,6 +101,19 @@ export async function publish({ repo, runId, request, gh, sha, windowsOnlyTag = 
     const digest = await hash(join(windowsDir, setupName), 'sha256')
     const verified = await validateReleaseAssets({ assetDir: windowsDir, releaseTag: tag, packageVersion: version, expectedSetupSha256: digest })
     const files = [setupName, verified.blockmapName, 'latest.yml'].map(name => join(windowsDir, name))
+    const launcherDir = join(directory, 'launcher')
+    await gh(['run', 'download', String(runId), '--repo', repo, '--name', 'Wisle-launcher-windows-x64', '--dir', launcherDir])
+    const launcherSetupName = 'Wisle-Launcher-Setup-' + version + '.exe'
+    const launcherDigest = await hash(join(launcherDir, launcherSetupName), 'sha256')
+    const verifiedLauncher = await validateReleaseAssets({
+      assetDir: launcherDir,
+      releaseTag: tag,
+      packageVersion: version,
+      expectedSetupSha256: launcherDigest,
+      setupPrefix: 'Wisle-Launcher-Setup-',
+      metadataName: 'launcher.yml',
+    })
+    files.push(...[launcherSetupName, verifiedLauncher.blockmapName, 'launcher.yml'].map(name => join(launcherDir, name)))
     if (decision.macos) {
       const macDir = join(directory, 'macos')
       await gh(['run', 'download', String(runId), '--repo', repo, '--name', 'Wisle-macos-arm64', '--dir', macDir])
