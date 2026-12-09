@@ -1884,10 +1884,10 @@ ${DISPATCH_SHARED_CSS}
 
     function ProjectsOverview({
       projects,
-      loading,
-      loadError,
+      loading = false,
+      loadError = '',
       busy,
-      onRetryLoad,
+      onRetryLoad = /** @type {(() => void) | undefined} */ (undefined),
       onSelect,
       onNewProject,
       onOpenSettings,
@@ -5146,7 +5146,7 @@ ${DISPATCH_SHARED_CSS}
         setInitialLoading(true)
         const pending = refresh()
         const reqSeq = listReqSeq.current
-        void pending.catch((err) => {
+        void pending.catch((/** @type {unknown} */ err) => {
           if (!mountedRef.current || reqSeq !== listReqSeq.current) return
           const msg = formatProjectError(err, t)
           setLoadError(msg)
