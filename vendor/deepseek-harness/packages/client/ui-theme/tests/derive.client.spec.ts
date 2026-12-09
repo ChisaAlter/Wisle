@@ -214,6 +214,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
         const composer = tokens['--dsh-composer-bg']
         const panel = tokens['--dsh-panel-bg']
         const panelRail = tokens['--dsh-panel-rail-bg']
+        const panelCard = tokens['--dsh-panel-card-bg']
         expect(frame, `${family.id}/${mode} frame`).toMatch(/^#[0-9a-f]{6}$/)
         expect(surface, `${family.id}/${mode} surface`).toMatch(/^#[0-9a-f]{6}$/)
         expect(tabActive, `${family.id}/${mode} tabActive`).toMatch(/^#[0-9a-f]{6}$/)
@@ -222,6 +223,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
         expect(composer, `${family.id}/${mode} composer`).toMatch(/^#[0-9a-f]{6}$/)
         expect(panel, `${family.id}/${mode} panel`).toMatch(/^#[0-9a-f]{6}$/)
         expect(panelRail, `${family.id}/${mode} panelRail`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(panelCard, `${family.id}/${mode} panelCard`).toMatch(/^#[0-9a-f]{6}$/)
         // Legacy --dsh-shell-* relay variables are eliminated.
         expect(tokens['--dsh-shell-frame-bg']).toBeUndefined()
         expect(tokens['--dsh-shell-surface-bg']).toBeUndefined()
@@ -229,11 +231,16 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
         expect(luminance(surface!), `${family.id}/${mode} surface > frame`).toBeGreaterThan(luminance(frame!))
         expect(luminance(tabActive!), `${family.id}/${mode} tab > frame`).toBeGreaterThan(luminance(frame!))
         expect(luminance(rowSelected!), `${family.id}/${mode} row > frame`).toBeGreaterThan(luminance(frame!))
+        expect(luminance(panel!), `${family.id}/${mode} panel >= panelRail`).toBeGreaterThanOrEqual(luminance(panelRail!))
         expect(contrastRatio(frame!, surface!), `${family.id}/${mode} contrast`).toBeGreaterThanOrEqual(mode === 'light' ? 1.11 : 1.05)
         if (mode === 'dark') {
           // Dark workspace card must stay genuinely dark (never washed-out gray or bright accent tint).
           expect(luminance(surface!), `${family.id}/dark surface stays dark`).toBeLessThan(0.05)
           expect(luminance(composer!), `${family.id}/dark composer >= surface`).toBeGreaterThanOrEqual(luminance(surface!))
+          // Settings panel cards must rise above the settings panel base (never inverted darker than backdrop).
+          expect(luminance(panelCard!), `${family.id}/dark panelCard > panel`).toBeGreaterThan(luminance(panel!))
+        } else {
+          expect(luminance(panelCard!), `${family.id}/light panelCard >= panel`).toBeGreaterThanOrEqual(luminance(panel!))
         }
       }
     }
@@ -262,7 +269,14 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(darkBlock).toContain('--dsh-chrome-topbar-bg: #111215;')
     expect(darkBlock).toContain('--dsh-workspace-surface-bg: #181a1f;')
     expect(darkBlock).toContain('--dsh-composer-bg: #22252d;')
+    expect(darkBlock).toContain('--dsh-panel-bg: #16181d;')
+    expect(darkBlock).toContain('--dsh-panel-rail-bg: #13151a;')
+    expect(darkBlock).toContain('--dsh-panel-card-bg: #1f2229;')
     expect(darkBlock).toContain('--dsh-panel-elevated-bg: #252831;')
+    expect(luminance('#1f2229')).toBeGreaterThan(luminance('#16181d'))
+    expect(luminance('#16181d')).toBeGreaterThan(luminance('#13151a'))
+    expect(luminance('#ffffff')).toBeGreaterThan(luminance('#f8f9fb'))
+    expect(luminance('#f8f9fb')).toBeGreaterThan(luminance('#f1f3f6'))
   })
 
   it('routes menus through the single semantic formula, keeps material.css hex-free with DWM isolation, and scales 0-100 optical translucency', () => {
@@ -275,7 +289,8 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(materialRules).not.toContain('!important')
     expect(materialRules).not.toMatch(/#[0-9a-f]{3,8}\b/i)
     expect(materialRules).toContain('isolation: isolate;')
-    expect(materialCss).toContain('transform: translateZ(0);')
+    expect(materialRules).not.toContain('transform: translateZ(0);')
+    expect(materialRules).not.toContain('mask-composite:')
     expect(materialCss).toContain('background-clip: padding-box;')
     expect(materialCss).toContain("[data-dsh-backdrop='acrylic']")
     expect(materialCss).toContain("[data-dsh-backdrop='crystal']")
@@ -287,9 +302,11 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     const acrylic100 = computeOpticalMetrics({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 100 })
     expect(acrylic0.l0TintPercent).toBe(12)
     expect(acrylic0.l2SurfaceAlpha).toBe(11)
-    expect(acrylic0.l3MenuAlpha).toBe(78)
+    expect(acrylic0.l3MenuAlpha).toBe(56)
+    expect(acrylic0.composerBackdropFilter).toBe('none')
     expect(acrylic40.l0TintPercent).toBe(43)
     expect(acrylic40.l2SurfaceAlpha).toBe(14)
+    expect(acrylic40.l3MenuAlpha).toBe(68)
     expect(acrylic50.l0TintPercent).toBeGreaterThan(acrylic0.l0TintPercent)
     expect(acrylic50.l2SurfaceAlpha).toBeGreaterThan(acrylic0.l2SurfaceAlpha)
     expect(acrylic100.l0TintPercent).toBe(100)
@@ -300,8 +317,22 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(crystal0.l0TintPercent).toBe(18)
     expect(crystal0.l2SurfaceAlpha).toBe(12)
     expect(crystal0.l3ComposerAlpha).toBe(52)
-    expect(crystal0.l3MenuAlpha).toBe(80)
+    expect(crystal0.l3MenuAlpha).toBe(56)
+    expect(crystal0.composerBackdropFilter).toBe('none')
     expect(crystal0.highTranslucency).toBe(true)
+
+    const solidDark = computeOpticalMetrics({ backdrop: 'solid', mode: 'dark', glassOpacity: 40 })
+    expect(solidDark.l3MenuAlpha).toBe(68)
+    expect(solidDark.modalBackdropFilter).toBe('blur(20px) saturate(145%)')
+    const solidLight = computeOpticalMetrics({ backdrop: 'solid', mode: 'light', glassOpacity: 40 })
+    expect(solidLight.l3MenuAlpha).toBe(74)
+    const gradient40 = computeOpticalMetrics({ backdrop: 'gradient', mode: 'dark', glassOpacity: 40 })
+    expect(gradient40.l3MenuAlpha).toBe(61)
+    expect(gradient40.composerBackdropFilter).toBe('blur(12px) saturate(125%)')
+    expect(gradient40.modalBackdropFilter).toBe('blur(22px) saturate(150%)')
+    const gradientLowPower = computeOpticalMetrics({ backdrop: 'gradient', mode: 'dark', glassOpacity: 40, lowPowerGpu: true })
+    expect(gradientLowPower.composerBackdropFilter).toBe('none')
+    expect(gradientLowPower.modalBackdropFilter).toBe('blur(14px) saturate(135%)')
 
     const codexAcrylic = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', skin: 'codex', glassOpacity: 20 })
     expect(codexAcrylic['--dsh-material-solidity']).toBe('100%')
@@ -393,5 +424,109 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     const solidDark = computeOpticalMaterial({ backdrop: 'solid', mode: 'dark', glassOpacity: 40 })
     expect(solidDark['--dsw-alias-label-secondary']).toBeUndefined()
     expect(solidDark['--dsh-glass-text-shadow']).toBe('none')
+  })
+
+  it('unifies sidebar row selected and hover optical tokens across translucent backdrops without darkening dark cards', () => {
+    for (const backdrop of ['gradient', 'wallpaper'] as const) {
+      const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.117)')
+      expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.065)')
+      expect(dark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
+      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe(
+        '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
+      )
+
+      const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
+      expect(light['--dsh-sidebar-row-selected-bg']).toBe('color-mix(in srgb, #ffffff 45%, transparent)')
+      expect(light['--dsh-sidebar-row-hover-bg']).toBe('rgba(15, 23, 42, 0.05)')
+      expect(light['--dsh-sidebar-row-selected-border']).toBe('rgba(15, 23, 42, 0.09)')
+      expect(light['--dsh-sidebar-row-selected-shadow']).toBe(
+        '0 1px 4px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.78)',
+      )
+    }
+
+    for (const backdrop of ['acrylic', 'crystal'] as const) {
+      const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.121)')
+      expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.065)')
+      expect(dark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
+      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe(
+        '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
+      )
+
+      const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
+      expect(light['--dsh-sidebar-row-selected-bg']).toBe('color-mix(in srgb, #ffffff 66%, transparent)')
+      expect(light['--dsh-sidebar-row-hover-bg']).toBe('rgba(15, 23, 42, 0.05)')
+      expect(light['--dsh-sidebar-row-selected-border']).toBe('rgba(15, 23, 42, 0.09)')
+      expect(light['--dsh-sidebar-row-selected-shadow']).toBe(
+        '0 1px 4px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.78)',
+      )
+    }
+
+    const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
+    expect(transparentDark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.11)')
+    expect(transparentDark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
+
+    const transparentLight = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'light', glassOpacity: 40, transparent: true })
+    expect(transparentLight['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.42)')
+    expect(transparentLight['--dsh-sidebar-row-selected-border']).toBe('rgba(15, 23, 42, 0.09)')
+
+    const opaqueDark = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 100 })
+    expect(opaqueDark['--dsh-sidebar-row-selected-bg']).toBe('#1f2229')
+    expect(opaqueDark['--dsh-sidebar-row-hover-bg']).toBeUndefined()
+  })
+
+  it('derives modal panel, translucent rail wash, and subtle slot tokens without opaque rail seams or card inversion', () => {
+    // Solid, minimal, and Codex flatChrome keep 100% opaque modal panels and leave rail/subtle un-overridden.
+    for (const input of [
+      { backdrop: 'solid' as const, mode: 'dark' as const, glassOpacity: 40 },
+      { backdrop: 'solid' as const, mode: 'light' as const, glassOpacity: 40 },
+      { backdrop: 'gradient' as const, mode: 'dark' as const, glassOpacity: 40, minimal: true },
+      { backdrop: 'acrylic' as const, mode: 'dark' as const, skin: 'codex' as const, glassOpacity: 40 },
+    ]) {
+      const tokens = computeOpticalMaterial(input)
+      expect(tokens['--dsh-l3-modal-panel-alpha']).toBe('100%')
+      expect(tokens['--dsh-modal-panel-bg']).toBeUndefined()
+      expect(tokens['--dsh-panel-rail-bg']).toBeUndefined()
+      expect(tokens['--dsh-panel-subtle-bg']).toBeUndefined()
+      expect(tokens['--dsh-panel-elevated-bg']).toBeUndefined()
+    }
+
+    // Translucent backdrops share the panel base hue and paint the rail/subtle slots as translucent tints.
+    for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal'] as const) {
+      const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      const expectedDarkAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 86 : 84
+      expect(dark['--dsh-l3-modal-panel-alpha'], `${backdrop} dark alpha`).toBe(`${expectedDarkAlpha}%`)
+      expect(dark['--dsh-modal-panel-bg'], `${backdrop} dark modal`).toBe(`color-mix(in srgb, #16181d ${expectedDarkAlpha}%, transparent)`)
+      expect(dark['--dsh-panel-rail-bg'], `${backdrop} dark rail`).toBe('rgba(0, 0, 0, 0.16)')
+      expect(dark['--dsh-panel-subtle-bg'], `${backdrop} dark subtle`).toBe('rgba(255, 255, 255, 0.045)')
+      expect(dark['--dsh-panel-elevated-bg']).toBeUndefined()
+
+      const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
+      const expectedLightAlpha = backdrop === 'acrylic' || backdrop === 'crystal' ? 88 : 87
+      expect(light['--dsh-l3-modal-panel-alpha'], `${backdrop} light alpha`).toBe(`${expectedLightAlpha}%`)
+      expect(light['--dsh-modal-panel-bg'], `${backdrop} light modal`).toBe(`color-mix(in srgb, #f8f9fb ${expectedLightAlpha}%, transparent)`)
+      expect(light['--dsh-panel-rail-bg'], `${backdrop} light rail`).toBe('rgba(15, 23, 42, 0.035)')
+      expect(light['--dsh-panel-subtle-bg'], `${backdrop} light subtle`).toBe('rgba(15, 23, 42, 0.04)')
+    }
+
+    // Transparent wallpaper keeps a legible modal surface and cohesive translucent rail tint.
+    const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
+    expect(transparentDark['--dsh-modal-panel-bg']).toBe('color-mix(in srgb, #16181d 76%, transparent)')
+    expect(transparentDark['--dsh-panel-rail-bg']).toBe('rgba(0, 0, 0, 0.20)')
+
+    // At 100% solidity, derived families keep their own panel/rail/subtle colors without leaking DeepSeek defaults.
+    const claude = BUILTIN_THEME_FAMILIES.find(item => item.id === 'claude')!
+    const claudeDarkBase = deriveThemeTokens(claude.dark, 'dark')
+    const claudeDarkOpaque = computeOpticalMaterial({
+      backdrop: 'gradient',
+      mode: 'dark',
+      skin: 'claude',
+      glassOpacity: 100,
+      baseTokens: claudeDarkBase,
+    })
+    expect(claudeDarkOpaque['--dsh-modal-panel-bg']).toBe('#211f1c')
+    expect(claudeDarkOpaque['--dsh-panel-rail-bg']).toBe('#1a1917')
+    expect(claudeDarkOpaque['--dsh-panel-subtle-bg']).toBe('#282622')
   })
 })

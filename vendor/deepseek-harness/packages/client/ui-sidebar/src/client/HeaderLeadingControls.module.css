@@ -10,7 +10,7 @@
 }
 
 .desktopPair {
-  gap: 2px;
+  gap: 4px;
 }
 
 .iconButton {
@@ -18,11 +18,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: none;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  border: 0.5px solid transparent;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;

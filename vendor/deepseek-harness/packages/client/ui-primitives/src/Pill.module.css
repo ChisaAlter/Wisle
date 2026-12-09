@@ -14,7 +14,6 @@
   line-height: 18px;
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-specific-input-major);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-stroke);
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),

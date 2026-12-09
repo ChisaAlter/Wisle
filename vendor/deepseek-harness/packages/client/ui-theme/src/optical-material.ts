@@ -28,6 +28,8 @@ export interface OpticalMaterialInput {
   readonly minimal?: boolean
   /** Transparent theme flag (full see-through chrome while wallpaper is live). */
   readonly transparent?: boolean
+  /** Integrated or software GPU hint that scales down blur passes. */
+  readonly lowPowerGpu?: boolean
   /** Solid semantic tokens of the active theme family (empty for DeepSeek CSS default). */
   readonly baseTokens?: ThemeTokens
 }
@@ -54,6 +56,8 @@ export interface OpticalMaterialMetrics {
   readonly l3PanelAlpha: number
   /** L3 secondary panel card fill opacity (0–100). */
   readonly l3PanelCardAlpha: number
+  /** L3 modal settings panel canvas fill opacity (0–100). */
+  readonly l3ModalPanelAlpha: number
   /** Independent terminal pane opacity (0–100). */
   readonly terminalAlpha: number
   /** Backdrop filter for the floating composer card (`none` when opaque or solid). */
@@ -81,6 +85,8 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-workspace-surface-bg': '#ffffff',
     '--dsh-composer-bg': '#ffffff',
     '--dsh-panel-bg': '#f8f9fb',
+    '--dsh-panel-rail-bg': '#f1f3f6',
+    '--dsh-panel-subtle-bg': '#f4f6f9',
     '--dsh-panel-card-bg': '#ffffff',
     '--dsh-panel-elevated-bg': '#ffffff',
   }),
@@ -96,6 +102,8 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-workspace-surface-bg': '#181a1f',
     '--dsh-composer-bg': '#22252d',
     '--dsh-panel-bg': '#16181d',
+    '--dsh-panel-rail-bg': '#13151a',
+    '--dsh-panel-subtle-bg': '#1c1f26',
     '--dsh-panel-card-bg': '#1f2229',
     '--dsh-panel-elevated-bg': '#252831',
   }),
@@ -132,13 +140,14 @@ function mixAlpha(solid: string, alphaPercent: number): string {
  */
 export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMaterialMetrics {
   const flatChrome = input.minimal === true || input.skin === 'codex'
+  const lowPower = input.lowPowerGpu === true
   const terminalAlpha = flatChrome || input.backdrop === 'solid'
     ? 100
     : clampInt(input.terminalOpacity ?? 75, 0, 100)
 
-  if (flatChrome || input.backdrop === 'solid') {
+  if (flatChrome) {
     return {
-      flatChrome,
+      flatChrome: true,
       effectiveSolidity: 100,
       l0TintPercent: 100,
       l1TabAlpha: 100,
@@ -148,9 +157,30 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
       l3MenuAlpha: 100,
       l3PanelAlpha: 100,
       l3PanelCardAlpha: 100,
+      l3ModalPanelAlpha: 100,
       terminalAlpha,
       composerBackdropFilter: 'none',
       modalBackdropFilter: 'none',
+      highTranslucency: false,
+    }
+  }
+
+  if (input.backdrop === 'solid') {
+    return {
+      flatChrome: false,
+      effectiveSolidity: 100,
+      l0TintPercent: 100,
+      l1TabAlpha: 100,
+      l1RowAlpha: 100,
+      l2SurfaceAlpha: 100,
+      l3ComposerAlpha: 100,
+      l3MenuAlpha: input.mode === 'dark' ? 68 : 74,
+      l3PanelAlpha: 100,
+      l3PanelCardAlpha: 100,
+      l3ModalPanelAlpha: 100,
+      terminalAlpha,
+      composerBackdropFilter: 'none',
+      modalBackdropFilter: lowPower ? 'blur(14px) saturate(135%)' : 'blur(20px) saturate(145%)',
       highTranslucency: false,
     }
   }
@@ -178,11 +208,12 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     const l1TabAlpha = isDark ? Math.round(22 + 78 * s) : Math.round(52 + 48 * s)
     const l1RowAlpha = isDark ? Math.round(18 + 82 * s) : Math.round(44 + 56 * s)
     const l3ComposerAlpha = isDark ? Math.round(36 + 64 * s) : Math.round(52 + 48 * s)
-    const l3MenuAlpha = isCrystal
-      ? Math.round(80 + 20 * s)
-      : (isDark ? Math.round(78 + 22 * s) : Math.round(80 + 20 * s))
+    const l3MenuAlpha = Math.round(56 + 30 * s)
     const l3PanelAlpha = isDark ? Math.round(32 + 68 * s) : Math.round(46 + 54 * s)
     const l3PanelCardAlpha = isDark ? Math.round(38 + 62 * s) : Math.round(52 + 48 * s)
+    const l3ModalPanelAlpha = s >= 1
+      ? 100
+      : (isDark ? Math.round(78 + 20 * s) : Math.round(82 + 16 * s))
     return {
       flatChrome: false,
       effectiveSolidity,
@@ -194,9 +225,12 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
       l3MenuAlpha,
       l3PanelAlpha,
       l3PanelCardAlpha,
+      l3ModalPanelAlpha,
       terminalAlpha,
-      composerBackdropFilter: s < 0.98 ? 'blur(24px) saturate(165%)' : 'none',
-      modalBackdropFilter: s < 0.98 ? 'blur(26px) saturate(170%)' : 'none',
+      composerBackdropFilter: 'none',
+      modalBackdropFilter: s < 0.98
+        ? (lowPower ? 'blur(12px) saturate(130%)' : 'blur(18px) saturate(145%)')
+        : 'none',
       highTranslucency: s < 0.96,
     }
   }
@@ -211,12 +245,13 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
       l1RowAlpha: 0,
       l2SurfaceAlpha: 0,
       l3ComposerAlpha: 24,
-      l3MenuAlpha: 78,
+      l3MenuAlpha: 58,
       l3PanelAlpha: 0,
       l3PanelCardAlpha: 16,
+      l3ModalPanelAlpha: input.mode === 'dark' ? 76 : 82,
       terminalAlpha,
-      composerBackdropFilter: 'blur(14px) saturate(130%)',
-      modalBackdropFilter: 'blur(18px) saturate(140%)',
+      composerBackdropFilter: lowPower ? 'none' : 'blur(12px) saturate(125%)',
+      modalBackdropFilter: lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)',
       highTranslucency: true,
     }
   }
@@ -225,9 +260,12 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
   const l1RowAlpha = Math.round(16 + 72 * s)
   const l2SurfaceAlpha = Math.round((s ** 1.2) * 94)
   const l3ComposerAlpha = Math.round(32 + 64 * s)
-  const l3MenuAlpha = Math.round(68 + 30 * s)
+  const l3MenuAlpha = Math.round(46 + 38 * s)
   const l3PanelAlpha = Math.round(26 + 70 * s)
   const l3PanelCardAlpha = Math.round(34 + 62 * s)
+  const l3ModalPanelAlpha = s >= 1
+    ? 100
+    : (input.mode === 'dark' ? Math.round(74 + 24 * s) : Math.round(80 + 18 * s))
   return {
     flatChrome: false,
     effectiveSolidity,
@@ -239,9 +277,12 @@ export function computeOpticalMetrics(input: OpticalMaterialInput): OpticalMater
     l3MenuAlpha,
     l3PanelAlpha,
     l3PanelCardAlpha,
+    l3ModalPanelAlpha,
     terminalAlpha,
-    composerBackdropFilter: s < 0.98 ? 'blur(14px) saturate(130%)' : 'none',
-    modalBackdropFilter: s < 0.98 ? 'blur(18px) saturate(140%)' : 'none',
+    composerBackdropFilter: s < 0.96 && !lowPower ? 'blur(12px) saturate(125%)' : 'none',
+    modalBackdropFilter: s < 0.98
+      ? (lowPower ? 'blur(14px) saturate(135%)' : 'blur(22px) saturate(150%)')
+      : 'none',
     highTranslucency: l2SurfaceAlpha <= 42,
   }
 }
@@ -343,6 +384,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   const nativeWindowMaterial = input.backdrop === 'acrylic' || input.backdrop === 'crystal'
   const isCrystal = input.backdrop === 'crystal'
   const isPaintedBackdrop = input.backdrop === 'gradient' || input.backdrop === 'wallpaper'
+  const transparentLive = input.transparent === true && input.backdrop === 'wallpaper'
   const s = m.effectiveSolidity / 100
   const textShadow = isCrystal
     ? (s < 0.80
@@ -368,6 +410,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
     '--dsh-l3-menu-alpha': `${m.l3MenuAlpha}%`,
     '--dsh-l3-panel-alpha': `${m.l3PanelAlpha}%`,
     '--dsh-l3-panel-card-alpha': `${m.l3PanelCardAlpha}%`,
+    '--dsh-l3-modal-panel-alpha': `${m.l3ModalPanelAlpha}%`,
     '--dsh-composer-backdrop-filter': m.composerBackdropFilter,
     '--dsh-modal-backdrop-filter': m.modalBackdropFilter,
     '--dsh-glass-text-shadow': textShadow,
@@ -385,6 +428,13 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   const rowSolid = solidColor(base, mode, '--dsh-sidebar-row-selected-bg')
   const composerSolid = solidColor(base, mode, '--dsh-composer-bg')
   const panelSolid = solidColor(base, mode, '--dsh-panel-bg')
+  const panelRailSolid = solidColor(base, mode, '--dsh-panel-rail-bg')
+  const panelSubtleCandidate = base?.['--dsh-panel-subtle-bg'] ?? base?.['--dsw-alias-bg-module-platform']
+  const panelSubtleSolid = panelSubtleCandidate !== undefined
+    && panelSubtleCandidate.length > 0
+    && !panelSubtleCandidate.includes('color-mix')
+    ? panelSubtleCandidate
+    : DEEPSEEK_SOLID_SURFACES[mode]['--dsh-panel-subtle-bg']
   const panelCardSolid = solidColor(base, mode, '--dsh-panel-card-bg')
   const bgBaseSolid = solidColor(base, mode, '--dsw-alias-bg-base')
   const layer1Solid = solidColor(base, mode, '--dsw-alias-bg-layer-1')
@@ -398,12 +448,27 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-chrome-tab-active-bg'] = nativeWindowMaterial && s < 0.96 && mode === 'dark'
     ? `rgba(255, 255, 255, ${(m.l1TabAlpha / 320).toFixed(3)})`
     : mixAlpha(tabSolid, m.l1TabAlpha)
-  tokens['--dsh-sidebar-row-selected-bg'] = nativeWindowMaterial && s < 0.96 && mode === 'dark'
-    ? `rgba(255, 255, 255, ${(m.l1RowAlpha / 360).toFixed(3)})`
-    : mixAlpha(rowSolid, m.l1RowAlpha)
+  tokens['--dsh-sidebar-row-selected-bg'] = mode === 'dark' && s < 0.96
+    ? (transparentLive
+        ? 'rgba(255, 255, 255, 0.11)'
+        : nativeWindowMaterial
+          ? `rgba(255, 255, 255, ${(0.095 + 0.065 * s).toFixed(3)})`
+          : `rgba(255, 255, 255, ${(0.095 + 0.055 * s).toFixed(3)})`)
+    : (mode === 'light' && transparentLive
+        ? 'rgba(255, 255, 255, 0.42)'
+        : mixAlpha(rowSolid, m.l1RowAlpha))
   tokens['--dsh-workspace-surface-bg'] = mixAlpha(surfaceSolid, m.l2SurfaceAlpha)
   tokens['--dsh-composer-bg'] = mixAlpha(composerSolid, m.l3ComposerAlpha)
   tokens['--dsh-panel-bg'] = mixAlpha(panelSolid, m.l3PanelAlpha)
+  tokens['--dsh-modal-panel-bg'] = mixAlpha(panelSolid, m.l3ModalPanelAlpha)
+  tokens['--dsh-panel-rail-bg'] = s >= 1
+    ? panelRailSolid
+    : mode === 'dark'
+      ? (transparentLive ? 'rgba(0, 0, 0, 0.20)' : 'rgba(0, 0, 0, 0.16)')
+      : (transparentLive ? 'rgba(15, 23, 42, 0.045)' : 'rgba(15, 23, 42, 0.035)')
+  tokens['--dsh-panel-subtle-bg'] = s >= 1
+    ? panelSubtleSolid
+    : (mode === 'dark' ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.04)')
   tokens['--dsh-panel-card-bg'] = mixAlpha(panelCardSolid, m.l3PanelCardAlpha)
 
   // Compatibility alias tokens aligned with the same optical ladder
@@ -438,6 +503,9 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-border-l3'] = 'rgba(255, 255, 255, 0.20)'
       tokens['--dsw-alias-interactive-bg-hover'] = 'rgba(255, 255, 255, 0.09)'
       tokens['--dsw-alias-interactive-bg-active'] = 'rgba(255, 255, 255, 0.15)'
+      tokens['--dsh-sidebar-row-hover-bg'] = 'rgba(255, 255, 255, 0.065)'
+      tokens['--dsh-sidebar-row-selected-border'] = 'rgba(255, 255, 255, 0.14)'
+      tokens['--dsh-sidebar-row-selected-shadow'] = '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)'
       tokens['--dsh-workspace-surface-border'] = 'rgba(255, 255, 255, 0.14)'
       tokens['--dsh-workspace-surface-shadow'] = '0 8px 28px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14)'
       tokens['--dsh-composer-border'] = 'rgba(255, 255, 255, 0.16)'
@@ -454,6 +522,9 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-border-l3'] = 'rgba(15, 23, 42, 0.16)'
       tokens['--dsw-alias-interactive-bg-hover'] = 'rgba(15, 23, 42, 0.06)'
       tokens['--dsw-alias-interactive-bg-active'] = 'rgba(15, 23, 42, 0.11)'
+      tokens['--dsh-sidebar-row-hover-bg'] = 'rgba(15, 23, 42, 0.05)'
+      tokens['--dsh-sidebar-row-selected-border'] = 'rgba(15, 23, 42, 0.09)'
+      tokens['--dsh-sidebar-row-selected-shadow'] = '0 1px 4px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.78)'
       tokens['--dsh-workspace-surface-border'] = 'rgba(15, 23, 42, 0.11)'
       tokens['--dsh-workspace-surface-shadow'] = '0 6px 22px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90)'
       tokens['--dsh-composer-border'] = 'rgba(15, 23, 42, 0.12)'

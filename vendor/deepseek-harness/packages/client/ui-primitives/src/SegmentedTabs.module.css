@@ -9,7 +9,6 @@
   border: 0;
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-input-major);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-stroke);
 }
 

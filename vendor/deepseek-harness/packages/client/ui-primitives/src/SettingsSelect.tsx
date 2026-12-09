@@ -136,7 +136,7 @@ export const SettingsSelect = forwardRef<HTMLButtonElement, SettingsSelectProps>
         align={align}
         portal
         matchAnchorWidth={block}
-        material={block ? 'solid' : 'translucent'}
+        material="translucent"
         listClassName={css.list}
         getAnchorRect={getTriggerRect}
         className={block ? css.menuFill : undefined}

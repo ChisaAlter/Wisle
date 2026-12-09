@@ -13,11 +13,11 @@ function declarations(selector: string): string {
 }
 
 describe('Pill styles', () => {
-  it('uses a crisp frosted-glass surface with a 0.5px elevation stroke and no cloudy inner glow', () => {
+  it('uses a crisp translucent surface with a 0.5px elevation stroke and no persistent backdrop-filter', () => {
     const pill = declarations('.pill')
     expect(pill).toContain('border: 0;')
     expect(pill).toContain('background: var(--dsw-specific-input-major);')
-    expect(pill).toContain('backdrop-filter: var(--dsw-menu-backdrop-filter);')
+    expect(pill).not.toContain('backdrop-filter:')
     expect(pill).toContain('box-shadow: var(--dsw-elevation-stroke);')
     expect(pill).not.toContain('inset 0 0 12px')
     expect(pill).toContain('--dsw-elevation-stroke-color: var(--dsw-alias-border-l2);')

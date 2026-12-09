@@ -117,7 +117,7 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     const elevatedL = Math.min(0.43, surfaceL + 0.056 * stepScale)
     const popoverL = Math.min(0.46, surfaceL + 0.070 * stepScale)
     const panelL = Math.max(frameL + 0.018, surfaceL - 0.010 * stepScale)
-    const panelRailL = frameL
+    const panelRailL = Math.max(frameL, panelL - 0.014 * stepScale)
     const trackL = Math.max(0.105, surfaceL - 0.022 * stepScale)
 
     sidebarBg = oklchToHex({ L: sidebarL, C: frameC, H: surfaceHue })
@@ -320,8 +320,8 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsh-sidebar-row-selected-bg': rowSelectedBg,
     '--dsh-sidebar-row-selected-border': isDark ? borderL2 : borderL1,
     '--dsh-sidebar-row-selected-shadow': isDark
-      ? '0 1px 3px rgb(0 0 0 / 0.24)'
-      : `0 1px 2px rgb(${shadowRgb} / 0.05)`,
+      ? '0 1px 3px rgb(0 0 0 / 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.055)'
+      : `0 1px 2px rgb(${shadowRgb} / 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.72)`,
 
     '--dsh-workspace-surface-bg': surfaceBg,
     '--dsh-workspace-surface-shadow': isDark

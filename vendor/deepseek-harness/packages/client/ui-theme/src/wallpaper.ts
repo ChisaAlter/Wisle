@@ -30,6 +30,7 @@ export {
   GRADIENT_BASE_WIDTH,
   GRADIENT_BLUR_DECAY_MS,
   GRADIENT_BLUR_PAUSE_MS,
+  GRADIENT_BUSY_STEP_MS,
   GRADIENT_CLAUDE_STEP_MS,
   GRADIENT_FOCUS_RAMP_MS,
   GRADIENT_LOW_POWER_STEP_MS,
@@ -77,6 +78,13 @@ export const MAX_WALLPAPER_PREBAKE_EDGE = 960
 
 /** Maximum physical edge rendered for sharp HiDPI (4K) static wallpapers. */
 export const MAX_WALLPAPER_HIGH_RES_EDGE = 3840
+/** Maximum physical edge on integrated / low-power GPUs to bound VRAM backing stores. */
+export const MAX_WALLPAPER_LOW_POWER_EDGE = 1920
+
+function isLowPowerGpuWallpaper(): boolean {
+  const desktop = (globalThis as { dshDesktop?: { renderHints?: { lowPowerGpu?: unknown } } }).dshDesktop
+  return desktop?.renderHints?.lowPowerGpu === true
+}
 
 /** Resize debounce (ms) before re-baking the static wallpaper bitmap. */
 export const WALLPAPER_RESIZE_DEBOUNCE_MS = 200
@@ -219,9 +227,12 @@ export function computeWallpaperBitmapSize(
   }
   const physW = Math.max(1, Math.round(cssWidth * safeDpr))
   const physH = Math.max(1, Math.round(cssHeight * safeDpr))
-  const edgeCap = interactive && blurPx > 0
+  const baseCap = interactive && blurPx > 0
     ? Math.min(MAX_WALLPAPER_PREBAKE_EDGE, adaptiveWallpaperEdgeCap(blurPx))
     : adaptiveWallpaperEdgeCap(blurPx)
+  const edgeCap = isLowPowerGpuWallpaper()
+    ? Math.min(baseCap, MAX_WALLPAPER_LOW_POWER_EDGE)
+    : baseCap
   const sourceCap = Math.max(1, Math.max(sourceWidth, sourceHeight))
   const effectiveCap = Math.min(edgeCap, sourceCap)
   const scale = Math.min(1, effectiveCap / Math.max(physW, physH))
@@ -620,12 +631,14 @@ function drawWallpaperBitmap(
 
   let bakedOffscreen = false
   if (blurPx > 0 && typeof OffscreenCanvas === 'function') {
+    let srcOffscreen: OffscreenCanvas | null = null
+    let outOffscreen: OffscreenCanvas | null = null
     try {
       const paddedW = bitmapWidth + edgePad * 2
       const paddedH = bitmapHeight + edgePad * 2
-      const srcOffscreen = new OffscreenCanvas(paddedW, paddedH)
+      srcOffscreen = new OffscreenCanvas(paddedW, paddedH)
       const sctx = srcOffscreen.getContext('2d')
-      const outOffscreen = new OffscreenCanvas(bitmapWidth, bitmapHeight)
+      outOffscreen = new OffscreenCanvas(bitmapWidth, bitmapHeight)
       const octx = outOffscreen.getContext('2d')
       if (sctx !== null && octx !== null) {
         paintEdgeClampedSource(sctx, image, dx, dy, drawWidth, drawHeight, bitmapWidth, bitmapHeight, edgePad)
@@ -643,6 +656,15 @@ function drawWallpaperBitmap(
       }
     } catch {
       bakedOffscreen = false
+    } finally {
+      if (srcOffscreen !== null) {
+        srcOffscreen.width = 0
+        srcOffscreen.height = 0
+      }
+      if (outOffscreen !== null) {
+        outOffscreen.width = 0
+        outOffscreen.height = 0
+      }
     }
   }
 
@@ -745,6 +767,24 @@ function applyGradientConfig(gradientEl: HTMLElement, extras: {
 }
 
 /**
+ * Tear down the shared fixed backdrop layer, stop the ambient fluid engine,
+ * release timers/DPR listeners, and remove `#dsh-wallpaper` from the document.
+ */
+export function disposeWallpaperLayer(): void {
+  destroyGradientEngine()
+  applied = null
+  decoded = null
+  decodedFor = ''
+  unbindWallpaperResize()
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  root.removeAttribute(WALLPAPER_ATTR)
+  root.removeAttribute(GRADIENT_ATTR)
+  document.getElementById(WALLPAPER_LAYER_ID)?.remove()
+  root.style.removeProperty('--dsh-wallpaper-blur')
+}
+
+/**
  * Paint or remove the shared fixed backdrop layer. Hosts either the DPR-aware
  * pre-baked wallpaper canvas or the next-gen ambient fluid canvas — the image
  * always wins. Idempotent per field.
@@ -765,14 +805,7 @@ export function applyWallpaperLayer(extras: {
   const root = document.documentElement
   if (!gradient) destroyGradientEngine()
   if (image.length === 0 && !gradient) {
-    applied = null
-    decoded = null
-    decodedFor = ''
-    root.removeAttribute(WALLPAPER_ATTR)
-    root.removeAttribute(GRADIENT_ATTR)
-    document.getElementById(WALLPAPER_LAYER_ID)?.remove()
-    root.style.removeProperty('--dsh-wallpaper-blur')
-    unbindWallpaperResize()
+    disposeWallpaperLayer()
     return
   }
   root.toggleAttribute(WALLPAPER_ATTR, image.length > 0)
@@ -834,8 +867,11 @@ export function applyWallpaperLayer(extras: {
   const blurChanged = applied === null || applied.blurPx !== blurPx
   const progressiveBlurDrag = !imageChanged && blurChanged && blurPx > 0 && adaptiveWallpaperEdgeCap(blurPx) > MAX_WALLPAPER_PREBAKE_EDGE
   if (imageChanged) {
-    delete canvas.dataset.baked
-    canvas.style.backgroundImage = `url("${image}")`
+    // Keep any already-baked canvas intact while the replacement image decodes
+    // so wallpaper switches never flash an unbaked full-screen CSS blur pass.
+    if (canvas.dataset.baked !== '1') {
+      canvas.style.backgroundImage = `url("${image}")`
+    }
   }
   if (factor > 1) canvas.dataset.pixelated = '1'
   else delete canvas.dataset.pixelated

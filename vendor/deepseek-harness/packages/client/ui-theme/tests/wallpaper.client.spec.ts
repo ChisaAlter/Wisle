@@ -402,7 +402,7 @@ describe('applyWallpaperLayer', () => {
     }
 
     try {
-      expect(GRADIENT_STEP_MS).toBeCloseTo(1000 / 30, 5)
+      expect(GRADIENT_STEP_MS).toBeCloseTo(1000 / 24, 5)
       expect(GRADIENT_CLAUDE_STEP_MS).toBeCloseTo(1000 / 15, 5)
       expect(GRADIENT_BLUR_PAUSE_MS).toBe(GRADIENT_BLUR_DECAY_MS)
       expect(GRADIENT_BLUR_DECAY_MS).toBe(1200)

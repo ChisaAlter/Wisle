@@ -14,6 +14,10 @@
   background: var(--dsw-alias-bg-base);
 }
 
+:global(html[data-native-window-frame]) .frame {
+  border-radius: 0;
+}
+
 /* Dragging writes widths at pointer cadence; easing them would detach the
    column from the handle. */
 .frame[data-dragging] {
@@ -646,8 +650,8 @@
 }
 
 /* =========================================================================
-   Desktop Top-Tab Shell (40px global tab bar + 12px concentric workspace card
-   + single-row 44px card header; consumes Layer 1 --dsh-* tokens only)
+   Desktop Top-Tab Shell (44px global tab bar + 14px concentric workspace card
+   + single-row 44px frameless card header; consumes Layer 1 --dsh-* tokens)
    ========================================================================= */
 .frame[data-desktop-tabs] {
   background: var(--dsh-chrome-topbar-bg);
@@ -660,7 +664,7 @@
 .frame[data-desktop-tabs] .captionDrag {
   grid-column: 1 / -1;
   grid-row: 1;
-  height: 40px;
+  height: 44px;
 }
 
 .desktopTopbar {
@@ -670,101 +674,74 @@
   z-index: 21;
   display: flex;
   align-items: center;
-  height: 40px;
+  height: 44px;
   min-width: 0;
   padding: 0;
   user-select: none;
 }
 
+/* Expanded sidebar right-aligns leading controls to the sidebar seam (matching
+   classic SidebarRoot .logoRow[data-dsh-sidebar-top-strip='true'] so tabs <-> classic
+   switches keep zero horizontal/vertical shift and leave the left side as drag space). */
 .topbarLeading {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px;
-  height: 40px;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 44px;
   padding: 0 8px 0 10px;
   box-sizing: border-box;
+}
+
+:global(html[data-dsh-skin='codex']) .topbarLeading {
+  padding-right: 10px;
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .topbarLeading {
   padding-left: 78px;
 }
 
-.shellModeToggleBtn {
-  appearance: none;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-  transition:
-    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    transform 180ms var(--ds-ease-spring-snappy);
-}
-
-@media (hover: hover) {
-  .shellModeToggleBtn:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
-  }
-}
-
-.shellModeToggleBtn:active {
-  background: var(--dsw-alias-interactive-bg-active);
-  color: var(--dsw-alias-label-primary);
-  transform: scale(0.93);
-  transition-duration: var(--ds-duration-instant, 80ms);
-  transition-timing-function: var(--ds-ease-micro-press);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shellModeToggleBtn {
-    transition: none;
-  }
-
-  .shellModeToggleBtn:active {
-    transform: none;
-  }
-}
-
-.shellModeToggleBtn:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
 .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
   width: auto;
   justify-content: flex-start;
-  gap: 2px;
-  padding: 0 8px 0 10px;
+  gap: 4px;
+  padding: 0 4px 0 10px;
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
   padding-left: 78px;
 }
 
+.topbarCollapsedSep {
+  flex: none;
+  width: 0.5px;
+  height: 16px;
+  margin: 0 4px 0 6px;
+  background: var(--dsw-alias-border-l2);
+  pointer-events: none;
+}
+
 .topbarTabs {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
-  height: 40px;
+  height: 44px;
   display: flex;
   align-items: center;
+}
+
+/* Guaranteed >= 48px pure drag zone between tabs/'+' and the window controls plate. */
+.topbarDragSpacer {
+  flex: 1 0 48px;
+  min-width: 48px;
+  height: 44px;
+  pointer-events: none;
 }
 
 .topbarWindowInset {
   flex: none;
   width: var(--dshd-wco-controls, 8px);
-  height: 40px;
+  height: 44px;
   pointer-events: none;
 }
 
@@ -959,7 +936,7 @@
 }
 
 .frame[data-desktop-tabs] > .handle[data-side='sidebar'] {
-  top: 40px;
+  top: 44px;
   bottom: var(--dsh-workspace-inset, 6px);
 }
 

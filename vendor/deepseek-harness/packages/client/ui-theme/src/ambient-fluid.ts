@@ -36,12 +36,14 @@ export const GRADIENT_MAX_PIXELS = 57_600
 /** Compact pixel budget for the settings modal preview (`192 * 108 = 20,736 px`). */
 export const GRADIENT_PREVIEW_MAX_PIXELS = 20_736
 
-/** Active frame pacing interval (30 FPS) for silky timer-gated VSync rAF. */
-export const GRADIENT_STEP_MS = 1000 / 30
-/** Reduced frame pacing interval (20 FPS) on integrated / low-power GPUs. */
-export const GRADIENT_LOW_POWER_STEP_MS = 1000 / 20
+/** Active frame pacing interval (24 FPS) for silky timer-gated VSync rAF. */
+export const GRADIENT_STEP_MS = 1000 / 24
+/** Reduced frame pacing interval (15 FPS) on integrated / low-power GPUs. */
+export const GRADIENT_LOW_POWER_STEP_MS = 1000 / 15
 /** Calm warm micro-drift frame pacing interval (15 FPS) for the Claude skin. */
 export const GRADIENT_CLAUDE_STEP_MS = 1000 / 15
+/** Throttled frame pacing interval (12 FPS) while typing or streaming chat output. */
+export const GRADIENT_BUSY_STEP_MS = 1000 / 12
 
 /** Exponential velocity-decay duration (ms) after window blur before 0-rAF sleep. */
 export const GRADIENT_BLUR_DECAY_MS = 1200
@@ -726,30 +728,57 @@ function createWebGLBackend(canvas: HTMLCanvasElement): WebGLBackendResult {
   }
 
   const context = gl
+  let lastWidth = -1
+  let lastHeight = -1
+  let lastVariant = -1
+  let lastCount = -1
+  let lastIsDark = -1
+  let lastIntensity = -1
+  let lastPalette: GradientPalette | null = null
   return {
     tainted: false,
     backend: {
       kind,
       render(timeSec, width, height, config, palette, intensity): void {
         if (context.isContextLost()) return
-        context.viewport(0, 0, width, height)
-        context.useProgram(program)
+        if (width !== lastWidth || height !== lastHeight) {
+          context.viewport(0, 0, width, height)
+          if (uResolution !== null) context.uniform2f(uResolution, width, height)
+          lastWidth = width
+          lastHeight = height
+        }
         if (uTime !== null) context.uniform1f(uTime, timeSec)
-        if (uResolution !== null) context.uniform2f(uResolution, width, height)
-        if (uVariant !== null) context.uniform1f(uVariant, VARIANT_INDEX[config.variant])
-        if (uCount !== null) context.uniform1f(uCount, config.count)
-        if (uIsDark !== null) context.uniform1f(uIsDark, palette.isDark ? 1 : 0)
-        if (uIntensity !== null) context.uniform1f(uIntensity, intensity)
-        const [start, end, b0, b1, b2, b3, b4] = palette.slots
-        if (uBaseStart !== null) context.uniform3f(uBaseStart, start[0], start[1], start[2])
-        if (uBaseEnd !== null) context.uniform3f(uBaseEnd, end[0], end[1], end[2])
-        const bloomColors = [b0, b1, b2, b3, b4] as const
-        for (let i = 0; i < 5; i += 1) {
-          const loc = uBlooms[i]
-          const color = bloomColors[i]
-          if (loc !== null && loc !== undefined && color !== undefined) {
-            context.uniform3f(loc, color[0], color[1], color[2])
+        const variantIdx = VARIANT_INDEX[config.variant]
+        if (variantIdx !== lastVariant) {
+          if (uVariant !== null) context.uniform1f(uVariant, variantIdx)
+          lastVariant = variantIdx
+        }
+        if (config.count !== lastCount) {
+          if (uCount !== null) context.uniform1f(uCount, config.count)
+          lastCount = config.count
+        }
+        const darkFlag = palette.isDark ? 1 : 0
+        if (darkFlag !== lastIsDark) {
+          if (uIsDark !== null) context.uniform1f(uIsDark, darkFlag)
+          lastIsDark = darkFlag
+        }
+        if (intensity !== lastIntensity) {
+          if (uIntensity !== null) context.uniform1f(uIntensity, intensity)
+          lastIntensity = intensity
+        }
+        if (palette !== lastPalette) {
+          const [start, end, b0, b1, b2, b3, b4] = palette.slots
+          if (uBaseStart !== null) context.uniform3f(uBaseStart, start[0], start[1], start[2])
+          if (uBaseEnd !== null) context.uniform3f(uBaseEnd, end[0], end[1], end[2])
+          const bloomColors = [b0, b1, b2, b3, b4] as const
+          for (let i = 0; i < 5; i += 1) {
+            const loc = uBlooms[i]
+            const color = bloomColors[i]
+            if (loc !== null && loc !== undefined && color !== undefined) {
+              context.uniform3f(loc, color[0], color[1], color[2])
+            }
           }
+          lastPalette = palette
         }
         context.drawArrays(context.TRIANGLES, 0, 3)
       },
@@ -936,6 +965,7 @@ export function createAmbientFluidRenderer(
   let backend: GradientBackend | null = null
   let palette: GradientPalette = resolveGradientPalette(config.customColors)
   let rafId = 0
+  let themeMutationRafId = 0
   let paceTimer: ReturnType<typeof setTimeout> | null = null
   let resizeTimer: ReturnType<typeof setTimeout> | null = null
   let focused = preview ? true : (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
@@ -949,6 +979,9 @@ export function createAmbientFluidRenderer(
   let lastTickMs = 0
   let lastRenderMs = -Infinity
   let deferUntilMs = 0
+  let busyUntilMs = 0
+  let lastBusyProbeMs = -Infinity
+  let streamingActive = false
 
   const reducedMotion: MediaQueryList | null = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -958,11 +991,28 @@ export function createAmbientFluidRenderer(
 
   const activeSkin = (): string => document.documentElement.getAttribute(SKIN_ATTR_NAME) ?? ''
 
-  const effectiveStepMs = (): number => {
+  const isBusyActivity = (now: number): boolean => {
+    if (preview) return false
+    if (now < busyUntilMs) return true
+    if (now - lastBusyProbeMs >= 500) {
+      lastBusyProbeMs = now
+      streamingActive = typeof document.querySelector === 'function'
+        && document.querySelector('[data-chat-running]') !== null
+    }
+    return streamingActive
+  }
+
+  const effectiveStepMs = (now?: number): number => {
     if (options.stepMs !== undefined) return options.stepMs
-    if (!preview && activeSkin() === 'claude') return GRADIENT_CLAUDE_STEP_MS
-    if (isLowPowerGpu()) return GRADIENT_LOW_POWER_STEP_MS
-    return GRADIENT_STEP_MS
+    const baseStep = !preview && activeSkin() === 'claude'
+      ? GRADIENT_CLAUDE_STEP_MS
+      : isLowPowerGpu()
+        ? GRADIENT_LOW_POWER_STEP_MS
+        : GRADIENT_STEP_MS
+    if (isBusyActivity(now ?? nowMs())) {
+      return Math.max(baseStep, GRADIENT_BUSY_STEP_MS)
+    }
+    return baseStep
   }
 
   const effectiveSpeedMultiplier = (): number => (!preview && activeSkin() === 'claude' ? 0.25 : 1)
@@ -1088,13 +1138,14 @@ export function createAmbientFluidRenderer(
     } else if (contextLost) {
       return false
     }
+    syncBufferSize()
     backend = acquireBackend(false)
     return backend !== null
   }
 
   const paintFrame = (): void => {
     if (backend === null || contextLost || destroyed) return
-    syncBufferSize()
+    if (canvas.width <= 0 || canvas.height <= 0) syncBufferSize()
     backend.render(elapsedSec, canvas.width, canvas.height, config, palette, effectiveIntensity())
   }
 
@@ -1110,7 +1161,7 @@ export function createAmbientFluidRenderer(
     if (!shouldAnimate()) return
     if (rafId !== 0 || paceTimer !== null) return
     const current = now ?? nowMs()
-    const stepMs = effectiveStepMs()
+    const stepMs = effectiveStepMs(current)
     const nextAt = Math.max(lastRenderMs + stepMs, deferUntilMs)
     const remaining = nextAt - current
     if (remaining > 6) {
@@ -1158,7 +1209,7 @@ export function createAmbientFluidRenderer(
       elapsedSec = (elapsedSec + dtSec * config.speed * effectiveSpeedMultiplier() * velocityScale) % 3600
     }
     lastTickMs = now
-    const stepMs = effectiveStepMs()
+    const stepMs = effectiveStepMs(now)
     if (now >= deferUntilMs && now - lastRenderMs + 0.5 >= stepMs) {
       paintFrame()
       lastRenderMs = now
@@ -1237,6 +1288,7 @@ export function createAmbientFluidRenderer(
         return
       }
       if (!ensureBackend()) return
+      syncBufferSize()
       paintFrame()
     }, 150)
   }
@@ -1245,6 +1297,23 @@ export function createAmbientFluidRenderer(
     if (!preview && typeof performance !== 'undefined') {
       deferUntilMs = performance.now() + 80
     }
+  }
+
+  const onKeyActivity = (): void => {
+    if (!preview && typeof performance !== 'undefined') {
+      busyUntilMs = performance.now() + 800
+    }
+  }
+
+  const samePalette = (left: GradientPalette, right: GradientPalette): boolean => {
+    if (left.isDark !== right.isDark) return false
+    for (let i = 0; i < left.slots.length; i += 1) {
+      const a = left.slots[i]
+      const b = right.slots[i]
+      if (a === undefined || b === undefined) return false
+      if (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2]) return false
+    }
+    return true
   }
 
   const onReducedMotionChange = (): void => { syncLoop(true) }
@@ -1263,16 +1332,58 @@ export function createAmbientFluidRenderer(
       releaseBackend()
       return
     }
+    syncBufferSize()
     backend = acquireBackend(true)
     canvasTainted = false
     palette = resolveGradientPalette(config.customColors)
     syncLoop(true)
   }
 
-  const onThemeMutation = (): void => {
+  const flushThemeMutation = (): void => {
+    themeMutationRafId = 0
     if (destroyed) return
-    palette = resolveGradientPalette(config.customColors)
-    syncLoop(true)
+    if (!isGradientSurfaceAllowed()) {
+      releaseBackend()
+      return
+    }
+    const nextPalette = resolveGradientPalette(config.customColors)
+    if (!samePalette(palette, nextPalette)) {
+      palette = nextPalette
+      syncLoop(true)
+      return
+    }
+    syncLoop(false)
+  }
+
+  const onThemeMutation = (records: MutationRecord[]): void => {
+    if (destroyed) return
+    const rootMutated = records.some(record => record.target === document.documentElement)
+    if (rootMutated) {
+      if (themeMutationRafId !== 0) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(themeMutationRafId)
+        themeMutationRafId = 0
+      }
+      if (!isGradientSurfaceAllowed()) {
+        releaseBackend()
+        return
+      }
+      const nextPalette = resolveGradientPalette(config.customColors)
+      const paletteChanged = !samePalette(palette, nextPalette)
+      if (paletteChanged) palette = nextPalette
+      syncLoop(paletteChanged || backend === null)
+      return
+    }
+    if (!isGradientSurfaceAllowed()) {
+      releaseBackend()
+      return
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      if (themeMutationRafId === 0) {
+        themeMutationRafId = requestAnimationFrame(flushThemeMutation)
+      }
+      return
+    }
+    flushThemeMutation()
   }
 
   let observer: MutationObserver | null = null
@@ -1294,6 +1405,7 @@ export function createAmbientFluidRenderer(
       window.addEventListener('blur', onWindowBlur)
       window.addEventListener('focus', onWindowFocus)
       window.addEventListener('wheel', onScrollDefer, { passive: true })
+      window.addEventListener('keydown', onKeyActivity, { passive: true })
     }
     window.addEventListener('resize', onResize)
   }
@@ -1309,13 +1421,19 @@ export function createAmbientFluidRenderer(
     update(next: GradientConfigState): void {
       if (destroyed) return
       config = { ...next }
-      palette = resolveGradientPalette(config.customColors)
+      const nextPalette = resolveGradientPalette(config.customColors)
+      if (!samePalette(palette, nextPalette)) palette = nextPalette
+      syncBufferSize()
       syncLoop(true)
     },
     destroy(): void {
       if (destroyed) return
       destroyed = true
       stopLoop()
+      if (themeMutationRafId !== 0) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(themeMutationRafId)
+        themeMutationRafId = 0
+      }
       if (resizeTimer !== null) {
         clearTimeout(resizeTimer)
         resizeTimer = null
@@ -1328,6 +1446,7 @@ export function createAmbientFluidRenderer(
           window.removeEventListener('blur', onWindowBlur)
           window.removeEventListener('focus', onWindowFocus)
           window.removeEventListener('wheel', onScrollDefer)
+          window.removeEventListener('keydown', onKeyActivity)
         }
         window.removeEventListener('resize', onResize)
       }

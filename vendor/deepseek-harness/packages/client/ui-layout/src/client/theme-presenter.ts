@@ -67,7 +67,9 @@ export class ThemePresenter {
     this.styleObserver = new MutationObserver((changes) => {
       const isStyle = (node: Node): boolean => node.nodeName === 'STYLE'
       if (changes.some(change => isStyle(change.target) || change.target.parentNode?.nodeName === 'STYLE'
-        || [...change.addedNodes, ...change.removedNodes].some(isStyle))) this.refreshThemeColor()
+        || [...change.addedNodes, ...change.removedNodes].some(isStyle))) {
+        this.refreshThemeColor()
+      }
     })
     this.styleObserver.observe(document.head, { childList: true, subtree: true, characterData: true })
   }
@@ -127,7 +129,8 @@ export class ThemePresenter {
   }
 
   private refreshThemeColor(): void {
-    this.themeColorMeta.content = getComputedStyle(document.body).backgroundColor
+    const color = getComputedStyle(document.body).backgroundColor
+    if (this.themeColorMeta.content !== color) this.themeColorMeta.content = color
     if (!this.themeColorMeta.isConnected) document.head.append(this.themeColorMeta)
   }
 

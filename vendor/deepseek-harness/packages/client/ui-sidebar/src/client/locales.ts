@@ -22,6 +22,7 @@ export const zh = {
   'search.placeholder': '搜索队友、会话或工作区…',
   'search.clear': '清除搜索',
   'layout.switchToTabbed': '切换多标签工作台',
+  'layout.switchToClassic': '切换经典双栏布局',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -49,6 +50,7 @@ export const en = {
   'search.placeholder': 'Search bots, sessions, or workspaces…',
   'search.clear': 'Clear search',
   'layout.switchToTabbed': 'Switch to Tabbed Workspace',
+  'layout.switchToClassic': 'Switch to Classic Layout',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -73,6 +75,7 @@ export const ja = {
   'search.placeholder': 'ボット・セッション・ワークスペースを検索…',
   'search.clear': '検索をクリア',
   'layout.switchToTabbed': 'タブワークスペースに切替',
+  'layout.switchToClassic': 'クラシック 2 ペインに切替',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -97,6 +100,7 @@ export const es = {
   'search.placeholder': 'Buscar bots, sesiones o espacios…',
   'search.clear': 'Limpiar búsqueda',
   'layout.switchToTabbed': 'Cambiar a pestañas',
+  'layout.switchToClassic': 'Cambiar a diseño clásico',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -121,6 +125,7 @@ export const fr = {
   'search.placeholder': 'Rechercher bots, séances ou espaces…',
   'search.clear': 'Effacer la recherche',
   'layout.switchToTabbed': 'Passer aux onglets',
+  'layout.switchToClassic': 'Passer à la vue classique',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -145,6 +150,7 @@ export const de = {
   'search.placeholder': 'Bots, Sitzungen oder Bereiche suchen…',
   'search.clear': 'Suche leeren',
   'layout.switchToTabbed': 'Zur Tab-Ansicht wechseln',
+  'layout.switchToClassic': 'Zum klassischen Layout wechseln',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -169,6 +175,7 @@ export const ru = {
   'search.placeholder': 'Поиск ботов, сессий или областей…',
   'search.clear': 'Очистить поиск',
   'layout.switchToTabbed': 'Режим вкладок',
+  'layout.switchToClassic': 'Классический двухпанельный вид',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -193,4 +200,5 @@ export const pt = {
   'search.placeholder': 'Pesquisar bots, sessões ou espaços…',
   'search.clear': 'Limpar pesquisa',
   'layout.switchToTabbed': 'Alternar para abas',
+  'layout.switchToClassic': 'Alternar para layout clássico',
 } satisfies Record<keyof typeof en, string>

@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { apply as themeApply, inject as themeInject } from '@deepseek-ai/dsh-client-ui-theme/client'
 import {
   appearanceFontStack, applyAppearanceDocumentExtras, BACKDROP_ATTR, cssFontFamilies,
-  METALLIC_PAINT_ATTR, quoteFontFamilyName, resolveBackdropMode,
+  disposeAppearanceDocumentExtras, METALLIC_PAINT_ATTR, quoteFontFamilyName, resolveBackdropMode,
 } from '../src/appearance-apply.ts'
 import {
-  GRADIENT_ATTR, GRADIENT_LAYER_ID, TRANSPARENT_ATTR, WALLPAPER_ATTR, WALLPAPER_LAYER_ID,
+  GRADIENT_ATTR, GRADIENT_CANVAS_ID, GRADIENT_LAYER_ID, TRANSPARENT_ATTR, WALLPAPER_ATTR, WALLPAPER_LAYER_ID,
   WINDOW_MATERIAL_ATTR,
 } from '../src/wallpaper.ts'
-import { WINDOW_MATERIAL_SUPPORTED_ATTR } from '../src/theme-settings.ts'
+import {
+  DEFAULT_THEME_SETTINGS, THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema, WINDOW_MATERIAL_SUPPORTED_ATTR,
+} from '../src/theme-settings.ts'
 import { CURSOR_FX_LAYER_ID } from '../src/cursor-fx.ts'
 
 afterEach(() => {
@@ -257,5 +265,126 @@ describe('applyAppearanceDocumentExtras', () => {
     expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
 
     applyAppearanceDocumentExtras(base)
+  })
+
+  it('disposes the backdrop layer, gradient canvas, and attributes on teardown and remounts cleanly', () => {
+    const base = { fontFamilySans: '', fontFamilyCode: '', fontSizeInterface: 16, fontSizeCode: 13 }
+    applyAppearanceDocumentExtras({
+      ...base,
+      backgroundEffect: 'gradient',
+      metallicPaintEnabled: true,
+    })
+    const initialCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement | null
+    expect(document.getElementById(WALLPAPER_LAYER_ID)).not.toBeNull()
+    expect(document.getElementById(GRADIENT_LAYER_ID)).not.toBeNull()
+    expect(initialCanvas).not.toBeNull()
+    expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
+    expect(document.documentElement.hasAttribute(METALLIC_PAINT_ATTR)).toBe(true)
+
+    disposeAppearanceDocumentExtras()
+
+    expect(document.getElementById(WALLPAPER_LAYER_ID)).toBeNull()
+    expect(document.getElementById(GRADIENT_LAYER_ID)).toBeNull()
+    expect(document.getElementById(GRADIENT_CANVAS_ID)).toBeNull()
+    expect(initialCanvas?.width).toBe(0)
+    expect(initialCanvas?.height).toBe(0)
+    expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(false)
+    expect(document.documentElement.hasAttribute(WALLPAPER_ATTR)).toBe(false)
+    expect(document.documentElement.hasAttribute(TRANSPARENT_ATTR)).toBe(false)
+    expect(document.documentElement.hasAttribute(METALLIC_PAINT_ATTR)).toBe(false)
+
+    // Re-applying after teardown recreates a fresh wallpaper/gradient DOM tree.
+    applyAppearanceDocumentExtras({ ...base, backgroundEffect: 'gradient' })
+    expect(document.getElementById(WALLPAPER_LAYER_ID)).not.toBeNull()
+    expect(document.getElementById(GRADIENT_CANVAS_ID)).not.toBeNull()
+    expect(document.getElementById(GRADIENT_CANVAS_ID)).not.toBe(initialCanvas)
+    disposeAppearanceDocumentExtras()
+  })
+
+  it('tears down #dsh-wallpaper and stops the ambient fluid rAF loop when ui-theme plugin disposes, then remounts cleanly', async () => {
+    const rafCallbacks = new Map<number, FrameRequestCallback>()
+    let nextRafId = 1
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      const id = nextRafId++
+      rafCallbacks.set(id, cb)
+      return id
+    })
+    const cancelRafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => {
+      rafCallbacks.delete(id)
+    })
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SlotRegistry).await()
+      const locale = new LocaleRuntime(ctx)
+      ctx.provide('locale', locale)
+      const namespace = {
+        ns: THEME_SETTINGS_NAMESPACE,
+        schema: ThemeSettingsSchema.toJSON(),
+        value: { ...DEFAULT_THEME_SETTINGS, backgroundEffect: 'gradient' },
+        autoGenerate: true,
+        applies: 'live' as const,
+        secrets: [],
+        revision: 0,
+      }
+      ctx.provide('connection', {
+        api: {
+          settings: {
+            describe: () => Promise.resolve({
+              rpcId: 'theme-teardown-test' as never,
+              result: { ok: true, value: { writable: true, hasDocument: true, namespaces: [namespace] } },
+            }),
+          },
+        },
+        isLoopback: true,
+      } as never)
+      const remote = new TestRemote(ctx, {
+        settings: {
+          describe: () => Promise.resolve({
+            ok: true as const,
+            value: { writable: true, hasDocument: true, namespaces: [namespace] },
+          }),
+          mutate: () => Promise.resolve({ ok: true as const, value: namespace }),
+        },
+      })
+      remote.$host = { home: undefined, isLoopback: true }
+      await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+
+      const firstFiber = ctx.plugin({ inject: [...themeInject], apply: themeApply })
+      await firstFiber.await()
+
+      const firstLayer = document.getElementById(WALLPAPER_LAYER_ID)
+      const firstCanvas = document.getElementById(GRADIENT_CANVAS_ID) as HTMLCanvasElement | null
+      expect(firstLayer).not.toBeNull()
+      expect(firstCanvas).not.toBeNull()
+      expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
+
+      await firstFiber.dispose()
+
+      expect(document.getElementById(WALLPAPER_LAYER_ID)).toBeNull()
+      expect(document.getElementById(GRADIENT_LAYER_ID)).toBeNull()
+      expect(document.getElementById(GRADIENT_CANVAS_ID)).toBeNull()
+      expect(firstCanvas?.width).toBe(0)
+      expect(firstCanvas?.height).toBe(0)
+      expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(false)
+      expect(rafCallbacks.size).toBe(0)
+
+      // Remounting ui-theme (simulating HMR replacement) cleanly restores the backdrop layer.
+      const secondFiber = ctx.plugin({ inject: [...themeInject], apply: themeApply })
+      await secondFiber.await()
+      const secondCanvas = document.getElementById(GRADIENT_CANVAS_ID)
+      expect(document.getElementById(WALLPAPER_LAYER_ID)).not.toBeNull()
+      expect(secondCanvas).not.toBeNull()
+      expect(secondCanvas).not.toBe(firstCanvas)
+      expect(document.documentElement.hasAttribute(GRADIENT_ATTR)).toBe(true)
+
+      await secondFiber.dispose()
+      expect(document.getElementById(WALLPAPER_LAYER_ID)).toBeNull()
+      expect(rafCallbacks.size).toBe(0)
+    } finally {
+      await ctx.fiber.dispose()
+      disposeAppearanceDocumentExtras()
+      rafSpy.mockRestore()
+      cancelRafSpy.mockRestore()
+    }
   })
 })

@@ -372,7 +372,7 @@
   max-height: 44px;
   padding: 0 12px;
   box-sizing: border-box;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1, var(--dsw-alias-border-l2));
 }
 
 .header .header[data-desktop-single-header='true'],
@@ -407,14 +407,14 @@
   height: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .singleRowLeft {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   overflow: clip;
 }
@@ -423,19 +423,19 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 28px;
+  gap: 4px;
+  height: 30px;
   margin-left: auto;
 }
 
 .desktopHeaderBtn {
   appearance: none;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: none;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  border: 0.5px solid transparent;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   display: inline-flex;
@@ -837,13 +837,15 @@
   background: var(--dsw-alias-border-l2);
 }
 
+/* Scheme A frameless L1 view tabs: zero outer pill track, unified 30px height & 8px radius. */
 .viewPills {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsh-viewpill-track-bg, var(--dsw-alias-interactive-bg-hover));
+  height: 30px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   flex: none;
 }
 
@@ -852,27 +854,27 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 30px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 12.5px;
+  line-height: 18px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    box-shadow var(--ds-duration-micro) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
     transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
 }
 
 @media (hover: hover) {
   .viewPill:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
     color: var(--dsw-alias-label-primary);
   }
 }
@@ -884,8 +886,8 @@
 }
 
 .viewPillActive {
-  background: var(--dsh-viewpill-active-bg, var(--dsw-alias-bg-base));
-  box-shadow: var(--dsh-viewpill-active-shadow, none);
+  background: var(--dsw-alias-interactive-bg-active);
+  box-shadow: none;
   color: var(--dsw-alias-label-primary);
   font-weight: 600;
   animation: dsh-view-pill-settle var(--ds-duration-panel) var(--ds-ease-spring-snappy);
@@ -893,7 +895,7 @@
 
 @keyframes dsh-view-pill-settle {
   from {
-    transform: scale(0.94);
+    transform: scale(0.96);
   }
 
   to {
@@ -907,10 +909,10 @@
 }
 
 .header[data-desktop-single-header='true'] .viewPills .viewsMore {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   margin-top: 0;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
 }
 
 /* The More launcher centers its 22px box on the tab's 16px text line. */

@@ -319,7 +319,7 @@ function SettingsPanel({
  */
 export function SettingsRoot(props: SettingsRootComponentProps) {
   const {
-    wide, docked = false, reconnect, openSettings, closeSettings, resolveSearchEntries, useConnectionState, useNavigation,
+    wide, reconnect, openSettings, closeSettings, resolveSearchEntries, useConnectionState, useNavigation,
     useSections, useOnboardingSteps, useLauncherOccupied, useSessions, renderSlot, renderFactorySlot, t,
     useDesktopUpdate, openDesktopUpdate, useShortcuts,
   } = props
@@ -468,12 +468,12 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
 
   return (
     <div className={clsx(css.root, !wide && css.railRoot)}>
-      {(showLauncher || docked) && <button type="button" hidden data-dsh-settings-trigger
+      {showLauncher && <button type="button" hidden data-dsh-settings-trigger
         aria-expanded={open} onClick={() => { openSettings() }} />}
       <div className={css.noticeRow} hidden={!wide}><div className={css.notice}>{renderSlot('settings.notice', { openSettings })}</div></div>
       <div className={clsx(css.triggerRow, !wide && css.railRow)}>
         {showLauncher && <div ref={launcherRow} className={css.launcherRow}>{launcher}</div>}
-        {!showLauncher && !docked && <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
+        {!showLauncher && <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
           <button
             ref={triggerButton}
             type="button"

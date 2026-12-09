@@ -140,21 +140,25 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
             avatarColor={bot.avatarColor}
             name={bot.name}
             size={20}
-            radius={8}
+            radius={5}
             status={bot.dotState ?? undefined}
             paused={bot.paused}
             usageLimit={Boolean(bot.usageLimit)}
           />
           {!activeIsHome && (
             <span className="dsh-bots-conv-pill-icon" aria-hidden="true">
-              <IconMessageSquare size={13} />
+              <IconMessageSquare size={14} />
             </span>
           )}
           <span className="dsh-bots-reveal-label">
             <span className="dsh-bots-reveal-clip">
               <span className="dsh-bots-reveal-text">
-                {activeLabel}
-                {allChats.length > 1 ? ` · ${allChats.length}` : ''}
+                <span className="dsh-bots-conv-pill-botname">{bot.name}</span>
+                <span className="dsh-bots-conv-pill-dot" aria-hidden="true">·</span>
+                <span className="dsh-bots-conv-pill-chatname">
+                  {activeLabel}
+                  {allChats.length > 1 ? ` (${allChats.length})` : ''}
+                </span>
               </span>
             </span>
           </span>
@@ -240,6 +244,7 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
 
   return (
     <div className="dsh-bots-conv-actions" data-dsh-bots-conv-actions={bot.id}>
+      <span className="dsh-bots-conv-actions-sep" aria-hidden="true" />
       <div
         className="dsh-bots-conv-toolbar"
         data-revealed={toolbarRevealed || bot.paused ? 'true' : 'false'}
@@ -264,7 +269,7 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
           onClick={() => botsStore.setRightPanelTab('home', bot.id)}
         >
           <span className="dsh-bots-conv-icon-wrap">
-            <IconHome size={14} />
+            <IconHome size={15} />
             {needsYouCount > 0 && (
               <span className="dsh-bots-conv-icon-badge" aria-hidden="true">
                 {needsYouCount > 99 ? '99+' : needsYouCount}
@@ -281,27 +286,26 @@ export function BotConversationActions({ sessionId }: BotHeaderSlotProps) {
         <span className="dsh-bots-reveal-slot">
           <span className="dsh-bots-reveal-slot-clip">
             <span className="dsh-bots-reveal-slot-inner">
-              <span className="dsh-bots-conv-toolbar-sep" aria-hidden="true" />
               <button
                 type="button"
-                className="dsh-bots-conv-toolbar-btn"
+                className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-icon-btn"
                 title={pauseLabel}
                 aria-label={pauseLabel}
                 aria-pressed={Boolean(bot.paused)}
                 data-dsh-bots-conv-action="pause"
                 onClick={() => void botsStore.updateBot(bot.id, { paused: !bot.paused })}
               >
-                {bot.paused ? <IconPlay size={14} /> : <IconPause size={14} />}
+                {bot.paused ? <IconPlay size={15} /> : <IconPause size={15} />}
               </button>
               <button
                 type="button"
-                className="dsh-bots-conv-toolbar-btn"
+                className="dsh-bots-conv-toolbar-btn dsh-bots-conv-toolbar-icon-btn"
                 title={settingsLabel}
                 aria-label={settingsLabel}
                 data-dsh-bots-conv-action="settings"
                 onClick={() => botsStore.openBotSettings(bot.id, { host: 'panel' })}
               >
-                <IconSettings size={14} />
+                <IconSettings size={15} />
               </button>
             </span>
           </span>
