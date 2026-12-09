@@ -138,6 +138,13 @@ function createUiHarness(initialState) {
       }
       return { ok: true };
     },
+    async repairDevice(payload) {
+      apiCalls.push(['repairDevice', payload]);
+      if (payload?.confirmed === true) {
+        state = { ...state, tunnelConnected: true, deviceState: { ...(state.deviceState || {}), state: 'active', canConnect: true, reason: null } };
+      }
+      return { ok: true };
+    },
     async listDevices(opts) {
       apiCalls.push(['listDevices', opts]);
       return state.devicesPayload || {
@@ -1780,7 +1787,7 @@ test('Machine Switcher renders desktop hostname while signed out, opens folder/s
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
   await findAll(tree, (n) => n.props['data-menu-id'] === 'cloud-sandbox')[0].props.onClick();
-  assert.deepEqual(openedSettings, ['account']);
+  assert.deepEqual([...openedSettings], ['account']);
 
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
@@ -2586,5 +2593,284 @@ test('cloud-store.refreshDetails commits devices, credentials, and billing witho
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(store.getSnapshot().linkedServers.length, 1);
   assert.equal(store.getSnapshot().linkedServers[0].id, 'ls-slow');
+  store.dispose();
+});
+
+test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly on WisleAccountCard and repairs via repairDevice', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    user: { id: 'usr_1', displayName: 'Alice', email: 'alice@wisle.test' },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1', name: 'Personal' }],
+    deviceState: { state: 'broken', canConnect: false, deviceId: 'dev-broken', reason: 'unauthorized' },
+    tunnelConnected: false,
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  const useCloudState = () => store.getSnapshot();
+  const Notices = loaded.createCloudNotices({ useCloudState });
+  const AccountSection = loaded.createCloudAccountSection({ cloudStore: store, useCloudState });
+  const t = (key, vars) => translateCloud('zh', key, vars);
+
+  // Notice card renders broken warning and opens account settings
+  let openedSection = null;
+  const noticeNode = h.renderTree(Notices, { openSettings: (sec) => { openedSection = sec; }, t });
+  assert.equal(noticeNode.props['data-cloud-notice'], 'broken');
+  assert.match(textOf(noticeNode), /本机连接凭据异常/);
+  noticeNode.props.onClick();
+  assert.equal(openedSection, 'account');
+
+  // Account page immediately surfaces broken diagnosis + repair button without expanding advanced row
+  h.resetHooks();
+  let accTree = h.renderTree(AccountSection, { t });
+  const wisleCard = findAll(accTree, (n) => n.props['data-cloud-section'] === 'wisle')[0];
+  assert.match(wisleCard.props.className, /dshc-cardWarn/);
+  const brokenBanner = findAll(wisleCard, (n) => n.props['data-cloud-device-banner'] === 'broken')[0];
+  assert.ok(brokenBanner, 'expected top-level broken device banner on WisleAccountCard');
+  assert.match(textOf(brokenBanner), /服务端已拒绝本机旧设备凭据/);
+  const repairBtn = findAll(brokenBanner, (n) => n.props['data-cloud-action'] === 'repair-device')[0];
+  assert.ok(repairBtn, 'expected repair-device action button');
+  repairBtn.props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.apiCalls.some((c) => c[0] === 'repairDevice' && c[1].spaceId === 'sp-1' && c[1].confirmed === true), true);
+
+  // After repair succeeds, banner disappears and notice clears
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t });
+  assert.equal(findAll(accTree, (n) => n.props['data-cloud-device-banner'] !== undefined).length, 0);
+  assert.equal(h.renderTree(Notices, { openSettings: () => {}, t }), null);
+
+  // Tombstone and orphaned states also render top-level recovery banners
+  h.setState({ deviceState: { state: 'tombstone', canConnect: false, deviceId: 'dev-revoked', reason: 'revoked' }, tunnelConnected: false });
+  await store.refreshDetails();
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t });
+  assert.ok(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'tombstone')[0]);
+  assert.match(textOf(accTree), /重新配对恢复连接/);
+
+  h.setState({ deviceState: { state: 'orphaned', canConnect: false, deviceId: 'dev-orphan', reason: 'device-not-found' }, tunnelConnected: false });
+  await store.refreshDetails();
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t });
+  assert.ok(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'orphaned')[0]);
+  assert.match(textOf(accTree), /重新注册本机/);
+
+  store.dispose();
+});
+
+test('HeroTargetSelector omits workspace directory names and renders Capy-style session environment popup in active conversations', async () => {
+  const openedSettings = [];
+  const handoffCalls = [];
+  const exportCalls = [];
+  const importCalls = [];
+  const panelCalls = [];
+
+  const h = createUiHarness({
+    signedIn: true,
+    serverMode: 'official',
+    user: { id: 'u-env', displayName: 'EnvUser' },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1', name: 'Space One' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-pc', reason: null },
+    devicesPayload: {
+      localDevices: [{ deviceId: 'dev-pc', name: 'AYASE', isCurrent: true, online: true }],
+      serverDevices: [
+        { deviceId: 'dev-pc', name: 'AYASE', platform: 'win32', isCurrent: true, online: true },
+        { deviceId: 'dev-mac-online', name: 'Mac Studio', platform: 'darwin', status: 'active', online: true },
+        { deviceId: 'dev-linux-off', name: 'Build Box', platform: 'linux', status: 'offline', online: false },
+      ],
+    },
+    executionTarget: 'cloud-sandbox',
+    proxyBaseUrl: 'http://127.0.0.1:41000/spaces/sp-1',
+  });
+  h.reactMock.useEffect = (fn) => { fn(); };
+
+  const loaded = await loadClientWithMocks(h, {
+    shell: {
+      hostname: 'AYASE',
+      openSettings: (sec) => { openedSettings.push(sec); },
+    },
+  });
+  const store = loaded.createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  store.setExecutionTarget('cloud-sandbox');
+  store.recordSessionTarget('cloud:sp-1:ses-local-pc', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-pc' });
+  store.recordSessionTarget('cloud:sp-1:ses-mac', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-mac-online' });
+  store.recordSessionTarget('cloud:sp-1:ses-off', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-linux-off' });
+  store.recordSessionTarget('cloud:sp-1:ses-unknown', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-missing' });
+
+  const sessionController = {
+    openHandoff: (arg) => { handoffCalls.push(arg); },
+    runExportBundle: async (arg) => { exportCalls.push(arg); },
+    runImportBundle: async (arg) => { importCalls.push(arg); },
+    openBundlePanel: (arg) => { panelCalls.push(arg); },
+  };
+  const workspacesSnap = {
+    items: [
+      { workspaceId: 'ws-1', title: 'MyAwesomeRepo', path: 'D:\\repos\\MyAwesomeRepo', sessionIds: ['loc-1', 'cloud:sp-1:ses-1'] },
+    ],
+  };
+  const sessionsSnap = {
+    byId: {
+      'loc-1': { cwd: 'D:\\repos\\MyAwesomeRepo', presentation: { workingDirectory: 'D:\\repos\\MyAwesomeRepo' } },
+      'cloud:sp-1:ses-1': { cwd: '/workspace/MyAwesomeRepo' },
+    },
+  };
+  const HeroTarget = loaded.createHeroTargetSelector({
+    cloudStore: store,
+    useCloudState: () => store.getSnapshot(),
+    sessionController,
+    getWorkspaces: () => ({ list: { getSnapshot: () => workspacesSnap, subscribe: () => () => {} } }),
+    getSessions: () => ({ list: { getSnapshot: () => sessionsSnap, subscribe: () => () => {} } }),
+  });
+  const t = (k, v) => translateCloud('zh', k, v);
+
+  // 1) Hero does NOT append workspace name and does NOT include sessionTransferItems even when sessionId & sessionController exist
+  let heroTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'hero' });
+  let triggerBtn = findAll(heroTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(triggerBtn), '云端');
+  assert.equal(textOf(triggerBtn).includes('MyAwesomeRepo'), false);
+  triggerBtn.props.onClick();
+  heroTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'hero' });
+  assert.equal(findAll(heroTree, (n) => n.props['data-menu-label'] === 'machine-label').length, 1);
+  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:handoff-to-cloud').length, 0);
+  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:bundle-export').length, 0);
+  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:bundle-panel').length, 0);
+
+  // 2) Active local conversation (sessionId: 'loc-1', variant: 'composer') ignores global executionTarget ('cloud-sandbox')
+  h.resetHooks();
+  let localTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
+  triggerBtn = findAll(localTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(triggerBtn), 'AYASE');
+  assert.equal(textOf(triggerBtn).includes('MyAwesomeRepo'), false);
+  assert.ok(findAll(triggerBtn, (n) => n.props.className === 'dshc-machineDot dshc-machineDotOnline')[0]);
+
+  triggerBtn.props.onClick();
+  localTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
+  const localMenu = findAll(localTree, (n) => n.props['data-menu-open'] === true)[0];
+  assert.ok(localMenu);
+  assert.equal(localMenu.props['data-menu-selected'], undefined);
+  const localHeader = findAll(localTree, (n) => n.props['data-session-env-header'] === 'true')[0];
+  assert.ok(localHeader);
+  assert.equal(textOf(findAll(localHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'AYASE');
+  assert.equal(textOf(findAll(localHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '当前检出');
+  assert.ok(findAll(localHeader, (n) => n.props.className === 'dshc-machineDot dshc-machineDotOnline')[0]);
+
+  assert.equal(findAll(localTree, (n) => n.props['data-menu-label'] === 'machine-label').length, 0);
+  assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'cloud-sandbox').length, 0);
+  assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'local').length, 0);
+  assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'other-devices').length, 0);
+  assert.equal(findAll(localTree, (n) => n.props['data-cloud-open-folder'] === 'true').length, 0);
+
+  const localMenuItems = findAll(localTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
+  assert.deepEqual(localMenuItems.map((m) => m.props['data-menu-id']), [
+    'session:handoff-to-cloud',
+    'session:bundle-export',
+    'session:bundle-panel',
+  ]);
+  assert.deepEqual(localMenuItems.map((m) => textOf(m)), [
+    '移到云端',
+    '导出迁移上云',
+    '会话迁移面板…',
+  ]);
+
+  localMenuItems.find((m) => m.props['data-menu-id'] === 'session:handoff-to-cloud').props.onClick();
+  await localMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-export').props.onClick();
+  localMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-panel').props.onClick();
+  assert.deepEqual({ ...handoffCalls.at(-1) }, { mode: 'toCloud', sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
+  assert.deepEqual({ ...exportCalls.at(-1) }, { sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
+  assert.deepEqual({ ...panelCalls.at(-1) }, { sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
+
+  // 3) Active cloud sandbox conversation ignores global executionTarget ('local')
+  store.setExecutionTarget('local');
+  h.resetHooks();
+  let cloudTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-1', variant: 'composer' });
+  triggerBtn = findAll(cloudTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(triggerBtn), '云端');
+  assert.equal(textOf(triggerBtn).includes('MyAwesomeRepo'), false);
+  assert.ok(findAll(triggerBtn, (n) => n.props.className === 'dshc-machineDot dshc-machineDotCloud')[0]);
+
+  triggerBtn.props.onClick();
+  cloudTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-1', variant: 'composer' });
+  const cloudMenu = findAll(cloudTree, (n) => n.props['data-menu-open'] === true)[0];
+  assert.equal(cloudMenu.props['data-menu-selected'], undefined);
+  const cloudHeader = findAll(cloudTree, (n) => n.props['data-session-env-header'] === 'true')[0];
+  assert.equal(textOf(findAll(cloudHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), '云端');
+  assert.equal(textOf(findAll(cloudHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '云端沙箱');
+  assert.ok(findAll(cloudHeader, (n) => n.props.className === 'dshc-machineDot dshc-machineDotCloud')[0]);
+
+  const cloudMenuItems = findAll(cloudTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
+  assert.deepEqual(cloudMenuItems.map((m) => m.props['data-menu-id']), [
+    'session:handoff-to-local',
+    'session:bundle-import',
+    'session:bundle-panel',
+  ]);
+  assert.deepEqual(cloudMenuItems.map((m) => textOf(m)), [
+    '移到本地运行',
+    '迁移到本地会话',
+    '会话迁移面板…',
+  ]);
+
+  cloudMenuItems.find((m) => m.props['data-menu-id'] === 'session:handoff-to-local').props.onClick();
+  await cloudMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-import').props.onClick();
+  cloudMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-panel').props.onClick();
+  assert.deepEqual({ ...handoffCalls.at(-1) }, { mode: 'toLocal', sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
+  assert.deepEqual({ ...importCalls.at(-1) }, { sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
+  assert.deepEqual({ ...panelCalls.at(-1) }, { sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
+
+  // 4) Active cloud-local conversations resolve current PC, remote online/offline device, and fallback
+  h.resetHooks();
+  let pcHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-local-pc', variant: 'composer' });
+  let pcBtn = findAll(pcHybridTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(pcBtn), 'AYASE');
+  assert.ok(findAll(pcBtn, (n) => n.props.className === 'dshc-machineDot dshc-machineDotOnline')[0]);
+  pcBtn.props.onClick();
+  pcHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-local-pc', variant: 'composer' });
+  const pcHeader = findAll(pcHybridTree, (n) => n.props['data-session-env-header'] === 'true')[0];
+  assert.equal(textOf(findAll(pcHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'AYASE');
+  assert.equal(textOf(findAll(pcHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '云端 · 本机运行');
+
+  h.resetHooks();
+  let macHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-mac', variant: 'composer' });
+  let macBtn = findAll(macHybridTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(macBtn), 'Mac Studio');
+  assert.ok(findAll(macBtn, (n) => n.props.className === 'dshc-machineDot dshc-machineDotOnline')[0]);
+
+  h.resetHooks();
+  let offHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-off', variant: 'composer' });
+  let offBtn = findAll(offHybridTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(offBtn), 'Build Box');
+  assert.ok(findAll(offBtn, (n) => n.props.className === 'dshc-machineDot')[0]);
+
+  h.resetHooks();
+  let unknownHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-unknown', variant: 'composer' });
+  let unknownBtn = findAll(unknownHybridTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(unknownBtn), '云端·本机');
+  assert.ok(findAll(unknownBtn, (n) => n.props.className === 'dshc-machineDot dshc-machineDotOnline')[0]);
+
+  // 5) Signed-out active conversation shows "移到云端" + "未登录" and opens account settings on click
+  await store.signOut();
+  h.resetHooks();
+  let signedOutTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
+  triggerBtn = findAll(signedOutTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(triggerBtn), 'AYASE');
+  triggerBtn.props.onClick();
+  signedOutTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
+  const signedOutItems = findAll(signedOutTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
+  assert.deepEqual(signedOutItems.map((m) => m.props['data-menu-id']), ['session:signin-to-cloud']);
+  assert.match(textOf(signedOutItems[0]), /移到云端/);
+  assert.match(textOf(signedOutItems[0]), /未登录/);
+  await signedOutItems[0].props.onClick();
+  assert.deepEqual([...openedSettings], ['account']);
+
+  // 6) Verify English translations for new sessionEnv keys
+  const tEn = (k, v) => translateCloud('en', k, v);
+  assert.equal(tEn('sessionEnv.localSubtitle'), 'Current checkout');
+  assert.equal(tEn('sessionEnv.cloudSandboxSubtitle'), 'Cloud Sandbox');
+  assert.equal(tEn('sessionEnv.cloudLocalSubtitle'), 'Cloud · Local Runner');
+  assert.equal(tEn('sessionEnv.moveToCloud'), 'Move to Cloud');
+  assert.equal(tEn('sessionEnv.moveToLocal'), 'Move to Local');
+
   store.dispose();
 });

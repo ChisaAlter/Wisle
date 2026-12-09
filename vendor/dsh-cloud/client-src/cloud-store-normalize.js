@@ -443,6 +443,9 @@ const CLOUD_ERROR_PATTERNS = [
   [/VALIDATION_ERROR.*(http|origin|url)/i, '服务器地址格式无效，请以 http:// 或 https:// 开头'],
   [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, '当前订阅方案不支持云端沙箱，请先兑换或升级至 Pro / Max 方案'],
   [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, '已超出当前订阅方案限额，请调整配置或升级方案'],
+  [/KEYCHAIN_UNAVAILABLE/i, '系统密钥链当前不可用，无法加密保存本机连接凭据，请检查系统凭据服务后重试'],
+  [/CONFIRMATION_REQUIRED/i, '该设备操作需要明确确认后才能执行'],
+  [/DEVICE_FOREIGN/i, '当前设备已绑定其他账号，请使用账号替换确认流程'],
 ];
 
 /**

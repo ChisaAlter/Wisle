@@ -51,10 +51,174 @@ const DEVICE_STATE_KEYS = Object.freeze([
   'stopped',
 ]);
 
+const ALERT_DEVICE_STATES = new Set(['foreign', 'broken', 'tombstone', 'orphaned', 'stopped']);
+
+const KNOWN_DEVICE_REASON_KEYS = new Set([
+  'unauthorized',
+  'decrypt-failed',
+  'keychain-unavailable',
+  'corrupt-envelope',
+  'corrupt-payload',
+  'corrupt-store',
+  'binding-mismatch',
+  'slot-isolation-mismatch',
+  'missing-token',
+  'integrity-error',
+  'device-not-found',
+  'revoked',
+  'second-factor',
+  'update-required',
+]);
+
 /** @param {Function} t @param {string} stateName */
 function formatDeviceState(t, stateName) {
   const key = DEVICE_STATE_KEYS.includes(stateName) ? stateName : 'unpaired';
   return t(`account.deviceState.${key}`);
+}
+
+/** @param {Function} t @param {unknown} rawReason */
+function formatDeviceReason(t, rawReason) {
+  const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
+  if (!reason) return '';
+  if (KNOWN_DEVICE_REASON_KEYS.has(reason)) {
+    return t(`account.deviceReason.${reason}`);
+  }
+  return reason;
+}
+
+/**
+ * Shared actionable alert banner for non-healthy device states (`foreign`, `broken`, `tombstone`, `orphaned`, `stopped`).
+ * Rendered directly on `WisleAccountCard` so clicking the sidebar notice immediately surfaces diagnosis and recovery.
+ * @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props
+ */
+function DeviceStatusBanner({ state, cloudStore, t }) {
+  const currentDevState = deviceStateNameOf(state);
+  if (!ALERT_DEVICE_STATES.has(currentDevState)) return null;
+  const spaceId = state.activeSpaceId || '';
+  const rawReason = typeof state.deviceState?.reason === 'string' ? state.deviceState.reason.trim() : '';
+  const reasonText = formatDeviceReason(t, rawReason);
+
+  if (currentDevState === 'foreign') {
+    return h(
+      'div',
+      { className: 'dshc-listItem dshc-deviceBanner', 'data-foreign-device-banner': 'true', 'data-cloud-device-banner': 'foreign' },
+      h(
+        'div',
+        { className: 'dshc-col dshc-grow' },
+        h('strong', null, t('account.foreignTitle')),
+        h('div', { className: 'dshc-caption' }, t('account.foreignDesc')),
+      ),
+      h(
+        'div',
+        { className: 'dshc-row' },
+        h(
+          Button,
+          {
+            type: 'button',
+            variant: 'primary',
+            size: 'sm',
+            className: 'dshc-btnPrimary',
+            disabled: state.busy,
+            onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: 'replace' }),
+          },
+          t('account.foreignReplace'),
+        ),
+        h(
+          Button,
+          {
+            type: 'button',
+            variant: 'ghost',
+            size: 'sm',
+            disabled: state.busy,
+            onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: 'cancel' }),
+          },
+          t('account.foreignCancel'),
+        ),
+      ),
+    );
+  }
+
+  if (currentDevState === 'stopped') {
+    const minVer = typeof state.deviceState?.minClientVersion === 'string' ? state.deviceState.minClientVersion.trim() : '';
+    const desc = minVer
+      ? t('account.stoppedUpdateDesc', { version: minVer })
+      : (reasonText || t('account.stoppedDesc'));
+    return h(
+      'div',
+      { className: 'dshc-listItem dshc-deviceBanner', 'data-cloud-device-banner': 'stopped' },
+      h(
+        'div',
+        { className: 'dshc-col dshc-grow' },
+        h('strong', null, t('account.stoppedTitle')),
+        h('div', { className: 'dshc-caption' }, desc),
+      ),
+    );
+  }
+
+  const titleKey = currentDevState === 'tombstone'
+    ? 'account.tombstoneTitle'
+    : currentDevState === 'orphaned'
+      ? 'account.orphanedTitle'
+      : 'account.brokenTitle';
+  const fallbackDescKey = currentDevState === 'tombstone'
+    ? 'account.tombstoneDesc'
+    : currentDevState === 'orphaned'
+      ? 'account.orphanedDesc'
+      : 'account.brokenDesc';
+  const actionKey = currentDevState === 'tombstone'
+    ? 'account.tombstoneAction'
+    : currentDevState === 'orphaned'
+      ? 'account.orphanedAction'
+      : 'account.brokenAction';
+  const isKeychainUnavailable = currentDevState === 'broken' && rawReason === 'keychain-unavailable';
+  const canRepair = typeof cloudStore?.repairDevice === 'function' && Boolean(spaceId);
+
+  return h(
+    'div',
+    {
+      className: 'dshc-listItem dshc-deviceBanner',
+      'data-cloud-device-banner': currentDevState,
+      ...(rawReason ? { 'data-cloud-device-reason': rawReason } : {}),
+    },
+    h(
+      'div',
+      { className: 'dshc-col dshc-grow' },
+      h('strong', null, t(titleKey)),
+      h('div', { className: 'dshc-caption' }, reasonText || t(fallbackDescKey)),
+    ),
+    h(
+      'div',
+      { className: 'dshc-row' },
+      isKeychainUnavailable
+        ? h(
+          Button,
+          {
+            type: 'button',
+            variant: 'ghost',
+            size: 'sm',
+            'data-cloud-action': 'retry-device-check',
+            disabled: state.busy,
+            onClick: () => void cloudStore.refreshDetails?.(),
+          },
+          t('account.keychainRetryAction'),
+        )
+        : null,
+      h(
+        Button,
+        {
+          type: 'button',
+          variant: 'primary',
+          size: 'sm',
+          className: 'dshc-btnPrimary',
+          'data-cloud-action': 'repair-device',
+          loading: state.busy,
+          disabled: state.busy || !canRepair,
+          onClick: () => void cloudStore.repairDevice({ spaceId, confirmed: true }),
+        },
+        t(actionKey),
+      ),
+    ),
+  );
 }
 
 /**
@@ -168,7 +332,7 @@ function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
   const spaceId = state.activeSpaceId || '';
   const currentDevState = deviceStateNameOf(state);
-  const deviceReason = state.deviceState?.reason || '';
+  const deviceReason = formatDeviceReason(t, state.deviceState?.reason);
 
   return h(
     'div',
@@ -180,7 +344,7 @@ function DevicesPanel({ state, cloudStore, t }) {
         'div',
         { className: 'dshc-row' },
         h('span', { className: 'dshc-fieldLabel' }, t('account.devicesTitle')),
-        h(Tag, { tone: 'outline' }, formatDeviceState(t, currentDevState)),
+        h(Tag, { tone: ALERT_DEVICE_STATES.has(currentDevState) ? 'warning' : 'outline' }, formatDeviceState(t, currentDevState)),
       ),
       h(
         Button,
@@ -194,46 +358,10 @@ function DevicesPanel({ state, cloudStore, t }) {
         t('account.devicesRefresh'),
       ),
     ),
-    deviceReason ? h('div', { className: 'dshc-caption' }, deviceReason) : null,
-    currentDevState === 'foreign'
-      ? h(
-        'div',
-        { className: 'dshc-listItem', 'data-foreign-device-banner': 'true' },
-        h(
-          'div',
-          { className: 'dshc-col dshc-grow' },
-          h('strong', null, t('account.foreignTitle')),
-          h('div', { className: 'dshc-caption' }, t('account.foreignDesc')),
-        ),
-        h(
-          'div',
-          { className: 'dshc-row' },
-          h(
-            Button,
-            {
-              type: 'button',
-              variant: 'primary',
-              size: 'sm',
-              className: 'dshc-btnPrimary',
-              disabled: state.busy,
-              onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: 'replace' }),
-            },
-            t('account.foreignReplace'),
-          ),
-          h(
-            Button,
-            {
-              type: 'button',
-              variant: 'ghost',
-              size: 'sm',
-              disabled: state.busy,
-              onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: 'cancel' }),
-            },
-            t('account.foreignCancel'),
-          ),
-        ),
-      )
+    !ALERT_DEVICE_STATES.has(currentDevState) && deviceReason
+      ? h('div', { className: 'dshc-caption' }, deviceReason)
       : null,
+    h(DeviceStatusBanner, { state, cloudStore, t }),
     devices.length === 0
       ? h('div', { className: 'dshc-caption' }, t('account.devicesEmpty'))
       : h(
@@ -955,7 +1083,11 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
         ? t('account.wisleSummaryCustom', { host: serverHost })
         : t('account.wisleSummarySignedOut')));
   const currentDevState = deviceStateNameOf(state);
-  const cardWarn = state.signedIn && (currentDevState === 'foreign' || Boolean(state.trustMode?.tamperDetected));
+  const hasDeviceAlert = state.signedIn && ALERT_DEVICE_STATES.has(currentDevState);
+  const cardWarn = hasDeviceAlert || (state.signedIn && Boolean(state.trustMode?.tamperDetected));
+  const statusTagTone = hasDeviceAlert
+    ? (currentDevState === 'broken' || currentDevState === 'tombstone' ? 'danger' : 'warning')
+    : 'outline';
   const oauthDisabled = isCustomSelfHosted && state.serverInfo?.oauth?.enabled === false;
   const accountCenterUrl = state.serverOrigin ? (() => {
     try { return new URL('/account', state.serverOrigin).toString(); } catch { return ''; }
@@ -998,9 +1130,11 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             h('span', null, state.signedIn ? displayName : t('account.wisleTitle')),
             h(
               Tag,
-              { tone: 'outline' },
+              { tone: statusTagTone },
               state.signedIn
-                ? (state.tunnelConnected ? t('account.tunnelConnected') : t('account.wisleBadgeOnline'))
+                ? (hasDeviceAlert
+                  ? formatDeviceState(t, currentDevState)
+                  : (state.tunnelConnected ? t('account.tunnelConnected') : t('account.wisleBadgeOnline')))
                 : t('account.wisleBadgeOffline'),
             ),
             state.signedIn && state.billingSummary?.subscription?.planName
@@ -1096,45 +1230,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
           taskCount > 0
             ? h('div', { className: 'dshc-caption' }, t('account.activeTasks', { count: taskCount }))
             : null,
-          currentDevState === 'foreign'
-            ? h(
-              'div',
-              { className: 'dshc-listItem', 'data-foreign-device-banner': 'true' },
-              h(
-                'div',
-                { className: 'dshc-col dshc-grow' },
-                h('strong', null, t('account.foreignTitle')),
-                h('div', { className: 'dshc-caption' }, t('account.foreignDesc')),
-              ),
-              h(
-                'div',
-                { className: 'dshc-row' },
-                h(
-                  Button,
-                  {
-                    type: 'button',
-                    variant: 'primary',
-                    size: 'sm',
-                    className: 'dshc-btnPrimary',
-                    disabled: state.busy,
-                    onClick: () => void cloudStore.confirmForeignDevice({ spaceId: state.activeSpaceId || '', action: 'replace' }),
-                  },
-                  t('account.foreignReplace'),
-                ),
-                h(
-                  Button,
-                  {
-                    type: 'button',
-                    variant: 'ghost',
-                    size: 'sm',
-                    disabled: state.busy,
-                    onClick: () => void cloudStore.confirmForeignDevice({ spaceId: state.activeSpaceId || '', action: 'cancel' }),
-                  },
-                  t('account.foreignCancel'),
-                ),
-              ),
-            )
-            : null,
+          h(DeviceStatusBanner, { state, cloudStore, t }),
           h('div', { className: 'dshc-divider' }),
           h(
             SafeDisclosureRow,

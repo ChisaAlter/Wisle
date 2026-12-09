@@ -22,6 +22,11 @@
   max-width: min(100%, var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width)));
   box-sizing: border-box;
   pointer-events: none;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity var(--ds-duration-panel) var(--ds-ease-spring-smooth),
+    visibility 0ms linear 0ms;
 }
 
 .dock {
@@ -44,14 +49,18 @@
   pointer-events: auto;
 }
 
+/* Leading inset aligns with .heroWorkspaceRow's 20px left pad without
+   shifting the centered stats column in .dock's 3-column grid. */
 .dockLeading {
   grid-column: 1;
   justify-self: start;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   max-width: 100%;
+  padding-inline-start: 20px;
   overflow: hidden;
 }
 
@@ -92,6 +101,10 @@
     column-gap: 6px;
   }
 
+  .dockLeading {
+    padding-inline-start: 8px;
+  }
+
   .dock:has(> .dockTrailing > :not(:global([data-slot])), > .dockTrailing > :global([data-slot]):not(:empty)) .dockLeading {
     max-width: min(176px, 48cqi);
   }
@@ -125,6 +138,11 @@
 
 .dock:not(:has(> * > :not(:global([data-slot])), > * > :global([data-slot]):not(:empty))) {
   display: none;
+}
+
+/* Symmetric with .composerHero's 8px gap above the card. */
+.hero .dock {
+  margin-top: 8px;
 }
 
 .hero .dock:empty {
@@ -817,6 +835,27 @@
   transform: none;
 }
 
+/* Keep the dock row's box in flow while collapsed so vertical spacing and
+   bottom clearance stay identical across collapse/expand transitions. */
+.root[data-composer-collapsed] .dockShell {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  transition:
+    opacity var(--ds-duration-panel-out) var(--ds-ease-silk-exit),
+    visibility 0ms linear var(--ds-duration-panel-out);
+}
+
+.root[data-composer-collapsed] .dockShell * {
+  pointer-events: none;
+}
+
+:global(html[data-dsh-minimal]) .dockShell,
+:global(html[data-dsh-minimal]) .root[data-composer-collapsed] .dockShell {
+  transition: none;
+}
+
 .card[data-composer-collapse-transition='collapse'] {
   animation: composer-collapse-in var(--ds-duration-panel) var(--ds-ease-spring-smooth);
   will-change: transform;
@@ -864,6 +903,8 @@
     animation: none;
   }
 
+  .dockShell,
+  .root[data-composer-collapsed] .dockShell,
   .editCancel,
   .add,
   .primary {

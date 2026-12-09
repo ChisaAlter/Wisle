@@ -38,9 +38,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/id-routing.js
+// src/shared/cloud-multiplexer/id-routing.js
 var require_id_routing = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
     "use strict";
     var CLOUD_ID_PREFIX = "cloud:";
     var CLOUD_EVENT_ID_PREFIX = "cloud::";
@@ -519,9 +519,9 @@ var require_id_routing = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/wire-rewriter.js
+// src/shared/cloud-multiplexer/wire-rewriter.js
 var require_wire_rewriter = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/wire-rewriter.js"(exports, module2) {
     "use strict";
     var {
       isPlainRecord,
@@ -750,9 +750,9 @@ var require_wire_rewriter = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/stream-utils.js
+// src/shared/cloud-multiplexer/stream-utils.js
 var require_stream_utils = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/stream-utils.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     function rpcError(code, message, details = {}) {
@@ -1006,9 +1006,9 @@ var require_stream_utils = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/events-mux.js
+// src/shared/cloud-multiplexer/events-mux.js
 var require_events_mux = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/events-mux.js"(exports, module2) {
     "use strict";
     var {
       decodeCloudEventId,
@@ -1472,9 +1472,9 @@ var require_events_mux = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/workspace-aggregator.js
+// src/shared/cloud-multiplexer/workspace-aggregator.js
 var require_workspace_aggregator = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/workspace-aggregator.js"(exports, module2) {
     "use strict";
     var { isPlainRecord } = require_id_routing();
     var { rewriteValueToVirtual } = require_wire_rewriter();
@@ -1752,9 +1752,9 @@ var require_workspace_aggregator = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/aggregators.js
+// src/shared/cloud-multiplexer/aggregators.js
 var require_aggregators = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
     "use strict";
     var {
       extractTargetFromCall,
@@ -2257,9 +2257,9 @@ var require_aggregators = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/transport-mux.js
+// src/shared/cloud-multiplexer/transport-mux.js
 var require_transport_mux = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/transport-mux.js"(exports, module2) {
     "use strict";
     var {
       createIdRouter,
@@ -2574,9 +2574,9 @@ var require_transport_mux = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/upload-mux.js
+// src/shared/cloud-multiplexer/upload-mux.js
 var require_upload_mux = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/upload-mux.js"(exports, module2) {
     "use strict";
     var { createIdRouter } = require_id_routing();
     var RELATIVE_DUMMY_ORIGIN = "http://wisle-upload.invalid";
@@ -2684,9 +2684,9 @@ var require_upload_mux = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/index.js
+// src/shared/cloud-multiplexer/index.js
 var require_cloud_multiplexer = __commonJS({
-  "../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/src/shared/cloud-multiplexer/index.js"(exports, module2) {
+  "src/shared/cloud-multiplexer/index.js"(exports, module2) {
     "use strict";
     var {
       HOST_GLOBAL_NAMESPACES,
@@ -2787,7 +2787,7 @@ var require_cloud_multiplexer = __commonJS({
   }
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/index.js
+// vendor/dsh-cloud/client-src/index.js
 var index_exports = {};
 __export(index_exports, {
   NS: () => NS,
@@ -2814,7 +2814,7 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var React8 = __toESM(require("react"), 1);
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/locales.js
+// vendor/dsh-cloud/client-src/locales.js
 var NS = "dsh-cloud";
 var zh = Object.freeze({
   "launcher.menu": "\u8D26\u53F7\u4E0E\u8BBE\u7F6E\u83DC\u5355",
@@ -2928,6 +2928,33 @@ var zh = Object.freeze({
   "account.foreignDesc": "\u6B64\u8BBE\u5907\u6B64\u524D\u7ED1\u5B9A\u8FC7\u5176\u4ED6\u9CB8\u5C7F\u8D26\u53F7\u3002\u4F60\u53EF\u4EE5\u5C06\u5176\u5207\u6362\u7ED1\u5B9A\u5230\u5F53\u524D\u8D26\u53F7\uFF0C\u6216\u53D6\u6D88\u5E76\u4FDD\u6301\u539F\u72B6\u3002",
   "account.foreignReplace": "\u5207\u6362\u5230\u5F53\u524D\u8D26\u53F7",
   "account.foreignCancel": "\u53D6\u6D88",
+  "account.brokenTitle": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38",
+  "account.brokenDesc": "\u672C\u673A\u4E91\u7AEF\u8FDE\u63A5\u51ED\u636E\u5DF2\u5931\u6548\u6216\u635F\u574F\uFF0C\u8BBE\u5907\u96A7\u9053\u6682\u65F6\u65E0\u6CD5\u8FDE\u63A5\u3002\u4F60\u53EF\u4EE5\u91CD\u65B0\u914D\u5BF9\u751F\u6210\u65B0\u7684\u52A0\u5BC6\u51ED\u636E\u3002",
+  "account.brokenAction": "\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E",
+  "account.tombstoneTitle": "\u672C\u673A\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u540A\u9500",
+  "account.tombstoneDesc": "\u6B64\u8BBE\u5907\u7684\u5386\u53F2\u8FDE\u63A5\u51ED\u636E\u5DF2\u88AB\u540A\u9500\uFF0C\u9700\u8981\u91CD\u65B0\u914D\u5BF9\u5E76\u7B7E\u53D1\u65B0\u7684\u8BBE\u5907\u6807\u8BC6\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
+  "account.tombstoneAction": "\u91CD\u65B0\u914D\u5BF9\u6062\u590D\u8FDE\u63A5",
+  "account.orphanedTitle": "\u4E91\u7AEF\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55",
+  "account.orphanedDesc": "\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\u4E2D\u5DF2\u4E0D\u5B58\u5728\u6B64\u8BBE\u5907\u7684\u6CE8\u518C\u8BB0\u5F55\uFF0C\u53EF\u91CD\u65B0\u6CE8\u518C\u4EE5\u6062\u590D\u8BBE\u5907\u96A7\u9053\u3002",
+  "account.orphanedAction": "\u91CD\u65B0\u6CE8\u518C\u672C\u673A",
+  "account.stoppedTitle": "\u672C\u673A\u8BBE\u5907\u8FDE\u63A5\u5DF2\u6682\u505C",
+  "account.stoppedDesc": "\u670D\u52A1\u7AEF\u5DF2\u6682\u505C\u6B64\u8BBE\u5907\u7684\u96A7\u9053\u8FDE\u63A5\uFF0C\u8BF7\u5347\u7EA7\u5BA2\u6237\u7AEF\u6216\u7A0D\u540E\u91CD\u8BD5\u3002",
+  "account.stoppedUpdateDesc": "\u5F53\u524D\u5BA2\u6237\u7AEF\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u5347\u7EA7\u81F3 {version} \u6216\u66F4\u9AD8\u7248\u672C\u540E\u518D\u6062\u590D\u8FDE\u63A5\u3002",
+  "account.keychainRetryAction": "\u91CD\u65B0\u68C0\u6D4B",
+  "account.deviceReason.unauthorized": "\u670D\u52A1\u7AEF\u5DF2\u62D2\u7EDD\u672C\u673A\u65E7\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u670D\u52A1\u7AEF\u91CD\u7F6E\u6216\u8BBE\u5907\u5BC6\u94A5\u5931\u6548\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E\u3002",
+  "account.deviceReason.decrypt-failed": "\u65E0\u6CD5\u901A\u8FC7\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u89E3\u5BC6\u672C\u673A\u4FDD\u5B58\u7684\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u7CFB\u7EDF\u91CD\u88C5\u3001\u7528\u6237\u73AF\u5883\u53D8\u66F4\u6216\u5BC6\u6587\u635F\u574F\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\uFF08DPAPI / Keychain\uFF09\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FDD\u5B58\u52A0\u5BC6\u51ED\u636E\uFF1B\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
+  "account.deviceReason.corrupt-envelope": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u683C\u5F0F\u5F02\u5E38\uFF0C\u65E0\u6CD5\u6821\u9A8C\u4FE1\u5C01\u7B7E\u540D\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.corrupt-payload": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u5185\u5BB9\u635F\u574F\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.corrupt-store": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u914D\u7F6E\u6587\u4EF6\u5DF2\u635F\u574F\uFF1B\u70B9\u51FB\u91CD\u65B0\u914D\u5BF9\u5C06\u5148\u5907\u4EFD\u635F\u574F\u6587\u4EF6\uFF0C\u518D\u91CD\u5EFA\u5E72\u51C0\u51ED\u636E\u3002",
+  "account.deviceReason.binding-mismatch": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u4E0E\u5F53\u524D\u670D\u52A1\u5668\u6216\u5DE5\u4F5C\u7A7A\u95F4\u7ED1\u5B9A\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.slot-isolation-mismatch": "\u672C\u673A\u8BBE\u5907\u69FD\u4F4D\u9694\u79BB\u6821\u9A8C\u672A\u901A\u8FC7\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.missing-token": "\u672C\u673A\u7F3A\u5C11\u8BBE\u5907\u5BC6\u94A5\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u6062\u590D\u8FDE\u63A5\u3002",
+  "account.deviceReason.integrity-error": "\u672C\u673A\u8BBE\u5907\u51ED\u636E\u5B8C\u6574\u6027\u6821\u9A8C\u5F02\u5E38\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.device-not-found": "\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u4E2D\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55\uFF0C\u8BF7\u91CD\u65B0\u6CE8\u518C\u672C\u673A\u3002",
+  "account.deviceReason.revoked": "\u8BE5\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u88AB\u624B\u52A8\u79FB\u9664\u6216\u670D\u52A1\u7AEF\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u4EE5\u7B7E\u53D1\u65B0\u7684\u8BBE\u5907\u51ED\u636E\u3002",
+  "account.deviceReason.second-factor": "\u56E0\u5B89\u5168\u4E8C\u6B21\u9A8C\u8BC1\u7B56\u7565\uFF0C\u539F\u6709\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
+  "account.deviceReason.update-required": "\u670D\u52A1\u7AEF\u8981\u6C42\u66F4\u9AD8\u7248\u672C\u7684\u5BA2\u6237\u7AEF\u624D\u80FD\u5EFA\u7ACB\u8BBE\u5907\u96A7\u9053\uFF0C\u8BF7\u5148\u66F4\u65B0\u5E94\u7528\u3002",
   "account.deviceState.unpaired": "\u672A\u8FDE\u63A5",
   "account.deviceState.active": "\u5DF2\u5728\u7EBF",
   "account.deviceState.signed-out": "\u5DF2\u9000\u51FA",
@@ -3035,6 +3062,11 @@ var zh = Object.freeze({
   "target.local": "\u672C\u673A",
   "target.cloudSandbox": "\u4E91\u7AEF\u6C99\u7BB1",
   "target.cloudLocalWorktree": "\u4E91\u7AEF\xB7\u6302\u672C\u673A Worktree",
+  "sessionEnv.localSubtitle": "\u5F53\u524D\u68C0\u51FA",
+  "sessionEnv.cloudSandboxSubtitle": "\u4E91\u7AEF\u6C99\u7BB1",
+  "sessionEnv.cloudLocalSubtitle": "\u4E91\u7AEF \xB7 \u672C\u673A\u8FD0\u884C",
+  "sessionEnv.moveToCloud": "\u79FB\u5230\u4E91\u7AEF",
+  "sessionEnv.moveToLocal": "\u79FB\u5230\u672C\u5730\u8FD0\u884C",
   "machine.heading": "\u673A\u5668",
   "machine.cloud": "\u4E91\u7AEF",
   "machine.signedOut": "\u672A\u767B\u5F55",
@@ -3197,6 +3229,33 @@ var en = Object.freeze({
   "account.foreignDesc": "This device was previously bound to another Wisle account. Switch it to your current account or cancel.",
   "account.foreignReplace": "Switch to This Account",
   "account.foreignCancel": "Cancel",
+  "account.brokenTitle": "Local Connection Credentials Need Repair",
+  "account.brokenDesc": "Local cloud device credentials are invalid or corrupted, so the device tunnel cannot connect. Re-pair to issue a fresh encrypted credential.",
+  "account.brokenAction": "Re-pair This Device",
+  "account.tombstoneTitle": "Device Binding Was Revoked",
+  "account.tombstoneDesc": "This device\u2019s previous binding was revoked. Re-pair with a fresh device ID to restore connectivity.",
+  "account.tombstoneAction": "Re-pair & Restore",
+  "account.orphanedTitle": "Device Registration Not Found",
+  "account.orphanedDesc": "This device record no longer exists in the active cloud workspace. Register this device again to reconnect.",
+  "account.orphanedAction": "Re-register Device",
+  "account.stoppedTitle": "Device Connection Paused",
+  "account.stoppedDesc": "The cloud server paused tunnel connections for this device. Please update the client or check server requirements.",
+  "account.stoppedUpdateDesc": "This client version is too old. Update to {version} or later to reconnect.",
+  "account.keychainRetryAction": "Re-check",
+  "account.deviceReason.unauthorized": "The server rejected the stored device secret (for example after a server reset or key rotation). Re-pair to issue fresh credentials.",
+  "account.deviceReason.decrypt-failed": "Unable to decrypt the stored device secret with the OS keychain. Re-pair to create a new encrypted credential.",
+  "account.deviceReason.keychain-unavailable": "OS keychain encryption is currently unavailable, so credentials cannot be read or saved. Restore OS credential services and retry.",
+  "account.deviceReason.corrupt-envelope": "Stored device credential envelope is invalid. Re-pair to rebuild it.",
+  "account.deviceReason.corrupt-payload": "Stored device credential payload is corrupted. Re-pair to rebuild it.",
+  "account.deviceReason.corrupt-store": "The local device credential store file is corrupted. Re-pairing will back up the corrupt file and create a clean pairing.",
+  "account.deviceReason.binding-mismatch": "Stored device credentials do not match the current server or workspace binding. Re-pair to reset.",
+  "account.deviceReason.slot-isolation-mismatch": "Device slot isolation verification failed. Re-pair to reset.",
+  "account.deviceReason.missing-token": "Local device secret is missing. Re-pair to restore connectivity.",
+  "account.deviceReason.integrity-error": "Device credential integrity check failed. Re-pair to restore connectivity.",
+  "account.deviceReason.device-not-found": "No matching device registration was found in the active cloud workspace. Re-register to reconnect.",
+  "account.deviceReason.revoked": "This device binding was revoked. Re-pair to mint a fresh device ID and credential.",
+  "account.deviceReason.second-factor": "This device binding was invalidated by a second-factor security policy. Re-pair to reconnect.",
+  "account.deviceReason.update-required": "The server requires a newer client version before allowing tunnel connections.",
   "account.deviceState.unpaired": "Unpaired",
   "account.deviceState.active": "Online",
   "account.deviceState.signed-out": "Signed Out",
@@ -3304,6 +3363,11 @@ var en = Object.freeze({
   "target.local": "Local",
   "target.cloudSandbox": "Cloud Sandbox",
   "target.cloudLocalWorktree": "Cloud \xB7 Local Worktree",
+  "sessionEnv.localSubtitle": "Current checkout",
+  "sessionEnv.cloudSandboxSubtitle": "Cloud Sandbox",
+  "sessionEnv.cloudLocalSubtitle": "Cloud \xB7 Local Runner",
+  "sessionEnv.moveToCloud": "Move to Cloud",
+  "sessionEnv.moveToLocal": "Move to Local",
   "machine.heading": "Machines",
   "machine.cloud": "Cloud",
   "machine.signedOut": "Not signed in",
@@ -3355,7 +3419,7 @@ var en = Object.freeze({
   "common.retry": "Retry"
 });
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/styles.js
+// vendor/dsh-cloud/client-src/styles.js
 var STYLE_ID = "dsh-cloud";
 var CSS = `
 .dshc-launcherLayer { position: relative; flex: none; display: flex; align-items: center; width: auto; min-width: 0; }
@@ -3363,28 +3427,40 @@ var CSS = `
 .dshc-launcherTrigger {
   display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box;
   width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: var(--dsw-radius-sm);
+  border: 0; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent; color: var(--dsw-alias-label-primary); font: inherit;
   font-size: 14px; line-height: 22px; cursor: pointer; overflow: visible; text-align: left; user-select: none;
   -webkit-app-region: no-drag;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
+    transform 180ms var(--ds-ease-spring-snappy, ease);
 }
 .dshc-launcherTrigger[data-signed-out='true'] { width: 28px; height: 28px; padding: 0; color: var(--dsw-alias-label-secondary); }
-.dshc-launcherTrigger:hover { filter: brightness(0.94); color: var(--dsw-alias-label-primary); }
-.dshc-launcherTrigger:active,
+@media (hover: hover) {
+  .dshc-launcherTrigger:hover {
+    background: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    color: var(--dsw-alias-label-primary);
+  }
+}
 .dshc-launcherTrigger[aria-expanded='true'] {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent);
+  background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
 }
-.dshc-launcherTrigger[data-signed-out='true']:hover,
-.dshc-launcherTrigger[data-signed-out='true'][aria-expanded='true'] {
-  filter: none;
-  box-shadow: none;
-  background: var(--dsw-alias-interactive-bg-hover);
+.dshc-launcherTrigger:active {
+  background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press, ease);
 }
 .dshc-launcherTrigger:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dshc-launcherTrigger { transition: none; }
+  .dshc-launcherTrigger:active { transform: none; }
 }
 .dshc-launcherRail { width: 36px; }
 .dshc-launcherRail .dshc-launcherTrigger,
@@ -3392,14 +3468,14 @@ var CSS = `
   width: 36px; height: 36px; justify-content: center; padding: 0; gap: 0;
 }
 .dshc-avatar {
-  flex: none; width: 28px; height: 28px; border-radius: var(--dsw-radius-sm); overflow: hidden;
+  flex: none; width: 22px; height: 22px; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm)); overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 600;
+  font-size: 11px; font-weight: 600;
   background: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-primary-foreground);
 }
 .dshc-avatarSignedOut {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: var(--dsw-radius-sm);
+  width: 22px; height: 22px; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
 }
@@ -3409,12 +3485,15 @@ var CSS = `
 .dshc-avatarImg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dshc-launcherLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshc-noticeCard {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; margin-bottom: 4px;
+  display: flex; align-items: center; gap: 8px; width: 100%; max-width: 100%; padding: 8px 12px; margin-bottom: 4px;
   box-sizing: border-box; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-state-warn-primary);
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
   font-size: 12px; line-height: 18px; text-align: left; cursor: pointer;
+  -webkit-app-region: no-drag;
 }
+.dshc-noticeCard > span { min-width: 0; overflow-wrap: anywhere; }
+[data-dsh-sidebar-dock='true'] .dshc-noticeCard { margin-bottom: 0; }
 
 .dshc-page {
   display: flex; flex-direction: column; gap: 16px; max-width: 640px; padding: 4px 0 16px;
@@ -3472,6 +3551,10 @@ var CSS = `
 .dshc-listItem {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+}
+.dshc-deviceBanner {
+  border-color: var(--dsw-alias-state-warn-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-layer-1));
 }
 .dshc-statusPill {
   display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px;
@@ -3565,7 +3648,7 @@ var CSS = `
   min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
   height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
   max-width: min(300px, 100%);
-  padding: 0 6px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
@@ -3612,6 +3695,36 @@ var CSS = `
   --dsh-menu-row-height: 28px;
   min-width: min(284px, calc(100vw - 24px));
   max-width: min(400px, calc(100vw - 24px));
+}
+.dshc-machineMenu [role='presentation']:has(> .dshc-sessionEnvHeader) {
+  padding: 0;
+}
+.dshc-sessionEnvHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px 6px;
+}
+.dshc-sessionEnvInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.dshc-sessionEnvTitle {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshc-sessionEnvSub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .dshc-menuRow {
   display: flex;
@@ -3715,7 +3828,7 @@ var CSS = `
     display: none;
   }
   .dshc-headerMenuTrigger {
-    padding: 0 6px;
+    padding: 0 8px;
   }
 }
 .dshc-statGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -3795,7 +3908,7 @@ function installCloudStyles() {
   return () => style.remove();
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/cloud-store-normalize.js
+// vendor/dsh-cloud/client-src/cloud-store-normalize.js
 var EXECUTION_TARGETS = Object.freeze([
   "local",
   "cloud-sandbox",
@@ -4163,7 +4276,10 @@ var CLOUD_ERROR_PATTERNS = [
   [/USER_ALREADY_EXISTS|already exists|already registered/i, "\u8BE5\u90AE\u7BB1\u6216\u7528\u6237\u540D\u5DF2\u6CE8\u518C\uFF0C\u8BF7\u76F4\u63A5\u767B\u5F55"],
   [/VALIDATION_ERROR.*(http|origin|url)/i, "\u670D\u52A1\u5668\u5730\u5740\u683C\u5F0F\u65E0\u6548\uFF0C\u8BF7\u4EE5 http:// \u6216 https:// \u5F00\u5934"],
   [/^SUBSCRIPTION_REQUIRED(?::\s*)?$/i, "\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u4E0D\u652F\u6301\u4E91\u7AEF\u6C99\u7BB1\uFF0C\u8BF7\u5148\u5151\u6362\u6216\u5347\u7EA7\u81F3 Pro / Max \u65B9\u6848"],
-  [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, "\u5DF2\u8D85\u51FA\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u9650\u989D\uFF0C\u8BF7\u8C03\u6574\u914D\u7F6E\u6216\u5347\u7EA7\u65B9\u6848"]
+  [/^PLAN_LIMIT_EXCEEDED(?::\s*)?$/i, "\u5DF2\u8D85\u51FA\u5F53\u524D\u8BA2\u9605\u65B9\u6848\u9650\u989D\uFF0C\u8BF7\u8C03\u6574\u914D\u7F6E\u6216\u5347\u7EA7\u65B9\u6848"],
+  [/KEYCHAIN_UNAVAILABLE/i, "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u52A0\u5BC6\u4FDD\u5B58\u672C\u673A\u8FDE\u63A5\u51ED\u636E\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5"],
+  [/CONFIRMATION_REQUIRED/i, "\u8BE5\u8BBE\u5907\u64CD\u4F5C\u9700\u8981\u660E\u786E\u786E\u8BA4\u540E\u624D\u80FD\u6267\u884C"],
+  [/DEVICE_FOREIGN/i, "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7\uFF0C\u8BF7\u4F7F\u7528\u8D26\u53F7\u66FF\u6362\u786E\u8BA4\u6D41\u7A0B"]
 ];
 function formatCloudErrorMessage(raw) {
   if (raw && typeof raw === "object" && "code" in raw && /** @type {any} */
@@ -4366,7 +4482,7 @@ function mergeCloudState(prev, raw) {
   return next;
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/cloud-store.js
+// vendor/dsh-cloud/client-src/cloud-store.js
 var AUTH_OVERRIDE_METHODS = /* @__PURE__ */ new Set(["setServer", "signInPassword", "signOut"]);
 var DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 1e4;
 function extractResultErrorMessage(method, result) {
@@ -4995,6 +5111,7 @@ function createCloudStore(options = {}) {
       });
     }),
     confirmForeignDevice: (payload) => runBridgeCall("confirmForeignDevice", [payload]),
+    repairDevice: (payload) => runBridgeCall("repairDevice", [payload]),
     listDevices: (opts) => runBridgeCall("listDevices", opts ? [opts] : []),
     revokeDevice: (payload) => runBridgeCall("revokeDevice", [{
       deviceId: payload.deviceId,
@@ -5157,7 +5274,7 @@ function createCloudStore(options = {}) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/deepseek-account-store.js
+// vendor/dsh-cloud/client-src/deepseek-account-store.js
 var ACTIVE_ATTEMPT_PHASES = /* @__PURE__ */ new Set(["initializing", "waiting-browser", "exchanging", "committing"]);
 function createEmptyDeepSeekState() {
   return {
@@ -5576,10 +5693,10 @@ function createDeepSeekAccountStore(options = {}) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/multiplexer-boot.js
+// vendor/dsh-cloud/client-src/multiplexer-boot.js
 var import_cloud_multiplexer = __toESM(require_cloud_multiplexer(), 1);
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/harness-rpc-backend.js
+// vendor/dsh-cloud/client-src/harness-rpc-backend.js
 var nextIdCounter = 0;
 function trimTrailingSlashes(url) {
   return String(url || "").replace(/\/+$/, "");
@@ -6042,7 +6159,7 @@ function createHarnessRpcBackend({
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/multiplexer-boot.js
+// vendor/dsh-cloud/client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId } = import_cloud_multiplexer.default;
 function pickSpaceId(state) {
   if (state.activeSpaceId) return state.activeSpaceId;
@@ -6338,7 +6455,7 @@ function bootstrapCloudMultiplexer(options = {}) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudLauncher.js
+// vendor/dsh-cloud/client-src/CloudLauncher.js
 var React = __toESM(require("react"), 1);
 var Primitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -6619,12 +6736,12 @@ function createCloudNotices({ useCloudState }) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudAccountSection.js
+// vendor/dsh-cloud/client-src/CloudAccountSection.js
 var React5 = __toESM(require("react"), 1);
 var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
+// vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
 var React2 = __toESM(require("react"), 1);
 var Primitives2 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives2 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -7046,12 +7163,12 @@ function CloudServerModal({ open, onClose, state, cloudStore, t }) {
   return h2(CloudServerDialog, { open, onClose, state, cloudStore, t });
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
 var React4 = __toESM(require("react"), 1);
 var Primitives4 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/SafeToast.js
+// vendor/dsh-cloud/client-src/SafeToast.js
 var React3 = __toESM(require("react"), 1);
 var Primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var h3 = React3.createElement;
@@ -7074,7 +7191,7 @@ function SafeToast({ text, tone, holdMs = 4500, onDone }) {
   );
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
+// vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js
 var h4 = React4.createElement;
 var isComponentType3 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 async function copySnippetText(rawText) {
@@ -7435,7 +7552,7 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
   );
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/CloudAccountSection.js
+// vendor/dsh-cloud/client-src/CloudAccountSection.js
 var h5 = React5.createElement;
 var isComponentType4 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var FALLBACK_DEEPSEEK_STATE2 = Object.freeze({
@@ -7463,9 +7580,143 @@ var DEVICE_STATE_KEYS = Object.freeze([
   "broken",
   "stopped"
 ]);
+var ALERT_DEVICE_STATES = /* @__PURE__ */ new Set(["foreign", "broken", "tombstone", "orphaned", "stopped"]);
+var KNOWN_DEVICE_REASON_KEYS = /* @__PURE__ */ new Set([
+  "unauthorized",
+  "decrypt-failed",
+  "keychain-unavailable",
+  "corrupt-envelope",
+  "corrupt-payload",
+  "corrupt-store",
+  "binding-mismatch",
+  "slot-isolation-mismatch",
+  "missing-token",
+  "integrity-error",
+  "device-not-found",
+  "revoked",
+  "second-factor",
+  "update-required"
+]);
 function formatDeviceState(t, stateName) {
   const key = DEVICE_STATE_KEYS.includes(stateName) ? stateName : "unpaired";
   return t(`account.deviceState.${key}`);
+}
+function formatDeviceReason(t, rawReason) {
+  const reason = typeof rawReason === "string" ? rawReason.trim() : "";
+  if (!reason) return "";
+  if (KNOWN_DEVICE_REASON_KEYS.has(reason)) {
+    return t(`account.deviceReason.${reason}`);
+  }
+  return reason;
+}
+function DeviceStatusBanner({ state, cloudStore, t }) {
+  const currentDevState = deviceStateNameOf(state);
+  if (!ALERT_DEVICE_STATES.has(currentDevState)) return null;
+  const spaceId = state.activeSpaceId || "";
+  const rawReason = typeof state.deviceState?.reason === "string" ? state.deviceState.reason.trim() : "";
+  const reasonText = formatDeviceReason(t, rawReason);
+  if (currentDevState === "foreign") {
+    return h5(
+      "div",
+      { className: "dshc-listItem dshc-deviceBanner", "data-foreign-device-banner": "true", "data-cloud-device-banner": "foreign" },
+      h5(
+        "div",
+        { className: "dshc-col dshc-grow" },
+        h5("strong", null, t("account.foreignTitle")),
+        h5("div", { className: "dshc-caption" }, t("account.foreignDesc"))
+      ),
+      h5(
+        "div",
+        { className: "dshc-row" },
+        h5(
+          import_dsh_client_ui_primitives4.Button,
+          {
+            type: "button",
+            variant: "primary",
+            size: "sm",
+            className: "dshc-btnPrimary",
+            disabled: state.busy,
+            onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: "replace" })
+          },
+          t("account.foreignReplace")
+        ),
+        h5(
+          import_dsh_client_ui_primitives4.Button,
+          {
+            type: "button",
+            variant: "ghost",
+            size: "sm",
+            disabled: state.busy,
+            onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: "cancel" })
+          },
+          t("account.foreignCancel")
+        )
+      )
+    );
+  }
+  if (currentDevState === "stopped") {
+    const minVer = typeof state.deviceState?.minClientVersion === "string" ? state.deviceState.minClientVersion.trim() : "";
+    const desc = minVer ? t("account.stoppedUpdateDesc", { version: minVer }) : reasonText || t("account.stoppedDesc");
+    return h5(
+      "div",
+      { className: "dshc-listItem dshc-deviceBanner", "data-cloud-device-banner": "stopped" },
+      h5(
+        "div",
+        { className: "dshc-col dshc-grow" },
+        h5("strong", null, t("account.stoppedTitle")),
+        h5("div", { className: "dshc-caption" }, desc)
+      )
+    );
+  }
+  const titleKey = currentDevState === "tombstone" ? "account.tombstoneTitle" : currentDevState === "orphaned" ? "account.orphanedTitle" : "account.brokenTitle";
+  const fallbackDescKey = currentDevState === "tombstone" ? "account.tombstoneDesc" : currentDevState === "orphaned" ? "account.orphanedDesc" : "account.brokenDesc";
+  const actionKey = currentDevState === "tombstone" ? "account.tombstoneAction" : currentDevState === "orphaned" ? "account.orphanedAction" : "account.brokenAction";
+  const isKeychainUnavailable = currentDevState === "broken" && rawReason === "keychain-unavailable";
+  const canRepair = typeof cloudStore?.repairDevice === "function" && Boolean(spaceId);
+  return h5(
+    "div",
+    {
+      className: "dshc-listItem dshc-deviceBanner",
+      "data-cloud-device-banner": currentDevState,
+      ...rawReason ? { "data-cloud-device-reason": rawReason } : {}
+    },
+    h5(
+      "div",
+      { className: "dshc-col dshc-grow" },
+      h5("strong", null, t(titleKey)),
+      h5("div", { className: "dshc-caption" }, reasonText || t(fallbackDescKey))
+    ),
+    h5(
+      "div",
+      { className: "dshc-row" },
+      isKeychainUnavailable ? h5(
+        import_dsh_client_ui_primitives4.Button,
+        {
+          type: "button",
+          variant: "ghost",
+          size: "sm",
+          "data-cloud-action": "retry-device-check",
+          disabled: state.busy,
+          onClick: () => void cloudStore.refreshDetails?.()
+        },
+        t("account.keychainRetryAction")
+      ) : null,
+      h5(
+        import_dsh_client_ui_primitives4.Button,
+        {
+          type: "button",
+          variant: "primary",
+          size: "sm",
+          className: "dshc-btnPrimary",
+          "data-cloud-action": "repair-device",
+          loading: state.busy,
+          disabled: state.busy || !canRepair,
+          onClick: () => void cloudStore.repairDevice({ spaceId, confirmed: true })
+        },
+        t(actionKey)
+      )
+    )
+  );
 }
 function SafeDisclosureRow({ icon, title, open, onToggle, children }) {
   const DisclosureRow2 = Primitives5.DisclosureRow;
@@ -7566,7 +7817,7 @@ function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
   const spaceId = state.activeSpaceId || "";
   const currentDevState = deviceStateNameOf(state);
-  const deviceReason = state.deviceState?.reason || "";
+  const deviceReason = formatDeviceReason(t, state.deviceState?.reason);
   return h5(
     "div",
     { className: "dshc-col", "data-cloud-section": "devices" },
@@ -7577,7 +7828,7 @@ function DevicesPanel({ state, cloudStore, t }) {
         "div",
         { className: "dshc-row" },
         h5("span", { className: "dshc-fieldLabel" }, t("account.devicesTitle")),
-        h5(import_dsh_client_ui_primitives4.Tag, { tone: "outline" }, formatDeviceState(t, currentDevState))
+        h5(import_dsh_client_ui_primitives4.Tag, { tone: ALERT_DEVICE_STATES.has(currentDevState) ? "warning" : "outline" }, formatDeviceState(t, currentDevState))
       ),
       h5(
         import_dsh_client_ui_primitives4.Button,
@@ -7591,44 +7842,8 @@ function DevicesPanel({ state, cloudStore, t }) {
         t("account.devicesRefresh")
       )
     ),
-    deviceReason ? h5("div", { className: "dshc-caption" }, deviceReason) : null,
-    currentDevState === "foreign" ? h5(
-      "div",
-      { className: "dshc-listItem", "data-foreign-device-banner": "true" },
-      h5(
-        "div",
-        { className: "dshc-col dshc-grow" },
-        h5("strong", null, t("account.foreignTitle")),
-        h5("div", { className: "dshc-caption" }, t("account.foreignDesc"))
-      ),
-      h5(
-        "div",
-        { className: "dshc-row" },
-        h5(
-          import_dsh_client_ui_primitives4.Button,
-          {
-            type: "button",
-            variant: "primary",
-            size: "sm",
-            className: "dshc-btnPrimary",
-            disabled: state.busy,
-            onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: "replace" })
-          },
-          t("account.foreignReplace")
-        ),
-        h5(
-          import_dsh_client_ui_primitives4.Button,
-          {
-            type: "button",
-            variant: "ghost",
-            size: "sm",
-            disabled: state.busy,
-            onClick: () => void cloudStore.confirmForeignDevice({ spaceId, action: "cancel" })
-          },
-          t("account.foreignCancel")
-        )
-      )
-    ) : null,
+    !ALERT_DEVICE_STATES.has(currentDevState) && deviceReason ? h5("div", { className: "dshc-caption" }, deviceReason) : null,
+    h5(DeviceStatusBanner, { state, cloudStore, t }),
     devices.length === 0 ? h5("div", { className: "dshc-caption" }, t("account.devicesEmpty")) : h5(
       "div",
       { className: "dshc-list" },
@@ -8249,7 +8464,9 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
   const isCustomSelfHosted = state.serverMode === "self-hosted" && Boolean(serverHost);
   const subtitle = state.signedIn ? [user.email || "", serverHost || ""].filter(Boolean).join(" \xB7 ") : state.signInPending ? t("account.wisleWaiting") : isCustomSelfHosted ? t("account.wisleSummaryCustom", { host: serverHost }) : t("account.wisleSummarySignedOut");
   const currentDevState = deviceStateNameOf(state);
-  const cardWarn = state.signedIn && (currentDevState === "foreign" || Boolean(state.trustMode?.tamperDetected));
+  const hasDeviceAlert = state.signedIn && ALERT_DEVICE_STATES.has(currentDevState);
+  const cardWarn = hasDeviceAlert || state.signedIn && Boolean(state.trustMode?.tamperDetected);
+  const statusTagTone = hasDeviceAlert ? currentDevState === "broken" || currentDevState === "tombstone" ? "danger" : "warning" : "outline";
   const oauthDisabled = isCustomSelfHosted && state.serverInfo?.oauth?.enabled === false;
   const accountCenterUrl = state.serverOrigin ? (() => {
     try {
@@ -8292,8 +8509,8 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             h5("span", null, state.signedIn ? displayName : t("account.wisleTitle")),
             h5(
               import_dsh_client_ui_primitives4.Tag,
-              { tone: "outline" },
-              state.signedIn ? state.tunnelConnected ? t("account.tunnelConnected") : t("account.wisleBadgeOnline") : t("account.wisleBadgeOffline")
+              { tone: statusTagTone },
+              state.signedIn ? hasDeviceAlert ? formatDeviceState(t, currentDevState) : state.tunnelConnected ? t("account.tunnelConnected") : t("account.wisleBadgeOnline") : t("account.wisleBadgeOffline")
             ),
             state.signedIn && state.billingSummary?.subscription?.planName ? h5("span", { "data-cloud-subscription": "header-plan" }, h5(import_dsh_client_ui_primitives4.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
           ),
@@ -8373,43 +8590,7 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
       "div",
       { className: "dshc-col", "data-cloud-section": "identity" },
       taskCount > 0 ? h5("div", { className: "dshc-caption" }, t("account.activeTasks", { count: taskCount })) : null,
-      currentDevState === "foreign" ? h5(
-        "div",
-        { className: "dshc-listItem", "data-foreign-device-banner": "true" },
-        h5(
-          "div",
-          { className: "dshc-col dshc-grow" },
-          h5("strong", null, t("account.foreignTitle")),
-          h5("div", { className: "dshc-caption" }, t("account.foreignDesc"))
-        ),
-        h5(
-          "div",
-          { className: "dshc-row" },
-          h5(
-            import_dsh_client_ui_primitives4.Button,
-            {
-              type: "button",
-              variant: "primary",
-              size: "sm",
-              className: "dshc-btnPrimary",
-              disabled: state.busy,
-              onClick: () => void cloudStore.confirmForeignDevice({ spaceId: state.activeSpaceId || "", action: "replace" })
-            },
-            t("account.foreignReplace")
-          ),
-          h5(
-            import_dsh_client_ui_primitives4.Button,
-            {
-              type: "button",
-              variant: "ghost",
-              size: "sm",
-              disabled: state.busy,
-              onClick: () => void cloudStore.confirmForeignDevice({ spaceId: state.activeSpaceId || "", action: "cancel" })
-            },
-            t("account.foreignCancel")
-          )
-        )
-      ) : null,
+      h5(DeviceStatusBanner, { state, cloudStore, t }),
       h5("div", { className: "dshc-divider" }),
       h5(
         SafeDisclosureRow,
@@ -8688,7 +8869,7 @@ function createCloudAccountSection({
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/ModelSyncExtras.js
+// vendor/dsh-cloud/client-src/ModelSyncExtras.js
 var React6 = __toESM(require("react"), 1);
 var Primitives6 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives5 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -9064,7 +9245,7 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/HybridExecutionUi.js
+// vendor/dsh-cloud/client-src/HybridExecutionUi.js
 var React7 = __toESM(require("react"), 1);
 var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
@@ -9136,6 +9317,64 @@ function ServerIcon({ size = 16 }) {
     h7("circle", { cx: 4.5, cy: 11.25, r: 0.75, fill: "currentColor" })
   );
 }
+function UploadIcon({ size = 16 } = {}) {
+  return h7(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.4,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true"
+    },
+    h7("path", { d: "M8 10.25V2.5" }),
+    h7("path", { d: "M5 5.25 8 2.25l3 3" }),
+    h7("path", { d: "M2.75 10.5v2a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-2" })
+  );
+}
+function DownloadIcon({ size = 16 } = {}) {
+  return h7(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.4,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true"
+    },
+    h7("path", { d: "M8 2.25V10" }),
+    h7("path", { d: "M5 7.25 8 10.25l3-3" }),
+    h7("path", { d: "M2.75 10.5v2a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-2" })
+  );
+}
+function TransferIcon({ size = 16 } = {}) {
+  return h7(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.4,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true"
+    },
+    h7("path", { d: "M3 5.25h10" }),
+    h7("path", { d: "M10.5 2.75 13 5.25l-2.5 2.5" }),
+    h7("path", { d: "M13 10.75H3" }),
+    h7("path", { d: "M5.5 8.25 3 10.75l2.5 2.5" })
+  );
+}
 function ChevronDownIcon() {
   const Icon = Primitives7.IconChevronDownOutlineRegular;
   if (isComponentType6(Icon)) return h7(Icon, { size: 12, className: "dshc-machineChevron" });
@@ -9156,24 +9395,179 @@ function ChevronUpIcon() {
 }
 var noopSub = () => () => {
 };
-function leafDirName(rawPath) {
-  const normalized = String(rawPath || "").trim().replace(/[\\/]+$/, "");
-  if (!normalized) return "";
-  const idx = Math.max(normalized.lastIndexOf("/"), normalized.lastIndexOf("\\"));
-  return idx >= 0 ? normalized.slice(idx + 1) : normalized;
-}
-function resolveActiveWorkspaceLabel({ sessionId, sessionsSnap, workspacesSnap }) {
-  if (!sessionId) return "";
-  const items = Array.isArray(workspacesSnap?.items) ? workspacesSnap.items : [];
-  const ownerWs = items.find((w) => Array.isArray(w?.sessionIds) && w.sessionIds.includes(sessionId));
-  if (ownerWs) {
-    const title = typeof ownerWs.title === "string" ? ownerWs.title.trim() : "";
-    if (title && !title.startsWith("workspace.default")) return title;
-    const fromPath = leafDirName(ownerWs.path);
-    if (fromPath) return fromPath;
+function resolveConversationEnvironment({ sessionId, activeSessionDecoded, sessionMeta, state, localHostname, t }) {
+  if (!activeSessionDecoded) {
+    return {
+      triggerIcon: h7(LaptopIcon, { size: 16 }),
+      triggerLabel: localHostname,
+      triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
+      envSubtitle: t("sessionEnv.localSubtitle")
+    };
   }
-  const sessionRow = sessionsSnap?.byId?.[sessionId];
-  return leafDirName(sessionRow?.presentation?.workingDirectory || sessionRow?.cwd);
+  const badgeKind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
+  if (badgeKind !== "cloud-local") {
+    return {
+      triggerIcon: h7(CloudOutlineIcon, { size: 16 }),
+      triggerLabel: t("machine.cloud"),
+      triggerDotClass: "dshc-machineDot dshc-machineDotCloud",
+      envSubtitle: t("sessionEnv.cloudSandboxSubtitle")
+    };
+  }
+  const targetDeviceId = String(
+    state.sessionTargetMeta?.[sessionId]?.deviceId || sessionMeta?.targetDeviceId || sessionMeta?.executionTarget?.deviceId || ""
+  ).trim();
+  const deviceLists = [
+    ...Array.isArray(state.serverDevices) ? state.serverDevices : [],
+    ...Array.isArray(state.devices) ? state.devices : [],
+    ...Array.isArray(state.localDevices) ? state.localDevices : []
+  ];
+  const matchedDevices = targetDeviceId ? deviceLists.filter((dev) => dev && String(dev.deviceId || dev.id || "").trim() === targetDeviceId) : [];
+  const currentDeviceId = String(state.deviceState?.deviceId || "").trim();
+  const isCurrentPc = Boolean(
+    targetDeviceId && (currentDeviceId && targetDeviceId === currentDeviceId || matchedDevices.some((dev) => dev.isCurrent || dev.current))
+  );
+  if (isCurrentPc) {
+    return {
+      triggerIcon: h7(LaptopIcon, { size: 16 }),
+      triggerLabel: localHostname,
+      triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
+      envSubtitle: t("sessionEnv.cloudLocalSubtitle")
+    };
+  }
+  const matchedOther = matchedDevices[0] || null;
+  if (matchedOther) {
+    const resolvedName = matchedOther.name || matchedOther.hostname || matchedDevices.map((d) => d.name || d.hostname).find((v) => typeof v === "string" && v.trim()) || matchedOther.deviceId || matchedOther.id || targetDeviceId;
+    const online = matchedOther.status === "active" || matchedOther.online === true;
+    return {
+      triggerIcon: h7(ServerIcon, { size: 16 }),
+      triggerLabel: String(resolvedName),
+      triggerDotClass: online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot",
+      envSubtitle: t("sessionEnv.cloudLocalSubtitle")
+    };
+  }
+  return {
+    triggerIcon: h7(ServerIcon, { size: 16 }),
+    triggerLabel: t("badge.cloudLocal"),
+    triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
+    envSubtitle: t("sessionEnv.cloudLocalSubtitle")
+  };
+}
+function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remoteMachines, remoteCurrentId, remoteStatus, t }) {
+  const activeTarget = state.signedIn ? state.executionTarget || "local" : "local";
+  const selectedCloudDev = activeTarget === "cloud-local-target" && state.targetDeviceId ? otherCloudDevices.find((dev) => String(dev.deviceId || dev.id || "") === String(state.targetDeviceId)) : null;
+  const sshConnectedId = remoteStatus?.connected ? String(remoteStatus.machineId || remoteCurrentId || "") : "";
+  const activeSshMachine = activeTarget === "local" && remoteStatus?.connected ? remoteMachines.find((m) => String(m?.id || "") === sshConnectedId) || (remoteStatus.host ? { id: sshConnectedId || "ssh", name: remoteStatus.host, host: remoteStatus.host } : null) : null;
+  let triggerIcon = h7(LaptopIcon, { size: 16 });
+  let triggerLabel = localHostname;
+  let triggerDotClass = "dshc-machineDot dshc-machineDotOnline";
+  let selectedTopId = "local";
+  if (activeTarget === "cloud-sandbox") {
+    triggerIcon = h7(CloudOutlineIcon, { size: 16 });
+    triggerLabel = t("machine.cloud");
+    triggerDotClass = "dshc-machineDot dshc-machineDotCloud";
+    selectedTopId = "cloud-sandbox";
+  } else if (selectedCloudDev) {
+    const online = selectedCloudDev.status === "active" || selectedCloudDev.online === true;
+    triggerIcon = h7(ServerIcon, { size: 16 });
+    triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || selectedCloudDev.deviceId || selectedCloudDev.id);
+    triggerDotClass = online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot";
+    selectedTopId = `cloud-dev:${selectedCloudDev.deviceId || selectedCloudDev.id}`;
+  } else if (activeSshMachine) {
+    triggerIcon = h7(ServerIcon, { size: 16 });
+    triggerLabel = String(activeSshMachine.name || activeSshMachine.host);
+    triggerDotClass = "dshc-machineDot dshc-machineDotOnline";
+    selectedTopId = `ssh:${activeSshMachine.id}`;
+  }
+  return {
+    activeTarget,
+    sshConnectedId,
+    activeSshMachine,
+    triggerIcon,
+    triggerLabel,
+    triggerDotClass,
+    selectedTopId
+  };
+}
+function buildConversationMenuItems({
+  state,
+  activeSessionDecoded,
+  activeSessionSpaceId,
+  triggerLabel,
+  envSubtitle,
+  triggerDotClass,
+  t
+}) {
+  const headerEntry = {
+    type: "label",
+    id: "session-env-header",
+    text: h7(
+      "div",
+      { className: "dshc-sessionEnvHeader", "data-session-env-header": "true" },
+      h7(
+        "div",
+        { className: "dshc-sessionEnvInfo" },
+        h7("span", { className: "dshc-sessionEnvTitle" }, triggerLabel),
+        h7("span", { className: "dshc-sessionEnvSub" }, envSubtitle)
+      ),
+      h7("span", { className: triggerDotClass, "aria-hidden": "true" })
+    )
+  };
+  const sepEntry = { type: "separator", id: "session-env-sep" };
+  if (!state.signedIn) {
+    return [
+      headerEntry,
+      sepEntry,
+      {
+        id: "session:signin-to-cloud",
+        icon: h7(CloudOutlineIcon, { size: 16 }),
+        label: h7(
+          "span",
+          { className: "dshc-menuRow" },
+          h7("span", { className: "dshc-menuRowTitle" }, t("sessionEnv.moveToCloud")),
+          h7("span", { className: "dshc-menuMeta" }, t("machine.signedOut"))
+        )
+      }
+    ];
+  }
+  const actionEntries = activeSessionDecoded ? [
+    {
+      id: "session:handoff-to-local",
+      icon: h7(LaptopIcon, { size: 16 }),
+      label: t("sessionEnv.moveToLocal")
+    },
+    {
+      id: "session:bundle-import",
+      icon: h7(DownloadIcon, { size: 16 }),
+      label: t("bundle.import"),
+      disabled: !activeSessionSpaceId
+    },
+    { type: "separator", id: "session-panel-sep" },
+    {
+      id: "session:bundle-panel",
+      icon: h7(TransferIcon, { size: 16 }),
+      label: t("bundle.panelAction")
+    }
+  ] : [
+    {
+      id: "session:handoff-to-cloud",
+      icon: h7(CloudOutlineIcon, { size: 16 }),
+      label: t("sessionEnv.moveToCloud"),
+      disabled: !activeSessionSpaceId
+    },
+    {
+      id: "session:bundle-export",
+      icon: h7(UploadIcon, { size: 16 }),
+      label: t("bundle.export"),
+      disabled: !activeSessionSpaceId
+    },
+    { type: "separator", id: "session-panel-sep" },
+    {
+      id: "session:bundle-panel",
+      icon: h7(TransferIcon, { size: 16 }),
+      label: t("bundle.panelAction")
+    }
+  ];
+  return [headerEntry, sepEntry, ...actionEntries];
 }
 function CheckIcon() {
   const Icon = Primitives7.IconCheckOutlineRegular;
@@ -9426,18 +9820,13 @@ function createHeroTargetSelector({
     const [sshError, setSshError] = React7.useState("");
     const hostProbeStarted = React7.useRef(false);
     const selectionSeqRef = React7.useRef(0);
-    const workspacesSvc = typeof getWorkspaces === "function" ? getWorkspaces() : null;
     const sessionsSvc = typeof getSessions === "function" ? getSessions() : null;
-    const workspacesSnap = React7.useSyncExternalStore(
-      (listener) => workspacesSvc?.list?.subscribe ? workspacesSvc.list.subscribe(listener) : noopSub(),
-      () => workspacesSvc?.list?.getSnapshot?.() || null,
-      () => null
-    );
     const sessionsSnap = React7.useSyncExternalStore(
       (listener) => sessionsSvc?.list?.subscribe ? sessionsSvc.list.subscribe(listener) : noopSub(),
       () => sessionsSvc?.list?.getSnapshot?.() || null,
       () => null
     );
+    const isActiveConversation = variant === "composer" && Boolean(sessionId);
     const canFetch = typeof fetch === "function" && Boolean(getWindowRef());
     React7.useEffect(() => {
       if (!canFetch || readDesktopHostname() || hostProbeStarted.current) return;
@@ -9464,40 +9853,41 @@ function createHeroTargetSelector({
       }
     }, [canFetch]);
     React7.useEffect(() => {
-      if (canFetch) {
+      if (canFetch && !isActiveConversation) {
         void refreshRemoteMachines();
       }
-    }, [canFetch, open, refreshRemoteMachines]);
+    }, [canFetch, isActiveConversation, open, refreshRemoteMachines]);
     if (!cloudStore.isAvailable() && !hasDesktopShell) return null;
     const localHostname = readDesktopHostname() || presentHostName || t("target.local");
-    const otherCloudDevices = getRoutableRemoteDevices(state);
-    const activeTarget = state.signedIn ? state.executionTarget || "local" : "local";
-    const selectedCloudDev = activeTarget === "cloud-local-target" && state.targetDeviceId ? otherCloudDevices.find((dev) => String(dev.deviceId || dev.id || "") === String(state.targetDeviceId)) : null;
-    const sshConnectedId = remoteStatus?.connected ? String(remoteStatus.machineId || remoteCurrentId || "") : "";
-    const activeSshMachine = activeTarget === "local" && remoteStatus?.connected ? remoteMachines.find((m) => String(m?.id || "") === sshConnectedId) || (remoteStatus.host ? { id: sshConnectedId || "ssh", name: remoteStatus.host, host: remoteStatus.host } : null) : null;
-    let triggerIcon = h7(LaptopIcon, { size: 16 });
-    let triggerLabel = localHostname;
-    let triggerDotClass = "dshc-machineDot dshc-machineDotOnline";
-    let selectedTopId = "local";
-    if (activeTarget === "cloud-sandbox") {
-      triggerIcon = h7(CloudOutlineIcon, { size: 16 });
-      triggerLabel = t("machine.cloud");
-      triggerDotClass = "dshc-machineDot dshc-machineDotCloud";
-      selectedTopId = "cloud-sandbox";
-    } else if (selectedCloudDev) {
-      const online = selectedCloudDev.status === "active" || selectedCloudDev.online === true;
-      triggerIcon = h7(ServerIcon, { size: 16 });
-      triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || selectedCloudDev.deviceId || selectedCloudDev.id);
-      triggerDotClass = online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot";
-      selectedTopId = `cloud-dev:${selectedCloudDev.deviceId || selectedCloudDev.id}`;
-    } else if (activeSshMachine) {
-      triggerIcon = h7(ServerIcon, { size: 16 });
-      triggerLabel = String(activeSshMachine.name || activeSshMachine.host);
-      triggerDotClass = "dshc-machineDot dshc-machineDotOnline";
-      selectedTopId = `ssh:${activeSshMachine.id}`;
-    }
-    const activeWorkspaceLabel = resolveActiveWorkspaceLabel({ sessionId, sessionsSnap, workspacesSnap });
-    const displayTriggerLabel = activeWorkspaceLabel && activeWorkspaceLabel !== triggerLabel ? `${triggerLabel} \xB7 ${activeWorkspaceLabel}` : triggerLabel;
+    const activeSessionDecoded = sessionId ? decodeCloudId2(sessionId) : null;
+    const sessionMeta = sessionId ? sessionsSnap?.byId?.[sessionId] : void 0;
+    const otherCloudDevices = isActiveConversation ? [] : getRoutableRemoteDevices(state);
+    const heroEnv = isActiveConversation ? null : resolveHeroEnvironment({
+      state,
+      localHostname,
+      otherCloudDevices,
+      remoteMachines,
+      remoteCurrentId,
+      remoteStatus,
+      t
+    });
+    const convEnv = isActiveConversation ? resolveConversationEnvironment({
+      sessionId,
+      activeSessionDecoded,
+      sessionMeta,
+      state,
+      localHostname,
+      t
+    }) : null;
+    const activeTarget = heroEnv ? heroEnv.activeTarget : "local";
+    const sshConnectedId = heroEnv ? heroEnv.sshConnectedId : "";
+    const activeSshMachine = heroEnv ? heroEnv.activeSshMachine : null;
+    const selectedTopId = heroEnv ? heroEnv.selectedTopId : void 0;
+    const triggerIcon = convEnv ? convEnv.triggerIcon : heroEnv.triggerIcon;
+    const triggerLabel = convEnv ? convEnv.triggerLabel : heroEnv.triggerLabel;
+    const triggerDotClass = convEnv ? convEnv.triggerDotClass : heroEnv.triggerDotClass;
+    const envSubtitle = convEnv ? convEnv.envSubtitle : "";
+    const displayTriggerLabel = triggerLabel;
     const clearActiveSsh = async (seq) => {
       if (!canFetch || !sshConnectedId && !remoteCurrentId) return true;
       const cleared = await requestSshSelection("", t("machine.sshSelectFailed"));
@@ -9518,7 +9908,7 @@ function createHeroTargetSelector({
       if (!needsTargetSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevTarget, prevDeviceId, sessionId, state })) return;
       const sessionsSvc2 = getSessions?.();
       const uiWorkspaceSvc = getUiWorkspace?.();
-      const workspacesSvc2 = getWorkspaces?.();
+      const workspacesSvc = getWorkspaces?.();
       const connectionSvc = getConnection?.();
       let outcome;
       try {
@@ -9526,7 +9916,7 @@ function createHeroTargetSelector({
           nextTarget,
           sessionsSvc: sessionsSvc2,
           uiWorkspaceSvc,
-          workspacesSvc: workspacesSvc2,
+          workspacesSvc,
           connectionSvc
         });
       } catch (err) {
@@ -9563,9 +9953,9 @@ function createHeroTargetSelector({
       const seq = ++selectionSeqRef.current;
       setOpen(false);
       const uiWorkspaceSvc = getUiWorkspace?.();
-      const workspacesSvc2 = getWorkspaces?.();
+      const workspacesSvc = getWorkspaces?.();
       const canDirectPick = Boolean(
-        (typeof uiWorkspaceSvc?.selectDirectory === "function" || typeof uiWorkspaceSvc?.pickDirectory === "function") && typeof workspacesSvc2?.create === "function"
+        (typeof uiWorkspaceSvc?.selectDirectory === "function" || typeof uiWorkspaceSvc?.pickDirectory === "function") && typeof workspacesSvc?.create === "function"
       );
       if (!canDirectPick) {
         openWorkspacePickerFlow(onOpenWorkspacePicker);
@@ -9583,7 +9973,7 @@ function createHeroTargetSelector({
       if (!chosenPath || seq !== selectionSeqRef.current) return;
       let opened;
       try {
-        opened = await createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc: workspacesSvc2 });
+        opened = await createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc });
       } catch (err) {
         if (seq === selectionSeqRef.current) {
           setSshError(err && typeof err === "object" && typeof err.message === "string" && err.message.trim() ? err.message.trim() : t("machine.switchFailed"));
@@ -9597,154 +9987,154 @@ function createHeroTargetSelector({
       }
       await clearActiveSsh(seq);
     };
-    const otherSubItems = [];
-    for (const dev of otherCloudDevices) {
-      const devId = String(dev.deviceId || dev.id || "");
-      const devLabel = String(dev.name || dev.hostname || devId);
-      const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(" \xB7 ") || "Wisle Cloud";
-      const online = dev.status === "active" || dev.online === true;
-      const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
-      otherSubItems.push({
-        id: `cloud-dev:${devId}`,
-        label: h7(
-          "span",
-          { className: "dshc-menuSubItem" },
-          h7(
-            "span",
-            { className: "dshc-menuSubText" },
-            h7("span", { className: "dshc-menuRowTitle" }, devLabel),
-            h7("span", { className: "dshc-menuMeta" }, devSub)
-          ),
-          h7(
-            "span",
-            { className: "dshc-menuRowMain" },
-            h7("span", { className: online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot" }),
-            isSelected ? h7(CheckIcon) : null
-          )
-        )
-      });
-    }
-    for (const machine of remoteMachines) {
-      if (!machine || !machine.id) continue;
-      const mId = String(machine.id);
-      const mTitle = String(machine.name || machine.host || mId);
-      const portPart = machine.port && Number(machine.port) !== 22 ? `:${machine.port}` : "";
-      const userHost = `${machine.username ? `${machine.username}@` : ""}${machine.host || ""}${portPart}`;
-      const mSub = [userHost, machine.workspace].filter(Boolean).join(" \xB7 ") || t("machine.sshLabel");
-      const isConnected = Boolean(remoteStatus?.connected && String(remoteStatus.machineId || "") === mId);
-      const isSelected = Boolean(activeSshMachine && String(activeSshMachine.id) === mId);
-      otherSubItems.push({
-        id: `ssh:${mId}`,
-        label: h7(
-          "span",
-          { className: "dshc-menuSubItem" },
-          h7(
-            "span",
-            { className: "dshc-menuSubText" },
-            h7("span", { className: "dshc-menuRowTitle" }, mTitle),
-            h7("span", { className: "dshc-menuMeta" }, mSub)
-          ),
-          h7(
-            "span",
-            { className: "dshc-menuRowMain" },
-            h7("span", { className: isConnected ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot" }),
-            isSelected ? h7(CheckIcon) : null
-          )
-        )
-      });
-    }
-    const totalOtherCount = otherCloudDevices.length + remoteMachines.length;
-    if (totalOtherCount === 0) {
-      otherSubItems.push({
-        id: "other-empty",
-        label: h7("span", { className: "dshc-menuMeta" }, t("machine.noOtherDevices")),
-        disabled: true
-      });
-    }
-    otherSubItems.push({ type: "separator", id: "other-sep" });
-    otherSubItems.push({
-      id: "manage-remote",
-      label: t("machine.manageRemote")
-    });
-    const activeSessionDecoded = sessionId ? decodeCloudId2(sessionId) : null;
     const activeSessionSpaceId = activeSessionDecoded?.spaceId || state.activeSpaceId || "";
     const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
-    const sessionTransferItems = variant === "composer" && sessionId && state.signedIn && sessionController ? [
-      { type: "separator", id: "session-transfer-sep" },
-      { type: "label", id: "session-transfer-label", text: t("contextMenu.cloudGroup") },
-      ...activeSessionDecoded ? [
-        { id: "session:handoff-to-local", label: t("handoff.toLocalShort") },
-        { id: "session:bundle-import", label: t("bundle.import"), disabled: !activeSessionSpaceId },
-        { id: "session:bundle-panel", label: t("bundle.panelAction") }
-      ] : [
-        { id: "session:handoff-to-cloud", label: t("handoff.toCloud"), disabled: !activeSessionSpaceId },
-        { id: "session:bundle-export", label: t("bundle.export"), disabled: !activeSessionSpaceId },
-        { id: "session:bundle-panel", label: t("bundle.panelAction") }
-      ]
-    ] : [];
-    const menuItems = [
-      { type: "label", id: "machine-label", text: t("machine.heading") },
-      {
-        id: "cloud-sandbox",
-        icon: h7(CloudOutlineIcon, { size: 16 }),
-        label: h7(
-          "span",
-          { className: "dshc-menuRow" },
-          h7("span", { className: "dshc-menuRowTitle" }, t("machine.cloud")),
-          !state.signedIn ? h7("span", { className: "dshc-menuMeta" }, t("machine.signedOut")) : null
-        )
-      },
-      {
-        id: "local",
-        icon: h7(LaptopIcon, { size: 16 }),
-        label: h7(
-          "span",
-          { className: "dshc-menuRow" },
-          h7(
+    const buildHeroMenuItems = () => {
+      const otherSubItems = [];
+      for (const dev of otherCloudDevices) {
+        const devId = String(dev.deviceId || dev.id || "");
+        const devLabel = String(dev.name || dev.hostname || devId);
+        const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(" \xB7 ") || "Wisle Cloud";
+        const online = dev.status === "active" || dev.online === true;
+        const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
+        otherSubItems.push({
+          id: `cloud-dev:${devId}`,
+          label: h7(
             "span",
-            { className: "dshc-menuRowMain" },
-            h7("span", { className: "dshc-menuRowTitle" }, localHostname),
-            h7("span", { className: "dshc-menuMeta" }, t("machine.thisPc"))
-          ),
-          h7(
-            "span",
-            {
-              role: "button",
-              tabIndex: 0,
-              className: "dshc-menuInlineAction",
-              "data-cloud-open-folder": "true",
-              onPointerDown: (e) => {
-                e?.stopPropagation?.();
-              },
-              onClick: (e) => {
-                void handleOpenFolder(e);
-              },
-              onKeyDown: (e) => {
-                if (e?.key === "Enter" || e?.key === " ") void handleOpenFolder(e);
-              }
-            },
-            t("machine.openFolder")
+            { className: "dshc-menuSubItem" },
+            h7(
+              "span",
+              { className: "dshc-menuSubText" },
+              h7("span", { className: "dshc-menuRowTitle" }, devLabel),
+              h7("span", { className: "dshc-menuMeta" }, devSub)
+            ),
+            h7(
+              "span",
+              { className: "dshc-menuRowMain" },
+              h7("span", { className: online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot" }),
+              isSelected ? h7(CheckIcon) : null
+            )
           )
-        )
-      },
-      {
-        id: "other-devices",
-        icon: h7(ServerIcon, { size: 16 }),
-        label: h7(
-          "span",
-          { className: "dshc-menuRow" },
-          h7("span", { className: "dshc-menuRowTitle" }, t("machine.otherDevices")),
-          totalOtherCount > 0 ? h7("span", { className: "dshc-menuMeta" }, String(totalOtherCount)) : null
-        ),
-        submenu: otherSubItems
-      },
-      ...sessionTransferItems
-    ];
+        });
+      }
+      for (const machine of remoteMachines) {
+        if (!machine || !machine.id) continue;
+        const mId = String(machine.id);
+        const mTitle = String(machine.name || machine.host || mId);
+        const portPart = machine.port && Number(machine.port) !== 22 ? `:${machine.port}` : "";
+        const userHost = `${machine.username ? `${machine.username}@` : ""}${machine.host || ""}${portPart}`;
+        const mSub = [userHost, machine.workspace].filter(Boolean).join(" \xB7 ") || t("machine.sshLabel");
+        const isConnected = Boolean(remoteStatus?.connected && String(remoteStatus.machineId || "") === mId);
+        const isSelected = Boolean(activeSshMachine && String(activeSshMachine.id) === mId);
+        otherSubItems.push({
+          id: `ssh:${mId}`,
+          label: h7(
+            "span",
+            { className: "dshc-menuSubItem" },
+            h7(
+              "span",
+              { className: "dshc-menuSubText" },
+              h7("span", { className: "dshc-menuRowTitle" }, mTitle),
+              h7("span", { className: "dshc-menuMeta" }, mSub)
+            ),
+            h7(
+              "span",
+              { className: "dshc-menuRowMain" },
+              h7("span", { className: isConnected ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot" }),
+              isSelected ? h7(CheckIcon) : null
+            )
+          )
+        });
+      }
+      const totalOtherCount = otherCloudDevices.length + remoteMachines.length;
+      if (totalOtherCount === 0) {
+        otherSubItems.push({
+          id: "other-empty",
+          label: h7("span", { className: "dshc-menuMeta" }, t("machine.noOtherDevices")),
+          disabled: true
+        });
+      }
+      otherSubItems.push({ type: "separator", id: "other-sep" });
+      otherSubItems.push({
+        id: "manage-remote",
+        label: t("machine.manageRemote")
+      });
+      return [
+        { type: "label", id: "machine-label", text: t("machine.heading") },
+        {
+          id: "cloud-sandbox",
+          icon: h7(CloudOutlineIcon, { size: 16 }),
+          label: h7(
+            "span",
+            { className: "dshc-menuRow" },
+            h7("span", { className: "dshc-menuRowTitle" }, t("machine.cloud")),
+            !state.signedIn ? h7("span", { className: "dshc-menuMeta" }, t("machine.signedOut")) : null
+          )
+        },
+        {
+          id: "local",
+          icon: h7(LaptopIcon, { size: 16 }),
+          label: h7(
+            "span",
+            { className: "dshc-menuRow" },
+            h7(
+              "span",
+              { className: "dshc-menuRowMain" },
+              h7("span", { className: "dshc-menuRowTitle" }, localHostname),
+              h7("span", { className: "dshc-menuMeta" }, t("machine.thisPc"))
+            ),
+            h7(
+              "span",
+              {
+                role: "button",
+                tabIndex: 0,
+                className: "dshc-menuInlineAction",
+                "data-cloud-open-folder": "true",
+                onPointerDown: (e) => {
+                  e?.stopPropagation?.();
+                },
+                onClick: (e) => {
+                  void handleOpenFolder(e);
+                },
+                onKeyDown: (e) => {
+                  if (e?.key === "Enter" || e?.key === " ") void handleOpenFolder(e);
+                }
+              },
+              t("machine.openFolder")
+            )
+          )
+        },
+        {
+          id: "other-devices",
+          icon: h7(ServerIcon, { size: 16 }),
+          label: h7(
+            "span",
+            { className: "dshc-menuRow" },
+            h7("span", { className: "dshc-menuRowTitle" }, t("machine.otherDevices")),
+            totalOtherCount > 0 ? h7("span", { className: "dshc-menuMeta" }, String(totalOtherCount)) : null
+          ),
+          submenu: otherSubItems
+        }
+      ];
+    };
+    const menuItems = isActiveConversation ? buildConversationMenuItems({
+      state,
+      activeSessionDecoded,
+      activeSessionSpaceId,
+      triggerLabel,
+      envSubtitle,
+      triggerDotClass,
+      t
+    }) : buildHeroMenuItems();
     const handleSelect = async (itemId) => {
       const seq = ++selectionSeqRef.current;
       const prevTarget = activeTarget;
       const prevDeviceId = String(state.targetDeviceId || "");
       setOpen(false);
+      if (itemId === "session:signin-to-cloud") {
+        openSettingsSection("account");
+        return;
+      }
       if (itemId === "session:handoff-to-local") {
         sessionController?.openHandoff({ mode: "toLocal", sessionId, cwd: sessionCwd });
         return;
@@ -10474,7 +10864,7 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
   };
 }
 
-// ../../Users/48818/.gemini/antigravity/worktrees/Deepseek-Harness-Desktop/fix_composer_dock_layout/vendor/dsh-cloud/client-src/index.js
+// vendor/dsh-cloud/client-src/index.js
 var name = "dsh-cloud";
 var inject = ["slots", "locale"];
 function hasSlotSpec(slots, key) {

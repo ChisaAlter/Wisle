@@ -10,28 +10,40 @@ const CSS = `
 .dshc-launcherTrigger {
   display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box;
   width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: var(--dsw-radius-sm);
+  border: 0; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent; color: var(--dsw-alias-label-primary); font: inherit;
   font-size: 14px; line-height: 22px; cursor: pointer; overflow: visible; text-align: left; user-select: none;
   -webkit-app-region: no-drag;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease),
+    transform 180ms var(--ds-ease-spring-snappy, ease);
 }
 .dshc-launcherTrigger[data-signed-out='true'] { width: 28px; height: 28px; padding: 0; color: var(--dsw-alias-label-secondary); }
-.dshc-launcherTrigger:hover { filter: brightness(0.94); color: var(--dsw-alias-label-primary); }
-.dshc-launcherTrigger:active,
+@media (hover: hover) {
+  .dshc-launcherTrigger:hover {
+    background: var(--dsh-sidebar-dock-btn-hover-bg, var(--dsw-alias-interactive-bg-hover));
+    color: var(--dsw-alias-label-primary);
+  }
+}
 .dshc-launcherTrigger[aria-expanded='true'] {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, transparent);
+  background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
 }
-.dshc-launcherTrigger[data-signed-out='true']:hover,
-.dshc-launcherTrigger[data-signed-out='true'][aria-expanded='true'] {
-  filter: none;
-  box-shadow: none;
-  background: var(--dsw-alias-interactive-bg-hover);
+.dshc-launcherTrigger:active {
+  background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
+  transform: scale(0.93);
+  transition-duration: var(--ds-duration-instant, 80ms);
+  transition-timing-function: var(--ds-ease-micro-press, ease);
 }
 .dshc-launcherTrigger:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dshc-launcherTrigger { transition: none; }
+  .dshc-launcherTrigger:active { transform: none; }
 }
 .dshc-launcherRail { width: 36px; }
 .dshc-launcherRail .dshc-launcherTrigger,
@@ -39,14 +51,14 @@ const CSS = `
   width: 36px; height: 36px; justify-content: center; padding: 0; gap: 0;
 }
 .dshc-avatar {
-  flex: none; width: 28px; height: 28px; border-radius: var(--dsw-radius-sm); overflow: hidden;
+  flex: none; width: 22px; height: 22px; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm)); overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 600;
+  font-size: 11px; font-weight: 600;
   background: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-label-primary-foreground);
 }
 .dshc-avatarSignedOut {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: var(--dsw-radius-sm);
+  width: 22px; height: 22px; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
 }
@@ -56,12 +68,15 @@ const CSS = `
 .dshc-avatarImg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dshc-launcherLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshc-noticeCard {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; margin-bottom: 4px;
+  display: flex; align-items: center; gap: 8px; width: 100%; max-width: 100%; padding: 8px 12px; margin-bottom: 4px;
   box-sizing: border-box; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-state-warn-primary);
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
   font-size: 12px; line-height: 18px; text-align: left; cursor: pointer;
+  -webkit-app-region: no-drag;
 }
+.dshc-noticeCard > span { min-width: 0; overflow-wrap: anywhere; }
+[data-dsh-sidebar-dock='true'] .dshc-noticeCard { margin-bottom: 0; }
 
 .dshc-page {
   display: flex; flex-direction: column; gap: 16px; max-width: 640px; padding: 4px 0 16px;
@@ -119,6 +134,10 @@ const CSS = `
 .dshc-listItem {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
+}
+.dshc-deviceBanner {
+  border-color: var(--dsw-alias-state-warn-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-layer-1));
 }
 .dshc-statusPill {
   display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px;
@@ -212,7 +231,7 @@ const CSS = `
   min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
   height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
   max-width: min(300px, 100%);
-  padding: 0 6px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
@@ -259,6 +278,36 @@ const CSS = `
   --dsh-menu-row-height: 28px;
   min-width: min(284px, calc(100vw - 24px));
   max-width: min(400px, calc(100vw - 24px));
+}
+.dshc-machineMenu [role='presentation']:has(> .dshc-sessionEnvHeader) {
+  padding: 0;
+}
+.dshc-sessionEnvHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px 6px;
+}
+.dshc-sessionEnvInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.dshc-sessionEnvTitle {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshc-sessionEnvSub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
 }
 .dshc-menuRow {
   display: flex;
@@ -362,7 +411,7 @@ const CSS = `
     display: none;
   }
   .dshc-headerMenuTrigger {
-    padding: 0 6px;
+    padding: 0 8px;
   }
 }
 .dshc-statGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
