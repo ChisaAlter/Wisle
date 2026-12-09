@@ -9,6 +9,7 @@
     <title>后台桌面控制台 - Wisle</title>
     <link rel="stylesheet" href="../shared/dsh-webui-tokens.css" />
     <link rel="stylesheet" href="bg-desktop-panel.css" />
+    <script src="ipc-resilience.js" defer></script>
     <script src="bg-desktop-panel.js" defer></script>
   </head>
   <body>
@@ -25,7 +26,7 @@
         <strong>安全边界说明：</strong>后台桌面仅提供界面与焦点隔离，并与主桌面共用当前 Windows 账户文件、登录态与权限（非安全沙箱）。宿主锁屏时将暂停敏感操作；密码仅由系统凭据窗（CredUI）在本地内存传入。
       </section>
 
-      <section class="banner error" id="error-banner" hidden></section>
+      <section class="banner error" id="error-banner" role="alert" hidden></section>
 
       <section class="card">
         <div class="card-head">

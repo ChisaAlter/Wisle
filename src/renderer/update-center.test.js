@@ -307,3 +307,169 @@ test('update-center stylesheet themes full-viewport backdrop, 28px rounded close
   assert.match(css, /\.toggle\s+input:checked\s*\{[^}]*background:\s*var\(--dsw-alias-switch-track-checked\);/s);
   assert.match(css, /\.toggle\s+input:checked::after\s*\{[^}]*background:\s*var\(--dsw-alias-switch-thumb-checked\);/s);
 });
+
+test('update-center reveals error state on startup IPC rejection, supports guarded retry, and falls back to window.close()', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const html = fs.readFileSync(path.join(__dirname, 'update-center.html'), 'utf8');
+  assert.match(html, /<script\s+src="ipc-resilience\.js"><\/script>/);
+  assert.match(html, /id="problem"[^>]*role="alert"/);
+
+  class El {
+    constructor(tag = 'div', id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.parentNode = null;
+      this.dataset = {};
+      this.style = {};
+      this.attrs = new Map();
+      this.listeners = new Map();
+      this.hidden = false;
+      this.disabled = false;
+      this.tabIndex = 0;
+      this._text = '';
+      const cls = new Set();
+      this.classList = {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, on) => (on ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      };
+    }
+    set className(v) { this._className = v; }
+    get className() { return this._className || ''; }
+    set textContent(v) { this._text = String(v); }
+    get textContent() { return this._text; }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k) ?? null; }
+    removeAttribute(k) { this.attrs.delete(k); }
+    toggleAttribute(k, on) { if (on) this.attrs.set(k, ''); else this.attrs.delete(k); }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    click() {
+      for (const fn of this.listeners.get('click') || []) fn({ target: this, preventDefault() {} });
+    }
+    focus() { doc.activeElement = this; }
+    appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
+    replaceChildren(...nodes) {
+      for (const c of this.children) c.parentNode = null;
+      this.children = [];
+      for (const n of nodes) this.appendChild(n);
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (sel === '[hidden]' && cur.hidden) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+  }
+
+  const byId = new Map();
+  const make = (id, tag = 'div') => {
+    const el = new El(tag, id);
+    byId.set(id, el);
+    return el;
+  };
+  const center = make('center', 'main');
+  center.tabIndex = -1;
+  for (const id of ['headline', 'badge', 'subline', 'progress', 'bar-fill', 'progress-text',
+    'problem', 'problem-text', 'problem-actions', 'content', 'notes', 'notes-tabs',
+    'preferences', 'routes', 'auto-download', 'proxy', 'actions', 'close']) {
+    const tag = (id === 'proxy' || id === 'auto-download') ? 'input' : (id === 'close' ? 'button' : 'div');
+    center.appendChild(make(id, tag));
+  }
+  byId.get('problem').hidden = true;
+  const docListeners = new Map();
+  const doc = {
+    activeElement: null,
+    documentElement: new El('html'),
+    body: new El('body'),
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => new El(tag),
+    addEventListener: (t, fn) => {
+      if (!docListeners.has(t)) docListeners.set(t, []);
+      docListeners.get(t).push(fn);
+    },
+  };
+
+  let stateCalls = 0;
+  let shouldRejectState = true;
+  let closeCalls = 0;
+  let windowClosed = 0;
+  const api = {
+    state: async () => {
+      stateCalls += 1;
+      if (shouldRejectState) {
+        throw new Error("Error invoking remote method 'shell:update-center-state': Error: 无法连接到更新服务");
+      }
+      return { ...base, phase: 'current', target: null, plan: null };
+    },
+    subscribe: () => () => {},
+    onTheme: () => () => {},
+    onWindowState: () => () => {},
+    command: async () => ({ ...base, phase: 'current', target: null, plan: null }),
+    close: async () => {
+      closeCalls += 1;
+      throw new Error('close ipc rejected');
+    },
+  };
+  const win = {
+    whaleUpdateCenter: api,
+    close: () => { windowClosed += 1; },
+  };
+  const sandbox = {
+    document: doc,
+    window: win,
+    location: { search: '' },
+    URLSearchParams,
+    console,
+    Date,
+    Error,
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'ipc-resilience.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'update-center.js'), 'utf8'), sandbox);
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(doc.body.classList.contains('visible'), true, 'reveals overlay on startup rejection');
+  assert.equal(byId.get('problem').hidden, false);
+  assert.equal(byId.get('problem-text').textContent, '无法连接到更新服务');
+  assert.equal(byId.get('preferences').getAttribute('data-startup-error'), 'true');
+  assert.equal(byId.get('proxy').disabled, true);
+  assert.equal(byId.get('auto-download').disabled, true);
+  assert.equal(doc.activeElement, center, 'moves focus into #center on startup failure');
+
+  const actionButtons = byId.get('actions').children;
+  assert.deepEqual(actionButtons.map((b) => b.textContent), ['重试', '关闭']);
+
+  // Escape dismisses safely and falls back to window.close() when api.close() rejects.
+  for (const fn of docListeners.get('keydown') || []) {
+    fn({ key: 'Escape', preventDefault() {} });
+  }
+  await new Promise((r) => setImmediate(r));
+  assert.equal(closeCalls, 1);
+  assert.equal(windowClosed, 1);
+
+  // Close button also falls back to window.close().
+  byId.get('close').click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(closeCalls, 2);
+  assert.equal(windowClosed, 2);
+
+  // Retry recovers into live state and re-enables preferences.
+  shouldRejectState = false;
+  actionButtons[0].click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(stateCalls, 2);
+  assert.equal(byId.get('problem').hidden, true);
+  assert.equal(byId.get('preferences').getAttribute('data-startup-error'), null);
+  assert.equal(byId.get('proxy').disabled, false);
+  assert.equal(byId.get('headline').textContent, '已是最新版本 v0.3.12');
+});

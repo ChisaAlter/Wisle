@@ -188,16 +188,46 @@
   if (typeof window === 'undefined' || !window.whaleUpdateCenter) return;
 
   const api = window.whaleUpdateCenter;
+  const resilience = /** @type {any} */ (window).dshIpcResilience;
   const $ = (id) => document.getElementById(id);
   /** @type {Parameters<typeof describe>[0] | null} */
   let view = null;
   let pending = false;
+  let startupError = '';
+  let startupLoading = false;
   let notesTab = 0;
   let lastNotes = '';
   let lastNotesTabsKey = '';
   /** @type {Array<{ label: string, text: string }>} */
   let currentNotes = [];
   let initialFocused = false;
+
+  /**
+   * @param {unknown} error
+   * @param {string} [fallback]
+   * @returns {string}
+   */
+  function normalizeError(error, fallback = '未知错误') {
+    if (resilience && typeof resilience.normalizeIpcError === 'function') {
+      return resilience.normalizeIpcError(error, fallback);
+    }
+    const raw = error instanceof Error ? error.message : String(error ?? '');
+    return raw
+      .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+      .replace(/^Error:\s*/i, '')
+      .trim() || fallback;
+  }
+
+  function closeWindow() {
+    if (resilience && typeof resilience.safeClose === 'function') {
+      return resilience.safeClose(() => api.close(), () => {
+        if (typeof window.close === 'function') window.close();
+      });
+    }
+    return Promise.resolve(api.close()).catch(() => {
+      if (typeof window.close === 'function') window.close();
+    });
+  }
 
   function applyScheme(scheme) {
     const dark = scheme === 'dark';
@@ -281,10 +311,7 @@
       render(await api.command('setProxy', value));
       showProxyError('');
     } catch (error) {
-      // Same IPC prefix stripping as the launcher's error text.
-      showProxyError(String(error instanceof Error ? error.message : error)
-        .replace(/^Error invoking remote method '[^']*':\s*/i, '')
-        .replace(/^Error:\s*/, ''));
+      showProxyError(normalizeError(error, '代理设置无效'));
     } finally {
       pending = false;
       if (view) render(view);
@@ -292,13 +319,21 @@
   }
 
   async function run(id, arg) {
-    if (id === 'close') { void api.close(); return; }
+    if (id === 'close') { void closeWindow(); return; }
+    if (id === 'retryLoad') { void initialLoader.retry(); return; }
+    if (id === 'copyStartupError') {
+      const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+      if (clipboard && typeof clipboard.writeText === 'function' && startupError) {
+        void clipboard.writeText(startupError).catch(() => { /* ignore clipboard denial */ });
+      }
+      return;
+    }
     if (pending) return;
     pending = true;
     try {
       render(await api.command(id, arg));
     } catch (error) {
-      if (view) render({ ...view, phase: 'error', error: { operation: 'check', message: error?.message || String(error) } });
+      if (view) render({ ...view, phase: 'error', error: { operation: 'check', message: normalizeError(error, '未知原因') } });
     } finally {
       pending = false;
       if (view) render(view);
@@ -439,8 +474,56 @@
     }));
   }
 
+  /** @param {string} message */
+  function renderStartupError(message) {
+    startupError = message;
+    const headline = $('headline');
+    if (headline) headline.textContent = '无法加载更新状态';
+    const badge = $('badge');
+    if (badge) badge.hidden = true;
+    const subline = $('subline');
+    if (subline) {
+      subline.textContent = '初始化更新服务失败';
+      subline.hidden = false;
+    }
+    const progress = $('progress');
+    if (progress) progress.hidden = true;
+    const problem = $('problem');
+    if (problem) {
+      problem.hidden = false;
+      problem.dataset.tone = 'error';
+    }
+    const problemText = $('problem-text');
+    if (problemText) problemText.textContent = message;
+    syncActionButtons($('problem-actions'), [
+      { id: 'copyStartupError', label: '复制错误详情', kind: 'secondary' },
+    ]);
+    renderNotes(null);
+    const prefs = $('preferences');
+    if (prefs) prefs.setAttribute('data-startup-error', 'true');
+    const fallbackRoutes = view?.routes?.length
+      ? view.routes
+      : [{ id: 'cnb', label: 'CNB' }, { id: 'github', label: 'GitHub' }];
+    syncRoutes(fallbackRoutes, view?.route || 'cnb', true);
+    proxyInput.disabled = true;
+    const autoDownload = /** @type {HTMLInputElement | null} */ ($('auto-download'));
+    if (autoDownload) autoDownload.disabled = true;
+    syncActionButtons($('actions'), [
+      { id: 'retryLoad', label: startupLoading ? '正在重试…' : '重试', kind: 'primary', disabled: startupLoading },
+      { id: 'close', label: '关闭', kind: 'secondary' },
+    ]);
+    document.body.classList.add('visible');
+    if (!initialFocused) {
+      initialFocused = true;
+      $('center')?.focus?.();
+    }
+  }
+
   /** @param {any} next */
   function render(next) {
+    startupError = '';
+    startupLoading = false;
+    $('preferences')?.removeAttribute('data-startup-error');
     view = next;
     const model = describe(view);
     $('headline').textContent = model.headline;
@@ -494,11 +577,11 @@
   });
   proxyInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') proxyInput.blur(); });
   $('auto-download').addEventListener('change', (event) => { void run('setAutoDownload', event.target.checked); });
-  $('close').addEventListener('click', () => { void api.close(); });
+  $('close').addEventListener('click', () => { void closeWindow(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      void api.close();
+      void closeWindow();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -517,6 +600,27 @@
     event.preventDefault();
     candidates[next]?.focus();
   });
+  const initialLoader = resilience && typeof resilience.createInitialLoader === 'function'
+    ? resilience.createInitialLoader({
+      load: () => api.state(),
+      onSuccess: (/** @type {any} */ next) => render(next),
+      onError: (/** @type {string} */ message) => renderStartupError(message),
+      onLoadingChange: (/** @type {boolean} */ loading) => {
+        startupLoading = loading;
+        if (startupError && !view) renderStartupError(startupError);
+      },
+      fallbackMessage: '无法连接到更新服务，请重试或稍后再试。',
+    })
+    : {
+      load: () => Promise.resolve(api.state()).then(
+        (/** @type {any} */ next) => { render(next); return true; },
+        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法连接到更新服务，请重试或稍后再试。')); return false; },
+      ),
+      retry: () => Promise.resolve(api.state()).then(
+        (/** @type {any} */ next) => { render(next); return true; },
+        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法连接到更新服务，请重试或稍后再试。')); return false; },
+      ),
+    };
   api.subscribe((/** @type {any} */ next) => { if (!pending) render(next); else view = next; });
-  void api.state().then(render);
+  void initialLoader.load();
 })();

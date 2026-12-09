@@ -9068,7 +9068,6 @@
         "Property 'checked' does not exist on type 'EventTarget'.": 1,
         "Property 'checked' does not exist on type 'HTMLElement'.": 1,
         "Property 'disabled' does not exist on type 'HTMLElement'.": 1,
-        "Property 'message' does not exist on type '{}'.": 1,
         "Property 'whaleUpdateCenter' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2531": {
@@ -9126,7 +9125,7 @@
         "Parameter 'method' implicitly has an 'any' type.": 1,
         "Parameter 'scheme' implicitly has an 'any' type.": 1,
         "Parameter 'section' implicitly has an 'any' type.": 1,
-        "Parameter 'state' implicitly has an 'any' type.": 7,
+        "Parameter 'state' implicitly has an 'any' type.": 6,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
         "Parameter 'tone' implicitly has an 'any' type.": 1
       },

@@ -41,6 +41,24 @@
   );
   if (!bridge) return;
 
+  const resilience = /** @type {any} */ (window).dshIpcResilience;
+
+  /**
+   * @param {unknown} error
+   * @param {string} [fallback]
+   * @returns {string}
+   */
+  function normalizeError(error, fallback = '未知错误') {
+    if (resilience && typeof resilience.normalizeIpcError === 'function') {
+      return resilience.normalizeIpcError(error, fallback);
+    }
+    const raw = error instanceof Error ? error.message : String(error ?? '');
+    return raw
+      .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+      .replace(/^Error:\s*/i, '')
+      .trim() || fallback;
+  }
+
   const PHASE_LABELS = {
     unsupported: '不可用',
     idle: '待命',
@@ -57,6 +75,9 @@
   /** @type {BgDesktopSnapshot | null} */
   let latest = null;
   let busy = false;
+  let startupError = '';
+  let startupLoading = false;
+  let transientError = '';
 
   /** @param {{ scheme?: string } | null | undefined} theme */
   function applyTheme(theme) {
@@ -148,8 +169,56 @@
     setDisabled('btn-focus', busy || snap.phase !== 'ready');
   }
 
+  /** @param {BgDesktopSnapshot | null} snap */
+  function renderErrorBanner(snap) {
+    const errorBanner = el('error-banner');
+    if (!errorBanner) return;
+    if (startupError && !snap) {
+      const row = document.createElement('div');
+      row.className = 'error-banner-row';
+      const text = document.createElement('span');
+      text.className = 'error-banner-text';
+      text.textContent = startupError;
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn ghost';
+      retryBtn.id = 'btn-retry-init';
+      retryBtn.textContent = startupLoading ? '正在重试…' : '重试';
+      retryBtn.disabled = startupLoading;
+      retryBtn.addEventListener('click', () => { void initialLoader.retry(); });
+      row.append(text, retryBtn);
+      errorBanner.replaceChildren(row);
+      errorBanner.hidden = false;
+      return;
+    }
+    const baseMsg = snap ? (snap.supported ? snap.lastError : snap.unsupportedReason) : '';
+    const msg = transientError || baseMsg || '';
+    errorBanner.hidden = !msg;
+    errorBanner.textContent = msg;
+  }
+
+  /** @param {string} message */
+  function renderStartupError(message) {
+    startupError = message;
+    const badge = el('phase-badge');
+    if (badge) {
+      badge.dataset.phase = 'error';
+      badge.textContent = PHASE_LABELS.error;
+    }
+    renderErrorBanner(null);
+    for (const id of [
+      'btn-precheck', 'btn-enable', 'btn-restore', 'btn-start', 'btn-stop',
+      'btn-vis-pip', 'btn-vis-normal', 'btn-vis-hidden', 'btn-focus',
+    ]) {
+      const btn = el(id);
+      if (btn && 'disabled' in btn) /** @type {HTMLButtonElement} */ (btn).disabled = true;
+    }
+  }
+
   /** @param {BgDesktopSnapshot} snap */
   function render(snap) {
+    startupError = '';
+    startupLoading = false;
     latest = snap;
     const badge = el('phase-badge');
     if (badge) {
@@ -157,12 +226,7 @@
       badge.textContent = PHASE_LABELS[/** @type {keyof typeof PHASE_LABELS} */ (snap.phase)] || snap.phase;
     }
 
-    const errorBanner = el('error-banner');
-    if (errorBanner) {
-      const msg = snap.supported ? snap.lastError : snap.unsupportedReason;
-      errorBanner.hidden = !msg;
-      errorBanner.textContent = msg;
-    }
+    renderErrorBanner(snap);
 
     const meta = el('session-meta');
     if (meta) {
@@ -187,13 +251,24 @@
   async function send(payload) {
     if (!bridge || busy) return;
     busy = true;
+    transientError = '';
     if (latest) render(latest);
     try {
       const res = await bridge.sendCommand(payload);
+      if (res && (res.ok === false || res.error)) {
+        transientError = normalizeError(res.error, '命令执行失败');
+      } else {
+        transientError = '';
+      }
       if (res && res.snapshot) render(res.snapshot);
+      else renderErrorBanner(latest);
+    } catch (error) {
+      transientError = normalizeError(error, '命令执行失败');
+      renderErrorBanner(latest);
     } finally {
       busy = false;
       if (latest) render(latest);
+      else renderErrorBanner(null);
     }
   }
 
@@ -219,7 +294,29 @@
   el('btn-vis-hidden')?.addEventListener('click', () => { void send({ action: 'set_visibility', windowMode: 'hidden' }); });
   el('btn-focus')?.addEventListener('click', () => { void send({ action: 'focus' }); });
 
+  const initialLoader = resilience && typeof resilience.createInitialLoader === 'function'
+    ? resilience.createInitialLoader({
+      load: () => bridge.getState(),
+      onSuccess: (/** @type {BgDesktopSnapshot} */ snap) => render(snap),
+      onError: (/** @type {string} */ message) => renderStartupError(message),
+      onLoadingChange: (/** @type {boolean} */ loading) => {
+        startupLoading = loading;
+        if (startupError && !latest) renderErrorBanner(null);
+      },
+      fallbackMessage: '无法加载后台桌面状态，请重试。',
+    })
+    : {
+      load: () => Promise.resolve(bridge.getState()).then(
+        (/** @type {BgDesktopSnapshot} */ snap) => { render(snap); return true; },
+        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法加载后台桌面状态，请重试。')); return false; },
+      ),
+      retry: () => Promise.resolve(bridge.getState()).then(
+        (/** @type {BgDesktopSnapshot} */ snap) => { render(snap); return true; },
+        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法加载后台桌面状态，请重试。')); return false; },
+      ),
+    };
+
   bridge.onTheme(applyTheme);
   bridge.onState(render);
-  void bridge.getState().then(render);
+  void initialLoader.load();
 })();
