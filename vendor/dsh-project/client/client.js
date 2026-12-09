@@ -70,6 +70,8 @@ window.__ModuleLoader__.load({
       newProject: '新建项目',
       emptyHeroTitle: '用项目并行推进复杂目标',
       emptyHeroDesc: '创建一个项目，协调者会帮你拆解目标、并行派发执行者并持续汇总进度。',
+      projectsLoading: '正在加载项目…',
+      projectsLoadFailedTitle: '无法加载项目',
       projectName: '项目名称',
       projectNamePlaceholder: '例如：接口重构、发布前巡检…',
       instructions: '项目指令',
@@ -356,6 +358,8 @@ window.__ModuleLoader__.load({
       newProject: 'New project',
       emptyHeroTitle: 'Run complex goals in parallel',
       emptyHeroDesc: 'Create a project and the coordinator will split goals, dispatch parallel workers, and report progress.',
+      projectsLoading: 'Loading projects…',
+      projectsLoadFailedTitle: 'Could not load projects',
       projectName: 'Project name',
       projectNamePlaceholder: 'e.g. API Refactor, Release Audit…',
       instructions: 'Project instructions',
@@ -711,6 +715,14 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-card-dir{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pj-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:0.5px solid var(--dsw-alias-border-l1)}
 .pj-card-actions{display:flex;align-items:center;gap:4px;flex:none}
+.pj-card-skeleton{min-height:136px;cursor:default;pointer-events:none}
+.pj-skeleton-bar{display:block;border-radius:var(--dsw-radius-compact,4px);background:var(--dsw-alias-interactive-bg-hover);animation:pj-skeleton-pulse 1.5s ease-in-out infinite}
+.pj-skeleton-head{width:136px;height:24px}
+.pj-skeleton-title{width:62%;height:16px}
+.pj-skeleton-line{width:100%;height:12px}
+.pj-skeleton-short{width:74%;height:12px}
+.pj-skeleton-foot{width:46%;height:12px;margin-top:auto}
+@keyframes pj-skeleton-pulse{0%,100%{opacity:0.45}50%{opacity:0.85}}
 
 /* Workspace Body: Wide Main Stage + Optional Right Tasks Panel */
 .pj-body{position:relative;display:flex;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
@@ -929,9 +941,9 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
   .pj-field-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion: reduce){
-  .pj-page *,.pj-page .pj-switcher-btn,.pj-page .pj-icon-btn,.pj-page .pj-card,.pj-page .pj-lib-row,.pj-page .pj-mem-card,.pj-page .pj-task-card,.pj-page .pj-task-card-wrap,.pj-page .pj-menu-row,.pj-page .pj-textarea,.pj-page .pj-select,.pj-page .pj-settings-nav-btn,.pj-page .pj-budget-fill,.pj-page .pj-memory-row,.pj-page .pj-switch-fallback,.pj-page .pj-switch-fallback-thumb,.pj-page .pj-seg-fallback-btn,.pj-dispatch-card{transition:none;animation:none}
+  .pj-page *,.pj-page .pj-switcher-btn,.pj-page .pj-icon-btn,.pj-page .pj-card,.pj-page .pj-skeleton-bar,.pj-page .pj-lib-row,.pj-page .pj-mem-card,.pj-page .pj-task-card,.pj-page .pj-task-card-wrap,.pj-page .pj-menu-row,.pj-page .pj-textarea,.pj-page .pj-select,.pj-page .pj-settings-nav-btn,.pj-page .pj-budget-fill,.pj-page .pj-memory-row,.pj-page .pj-switch-fallback,.pj-page .pj-switch-fallback-thumb,.pj-page .pj-seg-fallback-btn,.pj-dispatch-card{transition:none;animation:none}
 }
-:root[data-dsh-minimal] .pj-page *,:root[data-dsh-minimal] .pj-page .pj-switcher-btn,:root[data-dsh-minimal] .pj-page .pj-icon-btn,:root[data-dsh-minimal] .pj-page .pj-card,:root[data-dsh-minimal] .pj-page .pj-lib-row,:root[data-dsh-minimal] .pj-page .pj-mem-card,:root[data-dsh-minimal] .pj-page .pj-task-card,:root[data-dsh-minimal] .pj-page .pj-task-card-wrap,:root[data-dsh-minimal] .pj-page .pj-menu-row,:root[data-dsh-minimal] .pj-page .pj-textarea,:root[data-dsh-minimal] .pj-page .pj-select,:root[data-dsh-minimal] .pj-page .pj-settings-nav-btn,:root[data-dsh-minimal] .pj-page .pj-budget-fill,:root[data-dsh-minimal] .pj-page .pj-memory-row,:root[data-dsh-minimal] .pj-page .pj-switch-fallback,:root[data-dsh-minimal] .pj-page .pj-switch-fallback-thumb,:root[data-dsh-minimal] .pj-page .pj-seg-fallback-btn,:root[data-dsh-minimal] .pj-dispatch-card{transition:none;animation:none}
+:root[data-dsh-minimal] .pj-page *,:root[data-dsh-minimal] .pj-page .pj-switcher-btn,:root[data-dsh-minimal] .pj-page .pj-icon-btn,:root[data-dsh-minimal] .pj-page .pj-card,:root[data-dsh-minimal] .pj-page .pj-skeleton-bar,:root[data-dsh-minimal] .pj-page .pj-lib-row,:root[data-dsh-minimal] .pj-page .pj-mem-card,:root[data-dsh-minimal] .pj-page .pj-task-card,:root[data-dsh-minimal] .pj-page .pj-task-card-wrap,:root[data-dsh-minimal] .pj-page .pj-menu-row,:root[data-dsh-minimal] .pj-page .pj-textarea,:root[data-dsh-minimal] .pj-page .pj-select,:root[data-dsh-minimal] .pj-page .pj-settings-nav-btn,:root[data-dsh-minimal] .pj-page .pj-budget-fill,:root[data-dsh-minimal] .pj-page .pj-memory-row,:root[data-dsh-minimal] .pj-page .pj-switch-fallback,:root[data-dsh-minimal] .pj-page .pj-switch-fallback-thumb,:root[data-dsh-minimal] .pj-page .pj-seg-fallback-btn,:root[data-dsh-minimal] .pj-dispatch-card{transition:none;animation:none}
 ${DISPATCH_SHARED_CSS}
 `
 
@@ -1872,7 +1884,10 @@ ${DISPATCH_SHARED_CSS}
 
     function ProjectsOverview({
       projects,
+      loading,
+      loadError,
       busy,
+      onRetryLoad,
       onSelect,
       onNewProject,
       onOpenSettings,
@@ -1885,7 +1900,80 @@ ${DISPATCH_SHARED_CSS}
       const archivedProjects = useMemo(() => projects.filter((p) => p.archived), [projects])
       const visibleProjects = showArchived ? projects : activeProjects
 
-      if (projects.length === 0) {
+      if (loading && projects.length === 0) {
+        return h(
+          Fragment,
+          null,
+          h('header', { className: 'pj-topbar pj-topbar-quiet', 'aria-hidden': 'true' }),
+          h(
+            'section',
+            {
+              className: 'pj-overview-scroll',
+              'data-projects-loading': 'true',
+              role: 'status',
+              'aria-busy': 'true',
+              'aria-label': t('projectsLoading'),
+            },
+            h(
+              'div',
+              { className: 'pj-overview-inner' },
+              h(
+                'div',
+                { className: 'pj-overview-head', 'aria-hidden': 'true' },
+                h('span', { className: 'pj-skeleton-bar pj-skeleton-head' }),
+              ),
+              h(
+                'div',
+                { className: 'pj-overview-grid', 'aria-hidden': 'true' },
+                [0, 1, 2].map((idx) =>
+                  h(
+                    'div',
+                    { key: idx, className: 'pj-card pj-card-skeleton', 'data-projects-skeleton-card': 'true' },
+                    h('span', { className: 'pj-skeleton-bar pj-skeleton-title' }),
+                    h('span', { className: 'pj-skeleton-bar pj-skeleton-line' }),
+                    h('span', { className: 'pj-skeleton-bar pj-skeleton-short' }),
+                    h('div', { className: 'pj-card-foot' }, h('span', { className: 'pj-skeleton-bar pj-skeleton-foot' })),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      }
+
+      if (loadError && projects.length === 0) {
+        return h(
+          Fragment,
+          null,
+          h('header', { className: 'pj-topbar pj-topbar-quiet', 'aria-hidden': 'true' }),
+          h(
+            'section',
+            {
+              className: 'pj-overview-empty',
+              'data-projects-error': 'true',
+              role: 'alert',
+              'aria-label': t('projectsLoadFailedTitle'),
+            },
+            h('div', { className: 'pj-empty-mark', 'aria-hidden': 'true' }, h(Icon, { name: 'IconWarningOutlineRegular', size: 22 })),
+            h('h1', { className: 'pj-empty-heading' }, t('projectsLoadFailedTitle')),
+            h('p', { className: 'pj-empty-desc' }, loadError),
+            h(
+              UIButton,
+              {
+                variant: 'outline',
+                size: 'md',
+                shape: 'pill',
+                icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 14 }),
+                disabled: busy,
+                onClick: onRetryLoad,
+              },
+              t('retryAction'),
+            ),
+          ),
+        )
+      }
+
+      if (!loading && !loadError && projects.length === 0) {
         return h(
           Fragment,
           null,
@@ -4911,6 +4999,8 @@ ${DISPATCH_SHARED_CSS}
       const [containerWidth, setContainerWidth] = useState(0)
 
       const [projects, setProjects] = useState([])
+      const [initialLoading, setInitialLoading] = useState(true)
+      const [loadError, setLoadError] = useState('')
       const [viewMode, setViewMode] = useState('overview')
       const [selectedId, setSelectedId] = useState(null)
       const [detail, setDetail] = useState(null)
@@ -5011,6 +5101,8 @@ ${DISPATCH_SHARED_CSS}
         if (!mountedRef.current || seq !== listReqSeq.current) return null
         const list = Array.isArray(data.projects) ? data.projects : []
         setProjects(list)
+        setLoadError('')
+        setInitialLoading(false)
         return list
       }, [])
 
@@ -5048,14 +5140,35 @@ ${DISPATCH_SHARED_CSS}
         }
       }, [loadDetail, loadProjects])
 
+      const handleRetryLoad = useCallback(() => {
+        if (!mountedRef.current) return
+        setLoadError('')
+        setInitialLoading(true)
+        const pending = refresh()
+        const reqSeq = listReqSeq.current
+        void pending.catch((err) => {
+          if (!mountedRef.current || reqSeq !== listReqSeq.current) return
+          const msg = formatProjectError(err, t)
+          setLoadError(msg)
+          setInitialLoading(false)
+          showToast(msg, { tone: 'error' })
+        })
+      }, [refresh, showToast, t])
+
       useEffect(() => {
         let stopped = false
         let flushTimer = null
         let pendingProjectIds = new Set()
         let pendingAll = false
 
-        void refresh().catch((err) => {
-          if (!stopped) showToast(formatProjectError(err, t), { tone: 'error' })
+        const pending = refresh()
+        const reqSeq = listReqSeq.current
+        void pending.catch((err) => {
+          if (stopped || !mountedRef.current || reqSeq !== listReqSeq.current) return
+          const msg = formatProjectError(err, t)
+          setLoadError(msg)
+          setInitialLoading(false)
+          showToast(msg, { tone: 'error' })
         })
 
         const scheduleRefresh = (evt) => {
@@ -5700,7 +5813,7 @@ ${DISPATCH_SHARED_CSS}
                 : prevLib.references || []
             return { ...cur, library: { ...prevLib, references } }
           })
-          return ''
+          return t('libraryRefAdded')
         })
 
       const handleRemoveReference = (refId) =>
@@ -5718,7 +5831,7 @@ ${DISPATCH_SHARED_CSS}
               : (prevLib.references || []).filter((item) => item && item.id !== refId)
             return { ...cur, library: { ...prevLib, references } }
           })
-          return ''
+          return t('libraryRefRemoved')
         })
 
       const handlePreviewFile = (filePath) =>
@@ -5758,7 +5871,7 @@ ${DISPATCH_SHARED_CSS}
           if (res && res.ok === false) {
             throw new Error((res.error && res.error.message) || t('diffFeedbackUnavailable'))
           }
-          return ''
+          return t('diffFeedbackSent')
         })
 
       const taskList = (project && project.tasks) || []
@@ -5819,7 +5932,10 @@ ${DISPATCH_SHARED_CSS}
         !showWorkspace
           ? h(ProjectsOverview, {
               projects,
+              loading: initialLoading,
+              loadError,
               busy,
+              onRetryLoad: handleRetryLoad,
               onSelect: (entry) => handleSelectProject(entry),
               onNewProject: () => setShowNewProject(true),
               onOpenSettings: (entry) => handleSelectProject(entry, { stayOverview: true, openSettings: true }),

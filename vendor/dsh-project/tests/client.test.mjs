@@ -1517,3 +1517,202 @@ test('settings modal uses forwardRef SettingsSelect, inline header close, Settin
     await b.cleanup()
   }
 })
+
+test('initial load renders 3-card skeleton without empty hero flash, failed load renders retry state, and empty response renders empty hero', async () => {
+  let resolvePending = null
+  let mode = 'pending-empty'
+  const b = makeBench({
+    locale: 'en',
+    projects: [],
+    onApi({ method, pathname }) {
+      if (method === 'GET' && pathname === '/projects') {
+        if (mode === 'pending-empty') {
+          return new Promise((resolve) => {
+            resolvePending = resolve
+          })
+        }
+      }
+      return null
+    },
+  })
+  try {
+    await b.mountPage()
+
+    // While initial /projects request is pending, show 3-card skeleton and never flash empty hero
+    const loadingEl = b.container.querySelector('[data-projects-loading="true"]')
+    assert.ok(loadingEl, 'expected loading skeleton while initial /projects fetch is pending')
+    assert.equal(loadingEl.getAttribute('role'), 'status')
+    assert.equal(loadingEl.getAttribute('aria-busy'), 'true')
+    assert.equal(b.container.querySelectorAll('[data-projects-skeleton-card="true"]').length, 3)
+    assert.equal(b.container.querySelector('[data-projects-empty="true"]'), null, 'must not flash empty hero while loading')
+    assert.equal(b.container.querySelector('[data-projects-error="true"]'), null)
+
+    // Resolving with empty array transitions cleanly to the empty onboarding hero
+    await act(async () => {
+      resolvePending({ status: 200, body: { projects: [] } })
+      await new Promise((r) => setTimeout(r, 20))
+    })
+    assert.equal(b.container.querySelector('[data-projects-loading="true"]'), null)
+    assert.equal(b.container.querySelector('[data-projects-error="true"]'), null)
+    assert.ok(b.container.querySelector('[data-projects-empty="true"]'), 'empty response should render onboarding hero')
+  } finally {
+    await b.cleanup()
+  }
+
+  // Failed initial load shows persistent alert with Retry button that recovers on click
+  let failOnce = true
+  let resolveRetry = null
+  const bErr = makeBench({
+    locale: 'en',
+    onApi({ method, pathname }) {
+      if (method === 'GET' && pathname === '/projects') {
+        if (failOnce) {
+          failOnce = false
+          return { status: 500, body: { error: 'not_found' } }
+        }
+        return new Promise((resolve) => {
+          resolveRetry = resolve
+        })
+      }
+      return null
+    },
+  })
+  try {
+    await bErr.mountPage()
+
+    const errorEl = bErr.container.querySelector('[data-projects-error="true"]')
+    assert.ok(errorEl, 'failed initial load must render persistent error recovery state')
+    assert.equal(errorEl.getAttribute('role'), 'alert')
+    assert.match(errorEl.textContent, /Could not load projects/)
+    assert.match(errorEl.textContent, /Request failed\. Please try again\./)
+    assert.equal(bErr.container.querySelector('[data-projects-empty="true"]'), null)
+    assert.equal(bErr.container.querySelector('[data-projects-loading="true"]'), null)
+
+    const retryBtn = [...errorEl.querySelectorAll('button')].find((el) => el.textContent.includes('Retry'))
+    assert.ok(retryBtn, 'error recovery state must render a Retry button')
+
+    await act(async () => {
+      retryBtn.click()
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    assert.ok(bErr.container.querySelector('[data-projects-loading="true"]'), 'clicking Retry should show loading skeleton')
+    assert.equal(bErr.container.querySelector('[data-projects-error="true"]'), null)
+
+    await act(async () => {
+      resolveRetry({ status: 200, body: { projects: [{ id: 'p-11111111', name: 'Alpha Project', workspace: '/repo/alpha', autonomy: 'manual', concurrency: 3, paused: false, archived: false, updatedAt: Date.now(), counts: { queued: 0, running: 0, review: 0, failed: 0, blocked: 0, resolved: 0 } }] } })
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    assert.equal(bErr.container.querySelector('[data-projects-loading="true"]'), null)
+    assert.equal(bErr.container.querySelector('[data-projects-error="true"]'), null)
+    assert.ok(bErr.container.querySelector('.pj-topbar'), 'successful retry should transition into workspace')
+  } finally {
+    await bErr.cleanup()
+  }
+})
+
+test('adding/removing library references and sending worker diff feedback show localized success toasts', async () => {
+  const refs = []
+  const b = makeBench({
+    locale: 'en',
+    onApi({ method, pathname, body }) {
+      if (method === 'POST' && pathname === '/projects/p-11111111/library/references') {
+        const added = {
+          id: 'ref-1',
+          path: body.path,
+          relativePath: body.path,
+          title: body.title || 'Spec Doc',
+          note: body.note || '',
+          exists: true,
+        }
+        refs.push(added)
+        return { status: 201, body: { reference: added, references: [...refs] } }
+      }
+      if (method === 'DELETE' && pathname === '/projects/p-11111111/library/references/ref-1') {
+        refs.length = 0
+        return { status: 200, body: { deleted: true, references: [] } }
+      }
+      return null
+    },
+  })
+  try {
+    await b.mountPage()
+
+    // Switch drawer to Library tab
+    const libraryTab = [...b.container.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Library')
+    assert.ok(libraryTab, 'expected Library tab in context drawer')
+    await act(async () => { libraryTab.click() })
+
+    // Open Add file inline form and submit a reference
+    const addFileBtn = [...b.container.querySelectorAll('button')].find((el) => el.textContent.includes('Add file'))
+    assert.ok(addFileBtn, 'expected Add file button in Library tab')
+    await act(async () => { addFileBtn.click() })
+
+    const pathInput = b.container.querySelector('[data-library-add-form="true"] input[aria-label="Reference file path"]')
+    assert.ok(pathInput)
+    await act(async () => { setControlValue(b.dom, pathInput, 'docs/spec.md') })
+
+    const confirmAddBtn = [...b.container.querySelectorAll('[data-library-add-form="true"] button')].find((el) => el.textContent === 'Add')
+    assert.ok(confirmAddBtn)
+    await act(async () => {
+      confirmAddBtn.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const addedToast = b.container.querySelector('[data-toast]')
+    assert.ok(addedToast, 'expected success toast after adding library reference')
+    assert.equal(addedToast.getAttribute('data-tone'), 'success')
+    assert.match(addedToast.textContent, /Reference file added\./)
+
+    // Remove the library reference
+    const removeBtn = b.container.querySelector('button[aria-label^="Remove reference:"]')
+    assert.ok(removeBtn, 'expected Remove reference button on added item')
+    await act(async () => {
+      removeBtn.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const removedToast = b.container.querySelector('[data-toast]')
+    assert.ok(removedToast, 'expected success toast after removing library reference')
+    assert.equal(removedToast.getAttribute('data-tone'), 'success')
+    assert.match(removedToast.textContent, /Reference removed\./)
+
+    // Switch back to Threads tab, open a running worker task, switch to Diff tab, and send feedback
+    const threadsTab = [...b.container.querySelectorAll('[role="tab"]')].find((el) => el.textContent === 'Threads')
+    assert.ok(threadsTab)
+    await act(async () => { threadsTab.click() })
+
+    const taskBtn = [...b.container.querySelectorAll('.pj-task-card')].find((el) => el.textContent.includes('Implement SSE backend'))
+    assert.ok(taskBtn)
+    await act(async () => {
+      taskBtn.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const diffTab = b.container.querySelector('#pj-tab-diff')
+    assert.ok(diffTab, 'expected Diff tab in task detail')
+    await act(async () => {
+      diffTab.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const feedbackInput = b.container.querySelector('[data-diff-feedback-bar="true"] input[aria-label="Send revision request to worker"]')
+    assert.ok(feedbackInput, 'expected worker feedback input in Diff tab')
+    await act(async () => { setControlValue(b.dom, feedbackInput, 'Please add edge case handling.') })
+
+    const sendBtn = [...b.container.querySelectorAll('[data-diff-feedback-bar="true"] button')].find((el) => el.textContent.includes('Send'))
+    assert.ok(sendBtn)
+    await act(async () => {
+      sendBtn.click()
+      await new Promise((r) => setTimeout(r, 20))
+    })
+
+    const feedbackToast = b.container.querySelector('[data-toast]')
+    assert.ok(feedbackToast, 'expected success toast after sending worker feedback')
+    assert.equal(feedbackToast.getAttribute('data-tone'), 'success')
+    assert.match(feedbackToast.textContent, /Revision request sent to worker\./)
+    assert.equal(b.promptCalls.length, 1)
+  } finally {
+    await b.cleanup()
+  }
+})
+
