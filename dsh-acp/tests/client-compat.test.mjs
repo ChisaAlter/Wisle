@@ -16,7 +16,11 @@ const standardExports = [
 ];
 const source = fs.readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
 const hostRoot = process.env.DSH_CLIENT_HOST_ROOT;
-if (!hostRoot) throw new Error('Set DSH_CLIENT_HOST_ROOT to the supported host package directory (containing package.json).');
+if (!hostRoot) {
+  test('dsh-acp client-compat (requires DSH_CLIENT_HOST_ROOT)', {
+    skip: 'Set DSH_CLIENT_HOST_ROOT to the supported host package directory (containing package.json).',
+  }, () => {});
+} else {
 const hostRequire = createRequire(fs.realpathSync(path.join(hostRoot, 'package.json')));
 const { Context } = await import(pathToFileURL(hostRequire.resolve('@deepseek-ai/cordis')));
 
@@ -277,3 +281,4 @@ test('Agent picker renders per-model inline effort pills, auto-closes on selecti
     assert.ok(all(detail).some(node => node.type === 'HostDetailPane' && node.props.key === 'agent-team'));
   } finally { await app.ctx.fiber.dispose(); }
 });
+}

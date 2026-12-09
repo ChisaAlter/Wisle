@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createBotOutboundBridge } from './src/channels/shared/bot-outbound-bridge.mjs';
@@ -217,8 +217,18 @@ test('FeishuHarnessBridge.onCardAction dispatches needs_you_approve / needs_you_
 });
 
 test('OutboundArtifactRegistry.stage reads current turn via Session.snapshotEvents() without .events', async (t) => {
+  const beforeOutbound = new Set(
+    (await readdir(tmpdir())).filter((name) => name.startsWith('dsh-im-outbound-')),
+  );
   const workspace = await mkdtemp(join(tmpdir(), 'artifact-snap-'));
-  t.after(() => rm(workspace, { recursive: true, force: true }));
+  t.after(async () => {
+    await rm(workspace, { recursive: true, force: true });
+    for (const name of await readdir(tmpdir())) {
+      if (name.startsWith('dsh-im-outbound-') && !beforeOutbound.has(name)) {
+        await rm(join(tmpdir(), name), { recursive: true, force: true });
+      }
+    }
+  });
   await writeFile(join(workspace, 'report.txt'), 'artifact payload\n', 'utf8');
 
   const registry = new OutboundArtifactRegistry();

@@ -777,13 +777,14 @@ export class AcpSessionConnection {
       } else {
         // Never block watchdog/abort teardown indefinitely on a hung startup;
         // _start's closed checkpoints reap late handles and _agyPlan cleanly.
+        let timer;
         const settled = await Promise.race([
           this._startupPromise.then(() => true, () => true),
           new Promise((resolve) => {
-            const t = setTimeout(() => resolve(false), 50);
-            t.unref?.();
+            timer = setTimeout(() => resolve(false), 50);
           }),
         ]);
+        clearTimeout(timer);
         if (settled) {
           const agyPlan = this._agyPlan;
           this._agyPlan = null;

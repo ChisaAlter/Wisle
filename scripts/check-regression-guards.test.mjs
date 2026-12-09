@@ -225,6 +225,7 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
+    'scripts/lib/plugin-test-manifest.mjs': readFileSync(join(scriptsDir, 'lib/plugin-test-manifest.mjs'), 'utf8'),
     '.nvmrc': '24.22.3\n',
     'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
     'AGENTS.md': '# Wisle\n',
@@ -236,4 +237,48 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     encoding: 'utf8',
   });
   assert.match(out, /check-regression-guards: ok/);
+});
+
+test('bundled plugin test coverage guard rejects unmapped plugins and uncovered test files', (t) => {
+  const pkg = (extraVendorFilters) => JSON.stringify({
+    build: {
+      extraResources: [
+        { from: 'vendor', to: 'vendor', filter: extraVendorFilters },
+      ],
+    },
+  });
+
+  const ok = makeFixture(t, {
+    'package.json': pkg(['dsh-project/**', 'dsh-shared/**']),
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    'vendor/dsh-project/tests/sample.test.mjs': 'export {};\n',
+    'vendor/dsh-shared/lib/index.js': 'export {};\n',
+  });
+  assert.deepEqual(collect(ok), []);
+
+  const unmappedPlugin = makeFixture(t, {
+    'package.json': pkg(['dsh-new-plugin/**']),
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    'vendor/dsh-new-plugin/tests/feature.test.mjs': 'export {};\n',
+  });
+  assert.match(
+    collect(unmappedPlugin).join('\n'),
+    /vendor\/dsh-new-plugin: shipped bundled plugin has 1 test file\(s\) but is not mapped/,
+  );
+
+  const uncoveredTestFile = makeFixture(t, {
+    'package.json': pkg(['dsh-project/**']),
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    'vendor/dsh-project/lib/unmapped.test.js': 'export {};\n',
+  });
+  assert.match(
+    collect(uncoveredTestFile).join('\n'),
+    /vendor\/dsh-project\/lib\/unmapped\.test\.js: bundled plugin test file is not covered/,
+  );
 });
