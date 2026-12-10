@@ -3,10 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const req = createRequire(import.meta.url)
-const { executeInstallDshPlugin, renderInstall, internalSecret } = req('./install-dsh-plugin-client.js')
-const { getLogger } = req('../shared/logger.js')
-const log = getLogger('host:install-dsh-plugin')
+const { executeInstallDshPlugin, renderInstall, internalSecret } = createRequire(import.meta.url)('./install-dsh-plugin-client.js')
 
 export const name = 'dshd-desktop-plugin-install'
 export const inject = ['tools']
@@ -68,7 +65,8 @@ export async function apply(ctx) {
     defineTool = await loadDefineTool()
   } catch (error) {
     const message = error instanceof Error && error.message ? error.message : String(error)
-    log.error(`skipped install_dsh_plugin: ${message}`)
+    /* eslint-disable-next-line no-console -- standalone Host plugin copied into $DSH_HOME cannot require src/shared/logger.js */
+    console.error(`[dshd-desktop-plugin-install] skipped install_dsh_plugin: ${message}`)
     return
   }
   ctx.tools.register(defineTool({
