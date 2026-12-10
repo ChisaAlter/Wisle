@@ -175,18 +175,41 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
   let ledgerCache = /** @type {any} */ (null);
   let ledgerPending = /** @type {any} */ (null);
   let ledgerInFlight = /** @type {any} */ (null);
+  let latestSyncCommitted = /** @type {{ file: string, diskKey: string | null, ledger: any } | null} */ (null);
   let ledgerWriteChain = Promise.resolve();
+
+  /** @param {string} file */
+  function syncCommittedFor(file) {
+    if (!latestSyncCommitted || latestSyncCommitted.file !== file) return null;
+    if (!ledgerInFlight && !ledgerPending && statFileKey(file) !== latestSyncCommitted.diskKey) {
+      latestSyncCommitted = null;
+      return null;
+    }
+    return latestSyncCommitted.ledger;
+  }
+
+  /** @param {string} file @param {...number} extras */
+  function nextRevisionFor(file, ...extras) {
+    const syncRev = syncCommittedFor(file)?.revision || 0;
+    const inFlightRev = ledgerInFlight?.file === file ? (ledgerInFlight.ledger.revision || 0) : 0;
+    const pendingRev = ledgerPending?.file === file ? (ledgerPending.ledger.revision || 0) : 0;
+    const cacheRev = ledgerCache?.file === file ? (ledgerCache.ledger.revision || 0) : 0;
+    return Math.max(0, syncRev, inFlightRev, pendingRev, cacheRev, ...extras) + 1;
+  }
 
   /** @param {string} file */
   function activePendingLedger(file) {
     const diskKey = statFileKey(file);
+    const syncLedger = syncCommittedFor(file);
     if (ledgerPending && ledgerPending.file === file) {
       if (ledgerPending.baseKey === diskKey) return ledgerPending.ledger;
       clearTimeout(ledgerPending.timer);
       ledgerPending = null;
     }
     if (ledgerInFlight && ledgerInFlight.file === file && ledgerInFlight.baseKey === diskKey) {
-      return ledgerInFlight.ledger;
+      if (!syncLedger || ledgerInFlight.ledger.revision >= syncLedger.revision) {
+        return ledgerInFlight.ledger;
+      }
     }
     return null;
   }
@@ -197,6 +220,10 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
     atomicWriteFileSync(file, JSON.stringify(record), { encoding: 'utf8' });
     const key = statFileKey(file);
     ledgerCache = key !== null ? { file, key, ledger: record } : null;
+    if (!latestSyncCommitted || latestSyncCommitted.file !== file || record.revision >= latestSyncCommitted.ledger.revision) {
+      latestSyncCommitted = { file, diskKey: key, ledger: record };
+    }
+    if (ledgerPending && ledgerPending.file === file) ledgerPending.baseKey = key;
     onChange();
     return record;
   }
@@ -242,6 +269,64 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
     return { ledger: DEFAULT_PET_LEDGER, exists: false, unreadable: undefined, cleanedStored: stored };
   }
 
+  /** @param {string} file @param {number} batchRevision */
+  function supersededSyncLedger(file, batchRevision) {
+    const syncLedger = latestSyncCommitted?.file === file ? latestSyncCommitted.ledger : null;
+    return syncLedger && syncLedger.revision > batchRevision ? syncLedger : null;
+  }
+
+  /** @param {string} file @param {any} initialTarget */
+  async function reconcileSupersededWrite(file, initialTarget) {
+    let target = initialTarget;
+    for (;;) {
+      await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      await atomicWriteFile(file, JSON.stringify(target), { encoding: 'utf8' });
+      const newer = supersededSyncLedger(file, target.revision);
+      if (newer) { target = newer; continue; }
+      const key = statFileKey(file);
+      ledgerCache = key !== null ? { file, key, ledger: target } : null;
+      if (latestSyncCommitted?.file === file && latestSyncCommitted.ledger.revision === target.revision) {
+        latestSyncCommitted = { file, diskKey: key, ledger: target };
+      }
+      if (ledgerPending && ledgerPending.file === file) ledgerPending.baseKey = key;
+      onChange();
+      return target;
+    }
+  }
+
+  /** @param {{ file: string, baseKey: string | null, ledger: any, waiters: Array<{ resolve: (v: any) => void, reject: (e: any) => void }> }} batch */
+  async function executeBatchWrite(batch) {
+    try {
+      const newerBefore = supersededSyncLedger(batch.file, batch.ledger.revision);
+      if (newerBefore) {
+        if (ledgerInFlight?.ledger === batch.ledger) ledgerInFlight = null;
+        settleWaiters(batch.waiters, true, newerBefore);
+        return;
+      }
+      await fs.promises.mkdir(path.dirname(batch.file), { recursive: true });
+      await atomicWriteFile(batch.file, JSON.stringify(batch.ledger), { encoding: 'utf8' });
+      const newerAfter = supersededSyncLedger(batch.file, batch.ledger.revision);
+      if (newerAfter) {
+        const reconciled = await reconcileSupersededWrite(batch.file, newerAfter);
+        if (ledgerInFlight?.ledger === batch.ledger) ledgerInFlight = null;
+        settleWaiters(batch.waiters, true, reconciled);
+        return;
+      }
+      const key = statFileKey(batch.file);
+      ledgerCache = key !== null ? { file: batch.file, key, ledger: batch.ledger } : null;
+      if (latestSyncCommitted?.file === batch.file && batch.ledger.revision >= latestSyncCommitted.ledger.revision) {
+        latestSyncCommitted = { file: batch.file, diskKey: key, ledger: batch.ledger };
+      }
+      onChange();
+      if (ledgerPending && ledgerPending.file === batch.file) ledgerPending.baseKey = key;
+      if (ledgerInFlight?.ledger === batch.ledger) ledgerInFlight = null;
+      settleWaiters(batch.waiters, true, batch.ledger);
+    } catch (error) {
+      if (ledgerInFlight?.ledger === batch.ledger) ledgerInFlight = null;
+      settleWaiters(batch.waiters, false, error);
+    }
+  }
+
   function drainPending() {
     const batch = ledgerPending;
     if (!batch) return ledgerWriteChain;
@@ -249,21 +334,7 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
     batch.timer = null;
     ledgerPending = null;
     ledgerInFlight = { file: batch.file, baseKey: batch.baseKey, ledger: batch.ledger };
-    const writeJob = async () => {
-      try {
-        await fs.promises.mkdir(path.dirname(batch.file), { recursive: true });
-        await atomicWriteFile(batch.file, JSON.stringify(batch.ledger), { encoding: 'utf8' });
-        const key = statFileKey(batch.file);
-        ledgerCache = key !== null ? { file: batch.file, key, ledger: batch.ledger } : null;
-        onChange();
-        if (ledgerPending && ledgerPending.file === batch.file) ledgerPending.baseKey = key;
-        if (ledgerInFlight?.ledger === batch.ledger) ledgerInFlight = null;
-        settleWaiters(batch.waiters, true, batch.ledger);
-      } catch (error) {
-        if (ledgerInFlight?.ledger === batch.ledger) ledgerInFlight = null;
-        settleWaiters(batch.waiters, false, error);
-      }
-    };
+    const writeJob = () => executeBatchWrite(batch);
     ledgerWriteChain = ledgerWriteChain.then(writeJob, writeJob);
     return ledgerWriteChain;
   }
@@ -298,7 +369,7 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
     if (!ledgerPending && exists && isDeepStrictEqual(base.growth, nextGrowth) && isDeepStrictEqual(base.dsh, nextDsh)) {
       return Promise.resolve(base);
     }
-    const record = makePetLedgerRecord((base.revision || 0) + 1, nextGrowth, nextDsh);
+    const record = makePetLedgerRecord(nextRevisionFor(file, base.revision || 0), nextGrowth, nextDsh);
     const debounceMs = options.immediate === true
       ? 0
       : (typeof options.debounceMs === 'number' && Number.isFinite(options.debounceMs) ? Math.max(0, options.debounceMs) : DEFAULT_PET_LEDGER_DEBOUNCE_MS);
@@ -328,7 +399,7 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
       pending.timer = null;
       ledgerPending = null;
     }
-    const rev = Math.max(baseRevision, pending?.ledger?.revision || 0) + 1;
+    const rev = nextRevisionFor(file, baseRevision, pending?.ledger?.revision || 0);
     const record = makePetLedgerRecord(rev, growth, dsh);
     try {
       const written = writeSync(file, record);
@@ -351,8 +422,12 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
     clearTimeout(batch.timer);
     batch.timer = null;
     ledgerPending = null;
+    const rev = nextRevisionFor(batch.file, (batch.ledger.revision || 1) - 1);
+    const record = rev > batch.ledger.revision
+      ? makePetLedgerRecord(rev, batch.ledger.growth, batch.ledger.dsh)
+      : batch.ledger;
     try {
-      const written = writeSync(batch.file, batch.ledger);
+      const written = writeSync(batch.file, record);
       settleWaiters(batch.waiters, true, written);
       return written;
     } catch (error) {

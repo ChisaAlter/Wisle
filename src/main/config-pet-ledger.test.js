@@ -329,3 +329,81 @@ test('unreadable pet-ledger.json fails closed on ledger writes without clobberin
   );
   assert.equal(fs.statSync(petLedgerPath()).isDirectory(), true);
 });
+
+test('sync flushSync superseding a queued async write never rewinds disk or cache', async () => {
+  resetDisk();
+  saveConfig({ workspace: userData, live2dPet: { enabled: true } });
+
+  const p1 = savePetLedger({ growth: { accountingVersion: ACCOUNTING_VERSION, points: 100 } }, { immediate: true });
+  const p2 = savePetLedger({ growth: { accountingVersion: ACCOUNTING_VERSION, points: 999 } }, { debounceMs: 5000 });
+  const syncWritten = flushPetLedgerSync();
+  assert.equal(syncWritten.growth.points, 999);
+  assert.ok(syncWritten.revision >= 2);
+
+  await Promise.all([p1, p2, flushPetLedger()]);
+
+  const disk = JSON.parse(fs.readFileSync(petLedgerPath(), 'utf8'));
+  const mem = loadPetLedger();
+  assert.equal(disk.growth.points, 999);
+  assert.equal(disk.revision, syncWritten.revision);
+  assert.equal(mem.growth.points, 999);
+  assert.equal(mem.revision, syncWritten.revision);
+});
+
+test('mid-flight async atomicWriteFile overtaken by flushSync reconciles back to latest revision', async () => {
+  resetDisk();
+  saveConfig({ workspace: userData, live2dPet: { enabled: true } });
+
+  const origRename = fs.promises.rename;
+  let injectedSync = false;
+  let syncWritten = null;
+  let p2 = null;
+  fs.promises.rename = async (from, to) => {
+    if (!injectedSync && String(to) === petLedgerPath()) {
+      injectedSync = true;
+      p2 = savePetLedger({ growth: { accountingVersion: ACCOUNTING_VERSION, points: 888 } }, { debounceMs: 5000 });
+      syncWritten = flushPetLedgerSync();
+    }
+    return origRename.call(fs.promises, from, to);
+  };
+  try {
+    const p1 = savePetLedger({ growth: { accountingVersion: ACCOUNTING_VERSION, points: 100 } }, { immediate: true });
+    await p1;
+    await p2;
+    await flushPetLedger();
+  } finally {
+    fs.promises.rename = origRename;
+  }
+
+  assert.equal(injectedSync, true);
+  assert.ok(syncWritten && syncWritten.revision >= 2);
+  const disk = JSON.parse(fs.readFileSync(petLedgerPath(), 'utf8'));
+  const mem = loadPetLedger();
+  assert.equal(disk.growth.points, 888);
+  assert.equal(disk.revision, syncWritten.revision);
+  assert.equal(mem.growth.points, 888);
+  assert.equal(mem.revision, syncWritten.revision);
+  assert.equal(loadConfig().live2dPet.growth.points, 888);
+});
+
+test('saveConfig commitSync during in-flight async write advances revision monotonically and is never reverted', async () => {
+  resetDisk();
+  saveConfig({ workspace: userData, live2dPet: { enabled: true } });
+
+  const p1 = savePetLedger({ growth: { accountingVersion: ACCOUNTING_VERSION, points: 100 } }, { immediate: true });
+  saveConfig({
+    live2dPet: {
+      enabled: true,
+      growth: { accountingVersion: ACCOUNTING_VERSION, points: 777 },
+    },
+  });
+  await Promise.all([p1, flushPetLedger()]);
+
+  const disk = JSON.parse(fs.readFileSync(petLedgerPath(), 'utf8'));
+  const mem = loadPetLedger();
+  assert.equal(disk.growth.points, 777);
+  assert.ok(disk.revision >= 2, `expected monotonic revision >= 2, got ${disk.revision}`);
+  assert.equal(mem.growth.points, 777);
+  assert.equal(mem.revision, disk.revision);
+  assert.equal(loadConfig().live2dPet.growth.points, 777);
+});
