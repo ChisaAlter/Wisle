@@ -176,8 +176,6 @@ function registerLauncherChannels({ launcher, dsh, harness, startDesktop, record
 
   handle('shell:plugin-forensics', () => launcher.pluginForensics());
 
-  handle('shell:disable-plugins', (/** @type {any} */ _event, /** @type {any} */ names) => launcher.disablePlugins(names));
-
   handle('shell:disable-suspects-and-start', (/** @type {any} */ _event, /** @type {any} */ names) => launcher.disableSuspectsAndStart(names));
 
   handle('shell:disable-plugin', (/** @type {any} */ _event, /** @type {any} */ name) => launcher.disablePlugin(name));

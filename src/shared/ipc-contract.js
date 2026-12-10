@@ -214,7 +214,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:start-desktop-skipped', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:plugin-forensics', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
-  { channel: 'shell:disable-plugins', kind: 'invoke', roles: LAUNCHER_ONLY, validate: nameList },
   { channel: 'shell:disable-suspects-and-start', kind: 'invoke', roles: LAUNCHER_ONLY,
     validate: nameList },
   { channel: 'shell:disable-plugin', kind: 'invoke', roles: LAUNCHER_ONLY, validate: requiredString },
@@ -250,8 +249,6 @@ const IPC_CONTRACT = Object.freeze([
 
   // --- Marketplace / plugins (harness) ----------------------------------------
   { channel: 'shell:list-marketplace', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:refresh-marketplace', kind: 'invoke', roles: HARNESS_ONLY,
-    validate: optionalObject },
   { channel: 'shell:list-wallpaper-catalog', kind: 'invoke', roles: HARNESS_ONLY,
     validate: optionalObject },
   { channel: 'shell:download-wallpaper', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
@@ -263,11 +260,6 @@ const IPC_CONTRACT = Object.freeze([
     validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [asString(args[0]), args[1]] },
   { channel: 'shell:check-marketplace-updates', kind: 'invoke', roles: HARNESS_ONLY,
     validate: optionalObject },
-  { channel: 'shell:install-plugin', kind: 'invoke', roles: HARNESS_ONLY,
-    validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [
-      typeof args[0] === 'string' || isPlainObject(args[0]) ? args[0] : undefined,
-      asObject(args[1]),
-    ] },
   { channel: 'shell:install-marketplace-plugin', kind: 'invoke', roles: HARNESS_ONLY,
     validate: stringObjectPair },
   { channel: 'shell:update-marketplace-plugin', kind: 'invoke', roles: HARNESS_ONLY,
@@ -275,7 +267,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:update-marketplace-plugins', kind: 'invoke', roles: HARNESS_ONLY,
     validate: nameList },
   { channel: 'shell:uninstall-plugin', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
-  { channel: 'shell:open-marketplace', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:plugin-progress', kind: 'event', roles: UPDATE_SURFACES },
 
   // --- Git (harness) ------------------------------------------------------------
@@ -503,10 +494,6 @@ const IPC_CONTRACT = Object.freeze([
     authorize: OWNED, validate: objectArg },
   { channel: 'shell:live2d-care', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
     authorize: OWNED, validate: objectArg },
-  { channel: 'shell:live2d-drag-start', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: noArgs },
-  { channel: 'shell:live2d-drag-move', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: objectArg },
   { channel: 'shell:live2d-drag-commit', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
     authorize: OWNED, validate: objectArg },
   { channel: 'shell:live2d-relocate', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
@@ -544,11 +531,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:live2d-settings', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-dsh', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-power', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
-  // Preload already exposes these; the main-side tailer/respond handler lands in a
-  // follow-up, so they are declared but `pending` (not yet registered).
-  { channel: 'shell:live2d-respond', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: objectArg, pending: true },
-  { channel: 'shell:live2d-alert', kind: 'event', roles: [SURFACES.PET_LIVE2D], pending: true },
 
   // --- Preview guest protocol (webview contents.ipc / webContents transport) -----------------
   // Main pushes pick/annotation/PiP frames into the preview guest contents;
