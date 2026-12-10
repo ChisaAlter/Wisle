@@ -4,23 +4,30 @@ const path = require('path');
 const { spawn, execFile } = require('child_process');
 const EventEmitter = require('events');
 const { loadConfig, configPath } = require('./config');
-const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
 const { ensureMagpieRuntime } = require('../shared/launcher-bridges');
-const { missingDeclaredEntries } = require('./plugin-runtime-files');
 const { harnessRoot } = require('./paths');
 const { ensurePackagedHarness, harnessArchivePath } = require('./harness-extract');
-const { childSpawnEnv } = require('../shared/child-spawn-env');
+const { childSpawnEnv, resolveCompileCacheConfig, pruneStaleCompileCaches } = require('../shared/child-spawn-env');
 const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 const { desktopInstallEnv, desktopInstallToken } = require('./desktop-install-control');
 const { officeRuntimeEnv } = require('./office-runtime');
 const { taskControlToken } = require('./task-protection');
 const { platformToken } = require('./platform-session');
-const { desktopCliArgs } = require('./pnpm-runtime');
+const { resolvePnpmEntry } = require('./pnpm-runtime');
+const {
+  DesktopHostProcess,
+  DesktopHostUncleanExitError,
+  resolveDshAnchors,
+  formatHostFailureMessage,
+  buildDesktopHostOptions,
+  missingDesktopForkPackages,
+  missingDesktopForkPackagesAsync,
+} = require('./desktop-host-process');
 const { readPin } = require('../shared/harness-upstream');
 const { spawnTreeOptions, killProcessTree, sameProcessStartTime } = require('../shared/process-tree');
 const { passSecretToChild, INTERNAL_SECRETS_END, INTERNAL_SECRETS_ENV } = require('../shared/secret');
 const { probeHarnessReady, isUnpublishedHarnessNpm } = require('./harness-browser-auth');
-const { applyPreparedPluginOverlays, createPackageDirFinder } = require('./desktop-plugin-runtime');
+const { applyPreparedPluginOverlays } = require('./desktop-plugin-runtime');
 const { attachLineStream } = require('./dsh-output-buffer');
 const {
   resolveKillArgs, pidFileShellContext, trackManagedShell,
@@ -57,8 +64,7 @@ function whichAll(command, env = getCachedLoginShellEnvironment()) {
   const key = whichKey(command, env);
   if (whichCache.has(key)) return whichCache.get(key);
   const matches = whichCandidates(command, env).filter((c) => { try { return fs.statSync(c).isFile(); } catch { return false; } });
-  whichCache.set(key, matches);
-  return matches;
+  whichCache.set(key, matches); return matches;
 }
 
 /** @param {string} command @param {NodeJS.ProcessEnv} [env] */
@@ -69,9 +75,7 @@ async function whichAllAsync(command, env) {
   const stats = await Promise.all(whichCandidates(command, resolvedEnv).map(async (c) => {
     try { return (await fs.promises.stat(c)).isFile() ? c : null; } catch { return null; }
   }));
-  const matches = stats.filter(Boolean);
-  whichCache.set(key, matches);
-  return matches;
+  const matches = stats.filter(Boolean); whichCache.set(key, matches); return matches;
 }
 
 /** @param {Array<string | null | undefined>} candidates */
@@ -125,93 +129,19 @@ function resolveDshBin(config) {
 
 function sourceHarnessStatus() {
   const root = harnessRoot();
-  const binJs = path.join(root, 'apps', 'cli', 'lib', 'bin.js');
-  const binTs = path.join(root, 'apps', 'cli', 'src', 'bin.ts');
-  const webDist = path.join(root, 'apps', 'web', 'dist', 'index.html');
-  const builtOnDisk = fs.existsSync(binJs) && fs.existsSync(webDist);
+  const anchors = resolveDshAnchors(root);
   let archived = false;
   try {
     const { app } = require('electron');
     archived = Boolean(app.isPackaged && fs.existsSync(harnessArchivePath()));
-  } catch {
-    // app not ready
-  }
+  } catch { /* app not ready */ }
   return {
     root,
-    present: fs.existsSync(binTs) || fs.existsSync(binJs) || archived,
-    installed: fs.existsSync(path.join(root, 'node_modules')) || archived,
-    built: builtOnDisk || archived,
-    bin: fs.existsSync(binJs) ? binJs : binTs,
+    present: anchors.present || archived,
+    installed: anchors.installed || archived,
+    built: anchors.built || archived,
+    bin: anchors.cliBin || path.join(root, 'apps', 'cli', 'src', 'bin.ts'),
   };
-}
-
-/** @param {string} root */
-function resolveForkProbeState(root) {
-  const cliAnchor = path.join(root, 'apps', 'cli', 'package.json');
-  if (!fs.existsSync(cliAnchor)) return null;
-  const findPackageDir = createPackageDirFinder();
-  const anchors = [cliAnchor];
-  for (const bundle of ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']) {
-    const dir = findPackageDir(cliAnchor, bundle);
-    if (dir) anchors.push(path.join(dir, 'package.json'));
-  }
-  return { findPackageDir, anchors };
-}
-
-/** @param {{ findPackageDir: Function, anchors: string[] }} state @param {string} pkgName */
-function locateForkDir(state, pkgName) {
-  for (const anchor of state.anchors) {
-    const dir = state.findPackageDir(anchor, pkgName);
-    if (dir) return dir;
-  }
-  return '';
-}
-
-/** @param {{ name: string }} pkg @param {string} dir @param {string} raw */
-function collectForkMissing(pkg, dir, raw) {
-  if (!dir) return [pkg.name];
-  let manifest = null;
-  try { manifest = JSON.parse(raw); } catch { /* reported below */ }
-  return manifest ? missingDeclaredEntries(dir, manifest).map((rel) => `${pkg.name}/${rel}`) : [`${pkg.name}/package.json`];
-}
-
-/**
- * Registered desktop fork packages the shipped web composition mounts but the
- * harness install cannot load. Probing before spawn turns ESM loader crashes
- * into one actionable startup error across CLI and bundle anchors.
- * @param {string} root - harness root (source tree or extracted runtime).
- * @returns {string[]} unloadable package names or `name/entry` paths; empty when the anchor itself is absent.
- */
-function missingDesktopForkPackages(root) {
-  const state = resolveForkProbeState(root);
-  if (!state) return [];
-  return DESKTOP_PACKAGES.flatMap((pkg) => {
-    const dir = locateForkDir(state, pkg.name);
-    let raw = '';
-    try { if (dir) raw = fs.readFileSync(path.join(dir, 'package.json'), 'utf8'); } catch { /* reported below */ }
-    return collectForkMissing(pkg, dir, raw);
-  });
-}
-
-/**
- * Async non-blocking equivalent of {@link missingDesktopForkPackages}.
- * @param {string} root
- */
-async function missingDesktopForkPackagesAsync(root) {
-  try { await fs.promises.access(path.join(root, 'apps', 'cli', 'package.json')); } catch { return []; }
-  const state = resolveForkProbeState(root);
-  if (!state) return [];
-  const missing = [];
-  let sliceStart = Date.now();
-  for (const pkg of DESKTOP_PACKAGES) {
-    await yieldIfSlow(sliceStart);
-    if (Date.now() - sliceStart >= YIELD_BUDGET_MS) sliceStart = Date.now();
-    const dir = locateForkDir(state, pkg.name);
-    let raw = '';
-    try { if (dir) raw = await fs.promises.readFile(path.join(dir, 'package.json'), 'utf8'); } catch { /* reported below */ }
-    missing.push(...collectForkMissing(pkg, dir, raw));
-  }
-  return missing;
 }
 
 function execTimed(command, args, timeoutMs = 2500, run = execFile) {
@@ -726,10 +656,12 @@ function failureRecord(phase, message, code, signal) {
 /** @param {DshManager} manager @param {Record<string, any>} options */
 function resolveDshDeps(manager, options) {
   const defaults = {
-    loadConfig, ensurePackagedHarness, spawnHarness, probeHarnessReady, sleep,
+    loadConfig, ensurePackagedHarness, spawnHarness, probeHarnessReady, sleep, pruneStaleCompileCaches,
     readPidFile, writePidFile, clearPidFile, killTree, processAlive, processStartTime,
     sourceHarnessStatus, resolveDshBin, resolveNpx, resolveNodeBin,
     missingDesktopForkPackages, readPin: defaultReadPin,
+    resolvePnpmEntry, desktopInstallToken, taskControlToken, platformToken,
+    createDesktopHostProcess: (/** @type {any} */ opts) => new DesktopHostProcess(opts),
     isReachable: (/** @type {string} */ url, /** @type {any} */ guard) => manager.isReachable(url, guard),
     buildLaunch: manager._defaultBuildLaunch,
     ensureGhosttyAssetsInHarness: (/** @type {string} */ root) => require('../shared/ghostty-assets').ensureGhosttyAssetsInHarness(root),
@@ -746,10 +678,11 @@ class DshManager extends EventEmitter {
    */
   constructor(options = {}) {
     super();
-    this.child = null; this.state = 'idle'; this.logs = []; this.startLogIndex = null;
-    this.error = ''; this.failure = null; this.baseUrl = ''; this.sessionCookie = '';
+    /** @type {any} */ this.child = null; /** @type {any} */ this._hostProcess = null; this.state = 'idle'; this.logs = []; this.startLogIndex = null;
+    this.error = ''; this.failure = null; this.baseUrl = ''; this.sessionCookie = ''; this.injections = /** @type {unknown[]} */ ([]);
     this.webReady = false; this.attached = false; this.host = '127.0.0.1'; this.port = 3080;
     this.generation = 0; this.inFlight = null; this._stopPromise = null; this._shellPids = new Map();
+    this._compileCachePruned = false; this._pendingCompileCache = null;
     this._ensureMagpieRuntime = options.ensureMagpieRuntime;
     this._defaultBuildLaunch = (/** @type {any} */ config) => this.buildLaunch(config);
     this._deps = resolveDshDeps(this, options);
@@ -821,18 +754,12 @@ class DshManager extends EventEmitter {
     const host = config.host || '127.0.0.1';
     const port = Number(config.port) || 3080;
     const workspace = config.workspace;
-    const nodeBin = this._deps.resolveNodeBin(config);
-    const npxBin = this._deps.resolveNpx(nodeBin);
     const source = this._deps.sourceHarnessStatus();
+    const skipUserPlugins = config.skipUserPlugins === true;
+    const patchFiles = Array.isArray(config.patchFiles) ? config.patchFiles.filter((/** @type {unknown} */ p) => typeof p === 'string' && p) : [];
     const args = ['web'];
-    if (config.skipUserPlugins === true) {
-      args.push('--skip-user-plugins');
-    }
-    for (const patchFile of Array.isArray(config.patchFiles) ? config.patchFiles : []) {
-      if (typeof patchFile === 'string' && patchFile) {
-        args.push('--patch', patchFile);
-      }
-    }
+    if (skipUserPlugins) args.push('--skip-user-plugins');
+    for (const patchFile of patchFiles) args.push('--patch', patchFile);
     // Electron owns the page in BrowserView. Official dsh web opens the OS
     // browser unless this invocation opts out.
     args.push('--host', host, '--port', String(port), '--no-open');
@@ -842,9 +769,6 @@ class DshManager extends EventEmitter {
         throw new Error(
           `已集成官方源码（vendor/deepseek-harness），但还没安装依赖或构建。请运行 npm run setup:harness`,
         );
-      }
-      if (!nodeBin) {
-        throw new Error('未找到 Node.js。请安装 Node.js 24.22.3+。');
       }
       if (typeof source.root !== 'string' || !source.root) {
         throw new Error('终端 Ghostty 资源不完整，请运行 npm run setup:harness：缺少 harness 根路径');
@@ -863,15 +787,22 @@ class DshManager extends EventEmitter {
         );
       }
       return {
-        command: nodeBin,
-        args: desktopCliArgs(source.bin, args),
-        nodeBin,
+        mode: 'desktop-host',
+        command: process.execPath,
+        args,
+        nodeBin: process.execPath,
+        harnessRoot: source.root,
         kind: 'source',
         host,
         port,
         workspace,
+        skipUserPlugins,
+        patchFiles,
       };
     }
+
+    const nodeBin = this._deps.resolveNodeBin(config);
+    const npxBin = this._deps.resolveNpx(nodeBin);
 
     const dshBin = this._deps.resolveDshBin(config);
     if (dshBin) {
@@ -914,17 +845,16 @@ class DshManager extends EventEmitter {
     if (baseEnv.APPDATA) extras.push(path.join(baseEnv.APPDATA, 'npm'));
     if (nodeBin) extras.push(path.dirname(nodeBin));
     let root = null;
+    try { root = harnessRoot(); extras.push(path.join(root, 'node_modules', '.bin')); } catch { /* app not ready */ }
+    let cacheOpts = {};
     try {
-      root = harnessRoot();
-      extras.push(path.join(root, 'node_modules', '.bin'));
-    } catch {
-      // app not ready
-    }
-    const env = childSpawnEnv(config, { extras, baseEnv });
+      const { app } = require('electron');
+      if (typeof app?.getPath === 'function') cacheOpts = { userDataDir: app.getPath('userData'), appVersion: app.getVersion?.() };
+    } catch { /* electron unavailable */ }
+    const env = childSpawnEnv(config, { extras, baseEnv, ...cacheOpts });
+    this._pendingCompileCache = resolveCompileCacheConfig({ baseEnv, dshHome: env.DSH_HOME, ...cacheOpts });
     env.npm_config_yes = 'true';
-    if (root) {
-      env.DSH_HARNESS_ROOT = root;
-    }
+    if (root) env.DSH_HARNESS_ROOT = root;
     Object.assign(env, desktopInstallEnv());
     // Default rows precede user patches so plugin management can configure and disable them.
     delete env.DSHD_PROFILE_DEFAULT_PATCH;
@@ -995,7 +925,14 @@ class DshManager extends EventEmitter {
     // open it here. Keep the full history for diagnostics, not attribution.
     if (this.state !== 'starting') this.beginStartLog();
 
-    if (this.child) {
+    if (this._hostProcess) {
+      const leftoverHost = this._hostProcess;
+      this.log(`清理残留 desktop-host 进程（pid ${leftoverHost.pid ?? 'unknown'}）`);
+      await leftoverHost.stop(false).catch(() => { /* best-effort leftover cleanup */ });
+      if (this._hostProcess === leftoverHost) this._hostProcess = null;
+      if (this.child === leftoverHost.child) this.child = null;
+      this._clearPidFile();
+    } else if (this.child) {
       const leftoverChild = this.child;
       const leftover = leftoverChild.pid;
       this.log(`清理残留 dsh 进程（pid ${leftover}）`);
@@ -1003,21 +940,14 @@ class DshManager extends EventEmitter {
       if (this.child === leftoverChild) this.child = null;
       this._clearPidFile();
       await this._sleep(300);
-      if (!isCurrent()) {
-        throw cancelledError();
-      }
+      if (!isCurrent()) throw cancelledError();
     }
 
-    // A start may carry the one config snapshot its caller read, so the port,
-    // workspace, plugin switches, and CLI flags all come from the same read
-    // even if a Settings save lands while the child is being prepared.
     const config = options.configSnapshot || this._loadConfig();
     if (!config.workspace || !fs.existsSync(config.workspace)) {
       throw new Error(`工作区不存在：${config.workspace || '(空)'}`);
     }
-
     const preparedHarnessRoot = await this._prepareStartRuntime(isCurrent);
-
     options = await applyPreparedPluginOverlays(options, { harnessRoot: preparedHarnessRoot, isCurrent, cancelledError });
     await awaitLoginShellEnvironment();
     if (!isCurrent()) throw cancelledError();
@@ -1027,102 +957,150 @@ class DshManager extends EventEmitter {
     await yieldIfSlow(launchPrepStart);
     if (!isCurrent()) throw cancelledError();
     const expectedUrl = `http://${connectHost(launch.host)}:${launch.port}`;
-    this.host = launch.host;
-    this.port = launch.port;
-    this.error = '';
-    this.attached = false;
-    this.webReady = false;
-    this.sessionCookie = '';
+    this.host = launch.host; this.port = launch.port; this.error = '';
+    this.attached = false; this.webReady = false; this.sessionCookie = ''; this.injections = [];
     this.setState('starting', { baseUrl: expectedUrl, attached: false, failure: null });
     this.log(`工作区 ${config.workspace}`);
     this.log(`启动本机服务 ${expectedUrl}`);
+    if (launch.mode === 'desktop-host') this.log(`从官方 Host 启动 ${launch.harnessRoot || launch.args[0]}`);
+    else if (launch.kind === 'source') this.log(`从官方源码启动 ${launch.args[0]}`);
+    else if (launch.kind === 'dsh') this.log(`启动 ${launch.command}`);
+    else this.log('通过 npx 启动 @deepseek-ai/dsh（首次会下载运行时）');
 
-    if (launch.kind === 'source') {
-      this.log(`从官方源码启动 ${launch.args[0]}`);
-    } else if (launch.kind === 'dsh') {
-      this.log(`启动 ${launch.command}`);
-    } else {
-      this.log('通过 npx 启动 @deepseek-ai/dsh（首次会下载运行时）');
+    const startCtx = { gen, isCurrent, config, options, launch, expectedUrl };
+    return launch.mode === 'desktop-host'
+      ? this._startDesktopHost(startCtx)
+      : this._startChildLaunch(startCtx);
+  }
+
+  _prepareStartEnv(/** @type {any} */ config, /** @type {any} */ options, /** @type {any} */ launch) {
+    const env = this.spawnEnv({ ...config, defaultPatchFile: options.defaultPatchFile }, launch.nodeBin);
+    this.log(`子进程 DSH_HOME ${env.DSH_HOME}`);
+    return env;
+  }
+
+  _trackSpawnedPid(/** @type {any} */ spawned, /** @type {number} */ port, /** @type {boolean} */ isShell, /** @type {() => boolean} */ isCurrent) {
+    /** @type {any} */ let pidRecordError = null;
+    const promise = spawned?.pid
+      ? Promise.resolve().then(() => this._processStartTime(spawned.pid)).then((startTime) => {
+        if (isCurrent() && this.child === spawned) this._writePidFile(spawned.pid, port, startTime, isShell);
+      }).catch((/** @type {any} */ error) => { pidRecordError = error; })
+      : Promise.resolve();
+    return { promise, getError: () => pidRecordError };
+  }
+
+  _onHostUnexpectedExit(/** @type {number} */ gen, /** @type {any} */ hostProcess, /** @type {{ code?: number | null, signal?: string | null }} */ info) {
+    if (gen !== this.generation || this._hostProcess !== hostProcess) return;
+    if (this._hostProcess === hostProcess) this._hostProcess = null;
+    if (this.child === hostProcess.child) this.child = null;
+    this._clearPidFile();
+    this.sessionCookie = '';
+    if (this.state === 'stopping' || this.state === 'idle' || (this.state === 'error' && this.failure)) return;
+    const message = `desktop-host 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
+    this.error = message;
+    this.log(message, 'error');
+    this.setState('error', { error: message, failure: failureRecord('runtime', message, info.code ?? null, info.signal ?? null) });
+  }
+
+  async _handleDesktopHostError(/** @type {any} */ error, /** @type {() => boolean} */ isCurrent, /** @type {any} */ hostProcess, /** @type {any} */ spawnedChild) {
+    await hostProcess?.stop(false).catch(() => { /* cleanup after host startup abort */ });
+    if (this._hostProcess === hostProcess) this._hostProcess = null;
+    if (this.child === spawnedChild) this.child = null;
+    this._clearPidFile();
+    if (!isCurrent()) {
+      throw error && error.code === 'DSH_CANCELLED' ? error : cancelledError();
     }
+    if (!this.failure) {
+      const message = formatHostFailureMessage(error);
+      this.error = message;
+      for (const line of String(message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
+      const code = error instanceof DesktopHostUncleanExitError ? error.code : null;
+      const signal = error instanceof DesktopHostUncleanExitError ? error.signal : null;
+      this.setState('error', { error: message, failure: failureRecord('startup', message, code, signal) });
+    }
+    throw error;
+  }
 
-    const readiness = deferred();
-    let child = null;
+  async _startDesktopHost(/** @type {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any }} */ { gen, isCurrent, config, options, launch }) {
+    const env = this._prepareStartEnv(config, options, launch);
+    if (!isCurrent()) throw cancelledError();
+    /** @type {any} */ let hostProcess = null;
+    /** @type {any} */ let spawnedChild = null;
+    const safeRoot = () => { try { return harnessRoot(); } catch { return ''; } };
     try {
-      const env = this.spawnEnv({ ...config, defaultPatchFile: options.defaultPatchFile }, launch.nodeBin);
-      this.log(`子进程 DSH_HOME ${env.DSH_HOME}`);
-      // Internal control tokens never ride env (#427): the runner reads them
-      // from the stdin secret channel into process-local memory. The flag
-      // declares the contract only to the source-launch runner — external
-      // `dsh`/`npx` binaries cannot consume the channel, so their plugin-side
-      // internal routes stay closed (fail closed, never an env fallback).
-      const stdinSecrets = launch.kind === 'source';
-      if (stdinSecrets) {
-        env[INTERNAL_SECRETS_ENV] = '1';
-      }
+      hostProcess = this._deps.createDesktopHostProcess(buildDesktopHostOptions({
+        launch, config, options, env, harnessRootFallback: launch.harnessRoot || safeRoot(),
+        pnpmEntry: this._deps.resolvePnpmEntry(),
+        internalSecrets: { DSH_DESKTOP_INSTALL_TOKEN: this._deps.desktopInstallToken(), DSHD_TASK_CONTROL_TOKEN: this._deps.taskControlToken(), DSHD_PLATFORM_TOKEN: this._deps.platformToken() },
+        onLog: (line) => this.log(line, 'dsh'),
+        onExit: (info) => this._onHostUnexpectedExit(gen, hostProcess, info),
+      }));
+      this._hostProcess = hostProcess;
+      const startPromise = hostProcess.start();
+      spawnedChild = hostProcess.child || null;
+      this.child = spawnedChild;
+      const pidTracker = this._trackSpawnedPid(spawnedChild, launch.port, false, isCurrent);
+      const ready = await startPromise;
+      await pidTracker.promise;
+      if (pidTracker.getError()) throw pidTracker.getError();
       if (!isCurrent()) throw cancelledError();
-      child = this._spawnHarness(launch.command, launch.args, {
-        cwd: config.workspace,
-        env,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
+      this.sessionCookie = ready.authenticationCookie || '';
+      this.injections = Array.isArray(ready.injections) ? ready.injections : [];
+      this.webReady = true;
+      this.setState('ready', { baseUrl: ready.baseUrl, attached: false, failure: null });
+      this._pruneStaleCompileCacheOnce();
+      this.log(`Web UI 就绪 ${ready.baseUrl}`);
+      return ready.baseUrl;
+    } catch (error) {
+      return this._handleDesktopHostError(error, isCurrent, hostProcess, spawnedChild);
+    }
+  }
+
+  async _startChildLaunch(/** @type {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any, expectedUrl: string }} */ { gen, isCurrent, config, options, launch, expectedUrl }) {
+    const readiness = /** @type {any} */ (deferred());
+    /** @type {any} */ let child = null;
+    try {
+      const env = this._prepareStartEnv(config, options, launch);
+      const stdinSecrets = launch.kind === 'source';
+      if (stdinSecrets) env[INTERNAL_SECRETS_ENV] = '1';
+      if (!isCurrent()) throw cancelledError();
+      child = this._spawnHarness(launch.command, launch.args, { cwd: config.workspace, env, stdio: ['pipe', 'pipe', 'pipe'] });
       this.child = child;
       if (stdinSecrets) {
         try {
-          passSecretToChild(child, 'DSH_DESKTOP_INSTALL_TOKEN', desktopInstallToken());
-          passSecretToChild(child, 'DSHD_TASK_CONTROL_TOKEN', taskControlToken());
-          passSecretToChild(child, 'DSHD_PLATFORM_TOKEN', platformToken());
+          passSecretToChild(child, 'DSH_DESKTOP_INSTALL_TOKEN', this._deps.desktopInstallToken());
+          passSecretToChild(child, 'DSHD_TASK_CONTROL_TOKEN', this._deps.taskControlToken());
+          passSecretToChild(child, 'DSHD_PLATFORM_TOKEN', this._deps.platformToken());
           child.stdin.write(`${INTERNAL_SECRETS_END}\n`);
-        } catch (error) {
-          // A child that died before reading reports the real failure through
-          // the readiness path; the token lines are then simply unconsumed.
+        } catch (/** @type {any} */ error) {
           this.log(`内部令牌下发失败：${error && error.message ? error.message : error}`, 'error');
         }
       }
       this.attachOutput(child);
-      // Listeners first: a spawn error or early exit can fire while the start
-      // time is being read (PowerShell on Windows is slow) and must not be lost.
       let childEnded = false;
-      child.on('error', (error) => { childEnded = true; this._onChildError(gen, child, error, readiness); });
-      child.on('exit', (code, signal) => { childEnded = true; this._onChildExit(gen, child, code, signal, readiness); });
+      child.on('error', (/** @type {any} */ error) => { childEnded = true; this._onChildError(gen, child, error, readiness); });
+      child.on('exit', (/** @type {any} */ code, /** @type {any} */ signal) => { childEnded = true; this._onChildExit(gen, child, code, signal, readiness); });
       const spawned = child;
       const isShell = trackManagedShell(this._shellPids, spawned, launch.command);
-      let pidRecordError = null;
-      const pidRecorded = spawned.pid
-        ? Promise.resolve().then(() => this._processStartTime(spawned.pid)).then((startTime) => {
-          if (!childEnded && isCurrent() && this.child === spawned) {
-            this._writePidFile(spawned.pid, launch.port, startTime, isShell);
-          }
-        }).catch((error) => { pidRecordError = error; })
-        : Promise.resolve();
-      this.waitUntilReady(expectedUrl, child, gen).then(
-        (url) => readiness.resolve(url),
-        (error) => readiness.reject(error),
-      );
+      const pidTracker = this._trackSpawnedPid(spawned, launch.port, isShell, () => !childEnded && isCurrent());
+      this.waitUntilReady(expectedUrl, child, gen).then((url) => readiness.resolve(url), (error) => readiness.reject(error));
       const url = await readiness.promise;
-      await pidRecorded;
-      if (pidRecordError) throw pidRecordError;
+      await pidTracker.promise;
+      if (pidTracker.getError()) throw pidTracker.getError();
       if (!isCurrent()) throw cancelledError();
       this.setState('ready', { baseUrl: url, attached: false, failure: null });
+      this._pruneStaleCompileCacheOnce();
       this.log(`Web UI 就绪 ${url}`);
       return url;
-    } catch (error) {
-      if (!isCurrent()) {
-        // 本代已被 stop/restart 取消：状态由 stop 收尾为 idle，这里绝不改写
-        throw error;
-      }
+    } catch (/** @type {any} */ error) {
+      if (!isCurrent()) throw error;
       const pid = (child || this.child)?.pid;
       if (!this.failure) {
         const message = error && error.message ? error.message : String(error);
-        this.error = message;
-        this.log(message, 'error');
-        this.setState('error', {
-          error: message,
-          failure: failureRecord('startup', message, null, null),
-        });
+        this.error = message; this.log(message, 'error');
+        this.setState('error', { error: message, failure: failureRecord('startup', message, null, null) });
       }
-      if (pid) {
-        await this._stopOwnedProcess(pid, child && pid === child.pid ? { directChild: true } : undefined);
-      }
+      if (pid) await this._stopOwnedProcess(pid, child && pid === child.pid ? { directChild: true } : undefined);
       if (this.child === child) this.child = null;
       this._clearPidFile();
       throw error;
@@ -1258,7 +1236,24 @@ class DshManager extends EventEmitter {
 
   async _doStop() {
     this.attached = false;
+    this.sessionCookie = '';
+    this.injections = [];
+    const hp = this._hostProcess;
     const child = this.child;
+    if (hp) {
+      this.setState('stopping', { error: '' });
+      this.log(`停止 desktop-host（pid ${hp.pid ?? 'unknown'}）`);
+      try {
+        await hp.stop(false);
+        if (this._hostProcess === hp) this._hostProcess = null;
+        return this._finishIdleStop(child);
+      } catch (error) {
+        const message = error?.message || String(error);
+        this.log(message, 'error');
+        this.setState('error', { error: message, failure: failureRecord('stop', message, null, null) });
+        throw error;
+      }
+    }
     const target = child?.pid ? { pid: child.pid, context: { directChild: true } } : await this._resolvePidFileTarget();
     try {
       if (target) {
@@ -1284,15 +1279,23 @@ class DshManager extends EventEmitter {
     this._finishIdleStop(child);
   }
   _finishIdleStop(/** @type {any} */ child) {
+    this._hostProcess = null;
     if (this.child === child) this.child = null;
     this._clearPidFile();
     this.baseUrl = '';
     this.webReady = false;
     this.sessionCookie = '';
+    this.injections = [];
     if (this.state !== 'idle') this.setState('idle', { error: '', failure: null });
   }
   async restart() { await this.stop(); await this._sleep(50); return this.start(); }
 
+  _pruneStaleCompileCacheOnce() {
+    if (this._compileCachePruned || !this._pendingCompileCache?.managedRoot) return;
+    this._compileCachePruned = true;
+    Promise.resolve(this._deps.pruneStaleCompileCaches(this._pendingCompileCache.managedRoot, this._pendingCompileCache.version))
+      .catch((error) => { this.log(`清理旧编译缓存失败：${error?.message || error}`, 'app'); });
+  }
   _loadConfig() { return this._deps.loadConfig(); }
   _ensurePackagedHarness(log, options) { return this._deps.ensurePackagedHarness(log, options); }
   _spawnHarness(command, args, options) { return this._deps.spawnHarness(command, args, options); }
@@ -1323,7 +1326,6 @@ class DshManager extends EventEmitter {
       if (this._deps.resolveDshBin === resolveDshBin) await whichAllAsync(process.platform === 'win32' ? 'dsh.cmd' : 'dsh');
       return this.buildLaunch(config);
     }
-    if (this._deps.resolveNodeBin === resolveNodeBin) await whichAllAsync(process.platform === 'win32' ? 'node.exe' : 'node');
     if (this._deps.missingDesktopForkPackages !== missingDesktopForkPackages) return this.buildLaunch(config);
     const prechecked = await missingDesktopForkPackagesAsync(source.root);
     const originalForks = this._deps.missingDesktopForkPackages;

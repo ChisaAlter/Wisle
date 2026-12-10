@@ -214,6 +214,7 @@ export function createWhaleSseHub(ctx, scope) {
         clients.delete(res);
       }
     }
+    if (clients.size === 0) stopHeartbeat();
   }
 
   function pushSnapshot(reason = 'update') {
@@ -256,17 +257,32 @@ export function createWhaleSseHub(ctx, scope) {
       }, { global: true })
     : null;
 
-  const heartbeat = setInterval(() => {
-    for (const res of [...clients]) {
-      try {
-        if (res.writableEnded || res.destroyed) clients.delete(res);
-        else res.write(`: ping ${Date.now()}\n\n`);
-      } catch {
-        clients.delete(res);
-      }
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let heartbeat = null;
+  let closed = false;
+
+  function stopHeartbeat() {
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      heartbeat = null;
     }
-  }, HEARTBEAT_MS);
-  heartbeat.unref?.();
+  }
+
+  function ensureHeartbeat() {
+    if (closed || heartbeat || clients.size === 0) return;
+    heartbeat = setInterval(() => {
+      for (const res of [...clients]) {
+        try {
+          if (res.writableEnded || res.destroyed) clients.delete(res);
+          else res.write(`: ping ${Date.now()}\n\n`);
+        } catch {
+          clients.delete(res);
+        }
+      }
+      if (clients.size === 0) stopHeartbeat();
+    }, HEARTBEAT_MS);
+    heartbeat.unref?.();
+  }
 
   function handleStream(req, res) {
     attachTodoSubscription();
@@ -278,21 +294,27 @@ export function createWhaleSseHub(ctx, scope) {
     });
     res.flushHeaders?.();
     clients.add(res);
+    ensureHeartbeat();
     try {
       const snap = buildWorkbenchSnapshot(ctx, scope);
       res.write(formatFrame('snapshot', { ...snap, reason: 'connect' }));
     } catch {
       clients.delete(res);
+      stopHeartbeat();
       res.end();
       return;
     }
-    const cleanup = () => { clients.delete(res); };
+    const cleanup = () => {
+      clients.delete(res);
+      if (clients.size === 0) stopHeartbeat();
+    };
     req.on?.('close', cleanup);
     res.on?.('close', cleanup);
   }
 
   function close() {
-    clearInterval(heartbeat);
+    closed = true;
+    stopHeartbeat();
     try { unsubTodos?.(); } catch { /* Ignore. */ }
     try { offService?.(); } catch { /* Ignore. */ }
     try { offSession?.(); } catch { /* Ignore. */ }

@@ -233,6 +233,7 @@ test('Windows PTY spawn matches NodePtyAdapter (name, no useConpty, no TERM over
     TERM: 'from-host',
     PORT: '3080',
     ELECTRON_RUN_AS_NODE: '1',
+    DSH_DESKTOP_NODE_EXECUTABLE: 'C:\\Program Files\\Wisle\\Wisle.exe',
     VITE_FOO: 'x',
     [leftoverEnvKey]: 'y',
     Path: 'C:\\Windows',
@@ -245,6 +246,7 @@ test('Windows PTY spawn matches NodePtyAdapter (name, no useConpty, no TERM over
   assert.equal(options.env.TERM, 'from-host');
   assert.equal('PORT' in options.env, false);
   assert.equal('ELECTRON_RUN_AS_NODE' in options.env, false);
+  assert.equal('DSH_DESKTOP_NODE_EXECUTABLE' in options.env, false);
   assert.equal('VITE_FOO' in options.env, false);
   assert.equal(leftoverEnvKey in options.env, false);
   assert.equal(options.env.Path, 'C:\\Windows');

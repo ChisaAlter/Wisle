@@ -20,10 +20,17 @@
   --dsh-l3-menu-alpha: 100%;
   --dsh-l3-panel-alpha: 100%;
   --dsh-l3-panel-card-alpha: 100%;
+  --dsh-l3-modal-panel-alpha: 100%;
   --dsh-composer-backdrop-filter: none;
   --dsh-modal-backdrop-filter: none;
   --dsh-glass-text-shadow: none;
   --dsh-sidebar-ambient-wash: transparent;
+}
+
+/* Non-menu elevated floating panels/bars default to the solid elevated surface
+ * and scale optically via `optical-material.ts` without mutating `--dsh-panel-elevated-bg`. */
+body {
+  --dsh-panel-elevated-surface-bg: var(--dsh-panel-elevated-bg);
 }
 
 /* Painted backdrops (gradient / wallpaper) reveal full-bleed chrome behind outer bar & rail. */
