@@ -258,17 +258,8 @@ export function sameAuthContext(a, b, { checkSpace = true } = {}) {
  * @param {unknown} raw
  * @returns {Record<string, any> | null}
  */
-export function normalizeSubscriptionSummary(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const rec = /** @type {Record<string, any>} */ (raw);
-  const rawPlan = typeof rec.planId === 'string' ? rec.planId.trim().toLowerCase() : 'free';
-  const planId = VALID_PLAN_IDS.has(rawPlan) ? rawPlan : 'free';
+function resolveSubscriptionDefaults(rec, planId) {
   const defaultPlanName = planId === 'max' ? 'Max' : (planId === 'pro' ? 'Pro' : 'Free');
-  const includedComputeMinutes = nonNegNum(rec.includedComputeMinutes, 0);
-  const usedComputeMinutes = nonNegNum(rec.usedComputeMinutes, 0);
-  const remainingComputeMinutes = rec.remainingComputeMinutes !== undefined && rec.remainingComputeMinutes !== null
-    ? nonNegNum(rec.remainingComputeMinutes, 0)
-    : Math.max(0, includedComputeMinutes - usedComputeMinutes);
   const allowedMachineSizes = Array.isArray(rec.allowedMachineSizes)
     ? rec.allowedMachineSizes.filter((s) => typeof s === 'string' && VALID_MACHINE_SIZES.has(s))
     : (planId === 'free' ? [] : ['s_1c2g', 'm_2c4g']);
@@ -277,6 +268,21 @@ export function normalizeSubscriptionSummary(raw) {
     ? rawDefaultSize
     : (allowedMachineSizes[0] || null);
   const defaultMaxCreds = planId === 'max' ? 500 : (planId === 'pro' ? 100 : 10);
+  return { defaultPlanName, allowedMachineSizes, defaultMachineSize, defaultMaxCreds };
+}
+
+export function normalizeSubscriptionSummary(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = /** @type {Record<string, any>} */ (raw);
+  const rawPlan = typeof rec.planId === 'string' ? rec.planId.trim().toLowerCase() : 'free';
+  const planId = VALID_PLAN_IDS.has(rawPlan) ? rawPlan : 'free';
+  const includedComputeMinutes = nonNegNum(rec.includedComputeMinutes, 0);
+  const usedComputeMinutes = nonNegNum(rec.usedComputeMinutes, 0);
+  const remainingComputeMinutes = rec.remainingComputeMinutes !== undefined && rec.remainingComputeMinutes !== null
+    ? nonNegNum(rec.remainingComputeMinutes, 0)
+    : Math.max(0, includedComputeMinutes - usedComputeMinutes);
+  const { defaultPlanName, allowedMachineSizes, defaultMachineSize, defaultMaxCreds } = resolveSubscriptionDefaults(rec, planId);
+  const paidFallback = planId !== 'free';
 
   return {
     subscriptionId: typeof rec.subscriptionId === 'string' ? rec.subscriptionId : null,
@@ -297,9 +303,9 @@ export function normalizeSubscriptionSummary(raw) {
     defaultMachineSize,
     sandboxDiskGb: nonNegNum(rec.sandboxDiskGb, 0),
     bundleStorageGb: nonNegNum(rec.bundleStorageGb, 0),
-    allowCloudSandbox: typeof rec.allowCloudSandbox === 'boolean' ? rec.allowCloudSandbox : planId !== 'free',
-    allowHandoff: typeof rec.allowHandoff === 'boolean' ? rec.allowHandoff : planId !== 'free',
-    allowBundleSync: typeof rec.allowBundleSync === 'boolean' ? rec.allowBundleSync : planId !== 'free',
+    allowCloudSandbox: typeof rec.allowCloudSandbox === 'boolean' ? rec.allowCloudSandbox : paidFallback,
+    allowHandoff: typeof rec.allowHandoff === 'boolean' ? rec.allowHandoff : paidFallback,
+    allowBundleSync: typeof rec.allowBundleSync === 'boolean' ? rec.allowBundleSync : paidFallback,
     maxSyncedCredentials: nonNegNum(rec.maxSyncedCredentials, defaultMaxCreds),
     enforcementEnabled: Boolean(rec.enforcementEnabled),
   };
@@ -661,6 +667,19 @@ function resetSignedOutFields(next) {
  * @param {unknown} raw
  * @returns {Record<string, any>}
  */
+function resolveSessionExpiryPatch(prev, src, signedIn) {
+  const sessionExpired = typeof src.sessionExpired === 'boolean'
+    ? src.sessionExpired
+    : (signedIn ? false : Boolean(prev.sessionExpired));
+  const sessionExpiredReason = typeof src.sessionExpiredReason === 'string'
+    ? src.sessionExpiredReason
+    : (signedIn ? '' : (src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || '')));
+  const subscriptionSyncVersion = typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
+    ? src.subscriptionSyncVersion
+    : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0);
+  return { sessionExpired, sessionExpiredReason, subscriptionSyncVersion };
+}
+
 export function mergeCloudState(prev, raw) {
   if (!raw || typeof raw !== 'object') return prev;
   const src = /** @type {Record<string, any>} */ (raw);
@@ -681,15 +700,7 @@ export function mergeCloudState(prev, raw) {
     trustMode: src.trustMode !== undefined ? normalizeTrustMode(src.trustMode, prev.trustMode) : prev.trustMode,
     standingGrants: Array.isArray(src.standingGrants) ? src.standingGrants : prev.standingGrants,
     proxyBaseUrl: proxyRaw || null,
-    sessionExpired: typeof src.sessionExpired === 'boolean'
-      ? src.sessionExpired
-      : (signedIn ? false : Boolean(prev.sessionExpired)),
-    sessionExpiredReason: typeof src.sessionExpiredReason === 'string'
-      ? src.sessionExpiredReason
-      : (signedIn ? '' : (src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || ''))),
-    subscriptionSyncVersion: typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
-      ? src.subscriptionSyncVersion
-      : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0),
+    ...resolveSessionExpiryPatch(prev, src, signedIn),
   };
   if (!next.signedIn) {
     resetSignedOutFields(next);

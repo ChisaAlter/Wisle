@@ -1,0 +1,535 @@
+/**
+ * Wisle Account and DeepSeek Account summary cards rendered inside
+ * the unified Account settings section.
+ */
+
+import * as React from 'react';
+import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
+import {
+  Button,
+  IconSettingsOutlineRegular,
+  IconUserOutlineMedium,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives';
+import { CloudLinkedServersPanel } from './CloudLinkedServersPanel.js';
+import {
+  ALERT_DEVICE_STATES,
+  DeviceStatusBanner,
+  DevicesPanel,
+  SafeDisclosureRow,
+  SpacesPanel,
+  TrustAndGrantsPanel,
+  formatDeviceState,
+} from './CloudDevicePanels.js';
+import { BillingSummaryPanel } from './CloudBillingPanel.js';
+import { deviceStateNameOf } from './cloud-store.js';
+
+const h = React.createElement;
+const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
+
+/** Render compact circular 36px card avatar with clean image fallback. */
+function CardAvatar({ brand = false, avatarUrl = '', fallbackGlyph = '', fallbackIcon = null, onError }) {
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    setFailed(false);
+  }, [avatarUrl]);
+  const className = brand ? 'dshc-cardAvatar dshc-cardAvatarBrand' : 'dshc-cardAvatar';
+  if (avatarUrl && !failed) {
+    return h(
+      'span',
+      { className, 'aria-hidden': 'true' },
+      h('img', {
+        className: 'dshc-avatarImg',
+        src: avatarUrl,
+        alt: '',
+        referrerPolicy: 'no-referrer',
+        onError: () => {
+          setFailed(true);
+          onError?.();
+        },
+      }),
+    );
+  }
+  if (fallbackIcon && !fallbackGlyph) {
+    return h('span', { className, 'aria-hidden': 'true' }, fallbackIcon);
+  }
+  return h('span', { className, 'aria-hidden': 'true' }, fallbackGlyph || fallbackIcon);
+}
+
+/** Compact filled whale glyph matching `FishLogo` visual weight in both dark and light themes. */
+function WisleBrandGlyph() {
+  return h(
+    'svg',
+    {
+      width: 18,
+      height: 18,
+      viewBox: '0 0 24 24',
+      fill: 'currentColor',
+      'aria-hidden': 'true',
+    },
+    h('path', {
+      d: 'M3.2 14.3c0-4.4 3.6-7.6 8.3-7.6 3.7 0 6.5 2 7.5 5.1.8-.3 1.8-1 2.2-2.1.2-.5.8-.6 1.2-.3.5.4.7 1.3.4 2.4-.4 1.3-1.4 2.4-2.7 2.9-.7 1.7-2.4 2.8-4.7 2.8H7.1c-2.3 0-3.9-1.2-3.9-3.2Zm4.6-2.1a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 0 0-2.2 0Z',
+    }),
+    h('path', {
+      d: 'M5.5 19.3c2-.9 3.6-.9 5.5 0 1.5.7 2.8.7 4.4 0 .6-.3 1.3 0 1.5.6.2.6 0 1.2-.6 1.5-2.1.9-4 .9-6 0-1.4-.6-2.6-.6-4.1 0-.6.3-1.2 0-1.5-.6-.2-.6 0-1.2.8-1.5Z',
+      opacity: 0.72,
+    }),
+  );
+}
+
+/** @param {string} origin */
+export function formatOriginHost(origin) {
+  if (!origin || typeof origin !== 'string') return '';
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  }
+}
+
+function buildAccountCenterUrl(serverOrigin) {
+  if (!serverOrigin) return '';
+  try {
+    return new URL('/account', serverOrigin).toString();
+  } catch {
+    return '';
+  }
+}
+
+function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
+  if (state.signedIn) return [user.email || '', serverHost || ''].filter(Boolean).join(' · ');
+  if (state.signInPending) return t('account.wisleWaiting');
+  if (isCustomSelfHosted) return t('account.wisleSummaryCustom', { host: serverHost });
+  return t('account.wisleSummarySignedOut');
+}
+
+function resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t) {
+  const statusTagTone = hasDeviceAlert
+    ? (currentDevState === 'broken' || currentDevState === 'tombstone' ? 'danger' : 'warning')
+    : 'outline';
+  if (!state.signedIn) return { statusTagTone, statusTagLabel: t('account.wisleBadgeOffline') };
+  if (hasDeviceAlert) return { statusTagTone, statusTagLabel: formatDeviceState(t, currentDevState) };
+  const statusTagLabel = state.tunnelConnected ? t('account.tunnelConnected') : t('account.wisleBadgeOnline');
+  return { statusTagTone, statusTagLabel };
+}
+
+function resolveUserDisplayName(user, fallback) {
+  return user.displayName || user.username || user.email || user.id || user.userId || fallback;
+}
+
+function resolveWisleCardMeta(state, t) {
+  const user = state.user || {};
+  const displayName = resolveUserDisplayName(user, t('account.wisleTitle'));
+  const avatarUrl = typeof user.avatarUrl === 'string' && user.avatarUrl.trim() ? user.avatarUrl.trim() : '';
+  const initialGlyph = String(displayName).trim().slice(0, 1).toUpperCase() || 'W';
+  const taskCount = Array.isArray(state.activeTunnelTasks)
+    ? state.activeTunnelTasks.length
+    : Number(state.activeTunnelTasks || 0);
+  const serverHost = formatOriginHost(state.serverOrigin || '');
+  const isCustomSelfHosted = state.serverMode === 'self-hosted' && Boolean(serverHost);
+  const subtitle = resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t);
+  const currentDevState = deviceStateNameOf(state);
+  const hasDeviceAlert = state.signedIn && ALERT_DEVICE_STATES.has(currentDevState);
+  const cardWarn = hasDeviceAlert || (state.signedIn && Boolean(state.trustMode?.tamperDetected));
+  const { statusTagTone, statusTagLabel } = resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t);
+  const oauthDisabled = isCustomSelfHosted && state.serverInfo?.oauth?.enabled === false;
+  const accountCenterUrl = buildAccountCenterUrl(state.serverOrigin);
+  return {
+    displayName,
+    avatarUrl,
+    initialGlyph,
+    taskCount,
+    subtitle,
+    cardWarn,
+    statusTagTone,
+    statusTagLabel,
+    oauthDisabled,
+    accountCenterUrl,
+  };
+}
+
+function WisleCardHeaderActions({ state, cloudStore, accountCenterUrl, oauthDisabled, onPrimarySignIn, t }) {
+  if (state.signedIn) {
+    return h(
+      'div',
+      { className: 'dshc-row' },
+      accountCenterUrl
+        ? h(
+          Button,
+          {
+            type: 'button',
+            variant: 'ghost',
+            size: 'sm',
+            'data-wisle-action': 'account-center',
+            onClick: () => cloudStore.openExternalUrl?.(accountCenterUrl),
+          },
+          t('account.wisleAccountCenter'),
+        )
+        : null,
+      h(
+        Button,
+        {
+          type: 'button',
+          variant: 'outline',
+          size: 'sm',
+          'data-wisle-action': 'signout',
+          loading: state.busy,
+          disabled: state.busy,
+          onClick: () => void cloudStore.signOut(),
+        },
+        t('account.signOut'),
+      ),
+    );
+  }
+  if (state.signInPending) {
+    return h(
+      'div',
+      { className: 'dshc-row', 'data-cloud-oauth-pending': 'true' },
+      state.authorizeUrl
+        ? h(
+          Button,
+          {
+            type: 'button',
+            variant: 'outline',
+            size: 'sm',
+            'data-wisle-action': 'open-auth',
+            onClick: () => cloudStore.openExternalUrl?.(state.authorizeUrl),
+          },
+          t('account.wisleOpenAuth'),
+        )
+        : null,
+      h(
+        Button,
+        {
+          type: 'button',
+          variant: 'ghost',
+          size: 'sm',
+          'data-wisle-action': 'cancel',
+          'data-cloud-action': 'cancel-oauth',
+          disabled: Boolean(state.busy),
+          onClick: () => void cloudStore.cancelSignIn?.(),
+        },
+        t('account.oauthCancel'),
+      ),
+    );
+  }
+  return h(
+    Button,
+    {
+      type: 'button',
+      variant: 'primary',
+      size: 'md',
+      className: 'dshc-btnPrimary',
+      'data-wisle-action': oauthDisabled ? 'open-server-modal' : 'signin',
+      loading: Boolean(state.busy),
+      disabled: !cloudStore.isAvailable() || Boolean(state.busy),
+      onClick: onPrimarySignIn,
+    },
+    oauthDisabled ? t('account.wislePasswordSignIn') : t('account.wisleSignIn'),
+  );
+}
+
+/**
+ * Render the unified Wisle Account card symmetrically with `DeepSeekAccountCard`.
+ * @param {{ state: Record<string, any>, cloudStore: any, onOpenServerModal: () => void, t: Function }} props
+ */
+export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
+  const [advancedOpen, setAdvancedOpen] = React.useState(false);
+  const meta = resolveWisleCardMeta(state, t);
+
+  const handlePrimarySignIn = () => {
+    if (!cloudStore.isAvailable()) return;
+    if (state.serverMode === 'self-hosted' && (!state.serverOrigin || meta.oauthDisabled)) {
+      onOpenServerModal();
+      return;
+    }
+    void cloudStore.signInOAuth();
+  };
+
+  return h(
+    'div',
+    { className: meta.cardWarn ? 'dshc-card dshc-cardWarn' : 'dshc-card', 'data-cloud-section': 'wisle' },
+    h(
+      'div',
+      { className: 'dshc-cardHead' },
+      h(
+        'div',
+        { className: 'dshc-cardIdentity' },
+        state.signedIn
+          ? h(CardAvatar, { brand: true, avatarUrl: meta.avatarUrl, fallbackGlyph: meta.initialGlyph })
+          : h(CardAvatar, { brand: false, fallbackIcon: h(WisleBrandGlyph) }),
+        h(
+          'div',
+          { className: 'dshc-cardIdentityCopy' },
+          h(
+            'div',
+            { className: 'dshc-cardTitle' },
+            h('span', null, state.signedIn ? meta.displayName : t('account.wisleTitle')),
+            h(Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
+            state.signedIn && state.billingSummary?.subscription?.planName
+              ? h('span', { 'data-cloud-subscription': 'header-plan' }, h(Tag, { tone: 'outline' }, state.billingSummary.subscription.planName))
+              : null,
+          ),
+          meta.subtitle ? h('div', { className: 'dshc-cardSub' }, meta.subtitle) : null,
+        ),
+      ),
+      h(WisleCardHeaderActions, {
+        state,
+        cloudStore,
+        accountCenterUrl: meta.accountCenterUrl,
+        oauthDisabled: meta.oauthDisabled,
+        onPrimarySignIn: handlePrimarySignIn,
+        t,
+      }),
+    ),
+    !cloudStore.isAvailable()
+      ? h('div', { className: 'dshc-caption' }, t('account.desktopRequired'))
+      : (state.signedIn
+        ? h(
+          'div',
+          { className: 'dshc-col', 'data-cloud-section': 'identity' },
+          meta.taskCount > 0
+            ? h('div', { className: 'dshc-caption' }, t('account.activeTasks', { count: meta.taskCount }))
+            : null,
+          h(DeviceStatusBanner, { state, cloudStore, t }),
+          h('div', { className: 'dshc-divider' }),
+          h(
+            SafeDisclosureRow,
+            {
+              icon: h(IconSettingsOutlineRegular, { size: 16 }),
+              title: t('account.advancedTitle'),
+              open: advancedOpen,
+              onToggle: () => setAdvancedOpen((prev) => !prev),
+            },
+            h(
+              'div',
+              { className: 'dshc-advancedBody' },
+              h(CloudLinkedServersPanel, { state, cloudStore, t }),
+              h('div', { className: 'dshc-divider' }),
+              h(SpacesPanel, { state, t }),
+              h(DevicesPanel, { state, cloudStore, t }),
+              h('div', { className: 'dshc-divider' }),
+              h(BillingSummaryPanel, { state, cloudStore, t }),
+              h('div', { className: 'dshc-divider' }),
+              h(TrustAndGrantsPanel, { state, cloudStore, t }),
+            ),
+          ),
+        )
+        : null),
+  );
+}
+
+/**
+ * Format decimal wallet strings matching native DeepSeek currency conventions.
+ * @param {Array<{ currency: string, balance: string }> | undefined} wallets
+ * @returns {string}
+ */
+function formatWalletList(wallets) {
+  if (!Array.isArray(wallets) || wallets.length === 0) return '-';
+  return wallets
+    .map((w) => {
+      const symbol = w?.currency === 'CNY' ? '¥' : '$';
+      const val = Number.parseFloat(String(w?.balance ?? '0'));
+      return Number.isFinite(val) ? `${symbol}${val.toFixed(2)}` : `${symbol}0.00`;
+    })
+    .join(' / ');
+}
+
+function DeepSeekCardHeaderActions({ state, deepseekStore, t }) {
+  if (state.signedIn) {
+    return h(
+      Button,
+      {
+        type: 'button',
+        variant: 'outline',
+        size: 'sm',
+        'data-deepseek-action': 'signout',
+        loading: Boolean(state.busy),
+        disabled: Boolean(state.busy),
+        onClick: () => void deepseekStore?.signOut?.(),
+      },
+      t('deepseek.signOut'),
+    );
+  }
+  if (state.signingIn) {
+    return h(
+      'div',
+      { className: 'dshc-row' },
+      state.authorizeUrl
+        ? h(
+          Button,
+          {
+            type: 'button',
+            variant: 'outline',
+            size: 'sm',
+            'data-deepseek-action': 'open-auth',
+            onClick: () => deepseekStore?.openAuthorizeUrl?.(),
+          },
+          t('deepseek.openAuth'),
+        )
+        : null,
+      h(
+        Button,
+        {
+          type: 'button',
+          variant: 'ghost',
+          size: 'sm',
+          'data-deepseek-action': 'cancel',
+          disabled: Boolean(state.busy),
+          onClick: () => void deepseekStore?.cancelSignIn?.(),
+        },
+        t('deepseek.cancel'),
+      ),
+    );
+  }
+  return h(
+    Button,
+    {
+      type: 'button',
+      variant: 'primary',
+      size: 'md',
+      className: 'dshc-btnPrimary',
+      'data-deepseek-action': 'signin',
+      loading: Boolean(state.busy),
+      disabled: !state.available || Boolean(state.busy),
+      onClick: () => void deepseekStore?.signIn?.(),
+    },
+    t('deepseek.signIn'),
+  );
+}
+
+function DeepSeekCardSignedInBody({ state, primaryWallets, bonusWallets, onOpenExternal, t }) {
+  return h(
+    'div',
+    { className: 'dshc-col' },
+    h('div', { className: 'dshc-divider' }),
+    h(
+      'div',
+      { className: 'dshc-statGrid' },
+      h(
+        'div',
+        { className: 'dshc-statBox', 'data-deepseek-balance': 'primary' },
+        h('span', { className: 'dshc-caption' }, t('deepseek.balance')),
+        h('span', { className: 'dshc-amount' }, state.balance ? formatWalletList(primaryWallets) : t('deepseek.loading')),
+      ),
+      bonusWallets.length > 0
+        ? h(
+          'div',
+          { className: 'dshc-statBox', 'data-deepseek-balance': 'bonus' },
+          h('span', { className: 'dshc-caption' }, t('deepseek.bonusBalance')),
+          h('span', { className: 'dshc-amount' }, formatWalletList(bonusWallets)),
+        )
+        : null,
+    ),
+    (state.links?.usageUrl || state.links?.topUpUrl)
+      ? h(
+        'div',
+        { className: 'dshc-row' },
+        state.links.usageUrl
+          ? h('a', {
+            className: 'dshc-link',
+            href: state.links.usageUrl,
+            target: '_blank',
+            rel: 'noreferrer',
+            onClick: (e) => onOpenExternal(e, 'usage', state.links.usageUrl),
+          }, t('deepseek.usage'))
+          : null,
+        state.links.topUpUrl
+          ? h('a', {
+            className: 'dshc-link',
+            href: state.links.topUpUrl,
+            target: '_blank',
+            rel: 'noreferrer',
+            onClick: (e) => onOpenExternal(e, 'top-up', state.links.topUpUrl),
+          }, t('deepseek.topUp'))
+          : null,
+      )
+      : null,
+  );
+}
+
+function resolveDeepSeekFallbackIcon() {
+  const FishLogo = Primitives.FishLogo;
+  if (isComponentType(FishLogo)) return h(FishLogo, { size: 18 });
+  const GlobeIcon = Primitives.IconGlobeOutlineRegular;
+  if (isComponentType(GlobeIcon)) return h(GlobeIcon, { size: 18 });
+  return h(IconUserOutlineMedium, { size: 18 });
+}
+
+function resolveDeepSeekWallets(balance) {
+  const primaryWallets = Array.isArray(balance?.wallets) ? balance.wallets : [];
+  const rawBonus = Array.isArray(balance?.bonusWallets) ? balance.bonusWallets : [];
+  const bonusWallets = rawBonus.filter((w) => Number.parseFloat(String(w?.balance ?? '0')) > 0);
+  return { primaryWallets, bonusWallets };
+}
+
+function resolveDeepSeekCardMeta(state, t) {
+  const fallbackIcon = resolveDeepSeekFallbackIcon();
+  const profile = state.profile || null;
+  const title = state.signedIn ? (profile?.name || profile?.contact || t('deepseek.title')) : t('deepseek.title');
+  const subtitle = state.signingIn
+    ? t('deepseek.waiting')
+    : (state.signedIn ? (profile?.contact || t('deepseek.loading')) : t('deepseek.summarySignedOut'));
+  const avatarUrl = state.signedIn && state.avatar?.status === 'ready' ? state.avatar.url : '';
+  const initialGlyph = state.signedIn && profile?.name ? String(profile.name).trim().slice(0, 1).toUpperCase() : '';
+  const { primaryWallets, bonusWallets } = resolveDeepSeekWallets(state.balance);
+  return { fallbackIcon, title, subtitle, avatarUrl, initialGlyph, primaryWallets, bonusWallets };
+}
+
+/**
+ * Render the DeepSeek official account card inside the unified Account settings page.
+ * @param {{ state: Record<string, any>, deepseekStore: any, t: Function }} props
+ */
+export function DeepSeekAccountCard({ state, deepseekStore, t }) {
+  const {
+    fallbackIcon,
+    title,
+    subtitle,
+    avatarUrl,
+    initialGlyph,
+    primaryWallets,
+    bonusWallets,
+  } = resolveDeepSeekCardMeta(state, t);
+  const openExternal = (event, kind, fallbackUrl) => {
+    if (!fallbackUrl) return;
+    if (typeof deepseekStore?.openPlatformUrl === 'function') {
+      event?.preventDefault?.();
+      deepseekStore.openPlatformUrl(kind);
+    }
+  };
+
+  return h(
+    'div',
+    { className: 'dshc-card', 'data-cloud-section': 'deepseek' },
+    h(
+      'div',
+      { className: 'dshc-cardHead' },
+      h(
+        'div',
+        { className: 'dshc-cardIdentity' },
+        h(CardAvatar, {
+          brand: false,
+          avatarUrl,
+          fallbackGlyph: initialGlyph,
+          fallbackIcon,
+          onError: () => deepseekStore?.avatarFailed?.(),
+        }),
+        h(
+          'div',
+          { className: 'dshc-cardIdentityCopy' },
+          h(
+            'div',
+            { className: 'dshc-cardTitle' },
+            h('span', null, title),
+            h(Tag, { tone: 'outline' }, state.signedIn ? t('deepseek.signedIn') : t('deepseek.signedOut')),
+          ),
+          h('div', { className: 'dshc-cardSub' }, subtitle),
+        ),
+      ),
+      h(DeepSeekCardHeaderActions, { state, deepseekStore, t }),
+    ),
+    state.signedIn
+      ? h(DeepSeekCardSignedInBody, { state, primaryWallets, bonusWallets, onOpenExternal: openExternal, t })
+      : null,
+  );
+}

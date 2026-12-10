@@ -1,0 +1,499 @@
+/**
+ * Environment resolution, session-target rebinding, SSH selection,
+ * and local workspace creation helpers for `HeroTargetSelector`.
+ */
+
+import * as React from 'react';
+import {
+  CloudOutlineIcon,
+  DownloadIcon,
+  LaptopIcon,
+  ServerIcon,
+  TransferIcon,
+  UploadIcon,
+} from './HybridIcons.js';
+import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
+
+const { decodeCloudId } = muxPkg;
+const h = React.createElement;
+
+function firstTruthyString(values) {
+  for (const val of values) {
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return '';
+}
+
+function collectStateDevices(state) {
+  return [
+    ...(Array.isArray(state.serverDevices) ? state.serverDevices : []),
+    ...(Array.isArray(state.devices) ? state.devices : []),
+    ...(Array.isArray(state.localDevices) ? state.localDevices : []),
+  ];
+}
+
+function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t }) {
+  const targetDeviceId = firstTruthyString([
+    state.sessionTargetMeta?.[sessionId]?.deviceId,
+    sessionMeta?.targetDeviceId,
+    sessionMeta?.executionTarget?.deviceId,
+  ]);
+  const deviceLists = collectStateDevices(state);
+  const matchedDevices = targetDeviceId
+    ? deviceLists.filter((dev) => dev && String(dev.deviceId || dev.id || '').trim() === targetDeviceId)
+    : [];
+  const currentDeviceId = String(state.deviceState?.deviceId || '').trim();
+  const isCurrentPc = Boolean(
+    targetDeviceId
+    && ((currentDeviceId && targetDeviceId === currentDeviceId) || matchedDevices.some((dev) => dev.isCurrent || dev.current)),
+  );
+  if (isCurrentPc) {
+    return {
+      triggerIcon: h(LaptopIcon, { size: 16 }),
+      triggerLabel: localHostname,
+      triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
+      envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
+    };
+  }
+  const matchedOther = matchedDevices[0] || null;
+  if (matchedOther) {
+    const fallbackName = matchedDevices.map((d) => d.name || d.hostname).find((v) => typeof v === 'string' && v.trim());
+    const resolvedName = firstTruthyString([
+      matchedOther.name,
+      matchedOther.hostname,
+      fallbackName,
+      matchedOther.deviceId,
+      matchedOther.id,
+      targetDeviceId,
+    ]);
+    const online = matchedOther.status === 'active' || matchedOther.online === true;
+    return {
+      triggerIcon: h(ServerIcon, { size: 16 }),
+      triggerLabel: resolvedName,
+      triggerDotClass: online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot',
+      envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
+    };
+  }
+  return {
+    triggerIcon: h(ServerIcon, { size: 16 }),
+    triggerLabel: t('badge.cloudLocal'),
+    triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
+    envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
+  };
+}
+
+/**
+ * Derive trigger icon, label, dot status, and Capy header subtitle strictly from `sessionId`.
+ * Never reads global `state.executionTarget` so active conversations show their real host.
+ */
+export function resolveConversationEnvironment({ sessionId, activeSessionDecoded, badgeKind, sessionMeta, state, localHostname, t }) {
+  if (!activeSessionDecoded) {
+    return {
+      triggerIcon: h(LaptopIcon, { size: 16 }),
+      triggerLabel: localHostname,
+      triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
+      envSubtitle: t('sessionEnv.localSubtitle'),
+    };
+  }
+  if (badgeKind !== 'cloud-local') {
+    return {
+      triggerIcon: h(CloudOutlineIcon, { size: 16 }),
+      triggerLabel: t('machine.cloud'),
+      triggerDotClass: 'dshc-machineDot dshc-machineDotCloud',
+      envSubtitle: t('sessionEnv.cloudSandboxSubtitle'),
+    };
+  }
+  return resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t });
+}
+
+function findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus) {
+  if (activeTarget !== 'local' || !remoteStatus?.connected) return null;
+  const matched = remoteMachines.find((m) => String(m?.id || '') === sshConnectedId);
+  if (matched) return matched;
+  return remoteStatus.host ? { id: sshConnectedId || 'ssh', name: remoteStatus.host, host: remoteStatus.host } : null;
+}
+
+/**
+ * Derive trigger icon, label, dot status, and selected menu ID for Hero / blank draft target selector.
+ */
+export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remoteMachines, remoteCurrentId, remoteStatus, t }) {
+  const activeTarget = state.signedIn ? (state.executionTarget || 'local') : 'local';
+  const selectedCloudDev = activeTarget === 'cloud-local-target' && state.targetDeviceId
+    ? otherCloudDevices.find((dev) => String(dev.deviceId || dev.id || '') === String(state.targetDeviceId))
+    : null;
+  const sshConnectedId = remoteStatus?.connected ? String(remoteStatus.machineId || remoteCurrentId || '') : '';
+  const activeSshMachine = findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus);
+
+  let triggerIcon = h(LaptopIcon, { size: 16 });
+  let triggerLabel = localHostname;
+  let triggerDotClass = 'dshc-machineDot dshc-machineDotOnline';
+  let selectedTopId = 'local';
+
+  if (activeTarget === 'cloud-sandbox') {
+    triggerIcon = h(CloudOutlineIcon, { size: 16 });
+    triggerLabel = t('machine.cloud');
+    triggerDotClass = 'dshc-machineDot dshc-machineDotCloud';
+    selectedTopId = 'cloud-sandbox';
+  } else if (selectedCloudDev) {
+    const online = selectedCloudDev.status === 'active' || selectedCloudDev.online === true;
+    const devId = selectedCloudDev.deviceId || selectedCloudDev.id;
+    triggerIcon = h(ServerIcon, { size: 16 });
+    triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || devId);
+    triggerDotClass = online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot';
+    selectedTopId = `cloud-dev:${devId}`;
+  } else if (activeSshMachine) {
+    triggerIcon = h(ServerIcon, { size: 16 });
+    triggerLabel = String(activeSshMachine.name || activeSshMachine.host);
+    triggerDotClass = 'dshc-machineDot dshc-machineDotOnline';
+    selectedTopId = `ssh:${activeSshMachine.id}`;
+  }
+
+  return {
+    activeTarget,
+    sshConnectedId,
+    activeSshMachine,
+    triggerIcon,
+    triggerLabel,
+    triggerDotClass,
+    selectedTopId,
+  };
+}
+
+/**
+ * Build Capy-style environment header + session migration menu items for an active conversation.
+ */
+export function buildConversationMenuItems({
+  state,
+  activeSessionDecoded,
+  activeSessionSpaceId,
+  triggerLabel,
+  envSubtitle,
+  triggerDotClass,
+  t,
+}) {
+  const headerEntry = {
+    type: 'label',
+    id: 'session-env-header',
+    text: h(
+      'div',
+      { className: 'dshc-sessionEnvHeader', 'data-session-env-header': 'true' },
+      h(
+        'div',
+        { className: 'dshc-sessionEnvInfo' },
+        h('span', { className: 'dshc-sessionEnvTitle' }, triggerLabel),
+        h('span', { className: 'dshc-sessionEnvSub' }, envSubtitle),
+      ),
+      h('span', { className: triggerDotClass, 'aria-hidden': 'true' }),
+    ),
+  };
+  const sepEntry = { type: 'separator', id: 'session-env-sep' };
+  if (!state.signedIn) {
+    return [
+      headerEntry,
+      sepEntry,
+      {
+        id: 'session:signin-to-cloud',
+        icon: h(CloudOutlineIcon, { size: 16 }),
+        label: h(
+          'span',
+          { className: 'dshc-menuRow' },
+          h('span', { className: 'dshc-menuRowTitle' }, t('sessionEnv.moveToCloud')),
+          h('span', { className: 'dshc-menuMeta' }, t('machine.signedOut')),
+        ),
+      },
+    ];
+  }
+  const actionEntries = activeSessionDecoded
+    ? [
+      { id: 'session:handoff-to-local', icon: h(LaptopIcon, { size: 16 }), label: t('sessionEnv.moveToLocal') },
+      { id: 'session:bundle-import', icon: h(DownloadIcon, { size: 16 }), label: t('bundle.import'), disabled: !activeSessionSpaceId },
+      { type: 'separator', id: 'session-panel-sep' },
+      { id: 'session:bundle-panel', icon: h(TransferIcon, { size: 16 }), label: t('bundle.panelAction') },
+    ]
+    : [
+      { id: 'session:handoff-to-cloud', icon: h(CloudOutlineIcon, { size: 16 }), label: t('sessionEnv.moveToCloud'), disabled: !activeSessionSpaceId },
+      { id: 'session:bundle-export', icon: h(UploadIcon, { size: 16 }), label: t('bundle.export'), disabled: !activeSessionSpaceId },
+      { type: 'separator', id: 'session-panel-sep' },
+      { id: 'session:bundle-panel', icon: h(TransferIcon, { size: 16 }), label: t('bundle.panelAction') },
+    ];
+  return [headerEntry, sepEntry, ...actionEntries];
+}
+
+export function getWindowRef() {
+  return globalThis?.window || (typeof globalThis?.shell !== 'undefined' ? globalThis : null);
+}
+
+export function getDesktopShell() {
+  return getWindowRef()?.shell || globalThis?.shell || null;
+}
+
+export function readDesktopHostname() {
+  const host = getDesktopShell()?.hostname;
+  return typeof host === 'string' && host.trim() ? host.trim() : '';
+}
+
+export function readSessionDirectory(sessionsSvc, sessionId) {
+  const byId = sessionsSvc?.list?.getSnapshot?.()?.byId;
+  const row = sessionId ? byId?.[sessionId] : null;
+  return String(row?.presentation?.workingDirectory || row?.cwd || '').trim();
+}
+
+export function openWorkspacePickerFlow(onOpenWorkspacePicker) {
+  if (typeof onOpenWorkspacePicker === 'function') {
+    onOpenWorkspacePicker();
+    return;
+  }
+  const doc = globalThis?.document;
+  if (doc && typeof doc.querySelector === 'function') {
+    const chip = doc.querySelector('[data-composer-flow] [aria-haspopup="menu"]:not([data-cloud-target-selector])');
+    if (chip && typeof chip.click === 'function') {
+      chip.click();
+      return;
+    }
+  }
+  const nativePick = getDesktopShell()?.pickWorkspaceDirectory;
+  if (typeof nativePick === 'function') {
+    void nativePick();
+  }
+}
+
+export function openSettingsSection(sectionId) {
+  const shellOpen = getDesktopShell()?.openSettings;
+  if (typeof shellOpen === 'function') {
+    void shellOpen(sectionId);
+    return;
+  }
+  const doc = globalThis?.document;
+  if (!doc || typeof doc.querySelector !== 'function') return;
+  const sectionBtn = doc.querySelector(`[data-dsh-settings-section="${sectionId}"]`);
+  if (sectionBtn && typeof sectionBtn.click === 'function') {
+    sectionBtn.click();
+    return;
+  }
+  const trigger = doc.querySelector('[data-dsh-settings-trigger]');
+  if (trigger && typeof trigger.click === 'function') {
+    trigger.click();
+    setTimeout(() => {
+      const delayedBtn = doc.querySelector(`[data-dsh-settings-section="${sectionId}"]`);
+      if (delayedBtn && typeof delayedBtn.click === 'function') delayedBtn.click();
+    }, 30);
+  }
+}
+
+export async function requestSshSelection(machineId, fallbackError) {
+  let errMsg = '';
+  try {
+    const res = await fetch('/api/dsh-remote/current', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: machineId }),
+    });
+    let body = null;
+    try {
+      body = res && typeof res.json === 'function' ? await res.json() : null;
+    } catch {
+      body = null;
+    }
+    if (!res || !res.ok || (body && body.ok === false)) {
+      errMsg = typeof body?.error === 'string' && body.error.trim()
+        ? body.error.trim()
+        : fallbackError;
+    }
+  } catch (err) {
+    errMsg = err && typeof err === 'object' && typeof err.message === 'string' && err.message.trim()
+      ? err.message.trim()
+      : fallbackError;
+  }
+  return errMsg ? { ok: false, error: errMsg } : { ok: true, error: '' };
+}
+
+function resolveLocalWorkspaceId(workspacesSvc) {
+  const snap = workspacesSvc?.list?.getSnapshot?.();
+  const items = Array.isArray(snap?.items) ? snap.items : [];
+  const localItem = items.find((item) => item && typeof item.workspaceId === 'string' && !decodeCloudId(item.workspaceId));
+  return localItem ? localItem.workspaceId : '';
+}
+
+export function pickExpectedSpaceId(state) {
+  if (typeof state?.activeSpaceId === 'string' && state.activeSpaceId.trim()) {
+    return state.activeSpaceId.trim();
+  }
+  const first = Array.isArray(state?.spaces) ? state.spaces[0] : null;
+  return String(first?.spaceId || first?.id || '').trim();
+}
+
+function normalizeSessionMode(rawMode, execKind) {
+  const mode = typeof rawMode === 'string' ? rawMode.trim() : '';
+  if (mode === 'local-target' || mode === 'cloud-local-target' || execKind === 'local-daemon') {
+    return 'cloud-local-target';
+  }
+  if (mode === 'sandbox' || mode === 'cloud-sandbox') return 'cloud-sandbox';
+  if (mode === 'local') return 'local';
+  return '';
+}
+
+function resolveSessionMetaSource(raw, sessionsSvc, createdId) {
+  const resObj = raw && typeof raw === 'object' ? (raw.value && typeof raw.value === 'object' ? raw.value : raw) : null;
+  const listed = createdId ? (sessionsSvc?.list?.getSnapshot?.()?.byId?.[createdId] || null) : null;
+  return { resObj, listed };
+}
+
+function firstDefined(values) {
+  for (const val of values) {
+    if (val !== undefined && val !== null) return val;
+  }
+  return undefined;
+}
+
+function collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed) {
+  const rawMode = firstDefined([
+    resObj?.targetMode,
+    resObj?.executionTarget?.kind,
+    storeMeta?.mode,
+    inStoreMode,
+    listed?.targetMode,
+  ]);
+  const execKind = firstDefined([resObj?.executionTarget?.kind, listed?.executionTarget?.kind]);
+  const mode = normalizeSessionMode(rawMode, execKind);
+  const spaceId = firstTruthyString([resObj?.spaceId, storeMeta?.spaceId, listed?.spaceId, parsed?.spaceId]);
+  return { mode, spaceId };
+}
+
+function collectMetaDeviceId(resObj, storeMeta, listed) {
+  return firstTruthyString([
+    resObj?.targetDeviceId,
+    resObj?.executionTarget?.deviceId,
+    resObj?.deviceId,
+    storeMeta?.deviceId,
+    listed?.targetDeviceId,
+    listed?.executionTarget?.deviceId,
+  ]);
+}
+
+export function extractActualSessionMeta(createdId, raw, cloudState, sessionsSvc) {
+  const { resObj, listed } = resolveSessionMetaSource(raw, sessionsSvc, createdId);
+  const storeMeta = createdId ? (cloudState?.sessionTargetMeta?.[createdId] || null) : null;
+  const inStoreMode = createdId ? String(cloudState?.sessionTargets?.[createdId] || '') : '';
+  const parsed = createdId ? decodeCloudId(createdId) : null;
+  const { mode, spaceId } = collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed);
+  const deviceId = collectMetaDeviceId(resObj, storeMeta, listed);
+  return { mode, spaceId, deviceId, hasStoreRecord: Boolean(inStoreMode) };
+}
+
+function needsCloudSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevDeviceId, sessionId, parsed, state }) {
+  if (!sessionId || !parsed) return true;
+  if (nextSpaceId && parsed.spaceId !== nextSpaceId) return true;
+  if (nextTarget === 'cloud-sandbox') {
+    return state?.sessionTargets?.[sessionId] !== 'cloud-sandbox' || Boolean(state?.sessionTargetMeta?.[sessionId]?.deviceId);
+  }
+  const knownDeviceId = state?.sessionTargetMeta?.[sessionId]?.deviceId || prevDeviceId;
+  return state?.sessionTargets?.[sessionId] !== 'cloud-local-target' || nextDeviceId !== knownDeviceId;
+}
+
+export function needsTargetSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevTarget, prevDeviceId, sessionId, state }) {
+  const parsed = sessionId ? decodeCloudId(sessionId) : null;
+  if (nextTarget === 'cloud-sandbox' || nextTarget === 'cloud-local-target') {
+    return needsCloudSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevDeviceId, sessionId, parsed, state });
+  }
+  return Boolean(parsed) || (prevTarget !== 'local' && Boolean(sessionId));
+}
+
+function extractCreatedSessionId(res) {
+  if (typeof res === 'string') return res.trim();
+  if (res && typeof res === 'object') {
+    if (res.ok === false) return '';
+    if (typeof res.value?.sessionId === 'string') return res.value.sessionId.trim();
+    if (typeof res.sessionId === 'string') return res.sessionId.trim();
+  }
+  return '';
+}
+
+function extractCreateError(res) {
+  return res && typeof res === 'object' && res.ok === false ? (res.error?.message || '') : '';
+}
+
+function matchesCloudLocalTarget({ nextDeviceId, actualMeta }) {
+  if (actualMeta.mode && actualMeta.mode !== 'cloud-local-target') return false;
+  if (nextDeviceId && actualMeta.deviceId && actualMeta.deviceId !== nextDeviceId) return false;
+  if (nextDeviceId && actualMeta.hasStoreRecord && !actualMeta.deviceId) return false;
+  return true;
+}
+
+export function matchesTargetSession({ nextTarget, nextSpaceId, nextDeviceId, createdId, actualMeta }) {
+  if (!createdId) return nextTarget === 'local';
+  const parsedCloud = decodeCloudId(createdId);
+  if (nextTarget === 'local') {
+    return !parsedCloud && (!actualMeta.mode || actualMeta.mode === 'local');
+  }
+  if (!parsedCloud) return false;
+  if (nextSpaceId && (parsedCloud.spaceId !== nextSpaceId || (actualMeta.spaceId && actualMeta.spaceId !== nextSpaceId))) {
+    return false;
+  }
+  if (nextTarget === 'cloud-sandbox') {
+    return (!actualMeta.mode || actualMeta.mode === 'cloud-sandbox') && !actualMeta.deviceId;
+  }
+  if (nextTarget === 'cloud-local-target') {
+    return matchesCloudLocalTarget({ nextDeviceId, actualMeta });
+  }
+  return false;
+}
+
+export async function createBoundBlankSession({ nextTarget, sessionsSvc, uiWorkspaceSvc, workspacesSvc, connectionSvc }) {
+  if (nextTarget === 'local') {
+    const localWsId = resolveLocalWorkspaceId(workspacesSvc);
+    if (localWsId && typeof sessionsSvc?.create === 'function') {
+      const res = await sessionsSvc.create({ workspaceId: localWsId });
+      const createdId = extractCreatedSessionId(res);
+      return createdId
+        ? { attempted: true, ok: true, sessionId: createdId, raw: res }
+        : { attempted: true, ok: false, error: extractCreateError(res) };
+    }
+    if (typeof uiWorkspaceSvc?.openNoDirectory === 'function') {
+      await uiWorkspaceSvc.openNoDirectory();
+      return { attempted: true, ok: true, sessionId: '', raw: null };
+    }
+    return { attempted: false, ok: true, sessionId: '', raw: null };
+  }
+  if (typeof sessionsSvc?.create === 'function') {
+    const res = await sessionsSvc.create({});
+    const createdId = extractCreatedSessionId(res);
+    return createdId
+      ? { attempted: true, ok: true, sessionId: createdId, raw: res }
+      : { attempted: true, ok: false, error: extractCreateError(res) };
+  }
+  if (typeof connectionSvc?.rpc?.call === 'function') {
+    const res = await connectionSvc.rpc.call('/api', 'session/create', { args: {} });
+    const createdId = extractCreatedSessionId(res);
+    return createdId
+      ? { attempted: true, ok: true, sessionId: createdId, raw: res }
+      : { attempted: true, ok: false, error: extractCreateError(res) };
+  }
+  return { attempted: false, ok: true, sessionId: '', raw: null };
+}
+
+export async function pickDirectoryPath(uiWorkspaceSvc) {
+  const picker = typeof uiWorkspaceSvc?.selectDirectory === 'function'
+    ? () => uiWorkspaceSvc.selectDirectory()
+    : (typeof uiWorkspaceSvc?.pickDirectory === 'function' ? () => uiWorkspaceSvc.pickDirectory() : null);
+  if (!picker) return '';
+  const chosenPath = await picker();
+  return typeof chosenPath === 'string' && chosenPath.trim() ? chosenPath : '';
+}
+
+export async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWorkspaceSvc, workspacesSvc }) {
+  const invokeCreate = () => workspacesSvc.create({ path: chosenPath });
+  const created = typeof cloudStore?.runWithCreateTarget === 'function'
+    ? await cloudStore.runWithCreateTarget({ backend: 'local', mode: 'local', endpoint: 'workspace/create', path: chosenPath }, invokeCreate)
+    : await invokeCreate();
+  if (!created?.workspaceId || decodeCloudId(created.workspaceId)) {
+    throw new Error('Failed to create local workspace');
+  }
+  if (typeof uiWorkspaceSvc?.openWorkspace === 'function') {
+    let committed = false;
+    await uiWorkspaceSvc.openWorkspace(created.workspaceId, (openedSessionId) => {
+      if (openedSessionId) committed = true;
+    });
+    return { workspaceId: created.workspaceId, committed };
+  }
+  return { workspaceId: created.workspaceId, committed: true };
+}

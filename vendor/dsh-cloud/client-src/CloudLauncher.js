@@ -137,34 +137,38 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
  * @param {Record<string, any>} deepseekState
  * @param {Function} t
  */
+function resolveWisleLauncherIdentity(cloudState, t) {
+  const user = cloudState.user || {};
+  const displayName = user.displayName || user.username || user.email || user.id || user.userId || t('launcher.account');
+  const avatarUrl = typeof user.avatarUrl === 'string' && user.avatarUrl.trim() ? user.avatarUrl.trim() : '';
+  const dotState = deviceStateNameOf(cloudState) === 'active' && cloudState.tunnelConnected ? 'done' : 'idle';
+  return {
+    source: 'wisle',
+    signedIn: true,
+    label: String(displayName),
+    avatarUrl,
+    avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'W',
+    dotState,
+  };
+}
+
+function resolveDeepSeekLauncherIdentity(deepseekState, t) {
+  const profile = deepseekState.profile || {};
+  const displayName = profile.name || profile.contact || t('deepseek.title');
+  const readyAvatar = deepseekState.avatar?.status === 'ready' ? deepseekState.avatar.url : '';
+  return {
+    source: 'deepseek',
+    signedIn: true,
+    label: String(displayName),
+    avatarUrl: readyAvatar || '',
+    avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'D',
+    dotState: null,
+  };
+}
+
 function resolveLauncherIdentity(cloudState, deepseekState, t) {
-  if (cloudState.signedIn) {
-    const user = cloudState.user || {};
-    const displayName = user.displayName || user.username || user.email || user.id || user.userId || t('launcher.account');
-    const avatarUrl = typeof user.avatarUrl === 'string' && user.avatarUrl.trim() ? user.avatarUrl.trim() : '';
-    const dotState = deviceStateNameOf(cloudState) === 'active' && cloudState.tunnelConnected ? 'done' : 'idle';
-    return {
-      source: 'wisle',
-      signedIn: true,
-      label: String(displayName),
-      avatarUrl,
-      avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'W',
-      dotState,
-    };
-  }
-  if (deepseekState.signedIn) {
-    const profile = deepseekState.profile || {};
-    const displayName = profile.name || profile.contact || t('deepseek.title');
-    const readyAvatar = deepseekState.avatar?.status === 'ready' ? deepseekState.avatar.url : '';
-    return {
-      source: 'deepseek',
-      signedIn: true,
-      label: String(displayName),
-      avatarUrl: readyAvatar || '',
-      avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'D',
-      dotState: null,
-    };
-  }
+  if (cloudState.signedIn) return resolveWisleLauncherIdentity(cloudState, t);
+  if (deepseekState.signedIn) return resolveDeepSeekLauncherIdentity(deepseekState, t);
   return {
     source: 'none',
     signedIn: false,
