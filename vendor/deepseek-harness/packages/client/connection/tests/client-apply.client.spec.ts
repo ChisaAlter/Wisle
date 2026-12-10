@@ -263,14 +263,15 @@ describe('connection client apply', () => {
     }
   })
 
-  it('feeds browser offline and online events into the owned retry loop', async () => {
+  it('feeds browser offline and online events into the owned retry loop for non-loopback connections', async () => {
     vi.useFakeTimers()
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const browser = new BrowserNetworkProbe()
     vi.stubGlobal('window', browser)
-    ;(globalThis as Win).location = { hostname: 'localhost' }
+    ;(globalThis as Win).location = { hostname: '192.0.2.20' }
     const handle = await mount()
+    expect(handle.isLoopback).toBe(false)
     let calls = 0
     const source: ConnectionGenerationSource = (signal, ready) => new Promise<void>((resolve) => {
       calls++
@@ -304,6 +305,66 @@ describe('connection client apply', () => {
       expect(calls).toBe(2)
       expect(handle.state.getSnapshot()).toBe('connected')
       expect(states).toEqual(['connected', 'disconnected', 'connecting', 'connected'])
+    } finally {
+      unsubscribe()
+      loop.stop()
+      randomSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('ignores browser offline and online events for loopback connections without suspending retries', async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const browser = new BrowserNetworkProbe()
+    vi.stubGlobal('window', browser)
+    ;(globalThis as Win).location = { hostname: '127.0.0.1' }
+    const handle = await mount()
+    expect(handle.isLoopback).toBe(true)
+    let calls = 0
+    let dropCurrent: (() => void) | undefined
+    const source: ConnectionGenerationSource = (signal, ready) => new Promise<void>((resolve) => {
+      calls++
+      ready({ home: '/h' })
+      const finish = (): void => {
+        signal.removeEventListener('abort', finish)
+        resolve()
+      }
+      dropCurrent = finish
+      signal.addEventListener('abort', finish, { once: true })
+    })
+    handle.registerGenerationSource(source)
+    const states: Array<ConnectionState | undefined> = []
+    const unsubscribe = handle.state.subscribe(() => { states.push(handle.state.getSnapshot()) })
+    const loop = handle.start({}, {
+      backoffBaseMs: 100,
+      backoffFactor: 2,
+      backoffMaxMs: 1_000,
+      generationReadyTimeoutMs: 500,
+    })
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(handle.state.getSnapshot()).toBe('connected')
+      expect(calls).toBe(1)
+
+      browser.setOnline(false)
+      await vi.advanceTimersByTimeAsync(500)
+      expect(handle.state.getSnapshot()).toBe('connected')
+      expect(calls).toBe(1)
+
+      // Even while navigator.onLine is false, a dropped loopback generation keeps retrying automatically.
+      dropCurrent?.()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(handle.state.getSnapshot()).toBe('connecting')
+      await vi.advanceTimersByTimeAsync(50)
+      expect(calls).toBe(2)
+      expect(handle.state.getSnapshot()).toBe('connected')
+
+      browser.setOnline(true)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(calls).toBe(2)
+      expect(states).toEqual(['connected', 'connecting', 'connected'])
     } finally {
       unsubscribe()
       loop.stop()
@@ -539,9 +600,11 @@ describe('connection client apply', () => {
         addEventListener: vi.fn(),
         removeEventListener: vi.fn(),
       } satisfies ConnectionWebSocket
+      const cloudResetStreams = vi.fn()
       const cloudRpc: ClientConnectionRpc = {
         call: vi.fn(async (_channel: string, endpoint: string) => ({ ok: true as const, value: { carrier: 'cloud', endpoint } })),
         open: vi.fn((_channel: string, endpoint: string) => (async function *(): AsyncGenerator { yield { carrier: 'cloud', endpoint } })()),
+        resetStreams: cloudResetStreams,
       }
       ;(globalThis as Win).__DSH_TRANSPORT__ = {
         rpc: cloudRpc,
@@ -560,6 +623,8 @@ describe('connection client apply', () => {
       })
       const open = handle.rpc.open
       expect(open).toBeTypeOf('function')
+      handle.rpc.resetStreams?.()
+      expect(cloudResetStreams).toHaveBeenCalledOnce()
       const streamOut: unknown[] = []
       for await (const item of open!('/api', 'session/follow', {}, new AbortController().signal)) streamOut.push(item)
       expect(streamOut).toEqual([{ carrier: 'cloud', endpoint: 'session/follow' }])
@@ -569,6 +634,7 @@ describe('connection client apply', () => {
       delete (globalThis as Win).__DSH_TRANSPORT__
       handle.reconnect()
       expect(handle.rpc.open).toBeUndefined()
+      expect(handle.rpc.resetStreams).toBeUndefined()
       await expect(handle.rpc.call('/api', 'session/list', {})).resolves.toEqual({
         ok: true, value: { carrier: 'http' },
       })

@@ -99,7 +99,7 @@ export const SETTINGS_CSS = `
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)));
   text-align: left;
   min-width: 0;
   transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out), border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out), box-shadow var(--ds-transition-duration-fast) var(--ds-ease-in-out);
@@ -165,7 +165,7 @@ export const SETTINGS_CSS = `
   padding: 14px 16px;
   border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)));
   min-width: 0;
   box-sizing: border-box;
 }
@@ -230,7 +230,7 @@ export const SETTINGS_CSS = `
   box-sizing: border-box;
   padding: 6px 10px;
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3));
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
   border: 0.5px solid var(--dsw-alias-border-l1);
   font-family: var(--ds-font-family-code);
   font-size: 11px;
@@ -420,7 +420,7 @@ export const SETTINGS_CSS = `
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 1px;
-  background: var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3));
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
 }
@@ -437,7 +437,7 @@ export const SETTINGS_CSS = `
   border-radius: var(--dsw-radius-sm);
   font-family: var(--ds-font-family-code);
   font-size: 11px;
-  background: var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3));
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary);
   overflow: hidden;
@@ -450,7 +450,7 @@ export const SETTINGS_CSS = `
   margin: 0;
   padding: 6px 8px;
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3));
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   font-family: var(--ds-font-family-code);
   font-size: 11px;
@@ -641,7 +641,7 @@ export const SETTINGS_CSS = `
   padding: 10px 14px;
   border: 0;
   border-radius: var(--dsw-radius-md);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 94%, transparent);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   box-shadow: 0 0 0 0.5px var(--dsw-elevation-stroke-color), var(--dsw-shadow-lv2);

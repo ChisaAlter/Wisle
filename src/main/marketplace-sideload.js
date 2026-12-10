@@ -60,4 +60,20 @@ function validateInstalledDesktopManifest(packageDir) {
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 
-module.exports = { prepareLocalSideload, validateInstalledDesktopManifest };
+/**
+ * Return the first invalid `dsh.desktop` manifest error among newly installed packages.
+ * @param {string[]} names
+ * @param {(name: string) => string} resolvePackageDir
+ * @returns {string | null}
+ */
+function findInvalidDesktopManifest(names, resolvePackageDir) {
+  for (const name of names) {
+    const manifestCheck = validateInstalledDesktopManifest(resolvePackageDir(name));
+    if (!manifestCheck.ok) {
+      return `插件 ${name} 的 dsh.desktop 清单无效：${manifestCheck.error}`;
+    }
+  }
+  return null;
+}
+
+module.exports = { prepareLocalSideload, findInvalidDesktopManifest };

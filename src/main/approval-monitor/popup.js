@@ -18,6 +18,7 @@ const SHADOW_GUTTER = 12;
 const EDGE_MARGIN = 16;
 const WINDOW_WIDTH = CARD_WIDTH + SHADOW_GUTTER * 2;
 const WINDOW_HEIGHT = CARD_HEIGHT + SHADOW_GUTTER * 2;
+const DEFAULT_IDLE_DESTROY_MS = 60_000;
 
 const APPROVAL_POPUP_IPC = Object.freeze({
   state: 'shell:approval-popup-state',
@@ -56,6 +57,7 @@ function computePopupBounds(workArea) {
  * @param {string} [deps.htmlPath]
  * @param {string} [deps.platform]
  * @param {(message: string) => void} [deps.log]
+ * @param {number} [deps.idleDestroyMs]
  */
 function createApprovalPopupController(deps = {}) {
   const BrowserWindowCtor = deps.BrowserWindowImpl || BrowserWindow;
@@ -66,6 +68,9 @@ function createApprovalPopupController(deps = {}) {
   const htmlPath = deps.htmlPath || rendererFile('approval-popup.html');
   const platform = deps.platform || process.platform;
   const log = typeof deps.log === 'function' ? deps.log : () => {};
+  const idleDestroyMs = typeof deps.idleDestroyMs === 'number' && Number.isFinite(deps.idleDestroyMs) && deps.idleDestroyMs >= 0
+    ? deps.idleDestroyMs
+    : DEFAULT_IDLE_DESTROY_MS;
 
   /** @type {any} */
   let win = null;
@@ -78,6 +83,8 @@ function createApprovalPopupController(deps = {}) {
   let lastBounds = null;
   /** @type {(() => void) | null} */
   let unbindEnvironment = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let idleDestroyTimer = null;
 
   function currentWorkArea() {
     const display = screenApi?.getPrimaryDisplay?.();
@@ -114,8 +121,38 @@ function createApprovalPopupController(deps = {}) {
     }
   }
 
+  function cancelIdleDestroy() {
+    if (idleDestroyTimer !== null) {
+      clearTimeout(idleDestroyTimer);
+      idleDestroyTimer = null;
+    }
+  }
+
+  function destroyWindow() {
+    cancelIdleDestroy();
+    const current = win;
+    win = null;
+    loaded = false;
+    lastBounds = null;
+    detachEnvironmentListeners();
+    if (current && !current.isDestroyed()) {
+      current.destroy();
+    }
+  }
+
+  function scheduleIdleDestroy() {
+    if (disposed || desiredVisible || !win || win.isDestroyed() || idleDestroyTimer !== null) return;
+    idleDestroyTimer = setTimeout(() => {
+      idleDestroyTimer = null;
+      if (!disposed && !desiredVisible && win && !win.isDestroyed()) {
+        destroyWindow();
+      }
+    }, idleDestroyMs);
+    idleDestroyTimer.unref?.();
+  }
+
   function pushView() {
-    if (!win || win.isDestroyed() || !loaded || !latestView) return;
+    if (!desiredVisible || !win || win.isDestroyed() || !loaded || !latestView) return;
     if (win.webContents && !win.webContents.isDestroyed()) {
       win.webContents.send(APPROVAL_POPUP_IPC.changed, latestView);
     }
@@ -131,8 +168,8 @@ function createApprovalPopupController(deps = {}) {
   function bindEnvironmentListeners() {
     detachEnvironmentListeners();
     const reposition = () => {
-      if (!win || win.isDestroyed()) return;
-      if (desiredVisible && loaded) {
+      if (!desiredVisible || !win || win.isDestroyed()) return;
+      if (loaded) {
         syncBounds(computePopupBounds(currentWorkArea()));
       }
       if (win.webContents && !win.webContents.isDestroyed()) {
@@ -206,23 +243,22 @@ function createApprovalPopupController(deps = {}) {
       if (desiredVisible) {
         applyBoundsAndPresent();
       } else {
-        pushView();
+        if (created.isVisible()) created.hide();
+        try { wc.setBackgroundThrottling?.(true); } catch { /* ignore */ }
+        scheduleIdleDestroy();
       }
     });
     wc.on?.('render-process-gone', (_event, details) => {
       log(`[approval-monitor] popup renderer exited (${details?.reason || 'unknown'})`);
       if (win !== created) return;
-      win = null;
-      loaded = false;
-      lastBounds = null;
-      detachEnvironmentListeners();
-      if (!created.isDestroyed()) created.destroy();
+      destroyWindow();
       if (desiredVisible && !disposed) {
         ensureWindow();
       }
     });
     created.on('closed', () => {
       if (win === created) {
+        cancelIdleDestroy();
         win = null;
         loaded = false;
         lastBounds = null;
@@ -244,6 +280,7 @@ function createApprovalPopupController(deps = {}) {
     if (disposed) return;
 
     if (desiredVisible) {
+      cancelIdleDestroy();
       ensureWindow();
       try { win?.webContents?.setBackgroundThrottling?.(false); } catch { /* ignore */ }
       if (loaded) applyBoundsAndPresent();
@@ -251,22 +288,15 @@ function createApprovalPopupController(deps = {}) {
     }
 
     if (win && !win.isDestroyed()) {
-      pushView();
       if (win.isVisible()) win.hide();
       try { win.webContents?.setBackgroundThrottling?.(true); } catch { /* ignore */ }
+      scheduleIdleDestroy();
     }
   }
 
   function recreateIfVisible() {
     if (disposed) return;
-    const current = win;
-    win = null;
-    loaded = false;
-    lastBounds = null;
-    detachEnvironmentListeners();
-    if (current && !current.isDestroyed()) {
-      current.destroy();
-    }
+    destroyWindow();
     if (desiredVisible) {
       ensureWindow();
     }
@@ -285,14 +315,7 @@ function createApprovalPopupController(deps = {}) {
   function dispose() {
     disposed = true;
     desiredVisible = false;
-    detachEnvironmentListeners();
-    const current = win;
-    win = null;
-    loaded = false;
-    lastBounds = null;
-    if (current && !current.isDestroyed()) {
-      current.destroy();
-    }
+    destroyWindow();
   }
 
   return {
