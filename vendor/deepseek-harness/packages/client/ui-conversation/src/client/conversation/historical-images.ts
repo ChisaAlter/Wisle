@@ -45,6 +45,7 @@ export class HistoricalImageCache {
   private readonly entries = new WeakMapWithValues<SessionBinding, Map<string, ImageUrlEntry>>()
   private readonly scopeDisposers = new WeakMapWithValues<SessionBinding, () => void>()
   private readonly bindingIds = new WeakMap<SessionBinding, number>()
+  private retainedBindings = new WeakSet<SessionBinding>()
   private readonly lru = new Map<string, ImageUrlEntry>()
   private readonly urls = new Set<string>()
   private readonly maxEntries: number
@@ -170,6 +171,21 @@ export class HistoricalImageCache {
   }
 
   /**
+   * Mark whether `binding` currently backs an active retained conversation DOM.
+   * Entries owned by retained bindings are skipped by global LRU eviction so
+   * mounted `<img>` and lightbox viewers never lose their `blob:` URLs mid-session.
+   */
+  setBindingRetained(binding: SessionBinding, retained: boolean): void {
+    if (this.disposed) return
+    if (retained) {
+      this.retainedBindings.add(binding)
+      return
+    }
+    this.retainedBindings.delete(binding)
+    this.evictIfNeeded()
+  }
+
+  /**
    * Release settled cached image URLs owned by `binding` when its Conversation
    * facet becomes inactive, freeing Blob URLs and inline strings immediately.
    * In-flight loads remain tracked until settled so awaiting callers still finish cleanly.
@@ -184,6 +200,7 @@ export class HistoricalImageCache {
 
   /** Release every cached image URL owned by `binding`, revoking Blob URLs immediately. */
   releaseBinding(binding: SessionBinding): void {
+    this.retainedBindings.delete(binding)
     const entries = this.entries.get(binding)
     if (entries !== undefined) this.release(binding, entries)
     const dispose = this.scopeDisposers.get(binding)
@@ -273,7 +290,13 @@ export class HistoricalImageCache {
     if (this.lru.size <= this.maxEntries && this.totalBytes <= this.maxBytes) return
     for (const candidate of this.lru.values()) {
       if (this.lru.size <= this.maxEntries && this.totalBytes <= this.maxBytes) break
-      if (candidate === protectedEntry || candidate.inFlight) continue
+      if (
+        candidate === protectedEntry
+        || candidate.inFlight
+        || this.retainedBindings.has(candidate.binding)
+      ) {
+        continue
+      }
       const entries = this.entries.get(candidate.binding)
       if (entries !== undefined) {
         this.deleteEntry(entries, candidate)
@@ -310,6 +333,7 @@ export class HistoricalImageCache {
   }
 
   private release(binding: SessionBinding, entries: Map<string, ImageUrlEntry>): void {
+    this.retainedBindings.delete(binding)
     if (this.entries.get(binding) === entries) this.entries.delete(binding)
     for (const entry of [...entries.values()]) {
       this.deleteEntry(entries, entry)
@@ -325,6 +349,7 @@ export class HistoricalImageCache {
   private dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.retainedBindings = new WeakSet<SessionBinding>()
     for (const dispose of [...this.scopeDisposers.values]) dispose()
     this.scopeDisposers.clear()
     for (const entry of this.lru.values()) {

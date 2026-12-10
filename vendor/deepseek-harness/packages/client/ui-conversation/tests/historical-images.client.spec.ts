@@ -6,7 +6,9 @@ import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { UiConversation } from '../src/client/conversation/assembly.ts'
-import { HistoricalImageCache } from '../src/client/conversation/historical-images.ts'
+import {
+  DEFAULT_MAX_IMAGE_CACHE_ENTRIES, HistoricalImageCache,
+} from '../src/client/conversation/historical-images.ts'
 
 describe('HistoricalImageCache', () => {
   it('invalidates a pending image load when its Session binding is released', async () => {
@@ -251,6 +253,136 @@ describe('HistoricalImageCache', () => {
       expect(url2).not.toBe(url1)
 
       resumed.release()
+      keepAlive.release()
+      await runtime.dispose()
+    } finally {
+      created.mockRestore()
+      URL.revokeObjectURL = originalRevoke
+    }
+  })
+
+  it('shields active retained bindings from LRU eviction above maxEntries and maxBytes while still evicting non-retained sessions', async () => {
+    const revoked: string[] = []
+    let seq = 0
+    const created = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:ret-${++seq}`)
+    const originalRevoke = URL.revokeObjectURL.bind(URL)
+    URL.revokeObjectURL = (url: string) => { revoked.push(url) }
+    try {
+      const runtime = await SlotTestRuntime.create()
+      const activeId = await runtime.sessions.add({
+        id: 's-active',
+        session: {
+          readAttachment: async attachment => ({
+            ok: true,
+            value: { attachment, data: new Uint8Array(attachment.bytes) },
+          }),
+        },
+      })
+      const bgId = await runtime.sessions.add({
+        id: 's-bg',
+        session: {
+          readAttachment: async attachment => ({
+            ok: true,
+            value: { attachment, data: new Uint8Array(attachment.bytes) },
+          }),
+        },
+      })
+      const rActive = runtime.sessions.retain(activeId)
+      const rBg = runtime.sessions.retain(bgId)
+      await Promise.all([rActive.ready, rBg.ready])
+
+      const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions, { maxEntries: 2, maxBytes: 100 })
+      const activeBinding = runtime.ctx.sessions.binding(activeId)!
+      cache.setBindingRetained(activeBinding, true)
+
+      const makeRef = (id: string, bytes: number) => ({
+        attachmentId: brandString<AttachmentId>(id), mediaType: 'image/png', bytes, width: 10, height: 10,
+      } as const)
+
+      const a1 = makeRef('active-1', 60)
+      const a2 = makeRef('active-2', 60)
+      const a3 = makeRef('active-3', 60)
+      const u1 = await cache.resolve(activeId, a1)
+      const u2 = await cache.resolve(activeId, a2)
+      const u3 = await cache.resolve(activeId, a3)
+
+      // Active retained session exceeds both maxEntries (2) and maxBytes (100) without revoking mounted blob URLs.
+      expect(revoked).toEqual([])
+      expect(cache.stats).toEqual({ entries: 3, bytes: 180, urls: 3 })
+      expect(cache.peek(activeId, a1)).toBe(u1)
+      expect(cache.peek(activeId, a2)).toBe(u2)
+      expect(cache.peek(activeId, a3)).toBe(u3)
+
+      // Non-retained session entries remain subject to LRU eviction while active URLs stay protected.
+      const b1 = makeRef('bg-1', 60)
+      const b2 = makeRef('bg-2', 60)
+      const bu1 = await cache.resolve(bgId, b1)
+      const bu2 = await cache.resolve(bgId, b2)
+      expect(revoked).toEqual([bu1])
+      expect(cache.peek(bgId, b1)).toBeUndefined()
+      expect(cache.peek(bgId, b2)).toBe(bu2)
+      expect(cache.peek(activeId, a1)).toBe(u1)
+
+      // Dropping retained status immediately evicts older active entries in LRU order down to configured bounds
+      // (`u1` stays cached because `peek(a1)` above refreshed it to the MRU tail).
+      cache.setBindingRetained(activeBinding, false)
+      expect(cache.stats.entries).toBeLessThanOrEqual(2)
+      expect(cache.stats.bytes).toBeLessThanOrEqual(100)
+      expect(revoked).toContain(u2)
+      expect(revoked).toContain(u3)
+      expect(cache.peek(activeId, a1)).toBe(u1)
+
+      rActive.release()
+      rBg.release()
+      await runtime.flush()
+      expect(revoked).toContain(u1)
+      await runtime.dispose()
+    } finally {
+      created.mockRestore()
+      URL.revokeObjectURL = originalRevoke
+    }
+  })
+
+  it('keeps >DEFAULT_MAX_IMAGE_CACHE_ENTRIES active images alive in retained UiConversation and revokes all on deactivation', async () => {
+    const revoked: string[] = []
+    let seq = 0
+    const created = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:long-${++seq}`)
+    const originalRevoke = URL.revokeObjectURL.bind(URL)
+    URL.revokeObjectURL = (url: string) => { revoked.push(url) }
+    try {
+      const runtime = await SlotTestRuntime.create()
+      const totalImages = DEFAULT_MAX_IMAGE_CACHE_ENTRIES + 4
+      const sessionId = await runtime.sessions.add({
+        id: 's-long',
+        session: {
+          readAttachment: async attachment => ({ ok: true, value: { attachment, data: Uint8Array.of(1, 2) } }),
+        },
+      })
+      const keepAlive = runtime.sessions.retain(sessionId, { source: 'recentViews' })
+      const active = runtime.sessions.retain(sessionId, { source: 'mainView', facets: { conversation: true } })
+      await active.ready
+      const uiConversation = new UiConversation(runtime.ctx, runtime.ctx.sessions)
+      const binding = runtime.ctx.sessions.binding(sessionId)!
+      uiConversation.binding(binding)
+
+      const refs = Array.from({ length: totalImages }, (_, idx) => ({
+        attachmentId: brandString<AttachmentId>(`long-img-${idx}`),
+        mediaType: 'image/png' as const,
+        bytes: 8,
+        width: 10,
+        height: 10,
+      }))
+      const urls = await Promise.all(refs.map(ref => uiConversation.imageUrl(sessionId, ref)))
+      expect(revoked).toEqual([])
+      expect(uiConversation.peekImageUrl(sessionId, refs[0]!)).toBe(urls[0])
+      expect(uiConversation.peekImageUrl(sessionId, refs[totalImages - 1]!)).toBe(urls[totalImages - 1])
+
+      // Switching away / dropping conversation facet unretains and immediately revokes all settled URLs.
+      active.release()
+      await runtime.flush()
+      expect(revoked).toHaveLength(totalImages)
+      expect(uiConversation.peekImageUrl(sessionId, refs[0]!)).toBeUndefined()
+
       keepAlive.release()
       await runtime.dispose()
     } finally {

@@ -89,7 +89,7 @@ class BoundConversation implements ConversationBinding {
     private readonly feed: SessionEventSource,
     private readonly assembler: ConversationNodeAssembler,
     private readonly retained: ObservableSnapshot<boolean>,
-    private readonly onDeactivate?: () => void,
+    private readonly onRetainedChange?: (retained: boolean) => void,
   ) {
     this.viewStore = assembler
     this.snapshot = createSnapshotStore(this.currentSnapshot())
@@ -142,6 +142,7 @@ class BoundConversation implements ConversationBinding {
     this.cancelFrame()
     this.disposeFeed()
     this.targetSources.clear()
+    this.onRetainedChange?.(false)
     try {
       this.assembler.rebuildRegistry([], false)
       this.assembler.flush()
@@ -166,9 +167,10 @@ class BoundConversation implements ConversationBinding {
         this.assembler.rebuildRegistry([], false)
         return this.assembler.flush()
       })
-      this.onDeactivate?.()
+      this.onRetainedChange?.(false)
       return
     }
+    this.onRetainedChange?.(true)
     // A dispatch already in progress keeps a copy of its listeners, so the callback checks
     // whether the binding still follows rather than relying on unsubscription alone.
     this.disposeFeed = this.feed.subscribe(() => {
@@ -356,7 +358,14 @@ export class UiConversation extends Service {
       owner.eventSource,
       new ConversationNodeAssembler(this.events, this.views, this.groups),
       this.retainedConversation(owner),
-      () => { this.images.releaseSettledBinding(owner) },
+      (retained) => {
+        if (retained) {
+          this.images.setBindingRetained(owner, true)
+          return
+        }
+        this.images.setBindingRetained(owner, false)
+        this.images.releaseSettledBinding(owner)
+      },
     )
     const record: BindingRecord = { source: owner, binding, disposeScope: () => {} }
     this.bindings.set(owner, record)
