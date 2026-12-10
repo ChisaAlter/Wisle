@@ -53,7 +53,10 @@ function registerPlatformIpc({ ipcMain, platformView, refreshSession, getHarness
     handler: async (_event, owner, page, bounds) => {
       if (page !== 'usage' && page !== 'top-up') throw new Error('dshd platform: invalid page');
       await refreshSession?.();
-      return platformView.open(owner, page, platformBounds(bounds));
+      const view = getHarnessView();
+      return platformView.open(owner, page, platformBounds(bounds), {
+        ownerContents: view?.webContents,
+      });
     },
   });
   registerChannel({
