@@ -443,11 +443,181 @@ nodeTest('dsh-pad embeddedMode suppresses Dock reserve/announce/watchIds, PanelC
   const dockSlot = slots.find((s) => s.meta.id === 'dsh-pad');
   assert.ok(whalePanelsSlot && dockSlot);
 
-  // Mounting WhalePanels turns on embeddedMode -> Dock reserve MUST be 0 (not 320px from stored layout)!
-  whalePanelsSlot.comp({ t: (k) => k });
+  // Pre-seed legacy reserve artifacts to ensure Dock actively cleans them up and never pushes the workspace.
+  docProps.set('--dshpad-reserve', '320px');
+  const removedClasses = [];
+  document.documentElement.classList.remove = (cls) => removedClasses.push(cls);
+
+  const Dock = dockSlot.comp({ t: (k) => k }).props.children[0].type;
+  // Expanded dock overlays the workspace without writing --dshpad-reserve or .dshpad-reserve.
+  const expandedTree = Dock({ t: (k) => k });
+  assert.ok(expandedTree, 'expanded Dock renders when embeddedMode is false');
+  assert.equal(docProps.has('--dshpad-reserve'), false, 'Dock must not write --dshpad-reserve');
+  assert.ok(removedClasses.includes('dshpad-reserve'), 'Dock cleans up legacy dshpad-reserve class');
+
+  // Mounting WhalePanels turns on embeddedMode -> Dock hides completely and never pushes the workspace.
+  const WhalePanels = whalePanelsSlot.comp({ t: (k) => k }).props.children[0].type;
+  WhalePanels({ t: (k) => k });
+  const embeddedDockResult = Dock({ t: (k) => k });
+  assert.equal(embeddedDockResult, null, 'Dock returns null while embeddedMode is active');
+  assert.equal(docProps.has('--dshpad-reserve'), false);
+  for (const cleanup of effectCleanups) cleanup();
+});
+
+nodeTest('dsh-pad client overlays workspace cleanly, inherits host optical glass theme tokens, and hardens portal/iframe/a11y behavior', (t) => {
+  const padSrc = fs.readFileSync(PAD_CLIENT, 'utf8');
+
+  // P0 #1: Workspace push CSS/logic removed completely.
+  assert.doesNotMatch(padSrc, /html\.dshpad-reserve/, 'dshpad-reserve push CSS must be removed');
+  assert.doesNotMatch(padSrc, /\[data-titlebar-density\]\s*\{/, 'must not inject padding-right transition onto AppFrame');
+
+  // P0 #2: Host theme & L3 optical glass material tokens inherited in both light and dark modes.
+  assert.match(padSrc, /\.dshpad-dock::before\{[^}]*backdrop-filter:var\(--dshpad-backdrop\)/);
+  assert.match(padSrc, /--dsh-panel-elevated-bg/);
+  assert.match(padSrc, /--dsh-l3-menu-alpha/);
+  assert.match(padSrc, /--dsh-panel-card-bg/);
+  assert.match(padSrc, /--dsw-alias-state-business-primary/);
+  assert.doesNotMatch(padSrc, /\.dshpad-root\[data-mode=dark\]\{[^}]*--dshpad-surface:#232326/, 'dark mode must not hardcode #232326 over host tokens');
+  assert.match(padSrc, /hasAttribute\("data-ds-dark-theme"\)/, 'detectMode must recognize boolean empty data-ds-dark-theme attribute');
+  assert.match(padSrc, /"data-dsh-backdrop".*"data-dsh-transparent".*"data-dsh-minimal"/, 'watchTheme must observe backdrop/transparent/minimal attributes');
+  assert.match(padSrc, /:root\{color-scheme:\$\{mode\};/, 'readTheme must set color-scheme on :root to keep transparent iframe canvas in dark mode');
+  assert.match(padSrc, /html\[data-mode=dark\]\{color-scheme:dark\}/, 'iframe BASE_CSS must set color-scheme on html[data-mode=dark]');
+  assert.match(padSrc, /\.dshpad-root,\.dshpad-theme-scope\{[^}]*color-scheme:light/, 'light theme scope must declare color-scheme:light');
+  assert.match(padSrc, /\.dshpad-root\[data-mode=dark\],\.dshpad-theme-scope\[data-mode=dark\]\{[^}]*color-scheme:dark/, 'dark theme scope must declare color-scheme:dark');
+
+  // P0 #3 & P1: Portal theme scoping, z-index hierarchy, bidirectional resize, iframe naming, and typography polish.
+  assert.match(padSrc, /dshpad-focus dshpad-theme-scope/);
+  assert.match(padSrc, /\.dshpad-focus\{[^}]*z-index:1000/);
+  assert.match(padSrc, /\.dshpad-root\{[^}]*z-index:50\b/);
+  assert.match(padSrc, /\.dshpad-menu\{[^}]*z-index:1100/);
+  assert.match(padSrc, /dshpad-resize is-left/);
+  assert.match(padSrc, /dshpad-resize is-right/);
+  assert.match(padSrc, /name:\s*`dsh-pad:\$\{view\.id\}`/, 'PanelFrame iframe must carry dsh-pad:<id> name for navigation guard');
+  assert.doesNotMatch(padSrc, /dshpad-star-anchor/, 'hardcoded coordinate star anchor overlay must be removed');
+  assert.doesNotMatch(padSrc, /scrollbar-gutter:\s*stable/, 'scrollbar-gutter: stable must be removed to avoid empty-state left shift');
+  assert.match(padSrc, /\.dshpad-empty-desc\{[^}]*text-wrap:balance/);
+  assert.match(padSrc, /subtree:\s*false/, 'watchViewport must observe direct children instead of full subtree');
+
+  // Runtime verification inside VM: dark boolean attribute, host token inheritance, and portal to document.body.
+  const storage = new Map();
+  storage.set('dsh-pad:layout', JSON.stringify({ expanded: true, width: 352 }));
+  let factory;
+  const portals = [];
+  const docBody = {
+    hasAttribute: (attr) => attr === 'data-ds-dark-theme',
+    getAttribute: (attr) => (attr === 'data-ds-dark-theme' ? '' : null),
+    className: '',
+  };
+  const docEl = {
+    dataset: {},
+    hasAttribute: () => false,
+    getAttribute: () => null,
+    className: '',
+    classList: { toggle() {}, add() {}, remove() {} },
+    style: { setProperty() {}, removeProperty() {} },
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  const document = {
+    body: docBody,
+    documentElement: docEl,
+    head: { appendChild() {} },
+    createElement: () => ({ dataset: {}, textContent: '', remove() {} }),
+    getElementById: () => null,
+    querySelector: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  docBody.ownerDocument = document;
+  docEl.ownerDocument = document;
+  const hostVars = new Map([
+    ['--dsw-alias-label-primary', 'rgba(255, 255, 255, 0.96)'],
+    ['--dsh-panel-card-bg', 'color-mix(in srgb, #14364a 45%, transparent)'],
+    ['--dsw-alias-interactive-bg-hover', 'rgba(255, 255, 255, 0.08)'],
+    ['--dsw-alias-border-l2', 'rgba(180, 230, 255, 0.16)'],
+    ['--dsw-alias-state-business-primary', '#38bdf8'],
+  ]);
+  const getComputedStyle = () => ({
+    fontFamily: 'Inter, sans-serif',
+    backgroundColor: 'rgba(0, 0, 0, 0)',
+    colorScheme: '',
+    getPropertyValue: (name) => hostVars.get(name) ?? '',
+  });
+  const window = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    addEventListener() {},
+    removeEventListener() {},
+    __ModuleLoader__: { load: (entry) => { factory = entry.factory; } },
+  };
+  const localStorage = {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  };
+  vm.runInContext(padSrc, vm.createContext({
+    window,
+    document,
+    localStorage,
+    getComputedStyle,
+    console,
+    setInterval: () => 1,
+    clearInterval() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+  }));
+  const effectCleanups = [];
+  t.after(() => { for (const cleanup of effectCleanups) cleanup(); });
+  const react = {
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useRef: (v) => ({ current: v }),
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useEffect: (fn) => { const c = fn(); if (typeof c === 'function') effectCleanups.push(c); },
+    useLayoutEffect: (fn) => { const c = fn(); if (typeof c === 'function') effectCleanups.push(c); },
+    useSyncExternalStore: (_sub, snap) => snap(),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    Component: class { constructor(props) { this.props = props; } },
+    Fragment: Symbol('Fragment'),
+  };
+  const jsx = (type, props) => ({ type, props });
+  const pad = factory((name) => ({
+    react,
+    'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: react.Fragment },
+    'react-dom': { createPortal: (node, target) => { portals.push({ node, target }); return { __portal: true, node, target }; } },
+    '@deepseek-ai/dsh-client-ui-primitives': {
+      Button: (p) => ({ type: 'Button', props: p }),
+      Modal: (p) => ({ type: 'Modal', props: p }),
+      Input: (p) => ({ type: 'Input', props: p }),
+    },
+  })[name]);
+  const slots = [];
+  pad.apply({
+    locale: { register: () => () => {} },
+    effect(fn, label) {
+      if (label !== 'dsh-pad: stream') {
+        const cleanup = fn();
+        if (typeof cleanup === 'function') effectCleanups.push(cleanup);
+      }
+    },
+    slots: {
+      inject: (_n, fn) => fn(),
+      entries: () => [],
+      onEntryError: () => () => {},
+      register: (meta, comp) => { slots.push({ meta, comp }); return () => {}; },
+    },
+  });
+  const dockSlot = slots.find((s) => s.meta.id === 'dsh-pad');
   const Dock = dockSlot.comp({ t: (k) => k }).props.children[0].type;
   Dock({ t: (k) => k });
-  assert.equal(docProps.get('--dshpad-reserve'), '0px');
+  assert.equal(portals.length, 1, 'Dock portals into document.body to escape AppFrame overlayLayer stacking context');
+  assert.equal(portals[0].target, docBody);
+  assert.equal(portals[0].node.props['data-mode'], 'dark', 'initial theme detects empty boolean data-ds-dark-theme on first render without light flash');
   for (const cleanup of effectCleanups) cleanup();
 });
 

@@ -188,19 +188,28 @@ function pumpStreamUplink(socket, streamId, uplink, signal, inbox) {
   return { stop, done };
 }
 
+const DEFAULT_WS_CONNECT_TIMEOUT_MS = 10_000;
+
 /**
  * Create one shared `/api/remote.mux` WebSocket multiplex client per backend.
  * Ensures local Host Token peer limits (1 mux WS per peer) are respected across all streams.
- * @param {{ wsUrl: string, protocols?: string[], wsFactory?: (url: string, protocols?: string[]) => any }} opts
+ * @param {{ wsUrl: string, protocols?: string[], wsFactory?: (url: string, protocols?: string[]) => any, connectTimeoutMs?: number }} opts
  */
-function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
+function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory, connectTimeoutMs = DEFAULT_WS_CONNECT_TIMEOUT_MS }) {
   /** @type {any} */
   let activeSocket = null;
+  /** @type {any} */
+  let connectingSocket = null;
   /** @type {Promise<any> | null} */
   let connectingPromise = null;
+  /** @type {((msg: string, closeCode?: number, closeReason?: string) => void) | null} */
+  let cancelConnecting = null;
   let disposed = false;
   /** @type {Map<string, { inbox: ReturnType<typeof createStreamInbox>, stopPump?: () => void }>} */
   const streams = new Map();
+  const effectiveConnectTimeoutMs = Number.isFinite(connectTimeoutMs) && Number(connectTimeoutMs) > 0
+    ? Number(connectTimeoutMs)
+    : DEFAULT_WS_CONNECT_TIMEOUT_MS;
 
   const failAllStreams = (error) => {
     for (const stream of streams.values()) {
@@ -208,6 +217,15 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
       stream.inbox.fail(error);
     }
     streams.clear();
+  };
+
+  const closeSocketQuietly = (socket, code, reason) => {
+    if (!socket) return;
+    try {
+      socket.close?.(code, reason);
+    } catch {
+      /* Ignore socket close errors on reset/dispose. */
+    }
   };
 
   const openPhysicalSocket = () => {
@@ -219,9 +237,23 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
         return Array.isArray(protos) && protos.length > 0 ? new WsCtor(url, protos) : new WsCtor(url);
       };
     const socket = createWs(wsUrl, protocols);
+    connectingSocket = socket;
     return new Promise((resolve, reject) => {
       let settled = false;
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      let connectTimer = null;
+
+      const clearConnectTimer = () => {
+        if (connectTimer !== null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
+      };
+
       const dropSocket = (msg) => {
+        clearConnectTimer();
+        if (connectingSocket === socket) connectingSocket = null;
+        if (cancelConnecting === abortInFlight) cancelConnecting = null;
         const carrierErr = createMarkedStreamError(msg, { kind: 'carrier' });
         if (activeSocket === socket) {
           activeSocket = null;
@@ -232,21 +264,51 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
           reject(carrierErr);
         }
       };
+
+      const abortInFlight = (msg, closeCode = 1000, closeReason = 'reset') => {
+        clearConnectTimer();
+        if (connectingSocket === socket) connectingSocket = null;
+        if (cancelConnecting === abortInFlight) cancelConnecting = null;
+        if (!settled) {
+          settled = true;
+          reject(createMarkedStreamError(msg, { kind: 'carrier' }));
+        }
+        closeSocketQuietly(socket, closeCode, closeReason);
+      };
+
+      cancelConnecting = abortInFlight;
+
       const onOpen = () => {
+        clearConnectTimer();
+        if (connectingSocket === socket) connectingSocket = null;
+        if (cancelConnecting === abortInFlight) cancelConnecting = null;
+        if (settled || disposed) {
+          closeSocketQuietly(socket, 1000, disposed ? 'disposed' : 'superseded');
+          return;
+        }
         settled = true;
         activeSocket = socket;
         resolve(socket);
       };
+
       const onMessage = (event) => {
+        if (activeSocket !== socket) return;
         try {
           handleServerMuxFrame(event?.data, streams);
         } catch (err) {
           const carrierErr = createMarkedStreamError('api gateway: invalid Remote stream frame', { kind: 'carrier' });
           if (activeSocket === socket) activeSocket = null;
           failAllStreams(err instanceof Error ? err : carrierErr);
-          socket.close?.(4002, 'invalid Remote stream frame');
+          closeSocketQuietly(socket, 4002, 'invalid Remote stream frame');
         }
       };
+
+      connectTimer = setTimeout(() => {
+        connectTimer = null;
+        if (settled) return;
+        abortInFlight('api gateway: Remote stream WebSocket connect timeout', 4000, 'connect timeout');
+      }, effectiveConnectTimeoutMs);
+
       socket.addEventListener('open', onOpen, { once: true });
       socket.addEventListener('message', onMessage);
       socket.addEventListener('error', () => dropSocket('api gateway: Remote stream WebSocket error'));
@@ -260,16 +322,22 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
     }
     if (activeSocket && activeSocket.readyState === 1) return activeSocket;
     if (!connectingPromise) {
-      connectingPromise = openPhysicalSocket().finally(() => {
-        connectingPromise = null;
-      });
+      const pending = openPhysicalSocket();
+      const clearPending = () => {
+        if (connectingPromise === pending) {
+          connectingPromise = null;
+        }
+      };
+      connectingPromise = pending;
+      pending.then(clearPending, clearPending);
     }
-    if (!signal) return connectingPromise;
+    const currentPending = connectingPromise;
+    if (!signal) return currentPending;
     if (signal.aborted) throw signal.reason || new Error('Aborted');
     return new Promise((resolve, reject) => {
       const onAbort = () => reject(signal.reason || new Error('Aborted'));
       signal.addEventListener('abort', onAbort, { once: true });
-      connectingPromise.then(
+      currentPending.then(
         (sock) => {
           signal.removeEventListener('abort', onAbort);
           resolve(sock);
@@ -283,12 +351,21 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
   };
 
   const sendOpenFrame = (socket, streamId, endpoint, payload) => {
-    socket.send(JSON.stringify({
-      type: 'open',
-      streamId,
-      endpoint: String(endpoint || '').replace(/^\/+/, ''),
-      payload: payload ?? {},
-    }));
+    if (!socket || socket.readyState !== 1) {
+      if (activeSocket === socket) activeSocket = null;
+      throw createMarkedStreamError('api gateway: Remote stream WebSocket is not open', { kind: 'carrier' });
+    }
+    try {
+      socket.send(JSON.stringify({
+        type: 'open',
+        streamId,
+        endpoint: String(endpoint || '').replace(/^\/+/, ''),
+        payload: payload ?? {},
+      }));
+    } catch {
+      if (activeSocket === socket) activeSocket = null;
+      throw createMarkedStreamError('api gateway: Remote stream WebSocket send failed', { kind: 'carrier' });
+    }
   };
 
   const sendCancelFrame = (socket, streamId) => {
@@ -347,19 +424,31 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
     }
   }
 
-  const dispose = () => {
-    disposed = true;
-    const sock = activeSocket;
+  const reset = (reason = 'reset') => {
+    const label = typeof reason === 'string' && reason.trim() ? reason.trim() : 'reset';
+    const message = `api gateway: Remote stream WebSocket ${label}`;
+    const prevActive = activeSocket;
+    const prevConnecting = connectingSocket;
+    const abortConnecting = cancelConnecting;
     activeSocket = null;
-    failAllStreams(createMarkedStreamError('api gateway: Remote stream client disposed', { kind: 'carrier' }));
-    try {
-      sock?.close?.(1000, 'disposed');
-    } catch {
-      /* Ignore socket close error on dispose. */
+    connectingSocket = null;
+    connectingPromise = null;
+    cancelConnecting = null;
+    failAllStreams(createMarkedStreamError(message, { kind: 'carrier' }));
+    if (abortConnecting) {
+      abortConnecting(message, 1000, label);
+    } else if (prevConnecting && prevConnecting !== prevActive) {
+      closeSocketQuietly(prevConnecting, 1000, label);
     }
+    closeSocketQuietly(prevActive, 1000, label);
   };
 
-  return { open, dispose };
+  const dispose = () => {
+    disposed = true;
+    reset('disposed');
+  };
+
+  return { open, reset, dispose };
 }
 
 function setBinaryAttachmentAtPath(root, pathSegments, bytes) {
@@ -461,6 +550,7 @@ async function parseHttpRpcResponse(response, channel, cleanEndpoint, expectedRp
  *   isAvailable: () => boolean,
  *   fetchImpl?: typeof fetch,
  *   wsFactory?: (url: string, protocols?: string[]) => any,
+ *   wsConnectTimeoutMs?: number,
  *   locationObj?: any,
  * }} params
  */
@@ -472,6 +562,7 @@ export function createHarnessRpcBackend({
   isAvailable,
   fetchImpl = globalThis.fetch,
   wsFactory,
+  wsConnectTimeoutMs,
   locationObj,
 }) {
   const root = trimTrailingSlashes(baseUrl);
@@ -488,10 +579,15 @@ export function createHarnessRpcBackend({
         wsUrl: resolveRemoteMuxWsUrl(root, ch, locationObj),
         protocols: effectiveProtocols,
         wsFactory,
+        connectTimeoutMs: wsConnectTimeoutMs,
       });
       muxClients.set(ch, client);
     }
     return client;
+  };
+
+  const resetStreams = (reason) => {
+    for (const client of muxClients.values()) client.reset(reason);
   };
 
   return {
@@ -535,7 +631,9 @@ export function createHarnessRpcBackend({
         }
         return getMuxClient(channel).open(endpoint, payload, signal, uplink);
       },
+      resetStreams,
     },
+    resetStreams,
     dispose() {
       for (const client of muxClients.values()) client.dispose();
       muxClients.clear();

@@ -32,9 +32,11 @@ import { createBudgetService } from './budget-service.js';
 import { createMailReconciler } from './mail-reconciler.js';
 import { createBotsHttpHandler } from './rpc-router.js';
 import { installBotPromptAndTurnHooks } from './prompt-engine.js';
-import { installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
-import { installBotSkillsProvider } from './bot-skills-provider.js';
+import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
+import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
+
+export { evaluateBotToolGuard, createBotSkillsProvider, setActiveBotsRuntime };
 import { botPresetDefinition, botWorkerPresetDefinition } from '../preset.js';
 import { bindImNeedsYouActionHandler, resolveRawImOutboundBridge } from './im-needs-you.js';
 import { bindImGroupBridge } from './im-group-bridge.js';
@@ -656,6 +658,26 @@ export function createBotsRuntime(options) {
 }
 
 /**
+ * Attach prompt, permission-sync, and IM card callback hooks once for a host `ctx`.
+ * Shared between eager `mountBotsIntoHost` and lazy `mountBotsLazy`.
+ * @param {any} ctx
+ * @param {{ getRuntimeIfReady: (hint?: any) => any, ensureRuntime: () => any }} hooks
+ * @returns {() => void}
+ */
+export function attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime }) {
+  setActiveBotsRuntime(ensureRuntime);
+  const disposePrompt = installBotPromptAndTurnHooks(ctx, getRuntimeIfReady);
+  const disposePermissionSync = installAgentPermissionSync({ ctx, getRuntime: getRuntimeIfReady });
+  const disposeImActionBinding = bindImNeedsYouActionHandler({ ctx, getRuntime: ensureRuntime });
+  return () => {
+    try { disposeImActionBinding?.(); } catch { /* Best-effort IM action teardown. */ }
+    try { disposePermissionSync?.(); } catch { /* Best-effort permission sync teardown. */ }
+    try { disposePrompt?.(); } catch { /* Best-effort prompt hook teardown. */ }
+    setActiveBotsRuntime(null);
+  };
+}
+
+/**
  * Mount the full Bots runtime into a Harness plugin `ctx` LAZILY so `bots.db`
  * is never opened or locked on disk until `/dsh-bots/*`, a `bot_*` tool, a
  * `dsh-bot` session, or an already-persisted `bots.db` is actually accessed.
@@ -693,17 +715,11 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
     return null;
   };
 
-  setActiveBotsRuntime(() => ensureRuntime());
-  const disposePrompt = installBotPromptAndTurnHooks(ctx, (hint) => getRuntimeIfReady(hint));
-  const disposePermissionSync = installAgentPermissionSync({ ctx, getRuntime: (hint) => getRuntimeIfReady(hint) });
-  const disposeImActionBinding = bindImNeedsYouActionHandler({ ctx, getRuntime: () => ensureRuntime() });
+  const disposeHooks = attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime });
 
   const disposeAll = () => {
     disposed = true;
-    try { disposeImActionBinding?.(); } catch { /* Best-effort IM action teardown. */ }
-    try { disposePermissionSync?.(); } catch { /* Best-effort permission sync teardown. */ }
-    try { disposePrompt?.(); } catch { /* Best-effort prompt hook teardown. */ }
-    setActiveBotsRuntime(null);
+    disposeHooks();
     if (instance) {
       const target = instance;
       instance = null;
