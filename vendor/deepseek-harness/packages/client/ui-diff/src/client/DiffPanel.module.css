@@ -4,7 +4,11 @@
   position: relative;
   height: 100%;
   min-width: 0;
-  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
+  background: var(--dsw-alias-bg-base);
+}
+
+:global([data-dockkit-float]) .root {
+  background: transparent;
 }
 
 .toolbar {
@@ -114,12 +118,12 @@
 }
 
 .add {
-  color: var(--dsw-alias-state-success-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
 }
 
 .del {
-  color: var(--dsw-alias-state-error-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 85%, var(--dsw-alias-label-primary));
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 

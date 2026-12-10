@@ -11,19 +11,126 @@ function isOfficialShell() {
   return document.documentElement.getAttribute('data-shell-theme') === 'official';
 }
 
+function isTransparentWindow() {
+  return document.documentElement.hasAttribute('data-shell-transparent-window');
+}
+
+const OVERRIDE_PROP_NAMES = [
+  '--dsw-alias-bg-base',
+  '--dsw-alias-bg-layer-1',
+  '--dsw-alias-bg-layer-2',
+  '--dsw-alias-bg-layer-3',
+  '--dsw-alias-card-fill',
+  '--dsw-alias-card-fill-hover',
+  '--dsw-alias-settings-card-fill',
+  '--dsh-panel-card-bg',
+  '--dsh-panel-elevated-surface-bg',
+  '--dsw-alias-bg-module-platform',
+  '--dsw-alias-markdown-code-block',
+  '--dsh-codeblock-bg',
+  '--dsw-alias-label-primary',
+  '--dsw-alias-label-primary-foreground',
+  '--dsw-alias-label-tertiary',
+  '--dsw-alias-label-secondary',
+  '--dsw-alias-brand-primary',
+  '--dsw-alias-button-primary-fill',
+  '--dsw-alias-button-primary-hover',
+  '--dsw-alias-state-business-primary',
+  '--dsw-alias-button-info-fill',
+  '--dsw-alias-switch-track-checked',
+  '--dsw-alias-switch-thumb-checked',
+  '--dsw-alias-border-l1',
+  '--dsw-alias-border-l2',
+  '--dsw-alias-border-l3',
+  '--dsw-alias-interactive-bg-hover',
+  '--dsw-alias-interactive-bg-active',
+  '--dsw-specific-input-major',
+  '--dsw-specific-menu',
+];
+
 function clearWallpaperOverrides(root) {
-  for (const name of [
-    '--dsw-alias-bg-base',
-    '--dsw-alias-label-primary',
-    '--dsw-alias-label-tertiary',
-    '--dsw-alias-label-secondary',
-    '--dsw-alias-state-business-primary',
-    '--dsw-alias-button-info-fill',
-    '--dsw-alias-border-l2',
-  ]) {
+  for (const name of OVERRIDE_PROP_NAMES) {
     root.style.removeProperty(name);
   }
   document.body?.style.removeProperty('background');
+}
+
+/**
+ * Derive surface, card, elevated-surface, and codeblock tokens from a theme's base/ink pair.
+ * @param {HTMLElement} root
+ * @param {string} bg
+ * @param {string} fg
+ * @param {boolean} dark
+ */
+function applyDerivedSurfaceTokens(root, bg, fg, dark) {
+  const layer1 = dark
+    ? `color-mix(in srgb, ${bg} 94%, ${fg})`
+    : `color-mix(in srgb, ${bg} 97%, ${fg})`;
+  const layer2 = dark
+    ? `color-mix(in srgb, ${bg} 91%, ${fg})`
+    : `color-mix(in srgb, ${bg} 95%, ${fg})`;
+  const layer3 = dark
+    ? `color-mix(in srgb, ${bg} 88%, ${fg})`
+    : `color-mix(in srgb, ${bg} 92%, ${fg})`;
+  const elevated = dark
+    ? `color-mix(in srgb, ${bg} 85%, ${fg})`
+    : `color-mix(in srgb, ${bg} 72%, #ffffff)`;
+  const codeBg = dark
+    ? `color-mix(in srgb, ${bg} 92%, #000000)`
+    : `color-mix(in srgb, ${bg} 96%, ${fg})`;
+  root.style.setProperty('--dsw-alias-bg-layer-1', layer1);
+  root.style.setProperty('--dsw-alias-bg-layer-2', layer2);
+  root.style.setProperty('--dsw-alias-bg-layer-3', layer3);
+  root.style.setProperty('--dsw-alias-card-fill', layer1);
+  root.style.setProperty('--dsw-alias-card-fill-hover', layer2);
+  root.style.setProperty('--dsw-alias-settings-card-fill', layer2);
+  root.style.setProperty('--dsh-panel-card-bg', layer1);
+  root.style.setProperty('--dsh-panel-elevated-surface-bg', elevated);
+  root.style.setProperty('--dsw-alias-bg-module-platform', layer2);
+  root.style.setProperty('--dsw-alias-markdown-code-block', codeBg);
+  root.style.setProperty('--dsh-codeblock-bg', codeBg);
+  root.style.setProperty('--dsw-alias-button-primary-hover', `color-mix(in srgb, ${fg} 85%, ${bg})`);
+  root.style.setProperty('--dsw-specific-input-major', `color-mix(in srgb, ${layer2} 85%, transparent)`);
+  root.style.setProperty('--dsw-specific-menu', `color-mix(in srgb, ${elevated} 92%, transparent)`);
+}
+
+/**
+ * Apply custom shell theme seed tokens onto `:root` for non-official windows.
+ * @param {HTMLElement} root
+ * @param {{ bg?: string, fg?: string, muted?: string, businessAccent?: string, accent?: string, line?: string }} theme
+ * @param {boolean} dark
+ */
+function applySeedThemeTokens(root, theme, dark) {
+  const businessAccent = theme.businessAccent || theme.accent;
+  if (theme.bg) {
+    root.style.setProperty('--dsw-alias-bg-base', theme.bg);
+    root.style.setProperty('--dsw-alias-label-primary-foreground', theme.bg);
+    root.style.setProperty('--dsw-alias-switch-thumb-checked', theme.bg);
+  }
+  if (theme.fg) {
+    root.style.setProperty('--dsw-alias-label-primary', theme.fg);
+    root.style.setProperty('--dsw-alias-brand-primary', theme.fg);
+    root.style.setProperty('--dsw-alias-button-primary-fill', theme.fg);
+    root.style.setProperty('--dsw-alias-switch-track-checked', theme.fg);
+    root.style.setProperty('--dsw-alias-border-l1', `color-mix(in srgb, ${theme.fg} 6%, transparent)`);
+    root.style.setProperty('--dsw-alias-border-l3', `color-mix(in srgb, ${theme.fg} 15%, transparent)`);
+    root.style.setProperty('--dsw-alias-interactive-bg-hover', `color-mix(in srgb, ${theme.fg} 6%, transparent)`);
+    root.style.setProperty('--dsw-alias-interactive-bg-active', `color-mix(in srgb, ${theme.fg} 10%, transparent)`);
+  }
+  if (theme.bg && theme.fg) {
+    applyDerivedSurfaceTokens(root, theme.bg, theme.fg, dark);
+  }
+  if (theme.muted) {
+    root.style.setProperty('--dsw-alias-label-tertiary', theme.muted);
+    root.style.setProperty('--dsw-alias-label-secondary', theme.muted);
+  }
+  if (businessAccent) {
+    root.style.setProperty('--dsw-alias-state-business-primary', businessAccent);
+    root.style.setProperty('--dsw-alias-button-info-fill', businessAccent);
+  }
+  if (theme.line) {
+    root.style.setProperty('--dsw-alias-border-l2', theme.line);
+  }
 }
 
 function applyTheme(theme) {
@@ -38,24 +145,10 @@ function applyTheme(theme) {
     clearWallpaperOverrides(root);
     return;
   }
-  if (theme.bg) {
-    root.style.setProperty('--dsw-alias-bg-base', theme.bg);
+  applySeedThemeTokens(root, theme, dark);
+  if (!isTransparentWindow()) {
+    document.body?.style.setProperty('background', theme.bg || '');
   }
-  if (theme.fg) {
-    root.style.setProperty('--dsw-alias-label-primary', theme.fg);
-  }
-  if (theme.muted) {
-    root.style.setProperty('--dsw-alias-label-tertiary', theme.muted);
-    root.style.setProperty('--dsw-alias-label-secondary', theme.muted);
-  }
-  if (theme.accent) {
-    root.style.setProperty('--dsw-alias-state-business-primary', theme.accent);
-    root.style.setProperty('--dsw-alias-button-info-fill', theme.accent);
-  }
-  if (theme.line) {
-    root.style.setProperty('--dsw-alias-border-l2', theme.line);
-  }
-  document.body?.style.setProperty('background', theme.bg || '');
 }
 
 /**
