@@ -133,9 +133,8 @@
   flex: none;
   position: sticky;
   top: 0;
-  /* Card surface, not transparent: the control is sticky over the banner's
-     own scroll, so scrolled command text must not bleed through it. */
-  background-color: var(--dsw-alias-markdown-code-block);
+  /* Inherit .block's single card fill instead of double-painting translucent code-block bg. */
+  background-color: transparent;
   border: none;
   padding: 0;
   margin: 0;

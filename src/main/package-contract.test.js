@@ -79,7 +79,11 @@ test('manifest keeps the packaging contract after-pack depends on', () => {
   assert.equal(build.electronDist, 'node_modules/electron/dist');
   assert.equal(build.extraMetadata?.main, 'src/main/index.js');
   assert.equal(Array.isArray(build.files), true);
+  assert.equal(pkg.devDependencies?.electron, '44.11.5');
   for (const unpack of [
+    'src/main/wisle-desktop-host.mjs',
+    'src/shared/dsh-install-anchor.js',
+    'node_modules/node-pty/prebuilds/${platform}-${arch}/**/*',
     'src/main/dshd-daemon-runner.mjs',
     'src/main/dshd-daemon-hooks.mjs',
     'src/shared/dshd-host-rpc-spec.js',

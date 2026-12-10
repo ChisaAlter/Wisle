@@ -138,12 +138,37 @@ export function apply(ctx: Context): void {
   let reportedSource = ''
   // Sessions whose `session.cost` read already failed once (log dedupe).
   const reportedCostFailures = new Set<string>()
-  // SQLite aggregate cache (guarded): lets a cold start serve the previous
-  // overview instantly and refresh in the background.
+  // SQLite aggregate cache (guarded): lazy-opened on first cache read/write so
+  // startup touches zero SQLite handles until overview data is queried or saved.
   let statsCache: StatsCache | null = null
-  openStatsCache(resolveDshHome(), (message) => console.warn(tag, message)).then((cache) => {
-    statsCache = cache
-  })
+  let statsCachePromise: Promise<StatsCache | null> | null = null
+
+  function ensureStatsCache(): Promise<StatsCache | null> {
+    if (disposed) return Promise.resolve(null)
+    if (statsCache !== null) return Promise.resolve(statsCache)
+    if (statsCachePromise === null) {
+      statsCachePromise = openStatsCache(resolveDshHome(), (message) => console.warn(tag, message))
+        .then((opened) => {
+          if (disposed) {
+            if (opened !== null) {
+              try {
+                opened.close()
+              } catch {
+                /* fail-soft */
+              }
+            }
+            return null
+          }
+          statsCache = opened
+          return opened
+        })
+        .catch(() => null)
+        .finally(() => {
+          statsCachePromise = null
+        })
+    }
+    return statsCachePromise
+  }
 
   // Prices: the ONE record is the harness conversation settings section
   // `ui-conversation.sessionCostPrices` — the same one the composer cost strip
@@ -314,10 +339,12 @@ export function apply(ctx: Context): void {
 
   /** Retain the last durable overview while the first demand refresh is in flight. */
   async function hydrateFromCache(): Promise<void> {
-    if (cache !== null || statsCache === null) return
+    if (cache !== null || disposed) return
+    const dbCache = await ensureStatsCache()
+    if (dbCache === null || disposed || cache !== null) return
     let payload: Overview | null = null
     try {
-      payload = await statsCache.get(await watermarkKey())
+      payload = await dbCache.get(await watermarkKey())
     } catch {
       payload = null
     }
@@ -357,13 +384,16 @@ export function apply(ctx: Context): void {
         cache = { at: Date.now(), payload }
         // Cache write off the response path: serialize + SQLite round-trip is
         // synchronous work; defer it so the RPC caller is never delayed by it.
-        if (statsCache !== null) {
+        if (!disposed) {
           setImmediate(() => {
             if (disposed) return
             void (async () => {
               try {
+                const dbCache = await ensureStatsCache()
+                if (dbCache === null || disposed) return
                 const key = await watermarkKey()
-                await statsCache!.put(key, payload)
+                if (disposed) return
+                await dbCache.put(key, payload)
               } catch {
                 /* fail-soft */
               }
@@ -717,6 +747,14 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => () => {
     disposed = true
+    if (statsCache !== null) {
+      try {
+        statsCache.close()
+      } catch {
+        /* fail-soft */
+      }
+      statsCache = null
+    }
     if (disposeUnit) disposeUnit()
     if (disposeRpc) disposeRpc()
   })
