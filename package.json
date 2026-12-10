@@ -134,7 +134,9 @@
     ],
     "asarUnpack": [
       "src/main/dsh-cli-runner.mjs",
+      "src/main/wisle-desktop-host.mjs",
       "src/main/parent-lifeline.mjs",
+      "src/shared/dsh-install-anchor.js",
       "src/shared/process-tree.js",
       "src/renderer/whale-ui/host.cjs",
       "src/renderer/whale-ui/host-validator.cjs",
@@ -152,7 +154,8 @@
       "src/main/pet-dsh-watch.js",
       "src/main/pet-settings.js",
       "node_modules/koffi/**/*",
-      "node_modules/@koromix/koffi-*/**/*"
+      "node_modules/@koromix/koffi-*/**/*",
+      "node_modules/node-pty/prebuilds/${platform}-${arch}/**/*"
     ],
     "extraResources": [
       {
