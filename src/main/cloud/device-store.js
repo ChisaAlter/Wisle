@@ -12,6 +12,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { renameWithRetrySync } = require('../../shared/fs-safe');
 const {
   canUseSafeStorage,
   createCloudError,
@@ -549,7 +550,7 @@ function createCloudDeviceStore(options) {
       throw createCloudError('UNSAFE_FILE_TYPE', `Refusing to reset symlink or non-regular file: ${filePath}`);
     }
     const backupPath = `${filePath}.corrupt-${ts}.bak`;
-    fs.renameSync(filePath, backupPath);
+    renameWithRetrySync(filePath, backupPath);
   }
 
   /**

@@ -7,7 +7,7 @@ const { resolveNodeBin, sourceHarnessStatus } = require('./dsh');
 const { harnessRoot } = require('./paths');
 const { resolvePnpmEntry, desktopCliArgs } = require('./pnpm-runtime');
 const { childSpawnEnv } = require('../shared/child-spawn-env');
-const { atomicWriteFileSync, createUniqueDir } = require('../shared/fs-safe');
+const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync } = require('../shared/fs-safe');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { ensureDirectoryLink } = require('./desktop-plugin-link');
 const { DROPPED, isDroppedPluginName, webProfileDir, PROFILE, listInstalledPlugins } = require('./plugins');
@@ -590,9 +590,9 @@ async function rollbackInstall(snapshot, failure, restoredSuffix = '；已恢复
       // Quarantine the replacement before publishing the saved installation.
       // Never run `remove <name>`: that name may have been installed before add.
       if (installPathStat(entry.file)) {
-        fs.renameSync(entry.file, path.join(snapshot.dir, `failed-${entry.name}`));
+        renameWithRetrySync(entry.file, path.join(snapshot.dir, `failed-${entry.name}`));
       }
-      if (entry.existed) fs.renameSync(path.join(snapshot.dir, entry.name), entry.file);
+      if (entry.existed) renameWithRetrySync(path.join(snapshot.dir, entry.name), entry.file);
     } catch (error) {
       errors.push(`${entry.name}: ${error.message}`);
     }

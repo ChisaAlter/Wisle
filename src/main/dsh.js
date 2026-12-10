@@ -17,6 +17,7 @@ const { platformToken } = require('./platform-session');
 const { desktopCliArgs } = require('./pnpm-runtime');
 const { readPin } = require('../shared/harness-upstream');
 const { spawnTreeOptions, killProcessTree, sameProcessStartTime } = require('../shared/process-tree');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { passSecretToChild, INTERNAL_SECRETS_END, INTERNAL_SECRETS_ENV } = require('../shared/secret');
 const { probeHarnessReady, isUnpublishedHarnessNpm } = require('./harness-browser-auth');
 const { applyPreparedPluginOverlays, createPackageDirFinder } = require('./desktop-plugin-runtime');
@@ -322,7 +323,7 @@ function writePidFile(pid, port, startTime, shell = false) {
     return;
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ pid, port, startTime, ...(shell ? { shell: true } : {}) }), 'utf8');
+  atomicWriteFileSync(file, JSON.stringify({ pid, port, startTime, ...(shell ? { shell: true } : {}) }), { encoding: 'utf8' });
 }
 
 function clearPidFile() {

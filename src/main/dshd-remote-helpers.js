@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { applyOfficialDeepSeekSpawnEnv } = require('../shared/official-deepseek-env');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const {
   DEFAULT_PUBLIC_APP_BASE_URL,
   DEFAULT_RELAY_ENDPOINT,
@@ -458,14 +459,14 @@ function ensureDshAcpShim({ home, harnessRoot = defaultHarnessRoot(), execPath =
     `exec "${execPath}" "${entry}" "$@"`,
     '',
   ].join('\n');
-  fs.writeFileSync(path.join(binDir, 'dsh-acp-demo'), sh, { encoding: 'utf8', mode: 0o755 });
+  atomicWriteFileSync(path.join(binDir, 'dsh-acp-demo'), sh, { encoding: 'utf8', mode: 0o755 });
   const cmd = [
     '@echo off',
     'set ELECTRON_RUN_AS_NODE=1',
     `"${execPath}" "${entry}" %*`,
     '',
   ].join('\r\n');
-  fs.writeFileSync(path.join(binDir, 'dsh-acp-demo.cmd'), cmd, { encoding: 'utf8' });
+  atomicWriteFileSync(path.join(binDir, 'dsh-acp-demo.cmd'), cmd, { encoding: 'utf8' });
   return binDir;
 }
 

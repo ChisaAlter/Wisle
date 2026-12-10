@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { atomicWriteFile } = require('./fs-safe');
 
 const RUNTIME_ARCHIVE_IDENTITY = 'deepseek-harness-runtime.json';
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -69,7 +70,7 @@ async function writeRuntimeArchiveIdentity(archive) {
     throw new Error('Runtime archive changed while recording its identity');
   }
   const manifest = { version: 1, archiveBytes: after.size, archiveSha256 };
-  await fs.promises.writeFile(path.join(path.dirname(archive), RUNTIME_ARCHIVE_IDENTITY), `${JSON.stringify(manifest)}\n`);
+  await atomicWriteFile(path.join(path.dirname(archive), RUNTIME_ARCHIVE_IDENTITY), `${JSON.stringify(manifest)}\n`);
   return manifest;
 }
 

@@ -9,6 +9,7 @@ const { isValidGithubSpec, normalizeAllowBuilds } = require('../host/install-dsh
 const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-effects.js');
 const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
+const { renameWithRetrySync } = require('../shared/fs-safe');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
@@ -109,7 +110,7 @@ function appendConfirmAudit(entry, overridePath) {
     if (!filePath) return;
     const record = /** @type {Record<string, unknown>} */ (redactAuditSecrets({ ts: new Date().toISOString(), ...entry }));
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    try { if (fs.statSync(filePath).size >= CONFIRM_AUDIT_MAX_BYTES) fs.renameSync(filePath, `${filePath}.1`); } catch { /* Missing log or rotation failure falls through to append. */ }
+    try { if (fs.statSync(filePath).size >= CONFIRM_AUDIT_MAX_BYTES) renameWithRetrySync(filePath, `${filePath}.1`); } catch { /* Missing log or rotation failure falls through to append. */ }
     fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8');
   } catch (error) {
     console.warn('[desktop-install-control] confirm audit log write failed', error);

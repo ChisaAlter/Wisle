@@ -11,7 +11,7 @@ const { normalizeStats } = require('./pet-stats');
 const petSettings = require('./pet-settings');
 const { normalizeUpdateProxy } = require('./system-proxy');
 const { PRODUCT_NAME, LEGACY_PRODUCT_NAMES } = require('../shared/product-identity');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 
 const REMOTE_FEATURE_ENABLED = true;
 
@@ -343,7 +343,7 @@ function readSettingsFile(file, readOnly = false) {
     return { stored: isPlainObject(parsed) ? parsed : {} };
   } catch {
     if (readOnly) return { stored: {}, skipCache: true };
-    try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch (error) { return { stored: {}, unreadable: error }; }
+    try { renameWithRetrySync(file, `${file}.corrupt-${Date.now()}`); } catch (error) { return { stored: {}, unreadable: error }; }
     return { stored: {} };
   }
 }

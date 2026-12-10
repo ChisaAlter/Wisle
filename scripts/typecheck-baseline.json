@@ -7234,7 +7234,6 @@
       },
       "TS7005": {
         "Variable 'expectedBytes' implicitly has an 'any' type.": 2,
-        "Variable 'pendingInfo' implicitly has an 'any' type.": 1,
         "Variable 'resolveAbort' implicitly has an 'any' type.": 1,
         "Variable 'timer' implicitly has an 'any' type.": 2
       },
@@ -7257,7 +7256,6 @@
         "Parameter 'pending' implicitly has an 'any' type.": 1,
         "Parameter 'progress' implicitly has an 'any' type.": 1,
         "Parameter 'response' implicitly has an 'any' type.": 1,
-        "Parameter 'result' implicitly has an 'any' type.": 1,
         "Parameter 'settled' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'sink' implicitly has an 'any' type.": 1,
@@ -7275,7 +7273,6 @@
       },
       "TS7034": {
         "Variable 'expectedBytes' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'pendingInfo' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'resolveAbort' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'timer' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },

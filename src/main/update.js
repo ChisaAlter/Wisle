@@ -9,7 +9,7 @@ const { UpdateJournal } = require('./update-journal');
 const { agentFor, systemFetch, hasUpdateProxy, explainUpdateProxyFailure } = require('./system-proxy');
 const { checkInstallSpace } = require('./install-space');
 const { openExternalHttp } = require('./open-external');
-const { sanitizeDownloadFilename } = require('./download-path');
+const { sanitizeDownloadFilename } = require('./download-path'), { renameWithRetrySync } = require('../shared/fs-safe');
 const { setTimeout: delay } = require('node:timers/promises');
 const installDetect = require('../launcher/install-detect');
 const { currentVersion, getInstalledAppInfo } = installDetect;
@@ -302,7 +302,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
         if (!fs.existsSync(candidate)) continue;
         try {
           await verify(candidate, true);
-          if (candidate === partial) fs.renameSync(partial, dest);
+          if (candidate === partial) renameWithRetrySync(partial, dest);
           return dest;
         } catch (error) {
           if (error.code !== 'ERR_UPDATER_CHECKSUM_MISMATCH') throw error;
@@ -315,7 +315,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
     complete = true;
     if (expected) await verify(partial, false);
     if (signal?.aborted) throw cancelledError();
-    fs.renameSync(partial, dest);
+    renameWithRetrySync(partial, dest);
     return dest;
   } catch (error) {
     // Never append across operations. Retain completed bytes only for a fresh

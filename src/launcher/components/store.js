@@ -12,6 +12,7 @@
 // renderer-owned blobs, not for main-process lifecycle bookkeeping.
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../../shared/fs-safe');
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const RECORD_STATES = new Set(['installed', 'stopped', 'running', 'error']);
@@ -146,7 +147,7 @@ function normalizeRegistry(raw) {
  */
 function loadRegistry(root, deps = {}) {
   const readFile = deps.readFileSync || fs.readFileSync.bind(fs);
-  const rename = deps.renameSync || fs.renameSync.bind(fs);
+  const rename = deps.renameSync || renameWithRetrySync;
   const file = registryFile(root);
   let raw;
   try {
@@ -174,17 +175,23 @@ function loadRegistry(root, deps = {}) {
  * @param {{ fs?: typeof fs }} [deps]
  */
 function saveRegistry(root, registry, deps = {}) {
-  const fsp = deps.fs || fs;
   const file = registryFile(root);
+  const content = `${JSON.stringify({ components: registry.components || {} }, null, 2)}\n`;
+  if (!deps.fs) {
+    fs.mkdirSync(root, { recursive: true });
+    atomicWriteFileSync(file, content, { encoding: 'utf8' });
+    return;
+  }
+  const fsImpl = deps.fs;
   const tmp = `${file}.tmp`;
-  fsp.mkdirSync(root, { recursive: true });
-  fsp.writeFileSync(tmp, `${JSON.stringify({ components: registry.components || {} }, null, 2)}\n`);
+  fsImpl.mkdirSync(root, { recursive: true });
+  fsImpl.writeFileSync(tmp, content);
   try {
-    fsp.renameSync(tmp, file);
+    fsImpl.renameSync(tmp, file);
   } catch {
-    fsp.writeFileSync(file, fsp.readFileSync(tmp, 'utf8'));
+    fsImpl.writeFileSync(file, fsImpl.readFileSync(tmp, 'utf8'));
     try {
-      fsp.unlinkSync(tmp);
+      fsImpl.unlinkSync(tmp);
     } catch {
       // tmp cleanup best effort
     }

@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const update = require('../../main/update');
 const { sanitizeDownloadFilename } = require('../../main/download-path');
+const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const releaseSource = require('../release-source');
 const runtimeInstall = require('../runtime-install');
 const { isLauncherPackage } = require('../product');
@@ -127,7 +128,7 @@ async function installDelta(tag, onProgress, deps = {}) {
     try {
       // Sidecar lets contributeStatus report the tag the cached artifact
       // belongs to (the filename only carries from/to versions).
-      fs.writeFileSync(`${dest}.json`, JSON.stringify({ tag: resolvedTag, from: installed.version, to: toVersion }));
+      atomicWriteFileSync(`${dest}.json`, JSON.stringify({ tag: resolvedTag, from: installed.version, to: toVersion }));
     } catch { /* status nicety only */ }
 
     const applied = await (deps.applyFile || apply.applyDeltaFile)(
