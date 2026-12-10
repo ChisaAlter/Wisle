@@ -554,7 +554,7 @@ export function createBotsStore(db) {
     /** @type {Map<string, string>} */
     const index = new Map();
     for (const row of selectAllBots.all()) {
-      const bot = parseJson(row.record, null);
+      const bot = typeof row.record === 'string' ? parseJson(row.record, null) : null;
       const key = normalizeChatSessionKey(bot?.chatSessionId);
       if (bot?.id && key) {
         index.set(key, String(bot.id));
