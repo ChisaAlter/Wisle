@@ -2,7 +2,7 @@
 
 const DEFAULT_OPEN_COLS = 120;
 const DEFAULT_OPEN_ROWS = 30;
-const TERMINAL_ENV_BLOCKLIST = new Set(['PORT', 'ELECTRON_RENDERER_PORT', 'ELECTRON_RUN_AS_NODE']);
+const TERMINAL_ENV_BLOCKLIST = new Set(['PORT', 'ELECTRON_RENDERER_PORT', 'ELECTRON_RUN_AS_NODE', 'DSH_DESKTOP_NODE_EXECUTABLE']);
 const leftoverEnvPrefix = ['T', '3CODE_'].join('');
 
 // Marker variables the AppImage runtime injects into the process it launches.

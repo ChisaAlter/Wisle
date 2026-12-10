@@ -125,7 +125,16 @@ import { TerminalDrawer } from '../src/client/TerminalDrawer.tsx'
 import { TerminalPane } from '../src/client/TerminalPane.tsx'
 import type { TerminalSurfaceProps } from '../src/client/TerminalSurface.tsx'
 import { TerminalSurface } from '../src/client/TerminalSurface.tsx'
-import { createTerminalSessionStore, DEFAULT_TERMINAL_COLS, DEFAULT_TERMINAL_ROWS, MAX_TERMINALS_PER_GROUP, type TerminalSessionRecord } from '../src/client/stores.ts'
+import {
+  createTerminalOutputChannel,
+  createTerminalSessionStore,
+  DEFAULT_TERMINAL_COLS,
+  DEFAULT_TERMINAL_ROWS,
+  MAX_TERMINAL_BUFFER,
+  MAX_TERMINALS_PER_GROUP,
+  terminalOutputOf,
+  type TerminalOutputChannel,
+} from '../src/client/stores.ts'
 import { clampDrawerHeight, maxDrawerHeight, TERMINAL_DRAWER_MIN } from '../src/client/height.ts'
 import { FIT_SETTLE_MS, PTY_RESIZE_DEBOUNCE_MS } from '../src/client/fit.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -519,11 +528,60 @@ describe('TerminalDrawer', () => {
     await screen.findByRole('log', { name: 'pty-1' })
     expect(b.onPtyData).toHaveBeenCalledTimes(1)
     for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: 'hello', seq: 1 })
-    expect(instance.getSnapshot().sessions[0]?.buffer).toBe('hello')
+    expect(terminalOutputOf(instance.actions, 'pty-1')?.readText()).toBe('hello')
     expect(surfaceInstance.getSnapshot().sessions).toHaveLength(0)
     await waitFor(() => {
       expect(ghosttyState.instances.every(term => term.writes.join('') === 'hello')).toBe(true)
     })
+  })
+
+  it('keeps streaming directly past MAX_TERMINAL_BUFFER without React store churn or freeze', async () => {
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    const b = await mount({ cwd: '/work', handle, instance })
+    bindPtyListeners([handle], { onPtyData: b.onPtyData, onPtyExit: b.onPtyExit, ptyAck: b.ptyAck })
+    fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+    await screen.findByRole('log', { name: 'pty-1' })
+    const term = await waitFor(() => {
+      const next = ghosttyState.instances.at(-1)
+      if (next === undefined) throw new Error('ghostty not ready')
+      return next
+    })
+    const storeNotifySpy = vi.fn()
+    const unsub = instance.subscribe(storeNotifySpy)
+
+    const largeFill = 'a'.repeat(MAX_TERMINAL_BUFFER - 10)
+    for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: largeFill, seq: 1 })
+    for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: '0123456789\n', seq: 2 })
+    // Crossing the 256KiB cap previously froze TerminalPane writes forever.
+    for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: 'AFTER_CAP_1\n', seq: 3 })
+    for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: 'AFTER_CAP_2\n', seq: 4 })
+
+    expect(storeNotifySpy).not.toHaveBeenCalled()
+    expect(term.writes.at(-2)).toBe('AFTER_CAP_1\n')
+    expect(term.writes.at(-1)).toBe('AFTER_CAP_2\n')
+    expect(terminalOutputOf(instance.actions, 'pty-1')?.readText().endsWith('AFTER_CAP_2\n')).toBe(true)
+    unsub()
+  })
+
+  it('clears the active pane and resumes direct writes after clearOutput', async () => {
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    const b = await mount({ cwd: '/work', handle, instance })
+    bindPtyListeners([handle], { onPtyData: b.onPtyData, onPtyExit: b.onPtyExit, ptyAck: b.ptyAck })
+    fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+    await screen.findByRole('log', { name: 'pty-1' })
+    const term = await waitFor(() => {
+      const next = ghosttyState.instances.at(-1)
+      if (next === undefined) throw new Error('ghostty not ready')
+      return next
+    })
+    for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: 'before-clear', seq: 1 })
+    handle.clearOutput('pty-1')
+    expect(term.resets.at(-1)).toBe('')
+    for (const handler of b.dataHandlers) handler({ id: 'pty-1', data: 'after-clear', seq: 2 })
+    expect(term.writes.at(-1)).toBe('after-clear')
+    expect(terminalOutputOf(instance.actions, 'pty-1')?.readText()).toBe('after-clear')
   })
 
   it('lets each empty shell auto-create its own PTY', async () => {
@@ -646,13 +704,19 @@ describe('TerminalDrawer', () => {
     })
     expect(term.fontFamily.includes('var(')).toBe(false)
     expect(term.fontFamily.length).toBeGreaterThan(0)
-    expect(term.themeWrites.length).toBeGreaterThanOrEqual(2)
+    const before = term.themeWrites.length
+    expect(before).toBeGreaterThanOrEqual(2)
+    // Coalesce burst attribute mutations into a single animation-frame theme update.
     document.documentElement.classList.add('dark')
-    await waitFor(() => expect(term.themeWrites.length).toBeGreaterThanOrEqual(3))
-    document.documentElement.classList.remove('dark')
     document.body.setAttribute('data-ds-dark-theme', '')
-    await waitFor(() => expect(term.themeWrites.length).toBeGreaterThanOrEqual(4))
+    document.body.style.setProperty('--dsw-alias-terminal-pane', 'rgb(12, 13, 14)')
+    await Promise.resolve()
+    expect(term.themeWrites.length).toBe(before)
+    await waitFor(() => expect(term.themeWrites.length).toBe(before + 1))
+    document.documentElement.classList.remove('dark')
     document.body.removeAttribute('data-ds-dark-theme')
+    document.body.style.removeProperty('--dsw-alias-terminal-pane')
+    await waitFor(() => expect(term.themeWrites.length).toBe(before + 2))
   })
 
   it('shows visible Ghostty init failure feedback with the retry instruction', async () => {
@@ -941,11 +1005,11 @@ describe('TerminalDrawer', () => {
 })
 
 describe('TerminalPane', () => {
-  function renderPane(overrides: { active?: boolean, session?: TerminalSessionRecord } = {}) {
+  function renderPane(overrides: { active?: boolean, output?: TerminalOutputChannel } = {}) {
     return render(
       <TerminalPane
         id="pty-1"
-        session={overrides.session}
+        output={overrides.output}
         active={overrides.active ?? true}
         onActivate={() => {}}
         onData={() => {}}
@@ -973,18 +1037,23 @@ describe('TerminalPane', () => {
     expect(term.focusCalls).toBe(0)
   })
 
-  it('seeds Ghostty with resetAndWrite like the adapter', async () => {
-    const session: TerminalSessionRecord = {
-      id: 'pty-1', cwd: '/work', cols: 80, rows: 24, buffer: 'seed-bytes',
-    }
-    const view = renderPane({ session })
-    await waitFor(() => {
-      expect(ghosttyState.instances.some(term => term.resets.includes('seed-bytes'))).toBe(true)
+  it('seeds Ghostty with resetAndWrite like the adapter and streams live chunks', async () => {
+    const output = createTerminalOutputChannel()
+    output.append('seed-bytes')
+    const view = renderPane({ output })
+    const term = await waitFor(() => {
+      const next = ghosttyState.instances.find(candidate => candidate.resets.includes('seed-bytes'))
+      if (next === undefined) throw new Error('ghostty not seeded')
+      return next
     })
+    output.append('-live')
+    expect(term.writes).toEqual(['seed-bytes', '-live'])
+    const replacement = createTerminalOutputChannel()
+    replacement.append('reconnected')
     view.rerender(
       <TerminalPane
         id="pty-1"
-        session={{ id: 'pty-1', cwd: '/work', cols: 80, rows: 24, buffer: 'x' }}
+        output={replacement}
         active
         onActivate={() => {}}
         onData={() => {}}
@@ -999,6 +1068,9 @@ describe('TerminalPane', () => {
         t={t}
       />,
     )
+    await waitFor(() => {
+      expect(ghosttyState.instances.some(candidate => candidate.resets.includes('reconnected'))).toBe(true)
+    })
   })
 
   it('disposes a surface that finishes after unmount', async () => {

@@ -23,6 +23,7 @@ import {
   MAX_TERMINALS_PER_GROUP,
   releaseCreate,
   snapshotOf,
+  terminalOutputOf,
   type TerminalCommandBlock,
   type TerminalSplitDirection,
   type createTerminalSessionStore,
@@ -223,7 +224,8 @@ export function TerminalWorkspace({
 
   const sendLatestOutputTail = useCallback(() => {
     if (sessionId === undefined || activeSession === undefined) return
-    const tail = extractOutputTail(activeSession.buffer)
+    const rawBuffer = terminalOutputOf(actions, activeSession.id)?.readText() ?? ''
+    const tail = extractOutputTail(rawBuffer)
     if (tail.length === 0) return
     mentionTerminal(sessionId, {
       command: '',
@@ -231,7 +233,7 @@ export function TerminalWorkspace({
       output: tail,
     })
     setCommandsMenuOpen(false)
-  }, [activeSession, cwd, mentionTerminal, sessionId])
+  }, [actions, activeSession, cwd, mentionTerminal, sessionId])
 
   const activeGroup = groups.find(group => group.terminalIds.includes(activeId)) ?? groups[0]
   const visibleIds = activeGroup?.terminalIds ?? (activeId ? [activeId] : [])
@@ -452,7 +454,7 @@ export function TerminalWorkspace({
                         type="button"
                         role="menuitem"
                         className={css.recentCommandFallback}
-                        disabled={sessionId === undefined || activeSession.buffer.trim().length === 0}
+                        disabled={sessionId === undefined || (terminalOutputOf(actions, activeSession.id)?.readText().trim().length ?? 0) === 0}
                         onClick={sendLatestOutputTail}
                       >
                         {t('action.sendLatestOutput')}
@@ -480,6 +482,7 @@ export function TerminalWorkspace({
           >
             {visibleIds.map(id => {
               const session = sessions.find(item => item.id === id)
+              const output = terminalOutputOf(actions, id)
               return (
                 <div
                   key={id}
@@ -494,6 +497,7 @@ export function TerminalWorkspace({
                   <TerminalPane
                     id={id}
                     session={session}
+                    output={output}
                     active={id === activeId}
                     onActivate={() => { actions.activate(id) }}
                     sessionId={sessionId}

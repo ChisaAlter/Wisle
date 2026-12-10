@@ -591,6 +591,7 @@ var PadClient = class {
   known;
   freshTimer;
   reconnectTimer;
+  reconnectAttempts = 0;
   modelCatalog;
   started = false;
   watchReconnectQueued = false;
@@ -618,6 +619,7 @@ var PadClient = class {
     clearTimeout(this.freshTimer);
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = void 0;
+    this.reconnectAttempts = 0;
   }
   /** Readings of one source collected while this page was open, oldest first. */
   historyOf(panelId, sourceId) {
@@ -785,7 +787,10 @@ var PadClient = class {
     }
     this.source = source;
     source.onopen = () => {
-      if (this.source === source) this.update({ connected: true, connectionError: void 0 });
+      if (this.source === source) {
+        this.reconnectAttempts = 0;
+        this.update({ connected: true, connectionError: void 0 });
+      }
     };
     source.onerror = () => {
       if (this.source !== source) return;
@@ -806,10 +811,12 @@ var PadClient = class {
   }
   scheduleReconnect() {
     if (!this.started || this.reconnectTimer !== void 0) return;
+    const delay = Math.min(3e4, 2e3 * 2 ** Math.min(this.reconnectAttempts, 4));
+    this.reconnectAttempts += 1;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = void 0;
       this.reconnect();
-    }, 3e3);
+    }, delay);
   }
   receive(event) {
     if (event.type === "panels") {
@@ -839,6 +846,7 @@ var PadClient = class {
       }
       const created = this.known === void 0 ? void 0 : event.panels.find((p) => !this.known.has(p.id));
       this.known = ids;
+      this.reconnectAttempts = 0;
       this.update({ panels: event.panels, loaded: true, connected: true, connectionError: void 0 });
       if (created !== void 0) this.announce(created.id);
       this.reconnect();
@@ -914,6 +922,7 @@ function readViewport() {
 }
 function watchViewport(update) {
   let controls = null;
+  let observedBody = null;
   const attributes = new MutationObserver(update);
   const resize = new ResizeObserver(update);
   const attach = () => {
@@ -931,9 +940,19 @@ function watchViewport(update) {
   };
   attributes.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class", "data-platform"] });
   const insertion = new MutationObserver((records) => {
-    if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element && (node.id === CONTROLS_ID || node.querySelector(`#${CONTROLS_ID}`) !== null)))) attach();
+    if (document.body !== observedBody) rebindInsertion();
+    if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element && (node.id === CONTROLS_ID || node.tagName === "BODY")))) attach();
   });
-  insertion.observe(document.documentElement, { childList: true, subtree: true });
+  const rebindInsertion = () => {
+    insertion.disconnect();
+    observedBody = document.body ?? null;
+    if (observedBody !== null) {
+      insertion.observe(observedBody, { childList: true, subtree: false });
+    } else {
+      insertion.observe(document.documentElement, { childList: true, subtree: false });
+    }
+  };
+  rebindInsertion();
   window.addEventListener("resize", update);
   attach();
   update();
@@ -1485,12 +1504,13 @@ var PANEL_KIT_CSS = `
 // src/client/panel-document.ts
 var CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:";
 var BASE_CSS = `*,*::before,*::after{box-sizing:border-box}
+html[data-mode=dark]{color-scheme:dark}html[data-mode=light]{color-scheme:light}
 html,body{margin:0;padding:0;background:transparent;color:var(--pad-fg);font:13px/1.45 var(--pad-font);-webkit-font-smoothing:antialiased}
 html[data-height=auto]{overflow-x:hidden;overflow-y:auto}
 body{padding:2px 0 4px}
 a{color:var(--pad-accent);text-decoration:none}
 a:hover{text-decoration:underline dotted;text-underline-offset:3px}
-::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:var(--pad-border);border-radius:3px}`;
+::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--pad-scrollbar,var(--pad-border));border-radius:999px}::-webkit-scrollbar-thumb:hover{background:var(--pad-scrollbar-hover,var(--pad-fg-3))}`;
 function frameDocument({ view, token, theme, data, histories, state, lang, viewHeight }) {
   const { definition } = view;
   const init = JSON.stringify({ data, histories, state, lang }).replace(/</g, "\\u003c");
@@ -1770,7 +1790,7 @@ function PanelFrame({ view, histories, theme, lang, onRefresh, onAsk, onRun, onS
   }, [view.data]);
   (0, import_react.useEffect)(() => {
     if (readyRef.current && !stopped) post({ kind: "theme", css: theme.css, mode: theme.mode });
-  }, [theme.css]);
+  }, [theme.css, theme.mode]);
   (0, import_react.useEffect)(() => {
     if (readyRef.current && !stopped) post({ kind: "height", auto: height === void 0 && fixedHeight === void 0 });
   }, [height, fixedHeight]);
@@ -1814,6 +1834,7 @@ function PanelFrame({ view, histories, theme, lang, onRefresh, onAsk, onRun, onS
       {
         ref: frameRef,
         className: `dshpad-frame${resizing ? " is-resizing" : ""}`,
+        name: `dsh-pad:${view.id}`,
         title: view.definition.title,
         sandbox: "allow-scripts",
         referrerPolicy: "no-referrer",
@@ -1960,6 +1981,9 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
   const serverFolded = (0, import_react2.useRef)(view.collapsed);
   serverFolded.current = view.collapsed;
   const menuRef = (0, import_react2.useRef)(null);
+  const menuPopupRef = (0, import_react2.useRef)(null);
+  const moreBtnRef = (0, import_react2.useRef)(null);
+  const [menuPos, setMenuPos] = (0, import_react2.useState)();
   const { definition } = view;
   (0, import_react2.useEffect)(() => {
     setFolded(view.collapsed);
@@ -1976,10 +2000,32 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
     document.addEventListener("keydown", onKey, { capture: true });
     return () => document.removeEventListener("keydown", onKey, { capture: true });
   }, [confirmDelete, modelOpen]);
+  (0, import_react2.useLayoutEffect)(() => {
+    if (!menuOpen) {
+      setMenuPos(void 0);
+      return;
+    }
+    const anchor = moreBtnRef.current;
+    if (anchor === null || typeof anchor.getBoundingClientRect !== "function") return;
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 900;
+    const rect = anchor.getBoundingClientRect();
+    const popupRect = menuPopupRef.current?.getBoundingClientRect();
+    const width = popupRect && popupRect.width > 0 ? popupRect.width : 196;
+    const height = popupRect && popupRect.height > 0 ? popupRect.height : 220;
+    const gap = 4;
+    const margin = 8;
+    const left = Math.round(Math.max(margin, Math.min(rect.right - width, vw - width - margin)));
+    const preferBelow = rect.bottom + gap + height <= vh - margin;
+    const canAbove = rect.top - gap - height >= margin;
+    const top = Math.round(preferBelow || !canAbove ? Math.min(rect.bottom + gap, Math.max(margin, vh - height - margin)) : rect.top - gap - height);
+    setMenuPos((prev) => prev && prev.left === left && prev.top === top ? prev : { left, top });
+  }, [menuOpen]);
   (0, import_react2.useEffect)(() => {
     if (!menuOpen) return;
     const onPointerDown = (event) => {
-      if (!menuRef.current?.contains(event.target)) setMenuOpen(false);
+      const target = event.target;
+      if (!menuRef.current?.contains(target) && !menuPopupRef.current?.contains(target)) setMenuOpen(false);
     };
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
@@ -1987,11 +2033,16 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
         setMenuOpen(false);
       }
     };
+    const onDismiss = () => setMenuOpen(false);
     document.addEventListener("pointerdown", onPointerDown, { capture: true });
     document.addEventListener("keydown", onKeyDown, { capture: true });
+    window.addEventListener("resize", onDismiss);
+    window.addEventListener("scroll", onDismiss, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, { capture: true });
       document.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("resize", onDismiss);
+      window.removeEventListener("scroll", onDismiss, true);
     };
   }, [menuOpen]);
   const act = async (action) => {
@@ -2056,6 +2107,85 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
     if (target.closest(".dshpad-expand") !== null) return;
     onDragStart?.(event);
   };
+  const menuContent = menuOpen ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+    "div",
+    {
+      ref: menuPopupRef,
+      className: `dshpad-menu${menuPos ? " is-portalled dshpad-theme-scope" : ""}`,
+      "data-mode": theme.mode,
+      role: "menu",
+      style: menuPos ? { left: menuPos.left, top: menuPos.top } : void 0,
+      children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", onClick: () => {
+          setMenuOpen(false);
+          onAsk(t("card.editPrompt", { title: definition.title, id: view.id }), false);
+        }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.edit }),
+          t("card.edit")
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+          "button",
+          {
+            type: "button",
+            role: "menuitem",
+            disabled: definition.sources.length === 0 && !agent,
+            onClick: () => void act({ op: "refresh", panelId: view.id }),
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.refresh }),
+              t("card.refresh")
+            ]
+          }
+        ),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", disabled: !view.canUndo, onClick: () => void act({ op: "undo", panelId: view.id }), children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.undo }),
+          t("card.undo")
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("hr", {}),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", onClick: () => {
+          setMenuOpen(false);
+          openModels();
+        }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.model }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: t("card.model") }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-menu-value", children: modelLabel })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("hr", {}),
+        sidebarActions ? sidebarActions.map((action) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
+          "button",
+          {
+            type: "button",
+            role: "menuitem",
+            disabled: action.disabled,
+            onClick: () => {
+              setMenuOpen(false);
+              action.run();
+            },
+            children: [
+              action.icon === "up" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.up }) : action.icon === "down" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.down }) : action.icon === "trash" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.trash }) : null,
+              action.label
+            ]
+          },
+          action.label
+        )) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", className: "is-danger", onClick: () => {
+          setMenuOpen(false);
+          setConfirmDelete(true);
+        }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.trash }),
+          t("card.delete")
+        ] })
+      ]
+    }
+  ) : null;
+  let portalMenu = menuContent;
+  if (menuContent && menuPos && typeof document !== "undefined" && document.body) {
+    try {
+      const reactDom = require("react-dom");
+      if (typeof reactDom?.createPortal === "function") {
+        portalMenu = reactDom.createPortal(menuContent, document.body);
+      }
+    } catch {
+    }
+  }
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
     "article",
     {
@@ -2064,84 +2194,7 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
       "data-panel-id": view.id,
       children: [
         /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("header", { className: "dshpad-card-head", onPointerDown: startHeaderDrag, children: [
-          onDragStart && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-card-grip", title: t("card.drag"), "aria-label": t("card.drag"), role: "button", tabIndex: -1, children: Icon.grip }),
-          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dshpad-card-actions", ref: menuRef, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
-              "button",
-              {
-                type: "button",
-                className: "dshpad-more",
-                title: t("card.more"),
-                "aria-label": t("card.more"),
-                "aria-haspopup": "menu",
-                "aria-expanded": menuOpen,
-                onClick: () => {
-                  setMenuOpen((open) => !open);
-                  setConfirmDelete(false);
-                },
-                children: Icon.more
-              }
-            ),
-            menuOpen ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dshpad-menu", role: "menu", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", onClick: () => {
-                setMenuOpen(false);
-                onAsk(t("card.editPrompt", { title: definition.title, id: view.id }), false);
-              }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.edit }),
-                t("card.edit")
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-                "button",
-                {
-                  type: "button",
-                  role: "menuitem",
-                  disabled: definition.sources.length === 0 && !agent,
-                  onClick: () => void act({ op: "refresh", panelId: view.id }),
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.refresh }),
-                    t("card.refresh")
-                  ]
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", disabled: !view.canUndo, onClick: () => void act({ op: "undo", panelId: view.id }), children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.undo }),
-                t("card.undo")
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("hr", {}),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", onClick: () => {
-                setMenuOpen(false);
-                openModels();
-              }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.model }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { children: t("card.model") }),
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-menu-value", children: modelLabel })
-              ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("hr", {}),
-              sidebarActions ? sidebarActions.map((action) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
-                "button",
-                {
-                  type: "button",
-                  role: "menuitem",
-                  disabled: action.disabled,
-                  onClick: () => {
-                    setMenuOpen(false);
-                    action.run();
-                  },
-                  children: [
-                    action.icon === "up" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.up }) : action.icon === "down" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.down }) : action.icon === "trash" ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.trash }) : null,
-                    action.label
-                  ]
-                },
-                action.label
-              )) : /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { type: "button", role: "menuitem", className: "is-danger", onClick: () => {
-                setMenuOpen(false);
-                setConfirmDelete(true);
-              }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-mi", children: MenuIcon.trash }),
-                t("card.delete")
-              ] })
-            ] }) : null
-          ] }),
+          onDragStart && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("span", { className: "dshpad-card-grip", title: t("card.drag"), "aria-hidden": "true", children: Icon.grip }),
           /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(
             "button",
             {
@@ -2170,7 +2223,27 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
               onClick: onExpand,
               children: Icon.expand
             }
-          )
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dshpad-card-actions", ref: menuRef, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)(
+              "button",
+              {
+                ref: moreBtnRef,
+                type: "button",
+                className: "dshpad-more",
+                title: t("card.more"),
+                "aria-label": t("card.more"),
+                "aria-haspopup": "menu",
+                "aria-expanded": menuOpen,
+                onClick: () => {
+                  setMenuOpen((open) => !open);
+                  setConfirmDelete(false);
+                },
+                children: Icon.more
+              }
+            ),
+            portalMenu
+          ] })
         ] }),
         confirmDelete ? /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "dshpad-confirm", role: "alertdialog", "aria-label": t("card.deleteConfirm", { title: definition.title }), children: [
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "dshpad-confirm-text", children: t("card.deleteConfirm", { title: definition.title }) }),
@@ -2261,7 +2334,7 @@ function PanelCard({ view, client, theme, lang, t, clockActive, fresh, dragging,
             }
           ),
           agent ? /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: `dshpad-card-note${run?.status === "failed" ? " is-alert" : ""}`, children: run?.status === "failed" && run.error ? t("card.agentFailed", { error: run.error }) : `${t("card.agentEvery", { every: every(t, agent.everyMinutes) })} \xB7 ${t("card.agentNext", { time: clock(run?.nextRunAt) })}` }) : null,
-          [...sourceErrors, ...scriptError ? [scriptError.split("\n")[0]] : [], ...actionError ? [actionError] : []].map((line) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "dshpad-card-note is-alert", children: line }, line))
+          [...sourceErrors, ...scriptError ? [scriptError.split("\n")[0]] : [], ...actionError ? [actionError] : []].map((line, idx) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { className: "dshpad-card-note is-alert", children: line }, `${idx}:${line}`))
         ] })
       ]
     }
@@ -2301,27 +2374,48 @@ var RenderBoundary = class extends import_react3.Component {
 
 // src/client/theme.ts
 var FALLBACK = {
-  light: { fg: "#1f2329", fg2: "#545a63", fg3: "#8a9099", bg: "#ffffff", bg2: "rgba(0,0,0,.06)", border: "rgba(0,0,0,.1)" },
-  dark: { fg: "#e9e9ec", fg2: "#b7b9bf", fg3: "#8e9198", bg: "#232326", bg2: "rgba(255,255,255,.08)", border: "rgba(255,255,255,.14)" }
+  light: { fg: "#14161a", fg2: "#424957", fg3: "#646d7e", bg: "#ffffff", bg2: "rgba(17,20,26,.05)", border: "rgba(17,20,26,.1)", scrollbar: "rgba(17,20,26,.18)", scrollbarHover: "rgba(17,20,26,.32)" },
+  dark: { fg: "#f4f6fa", fg2: "#b4bac6", fg3: "#8890a0", bg: "#252831", bg2: "rgba(255,255,255,.08)", border: "rgba(255,255,255,.12)", scrollbar: "rgba(255,255,255,.22)", scrollbarHover: "rgba(255,255,255,.38)" }
 };
 var TOKENS = [
-  ["--pad-fg", "--dsw-alias-label-primary", "fg"],
-  ["--pad-fg-2", "--dsw-alias-label-secondary", "fg2"],
-  ["--pad-fg-3", "--dsw-alias-label-tertiary", "fg3"],
-  ["--pad-bg", "--dsw-alias-bg-layer-1", "bg"],
-  ["--pad-bg-2", "--dsw-alias-interactive-bg-hover", "bg2"],
-  ["--pad-border", "--dsw-alias-border-l1", "border"],
-  ["--pad-accent", "--dsw-alias-brand-primary", "fg"],
-  ["--pad-ok", "--dsw-alias-state-success-primary", "fg"],
-  ["--pad-warn", "--dsw-alias-state-warn-primary", "fg"],
-  ["--pad-danger", "--dsw-alias-state-error-primary", "fg"]
+  ["--pad-fg", ["--dsw-alias-label-primary"], "fg", true],
+  ["--pad-fg-2", ["--dsw-alias-label-secondary"], "fg2", true],
+  ["--pad-fg-3", ["--dsw-alias-label-tertiary"], "fg3", true],
+  ["--pad-bg", ["--dsh-panel-card-bg", "--dsw-alias-card-fill", "--dsh-panel-elevated-bg", "--dsw-alias-bg-overlay", "--dsw-alias-bg-layer-1"], "bg", false],
+  ["--pad-bg-2", ["--dsw-alias-interactive-bg-hover", "--dsh-panel-subtle-bg", "--dsw-alias-bg-skeleton"], "bg2", true],
+  ["--pad-border", ["--dsw-alias-border-l2", "--dsw-alias-border-l1", "--dsh-panel-card-border"], "border", true],
+  ["--pad-accent", ["--dsw-alias-state-business-primary", "--dsw-alias-link"], "fg", true],
+  ["--pad-ok", ["--dsw-alias-state-success-primary"], "fg", true],
+  ["--pad-warn", ["--dsw-alias-state-warn-primary"], "fg", true],
+  ["--pad-danger", ["--dsw-alias-state-error-primary"], "fg", true],
+  ["--pad-scrollbar", ["--dsw-alias-scrollbar-bg-l2", "--dsw-alias-scrollbar-bg-l1"], "scrollbar", true],
+  ["--pad-scrollbar-hover", ["--dsw-alias-scrollbar-hover-l2", "--dsw-alias-scrollbar-hover-l1"], "scrollbarHover", true]
 ];
 var CUSTOM_FALLBACK = {
-  "--pad-accent": ["#4d6bfe", "#7c93ff"],
+  "--pad-accent": ["#2f6bff", "#5e9bff"],
   "--pad-ok": ["#22a06b", "#3ddc97"],
   "--pad-warn": ["#d97706", "#f5a524"],
-  "--pad-danger": ["#e5484d", "#ff6369"]
+  "--pad-danger": ["#e5484d", "#ff7b72"]
 };
+function isTransparentValue(value) {
+  const v = value.trim().toLowerCase();
+  if (v === "" || v === "transparent" || v === "none") return true;
+  const rgba = /^rgba?\([^)]*[,/]\s*([\d.]+)(%?)\s*\)$/.exec(v);
+  if (rgba !== null && Number(rgba[1]) === 0) return true;
+  return false;
+}
+function pickHostToken(style, candidates, allowTranslucent) {
+  for (const token of candidates) {
+    const raw = style.getPropertyValue(token).trim();
+    if (raw === "" || isTransparentValue(raw)) continue;
+    if (!allowTranslucent) {
+      const rgba = /^rgba?\([^)]*[,/]\s*([\d.]+)\s*\)$/.exec(raw);
+      if (rgba !== null && Number(rgba[1]) < 0.25) continue;
+    }
+    return raw;
+  }
+  return "";
+}
 function luminance(color) {
   const value = color.trim();
   if (value === "") return void 0;
@@ -2351,7 +2445,7 @@ function markerMode(text) {
   return dark === light ? void 0 : dark ? "dark" : "light";
 }
 function styleOf(element) {
-  if (element === null || element === void 0) return void 0;
+  if (element === null || element === void 0 || typeof getComputedStyle !== "function") return void 0;
   try {
     return getComputedStyle(element);
   } catch {
@@ -2359,11 +2453,18 @@ function styleOf(element) {
   }
 }
 function detectMode(element) {
-  const doc = element.ownerDocument;
-  const roots = [doc?.documentElement, doc?.body];
+  const doc = element?.ownerDocument ?? (typeof document !== "undefined" ? document : void 0);
+  const roots = [doc?.body, doc?.documentElement];
   for (const root of roots) {
     if (root === null || root === void 0) continue;
-    const marker = `${root.getAttribute("data-color-scheme") ?? ""} ${root.getAttribute("data-theme") ?? ""} ${root.getAttribute("data-ds-dark-theme") ?? ""} ${typeof root.className === "string" ? root.className : ""}`;
+    if (typeof root.hasAttribute === "function" && root.hasAttribute("data-ds-dark-theme")) {
+      const darkAttr = (root.getAttribute?.("data-ds-dark-theme") ?? "").trim().toLowerCase();
+      if (darkAttr !== "false" && darkAttr !== "0") return "dark";
+    }
+  }
+  for (const root of [doc?.documentElement, doc?.body]) {
+    if (root === null || root === void 0) continue;
+    const marker = `${root.getAttribute?.("data-color-scheme") ?? ""} ${root.getAttribute?.("data-theme") ?? ""} ${root.getAttribute?.("data-ds-dark-theme") ?? ""} ${typeof root.className === "string" ? root.className : ""}`;
     const named = markerMode(marker);
     if (named !== void 0) return named;
   }
@@ -2379,23 +2480,33 @@ function detectMode(element) {
   return "light";
 }
 function readTheme(element) {
-  const style = getComputedStyle(element);
+  const style = styleOf(element);
+  if (style === void 0) {
+    const fallbackMode = detectMode(element);
+    return { mode: fallbackMode, css: `:root{color-scheme:${fallbackMode}}` };
+  }
   const ink = style.getPropertyValue("--dsw-alias-label-primary").trim();
   const inkLuminance = luminance(ink);
-  const mode = inkLuminance === void 0 ? detectMode(element) : inkLuminance > 0.5 ? "dark" : "light";
+  const detected = detectMode(element);
+  const mode = detected === "dark" ? "dark" : inkLuminance === void 0 ? detected : inkLuminance > 0.5 ? "dark" : "light";
   const fallback = FALLBACK[mode];
   const lines = [];
-  for (const [name, token, key] of TOKENS) {
+  for (const [name, candidates, key, allowTranslucent] of TOKENS) {
     const custom = CUSTOM_FALLBACK[name];
     const modeValue = custom === void 0 ? fallback[key] : mode === "dark" ? custom[1] : custom[0];
-    const followsHost = name !== "--pad-bg" && name !== "--pad-bg-2" && name !== "--pad-border";
-    const hostValue = followsHost ? style.getPropertyValue(token).trim() : "";
+    const hostValue = pickHostToken(style, candidates, allowTranslucent);
     lines.push(`${name}:${hostValue === "" ? modeValue : hostValue};`);
   }
   lines.push(`--pad-font:${style.fontFamily || "system-ui, sans-serif"};`);
   lines.push('--pad-mono:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;');
   lines.push("--pad-radius:8px;");
-  return { mode, css: `:root{${lines.join("")}}body{color-scheme:${mode}}` };
+  return { mode, css: `:root{color-scheme:${mode};${lines.join("")}}body{color-scheme:${mode}}` };
+}
+function readInitialTheme() {
+  if (typeof document === "undefined") return { mode: "light", css: ":root{color-scheme:light}" };
+  const target = document.body ?? document.documentElement;
+  if (target === null || target === void 0) return { mode: "light", css: ":root{color-scheme:light}" };
+  return readTheme(target);
 }
 function watchTheme(onChange) {
   let frame = 0;
@@ -2404,15 +2515,15 @@ function watchTheme(onChange) {
     frame = requestAnimationFrame(onChange);
   };
   const observer = new MutationObserver(schedule);
-  const options = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-ds-dark-theme", "data-dsh-skin"] };
+  const options = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-ds-dark-theme", "data-dsh-skin", "data-dsh-backdrop", "data-dsh-transparent", "data-dsh-minimal", "data-dsh-window-material", "data-dsh-low-power-gpu"] };
   observer.observe(document.documentElement, options);
   if (document.body) observer.observe(document.body, options);
-  const media = matchMedia("(prefers-color-scheme: dark)");
-  media.addEventListener("change", schedule);
+  const media = typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : void 0;
+  media?.addEventListener?.("change", schedule);
   const timers = [setTimeout(schedule, 250), setTimeout(schedule, 1e3), setTimeout(schedule, 2500)];
   return () => {
     observer.disconnect();
-    media.removeEventListener("change", schedule);
+    media?.removeEventListener?.("change", schedule);
     for (const timer2 of timers) clearTimeout(timer2);
     cancelAnimationFrame(frame);
   };
@@ -2424,27 +2535,40 @@ var DRAG_THRESHOLD = 4;
 var EDGE_GAP = 8;
 var SPLITTER_W = 6;
 var MIN_PANE = 80;
-var COLLAPSE_RIGHT = 9;
-var COLLAPSE_TOP = 2;
+var COLLAPSE_RIGHT = 8;
+var COLLAPSE_TOP = 5;
 var COLLAPSE_SIZE = 28;
 var COLLAPSE_CENTER_FROM_RIGHT = COLLAPSE_RIGHT + COLLAPSE_SIZE / 2;
 var COLLAPSE_CENTER_Y = COLLAPSE_TOP + COLLAPSE_SIZE / 2;
+var ballGradientSeq = 0;
 var Icon2 = {
   plus: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M8 3v10M3 8h10" }) }),
   refresh: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" }) }),
   download: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M8 2.5v7.2M5 7l3 3 3-3M3 13.5h10" }) }),
+  collapse: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M5.5 4.2L9.3 8l-3.8 3.8M11.8 3.5v9" }) }),
   close: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M4 4l8 8M12 4l-8 8" }) })
 };
 var STAR_PATH = "M14 6.3C14.8 10.8 17.2 13.2 21.7 14C17.2 14.8 14.8 17.2 14 21.7C13.2 17.2 10.8 14.8 6.3 14C10.8 13.2 13.2 10.8 14 6.3Z";
+function useSafeGradientId() {
+  const fallbackRef = (0, import_react4.useRef)();
+  if (typeof import_react4.useId === "function") {
+    return `dshpad-ball-${import_react4.useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  }
+  if (fallbackRef.current === void 0) fallbackRef.current = `dshpad-ball-${++ballGradientSeq}`;
+  return fallbackRef.current;
+}
 function BallDisc({ edge }) {
+  const gradientId = useSafeGradientId();
   const tab = edge === "left" || edge === "right" ? "M0 0H14A14 14 0 0 1 14 28H0Z" : "M0 0H28V14A14 14 0 0 1 0 14Z";
   const transform = edge === "right" || edge === "bottom" ? "rotate(180 14 14)" : void 0;
-  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("svg", { className: "dshpad-ball-disc", viewBox: "0 0 28 28", width: "28", height: "28", "aria-hidden": "true", focusable: "false", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("linearGradient", { id: "dshpad-ball-surface", x1: "3", y1: "2", x2: "25", y2: "27", gradientUnits: "userSpaceOnUse", children: [
+  const arrowRotation = edge === "right" ? 180 : edge === "top" ? 90 : edge === "bottom" ? -90 : 0;
+  return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("svg", { className: `dshpad-ball-disc${edge == null ? "" : " is-arrow"}`, viewBox: "0 0 28 28", width: "28", height: "28", "aria-hidden": "true", focusable: "false", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("defs", { children: /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("linearGradient", { id: gradientId, x1: "3", y1: "2", x2: "25", y2: "27", gradientUnits: "userSpaceOnUse", children: [
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("stop", { offset: "0", className: "dshpad-ball-stop-a" }),
       /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("stop", { offset: "1", className: "dshpad-ball-stop-b" })
     ] }) }),
-    edge == null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("circle", { className: "dshpad-ball-fill", cx: "14", cy: "14", r: "13.5" }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { className: "dshpad-ball-fill", d: tab, transform })
+    edge == null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("circle", { className: "dshpad-ball-fill", cx: "14", cy: "14", r: "13.5", style: { fill: `url(#${gradientId})` } }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { className: "dshpad-ball-fill", d: tab, transform, style: { fill: `url(#${gradientId})` } }),
+    edge == null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { className: "dshpad-ball-glyph", d: STAR_PATH }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { className: "dshpad-ball-glyph is-arrow", d: "M10.5 8.5L16 14L10.5 19.5", transform: `rotate(${arrowRotation} 14 14)` })
   ] });
 }
 function usePageVisible() {
@@ -2484,10 +2608,13 @@ function createDock(client) {
   return function Dock({ t }) {
     const snap = (0, import_react4.useSyncExternalStore)(client.subscribe, client.getSnapshot);
     const rootRef = (0, import_react4.useRef)(null);
+    const ballRef = (0, import_react4.useRef)(null);
     const asideRef = (0, import_react4.useRef)(null);
     const shieldRef = (0, import_react4.useRef)(null);
     const focusPanelRef = (0, import_react4.useRef)(null);
-    const [theme, setTheme] = (0, import_react4.useState)({ mode: "light", css: ":root{}" });
+    const restoreBallFocusRef = (0, import_react4.useRef)(false);
+    const prevExpandedRef = (0, import_react4.useRef)(snap.layout.expanded);
+    const [theme, setTheme] = (0, import_react4.useState)(readInitialTheme);
     const [notice, setNotice] = (0, import_react4.useState)();
     const [viewport, setViewport] = (0, import_react4.useState)(readViewport);
     const [ballDrag, setBallDrag] = (0, import_react4.useState)();
@@ -2509,7 +2636,6 @@ function createDock(client) {
     const clickTimer = (0, import_react4.useRef)();
     const clickCleanup = (0, import_react4.useRef)();
     const gestures = (0, import_react4.useRef)(new PointerGestures()).current;
-    const suppressCollapseClick = (0, import_react4.useRef)(false);
     const panelsById = (0, import_react4.useMemo)(() => new Map(snap.panels.map((panel) => [panel.id, panel])), [snap.panels]);
     const focusedView = focusedId === void 0 ? void 0 : panelsById.get(focusedId);
     const pageVisible = usePageVisible();
@@ -2534,7 +2660,6 @@ function createDock(client) {
       clickTimer.current = void 0;
       clickCleanup.current?.();
       clickCleanup.current = void 0;
-      suppressCollapseClick.current = false;
     };
     (0, import_react4.useLayoutEffect)(() => () => {
       gestures.cancel();
@@ -2575,13 +2700,25 @@ function createDock(client) {
     }, [snap.layout.expanded, focusedId]);
     (0, import_react4.useEffect)(() => {
       const updateTheme = () => {
-        if (rootRef.current === null) return;
-        const next = readTheme(rootRef.current);
-        setTheme((prev) => prev.css === next.css ? prev : next);
+        const target = rootRef.current ?? (typeof document !== "undefined" ? document.body ?? document.documentElement : null);
+        if (target === null) return;
+        const next = readTheme(target);
+        setTheme((prev) => prev.css === next.css && prev.mode === next.mode ? prev : next);
       };
       updateTheme();
       return watchTheme(updateTheme);
     }, []);
+    (0, import_react4.useEffect)(() => {
+      const wasExpanded = prevExpandedRef.current;
+      prevExpandedRef.current = snap.layout.expanded;
+      if (snap.embeddedMode) return;
+      if (!wasExpanded && snap.layout.expanded) {
+        asideRef.current?.focus?.({ preventScroll: true });
+      } else if (wasExpanded && !snap.layout.expanded && restoreBallFocusRef.current) {
+        restoreBallFocusRef.current = false;
+        ballRef.current?.focus?.({ preventScroll: true });
+      }
+    }, [snap.layout.expanded, snap.embeddedMode]);
     (0, import_react4.useEffect)(() => {
       if (notice === void 0) return;
       const timer2 = setTimeout(() => setNotice(void 0), 4e3);
@@ -2665,18 +2802,8 @@ function createDock(client) {
     const maxHeight = renderedHeight ?? availableHeight;
     (0, import_react4.useEffect)(() => {
       if (!viewportReady || ballDrag !== void 0 || dockDrag !== void 0 || closing) return;
-      const patch = {};
-      if (snap.layout.ball === null || snap.layout.ball.x !== ballPoint.x || snap.layout.ball.y !== ballPoint.y) patch.ball = ballPoint;
-      if (snap.layout.expanded && snap.layout.dock !== null && (snap.layout.dock.x !== dockPoint.x || snap.layout.dock.y !== dockPoint.y)) patch.dock = dockPoint;
-      if (Object.keys(patch).length > 0) client.setLayout(patch);
-    }, [viewportReady, ballDrag, dockDrag, closing, snap.layout.ball, snap.layout.dock, snap.layout.expanded, ballPoint.x, ballPoint.y, dockPoint.x, dockPoint.y]);
-    const starPoint = !snap.layout.expanded ? ballPoint : {
-      x: dockPoint.x + dockWidth - COLLAPSE_RIGHT - COLLAPSE_SIZE,
-      y: dockPoint.y + COLLAPSE_TOP
-    };
-    const arrowEdge = snap.layout.expanded ? null : ballEdge;
-    const arrowRotation = arrowEdge === "right" ? 180 : arrowEdge === "top" ? 90 : arrowEdge === "bottom" ? -90 : 0;
-    const starAnchor = /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: `dshpad-star-anchor${arrowEdge === null ? "" : " is-arrow"}`, style: { left: starPoint.x, top: starPoint.y }, "aria-hidden": "true", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { viewBox: "0 0 28 28", width: "28", height: "28", focusable: "false", children: arrowEdge === null ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: STAR_PATH }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: "M10.5 8.5L16 14L10.5 19.5", transform: `rotate(${arrowRotation} 14 14)` }) }) });
+      if (snap.layout.ball === null) client.setLayout({ ball: ballPoint });
+    }, [viewportReady, ballDrag, dockDrag, closing, snap.layout.ball, ballPoint.x, ballPoint.y]);
     const dockStyle = {
       left: dockPoint.x,
       top: dockPoint.y,
@@ -2684,13 +2811,8 @@ function createDock(client) {
       height: renderedHeight,
       maxHeight
     };
-    const reserve = !snap.embeddedMode && snap.layout.expanded && dockPoint.x + dockWidth >= viewport.width - EDGE_GAP - 2 ? Math.round(dockWidth) + 12 : 0;
     (0, import_react4.useEffect)(() => {
-      const root = document.documentElement;
-      root.classList.toggle("dshpad-reserve", reserve > 0);
-      root.style.setProperty("--dshpad-reserve", `${reserve}px`);
-    }, [reserve]);
-    (0, import_react4.useEffect)(() => () => {
+      if (typeof document === "undefined" || !document.documentElement) return;
       document.documentElement.classList.remove("dshpad-reserve");
       document.documentElement.style.removeProperty("--dshpad-reserve");
     }, []);
@@ -2811,8 +2933,9 @@ function createDock(client) {
         const buttonRect = rootRef.current?.querySelector(".dshpad-collapse")?.getBoundingClientRect();
         const center = buttonRect === void 0 ? { x: dockPoint.x + dockWidth - COLLAPSE_CENTER_FROM_RIGHT, y: dockPoint.y + COLLAPSE_CENTER_Y } : { x: buttonRect.left + buttonRect.width / 2, y: buttonRect.top + buttonRect.height / 2 };
         const collapsePoint = { x: center.x - BALL_SIZE / 2, y: center.y - BALL_SIZE / 2 };
-        nextEdge = null;
-        nextBall = clampBall(collapsePoint, viewport.width, viewport.height, viewport.controls);
+        const near = nearestBallEdge(collapsePoint, viewport.width, viewport.height, viewport.controls);
+        nextEdge = near ?? (center.x < viewport.width / 2 ? "left" : "right");
+        nextBall = positionAtBallEdge(collapsePoint, nextEdge, viewport.width, viewport.height, viewport.controls);
       }
       if (transitionTimer.current !== void 0) {
         clearTimeout(transitionTimer.current);
@@ -2829,7 +2952,7 @@ function createDock(client) {
     const openFromBall = (point) => {
       if (transitionTimer.current !== void 0) clearTimeout(transitionTimer.current);
       setBallTransition({ point, edge: ballEdge, mode: "opening" });
-      client.setLayout({ expanded: true, ...ballEdge === null ? {} : { dock: null } });
+      client.setLayout({ expanded: true });
       transitionTimer.current = setTimeout(() => {
         setBallTransition(void 0);
         transitionTimer.current = void 0;
@@ -2879,7 +3002,6 @@ function createDock(client) {
         if (!moved && Math.hypot(pointer.clientX - startX, pointer.clientY - startY) < DRAG_THRESHOLD) return;
         if (!moved) {
           moved = true;
-          setDragHeight(height);
           setDragWidth(width);
         }
         final = clampDock({ x: start2.x + pointer.clientX - startX, y: start2.y + pointer.clientY - startY }, width, viewport, height, dockMargin);
@@ -2887,13 +3009,12 @@ function createDock(client) {
       };
       const cancel = () => {
         setDockDrag(void 0);
-        setDragHeight(void 0);
         setDragWidth(void 0);
       };
       const end = () => {
         cancel();
         if (!moved) return;
-        client.setLayout({ dock: final, dockHeight: height, width });
+        client.setLayout({ dock: final });
       };
       return { move, end, cancel };
     };
@@ -2903,46 +3024,10 @@ function createDock(client) {
       event.preventDefault();
       gestures.start(event, dockMove(event.clientX, event.clientY));
     };
-    const onCollapsePointerDown = (event) => {
-      if (event.button !== 0) return;
+    const onDockKeyDown = (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented || focusedId !== void 0 || updateOpen) return;
       event.stopPropagation();
-      gestures.cancel();
-      clearSuppressedClick();
-      const startX = event.clientX;
-      const startY = event.clientY;
-      const movement = dockMove(startX, startY);
-      let held = false;
-      let moved = false;
-      const holdTimer = setTimeout(() => {
-        held = true;
-      }, 260);
-      gestures.start(event, {
-        move: (pointer) => {
-          const distance = Math.hypot(pointer.clientX - startX, pointer.clientY - startY);
-          if (!moved && distance < (held ? DRAG_THRESHOLD : 8)) return;
-          moved = true;
-          movement.move(pointer);
-        },
-        end: () => {
-          clearTimeout(holdTimer);
-          movement.end();
-          if (!moved) return;
-          suppressCollapseClick.current = true;
-          clickTimer.current = setTimeout(clearSuppressedClick, 500);
-        },
-        cancel: () => {
-          clearTimeout(holdTimer);
-          movement.cancel();
-          suppressCollapseClick.current = true;
-          clickTimer.current = setTimeout(clearSuppressedClick, 500);
-        }
-      });
-    };
-    const onCollapseClick = () => {
-      if (suppressCollapseClick.current) {
-        suppressCollapseClick.current = false;
-        return;
-      }
+      restoreBallFocusRef.current = true;
       collapse();
     };
     const onResizePointerDown = (event) => {
@@ -2962,6 +3047,40 @@ function createDock(client) {
         moved = true;
         finalWidth = Math.round(clamp(startWidth + (startX - pointer.clientX), minWidth, maxWidth));
         finalPoint = clampDock({ x: Math.round(right - finalWidth), y: dockPoint.y }, finalWidth, viewport, savedHeight ?? maxHeight, dockMargin);
+        setDragWidth(finalWidth);
+        setDockDrag(finalPoint);
+      };
+      const cancel = () => {
+        setDragWidth(void 0);
+        setDockDrag(void 0);
+      };
+      gestures.start(event, {
+        move,
+        end: () => {
+          cancel();
+          if (!moved) return;
+          client.setLayout({ width: finalWidth, dock: finalPoint });
+        },
+        cancel
+      });
+    };
+    const onRightResizePointerDown = (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const startX = event.clientX;
+      const startWidth = dockWidth;
+      const left = dockPoint.x;
+      const maxWidth = Math.max(BALL_SIZE, Math.min(MAX_WIDTH, viewport.width - dockMargin - left));
+      const minWidth = Math.min(MIN_WIDTH, maxWidth);
+      let moved = false;
+      let finalWidth = startWidth;
+      let finalPoint = dockPoint;
+      const move = (pointer) => {
+        if (!moved && Math.abs(pointer.clientX - startX) < DRAG_THRESHOLD) return;
+        moved = true;
+        finalWidth = Math.round(clamp(startWidth + (pointer.clientX - startX), minWidth, maxWidth));
+        finalPoint = clampDock({ x: left, y: dockPoint.y }, finalWidth, viewport, savedHeight ?? maxHeight, dockMargin);
         setDragWidth(finalWidth);
         setDockDrag(finalPoint);
       };
@@ -3092,13 +3211,27 @@ function createDock(client) {
         /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-pane", children: renderNode(child, [...path, index]) })
       ] }, `${pathKey}.${index}`)) }, pathKey);
     };
+    const portalToBody = (node) => {
+      if (node !== null && typeof document !== "undefined" && document.body) {
+        try {
+          const reactDom = require("react-dom");
+          if (typeof reactDom?.createPortal === "function") {
+            return reactDom.createPortal(node, document.body);
+          }
+        } catch {
+        }
+      }
+      return node;
+    };
+    if (snap.embeddedMode) return null;
     if (!snap.layout.expanded) {
-      return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-root", "data-mode": theme.mode, ref: rootRef, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+      return portalToBody(/* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-root", "data-mode": theme.mode, ref: rootRef, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
           "div",
           {
+            ref: ballRef,
             id: "dshpad-ball",
-            className: `dshpad-ball${ballDrag !== void 0 ? " is-dragging" : ""}${ballEdge === null ? "" : ` is-edge is-${ballEdge}`}`,
+            className: `dshpad-ball${ballDrag !== void 0 ? " is-dragging" : ""}${ballEdge === null ? "" : ` is-edge is-${ballEdge}`}${attention ? " has-attention" : ""}`,
             "data-edge": ballEdge ?? void 0,
             style: { left: ballPoint.x, top: ballPoint.y },
             role: "button",
@@ -3107,25 +3240,28 @@ function createDock(client) {
             "aria-label": t("dock.open"),
             onPointerDown: onBallPointerDown,
             onKeyDown: onBallKey,
-            children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(BallDisc, { edge: ballEdge })
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(BallDisc, { edge: ballEdge }),
+              attention ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-ball-dot", "aria-hidden": "true" }) : null
+            ]
           }
         ),
-        starAnchor,
         ballDrag !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", "aria-hidden": "true" }) : null
-      ] });
+      ] }));
     }
     const collapseControl = /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
       "button",
       {
         type: "button",
-        className: "dshpad-collapse",
-        title: `${t("dock.collapse")} \xB7 ${t("dock.holdDrag")}`,
+        className: "dshpad-icon-btn dshpad-collapse",
+        title: t("dock.collapse"),
         "aria-label": t("dock.collapse"),
         disabled: closing,
-        onClick: onCollapseClick,
-        onPointerDown: onCollapsePointerDown,
-        onContextMenu: (event) => event.preventDefault(),
-        children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("svg", { className: "dshpad-collapse-star", viewBox: "0 0 28 28", width: "28", height: "28", "aria-hidden": "true", focusable: "false", children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("path", { d: STAR_PATH }) })
+        onClick: () => {
+          restoreBallFocusRef.current = true;
+          collapse();
+        },
+        children: Icon2.collapse
       }
     );
     const examples = ["empty.example1", "empty.example2", "empty.example3"];
@@ -3134,7 +3270,8 @@ function createDock(client) {
     const focusOverlay = focusedView ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
       "div",
       {
-        className: "dshpad-focus",
+        className: "dshpad-focus dshpad-theme-scope",
+        "data-mode": theme.mode,
         role: "dialog",
         "aria-modal": "true",
         "aria-label": focusedView.definition.title,
@@ -3191,148 +3328,154 @@ function createDock(client) {
       } catch {
       }
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-root", "data-mode": theme.mode, ref: rootRef, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
-        "aside",
-        {
-          ref: asideRef,
-          className: `dshpad-dock${dockWidth < 160 ? " is-narrow" : ""}${dockDrag !== void 0 ? " is-moving" : ""}${closing ? " is-closing" : ""}`,
-          style: dockStyle,
-          "aria-label": t("dock.title"),
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              "div",
-              {
-                className: "dshpad-dock-edge is-top",
-                role: "separator",
-                "aria-orientation": "horizontal",
-                title: t("dock.resizeHeight"),
-                onPointerDown: onTopEdgePointerDown,
-                onDoubleClick: () => {
-                  setDragHeight(void 0);
-                  client.setDockHeight(void 0);
-                }
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-resize", title: t("dock.resize"), onPointerDown: onResizePointerDown }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("header", { className: "dshpad-dock-head", title: t("dock.move"), onPointerDown: onHeadPointerDown, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-grip", "aria-hidden": "true" }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-spacer" }),
+    return /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_react4.Fragment, { children: [
+      portalToBody(/* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-root", "data-mode": theme.mode, ref: rootRef, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(
+          "aside",
+          {
+            ref: asideRef,
+            className: `dshpad-dock${dockWidth < 180 ? " is-narrow" : ""}${dockDrag !== void 0 ? " is-moving" : ""}${closing ? " is-closing" : ""}`,
+            style: dockStyle,
+            tabIndex: -1,
+            onKeyDown: onDockKeyDown,
+            "aria-label": t("dock.title"),
+            children: [
               /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                "button",
+                "div",
                 {
-                  type: "button",
-                  className: "dshpad-icon-btn",
-                  title: t("dock.newPanel"),
-                  "aria-label": t("dock.newPanel"),
-                  onClick: () => {
-                    ask(t("new.prefix"), false, true);
-                  },
-                  children: Icon2.plus
+                  className: "dshpad-dock-edge is-top",
+                  role: "separator",
+                  "aria-orientation": "horizontal",
+                  title: t("dock.resizeHeight"),
+                  onPointerDown: onTopEdgePointerDown,
+                  onDoubleClick: () => {
+                    setDragHeight(void 0);
+                    client.setDockHeight(void 0);
+                  }
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "dshpad-icon-btn",
-                  title: t("dock.refreshAll"),
-                  "aria-label": t("dock.refreshAll"),
-                  disabled: snap.panels.length === 0,
-                  onClick: () => {
-                    for (const panel of snap.panels) void client.act({ op: "refresh", panelId: panel.id });
-                  },
-                  children: Icon2.refresh
-                }
-              ),
-              update?.available === true ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "dshpad-icon-btn dshpad-update-btn",
-                  title: t("update.tooltip"),
-                  "aria-label": t("update.tooltip"),
-                  onClick: () => setUpdateOpen((open) => !open),
-                  children: Icon2.download
-                }
-              ) : null,
-              collapseControl
-            ] }),
-            updateOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "dshpad-update", role: "dialog", "aria-label": t("update.title"), children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-update-head", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: update?.available ? t("update.available") : t("update.title") }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-resize is-left", title: t("dock.resize"), onPointerDown: onResizePointerDown }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-resize is-right", title: t("dock.resize"), onPointerDown: onRightResizePointerDown }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("header", { className: "dshpad-dock-head", onPointerDown: onHeadPointerDown, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-grip", title: t("dock.move"), "aria-hidden": "true" }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-dock-title", title: t("dock.move"), children: t("dock.title") }),
+                snap.panels.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-dock-count", children: snap.panels.length }) : null,
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-spacer" }),
                 /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
                   "button",
                   {
                     type: "button",
-                    className: "dshpad-update-close",
-                    title: t("common.close"),
-                    "aria-label": t("common.close"),
-                    onClick: () => setUpdateOpen(false),
-                    children: Icon2.close
+                    className: "dshpad-icon-btn",
+                    title: t("dock.newPanel"),
+                    "aria-label": t("dock.newPanel"),
+                    onClick: () => {
+                      ask(t("new.prefix"), false, true);
+                    },
+                    children: Icon2.plus
                   }
-                )
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dshpad-icon-btn",
+                    title: t("dock.refreshAll"),
+                    "aria-label": t("dock.refreshAll"),
+                    disabled: snap.panels.length === 0,
+                    onClick: () => {
+                      for (const panel of snap.panels) void client.act({ op: "refresh", panelId: panel.id });
+                    },
+                    children: Icon2.refresh
+                  }
+                ),
+                update?.available === true ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dshpad-icon-btn dshpad-update-btn",
+                    title: t("update.tooltip"),
+                    "aria-label": t("update.tooltip"),
+                    onClick: () => setUpdateOpen((open) => !open),
+                    children: Icon2.download
+                  }
+                ) : null,
+                collapseControl
               ] }),
-              update === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.unavailable") }) : update.applied !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text is-ok", children: t("update.applied", { version: update.applied }) }) : update.reason === "disabled" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.disabled") }) : update.reason === "error" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text is-error", children: t("update.failed", { error: update.error ?? "" }) }) : update.available ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("p", { className: "dshpad-update-text", children: [
-                  t("update.current", { current: update.current }),
-                  update.latest === void 0 ? "" : ` \u2192 ${t("update.latest", { latest: update.latest })}`
+              updateOpen ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("section", { className: "dshpad-update", role: "dialog", "aria-label": t("update.title"), children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-update-head", children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("strong", { children: update?.available ? t("update.available") : t("update.title") }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dshpad-update-close",
+                      title: t("common.close"),
+                      "aria-label": t("common.close"),
+                      onClick: () => setUpdateOpen(false),
+                      children: Icon2.close
+                    }
+                  )
                 ] }),
-                update.reason === "source" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.source") }) : null
-              ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.upToDate", { version: update.current }) }),
-              updateError === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text is-error", children: updateError }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-update-actions", children: [
-                update?.available === true && update.canApply ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-update-primary", disabled: updateBusy, onClick: () => void applyUpdate(), children: updateBusy ? t("update.applying") : t("update.apply") }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-update-secondary", disabled: updateBusy, onClick: () => void checkUpdate(true), children: updateBusy ? t("update.checking") : t("update.check") }),
-                update?.url === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("a", { className: "dshpad-update-link", href: update.url, target: "_blank", rel: "noreferrer", children: t("update.release") }),
-                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-update-secondary", onClick: () => setUpdateOpen(false), children: t("update.later") })
-              ] })
-            ] }) : null,
-            !snap.connected ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-banner", role: "status", children: snap.connectionError === void 0 ? t(snap.loaded ? "dock.offline" : "dock.connecting") : t("dock.connectionFailed", { error: snap.connectionError }) }) : null,
-            notice ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-banner", children: notice }) : null,
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-list", children: snap.loaded && snap.panels.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-empty", children: [
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-empty-title", children: t("empty.title") }),
-              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { children: t("empty.body") }),
-              examples.map((key) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-example", onClick: () => ask(t(key), false), children: t(key) }, key))
-            ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-rows", children: [
-              tree === null ? null : renderNode(tree, []),
-              drag?.blank ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-root-drop", children: t(DROP_LABEL.root) }) : null
-            ] }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-              "div",
-              {
-                className: "dshpad-dock-foot",
-                role: "separator",
-                "aria-orientation": "horizontal",
-                title: t("dock.resizeHeight"),
-                onPointerDown: onBottomEdgePointerDown,
-                onDoubleClick: () => {
-                  setDragHeight(void 0);
-                  client.setDockHeight(void 0);
+                update === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.unavailable") }) : update.applied !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text is-ok", children: t("update.applied", { version: update.applied }) }) : update.reason === "disabled" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.disabled") }) : update.reason === "error" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text is-error", children: t("update.failed", { error: update.error ?? "" }) }) : update.available ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)(import_jsx_runtime4.Fragment, { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("p", { className: "dshpad-update-text", children: [
+                    t("update.current", { current: update.current }),
+                    update.latest === void 0 ? "" : ` \u2192 ${t("update.latest", { latest: update.latest })}`
+                  ] }),
+                  update.reason === "source" ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.source") }) : null
+                ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text", children: t("update.upToDate", { version: update.current }) }),
+                updateError === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-update-text is-error", children: updateError }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-update-actions", children: [
+                  update?.available === true && update.canApply ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-update-primary", disabled: updateBusy, onClick: () => void applyUpdate(), children: updateBusy ? t("update.applying") : t("update.apply") }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-update-secondary", disabled: updateBusy, onClick: () => void checkUpdate(true), children: updateBusy ? t("update.checking") : t("update.check") }),
+                  update?.url === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("a", { className: "dshpad-update-link", href: update.url, target: "_blank", rel: "noreferrer", children: t("update.release") }),
+                  /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-update-secondary", onClick: () => setUpdateOpen(false), children: t("update.later") })
+                ] })
+              ] }) : null,
+              !snap.connected ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-banner", role: "status", children: snap.connectionError === void 0 ? t(snap.loaded ? "dock.offline" : "dock.connecting") : t("dock.connectionFailed", { error: snap.connectionError }) }) : null,
+              notice ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-banner", children: notice }) : null,
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-list", children: snap.loaded && snap.panels.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-empty", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-empty-title", children: t("empty.title") }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("p", { className: "dshpad-empty-desc", children: t("empty.body") }),
+                /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-examples", children: examples.map((key) => /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("button", { type: "button", className: "dshpad-example", onClick: () => ask(t(key), false), children: t(key) }, key)) })
+              ] }) : /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-rows", children: [
+                tree === null ? null : renderNode(tree, []),
+                drag?.blank ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-root-drop", children: t(DROP_LABEL.root) }) : null
+              ] }) }),
+              /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+                "div",
+                {
+                  className: "dshpad-dock-foot",
+                  role: "separator",
+                  "aria-orientation": "horizontal",
+                  title: t("dock.resizeHeight"),
+                  onPointerDown: onBottomEdgePointerDown,
+                  onDoubleClick: () => {
+                    setDragHeight(void 0);
+                    client.setDockHeight(void 0);
+                  }
                 }
-              }
-            )
-          ]
-        }
-      ),
-      ballTransition === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
-        "div",
-        {
-          className: `dshpad-ball-transition is-${ballTransition.mode}`,
-          style: { left: ballTransition.point.x, top: ballTransition.point.y },
-          "aria-hidden": "true",
-          children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(BallDisc, { edge: ballTransition.edge })
-        }
-      ),
-      starAnchor,
-      dockDrag !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", "aria-hidden": "true" }) : null,
-      dragHeight !== void 0 && dockDrag === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", "aria-hidden": "true" }) : null,
-      splitDragging ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield is-splitting", "aria-hidden": "true" }) : null,
-      drag !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", ref: shieldRef, "aria-hidden": "true" }) : null,
-      drag !== void 0 && dragView !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-drag-ghost", style: { left: drag.x + 12, top: drag.y + 12 }, children: [
-        dragView.definition.icon ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: dragView.definition.icon }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-drag-name", children: dragView.definition.title }),
-        dropHint === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-drag-hint", children: dropHint })
-      ] }) : null,
+              )
+            ]
+          }
+        ),
+        ballTransition === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(
+          "div",
+          {
+            className: `dshpad-ball-transition is-${ballTransition.mode}`,
+            style: { left: ballTransition.point.x, top: ballTransition.point.y },
+            "aria-hidden": "true",
+            children: /* @__PURE__ */ (0, import_jsx_runtime4.jsx)(BallDisc, { edge: ballTransition.edge })
+          }
+        ),
+        dockDrag !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", "aria-hidden": "true" }) : null,
+        dragHeight !== void 0 && dockDrag === void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", "aria-hidden": "true" }) : null,
+        splitDragging ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield is-splitting", "aria-hidden": "true" }) : null,
+        drag !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("div", { className: "dshpad-drag-shield", ref: shieldRef, "aria-hidden": "true" }) : null,
+        drag !== void 0 && dragView !== void 0 ? /* @__PURE__ */ (0, import_jsx_runtime4.jsxs)("div", { className: "dshpad-drag-ghost", style: { left: drag.x + 12, top: drag.y + 12 }, children: [
+          dragView.definition.icon ? /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { children: dragView.definition.icon }) : null,
+          /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-drag-name", children: dragView.definition.title }),
+          dropHint === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime4.jsx)("span", { className: "dshpad-drag-hint", children: dropHint })
+        ] }) : null
+      ] })),
       portalFocus
     ] });
   };
@@ -3564,180 +3707,200 @@ var en = {
 
 // src/client/styles.ts
 var DOCK_CSS = `
-.dshpad-root{position:fixed;top:0;right:0;width:0;height:0;z-index:9000;
-  --dshpad-fg:var(--dsw-alias-label-primary,#1f2329);
-  --dshpad-fg-2:var(--dsw-alias-label-secondary,#545a63);
-  --dshpad-fg-3:var(--dsw-alias-label-tertiary,#8a9099);
-  --dshpad-surface:var(--dsw-alias-bg-layer-1,#fff);
-  --dshpad-hover:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));
-  --dshpad-border:var(--dsw-alias-border-l1,rgba(0,0,0,.08));
-  --dshpad-accent:var(--dsw-alias-brand-primary,#4d6bfe);
-  --dshpad-danger:var(--dsw-alias-state-error-primary,#e5484d);
+.dshpad-root,.dshpad-theme-scope{
+  --dshpad-fg:var(--dsw-alias-label-primary,#14161a);
+  --dshpad-fg-2:var(--dsw-alias-label-secondary,#424957);
+  --dshpad-fg-3:var(--dsw-alias-label-tertiary,#646d7e);
+  --dshpad-surface-solid:var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-overlay,#ffffff));
+  --dshpad-surface:color-mix(in srgb,var(--dshpad-surface-solid) var(--dsh-l3-menu-alpha,94%),transparent);
+  --dshpad-card-bg:var(--dsh-panel-card-bg,var(--dsw-alias-card-fill,#fafafa));
+  --dshpad-hover:var(--dsw-alias-interactive-bg-hover,rgba(17,20,26,.05));
+  --dshpad-active:var(--dsw-alias-interactive-bg-active,rgba(17,20,26,.09));
+  --dshpad-border:var(--dsw-alias-border-l2,rgba(17,20,26,.1));
+  --dshpad-border-strong:var(--dsw-alias-border-l3,rgba(17,20,26,.15));
+  --dshpad-border-subtle:var(--dsw-alias-border-l1,rgba(17,20,26,.06));
+  --dshpad-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-link,#2f6bff));
+  --dshpad-on-accent:var(--dsw-alias-label-on-color,#ffffff);
+  --dshpad-danger:var(--dsw-alias-state-error-primary,#dc2626);
   --dshpad-warn:var(--dsw-alias-state-warn-primary,#d97706);
-  --dshpad-ball-hi:color-mix(in srgb,var(--dshpad-surface) 90%,var(--dshpad-fg) 10%);
-  --dshpad-card-tint:color-mix(in srgb,var(--dsw-alias-settings-card-fill,transparent) 55%,transparent);
-  --dshpad-ease:cubic-bezier(.22,.8,.24,1);
+  --dshpad-ok:var(--dsw-alias-state-success-primary,#16a34a);
+  --dshpad-backdrop:var(--dsw-menu-backdrop-filter,blur(18px) saturate(145%));
+  --dshpad-modal-backdrop:var(--dsh-modal-backdrop-filter,var(--dsw-menu-backdrop-filter,blur(20px) saturate(145%)));
+  --dshpad-shadow:var(--dsh-popover-shadow,var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.14)));
+  --dshpad-modal-shadow:var(--dsh-modal-shadow,var(--dsw-elevation-prominent,0 24px 64px rgba(0,0,0,.24)));
+  --dshpad-radius:var(--dsh-panel-radius,14px);
+  --dshpad-card-radius:var(--dsh-panel-card-radius,10px);
+  --dshpad-ctrl-radius:var(--dsh-ctrl-radius,8px);
+  --dshpad-focus-ring:var(--dsw-focus-ring-color,var(--dshpad-accent));
+  --dshpad-ball-hi:color-mix(in srgb,var(--dshpad-surface-solid) 86%,var(--dshpad-fg) 14%);
+  --dshpad-ease:var(--ds-ease-spring-smooth,cubic-bezier(.22,1,.36,1));
+  color-scheme:light;
   color:var(--dshpad-fg)}
-/* When dsh's --dsw-* aliases do not resolve (or resolve to a light surface in
-   a dark theme), every var() above lands on the light fallback and the dock
-   turns white inside a dark app. The dock reports the mode it detected, and a
-   dark mode gets a dark palette outright: a missing token must never be able to
-   make a dark dock light. */
-.dshpad-root[data-mode=dark]{
-  --dshpad-fg:#e9e9ec;
-  --dshpad-fg-2:#b7b9bf;
-  --dshpad-fg-3:#8e9198;
-  --dshpad-surface:#232326;
-  --dshpad-hover:rgba(255,255,255,.08);
-  --dshpad-border:rgba(255,255,255,.14);
-  --dshpad-accent:#7c93ff;
-  --dshpad-danger:#ff6369;
-  --dshpad-warn:#f5a524;
-  --dshpad-card-tint:rgba(255,255,255,.035)}
-.dshpad-root svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.dshpad-root circle{fill:currentColor;stroke:none}
-.dshpad-root button{font:inherit;color:inherit}
+.dshpad-root{position:fixed;top:0;right:0;width:0;height:0;z-index:50}
+.dshpad-root[data-mode=dark],.dshpad-theme-scope[data-mode=dark]{
+  color-scheme:dark;
+  --dshpad-fg:var(--dsw-alias-label-primary,#f4f6fa);
+  --dshpad-fg-2:var(--dsw-alias-label-secondary,#b4bac6);
+  --dshpad-fg-3:var(--dsw-alias-label-tertiary,#8890a0);
+  --dshpad-surface-solid:var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-overlay,#252831));
+  --dshpad-surface:color-mix(in srgb,var(--dshpad-surface-solid) var(--dsh-l3-menu-alpha,88%),transparent);
+  --dshpad-card-bg:var(--dsh-panel-card-bg,var(--dsw-alias-card-fill,rgba(255,255,255,.06)));
+  --dshpad-hover:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08));
+  --dshpad-active:var(--dsw-alias-interactive-bg-active,rgba(255,255,255,.12));
+  --dshpad-border:var(--dsw-alias-border-l2,rgba(255,255,255,.11));
+  --dshpad-border-strong:var(--dsw-alias-border-l3,rgba(255,255,255,.16));
+  --dshpad-border-subtle:var(--dsw-alias-border-l1,rgba(255,255,255,.06));
+  --dshpad-accent:var(--dsw-alias-state-business-primary,var(--dsw-alias-link,#5e9bff));
+  --dshpad-danger:var(--dsw-alias-state-error-primary,#ff7b72);
+  --dshpad-warn:var(--dsw-alias-state-warn-primary,#f5a524);
+  --dshpad-ok:var(--dsw-alias-state-success-primary,#3fb950);
+  --dshpad-ball-hi:color-mix(in srgb,var(--dshpad-surface-solid) 84%,#ffffff 16%)}
+.dshpad-root svg,.dshpad-theme-scope svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.dshpad-root circle,.dshpad-theme-scope circle{fill:currentColor;stroke:none}
+.dshpad-root button,.dshpad-theme-scope button{font:inherit;color:inherit}
 .dshpad-root.dshpad-recovery-root{width:min(340px,calc(100vw - 24px));height:auto;top:64px;right:12px}
-.dshpad-recovery{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;border-radius:12px;background:var(--dshpad-surface);color:var(--dshpad-fg);box-shadow:inset 0 0 0 1px var(--dshpad-border);font:13px/18px system-ui,sans-serif;pointer-events:auto}
+.dshpad-recovery{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;border-radius:var(--dshpad-card-radius);background:var(--dshpad-surface-solid);color:var(--dshpad-fg);border:.5px solid var(--dshpad-border-strong);box-shadow:var(--dshpad-shadow);font:13px/18px system-ui,sans-serif;pointer-events:auto}
 .dshpad-recovery strong{flex-basis:100%;overflow-wrap:anywhere}
 .dshpad-recovery button{padding:4px 8px;border:1px solid var(--dshpad-border);border-radius:6px;background:var(--dshpad-hover);cursor:pointer}
 .dshpad-recovery details{width:100%;font-size:12px;color:var(--dshpad-fg-2)}
 .dshpad-recovery pre{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .dshpad-root #dshpad-ball{position:fixed!important;display:grid;place-items:center;width:28px!important;height:28px!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;clip-path:none!important;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-app-region:no-drag;overflow:visible!important;
-  opacity:1!important;pointer-events:auto!important}
-.dshpad-root .dshpad-ball-disc{display:block;width:28px!important;height:28px!important;overflow:visible;filter:drop-shadow(0 5px 14px rgba(0,0,0,.24))}
-.dshpad-root .dshpad-ball-disc .dshpad-ball-fill{fill:url(#dshpad-ball-surface)!important;fill-opacity:1;stroke:var(--dsw-alias-border-l1,var(--dshpad-border))!important;stroke-width:1!important;transition:stroke .15s}
+  color:var(--dshpad-fg-2);opacity:1!important;pointer-events:auto!important;transition:color .15s}
+.dshpad-root #dshpad-ball:hover{color:var(--dshpad-fg)}
+.dshpad-root .dshpad-ball-disc{display:block;width:28px!important;height:28px!important;overflow:visible;filter:drop-shadow(0 4px 12px rgba(0,0,0,.22))}
+.dshpad-root .dshpad-ball-disc .dshpad-ball-fill{fill-opacity:.9;stroke:var(--dshpad-border-strong)!important;stroke-width:1!important;transition:stroke .15s,fill-opacity .15s}
+.dshpad-root #dshpad-ball:hover .dshpad-ball-fill{fill-opacity:.98;stroke:var(--dshpad-fg-3)!important}
 .dshpad-root .dshpad-ball-disc .dshpad-ball-stop-a{stop-color:var(--dshpad-ball-hi)!important}
-.dshpad-root .dshpad-ball-disc .dshpad-ball-stop-b{stop-color:var(--dshpad-surface)!important}
+.dshpad-root .dshpad-ball-disc .dshpad-ball-stop-b{stop-color:var(--dshpad-surface-solid)!important}
+.dshpad-root .dshpad-ball-disc .dshpad-ball-glyph{fill:currentColor!important;stroke:none!important}
+.dshpad-root .dshpad-ball-disc .dshpad-ball-glyph.is-arrow{fill:none!important;stroke:currentColor!important;stroke-width:1.8!important}
+.dshpad-root .dshpad-ball-dot{position:absolute;top:2px;right:2px;width:7px;height:7px;border-radius:999px;corner-shape:round;background:var(--dshpad-danger);box-shadow:0 0 0 1.5px var(--dshpad-surface-solid);pointer-events:none}
 .dshpad-root #dshpad-ball:active,.dshpad-root #dshpad-ball.is-dragging{cursor:grabbing}
 .dshpad-root #dshpad-ball:focus-visible{outline:none}
-.dshpad-root #dshpad-ball:focus-visible .dshpad-ball-fill{stroke:var(--dshpad-fg)!important;stroke-width:2!important}
-
-/* One visible star for both states: it stays exactly where the ball / the
-   header button is, while the surface around it cross-fades. */
-.dshpad-root .dshpad-star-anchor{position:fixed;display:grid;place-items:center;width:28px;height:28px;pointer-events:none!important;z-index:3;color:var(--dshpad-fg-2)}
-.dshpad-root .dshpad-star-anchor *{pointer-events:none!important}
-.dshpad-root .dshpad-star-anchor svg{display:block;width:28px!important;height:28px!important;overflow:visible}
-.dshpad-root .dshpad-star-anchor path{fill:currentColor!important;stroke:none!important}
-.dshpad-root .dshpad-star-anchor.is-arrow path{fill:none!important;stroke:currentColor!important;stroke-width:1.8!important}
-.dshpad-root:has(#dshpad-ball:hover) .dshpad-star-anchor,
-.dshpad-root:has(.dshpad-collapse:hover) .dshpad-star-anchor{color:var(--dshpad-fg)}
-.dshpad-root .dshpad-ball-transition{position:fixed;display:grid;place-items:center;width:28px;height:28px;pointer-events:none;z-index:2}
+.dshpad-root #dshpad-ball:focus-visible .dshpad-ball-fill{stroke:var(--dshpad-focus-ring)!important;stroke-width:2!important}
+.dshpad-root .dshpad-ball-transition{position:fixed;display:grid;place-items:center;width:28px;height:28px;pointer-events:none;z-index:2;color:var(--dshpad-fg-2)}
 .dshpad-root .dshpad-ball-transition.is-opening{animation:dshpad-ball-out .2s var(--dshpad-ease) forwards}
 
-.dshpad-collapse{position:absolute!important;top:2px!important;right:9px!important;display:grid;place-items:center;width:28px!important;height:28px!important;min-width:0!important;min-height:0!important;padding:0!important;border:0!important;border-radius:9px!important;box-sizing:border-box!important;cursor:pointer;touch-action:none;user-select:none;pointer-events:auto!important;-webkit-app-region:no-drag;
-  background:transparent!important;color:var(--dshpad-fg-2)!important;transition:background-color .18s}
-.dshpad-collapse:disabled{pointer-events:none!important}
-.dshpad-collapse:hover{background:var(--dshpad-hover)!important}
-.dshpad-collapse svg{display:block;width:28px!important;height:28px!important}
-.dshpad-collapse-star{visibility:hidden}
-
-.dshpad-dock{position:fixed;left:8px;top:52px;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);pointer-events:auto;display:flex;flex-direction:column;
-  background:color-mix(in srgb, var(--dshpad-surface) 88%, transparent);border:0;border-radius:var(--dsw-radius-xl,16px);box-shadow:var(--dsw-elevation-panel,0 8px 28px rgba(0,0,0,.14));
-  -webkit-backdrop-filter:blur(26px) saturate(1.45);backdrop-filter:blur(26px) saturate(1.45);
-  font-size:13px;line-height:18px;animation:dshpad-dock-in .18s var(--dshpad-ease)}
-/* Corner-constrained docks can be narrower than a normal panel. Wrap their
-   actions inside the safe area rather than overflowing into window buttons. */
+.dshpad-dock{position:fixed;left:8px;top:52px;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);pointer-events:auto;display:flex;flex-direction:column;isolation:isolate;
+  background:transparent;border:.5px solid var(--dshpad-border-strong);border-radius:var(--dshpad-radius);
+  box-shadow:var(--dshpad-shadow),inset 0 1px 0 var(--dsh-frame-ring-highlight,transparent);
+  font-size:13px;line-height:18px;animation:dshpad-dock-in .18s var(--dshpad-ease);-webkit-app-region:no-drag}
+.dshpad-dock::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+  background:var(--dshpad-surface);-webkit-backdrop-filter:var(--dshpad-backdrop);backdrop-filter:var(--dshpad-backdrop)}
+.dshpad-dock:focus{outline:none}
+html[data-dsh-minimal] .dshpad-dock{border-width:1px}
+html[data-dsh-minimal] .dshpad-dock::before{background:var(--dshpad-surface-solid)}
 .dshpad-dock.is-narrow{overflow:clip}
-.dshpad-dock.is-narrow .dshpad-dock-head{height:auto;min-height:32px;flex-wrap:wrap;justify-content:flex-end}
-.dshpad-dock.is-narrow .dshpad-grip,.dshpad-dock.is-narrow .dshpad-spacer{display:none}
+.dshpad-dock.is-narrow .dshpad-dock-head{height:auto;min-height:36px;flex-wrap:wrap;justify-content:flex-end}
+.dshpad-dock.is-narrow .dshpad-grip,.dshpad-dock.is-narrow .dshpad-dock-title,.dshpad-dock.is-narrow .dshpad-dock-count,.dshpad-dock.is-narrow .dshpad-spacer{display:none}
 .dshpad-dock.is-closing{animation:dshpad-dock-out .16s var(--dshpad-ease) forwards;pointer-events:none}
 .dshpad-dock.is-closing .dshpad-collapse{pointer-events:none!important}
-.dshpad-resize{position:absolute;left:-3px;top:16px;bottom:16px;width:7px;cursor:ew-resize;touch-action:none;z-index:2}
-.dshpad-resize::after{content:"";position:absolute;left:3px;top:50%;width:2px;height:36px;margin-top:-18px;border-radius:1px;background:var(--dshpad-border);opacity:0;transition:opacity .15s}
-.dshpad-resize:hover::after,.dshpad-resize:active::after{opacity:1}
+.dshpad-resize{position:absolute;top:14px;bottom:14px;width:7px;cursor:ew-resize;touch-action:none;z-index:4}
+.dshpad-resize.is-left{left:-3px}
+.dshpad-resize.is-right{right:-3px}
+.dshpad-resize::after{content:"";position:absolute;left:2.5px;top:50%;width:2px;height:36px;margin-top:-18px;border-radius:999px;corner-shape:round;background:var(--dshpad-fg-3);opacity:0;transition:opacity .15s}
+.dshpad-resize:hover::after,.dshpad-resize:active::after{opacity:.75}
 
-.dshpad-dock-head{display:flex;align-items:center;gap:2px;height:32px;padding:0 42px 0 4px;flex:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.dshpad-dock-head{display:flex;align-items:center;gap:4px;height:38px;padding:0 8px 0 12px;flex:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;border-bottom:.5px solid var(--dshpad-border-subtle)}
 .dshpad-dock.is-moving .dshpad-dock-head{cursor:grabbing}
-.dshpad-grip{flex:none;width:10px;height:14px;margin-right:2px;color:var(--dshpad-fg-3);opacity:.5;
+.dshpad-grip{flex:none;width:10px;height:14px;margin-right:2px;color:var(--dshpad-fg-3);opacity:.65;
   background-image:radial-gradient(circle,currentColor 1px,transparent 1.2px);background-size:5px 5px;background-position:0 2px;transition:opacity .15s}
-.dshpad-dock-head:hover .dshpad-grip{opacity:.9}
-.dshpad-dock-edge{position:absolute;left:4px;right:102px;height:6px;z-index:3;cursor:ns-resize;touch-action:none}
-.dshpad-dock-edge.is-top{top:0}
-.dshpad-dock-edge::after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;margin-top:-1px;border-radius:1px;background:var(--dshpad-border);opacity:0;transition:opacity .15s}
-.dshpad-dock-edge:hover::after{opacity:.9}
-.dshpad-dock-foot{flex:none;height:14px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;user-select:none}
-.dshpad-dock-foot::after{content:"";width:36px;height:3px;border-radius:2px;background:var(--dshpad-border);opacity:.75;transition:opacity .15s,background-color .15s}
-.dshpad-dock-foot:hover::after{opacity:1;background:var(--dshpad-fg-3)}
+.dshpad-dock-head:hover .dshpad-grip{opacity:1}
+.dshpad-dock-title{flex:none;font-size:13px;font-weight:600;letter-spacing:-.01em;color:var(--dshpad-fg)}
+.dshpad-dock-count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;corner-shape:round;background:var(--dshpad-hover);color:var(--dshpad-fg-2);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums}
+.dshpad-dock-edge{position:absolute;left:16px;right:16px;height:6px;z-index:4;cursor:ns-resize;touch-action:none}
+.dshpad-dock-edge.is-top{top:-3px}
+.dshpad-dock-edge::after{content:"";position:absolute;left:50%;width:36px;margin-left:-18px;top:50%;height:2px;margin-top:-1px;border-radius:999px;corner-shape:round;background:var(--dshpad-fg-3);opacity:0;transition:opacity .15s}
+.dshpad-dock-edge:hover::after{opacity:.75}
+.dshpad-dock-foot{flex:none;height:10px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;user-select:none}
+.dshpad-dock-foot::after{content:"";width:32px;height:2.5px;border-radius:999px;corner-shape:round;background:var(--dshpad-fg-3);opacity:0;transition:opacity .15s,background-color .15s}
+.dshpad-dock:hover .dshpad-dock-foot::after{opacity:.35}
+.dshpad-dock-foot:hover::after,.dshpad-dock-foot:active::after{opacity:.85;background:var(--dshpad-fg-2)}
 .dshpad-spacer{flex:1}
 
-.dshpad-icon-btn{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dshpad-fg-2)!important;cursor:pointer;transition:background-color .15s,color .15s}
+.dshpad-icon-btn{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dshpad-ctrl-radius);background:transparent;color:var(--dshpad-fg-2)!important;cursor:pointer;transition:background-color .15s,color .15s}
 .dshpad-icon-btn:hover:not(:disabled),.dshpad-icon-btn.is-active{background:var(--dshpad-hover);color:var(--dshpad-fg)!important}
-.dshpad-icon-btn:disabled{opacity:.4;cursor:default}
-.dshpad-update{flex:none;margin:0 6px 5px;padding:8px 9px;border-radius:11px;background-color:var(--dshpad-surface);background-image:linear-gradient(var(--dshpad-card-tint),var(--dshpad-card-tint));
-  box-shadow:inset 0 0 0 .5px var(--dshpad-border);font-size:12px}
+.dshpad-icon-btn:active:not(:disabled){background:var(--dshpad-active)}
+.dshpad-icon-btn:disabled{opacity:.38;cursor:default}
+.dshpad-collapse{flex:none}
+
+.dshpad-update{flex:none;margin:6px 8px 2px;padding:8px 10px;border-radius:var(--dshpad-card-radius);background:var(--dshpad-card-bg);border:.5px solid var(--dshpad-border);font-size:12px}
 .dshpad-update-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .dshpad-update-close{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dshpad-fg-3);cursor:pointer}
 .dshpad-update-close:hover{background:var(--dshpad-hover);color:var(--dshpad-fg)}
 .dshpad-update-text{margin:5px 0 0;color:var(--dshpad-fg-2);line-height:1.45}
 .dshpad-update-text.is-error{color:var(--dshpad-danger)}
-.dshpad-update-text.is-ok{color:var(--dsw-alias-state-success-primary,#16a34a)}
+.dshpad-update-text.is-ok{color:var(--dshpad-ok)}
 .dshpad-update-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
-.dshpad-update-primary{padding:4px 10px;border:0;border-radius:7px;background:var(--dshpad-accent);color:#fff;font-size:12px;cursor:pointer}
+.dshpad-update-primary{padding:4px 10px;border:0;border-radius:7px;background:var(--dshpad-accent);color:var(--dshpad-on-accent);font-size:12px;cursor:pointer}
 .dshpad-update-primary:disabled{opacity:.55;cursor:default}
 .dshpad-update-secondary{padding:3px 8px;border:0;border-radius:7px;background:transparent;color:var(--dshpad-fg-2);font-size:12px;cursor:pointer}
 .dshpad-update-secondary:hover{background:var(--dshpad-hover);color:var(--dshpad-fg)}
 .dshpad-update-link{color:var(--dshpad-accent);text-decoration:none;font-size:12px}
 .dshpad-update-link:hover{text-decoration:underline}
-.dshpad-root :focus-visible{outline:2px solid var(--dshpad-accent);outline-offset:1px}
+.dshpad-root :focus-visible,.dshpad-theme-scope :focus-visible{outline:2px solid var(--dshpad-focus-ring);outline-offset:1px}
 
-.dshpad-banner{margin:0 6px 4px;padding:4px 5px;border-radius:8px;background:var(--dsw-alias-state-warn-tertiary,rgba(217,119,6,.1));color:var(--dsw-alias-state-warn-label,var(--dshpad-fg));font-size:12px;flex:none}
+.dshpad-banner{margin:6px 8px 2px;padding:6px 9px;border-radius:var(--dshpad-ctrl-radius);background:var(--dsw-alias-state-warn-tertiary,rgba(217,119,6,.14));color:var(--dsw-alias-state-warn-label,var(--dshpad-fg));font-size:12px;line-height:1.45;flex:none}
 
-.dshpad-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:1px 5px 6px;position:relative}
-.dshpad-rows{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dshpad-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 8px 4px;position:relative;
+  --dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2,var(--dshpad-border-strong));
+  --dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2,var(--dshpad-fg-3))}
+.dshpad-rows{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dshpad-split{min-width:0;min-height:0}
 .dshpad-split.is-row{display:grid;align-items:stretch}
-.dshpad-split.is-col{display:flex;flex-direction:column;gap:4px}
+.dshpad-split.is-col{display:flex;flex-direction:column;gap:6px}
 .dshpad-pane{display:flex;flex-direction:column;min-width:0;min-height:0}
-.dshpad-pane>.dshpad-card{width:100%}
-.dshpad-root-drop{display:grid;place-items:center;min-height:58px;margin-top:2px;border:1.5px dashed color-mix(in srgb,var(--dshpad-accent) 55%, transparent);border-radius:12px;background:color-mix(in srgb,var(--dshpad-accent) 8%, transparent);color:var(--dshpad-accent);font-size:12px;pointer-events:none}
+.dshpad-pane>.dshpad-card{width:100%;flex:1}
+.dshpad-root-drop{display:grid;place-items:center;min-height:58px;margin-top:2px;border:1.5px dashed color-mix(in srgb,var(--dshpad-accent) 55%,transparent);border-radius:var(--dshpad-card-radius);background:color-mix(in srgb,var(--dshpad-accent) 8%,transparent);color:var(--dshpad-accent);font-size:12px;pointer-events:none}
 .dshpad-splitter{position:relative;min-height:24px;cursor:col-resize;touch-action:none;z-index:1;border-radius:3px;background:transparent}
 .dshpad-splitter::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;transform:translateX(-50%);border-radius:1px;background:var(--dshpad-fg-3);opacity:.42;transition:background-color .15s,opacity .15s}
-.dshpad-splitter:hover::before,.dshpad-splitter:active::before{background:var(--dshpad-fg-3);opacity:.68}
+.dshpad-splitter:hover::before,.dshpad-splitter:active::before{background:var(--dshpad-fg-3);opacity:.72}
 
-.dshpad-card{position:relative;min-width:0;border-radius:12px;background-color:var(--dshpad-surface);background-image:linear-gradient(var(--dshpad-card-tint),var(--dshpad-card-tint));box-shadow:inset 0 0 0 .5px var(--dsw-alias-settings-card-stroke,var(--dshpad-border));animation:dshpad-fade .24s ease-out}
+.dshpad-card{position:relative;display:flex;flex-direction:column;min-width:0;border-radius:var(--dshpad-card-radius);background:var(--dshpad-card-bg);border:.5px solid var(--dshpad-border);animation:dshpad-fade .24s ease-out}
+html[data-dsh-minimal] .dshpad-card{border-width:1px}
 .dshpad-card.is-dragging{opacity:.45}
 .dshpad-card.is-drop-target{box-shadow:inset 0 0 0 2px var(--dshpad-accent),0 8px 24px rgba(0,0,0,.12)}
-.dshpad-card.is-drop-left::after,.dshpad-card.is-drop-right::after,.dshpad-card.is-drop-top::after,.dshpad-card.is-drop-bottom::after,.dshpad-card.is-drop-center::after{content:"";position:absolute;z-index:3;pointer-events:none;border-radius:12px;background:color-mix(in srgb,var(--dshpad-accent) 14%, transparent)}
-.dshpad-card.is-drop-left::after{inset:0 52% 0 0;border-right:2px solid var(--dshpad-accent);border-radius:12px 0 0 12px}
-.dshpad-card.is-drop-right::after{inset:0 0 0 52%;border-left:2px solid var(--dshpad-accent);border-radius:0 12px 12px 0}
-.dshpad-card.is-drop-top::after{inset:0 0 52% 0;border-bottom:2px solid var(--dshpad-accent);border-radius:12px 12px 0 0}
-.dshpad-card.is-drop-bottom::after{inset:52% 0 0 0;border-top:2px solid var(--dshpad-accent);border-radius:0 0 12px 12px}
-.dshpad-card.is-drop-center::after{inset:0;background:color-mix(in srgb,var(--dshpad-accent) 9%, transparent);box-shadow:inset 0 0 0 2px var(--dshpad-accent)}
+.dshpad-card.is-drop-left::after,.dshpad-card.is-drop-right::after,.dshpad-card.is-drop-top::after,.dshpad-card.is-drop-bottom::after,.dshpad-card.is-drop-center::after{content:"";position:absolute;z-index:3;pointer-events:none;border-radius:var(--dshpad-card-radius);background:color-mix(in srgb,var(--dshpad-accent) 14%,transparent)}
+.dshpad-card.is-drop-left::after{inset:0 52% 0 0;border-right:2px solid var(--dshpad-accent);border-radius:var(--dshpad-card-radius) 0 0 var(--dshpad-card-radius)}
+.dshpad-card.is-drop-right::after{inset:0 0 0 52%;border-left:2px solid var(--dshpad-accent);border-radius:0 var(--dshpad-card-radius) var(--dshpad-card-radius) 0}
+.dshpad-card.is-drop-top::after{inset:0 0 52% 0;border-bottom:2px solid var(--dshpad-accent);border-radius:var(--dshpad-card-radius) var(--dshpad-card-radius) 0 0}
+.dshpad-card.is-drop-bottom::after{inset:52% 0 0 0;border-top:2px solid var(--dshpad-accent);border-radius:0 0 var(--dshpad-card-radius) var(--dshpad-card-radius)}
+.dshpad-card.is-drop-center::after{inset:0;background:color-mix(in srgb,var(--dshpad-accent) 9%,transparent);box-shadow:inset 0 0 0 2px var(--dshpad-accent)}
 .dshpad-card.is-fresh{animation:dshpad-flash 2.4s ease-out}
-.dshpad-card-head{display:flex;align-items:center;gap:2px;height:38px;padding:0 3px;cursor:grab;touch-action:none}
+.dshpad-card-head{display:flex;align-items:center;gap:2px;height:36px;padding:0 5px;cursor:grab;touch-action:none}
 .dshpad-card-head button{cursor:pointer}
-.dshpad-card-grip{flex:none;display:grid;place-items:center;width:14px;height:28px;color:var(--dshpad-fg-3);opacity:.55;cursor:grab;touch-action:none;border-radius:5px}
-.dshpad-card-grip:hover{opacity:1;background:var(--dshpad-hover)}
+.dshpad-card-grip{flex:none;display:grid;place-items:center;width:14px;height:28px;color:var(--dshpad-fg-3);opacity:.55;cursor:grab;touch-action:none;border-radius:5px;transition:opacity .15s}
+.dshpad-card-head:hover .dshpad-card-grip{opacity:.9}
 .dshpad-card-grip:active{cursor:grabbing}
 .dshpad-card-grip svg{width:12px;height:12px;fill:currentColor;stroke:none}
-.dshpad-card-title{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;height:28px;padding:0 4px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left;font-weight:600}
+.dshpad-card-title{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:6px;height:28px;padding:0 5px;border:0;border-radius:var(--dshpad-ctrl-radius);background:none;cursor:pointer;text-align:left;font-weight:600}
 .dshpad-card-title:hover{background:var(--dshpad-hover)}
 .dshpad-card-chevron{display:grid;color:var(--dshpad-fg-3);transition:transform .2s var(--dshpad-ease)}
 .dshpad-card-chevron svg{width:12px;height:12px}
 .dshpad-card.is-folded .dshpad-card-chevron{transform:rotate(-90deg)}
 .dshpad-card-icon{flex:none;font-size:14px;line-height:1}
 .dshpad-card-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dshpad-card-meta{flex:none;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dshpad-fg-3);font-size:11px;font-variant-numeric:tabular-nums}
+.dshpad-card-meta{flex:none;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dshpad-fg-3);font-size:11px;font-variant-numeric:tabular-nums;padding:0 2px}
 .dshpad-card-meta.is-alert{color:var(--dshpad-warn)}
 .dshpad-card-actions{position:relative;flex:none;display:flex}
-.dshpad-more{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dshpad-fg-2)!important;cursor:pointer;transition:background-color .15s,color .15s}
-.dshpad-more:hover{background:transparent;color:var(--dshpad-fg)!important}
+.dshpad-more{display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:var(--dshpad-ctrl-radius);background:transparent;color:var(--dshpad-fg-2)!important;cursor:pointer;transition:background-color .15s,color .15s}
+.dshpad-more:hover{background:var(--dshpad-hover);color:var(--dshpad-fg)!important}
+.dshpad-more:active{background:var(--dshpad-active)}
 .dshpad-more svg{width:14px;height:14px}
-.dshpad-card-body{padding:0 6px 5px}
-.dshpad-drag-shield{position:fixed;inset:0;z-index:99990;cursor:grabbing;background:transparent;touch-action:none;user-select:none}
+.dshpad-card-body{flex:1;padding:0 8px 6px}
+.dshpad-drag-shield{position:fixed;inset:0;z-index:1050;cursor:grabbing;background:transparent;touch-action:none;user-select:none}
 .dshpad-drag-shield.is-splitting{cursor:col-resize}
-.dshpad-drag-ghost{position:fixed;z-index:99999;display:flex;align-items:center;gap:6px;max-width:280px;padding:6px 9px;border-radius:9px;  background:color-mix(in srgb, var(--dsw-alias-button-floating-fill,var(--dshpad-surface)) 88%, transparent);
-  -webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
-  box-shadow:var(--dsw-elevation-panel,0 6px 20px rgba(0,0,0,.16));color:var(--dshpad-fg);
+.dshpad-drag-ghost{position:fixed;z-index:1060;display:flex;align-items:center;gap:6px;max-width:280px;padding:6px 10px;border-radius:var(--dshpad-ctrl-radius);
+  background:var(--dshpad-surface);-webkit-backdrop-filter:var(--dshpad-backdrop);backdrop-filter:var(--dshpad-backdrop);
+  border:.5px solid var(--dshpad-border-strong);box-shadow:var(--dshpad-shadow);color:var(--dshpad-fg);
   font-size:12px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .dshpad-drag-name{overflow:hidden;text-overflow:ellipsis}
 .dshpad-drag-hint{flex:none;padding-left:6px;border-left:.5px solid var(--dshpad-border);color:var(--dshpad-fg-3);font-size:11px}
-.dshpad-card-note{margin:3px 0 0;color:var(--dshpad-fg-3);font-size:11px;line-height:16px;overflow-wrap:anywhere}
+.dshpad-card-note{margin:4px 0 0;color:var(--dshpad-fg-3);font-size:11px;line-height:16px;overflow-wrap:anywhere}
 .dshpad-card-note.is-alert{color:var(--dshpad-danger)}
 
-.dshpad-confirm{margin:0 6px 5px;padding:6px 7px;border-radius:9px;background:var(--dsw-alias-state-error-tertiary,rgba(229,72,77,.1));box-shadow:inset 0 0 0 .5px rgba(229,72,77,.32);animation:dshpad-pop .14s ease-out}
+.dshpad-confirm{margin:0 8px 6px;padding:8px 9px;border-radius:var(--dshpad-ctrl-radius);background:var(--dsw-alias-state-error-tertiary,rgba(229,72,77,.12));border:.5px solid color-mix(in srgb,var(--dshpad-danger) 35%,transparent);animation:dshpad-pop .14s ease-out}
 .dshpad-confirm p{margin:0}
 .dshpad-confirm-text{font-size:12px;line-height:16px;color:var(--dshpad-fg);overflow-wrap:anywhere}
 .dshpad-confirm-hint{margin-top:2px;color:var(--dshpad-fg-3);font-size:11px;line-height:15px}
@@ -3745,20 +3908,22 @@ var DOCK_CSS = `
 .dshpad-confirm-actions button{height:24px;padding:0 9px;border:0;border-radius:7px;font-family:inherit;font-size:12px;cursor:pointer;transition:background-color .15s,filter .15s}
 .dshpad-confirm-cancel{background:transparent;color:var(--dshpad-fg-2)!important}
 .dshpad-confirm-cancel:hover{background:var(--dshpad-hover);color:var(--dshpad-fg)!important}
-.dshpad-confirm-delete{background:var(--dshpad-danger,#e5484d);color:#fff!important;font-weight:500}
+.dshpad-confirm-delete{background:var(--dshpad-danger);color:#fff!important;font-weight:500}
 .dshpad-confirm-delete:hover{filter:brightness(1.08)}
 
 .dshpad-menu-value{margin-left:auto;max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dshpad-fg-3);font-size:11px}
-.dshpad-models{margin:0 6px 5px;padding:6px 7px;border-radius:9px;background:var(--dshpad-hover);box-shadow:inset 0 0 0 .5px var(--dshpad-border);animation:dshpad-pop .14s ease-out}
+.dshpad-models{margin:0 8px 6px;padding:7px 8px;border-radius:var(--dshpad-ctrl-radius);background:var(--dshpad-hover);border:.5px solid var(--dshpad-border);animation:dshpad-pop .14s ease-out}
 .dshpad-models-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;font-size:12px;font-weight:600}
 .dshpad-models-close{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dshpad-fg-3)!important;font-size:16px;line-height:1;cursor:pointer}
 .dshpad-models-close:hover{background:var(--dshpad-hover);color:var(--dshpad-fg)!important}
-.dshpad-models-list{display:flex;flex-direction:column;gap:1px;max-height:220px;overflow-y:auto;scrollbar-gutter:stable}
+.dshpad-models-list{display:flex;flex-direction:column;gap:1px;max-height:220px;overflow-y:auto;
+  --dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2,var(--dshpad-border-strong));
+  --dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2,var(--dshpad-fg-3))}
 .dshpad-model-group{margin-top:4px}
 .dshpad-model-provider{margin:2px 5px;color:var(--dshpad-fg-3);font-size:10px;letter-spacing:.03em}
 .dshpad-model-row{display:flex;align-items:center;gap:6px;width:100%;padding:5px 6px;border:0;border-radius:7px;background:none;text-align:left;font-size:12px;cursor:pointer}
 .dshpad-model-row:hover:not(:disabled){background:var(--dshpad-hover)}
-.dshpad-model-row.is-current{background:var(--dsw-alias-interactive-bg-active,var(--dshpad-hover))}
+.dshpad-model-row.is-current{background:var(--dshpad-active)}
 .dshpad-model-row:disabled{opacity:.5;cursor:default}
 .dshpad-model-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dshpad-model-meta{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dshpad-fg-3);font-size:10px}
@@ -3766,20 +3931,21 @@ var DOCK_CSS = `
 .dshpad-models-hint{margin:4px;color:var(--dshpad-fg-3);font-size:11px}
 .dshpad-models-error{margin:4px;color:var(--dshpad-danger);font-size:11px}
 
-/* Opaque, not transparent, and its own compositing layer: inside the dock's
-   composited subtree Electron painted this frame's canvas but culled the
-   content layer, so the panel came up blank while its document had loaded. */
-.dshpad-frame{display:block;width:100%;border:0;background:var(--dshpad-surface);transform:translateZ(0);transition:height .2s var(--dshpad-ease)}
+/* Keep the iframe on its own compositing layer without putting backdrop-filter
+   on an ancestor of the iframe (backdrop-filter lives on .dshpad-dock::before). */
+.dshpad-frame{display:block;width:100%;border:0;background:transparent;transform:translateZ(0);transition:height .2s var(--dshpad-ease)}
 .dshpad-frame.is-resizing{transition:none}
-.dshpad-frame-stopped{padding:10px;border-radius:8px;background:var(--dsw-alias-state-error-tertiary,rgba(229,72,77,.1));color:var(--dshpad-danger);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.dshpad-frame-stopped{padding:10px;border-radius:8px;background:var(--dsw-alias-state-error-tertiary,rgba(229,72,77,.12));color:var(--dshpad-danger);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 .dshpad-frame-handle{height:10px;margin-top:2px;display:flex;align-items:center;justify-content:center;cursor:ns-resize;touch-action:none}
-.dshpad-frame-handle::after{content:"";width:28px;height:3px;border-radius:2px;background:var(--dshpad-border);opacity:.7;transition:opacity .15s,background-color .15s}
-.dshpad-frame-handle:hover::after{opacity:1;background:var(--dshpad-fg-3)}
+.dshpad-frame-handle::after{content:"";width:28px;height:2.5px;border-radius:999px;corner-shape:round;background:var(--dshpad-fg-3);opacity:.28;transition:opacity .15s,background-color .15s}
+.dshpad-frame-handle:hover::after{opacity:.85;background:var(--dshpad-fg-2)}
 
-.dshpad-menu{position:absolute;left:0;top:28px;z-index:10;min-width:176px;padding:6px;display:flex;flex-direction:column;gap:1px;border-radius:12px;
-  background-color:var(--dshpad-surface);background-image:linear-gradient(var(--dshpad-card-tint),var(--dshpad-card-tint));-webkit-backdrop-filter:blur(18px) saturate(1.15);backdrop-filter:blur(18px) saturate(1.15);border:.5px solid var(--dshpad-border);
-  box-shadow:var(--dsw-elevation-prominent,0 10px 30px rgba(0,0,0,.18));animation:dshpad-pop .14s ease-out}
-.dshpad-menu button{display:flex;align-items:center;gap:9px;width:100%;padding:7px 9px;border:0;border-radius:8px;background:none;text-align:left;font-size:13px;color:inherit;cursor:pointer}
+.dshpad-menu{position:absolute;right:0;top:28px;z-index:1100;min-width:184px;padding:6px;display:flex;flex-direction:column;gap:1px;border-radius:var(--dsh-popover-radius,12px);isolation:isolate;
+  background:transparent;border:.5px solid var(--dshpad-border-strong);box-shadow:var(--dshpad-shadow);color:var(--dshpad-fg);animation:dshpad-pop .14s ease-out;-webkit-app-region:no-drag}
+.dshpad-menu::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--dshpad-surface);-webkit-backdrop-filter:var(--dshpad-backdrop);backdrop-filter:var(--dshpad-backdrop)}
+html[data-dsh-minimal] .dshpad-menu::before{background:var(--dshpad-surface-solid)}
+.dshpad-menu.is-portalled{position:fixed;right:auto}
+.dshpad-menu button{display:flex;align-items:center;gap:9px;width:100%;padding:7px 9px;border:0;border-radius:var(--dsh-popover-item-radius,8px);background:none;text-align:left;font-size:13px;color:inherit;cursor:pointer}
 .dshpad-menu button:hover:not(:disabled){background:var(--dshpad-hover)}
 .dshpad-menu button:disabled{opacity:.4;cursor:default}
 .dshpad-menu button.is-danger{color:var(--dshpad-danger)!important}
@@ -3788,49 +3954,36 @@ var DOCK_CSS = `
 .dshpad-mi svg{width:15px;height:15px}
 .dshpad-menu button.is-danger .dshpad-mi{color:inherit}
 
-.dshpad-focus{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.42);animation:dshpad-fade .18s ease-out}
-.dshpad-focus-panel{display:flex;flex-direction:column;width:min(640px,92vw);padding:8px 14px 12px;border-radius:16px;background-color:var(--dshpad-surface);background-image:linear-gradient(var(--dshpad-card-tint),var(--dshpad-card-tint));-webkit-backdrop-filter:blur(40px) saturate(1.2);backdrop-filter:blur(40px) saturate(1.2);border:.5px solid var(--dshpad-border);box-shadow:var(--dsw-elevation-prominent,0 24px 60px rgba(0,0,0,.35))}
+.dshpad-focus{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.42));animation:dshpad-fade .18s ease-out;-webkit-app-region:no-drag}
+.dshpad-focus-panel{position:relative;isolation:isolate;display:flex;flex-direction:column;width:min(640px,92vw);max-height:100%;overflow:hidden;padding:8px 14px 12px;border-radius:var(--dsh-modal-radius,16px);background:transparent;border:.5px solid var(--dshpad-border-strong);box-shadow:var(--dshpad-modal-shadow);color:var(--dshpad-fg)}
+.dshpad-focus-panel::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--dshpad-surface);-webkit-backdrop-filter:var(--dshpad-modal-backdrop);backdrop-filter:var(--dshpad-modal-backdrop)}
+html[data-dsh-minimal] .dshpad-focus-panel::before{background:var(--dshpad-surface-solid)}
+.dshpad-focus-panel:focus{outline:none}
 .dshpad-focus-head{display:flex;align-items:center;gap:8px;height:40px;flex:none}
 .dshpad-focus-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 
-.dshpad-empty{padding:14px 5px 4px;color:var(--dshpad-fg-2);font-size:12px;text-align:center}
-.dshpad-empty p{margin:0 0 6px}
-.dshpad-empty .dshpad-empty-title{margin-bottom:2px;color:var(--dshpad-fg);font-size:14px;font-weight:600}
-.dshpad-example{display:block;width:100%;margin:3px 0 0;padding:4px 6px;border:0;border-radius:10px;background:var(--dshpad-hover);text-align:left;font-size:12px;line-height:17px;cursor:pointer;transition:background-color .15s}
-.dshpad-example:hover{background:var(--dsw-alias-interactive-bg-active,var(--dshpad-hover))}
+.dshpad-empty{padding:16px 8px 8px;color:var(--dshpad-fg-2);font-size:12px;text-align:center}
+.dshpad-empty-title{margin:0 0 6px;color:var(--dshpad-fg);font-size:14px;font-weight:600;letter-spacing:-.01em}
+.dshpad-empty-desc{margin:0 auto 14px;max-width:28ch;color:var(--dshpad-fg-2);line-height:1.55;text-wrap:balance}
+.dshpad-examples{display:flex;flex-direction:column;gap:6px}
+.dshpad-example{display:block;width:100%;margin:0;padding:9px 11px;border:.5px solid var(--dshpad-border);border-radius:var(--dshpad-card-radius);background:var(--dshpad-card-bg);color:var(--dshpad-fg-2);text-align:left;font-size:12px;line-height:1.5;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s}
+.dshpad-example:hover{background:var(--dshpad-hover);border-color:var(--dshpad-border-strong);color:var(--dshpad-fg)}
+.dshpad-example:active{background:var(--dshpad-active)}
 
-/* Wide windows: the expanded dock reserves its own column. Padding the frame
-   pushes the conversation and the (optional) right panel left, so the dock sits
-   in the gap and covers neither \u2014 the panel no longer disappears under it. */
-@media (min-width:1280px){
-  html.dshpad-reserve [data-titlebar-density]{padding-right:var(--dshpad-reserve,0px)}
-  /* The right panel's drag handle is positioned from viewport pixels, so pull it
-     back onto the panel's edge while the dock holds that column. */
-  html.dshpad-reserve [data-titlebar-density] [data-side=rightbar]{transform:translateX(calc(var(--dshpad-reserve,0px) * -1))}
-  /* dsh hides the turn rail (the jump-to-turn column on the conversation's right
-     edge) below a 900px conversation. While the dock has reserved its column the
-     rail still sits in the conversation margin, left of the dock, so keep it as
-     soon as there is room for it \u2014 opening the dock must not take it away. */
-  @container (width >= 800px){
-    html.dshpad-reserve [class*="_slot"]>nav[class*="_frame"]{display:block}
-  }
-}
-[data-titlebar-density]{transition:padding-right .26s cubic-bezier(.22,.8,.24,1)}
-
-@keyframes dshpad-dock-in{from{opacity:0}to{opacity:1}}
-@keyframes dshpad-dock-out{to{opacity:0}}
+@keyframes dshpad-dock-in{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+@keyframes dshpad-dock-out{to{opacity:0;transform:scale(.98)}}
 @keyframes dshpad-ball-out{to{opacity:0}}
 @keyframes dshpad-pop{from{opacity:0;scale:.96}to{opacity:1;scale:1}}
 @keyframes dshpad-fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-@keyframes dshpad-flash{0%,30%{box-shadow:inset 0 0 0 1.5px var(--dshpad-accent)}100%{box-shadow:inset 0 0 0 .5px var(--dsw-alias-settings-card-stroke,var(--dshpad-border))}}
+@keyframes dshpad-flash{0%,30%{box-shadow:inset 0 0 0 1.5px var(--dshpad-accent)}100%{box-shadow:none}}
 .dshpad-root.dshpad-whale-panels{position:static;top:auto;right:auto;width:100%;height:auto;z-index:auto;display:flex;flex-direction:column;gap:8px}
 .dshpad-whale-panels .dshpad-card-head{cursor:default}
 .dshpad-whale-notice{margin:0;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-state-warn-tertiary,rgba(217,119,6,.1));color:var(--dsw-alias-state-warn-label,var(--dshpad-fg,var(--dsw-alias-label-primary,#1f2329)));font-size:12px;line-height:1.4}
-.dshpad-whale-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border-radius:12px;background:var(--dshpad-surface);box-shadow:inset 0 0 0 .5px var(--dshpad-border);color:var(--dshpad-fg-2);font-size:12px;text-align:center}
+.dshpad-whale-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border-radius:var(--dshpad-card-radius);background:var(--dshpad-card-bg);border:.5px solid var(--dshpad-border);color:var(--dshpad-fg-2);font-size:12px;text-align:center}
 .dshpad-whale-add{display:flex;flex-direction:column;gap:10px;padding:4px 0}
 
 @media (prefers-reduced-motion:reduce){
-  .dshpad-root *{animation-duration:1ms!important;transition-duration:1ms!important}
+  .dshpad-root *,.dshpad-theme-scope *{animation-duration:1ms!important;transition-duration:1ms!important}
 }
 `;
 
@@ -3931,7 +4084,7 @@ function createWhalePanels(client) {
     const [add, setAdd] = (0, import_react5.useState)(false);
     const [prompt, setPrompt] = (0, import_react5.useState)("");
     const [notice, setNotice] = (0, import_react5.useState)();
-    const [theme, setTheme] = (0, import_react5.useState)({ mode: "light", css: ":root{}" });
+    const [theme, setTheme] = (0, import_react5.useState)(readInitialTheme);
     const root = (0, import_react5.useRef)(null);
     const lastRequestAdd = (0, import_react5.useRef)(requestAdd);
     const lang = t("dock.title") === "\u9762\u677F" ? "zh-CN" : "en";
@@ -3963,7 +4116,7 @@ function createWhalePanels(client) {
       const update = () => {
         if (!root.current) return;
         const next = readTheme(root.current);
-        setTheme((previous) => previous.css === next.css ? previous : next);
+        setTheme((previous) => previous.css === next.css && previous.mode === next.mode ? previous : next);
       };
       update();
       return watchTheme(update);

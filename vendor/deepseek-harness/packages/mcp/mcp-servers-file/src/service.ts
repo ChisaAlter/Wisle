@@ -5,13 +5,11 @@
 
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { watch as chokidarWatch, type FSWatcher } from 'chokidar'
+import type { FSWatcher } from 'chokidar'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import * as mcpClient from '@deepseek-ai/dsh-mcp-client'
-import { mcpClientStatus, type McpClientStatus } from '@deepseek-ai/dsh-mcp-client'
-import type { Config as McpClientConfig } from '@deepseek-ai/dsh-mcp-client'
+import type { Config as McpClientConfig, McpClientStatus } from '@deepseek-ai/dsh-mcp-client'
 import {
   EMPTY_DOCUMENT,
   maskRecordSecrets,
@@ -82,6 +80,50 @@ const FIBER_PHASE = {
   5: 'unloading',
 } as const
 
+type McpClientModule = typeof import('@deepseek-ai/dsh-mcp-client')
+
+let cachedMcpClientModule: McpClientModule | undefined
+let mcpClientLoadPromise: Promise<McpClientModule> | undefined
+
+async function loadMcpClient(): Promise<McpClientModule> {
+  if (cachedMcpClientModule !== undefined) return cachedMcpClientModule
+  if (mcpClientLoadPromise === undefined) {
+    mcpClientLoadPromise = import('@deepseek-ai/dsh-mcp-client')
+      .then((mod) => {
+        cachedMcpClientModule = mod
+        return mod
+      })
+      .finally(() => {
+        mcpClientLoadPromise = undefined
+      })
+  }
+  return mcpClientLoadPromise
+}
+
+const lazyMcpClientPlugin = {
+  name: 'dsh-mcp-client-lazy',
+  inject: ['tools'] as const,
+  async apply(ctx: Context, config: McpClientConfig): Promise<void> {
+    const mod = await loadMcpClient()
+    await ctx.plugin(mod, config).await()
+  },
+}
+
+function hasActiveCompositionMcpClient(ctx: Context): boolean {
+  const loader = (ctx as {
+    loader?: { entries?: () => Iterable<{ disabled?: boolean; options?: { group?: boolean; name?: string } }> }
+  }).loader
+  if (typeof loader?.entries !== 'function') return false
+  for (const entry of loader.entries()) {
+    if (entry.options?.group || entry.disabled) continue
+    const moduleName = entry.options?.name ?? ''
+    if (moduleName === '@deepseek-ai/dsh-mcp-client' || moduleName === 'dsh-mcp-client' || moduleName.endsWith('/mcp-client')) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Default mounter: load one mcp-client instance as a child plugin.
  * Activation failures stay on the child fiber and are logged; they must not
@@ -91,7 +133,9 @@ const FIBER_PHASE = {
  * @returns a handle that disposes the child fiber and reports its phase.
  */
 export function defaultMounter(ctx: Context, config: McpClientConfig): ChildHandle {
-  const fork = ctx.plugin(mcpClient, config)
+  const fork = cachedMcpClientModule !== undefined
+    ? ctx.plugin(cachedMcpClientModule, config)
+    : ctx.plugin(lazyMcpClientPlugin, config)
   void Promise.resolve(fork.await()).catch((error: unknown) => {
     ctx.logger.error(error)
   })
@@ -199,7 +243,7 @@ export class McpServersFile extends Service {
    * @returns the server's connection status, or `undefined` when it is not mounted.
    */
   connectionStatus(serverName: string): McpClientStatus | undefined {
-    return mcpClientStatus(this.ctx, serverName)
+    return cachedMcpClientModule?.mcpClientStatus(this.ctx, serverName)
   }
 
   /**
@@ -244,9 +288,15 @@ export class McpServersFile extends Service {
         await child.handle.dispose()
         this.children.delete(id)
       }
-      if (!record.enabled) return
+      if (!record.enabled) {
+        await this.syncWatcher()
+        return
+      }
+      if (!this.closed) await loadMcpClient()
+      if (this.closed) return
       const handle = this.mounter(this.ctx, toClientConfig(record))
       this.children.set(id, { fingerprint: fingerprintOf(record), handle })
+      await this.syncWatcher()
     })
   }
 
@@ -277,9 +327,31 @@ export class McpServersFile extends Service {
 
   private async boot(): Promise<void> {
     this.document = await this.readDocument()
+    if (this.closed) return
     await this.reconcile()
-    if (!this.spec.watch || this.closed) return
-    const target = await canonicalizeWatchPath(this.spec.filename)
+    if (cachedMcpClientModule === undefined && hasActiveCompositionMcpClient(this.ctx)) {
+      await loadMcpClient()
+    }
+  }
+
+  private async syncWatcher(): Promise<void> {
+    const shouldWatch = this.spec.watch && !this.closed && this.children.size > 0
+    if (!shouldWatch) {
+      if (this.watcher !== undefined) {
+        const existing = this.watcher
+        this.watcher = undefined
+        await existing.close()
+      }
+      return
+    }
+    if (this.watcher !== undefined) return
+    const [target, { watch: chokidarWatch }] = await Promise.all([
+      canonicalizeWatchPath(this.spec.filename),
+      import('chokidar'),
+    ])
+    if (!this.spec.watch || this.closed || this.children.size === 0 || this.watcher !== undefined) {
+      return
+    }
     this.watcher = chokidarWatch(target, {
       ignoreInitial: true,
       awaitWriteFinish: {
@@ -339,11 +411,16 @@ export class McpServersFile extends Service {
       await child.handle.dispose()
       this.children.delete(id)
     }
+    if (wanted.size > 0 && !this.closed) {
+      await loadMcpClient()
+    }
     for (const [id, record] of wanted) {
+      if (this.closed) break
       if (this.children.has(id)) continue
       const handle = this.mounter(this.ctx, toClientConfig(record))
       this.children.set(id, { fingerprint: fingerprintOf(record), handle })
     }
+    await this.syncWatcher()
   }
 
   private async disposeChildren(): Promise<void> {

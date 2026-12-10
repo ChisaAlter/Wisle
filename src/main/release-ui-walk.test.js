@@ -4,6 +4,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   assertReleaseQaResult,
+  connectConfiguredWorkspace,
+  makeRecorder,
   QA_REQUIRED_STEPS,
   PAGE_HELPERS,
   waitForComposerIdle,
@@ -703,4 +705,141 @@ test('probeWallpaperSliders accepts English Wallpaper blur + Pixelation, Chinese
   });
   const acrylicOnlyWorld = pageWorld({ '[role="dialog"]': [acrylicOnlyDialog] });
   assert.equal(await probeWallpaperSliders(acrylicOnlyWorld.wc, { requirePixelation: true, timeoutMs: 20 }), false);
+});
+
+/** Build a minimal directory-picker DOM harness for `connectConfiguredWorkspace` tests. */
+function makeDirectoryPickerHarness({ landOnTargetAtAttempt }) {
+  let pickerOpen = false;
+  let editorOpen = false;
+  let currentCrumb = 'Home';
+  let enterAttempts = 0;
+  const openedAtCrumbs = [];
+
+  class FakeInput {
+    constructor() {
+      this._value = '';
+      this.disabled = false;
+    }
+    get value() { return this._value; }
+    set value(next) { this._value = String(next); }
+    getAttribute(name) { return name === 'aria-label' ? 'Edit path' : null; }
+    closest() { return null; }
+    getBoundingClientRect() { return { x: 0, y: 0, width: 200, height: 28 }; }
+    focus() {}
+    select() {}
+    dispatchEvent(event) {
+      if (event && event.key === 'Enter') {
+        enterAttempts += 1;
+        editorOpen = false;
+        if (landOnTargetAtAttempt !== null && enterAttempts >= landOnTargetAtAttempt) {
+          const parts = this._value.split(/[\\/]+/).filter(Boolean);
+          currentCrumb = parts[parts.length - 1] || currentCrumb;
+        } else {
+          currentCrumb = 'Home';
+        }
+      }
+    }
+  }
+
+  const pathInput = new FakeInput();
+  const addWorkspaceBtn = pageNode({}, 'Add workspace');
+  addWorkspaceBtn.click = () => { pickerOpen = true; };
+
+  const editPathBtn = pageNode({ 'aria-label': 'Edit path' }, '');
+  editPathBtn.click = () => { editorOpen = true; };
+
+  const openBtn = pageNode({}, 'Open');
+  openBtn.click = () => {
+    openedAtCrumbs.push(currentCrumb);
+    pickerOpen = false;
+  };
+
+  const navNode = {
+    querySelectorAll: (selector) => (selector === 'button' ? [pageNode({}, currentCrumb)] : []),
+  };
+
+  const dialog = {
+    getAttribute: (name) => (name === 'aria-label' ? 'Select workspace directory' : null),
+    closest: () => null,
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: 680, height: 500 }),
+    querySelector: (selector) => (selector === '[role="navigation"]' ? navNode : null),
+    querySelectorAll: (selector) => {
+      if (selector === 'input, textarea') return editorOpen ? [pathInput] : [];
+      if (selector === 'button') {
+        openBtn.disabled = editorOpen;
+        return editorOpen ? [openBtn] : [editPathBtn, openBtn];
+      }
+      return [];
+    },
+  };
+
+  const composer = pageNode({ contenteditable: 'true' });
+  const document = {
+    getElementById: () => null,
+    querySelector: (selector) => (selector === '[data-composer-input]' ? composer : null),
+    querySelectorAll: (selector) => {
+      if (selector === '[role="dialog"]') return pickerOpen ? [dialog] : [];
+      if (selector === '[role="menuitem"]') return [];
+      if (selector.startsWith('button, ')) return [addWorkspaceBtn];
+      return [];
+    },
+  };
+
+  const context = vm.createContext({
+    document,
+    window: { getSelection: () => null },
+    HTMLInputElement: FakeInput,
+    HTMLTextAreaElement: class {},
+    InputEvent: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+    Event: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+    KeyboardEvent: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
+    getComputedStyle: () => ({ visibility: 'visible', display: 'block' }),
+  });
+  vm.runInContext(PAGE_HELPERS, context);
+
+  return {
+    wc: { executeJavaScript: async (script) => vm.runInContext(script, context) },
+    getEnterAttempts: () => enterAttempts,
+    getOpenedAtCrumbs: () => openedAtCrumbs,
+  };
+}
+
+test('connectConfiguredWorkspace refuses Open on Home/runneradmin, retries path submit, and opens target folder', async () => {
+  const harness = makeDirectoryPickerHarness({ landOnTargetAtAttempt: 2 });
+  const steps = [];
+  const ok = await connectConfiguredWorkspace(
+    harness.wc,
+    {
+      workspacePath: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\dsh-source-qa-abc\\workspace',
+      maxAttempts: 3,
+      editorTimeoutMs: 500,
+      navigateTimeoutMs: 500,
+    },
+    makeRecorder(steps),
+  );
+  assert.equal(ok, true);
+  assert.equal(harness.getEnterAttempts(), 2, 'must retry after attempt 1 landed on Home instead of workspace');
+  assert.deepEqual(harness.getOpenedAtCrumbs(), ['workspace'], 'Open must only be clicked after breadcrumb matches target');
+  const connectedStep = steps.find((s) => s.name === 'workspace.connected');
+  assert.equal(connectedStep?.ok, true);
+});
+
+test('connectConfiguredWorkspace fails closed instead of connecting Home when picker never lands on target', async () => {
+  const harness = makeDirectoryPickerHarness({ landOnTargetAtAttempt: null });
+  const steps = [];
+  const ok = await connectConfiguredWorkspace(
+    harness.wc,
+    {
+      workspacePath: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\dsh-source-qa-abc\\workspace',
+      maxAttempts: 2,
+      editorTimeoutMs: 200,
+      navigateTimeoutMs: 200,
+    },
+    makeRecorder(steps),
+  );
+  assert.equal(ok, false);
+  assert.deepEqual(harness.getOpenedAtCrumbs(), [], 'Open must never be clicked while picker sits on Home');
+  const connectedStep = steps.find((s) => s.name === 'workspace.connected');
+  assert.equal(connectedStep?.ok, false);
+  assert.match(String(connectedStep?.detail || ''), /Home.*workspace/);
 });

@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconCloseOutline16, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
 import { FIT_SETTLE_MS, hostHasFitSize } from './fit.ts'
-import { sessionBuffer, type TerminalCommandBlock, type TerminalSessionRecord } from './stores.ts'
+import {
+  type TerminalCommandBlock,
+  type TerminalOutputChannel,
+  type TerminalOutputCursor,
+  type TerminalSessionRecord,
+} from './stores.ts'
 import {
   activateTerminalTarget,
   extractTerminalLinks,
@@ -25,8 +30,10 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 export interface TerminalPaneProps {
   /** The PTY session id backing this pane. */
   id: string
-  /** Session record whose replay buffer seeds and backfills the terminal. */
+  /** Session metadata (including OSC 133 command history) for this pane. */
   session?: TerminalSessionRecord | undefined
+  /** Out-of-store bounded circular chunk buffer and direct PTY stream for this pane. */
+  output?: TerminalOutputChannel | undefined
   /** True when this pane is the shell's active session; the surface is focused then. */
   active: boolean
   /** Mark this pane's session active without moving DOM focus onto the chrome. */
@@ -51,22 +58,20 @@ export interface TerminalPaneProps {
 
 /**
  * One interactive pane: Ghostty Canvas surface over a PTY. The
- * store's replay buffer seeds the terminal with `resetAndWrite` (PTY writer
- * detached) and backfills incrementally. Ghostty owns fit,
- * 150 ms PTY resize debounce, bold-as-700, and the engine ANSI palette.
- * @param props - pane identity, replay buffer, PTY callbacks, and work-loop injects.
+ * out-of-store replay ring seeds the terminal with `resetAndWrite` (PTY writer
+ * detached) and streams live chunks directly via `term.write()`. Ghostty owns
+ * fit, 150 ms PTY resize debounce, bold-as-700, and the engine ANSI palette.
+ * @param props - pane identity, output stream channel, PTY callbacks, and work-loop injects.
  * @returns the Ghostty host element and the selection action bar.
  */
 export function TerminalPane({
-  id, session, active, onActivate, onResize, sessionId, cwd,
+  id, session, output, active, onActivate, onResize, sessionId, cwd,
   mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
   onDismissFailedCommand, t,
   onData,
 }: TerminalPaneProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<GhosttyTerminalSurface | null>(null)
-  /** Bytes of the replay buffer already written to the current terminal. */
-  const writtenRef = useRef(0)
   const callbacksRef = useRef({
     onData, onResize, onActivate, cwd, mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
   })
@@ -76,8 +81,8 @@ export function TerminalPane({
   const [selection, setSelection] = useState('')
   const [initializing, setInitializing] = useState(true)
   const [failure, setFailure] = useState<string>()
-  const sessionRef = useRef(session)
-  sessionRef.current = session
+  const outputRef = useRef(output)
+  outputRef.current = output
   const activeRef = useRef(active)
   activeRef.current = active
 
@@ -139,14 +144,49 @@ export function TerminalPane({
       terminal.setTheme(terminalThemeFromApp(host))
       termRef.current = terminal
       setInitializing(false)
-      const seed = sessionBuffer(sessionRef.current)
-      if (seed.length > 0) terminal.resetAndWrite(seed)
-      writtenRef.current = seed.length
-      if (activeRef.current) window.requestAnimationFrame(() => { terminal.focus() })
-      const applyTheme = (): void => {
-        terminal.setTheme(terminalThemeFromApp(host))
+      let cursor: TerminalOutputCursor = { epoch: 0, offset: 0 }
+      let offOutput: (() => void) | undefined
+      const channel = outputRef.current
+      if (channel !== undefined) {
+        const replay = channel.readReplay()
+        if (replay.text.length > 0) terminal.resetAndWrite(replay.text)
+        cursor = replay.cursor
+        offOutput = channel.subscribe((event) => {
+          if (cancelled) return
+          if (event.kind === 'reset') {
+            terminal.resetAndWrite('')
+            cursor = { epoch: event.epoch, offset: event.offset }
+            return
+          }
+          if (cursor.epoch === event.epoch && cursor.offset === event.prevOffset) {
+            terminal.write(event.data)
+            cursor = { epoch: event.epoch, offset: event.nextOffset }
+            return
+          }
+          const delta = channel.readSince(cursor)
+          if (delta.reset) terminal.resetAndWrite(delta.text)
+          else if (delta.text.length > 0) terminal.write(delta.text)
+          cursor = delta.cursor
+        })
       }
-      const themeObserver = new MutationObserver(applyTheme)
+      let focusFrame: number | null = null
+      if (activeRef.current) {
+        focusFrame = window.requestAnimationFrame(() => {
+          focusFrame = null
+          /* v8 ignore next -- teardown cancels this frame before it runs. */
+          if (!cancelled) terminal.focus()
+        })
+      }
+      let themeFrame: number | null = null
+      const scheduleTheme = (): void => {
+        if (themeFrame !== null) return
+        themeFrame = window.requestAnimationFrame(() => {
+          themeFrame = null
+          /* v8 ignore next -- teardown cancels this frame before it runs. */
+          if (!cancelled) terminal.setTheme(terminalThemeFromApp(host))
+        })
+      }
+      const themeObserver = new MutationObserver(scheduleTheme)
       themeObserver.observe(host.ownerDocument.documentElement, {
         attributes: true,
         attributeFilter: ['class', 'style'],
@@ -171,11 +211,20 @@ export function TerminalPane({
       }, FIT_SETTLE_MS)
       teardown = () => {
         window.clearTimeout(fitTimer)
+        if (themeFrame !== null) {
+          window.cancelAnimationFrame(themeFrame)
+          themeFrame = null
+        }
+        if (focusFrame !== null) {
+          window.cancelAnimationFrame(focusFrame)
+          focusFrame = null
+        }
+        offOutput?.()
+        offOutput = undefined
         themeObserver.disconnect()
         /* v8 ignore next -- a replaced surface already cleared this ref. */
         if (termRef.current === terminal) termRef.current = null
         terminal.dispose()
-        writtenRef.current = 0
       }
       /* v8 ignore next -- unmount during the create then() after teardown is assigned. */
       if (cancelled) teardown()
@@ -191,8 +240,8 @@ export function TerminalPane({
       cancelled = true
       teardown?.()
     }
-    // The terminal instance is per-pane: rebuild when the pane id changes.
-  }, [id])
+    // The terminal instance is per-pane: rebuild when the pane id or output channel changes.
+  }, [id, output])
 
   useEffect(() => {
     if (!active) return
@@ -202,18 +251,6 @@ export function TerminalPane({
     const frame = requestAnimationFrame(() => { term.focus() })
     return () => { cancelAnimationFrame(frame) }
   }, [active, id])
-
-  // Backfill output that arrived while this pane was unmounted (replay buffer).
-  useEffect(() => {
-    const term = termRef.current
-    /* v8 ignore next -- backfill runs after the instance effect on the same commit. */
-    if (term === null) return
-    const buffer = sessionBuffer(session)
-    if (buffer.length > writtenRef.current) {
-      term.write(buffer.slice(writtenRef.current))
-      writtenRef.current = buffer.length
-    }
-  }, [session?.buffer])
 
   const link: TerminalLinkMatch | undefined = selection.length === 0
     ? undefined
