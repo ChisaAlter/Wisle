@@ -23,6 +23,7 @@ const VALID_ACTIONS = new Set(['star', 'open-browser', 'snooze', 'dismiss-foreve
  *   mode: StarPromptMode,
  *   locale: StarPromptLocale,
  *   errorCode: StarPromptErrorCode,
+ *   retired: boolean,
  * }} StarPromptView
  */
 
@@ -50,21 +51,42 @@ function isWindowActiveForPrompt(win) {
 
 /**
  * @param {Record<string, any> | null | undefined} cfg
+ * @returns {{ starredAt: string, dismissedForever: boolean, snoozedUntilMs: number }}
+ */
+function extractConfigEligibility(cfg) {
+  const sp = cfg?.starPrompt;
+  if (!sp || typeof sp !== 'object') {
+    return { starredAt: '', dismissedForever: false, snoozedUntilMs: 0 };
+  }
+  const starredAt = typeof sp.starredAt === 'string' ? sp.starredAt : '';
+  const dismissedForever = sp.dismissedForever === true;
+  let snoozedUntilMs = 0;
+  if (typeof sp.snoozedUntil === 'string' && sp.snoozedUntil) {
+    const parsed = Date.parse(sp.snoozedUntil);
+    if (Number.isFinite(parsed)) snoozedUntilMs = parsed;
+  }
+  return { starredAt, dismissedForever, snoozedUntilMs };
+}
+
+/**
+ * @param {{ starredAt: string, dismissedForever: boolean, snoozedUntilMs: number }} state
+ * @param {number} nowMs
+ * @returns {boolean}
+ */
+function isEligibilityStateActive(state, nowMs) {
+  if (state.starredAt) return false;
+  if (state.dismissedForever) return false;
+  if (state.snoozedUntilMs > nowMs) return false;
+  return true;
+}
+
+/**
+ * @param {Record<string, any> | null | undefined} cfg
  * @param {number} nowMs
  * @returns {boolean}
  */
 function isConfigEligible(cfg, nowMs) {
-  const sp = cfg?.starPrompt;
-  if (!sp || typeof sp !== 'object') return true;
-  if (sp.starredAt) return false;
-  if (sp.dismissedForever === true) return false;
-  if (typeof sp.snoozedUntil === 'string' && sp.snoozedUntil) {
-    const snoozedMs = Date.parse(sp.snoozedUntil);
-    if (Number.isFinite(snoozedMs) && snoozedMs > nowMs) {
-      return false;
-    }
-  }
-  return true;
+  return isEligibilityStateActive(extractConfigEligibility(cfg), nowMs);
 }
 
 /**
@@ -131,29 +153,47 @@ function createStarPromptController(deps = {}) {
   }
 
   /** @param {Record<string, any>} patch */
+  function applyEligibilityPatch(patch) {
+    if (typeof patch.starredAt === 'string') {
+      cachedEligibility.starredAt = patch.starredAt;
+    }
+    if (typeof patch.dismissedForever === 'boolean') {
+      cachedEligibility.dismissedForever = patch.dismissedForever;
+    }
+    if (typeof patch.snoozedUntil === 'string') {
+      const parsed = patch.snoozedUntil ? Date.parse(patch.snoozedUntil) : 0;
+      cachedEligibility.snoozedUntilMs = Number.isFinite(parsed) ? parsed : 0;
+    }
+  }
+
+  /** @param {Record<string, any>} patch */
   function persistStarPrompt(patch) {
+    applyEligibilityPatch(patch);
     try {
       const cfg = readConfigSafe();
       const prev = cfg?.starPrompt && typeof cfg.starPrompt === 'object' ? cfg.starPrompt : {};
-      saveConfig({
-        starPrompt: {
-          starredAt: typeof prev.starredAt === 'string' ? prev.starredAt : '',
-          dismissedForever: prev.dismissedForever === true,
-          snoozedUntil: typeof prev.snoozedUntil === 'string' ? prev.snoozedUntil : '',
-          ...patch,
-        },
-      });
+      const merged = {
+        starredAt: typeof prev.starredAt === 'string' ? prev.starredAt : '',
+        dismissedForever: prev.dismissedForever === true,
+        snoozedUntil: typeof prev.snoozedUntil === 'string' ? prev.snoozedUntil : '',
+        ...patch,
+      };
+      cachedEligibility = extractConfigEligibility({ starPrompt: merged });
+      saveConfig({ starPrompt: merged });
     } catch (error) {
       log(`[star-prompt] persist failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  /** @type {StarPromptView} */
+  const initialConfig = readConfigSafe();
+  let cachedEligibility = extractConfigEligibility(initialConfig);
+
+  /** @type {Omit<StarPromptView, 'retired'>} */
   let view = {
     visible: false,
     phase: 'hidden',
     mode: 'direct',
-    locale: resolveLocale(readConfigSafe()),
+    locale: resolveLocale(initialConfig),
     errorCode: '',
   };
 
@@ -174,9 +214,18 @@ function createStarPromptController(deps = {}) {
   /** @type {(() => void) | null} */
   let unbindMainWin = null;
 
+  /**
+   * @param {number} [nowMs]
+   * @returns {boolean}
+   */
+  function isRetired(nowMs = now()) {
+    if (disposed || sessionDismissed || cachedStarStatus === 'starred') return true;
+    return !isEligibilityStateActive(cachedEligibility, nowMs);
+  }
+
   /** @returns {StarPromptView} */
   function getView() {
-    return { ...view };
+    return { ...view, retired: isRetired() };
   }
 
   function pushView() {
@@ -188,15 +237,15 @@ function createStarPromptController(deps = {}) {
     wc.send(STAR_PROMPT_CHANNEL, getView());
   }
 
-  /** @param {Partial<StarPromptView>} next */
+  /** @param {Partial<Omit<StarPromptView, 'retired'>>} next */
   function updateView(next) {
     view = { ...view, ...next };
     pushView();
   }
 
-  function resetToHidden({ push = true } = {}) {
+  function resetToHidden({ push = true, forcePush = false } = {}) {
     clearAutoHideTimer();
-    const shouldPush = push && (view.visible || view.phase !== 'hidden' || view.errorCode !== '');
+    const shouldPush = push && (forcePush || view.visible || view.phase !== 'hidden' || view.errorCode !== '');
     view = {
       ...view,
       visible: false,
@@ -223,17 +272,27 @@ function createStarPromptController(deps = {}) {
   }
 
   /**
-   * @param {Record<string, any>} [cfg]
+   * Check eligibility from cached config state without touching disk.
    * @returns {boolean}
    */
-  function isEligible(cfg = readConfigSafe()) {
-    if (disposed || sessionDismissed) return false;
-    if (!isConfigEligible(cfg, now())) return false;
+  function isEligibleCached() {
+    if (isRetired()) return false;
     const win = getMainWindow();
     if (!isWindowActiveForPrompt(win)) return false;
     if (!isHarnessLoaded(win)) return false;
     if (isOverlayBlocked()) return false;
     return true;
+  }
+
+  /**
+   * @param {Record<string, any>} [cfg]
+   * @returns {boolean}
+   */
+  function isEligible(cfg) {
+    if (cfg !== undefined) {
+      cachedEligibility = extractConfigEligibility(cfg);
+    }
+    return isEligibleCached();
   }
 
   /** @returns {StarPromptPhase} */
@@ -274,14 +333,20 @@ function createStarPromptController(deps = {}) {
   async function onIdleTimerFired(cycleId) {
     idleTimer = null;
     if (disposed || cycleId !== idleCycleId || view.phase !== 'hidden') return;
+    const wasRetired = isRetired();
     const cfg = readConfigSafe();
-    if (!isEligible(cfg)) return;
+    if (!isEligible(cfg)) {
+      if (!wasRetired && isRetired()) pushView();
+      return;
+    }
 
     const result = await readStarStatusCached();
     if (disposed) return;
 
     if (result.status === 'starred') {
+      cachedStarStatus = 'starred';
       persistStarPrompt({ starredAt: new Date(now()).toISOString() });
+      pushView();
       return;
     }
     if (result.status === 'network-error') {
@@ -289,7 +354,10 @@ function createStarPromptController(deps = {}) {
     }
     if (cycleId !== idleCycleId || currentPhase() !== 'hidden') return;
     const freshCfg = readConfigSafe();
-    if (!isEligible(freshCfg)) return;
+    if (!isEligible(freshCfg)) {
+      if (isRetired()) pushView();
+      return;
+    }
 
     const mode = result.status === 'unstarred' ? 'direct' : 'browser';
     updateView({
@@ -301,9 +369,10 @@ function createStarPromptController(deps = {}) {
     });
   }
 
-  function armIdleTimer() {
+  function armIdleTimer(eligibilityVerified = false) {
     clearIdleTimer();
-    if (disposed || view.phase !== 'hidden' || !isEligible()) return;
+    if (disposed || view.phase !== 'hidden') return;
+    if (!eligibilityVerified && !isEligibleCached()) return;
     const cycleId = idleCycleId;
     idleTimer = setTimer(() => onIdleTimerFired(cycleId), IDLE_THRESHOLD_MS);
   }
@@ -318,7 +387,7 @@ function createStarPromptController(deps = {}) {
 
   function handleWindowActivate() {
     if (view.phase === 'hidden') {
-      if (isEligible()) armIdleTimer();
+      if (isEligibleCached()) armIdleTimer(true);
       else clearIdleTimer();
     }
   }
@@ -379,8 +448,8 @@ function createStarPromptController(deps = {}) {
 
   function recordActivity() {
     if (disposed || view.phase !== 'hidden') return;
-    if (isEligible()) {
-      armIdleTimer();
+    if (isEligibleCached()) {
+      armIdleTimer(true);
     } else {
       clearIdleTimer();
     }
@@ -389,23 +458,31 @@ function createStarPromptController(deps = {}) {
   /** @param {Record<string, any>} [nextConfig] */
   function syncConfig(nextConfig = readConfigSafe()) {
     if (disposed) return;
+    const prevRetired = isRetired();
+    cachedEligibility = extractConfigEligibility(nextConfig);
+    const nextRetired = isRetired();
     const nextLocale = resolveLocale(nextConfig);
     const localeChanged = nextLocale !== view.locale;
+    let pushed = false;
     if (localeChanged) {
       view = { ...view, locale: nextLocale };
       if (view.phase !== 'hidden') {
         pushView();
+        pushed = true;
       }
     }
     if (view.phase === 'hidden') {
-      if (!isEligible(nextConfig)) {
+      if (!isEligibleCached()) {
         clearIdleTimer();
       } else if (idleTimer === null) {
-        armIdleTimer();
+        armIdleTimer(true);
+      }
+      if (!pushed && nextRetired !== prevRetired) {
+        pushView();
       }
     } else if (view.phase !== 'success' && !isConfigEligible(nextConfig, now())) {
       starAttemptId += 1;
-      resetToHidden({ push: true });
+      resetToHidden({ push: true, forcePush: true });
     }
   }
 
@@ -477,7 +554,7 @@ function createStarPromptController(deps = {}) {
     } else {
       persistStarPrompt({ snoozedUntil: new Date(now() + SNOOZE_DURATION_MS).toISOString() });
     }
-    resetToHidden({ push: true });
+    resetToHidden({ push: true, forcePush: true });
     return { ok: true };
   }
 
@@ -506,14 +583,14 @@ function createStarPromptController(deps = {}) {
       starAttemptId += 1;
       sessionDismissed = true;
       persistStarPrompt({ snoozedUntil: new Date(now() + SNOOZE_DURATION_MS).toISOString() });
-      resetToHidden({ push: true });
+      resetToHidden({ push: true, forcePush: true });
       return { ok: true };
     }
     clearIdleTimer();
     starAttemptId += 1;
     sessionDismissed = true;
     persistStarPrompt({ dismissedForever: true });
-    resetToHidden({ push: true });
+    resetToHidden({ push: true, forcePush: true });
     return { ok: true };
   }
 

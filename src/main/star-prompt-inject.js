@@ -90,6 +90,7 @@
     mode: 'direct',
     locale: 'zh',
     errorCode: '',
+    retired: false,
   };
   let lastActivityAt = -1;
   let hideTimer = 0;
@@ -166,6 +167,7 @@
       errorCode: src.errorCode === 'auth-failed' || src.errorCode === 'request-failed'
         ? src.errorCode
         : '',
+      retired: src.retired === true,
     };
   }
 
@@ -179,7 +181,8 @@
       && a.phase === b.phase
       && a.mode === b.mode
       && a.locale === b.locale
-      && a.errorCode === b.errorCode;
+      && a.errorCode === b.errorCode
+      && Boolean(a.retired) === Boolean(b.retired);
   }
 
   /** @returns {boolean} */
@@ -645,15 +648,18 @@
     if (next.phase !== 'starring') {
       pendingAction = false;
     }
+    const shouldRetire = next.phase === 'success' || next.retired === true;
+    if (shouldRetire) {
+      detachActivityListeners();
+    } else {
+      attachActivityListeners();
+    }
     const cardPresent = Boolean(document.getElementById(CARD_ID));
     const stylePresent = Boolean(document.getElementById(STYLE_ID));
     if (sameView(currentView, next) && stylePresent && (!next.visible || cardPresent)) {
       return;
     }
     currentView = next;
-    if (next.phase === 'success' || nextRaw?.retired === true) {
-      detachActivityListeners();
-    }
     renderView(currentView);
   }
 

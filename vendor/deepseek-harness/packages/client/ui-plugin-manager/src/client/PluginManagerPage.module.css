@@ -961,8 +961,8 @@
 
   padding: 8px;
   border: 0;
-  /* An opaque layer keeps the registry form controls readable over the dialog. */
-  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-2));
+  /* Elevated surface keeps the registry form controls readable over the dialog. */
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-elevation-prominent));
