@@ -10,12 +10,14 @@ const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const {
   DEFAULT_ENVELOPE_SCHEME,
   assertRegularWriteTarget,
+  canUseSafeStorage,
   createCloudError,
   decryptEnvelope,
   isPlainObject,
   normalizeNonEmptyId,
   normalizeServerOrigin,
   readFileNoFollowSync,
+  statFileFingerprintSync,
 } = require('./crypto-envelope');
 
 const DEVICES_FILENAME = 'cloud-devices.json';
@@ -393,6 +395,83 @@ function evaluateSlotHoldState(slot, serverOrigin, spaceId, clientVersion) {
 }
 
 /**
+ * @typedef {object} SecretVerdict
+ * @property {boolean} ok
+ * @property {string | null} reason
+ * @property {boolean} needsTokenHeal
+ * @property {string} serverId
+ */
+
+/**
+ * @typedef {object} SecretVerdictCacheEntry
+ * @property {string} payload
+ * @property {number} version
+ * @property {string} scheme
+ * @property {string} serverOrigin
+ * @property {string} spaceId
+ * @property {string} userId
+ * @property {string} deviceId
+ * @property {string} slotServerId
+ * @property {SecretVerdict} verdict
+ */
+
+/**
+ * Check whether a cached verification verdict matches the current slot and ciphertext envelope.
+ * Never caches plaintext `deviceSecret`.
+ * @param {Map<string, SecretVerdictCacheEntry> | undefined} verdictCache
+ * @param {string} key
+ * @param {StoredDeviceSlot} slot
+ * @returns {SecretVerdict | null}
+ */
+function lookupCachedSecretVerdict(verdictCache, key, slot) {
+  if (!verdictCache || !isPlainObject(slot.ciphertext) || typeof slot.ciphertext.payload !== 'string' || !slot.ciphertext.payload) {
+    return null;
+  }
+  const entry = verdictCache.get(key);
+  if (!entry) return null;
+  if (
+    entry.payload !== slot.ciphertext.payload
+    || entry.version !== slot.ciphertext.version
+    || entry.scheme !== slot.ciphertext.scheme
+    || entry.serverOrigin !== slot.serverOrigin
+    || entry.spaceId !== slot.spaceId
+    || entry.userId !== slot.userId
+    || entry.deviceId !== slot.deviceId
+    || entry.slotServerId !== slot.serverId
+  ) {
+    return null;
+  }
+  return entry.verdict;
+}
+
+/**
+ * Store a non-secret cryptographic verification verdict in the cache.
+ * @param {Map<string, SecretVerdictCacheEntry> | undefined} verdictCache
+ * @param {string} key
+ * @param {StoredDeviceSlot} slot
+ * @param {SecretVerdict} verdict
+ */
+function storeCachedSecretVerdict(verdictCache, key, slot, verdict) {
+  if (!verdictCache || !isPlainObject(slot.ciphertext) || typeof slot.ciphertext.payload !== 'string' || !slot.ciphertext.payload) {
+    return;
+  }
+  if (!verdict.ok && verdict.reason === 'keychain-unavailable') {
+    return;
+  }
+  verdictCache.set(key, {
+    payload: slot.ciphertext.payload,
+    version: slot.ciphertext.version,
+    scheme: slot.ciphertext.scheme,
+    serverOrigin: slot.serverOrigin,
+    spaceId: slot.spaceId,
+    userId: slot.userId,
+    deviceId: slot.deviceId,
+    slotServerId: slot.serverId,
+    verdict,
+  });
+}
+
+/**
  * Evaluate a single slot against current session user & client version.
  * @param {{
  *   devicesDoc: DevicesDocument,
@@ -403,11 +482,24 @@ function evaluateSlotHoldState(slot, serverOrigin, spaceId, clientVersion) {
  *   key: string,
  *   currentUserId: string,
  *   clientVersion: string,
+ *   includeSecret?: boolean,
+ *   verdictCache?: Map<string, SecretVerdictCacheEntry>,
  * }} ctx
  * @returns {EvaluatedDeviceState}
  */
 function evaluateSlot(ctx) {
-  const { devicesDoc, idsDoc, storage, serverOrigin, spaceId, key, currentUserId, clientVersion } = ctx;
+  const {
+    devicesDoc,
+    idsDoc,
+    storage,
+    serverOrigin,
+    spaceId,
+    key,
+    currentUserId,
+    clientVersion,
+    verdictCache,
+  } = ctx;
+  const includeSecret = ctx.includeSecret !== false;
   const tomb = findTombstone(devicesDoc, idsDoc, key);
   if (tomb) {
     return nonActiveResult(DEVICE_STATES.TOMBSTONE, serverOrigin, spaceId, {
@@ -444,14 +536,46 @@ function evaluateSlot(ctx) {
       serverId: slot.serverId,
     });
   }
-  const secretResult = decryptSlotSecret(storage, slot);
-  if (!secretResult.ok) {
+
+  /** @type {SecretVerdict | null} */
+  let verdict = null;
+  /** @type {string | null} */
+  let deviceSecret = null;
+
+  if (!includeSecret && canUseSafeStorage(storage)) {
+    verdict = lookupCachedSecretVerdict(verdictCache, key, slot);
+  }
+
+  if (!verdict) {
+    const secretResult = decryptSlotSecret(storage, slot);
+    if (secretResult.ok) {
+      verdict = {
+        ok: true,
+        reason: null,
+        needsTokenHeal: false,
+        serverId: secretResult.serverId,
+      };
+      deviceSecret = includeSecret ? secretResult.deviceSecret : null;
+    } else {
+      verdict = {
+        ok: false,
+        reason: secretResult.reason,
+        needsTokenHeal: secretResult.needsTokenHeal,
+        serverId: slot.serverId,
+      };
+    }
+    if (canUseSafeStorage(storage)) {
+      storeCachedSecretVerdict(verdictCache, key, slot, verdict);
+    }
+  }
+
+  if (!verdict.ok) {
     return nonActiveResult(DEVICE_STATES.BROKEN, serverOrigin, spaceId, {
-      reason: secretResult.reason,
+      reason: verdict.reason,
       userId: slot.userId,
       deviceId: slot.deviceId,
       serverId: slot.serverId,
-      needsTokenHeal: secretResult.needsTokenHeal,
+      needsTokenHeal: verdict.needsTokenHeal,
     });
   }
   if (slot.state === DEVICE_STATES.SIGNED_OUT) {
@@ -459,7 +583,7 @@ function evaluateSlot(ctx) {
       reason: slot.reason || 'signed-out',
       userId: slot.userId,
       deviceId: slot.deviceId,
-      serverId: secretResult.serverId,
+      serverId: verdict.serverId,
     });
   }
   return {
@@ -471,9 +595,9 @@ function evaluateSlot(ctx) {
     userId: slot.userId,
     ownerUserId: slot.userId,
     foreignUserId: null,
-    serverId: secretResult.serverId,
+    serverId: verdict.serverId,
     deviceId: slot.deviceId,
-    deviceSecret: secretResult.deviceSecret,
+    deviceSecret,
     minClientVersion: null,
     needsTokenHeal: false,
   };
@@ -508,6 +632,111 @@ function recordTombstoneInIds(idsDoc, serverOrigin, spaceId, key, deviceId, reas
   };
 }
 
+/**
+ * Shallow-clone a `DevicesDocument` and each stored slot so write paths never mutate cached state.
+ * @param {DevicesDocument} doc
+ * @returns {DevicesDocument}
+ */
+function cloneDevicesDoc(doc) {
+  /** @type {DevicesDocument['slots']} */
+  const slots = {};
+  for (const [k, v] of Object.entries(doc.slots)) {
+    slots[k] = { ...v };
+  }
+  return { version: doc.version, slots };
+}
+
+/**
+ * Shallow-clone a `DeviceIdsDocument` and its slot/tombstone maps so write paths never mutate cached state.
+ * @param {DeviceIdsDocument} doc
+ * @returns {DeviceIdsDocument}
+ */
+function cloneDeviceIdsDoc(doc) {
+  /** @type {DeviceIdsDocument['slots']} */
+  const slots = {};
+  for (const [k, v] of Object.entries(doc.slots)) {
+    slots[k] = { ...v };
+  }
+  /** @type {DeviceIdsDocument['tombstonedDeviceIds']} */
+  const tombstonedDeviceIds = {};
+  for (const [k, v] of Object.entries(doc.tombstonedDeviceIds)) {
+    tombstonedDeviceIds[k] = { ...v };
+  }
+  return { version: doc.version, slots, tombstonedDeviceIds };
+}
+
+/**
+ * Create a stat-validated in-memory cache for `cloud-devices.json` and `cloud-device-ids.json`
+ * along with a non-secret cryptographic verdict cache.
+ * @param {string} devicesFilePath
+ * @param {string} deviceIdsFilePath
+ */
+function createDeviceStoreCache(devicesFilePath, deviceIdsFilePath) {
+  /** @type {{ devFp: string, idFp: string, devicesDoc: DevicesDocument, idsDoc: DeviceIdsDocument } | null} */
+  let storesCache = null;
+  /** @type {Map<string, SecretVerdictCacheEntry>} */
+  const verdictCache = new Map();
+
+  function invalidate() {
+    storesCache = null;
+    verdictCache.clear();
+  }
+
+  /**
+   * @param {{ mutable?: boolean }} [readOpts]
+   * @returns {{ devicesDoc: DevicesDocument, devicesOk: boolean, idsDoc: DeviceIdsDocument, idsOk: boolean }}
+   */
+  function readStores(readOpts) {
+    const mutable = Boolean(readOpts && readOpts.mutable);
+    const devFp = statFileFingerprintSync(devicesFilePath);
+    const idFp = statFileFingerprintSync(deviceIdsFilePath);
+    if (
+      storesCache !== null
+      && devFp.key !== null
+      && idFp.key !== null
+      && storesCache.devFp === devFp.key
+      && storesCache.idFp === idFp.key
+    ) {
+      return {
+        devicesDoc: mutable ? cloneDevicesDoc(storesCache.devicesDoc) : storesCache.devicesDoc,
+        devicesOk: true,
+        idsDoc: mutable ? cloneDeviceIdsDoc(storesCache.idsDoc) : storesCache.idsDoc,
+        idsOk: true,
+      };
+    }
+    invalidate();
+    const devRes = readDevicesDoc(devicesFilePath);
+    const idRes = readDeviceIdsDoc(deviceIdsFilePath);
+    const devicesDoc = devRes.ok ? devRes.doc : { version: 1, slots: {} };
+    const idsDoc = idRes.ok ? idRes.doc : { version: 1, slots: {}, tombstonedDeviceIds: {} };
+    if (devRes.ok && idRes.ok && devFp.key !== null && idFp.key !== null) {
+      storesCache = { devFp: devFp.key, idFp: idFp.key, devicesDoc, idsDoc };
+      return {
+        devicesDoc: mutable ? cloneDevicesDoc(devicesDoc) : devicesDoc,
+        devicesOk: true,
+        idsDoc: mutable ? cloneDeviceIdsDoc(idsDoc) : idsDoc,
+        idsOk: true,
+      };
+    }
+    return { devicesDoc, devicesOk: devRes.ok, idsDoc, idsOk: idRes.ok };
+  }
+
+  /**
+   * @param {string} filePath
+   * @param {unknown} data
+   */
+  function writeStoreJson(filePath, data) {
+    invalidate();
+    try {
+      writeJsonAtomic(filePath, data);
+    } finally {
+      invalidate();
+    }
+  }
+
+  return { readStores, writeStoreJson, invalidate, verdictCache };
+}
+
 module.exports = {
   DEVICES_FILENAME,
   DEVICE_IDS_FILENAME,
@@ -525,4 +754,5 @@ module.exports = {
   isUpdateGateSatisfied,
   evaluateSlot,
   recordTombstoneInIds,
+  createDeviceStoreCache,
 };

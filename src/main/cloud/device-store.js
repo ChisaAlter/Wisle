@@ -26,6 +26,7 @@ const {
   DEVICE_IDS_FILENAME,
   DEVICE_ENVELOPE_SCHEME,
   DEVICE_STATES,
+  createDeviceStoreCache,
   decryptSlotSecret,
   evaluateSlot,
   findTombstone,
@@ -34,10 +35,7 @@ const {
   nonActiveResult,
   normalizeSlot,
   optionalString,
-  readDeviceIdsDoc,
-  readDevicesDoc,
   recordTombstoneInIds,
-  writeJsonAtomic,
 } = require('./device-store-codec');
 
 const TOMBSTONE_REASONS = new Set(['revoked', 'second-factor']);
@@ -70,18 +68,12 @@ function createCloudDeviceStore(options) {
   const deviceIdsFilePath = path.join(userDataDir, DEVICE_IDS_FILENAME);
   const storage = resolveSafeStorage(options.safeStorage);
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
-
-  /** @returns {{ devicesDoc: DevicesDocument, devicesOk: boolean, idsDoc: DeviceIdsDocument, idsOk: boolean }} */
-  function readStores() {
-    const devRes = readDevicesDoc(devicesFilePath);
-    const idRes = readDeviceIdsDoc(deviceIdsFilePath);
-    return {
-      devicesDoc: devRes.ok ? devRes.doc : { version: 1, slots: {} },
-      devicesOk: devRes.ok,
-      idsDoc: idRes.ok ? idRes.doc : { version: 1, slots: {}, tombstonedDeviceIds: {} },
-      idsOk: idRes.ok,
-    };
-  }
+  const {
+    readStores,
+    writeStoreJson: persistStoreJson,
+    invalidate: invalidateCaches,
+    verdictCache: secretVerdictCache,
+  } = createDeviceStoreCache(devicesFilePath, deviceIdsFilePath);
 
   /**
    * Validate target slot ownership/tombstone status and assign a non-tombstoned deviceId.
@@ -129,7 +121,7 @@ function createCloudDeviceStore(options) {
     const userId = normalizeNonEmptyId(input?.userId, 'userId', 256);
     const deviceSecret = normalizeNonEmptyId(input?.deviceSecret, 'deviceSecret', 4096);
     const serverId = optionalString(input?.serverId);
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     const { assignedId, existing } = resolveWritableDeviceId(stores, key, userId, input?.deviceId);
     const ts = now();
     const ciphertext = encryptPayload(
@@ -161,20 +153,21 @@ function createCloudDeviceStore(options) {
       updatedAtMs: ts,
       tombstonedAtMs: null,
     };
-    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
-    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    persistStoreJson(deviceIdsFilePath, stores.idsDoc);
+    persistStoreJson(devicesFilePath, stores.devicesDoc);
     return getDeviceState({ serverOrigin, spaceId, currentUserId: userId });
   }
 
   /**
    * Inspect current evaluated state for `(serverOrigin, spaceId)` without mutating disk.
-   * @param {{ serverOrigin: string, spaceId: string, currentUserId?: string | null, clientVersion?: string }} query
+   * @param {{ serverOrigin: string, spaceId: string, currentUserId?: string | null, clientVersion?: string, includeSecret?: boolean }} query
    * @returns {EvaluatedDeviceState}
    */
   function getDeviceState(query) {
     const { serverOrigin, spaceId, key } = normalizeSlot(query?.serverOrigin, query?.spaceId);
     const currentUserId = optionalString(query?.currentUserId);
     const clientVersion = optionalString(query?.clientVersion);
+    const includeSecret = query?.includeSecret !== false;
     const stores = readStores();
     if (!stores.devicesOk || !stores.idsOk) {
       return nonActiveResult(DEVICE_STATES.BROKEN, serverOrigin, spaceId, { reason: 'corrupt-store' });
@@ -188,6 +181,8 @@ function createCloudDeviceStore(options) {
       key,
       currentUserId,
       clientVersion,
+      includeSecret,
+      verdictCache: secretVerdictCache,
     });
   }
 
@@ -198,7 +193,7 @@ function createCloudDeviceStore(options) {
    */
   function getOrCreateDeviceId(query) {
     const { serverOrigin, spaceId, key } = normalizeSlot(query?.serverOrigin, query?.spaceId);
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.idsOk) {
       throw createCloudError('CORRUPT_STORE', 'cloud-device-ids.json is corrupted');
     }
@@ -223,7 +218,7 @@ function createCloudDeviceStore(options) {
       createdAtMs: ts,
       updatedAtMs: ts,
     };
-    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
+    persistStoreJson(deviceIdsFilePath, stores.idsDoc);
     return { deviceId, isNew: true, tombstoned: false, tombstoneReason: null };
   }
 
@@ -234,7 +229,7 @@ function createCloudDeviceStore(options) {
    */
   function markSignedOut(query) {
     const { serverOrigin, spaceId, key } = normalizeSlot(query?.serverOrigin, query?.spaceId);
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       return nonActiveResult(DEVICE_STATES.BROKEN, serverOrigin, spaceId, { reason: 'corrupt-store' });
     }
@@ -247,7 +242,7 @@ function createCloudDeviceStore(options) {
       slot.foreignUserId = null;
       slot.reason = 'signed-out';
       slot.updatedAtMs = now();
-      writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+      persistStoreJson(devicesFilePath, stores.devicesDoc);
     }
     return getDeviceState({ serverOrigin, spaceId });
   }
@@ -257,7 +252,7 @@ function createCloudDeviceStore(options) {
    * @returns {number}
    */
   function markAllSignedOut() {
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk) return 0;
     let updated = 0;
     const ts = now();
@@ -270,7 +265,7 @@ function createCloudDeviceStore(options) {
         updated += 1;
       }
     }
-    if (updated > 0) writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    if (updated > 0) persistStoreJson(devicesFilePath, stores.devicesDoc);
     return updated;
   }
 
@@ -285,7 +280,7 @@ function createCloudDeviceStore(options) {
     const userId = optionalString(params?.userId);
     const clientVersion = optionalString(params?.clientVersion);
     if (!userId) return markSignedOut({ serverOrigin, spaceId });
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       return nonActiveResult(DEVICE_STATES.BROKEN, serverOrigin, spaceId, { reason: 'corrupt-store' });
     }
@@ -300,7 +295,7 @@ function createCloudDeviceStore(options) {
         slot.foreignUserId = userId;
         slot.reason = 'user-mismatch';
         slot.updatedAtMs = ts;
-        writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+        persistStoreJson(devicesFilePath, stores.devicesDoc);
       }
       return getDeviceState({ serverOrigin, spaceId, currentUserId: userId, clientVersion });
     }
@@ -313,7 +308,7 @@ function createCloudDeviceStore(options) {
       slot.reason = null;
       slot.minClientVersion = null;
       slot.updatedAtMs = ts;
-      writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+      persistStoreJson(devicesFilePath, stores.devicesDoc);
     }
     return getDeviceState({ serverOrigin, spaceId, currentUserId: userId, clientVersion });
   }
@@ -330,7 +325,7 @@ function createCloudDeviceStore(options) {
     if (!TOMBSTONE_REASONS.has(reason)) {
       throw createCloudError('VALIDATION_ERROR', `Invalid tombstone reason: ${String(reason)}`);
     }
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       throw createCloudError('CORRUPT_STORE', 'Cannot write tombstone over corrupted store');
     }
@@ -353,8 +348,8 @@ function createCloudDeviceStore(options) {
       updatedAtMs: ts,
       tombstonedAtMs: ts,
     };
-    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
-    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    persistStoreJson(deviceIdsFilePath, stores.idsDoc);
+    persistStoreJson(devicesFilePath, stores.devicesDoc);
     return getDeviceState({ serverOrigin, spaceId });
   }
 
@@ -372,7 +367,7 @@ function createCloudDeviceStore(options) {
    */
   function transitionNonTombstoneState(params) {
     const { serverOrigin, spaceId, key } = normalizeSlot(params.serverOrigin, params.spaceId);
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       return nonActiveResult(DEVICE_STATES.BROKEN, serverOrigin, spaceId, { reason: 'corrupt-store' });
     }
@@ -388,7 +383,7 @@ function createCloudDeviceStore(options) {
     }
     if (params.clearCiphertext) slot.ciphertext = null;
     slot.updatedAtMs = now();
-    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    persistStoreJson(devicesFilePath, stores.devicesDoc);
     return getDeviceState({ serverOrigin, spaceId, currentUserId: slot.userId });
   }
 
@@ -439,7 +434,7 @@ function createCloudDeviceStore(options) {
     }
     const { serverOrigin, spaceId, key } = normalizeSlot(params.serverOrigin, params.spaceId);
     const newUserId = normalizeNonEmptyId(params.newUserId, 'newUserId', 256);
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       throw createCloudError('CORRUPT_STORE', 'Device store is corrupted');
     }
@@ -468,8 +463,8 @@ function createCloudDeviceStore(options) {
       updatedAtMs: ts,
     };
     delete stores.devicesDoc.slots[key];
-    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
-    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    persistStoreJson(deviceIdsFilePath, stores.idsDoc);
+    persistStoreJson(devicesFilePath, stores.devicesDoc);
     if (typeof params.registerDevice === 'function') {
       const reg = await params.registerDevice({ serverOrigin, spaceId, userId: newUserId, deviceId: nextDeviceId });
       return savePairing({
@@ -495,7 +490,7 @@ function createCloudDeviceStore(options) {
     }
     const { serverOrigin, spaceId, key } = normalizeSlot(params.serverOrigin, params.spaceId);
     const userId = normalizeNonEmptyId(params.userId, 'userId', 256);
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       throw createCloudError('CORRUPT_STORE', 'Device store is corrupted');
     }
@@ -520,8 +515,8 @@ function createCloudDeviceStore(options) {
       updatedAtMs: ts,
     };
     delete stores.devicesDoc.slots[key];
-    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
-    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    persistStoreJson(deviceIdsFilePath, stores.idsDoc);
+    persistStoreJson(devicesFilePath, stores.devicesDoc);
     return savePairing({
       serverOrigin,
       spaceId,
@@ -549,7 +544,12 @@ function createCloudDeviceStore(options) {
       throw createCloudError('UNSAFE_FILE_TYPE', `Refusing to reset symlink or non-regular file: ${filePath}`);
     }
     const backupPath = `${filePath}.corrupt-${ts}.bak`;
-    fs.renameSync(filePath, backupPath);
+    invalidateCaches();
+    try {
+      fs.renameSync(filePath, backupPath);
+    } finally {
+      invalidateCaches();
+    }
   }
 
   /**
@@ -615,7 +615,7 @@ function createCloudDeviceStore(options) {
     if (!canUseSafeStorage(storage)) {
       throw createCloudError('KEYCHAIN_UNAVAILABLE', 'OS keychain encryption is unavailable; plaintext fallback is forbidden');
     }
-    const stores = readStores();
+    const stores = readStores({ mutable: true });
     if (!stores.devicesOk || !stores.idsOk) {
       return repairCorruptDeviceSlot({ serverOrigin, spaceId, userId, allowCorruptReset: params.allowCorruptReset, stores, registerDevice: params.registerDevice });
     }
@@ -633,8 +633,8 @@ function createCloudDeviceStore(options) {
     }
     stores.idsDoc.slots[key] = { serverOrigin, spaceId, deviceId: chosenId, tombstoned: false, tombstoneReason: null, createdAtMs: ts, updatedAtMs: ts };
     delete stores.devicesDoc.slots[key];
-    writeJsonAtomic(deviceIdsFilePath, stores.idsDoc);
-    writeJsonAtomic(devicesFilePath, stores.devicesDoc);
+    persistStoreJson(deviceIdsFilePath, stores.idsDoc);
+    persistStoreJson(devicesFilePath, stores.devicesDoc);
     return savePairing({ serverOrigin, spaceId, userId, serverId: reg.serverId, deviceId: chosenId, deviceSecret: secretVal });
   }
 
@@ -738,16 +738,25 @@ function createCloudDeviceStore(options) {
     const filterSpaceId = typeof query.spaceId === 'string' && query.spaceId.trim()
       ? query.spaceId.trim()
       : '';
+    const currentUserId = optionalString(query.currentUserId);
+    const clientVersion = optionalString(query.clientVersion);
     /** @type {Array<Omit<EvaluatedDeviceState, 'deviceSecret'>>} */
     const results = [];
     for (const slot of Object.values(stores.devicesDoc.slots)) {
       if (filterOrigin && slot.serverOrigin !== filterOrigin) continue;
       if (filterSpaceId && slot.spaceId !== filterSpaceId) continue;
-      const evaluated = getDeviceState({
-        serverOrigin: slot.serverOrigin,
-        spaceId: slot.spaceId,
-        currentUserId: query.currentUserId,
-        clientVersion: query.clientVersion,
+      const { serverOrigin, spaceId, key } = normalizeSlot(slot.serverOrigin, slot.spaceId);
+      const evaluated = evaluateSlot({
+        devicesDoc: stores.devicesDoc,
+        idsDoc: stores.idsDoc,
+        storage,
+        serverOrigin,
+        spaceId,
+        key,
+        currentUserId,
+        clientVersion,
+        includeSecret: false,
+        verdictCache: secretVerdictCache,
       });
       const { deviceSecret: _omitted, ...publicSummary } = evaluated;
       results.push(publicSummary);
