@@ -276,6 +276,47 @@ function splitSelectors(selectorList) {
 }
 
 /**
+ * Advance past a balanced `{ ... }` block starting immediately after `{`.
+ * @param {string} css
+ * @param {number} start
+ * @returns {number}
+ */
+function skipBalancedBraces(css, start) {
+  let pos = start;
+  let depth = 1;
+  while (pos < css.length && depth > 0) {
+    if (css[pos] === '{') depth += 1;
+    else if (css[pos] === '}') depth -= 1;
+    pos += 1;
+  }
+  return pos;
+}
+
+/**
+ * Find the end of a CSS rule header at top-level `{`, `;`, or `}`.
+ * @param {string} css
+ * @param {number} start
+ * @returns {number}
+ */
+function findRuleHeaderEnd(css, start) {
+  let pos = start;
+  let paren = 0;
+  let bracket = 0;
+  while (pos < css.length) {
+    const ch = css[pos];
+    if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '[') bracket += 1;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
+    pos += 1;
+  }
+  return pos;
+}
+
+const NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
+
+/**
  * Extract leaf CSS rules `{ selector, body }` from a comment-stripped stylesheet.
  * @param {string} css
  * @returns {Array<{ selector: string, body: string }>}
@@ -283,7 +324,6 @@ function splitSelectors(selectorList) {
 function extractCssRules(css) {
   /** @type {Array<{ selector: string, body: string }>} */
   const rules = [];
-  let i = 0;
   const n = css.length;
   /** @param {number} start */
   function scanBlock(start) {
@@ -292,48 +332,24 @@ function extractCssRules(css) {
       while (pos < n && /[\s;]/.test(css[pos])) pos += 1;
       if (pos >= n || css[pos] === '}') return pos + 1;
       const headerStart = pos;
-      let paren = 0;
-      let bracket = 0;
-      while (pos < n) {
-        const ch = css[pos];
-        if (ch === '(') paren += 1;
-        else if (ch === ')') paren = Math.max(0, paren - 1);
-        else if (ch === '[') bracket += 1;
-        else if (ch === ']') bracket = Math.max(0, bracket - 1);
-        else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
-        pos += 1;
-      }
+      pos = findRuleHeaderEnd(css, pos);
       if (pos >= n) return pos;
       if (css[pos] === ';') { pos += 1; continue; }
       if (css[pos] === '}') return pos + 1;
       const header = css.slice(headerStart, pos).trim();
       pos += 1; // skip '{'
       if (header.startsWith('@')) {
-        if (/^@(?:media|supports|layer|container|scope|document)\b/i.test(header)) {
-          pos = scanBlock(pos);
-        } else {
-          let depth = 1;
-          while (pos < n && depth > 0) {
-            if (css[pos] === '{') depth += 1;
-            else if (css[pos] === '}') depth -= 1;
-            pos += 1;
-          }
-        }
+        pos = NESTED_AT_RULE_RE.test(header) ? scanBlock(pos) : skipBalancedBraces(css, pos);
         continue;
       }
       const bodyStart = pos;
-      let depth = 1;
-      while (pos < n && depth > 0) {
-        if (css[pos] === '{') depth += 1;
-        else if (css[pos] === '}') depth -= 1;
-        pos += 1;
-      }
+      pos = skipBalancedBraces(css, pos);
       const body = css.slice(bodyStart, pos - 1);
       if (header) rules.push({ selector: header, body });
     }
     return pos;
   }
-  scanBlock(i);
+  scanBlock(0);
   return rules;
 }
 
@@ -388,6 +404,40 @@ function extractHtmlStyleBlocks(html) {
 }
 
 /**
+ * Report bare outline suppressions found in a CSS snippet.
+ * @param {string} relPath
+ * @param {string} cssText
+ * @param {string[]} violations
+ */
+function reportBareOutlineSuppressions(relPath, cssText, violations) {
+  if (!cssText) return;
+  for (const sel of findBareOutlineSuppressions(cssText)) {
+    fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
+  }
+}
+
+/**
+ * Check CSS-only design invariants on a comment-stripped stylesheet.
+ * @param {string} relPath
+ * @param {string} text
+ * @param {string[]} violations
+ */
+function checkCssDesignInvariants(relPath, text, violations) {
+  if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
+    fail(violations, relPath, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
+  }
+  if (/font-weight\s*:\s*650\b/.test(text)) {
+    fail(violations, relPath, 'forbidden font-weight: 650; use 400/500/600/700');
+  }
+  if (/(?:transition|animation)[^;{}]*backdrop-filter/i.test(text)) {
+    fail(violations, relPath, 'forbidden transition/animation on backdrop-filter; animate opacity/transform only');
+  }
+  if (!SCROLLBAR_ALLOWED.has(relPath) && /::-webkit-scrollbar/.test(text)) {
+    fail(violations, relPath, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
+  }
+}
+
+/**
  * @param {string} root
  * @param {string[]} violations
  */
@@ -398,37 +448,18 @@ function checkDesignInvariants(root, violations) {
       if (isIgnoredDesignAsset(r)) continue;
       if (!r.endsWith('.css') && !r.endsWith('.html')) continue;
       const raw = read(p);
-      const text = r.endsWith('.css') ? stripCssComments(raw) : raw.replace(/<!--[\s\S]*?-->/g, '');
+      const isCss = r.endsWith('.css');
+      const text = isCss ? stripCssComments(raw) : raw.replace(/<!--[\s\S]*?-->/g, '');
       if (!BOOT_VAR_ALLOWED.has(r) && /--boot-/.test(text)) {
         fail(violations, r, 'forbidden --boot-* token outside boot canvas');
       }
-      const cssForFocus = r.endsWith('.css') ? raw : extractHtmlStyleBlocks(text);
-      if (cssForFocus) {
-        for (const sel of findBareOutlineSuppressions(cssForFocus)) {
-          fail(violations, r, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
-        }
-      }
-      if (!r.endsWith('.css')) continue;
-      if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
-        fail(violations, r, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
-      }
-      if (/font-weight\s*:\s*650\b/.test(text)) {
-        fail(violations, r, 'forbidden font-weight: 650; use 400/500/600/700');
-      }
-      if (/(?:transition|animation)[^;{}]*backdrop-filter/i.test(text)) {
-        fail(violations, r, 'forbidden transition/animation on backdrop-filter; animate opacity/transform only');
-      }
-      if (!SCROLLBAR_ALLOWED.has(r) && /::-webkit-scrollbar/.test(text)) {
-        fail(violations, r, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
-      }
+      reportBareOutlineSuppressions(r, isCss ? raw : extractHtmlStyleBlocks(text), violations);
+      if (isCss) checkCssDesignInvariants(r, text, violations);
     }
   }
   for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
     const abs = join(root, relPath);
-    if (!existsSync(abs)) continue;
-    for (const sel of findBareOutlineSuppressions(read(abs))) {
-      fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
-    }
+    if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);
   }
 }
 

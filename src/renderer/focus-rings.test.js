@@ -330,9 +330,9 @@ async function launchCdpSession(chromeBin) {
   }
 
   async function close() {
-    try { ws.close(); } catch {}
-    try { proc.kill('SIGKILL'); } catch {}
-    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+    try { ws.close(); } catch { /* ignore websocket teardown errors */ }
+    try { proc.kill('SIGKILL'); } catch { /* ignore already-exited browser */ }
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup errors */ }
   }
 
   return { send, evaluate, navigate, setContent, pressTab, clickSelector, focusViaKeyboard, inspectRing, saveScreenshot, close };
@@ -405,19 +405,45 @@ test('browser focus-ring checks across approval-popup, welcome, pet-live2d, mobi
       await cdp.evaluate((isDark) => {
         document.body.toggleAttribute('data-ds-dark-theme', isDark);
         document.body.style.background = isDark ? 'rgb(24, 26, 31)' : 'rgb(255, 255, 255)';
-        document.getElementById('root').innerHTML = `
-          <div class="titlebar"></div>
-          <main class="welcome">
-            <div class="key-form">
-              <div class="key-heading"><h1>Enter API Key</h1><p>Connect your DeepSeek API key</p></div>
-              <div class="key-field"><input id="api-key" type="password" placeholder="sk-..." /></div>
-              <div class="auth-waiting"><button id="copy-link" class="copy-link" type="button">Copy login link</button></div>
-            </div>
-            <div class="actions">
-              <button id="primary-btn" class="primary" type="button">Continue</button>
-            </div>
-          </main>
-        `;
+        const titlebar = document.createElement('div');
+        titlebar.className = 'titlebar';
+        const main = document.createElement('main');
+        main.className = 'welcome';
+        const keyForm = document.createElement('div');
+        keyForm.className = 'key-form';
+        const keyHeading = document.createElement('div');
+        keyHeading.className = 'key-heading';
+        const h1 = document.createElement('h1');
+        h1.textContent = 'Enter API Key';
+        const p = document.createElement('p');
+        p.textContent = 'Connect your DeepSeek API key';
+        keyHeading.replaceChildren(h1, p);
+        const keyField = document.createElement('div');
+        keyField.className = 'key-field';
+        const apiKey = document.createElement('input');
+        apiKey.id = 'api-key';
+        apiKey.type = 'password';
+        apiKey.placeholder = 'sk-...';
+        keyField.replaceChildren(apiKey);
+        const authWaiting = document.createElement('div');
+        authWaiting.className = 'auth-waiting';
+        const copyLink = document.createElement('button');
+        copyLink.id = 'copy-link';
+        copyLink.className = 'copy-link';
+        copyLink.type = 'button';
+        copyLink.textContent = 'Copy login link';
+        authWaiting.replaceChildren(copyLink);
+        keyForm.replaceChildren(keyHeading, keyField, authWaiting);
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const primaryBtn = document.createElement('button');
+        primaryBtn.id = 'primary-btn';
+        primaryBtn.className = 'primary';
+        primaryBtn.type = 'button';
+        primaryBtn.textContent = 'Continue';
+        actions.replaceChildren(primaryBtn);
+        main.replaceChildren(keyForm, actions);
+        document.getElementById('root').replaceChildren(titlebar, main);
       }, theme === 'dark');
 
       await cdp.clickSelector('#primary-btn');
