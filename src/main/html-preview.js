@@ -60,7 +60,8 @@ async function captureHtmlPreview(input, signal) {
     throw new Error('Preview appearance must be light or dark.');
   }
   signal?.throwIfAborted();
-  const runCapture = () => executeHtmlPreviewCapture(input, width, appearance, signal);
+  const html = input.html;
+  const runCapture = () => executeHtmlPreviewCapture({ html }, width, appearance, signal);
   const scheduled = captureQueue.then(runCapture, runCapture);
   captureQueue = scheduled.then(() => undefined, () => undefined);
   return scheduled;

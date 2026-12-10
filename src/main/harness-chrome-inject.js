@@ -228,6 +228,7 @@
       || resolveTokenHex(style, '--dsw-alias-bg-layer-1');
   }
 
+  /** @param {Element | null} [el] */
   function opaqueBg(el) {
     const targetBg = readElementOrTokenBg(el || document.body || document.documentElement);
     if (targetBg) {
@@ -526,12 +527,14 @@
     return host;
   }
 
+  /** @param {any} styleObj @param {string} key @param {string} value */
   function setStyleProp(styleObj, key, value) {
     if (styleObj[key] !== value) {
       styleObj[key] = value;
     }
   }
 
+  /** @param {string} name @param {string} value */
   function setCssVar(name, value) {
     const winAny = /** @type {any} */ (window);
     const cache = winAny.__dshShellCssVars || (winAny.__dshShellCssVars = {});
@@ -541,6 +544,7 @@
     }
   }
 
+  /** @param {Element} el @param {string} name @param {boolean} active */
   function setToggleAttr(el, name, active) {
     const present = el.hasAttribute(name);
     if (active) {
@@ -550,12 +554,14 @@
     }
   }
 
+  /** @param {Element | null} el @param {string} name @param {string} value */
   function setAttrIfChanged(el, name, value) {
     if (el && el.getAttribute(name) !== value) {
       el.setAttribute(name, value);
     }
   }
 
+  /** @param {HTMLElement} host */
   function placeControls(host) {
     setStyleProp(host.style, 'top', '0px');
     setStyleProp(host.style, 'right', '0px');
@@ -565,6 +571,7 @@
     setStyleProp(host.style, 'padding', `${EDGE_Y}px ${EDGE}px`);
   }
 
+  /** @param {HTMLElement} host @param {boolean} maximized */
   function applyControlTheme(host, maximized) {
     const labels = controlLabels();
     const langChanged = host.dataset.lang !== labels.langKey;
@@ -573,7 +580,7 @@
       setAttrIfChanged(host.querySelector('[data-act="minimize"]'), 'aria-label', labels.minimize);
       setAttrIfChanged(host.querySelector('[data-act="close"]'), 'aria-label', labels.close);
     }
-    const maxBtn = host.querySelector('[data-act="maximize"]');
+    const maxBtn = /** @type {HTMLElement | null} */ (host.querySelector('[data-act="maximize"]'));
     if (!maxBtn) {
       return;
     }
@@ -721,7 +728,7 @@
       rebindThemeObserver();
     }
     if (window.shell && typeof window.shell.onWindowState === 'function') {
-      window.shell.onWindowState((state) => {
+      window.shell.onWindowState((/** @type {any} */ state) => {
         window.__dshShellMaximized = Boolean(state && state.maximized);
         (/** @type {any} */ (window)).__dshShellFullscreen = Boolean(state && state.fullscreen);
         measure();

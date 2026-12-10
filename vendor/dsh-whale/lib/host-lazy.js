@@ -37,13 +37,13 @@ export async function runLazySideQuestion(ctx, scope, input, home) {
  */
 export function installWhaleLazySubsystems(ctx, { scope, home, hadLegacyWhale, readSettings, ensureAssistantSession }) {
   if (home) {
-    ctx.inject?.(['storageDomain', 'sessionController', 'agents'], (host) => host.effect(async () => {
+    ctx.inject?.(['storageDomain', 'sessionController', 'agents'], (/** @type {any} */ host) => host.effect(async () => {
       const { mountWhaleTodos } = await import('./todo-service.js');
       await mountWhaleTodos(host, { home, scope });
     }));
     ctx.inject?.(
       ['storageDomain', 'agents', 'agentPresets', 'sessionController', 'sessions', 'tools'],
-      (host) => host.effect(async () => {
+      (/** @type {any} */ host) => host.effect(async () => {
         const { mountWhaleTasks } = await import('./task-service.js');
         await mountWhaleTasks(host, { home, scope });
       }),
@@ -56,7 +56,7 @@ export function installWhaleLazySubsystems(ctx, { scope, home, hadLegacyWhale, r
       installLegacyScheduleMigration(ctx, scope, home, ensureAssistantSession))
     : null;
 
-  ctx.inject?.(['agentPresets', 'sessionController'], (host) => host.effect(async () => {
+  ctx.inject?.(['agentPresets', 'sessionController'], (/** @type {any} */ host) => host.effect(async () => {
     const unregister = await host.agentPresets.register(whalePresetDefinition(home));
     if (hadLegacyWhale) {
       void ensureAssistantSession(ctx, scope, host.sessionController).then(async (ensured) => {

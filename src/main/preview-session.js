@@ -275,7 +275,7 @@ function hasActiveGuestInteraction(wc) {
  * Excludes visible, recently hidden/active, loading, recording/PiP/pick, audible, focused,
  * and DevTools-attached tabs.
  * @param {any} session
- * @param {{ hibernateAfterMs: number, isProtected?: (id: string) => boolean }} context
+ * @param {{ hibernateAfterMs: number, isProtected?: (id: string) => boolean, allowHibernating?: boolean }} context
  * @param {number} [now]
  * @returns {boolean}
  */
@@ -356,7 +356,7 @@ async function applyPreviewColorScheme(wc, ensureDebugger, scheme) {
 
 /**
  * Create the mutable controller state record for a newly opened preview tab.
- * @param {object} fields
+ * @param {{ id: any, url: any, partition: any, bounds?: any, view: any, now: number, zoomFactor: any, annotationTheme: any }} fields
  * @returns {any}
  */
 function createPreviewSessionRecord({ id, url, partition, bounds, view, now, zoomFactor, annotationTheme }) {

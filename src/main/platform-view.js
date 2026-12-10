@@ -98,6 +98,12 @@ class DesktopPlatformView {
     this.account = next;
   }
 
+  /**
+   * @param {any} owner
+   * @param {any} page
+   * @param {any} bounds
+   * @param {{ ownerContents?: any }} [options]
+   */
   async open(owner, page, bounds, { ownerContents } = {}) {
     if (this.disposed) throw new Error('Platform view disposed');
     this.close();
@@ -316,7 +322,7 @@ function installPlatformSessionHandlers(browserSession, account, platform, clien
  */
 function bindPlatformViewListeners(view, allowedOrigin, onClose) {
   const wc = view.webContents;
-  wc.setWindowOpenHandler(({ url }) => {
+  wc.setWindowOpenHandler((/** @type {{ url: string }} */ { url }) => {
     try {
       const destination = new URL(url);
       if (destination.protocol === 'https:' && !destination.username && !destination.password) {

@@ -108,6 +108,7 @@ function createPreviewController(options = {}) {
     if (session) publishState(session);
   }
 
+  /** @param {string} previewId @param {any} current */
   function clearFrameCaptureSession(previewId, current) {
     if (current.timer) clearInterval(current.timer);
     frameCaptureSessions.delete(previewId);
@@ -125,6 +126,7 @@ function createPreviewController(options = {}) {
     if (current.consumers.size === 0) clearFrameCaptureSession(previewId, current);
   }
 
+  /** @param {string} previewId */
   function stopAllFrameCapture(previewId) {
     const current = frameCaptureSessions.get(previewId);
     if (current) clearFrameCaptureSession(previewId, current);
@@ -281,6 +283,7 @@ function createPreviewController(options = {}) {
   });
 
   return {
+    /** @param {{ url?: string, scope?: string, bounds?: any }} [input] */
     async open(input = {}) {
       const loadUrl = resolvePreviewLoadUrl(input.url, urlPolicyOptions);
       if (!loadUrl) return rejectRemote();

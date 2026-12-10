@@ -84,6 +84,7 @@ const mainWindowListeners = createListenerSet();
 const sessionJump = createSessionJumpQueue();
 let pluginBootWatch = null;
 let pendingMarketplaceJump = false;
+/** @type {any} */
 let launcherWindow = null;
 
 function desktopPet() {
@@ -828,9 +829,10 @@ function createLauncherWindow() {
     },
   });
   attachWindowsAppDetails(launcherWindow);
-  if (Array.isArray(createLauncherWindow._pending) && createLauncherWindow._pending.length) {
-    launcherWindow._dshPendingMessages = createLauncherWindow._pending;
-    createLauncherWindow._pending = null;
+  const launcherFn = /** @type {any} */ (createLauncherWindow);
+  if (Array.isArray(launcherFn._pending) && launcherFn._pending.length) {
+    /** @type {any} */ (launcherWindow)._dshPendingMessages = launcherFn._pending;
+    launcherFn._pending = null;
   }
   if (typeof process === 'undefined' || process.platform !== 'win32') {
     markWindowTransparent(launcherWindow);
@@ -841,7 +843,7 @@ function createLauncherWindow() {
   });
   launcherWindow.on('closed', () => {
     launcherWindow = null;
-    if (createLauncherWindow._pending) createLauncherWindow._pending = null;
+    if (launcherFn._pending) launcherFn._pending = null;
   });
   attachPrivilegedNavigationGuards(launcherWindow.webContents, {
     allowUrl: isLauncherNavigationUrl,
@@ -896,7 +898,8 @@ function sendToLauncher(channel, payload) {
   if (win && !win._dshLauncherLoad && isLauncherNavigationUrl(win.webContents.getURL())) {
     win.webContents.send(channel, payload); return;
   }
-  const queued = win ? (win._dshPendingMessages ||= []) : (createLauncherWindow._pending ||= []);
+  const launcherFn = /** @type {any} */ (createLauncherWindow);
+  const queued = win ? (win._dshPendingMessages ||= []) : (launcherFn._pending ||= []);
   if (channel === 'shell:show-tab' || channel === 'shell:update-progress'
     || channel === 'shell:desktop-ready' || channel === 'shell:desktop-failed'
     || channel === 'shell:desktop-stopped') {
@@ -909,8 +912,9 @@ function sendToLauncher(channel, payload) {
 
 function closeLauncherWindow() {
   const win = getLauncherWindow();
+  const launcherFn = /** @type {any} */ (createLauncherWindow);
   if (win) win.close();
-  else if (createLauncherWindow._pending) createLauncherWindow._pending = null;
+  else if (launcherFn._pending) launcherFn._pending = null;
 }
 
 module.exports = {

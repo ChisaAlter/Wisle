@@ -36,7 +36,9 @@ const state = {
   ctx: null,
   home: '',
   events: [],
+  /** @type {any[] | null} */
   watches: null,
+  /** @type {any[] | null} */
   schedules: null,
   getSelfId: null,
   wake: null,
@@ -400,7 +402,7 @@ function hasPulseWork() {
   if (legacyFile && !fs.existsSync(legacyFile) && fs.existsSync(`${legacyFile}.migrated`)) {
     return false;
   }
-  return Array.isArray(state.schedules) && state.schedules.some((s) => s && s.enabled !== false);
+  return Array.isArray(state.schedules) && state.schedules.some((/** @type {any} */ s) => s && s.enabled !== false);
 }
 
 function syncPulseTimer() {

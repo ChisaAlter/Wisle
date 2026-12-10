@@ -76,11 +76,12 @@ function ipcSenderRole(event, options = {}) {
 }
 
 const EMPTY_ROLE_SET = new Set();
-const SINGLE_ROLE_SETS = new Map([
+/** @type {Map<string, Set<string>>} */
+const SINGLE_ROLE_SETS = new Map(/** @type {Array<[string, Set<string>]>} */ ([
   [IPC_ROLES.BOOT, new Set([IPC_ROLES.BOOT])],
   [IPC_ROLES.HARNESS, new Set([IPC_ROLES.HARNESS])],
   [IPC_ROLES.LAUNCHER, new Set([IPC_ROLES.LAUNCHER])],
-]);
+]));
 /** @type {WeakMap<readonly string[], Set<string>>} */
 const FROZEN_ROLE_SET_CACHE = new WeakMap();
 

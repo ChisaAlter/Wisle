@@ -88,6 +88,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     return null;
   };
 
+  /** @param {any} mod */
   const installHooksOnce = (mod) => {
     if (hooksInstalled || disposed || !mod) return;
     hooksInstalled = true;
