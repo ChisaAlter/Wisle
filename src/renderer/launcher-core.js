@@ -334,3 +334,36 @@ function bindTablist(tablist, { orientation = 'horizontal', activate } = {}) {
     });
   }
 }
+
+const LAUNCHER_NEEDS_RUNTIME_ZONES = [
+  '.needs-runtime .import-toolbar',
+  '.needs-runtime .import-cats',
+  '.needs-runtime .import-board',
+  '.needs-runtime .import-foot',
+  '.needs-runtime .actions',
+  '.needs-runtime .list',
+].join(', ');
+
+/**
+ * Marks runtime-dependent interactive zones inert when the desktop runtime is
+ * uninstalled, and marks `#route-picker` inert while a download is active.
+ * @param {string} state
+ */
+function syncLauncherDisabledSubtrees(state) {
+  const syncDisabled = (/** @type {any} */ (window)).whaleFocus?.syncDisabledSubtree;
+  if (typeof syncDisabled !== 'function') return;
+  const notInstalled = state === 'notinstalled';
+  for (const zone of document.querySelectorAll(LAUNCHER_NEEDS_RUNTIME_ZONES)) {
+    const panel = zone.closest('.needs-runtime');
+    const fallbackFocus = panel?.querySelector('.need-install button') || document.querySelector('.tab.is-active');
+    syncDisabled(zone, notInstalled, { fallbackFocus });
+  }
+  const routePicker = $('route-picker');
+  if (routePicker) {
+    const cancelBtn = $('btn-install-cancel');
+    const fallbackFocus = (cancelBtn && !cancelBtn.hidden)
+      ? cancelBtn
+      : ($('btn-install-runtime') || document.querySelector('.tab.is-active'));
+    syncDisabled(routePicker, state === 'downloading', { fallbackFocus });
+  }
+}

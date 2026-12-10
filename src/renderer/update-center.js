@@ -85,8 +85,9 @@
       actions: problemActions,
     };
     if (error.operation === 'download') {
-      out.actions = [{ id: 'resume', label: error.canResume ? '继续下载' : '重新下载', kind: 'primary' }];
+      out.actions = [];
       if (view.plan?.method === 'delta') out.actions.push({ id: 'downloadFull', label: '完整下载', kind: 'link' });
+      out.actions.push({ id: 'resume', label: error.canResume ? '继续下载' : '重新下载', kind: 'primary' });
     } else if (error.operation === 'install') {
       out.actions = [{ id: target ? 'resume' : 'check', label: '重新下载并安装', kind: 'primary' }];
     } else {
@@ -106,22 +107,23 @@
       case 'available':
         out.headline = `新版本 v${target.version}`;
         out.subline = versionLine;
-        out.actions = [{ id: 'download', label: '下载更新', kind: 'primary' }];
+        out.actions = [];
         if (view.plan?.method === 'delta') {
           out.actions.push({ id: 'downloadFull', label: `完整下载（${formatBytes(view.plan.fullBytes)}）`, kind: 'link' });
         }
+        out.actions.push({ id: 'download', label: '下载更新', kind: 'primary' });
         return true;
       case 'downloading':
         out.headline = `正在下载 v${target.version}`;
         out.subline = versionLine;
         out.progress = progressLine(view.explicit ? '' : '后台下载');
-        out.actions = [{ id: 'pause', label: '暂停', kind: 'primary' }, { id: 'cancel', label: '取消下载', kind: 'link' }];
+        out.actions = [{ id: 'cancel', label: '取消下载', kind: 'link' }, { id: 'pause', label: '暂停', kind: 'primary' }];
         return true;
       case 'paused':
         out.headline = `已暂停 v${target.version}`;
         out.subline = versionLine;
         out.progress = progressLine('已暂停');
-        out.actions = [{ id: 'resume', label: '继续下载', kind: 'primary' }, { id: 'cancel', label: '取消下载', kind: 'link' }];
+        out.actions = [{ id: 'cancel', label: '取消下载', kind: 'link' }, { id: 'resume', label: '继续下载', kind: 'primary' }];
         return true;
       case 'verifying':
         out.headline = `正在校验 v${target?.version || ''}`;
@@ -133,7 +135,7 @@
         out.headline = `v${target.version} 已准备好`;
         out.badge = { text: '可以安装', tone: 'ready' };
         out.subline = versionLine.replace(/ · 需下载 [^·]+$/, '');
-        out.actions = [{ id: 'install', label: view.platform === 'darwin' ? '打开安装映像' : '安装并重启', kind: 'primary' }, { id: 'close', label: '稍后', kind: 'secondary' }];
+        out.actions = [{ id: 'close', label: '稍后', kind: 'secondary' }, { id: 'install', label: view.platform === 'darwin' ? '打开安装映像' : '安装并重启', kind: 'primary' }];
         if (view.error?.manual) out.problem = { tone: 'info', text: view.error.message || '请在打开的安装映像中完成更新。', actions: [] };
         return true;
       case 'installing':
@@ -256,20 +258,29 @@
    */
   function syncActionButtons(container, actions) {
     if (!container) return;
-    const existing = /** @type {Array<HTMLButtonElement & { _action?: any }>} */ ([...container.children]);
-    const sameShape = existing.length === actions.length
-      && actions.every((action, idx) => existing[idx]?.dataset?.actionKey === `${action.id}:${action.arg ?? ''}`);
-    if (sameShape) {
-      actions.forEach((action, idx) => {
-        const node = existing[idx];
-        node._action = action;
-        if (node.className !== action.kind) node.className = action.kind;
-        if (node.textContent !== action.label) node.textContent = action.label;
-        node.disabled = Boolean(action.disabled) || pending;
-      });
-      return;
+    const preserveFocus = (/** @type {any} */ (window)).whaleFocus?.preserveFocus;
+    const fallback = () => $('center');
+    const apply = () => {
+      const existing = /** @type {Array<HTMLButtonElement & { _action?: any }>} */ ([...container.children]);
+      const sameShape = existing.length === actions.length
+        && actions.every((action, idx) => existing[idx]?.dataset?.actionKey === `${action.id}:${action.arg ?? ''}`);
+      if (sameShape) {
+        actions.forEach((action, idx) => {
+          const node = existing[idx];
+          node._action = action;
+          if (node.className !== action.kind) node.className = action.kind;
+          if (node.textContent !== action.label) node.textContent = action.label;
+          node.disabled = Boolean(action.disabled) || pending;
+        });
+        return;
+      }
+      container.replaceChildren(...actions.map(createActionButton));
+    };
+    if (typeof preserveFocus === 'function') {
+      preserveFocus(container, apply, { fallback });
+    } else {
+      apply();
     }
-    container.replaceChildren(...actions.map(createActionButton));
   }
 
   // A rejected proxy is an input problem, not a failed check: mark the field
