@@ -18,8 +18,8 @@ const {
   assertShellP0QaResult,
   assertPersistQaResult,
   assertRecoveryQaResult,
-} = require('../src/main/shell-p0-qa.js')
-const { assertReleaseQaResult } = require('../src/main/release-ui-walk.js')
+} = require('../tools/desktop-qa/suites/shell-p0')
+const { assertReleaseQaResult } = require('../tools/desktop-qa/suites/release-ui')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const timeoutMs = Number(process.env.DSH_SMOKE_TIMEOUT_MS) || 420_000

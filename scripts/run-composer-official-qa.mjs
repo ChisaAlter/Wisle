@@ -17,7 +17,7 @@ import {
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
 
 const require = createRequire(import.meta.url)
-const { assertComposerOfficialQaResult } = require('../src/main/composer-official-qa.js')
+const { assertComposerOfficialQaResult } = require('../tools/desktop-qa/suites/composer-official')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const timeoutMs = Number(process.env.DSH_SMOKE_TIMEOUT_MS) || 420_000

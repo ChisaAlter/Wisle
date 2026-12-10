@@ -14,7 +14,7 @@ const {
   clipboardOfferMatchesExpectedHost,
   pairingChromeMatchesRelay,
   pairingControlsMatchRelay,
-} = require('./remote-gate-qa');
+} = require('.');
 
 test('remote gate cases cover NEG-001 and REM-001 without pairing fetch', () => {
   const ids = REMOTE_GATE_CASES.map((c) => c.id);
@@ -29,7 +29,9 @@ test('remote gate cases cover NEG-001 and REM-001 without pairing fetch', () => 
   assert.ok(ids.includes('cold.noBareOfferText'));
   assert.ok(ids.includes('cold.copyAndRotateControls'));
   assert.equal(new Set(ids).size, ids.length);
-  const src = fs.readFileSync(path.join(__dirname, 'remote-gate-qa.js'), 'utf8');
+  const src = ['flows.js', 'index.js']
+    .map((name) => fs.readFileSync(path.join(__dirname, name), 'utf8'))
+    .join('\n');
   assert.doesNotMatch(src, /loadURL\(|BrowserWindow/);
   assert.match(src, /not fetched/);
   assert.match(src, /data-dsh-remote-qr/);
@@ -112,13 +114,19 @@ test('assertRemoteGateQaResult rejects missing cases', () => {
 });
 
 test('remote gate QA is wired into the main smoke path', () => {
-  const smoke = fs.readFileSync(path.join(__dirname, 'smoke', 'index.js'), 'utf8');
+  const repoRoot = path.join(__dirname, '..', '..', '..', '..');
+  const smokeDir = path.join(repoRoot, 'src', 'main', 'smoke');
+  const smoke = ['index.js', 'source-qa.js']
+    .map((name) => path.join(smokeDir, name))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
   assert.match(smoke, /DSH_QA_REMOTE/);
   assert.match(smoke, /runRemoteGateQa/);
   assert.match(smoke, /remoteGateMode/);
-  const runner = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'run-remote-gate-qa.mjs'), 'utf8');
+  const runner = fs.readFileSync(path.join(repoRoot, 'scripts', 'run-remote-gate-qa.mjs'), 'utf8');
   assert.match(runner, /DSH_QA_REMOTE: 'cold'/);
   assert.match(runner, /skipped cold boot/);
-  const pkg = fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8');
+  const pkg = fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8');
   assert.match(pkg, /prestart-ensure\.mjs && node scripts\/run-remote-gate-qa/);
 });
