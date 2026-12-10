@@ -36,7 +36,6 @@ const { getMainWindow, getLauncherWindow, sendToLauncher } = require('./window')
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
- * @param {{ idle: () => Promise<void> }} [deps.commandManager]
  */
 function createUpdateFlow({
   state,
@@ -47,14 +46,7 @@ function createUpdateFlow({
   openLauncher,
   showForeground,
   startDesktopFromLauncher,
-  commandManager,
 }) {
-  const waitForCommandManagerIdle = async () => {
-    const activeManager = commandManager || state.commandManager;
-    if (activeManager && typeof activeManager.idle === 'function') {
-      await activeManager.idle();
-    }
-  };
   const updateAttention = new UpdateAttention({
     title: '发现新版本',
     body: '新版本可用，回到窗口查看更新说明。',
@@ -136,7 +128,7 @@ function createUpdateFlow({
    * @param {Record<string, any>} check
    */
   async function gateInstallUpdate(onProgress, check) {
-    await waitForCommandManagerIdle();
+    await state.commandManager?.idle?.();
     state.updateInstalling = true;
     try {
       return await state.desktopResources.launcher.installUpdate(onProgress, {
@@ -269,7 +261,7 @@ function createUpdateFlow({
     if (info.status === 'available') {
       const ask = await confirmDialog(win, await updateAskOptions(info));
       if (ask.response !== 0) return;
-      await waitForCommandManagerIdle();
+      await state.commandManager?.idle?.();
       state.updateInstalling = true;
       let result;
       try {
