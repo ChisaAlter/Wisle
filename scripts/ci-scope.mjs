@@ -99,7 +99,7 @@ function isIgnoredDocPath(path) {
 /** @param {string} path */
 function isTypecheckSourcePath(path) {
   return /^tsconfig\.check(\.(dom|launcher|pet))?\.json$/.test(path) ||
-    (/^(src\/(shared|preload|main|main-launcher|host|launcher|renderer)\/|mobile\/web\/)/.test(path) && !/\.test\.(js|mjs|cjs)$/.test(path))
+    (/^(src\/(shared|preload|main|main-launcher|host|launcher|renderer|whale-ui)\/|mobile\/web\/)/.test(path) && !/\.test\.(js|mjs|cjs)$/.test(path))
 }
 
 /** @param {string} path */
