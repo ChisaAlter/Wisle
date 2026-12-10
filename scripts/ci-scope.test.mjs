@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { parse as load } from 'yaml'
 import { applyEventScope, applyReleaseScope, parseTargetedHarnessArgs, selectChecks, selectHarnessTargets, versionChanged } from './ci-scope.mjs'
 
@@ -354,4 +354,59 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => String(s.run || '').includes('npm run check:guards')))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
+})
+
+test('all workflows enforce persist-credentials: false, concurrency, timeouts, safe env bindings, and SHA-pinned workflow-lint', () => {
+  const workflowsDir = new URL('../.github/workflows/', import.meta.url)
+  const workflowFiles = readdirSync(workflowsDir).filter(name => name.endsWith('.yml') || name.endsWith('.yaml')).sort()
+  assert.ok(workflowFiles.length >= 9)
+
+  let checkoutCount = 0
+  for (const file of workflowFiles) {
+    const wf = load(readFileSync(new URL(file, workflowsDir), 'utf8'))
+    assert.ok(wf.concurrency?.group, `${file} must define top-level concurrency.group`)
+    for (const [jobName, job] of Object.entries(wf.jobs || {})) {
+      for (const step of job.steps || []) {
+        if (typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@')) {
+          checkoutCount += 1
+          assert.equal(step.with?.['persist-credentials'], false, `${file} jobs.${jobName} checkout must set persist-credentials: false`)
+        }
+        if (typeof step.run === 'string') {
+          assert.equal(step.run.includes('${{'), false, `${file} jobs.${jobName} run block must not interpolate \${{ ... }} directly`)
+        }
+      }
+    }
+  }
+  assert.ok(checkoutCount >= 17, `expected at least 17 hardened checkouts, found ${checkoutCount}`)
+
+  const actionPath = new URL('../.github/actions/setup-whale/action.yml', import.meta.url)
+  const action = load(readFileSync(actionPath, 'utf8'))
+  for (const step of action.runs?.steps || []) {
+    if (typeof step.run === 'string') {
+      assert.equal(step.run.includes('${{'), false, 'setup-whale action run block must not interpolate ${{ ... }} directly')
+    }
+  }
+
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  for (const [jobName, job] of Object.entries(ci.jobs)) {
+    assert.equal(typeof job['timeout-minutes'], 'number', `test.yml jobs.${jobName} must declare timeout-minutes`)
+    assert.ok(job['timeout-minutes'] > 0)
+  }
+
+  const lintJob = ci.jobs['workflow-lint']
+  assert.ok(lintJob, 'test.yml must define jobs.workflow-lint')
+  assert.equal(lintJob['runs-on'], 'ubuntu-latest')
+  assert.equal(lintJob.needs, 'scope')
+  assert.equal(lintJob.if, "needs.scope.outputs.tools == 'true'")
+  assert.deepEqual(lintJob.permissions, { contents: 'read' })
+  assert.ok(!lintJob['continue-on-error'])
+  assert.ok(ci.jobs.result.needs.includes('workflow-lint'))
+  for (const step of lintJob.steps) {
+    assertActiveStep(step)
+    if (typeof step.uses === 'string' && !step.uses.startsWith('./')) {
+      assert.match(step.uses, /@[0-9a-f]{40}$/, `workflow-lint action must be pinned to a 40-char commit SHA: ${step.uses}`)
+    }
+  }
+  assert.ok(lintJob.steps.some(s => String(s.uses || '').startsWith('zizmorcore/zizmor-action@')))
+  assert.ok(lintJob.steps.some(s => String(s.uses || '').startsWith('raven-actions/actionlint@')))
 })
