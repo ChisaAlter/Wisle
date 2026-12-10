@@ -39,7 +39,7 @@ type BoundStreamOpener = (
 /** Convert an invocation or carrier failure to a stable wire value. */
 export type RemoteStreamFailureMapper = (error: unknown) => RemoteStreamFailure
 
-const MAX_MISSED_HEARTBEATS = 2
+const MAX_MISSED_HEARTBEATS = 3
 
 /** Carrier options for {@link RemoteStreamMuxServer}. */
 export interface RemoteStreamMuxServerOptions {

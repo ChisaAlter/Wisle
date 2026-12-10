@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -1336,5 +1338,13 @@ describe('ConnectionIndicator', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('sizes compact indicators via --dsh-status-seat-size and renders recovered state without a green square', () => {
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/ConnectionIndicator.module.css'), 'utf8')
+    expect(stylesheet).toMatch(/\.compact\s*\{[^}]*width:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*height:\s*var\(--dsh-status-seat-size,\s*36px\);/)
+    expect(stylesheet).toMatch(/\.compact\.success\s*\{[^}]*background:\s*transparent;[^}]*border-color:\s*transparent;[^}]*color:\s*var\(--dsw-alias-state-success-primary\);/)
+    expect(stylesheet).toMatch(/\.warning\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--dsw-alias-state-warn-primary\)\s*10%,\s*transparent\);/)
+    expect(stylesheet).not.toContain('--dsw-alias-state-success-tertiary')
   })
 })

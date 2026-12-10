@@ -174,6 +174,7 @@ describe('Files registration and restored addresses', () => {
     saveLegacy('sidebar://desktop-file', true)
     const state = new DesktopFileState()
     state.write(ADDRESS, { text: 'disk', draft: 'recovered edit' })
+    state.dispose()
     const h = await mountFiles()
     const before = h.surface().layout
     await h.view.view.findByRole('button', { name: /notes.txt/, hidden: true })

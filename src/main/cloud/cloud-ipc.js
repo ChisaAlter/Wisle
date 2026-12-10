@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Main-process IPC bridge mounting the 33 `shell:cloud-*` invoke
+ * Main-process IPC bridge mounting the 34 `shell:cloud-*` invoke
  * channels via `registerChannel` and pushing `shell:cloud-state-changed`
  * events to the primary Harness renderer.
  */
@@ -39,6 +39,10 @@ function registerCloudIpc(options) {
   registerChannel({
     channel: 'shell:cloud-sync-profile',
     handler: async (_event, opts) => requireRuntime(cloudRuntime).syncProfile(opts || {}),
+  });
+  registerChannel({
+    channel: 'shell:cloud-reconnect',
+    handler: async (_event, payload) => requireRuntime(cloudRuntime).reconnect(payload || {}),
   });
   registerChannel({
     channel: 'shell:cloud-set-server',
