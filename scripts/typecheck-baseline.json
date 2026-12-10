@@ -4729,12 +4729,11 @@
         "Property 'code' does not exist on type 'Error'.": 5,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'configSnapshot' does not exist on type '{}'.": 1,
-        "Property 'defaultPatchFile' does not exist on type '{}'.": 1,
         "Property 'error' does not exist on type '{}'.": 2,
         "Property 'failure' does not exist on type '{}'.": 2,
         "Property 'isSafeToKill' does not exist on type '{}'.": 1,
         "Property 'killTree' does not exist on type '{}'.": 1,
-        "Property 'message' does not exist on type '{}'.": 5,
+        "Property 'message' does not exist on type '{}'.": 2,
         "Property 'port' does not exist on type '{}'.": 1,
         "Property 'processAlive' does not exist on type '{}'.": 1,
         "Property 'processStartTime' does not exist on type '{}'.": 1,
@@ -4744,27 +4743,21 @@
       "TS2554": {
         "Expected 0 arguments, but got 1.": 5
       },
-      "TS2722": {
-        "Cannot invoke an object which is possibly 'undefined'.": 2
-      },
       "TS2769": {
         "No overload matches this call.": 1
-      },
-      "TS7005": {
-        "Variable 'child' implicitly has an 'any' type.": 2
       },
       "TS7006": {
         "Parameter 'args' implicitly has an 'any' type.": 3,
         "Parameter 'baseUrl' implicitly has an 'any' type.": 2,
         "Parameter 'bindOn' implicitly has an 'any' type.": 4,
         "Parameter 'child' implicitly has an 'any' type.": 4,
-        "Parameter 'code' implicitly has an 'any' type.": 3,
+        "Parameter 'code' implicitly has an 'any' type.": 2,
         "Parameter 'command' implicitly has an 'any' type.": 4,
         "Parameter 'config' implicitly has an 'any' type.": 6,
         "Parameter 'context' implicitly has an 'any' type.": 1,
         "Parameter 'contextOverride' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
-        "Parameter 'error' implicitly has an 'any' type.": 3,
+        "Parameter 'error' implicitly has an 'any' type.": 2,
         "Parameter 'gen' implicitly has an 'any' type.": 3,
         "Parameter 'guard' implicitly has an 'any' type.": 2,
         "Parameter 'host' implicitly has an 'any' type.": 9,
@@ -4780,7 +4773,7 @@
         "Parameter 'raw' implicitly has an 'any' type.": 1,
         "Parameter 'readiness' implicitly has an 'any' type.": 2,
         "Parameter 'shell' implicitly has an 'any' type.": 1,
-        "Parameter 'signal' implicitly has an 'any' type.": 3,
+        "Parameter 'signal' implicitly has an 'any' type.": 2,
         "Parameter 'startPort' implicitly has an 'any' type.": 1,
         "Parameter 'startTime' implicitly has an 'any' type.": 2,
         "Parameter 'state' implicitly has an 'any' type.": 1,
@@ -4793,9 +4786,6 @@
       },
       "TS7008": {
         "Member 'logs' implicitly has an 'any[]' type.": 1
-      },
-      "TS7034": {
-        "Variable 'child' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
     "src/main/dshd-daemon-hooks.mjs": {

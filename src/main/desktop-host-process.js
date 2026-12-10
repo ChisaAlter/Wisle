@@ -15,6 +15,12 @@ const { INTERNAL_SECRETS_ENV } = require('../shared/secret');
 const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
 const { missingDeclaredEntries } = require('./plugin-runtime-files');
 const { createPackageDirFinder } = require('./desktop-plugin-runtime');
+const {
+  resolveDshInstallAnchor,
+  resolveDshCliEntry,
+  resolveDshWebDistIndex,
+} = require('../shared/dsh-install-anchor');
+const { resolveDesktopNodeBinDir } = require('./pnpm-runtime');
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const POST_SHUTDOWN_EXIT_GRACE_MS = 2_000;
@@ -89,10 +95,7 @@ function resolveDshAnchors(harnessRoot) {
     };
   }
   const firstFile = (/** @type {string[]} */ items) => items.find((item) => fs.existsSync(item)) || null;
-  const dshAnchor = firstFile([
-    path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
-    path.join(harnessRoot, 'apps', 'cli', 'package.json'),
-  ]);
+  const dshAnchor = resolveDshInstallAnchor(harnessRoot);
   const desktopHostAnchor = firstFile([
     path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'package.json'),
     path.join(harnessRoot, 'apps', 'desktop-host', 'package.json'),
@@ -101,11 +104,10 @@ function resolveDshAnchors(harnessRoot) {
     path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'),
     path.join(harnessRoot, 'apps', 'cli', 'lib', 'bin.js'),
     path.join(harnessRoot, 'apps', 'cli', 'src', 'bin.ts'),
-  ]);
-  const webDist = firstFile([
+  ]) || resolveDshCliEntry(harnessRoot);
+  const webDist = resolveDshWebDistIndex(harnessRoot) || firstFile([
     path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh-web-app', 'dist', 'index.html'),
     path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh', 'node_modules', '@deepseek-ai', 'dsh-web-app', 'dist', 'index.html'),
-    path.join(harnessRoot, 'apps', 'web', 'dist', 'index.html'),
   ]);
   const hasDshModule = fs.existsSync(path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh'));
   const hasRootModules = fs.existsSync(path.join(harnessRoot, 'node_modules'));
@@ -127,6 +129,8 @@ function resolveDshAnchors(harnessRoot) {
  * @returns {string | undefined}
  */
 function resolveNodeBinDir(harnessRoot) {
+  const runtimeBin = resolveDesktopNodeBinDir();
+  if (runtimeBin) return runtimeBin;
   const candidates = [
     process.resourcesPath ? path.join(process.resourcesPath, 'node-bin') : null,
     harnessRoot ? path.join(harnessRoot, 'apps', 'desktop', 'scripts', 'node-bin') : null,
@@ -704,10 +708,7 @@ function buildDesktopHostOptions(params) {
 
 /** @param {string} root */
 function resolveForkProbeState(root) {
-  const primaryAnchor = [
-    path.join(root, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
-    path.join(root, 'apps', 'cli', 'package.json'),
-  ].find((candidate) => fs.existsSync(candidate));
+  const primaryAnchor = resolveDshInstallAnchor(root);
   if (!primaryAnchor) return null;
   const findPackageDir = createPackageDirFinder();
   const anchors = [primaryAnchor];
@@ -740,11 +741,7 @@ function missingDesktopForkPackages(root) {
 
 /** @param {string} root */
 async function missingDesktopForkPackagesAsync(root) {
-  let hasAnchor = false;
-  for (const rel of [['node_modules', '@deepseek-ai', 'dsh', 'package.json'], ['apps', 'cli', 'package.json']]) {
-    try { await fs.promises.access(path.join(root, ...rel)); hasAnchor = true; break; } catch { /* try next */ }
-  }
-  if (!hasAnchor) return [];
+  if (!resolveDshInstallAnchor(root)) return [];
   const state = resolveForkProbeState(root);
   if (!state) return [];
   const missing = [];

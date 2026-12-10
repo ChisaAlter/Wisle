@@ -13,6 +13,7 @@ import { inspect } from 'node:util';
 
 const require = nodeModule.createRequire(import.meta.url);
 const { constantTimeEqual, storeInternalSecrets } = require('../shared/secret.js');
+const { resolveDshInstallAnchor } = require('../shared/dsh-install-anchor.js');
 
 const SECRET_ENV_KEYS = new Set([
   'DSH_DESKTOP_INSTALL_TOKEN',
@@ -63,13 +64,8 @@ function isValidDesktopAuthMessage(message) {
 
 /** @param {string} harnessRoot */
 function resolveInstallAnchor(harnessRoot) {
-  const candidates = [
-    join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
-    join(harnessRoot, 'apps', 'cli', 'package.json'),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
+  const anchor = resolveDshInstallAnchor(harnessRoot);
+  if (anchor) return anchor;
   throw new Error(`Harness install anchor not found under ${harnessRoot}`);
 }
 
