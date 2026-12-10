@@ -6,6 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { spawn } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+const { killProcessTree } = require('./process-tree');
 const {
   childSpawnEnv,
   resolveCompileCacheConfig,
@@ -143,4 +146,69 @@ test('pruneStaleCompileCaches 异步清理旧版本目录并保留当前版本',
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('dsh-cli-runner 常驻服务主动 flushCompileCache，在强杀后仍保留非空编译缓存', async (t) => {
+  const runnerSrc = fs.readFileSync(path.join(__dirname, '..', 'main', 'dsh-cli-runner.mjs'), 'utf8');
+  assert.match(runnerSrc, /flushCompileCache/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-flush-cache-'));
+  const cacheDir = path.join(root, 'cache');
+  const modFile = path.join(root, 'resident-mod.mjs');
+  fs.writeFileSync(modFile, 'export const answer = 42;\n', 'utf8');
+  let child = null;
+  t.after(async () => {
+    if (child && child.exitCode === null && child.signalCode === null && child.pid) {
+      await killProcessTree(child.pid).catch(() => { /* test cleanup best-effort after child already exited */ });
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const env = { ...process.env };
+  delete env.NODE_DISABLE_COMPILE_CACHE;
+  delete env.DSHD_DISABLE_COMPILE_CACHE;
+  env.NODE_COMPILE_CACHE = cacheDir;
+  const script = `
+    import * as nodeModule from 'node:module';
+    await import(${JSON.stringify(pathToFileURL(modFile).href)});
+    nodeModule.flushCompileCache?.();
+    console.log('FLUSHED');
+    setInterval(() => {}, 1000);
+  `;
+  child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (chunk) => { out += chunk; });
+  child.stderr.on('data', (chunk) => { err += chunk; });
+  await new Promise((resolve, reject) => {
+    const deadline = setTimeout(() => reject(new Error(`child did not flush: ${out} ${err}`)), 10000);
+    const check = () => {
+      if (out.includes('FLUSHED')) {
+        clearTimeout(deadline);
+        resolve();
+      }
+    };
+    child.stdout.on('data', check);
+    child.once('exit', (code) => {
+      clearTimeout(deadline);
+      reject(new Error(`child exited prematurely (${code}): ${err}`));
+    });
+  });
+
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  await killProcessTree(child.pid);
+  await closed;
+
+  const entries = fs.existsSync(cacheDir)
+    ? fs.readdirSync(cacheDir, { recursive: true, withFileTypes: true })
+    : [];
+  const files = entries.filter((entry) => entry.isFile());
+  assert.ok(files.length > 0, 'expected non-empty NODE_COMPILE_CACHE files after flushCompileCache');
+  const totalBytes = files.reduce(
+    (sum, entry) => sum + fs.statSync(path.join(entry.parentPath || cacheDir, entry.name)).size,
+    0,
+  );
+  assert.ok(totalBytes > 0, 'expected compile cache size > 0 bytes');
 });
