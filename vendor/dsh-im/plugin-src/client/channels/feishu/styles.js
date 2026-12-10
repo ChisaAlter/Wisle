@@ -86,7 +86,7 @@ const CSS = String.raw`
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   box-shadow: none;
 }
 
@@ -333,7 +333,7 @@ const CSS = String.raw`
   place-items: center;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-alias-bg-base) 92%, transparent);
+  background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 92%, transparent);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   font-size: 13px;
   font-weight: 600;
@@ -464,7 +464,7 @@ const CSS = String.raw`
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
   box-shadow: var(--dsw-shadow-lv2);
   opacity: 0;
   visibility: hidden;
