@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { statusNode, errorNode } from './nodes.js';
+import { statusNode, errorNode } from './app/nodes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,7 +39,7 @@ test('mobile/web/app/nodes.js statusNode and errorNode emit semantic live roles'
 });
 
 test('mobile/web/index.html sets role="log" on #log, role="status" on #banner, and avoids wrapping #approval buttons in role="alert"', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   assert.match(html, /<p class="banner hidden" id="banner" role="status"><\/p>/);
   assert.match(html, /<div class="log" id="log" role="log" aria-live="polite" aria-relevant="additions"><\/div>/);
   const approvalMatch = html.match(/<div class="approval hidden" id="approval"[^>]*>/);
@@ -48,12 +48,12 @@ test('mobile/web/index.html sets role="log" on #log, role="status" on #banner, a
 });
 
 test('mobile/web/app/work-panes.js and log.js wire semantic status/error helpers and assertive approval announcer', () => {
-  const workPanes = fs.readFileSync(path.join(__dirname, 'work-panes.js'), 'utf8');
+  const workPanes = fs.readFileSync(path.join(__dirname, 'app/work-panes.js'), 'utf8');
   assert.match(workPanes, /errorNode\(`读取失败：\$\{pane\.error\}`/);
   assert.match(workPanes, /statusNode\('正在读取更改…'\)/);
   assert.match(workPanes, /statusNode\('电脑端差异达到输出上限，内容不完整。'\)/);
 
-  const logSrc = fs.readFileSync(path.join(__dirname, 'log.js'), 'utf8');
+  const logSrc = fs.readFileSync(path.join(__dirname, 'app/log.js'), 'utf8');
   assert.match(logSrc, /import \{ announce \} from '\.\.\/ui\/live-announcer\.js'/);
   assert.match(logSrc, /announce\(parts\.join\(' · '\), \{ politeness: 'assertive', dedupeKey: approvalKey \}\)/);
 });
