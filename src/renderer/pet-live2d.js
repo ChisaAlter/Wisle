@@ -33,7 +33,7 @@ function celebrateLevelUp() {
 // Care events ride to main where they persist; the pushed snapshot comes
 // back with fresh stats. feedToken is applied main-side inside feedTokens.
 function care(kind) {
-  void Promise.resolve(petShell.care?.({ kind })).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+  void Promise.resolve(petShell.care?.({ kind })).catch((error) => { petLog('pet:live2d').warn('background operation failed', error); });
 }
 
 function onGrowthPush(snap) {
@@ -114,7 +114,7 @@ async function mount() {
     dialogueStore = store;
     LINES = store.global || {};
     wireDialogue();
-  }).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+  }).catch((error) => { petLog('pet:live2d').warn('background operation failed', error); });
   // The panel avatar needs greet; fallback poses load on demand in setStill.
   void loadStill('greet').catch(() => { /* The optional greeting still leaves the model pose visible. */ });
   // Main process relays the persisted screen position; convert it to
@@ -174,13 +174,13 @@ async function mount() {
   void Promise.resolve(petShell.getGrowth?.()).then((snap) => {
     if (snap && !growth) { growth = snap; }
     if (snap && snap.stats) { stats = snap.stats; }
-  }).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+  }).catch((error) => { petLog('pet:live2d').warn('background operation failed', error); });
   // Pet settings: pull once, then ride the change push. applySettings is
   // the single fan-out point for side effects (scale rect, timers, roam
   // rect) — writes are owned by the main window's settings page.
   void Promise.resolve(petShell.getSettings?.()).then((s) => {
     if (s && typeof s === 'object') { applySettings(s); }
-  }).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+  }).catch((error) => { petLog('pet:live2d').warn('background operation failed', error); });
   petLifetime.keep(petShell.onSettings?.((s) => {
     if (s && typeof s === 'object') { applySettings(s); }
   }));
@@ -211,27 +211,27 @@ async function mount() {
     try {
       await initGpuPixels();
     } catch (error) {
-      console.warn('pet: packed GPU output unavailable; using float output', error);
+      petLog('pet:live2d').warn('packed GPU output unavailable; using float output', error);
     }
     if (FRAME === 512) {
       // HD frames already supersample the 240px display 4x — SR only pays
       // on the 512² pipeline.
       initSr();
     }
-    console.log('pet: avatar model ready (live engine)');
+    petLog('pet:live2d').info('avatar model ready (live engine)');
   } catch (error) {
     session = null;
-    console.warn('pet: live engine unavailable, falling back to rig', error);
+    petLog('pet:live2d').warn('live engine unavailable, falling back to rig', error);
   }
   if (!session) {
     try {
       await loadRig();
     } catch (error) {
-      console.warn('pet: rig load failed', error);
+      petLog('pet:live2d').warn('rig load failed', error);
     }
     if (rig.ready) {
       painted = true;
-      console.log('pet: HD part rig ready');
+      petLog('pet:live2d').info('HD part rig ready');
       // The rig is the visible renderer now — pull the state stills it draws.
       for (const name of ['pick-up', 'running', 'eat', 'sleep', 'react-head',
         'angry', 'celebrate', 'star', 'tail-swing']) {
@@ -291,7 +291,7 @@ async function mount() {
     } catch (err) {
       // A bad frame must never kill the rAF chain — one throw used to
       // freeze the whole pet until reload.
-      console.error('pet: frame error', err);
+      petLog('pet:live2d').error('frame error', err);
     }
     scheduleLoop();
   };
@@ -383,4 +383,4 @@ function onDshAlert(al) {
     { summary: al.summary, tokens: al.tokens },
     { buttons: al.buttons, holdMs: al.holdMs });
 }
-mount().catch((error) => console.warn('pet: mount failed', error));
+mount().catch((error) => petLog('pet:live2d').warn('mount failed', error));

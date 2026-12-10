@@ -10,6 +10,7 @@ const {
   desktopErrorState,
 } = require('./crash-report');
 const { attachRecovery, UNRESPONSIVE } = require('./renderer-recovery');
+const { getMainLogBuffer } = require('../shared/logger');
 
 // One hour of five-minute readings shows whether memory climbed before an OOM.
 const RENDERER_MEMORY_INTERVAL_MS = 5 * 60 * 1000;
@@ -42,6 +43,7 @@ async function writeRendererReport(why, contents, diagnostics = {}) {
     phase: 'running',
     error: desktopErrorState(new Error(why)),
     rendererConsole: rendererConsoleTail.snapshot(),
+    mainLogs: getMainLogBuffer().snapshot(),
     rendererStack: diagnostics.stack,
     rendererMemory: diagnostics.memory,
     app: {

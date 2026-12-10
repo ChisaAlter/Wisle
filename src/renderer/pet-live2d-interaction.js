@@ -48,9 +48,9 @@ function setInteractive(next) {
     return;
   }
   interactive = next;
-  console.log('pet: interactive →', next);
+  petLog('pet:interaction').info('interactive →', next);
   void Promise.resolve(petShell.setInteractive?.({ interactive: next }))
-    .catch((e) => console.warn('pet: setInteractive rejected', e && e.message));
+    .catch((e) => petLog('pet:interaction').warn('setInteractive rejected', e && e.message));
 }
 
 // Where the active still is drawn, in window coords. The rect must cover
@@ -266,7 +266,7 @@ function onCursorMove(clientX, clientY, buttons) {
   // whose pointerup was eaten (e.g. the exit timer fired mid-drag and the
   // window went click-through) gets closed instead of sticking forever.
   if (dragging && buttons !== null && (buttons & 1) === 0) {
-    console.log('pet: orphan drag ended via mousemove');
+    petLog('pet:interaction').info('orphan drag ended via mousemove');
     endDrag({ clientX, clientY });
   }
   // Gaze follows the cursor's direction from her face — the anchor is the
@@ -416,7 +416,7 @@ function onCanvasPointerDown(event) {
   // The pinned bubble's ✕ wins over everything — it must take the click
   // even when the status panel happens to be open beneath it.
   if (event.button === 0 && bubbleCloseHit(event.clientX, event.clientY)) {
-    console.log('pet: pinned bubble dismissed via ✕');
+    petLog('pet:interaction').info('pinned bubble dismissed via ✕');
     dismissPinnedBubble();
     return;
   }
@@ -427,21 +427,21 @@ function onCanvasPointerDown(event) {
   // what made the card feel like it vanished on its own).
   if (panel) {
     if (event.button === 0 && panelCloseHit(event.clientX, event.clientY)) {
-      console.log('pet: panel dismissed via ✕');
+      petLog('pet:interaction').info('panel dismissed via ✕');
       closePanel('badge-dismiss');
       return;
     }
     // Feed button in the growth block takes priority over the chip grid.
     if (feedButtonHit(event.clientX, event.clientY) && event.button === 0) {
-      console.log('pet: feed button hit');
+      petLog('pet:interaction').info('feed button hit');
       if (growth && growth.nextFeed > 0) {
         closePanel('feed-action');
-        void Promise.resolve(petShell.feedTokens?.({})).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+        void Promise.resolve(petShell.feedTokens?.({})).catch((error) => { petLog('pet:interaction').warn('background operation failed', error); });
       }
       return;
     }
     const idx = panelCellAt(event.clientX, event.clientY);
-    console.log(`pet: panel click x=${Math.round(event.clientX)} y=${Math.round(event.clientY)} idx=${idx}`);
+    petLog('pet:interaction').info(`panel click x=${Math.round(event.clientX)} y=${Math.round(event.clientY)} idx=${idx}`);
     const cell = idx >= 0 ? panel.cells[idx] : null;
     if (cell && cell.enabled !== false && event.button === 0) {
       dispatchPanelCell(cell);
@@ -463,7 +463,7 @@ function onCanvasPointerDown(event) {
   dragging = true;
   dragMoved = false;
   startRelocatePoll();
-  console.log('pet: drag down');
+  petLog('pet:interaction').info('drag down');
 }
 petLifetime.listen(window, 'pointerdown', onCanvasPointerDown);
 
@@ -537,7 +537,7 @@ function landFromPhys(now, fromThrow = false) {
     x: Math.round(drawPos.x + overlayOrigin.x),
     y: Math.round(drawPos.y + overlayOrigin.y),
   };
-  void Promise.resolve(petShell.dragCommit?.(petScreen)).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+  void Promise.resolve(petShell.dragCommit?.(petScreen)).catch((error) => { petLog('pet:interaction').warn('background operation failed', error); });
 }
 
 function endDrag(event) {
@@ -547,7 +547,7 @@ function endDrag(event) {
   dragging = false;
   petLifetime.clearInterval(relocatePoll);
   relocatePoll = 0;
-  console.log(`pet: drag end moved=${dragMoved}`);
+  petLog('pet:interaction').info(`drag end moved=${dragMoved}`);
   grabOffset = null;
   downClient = null;
   if (dragMoved) {
@@ -633,7 +633,7 @@ petLifetime.listen(window, 'drop', (event) => {
   }
   event.preventDefault();
   const names = Array.from(event.dataTransfer.files).map((f) => f.name || '文件');
-  console.log(`pet: ate ${names.length} file(s): ${names.slice(0, 3).join(', ')}`);
+  petLog('pet:interaction').info(`ate ${names.length} file(s): ${names.slice(0, 3).join(', ')}`);
   idle.lastInteract = performance.now();
   if (sleeping) { wake(); }
   care('fileEat');

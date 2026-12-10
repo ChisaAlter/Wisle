@@ -10,6 +10,9 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { inspect } = require('node:util');
+const { getLogger, getMainLogBuffer } = require('../shared/logger');
+
+const log = getLogger('crash-report');
 
 /** Where a fatal failure surfaced. */
 const SOURCES = new Set(['host', 'web-boot', 'renderer', 'main']);
@@ -159,6 +162,9 @@ function renderCrashReport(input) {
     ...(input.rendererMemory === undefined || input.rendererMemory.length === 0
       ? []
       : ['--- renderer memory (KB, oldest first) ---', ...input.rendererMemory.map(formatMemorySample), '']),
+    ...(Array.isArray(input.mainLogs) && input.mainLogs.length > 0
+      ? ['--- main process log (oldest first) ---', ...input.mainLogs.map((/** @type {unknown} */ line) => String(line ?? '')), '']
+      : []),
     '--- renderer console (error level, oldest first) ---',
     consoleSection,
     '',
@@ -176,7 +182,7 @@ async function writeCrashReport(directory, input) {
     await fsp.writeFile(file, renderCrashReport(input), { mode: 0o600, flag: 'wx' });
     return file;
   } catch (error) {
-    console.error('dshd: crash report could not be written', file, error);
+    log.error('crash report could not be written', { file, error });
     return undefined;
   }
 }
@@ -188,11 +194,12 @@ async function writeCrashReport(directory, input) {
  * throws and resolves the file path, or `undefined` when nothing was written.
  * @param {{ directory: () => string, describeApp: () => object, isReady?: () => boolean,
  *   now?: () => Date, intervalMs?: number, write?: typeof writeCrashReport,
- *   prune?: typeof pruneCrashReports }} deps
+ *   prune?: typeof pruneCrashReports, getMainLogs?: () => string[] }} deps
  */
 function createMainFailureReporter({
   directory, describeApp, isReady = () => true, now = () => new Date(),
   intervalMs = MAIN_REPORT_INTERVAL_MS, write = writeCrashReport, prune = pruneCrashReports,
+  getMainLogs = () => getMainLogBuffer().snapshot(),
 }) {
   let lastAt = Number.NEGATIVE_INFINITY;
   return async (error) => {
@@ -201,11 +208,20 @@ function createMainFailureReporter({
     lastAt = time.getTime();
     try {
       const dir = directory();
+      /** @type {string[]} */
+      let mainLogs = [];
+      try {
+        const snapshot = getMainLogs();
+        if (Array.isArray(snapshot)) mainLogs = snapshot;
+      } catch {
+        // Ring-buffer snapshot failure must never block crash report generation.
+      }
       const file = await write(dir, {
         source: 'main',
         phase: isReady() ? 'running' : 'startup',
         error,
         rendererConsole: [],
+        mainLogs,
         app: describeApp(),
         time,
       });
@@ -224,7 +240,7 @@ async function pruneCrashReports(directory, retained = CRASH_REPORTS_RETAINED) {
     names = await fsp.readdir(directory);
   } catch (error) {
     if (error && error.code === 'ENOENT') return;
-    console.error('dshd: crash report directory could not be listed', directory, error);
+    log.error('crash report directory could not be listed', { directory, error });
     return;
   }
   const reports = names.filter((name) => CRASH_REPORT_NAME.test(name)).sort();
@@ -233,7 +249,7 @@ async function pruneCrashReports(directory, retained = CRASH_REPORTS_RETAINED) {
     try {
       await fsp.unlink(path.join(directory, name));
     } catch (error) {
-      console.error('dshd: stale crash report could not be removed', path.join(directory, name), error);
+      log.error('stale crash report could not be removed', { file: path.join(directory, name), error });
     }
   }
 }

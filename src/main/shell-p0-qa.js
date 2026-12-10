@@ -49,7 +49,7 @@ function makeRecorder(steps) {
     };
     if (optional) row.optional = true;
     steps.push(row);
-    console.log(`[DSH_QA_SHELL] ${ok ? 'PASS' : (optional ? 'SKIP' : 'FAIL')} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
+    require('../shared/logger').getLogger('qa:shell-p0').info(`[DSH_QA_SHELL] ${ok ? 'PASS' : (optional ? 'SKIP' : 'FAIL')} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
   };
 }
 

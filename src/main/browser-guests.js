@@ -132,7 +132,7 @@ class BrowserGuests {
     });
     const releaseAll = () => {
       for (const [id, lease] of this.leases) {
-        if (lease.owner === owner) void this.release(owner, id).catch((error) => { console.error(error); });
+        if (lease.owner === owner) void this.release(owner, id).catch((error) => { require('../shared/logger').getLogger('browser-guests').error('release failed', error); });
       }
     };
     owner.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {

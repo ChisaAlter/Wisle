@@ -4,6 +4,9 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('desktop-install-control');
 
 const { isValidGithubSpec, normalizeAllowBuilds } = require('../host/install-dsh-plugin-client.js');
 const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-effects.js');
@@ -112,7 +115,7 @@ function appendConfirmAudit(entry, overridePath) {
     try { if (fs.statSync(filePath).size >= CONFIRM_AUDIT_MAX_BYTES) fs.renameSync(filePath, `${filePath}.1`); } catch { /* Missing log or rotation failure falls through to append. */ }
     fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8');
   } catch (error) {
-    console.warn('[desktop-install-control] confirm audit log write failed', error);
+    log.warn('confirm audit log write failed', error);
   }
 }
 
@@ -256,7 +259,7 @@ function scheduleRestart(startHarness, delayMs) {
     }
     active.restartTimer = null;
     if (typeof startHarness === 'function') {
-      Promise.resolve().then(() => startHarness()).catch((error) => { console.warn('[desktop-install-control] 插件变更后的重启失败；请从启动器重试启动。', error); });
+      Promise.resolve().then(() => startHarness()).catch((error) => { log.warn('插件变更后的重启失败；请从启动器重试启动。', error); });
     }
   }, delayMs);
 }

@@ -700,7 +700,9 @@
         window.__dshShellMaximized = Boolean(state && state.maximized);
         (/** @type {any} */ (window)).__dshShellFullscreen = Boolean(state && state.fullscreen);
         measure();
-      }).catch((error) => { console.warn('[src/main/harness-chrome-inject.js] background operation failed', error); });
+      }).catch((error) => {
+        (/** @type {Window & { whaleLogger?: import('../shared/browser-logger.js') }} */ (window)).whaleLogger?.getLogger('chrome-inject').warn('background operation failed', error);
+      });
     }
     if (document.readyState && document.readyState !== 'complete') {
       window.addEventListener('load', schedule, { once: true });

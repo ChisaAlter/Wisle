@@ -7,6 +7,9 @@ if (process.env.DSHD_FORCE_HIGH_PERF_GPU === '1') {
 // WebCodecs crash reports need JS call stacks in the crash dump.
 app.commandLine.appendSwitch('enable-features', 'DocumentPolicyIncludeJSCallStacksInCrashReports');
 const { PRODUCT_NAME, LEGACY_DESKTOP_USER_DATA, preserveUserDataPath } = require('../shared/product-identity');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('main');
 preserveUserDataPath(app, LEGACY_DESKTOP_USER_DATA);
 const { loadConfig, saveConfig, REMOTE_FEATURE_ENABLED, parkRemoteSnapshot, normalizeRemotePatch } = require('./config');
 const { DshManager } = require('./dsh');
@@ -120,7 +123,7 @@ function quitApp() {
   if (state.quitInProgress) return;
   if (qaEnv('DSH_QA_SHELL') && process.env.DSH_QA_ALLOW_QUIT !== '1') {
     state.qaQuitIntercepted = true;
-    console.log('[DSH_QA_SHELL] quit intercepted');
+    log.info('[DSH_QA_SHELL] quit intercepted');
     return;
   }
   state.quitting = true;
@@ -178,7 +181,7 @@ const projectEnvironment = createProjectEnvironment({ getGithubToken: () => load
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
-  console.error(`${PRODUCT_NAME} is already running. Quit the installed app before npm start (same appId single-instance lock).`);
+  log.error(`${PRODUCT_NAME} is already running. Quit the installed app before npm start (same appId single-instance lock).`);
   app.quit();
 } else {
   const { isLauncherPackage } = require('../launcher/product');

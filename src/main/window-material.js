@@ -1,7 +1,10 @@
 'use strict';
 
 const os = require('node:os');
+const { getLogger } = require('../shared/logger');
 const { setWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
+
+const log = getLogger('window-material');
 
 /** @typedef {'acrylic' | 'crystal' | 'none'} WindowMaterial */
 
@@ -346,7 +349,7 @@ function applyWindowMaterial(win, material, options = {}) {
       : applyOpaqueMaterial(win, effectiveMaterial, options);
     if (!ok) return false;
   } catch (error) {
-    console.warn('[window-material] Failed to apply window material:', error);
+    log.warn('Failed to apply window material', error);
     if (effectiveMaterial !== 'acrylic') acrylicWindows.delete(win);
     if (effectiveMaterial !== 'crystal') {
       crystalWindows.delete(win);

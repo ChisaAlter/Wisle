@@ -558,6 +558,7 @@ if (role === 'harness' && isMainFrame) {
         const callbacks = openListeners.get(request.lease);
         if (callbacks === undefined) return;
         for (const callback of [...callbacks]) {
+          /* eslint-disable-next-line no-console -- sandboxed preload cannot require src/shared/logger.js */
           try { callback(request.url); } catch (error) { console.error('browser link handler failed', error); }
         }
       });

@@ -1,5 +1,8 @@
 'use strict';
 
+const { getLogger } = require('../shared/logger');
+const log = getLogger('update-attention');
+
 /**
  * Best-effort background attention for a discovered update; never grants
  * update or task-stop authorization. Ported from upstream update-attention.ts.
@@ -50,7 +53,7 @@ class UpdateAttention {
       if (this.platform === 'win32') parent.flashFrame(true);
       if (this.platform === 'darwin') bounce = app.dock?.bounce('informational');
     } catch (error) {
-      console.warn('dshd update: attention unavailable', error);
+      log.warn('attention unavailable', error);
     }
     try {
       if (!systemNotificationsSupported(Notification, { platform: this.platform })) return;
@@ -67,7 +70,7 @@ class UpdateAttention {
       });
       notification.show();
     } catch (error) {
-      console.warn('dshd update: notification unavailable', error);
+      log.warn('notification unavailable', error);
     }
   }
 
@@ -76,10 +79,10 @@ class UpdateAttention {
     const notification = this.notification;
     this.notification = undefined;
     notification?.removeAllListeners();
-    try { notification?.close(); } catch (error) { console.warn('dshd update: could not close notification', error); }
+    try { notification?.close(); } catch (error) { log.warn('could not close notification', error); }
     const stop = this.stop;
     this.stop = undefined;
-    try { stop?.(); } catch (error) { console.warn('dshd update: could not clear attention', error); }
+    try { stop?.(); } catch (error) { log.warn('could not clear attention', error); }
   }
 
   /** Start a new update-check episode, or dispose all owned reminders. */

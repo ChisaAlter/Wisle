@@ -20,6 +20,9 @@
  */
 
 const { IPC_CONTRACT } = require('../shared/ipc-contract');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('ipc');
 
 /** Coded rejection shared by channel-owned sender checks. */
 function unauthorizedError() {
@@ -106,10 +109,10 @@ function mount(ipc, spec, contractEntries) {
       try {
         const result = listener(event, ...args);
         if (result && typeof result === 'object' && 'catch' in result && typeof result.catch === 'function') {
-          result.catch((/** @type {unknown} */ error) => console.warn(`dshd ipc: ${channel} handler failed`, error));
+          result.catch((/** @type {unknown} */ error) => log.warn('IPC handler failed', { channel, error }));
         }
       } catch (error) {
-        console.warn(`dshd ipc: dropped ${channel} message`, error);
+        log.warn('dropped IPC message', { channel, error });
       }
     });
     return;

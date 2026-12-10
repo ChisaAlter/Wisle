@@ -219,3 +219,30 @@ test('console tail truncates oversized lines at complete UTF-8 boundaries', () =
     }
   }
 });
+
+test('main failure reporter attaches buffered main-process log lines to crash reports', async () => {
+  const { getLogger, getMainLogBuffer } = require('../shared/logger');
+  const dir = tempDir('dshd-crash-mainlog-');
+  const ring = getMainLogBuffer();
+  ring.clear();
+  const prevWarn = console.warn;
+  console.warn = () => {};
+  try {
+    getLogger('chrome').warn('window material fallback', { material: 'acrylic', apiToken: 'top-secret-token' });
+  } finally {
+    console.warn = prevWarn;
+  }
+  const report = createMainFailureReporter({
+    directory: () => dir,
+    describeApp: () => MAIN_APP,
+    now: () => new Date('2026-12-09T12:00:00Z'),
+    prune: async () => {},
+  });
+  const file = await report(new Error('fatal main failure'));
+  assert.ok(file);
+  const body = fs.readFileSync(file, 'utf8');
+  assert.ok(body.includes('--- main process log (oldest first) ---'));
+  assert.ok(body.includes('[WARN] [chrome] window material fallback'));
+  assert.ok(!body.includes('top-secret-token'));
+  ring.clear();
+});

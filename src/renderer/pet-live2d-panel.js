@@ -59,7 +59,7 @@ function tracePanel(event, detail) {
   // Bounded: a long soak must not grow this without limit.
   if (panelTrace.entries.length > 120) { panelTrace.entries.shift(); }
   if (petPerf.enabled) { petPerf.bump(`panel:${event}`); }
-  console.log(`pet: panel ${event}`, detail || '');
+  petLog('pet:panel').info(`panel ${event}`, detail || '');
 }
 
 // The status card is the most expensive thing on this surface (text metrics,
@@ -145,7 +145,7 @@ function openPanel() {
   closeHover = false;
   closeVisible = false;
   tracePanel('open', { x: Math.round(x), y: Math.round(y) });
-  console.log(`pet: panel open x=${x} y=${y} w=${PANEL_W} h=${h} bounds=${JSON.stringify(b)}`);
+  petLog('pet:panel').info(`panel open x=${x} y=${y} w=${PANEL_W} h=${h} bounds=${JSON.stringify(b)}`);
   // Fresh snapshot so the feedable count and stats are real, not stale.
   void Promise.resolve(petShell.getGrowth?.()).then((snap) => {
     if (snap && panel) {
@@ -154,7 +154,7 @@ function openPanel() {
       panel.cells = panelCells();
       requestFrame();
     }
-  }).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+  }).catch((error) => { petLog('pet:panel').warn('background operation failed', error); });
   requestFrame();
 }
 

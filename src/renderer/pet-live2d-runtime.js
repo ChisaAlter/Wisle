@@ -22,17 +22,17 @@ async function createSession() {
           FRAME = frame;
           CROP = { x: 60 * k, y: 20 * k, w: 390 * k, h: 492 * k };
           sessionOnGpu = ep === 'webgpu' && !!ort.env.webgpu?.device;
-          console.log(`pet: session on ${ep} @${frame}² capture=${capture}`);
+          petLog('pet:runtime').info(`session on ${ep} @${frame}² capture=${capture}`);
           return s;
         } catch (error) {
-          console.warn(`pet: ${ep} session failed @${frame} capture=${capture}`, error);
+          petLog('pet:runtime').warn(`${ep} session failed @${frame} capture=${capture}`, error);
         }
       }
     }
   }
   // WASM: SD only — a 1024² SIREN frame is ~2s on CPU, not a usable fallback.
   const s = await ort.InferenceSession.create(MODEL_URL, { executionProviders: ['wasm'] });
-  console.log('pet: session on wasm @512²');
+  petLog('pet:runtime').info('session on wasm @512²');
   return s;
 }
 
@@ -187,9 +187,9 @@ function initSr() {
     srOut = document.createElement('canvas');
     srOut.width = srGL.width; srOut.height = srGL.height;
     srReady = true;
-    console.log('pet: anime4k SR ready', srGL.width, 'x', srGL.height);
+    petLog('pet:runtime').info('anime4k SR ready', `${srGL.width}x${srGL.height}`);
   } catch (e) {
-    console.warn('pet: anime4k init failed', e);
+    petLog('pet:runtime').warn('anime4k init failed', e);
     srUp = null;
     srReady = false;
   }
@@ -320,7 +320,7 @@ async function renderFrame() {
     // The rAF loop composites; a second paint here would double the frame.
     requestFrame();
   } catch (error) {
-    console.warn('pet: inference failed', error);
+    petLog('pet:runtime').warn('inference failed', error);
     // Opt-in only: lets the CDP measurement tell a working live pet from one
     // that is merely ticking without producing frames.
     petPerf.bump('inferenceError');
@@ -330,7 +330,7 @@ async function renderFrame() {
       // tensor exactly once, including failures before conversion completes.
       for (const output of new Set(Object.values(results))) {
         try { output?.dispose?.(); }
-        catch (error) { console.warn('pet: output release failed', error); }
+        catch (error) { petLog('pet:runtime').warn('output release failed', error); }
       }
     }
     inferBusy = false;

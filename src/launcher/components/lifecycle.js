@@ -134,7 +134,8 @@ function openLogStream(file, deps = {}) {
     stream.on('error', (/** @type {any} */ error) => {
       if (!reported) {
         reported = true;
-        const log = typeof deps.log === 'function' ? deps.log : console.warn;
+        const { getLogger } = require('../../shared/logger');
+        const log = typeof deps.log === 'function' ? deps.log : (/** @type {string} */ msg) => getLogger('launcher:lifecycle').warn(msg);
         log(`组件日志流不可用（${file}）：${error && error.message ? error.message : error}`);
       }
       try {

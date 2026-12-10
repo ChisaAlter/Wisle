@@ -641,7 +641,7 @@ function createPtyController(options = {}) {
       try {
         backend = resolveSpawn();
       } catch (error) {
-        console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
+        require('../shared/logger').getLogger('pty').error('backend unavailable', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
       const id = randomUUID();
@@ -667,7 +667,7 @@ function createPtyController(options = {}) {
         });
       } catch (error) {
         activeOutputIds.delete(id);
-        console.error('[pty] spawn failed:', error && error.message ? error.message : error);
+        require('../shared/logger').getLogger('pty').error('spawn failed', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
       sessions.set(id, session);

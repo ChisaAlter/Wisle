@@ -2,6 +2,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn: nodeSpawn, execFile: nodeExecFile } = require('node:child_process');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('editors');
 
 const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
   '.exe', '.bat', '.cmd', '.com', '.msi', '.msp', '.scr', '.pif', '.lnk', '.url',
@@ -209,7 +212,7 @@ async function openInEditor(input = {}, deps = {}) {
     if (typeof child?.once === 'function') {
       child.once('error', (/** @type {unknown} */ error) => {
         if (typeof deps.onSpawnError === 'function') deps.onSpawnError(/** @type {Error} */ (error));
-        else console.warn('[editors] failed to launch editor:', error instanceof Error ? error.message : String(error));
+        else log.warn('failed to launch editor', error instanceof Error ? error.message : String(error));
       });
     }
     if (typeof child?.unref === 'function') child.unref();

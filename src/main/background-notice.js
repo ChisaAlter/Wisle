@@ -2,6 +2,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('tray-hide');
 
 /**
  * One-time toast after the first hide-to-tray. Ported from upstream
@@ -36,13 +39,13 @@ class TrayHideNotice {
       fs.mkdirSync(path.dirname(this.markerPath), { recursive: true });
       fs.writeFileSync(this.markerPath, '');
     } catch (error) {
-      console.warn('tray-hide: could not record acknowledgement', error);
+      log.warn('could not record acknowledgement', error);
     }
     hide();
     try {
       this.notify();
     } catch (error) {
-      console.warn('tray-hide: hint notification failed', error);
+      log.warn('hint notification failed', error);
     }
   }
 

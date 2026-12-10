@@ -181,7 +181,7 @@ function register({ handle, send, onQuitCommit }) {
           event.preventDefault();
           Promise.resolve(stopBridge())
             .catch((error) => {
-              console.warn('[src/main/ipc-components.js] bridge shutdown failed during before-quit', error);
+              require('../shared/logger').getLogger('ipc-components').warn('bridge shutdown failed during before-quit', error);
             })
             .finally(() => { app.quit(); });
         });

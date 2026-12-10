@@ -464,7 +464,7 @@ function journal() {
         currentVersion(),
       );
     } catch (error) {
-      console.warn('dshd update: evidence journal unavailable', error);
+      require('../shared/logger').getLogger('update').warn('evidence journal unavailable', error);
       updateJournal = null;
     }
   }

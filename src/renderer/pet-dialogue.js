@@ -28,9 +28,7 @@ var PetDialogue = (function () {
   }
 
   function warn(...args) {
-    if (typeof console !== 'undefined' && console && typeof console.warn === 'function') {
-      console.warn(...args);
-    }
+    (/** @type {any} */ (globalThis)).whaleLogger?.getLogger('pet:dialogue').warn(...args);
   }
 
   function emptyStore() {

@@ -4209,22 +4209,12 @@
         "Property 'defaultDirectory' does not exist on type '{}'.": 1,
         "Property 'dialog' does not exist on type '{}'.": 1,
         "Property 'dump' does not exist on type '{}'.": 1,
-        "Property 'error' does not exist on type '{}'.": 1,
-        "Property 'failure' does not exist on type '{}'.": 1,
         "Property 'message' does not exist on type '{}'.": 1,
         "Property 'now' does not exist on type '{}'.": 1,
-        "Property 'pluginRecovery' does not exist on type '{}'.": 1,
-        "Property 'recovery' does not exist on type '{}'.": 1,
-        "Property 'savedAt' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1,
-        "Property 'state' does not exist on type '{}'.": 1,
-        "Property 'version' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1,
         "Property 'writeFile' does not exist on type '{}'.": 1
       },
       "TS7006": {
         "Parameter 'value' implicitly has an 'any' type.": 2
-      },
-      "TS7031": {
-        "Binding element 'logs' implicitly has an 'any[]' type.": 1
       }
     },
     "src/main/browser-guests.js": {
@@ -5477,9 +5467,6 @@
       },
       "TS2345": {
         "Argument of type '{ title?: any; properties: string[]; defaultPath: any; }' is not assignable to parameter of type 'OpenDialogOptions'.": 1
-      },
-      "TS2353": {
-        "Object literal may only specify known properties, and 'version' does not exist in type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1
       },
       "TS2554": {
         "Expected 0 arguments, but got 1.": 1

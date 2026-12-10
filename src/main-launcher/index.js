@@ -13,6 +13,9 @@ if (process.env.DSHD_FORCE_HIGH_PERF_GPU === '1') {
 const { systemNotificationsSupported } = require('../main/system-notifications');
 const { LAUNCHER_NAME, LEGACY_LAUNCHER_USER_DATA, preserveUserDataPath } = require('../shared/product-identity');
 const { plainReleaseNotes } = require('../shared/release-notes');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('launcher');
 preserveUserDataPath(app, LEGACY_LAUNCHER_USER_DATA);
 app.setName(LAUNCHER_NAME);
 
@@ -262,7 +265,7 @@ const drainParkedUpdateCheck = createParkedUpdateDrainer({
   isCurrentGeneration: (generation) => (
     generation === undefined || (getLauncherWindow() === generation && launcherVisible())
   ),
-  log: (message) => console.error(`[launcher] ${message}`),
+  log: (message) => log.error(message),
   present: (check, { generation }) => presentUpdateAsk({
     config: loadConfig(),
     isPackaged: app.isPackaged,
@@ -300,7 +303,7 @@ if (!gotLock) {
     trace('whenReady');
     const homeEnv = sanitizePackagedDshHomeEnv({ isPackaged: app.isPackaged });
     if (homeEnv.dropped) {
-      console.error(`[launcher] 忽略继承的 DSHD_HOME=${homeEnv.value}（packaged 下需要 DSHD_ALLOW_ENV_HOME=1）`);
+      log.error(`忽略继承的 DSHD_HOME=${homeEnv.value}（packaged 下需要 DSHD_ALLOW_ENV_HOME=1）`);
     }
     // The launcher keeps its own userData (own config + own single-instance
     // lock); dsh-home, the plugin profiles and the import/last-start journal
@@ -354,7 +357,8 @@ if (!gotLock) {
       startDesktop: () => runtimeInstall.startExternalDesktop(),
       log: /** @type {(line: string, level?: string) => void} */ ((line, level) => {
         trace(`gate:${line}`);
-        (level === 'error' ? console.error : console.log)(`[launcher] ${line}`);
+        if (level === 'error') log.error(line);
+  else log.info(line);
       }),
     });
     trace('gate-done');

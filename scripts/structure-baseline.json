@@ -471,8 +471,8 @@
       "bind": 28
     },
     "src/renderer/pet-dialogue.js": {
-      "5ca753592a9c68ba/formatWithSpec": 53,
-      "5ca753592a9c68ba/safeGetField": 21
+      "56ae658c79925b29/formatWithSpec": 53,
+      "56ae658c79925b29/safeGetField": 21
     },
     "src/renderer/pet-live2d-animation.js": {
       "tickStill": 147

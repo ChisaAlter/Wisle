@@ -64,7 +64,7 @@ function makeRecorder(steps) {
     };
     if (optional) row.optional = true;
     steps.push(row);
-    console.log(`[DSH_QA_REMOTE] ${ok ? 'PASS' : (optional ? 'SKIP' : 'FAIL')} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
+    require('../shared/logger').getLogger('qa:remote-gate').info(`[DSH_QA_REMOTE] ${ok ? 'PASS' : (optional ? 'SKIP' : 'FAIL')} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
   };
 }
 

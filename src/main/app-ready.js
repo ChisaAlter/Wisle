@@ -3,7 +3,10 @@
 const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { getLogger } = require('../shared/logger');
 const { detectGpuTier } = require('./gpu-tier');
+
+const log = getLogger('app-ready');
 const {
   getMainWindow,
   getLauncherWindow,
@@ -672,7 +675,7 @@ async function runAppReady({
   }, systemPreferences);
 
   const { pruneCrashReports } = require('./crash-report');
-  void pruneCrashReports(crashLogDir()).catch((error) => console.warn('dshd: crash report prune failed', error));
+  void pruneCrashReports(crashLogDir()).catch((error) => log.warn('crash report prune failed', error));
 
   const { createDownloadCollisionHandler } = require('./download-path');
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));

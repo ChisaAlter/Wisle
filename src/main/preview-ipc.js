@@ -4,6 +4,9 @@ const { createWorkspacePreviewController } = require('./preview-workspace');
 const { createWorkspaceFileReader } = require('./workspace-fs');
 const { createFilePreviewWindowController } = require('./preview-file-window');
 const { createRegisterIpc } = require('./ipc-register');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('preview');
 const { discoverLocalServers } = require('./preview-common');
 const { createPreviewController } = require('./preview-controller');
 
@@ -108,7 +111,7 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
     if (reapedPreviewIds.size === 0 && reapedSingletons.size === 0) return;
     void Promise.resolve()
       .then(() => teardownOwnedResources(reapedPreviewIds, reapedSingletons, reapedGeneration))
-      .catch((error) => { console.warn('[src/main/preview.js] background operation failed', error); });
+      .catch((error) => { log.warn('background operation failed', error); });
   }
 
   function bindHost(sender) {
@@ -159,7 +162,7 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
   const reportTeardownFailure = typeof options.onTeardownError === 'function'
     ? options.onTeardownError
     : (error) => {
-      console.warn(`[preview] host teardown failed: ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(`host teardown failed: ${error instanceof Error ? error.message : String(error)}`);
     };
   const live = controller ?? createPreviewController({
     attach: options.attach,

@@ -11,6 +11,12 @@
 // pointer is inside the pet bounds we ask the main process to make the
 // window interactive, which enables tap reactions and dragging.
 const { h, mount: mountNodes } = window.whaleDom;
+const PET_NOOP_LOGGER = { debug() {}, info() {}, warn() {}, error() {}, child() { return PET_NOOP_LOGGER; } };
+/** @param {string} scope */
+function petLog(scope) {
+  const registry = (/** @type {any} */ (globalThis)).whaleLogger;
+  return registry && typeof registry.getLogger === 'function' ? registry.getLogger(scope) : PET_NOOP_LOGGER;
+}
 const canvas = document.getElementById('pet');
 // `let` (not const) so the status-card raster cache can point the shared
 // painter at an offscreen context for the duration of one synchronous build.

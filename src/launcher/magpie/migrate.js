@@ -4,7 +4,10 @@ const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
+const { getLogger } = require('../../shared/logger');
 const { detachWhaleBridgeDshChannel, readDshDefaultModel } = require('./dsh-sync');
+
+const log = getLogger('magpie:migrate');
 const {
   ACCOUNT_SUBDIRS, EXCLUDED_TOP_ENTRIES, isSensitiveTarget, shouldSkipEntry, snapshotTargets, restoreSnapshot,
 } = require('./migration-backup');
@@ -504,7 +507,7 @@ function restorePriorMigrationBackup(existing) {
   const skipTargetConfig = existing.dataMode === 'skipped-external-running' || existing.dataMergeSkipped === 'external-running';
   const items = skipTargetConfig ? recorded.filter((item) => item.kind === 'dsh') : recorded;
   if (items.some((item) => item.existed && (!item.dst || !fs.existsSync(item.dst)))) {
-    console.warn(`Magpie 迁移恢复跳过残缺备份目录：${existing.backupDir}`);
+    log.warn(`Magpie 迁移恢复跳过残缺备份目录：${existing.backupDir}`);
     return;
   }
   restoreSnapshot({ recorded: items, createdPaths: skipTargetConfig ? [] : createdPaths });

@@ -4,7 +4,10 @@ const path = require('path');
 const { loadConfig } = require('./config');
 const { resolveTheme, officialShellBackground, windowBackgroundForShell } = require('../shared/themes');
 const { IPC_ROLES } = require('../shared/ipc-roles');
+const { getLogger } = require('../shared/logger');
 const { assertIpcSender } = require('./ipc-authorization');
+
+const log = getLogger('chrome');
 const { createRegisterIpc } = require('./ipc-register');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
@@ -24,6 +27,7 @@ const TITLEBAR_HEIGHT = 44;
 // executeJavaScript payload cannot require files itself.
 const injectScript = [
   '(() => {',
+  fs.readFileSync(path.join(__dirname, '..', 'shared', 'browser-logger.js'), 'utf8'),
   fs.readFileSync(path.join(__dirname, '..', 'shared', 'dom.js'), 'utf8'),
   'return ' + fs.readFileSync(path.join(__dirname, 'harness-chrome-inject.js'), 'utf8'),
   '})()',
@@ -42,6 +46,7 @@ function getStarPromptInjectScript() {
   }
   cachedStarPromptInjectScript = [
     '(() => {',
+    fs.readFileSync(path.join(__dirname, '..', 'shared', 'browser-logger.js'), 'utf8'),
     fs.readFileSync(path.join(__dirname, '..', 'shared', 'dom.js'), 'utf8'),
     fs.readFileSync(injectPath, 'utf8'),
     '})()',
@@ -386,10 +391,10 @@ function bindChromeIpc() {
           view: getOwnedHarnessView(win),
         });
         if (!applied) {
-          console.warn('[chrome] Failed to apply native window material:', material);
+          log.warn('Failed to apply native window material', { material });
         }
       } catch (error) {
-        console.warn('[chrome] Failed to apply window material:', error);
+        log.warn('Failed to apply window material', { material, error });
       }
     },
   });

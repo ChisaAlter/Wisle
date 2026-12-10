@@ -1,5 +1,8 @@
 // app/session.js — split from app.js (#442).
 import { callUnary } from '../host/rpc.js';
+import { getLogger } from '../ui/logger.js';
+
+const log = getLogger('mobile:session');
 import { hostCall } from '../host/backend.js';
 import { heldSessionRow, archivedSessionRows, withHeldLiveRow, liveSessionRows } from '../host/catalog.js';
 import { hostHistoryPage, mergeLatestHistory, runningFromHistoryEvents, mergeApprovalPending, pendingFromHistoryEvents, POLL_PAGE_MESSAGES } from '../host/history.js?v=20261028-mobile';
@@ -446,7 +449,7 @@ export function pullCurrentHistory() {
       renderComposer();
       renderApproval();
     })
-    .catch((error) => { console.warn('[mobile/web/app.js] background operation failed', error); })
+    .catch((error) => { log.warn('background operation failed', error); })
     .finally(() => { historyPullInflight = null; });
   return historyPullInflight;
 }

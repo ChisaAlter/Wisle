@@ -2,6 +2,9 @@
 
 const { app, nativeTheme } = require('electron');
 const { currentVersion } = require('./update');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('account');
 
 /**
  * Desktop account integration extracted from index.js (#439 P3-4). Optional
@@ -85,7 +88,7 @@ function createDesktopAccount({ state, dsh }) {
         try { languages.push(app.getLocale()); } catch { /* pre-ready */ }
         welcomeLocale = resolveDesktopStartupLocale(preference, languages.length === 0 ? ['zh-CN'] : languages);
       } catch (error) {
-        console.warn('dshd account: initialization failed', error);
+        log.warn('initialization failed', error);
       }
     })().finally(() => { initializingDesktopAccount = undefined; });
     return initializingDesktopAccount;

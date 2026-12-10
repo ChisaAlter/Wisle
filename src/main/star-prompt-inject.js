@@ -479,7 +479,7 @@
       })
       .catch((error) => {
         pendingAction = false;
-        console.warn('[src/main/star-prompt-inject.js] starPromptAction failed', error);
+        (/** @type {Window & { whaleLogger?: import('../shared/browser-logger.js') }} */ (window)).whaleLogger?.getLogger('star-prompt').warn('starPromptAction failed', error);
       });
   }
 
@@ -740,7 +740,7 @@
         }
       })
       .catch((error) => {
-        console.warn('[src/main/star-prompt-inject.js] getStarPromptState failed', error);
+        (/** @type {Window & { whaleLogger?: import('../shared/browser-logger.js') }} */ (window)).whaleLogger?.getLogger('star-prompt').warn('getStarPromptState failed', error);
       });
   } else {
     ensureStyle();

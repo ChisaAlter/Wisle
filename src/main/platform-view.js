@@ -167,7 +167,7 @@ class DesktopPlatformView {
       try {
         const destination = new URL(url);
         if (destination.protocol === 'https:' && !destination.username && !destination.password) {
-          void openExternalHttp(url).catch((error) => { console.warn('[src/main/platform-view.js] background operation failed', error); });
+          void openExternalHttp(url).catch((error) => { require('../shared/logger').getLogger('platform-view').warn('background operation failed', error); });
         }
       } catch {
         // Ignore unparseable window.open URLs.

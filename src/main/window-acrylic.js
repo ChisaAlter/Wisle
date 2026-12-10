@@ -2,7 +2,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { getLogger } = require('../shared/logger');
 const { isNativeWindowMaximized } = require('./native-window-motion');
+
+const log = getLogger('window-acrylic');
 
 // Match the page silhouette in harness-chrome-inject.js and boot.css.
 const FRAME_RADIUS_DIP = 20;
@@ -86,7 +89,7 @@ function prepareWindowAcrylic(win) {
         const square = win.isFullScreen() || (isNativeWindowMaximized(win) ?? win.isMaximized());
         checkResult(invokeUpdate(1, square ? 0 : FRAME_RADIUS_DIP, currentTintArgb), 'update');
       } catch (error) {
-        console.warn('[window-acrylic] Failed to refresh window material:', error);
+        log.warn('Failed to refresh window material', error);
         detachListeners();
         visible = false;
       }
@@ -111,7 +114,7 @@ function prepareWindowAcrylic(win) {
           visible = next;
           return true;
         } catch (error) {
-          console.warn('[window-acrylic] Failed to toggle window material:', error);
+          log.warn('Failed to toggle window material', error);
           detachListeners();
           visible = false;
           return false;
@@ -124,13 +127,13 @@ function prepareWindowAcrylic(win) {
       try {
         api.destroy(backdrop);
       } catch (error) {
-        console.warn('[window-acrylic] Failed to destroy window material:', error);
+        log.warn('Failed to destroy window material', error);
       }
     });
     backdrops.set(win, state);
     return true;
   } catch (error) {
-    console.warn('[window-acrylic] Cannot prepare window material:', error);
+    log.warn('Cannot prepare window material', error);
     return false;
   }
 }
@@ -159,7 +162,7 @@ function isSystemTransparencyEnabled() {
     if (!library || typeof library.isSystemTransparencyEnabled !== 'function') return true;
     return library.isSystemTransparencyEnabled() !== 0;
   } catch (error) {
-    console.warn('[window-acrylic] Failed to query system transparency state:', error);
+    log.warn('Failed to query system transparency state', error);
     return true;
   }
 }

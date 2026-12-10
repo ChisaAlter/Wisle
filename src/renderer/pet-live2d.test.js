@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
+const BROWSER_LOGGER_JS = path.join(__dirname, '..', 'shared', 'browser-logger.js');
 const PHYSICS_JS = path.join(__dirname, 'pet-physics.js');
 const DIALOGUE_JS = path.join(__dirname, 'pet-dialogue.js');
 const WANDER_JS = path.join(__dirname, 'pet-wander.js');
@@ -14,6 +15,7 @@ const PET_HTML = fs.readFileSync(path.join(__dirname, 'pet-live2d.html'), 'utf8'
 const PET_SOURCES = [...PET_HTML.matchAll(/<script src="(pet-live2d(?:-[\w-]+)?\.js)"><\/script>/g)]
   .map((match) => ({ name: match[1], source: fs.readFileSync(path.join(__dirname, match[1]), 'utf8') }));
 const SOURCE = PET_SOURCES.map(({ source }) => source).join('\n');
+const BROWSER_LOGGER_SOURCE = fs.readFileSync(BROWSER_LOGGER_JS, 'utf8');
 const PHYSICS_SOURCE = fs.readFileSync(PHYSICS_JS, 'utf8');
 const DIALOGUE_SOURCE = fs.readFileSync(DIALOGUE_JS, 'utf8');
 const WANDER_SOURCE = fs.readFileSync(WANDER_JS, 'utf8');
@@ -313,6 +315,7 @@ function loadPet() {
     Math: mathStub,
     __dialogueStore: DIALOGUE_STORE,
   });
+  vm.runInContext(BROWSER_LOGGER_SOURCE, context, { filename: 'browser-logger.js' });
   vm.runInContext(PHYSICS_SOURCE, context, { filename: 'pet-physics.js' });
   vm.runInContext(DIALOGUE_SOURCE, context, { filename: 'pet-dialogue.js' });
   vm.runInContext(WANDER_SOURCE, context, { filename: 'pet-wander.js' });

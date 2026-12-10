@@ -1,4 +1,6 @@
-// Vendored snapshot of vendor/deepseek-harness/packages/client/shortcuts/
+import { createRequire } from 'node:module';
+const { getLogger } = createRequire(import.meta.url)('../shared/logger.js');
+const shortcutsLog = getLogger('shortcuts-protocol');
 // lib/protocol.js (upstream pin 0.1.7-rc.2). The packaged build ships the
 // vendored harness inside resources/vendor/deepseek-harness.tar, so the
 // main-process bridge cannot import the workspace lib at runtime; this copy
@@ -498,7 +500,7 @@ var ShortcutPersistence = class {
 		try {
 			this.publish(this.snapshot);
 		} catch (error) {
-			console.error("Shortcut configuration subscriber failed:", error);
+			shortcutsLog.error('Shortcut configuration subscriber failed', error);
 		}
 	}
 	async read() {

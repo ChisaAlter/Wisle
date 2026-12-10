@@ -4,6 +4,9 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { getLogger } = require('./logger');
+
+const log = getLogger('harness-sync');
 
 const {
   readPin,
@@ -265,7 +268,7 @@ function assertPrefixOnly(git, root, candidate) {
   if (leaked.length > 0) {
     throw new Error(`candidate tree touches paths outside ${PREFIX}: ${leaked.join(', ')}`);
   }
-  console.log(gitOk(git, ['-c', 'core.quotepath=false', 'diff-tree', '--name-status', '-r', 'HEAD', candidate], { cwd: root }).stdout);
+  log.info(gitOk(git, ['-c', 'core.quotepath=false', 'diff-tree', '--name-status', '-r', 'HEAD', candidate], { cwd: root }).stdout);
   return names;
 }
 
@@ -278,7 +281,7 @@ function assertPrefixOnly(git, root, candidate) {
 function printBaseNameStatus(git, root, pinSha) {
   const diff = git(['diff-tree', '--name-status', '-r', `${pinSha}^{tree}`, `HEAD:${PREFIX}`], { cwd: root });
   if (diff.stdout.trim()) {
-    console.log(diff.stdout);
+    log.info(diff.stdout);
   }
 }
 
@@ -399,7 +402,7 @@ function startSync(git, root, args, io) {
     if (args.dryRun) {
       removeWorktree(git, root, worktree);
       git(['update-ref', '-d', BACKUP_REF], { cwd: root });
-      console.log(`conflicts:\n${conflicts.join('\n')}`);
+      log.warn(`conflicts:\n${conflicts.join('\n')}`);
       return { status: 'dry-run', conflicts, worktree };
     }
     writeState(gitDir, {
@@ -410,8 +413,8 @@ function startSync(git, root, args, io) {
       syntheticOurs: synthetic,
       pinBefore: pin,
     }, io);
-    console.log(`conflict in isolated worktree: ${worktree}`);
-    console.log('resolve, git add, then: npm run sync:harness -- --continue');
+    log.warn(`conflict in isolated worktree: ${worktree}`);
+    log.info('resolve, git add, then: npm run sync:harness -- --continue');
     return { status: 'conflict', worktree, conflicts, pin };
   }
   const mergedTree = writeTree(git, worktree);

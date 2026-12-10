@@ -315,7 +315,7 @@ function bindChatDom() {
     chatClosePicker();
   });
   petLifetime.listen(chatPart('#pc-open'), 'click', () => {
-    void Promise.resolve(petShell.openWhale?.()).catch((error) => { console.warn('[src/renderer/pet-live2d.js] background operation failed', error); });
+    void Promise.resolve(petShell.openWhale?.()).catch((error) => { petLog('pet:chat').warn('background operation failed', error); });
   });
   // The card never folds itself: only ✕ / Esc / the 聊聊 chip close it.
   // Clicking another window just blurs this one — the card stays put, and

@@ -118,7 +118,7 @@ function watchTheme() {
   if (api && typeof api.getConfig === 'function') {
     Promise.resolve(api.getConfig())
       .then((config) => applyTheme(config?.themeTokens))
-      .catch((error) => { console.warn('[src/renderer/theme.js] background operation failed', error); });
+      .catch((/** @type {unknown} */ error) => { (/** @type {any} */ (globalThis)).whaleLogger?.getLogger('renderer:theme').warn('background operation failed', error); });
   }
 }
 

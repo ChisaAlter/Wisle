@@ -27,6 +27,7 @@ if (process.isMainFrame && location.origin === allowedOrigin) {
     if (value !== 'en_US' && value !== 'zh_CN') return;
     locale = value;
     for (const listener of localeListeners) {
+      /* eslint-disable-next-line no-console -- sandboxed preload cannot require src/shared/logger.js */
       try { listener(value); } catch (error) { console.error('Platform locale listener failed', error); }
     }
   });

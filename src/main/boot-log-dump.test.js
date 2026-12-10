@@ -115,3 +115,17 @@ test('saveBootLog returns ok false when writeFile throws', async () => {
   assert.equal(result.ok, false);
   assert.match(String(result.error), /disk full/);
 });
+
+test('formatBootLogDump appends buffered main-process logs when provided', () => {
+  const text = formatBootLogDump({
+    version: '1.0.0',
+    savedAt: '2026-12-09T00:00:00.000Z',
+    snapshot: { state: 'error' },
+    logs: ['[app] boot failed'],
+    mainLogs: [
+      '2026-12-09T00:00:00.000Z [WARN] [ipc] dropped shell:ping message',
+    ],
+  });
+  assert.match(text, /\n--- logs ---\n\[app\] boot failed\n/);
+  assert.match(text, /\n--- main process log ---\n2026-12-09T00:00:00\.000Z \[WARN\] \[ipc\] dropped shell:ping message\n$/);
+});

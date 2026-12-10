@@ -26,7 +26,10 @@ function bootLogFilename(now = new Date()) {
   return `dshd-boot-${stamp}.log`;
 }
 
-function formatBootLogDump({ version, savedAt, snapshot = {}, logs = [] } = {}) {
+/**
+ * @param {{ version?: string, savedAt?: string, snapshot?: any, logs?: unknown[], mainLogs?: unknown[] }} [options]
+ */
+function formatBootLogDump({ version, savedAt, snapshot = {}, logs = [], mainLogs = [] } = {}) {
   const failure = snapshot.failure || {};
   const lines = [
     `Wisle ${dash(version).replace(/^-$/, '')}`.trimEnd(),
@@ -57,7 +60,12 @@ function formatBootLogDump({ version, savedAt, snapshot = {}, logs = [] } = {}) 
   }
   lines.push('', '--- logs ---');
   const logLines = Array.isArray(logs) ? logs.map((line) => String(line ?? '')) : [];
-  return `${[...lines, ...logLines].join('\n')}\n`;
+  const mainLogLines = Array.isArray(mainLogs) ? mainLogs.map((line) => String(line ?? '')) : [];
+  const allLines = [...lines, ...logLines];
+  if (mainLogLines.length > 0) {
+    allLines.push('', '--- main process log ---', ...mainLogLines);
+  }
+  return `${allLines.join('\n')}\n`;
 }
 
 async function saveBootLog({

@@ -1,5 +1,8 @@
 'use strict';
 
+const { getLogger } = require('../shared/logger');
+const log = getLogger('updates-state');
+
 /**
  * Main-owned update status bus feeding `dshDesktop.updates`. Mirrors the
  * upstream DesktopUpdatePresentation contract (idle/checking/available/
@@ -24,7 +27,7 @@ function createUpdatesState({ onOpen }) {
 
   const notify = () => {
     for (const listener of listeners) {
-      try { listener(presentation); } catch (error) { console.warn('dshd updates: listener failed', error); }
+      try { listener(presentation); } catch (error) { log.warn('listener failed', error); }
     }
   };
   const publish = (/** @type {Parameters<typeof presentUpdate>[0]} */ state) => {

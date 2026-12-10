@@ -4,6 +4,9 @@ const { clipboard, dialog } = require('electron');
 const { pathToFileURL } = require('node:url');
 const { getMainWindow, getLauncherWindow } = require('./window');
 const { loadConfig } = require('./config');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('dialogs');
 const { resolveDesktopLocale } = require('./desktop-locale');
 const {
   modelActionConfirmOptions,
@@ -91,7 +94,7 @@ function createShellDialogs() {
       try {
         return await shellConfirm().showQueued(parent, options);
       } catch (error) {
-        console.warn('dshd dialog: shell confirm failed, native fallback', error);
+        log.warn('shell confirm failed, native fallback', error);
       }
     }
     return presentNativeMessageBox(parent, options);

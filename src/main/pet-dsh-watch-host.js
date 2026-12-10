@@ -3,6 +3,9 @@
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { normalizeDshState } = require('./pet-settings');
+const { getLogger } = require('../shared/logger');
+
+const log = getLogger('pet-dsh-watch-host');
 
 // One manager owns one watcher generation. Filesystem work and the existing
 // parser run off-thread; only effects and durable config commits cross back.
@@ -128,7 +131,7 @@ function createDshWatchWorker(options) {
   }
   function start(intervalMs = 2000) {
     if (closed || timer) return;
-    timer = setInterval(() => poll().catch((/** @type {unknown} */ error) => { console.warn('[src/main/pet-dsh-watch-host.js] background operation failed', error); }), intervalMs);
+    timer = setInterval(() => poll().catch((/** @type {unknown} */ error) => { log.warn('background operation failed', error); }), intervalMs);
     timer.unref?.();
     return close;
   }

@@ -436,4 +436,27 @@ export default [
     plugins: { whaleisle },
     rules: { 'whaleisle/shared-layer-boundary': 'error' },
   },
+  // Runtime code must route diagnostics through src/shared/logger.js (or the
+  // browser adapters in src/shared/browser-logger.js and mobile/web/ui/logger.js)
+  // instead of raw console.* calls. Logger implementations, tests/fixtures, and
+  // smoke CLI harnesses are explicitly exempted.
+  {
+    files: [
+      'src/**/*.{js,mjs,cjs}',
+      'mobile/web/**/*.{js,mjs,cjs}',
+    ],
+    ignores: [
+      'src/shared/logger.js',
+      'src/shared/browser-logger.js',
+      'mobile/web/ui/logger.js',
+      'src/main/smoke/**',
+      '**/*.test.{js,mjs,cjs}',
+      '**/*.child.cjs',
+      '**/*.fixture.*',
+      '**/*-test-kit.cjs',
+    ],
+    rules: {
+      'no-console': 'error',
+    },
+  },
 ];

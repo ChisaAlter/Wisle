@@ -82,7 +82,7 @@ function makeRecorder(steps) {
       detail: detail == null ? '' : String(detail).slice(0, 600),
     };
     steps.push(row);
-    console.log(`[DSH_QA_APPENDIX] ${ok ? 'PASS' : 'FAIL'} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
+    require('../shared/logger').getLogger('qa:appendix').info(`[DSH_QA_APPENDIX] ${ok ? 'PASS' : 'FAIL'} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
   };
 }
 

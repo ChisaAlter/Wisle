@@ -1,5 +1,8 @@
 // app/git.js — split from app.js (#442).
 import { resolveGitQuick } from '../git/quick.js';
+import { getLogger } from '../ui/logger.js';
+
+const log = getLogger('mobile:git');
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { gitCall } from '../host/backend.js';
 import { parseVcsStatus, parseBranchList } from '../git/vcs-parse.js';
@@ -332,5 +335,5 @@ gitPill.addEventListener('click', () => {
   renderSheet();
   refreshGit().then(() => {
     if (state.gitDialog === 'menu') renderSheet();
-  }).catch((error) => { console.warn('[mobile/web/app.js] background operation failed', error); });
+  }).catch((error) => { log.warn('background operation failed', error); });
 });

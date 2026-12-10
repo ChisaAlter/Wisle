@@ -237,12 +237,14 @@ function registerIpc({
 
   handle('shell:save-boot-log', async () => {
     const { formatBootLogDump, saveBootLog } = require('./boot-log-dump');
+    const { getMainLogBuffer } = require('../shared/logger');
     const snapshot = harness ? harness.snapshot() : dsh.snapshot();
     const dump = formatBootLogDump({
       version: currentVersion(),
       savedAt: new Date().toISOString(),
       snapshot,
       logs: Array.isArray(dsh.logs) ? dsh.logs : [],
+      mainLogs: getMainLogBuffer().snapshot(),
     });
     return saveBootLog({
       dialog,

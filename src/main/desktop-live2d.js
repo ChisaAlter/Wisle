@@ -2,7 +2,10 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const { getLogger } = require('../shared/logger');
 const { createGrowthTracker, normalizeGrowthState } = require('./pet-growth');
+
+const log = getLogger('desktop-live2d');
 const { createDshWatchWorker } = require('./pet-dsh-watch-host');
 const { createPetChat } = require('./pet-chat');
 const petStats = require('./pet-stats');
@@ -91,7 +94,7 @@ const PET_LIVE2D_MODULE_RE = /^pet-live2d-[a-z0-9-]+\.(?:js|css)$/i;
 /** @param {string} root @param {string} rel */
 function resolvePetAssetTarget(root, rel) {
   if (!rel || rel.includes('\\') || rel.includes('\0') || rel.split('/').some((seg) => !seg || seg === '.' || seg === '..')) return null;
-  if (rel === 'dsh-webui-tokens.css' || rel === 'dom.js') return { base: path.resolve(root, '../shared'), file: path.resolve(root, '../shared', rel), rootOnly: true };
+  if (rel === 'dsh-webui-tokens.css' || rel === 'dom.js' || rel === 'browser-logger.js') return { base: path.resolve(root, '../shared'), file: path.resolve(root, '../shared', rel), rootOnly: true };
   if (rel === 'pet-head.png') return { base: path.resolve(root, '../../assets'), file: path.resolve(root, '../../assets/whale-head.png'), rootOnly: true };
   if (rel.startsWith('pet-live2d/')) return { base: path.resolve(root, 'pet-live2d'), file: path.resolve(root, rel), rootOnly: false };
   if (rel.startsWith('dialogue/')) return { base: path.resolve(root, 'dialogue'), file: path.resolve(root, rel), rootOnly: false };
@@ -593,7 +596,7 @@ function createLive2dPetManager(options = {}) {
   async function feedTokens(amount) {
     try {
       await growth.refresh();
-    } catch (error) { console.warn('[desktop-live2d] refresh growth before feeding failed', error); }
+    } catch (error) { log.warn('refresh growth before feeding failed', error); }
     const res = growth.feed(amount);
     if (res.fed > 0) {
       writeStats(petStats.applyCare(readStats(), 'feedToken', Date.now()).state);
@@ -806,7 +809,7 @@ function createLive2dPetManager(options = {}) {
     require('./chrome').markWindowTransparent(win);
     // Creation clamps the window to the primary display's size; re-apply the
     // union bounds so the overlay really covers every monitor.
-    try { win.setBounds(overlayBounds()); } catch (error) { console.warn('[desktop-live2d] resize overlay failed', error); }
+    try { win.setBounds(overlayBounds()); } catch (error) { log.warn('resize overlay failed', error); }
     try { cachedWinBounds = win.getBounds(); dbg(`pet: actual bounds ${JSON.stringify(cachedWinBounds)}`); } catch { cachedWinBounds = null; }
     win.setAlwaysOnTop(true, 'screen-saver');
     win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
@@ -848,7 +851,7 @@ function createLive2dPetManager(options = {}) {
       roamRect = null;
       hitRects = [];
     });
-    void win.loadURL(petUrl).catch((/** @type {unknown} */ error) => { console.warn('[src/main/desktop-live2d.js] background operation failed', error); });
+    void win.loadURL(petUrl).catch((/** @type {unknown} */ error) => { log.warn('background operation failed', error); });
     return win;
   }
 
@@ -969,7 +972,7 @@ function createLive2dPetManager(options = {}) {
     }
     // Every enabled flip — pet panel 隐藏, settings page, tray — reaches this
     // funnel; the shell rebuilds its tray checkbox snapshot off the callback.
-    try { options.onEnabledChange?.(state.enabled); } catch (error) { console.warn('[desktop-live2d] notify enabled change failed', error); }
+    try { options.onEnabledChange?.(state.enabled); } catch (error) { log.warn('notify enabled change failed', error); }
     return { ...state };
   }
 
@@ -1013,7 +1016,7 @@ function createLive2dPetManager(options = {}) {
   async function growthSnapshot() {
     try {
       await growth.refresh();
-    } catch (error) { console.warn('[desktop-live2d] refresh growth snapshot failed', error); }
+    } catch (error) { log.warn('refresh growth snapshot failed', error); }
     return { ...growth.snapshot(), stats: petStats.statsSnapshot(readStats()) };
   }
 
@@ -1023,7 +1026,7 @@ function createLive2dPetManager(options = {}) {
     }
     try {
       protocol?.handle?.('pet', createPetProtocolHandler(rendererFile));
-    } catch (error) { console.warn('[desktop-live2d] register pet protocol failed', error); }
+    } catch (error) { log.warn('register pet protocol failed', error); }
     // Every pet channel authorizes with the ownership check; payloads are
     // optional objects — the old `payload?.x` reads tolerate non-objects,
     // so the validator normalizes instead of rejecting.
