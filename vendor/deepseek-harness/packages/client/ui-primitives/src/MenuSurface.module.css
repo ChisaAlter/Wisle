@@ -29,7 +29,7 @@
 }
 
 .surface[data-menu-material='solid'] > .material {
-  background: var(--dsw-alias-bg-module-platform);
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-module-platform));
   backdrop-filter: none;
 }
 

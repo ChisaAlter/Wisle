@@ -10,8 +10,8 @@
   // dsh-usage-panel，lib/ 为生成 bundle）、vendor/dshmarket（无代码署名桩）、
   // mobile/android、docs/、构建产物。
   "entry": [
-    // 按路径 spawn/fork 的子进程入口（index.js / dshd-remote.js / smoke 等）
-    "src/main/{dsh-cli-runner,dshd-daemon-runner,parent-lifeline,shortcuts-protocol}.mjs",
+    // 按路径 spawn/fork 的子进程入口（index.js / dshd-remote.js / desktop-host-process.js / smoke 等）
+    "src/main/{dsh-cli-runner,dshd-daemon-runner,parent-lifeline,shortcuts-protocol,wisle-desktop-host}.mjs",
     // new Worker 按路径启动
     "src/main/pet-*-worker.js",
     // 按路径挂接的 preload（preview.js、preview guest）

@@ -58,14 +58,16 @@ test('resolveTheme carries the Codex skin and palette', () => {
   });
   assert.equal(light.skin, 'codex');
   assert.equal(light.bg, '#ffffff');
-  assert.equal(light.accent, '#2563eb');
+  assert.equal(light.accent, '#09090b');
+  assert.equal(light.businessAccent, '#2563eb');
   const dark = resolveTheme({}, {
     harness: { preference: 'dark', activeDarkThemeId: 'codex' },
     systemDark: false,
   });
   assert.equal(dark.skin, 'codex');
-  assert.equal(dark.bg, '#181818');
-  assert.equal(dark.accent, '#338cff');
+  assert.equal(dark.bg, '#131316');
+  assert.equal(dark.accent, '#fafafa');
+  assert.equal(dark.businessAccent, '#60a5fa');
 });
 
 test('resolveTheme carries the Claude skin and paper palette', () => {
@@ -74,15 +76,15 @@ test('resolveTheme carries the Claude skin and paper palette', () => {
     systemDark: false,
   });
   assert.equal(light.skin, 'claude');
-  assert.equal(light.bg, '#faf9f5');
+  assert.equal(light.bg, '#faf8f3');
   assert.equal(light.accent, '#c96442');
   const dark = resolveTheme({}, {
     harness: { preference: 'dark', activeDarkThemeId: 'claude' },
     systemDark: false,
   });
   assert.equal(dark.skin, 'claude');
-  assert.equal(dark.bg, '#262624');
-  assert.equal(dark.accent, '#d97757');
+  assert.equal(dark.bg, '#23211e');
+  assert.equal(dark.accent, '#de7c5a');
 });
 
 test('resolveTheme follows system preference and lists builtin families', () => {
@@ -96,7 +98,7 @@ test('resolveTheme follows system preference and lists builtin families', () => 
 
 test('officialShellBackground follows the official dsh web canvas, not wallpaper seeds', () => {
   assert.equal(officialShellBackground({ scheme: 'light', bg: '#f3efe6' }), '#FFFFFF');
-  assert.equal(officialShellBackground({ scheme: 'dark', bg: '#14100b' }), '#151517');
+  assert.equal(officialShellBackground({ scheme: 'dark', bg: '#14100b' }), '#181a1f');
 });
 
 test('usesOfficialShellChrome is true for launcher and the floating file preview', () => {
@@ -112,7 +114,7 @@ test('windowBackgroundForShell uses official canvas on launcher, wallpaper seed 
   const paper = { scheme: 'light', bg: '#f3efe6' };
   const grove = { scheme: 'dark', bg: '#14100b' };
   assert.equal(windowBackgroundForShell(paper, { role: 'launcher' }), '#FFFFFF');
-  assert.equal(windowBackgroundForShell(grove, { url: 'file:///x/launcher.html' }), '#151517');
+  assert.equal(windowBackgroundForShell(grove, { url: 'file:///x/launcher.html' }), '#181a1f');
   assert.equal(windowBackgroundForShell(paper, { url: 'file:///x/boot.html' }), '#f3efe6');
   assert.equal(windowBackgroundForShell(grove, { role: 'main' }), '#14100b');
 });
