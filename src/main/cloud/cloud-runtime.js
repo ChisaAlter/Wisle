@@ -10,17 +10,20 @@ const { createPhase2CloudOps } = require('./cloud-phase2-ops');
 const {
   createCloudDeviceOps,
   createCloudSyncCoordinator,
-  isRetryableNetworkError,
-  isSecurityBlockedDeviceState,
-  assertReconnectAllowed,
 } = require('./cloud-sync-coordinator');
 const {
-  optionalFiniteTimestampMs, resolveConfiguredOfficialOrigin, resolveUserAvatarUrl, loadServerPreference,
-  saveServerPreference, formatCloudRuntimeState, normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile,
-  resolveTokenExpiresAtMs, pickInitialSpaceId, computeNextUserProfile, captureExpectedSession,
-  matchesExpectedSession, computeNextSpacesSync, buildStandingGrantPayload, createAuthAttemptController,
-  resolveServerTargetOrigin, probeServerInfoForAuth, resolveTargetOriginAndPersist, formatDesktopCloudStatus,
+  resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
+  normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
+  captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, buildStandingGrantPayload,
+  createAuthAttemptController, resolveServerTargetOrigin, probeServerInfoForAuth, resolveTargetOriginAndPersist,
+  formatDesktopCloudStatus,
 } = require('./cloud-runtime-helpers');
+const {
+  buildSignedInSessionRecord,
+  createCloudRecoveryController,
+  loadInitialSessionFailClosed,
+  resolveRuntimeTimings,
+} = require('./cloud-runtime-recovery');
 const { tryGetDesktopDshHome } = require('../../shared/dsh-home');
 const { CloudBackedCredentialProvider } = require('./credential-broker');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
@@ -72,15 +75,7 @@ function createCloudRuntime(options) {
   const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const log = typeof options.log === 'function' ? options.log : () => {};
-  const startupRetryBaseMs = Number.isFinite(options.startupRetryBaseMs) && Number(options.startupRetryBaseMs) > 0
-    ? Number(options.startupRetryBaseMs)
-    : 2_000;
-  const startupRetryMaxMs = Number.isFinite(options.startupRetryMaxMs) && Number(options.startupRetryMaxMs) >= startupRetryBaseMs
-    ? Number(options.startupRetryMaxMs)
-    : 30_000;
-  const resumeThrottleMs = Number.isFinite(options.resumeThrottleMs) && Number(options.resumeThrottleMs) >= 0
-    ? Number(options.resumeThrottleMs)
-    : 2_000;
+  const { startupRetryBaseMs, startupRetryMaxMs, resumeThrottleMs } = resolveRuntimeTimings(options);
 
   /** @returns {ReturnType<typeof loadWorkspaceAuthority>} */
   function authority() {
@@ -125,16 +120,7 @@ function createCloudRuntime(options) {
   let sessionExpired = false;
   let sessionExpiredReason = '';
   let subscriptionSyncVersion = 0;
-  /** @type {ReturnType<typeof setTimeout> | null} */
-  let startupRetryTimer = null;
-  let lastResumeAtMs = -Infinity;
   serverConfig = loadServerPreference(userDataDir, officialOrigin);
-
-  function clearStartupRetryTimer() {
-    if (!startupRetryTimer) return;
-    clearTimeout(startupRetryTimer);
-    startupRetryTimer = null;
-  }
 
   const oauthPkce = createOAuthPkceManager({ now, openExternal: options.openExternal, fetchImpl });
   const authAttempts = createAuthAttemptController({
@@ -193,19 +179,18 @@ function createCloudRuntime(options) {
     },
     bumpSubscriptionSyncVersion: () => { subscriptionSyncVersion += 1; },
     clearRuntimeCaches: () => {
-      clearStartupRetryTimer();
-      lastResumeAtMs = -Infinity;
+      recoveryController.resetRecoveryState();
       credentialBroker.clearCache();
       linkedServersOps.clearCache();
     },
     stopNetworkOnExpiry: async () => {
-      clearStartupRetryTimer();
+      recoveryController.clearStartupRetryTimer();
       await Promise.all([
         cloudProxy.stop({ drainTimeoutMs: 300 }).catch(() => undefined),
         tunnelClient.stop({ keepDispatcher: false }).catch(() => undefined),
       ]);
     },
-    ensureDeviceConnectedIfNeeded: (expectedEpoch) => ensureDeviceConnectedIfNeeded(expectedEpoch),
+    ensureDeviceConnectedIfNeeded: (expectedEpoch) => recoveryController.ensureDeviceConnectedIfNeeded(expectedEpoch),
     withFreshAuth: () => refreshManager.withFreshAuth,
     now,
     log,
@@ -344,78 +329,28 @@ function createCloudRuntime(options) {
   });
   const { ensureDeviceConnected, confirmForeignDevice, repairDevice, listDevices, revokeDevice } = deviceOps;
 
-  /**
-   * Schedule sessionEpoch-bound exponential backoff retry when startup or sync encounters
-   * transient network/5xx failures before device registration/tunnel connection completes.
-   * @param {number} expectedEpoch
-   * @param {number} [attempt]
-   */
-  function scheduleStartupConnectRetry(expectedEpoch, attempt = 0) {
-    clearStartupRetryTimer();
-    if (!activeSession || expectedEpoch !== sessionEpoch) return;
-    const delayMs = Math.min(startupRetryMaxMs, startupRetryBaseMs * (2 ** Math.min(6, attempt)));
-    startupRetryTimer = setTimeout(() => {
-      startupRetryTimer = null;
-      if (!activeSession || expectedEpoch !== sessionEpoch) return;
-      void (async () => {
-        try {
-          if (!activeSpaceId || spaces.length === 0) {
-            await syncCoordinator.syncProfile({ skipAutoEnsureDevice: true });
-          }
-          if (!activeSession || expectedEpoch !== sessionEpoch) return;
-          if (!activeSpaceId) {
-            scheduleStartupConnectRetry(expectedEpoch, attempt + 1);
-            return;
-          }
-          const dev = getCurrentDeviceState();
-          if (isSecurityBlockedDeviceState(dev)) return;
-          await ensureDeviceConnected();
-          if (activeSession && expectedEpoch === sessionEpoch) {
-            emitStateChanged();
-          }
-        } catch (error) {
-          log(`cloud startup background retry #${attempt + 1} deferred: ${errorMessageOf(error)}`);
-          if (isRetryableNetworkError(error) && activeSession && expectedEpoch === sessionEpoch) {
-            scheduleStartupConnectRetry(expectedEpoch, attempt + 1);
-          }
-        }
-      })();
-    }, delayMs);
-    if (typeof startupRetryTimer.unref === 'function') startupRetryTimer.unref();
-  }
-
-  /**
-   * Called after `syncProfile()` succeeds to auto-connect unpaired devices or active devices
-   * whose tunnel has not started yet, without touching already-running tunnels or blocked states.
-   * @param {number} expectedEpoch
-   * @returns {Promise<boolean>}
-   */
-  async function ensureDeviceConnectedIfNeeded(expectedEpoch) {
-    if (expectedEpoch !== sessionEpoch || !activeSession || !activeSpaceId) return false;
-    const dev = getCurrentDeviceState();
-    if (isSecurityBlockedDeviceState(dev)) return false;
-    const tunnelSnap = tunnelClient.getState();
-    const shouldConnect = dev.state === DEVICE_STATES.UNPAIRED
-      || dev.state === DEVICE_STATES.SIGNED_OUT
-      || dev.needsTokenHeal === true
-      || (dev.state === DEVICE_STATES.ACTIVE && tunnelSnap.tunnelState === 'disconnected');
-    if (!shouldConnect) return false;
-    try {
-      await ensureDeviceConnected();
-      if (expectedEpoch === sessionEpoch && activeSession) {
-        clearStartupRetryTimer();
-        emitStateChanged();
-        return true;
-      }
-      return false;
-    } catch (error) {
-      log(`cloud sync device connect deferred: ${errorMessageOf(error)}`);
-      if (isRetryableNetworkError(error) && expectedEpoch === sessionEpoch && activeSession) {
-        scheduleStartupConnectRetry(expectedEpoch, 0);
-      }
-      return false;
-    }
-  }
+  const recoveryController = createCloudRecoveryController({
+    startupRetryBaseMs,
+    startupRetryMaxMs,
+    resumeThrottleMs,
+    apiClient,
+    cloudProxy,
+    tunnelClient,
+    syncCoordinator,
+    refreshManager,
+    getActiveSession: () => activeSession,
+    getActiveSpaceId: () => activeSpaceId,
+    getSpacesCount: () => spaces.length,
+    getSessionEpoch: () => sessionEpoch,
+    nextProfileSyncSeq: () => { profileSyncSeq += 1; return profileSyncSeq; },
+    syncActiveUserProfile: (me, expected, seq) => syncActiveUserProfile(me, expected, seq),
+    getCurrentDeviceState,
+    ensureDeviceConnected,
+    getState,
+    emitStateChanged,
+    now,
+    log,
+  });
 
   /**
    * @param {Record<string, any> | null | undefined} me
@@ -440,36 +375,26 @@ function createCloudRuntime(options) {
     const cleanOrigin = normalizeServerOrigin(serverOrigin);
     const accessToken = normalizeNonEmptyId(authPayload.accessToken, 'accessToken', 16_384);
     const { user, resolvedSpaces, defaultSpace } = await resolveSignInProfile(apiClient, cleanOrigin, accessToken, authPayload);
-    if (expectedGen !== null) {
-      authAttempts.assertCurrent(expectedGen);
-    }
+    if (expectedGen !== null) authAttempts.assertCurrent(expectedGen);
     const userId = normalizeNonEmptyId(user?.id, 'user.id', 256);
     const chosenSpaceId = pickInitialSpaceId(preferredSpaceId, defaultSpace, resolvedSpaces);
-    if (expectedGen !== null) {
-      authAttempts.commitIfCurrent(expectedGen);
-    }
+    if (expectedGen !== null) authAttempts.commitIfCurrent(expectedGen);
 
     syncCoordinator.clearDebounceTimers();
-    clearStartupRetryTimer();
-    lastResumeAtMs = -Infinity;
+    recoveryController.resetRecoveryState();
     sessionEpoch += 1;
     const signedInEpoch = sessionEpoch;
     sessionExpired = false;
     sessionExpiredReason = '';
-    activeSession = sessionStore.save({
+    activeSession = sessionStore.save(buildSignedInSessionRecord({
       serverOrigin: cleanOrigin,
       userId,
-      email: typeof user?.email === 'string' ? user.email : null,
-      username: typeof user?.username === 'string' ? user.username : null,
-      displayName: typeof user?.displayName === 'string' ? user.displayName : null,
-      avatarUrl: resolveUserAvatarUrl(cleanOrigin, user?.avatarUrl) || '',
-      hasPassword: typeof user?.hasPassword === 'boolean' ? user.hasPassword : null,
-      profileUpdatedAtMs: optionalFiniteTimestampMs(user?.updatedAtMs),
+      user,
       accessToken,
-      refreshToken: typeof authPayload.refreshToken === 'string' ? authPayload.refreshToken : null,
-      expiresAtMs: resolveTokenExpiresAtMs(authPayload, now),
+      authPayload,
       activeSpaceId: chosenSpaceId,
-    });
+      now,
+    }));
     spaces = resolvedSpaces.map(normalizeSpaceSummary);
     activeSpaceId = chosenSpaceId;
     profileSyncSeq += 1;
@@ -481,34 +406,15 @@ function createCloudRuntime(options) {
     } catch {
       // Non-fatal if /server-info is unreachable after auth token exchange.
     }
-    try {
-      await ensureDeviceConnected();
-    } catch (error) {
-      log(`cloud device registration deferred: ${errorMessageOf(error)}`);
-      if (isRetryableNetworkError(error) && activeSession && sessionEpoch === signedInEpoch) {
-        scheduleStartupConnectRetry(signedInEpoch, 0);
-      }
-    }
+    await recoveryController.connectDeviceAfterSignIn(signedInEpoch);
     emitStateChanged();
     return getState();
   }
 
   async function start() {
-    try {
-      deviceTrust.ensureInitialized();
-    } catch (error) {
-      log(`cloud trust initialization locked fail-closed: ${errorMessageOf(error)}`);
-    }
-    try {
-      const loaded = sessionStore.load();
-      activeSession = loaded.status === 'ok' && loaded.session ? loaded.session : null;
-    } catch (error) {
-      log(`cloud session load failed closed: ${errorMessageOf(error)}`);
-      activeSession = null;
-    }
+    activeSession = loadInitialSessionFailClosed(deviceTrust, sessionStore, log);
     if (activeSession) {
-      clearStartupRetryTimer();
-      lastResumeAtMs = -Infinity;
+      recoveryController.resetRecoveryState();
       sessionEpoch += 1;
       const startupEpoch = sessionEpoch;
       sessionExpired = false;
@@ -519,38 +425,7 @@ function createCloudRuntime(options) {
       };
       activeSpaceId = activeSession.activeSpaceId || null;
       await cloudProxy.start();
-      const startupCaptured = captureExpectedSession(activeSession, startupEpoch);
-      const startupProfileSeq = ++profileSyncSeq;
-      let shouldScheduleRetry = false;
-      try {
-        const me = await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.fetchCurrentUser(serverOrigin, accessToken));
-        syncActiveUserProfile(me, startupCaptured, startupProfileSeq);
-      } catch (error) {
-        log(`cloud startup session validation skipped: ${errorMessageOf(error)}`);
-        if (isRetryableNetworkError(error)) {
-          shouldScheduleRetry = true;
-        }
-      }
-      if (activeSession && sessionEpoch === startupEpoch) {
-        try {
-          await ensureDeviceConnected();
-        } catch (error) {
-          log(`cloud startup device connect deferred: ${errorMessageOf(error)}`);
-          if (isRetryableNetworkError(error)) {
-            shouldScheduleRetry = true;
-          }
-        }
-      }
-      if (shouldScheduleRetry && activeSession && sessionEpoch === startupEpoch) {
-        const devAfterStart = getCurrentDeviceState();
-        const tunnelAfterStart = tunnelClient.getState();
-        if (
-          !isSecurityBlockedDeviceState(devAfterStart)
-          && (!activeSpaceId || devAfterStart.state === DEVICE_STATES.UNPAIRED || devAfterStart.needsTokenHeal || tunnelAfterStart.tunnelState === 'disconnected')
-        ) {
-          scheduleStartupConnectRetry(startupEpoch, 0);
-        }
-      }
+      await recoveryController.recoverStartupSession(startupEpoch);
     }
     await deepLinkCoordinator.flush();
     emitStateChanged();
@@ -559,145 +434,11 @@ function createCloudRuntime(options) {
 
   async function stop() {
     syncCoordinator.clearDebounceTimers();
-    clearStartupRetryTimer();
-    lastResumeAtMs = -Infinity;
+    recoveryController.resetRecoveryState();
     await authAttempts.invalidate();
     await tunnelClient.stop({ keepDispatcher: false });
     await cloudProxy.stop();
     emitStateChanged();
-  }
-
-  /**
-   * Explicitly reconnect the cloud tunnel and sync profile when signed in and not
-   * in a security-gated hold state (`tombstone`, `foreign`, `stopped`, or non-healable `broken`/`orphaned`).
-   * @param {{ spaceId?: string }} [payload]
-   */
-  async function reconnect(payload = {}) {
-    if (payload !== undefined && payload !== null && !isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'reconnect payload must be an object');
-    }
-    if (!activeSession) {
-      throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Must sign in before reconnecting cloud device');
-    }
-    if (activeSpaceId) {
-      assertReconnectAllowed(getCurrentDeviceState());
-    }
-    const expectedEpoch = sessionEpoch;
-    clearStartupRetryTimer();
-    await cloudProxy.start();
-
-    try {
-      await syncCoordinator.syncProfile({ skipAutoEnsureDevice: true });
-    } catch (error) {
-      if (expectedEpoch !== sessionEpoch || !activeSession) {
-        throw error;
-      }
-      const curDev = getCurrentDeviceState();
-      if (isRetryableNetworkError(error) && activeSpaceId && curDev.state === DEVICE_STATES.ACTIVE) {
-        log(`cloud reconnect profile sync skipped on active device: ${errorMessageOf(error)}`);
-      } else {
-        if (isRetryableNetworkError(error)) {
-          scheduleStartupConnectRetry(expectedEpoch, 0);
-        }
-        throw error;
-      }
-    }
-
-    if (expectedEpoch !== sessionEpoch || !activeSession) {
-      throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed during reconnect');
-    }
-    const devState = getCurrentDeviceState();
-    if (activeSpaceId) {
-      assertReconnectAllowed(devState);
-    }
-
-    if (devState.state === DEVICE_STATES.ACTIVE) {
-      const forced = tunnelClient.forceReconnect();
-      if (!forced) {
-        await ensureDeviceConnected();
-      }
-    } else if (activeSpaceId) {
-      await ensureDeviceConnected();
-    }
-
-    emitStateChanged();
-    return getState();
-  }
-
-  /**
-   * Handle OS power resume / screen unlock events with throttling so half-open TCP
-   * sockets are immediately replaced and expired access tokens are silently refreshed.
-   */
-  async function handleSystemResume() {
-    if (!activeSession) {
-      return { handled: false, reason: 'not-signed-in' };
-    }
-    const ts = now();
-    if (ts - lastResumeAtMs < resumeThrottleMs) {
-      return { handled: false, throttled: true };
-    }
-    lastResumeAtMs = ts;
-
-    if (activeSpaceId) {
-      const devState = getCurrentDeviceState();
-      if (isSecurityBlockedDeviceState(devState)) {
-        return { handled: false, reason: devState.state };
-      }
-    }
-
-    const expectedEpoch = sessionEpoch;
-    clearStartupRetryTimer();
-    await cloudProxy.start().catch((error) => {
-      log(`cloud proxy start on resume failed: ${errorMessageOf(error)}`);
-    });
-    if (expectedEpoch !== sessionEpoch || !activeSession) {
-      return { handled: false, reason: 'session-changed' };
-    }
-
-    let needBackgroundRetry = false;
-    const currentDev = getCurrentDeviceState();
-    if (activeSpaceId && !isSecurityBlockedDeviceState(currentDev)) {
-      if (currentDev.state === DEVICE_STATES.ACTIVE) {
-        const forced = tunnelClient.forceReconnect();
-        if (!forced) {
-          try {
-            await ensureDeviceConnected();
-          } catch (error) {
-            log(`cloud resume device connect deferred: ${errorMessageOf(error)}`);
-            if (isRetryableNetworkError(error)) needBackgroundRetry = true;
-          }
-        }
-      } else {
-        try {
-          await ensureDeviceConnected();
-        } catch (error) {
-          log(`cloud resume device connect deferred: ${errorMessageOf(error)}`);
-          if (isRetryableNetworkError(error)) needBackgroundRetry = true;
-        }
-      }
-    }
-
-    if (expectedEpoch === sessionEpoch && activeSession) {
-      try {
-        await syncCoordinator.syncProfile();
-      } catch (error) {
-        log(`cloud resume profile sync skipped: ${errorMessageOf(error)}`);
-        if (isRetryableNetworkError(error)) needBackgroundRetry = true;
-      }
-    }
-
-    if (needBackgroundRetry && expectedEpoch === sessionEpoch && activeSession) {
-      const afterDev = getCurrentDeviceState();
-      const afterTunnel = tunnelClient.getState();
-      if (
-        !isSecurityBlockedDeviceState(afterDev)
-        && (!activeSpaceId || afterDev.state === DEVICE_STATES.UNPAIRED || afterDev.needsTokenHeal || afterTunnel.tunnelState === 'disconnected')
-      ) {
-        scheduleStartupConnectRetry(expectedEpoch, 0);
-      }
-    }
-
-    return { handled: true, state: getState() };
   }
 
   /** @param {{ mode: 'official' | 'self-hosted', serverOrigin?: string, verify?: boolean }} payload */
@@ -715,8 +456,7 @@ function createCloudRuntime(options) {
     }
     serverConfig = saveServerPreference(userDataDir, mode, targetOrigin);
     serverInfo = probedInfo;
-    clearStartupRetryTimer();
-    lastResumeAtMs = -Infinity;
+    recoveryController.resetRecoveryState();
     sessionEpoch += 1;
     profileSyncSeq += 1;
     emitStateChanged();
@@ -811,8 +551,7 @@ function createCloudRuntime(options) {
 
   async function signOut() {
     syncCoordinator.clearDebounceTimers();
-    clearStartupRetryTimer();
-    lastResumeAtMs = -Infinity;
+    recoveryController.resetRecoveryState();
     await authAttempts.invalidate();
     const previousSession = activeSession;
     credentialBroker.clearCache();
@@ -990,8 +729,8 @@ function createCloudRuntime(options) {
     stop,
     getState,
     syncProfile: syncCoordinator.syncProfile,
-    reconnect,
-    handleSystemResume,
+    reconnect: recoveryController.reconnect,
+    handleSystemResume: recoveryController.handleSystemResume,
     listAuthProviders: phase2Ops.listAuthProviders,
     signInExternalOAuth: phase2Ops.signInExternalOAuth,
     getBillingSummary: phase2Ops.getBillingSummary,

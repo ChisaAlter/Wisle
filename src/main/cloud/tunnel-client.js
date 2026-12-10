@@ -1,185 +1,22 @@
 'use strict';
 
-const wsPkg = require('ws');
-const { DEVICE_STATES } = require('./device-store');
-const { createCloudError, errorCodeOf, errorMessageOf, isPlainObject, normalizeServerOrigin } = require('./crypto-envelope');
-
-const WebSocketCtor = wsPkg.WebSocket || wsPkg;
-
-const PROTOCOL_VERSION = '1.0';
-const DEFAULT_BASE_RECONNECT_MS = 1000;
-const DEFAULT_SESSION_REPLACED_BASE_RECONNECT_MS = 2000;
-const DEFAULT_MAX_RECONNECT_MS = 30_000;
-const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
-const DEFAULT_TCP_KEEPALIVE_MS = 15_000;
-const DEFAULT_HELLO_ACK_TIMEOUT_MS = 10_000;
-const DEFAULT_LIVENESS_IDLE_MS = 45_000;
-const DEFAULT_PONG_TIMEOUT_MS = 10_000;
-const DEFAULT_CAPABILITIES = Object.freeze([
-  'worktree',
-  'handoff',
-  'dev-loop',
-  'ports',
-  'fs',
-  'subprocess',
-]);
-
-/**
- * Derive outbound WSS endpoint URL from HTTP(S) `serverOrigin`.
- * @param {string} serverOrigin
- * @returns {string}
- */
-function buildTunnelWebSocketUrl(serverOrigin) {
-  const origin = normalizeServerOrigin(serverOrigin);
-  const parsed = new URL(origin);
-  const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${wsProtocol}//${parsed.host}/api/v1/devices/tunnel`;
-}
-
-/**
- * Enable TCP keepalive on an underlying Node `net.Socket`/`tls.TLSSocket` when available.
- * @param {any} ws
- * @param {number} [keepAliveMs]
- */
-function enableSocketKeepAlive(ws, keepAliveMs = DEFAULT_TCP_KEEPALIVE_MS) {
-  const rawSock = ws && (ws._socket || ws.socket);
-  if (rawSock && typeof rawSock.setKeepAlive === 'function') {
-    try {
-      rawSock.setKeepAlive(true, keepAliveMs);
-    } catch {
-      // Socket may already be closed during rapid teardown.
-    }
-  }
-}
-
-/**
- * Default WebSocket connection factory backed by `ws`.
- * Configures `handshakeTimeout` and enables TCP keepalive on the underlying socket.
- * @param {string} url
- * @param {{ headers: Record<string, string>, handshakeTimeout?: number, keepAliveMs?: number }} wsOptions
- * @returns {any}
- */
-function defaultWebSocketFactory(url, wsOptions) {
-  const handshakeTimeout = Number.isFinite(wsOptions?.handshakeTimeout) && Number(wsOptions.handshakeTimeout) > 0
-    ? Number(wsOptions.handshakeTimeout)
-    : DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const keepAliveMs = Number.isFinite(wsOptions?.keepAliveMs) && Number(wsOptions.keepAliveMs) > 0
-    ? Number(wsOptions.keepAliveMs)
-    : DEFAULT_TCP_KEEPALIVE_MS;
-  const ws = new WebSocketCtor(url, {
-    headers: wsOptions.headers,
-    handshakeTimeout,
-  });
-  if (typeof ws.once === 'function') {
-    ws.once('open', () => enableSocketKeepAlive(ws, keepAliveMs));
-    ws.once('upgrade', () => enableSocketKeepAlive(ws, keepAliveMs));
-  }
-  enableSocketKeepAlive(ws, keepAliveMs);
-  return ws;
-}
-
-/**
- * Check whether close code / error code represents a transient session-replacement race (`4008`).
- * @param {number} closeCode
- * @param {string} closeReason
- * @param {string} [errorCode]
- * @returns {boolean}
- */
-function isSessionReplacedDisconnect(closeCode, closeReason, errorCode = '') {
-  if (closeCode === 4008 || errorCode === 'SESSION_REPLACED') return true;
-  const lower = String(closeReason || '').toLowerCase();
-  return lower.includes('session_replaced') || lower.includes('session-replaced');
-}
-
-/**
- * Classify server hello error / close code into terminal device state updates.
- * `4003` (tombstone) and `4009` (stopped) are immediate terminal verdicts;
- * `4001` (broken/unauthorized) and `4004` (orphaned/device-not-found) require either
- * an authoritative `device.hello_error` frame or 2 consecutive identical rejections;
- * `4008` / `SESSION_REPLACED` is intentionally non-terminal so backoff reconnect recovers.
- * @param {number} closeCode
- * @param {string} closeReason
- * @param {string} [errorCode]
- * @returns {{ terminalState: string, reason: string, minClientVersion?: string, immediate: boolean, rejectKey?: string } | null}
- */
-function classifyTerminalDisconnect(closeCode, closeReason, errorCode = '') {
-  const combined = `${errorCode} ${closeReason}`.toLowerCase();
-  if (closeCode === 4003 || errorCode === 'DEVICE_REVOKED') {
-    const reason = combined.includes('second-factor') || combined.includes('second_factor')
-      ? 'second-factor'
-      : 'revoked';
-    return { terminalState: DEVICE_STATES.TOMBSTONE, reason, immediate: true };
-  }
-  if (closeCode === 4009 || errorCode === 'DEVICE_VERSION_TOO_OLD') {
-    const versionMatch = String(closeReason || '').match(/(\d+\.\d+\.\d+)/);
-    return {
-      terminalState: DEVICE_STATES.STOPPED,
-      reason: 'update-required',
-      minClientVersion: versionMatch ? versionMatch[1] : '0.0.0',
-      immediate: true,
-    };
-  }
-  if (closeCode === 4004 || errorCode === 'DEVICE_NOT_FOUND') {
-    return {
-      terminalState: DEVICE_STATES.ORPHANED,
-      reason: 'device-not-found',
-      immediate: false,
-      rejectKey: 'device-not-found',
-    };
-  }
-  if (closeCode === 4001 || errorCode === 'UNAUTHORIZED') {
-    return {
-      terminalState: DEVICE_STATES.BROKEN,
-      reason: 'unauthorized',
-      immediate: false,
-      rejectKey: 'unauthorized',
-    };
-  }
-  return null;
-}
-
-/**
- * Format a `device.pong` frame matching `Wisle-Cloud` `TunnelFrameSchema`:
- * `{ type: 'device.pong', seq?: int, tsMs: number, activeJobs: int }`.
- * @param {Record<string, any>} frame
- * @param {unknown} activeList
- * @returns {Record<string, any>}
- */
-function buildDevicePongFrame(frame, activeList) {
-  const tsMs = typeof frame.tsMs === 'number'
-    ? frame.tsMs
-    : (typeof frame.ts === 'number' ? frame.ts : Date.now());
-  /** @type {Record<string, any>} */
-  const pong = {
-    type: 'device.pong',
-    tsMs,
-    activeJobs: Array.isArray(activeList) ? activeList.length : 0,
-  };
-  if (Number.isInteger(frame.seq)) {
-    pong.seq = frame.seq;
-  }
-  return pong;
-}
-
-/**
- * Decode raw WebSocket payload into a parsed JSON frame object with a string `type`.
- * @param {any} rawData
- * @returns {Record<string, any> | null}
- */
-function decodeIncomingFrame(rawData) {
-  let text = '';
-  if (typeof rawData === 'string') text = rawData;
-  else if (Buffer.isBuffer(rawData)) text = rawData.toString('utf8');
-  else if (rawData instanceof ArrayBuffer) text = Buffer.from(rawData).toString('utf8');
-  else if (ArrayBuffer.isView(rawData)) text = Buffer.from(rawData.buffer, rawData.byteOffset, rawData.byteLength).toString('utf8');
-  if (!text) return null;
-  try {
-    const parsed = JSON.parse(text);
-    return isPlainObject(parsed) && typeof parsed.type === 'string' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+const { createCloudError, errorCodeOf, errorMessageOf, normalizeServerOrigin } = require('./crypto-envelope');
+const {
+  PROTOCOL_VERSION,
+  DEFAULT_CAPABILITIES,
+  attachSocketListeners,
+  buildDevicePongFrame,
+  buildTunnelWebSocketUrl,
+  classifyTerminalDisconnect,
+  computeReconnectDelayMs,
+  decodeIncomingFrame,
+  defaultWebSocketFactory,
+  enableSocketKeepAlive,
+  isSessionReplacedDisconnect,
+  normalizeTunnelClientOptions,
+  parseCloseEvent,
+  persistTerminalDeviceState,
+} = require('./tunnel-protocol');
 
 /**
  * Outbound WSS device tunnel client connecting to `/api/v1/devices/tunnel`.
@@ -226,43 +63,23 @@ function createTunnelClient(options) {
     throw createCloudError('VALIDATION_ERROR', 'createTunnelClient requires dispatcher, deviceStore, and deviceTrust');
   }
 
-  const wsFactory = typeof options.webSocketFactory === 'function' ? options.webSocketFactory : defaultWebSocketFactory;
-  const hasExplicitBaseReconnect = Number.isFinite(options.baseReconnectMs) && Number(options.baseReconnectMs) > 0;
-  const baseReconnectMs = hasExplicitBaseReconnect
-    ? Number(options.baseReconnectMs)
-    : DEFAULT_BASE_RECONNECT_MS;
-  const maxReconnectMs = Number.isFinite(options.maxReconnectMs) && Number(options.maxReconnectMs) >= baseReconnectMs
-    ? Number(options.maxReconnectMs)
-    : DEFAULT_MAX_RECONNECT_MS;
-  const sessionReplacedBaseReconnectMs = Number.isFinite(options.sessionReplacedBaseReconnectMs)
-    && Number(options.sessionReplacedBaseReconnectMs) > 0
-    ? Number(options.sessionReplacedBaseReconnectMs)
-    : (hasExplicitBaseReconnect
-      ? Math.min(maxReconnectMs, baseReconnectMs * 2)
-      : Math.min(maxReconnectMs, DEFAULT_SESSION_REPLACED_BASE_RECONNECT_MS));
-  const handshakeTimeoutMs = Number.isFinite(options.handshakeTimeoutMs) && Number(options.handshakeTimeoutMs) > 0
-    ? Number(options.handshakeTimeoutMs)
-    : DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const helloAckTimeoutMs = options.helloAckTimeoutMs === 0
-    ? 0
-    : (Number.isFinite(options.helloAckTimeoutMs) && Number(options.helloAckTimeoutMs) > 0
-      ? Number(options.helloAckTimeoutMs)
-      : DEFAULT_HELLO_ACK_TIMEOUT_MS);
-  const livenessIdleMs = options.livenessIdleMs === 0
-    ? 0
-    : (Number.isFinite(options.livenessIdleMs) && Number(options.livenessIdleMs) > 0
-      ? Number(options.livenessIdleMs)
-      : DEFAULT_LIVENESS_IDLE_MS);
-  const pongTimeoutMs = Number.isFinite(options.pongTimeoutMs) && Number(options.pongTimeoutMs) > 0
-    ? Number(options.pongTimeoutMs)
-    : DEFAULT_PONG_TIMEOUT_MS;
-  const randomFn = typeof options.randomFn === 'function' ? options.randomFn : () => Math.random();
-  const now = typeof options.now === 'function' ? options.now : () => Date.now();
-  const onStateChanged = typeof options.onStateChanged === 'function' ? options.onStateChanged : () => {};
-  const onHelloAck = typeof options.onHelloAck === 'function' ? options.onHelloAck : () => {};
-  const onAccountProfileUpdated = typeof options.onAccountProfileUpdated === 'function' ? options.onAccountProfileUpdated : () => {};
-  const onAccountSubscriptionUpdated = typeof options.onAccountSubscriptionUpdated === 'function' ? options.onAccountSubscriptionUpdated : () => {};
-  const log = typeof options.log === 'function' ? options.log : () => {};
+  const {
+    wsFactory,
+    baseReconnectMs,
+    maxReconnectMs,
+    sessionReplacedBaseReconnectMs,
+    handshakeTimeoutMs,
+    helloAckTimeoutMs,
+    livenessIdleMs,
+    pongTimeoutMs,
+    randomFn,
+    now,
+    onStateChanged,
+    onHelloAck,
+    onAccountProfileUpdated,
+    onAccountSubscriptionUpdated,
+    log,
+  } = normalizeTunnelClientOptions(options);
 
   /** @type {{ serverOrigin: string, spaceId: string, deviceId: string, deviceSecret: string, clientVersion: string } | null} */
   let currentTarget = null;
@@ -453,33 +270,7 @@ function createTunnelClient(options) {
     consecutiveAuthReject = { key: null, count: 0 };
     terminalState = verdict.terminalState;
     lastError = verdict.reason;
-
-    if (verdict.terminalState === DEVICE_STATES.TOMBSTONE) {
-      options.deviceStore.markTombstone({
-        serverOrigin: currentTarget.serverOrigin,
-        spaceId: currentTarget.spaceId,
-        deviceId: currentTarget.deviceId,
-        reason: verdict.reason === 'second-factor' ? 'second-factor' : 'revoked',
-      });
-    } else if (verdict.terminalState === DEVICE_STATES.STOPPED) {
-      options.deviceStore.markStopped({
-        serverOrigin: currentTarget.serverOrigin,
-        spaceId: currentTarget.spaceId,
-        minClientVersion: verdict.minClientVersion || pendingHelloError?.minClientVersion || '0.0.0',
-      });
-    } else if (verdict.terminalState === DEVICE_STATES.ORPHANED) {
-      options.deviceStore.markOrphaned({
-        serverOrigin: currentTarget.serverOrigin,
-        spaceId: currentTarget.spaceId,
-        reason: verdict.reason,
-      });
-    } else if (verdict.terminalState === DEVICE_STATES.BROKEN) {
-      options.deviceStore.markBroken({
-        serverOrigin: currentTarget.serverOrigin,
-        spaceId: currentTarget.spaceId,
-        reason: verdict.reason,
-      });
-    }
+    persistTerminalDeviceState(options.deviceStore, currentTarget, verdict, pendingHelloError);
     emitState();
   }
 
@@ -487,11 +278,14 @@ function createTunnelClient(options) {
   function scheduleReconnect(opts = {}) {
     clearReconnectTimer();
     if (stoppedManually || !currentTarget) return;
-    const baseMs = opts.sessionReplaced ? sessionReplacedBaseReconnectMs : baseReconnectMs;
-    const jitterRatio = opts.sessionReplaced ? 0.35 : 0.15;
-    const exp = Math.min(maxReconnectMs, baseMs * (2 ** Math.min(10, reconnectAttempt)));
-    const jitter = Math.floor(exp * jitterRatio * Math.max(0, Math.min(1, randomFn())));
-    const delayMs = Math.min(maxReconnectMs + Math.floor(maxReconnectMs * jitterRatio), exp + jitter);
+    const delayMs = computeReconnectDelayMs({
+      sessionReplaced: Boolean(opts.sessionReplaced),
+      sessionReplacedBaseReconnectMs,
+      baseReconnectMs,
+      maxReconnectMs,
+      reconnectAttempt,
+      randomFn,
+    });
     reconnectAttempt += 1;
     const expectedGen = generation;
     reconnectTimer = setTimeout(() => {
@@ -500,6 +294,56 @@ function createTunnelClient(options) {
       openSocket();
     }, delayMs);
     if (typeof reconnectTimer.unref === 'function') reconnectTimer.unref();
+  }
+
+  /** @param {string} label @param {() => void} fn */
+  function invokeSafeCallback(label, fn) {
+    try {
+      fn();
+    } catch (error) {
+      log(`tunnel ${label} handler failed: ${errorMessageOf(error)}`);
+    }
+  }
+
+  /** @param {Record<string, any>} frame @param {any} ws @param {number} expectedGen */
+  function handleHelloAckFrame(frame, ws, expectedGen) {
+    clearHelloAckTimer();
+    consecutiveAuthReject = { key: null, count: 0 };
+    const isReconnect = hasCompletedHandshake || reconnectAttempt > 0;
+    hasCompletedHandshake = true;
+    connected = true;
+    connecting = false;
+    reconnectAttempt = 0;
+    terminalState = null;
+    lastError = null;
+    lastInboundAtMs = now();
+    armLivenessWatchdog(ws, expectedGen);
+    emitState();
+    invokeSafeCallback('hello_ack', () => onHelloAck(frame, { isReconnect }));
+  }
+
+  /** @param {Record<string, any>} frame */
+  function handleHelloErrorFrame(frame) {
+    clearHelloAckTimer();
+    pendingHelloError = {
+      errorCode: typeof frame.code === 'string' ? frame.code : '',
+      minClientVersion: typeof frame.minClientVersion === 'string' ? frame.minClientVersion : undefined,
+      reason: typeof frame.message === 'string' ? frame.message : undefined,
+    };
+    if (isSessionReplacedDisconnect(0, pendingHelloError.reason || '', pendingHelloError.errorCode)) {
+      lastError = 'session-replaced';
+      return;
+    }
+    // Authoritative protocol frame `device.hello_error` is trusted immediately (including UNAUTHORIZED / DEVICE_NOT_FOUND).
+    const verdict = classifyTerminalDisconnect(
+      0,
+      pendingHelloError.minClientVersion || pendingHelloError.reason || '',
+      pendingHelloError.errorCode,
+    );
+    if (verdict) {
+      if (pendingHelloError.minClientVersion) verdict.minClientVersion = pendingHelloError.minClientVersion;
+      applyTerminalVerdict(verdict);
+    }
   }
 
   /** @param {Record<string, any>} frame */
@@ -528,76 +372,67 @@ function createTunnelClient(options) {
     if (!frame) return;
 
     if (frame.type === 'device.hello_ack') {
-      clearHelloAckTimer();
-      consecutiveAuthReject = { key: null, count: 0 };
-      const isReconnect = hasCompletedHandshake || reconnectAttempt > 0;
-      hasCompletedHandshake = true;
-      connected = true;
-      connecting = false;
-      reconnectAttempt = 0;
-      terminalState = null;
-      lastError = null;
-      lastInboundAtMs = now();
-      armLivenessWatchdog(ws, expectedGen);
-      emitState();
-      try {
-        onHelloAck(frame, { isReconnect });
-      } catch (error) {
-        log(`tunnel hello_ack handler failed: ${errorMessageOf(error)}`);
-      }
-      return;
-    }
-
-    if (frame.type === 'account.profile_updated') {
-      try {
-        onAccountProfileUpdated(frame);
-      } catch (error) {
-        log(`tunnel account.profile_updated handler failed: ${errorMessageOf(error)}`);
-      }
-      return;
-    }
-
-    if (frame.type === 'account.subscription_updated') {
-      try {
-        onAccountSubscriptionUpdated(frame);
-      } catch (error) {
-        log(`tunnel account.subscription_updated handler failed: ${errorMessageOf(error)}`);
-      }
-      return;
-    }
-
-    if (frame.type === 'device.hello_error') {
-      clearHelloAckTimer();
-      pendingHelloError = {
-        errorCode: typeof frame.code === 'string' ? frame.code : '',
-        minClientVersion: typeof frame.minClientVersion === 'string' ? frame.minClientVersion : undefined,
-        reason: typeof frame.message === 'string' ? frame.message : undefined,
-      };
-      if (isSessionReplacedDisconnect(0, pendingHelloError.reason || '', pendingHelloError.errorCode)) {
-        lastError = 'session-replaced';
-        return;
-      }
-      // Authoritative protocol frame `device.hello_error` is trusted immediately (including UNAUTHORIZED / DEVICE_NOT_FOUND).
-      const verdict = classifyTerminalDisconnect(
-        0,
-        pendingHelloError.minClientVersion || pendingHelloError.reason || '',
-        pendingHelloError.errorCode,
-      );
-      if (verdict) {
-        if (pendingHelloError.minClientVersion) verdict.minClientVersion = pendingHelloError.minClientVersion;
-        applyTerminalVerdict(verdict);
-      }
-      return;
-    }
-
-    if (frame.type === 'device.ping') {
+      handleHelloAckFrame(frame, ws, expectedGen);
+    } else if (frame.type === 'account.profile_updated') {
+      invokeSafeCallback('account.profile_updated', () => onAccountProfileUpdated(frame));
+    } else if (frame.type === 'account.subscription_updated') {
+      invokeSafeCallback('account.subscription_updated', () => onAccountSubscriptionUpdated(frame));
+    } else if (frame.type === 'device.hello_error') {
+      handleHelloErrorFrame(frame);
+    } else if (frame.type === 'device.ping') {
       sendFrame(buildDevicePongFrame(frame, options.dispatcher.activeShellWork()));
-      return;
-    }
-
-    if (frame.type === 'rpc.request') {
+    } else if (frame.type === 'rpc.request') {
       void handleRpcRequestFrame(frame);
     }
+  }
+
+  /** @param {{ terminalState: string, reason: string, minClientVersion?: string, immediate: boolean, rejectKey?: string }} verdict */
+  function handleTerminalCloseVerdict(verdict) {
+    if (pendingHelloError?.minClientVersion) verdict.minClientVersion = pendingHelloError.minClientVersion;
+    if (verdict.immediate) {
+      applyTerminalVerdict(verdict);
+      return;
+    }
+    const key = verdict.rejectKey || verdict.reason;
+    consecutiveAuthReject = consecutiveAuthReject.key === key
+      ? { key, count: consecutiveAuthReject.count + 1 }
+      : { key, count: 1 };
+    if (consecutiveAuthReject.count >= 2) {
+      applyTerminalVerdict(verdict);
+      return;
+    }
+    // Single raw 4001/4004 close without authoritative `device.hello_error`: allow 1 backoff retry.
+    lastError = verdict.reason;
+    if (!stoppedManually) scheduleReconnect();
+    emitState();
+  }
+
+  /** @param {number} code @param {string} reason */
+  function handleSocketCloseOutcome(code, reason) {
+    if (stoppedManually && terminalState) {
+      emitState();
+      return;
+    }
+    const helloCode = pendingHelloError?.errorCode || '';
+    if (isSessionReplacedDisconnect(code, reason, helloCode)) {
+      consecutiveAuthReject = { key: null, count: 0 };
+      terminalState = null;
+      lastError = 'session-replaced';
+      if (!stoppedManually) scheduleReconnect({ sessionReplaced: true });
+      emitState();
+      return;
+    }
+    const verdict = classifyTerminalDisconnect(code, reason, helloCode);
+    if (verdict) {
+      handleTerminalCloseVerdict(verdict);
+      return;
+    }
+    consecutiveAuthReject = { key: null, count: 0 };
+    if (!lastError && code !== 1000) {
+      lastError = reason || `close-${code}`;
+    }
+    if (!stoppedManually) scheduleReconnect();
+    emitState();
   }
 
   function openSocket() {
@@ -620,128 +455,54 @@ function createTunnelClient(options) {
     const ws = wsFactory(wsUrl, { headers, handshakeTimeout: handshakeTimeoutMs });
     socket = ws;
 
-    const onOpen = () => {
-      if (expectedGen !== generation || socket !== ws) return;
-      enableSocketKeepAlive(ws);
-      const trust = options.deviceTrust.load();
-      sendFrame({
-        type: 'device.hello',
-        deviceId: currentTarget?.deviceId,
-        deviceSecret: currentTarget?.deviceSecret,
-        clientVersion: currentTarget?.clientVersion,
-        protocolVersion: PROTOCOL_VERSION,
-        trustMode: trust.effectiveMode,
-        sealIntact: !trust.tamperDetected,
-        capabilities: DEFAULT_CAPABILITIES,
-      });
-      armHelloAckTimer(ws, expectedGen);
-    };
+    const isActiveSocket = () => expectedGen === generation && socket === ws;
 
-    const onMessage = (/** @type {any} */ arg) => {
-      if (expectedGen !== generation || socket !== ws) return;
-      markInboundActivity(ws, expectedGen);
-      const data = arg && typeof arg === 'object' && 'data' in arg && !Buffer.isBuffer(arg) ? arg.data : arg;
-      handleIncomingData(data, ws, expectedGen);
-    };
-
-    const onPong = () => {
-      if (expectedGen !== generation || socket !== ws) return;
-      markInboundActivity(ws, expectedGen);
-    };
-
-    const onPing = () => {
-      if (expectedGen !== generation || socket !== ws) return;
-      markInboundActivity(ws, expectedGen);
-    };
-
-    const onError = (/** @type {any} */ err) => {
-      if (expectedGen !== generation || socket !== ws) return;
-      lastError = errorMessageOf(err);
-    };
-
-    const onClose = (/** @type {any} */ codeOrEvent, /** @type {any} */ reasonArg) => {
-      if (expectedGen !== generation || socket !== ws) return;
-      clearHelloAckTimer();
-      clearLivenessTimers();
-      socket = null;
-      connected = false;
-      connecting = false;
-      const code = typeof codeOrEvent === 'number'
-        ? codeOrEvent
-        : (codeOrEvent && typeof codeOrEvent.code === 'number' ? codeOrEvent.code : 1006);
-      const reason = Buffer.isBuffer(reasonArg)
-        ? reasonArg.toString('utf8')
-        : (typeof reasonArg === 'string'
-          ? reasonArg
-          : (codeOrEvent && typeof codeOrEvent.reason === 'string' ? codeOrEvent.reason : ''));
-
-      if (stoppedManually && terminalState) {
-        emitState();
-        return;
-      }
-
-      if (isSessionReplacedDisconnect(code, reason, pendingHelloError?.errorCode || '')) {
-        consecutiveAuthReject = { key: null, count: 0 };
-        terminalState = null;
-        lastError = 'session-replaced';
-        if (!stoppedManually) {
-          scheduleReconnect({ sessionReplaced: true });
-        }
-        emitState();
-        return;
-      }
-
-      const verdict = classifyTerminalDisconnect(code, reason, pendingHelloError?.errorCode || '');
-      if (verdict) {
-        if (pendingHelloError?.minClientVersion) verdict.minClientVersion = pendingHelloError.minClientVersion;
-        if (verdict.immediate) {
-          applyTerminalVerdict(verdict);
-          return;
-        }
-        const key = verdict.rejectKey || verdict.reason;
-        if (consecutiveAuthReject.key === key) {
-          consecutiveAuthReject.count += 1;
-        } else {
-          consecutiveAuthReject = { key, count: 1 };
-        }
-        if (consecutiveAuthReject.count >= 2) {
-          applyTerminalVerdict(verdict);
-          return;
-        }
-        // Single raw 4001/4004 close without authoritative `device.hello_error`: allow 1 backoff retry.
-        lastError = verdict.reason;
-        if (!stoppedManually) {
-          scheduleReconnect();
-        }
-        emitState();
-        return;
-      }
-
-      consecutiveAuthReject = { key: null, count: 0 };
-      if (!lastError && code !== 1000) {
-        lastError = reason || `close-${code}`;
-      }
-      if (stoppedManually) {
-        emitState();
-        return;
-      }
-      scheduleReconnect();
-      emitState();
-    };
-
-    if (typeof ws.on === 'function') {
-      ws.on('open', onOpen);
-      ws.on('message', onMessage);
-      ws.on('pong', onPong);
-      ws.on('ping', onPing);
-      ws.on('error', onError);
-      ws.on('close', onClose);
-    } else if (typeof ws.addEventListener === 'function') {
-      ws.addEventListener('open', onOpen);
-      ws.addEventListener('message', onMessage);
-      ws.addEventListener('error', onError);
-      ws.addEventListener('close', onClose);
-    }
+    attachSocketListeners(ws, {
+      onOpen: () => {
+        if (!isActiveSocket()) return;
+        enableSocketKeepAlive(ws);
+        const trust = options.deviceTrust.load();
+        sendFrame({
+          type: 'device.hello',
+          deviceId: currentTarget?.deviceId,
+          deviceSecret: currentTarget?.deviceSecret,
+          clientVersion: currentTarget?.clientVersion,
+          protocolVersion: PROTOCOL_VERSION,
+          trustMode: trust.effectiveMode,
+          sealIntact: !trust.tamperDetected,
+          capabilities: DEFAULT_CAPABILITIES,
+        });
+        armHelloAckTimer(ws, expectedGen);
+      },
+      onMessage: (arg) => {
+        if (!isActiveSocket()) return;
+        markInboundActivity(ws, expectedGen);
+        const data = arg && typeof arg === 'object' && 'data' in arg && !Buffer.isBuffer(arg) ? arg.data : arg;
+        handleIncomingData(data, ws, expectedGen);
+      },
+      onPong: () => {
+        if (!isActiveSocket()) return;
+        markInboundActivity(ws, expectedGen);
+      },
+      onPing: () => {
+        if (!isActiveSocket()) return;
+        markInboundActivity(ws, expectedGen);
+      },
+      onError: (err) => {
+        if (!isActiveSocket()) return;
+        lastError = errorMessageOf(err);
+      },
+      onClose: (codeOrEvent, reasonArg) => {
+        if (!isActiveSocket()) return;
+        clearHelloAckTimer();
+        clearLivenessTimers();
+        socket = null;
+        connected = false;
+        connecting = false;
+        const { code, reason } = parseCloseEvent(codeOrEvent, reasonArg);
+        handleSocketCloseOutcome(code, reason);
+      },
+    });
   }
 
   /**
