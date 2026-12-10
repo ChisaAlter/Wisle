@@ -1869,18 +1869,6 @@
         "Variable 'packages' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
     },
-    "scripts/align-deploy.js": {
-      "TS18046": {
-        "'e' is of type 'unknown'.": 1
-      },
-      "TS18048": {
-        "'name' is possibly 'undefined'.": 1
-      },
-      "TS7006": {
-        "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 'src' implicitly has an 'any' type.": 1
-      }
-    },
     "scripts/android-version.mjs": {
       "TS7006": {
         "Parameter 'gradle' implicitly has an 'any' type.": 1,
@@ -1890,140 +1878,6 @@
     "scripts/audit-whale-ui-contrast.mjs": {
       "TS7006": {
         "Parameter 'child' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/build-delta.mjs": {
-      "TS2339": {
-        "Property 'from' does not exist on type '{}'.": 1,
-        "Property 'out' does not exist on type '{}'.": 2,
-        "Property 'product' does not exist on type '{}'.": 1,
-        "Property 'to' does not exist on type '{}'.": 1
-      },
-      "TS2345": {
-        "Argument of type 'string | undefined' is not assignable to parameter of type 'string'.": 1
-      },
-      "TS7006": {
-        "Parameter 'argv' implicitly has an 'any' type.": 1,
-        "Parameter 'flagVersion' implicitly has an 'any' type.": 1,
-        "Parameter 'spec' implicitly has an 'any' type.": 2
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type '\"from-version\"' can't be used to index type '{}'.": 1,
-        "Element implicitly has an 'any' type because expression of type '\"to-version\"' can't be used to index type '{}'.": 1,
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{}'.": 2
-      }
-    },
-    "scripts/c-acceptance/probe.mjs": {
-      "TS2307": {
-        "Cannot find module '<node_modules>/playwright-core/index.mjs' or its corresponding type declarations.": 1
-      },
-      "TS7006": {
-        "Parameter 'c' implicitly has an 'any' type.": 1,
-        "Parameter 'p' implicitly has an 'any' type.": 1,
-        "Parameter 'sel' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/c-acceptance/stage1-workspace.mjs": {
-      "TS2307": {
-        "Cannot find module '<node_modules>/playwright-core/index.mjs' or its corresponding type declarations.": 1
-      },
-      "TS7006": {
-        "Parameter 'c' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'p' implicitly has an 'any' type.": 1,
-        "Parameter 'page' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/c-acceptance/stage2-turn.mjs": {
-      "TS2307": {
-        "Cannot find module '<node_modules>/playwright-core/index.mjs' or its corresponding type declarations.": 1
-      },
-      "TS7006": {
-        "Parameter 'c' implicitly has an 'any' type.": 1,
-        "Parameter 'e' implicitly has an 'any' type.": 1,
-        "Parameter 'el' implicitly has an 'any' type.": 1,
-        "Parameter 'els' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'p' implicitly has an 'any' type.": 1,
-        "Parameter 'page' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/c-acceptance/stage3-review.mjs": {
-      "TS18047": {
-        "'sel' is possibly 'null'.": 3
-      },
-      "TS2307": {
-        "Cannot find module '<node_modules>/playwright-core/index.mjs' or its corresponding type declarations.": 1
-      },
-      "TS2339": {
-        "Property 'd5' does not exist on type '{ steps: never[]; }'.": 1,
-        "Property 'split' does not exist on type '{ steps: never[]; }'.": 1,
-        "Property 'unified' does not exist on type '{ steps: never[]; }'.": 1,
-        "Property 'workerFinal' does not exist on type '{ steps: never[]; }'.": 1,
-        "Property 'wrap' does not exist on type '{ steps: never[]; }'.": 1
-      },
-      "TS2345": {
-        "Argument of type '\"card-to-tab\"' is not assignable to parameter of type 'never'.": 1
-      },
-      "TS7006": {
-        "Parameter 'c' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'p' implicitly has an 'any' type.": 1,
-        "Parameter 'page' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/c-acceptance/ui-audit.mjs": {
-      "TS2307": {
-        "Cannot find module '<node_modules>/playwright-core/index.mjs' or its corresponding type declarations.": 1
-      },
-      "TS2339": {
-        "Property 'click' does not exist on type 'Element'.": 1
-      },
-      "TS7005": {
-        "Variable 'consoleErrors' implicitly has an 'any[]' type.": 2,
-        "Variable 'report' implicitly has an 'any[]' type.": 2
-      },
-      "TS7006": {
-        "Parameter 'c' implicitly has an 'any' type.": 2,
-        "Parameter 'e' implicitly has an 'any' type.": 1,
-        "Parameter 'el' implicitly has an 'any' type.": 3,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'label' implicitly has an 'any' type.": 2,
-        "Parameter 'm' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'p' implicitly has an 'any' type.": 2
-      },
-      "TS7034": {
-        "Variable 'consoleErrors' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'report' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "scripts/cdp-eval-whale.mjs": {
-      "TS7006": {
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 2
-      }
-    },
-    "scripts/cdp-whale-drive.mjs": {
-      "TS7006": {
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'i' implicitly has an 'any' type.": 2,
-        "Parameter 'm' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 1,
-        "Parameter 'x' implicitly has an 'any' type.": 1,
-        "Parameter 'y' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/cdp-whale-pick.mjs": {
-      "TS7006": {
-        "Parameter 'e' implicitly has an 'any' type.": 1,
-        "Parameter 'm' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 1,
-        "Parameter 'x' implicitly has an 'any' type.": 1,
-        "Parameter 'y' implicitly has an 'any' type.": 1
       }
     },
     "scripts/check-built-shell.mjs": {
@@ -2186,15 +2040,6 @@
       },
       "TS7034": {
         "Variable 'problems' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "scripts/deploy-dshd-public-spa.mjs": {
-      "TS7006": {
-        "Parameter 'acc' implicitly has an 'any[]' type.": 1,
-        "Parameter 'dir' implicitly has an 'any' type.": 1,
-        "Parameter 'filePath' implicitly has an 'any' type.": 1,
-        "Parameter 'part' implicitly has an 'any' type.": 1,
-        "Parameter 'relPosix' implicitly has an 'any' type.": 1
       }
     },
     "scripts/eslint-rules/index.mjs": {
@@ -2484,13 +2329,6 @@
         "Rest parameter 'signals' implicitly has an 'any[]' type.": 1
       }
     },
-    "scripts/lib/run.mjs": {
-      "TS7006": {
-        "Parameter 'args' implicitly has an 'any' type.": 1,
-        "Parameter 'command' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 1
-      }
-    },
     "scripts/lib/test-prerequisites.cjs": {
       "TS2339": {
         "Property 'productName' does not exist on type '{ root?: string | undefined; platform?: Platform | undefined; existsSync?: ((path: PathLike) => boolean) | undefined; readFileSync?: { (path: PathOrFileDescriptor, options?: { ...; } | ... <n> more ... | undefined): NonSharedBuffer; (path: PathOrFileDescriptor, options: BufferEncoding | { ...; }): string; (path: PathO...'.": 1
@@ -2513,37 +2351,6 @@
       },
       "TS7031": {
         "Binding element 'entries' implicitly has an 'any[]' type.": 1
-      }
-    },
-    "scripts/link-chisacode-deps.cjs": {
-      "TS7006": {
-        "Parameter 'link' implicitly has an 'any' type.": 1,
-        "Parameter 'target' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/link-chisacode-deps.mjs": {
-      "TS7006": {
-        "Parameter 'link' implicitly has an 'any' type.": 1,
-        "Parameter 'target' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/live-git-titlebar.js": {
-      "TS18047": {
-        "'seen' is possibly 'null'.": 2
-      },
-      "TS2339": {
-        "Property 'message' does not exist on type '{ ok: boolean; }'.": 4,
-        "Property 'skipped' does not exist on type '{ ok: boolean; }'.": 2
-      },
-      "TS2554": {
-        "Expected 4 arguments, but got 3.": 1
-      },
-      "TS7006": {
-        "Parameter 'args' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 7,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'input' implicitly has an 'any' type.": 1,
-        "Parameter 'prefix' implicitly has an 'any' type.": 1
       }
     },
     "scripts/measure-desktop-lifecycle.mjs": {
@@ -2705,25 +2512,6 @@
         "Parameter 'expression' implicitly has an 'any' type.": 1,
         "Parameter 'method' implicitly has an 'any' type.": 1,
         "Parameter 'page' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/patch-deploy.js": {
-      "TS18046": {
-        "'e' is of type 'unknown'.": 1
-      },
-      "TS2339": {
-        "Property 'code' does not exist on type 'Error'.": 1
-      },
-      "TS7005": {
-        "Variable 'src' implicitly has an 'any' type.": 2
-      },
-      "TS7006": {
-        "Parameter 'dir' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 's' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'src' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
     "scripts/prepare-dsh-remote-client.mjs": {
@@ -3224,93 +3012,6 @@
         "Binding element 'titleColor' implicitly has an 'any' type.": 1
       }
     },
-    "scripts/run-acceptance-appendix-a.mjs": {
-      "TS7005": {
-        "Variable 'messages' implicitly has an 'any[]' type.": 1,
-        "Variable 'turns' implicitly has an 'any[]' type.": 2,
-        "Variable 'verifyCode' implicitly has an 'any' type.": 5
-      },
-      "TS7006": {
-        "Parameter 'content' implicitly has an 'any' type.": 1,
-        "Parameter 'expect' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'messages' implicitly has an 'any' type.": 1,
-        "Parameter 'r' implicitly has an 'any' type.": 5
-      },
-      "TS7034": {
-        "Variable 'messages' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'turns' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'verifyCode' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "scripts/run-cdp-archive-delete-action.mjs": {
-      "TS7005": {
-        "Variable 'errors' implicitly has an 'any[]' type.": 2
-      },
-      "TS7006": {
-        "Parameter 'ev' implicitly has an 'any' type.": 1,
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 3,
-        "Parameter 'targets' implicitly has an 'any' type.": 1,
-        "Parameter 'wsUrl' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'errors' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "scripts/run-cdp-archive-delete-smoke.mjs": {
-      "TS7006": {
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 3,
-        "Parameter 'targets' implicitly has an 'any' type.": 1,
-        "Parameter 'wsUrl' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/run-cdp-archive-probe.mjs": {
-      "TS7006": {
-        "Parameter 'ev' implicitly has an 'any' type.": 1,
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/run-cdp-inapp-chat.mjs": {
-      "TS7006": {
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 2,
-        "Parameter 'targets' implicitly has an 'any' type.": 1,
-        "Parameter 'wsUrl' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/run-cdp-inapp-poll.mjs": {
-      "TS7006": {
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/run-cdp-remote-settings-smoke.mjs": {
-      "TS7006": {
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 2,
-        "Parameter 'wsUrl' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/run-cdp-surface-probe.mjs": {
-      "TS7006": {
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 'reSource' implicitly has an 'any' type.": 1,
-        "Parameter 't' implicitly has an 'any' type.": 5,
-        "Parameter 'targets' implicitly has an 'any' type.": 1,
-        "Parameter 'wsUrl' implicitly has an 'any' type.": 1
-      }
-    },
     "scripts/run-composer-beam-corners.cjs": {
       "TS2339": {
         "Property 'breathing' does not exist on type '{}'.": 1,
@@ -3420,15 +3121,6 @@
         "Parameter 'qa' implicitly has an 'any' type.": 1,
         "Parameter 'userData' implicitly has an 'any' type.": 1,
         "Parameter 'workspace' implicitly has an 'any' type.": 1
-      }
-    },
-    "scripts/run-remote-phone-host.mjs": {
-      "TS2345": {
-        "Argument of type 'number | undefined' is not assignable to parameter of type 'number'.": 2,
-        "Argument of type 'string | undefined' is not assignable to parameter of type 'PathLike'.": 1
-      },
-      "TS7006": {
-        "Parameter 'chunk' implicitly has an 'any' type.": 1
       }
     },
     "scripts/run-shell-p0-qa.mjs": {
@@ -3756,15 +3448,6 @@
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ '/dsh-remote/current': \"POST\"; '/dsh-remote/fs': \"POST\"; '/dsh-remote/home': \"POST\"; '/dsh-remote/machines': \"POST\"; '/dsh-remote/mirror': \"POST\"; '/dsh-remote/read': \"POST\"; '/dsh-remote/test-connect': \"POST\"; '/dsh-remote/write': \"POST\"; }>'.": 1
-      }
-    },
-    "scripts/verify-titlebar-fit.mjs": {
-      "TS7006": {
-        "Parameter 'error' implicitly has an 'any' type.": 1,
-        "Parameter 'expression' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 1,
-        "Parameter 'tab' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
       }
     },
     "scripts/whale-ui-contrast/audit-page.cjs": {

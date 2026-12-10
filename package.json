@@ -8,7 +8,6 @@
   "main": "src/main/index.js",
   "private": true,
   "scripts": {
-    "prepare:openui": "node scripts/prepare-openui.mjs",
     "prepare:whale-ui": "node scripts/prepare-whale-ui.mjs",
     "test:whale-ui": "node scripts/prepare-whale-ui.mjs && node --test src/whale-ui/tests/*.mjs",
     "typecheck:whale-ui": "node src/whale-ui/node_modules/typescript/bin/tsc --project src/whale-ui/tsconfig.json --noEmit",
