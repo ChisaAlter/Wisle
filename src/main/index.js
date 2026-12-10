@@ -123,7 +123,7 @@ function quitApp() {
   if (state.quitInProgress) return;
   if (qaEnv('DSH_QA_SHELL') && process.env.DSH_QA_ALLOW_QUIT !== '1') {
     state.qaQuitIntercepted = true;
-    log.info('[DSH_QA_SHELL] quit intercepted');
+    if (typeof log !== 'undefined') log.info('[DSH_QA_SHELL] quit intercepted');
     return;
   }
   state.quitting = true;

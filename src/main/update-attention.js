@@ -1,7 +1,10 @@
 'use strict';
 
-const { getLogger } = require('../shared/logger');
-const log = getLogger('update-attention');
+const loggerMod = require('../shared/logger');
+/** @type {{ warn: (...args: any[]) => void }} */
+const log = typeof loggerMod?.getLogger === 'function'
+  ? loggerMod.getLogger('update-attention')
+  : { warn() {} };
 
 /**
  * Best-effort background attention for a discovered update; never grants
