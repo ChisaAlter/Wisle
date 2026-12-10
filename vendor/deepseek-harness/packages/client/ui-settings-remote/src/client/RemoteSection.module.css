@@ -93,8 +93,8 @@
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border: 0;
   border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
-  /* Crisp elevated panel surface without nested backdrop-filter overhead. */
-  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1));
+  /* Crisp elevated surface without nested backdrop-filter overhead. */
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
   box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
 }
@@ -328,7 +328,7 @@
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
   border: 0;
   border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));
-  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
   box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
 }
