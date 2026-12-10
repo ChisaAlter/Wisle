@@ -28,7 +28,7 @@ test('launcher.html exposes progressbar semantics and switch roles on import tog
 });
 
 test('launcher-home paintProgressBar updates aria-valuenow and clears it when indeterminate', () => {
-  const src = fs.readFileSync(path.join(rendererDir, 'launcher-home.js'), 'utf8');
+  const src = fs.readFileSync(path.join(rendererDir, 'launcher-home.js'), 'utf8').replace(/\r\n/g, '\n');
   const match = src.match(/const PHASE_FILL = \{[\s\S]*?\};\n[\s\S]*?function paintProgressBar\([\s\S]*?\n\}/);
   assert.ok(match, 'expected PHASE_FILL and paintProgressBar in launcher-home.js');
 
@@ -58,7 +58,7 @@ test('launcher-home paintProgressBar updates aria-valuenow and clears it when in
 });
 
 test('launcher-import buildSessionClusterNode includes group label in fold button aria-label', () => {
-  const src = fs.readFileSync(path.join(rendererDir, 'launcher-import.js'), 'utf8');
+  const src = fs.readFileSync(path.join(rendererDir, 'launcher-import.js'), 'utf8').replace(/\r\n/g, '\n');
   const match = src.match(/function buildSessionClusterNode\([\s\S]*?\n\}/);
   assert.ok(match, 'expected buildSessionClusterNode in launcher-import.js');
 
