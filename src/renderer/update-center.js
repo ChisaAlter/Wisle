@@ -330,6 +330,7 @@
   let currentNotes = [];
   let initialFocused = false;
 
+  /** @param {string} scheme */
   function applyScheme(scheme) {
     const dark = scheme === 'dark';
     document.documentElement.toggleAttribute('data-ds-dark-theme', dark);
@@ -337,10 +338,31 @@
     document.body.toggleAttribute('data-ds-dark-theme', dark);
   }
 
+  /** @param {any} themeOrScheme */
+  function applyTheme(themeOrScheme) {
+    if (!themeOrScheme) return;
+    const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+    if (typeof themeOrScheme === 'object') {
+      if (typeof applyShellTheme === 'function' && typeof themeOrScheme.scheme === 'string') {
+        applyShellTheme(themeOrScheme);
+        return;
+      }
+      if (typeof themeOrScheme.scheme === 'string') applyScheme(themeOrScheme.scheme);
+      return;
+    }
+    if (typeof themeOrScheme === 'string') {
+      if (typeof applyShellTheme === 'function') {
+        applyShellTheme({ scheme: themeOrScheme });
+        return;
+      }
+      applyScheme(themeOrScheme);
+    }
+  }
+
   const params = new URLSearchParams(location.search);
-  applyScheme(params.get('scheme'));
+  applyTheme(params.get('scheme'));
   document.documentElement.toggleAttribute('data-window-maximized', params.get('maximized') === '1');
-  api.onTheme((theme) => applyScheme(theme?.scheme));
+  api.onTheme((theme) => applyTheme(theme));
   api.onWindowState((state) => document.documentElement.toggleAttribute('data-window-maximized', Boolean(state?.maximized)));
   if (i18n) {
     if (typeof i18n.hydrate === 'function') i18n.hydrate(document);
