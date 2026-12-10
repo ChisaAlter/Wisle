@@ -22,7 +22,6 @@ const RUN_DEFAULT_ALLOWLIST = Object.freeze([
   'handoff_probe',
   'handoff_capture',
   'handoff_restore',
-  'dev_loop_start',
   'dev_loop_stop',
   'dev_loop_status',
   'ports.list',

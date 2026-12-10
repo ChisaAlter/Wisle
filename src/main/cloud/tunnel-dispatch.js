@@ -8,6 +8,7 @@ const path = require('node:path');
 const { atomicWriteFile, safeRemove } = require('../../shared/fs-safe');
 const { killProcessTree, spawnTreeOptions } = require('../../shared/process-tree');
 const { redactAuditSecrets } = require('../desktop-install-control');
+const { isBlockedControlUrl } = require('../guest-network-policy');
 const { hasGitDirSegment, loadWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudError, errorCodeOf, errorMessageOf, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
 const { execGitOrThrow, parsePorcelainZ } = require('./handoff-git');
@@ -19,7 +20,13 @@ const MAX_SUBPROCESS_OUTPUT_BYTES = 512 * 1024;
 const MAX_SUBPROCESS_TIMEOUT_MS = 120_000;
 const DEFAULT_SUBPROCESS_TIMEOUT_MS = 30_000;
 const MAX_DEV_LOOP_LOG_LINES = 200;
-const SHELL_BINARIES = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'zsh']);
+const SHELL_BINARIES = new Set([
+  'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
+  'sh', 'sh.exe', 'bash', 'bash.exe', 'zsh', 'zsh.exe', 'dash', 'dash.exe',
+  'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'busybox',
+  'env', 'nohup', 'nice', 'timeout', 'stdbuf', 'setsid', 'xargs',
+  'wsl', 'wsl.exe', 'wscript', 'wscript.exe', 'cscript', 'cscript.exe', 'mshta', 'mshta.exe', 'git-bash.exe',
+]);
 
 /**
  * @typedef {object} ActiveTunnelTask
@@ -43,7 +50,7 @@ function parseSafeCommandSpec(rawCommand, rawArgs) {
   if (/[\0\r\n;|&$`<>]/.test(command)) {
     throw createCloudError('VALIDATION_ERROR', 'command contains unsafe characters');
   }
-  const baseExe = path.basename(command).toLowerCase();
+  const baseExe = path.posix.basename(command.replaceAll('\\', '/')).toLowerCase();
   if (SHELL_BINARIES.has(baseExe)) {
     throw createCloudError('VALIDATION_ERROR', `Direct shell invocation is forbidden: ${baseExe}`);
   }
@@ -176,6 +183,8 @@ function requireAuthorizedDevLoop(devLoops, rawLoopId, request) {
  *   onTasksChanged?: (tasks: ActiveTunnelTask[]) => void,
  *   spawnImpl?: typeof spawn,
  *   killTreeImpl?: typeof killProcessTree,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   isBlockedTargetPort?: (targetPort: number) => boolean,
  *   now?: () => number,
  * }} options
  */
@@ -638,14 +647,17 @@ function createTunnelDispatcher(options) {
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
       throw createCloudError('VALIDATION_ERROR', 'targetPort must be an integer between 1 and 65535');
     }
+    const extraBlocked = typeof options.blockedControlOrigins === 'function' ? options.blockedControlOrigins() : options.blockedControlOrigins;
+    const blockedOrigins = Array.isArray(extraBlocked) ? extraBlocked : [];
+    const blockedByControl = isBlockedControlUrl(new URL(`http://127.0.0.1:${targetPort}`), { blockedOrigins });
+    if (blockedByControl || (typeof options.isBlockedTargetPort === 'function' && options.isBlockedTargetPort(targetPort))) {
+      throw createCloudError('VALIDATION_ERROR', `Port forwarding to desktop control-plane port is forbidden: ${targetPort}`);
+    }
     const server = net.createServer((clientSocket) => {
       const upstream = net.connect({ host: '127.0.0.1', port: targetPort });
       clientSocket.pipe(upstream);
       upstream.pipe(clientSocket);
-      const tearDown = () => {
-        clientSocket.destroy();
-        upstream.destroy();
-      };
+      const tearDown = () => { clientSocket.destroy(); upstream.destroy(); };
       clientSocket.once('error', tearDown);
       upstream.once('error', tearDown);
     });
@@ -659,13 +671,7 @@ function createTunnelDispatcher(options) {
       throw createCloudError('PORT_FORWARD_FAILED', 'Failed to bind loopback forward socket');
     }
     const forwardId = `fwd_${crypto.randomUUID().slice(0, 12)}`;
-    portForwards.set(forwardId, {
-      forwardId,
-      listenHost: '127.0.0.1',
-      listenPort: addr.port,
-      targetPort,
-      server,
-    });
+    portForwards.set(forwardId, { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort, server });
     return { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort };
   }
 
@@ -783,13 +789,7 @@ function createTunnelDispatcher(options) {
     emitTasks();
   }
 
-  return {
-    dispatch,
-    activeShellWork,
-    dispose,
-  };
+  return { dispatch, activeShellWork, dispose };
 }
 
-module.exports = {
-  createTunnelDispatcher,
-};
+module.exports = { createTunnelDispatcher };

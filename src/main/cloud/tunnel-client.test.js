@@ -7,6 +7,9 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
+const { startDesktopInstallControl, stopDesktopInstallControl } = require('../desktop-install-control');
+const { getActiveGitTunnelOrigins, startGitTunnelServer } = require('../dshd-git-tunnel');
+const { isBlockedControlUrl } = require('../guest-network-policy');
 const { createWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudDeviceStore, DEVICE_STATES } = require('./device-store');
 const { createDeviceTrustManager } = require('./device-trust');
@@ -144,8 +147,17 @@ test('tunnel dispatcher enforces deviceTrust gate, workspace-authority, audit re
         allowedTier: 'run',
         spaceId: 'sp_1',
         botId: 'bot_1',
-        toolAllowlist: ['fs.write', 'dev_loop_start', 'dev_loop_stop', 'ports.forward', 'ports.list', 'ports.close'],
+        toolAllowlist: ['fs.write', 'dev_loop_stop', 'ports.forward', 'ports.list', 'ports.close'],
         pathPrefixes: ['.'],
+        ttlMs: 86400_000,
+      });
+      await deviceTrust.issueStandingGrant({
+        allowedTier: 'run',
+        spaceId: 'sp_1',
+        botId: 'bot_1',
+        toolAllowlist: ['dev_loop_start'],
+        pathPrefixes: ['.'],
+        commandPrefixes: [process.execPath],
         ttlMs: 86400_000,
       });
 
@@ -202,7 +214,7 @@ test('tunnel dispatcher enforces deviceTrust gate, workspace-authority, audit re
           workspacePath: workspaceDir,
           loopId: 'loop-1',
           command: process.execPath,
-          args: ['-e', 'setInterval(() => {}, 1000)'],
+          args: ['-e', 'setInterval(function() {}, 1000)'],
         },
       });
       assert.equal(loopStart.status, 'running');
@@ -723,4 +735,162 @@ test('defaultWebSocketFactory sets handshakeTimeout and enables TCP keepalive on
     });
     await new Promise((resolve) => silentServer.close(resolve));
   }
+});
+
+test('tunnel dispatcher blocks alternate shells, command wrappers, Windows shell paths, and desktop control-plane ports', async () => {
+  await withOwnedTempDir('wisle-tunnel-harden-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const workspaceDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(workspaceDir, { recursive: true });
+
+    const authority = createWorkspaceAuthority({ workspace: workspaceDir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    deviceTrust.ensureInitialized();
+
+    const blockedShellCommands = [
+      { command: '/bin/dash', args: ['-c', 'printf INERT_DASH_OK'] },
+      { command: 'dash', args: ['-c', 'printf INERT_DASH_OK'] },
+      { command: '/usr/bin/env', args: ['sh', '-c', 'printf INERT_ENV_OK'] },
+      { command: 'C:\\Program Files\\Git\\bin\\bash.exe', args: ['-c', 'echo nope'] },
+      { command: 'C:\\Windows\\System32\\wscript.exe', args: ['script.vbs'] },
+      { command: 'git-bash.exe', args: ['-c', 'echo nope'] },
+      { command: 'nohup', args: ['sh', '-c', 'echo nope'] },
+    ];
+
+    await deviceTrust.issueStandingGrant({
+      allowedTier: 'run',
+      spaceId: 'sp_verify',
+      botId: 'bot_verify',
+      toolAllowlist: ['subprocess.exec', 'dev_loop_start'],
+      pathPrefixes: ['.'],
+      commandPrefixes: [
+        process.execPath,
+        ...blockedShellCommands.map((entry) => entry.command),
+      ],
+      ttlMs: 86400_000,
+    });
+    await deviceTrust.issueStandingGrant({
+      allowedTier: 'run',
+      spaceId: 'sp_verify',
+      botId: 'bot_verify',
+      toolAllowlist: ['ports.forward', 'ports.close'],
+      pathPrefixes: ['.'],
+      ttlMs: 86400_000,
+    });
+
+    const extraBlockedPorts = new Set();
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      blockedControlOrigins: () => getActiveGitTunnelOrigins(),
+      isBlockedTargetPort: (port) => extraBlockedPorts.has(port),
+    });
+
+    const installControl = startDesktopInstallControl();
+    const gitTunnel = await startGitTunnelServer({ git: {} });
+    const echoServer = net.createServer((sock) => sock.pipe(sock));
+    await new Promise((resolve) => echoServer.listen(0, '127.0.0.1', resolve));
+
+    try {
+      // 1. Alternate shells, wrappers, and Windows shell paths are rejected by both subprocess.exec and dev_loop_start.
+      for (const method of ['subprocess.exec', 'dev_loop_start']) {
+        for (const [idx, entry] of blockedShellCommands.entries()) {
+          await assert.rejects(
+            () => dispatcher.dispatch({
+              rpcId: `rpc-block-${method}-${idx}`,
+              spaceId: 'sp_verify',
+              botId: 'bot_verify',
+              method,
+              params: { workspacePath: workspaceDir, command: entry.command, args: entry.args },
+            }),
+            { code: 'VALIDATION_ERROR' },
+            `${method} must reject ${entry.command}`,
+          );
+        }
+      }
+
+      // Safe workspace command still succeeds.
+      const okExec = await dispatcher.dispatch({
+        rpcId: 'rpc-safe-node',
+        spaceId: 'sp_verify',
+        botId: 'bot_verify',
+        method: 'subprocess.exec',
+        params: { workspacePath: workspaceDir, command: process.execPath, args: ['-e', 'process.stdout.write("SAFE_OK")'] },
+      });
+      assert.equal(okExec.exitCode, 0);
+      assert.equal(okExec.stdout, 'SAFE_OK');
+
+      // 2. Active desktop-install-control port is blocked by ports.forward.
+      const { url: controlUrl } = await installControl.ready;
+      const controlPort = Number(new URL(controlUrl).port);
+      assert.equal(isBlockedControlUrl(new URL(controlUrl)), true);
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-control-port-fwd',
+          spaceId: 'sp_verify',
+          botId: 'bot_verify',
+          method: 'ports.forward',
+          params: { workspacePath: workspaceDir, targetPort: controlPort },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+
+      // 3. Active dshd-git-tunnel port passed via blockedControlOrigins is also blocked.
+      const gitTunnelPort = Number(new URL(gitTunnel.url).port);
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-git-tunnel-port-fwd',
+          spaceId: 'sp_verify',
+          botId: 'bot_verify',
+          method: 'ports.forward',
+          params: { workspacePath: workspaceDir, targetPort: gitTunnelPort },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+
+      // 4. Custom isBlockedTargetPort callback rejects matched ports.
+      const echoPort = /** @type {net.AddressInfo} */ (echoServer.address()).port;
+      extraBlockedPorts.add(echoPort);
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-hook-blocked-port',
+          spaceId: 'sp_verify',
+          botId: 'bot_verify',
+          method: 'ports.forward',
+          params: { workspacePath: workspaceDir, targetPort: echoPort },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+
+      // 5. Normal workspace dev-server port still forwards cleanly once unblocked.
+      extraBlockedPorts.delete(echoPort);
+      const fwd = await dispatcher.dispatch({
+        rpcId: 'rpc-normal-port-fwd',
+        spaceId: 'sp_verify',
+        botId: 'bot_verify',
+        method: 'ports.forward',
+        params: { workspacePath: workspaceDir, targetPort: echoPort },
+      });
+      assert.equal(fwd.listenHost, '127.0.0.1');
+      assert.equal(fwd.targetPort, echoPort);
+      await dispatcher.dispatch({
+        rpcId: 'rpc-normal-port-close',
+        spaceId: 'sp_verify',
+        botId: 'bot_verify',
+        method: 'ports.close',
+        params: { forwardId: fwd.forwardId },
+      });
+    } finally {
+      stopDesktopInstallControl();
+      await gitTunnel.close();
+      await new Promise((resolve) => echoServer.close(resolve));
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });

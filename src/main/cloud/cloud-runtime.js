@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { getActiveGitTunnelOrigins } = require('../dshd-git-tunnel');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudApiClient } = require('./cloud-api');
 const { createLinkedServersOps } = require('./cloud-linked-servers');
@@ -150,6 +151,11 @@ function createCloudRuntime(options) {
     confirmAction: confirmNative,
     auditLog: (entry) => log(`[cloud-audit] ${JSON.stringify(entry)}`),
     onTasksChanged: () => emitStateChanged(),
+    blockedControlOrigins: () => [
+      cloudProxy.getBaseUrl(),
+      typeof options.getAllowedProxyOrigin === 'function' ? options.getAllowedProxyOrigin() : null,
+      ...getActiveGitTunnelOrigins(),
+    ].filter(/** @returns {origin is string} */ (origin) => typeof origin === 'string' && origin.trim().length > 0),
     now,
   });
 
