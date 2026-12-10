@@ -9,7 +9,7 @@ const { ensureMagpieRuntime } = require('../shared/launcher-bridges');
 const { missingDeclaredEntries } = require('./plugin-runtime-files');
 const { harnessRoot } = require('./paths');
 const { ensurePackagedHarness, harnessArchivePath } = require('./harness-extract');
-const { childSpawnEnv } = require('../shared/child-spawn-env');
+const { childSpawnEnv, resolveCompileCacheConfig, pruneStaleCompileCaches } = require('../shared/child-spawn-env');
 const { desktopInstallEnv, desktopInstallToken } = require('./desktop-install-control');
 const { officeRuntimeEnv } = require('./office-runtime');
 const { taskControlToken } = require('./task-protection');
@@ -724,7 +724,7 @@ function failureRecord(phase, message, code, signal) {
 /** @param {DshManager} manager @param {Record<string, any>} options */
 function resolveDshDeps(manager, options) {
   const defaults = {
-    loadConfig, ensurePackagedHarness, spawnHarness, probeHarnessReady, sleep,
+    loadConfig, ensurePackagedHarness, spawnHarness, probeHarnessReady, sleep, pruneStaleCompileCaches,
     readPidFile, writePidFile, clearPidFile, killTree, processAlive, processStartTime,
     sourceHarnessStatus, resolveDshBin, resolveNpx, resolveNodeBin,
     missingDesktopForkPackages, readPin: defaultReadPin,
@@ -748,6 +748,7 @@ class DshManager extends EventEmitter {
     this.error = ''; this.failure = null; this.baseUrl = ''; this.sessionCookie = '';
     this.webReady = false; this.attached = false; this.host = '127.0.0.1'; this.port = 3080;
     this.generation = 0; this.inFlight = null; this._stopPromise = null; this._shellPids = new Map();
+    this._compileCachePruned = false; this._pendingCompileCache = null;
     this._ensureMagpieRuntime = options.ensureMagpieRuntime;
     this._defaultBuildLaunch = (/** @type {any} */ config) => this.buildLaunch(config);
     this._deps = resolveDshDeps(this, options);
@@ -908,24 +909,19 @@ class DshManager extends EventEmitter {
 
   spawnEnv(config, nodeBin) {
     const extras = [];
-    if (process.env.APPDATA) {
-      extras.push(path.join(process.env.APPDATA, 'npm'));
-    }
-    if (nodeBin) {
-      extras.push(path.dirname(nodeBin));
-    }
+    if (process.env.APPDATA) extras.push(path.join(process.env.APPDATA, 'npm'));
+    if (nodeBin) extras.push(path.dirname(nodeBin));
     let root = null;
+    try { root = harnessRoot(); extras.push(path.join(root, 'node_modules', '.bin')); } catch { /* app not ready */ }
+    let cacheOpts = {};
     try {
-      root = harnessRoot();
-      extras.push(path.join(root, 'node_modules', '.bin'));
-    } catch {
-      // app not ready
-    }
-    const env = childSpawnEnv(config, { extras });
+      const { app } = require('electron');
+      if (typeof app?.getPath === 'function') cacheOpts = { userDataDir: app.getPath('userData'), appVersion: app.getVersion?.() };
+    } catch { /* electron unavailable */ }
+    const env = childSpawnEnv(config, { extras, ...cacheOpts });
+    this._pendingCompileCache = resolveCompileCacheConfig({ baseEnv: process.env, dshHome: env.DSH_HOME, ...cacheOpts });
     env.npm_config_yes = 'true';
-    if (root) {
-      env.DSH_HARNESS_ROOT = root;
-    }
+    if (root) env.DSH_HARNESS_ROOT = root;
     Object.assign(env, desktopInstallEnv());
     // Default rows precede user patches so plugin management can configure and disable them.
     delete env.DSHD_PROFILE_DEFAULT_PATCH;
@@ -1102,6 +1098,7 @@ class DshManager extends EventEmitter {
       if (pidRecordError) throw pidRecordError;
       if (!isCurrent()) throw cancelledError();
       this.setState('ready', { baseUrl: url, attached: false, failure: null });
+      this._pruneStaleCompileCacheOnce();
       this.log(`Web UI 就绪 ${url}`);
       return url;
     } catch (error) {
@@ -1292,6 +1289,12 @@ class DshManager extends EventEmitter {
   }
   async restart() { await this.stop(); await this._sleep(50); return this.start(); }
 
+  _pruneStaleCompileCacheOnce() {
+    if (this._compileCachePruned || !this._pendingCompileCache?.managedRoot) return;
+    this._compileCachePruned = true;
+    Promise.resolve(this._deps.pruneStaleCompileCaches(this._pendingCompileCache.managedRoot, this._pendingCompileCache.version))
+      .catch((error) => { this.log(`清理旧编译缓存失败：${error?.message || error}`, 'app'); });
+  }
   _loadConfig() { return this._deps.loadConfig(); }
   _ensurePackagedHarness(log, options) { return this._deps.ensurePackagedHarness(log, options); }
   _spawnHarness(command, args, options) { return this._deps.spawnHarness(command, args, options); }

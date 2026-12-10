@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { createDshWatchWorker } = require('./pet-dsh-watch-host');
+const { DEFAULT_WATCH_WORKER_RESOURCE_LIMITS, createDshWatchWorker } = require('./pet-dsh-watch-host');
 const { normalizeDshState } = require('./pet-settings');
 
 function fixture(t, { open = false, save } = {}) {
@@ -142,4 +142,64 @@ for (const failSave of [false, true]) test(`hiding during a scan keeps outbox un
   await watch.poll();
   assert.deepEqual(events.filter((event) => event.type === 'dshWhale').map((event) => event.summary), ['重要提醒']);
   assert.equal(dsh.files[outboxFile], fs.statSync(outboxFile).size);
+});
+
+test('async checkpoint failure suppresses events and usage mirror until commit succeeds, and stop() is recoverable with resourceLimits', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-watch-async-order-'));
+  const file = path.join(dir, 'sessions', 'ws', 'session', 'session.jsonl.zstd');
+  const usageFile = path.join(dir, 'data', 'usage-today.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, zlib.zstdCompressSync(Buffer.from([
+    JSON.stringify({ type: 'turn/start', data: { turn: 1 } }),
+    JSON.stringify({ type: 'assistant/message', data: { turn: 1, step: 1, usage: { inputTokens: 300 } } }),
+    JSON.stringify({ type: 'turn/end', data: { turn: 1, reason: { kind: 'failed' } } }),
+  ].join('\n') + '\n')));
+
+  let dsh = {};
+  let attempts = 0;
+  const trace = [];
+  const watch = createDshWatchWorker({
+    sessionsDir: path.join(dir, 'sessions'),
+    usageFile,
+    getDsh: () => dsh,
+    saveDsh: async (next) => {
+      attempts += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (attempts === 1) {
+        trace.push('commit-failed');
+        throw new Error('async ledger write failed');
+      }
+      dsh = normalizeDshState(next);
+      trace.push('commit-ok');
+    },
+    onEvent: (event) => trace.push(`event:${event.type}`),
+    onState: (state) => trace.push(`state:${state}`),
+    isPetVisible: () => true,
+  });
+  t.after(async () => { await watch.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+  assert.equal(watch.resourceLimits.maxOldGenerationSizeMb, DEFAULT_WATCH_WORKER_RESOURCE_LIMITS.maxOldGenerationSizeMb);
+
+  // First poll: async commit rejects -> ZERO events emitted and ZERO usage mirror published.
+  await assert.rejects(watch.poll(), /async ledger write failed/);
+  assert.deepEqual(trace, ['commit-failed']);
+  assert.equal(fs.existsSync(usageFile), false);
+  assert.deepEqual(dsh, {});
+
+  // Second poll: commit succeeds FIRST, then events fire, then usage mirror publishes.
+  await watch.poll();
+  assert.equal(trace[1], 'commit-ok');
+  assert.ok(trace.indexOf('event:dshError') > trace.indexOf('commit-ok'));
+  assert.ok(trace.indexOf('state:working') > trace.indexOf('commit-ok'));
+  assert.equal(JSON.parse(fs.readFileSync(usageFile, 'utf8')).used, 300);
+
+  // Non-terminal stop() terminates worker and allows clean resume on next poll().
+  assert.equal(watch.isActive(), true);
+  await watch.stop();
+  assert.equal(watch.isActive(), false);
+  fs.appendFileSync(file, zlib.zstdCompressSync(Buffer.from(
+    JSON.stringify({ type: 'assistant/message', data: { turn: 2, step: 1, usage: { inputTokens: 150 } } }) + '\n')));
+  await watch.poll();
+  assert.equal(watch.isActive(), true);
+  assert.equal(dsh.dayTokens.used, 450);
 });
