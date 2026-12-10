@@ -389,7 +389,7 @@ function DevicesPanel({ state, cloudStore, t }) {
                 type: 'button',
                 variant: 'ghost',
                 size: 'sm',
-                disabled: state.busy || devState === 'tombstone',
+                disabled: state.busy || devState === 'tombstone' || dev?.status === 'revoked',
                 onClick: () => void cloudStore.revokeDevice({ deviceId, reason: 'revoked' }),
               },
               t('account.revokeDevice'),

@@ -11,7 +11,7 @@ const { createWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudDeviceStore, DEVICE_STATES } = require('./device-store');
 const { createDeviceTrustManager } = require('./device-trust');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
-const { createTunnelClient, defaultWebSocketFactory } = require('./tunnel-client');
+const { createTunnelClient, createTunnelPool, defaultWebSocketFactory } = require('./tunnel-client');
 
 function createMockSafeStorage() {
   return {
@@ -723,4 +723,118 @@ test('defaultWebSocketFactory sets handshakeTimeout and enables TCP keepalive on
     });
     await new Promise((resolve) => silentServer.close(resolve));
   }
+});
+
+test('createTunnelPool isolates concurrent Spaces, drops stale-generation RPC replies, and enforces capacity & backpressure', async () => {
+  await withOwnedTempDir('wisle-tunnel-pool-', async (dir) => {
+    const deviceStore = createCloudDeviceStore({ userDataDir: dir, safeStorage: createMockSafeStorage() });
+    const authority = createWorkspaceAuthority({ workspace: dir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {(() => void)[]} */
+    const pendingReleases = [];
+
+    const pool = createTunnelPool({
+      deviceStore,
+      deviceTrust,
+      maxPartitions: 2,
+      maxInFlightRpcs: 1,
+      dispatcher: {
+        dispatch: async (frame) => {
+          if (frame.method === 'slow.op') {
+            await new Promise((resolve) => { pendingReleases.push(resolve); });
+            return { finished: frame.rpcId, spaceId: frame.spaceId };
+          }
+          return { spaceId: frame.spaceId, method: frame.method };
+        },
+        activeShellWork: () => [],
+        dispose: async () => {},
+      },
+      baseReconnectMs: 20,
+      maxReconnectMs: 40,
+      randomFn: () => 0,
+      webSocketFactory: (url, opts) => {
+        const ws = new FakeWebSocket(url, opts);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    try {
+      const partA = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example',
+        subject: 'u_1',
+        spaceId: 'sp_alpha',
+        deviceId: 'dev_1',
+        deviceSecret: 'sec-a',
+      });
+      const partB = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example',
+        subject: 'u_1',
+        spaceId: 'sp_beta',
+        deviceId: 'dev_1',
+        deviceSecret: 'sec-b',
+      });
+      assert.notEqual(partA.partitionKey, partB.partitionKey);
+      assert.equal(sockets.length, 2);
+
+      // Enforces maxPartitions capacity cap cleanly
+      await assert.rejects(
+        () => pool.connectPartition({
+          serverOrigin: 'https://cloud.wisle.example',
+          subject: 'u_1',
+          spaceId: 'sp_gamma',
+          deviceId: 'dev_1',
+          deviceSecret: 'sec-c',
+        }),
+        { code: 'TUNNEL_POOL_CAPACITY_EXCEEDED' },
+      );
+
+      sockets[0].openNow();
+      sockets[0].receiveFromServer({ type: 'device.hello_ack' });
+      sockets[1].openNow();
+      sockets[1].receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(pool.listPartitions().length, 2);
+      assert.equal(pool.getState().partitions.filter((p) => p.connected).length, 2);
+
+      // Per-partition backpressure: 2nd concurrent RPC on sp_alpha fails fast without starving sp_beta
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-slow-1', spaceId: 'sp_alpha', method: 'slow.op' });
+      await new Promise((resolve) => setImmediate(resolve));
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-burst-2', spaceId: 'sp_alpha', method: 'fast.op' });
+      await new Promise((resolve) => setImmediate(resolve));
+      const backpressureReply = sockets[0].sent.find((f) => f.type === 'rpc.response' && f.rpcId === 'rpc-burst-2');
+      assert.equal(backpressureReply?.ok, false);
+      assert.equal(backpressureReply?.error?.code, 'TUNNEL_BACKPRESSURE');
+
+      // Sibling partition sp_beta stays completely unstarved and responds immediately!
+      sockets[1].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-beta-1', spaceId: 'sp_beta', method: 'fast.op' });
+      await new Promise((resolve) => setImmediate(resolve));
+      const betaReply = sockets[1].sent.find((f) => f.type === 'rpc.response' && f.rpcId === 'rpc-beta-1');
+      assert.equal(betaReply?.ok, true);
+      assert.equal(betaReply?.result?.spaceId, 'sp_beta');
+
+      // Drop socket #0 and reconnect socket #2 before slow RPC settles: late response MUST NOT leak onto socket #2
+      sockets[0].close(1006, 'drop');
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.equal(sockets.length, 3);
+      sockets[2].openNow();
+      sockets[2].receiveFromServer({ type: 'device.hello_ack' });
+      const sentBeforeLateResolve = sockets[2].sent.length;
+      while (pendingReleases.length > 0) pendingReleases.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(sockets[2].sent.length, sentBeforeLateResolve, 'Stale socket response must not cross reconnect generation');
+
+      // Disconnecting sp_alpha leaves sp_beta connected
+      await pool.disconnectPartition(partA.partitionKey);
+      assert.equal(pool.getPartitionState(partB.partitionKey)?.connected, true);
+    } finally {
+      await pool.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });

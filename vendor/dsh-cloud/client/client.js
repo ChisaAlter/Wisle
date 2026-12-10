@@ -38,6 +38,97 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// src/shared/cloud-multiplexer/device-status.js
+var require_device_status = __commonJS({
+  "src/shared/cloud-multiplexer/device-status.js"(exports, module2) {
+    "use strict";
+    var DEVICE_PRESENCE_STATUSES = Object.freeze(["online_idle", "busy", "offline", "revoked"]);
+    var OFFLINE_STATUSES = /* @__PURE__ */ new Set(["paired_offline", "offline"]);
+    var OFFLINE_STATES = /* @__PURE__ */ new Set(["stopped", "foreign", "broken", "orphaned", "unpaired"]);
+    var ONLINE_STATUSES = /* @__PURE__ */ new Set(["online_idle", "online", "active"]);
+    function normalizeActiveJobs(raw) {
+      const n = typeof raw === "number" ? raw : Number(raw);
+      return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+    }
+    function normalizeOptionalTimestampMs(raw) {
+      return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : null;
+    }
+    function normalizeCapabilities(raw) {
+      if (!Array.isArray(raw)) return Object.freeze([]);
+      const seen = /* @__PURE__ */ new Set();
+      const out = [];
+      for (const item of raw) {
+        if (typeof item !== "string") continue;
+        const trimmed = item.trim();
+        if (!trimmed || seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        out.push(trimmed);
+      }
+      return Object.freeze(out);
+    }
+    function resolveCanonicalStatus(rawStatus, rawState, onlineFlag, activeJobs) {
+      if (rawStatus === "revoked" || rawState === "tombstone" || rawState === "revoked") {
+        return "revoked";
+      }
+      if (OFFLINE_STATUSES.has(rawStatus) || OFFLINE_STATES.has(rawState)) {
+        return "offline";
+      }
+      if (rawStatus === "busy") return "busy";
+      if (ONLINE_STATUSES.has(rawStatus) || onlineFlag) {
+        return activeJobs > 0 ? "busy" : "online_idle";
+      }
+      return "offline";
+    }
+    function decodeDevicePresence2(dev) {
+      if (!dev || typeof dev !== "object") {
+        return Object.freeze({
+          status: "offline",
+          online: false,
+          busy: false,
+          revoked: false,
+          activeJobs: 0,
+          lastDisconnectedAtMs: null,
+          capabilities: Object.freeze([])
+        });
+      }
+      const rawState = typeof dev.state === "string" ? dev.state.trim().toLowerCase() : "";
+      const rawStatus = typeof dev.status === "string" ? dev.status.trim().toLowerCase() : "";
+      const activeJobs = normalizeActiveJobs(dev.activeJobs);
+      const status = resolveCanonicalStatus(rawStatus, rawState, dev.online === true, activeJobs);
+      const online = status === "online_idle" || status === "busy";
+      return Object.freeze({
+        status,
+        online,
+        busy: status === "busy",
+        revoked: status === "revoked",
+        activeJobs: online ? activeJobs : 0,
+        lastDisconnectedAtMs: normalizeOptionalTimestampMs(dev.lastDisconnectedAtMs),
+        capabilities: normalizeCapabilities(dev.capabilities)
+      });
+    }
+    function isDeviceOnline2(dev) {
+      return decodeDevicePresence2(dev).online;
+    }
+    function enrichDeviceWithPresence2(dev) {
+      const presence = decodeDevicePresence2(dev);
+      return {
+        ...dev,
+        status: presence.status,
+        online: presence.online,
+        activeJobs: presence.activeJobs,
+        ...presence.lastDisconnectedAtMs !== null ? { lastDisconnectedAtMs: presence.lastDisconnectedAtMs } : {},
+        capabilities: [...presence.capabilities]
+      };
+    }
+    module2.exports = {
+      DEVICE_PRESENCE_STATUSES,
+      decodeDevicePresence: decodeDevicePresence2,
+      isDeviceOnline: isDeviceOnline2,
+      enrichDeviceWithPresence: enrichDeviceWithPresence2
+    };
+  }
+});
+
 // src/shared/cloud-multiplexer/id-routing.js
 var require_id_routing = __commonJS({
   "src/shared/cloud-multiplexer/id-routing.js"(exports, module2) {
@@ -4066,6 +4157,7 @@ function installCloudStyles() {
 }
 
 // vendor/dsh-cloud/client-src/cloud-store-normalize.js
+var import_device_status = __toESM(require_device_status(), 1);
 var EXECUTION_TARGETS = Object.freeze([
   "local",
   "cloud-sandbox",
@@ -4536,27 +4628,33 @@ function mergeDeviceEntry(prev, loc, id) {
   return {
     ...prev || {},
     ...loc,
+    ...prev?.status !== void 0 ? { status: prev.status } : {},
+    ...prev?.online !== void 0 ? { online: prev.online } : {},
+    ...prev?.activeJobs !== void 0 ? { activeJobs: prev.activeJobs } : {},
+    ...Array.isArray(prev?.capabilities) && prev.capabilities.length > 0 ? { capabilities: prev.capabilities } : {},
     name: prev?.name || loc.name || id,
     platform: prev?.platform || loc.platform
   };
 }
 function mergeDevicesResponse(devRes) {
   if (Array.isArray(devRes)) {
-    return { localDevices: [], serverDevices: devRes, merged: devRes };
+    const normalized = devRes.map((dev) => dev && typeof dev === "object" ? (0, import_device_status.enrichDeviceWithPresence)(dev) : dev);
+    return { localDevices: [], serverDevices: normalized, merged: normalized };
   }
   if (!devRes || typeof devRes !== "object") {
     return { localDevices: [], serverDevices: [], merged: [] };
   }
-  const localDevices = Array.isArray(devRes.localDevices) ? devRes.localDevices : [];
-  const serverDevices = Array.isArray(devRes.serverDevices) ? devRes.serverDevices : Array.isArray(devRes.devices) ? devRes.devices : [];
+  const rawLocal = Array.isArray(devRes.localDevices) ? devRes.localDevices : [];
+  const serverDevices = (Array.isArray(devRes.serverDevices) ? devRes.serverDevices : Array.isArray(devRes.devices) ? devRes.devices : []).map((dev) => dev && typeof dev === "object" ? (0, import_device_status.enrichDeviceWithPresence)(dev) : dev);
+  const localDevices = rawLocal.map((dev) => dev && typeof dev === "object" ? (0, import_device_status.enrichDeviceWithPresence)(dev) : dev);
   const byId = /* @__PURE__ */ new Map();
   for (const srv of serverDevices) {
     const id = deviceKeyOf(srv);
     if (id) byId.set(id, { ...srv });
   }
-  for (const loc of localDevices) {
+  for (const loc of rawLocal) {
     const id = deviceKeyOf(loc);
-    if (id) byId.set(id, mergeDeviceEntry(byId.get(id), loc, id));
+    if (id) byId.set(id, (0, import_device_status.enrichDeviceWithPresence)(mergeDeviceEntry(byId.get(id), loc, id)));
   }
   const merged = byId.size > 0 ? Array.from(byId.values()) : [...serverDevices, ...localDevices];
   return { localDevices, serverDevices, merged };
@@ -8453,7 +8551,7 @@ function DevicesPanel({ state, cloudStore, t }) {
               type: "button",
               variant: "ghost",
               size: "sm",
-              disabled: state.busy || devState === "tombstone",
+              disabled: state.busy || devState === "tombstone" || dev?.status === "revoked",
               onClick: () => void cloudStore.revokeDevice({ deviceId, reason: "revoked" })
             },
             t("account.revokeDevice")
@@ -9855,6 +9953,7 @@ var React7 = __toESM(require("react"), 1);
 var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
+var import_device_status2 = __toESM(require_device_status(), 1);
 var { decodeCloudId: decodeCloudId2 } = import_cloud_multiplexer2.default;
 var h7 = React7.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
@@ -10042,7 +10141,7 @@ function resolveConversationEnvironment({ sessionId, activeSessionDecoded, sessi
   const matchedOther = matchedDevices[0] || null;
   if (matchedOther) {
     const resolvedName = matchedOther.name || matchedOther.hostname || matchedDevices.map((d) => d.name || d.hostname).find((v) => typeof v === "string" && v.trim()) || matchedOther.deviceId || matchedOther.id || targetDeviceId;
-    const online = matchedOther.status === "active" || matchedOther.online === true;
+    const online = (0, import_device_status2.isDeviceOnline)(matchedOther);
     return {
       triggerIcon: h7(ServerIcon, { size: 16 }),
       triggerLabel: String(resolvedName),
@@ -10072,7 +10171,7 @@ function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remot
     triggerDotClass = "dshc-machineDot dshc-machineDotCloud";
     selectedTopId = "cloud-sandbox";
   } else if (selectedCloudDev) {
-    const online = selectedCloudDev.status === "active" || selectedCloudDev.online === true;
+    const online = (0, import_device_status2.isDeviceOnline)(selectedCloudDev);
     triggerIcon = h7(ServerIcon, { size: 16 });
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || selectedCloudDev.deviceId || selectedCloudDev.id);
     triggerDotClass = online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot";
@@ -10600,7 +10699,8 @@ function createHeroTargetSelector({
         const devId = String(dev.deviceId || dev.id || "");
         const devLabel = String(dev.name || dev.hostname || devId);
         const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(" \xB7 ") || "Wisle Cloud";
-        const online = dev.status === "active" || dev.online === true;
+        const presence = (0, import_device_status2.decodeDevicePresence)(dev);
+        const online = presence.online;
         const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
         otherSubItems.push({
           id: `cloud-dev:${devId}`,

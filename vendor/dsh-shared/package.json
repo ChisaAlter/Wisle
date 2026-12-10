@@ -8,6 +8,10 @@
       "import": "./lib/secret-redactor.mjs",
       "require": "./lib/secret-redactor.cjs"
     },
+    "./git-snapshot-core": {
+      "import": "./lib/git-snapshot-core.mjs",
+      "require": "./lib/git-snapshot-core.cjs"
+    },
     "./verify-command": "./lib/verify-command.mjs",
     "./path-guard": "./lib/path-guard.mjs",
     "./managed-task-runtime": "./lib/managed-task-runtime.mjs",

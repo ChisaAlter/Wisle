@@ -17,6 +17,7 @@ const {
   parseCloseEvent,
   persistTerminalDeviceState,
 } = require('./tunnel-protocol');
+const { buildTunnelPool, computeTargetPartitionKey } = require('./tunnel-pool');
 
 /**
  * Outbound WSS device tunnel client connecting to `/api/v1/devices/tunnel`.
@@ -40,19 +41,11 @@ const {
  *   helloAckTimeoutMs?: number,
  *   livenessIdleMs?: number,
  *   pongTimeoutMs?: number,
+ *   maxInFlightRpcs?: number,
  *   randomFn?: () => number,
  *   now?: () => number,
- *   onStateChanged?: (snapshot: {
- *     connected: boolean,
- *     connecting: boolean,
- *     terminalState: string | null,
- *     lastError: string | null,
- *     tunnelConnected: boolean,
- *     tunnelState: 'connected' | 'connecting' | 'reconnecting' | 'disconnected',
- *     tunnelError: string,
- *     tunnelReconnectAttempt: number,
- *   }) => void,
- *   onHelloAck?: (frame: Record<string, any>, meta: { isReconnect: boolean }) => void,
+ *   onStateChanged?: (snapshot: Record<string, any>) => void,
+ *   onHelloAck?: (frame: Record<string, any>, meta: { isReconnect: boolean, partitionKey: string | null }) => void,
  *   onAccountProfileUpdated?: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated?: (frame: Record<string, any>) => void,
  *   log?: (line: string) => void,
@@ -72,6 +65,7 @@ function createTunnelClient(options) {
     helloAckTimeoutMs,
     livenessIdleMs,
     pongTimeoutMs,
+    maxInFlightRpcs,
     randomFn,
     now,
     onStateChanged,
@@ -81,7 +75,7 @@ function createTunnelClient(options) {
     log,
   } = normalizeTunnelClientOptions(options);
 
-  /** @type {{ serverOrigin: string, spaceId: string, deviceId: string, deviceSecret: string, clientVersion: string } | null} */
+  /** @type {{ serverOrigin: string, subject: string, spaceId: string, deviceId: string, deviceSecret: string, clientVersion: string, partitionKey: string } | null} */
   let currentTarget = null;
   /** @type {any} */
   let socket = null;
@@ -100,6 +94,9 @@ function createTunnelClient(options) {
   let hasCompletedHandshake = false;
   let generation = 0;
   let lastInboundAtMs = 0;
+  let inFlightRpcs = 0;
+  /** @type {number | null} */
+  let lastDisconnectedAtMs = null;
   /** @type {string | null} */
   let terminalState = null;
   /** @type {string | null} */
@@ -129,6 +126,11 @@ function createTunnelClient(options) {
       tunnelState: computeTunnelState(),
       tunnelError: lastError ? String(lastError) : '',
       tunnelReconnectAttempt: reconnectAttempt,
+      lastDisconnectedAtMs,
+      inFlightRpcs,
+      partitionKey: currentTarget?.partitionKey || null,
+      spaceId: currentTarget?.spaceId || null,
+      deviceId: currentTarget?.deviceId || null,
     };
   }
 
@@ -187,6 +189,7 @@ function createTunnelClient(options) {
     socket = null;
     connected = false;
     connecting = false;
+    lastDisconnectedAtMs = now();
     lastError = reason;
     forceDisposeSocket(ws, reason);
     scheduleReconnect();
@@ -245,16 +248,30 @@ function createTunnelClient(options) {
     }
   }
 
-  /** @param {Record<string, any>} payload */
-  function sendFrame(payload) {
-    if (!socket || socket.readyState !== 1) return false;
+  /**
+   * Send a frame ONLY on the exact bound socket & generation so late async completions
+   * never bleed into a newer reconnected or switched WebSocket.
+   * @param {any} targetWs
+   * @param {number} expectedGen
+   * @param {Record<string, any>} payload
+   * @returns {boolean}
+   */
+  function sendFrameOnSocket(targetWs, expectedGen, payload) {
+    if (!targetWs || targetWs !== socket || expectedGen !== generation || targetWs.readyState !== 1) {
+      return false;
+    }
     try {
-      socket.send(JSON.stringify(payload));
+      targetWs.send(JSON.stringify(payload));
       return true;
     } catch (error) {
       log(`tunnel send failed: ${errorMessageOf(error)}`);
       return false;
     }
+  }
+
+  /** @param {Record<string, any>} payload */
+  function sendFrame(payload) {
+    return sendFrameOnSocket(socket, generation, payload);
   }
 
   /**
@@ -268,6 +285,7 @@ function createTunnelClient(options) {
     connecting = false;
     clearAllTimers();
     consecutiveAuthReject = { key: null, count: 0 };
+    lastDisconnectedAtMs = now();
     terminalState = verdict.terminalState;
     lastError = verdict.reason;
     persistTerminalDeviceState(options.deviceStore, currentTarget, verdict, pendingHelloError);
@@ -319,7 +337,10 @@ function createTunnelClient(options) {
     lastInboundAtMs = now();
     armLivenessWatchdog(ws, expectedGen);
     emitState();
-    invokeSafeCallback('hello_ack', () => onHelloAck(frame, { isReconnect }));
+    invokeSafeCallback('hello_ack', () => onHelloAck(frame, {
+      isReconnect,
+      partitionKey: currentTarget?.partitionKey || null,
+    }));
   }
 
   /** @param {Record<string, any>} frame */
@@ -346,33 +367,68 @@ function createTunnelClient(options) {
     }
   }
 
-  /** @param {Record<string, any>} frame */
-  async function handleRpcRequestFrame(frame) {
+  /**
+   * Dispatch an inbound `rpc.request` frame bound strictly to `(boundWs, boundGen)` with
+   * per-partition in-flight backpressure so bursts never starve sibling partitions.
+   * @param {Record<string, any>} frame
+   * @param {any} boundWs
+   * @param {number} boundGen
+   */
+  async function handleRpcRequestFrame(frame, boundWs, boundGen) {
     const rpcId = typeof frame.rpcId === 'string' ? frame.rpcId : '';
-    try {
-      const result = await options.dispatcher.dispatch(frame);
+    if (inFlightRpcs >= maxInFlightRpcs) {
       if (rpcId) {
-        sendFrame({ type: 'rpc.response', rpcId, ok: true, result });
+        sendFrameOnSocket(boundWs, boundGen, {
+          type: 'rpc.response',
+          rpcId,
+          ok: false,
+          error: {
+            code: 'TUNNEL_BACKPRESSURE',
+            message: `Partition in-flight RPC limit (${maxInFlightRpcs}) exceeded`,
+          },
+        });
+      }
+      return;
+    }
+    const boundTarget = currentTarget;
+    const enrichedFrame = boundTarget
+      ? {
+        ...frame,
+        spaceId: typeof frame.spaceId === 'string' && frame.spaceId.trim() ? frame.spaceId : boundTarget.spaceId,
+        partitionKey: boundTarget.partitionKey,
+        serverOrigin: boundTarget.serverOrigin,
+        subject: boundTarget.subject,
+        deviceId: boundTarget.deviceId,
+      }
+      : frame;
+    inFlightRpcs += 1;
+    try {
+      const result = await options.dispatcher.dispatch(enrichedFrame);
+      if (rpcId) {
+        sendFrameOnSocket(boundWs, boundGen, { type: 'rpc.response', rpcId, ok: true, result });
       }
     } catch (error) {
       if (rpcId) {
-        sendFrame({
+        sendFrameOnSocket(boundWs, boundGen, {
           type: 'rpc.response',
           rpcId,
           ok: false,
           error: { code: errorCodeOf(error), message: errorMessageOf(error) },
         });
       }
+    } finally {
+      inFlightRpcs = Math.max(0, inFlightRpcs - 1);
     }
   }
 
-  /** @param {any} rawData @param {any} ws @param {number} expectedGen */
-  function handleIncomingData(rawData, ws, expectedGen) {
+  /** @param {any} rawData @param {any} boundWs @param {number} boundGen */
+  function handleIncomingData(rawData, boundWs, boundGen) {
+    if (boundGen !== generation || boundWs !== socket) return;
     const frame = decodeIncomingFrame(rawData);
     if (!frame) return;
 
     if (frame.type === 'device.hello_ack') {
-      handleHelloAckFrame(frame, ws, expectedGen);
+      handleHelloAckFrame(frame, boundWs, boundGen);
     } else if (frame.type === 'account.profile_updated') {
       invokeSafeCallback('account.profile_updated', () => onAccountProfileUpdated(frame));
     } else if (frame.type === 'account.subscription_updated') {
@@ -380,9 +436,13 @@ function createTunnelClient(options) {
     } else if (frame.type === 'device.hello_error') {
       handleHelloErrorFrame(frame);
     } else if (frame.type === 'device.ping') {
-      sendFrame(buildDevicePongFrame(frame, options.dispatcher.activeShellWork()));
+      const allTasks = options.dispatcher.activeShellWork();
+      const partitionTasks = currentTarget?.spaceId && Array.isArray(allTasks)
+        ? allTasks.filter((t) => !t?.spaceId || t.spaceId === currentTarget?.spaceId)
+        : allTasks;
+      sendFrameOnSocket(boundWs, boundGen, buildDevicePongFrame(frame, partitionTasks));
     } else if (frame.type === 'rpc.request') {
-      void handleRpcRequestFrame(frame);
+      void handleRpcRequestFrame(frame, boundWs, boundGen);
     }
   }
 
@@ -446,6 +506,7 @@ function createTunnelClient(options) {
       Authorization: `Device ${currentTarget.deviceSecret}`,
       'X-Wisle-Client-Version': currentTarget.clientVersion,
       'X-Wisle-Protocol-Version': PROTOCOL_VERSION,
+      'X-Wisle-Space-Id': currentTarget.spaceId,
     };
     connecting = true;
     connected = false;
@@ -462,7 +523,7 @@ function createTunnelClient(options) {
         if (!isActiveSocket()) return;
         enableSocketKeepAlive(ws);
         const trust = options.deviceTrust.load();
-        sendFrame({
+        sendFrameOnSocket(ws, expectedGen, {
           type: 'device.hello',
           deviceId: currentTarget?.deviceId,
           deviceSecret: currentTarget?.deviceSecret,
@@ -499,6 +560,7 @@ function createTunnelClient(options) {
         socket = null;
         connected = false;
         connecting = false;
+        lastDisconnectedAtMs = now();
         const { code, reason } = parseCloseEvent(codeOrEvent, reasonArg);
         handleSocketCloseOutcome(code, reason);
       },
@@ -509,6 +571,8 @@ function createTunnelClient(options) {
    * Start connecting outbound tunnel for a paired active device slot.
    * @param {{
    *   serverOrigin: string,
+   *   subject?: string,
+   *   userId?: string,
    *   spaceId: string,
    *   deviceId: string,
    *   deviceSecret: string,
@@ -517,12 +581,22 @@ function createTunnelClient(options) {
    */
   async function connect(target) {
     await stop({ keepDispatcher: true });
+    const cleanOrigin = normalizeServerOrigin(target.serverOrigin);
+    const subject = String(target.subject || target.userId || 'device-subject').trim() || 'device-subject';
+    const partitionKey = computeTargetPartitionKey({
+      serverOrigin: cleanOrigin,
+      subject,
+      spaceId: target.spaceId,
+      deviceId: target.deviceId,
+    });
     currentTarget = {
-      serverOrigin: normalizeServerOrigin(target.serverOrigin),
+      serverOrigin: cleanOrigin,
+      subject,
       spaceId: target.spaceId,
       deviceId: target.deviceId,
       deviceSecret: target.deviceSecret,
       clientVersion: target.clientVersion || '0.0.0',
+      partitionKey,
     };
     stoppedManually = false;
     reconnectAttempt = 0;
@@ -566,12 +640,16 @@ function createTunnelClient(options) {
     stoppedManually = true;
     currentTarget = null;
     clearAllTimers();
+    const wasConnected = connected;
     connected = false;
     connecting = false;
     reconnectAttempt = 0;
     consecutiveAuthReject = { key: null, count: 0 };
     terminalState = null;
     lastError = null;
+    if (wasConnected) {
+      lastDisconnectedAtMs = now();
+    }
     const ws = socket;
     socket = null;
     if (ws) {
@@ -581,7 +659,7 @@ function createTunnelClient(options) {
         // Closing already-terminated socket is harmless during shutdown.
       }
     }
-    if (!stopOpts.keepDispatcher) {
+    if (!stopOpts.keepDispatcher && typeof options.dispatcher.dispose === 'function') {
       await options.dispatcher.dispose();
     }
     emitState();
@@ -604,15 +682,25 @@ function createTunnelClient(options) {
     forceReconnect,
     stop,
     notifyTrustStateChanged,
+    getPartitionKey: () => currentTarget?.partitionKey || null,
     getState: () => ({
       ...buildStateSnapshot(),
       lastInboundAtMs,
-      activeTasks: options.dispatcher.activeShellWork(),
+      activeTasks: typeof options.dispatcher.activeShellWork === 'function' ? options.dispatcher.activeShellWork() : 0,
     }),
   };
 }
 
+/**
+ * Partitioned multi-tunnel connection pool keyed by `(serverOrigin, subject, spaceId, deviceId)`.
+ * @param {Parameters<typeof createTunnelClient>[0] & { maxPartitions?: number }} options
+ */
+function createTunnelPool(options) {
+  return buildTunnelPool({ createTunnelClient }, options);
+}
+
 module.exports = {
   createTunnelClient,
+  createTunnelPool,
   defaultWebSocketFactory,
 };

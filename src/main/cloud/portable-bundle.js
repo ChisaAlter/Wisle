@@ -1,11 +1,13 @@
 'use strict';
 
 /**
- * Portable Session Bundle v1 engine for Wisle desktop (`dsh-home` JSONL <-> Cloud Bundle v1).
+ * Portable Session Bundle v1/v2-lineage engine for Wisle desktop (`dsh-home` JSONL <-> Cloud Bundle).
  *
  * Strictly reads/writes Harness JSONL v4 session logs (`.jsonl` and `.jsonl.zstd`)
  * and content-addressed attachments under `attachments/v1/` with SHA-256 integrity
- * verification and path-traversal guards. Never copies SQLite database files.
+ * verification, lineage fidelity (`parentSession`, `isSeeded`, `inheritedEventCount`,
+ * `subagentCatalog`), audit-profile secret redaction, collision pre-checks with rollback,
+ * and byte-for-byte compatibility with Wisle-Cloud's `ManifestSchema`. Never copies SQLite files.
  */
 
 const crypto = require('node:crypto');
@@ -14,6 +16,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const { tryGetDesktopDshHome } = require('../../shared/dsh-home');
+const { redactValue } = require('../../shared/secret-redactor');
 const { createCloudError } = require('./crypto-envelope');
 const {
   assertContainedPath,
@@ -23,17 +26,18 @@ const {
   findLocalSessionLogFile,
   projectKey,
 } = require('./portable-bundle-jsonl');
+const {
+  buildRestoredSessionHeader,
+  computeInheritedEventCount,
+  extractSubagentCatalog,
+  serializeEventsWithRemap,
+} = require('./portable-bundle-lineage');
 
 const BUNDLE_VERSION = '1.0';
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const ATTACHMENT_ID_SHA_RE = /^sha256:([a-f0-9]{64})$/i;
 const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-const HEADER_ALLOWED_KEYS = new Set([
-  'type', 'version', 'id', 'createdAt', 'cwd', 'parentSession',
-  'isSeeded', 'origin', 'delegationDepth', 'agentPreset',
-]);
-const SENSITIVE_KEY_RE = /^(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|authorization|private[_-]?key)$/i;
 const MAX_COMPRESSED_BYTES = 32 * 1024 * 1024;
 const MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
 
@@ -209,20 +213,36 @@ function sanitizeHostPathHint(raw) {
 }
 
 /**
- * Redact credential-like keys and home prefixes from exported event records.
+ * Strip inline `contentBase64` keys recursively before audit redaction so raw binary
+ * attachment copies never bloat exported event payloads.
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+function stripInlineBase64(value) {
+  if (value === null || value === undefined || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => stripInlineBase64(item));
+  /** @type {Record<string, unknown>} */
+  const out = {};
+  for (const [k, v] of Object.entries(/** @type {Record<string, unknown>} */ (value))) {
+    if (k === 'contentBase64') continue;
+    out[k] = stripInlineBase64(v);
+  }
+  return out;
+}
+
+/**
+ * Redact both credential-like keys AND secret-bearing values (API keys, bearer tokens,
+ * PEM blocks, credential URLs, etc.) using canonical `secret-redactor` (`profile: 'audit'`).
  * @param {unknown} value
  * @returns {unknown}
  */
 function sanitizeExportValue(value) {
-  if (value === null || value === undefined || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map((v) => sanitizeExportValue(v));
-  /** @type {Record<string, unknown>} */
-  const out = {};
-  for (const [k, v] of Object.entries(/** @type {Record<string, unknown>} */ (value))) {
-    if (SENSITIVE_KEY_RE.test(k)) out[k] = '[REDACTED]';
-    else if (k !== 'contentBase64') out[k] = sanitizeExportValue(v);
-  }
-  return out;
+  const stripped = stripInlineBase64(value);
+  return redactValue(stripped, {
+    profile: 'audit',
+    maxDepth: 16,
+    maxArrayLength: 10_000,
+  });
 }
 
 /**
@@ -320,6 +340,30 @@ function buildExportWorkspaceRef(cwd, override) {
   };
 }
 
+/** @param {unknown} raw @param {string} fallback */
+function pickTrimmedOr(raw, fallback) {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : fallback;
+}
+
+/**
+ * Build canonical `BundleManifestV1.lineage` compatible with Wisle-Cloud's `ManifestSchema`
+ * (strictly exact keys so `computeBundleSha256(ManifestSchema.parse(manifest))` matches byte-for-byte).
+ * @param {Record<string, any>} header
+ * @param {any[]} normalizedEvents
+ */
+function buildExportLineageBlock(header, normalizedEvents) {
+  const headerIsSeeded = Boolean(header.isSeeded);
+  const seedInfo = computeInheritedEventCount(normalizedEvents, headerIsSeeded);
+  return {
+    origin: header.origin || 'primary',
+    parentSessionId: typeof header.parentSession === 'string' ? header.parentSession : null,
+    isSeeded: headerIsSeeded,
+    inheritedEventCount: seedInfo.inheritedEventCount,
+    delegationDepth: Number.isFinite(header.delegationDepth) ? Math.trunc(Number(header.delegationDepth)) : 0,
+    agentPreset: typeof header.agentPreset === 'string' ? header.agentPreset : null,
+  };
+}
+
 /**
  * Construct canonical `BundleManifestV1` object from parsed local session data.
  * @param {Record<string, any>} opts
@@ -333,8 +377,9 @@ function buildExportWorkspaceRef(cwd, override) {
  */
 function buildBundleManifest(opts, header, normalizedEvents, derivedTitle, attachmentManifest, uncompressedBuf, compressedBuf, nowFn) {
   const safeSessionId = SAFE_ID_RE.test(header.id) ? header.id : `ses_${sha256Hex(header.id).slice(0, 24)}`;
-  const spaceId = typeof opts?.spaceId === 'string' && opts.spaceId.trim() ? opts.spaceId.trim() : 'local';
-  const clientVersion = typeof opts?.clientVersion === 'string' && opts.clientVersion.trim() ? opts.clientVersion.trim() : '0.4.0';
+  const spaceId = pickTrimmedOr(opts?.spaceId, 'local');
+  const clientVersion = pickTrimmedOr(opts?.clientVersion, '0.4.0');
+  const count = normalizedEvents.length;
   return {
     bundleVersion: BUNDLE_VERSION,
     sessionId: safeSessionId,
@@ -350,14 +395,7 @@ function buildBundleManifest(opts, header, normalizedEvents, derivedTitle, attac
       clientVersion,
     },
     workspaceRef: buildExportWorkspaceRef(header.cwd, opts?.workspaceRef),
-    lineage: {
-      origin: header.origin || 'primary',
-      parentSessionId: typeof header.parentSession === 'string' ? header.parentSession : null,
-      isSeeded: Boolean(header.isSeeded),
-      inheritedEventCount: 0,
-      delegationDepth: Number.isFinite(header.delegationDepth) ? Math.trunc(Number(header.delegationDepth)) : 0,
-      agentPreset: typeof header.agentPreset === 'string' ? header.agentPreset : null,
-    },
+    lineage: buildExportLineageBlock(header, normalizedEvents),
     ...(opts?.modelContext ? { modelContext: opts.modelContext } : {}),
     eventsDigest: {
       codec: 'gzip',
@@ -365,9 +403,9 @@ function buildBundleManifest(opts, header, normalizedEvents, derivedTitle, attac
       sha256Compressed: sha256Hex(compressedBuf),
       uncompressedBytes: uncompressedBuf.byteLength,
       compressedBytes: compressedBuf.byteLength,
-      eventCount: normalizedEvents.length,
-      firstSeq: normalizedEvents.length > 0 ? 0 : null,
-      lastSeq: normalizedEvents.length > 0 ? normalizedEvents.length - 1 : null,
+      eventCount: count,
+      firstSeq: count > 0 ? 0 : null,
+      lastSeq: count > 0 ? count - 1 : null,
     },
     attachments: attachmentManifest,
   };
@@ -406,6 +444,7 @@ function packLocalSessionToBundle(opts) {
   const uncompressedBuf = Buffer.from(normalizedEvents.map((e) => JSON.stringify(e)).join('\n'), 'utf8');
   const compressedBuf = zlib.gzipSync(uncompressedBuf);
   const manifest = buildBundleManifest(opts || {}, header, normalizedEvents, derivedTitle, attachmentManifest, uncompressedBuf, compressedBuf, nowFn);
+  const subagentCatalog = extractSubagentCatalog(normalizedEvents);
 
   return {
     bundleVersion: BUNDLE_VERSION,
@@ -415,6 +454,7 @@ function packLocalSessionToBundle(opts) {
     eventsGzipBase64: compressedBuf.toString('base64'),
     blobs,
     localSessionId: header.id,
+    subagentCatalog,
   };
 }
 
@@ -445,8 +485,13 @@ function extractVerifiedEventsBuffer(bundle, manifest) {
   return uncompressed;
 }
 
-/** @param {string} dshHome @param {Array<Record<string, any>>} attachments @param {Record<string, string>} blobsMap */
-function restoreVerifiedAttachments(dshHome, attachments, blobsMap) {
+/**
+ * Decode and SHA-256-verify all attachment blobs in memory before touching disk.
+ * @param {Array<Record<string, any>>} attachments
+ * @param {Record<string, string>} blobsMap
+ * @returns {Array<{ sha: string, bucket: string, bytes: Buffer }>}
+ */
+function prepareVerifiedAttachments(attachments, blobsMap) {
   const decodedBlobs = new Map();
   for (const [rawKey, b64] of Object.entries(blobsMap)) {
     const sha = assertSafeSha256(rawKey, 'blobs key');
@@ -456,8 +501,8 @@ function restoreVerifiedAttachments(dshHome, attachments, blobsMap) {
     }
     decodedBlobs.set(sha, bytes);
   }
-  const attRoot = path.join(dshHome, 'attachments', 'v1');
-  let restored = 0;
+  /** @type {Array<{ sha: string, bucket: string, bytes: Buffer }>} */
+  const prepared = [];
   for (const att of attachments) {
     if (!att || typeof att !== 'object') continue;
     const sha = assertSafeSha256(att.sha256, 'manifest.attachments[].sha256');
@@ -468,15 +513,36 @@ function restoreVerifiedAttachments(dshHome, attachments, blobsMap) {
       throw createCloudError('BUNDLE_INTEGRITY_ERROR', `Attachment ${sha} byte length mismatch`);
     }
     const bucket = att.kind === 'file' ? 'file-objects' : 'objects';
-    const target = assertContainedPath(attRoot, path.join(attRoot, bucket, sha.slice(0, 2), sha));
+    prepared.push({ sha, bucket, bytes });
+  }
+  return prepared;
+}
+
+/**
+ * Persist prepared verified attachments under `<dshHome>/attachments/v1/` and record
+ * newly created paths so a failed session write can roll them back cleanly without
+ * disturbing pre-existing shared CAS objects.
+ * @param {string} dshHome
+ * @param {Array<{ sha: string, bucket: string, bytes: Buffer }>} prepared
+ * @returns {{ restoredCount: number, newlyCreatedPaths: string[] }}
+ */
+function writeVerifiedAttachments(dshHome, prepared) {
+  const attRoot = path.join(dshHome, 'attachments', 'v1');
+  /** @type {string[]} */
+  const newlyCreatedPaths = [];
+  let restoredCount = 0;
+  for (const item of prepared) {
+    const target = assertContainedPath(attRoot, path.join(attRoot, item.bucket, item.sha.slice(0, 2), item.sha));
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (fs.existsSync(target) && fs.lstatSync(target).isSymbolicLink()) {
+    const existed = fs.existsSync(target);
+    if (existed && fs.lstatSync(target).isSymbolicLink()) {
       throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Symlink forbidden at attachment path ${target}`);
     }
-    atomicWriteFileSync(target, bytes, { mode: 0o600 });
-    restored += 1;
+    atomicWriteFileSync(target, item.bytes, { mode: 0o600 });
+    if (!existed) newlyCreatedPaths.push(target);
+    restoredCount += 1;
   }
-  return restored;
+  return { restoredCount, newlyCreatedPaths };
 }
 
 /** @param {string | undefined} requested @param {() => number} nowFn */
@@ -527,49 +593,100 @@ function validateBundleImportEnvelope(bundle) {
 }
 
 /** @param {Record<string, any>} bundle @param {Record<string, any>} manifest */
-function parseVerifiedBundleEventLines(bundle, manifest) {
+function parseVerifiedBundleEvents(bundle, manifest) {
   const eventsBuf = extractVerifiedEventsBuffer(bundle, manifest);
   const ndjsonLines = eventsBuf.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
   const expectedCount = manifest.eventsDigest?.eventCount;
   if (Number.isInteger(expectedCount) && ndjsonLines.length !== expectedCount) {
     throw createCloudError('BUNDLE_INTEGRITY_ERROR', `Bundle event count mismatch: expected ${expectedCount}, got ${ndjsonLines.length}`);
   }
+  /** @type {Array<Record<string, any>>} */
+  const parsedEvents = [];
   for (let i = 0; i < ndjsonLines.length; i += 1) {
     const parsed = JSON.parse(ndjsonLines[i]);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.type !== 'string') {
       throw createCloudError('BUNDLE_CORRUPT_LOG', `Invalid event record at index ${i}`);
     }
+    parsedEvents.push(parsed);
   }
-  return ndjsonLines;
-}
-
-/** @param {Record<string, any>} manifest @param {string} localSessionId @param {string | undefined} resolvedCwd @param {() => number} nowFn */
-function buildRestoredSessionHeader(manifest, localSessionId, resolvedCwd, nowFn) {
-  const lineage = manifest.lineage || {};
-  /** @type {Record<string, unknown>} */
-  const header = {
-    type: 'session',
-    version: 4,
-    id: localSessionId,
-    createdAt: Number.isFinite(manifest.createdAtMs) ? Math.trunc(Number(manifest.createdAtMs)) : nowFn(),
-    ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
-    isSeeded: false,
-    ...(lineage.origin === 'subagent' ? { origin: 'subagent' } : {}),
-    delegationDepth: Number.isFinite(lineage.delegationDepth) ? Math.trunc(Number(lineage.delegationDepth)) : 0,
-    ...(typeof lineage.agentPreset === 'string' && lineage.agentPreset ? { agentPreset: lineage.agentPreset } : {}),
-  };
-  for (const key of Object.keys(header)) {
-    if (!HEADER_ALLOWED_KEYS.has(key)) throw createCloudError('VALIDATION_ERROR', `Unsupported header key ${key}`);
-  }
-  return header;
+  return { ndjsonLines, parsedEvents };
 }
 
 /**
- * Restore a verified Portable Session Bundle v1 into `dshHome` as an independent local
- * Harness v4 session log + content-addressed attachments. Strictly rejects tampered SHA-256,
- * malformed records, zip-bombs, or path traversal. Never touches SQLite files.
+ * Pre-check target session non-existence, serialize remapped events, and write
+ * verified attachments + session file with rollback on failure.
+ * @param {{
+ *   dshHome: string,
+ *   resolvedCwd: string | undefined,
+ *   localSessionId: string,
+ *   manifest: Record<string, any>,
+ *   header: Record<string, any>,
+ *   parsedEvents: Array<Record<string, any>>,
+ *   preparedAttachments: Array<{ sha: string, bucket: string, bytes: Buffer }>,
+ *   sessionIdMap: Record<string, string> | undefined,
+ *   compression: 'zstd' | 'none' | undefined,
+ * }} params
+ */
+function persistRestoredSessionFiles(params) {
+  const { dshHome, resolvedCwd, localSessionId, manifest, header, parsedEvents, preparedAttachments } = params;
+  const sessionsRoot = path.join(dshHome, 'sessions');
+  const projectDirPath = path.join(sessionsRoot, resolvedCwd ? projectKey(resolvedCwd) : '_no-cwd');
+  const sessionDirPath = assertContainedPath(sessionsRoot, path.join(projectDirPath, encodeSegment(localSessionId)));
+  if (fs.existsSync(sessionDirPath)) {
+    throw createCloudError('SESSION_ALREADY_EXISTS', `Local session directory already exists for ${localSessionId}`);
+  }
+
+  const effectiveSessionIdMap = {
+    ...(params.sessionIdMap && typeof params.sessionIdMap === 'object' ? params.sessionIdMap : {}),
+    ...(typeof manifest.sessionId === 'string' && manifest.sessionId ? { [manifest.sessionId]: localSessionId } : {}),
+  };
+  const serializedLines = serializeEventsWithRemap(parsedEvents, effectiveSessionIdMap);
+  const headerLine = JSON.stringify(header);
+  const eventsBody = serializedLines.length > 0 ? `${serializedLines.join('\n')}\n` : '';
+  const useZstd = params.compression !== 'none' && typeof zlib.zstdCompressSync === 'function';
+  const fileBytes = useZstd
+    ? encodeSessionLogZstd(headerLine, eventsBody)
+    : Buffer.from(`${headerLine}\n${eventsBody}`, 'utf8');
+
+  const { restoredCount, newlyCreatedPaths } = writeVerifiedAttachments(dshHome, preparedAttachments);
+  let createdSessionDir = false;
+  try {
+    fs.mkdirSync(sessionDirPath, { recursive: true });
+    createdSessionDir = true;
+    const targetFile = assertContainedPath(
+      sessionDirPath,
+      path.join(sessionDirPath, useZstd ? 'session.v4.jsonl.zstd' : 'session.v4.jsonl'),
+    );
+    atomicWriteFileSync(targetFile, fileBytes, { mode: 0o600 });
+    return { targetFile, serializedLines, restoredCount };
+  } catch (err) {
+    if (createdSessionDir) {
+      try { fs.rmSync(sessionDirPath, { recursive: true, force: true }); } catch { /* best-effort rollback */ }
+    }
+    for (const attPath of newlyCreatedPaths) {
+      try { fs.rmSync(attPath, { force: true }); } catch { /* best-effort rollback */ }
+    }
+    throw err;
+  }
+}
+
+/**
+ * Restore a verified Portable Session Bundle into `dshHome` as an independent local
+ * Harness v4 session log + content-addressed attachments.
+ *
+ * Pre-validates target session directory non-existence and all attachment digests
+ * BEFORE writing any attachment files to disk, and rolls back newly created files
+ * if persisting the session log fails. Never touches SQLite files.
  * @param {Record<string, any>} bundle
- * @param {{ dshHome?: string, localSessionId?: string, targetCwd?: string, compression?: 'zstd' | 'none', now?: () => number }} [opts]
+ * @param {{
+ *   dshHome?: string,
+ *   localSessionId?: string,
+ *   parentSessionId?: string,
+ *   sessionIdMap?: Record<string, string>,
+ *   targetCwd?: string,
+ *   compression?: 'zstd' | 'none',
+ *   now?: () => number,
+ * }} [opts]
  */
 function restoreBundleToLocalSession(bundle, opts = {}) {
   const nowFn = typeof opts.now === 'function' ? opts.now : () => Date.now();
@@ -577,33 +694,33 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
   if (!dshHome) throw createCloudError('DSH_HOME_UNAVAILABLE', 'Desktop DSH_HOME is not available');
 
   const { manifest, expectedBundleSha } = validateBundleImportEnvelope(bundle);
-  const ndjsonLines = parseVerifiedBundleEventLines(bundle, manifest);
-  const restoredAttachmentCount = restoreVerifiedAttachments(dshHome, manifest.attachments || [], bundle.blobs || {});
+  const { parsedEvents } = parseVerifiedBundleEvents(bundle, manifest);
+  const preparedAttachments = prepareVerifiedAttachments(manifest.attachments || [], bundle.blobs || {});
 
   const localSessionId = pickLocalImportSessionId(opts.localSessionId, nowFn);
   const resolvedCwd = validateOptionalTargetCwd(opts.targetCwd);
-  const header = buildRestoredSessionHeader(manifest, localSessionId, resolvedCwd, nowFn);
-
-  const sessionsRoot = path.join(dshHome, 'sessions');
-  const projectDirPath = path.join(sessionsRoot, resolvedCwd ? projectKey(resolvedCwd) : '_no-cwd');
-  const sessionDirPath = assertContainedPath(sessionsRoot, path.join(projectDirPath, encodeSegment(localSessionId)));
-  if (fs.existsSync(sessionDirPath)) {
-    throw createCloudError('SESSION_ALREADY_EXISTS', `Local session directory already exists for ${localSessionId}`);
-  }
-  fs.mkdirSync(sessionDirPath, { recursive: true });
-
-  const headerLine = JSON.stringify(header);
-  const eventsBody = ndjsonLines.length > 0 ? `${ndjsonLines.join('\n')}\n` : '';
-  const useZstd = opts.compression !== 'none' && typeof zlib.zstdCompressSync === 'function';
-  const targetFile = assertContainedPath(
-    sessionDirPath,
-    path.join(sessionDirPath, useZstd ? 'session.v4.jsonl.zstd' : 'session.v4.jsonl'),
+  const { header, inheritedEventCount } = buildRestoredSessionHeader(
+    manifest,
+    parsedEvents,
+    localSessionId,
+    resolvedCwd,
+    { parentSessionId: opts.parentSessionId, sessionIdMap: opts.sessionIdMap },
+    nowFn,
   );
-  const fileBytes = useZstd
-    ? encodeSessionLogZstd(headerLine, eventsBody)
-    : Buffer.from(`${headerLine}\n${eventsBody}`, 'utf8');
-  atomicWriteFileSync(targetFile, fileBytes, { mode: 0o600 });
 
+  const { targetFile, serializedLines, restoredCount } = persistRestoredSessionFiles({
+    dshHome,
+    resolvedCwd,
+    localSessionId,
+    manifest,
+    header,
+    parsedEvents,
+    preparedAttachments,
+    sessionIdMap: opts.sessionIdMap,
+    compression: opts.compression,
+  });
+
+  const restoredCatalog = extractSubagentCatalog(serializedLines.map((l) => JSON.parse(l)));
   return {
     ok: true,
     localSessionId,
@@ -613,8 +730,16 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
     spaceId: typeof bundle.spaceId === 'string' ? bundle.spaceId : (manifest.spaceId || null),
     sessionPath: targetFile,
     cwd: resolvedCwd || null,
-    eventCount: ndjsonLines.length,
-    attachmentCount: restoredAttachmentCount,
+    eventCount: serializedLines.length,
+    attachmentCount: restoredCount,
+    lineage: {
+      parentSession: typeof header.parentSession === 'string' ? header.parentSession : null,
+      isSeeded: Boolean(header.isSeeded),
+      inheritedEventCount,
+      delegationDepth: Number(header.delegationDepth || 0),
+      origin: header.origin || 'primary',
+      subagentCatalog: restoredCatalog,
+    },
   };
 }
 

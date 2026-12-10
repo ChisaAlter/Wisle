@@ -357,7 +357,12 @@ function createCloudSyncCoordinator(deps) {
  * @param {{
  *   apiClient: any,
  *   deviceStore: any,
- *   tunnelClient: any,
+ *   tunnelPool?: {
+ *     connectPartition: (target: any) => Promise<any>,
+ *     disconnectMatching: (filter: any, opts?: any) => Promise<any>,
+ *     stop: (opts?: any) => Promise<any>,
+ *   },
+ *   tunnelClient?: any,
  *   clientVersion: string,
  *   getActiveSession: () => import('./session-store').CloudSessionRecord | null,
  *   getActiveSpaceId: () => string | null,
@@ -395,9 +400,35 @@ function createCloudDeviceOps(deps) {
     };
   }
 
-  async function ensureDeviceConnected() {
+  /** @param {{ state: string, needsTokenHeal?: boolean }} reconciled */
+  function isBlockedDeviceReconcile(reconciled) {
+    if (
+      reconciled.state === DEVICE_STATES.TOMBSTONE
+      || reconciled.state === DEVICE_STATES.FOREIGN
+      || reconciled.state === DEVICE_STATES.STOPPED
+    ) {
+      return true;
+    }
+    return (reconciled.state === DEVICE_STATES.BROKEN || reconciled.state === DEVICE_STATES.ORPHANED) && !reconciled.needsTokenHeal;
+  }
+
+  /** @param {{ serverOrigin?: string, subject?: string, spaceId?: string, deviceId?: string }} filter */
+  async function disconnectTunnelPartition(filter) {
+    if (deps.tunnelPool) {
+      await deps.tunnelPool.disconnectMatching(filter, { keepDispatcher: true });
+      return;
+    }
+    if (deps.tunnelClient) {
+      await deps.tunnelClient.stop({ keepDispatcher: true });
+    }
+  }
+
+  /** @param {{ spaceId?: string }} [opts] */
+  async function ensureDeviceConnected(opts = {}) {
     const active = deps.getActiveSession();
-    const spaceId = deps.getActiveSpaceId();
+    const spaceId = typeof opts?.spaceId === 'string' && opts.spaceId.trim()
+      ? opts.spaceId.trim()
+      : deps.getActiveSpaceId();
     if (!active || !spaceId) return;
     const expectedEpoch = deps.getSessionEpoch();
     if (inFlightEnsure && inFlightEnsure.epoch === expectedEpoch && inFlightEnsure.spaceId === spaceId) {
@@ -414,13 +445,8 @@ function createCloudDeviceOps(deps) {
         clientVersion: deps.clientVersion,
       });
 
-      if (
-        reconciled.state === DEVICE_STATES.TOMBSTONE
-        || reconciled.state === DEVICE_STATES.FOREIGN
-        || reconciled.state === DEVICE_STATES.STOPPED
-        || ((reconciled.state === DEVICE_STATES.BROKEN || reconciled.state === DEVICE_STATES.ORPHANED) && !reconciled.needsTokenHeal)
-      ) {
-        await deps.tunnelClient.stop({ keepDispatcher: true });
+      if (isBlockedDeviceReconcile(reconciled)) {
+        await disconnectTunnelPartition({ serverOrigin, subject: userId, spaceId });
         return;
       }
 
@@ -459,13 +485,19 @@ function createCloudDeviceOps(deps) {
         clientVersion: deps.clientVersion,
       });
       if (latest.state === DEVICE_STATES.ACTIVE && latest.deviceId && latest.deviceSecret) {
-        await deps.tunnelClient.connect({
+        const target = {
           serverOrigin,
+          subject: userId,
           spaceId,
           deviceId: latest.deviceId,
           deviceSecret: latest.deviceSecret,
           clientVersion: deps.clientVersion,
-        });
+        };
+        if (deps.tunnelPool) {
+          await deps.tunnelPool.connectPartition(target);
+        } else if (deps.tunnelClient) {
+          await deps.tunnelClient.connect(target);
+        }
       }
     })().finally(() => {
       if (inFlightEnsure && inFlightEnsure.promise === run) {
@@ -488,7 +520,7 @@ function createCloudDeviceOps(deps) {
     }
     const spaceId = normalizeNonEmptyId(payload.spaceId, 'spaceId', 256);
     if (payload.action === 'cancel') {
-      await deps.tunnelClient.stop({ keepDispatcher: true });
+      await disconnectTunnelPartition({ serverOrigin: active.serverOrigin, subject: active.userId, spaceId });
       deps.emitStateChanged();
       return deps.getState();
     }
@@ -616,7 +648,7 @@ function createCloudDeviceOps(deps) {
       deps.deviceStore.markTombstone({ serverOrigin: slot.serverOrigin, spaceId: slot.spaceId, userId: current.userId, reason });
     }
     if (deps.getCurrentDeviceState().deviceId === deviceId || matchingLocal.length > 0) {
-      await deps.tunnelClient.stop({ keepDispatcher: true });
+      await disconnectTunnelPartition({ deviceId });
     }
     deps.emitStateChanged();
     return { revoked: true, deviceId, state: deps.getState() };

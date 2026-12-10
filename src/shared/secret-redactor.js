@@ -20,11 +20,12 @@ if (!target) {
   );
 }
 
-/** @type {{ REDACTED_MARKER: string, SECRET_KEY_NAME_RE: RegExp, redactText: (raw: unknown, options?: { profile?: 'tool-output' | 'memory' | 'audit', marker?: string, extraSecrets?: string[] }) => { ok: boolean, text: string, redacted: boolean, matchCount: number } }} */
+/** @type {{ REDACTED_MARKER: string, SECRET_KEY_NAME_RE: RegExp, redactText: (raw: unknown, options?: { profile?: 'tool-output' | 'memory' | 'audit', marker?: string, extraSecrets?: string[] }) => { ok: boolean, text: string, redacted: boolean, matchCount: number }, redactValue: (value: unknown, options?: { profile?: 'tool-output' | 'memory' | 'audit', marker?: string, extraSecrets?: string[], maxDepth?: number, maxArrayLength?: number }) => unknown }} */
 const redactor = require(target);
 
 module.exports = {
   REDACTED_MARKER: redactor.REDACTED_MARKER,
   SECRET_KEY_NAME_RE: redactor.SECRET_KEY_NAME_RE,
   redactText: redactor.redactText,
+  redactValue: redactor.redactValue,
 };
