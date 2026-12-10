@@ -9,10 +9,10 @@ import { navigation, scheduleNavigation } from './navigation.js?v=20261117-app-s
 
 const renderCloudDock = () => emit(AppEvents.RENDER_CLOUD_DOCK);
 const renderSavedComputers = () => emit(AppEvents.RENDER_SAVED_COMPUTERS);
-const openFilesPane = (path) => emit(AppEvents.FILES_OPEN_PANE, path);
+const openFilesPane = (/** @type {any} */ path = undefined) => emit(AppEvents.FILES_OPEN_PANE, path);
 const refreshGit = () => invoke(AppCommands.GIT_REFRESH);
 const renderBlankHero = () => emit(AppEvents.RENDER_BLANK_HERO);
-const openSettings = (pane) => emit(AppEvents.SETTINGS_OPEN, pane);
+const openSettings = (/** @type {any} */ pane = undefined) => emit(AppEvents.SETTINGS_OPEN, pane);
 const openChangesTab = () => emit(AppEvents.WORK_OPEN_CHANGES_TAB);
 
 const botsBack = () => { navigation.back(); };

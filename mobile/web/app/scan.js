@@ -6,7 +6,7 @@ import { operationError, showError } from './chrome.js?v=20261117-app-split';
 import { el, nativeAndroidApp, origin, scanOpen, scanTip, scanTorch, scanUnavailable, scanVideo, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 
-const connect = (input) => invoke(AppCommands.CONNECT_PAIR, input);
+const connect = (/** @type {any} */ input = undefined) => invoke(AppCommands.CONNECT_PAIR, input);
 const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
 
 let scanStream = null;

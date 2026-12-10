@@ -10,7 +10,7 @@ import { mentionButton } from './files.js?v=20261117-app-split';
 import { renderMarkdownInto } from './markdown.js?v=20261117-app-split';
 import { descNode, drillChevron, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, switchNode } from './nodes.js?v=20261117-app-split';
 
-const startConfirmAction = (opts) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
+const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 function ensureDiffPane() {

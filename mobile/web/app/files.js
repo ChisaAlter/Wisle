@@ -8,7 +8,7 @@ import { options, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, fieldInput, folderIcon, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 
-const insertMention = (path) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
+const insertMention = (/** @type {any} */ path = undefined) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 

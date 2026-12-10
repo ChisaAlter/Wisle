@@ -7,7 +7,7 @@ import { isReadOnlyRow, isSubagentRow, parentSessionIdOf } from '../chisacode/di
 import { state } from './context.js?v=20261117-app-split';
 
 export function currentRow() {
-  const live = state.sessions.find((row) => row.sessionId === state.sessionId);
+  const live = state.sessions.find((/** @type {any} */ row) => row.sessionId === state.sessionId);
   if (live) return live;
   if (state.heldSession?.sessionId === state.sessionId) return state.heldSession;
   if (state.subagentRow?.sessionId === state.sessionId) return state.subagentRow;
@@ -51,19 +51,29 @@ export function currentReadOnlyReason() {
   return '子智能体会话（只读）。由父会话驱动，不能直接发消息。';
 }
 
+/** @param {any} sessionId */
 export function sessionRowById(sessionId) {
-  return state.sessions.find((row) => row.sessionId === sessionId);
+  return state.sessions.find((/** @type {any} */ row) => row.sessionId === sessionId);
 }
 
+/**
+ * @param {any} held
+ * @param {any} row
+ * @param {any} parentSessionId
+ * @param {any} sessionId
+ */
 function resolveSubagentMode(held, row, parentSessionId, sessionId) {
   if (held?.subagentMode) return held.subagentMode;
   if (row.subagentMode) return row.subagentMode;
   const catalog = state.subagentCatalog?.sessionId === parentSessionId ? state.subagentCatalog : null;
   const entries = Array.isArray(catalog?.entries) ? catalog.entries : [];
-  return entries.find((entry) => entry?.id === sessionId)?.mode || 'unknown';
+  return entries.find((/** @type {any} */ entry) => entry?.id === sessionId)?.mode || 'unknown';
 }
 
-/** `session.history` needs the parent address to read a subagent timeline. */
+/**
+ * `session.history` needs the parent address to read a subagent timeline.
+ * @param {any} sessionId
+ */
 export function subagentHistoryAddress(sessionId) {
   const held = state.subagentRow?.sessionId === sessionId ? state.subagentRow : null;
   const row = sessionRowById(sessionId) || held;
@@ -78,6 +88,10 @@ export function subagentHistoryAddress(sessionId) {
   };
 }
 
+/**
+ * @param {any} sessionId
+ * @param {Record<string, any>} [extra]
+ */
 export function historyRequest(sessionId, extra = {}) {
   const address = subagentHistoryAddress(sessionId);
   return historyQuery(sessionId, address ? { address, ...extra } : extra);

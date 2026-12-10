@@ -6,7 +6,7 @@ import { darkQuery, draft, state, store } from './context.js?v=20261117-app-spli
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
 
-const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
 
 const UI_FENCE_TITLE = /Title\(\s*"([^"]+)"/;

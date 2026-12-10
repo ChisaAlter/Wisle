@@ -15,12 +15,12 @@ import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { currentReadOnlyReason, historyRequest } from './selectors.js?v=20261117-app-split';
 
 const renderSlashPop = () => emit(AppEvents.RENDER_SLASH_POP);
-const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const renderDrawer = () => emit(AppEvents.RENDER_DRAWER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 const renderBlankHero = () => emit(AppEvents.RENDER_BLANK_HERO);
-const answerLegacyApproval = (actionId) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, actionId);
-const respondToPendingApproval = (pending, reply) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
+const answerLegacyApproval = (/** @type {any} */ outcome = undefined, /** @type {any} */ expected = undefined) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, outcome, expected);
+const respondToPendingApproval = (/** @type {any} */ pending = undefined, /** @type {any} */ reply = undefined) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
 
 function hideReasoningRows(rows) {
   return rows

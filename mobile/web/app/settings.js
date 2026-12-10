@@ -20,20 +20,20 @@ import { clearExclusiveDialogs, currentModeState, currentRow } from './selectors
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 
-const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
-const forceLogout = (msg) => emit(AppEvents.CONNECT_FORCE_LOGOUT, msg);
-const logoutCloudAccount = (opts) => invoke(AppCommands.CONNECT_LOGOUT_CLOUD, opts);
-const onCloudBundleImported = (res) => invoke(AppCommands.CONNECT_CLOUD_BUNDLE_IMPORTED, res);
-const shell = (name, payload) => invoke(AppCommands.CONNECT_SHELL, name, payload);
-const switchCloudSpace = (spaceId) => invoke(AppCommands.CONNECT_SWITCH_CLOUD_SPACE, spaceId);
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
+const forceLogout = (/** @type {any} */ msg = undefined, /** @type {any} */ opts = undefined) => emit(AppEvents.CONNECT_FORCE_LOGOUT, { msg, opts });
+const logoutCloudAccount = (/** @type {any} */ opts = undefined) => invoke(AppCommands.CONNECT_LOGOUT_CLOUD, opts);
+const onCloudBundleImported = (/** @type {any} */ res = undefined) => invoke(AppCommands.CONNECT_CLOUD_BUNDLE_IMPORTED, res);
+const shell = (/** @type {any} */ name = undefined, /** @type {any} */ payload = undefined) => invoke(AppCommands.CONNECT_SHELL, name, payload);
+const switchCloudSpace = (/** @type {any} */ spaceId = undefined) => invoke(AppCommands.CONNECT_SWITCH_CLOUD_SPACE, spaceId);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderHeader = () => emit(AppEvents.RENDER_HEADER);
-const renderLog = (opts) => emit(AppEvents.RENDER_LOG, opts);
-const openPicker = (sheet) => emit(AppEvents.PICKER_OPEN, sheet);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
+const openPicker = (/** @type {any} */ sheet = undefined) => emit(AppEvents.PICKER_OPEN, sheet);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
-const runHostCommand = (cmd) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const runHostCommand = (/** @type {any} */ cmd = undefined) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {

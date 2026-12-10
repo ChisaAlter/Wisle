@@ -2,7 +2,7 @@
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { sessionTitle, isBlankSession } from '../conversation/title.js';
 import { h } from '../ui/dom.js';
-import { groupSessionRows, visibleSessionRows } from '../chisacode/directory.js?v=20261115-subagents';
+import { groupSessionRows, isSubagentRow, visibleSessionRows } from '../chisacode/directory.js?v=20261115-subagents';
 import { workspaceDrawerSections } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
 import { operationError, showBanner } from './chrome.js?v=20261117-app-split';
@@ -13,16 +13,16 @@ import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-a
 import { descNode, folderIcon } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
-const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
-const syncSubagentButton = (row) => emit(AppEvents.HEADER_SYNC_SUBAGENT, row);
-const createWorkspaceSession = (workspaceId, extra) => invoke(AppCommands.NEW_SESSION_CREATE_WORKSPACE, workspaceId, extra);
+const syncSubagentButton = (/** @type {any} */ row = undefined) => emit(AppEvents.HEADER_SYNC_SUBAGENT, row);
+const createWorkspaceSession = (/** @type {any} */ workspaceId = undefined, /** @type {any} */ extra = undefined) => invoke(AppCommands.NEW_SESSION_CREATE_WORKSPACE, workspaceId, extra);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
-const call = (...args) => invoke(AppCommands.SESSION_CALL, ...args);
-const openHistorySheet = (opts) => emit(AppEvents.SESSION_OPEN_HISTORY, opts);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const call = (/** @type {any[]} */ ...args) => invoke(AppCommands.SESSION_CALL, ...args);
+const openHistorySheet = (/** @type {any} */ opts = undefined) => emit(AppEvents.SESSION_OPEN_HISTORY, opts);
 const sheetTrigger = () => invoke(AppCommands.SHEETS_TRIGGER);
 
 export function openSessionsPage() {

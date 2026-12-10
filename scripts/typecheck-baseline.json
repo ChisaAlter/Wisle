@@ -7,14 +7,26 @@
         "Cannot find module './app/composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/log-rows.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/scan.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './app/settings.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/sheets.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/whale-ui.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './app/work-panes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1
       },
       "TS7006": {
@@ -27,10 +39,9 @@
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/settings-hub.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './whale-ui.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2322": {
         "Type 'Timeout' is not assignable to type 'number'.": 1,
@@ -67,14 +78,11 @@
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2531": {
         "Object is possibly 'null'.": 1
@@ -101,19 +109,10 @@
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './cloud-connect.js?v=20261201-wisle-cloud' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './whale-ui.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2322": {
@@ -192,13 +191,10 @@
         "Cannot find module '../ui/surfaces.js?v=20261025-anchored-menus' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log-rows.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './sheets.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'dataset' does not exist on type 'Element'.": 1
@@ -231,19 +227,12 @@
         "Cannot find module '../chisacode/directory.js?v=20261115-subagents' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './sheets.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2322": {
         "Type 'Timeout' is not assignable to type 'number'.": 1
@@ -256,7 +245,6 @@
         "Variable 'sink' implicitly has an 'any[]' type.": 2
       },
       "TS7006": {
-        "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'hit' implicitly has an 'any' type.": 2,
         "Parameter 'item' implicitly has an 'any' type.": 1,
@@ -265,10 +253,9 @@
         "Parameter 'options' implicitly has an 'any' type.": 1,
         "Parameter 'parentSessionId' implicitly has an 'any' type.": 1,
         "Parameter 'query' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 5,
+        "Parameter 'row' implicitly has an 'any' type.": 4,
         "Parameter 'rowNodes' implicitly has an 'any' type.": 1,
         "Parameter 'rows' implicitly has an 'any' type.": 2,
-        "Parameter 'sessionId' implicitly has an 'any' type.": 2,
         "Parameter 'visibleRows' implicitly has an 'any' type.": 1,
         "Parameter 'workspace' implicitly has an 'any' type.": 1
       },
@@ -288,12 +275,9 @@
         "Cannot find module '../host/desktop.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 2
@@ -328,11 +312,8 @@
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'featureBranch' does not exist on type '{}'.": 1,
@@ -367,12 +348,12 @@
         "Cannot find module '../chisacode/directory.js?v=20261115-subagents' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS7006": {
-        "Parameter 'item' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 1
+        "Parameter 'item' implicitly has an 'any' type.": 1
       }
     },
     "mobile/web/app/log-rows.js": {
@@ -386,13 +367,10 @@
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './markdown.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './whale-ui.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
@@ -442,16 +420,11 @@
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/keyed-list.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './log-rows.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 1
@@ -498,14 +471,9 @@
         "Cannot find module '../conversation/fold.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module '../native-bridge.js?v=20260929-native-chat-epoch-v2' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'DshdNativeBridge' does not exist on type 'Window & typeof globalThis'.": 1,
@@ -525,13 +493,7 @@
       "TS2307": {
         "Cannot find module '../ui/navigation.js?v=20261115-subagents' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './scan.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './sheets.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property '__dshdNavigation' does not exist on type 'Window & typeof globalThis'.": 1,
@@ -539,6 +501,7 @@
         "Property 'selectionStart' does not exist on type 'Element'.": 1
       },
       "TS7006": {
+        "Parameter 'current' implicitly has an 'any' type.": 1,
         "Parameter 'handler' implicitly has an 'any' type.": 1,
         "Parameter 'root' implicitly has an 'any' type.": 1
       }
@@ -548,19 +511,11 @@
         "'error' is of type 'unknown'.": 1
       },
       "TS2307": {
-        "Cannot find module '../host/history.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 8
@@ -570,7 +525,7 @@
         "Parameter 'owner' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
         "Parameter 'path' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionId' implicitly has an 'any' type.": 2,
+        "Parameter 'sessionId' implicitly has an 'any' type.": 1,
         "Parameter 'task' implicitly has an 'any' type.": 1,
         "Parameter 'workspace' implicitly has an 'any' type.": 2,
         "Parameter 'workspaceId' implicitly has an 'any' type.": 1
@@ -600,16 +555,10 @@
         "Cannot find module '../ui/settings-hub.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './sheets.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS7006": {
@@ -641,9 +590,8 @@
       "TS2307": {
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'BarcodeDetector' does not exist on type 'Window & typeof globalThis'.": 2,
@@ -670,18 +618,20 @@
     },
     "mobile/web/app/screens.js": {
       "TS2307": {
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './native.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './work-panes.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS7006": {
         "Parameter 'open' implicitly has an 'any' type.": 1
+      }
+    },
+    "mobile/web/app/selectors.js": {
+      "TS2307": {
+        "Cannot find module '../chisacode/directory.js?v=20261115-subagents' or its corresponding type declarations.": 1,
+        "Cannot find module '../host/history.js?v=20261028-mobile' or its corresponding type declarations.": 1,
+        "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1
       }
     },
     "mobile/web/app/session-actions.js": {
@@ -694,18 +644,10 @@
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 9
@@ -728,6 +670,9 @@
         "Parameter 'row' implicitly has an 'any' type.": 6,
         "Parameter 'sessionId' implicitly has an 'any' type.": 1,
         "Parameter 'submittedText' implicitly has an 'any' type.": 1
+      },
+      "TS7019": {
+        "Rest parameter 'args' implicitly has an 'any[]' type.": 2
       }
     },
     "mobile/web/app/session.js": {
@@ -738,14 +683,9 @@
         "Cannot find module '../host/projections.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2322": {
         "Type 'Timeout' is not assignable to type 'number'.": 1
@@ -803,21 +743,14 @@
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/settings-hub.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './connection-details.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './git.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './log.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './screens.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './work-panes.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
@@ -852,16 +785,11 @@
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/surfaces.js?v=20261025-anchored-menus' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './connect.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './drawer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './navigation.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './new-session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS7006": {
         "Parameter 'closeSheet' implicitly has an 'any' type.": 1,
@@ -882,10 +810,9 @@
         "Cannot find module '../conversation/markdown.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/settings-hub.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './composer.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './header.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './session-actions.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'coords' does not exist on type '{}'.": 2,
@@ -929,12 +856,10 @@
         "Cannot find module '../ui/session-owner.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './dialogs.js?v=20261117-app-split' or its corresponding type declarations.": 1,
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './files.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './markdown.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './pickers.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './settings.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './nodes.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 4

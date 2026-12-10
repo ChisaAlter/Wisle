@@ -11,7 +11,7 @@ import { gitPill, phone, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
-const copyGitError = (text) => emit(AppEvents.DIALOG_COPY_GIT_ERROR, text);
+const copyGitError = (/** @type {any} */ text = undefined) => emit(AppEvents.DIALOG_COPY_GIT_ERROR, text);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderHeader = () => emit(AppEvents.RENDER_HEADER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);

@@ -11,21 +11,21 @@ import { navigation, navigationBusy } from './navigation.js?v=20261117-app-split
 import { descNode, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
 import { currentRow, sessionRowById } from './selectors.js?v=20261117-app-split';
 
-const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
-const loadSubagentCatalog = (parentSessionId) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, parentSessionId);
-const browseDirectory = (path) => invoke(AppCommands.NEW_SESSION_BROWSE_DIRECTORY, path);
-const chooseNewSessionWorkspace = (workspace) => invoke(AppCommands.NEW_SESSION_CHOOSE_WORKSPACE, workspace);
+const loadSubagentCatalog = (/** @type {any} */ parentSessionId = undefined) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, parentSessionId);
+const browseDirectory = (/** @type {any} */ path = undefined) => invoke(AppCommands.NEW_SESSION_BROWSE_DIRECTORY, path);
+const chooseNewSessionWorkspace = (/** @type {any} */ workspace = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.NEW_SESSION_CHOOSE_WORKSPACE, workspace, opts);
 const createBrowsedWorkspace = () => invoke(AppCommands.NEW_SESSION_CREATE_BROWSED);
 const retryCreatedSession = () => invoke(AppCommands.NEW_SESSION_RETRY_CREATED);
 const startFolderCreate = () => emit(AppEvents.NEW_SESSION_START_FOLDER_CREATE);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
-const forkSession = (sessionId) => invoke(AppCommands.SESSION_FORK, sessionId);
-const loadHistoryPage = (opts) => invoke(AppCommands.SESSION_LOAD_HISTORY_PAGE, opts);
-const moveSession = (sessionId, workspaceId) => invoke(AppCommands.SESSION_MOVE, sessionId, workspaceId);
-const startSessionConfirm = (kind, row) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
-const startSessionRename = (row) => emit(AppEvents.SESSION_START_RENAME, row);
-const unarchiveFromHistory = (sessionId) => invoke(AppCommands.SESSION_UNARCHIVE, sessionId);
+const forkSession = (/** @type {any} */ sessionId = undefined) => invoke(AppCommands.SESSION_FORK, sessionId);
+const loadHistoryPage = (/** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_LOAD_HISTORY_PAGE, opts);
+const moveSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ workspaceId = undefined) => invoke(AppCommands.SESSION_MOVE, sessionId, workspaceId);
+const startSessionConfirm = (/** @type {any} */ kind = undefined, /** @type {any} */ row = undefined) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
+const startSessionRename = (/** @type {any} */ row = undefined) => emit(AppEvents.SESSION_START_RENAME, row);
+const unarchiveFromHistory = (/** @type {any} */ sessionId = undefined) => invoke(AppCommands.SESSION_UNARCHIVE, sessionId);
 
 // —— sheet / dialog / toast / lightbox —— //
 

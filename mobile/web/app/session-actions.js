@@ -22,19 +22,19 @@ const draftStore = {
   save: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
   saveAttachments: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
 };
-const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const renderSlashPop = () => emit(AppEvents.RENDER_SLASH_POP);
-const clearApproval = (id) => emit(AppEvents.CONNECT_CLEAR_APPROVAL, id);
-const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const clearApproval = (/** @type {any} */ id = undefined) => emit(AppEvents.CONNECT_CLEAR_APPROVAL, id);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderSessions = () => emit(AppEvents.RENDER_SESSIONS);
 const renderHeader = () => emit(AppEvents.RENDER_HEADER);
 const renderApproval = () => emit(AppEvents.RENDER_APPROVAL);
-const renderLog = (opts) => emit(AppEvents.RENDER_LOG, opts);
-const clearSessionView = (id) => emit(AppEvents.NEW_SESSION_CLEAR_VIEW, id);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
+const clearSessionView = (/** @type {any} */ id = undefined) => emit(AppEvents.NEW_SESSION_CLEAR_VIEW, id);
 const startNewSessionChooser = () => emit(AppEvents.NEW_SESSION_START_CHOOSER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 export function startSessionRename(row) {

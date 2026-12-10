@@ -13,8 +13,8 @@ import { scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { currentModeState, currentModelState, currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
 
 const draftStore = {
-  save: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
-  saveAttachments: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
+  save: (/** @type {any[]} */ ...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
+  saveAttachments: (/** @type {any[]} */ ...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
 };
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
 const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);

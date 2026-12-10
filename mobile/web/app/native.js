@@ -11,21 +11,21 @@ import { draft, nativeAndroidApp, state } from './context.js?v=20261117-app-spli
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { currentModeState, currentModelState, currentReadOnlyReason, currentRow } from './selectors.js?v=20261117-app-split';
 
-const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
-const connectCloud = (spaceId) => invoke(AppCommands.CONNECT_CLOUD, spaceId);
-const connectSaved = (serverId) => invoke(AppCommands.CONNECT_SAVED, serverId);
-const openSession = (sessionId) => invoke(AppCommands.SESSION_OPEN, sessionId);
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
+const connectCloud = (/** @type {any} */ spaceId = undefined) => invoke(AppCommands.CONNECT_CLOUD, spaceId);
+const connectSaved = (/** @type {any} */ serverId = undefined) => invoke(AppCommands.CONNECT_SAVED, serverId);
+const openSession = (/** @type {any} */ sessionId = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId);
 const resumeRemoteConnection = () => invoke(AppCommands.CONNECT_RESUME);
 const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
 const loadOlderMessages = () => invoke(AppCommands.LOG_LOAD_OLDER);
-const createWorkspaceSession = (workspaceId, extra) => invoke(AppCommands.NEW_SESSION_CREATE_WORKSPACE, workspaceId, extra);
-const answerLegacyApproval = (actionId) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, actionId);
+const createWorkspaceSession = (/** @type {any} */ workspaceId = undefined, /** @type {any} */ extra = undefined) => invoke(AppCommands.NEW_SESSION_CREATE_WORKSPACE, workspaceId, extra);
+const answerLegacyApproval = (/** @type {any} */ outcome = undefined, /** @type {any} */ expected = undefined) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, outcome, expected);
 const cancelRun = () => invoke(AppCommands.SESSION_CANCEL_RUN);
-const respondToPendingApproval = (pending, reply) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
-const runHostCommand = (cmd) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
+const respondToPendingApproval = (/** @type {any} */ pending = undefined, /** @type {any} */ reply = undefined) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
+const runHostCommand = (/** @type {any} */ cmd = undefined) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
 const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
-const changeAgentMode = (id) => invoke(AppCommands.SETTINGS_CHANGE_MODE, id);
-const changeAgentModel = (provider, model, effort) => invoke(AppCommands.SETTINGS_CHANGE_MODEL, provider, model, effort);
+const changeAgentMode = (/** @type {any} */ id = undefined) => invoke(AppCommands.SETTINGS_CHANGE_MODE, id);
+const changeAgentModel = (/** @type {any} */ provider = undefined, /** @type {any} */ model = undefined, /** @type {any} */ effort = undefined) => invoke(AppCommands.SETTINGS_CHANGE_MODEL, provider, model, effort);
 
 let nativeSnapshotQueued = false;
 

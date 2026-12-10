@@ -9,16 +9,16 @@ import { navigation, navigationBusy, preserveSurfaceInput, scheduleNavigation } 
 import { descNode, fieldInput, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
-const createBranch = (...args) => invoke(AppCommands.GIT_CREATE_BRANCH, ...args);
-const gitAction = (...args) => invoke(AppCommands.GIT_ACTION, ...args);
+const createBranch = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_CREATE_BRANCH, ...args);
+const gitAction = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_ACTION, ...args);
 const gitBusyLabel = () => invoke(AppCommands.GIT_BUSY_LABEL);
 const loadCommitFiles = () => invoke(AppCommands.GIT_LOAD_COMMIT_FILES);
-const updateQueueItem = (...args) => invoke(AppCommands.LOG_UPDATE_QUEUE_ITEM, ...args);
+const updateQueueItem = (/** @type {any[]} */ ...args) => invoke(AppCommands.LOG_UPDATE_QUEUE_ITEM, ...args);
 const submitFolderCreate = () => invoke(AppCommands.NEW_SESSION_SUBMIT_FOLDER_CREATE);
 const submitWorkspaceRename = () => invoke(AppCommands.NEW_SESSION_SUBMIT_WORKSPACE_RENAME);
 const runSessionConfirm = () => invoke(AppCommands.SESSION_RUN_CONFIRM);
 const submitSessionRename = () => invoke(AppCommands.SESSION_SUBMIT_RENAME);
-const closeGitLayer = (next) => emit(AppEvents.SHEET_CLOSE_GIT_LAYER, next);
+const closeGitLayer = (/** @type {any} */ next = undefined) => emit(AppEvents.SHEET_CLOSE_GIT_LAYER, next);
 
 /** Destructive confirmations for management writes share one compact dialog. */
 export function startConfirmAction({ title, lead, label, run }) {

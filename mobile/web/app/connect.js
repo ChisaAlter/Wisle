@@ -20,17 +20,17 @@ import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, lo
 import { resetWhaleUiCards } from './whale-ui.js?v=20261117-app-split';
 
 const [renderComposer, renderSlashPop, renderDialog, renderLightbox, renderSessions] = [
-  (o) => emit(AppEvents.RENDER_COMPOSER, o), () => emit(AppEvents.RENDER_SLASH_POP),
+  (/** @type {any} */ o = undefined) => emit(AppEvents.RENDER_COMPOSER, o), () => emit(AppEvents.RENDER_SLASH_POP),
   () => emit(AppEvents.RENDER_DIALOG), () => emit(AppEvents.RENDER_LIGHTBOX), () => emit(AppEvents.RENDER_SESSIONS),
 ];
 const [renderHeader, renderApproval, renderLog, renderSheet, renderScreen, renderSettings] = [
-  () => emit(AppEvents.RENDER_HEADER), () => emit(AppEvents.RENDER_APPROVAL), (o) => emit(AppEvents.RENDER_LOG, o),
+  () => emit(AppEvents.RENDER_HEADER), () => emit(AppEvents.RENDER_APPROVAL), (/** @type {any} */ o = undefined) => emit(AppEvents.RENDER_LOG, o),
   () => emit(AppEvents.RENDER_SHEET), () => emit(AppEvents.RENDER_SCREEN), () => emit(AppEvents.RENDER_SETTINGS),
 ];
-const loadSubagentCatalog = (id) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, id);
+const loadSubagentCatalog = (/** @type {any} */ id = undefined) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, id);
 const resetWorkPanes = () => emit(AppEvents.FILES_RESET_WORK_PANES);
 const refreshGit = () => invoke(AppCommands.GIT_REFRESH);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
 
 let chisacodeApi = null;
 async function loadChisaCodeApi() {

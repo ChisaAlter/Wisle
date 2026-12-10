@@ -15,9 +15,9 @@ import { assistantUiRowCache, whaleUiCardNode } from './whale-ui.js?v=20261117-a
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
-const renderLog = (opts) => emit(AppEvents.RENDER_LOG, opts);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
 const pullCurrentHistory = () => invoke(AppCommands.SESSION_PULL_HISTORY);
-const refreshProjections = (opts) => invoke(AppCommands.SESSION_REFRESH_PROJECTIONS, opts);
+const refreshProjections = (/** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_REFRESH_PROJECTIONS, opts);
 
 // —— 流程行（对应桌面 ui-tool ToolRow / ui-chat ReasoningRow / TurnProcessNodeView） —— //
 

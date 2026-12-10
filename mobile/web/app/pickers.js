@@ -12,22 +12,22 @@ import { clearExclusiveDialogs, currentModeState, currentReadOnlyReason } from '
 import { closeGitLayer, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
-const openFilesPane = (path) => emit(AppEvents.FILES_OPEN_PANE, path);
+const openFilesPane = (/** @type {any} */ path = undefined) => emit(AppEvents.FILES_OPEN_PANE, path);
 const currentQuick = () => invoke(AppCommands.GIT_CURRENT_QUICK);
-const gitAction = (...args) => invoke(AppCommands.GIT_ACTION, ...args);
+const gitAction = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_ACTION, ...args);
 const gitBusyLabel = () => invoke(AppCommands.GIT_BUSY_LABEL);
 const loadBranches = () => invoke(AppCommands.GIT_LOAD_BRANCHES);
-const maybeConfirm = (action, extra) => emit(AppEvents.GIT_MAYBE_CONFIRM, { action, extra });
+const maybeConfirm = (/** @type {any} */ action = undefined, /** @type {any} */ extra = undefined) => emit(AppEvents.GIT_MAYBE_CONFIRM, { action, extra });
 const refreshGit = () => invoke(AppCommands.GIT_REFRESH);
 const runGitPrimary = () => invoke(AppCommands.GIT_RUN_PRIMARY);
-const switchBranch = (name) => invoke(AppCommands.GIT_SWITCH_BRANCH, name);
-const startWorkspaceRename = (ws) => emit(AppEvents.NEW_SESSION_START_WORKSPACE_RENAME, ws);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
-const startSessionConfirm = (kind, row) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
-const changeAgentMode = (id) => invoke(AppCommands.SETTINGS_CHANGE_MODE, id);
-const changeAgentModel = (provider, model, effort) => invoke(AppCommands.SETTINGS_CHANGE_MODEL, provider, model, effort);
+const switchBranch = (/** @type {any} */ name = undefined) => invoke(AppCommands.GIT_SWITCH_BRANCH, name);
+const startWorkspaceRename = (/** @type {any} */ ws = undefined) => emit(AppEvents.NEW_SESSION_START_WORKSPACE_RENAME, ws);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const startSessionConfirm = (/** @type {any} */ kind = undefined, /** @type {any} */ row = undefined) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
+const changeAgentMode = (/** @type {any} */ id = undefined) => invoke(AppCommands.SETTINGS_CHANGE_MODE, id);
+const changeAgentModel = (/** @type {any} */ provider = undefined, /** @type {any} */ model = undefined, /** @type {any} */ effort = undefined) => invoke(AppCommands.SETTINGS_CHANGE_MODEL, provider, model, effort);
 const loadModelPane = () => invoke(AppCommands.SETTINGS_LOAD_MODEL_PANE);
-const openSettings = (pane) => emit(AppEvents.SETTINGS_OPEN, pane);
+const openSettings = (/** @type {any} */ pane = undefined) => emit(AppEvents.SETTINGS_OPEN, pane);
 
 /** Row inside a picker sheet: label (+ hint) with the current choice marked. */
 function pickerRow({ label, hint = '', current = false, enabled = true, busy = false, onClick }) {

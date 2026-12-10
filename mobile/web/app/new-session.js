@@ -7,16 +7,16 @@ import { state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
-const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
-const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderSessions = () => emit(AppEvents.RENDER_SESSIONS);
 const renderHeader = () => emit(AppEvents.RENDER_HEADER);
 const renderApproval = () => emit(AppEvents.RENDER_APPROVAL);
-const renderLog = (opts) => emit(AppEvents.RENDER_LOG, opts);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
 const refreshHostCatalog = () => invoke(AppCommands.SESSION_REFRESH_CATALOG);
 
 // —— 新会话：已有工作区 / 无目录 / 浏览本机目录 —— //

@@ -4,16 +4,16 @@ import { hasOfferFragment } from '../chisacode/session.js';
 import { accessChip, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 
-const getBotsOverlayElement = (root) => invoke(AppCommands.BOTS_OVERLAY_ELEMENT, root);
+const getBotsOverlayElement = (/** @type {any} */ root = undefined) => invoke(AppCommands.BOTS_OVERLAY_ELEMENT, root);
 const hasBotsSubView = (current) => Boolean(invoke(AppCommands.BOTS_HAS_SUBVIEW, current));
-const stepBackBotsView = (current) => emit(AppEvents.BOTS_STEP_BACK, current);
+const stepBackBotsView = (/** @type {any} */ current = undefined) => emit(AppEvents.BOTS_STEP_BACK, current);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
-const updateNewSession = (patch) => emit(AppEvents.NEW_SESSION_UPDATE, patch);
+const updateNewSession = (/** @type {any} */ patch = undefined) => emit(AppEvents.NEW_SESSION_UPDATE, patch);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 const closeScan = () => emit(AppEvents.SCAN_CLOSE);
 const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
-const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 const sheetTrigger = () => invoke(AppCommands.SHEETS_TRIGGER);
 
