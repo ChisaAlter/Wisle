@@ -473,6 +473,7 @@ describe('Whale UI performance optimization guards', () => {
     class MockIntersectionObserver implements IntersectionObserver {
       readonly root: Element | Document | null
       readonly rootMargin: string
+      readonly scrollMargin = ''
       readonly thresholds: ReadonlyArray<number> = [0]
       disconnected = false
       constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
@@ -512,7 +513,7 @@ describe('Whale UI performance optimization guards', () => {
       act(() => {
         if (activeObserver === null || activeObserver.disconnected) return
         observerCallback?.(
-          [{ isIntersecting, target: rootSection, intersectionRatio: isIntersecting ? 1 : 0 } as IntersectionObserverEntry],
+          [{ isIntersecting, target: rootSection, intersectionRatio: isIntersecting ? 1 : 0 } as unknown as IntersectionObserverEntry],
           activeObserver,
         )
       })
@@ -578,8 +579,8 @@ describe('Whale UI performance optimization guards', () => {
     fireEvent.blur(wokenFrame)
 
     // Guard 4: unresolved pending action prevents hibernation
-    let resolveSend!: (value: { ok: boolean }) => void
-    const pendingSend = vi.fn(() => new Promise<{ ok: boolean }>(resolve => { resolveSend = resolve }))
+    let resolveSend!: (value: { ok: true }) => void
+    const pendingSend = vi.fn(() => new Promise<{ ok: true }>(resolve => { resolveSend = resolve }))
     view.rerender(
       <div data-conversation-scroll="true">
         <OpenUiFrame {...h.props} streaming={false} openUi={{ ...h.props.openUi, send: pendingSend }} />
