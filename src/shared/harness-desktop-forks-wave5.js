@@ -636,6 +636,31 @@ const WAVE5_FORK_FILE_MARKERS = [
     file: 'packages/client/ui-conversation/src/client/chat/PeakValleyRow.tsx',
     includes: ['const showCost = costVisible && priced'],
   },
+  // Stage 1 deterministic frontend GPU/memory-leak & main-thread fixes.
+  {
+    file: 'packages/client/ui-theme/src/cursor-fluid.ts',
+    includes: ['deleteFramebuffer', 'deleteTexture', 'LOW_POWER_DYE_RESOLUTION', 'WINDOW_HIDDEN_ATTR', 'ResizeObserver'],
+    excludes: ['const DYE_RESOLUTION = 1440'],
+  },
+  {
+    file: 'packages/client/ui-theme/src/styles/gradient-shadow-text.css',
+    includes: ['[data-menu-material],', '--dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);'],
+    excludes: ['body * {'],
+  },
+  {
+    file: 'packages/client/web/src/window-drag/recall.ts',
+    includes: ['IGNORED_SUBTREE_SELECTOR', 'rowTextObserver'],
+    excludes: ['observer.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true })'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx',
+    includes: ['scanNonFlowScrollerFlags', 'scrollFrame = requestAnimationFrame(flushScroll)', 'useConversation(snapshot => snapshot.activeTargets.size > 0)'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx',
+    includes: ['const hasInput = useInput(() => true) === true', "const draftEmpty = useInput(s => s.draft === '') ?? true"],
+    excludes: ['const input = useInput(s => s)'],
+  },
   // WAI-ARIA roving tablist and desktopTabs chrome focus restoration.
   {
     file: 'packages/client/ui-workspace/src/client/SessionTabBar.tsx',

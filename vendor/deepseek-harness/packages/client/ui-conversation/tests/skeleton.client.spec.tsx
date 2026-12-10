@@ -1667,12 +1667,18 @@ describe('ConversationRoot resident composer', () => {
       expect(seat.hasAttribute('data-composer-collapsed')).toBe(false)
 
       // Initial scroll sync at bottom establishes baseline prevScrollTop = 1200.
-      act(() => { fireEvent.scroll(scroller) })
+      act(() => {
+        fireEvent.scroll(scroller)
+        vi.advanceTimersByTime(20)
+      })
       expect(seat.hasAttribute('data-composer-collapsed')).toBe(false)
 
       // Scroll up > 64px collapses seat and card, while keeping reserve frozen at 140px.
       scrollTop = 900
-      act(() => { fireEvent.scroll(scroller) })
+      act(() => {
+        fireEvent.scroll(scroller)
+        vi.advanceTimersByTime(20)
+      })
       expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
       expect(card.hasAttribute('data-composer-collapsed')).toBe(true)
 
@@ -1693,7 +1699,10 @@ describe('ConversationRoot resident composer', () => {
 
       // Scrolling back near bottom restores expanded state.
       scrollTop = 1190
-      act(() => { fireEvent.scroll(scroller) })
+      act(() => {
+        fireEvent.scroll(scroller)
+        vi.advanceTimersByTime(20)
+      })
       expect(seat.hasAttribute('data-composer-collapsed')).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -1715,9 +1724,9 @@ describe('ConversationRoot resident composer', () => {
     })
 
     // Non-empty single-line draft ('ordinary draft') stays collapsed on scroll up.
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     // Inserting a newline expands immediately.
@@ -1727,9 +1736,9 @@ describe('ConversationRoot resident composer', () => {
     // Back to single line, scroll to bottom then up -> collapses; opening a trigger menu expands immediately.
     act(() => { b.wiring.setDraft('single line') })
     scrollTop = 1200
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     const menu = document.createElement('div')
@@ -1741,9 +1750,9 @@ describe('ConversationRoot resident composer', () => {
 
     // Collapse again, then mount a composer overlay -> expands.
     scrollTop = 1200
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     const overlay = document.createElement('div')
@@ -1755,9 +1764,9 @@ describe('ConversationRoot resident composer', () => {
 
     // Collapse again, then mount a popupSelect popover inside [data-composer-overlay] -> expands.
     scrollTop = 1200
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     const overlayAnchor = document.createElement('div')
@@ -1772,9 +1781,9 @@ describe('ConversationRoot resident composer', () => {
 
     // Collapse again, then add an attachment -> expands.
     scrollTop = 1200
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     act(() => { b.wiring.addAttachments(['att-1' as never]) })
@@ -1795,9 +1804,9 @@ describe('ConversationRoot resident composer', () => {
       set: (value: number) => { scrollTop = value },
     })
 
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     const countSlot = (key: string) => b.slotCalls.filter(call => call === key).length
@@ -1839,9 +1848,9 @@ describe('ConversationRoot resident composer', () => {
       set: (value: number) => { scrollTop = value },
     })
 
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     scrollTop = 900
-    act(() => { fireEvent.scroll(scroller) })
+    act(() => { fireEvent(scroller, new Event('scrollend')) })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
 
     const querySpy = vi.spyOn(scroller, 'querySelector')
@@ -1864,6 +1873,62 @@ describe('ConversationRoot resident composer', () => {
     siblingWrapper.appendChild(overlay)
     await act(async () => { await Promise.resolve() })
     expect(seat.hasAttribute('data-composer-collapsed')).toBe(false)
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('coalesces rapid scroll events per frame and avoids full-tree scroller.querySelector scans', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {})
+    try {
+      const b = mount(sessionSnapshotOf())
+      const scroller = b.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+      const chatFlow = document.createElement('div')
+      chatFlow.setAttribute('data-chat-flow', '')
+      for (let i = 0; i < 20; i += 1) {
+        const row = document.createElement('div')
+        row.textContent = `message-${i}`
+        chatFlow.appendChild(row)
+      }
+      scroller.appendChild(chatFlow)
+
+      let scrollTop = 1200
+      Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 800 })
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => 2000 })
+      Object.defineProperty(scroller, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => { scrollTop = value },
+      })
+
+      const querySpy = vi.spyOn(scroller, 'querySelector')
+      act(() => {
+        fireEvent.scroll(scroller)
+        fireEvent.scroll(scroller)
+        fireEvent.scroll(scroller)
+      })
+      // Multiple scroll events within a single frame coalesce into one rAF callback.
+      expect(rafQueue).toHaveLength(1)
+      act(() => { rafQueue.splice(0).forEach(cb => cb(16)) })
+      expect(seat.hasAttribute('data-composer-collapsed')).toBe(false)
+
+      scrollTop = 900
+      act(() => {
+        fireEvent.scroll(scroller)
+        fireEvent.scroll(scroller)
+      })
+      expect(rafQueue).toHaveLength(1)
+      act(() => { rafQueue.splice(0).forEach(cb => cb(32)) })
+      expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
+      expect(querySpy).not.toHaveBeenCalled()
+    } finally {
+      rafSpy.mockRestore()
+      cancelSpy.mockRestore()
+    }
   })
 
   it('desktopTabs Option 2A: mounts 252px command palette on demand, unmounts when closed, and renders no orphan buttons in hero', () => {
