@@ -2,6 +2,7 @@
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { sessionTitle, isBlankSession } from '../conversation/title.js';
 import { h } from '../ui/dom.js';
+import { createStatusGlyph } from '../ui/status-indicator.js';
 import { groupSessionRows, visibleSessionRows, isSubagentRow, parentSessionIdOf } from '../chisacode/directory.js?v=20261115-subagents';
 import { workspaceDrawerSections } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
@@ -114,6 +115,9 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   const dot = document.createElement('span');
   dot.className = 'session-state';
   dot.setAttribute('aria-hidden', 'true');
+  if (status === 'run' || status === 'wait') {
+    dot.append(createStatusGlyph(status, { className: 'session-state-glyph', size: 12 }));
+  }
   button.append(dot, title);
   if (meta.textContent) button.append(meta);
   button.setAttribute('aria-label', [sessionTitle(row), meta.textContent, status === 'wait' ? '等待审批' : ''].filter(Boolean).join(' · '));

@@ -109,6 +109,7 @@ button { cursor: pointer; }
   background: var(--dsw-alias-bg-base);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+.screens-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .connect-canvas {
   position: relative; isolation: isolate; overflow: hidden; padding: 0;
@@ -429,17 +430,23 @@ button { cursor: pointer; }
   transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 .flow-row[data-open="true"] .flow-chevron { transform: rotate(180deg); }
-/* State dot: running chases, ok green, error red, stopped grey (desktop StateDot). */
+/* State indicator: distinct SVG shapes + color so states remain readable without hue. */
 .state-dot {
-  flex: none; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--dsw-alias-label-caption);
+  flex: none;
+  width: 12px;
+  height: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-caption);
 }
-.state-dot[data-state="ok"] { background: var(--dsw-alias-state-success-primary); }
-.state-dot[data-state="error"] { background: var(--dsw-alias-state-error-primary); }
+.state-dot-glyph { display: block; flex: none; }
+.state-dot[data-state="ok"] { color: var(--dsw-alias-state-success-primary); }
+.state-dot[data-state="error"] { color: var(--dsw-alias-state-error-primary); }
 .state-dot[data-state="running"] {
-  background: transparent;
-  border: 1.5px solid var(--dsw-alias-state-business-primary);
-  border-right-color: transparent;
+  color: var(--dsw-alias-state-business-primary);
+}
+.state-dot[data-state="running"] .state-dot-glyph {
   animation: flow-dot-spin 0.9s linear infinite;
 }
 @keyframes flow-dot-spin { to { transform: rotate(360deg); } }
@@ -776,10 +783,12 @@ button { cursor: pointer; }
 .drawer-directory .session-meta { display: none; }
 .drawer-directory .session-row.in-workspace { margin-left: 12px; padding-left: 8px; border-left: 0; }
 .drawer-directory .session-more { width: 28px; height: 28px; }
-.session-state { display: none; flex: none; width: 6px; height: 6px; border-radius: 50%; }
-.session-row[data-state="run"] .session-state, .session-row[data-state="wait"] .session-state { display: inline-block; }
-.session-row[data-state="run"] .session-state { background: var(--dsw-alias-state-business-primary); }
-.session-row[data-state="wait"] .session-state { background: var(--dsw-alias-state-warn-primary); }
+.session-state { display: none; flex: none; width: 12px; height: 12px; align-items: center; justify-content: center; }
+.session-state-glyph { display: block; flex: none; }
+.session-row[data-state="run"] .session-state, .session-row[data-state="wait"] .session-state { display: inline-flex; }
+.session-row[data-state="run"] .session-state { color: var(--dsw-alias-state-business-primary); }
+.session-row[data-state="run"] .session-state-glyph { animation: flow-dot-spin 1.4s linear infinite; }
+.session-row[data-state="wait"] .session-state { color: var(--dsw-alias-state-warn-primary); }
 .recent {
   display: flex; align-items: center; gap: 14px; width: 100%;
   height: 40px; padding: 0 20px; border: 0; background: transparent;
@@ -1001,6 +1010,7 @@ button { cursor: pointer; }
   align-items: center; border-bottom: 1px solid var(--mobile-connect-hairline);
 }
 .scan-header > div { min-width: 0; }
+.scan-header h1,
 .scan-header h2 {
   margin: 0; color: var(--mobile-connect-ink); font-size: 16px; line-height: 22px; font-weight: 600;
 }

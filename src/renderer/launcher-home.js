@@ -159,10 +159,26 @@ function paintProgress(prefix, payload) {
   const host = $(`${prefix}-phases`);
   if (host) {
     host.hidden = unsettled;
+    host.setAttribute('role', 'list');
+    host.setAttribute('aria-label', '安装阶段');
     const now = phaseRank(phase);
+    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
     mount(host, ...PHASE_STEPS.map((step, index) => {
+      const state = index < now ? 'done' : (index === now ? 'active' : 'pending');
       const cls = index < now ? ' done' : (index === now ? ' now' : '');
-      return h('span', { class: `phase${cls}` }, h('i', { class: 'phase-dot' }), PHASE_LABELS[step]);
+      const icon = typeof createGlyph === 'function'
+        ? createGlyph(state, { className: 'phase-icon', size: 14 })
+        : h('i', { class: 'phase-dot', 'aria-hidden': 'true' });
+      return h(
+        'span',
+        {
+          class: `phase${cls}`,
+          role: 'listitem',
+          'aria-current': index === now ? 'step' : false,
+        },
+        icon,
+        PHASE_LABELS[step],
+      );
     }));
   }
 }
