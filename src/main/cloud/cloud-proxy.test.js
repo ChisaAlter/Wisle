@@ -4,9 +4,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const net = require('node:net');
 const zlib = require('node:zlib');
+const WsClient = require('ws');
 const { readBodyLimited } = require('../../shared/secret');
-const { createCloudProxyServer, bridgeUpgradedSockets } = require('./cloud-proxy');
+const { isBlockedControlUrl } = require('../guest-network-policy');
+const {
+  createCloudProxyServer,
+  bridgeUpgradedSockets,
+  resolveLoopbackCorsOrigin,
+} = require('./cloud-proxy');
 
 /**
  * Send a raw HTTP/1.1 WebSocket Upgrade probe via `node:http` to inspect exact status & headers.
@@ -70,7 +77,9 @@ test('cloud-proxy injects main-process Bearer JWT, adds CORS for loopback harnes
 
   try {
     const proxyBaseUrl = await proxy.start();
-    assert.match(proxyBaseUrl, /^http:\/\/127\.0\.0\.1:\d+\/cloud-proxy$/);
+    assert.match(proxyBaseUrl, /^http:\/\/127\.0\.0\.1:\d+\/cloud-proxy\/[0-9a-f]{64}$/);
+    const proxyUrl = new URL(proxyBaseUrl);
+    const proxyToken = proxyUrl.pathname.split('/')[2];
 
     // Authorized loopback origin gets CORS headers + injected JWT upstream (not in response).
     const postRes = await fetch(`${proxyBaseUrl}/sp_42/api/v1/spaces/sp_42/sessions`, {
@@ -80,6 +89,7 @@ test('cloud-proxy injects main-process Bearer JWT, adds CORS for loopback harnes
         'Content-Type': 'application/json',
         Authorization: 'Bearer renderer-spoof',
         Cookie: 'harness=1',
+        'X-Wisle-Proxy-Token': proxyToken,
       },
       body: JSON.stringify({ title: 'hello' }),
     });
@@ -94,8 +104,10 @@ test('cloud-proxy injects main-process Bearer JWT, adds CORS for loopback harnes
     assert.equal(captured.length, 1);
     assert.equal(captured[0].headers.authorization, 'Bearer top-secret-user-jwt');
     assert.equal(captured[0].headers['x-wisle-space-id'], 'sp_42');
+    assert.equal(captured[0].headers['x-wisle-proxy-token'], undefined);
     assert.equal(captured[0].headers.cookie, undefined);
     assert.equal(captured[0].body, JSON.stringify({ title: 'hello' }));
+    assert.equal(captured[0].url.includes(proxyToken), false);
 
     // Unauthorized external origin is refused.
     const evilOriginRes = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`, {
@@ -103,13 +115,17 @@ test('cloud-proxy injects main-process Bearer JWT, adds CORS for loopback harnes
     });
     assert.equal(evilOriginRes.status, 403);
 
+    // Missing Origin is refused when allowedOrigin is configured.
+    const missingOriginRes = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`);
+    assert.equal(missingOriginRes.status, 403);
+
     // Path traversal blocked even when sent raw over HTTP socket without URL normalization.
-    const proxyUrl = new URL(proxyBaseUrl);
     const traversalStatus = await new Promise((resolve, reject) => {
       const req = http.get({
         hostname: proxyUrl.hostname,
         port: Number(proxyUrl.port),
-        path: '/cloud-proxy/sp_42/../secret',
+        path: `${proxyUrl.pathname}/sp_42/../secret`,
+        headers: { Origin: 'http://127.0.0.1:4173' },
       }, (res) => {
         res.resume();
         resolve(res.statusCode);
@@ -119,12 +135,16 @@ test('cloud-proxy injects main-process Bearer JWT, adds CORS for loopback harnes
     assert.equal(traversalStatus, 404);
 
     // Also reject normalized missing-subpath URL from fetch.
-    const traversalFetchRes = await fetch(`${proxyBaseUrl}/sp_42/%2e%2e/secret`);
+    const traversalFetchRes = await fetch(`${proxyBaseUrl}/sp_42/%2e%2e/secret`, {
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
     assert.equal(traversalFetchRes.status, 404);
 
     // Signed-out session returns 401 cleanly.
     activeSession = null;
-    const signedOutRes = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`);
+    const signedOutRes = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`, {
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
     assert.equal(signedOutRes.status, 401);
   } finally {
     await proxy.stop();
@@ -201,12 +221,14 @@ test('cloud-proxy forwards WebSocket upgrades with Bearer JWT, strips sensitive 
 
   try {
     const proxyBaseUrl = await proxy.start();
-    const proxyPort = Number(new URL(proxyBaseUrl).port);
+    const proxyUrl = new URL(proxyBaseUrl);
+    const proxyPort = Number(proxyUrl.port);
+    const proxyPathPrefix = proxyUrl.pathname;
 
     // 1. Authorized loopback WebSocket upgrade + header injection/stripping.
     const okProbe = await probeUpgrade({
       port: proxyPort,
-      path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws?channel=terminal',
+      path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/ws?channel=terminal`,
       headers: {
         Origin: 'http://127.0.0.1:4173',
         Cookie: 'session=spoof',
@@ -227,46 +249,57 @@ test('cloud-proxy forwards WebSocket upgrades with Bearer JWT, strips sensitive 
     assert.equal(upgradeCaptures[0].headers.cookie, undefined);
     assert.equal(upgradeCaptures[0].headers.origin, undefined);
 
-    // 2. Full-duplex WebSocket frame exchange via globalThis.WebSocket.
+    // 2. Full-duplex WebSocket frame exchange with authorized Origin header.
     const wsUrl = proxyBaseUrl.replace(/^http:/, 'ws:') + '/sp_42/api/v1/spaces/sp_42/ws';
     const echoed = await new Promise((resolve, reject) => {
-      const ws = new WebSocket(wsUrl, 'wisle.v1');
-      ws.addEventListener('open', () => ws.send('hello-wisle-ws'));
-      ws.addEventListener('message', (evt) => {
-        const data = evt.data;
+      const ws = new WsClient(wsUrl, 'wisle.v1', {
+        headers: { Origin: 'http://127.0.0.1:4173' },
+      });
+      ws.once('open', () => ws.send('hello-wisle-ws'));
+      ws.once('message', (raw) => {
+        const data = String(raw);
         const proto = ws.protocol;
         ws.close();
         resolve({ data, proto });
       });
-      ws.addEventListener('error', (err) => reject(err));
+      ws.once('error', (err) => reject(err));
     });
     assert.deepEqual(echoed, { data: 'echo:hello-wisle-ws', proto: 'wisle.v1' });
     assert.equal(upgradeCaptures.length, 2);
 
-    // 3. Reject unauthorized Origin, path traversal, and signed-out upgrade without reaching upstream.
+    // 3. Reject unauthorized Origin, missing Origin, path traversal, and signed-out upgrade without reaching upstream.
     const evilOriginProbe = await probeUpgrade({
       port: proxyPort,
-      path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws',
+      path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/ws`,
       headers: { Origin: 'https://evil.example' },
     });
     assert.equal(evilOriginProbe.statusCode, 403);
 
+    const missingOriginProbe = await probeUpgrade({
+      port: proxyPort,
+      path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/ws`,
+    });
+    assert.equal(missingOriginProbe.statusCode, 403);
+
     const traversalRawProbe = await probeUpgrade({
       port: proxyPort,
-      path: '/cloud-proxy/sp_42/../secret',
+      path: `${proxyPathPrefix}/sp_42/../secret`,
+      headers: { Origin: 'http://127.0.0.1:4173' },
     });
     assert.equal(traversalRawProbe.statusCode, 404);
 
     const traversalEncodedProbe = await probeUpgrade({
       port: proxyPort,
-      path: '/cloud-proxy/sp_42/%2e%2e/secret',
+      path: `${proxyPathPrefix}/sp_42/%2e%2e/secret`,
+      headers: { Origin: 'http://127.0.0.1:4173' },
     });
     assert.equal(traversalEncodedProbe.statusCode, 404);
 
     activeSession = null;
     const signedOutProbe = await probeUpgrade({
       port: proxyPort,
-      path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws',
+      path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/ws`,
+      headers: { Origin: 'http://127.0.0.1:4173' },
     });
     assert.equal(signedOutProbe.statusCode, 401);
     assert.equal(upgradeCaptures.length, 2);
@@ -451,7 +484,9 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
 
   try {
     const proxyBaseUrl = await proxy.start();
-    const proxyPort = Number(new URL(proxyBaseUrl).port);
+    const proxyUrl = new URL(proxyBaseUrl);
+    const proxyPort = Number(proxyUrl.port);
+    const proxyPathPrefix = proxyUrl.pathname;
 
     // 1. ensureFreshSession throwing CLOUD_SESSION_CHANGED must return 409 (HTTP & WS) without contacting upstream.
     const httpConflict = await fetch(`${proxyBaseUrl}/sp_42/api/v1/auth/me`);
@@ -460,7 +495,7 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
     assert.equal(conflictJson.error.code, 'CLOUD_SESSION_CHANGED');
     assert.equal(upstreamHits, 0);
 
-    const wsConflict = await probeUpgrade({ port: proxyPort, path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws' });
+    const wsConflict = await probeUpgrade({ port: proxyPort, path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/ws` });
     assert.equal(wsConflict.statusCode, 409);
     assert.equal(upstreamHits, 0);
 
@@ -472,7 +507,7 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
     assert.equal(retryConflict.status, 409);
     assert.equal(upstreamHits, 1);
 
-    const wsRetryConflict = await probeUpgrade({ port: proxyPort, path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/ws' });
+    const wsRetryConflict = await probeUpgrade({ port: proxyPort, path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/ws` });
     assert.equal(wsRetryConflict.statusCode, 409);
     assert.equal(upstreamHits, 2);
 
@@ -481,11 +516,10 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
     forceUnauthorized = false;
     const hitsBeforeBodyRace = upstreamHits;
     const bodyRaceRes = await new Promise((resolve, reject) => {
-      const proxyUrl = new URL(proxyBaseUrl);
       const req = http.request({
         hostname: proxyUrl.hostname,
         port: Number(proxyUrl.port),
-        path: '/cloud-proxy/sp_42/api/v1/spaces/sp_42/chat',
+        path: `${proxyPathPrefix}/sp_42/api/v1/spaces/sp_42/chat`,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
       }, (res) => {
@@ -537,4 +571,177 @@ test('bridgeUpgradedSockets enables setNoDelay and setKeepAlive(true, 30_000) on
 
   client.sock.destroy();
   upstream.sock.destroy();
+});
+
+/**
+ * Send raw HTTP bytes over a loopback TCP socket and return the HTTP status code.
+ * @param {number} port
+ * @param {string} rawRequest
+ * @returns {Promise<number>}
+ */
+function sendRawHttp(port, rawRequest) {
+  return new Promise((resolve, reject) => {
+    const sock = net.createConnection({ host: '127.0.0.1', port }, () => {
+      sock.write(rawRequest);
+    });
+    let data = '';
+    sock.setEncoding('utf8');
+    sock.on('data', (chunk) => { data += chunk; });
+    sock.on('end', () => {
+      const match = /^HTTP\/\d+\.\d+\s+(\d{3})/i.exec(data);
+      resolve(match ? Number(match[1]) : 0);
+    });
+    sock.once('error', reject);
+  });
+}
+
+test('resolveLoopbackCorsOrigin fails closed when allowedOrigin is unset or mismatched', () => {
+  assert.equal(resolveLoopbackCorsOrigin('http://127.0.0.1:4173', null), null);
+  assert.equal(resolveLoopbackCorsOrigin('http://localhost:4173', null), null);
+  assert.equal(resolveLoopbackCorsOrigin('http://127.0.0.1:4173', ''), null);
+  assert.equal(resolveLoopbackCorsOrigin('http://127.0.0.1:9999', 'http://127.0.0.1:4173'), null);
+  assert.equal(resolveLoopbackCorsOrigin('https://evil.example', 'http://127.0.0.1:4173'), null);
+  assert.equal(resolveLoopbackCorsOrigin(undefined, 'http://127.0.0.1:4173'), null);
+  assert.equal(resolveLoopbackCorsOrigin('http://127.0.0.1:4173', 'http://127.0.0.1:4173'), 'http://127.0.0.1:4173');
+});
+
+test('cloud-proxy enforces per-boot token, strict Host validation, OPTIONS preflight, and guest network blocking', async () => {
+  let upstreamHits = 0;
+  /** @type {Array<{ url: string | undefined, headers: http.IncomingHttpHeaders }>} */
+  const upstreamCalls = [];
+  const upstream = http.createServer((req, res) => {
+    upstreamHits += 1;
+    upstreamCalls.push({ url: req.url, headers: req.headers });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  upstream.on('upgrade', (req, socket) => {
+    upstreamHits += 1;
+    upstreamCalls.push({ url: req.url, headers: req.headers });
+    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const upstreamOrigin = `http://127.0.0.1:${upAddr.port}`;
+
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: upstreamOrigin, accessToken: 'top-secret-jwt' }),
+    getAllowedOrigin: () => 'http://127.0.0.1:4173',
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+    const proxyUrl = new URL(proxyBaseUrl);
+    const proxyPort = Number(proxyUrl.port);
+    const proxyToken = proxyUrl.pathname.split('/')[2];
+
+    // 1. Active cloud proxy origin is blocked by guest-network-policy across loopback aliases & WS.
+    assert.equal(
+      isBlockedControlUrl(new URL(`${proxyBaseUrl}/test-space/api/health`), {
+        getHarnessOrigin: () => 'http://127.0.0.1:19999',
+      }),
+      true,
+    );
+    assert.equal(
+      isBlockedControlUrl(new URL(`http://localhost:${proxyPort}/cloud-proxy/test-space/api/health`), {
+        getHarnessOrigin: () => 'http://127.0.0.1:19999',
+      }),
+      true,
+    );
+    assert.equal(
+      isBlockedControlUrl(new URL(`ws://127.0.0.1:${proxyPort}/cloud-proxy/test-space/ws`), {
+        getHarnessOrigin: () => 'http://127.0.0.1:19999',
+      }),
+      true,
+    );
+
+    // 2. DNS rebinding / non-loopback Host header is rejected with 403 on HTTP and WS.
+    const rebindHttpStatus = await sendRawHttp(
+      proxyPort,
+      `GET /cloud-proxy/test-space/api/health HTTP/1.1\r\nHost: rebind.example:${proxyPort}\r\nConnection: close\r\n\r\n`,
+    );
+    assert.equal(rebindHttpStatus, 403);
+
+    const rebindTokenHttpStatus = await sendRawHttp(
+      proxyPort,
+      `GET ${proxyUrl.pathname}/test-space/api/health HTTP/1.1\r\nHost: rebind.example:${proxyPort}\r\nOrigin: http://127.0.0.1:4173\r\nConnection: close\r\n\r\n`,
+    );
+    assert.equal(rebindTokenHttpStatus, 403);
+
+    const rebindWsStatus = await sendRawHttp(
+      proxyPort,
+      `GET ${proxyUrl.pathname}/test-space/ws HTTP/1.1\r\nHost: rebind.example:${proxyPort}\r\nOrigin: http://127.0.0.1:4173\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
+    );
+    assert.equal(rebindWsStatus, 403);
+
+    // 3. Missing or wrong proxy token is rejected with 401 on HTTP and WS.
+    const missingTokenHttp = await fetch(`http://127.0.0.1:${proxyPort}/cloud-proxy/test-space/api/health`, {
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
+    assert.equal(missingTokenHttp.status, 401);
+
+    const wrongTokenHttp = await fetch(`http://127.0.0.1:${proxyPort}/cloud-proxy/${'0'.repeat(64)}/test-space/api/health`, {
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
+    assert.equal(wrongTokenHttp.status, 401);
+
+    const missingTokenWs = await probeUpgrade({
+      port: proxyPort,
+      path: '/cloud-proxy/test-space/api/remote.mux',
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
+    assert.equal(missingTokenWs.statusCode, 401);
+
+    const wrongTokenWs = await probeUpgrade({
+      port: proxyPort,
+      path: `/cloud-proxy/${'0'.repeat(64)}/test-space/api/remote.mux`,
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
+    assert.equal(wrongTokenWs.statusCode, 401);
+
+    // None of the unauthorized requests ever reached upstream.
+    assert.equal(upstreamHits, 0);
+
+    // 4. OPTIONS preflight succeeds for authorized Origin without token, and fails for unauthorized Origin / Host.
+    const preflightOk = await fetch(`http://127.0.0.1:${proxyPort}/cloud-proxy/test-space/api/health`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://127.0.0.1:4173' },
+    });
+    assert.equal(preflightOk.status, 204);
+    assert.equal(preflightOk.headers.get('access-control-allow-origin'), 'http://127.0.0.1:4173');
+
+    const preflightEvil = await fetch(`http://127.0.0.1:${proxyPort}/cloud-proxy/test-space/api/health`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(preflightEvil.status, 403);
+
+    // 5. X-Wisle-Proxy-Token header authentication works and is stripped before forwarding upstream.
+    const headerAuthRes = await fetch(`http://127.0.0.1:${proxyPort}/cloud-proxy/test-space/api/health`, {
+      headers: {
+        Origin: 'http://127.0.0.1:4173',
+        'X-Wisle-Proxy-Token': proxyToken,
+      },
+    });
+    assert.equal(headerAuthRes.status, 200);
+    assert.equal(upstreamCalls.length, 1);
+    assert.equal(upstreamCalls[0].url, '/api/health');
+    assert.equal(upstreamCalls[0].headers['x-wisle-proxy-token'], undefined);
+    assert.equal(upstreamCalls[0].headers.authorization, 'Bearer top-secret-jwt');
+
+    await proxy.stop();
+    // After stop, the port is unregistered from guest-network-policy.
+    assert.equal(
+      isBlockedControlUrl(new URL(`http://127.0.0.1:${proxyPort}/cloud-proxy/test-space/api/health`), {
+        getHarnessOrigin: () => 'http://127.0.0.1:19999',
+      }),
+      false,
+    );
+  } finally {
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+  }
 });

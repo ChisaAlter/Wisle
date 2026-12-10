@@ -49,6 +49,16 @@ function defaultControlOrigins() {
   } catch {
     // Install control module unavailable in isolated tests.
   }
+  try {
+    const { getActiveCloudProxyOrigins } = require('./cloud/cloud-proxy');
+    if (typeof getActiveCloudProxyOrigins === 'function') {
+      for (const proxyOrigin of getActiveCloudProxyOrigins()) {
+        if (proxyOrigin) urls.push(proxyOrigin);
+      }
+    }
+  } catch {
+    // Cloud proxy module unavailable in isolated tests.
+  }
   return urls;
 }
 
