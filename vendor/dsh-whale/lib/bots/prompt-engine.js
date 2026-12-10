@@ -197,7 +197,9 @@ export function resolveBotForSession(runtime, sessionOrCtx) {
     const chat = botsStore.getChat(sessionId);
     const chatBot = chat?.botId ? botsStore.getBot(chat.botId) : null;
     if (chatBot) return { bot: chatBot, chat, sessionId, isWorker: isWorkerPreset };
-    const homeOwner = botsStore.listBots().find((/** @type {any} */ b) => b.chatSessionId === sessionId);
+    const homeOwner = typeof botsStore.getBotByChatSessionId === 'function'
+      ? botsStore.getBotByChatSessionId(sessionId)
+      : botsStore.listBots().find((/** @type {any} */ b) => b.chatSessionId === sessionId);
     if (homeOwner) return { bot: homeOwner, chat: null, sessionId, isWorker: false };
     const adoption = runtime.workStore?.getCrewAdoption?.(sessionId);
     if (adoption && adoption.status === 'active') {
@@ -524,6 +526,13 @@ export function maybeNotifyPetOutbox(runtime, bot, finalText, reasonKind) {
   return true;
 }
 
+const HANDLED_SESSION_EVENT_TYPES = new Set([
+  'turn/start',
+  'user/message',
+  'assistant/message',
+  'turn/end',
+]);
+
 /** @param {any} event */
 function extractToolNameFromEvent(event) {
   const type = String(event?.type ?? '');
@@ -728,21 +737,25 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   };
 
   const dispatchSessionEvent = (session, event) => {
+    const eventType = event?.type;
+    const isHandledLifecycleEvent = typeof eventType === 'string' && HANDLED_SESSION_EVENT_TYPES.has(eventType);
+    const toolName = isHandledLifecycleEvent ? null : extractToolNameFromEvent(event);
+    if (!isHandledLifecycleEvent && !toolName) return;
+
     const runtime = getRuntimeForSession({ session });
     const resolved = runtime ? resolveBotForSession(runtime, { session }) : null;
     if (!resolved?.sessionId) return;
     const sid = resolved.sessionId;
-    if (event?.type === 'turn/start') handleTurnStart(runtime, sid, resolved);
-    else if (event?.type === 'user/message') recordUserMessage(runtime, sid, resolved, event);
-    else if (event?.type === 'assistant/message') {
+    if (eventType === 'turn/start') handleTurnStart(runtime, sid, resolved);
+    else if (eventType === 'user/message') recordUserMessage(runtime, sid, resolved, event);
+    else if (eventType === 'assistant/message') {
       const turn = activeTurns.get(sid);
       const txt = eventText(event).trim();
       if (turn && txt) turn.assistantTexts.push(txt);
-    } else if (event?.type === 'turn/end') {
+    } else if (eventType === 'turn/end') {
       handleTurnEnd(runtime, sid, resolved, event);
-    } else {
-      const toolName = extractToolNameFromEvent(event);
-      if (toolName) activeTurns.get(sid)?.toolsUsed.add(toolName);
+    } else if (toolName) {
+      activeTurns.get(sid)?.toolsUsed.add(toolName);
     }
   };
 
