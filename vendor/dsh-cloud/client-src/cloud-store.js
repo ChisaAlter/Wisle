@@ -25,7 +25,6 @@ import {
   normalizeSpaceEntry,
   normalizeSubscriptionSummary,
   normalizeTrustMode,
-  normalizeTunnelState,
   resolveCloudBridge,
   routingPresetOf,
   sameAuthContext,
@@ -41,7 +40,6 @@ export {
   isRoutableRemoteDevice,
   normalizeBillingSummary,
   normalizeDeviceState,
-  normalizeTunnelState,
   resolveCloudBridge,
   routingPresetOf,
 };

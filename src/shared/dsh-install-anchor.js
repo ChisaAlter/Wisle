@@ -9,10 +9,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const OFFICIAL_DSH_PACKAGE = '@deepseek-ai/dsh';
-const OFFICIAL_DESKTOP_HOST_PACKAGE = '@deepseek-ai/dsh-desktop-host';
-const OFFICIAL_WEB_FRONTEND_PACKAGE = '@deepseek-ai/dsh-web-frontend';
-
 /**
  * Normalize a candidate root directory.
  * @param {unknown} root
@@ -158,9 +154,6 @@ function resolveDshWebDistIndex(root) {
 }
 
 module.exports = {
-  OFFICIAL_DSH_PACKAGE,
-  OFFICIAL_DESKTOP_HOST_PACKAGE,
-  OFFICIAL_WEB_FRONTEND_PACKAGE,
   dshInstallAnchorCandidates,
   resolveDshInstallAnchors,
   resolveDshInstallAnchor,

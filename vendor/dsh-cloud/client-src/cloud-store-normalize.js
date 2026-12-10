@@ -29,7 +29,7 @@ const VALID_TUNNEL_STATES = new Set(['connected', 'connecting', 'reconnecting', 
  * @param {unknown} [prev]
  * @returns {'connected' | 'connecting' | 'reconnecting' | 'disconnected'}
  */
-export function normalizeTunnelState(raw, tunnelConnected, prev) {
+function normalizeTunnelState(raw, tunnelConnected, prev) {
   if (typeof raw === 'string') {
     const clean = raw.trim().toLowerCase();
     if (VALID_TUNNEL_STATES.has(clean)) {
