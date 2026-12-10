@@ -655,11 +655,10 @@ describe("GhosttyTerminalSurface focus escape", () => {
     try {
       const surface = await GhosttyTerminalSurface.create(mount, {
         theme: {
-          background: "#000000",
-          foreground: "#ffffff",
-          cursor: "#ffffff",
+          background: { r: 0, g: 0, b: 0 },
+          foreground: { r: 255, g: 255, b: 255 },
+          cursor: { r: 255, g: 255, b: 255 },
           selectionBackground: "#333333",
-          palette: Array.from({ length: 16 }, () => "#ffffff"),
         },
         onData,
         onResize: vi.fn(),
