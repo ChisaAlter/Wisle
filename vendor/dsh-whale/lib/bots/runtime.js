@@ -202,6 +202,15 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
   return { recordSkillDraft, voiceState, voiceToggle };
 }
 
+/** @param {Record<string, any>} options */
+function resolveImOwnerAuthOptions(options) {
+  return {
+    verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
+    singleOwnerGate: options.singleOwnerGate ?? null,
+    authorizedMemberLookup: options.authorizedMemberLookup ?? null,
+  };
+}
+
 /**
  * Boot the complete Bots runtime for a given `$DSH_HOME`.
  * @param {{
@@ -222,6 +231,9 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
  *   recordSkillDraft?: any,
  *   voiceBridge?: any,
  *   onError?: (error: unknown, context?: Record<string, any>) => void,
+ *   verifyImOwner?: (params: Record<string, any>) => boolean | { ok?: boolean, authorized?: boolean, role?: string, reason?: string },
+ *   singleOwnerGate?: any,
+ *   authorizedMemberLookup?: any,
  *   _skipImActionBinding?: boolean,
  *   installAgentPermissionSync?: boolean,
  *   getRecentOwnerMessages?: (bot: any, opts?: any) => Promise<any[]> | any[],
@@ -309,6 +321,7 @@ export function createBotsRuntime(options) {
     hasCustomWakeBot: typeof options.wakeBot === 'function',
     startupRecovery: { toolWal: toolWalRecovery },
     onError: options.onError ?? null,
+    ...resolveImOwnerAuthOptions(options),
     isClosed: () => closed,
     recordSkillDraft: desktopBridges.recordSkillDraft,
     voiceState: desktopBridges.voiceState,

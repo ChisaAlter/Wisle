@@ -174,8 +174,19 @@ export function createClaimsAccess(db) {
 export function createWebhookEventsAccess(db) {
   const byId = db.prepare('SELECT * FROM webhook_events WHERE id = ?');
   const byPair = db.prepare('SELECT * FROM webhook_events WHERE webhook_id = ? AND event_id = ?');
+  const claimById = db.prepare('SELECT * FROM automation_claims WHERE claim_id = ?');
+  const claimBySlot = db.prepare('SELECT * FROM automation_claims WHERE automation_id = ? AND slot_at = ?');
+  const maxClaimSlotStmt = db.prepare('SELECT coalesce(max(slot_at), 0) AS max_slot FROM automation_claims WHERE automation_id = ?');
+  const insertWebhookStmt = db.prepare(
+    'INSERT INTO webhook_events (id, bot_id, webhook_id, event_id, signature_ts, status, automation_id, payload_sha256, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  const insertClaimStmt = db.prepare(
+    `INSERT INTO automation_claims (claim_id, automation_id, bot_id, slot_at, trigger_kind, status, coalesced_count, run_id, session_id, error, claimed_at, finished_at)
+     VALUES (?, ?, ?, ?, 'webhook', 'claimed', ?, ?, NULL, NULL, ?, NULL)`,
+  );
 
-  function recordWebhookEvent(/** @type {any} */ input, now = Date.now()) {
+  /** @param {any} input */
+  function parseWebhookRecordInput(input) {
     const botId = trimStr(input?.botId);
     const webhookId = trimStr(input?.webhookId);
     const eventId = trimStr(input?.eventId);
@@ -185,14 +196,130 @@ export function createWebhookEventsAccess(db) {
     if (!botId || !webhookId || !eventId || !payloadSha256 || !Number.isFinite(signatureTs) || !WEBHOOK_EVENT_STATUSES.includes(status)) {
       throw new BotWorkError('invalid_argument', 'Invalid webhook_events record input');
     }
-    const id = trimStr(input?.id) || crypto.randomUUID();
+    return {
+      id: trimStr(input?.id) || crypto.randomUUID(),
+      botId,
+      webhookId,
+      eventId,
+      payloadSha256,
+      status,
+      signatureTs: Math.trunc(signatureTs),
+      automationId: trimStr(input?.automationId) || null,
+    };
+  }
+
+  /** @param {any} existing @param {string} payloadSha256 */
+  function buildExistingWebhookOutcome(existing, payloadSha256) {
+    const existingEvent = mapWebhookEventRow(existing);
+    if (existingEvent && existingEvent.payloadSha256 !== payloadSha256) {
+      return {
+        ok: false,
+        status: 409,
+        duplicate: false,
+        conflict: true,
+        code: 'payload_conflict',
+        expectedPayloadSha256: existingEvent.payloadSha256,
+        receivedPayloadSha256: payloadSha256,
+        event: existingEvent,
+        claims: [],
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      duplicate: true,
+      conflict: false,
+      event: existingEvent,
+      claims: [],
+    };
+  }
+
+  /** @param {any} spec @param {number} now */
+  function claimWebhookTargetInTx(spec, now) {
+    const automationId = trimStr(spec?.automationId);
+    const claimBotId = trimStr(spec?.botId);
+    const requestedSlot = Number(spec?.slotAt);
+    if (!automationId || !claimBotId || !Number.isFinite(requestedSlot)) {
+      throw new BotWorkError('invalid_argument', 'Webhook claim requires automationId, botId, and finite slotAt');
+    }
+    let effectiveSlot = Math.trunc(requestedSlot);
+    if (spec?.autoSlot === true) {
+      const maxSlot = Number(maxClaimSlotStmt.get(automationId)?.max_slot ?? 0);
+      if (effectiveSlot <= maxSlot) effectiveSlot = maxSlot + 1;
+    } else {
+      const existingClaim = claimBySlot.get(automationId, effectiveSlot);
+      if (existingClaim) {
+        return {
+          automationId,
+          botId: claimBotId,
+          runId: trimStr(spec?.runId) || null,
+          claimed: false,
+          claim: mapClaimRow(existingClaim),
+        };
+      }
+    }
+    const claimId = trimStr(spec?.claimId) || crypto.randomUUID();
+    const runId = trimStr(spec?.runId) || null;
+    const coalesced = Math.max(1, Math.floor(numOr(spec?.coalescedCount, 1)));
+    insertClaimStmt.run(claimId, automationId, claimBotId, effectiveSlot, coalesced, runId, now);
+    return {
+      automationId,
+      botId: claimBotId,
+      runId,
+      claimed: true,
+      claim: mapClaimRow(claimById.get(claimId)),
+    };
+  }
+
+  function recordWebhookEvent(/** @type {any} */ input, now = Date.now()) {
+    const rec = parseWebhookRecordInput(input);
     return withTransaction(db, () => {
-      const existing = byPair.get(webhookId, eventId);
-      if (existing) return { duplicate: true, event: mapWebhookEventRow(existing) };
-      db.prepare(
-        'INSERT INTO webhook_events (id, bot_id, webhook_id, event_id, signature_ts, status, automation_id, payload_sha256, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(id, botId, webhookId, eventId, Math.trunc(signatureTs), status, trimStr(input?.automationId) || null, payloadSha256, now);
-      return { duplicate: false, event: mapWebhookEventRow(byId.get(id)) };
+      const existing = byPair.get(rec.webhookId, rec.eventId);
+      if (existing) {
+        const outcome = buildExistingWebhookOutcome(existing, rec.payloadSha256);
+        return outcome.conflict
+          ? {
+            duplicate: false,
+            conflict: true,
+            code: outcome.code,
+            expectedPayloadSha256: outcome.expectedPayloadSha256,
+            receivedPayloadSha256: outcome.receivedPayloadSha256,
+            event: outcome.event,
+          }
+          : { duplicate: true, conflict: false, event: outcome.event };
+      }
+      insertWebhookStmt.run(
+        rec.id, rec.botId, rec.webhookId, rec.eventId, rec.signatureTs, rec.status, rec.automationId, rec.payloadSha256, now,
+      );
+      return { duplicate: false, conflict: false, event: mapWebhookEventRow(byId.get(rec.id)) };
+    });
+  }
+
+  /**
+   * Atomically deduplicate `(webhook_id, event_id)` (detecting `payload_sha256`
+   * conflicts with HTTP 409 semantics), persist `webhook_events`, and insert all
+   * matching `automation_claims` rows inside ONE SQLite `BEGIN IMMEDIATE` transaction.
+   * @param {any} input
+   * @param {number} [now]
+   */
+  function ingestWebhookEventAtomic(input, now = Date.now()) {
+    const rec = parseWebhookRecordInput(input);
+    const claimSpecs = Array.isArray(input?.claims) ? input.claims : [];
+    return withTransaction(db, () => {
+      const existing = byPair.get(rec.webhookId, rec.eventId);
+      if (existing) return buildExistingWebhookOutcome(existing, rec.payloadSha256);
+      insertWebhookStmt.run(
+        rec.id, rec.botId, rec.webhookId, rec.eventId, rec.signatureTs, rec.status, rec.automationId, rec.payloadSha256, now,
+      );
+      const claims = claimSpecs.map((/** @type {any} */ spec) => claimWebhookTargetInTx(spec, now));
+      return {
+        ok: true,
+        status: 200,
+        duplicate: false,
+        conflict: false,
+        event: mapWebhookEventRow(byId.get(rec.id)),
+        claims,
+      };
     });
   }
 
@@ -224,8 +351,12 @@ export function createWebhookEventsAccess(db) {
   }
 
   return {
-    recordWebhookEvent, getWebhookEvent: (/** @type {any} */ id) => mapWebhookEventRow(byId.get(String(id))),
-    updateWebhookEventStatus, listWebhookEvents, pruneWebhookEvents,
+    recordWebhookEvent,
+    ingestWebhookEventAtomic,
+    getWebhookEvent: (/** @type {any} */ id) => mapWebhookEventRow(byId.get(String(id))),
+    updateWebhookEventStatus,
+    listWebhookEvents,
+    pruneWebhookEvents,
   };
 }
 

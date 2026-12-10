@@ -617,11 +617,13 @@ export function createConnectorsService(deps) {
   }
 
   /**
-   * Verify an inbound signed webhook request:
+   * Pure inbound signed webhook verification (ZERO SQLite mutation; single-TX
+   * deduplication, 409 digest conflict detection, and durable claim creation
+   * live in `workStore.ingestWebhookEventAtomic` / `automationsService.ingestWebhook`):
    * - Per-hook 30 req/min sliding window rate limit
    * - Timestamp window check (±300s)
    * - Constant-time HMAC-SHA256 verification (`HMAC-SHA256(secret, `${ts}.${rawBody}`)`)
-   * - Replay/idempotency ledger via `workStore.recordWebhookEvent`
+   * - Exact `payloadSha256` digest & pre-filter `contains` evaluation
    * @param {Record<string, any>} [input]
    */
   function verifyInboundWebhook(input = {}) {
@@ -649,19 +651,6 @@ export function createConnectorsService(deps) {
     }
 
     const payloadSha256 = crypto.createHash('sha256').update(rawBodyBuf).digest('hex');
-    const recorded = workStore.recordWebhookEvent({
-      botId: resolved.bot.id,
-      webhookId: env.webhookId,
-      eventId: env.eventId,
-      signatureTs: tsCheck.parsedTs.seconds,
-      status: 'accepted',
-      automationId: resolved.meta?.automationId ?? null,
-      payloadSha256,
-    }, now);
-
-    if (recorded.duplicate) {
-      return { ok: false, status: 409, code: 'duplicate_event', duplicate: true, event: recorded.event, error: `Duplicate webhook event: ${env.eventId}` };
-    }
     const configuredContains = normalizeWebhookContains(resolved.meta?.contains);
     const containsMatched = matchesWebhookContains({ contains: configuredContains, rawBody: rawBodyBuf });
     return {
@@ -670,12 +659,12 @@ export function createConnectorsService(deps) {
       botId: resolved.bot.id,
       webhookId: env.webhookId,
       eventId: env.eventId,
+      signatureTs: tsCheck.parsedTs.seconds,
       automationId: resolved.meta?.automationId ?? null,
       contains: configuredContains,
       containsMatched,
       filtered: !containsMatched,
       payloadSha256,
-      event: recorded.event,
     };
   }
 

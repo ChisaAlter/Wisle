@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -304,8 +305,18 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
   );
   const { SingleOwnerAccessGate } = await importImShared('single-owner-gate.mjs');
 
-  // Case 1: explicit imOutboundBridge on createBotsRuntime handles approve (questionEvent & status-only) + snooze + closed/missing guards.
+  // Case 1: explicit imOutboundBridge on createBotsRuntime handles approve (questionEvent & status-only) + snooze + closed/missing guards
+  // ONLY for verified paired owners persisted in SingleOwnerAccessGate.
   await withTempDir('needs-you-rt', async ({ root, onClose }) => {
+    const accessPath = path.join(root, 'integrations', 'dsh-im', 'single-owner-access.json');
+    const ownerGate = new SingleOwnerAccessGate({ path: accessPath, home: root });
+    await ownerGate.setOwner({
+      channel: 'feishu',
+      botId: 'feishu-main',
+      platformUserId: 'ou_owner',
+      source: 'paired',
+    });
+
     const bridge = createBotOutboundBridge(null, { logger: { warn: () => {} } });
     const woken = [];
     const rt = createBotsRuntime({
@@ -353,6 +364,7 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       botId: bot.id,
       itemUid: itemWithAsk.uid,
       channel: 'feishu',
+      accountId: 'feishu-main',
       operatorId: 'ou_owner',
       messageId: 'om-ask-1',
     });
@@ -365,6 +377,7 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       botId: bot.id,
       itemUid: itemNoAsk.uid,
       channel: 'feishu',
+      accountId: 'feishu-main',
       operatorId: 'ou_owner',
       messageId: 'om-status-1',
     });
@@ -376,6 +389,7 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       botId: bot.id,
       itemUid: itemToSnooze.uid,
       channel: 'feishu',
+      accountId: 'feishu-main',
       operatorId: 'ou_owner',
     });
     assert.equal(snoozeRes.ok, true);
@@ -388,11 +402,13 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
     await new Promise((r) => setTimeout(r, 30));
     assert.ok(woken.length >= 1, 'Approving needs_you item should trigger owed-mail wake');
 
-    // Missing and closed items fail cleanly as handled errors.
+    // Missing and closed items fail cleanly as handled errors for verified owner.
     const missingRes = await bridge.dispatchNeedsYouAction({
       action: 'needs_you_approve',
       itemUid: 'missing-uid-999',
       channel: 'feishu',
+      accountId: 'feishu-main',
+      operatorId: 'ou_owner',
     });
     assert.equal(missingRes.ok, false);
     assert.equal(missingRes.handled, true);
@@ -403,6 +419,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       action: 'needs_you_approve',
       itemUid: itemWithAsk.uid,
       channel: 'feishu',
+      accountId: 'feishu-main',
+      operatorId: 'ou_owner',
     });
     assert.equal(closedRes.ok, false);
     assert.equal(closedRes.handled, true);
@@ -414,6 +432,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       action: 'needs_you_snooze',
       itemUid: itemToSnooze.uid,
       channel: 'feishu',
+      accountId: 'feishu-main',
+      operatorId: 'ou_owner',
     });
     assert.equal(afterClose.handled, false);
     assert.equal(afterClose.code, 'no_action_handler');
@@ -453,7 +473,16 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
     const lateBridge = createBotOutboundBridge(null, { logger: { warn: () => {} } });
     setActiveBotOutboundBridge(lateBridge);
 
-    const gate = new SingleOwnerAccessGate({ filePath: path.join(root, 'access.json'), defaultHome: root });
+    const gate = new SingleOwnerAccessGate({
+      path: path.join(root, 'integrations', 'dsh-im', 'single-owner-access.json'),
+      home: root,
+    });
+    await gate.setOwner({
+      channel: 'feishu',
+      botId: 'feishu-main',
+      platformUserId: 'ou_owner_e2e',
+      source: 'paired',
+    });
     const botGate = gate.createBotGate({
       channel: 'feishu',
       botId: 'feishu-main',
@@ -544,7 +573,7 @@ test('Webhook HMAC-SHA256 verification: valid signature, ±300s skew, replay blo
     const rawBody = JSON.stringify({ ref: 'refs/heads/main', commit: 'abc123' });
     const validSig = signWebhookPayload({ secret, timestamp: tsSec, rawBody });
 
-    // 1. Valid signed webhook accepted
+    // 1. Valid signed webhook accepted (pure verification: zero SQLite mutation)
     const okRes = connectors.verifyInboundWebhook({
       webhookId,
       timestamp: tsSec,
@@ -557,19 +586,56 @@ test('Webhook HMAC-SHA256 verification: valid signature, ±300s skew, replay blo
     assert.equal(okRes.status, 200);
     assert.equal(okRes.botId, bot.id);
     assert.equal(okRes.automationId, 'auto-1');
+    assert.equal(okRes.signatureTs, tsSec);
+    assert.equal(typeof okRes.payloadSha256, 'string');
+    assert.equal(workStore.listWebhookEvents({ webhookId }).length, 0);
 
-    // 2. Replay with same (webhookId, eventId) rejected with 409 duplicate_event
-    const replayRes = connectors.verifyInboundWebhook({
-      webhookId,
-      timestamp: tsSec,
-      signature: validSig,
-      eventId: 'evt-1',
-      rawBody,
-      now: nowMs + 1000,
-    });
-    assert.equal(replayRes.ok, false);
-    assert.equal(replayRes.status, 409);
-    assert.equal(replayRes.code, 'duplicate_event');
+    // 2. Atomic single-SQLite-TX dedup: identical payload -> duplicate:true; mismatched payload -> 409 conflict
+    const firstIngest = workStore.ingestWebhookEventAtomic({
+      botId: okRes.botId,
+      webhookId: okRes.webhookId,
+      eventId: okRes.eventId,
+      signatureTs: okRes.signatureTs,
+      payloadSha256: okRes.payloadSha256,
+      automationId: okRes.automationId,
+      status: 'dispatched',
+      claims: [{ automationId: 'auto-1', botId: bot.id, slotAt: nowMs, runId: 'run-1' }],
+    }, nowMs);
+    assert.equal(firstIngest.ok, true);
+    assert.equal(firstIngest.duplicate, false);
+    assert.equal(firstIngest.claims.length, 1);
+
+    const replayIngest = workStore.ingestWebhookEventAtomic({
+      botId: okRes.botId,
+      webhookId: okRes.webhookId,
+      eventId: okRes.eventId,
+      signatureTs: okRes.signatureTs,
+      payloadSha256: okRes.payloadSha256,
+      automationId: okRes.automationId,
+      status: 'dispatched',
+      claims: [{ automationId: 'auto-1', botId: bot.id, slotAt: nowMs + 1000, runId: 'run-2' }],
+    }, nowMs + 1000);
+    assert.equal(replayIngest.ok, true);
+    assert.equal(replayIngest.duplicate, true);
+    assert.equal(replayIngest.conflict, false);
+    assert.equal(replayIngest.claims.length, 0);
+
+    const conflictIngest = workStore.ingestWebhookEventAtomic({
+      botId: okRes.botId,
+      webhookId: okRes.webhookId,
+      eventId: okRes.eventId,
+      signatureTs: okRes.signatureTs,
+      payloadSha256: 'f'.repeat(64),
+      automationId: okRes.automationId,
+      status: 'dispatched',
+      claims: [{ automationId: 'auto-1', botId: bot.id, slotAt: nowMs + 2000, runId: 'run-3' }],
+    }, nowMs + 2000);
+    assert.equal(conflictIngest.ok, false);
+    assert.equal(conflictIngest.status, 409);
+    assert.equal(conflictIngest.conflict, true);
+    assert.equal(conflictIngest.code, 'payload_conflict');
+    assert.equal(conflictIngest.expectedPayloadSha256, okRes.payloadSha256);
+    assert.equal(conflictIngest.receivedPayloadSha256, 'f'.repeat(64));
 
     // 3. Invalid signature rejected with 401
     const badSig = connectors.verifyInboundWebhook({
@@ -1037,5 +1103,309 @@ test('Wave 2 [P0-1, P1-4, P1-5, P1-6]: strict NO_REPLY, muted bot notification p
     assert.equal(hitTrigger.matched, 1);
     assert.equal(hitTrigger.dispatches[0].automationId, hookAuto.id);
     assert.equal(hitTrigger.dispatches[0].ok, true);
+  });
+});
+
+test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaired/revoked/guest/group callers, cross-bot mismatch, and stale versions', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { handleImNeedsYouAction } = await importBots('im-needs-you.js');
+  const { SingleOwnerAccessGate } = await importImShared('single-owner-gate.mjs');
+
+  await withTempDir('b1-6-im-needs-you', async ({ root, onClose }) => {
+    const rt = createBotsRuntime({
+      dshHome: root,
+      allowLegacyMigration: false,
+      enableSchedulers: false,
+      enableFolderWatcher: false,
+      autoRecovery: false,
+    });
+    onClose(() => rt.close());
+
+    const botA = (await rt.http.invokeRpc('bots.create', { name: 'AlphaBot' })).bot;
+    const botB = (await rt.http.invokeRpc('bots.create', { name: 'BetaBot' })).bot;
+    const item = rt.itemsStore.add({
+      ownerBotId: botA.id,
+      chatId: 'chat-home',
+      source: { kind: 'home', title: null },
+      title: 'Approve production push',
+      status: 'needs_you',
+    }, { kind: 'bot', botId: botA.id, chatId: 'chat-home' }).item;
+
+    // 1. Missing/unsupported channel, missing accountId/operatorId, wildcard '*', and forged verifiedOwner on unpaired account all fail closed.
+    const forgedCases = [
+      { action: 'needs_you_approve', itemUid: item.uid },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', operatorId: 'ou_attacker' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'webhook', accountId: 'wh-1', operatorId: 'ou_attacker' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: '*' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: '*', operatorId: 'ou_attacker' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_attacker', verifiedOwner: true },
+    ];
+    for (const payload of forgedCases) {
+      const res = handleImNeedsYouAction(rt, payload);
+      assert.equal(res.ok, false);
+      assert.equal(res.handled, true);
+      assert.equal(res.code, 'unauthorized_actor');
+    }
+    assert.equal(rt.itemsStore.get(item.uid).status, 'needs_you');
+
+    // 2. Pair a real single owner in SingleOwnerAccessGate -> non-owner, guest, group chat, verifiedOwner:false still rejected.
+    const accessPath = path.join(root, 'integrations', 'dsh-im', 'single-owner-access.json');
+    const gate = new SingleOwnerAccessGate({ path: accessPath, home: root });
+    await gate.setOwner({
+      channel: 'feishu',
+      botId: 'feishu-main',
+      platformUserId: 'ou_real_owner',
+      source: 'paired',
+    });
+
+    const deniedAfterPairing = [
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_imposter' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-other', operatorId: 'ou_real_owner' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', verifiedOwner: false },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', role: 'guest' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', actor: { kind: 'guest' } },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'group' },
+    ];
+    for (const payload of deniedAfterPairing) {
+      const res = handleImNeedsYouAction(rt, payload);
+      assert.equal(res.ok, false);
+      assert.equal(res.code, 'unauthorized_actor');
+    }
+
+    // 3. Cross-bot mismatch and stale version are rejected even for the paired owner.
+    const mismatchRes = handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve',
+      botId: botB.id,
+      itemUid: item.uid,
+      channel: 'feishu',
+      accountId: 'feishu-main',
+      operatorId: 'ou_real_owner',
+    });
+    assert.equal(mismatchRes.ok, false);
+    assert.equal(mismatchRes.code, 'bot_mismatch');
+
+    const staleRes = handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve',
+      botId: botA.id,
+      itemUid: item.uid,
+      channel: 'feishu',
+      accountId: 'feishu-main',
+      operatorId: 'ou_real_owner',
+      expectedVersion: item.version + 99,
+    });
+    assert.equal(staleRes.ok, false);
+    assert.equal(staleRes.code, 'stale_version');
+
+    // 4. Revoked owner is rejected (even if legacy channel config still lists the old owner).
+    const feishuCfgDir = path.join(root, 'integrations', 'dsh-feishu');
+    fs.mkdirSync(feishuCfgDir, { recursive: true });
+    fs.writeFileSync(path.join(feishuCfgDir, 'config.json'), JSON.stringify({
+      bots: [
+        { id: 'feishu-main', ownerOpenIds: ['ou_real_owner'] },
+        { id: 'feishu-legacy', ownerOpenIds: ['ou_legacy_sole'] },
+        { id: 'feishu-wildcard', ownerOpenIds: ['*'] },
+        { id: 'feishu-multi', ownerOpenIds: ['ou_1', 'ou_2'] },
+      ],
+    }));
+    await gate.revokeOwner({ channel: 'feishu', botId: 'feishu-main' });
+    const revokedRes = handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve',
+      botId: botA.id,
+      itemUid: item.uid,
+      channel: 'feishu',
+      accountId: 'feishu-main',
+      operatorId: 'ou_real_owner',
+    });
+    assert.equal(revokedRes.ok, false);
+    assert.equal(revokedRes.code, 'unauthorized_actor');
+
+    // 5. Legacy config rejects wildcard '*' and multi-owner lists, accepts sole explicit owner, and stamps verified-im device.
+    for (const badLegacy of [
+      { accountId: 'feishu-wildcard', operatorId: 'ou_any' },
+      { accountId: 'feishu-multi', operatorId: 'ou_1' },
+    ]) {
+      const res = handleImNeedsYouAction(rt, {
+        action: 'needs_you_approve',
+        botId: botA.id,
+        itemUid: item.uid,
+        channel: 'feishu',
+        ...badLegacy,
+      });
+      assert.equal(res.ok, false);
+      assert.equal(res.code, 'unauthorized_actor');
+    }
+
+    const legacyOk = handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve',
+      botId: botA.id,
+      itemUid: item.uid,
+      channel: 'feishu',
+      accountId: 'feishu-legacy',
+      operatorId: 'ou_legacy_sole',
+      expectedVersion: item.version,
+    });
+    assert.equal(legacyOk.ok, true);
+    assert.equal(rt.itemsStore.get(item.uid).status, 'working');
+    const events = rt.itemsStore.events(item.uid).events;
+    const approveEv = events.find((ev) => ev.actor?.kind === 'owner');
+    assert.equal(approveEv.actor.device, 'verified-im:feishu:feishu-legacy');
+  });
+});
+
+test('B1-6 [webhooks]: concurrent single-SQLite-TX dedup, 409 Conflict on payload mismatch, rollback atomicity, and deleted ephemeral claim fallback', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { signWebhookPayload } = await importBots('connectors-service.js');
+  const { createAutomationsService } = await importBots('automations-service.js');
+  const { openBotsDatabase } = await importBots('db.js');
+  const { createWorkStore } = await importBots('work-store.js');
+  const { createBotsEventBus } = await importBots('event-bus.js');
+
+  await withTempDir('b1-6-webhooks-e2e', async ({ root, onClose }) => {
+    const turns = [];
+    const rt = createBotsRuntime({
+      dshHome: root,
+      allowLegacyMigration: false,
+      enableSchedulers: false,
+      enableFolderWatcher: false,
+      autoRecovery: false,
+    });
+    onClose(() => rt.close());
+
+    rt.sessionRuntime.openHomeChat = async (botId) => ({ ok: true, botId, sessionId: `home-${botId}` });
+    rt.sessionRuntime.startSideChat = async (botId) => ({ ok: true, botId, sessionId: `side-${turns.length + 1}` });
+    rt.sessionRuntime.runSingleTurn = async (sessionId, promptText) => {
+      turns.push({ sessionId, promptText });
+      await new Promise((r) => setTimeout(r, 25));
+      return { ok: true, reply: 'Webhook handled' };
+    };
+
+    const server = http.createServer((req, res) => {
+      void rt.http.handler(req, res);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onClose(() => new Promise((resolve) => server.close(resolve)));
+    const { port } = server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    const bot = (await rt.http.invokeRpc('bots.create', { name: 'WebhookAtomicBot', skipKickoff: true })).bot;
+    const hook = await rt.http.invokeRpc('bots.connectors.webhooks.create', { botId: bot.id, name: 'Atomic Hook' });
+    const auto = await rt.http.invokeRpc('bots.automations.create', {
+      botId: bot.id,
+      name: 'Handle Atomic Hook',
+      prompt: 'Inspect payload',
+      triggers: [{ kind: 'webhook', webhookId: hook.webhook.id }],
+    });
+
+    const ts = String(Math.floor(Date.now() / 1000));
+    const bodyA = JSON.stringify({ deploy: 'v1', sha: 'aaa111' });
+    const sigA = `sha256=${signWebhookPayload({ secret: hook.secret, timestamp: ts, rawBody: bodyA })}`;
+    const postWebhook = (eventId, rawBody, signature) => fetch(`${baseUrl}/dsh-bots/webhooks/${hook.webhook.id}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-whale-timestamp': ts,
+        'x-whale-signature': signature,
+        'x-whale-event-id': eventId,
+      },
+      body: rawBody,
+    });
+
+    // 1. Concurrent identical requests share one SQLite BEGIN IMMEDIATE tx: exactly 1 claim, 1 turn, 1 fresh + 1 idempotent duplicate.
+    const [r1, r2] = await Promise.all([
+      postWebhook('evt-race-1', bodyA, sigA),
+      postWebhook('evt-race-1', bodyA, sigA),
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    const [b1, b2] = await Promise.all([r1.json(), r2.json()]);
+    assert.deepEqual([b1.duplicate, b2.duplicate].sort(), [false, true]);
+    const freshBody = b1.duplicate ? b2 : b1;
+    assert.equal(freshBody.matched, 1);
+    assert.equal(freshBody.dispatches[0].ok, true);
+    assert.equal(turns.length, 1);
+    assert.equal(rt.workStore.listWebhookEvents({ webhookId: hook.webhook.id }).length, 1);
+    assert.equal(rt.workStore.listAutomationClaims({ automationId: auto.id }).length, 1);
+
+    // 2. Same eventId with DIFFERENT payload (valid fresh HMAC) MUST return 409 Conflict and NOT run automation.
+    const bodyB = JSON.stringify({ deploy: 'v1', sha: 'TAMPERED_BBB222' });
+    const sigB = `sha256=${signWebhookPayload({ secret: hook.secret, timestamp: ts, rawBody: bodyB })}`;
+    const conflictRes = await postWebhook('evt-race-1', bodyB, sigB);
+    assert.equal(conflictRes.status, 409);
+    const conflictBody = await conflictRes.json();
+    assert.equal(conflictBody.ok, false);
+    assert.equal(conflictBody.conflict, true);
+    assert.equal(conflictBody.error.code, 'payload_conflict');
+    assert.ok(conflictBody.error.expectedPayloadSha256);
+    assert.ok(conflictBody.error.receivedPayloadSha256);
+    assert.notEqual(conflictBody.error.expectedPayloadSha256, conflictBody.error.receivedPayloadSha256);
+    assert.equal(turns.length, 1);
+    assert.equal(rt.workStore.listAutomationClaims({ automationId: auto.id }).length, 1);
+
+    // 3. Replaying original body still succeeds idempotently with 200 duplicate:true.
+    const replayOk = await postWebhook('evt-race-1', bodyA, sigA);
+    assert.equal(replayOk.status, 200);
+    assert.equal((await replayOk.json()).duplicate, true);
+    assert.equal(turns.length, 1);
+
+    // 4. Two concurrent DISTINCT webhook events serialize cleanly without dropping durable claims.
+    const [seq1, seq2] = await Promise.all([
+      postWebhook('evt-seq-1', bodyA, sigA),
+      postWebhook('evt-seq-2', bodyA, sigA),
+    ]);
+    assert.equal(seq1.status, 200);
+    assert.equal(seq2.status, 200);
+    assert.equal(turns.length, 3);
+    assert.equal(rt.workStore.listAutomationClaims({ automationId: auto.id }).length, 3);
+
+    // 5. Mid-transaction claim failure rolls back webhook_events too (no silent event drop on retry).
+    assert.throws(() => rt.workStore.ingestWebhookEventAtomic({
+      botId: bot.id,
+      webhookId: hook.webhook.id,
+      eventId: 'evt-rollback-1',
+      signatureTs: Number(ts),
+      payloadSha256: 'a'.repeat(64),
+      status: 'dispatched',
+      claims: [{ automationId: '', botId: bot.id, slotAt: Date.now() }],
+    }), { code: 'invalid_argument' });
+    assert.equal(
+      rt.workStore.listWebhookEvents({ webhookId: hook.webhook.id }).some((ev) => ev.eventId === 'evt-rollback-1'),
+      false,
+    );
+    const retryAfterRollback = await postWebhook('evt-rollback-1', bodyA, sigA);
+    assert.equal(retryAfterRollback.status, 200);
+    assert.equal((await retryAfterRollback.json()).duplicate, false);
+    assert.equal(turns.length, 4);
+
+    // 6. Ephemeral claim fallback is completely removed: missing claimAutomationSlot fails closed.
+    const dbHandle = openBotsDatabase({ dshHome: path.join(root, 'ephemeral-check') });
+    onClose(() => dbHandle.close());
+    const realStore = createWorkStore(dbHandle.db);
+    const bus = createBotsEventBus();
+    onClose(() => bus.close());
+    const ephemeralBot = dbHandle.bots.insertBot({ id: 'b-eph', name: 'EphBot', folder: 'eph-bot' });
+    const storeWithoutClaims = {
+      ...realStore,
+      claimAutomationSlot: undefined,
+      ingestWebhookEventAtomic: undefined,
+    };
+    const noClaimSvc = createAutomationsService({
+      botsStore: dbHandle.bots,
+      workStore: storeWithoutClaims,
+      sessionRuntime: { openHomeChat: async () => ({ sessionId: 's1' }), runSingleTurn: async () => ({ ok: true, reply: 'ok' }) },
+      eventBus: bus,
+      enableScheduler: false,
+      enableFolderWatcher: false,
+    });
+    onClose(() => noClaimSvc.close());
+    const createdAuto = noClaimSvc.create({ botId: ephemeralBot.id, name: 'NoEphemeral', prompt: 'Ping' });
+    await assert.rejects(
+      () => noClaimSvc.runNow(createdAuto.id),
+      { code: 'durable_claim_unavailable' },
+    );
+    await assert.rejects(
+      () => noClaimSvc.ingestWebhook({ botId: ephemeralBot.id, webhookId: 'wh-x', eventId: 'e-x', payload: {} }),
+      { code: 'durable_webhook_store_unavailable' },
+    );
   });
 });

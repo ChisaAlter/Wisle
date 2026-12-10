@@ -92,19 +92,8 @@ function parseInboundWebhookId(rawSegment) {
   }
 }
 
-/** @param {any} res @param {string} webhookId @param {any} req @param {any} ver */
-function sendWebhookVerificationRejection(res, webhookId, req, ver) {
-  if (ver.duplicate === true || ver.code === 'duplicate_event') {
-    sendJson(res, 200, {
-      ok: true,
-      duplicate: true,
-      deduplicated: true,
-      webhookId,
-      eventId: req.headers?.['x-whale-event-id'] ?? null,
-      event: ver.event ?? null,
-    });
-    return;
-  }
+/** @param {any} res @param {any} ver */
+function sendWebhookVerificationRejection(res, ver) {
   /** @type {Record<string, string>} */
   const extraHeaders = ver.retryAfterSec ? { 'retry-after': String(ver.retryAfterSec) } : {};
   sendJson(res, ver.status ?? 401, {
@@ -116,15 +105,42 @@ function sendWebhookVerificationRejection(res, webhookId, req, ver) {
 /** @param {any} runtime @param {any} ver @param {Buffer} rawBody @param {any} res */
 async function dispatchVerifiedWebhook(runtime, ver, rawBody, res) {
   try {
-    const dispatchRes = await runtime.automationsService.triggerWebhook({
+    const ingestRes = await runtime.automationsService.ingestWebhook({
       automationId: ver.automationId,
       botId: ver.botId,
       webhookId: ver.webhookId,
       eventId: ver.eventId,
+      signatureTs: ver.signatureTs,
+      payloadSha256: ver.payloadSha256,
+      contains: ver.contains,
+      rawBody,
       payload: parseWebhookPayload(rawBody),
     });
-    if (ver.event?.id) {
-      runtime.workStore.updateWebhookEventStatus?.(ver.event.id, 'dispatched', { automationId: ver.automationId });
+    if (ingestRes?.conflict === true || ingestRes?.status === 409) {
+      sendJson(res, 409, {
+        ok: false,
+        conflict: true,
+        webhookId: ver.webhookId,
+        eventId: ver.eventId,
+        error: {
+          code: ingestRes.code ?? 'payload_conflict',
+          message: ingestRes.error ?? 'Webhook eventId already ingested with a different payload digest',
+          expectedPayloadSha256: ingestRes.expectedPayloadSha256 ?? null,
+          receivedPayloadSha256: ingestRes.receivedPayloadSha256 ?? null,
+        },
+      });
+      return;
+    }
+    if (ingestRes?.duplicate === true) {
+      sendJson(res, 200, {
+        ok: true,
+        duplicate: true,
+        deduplicated: true,
+        webhookId: ver.webhookId,
+        eventId: ver.eventId,
+        event: ingestRes.event ?? null,
+      });
+      return;
     }
     sendJson(res, 200, {
       ok: true,
@@ -132,17 +148,15 @@ async function dispatchVerifiedWebhook(runtime, ver, rawBody, res) {
       webhookId: ver.webhookId,
       eventId: ver.eventId,
       botId: ver.botId,
-      matched: dispatchRes.matched,
-      dispatches: dispatchRes.dispatches,
+      matched: ingestRes.matched,
+      dispatches: ingestRes.dispatches,
+      ...(ingestRes.filtered ? { filtered: true, reason: ingestRes.reason } : {}),
     });
   } catch (error) {
     const err = /** @type {any} */ (error);
-    if (ver.event?.id) {
-      runtime.workStore.updateWebhookEventStatus?.(ver.event.id, 'failed', { automationId: ver.automationId });
-    }
     sendJson(res, 500, {
       ok: false,
-      error: { code: 'webhook_dispatch_failed', message: String(err?.message ?? err) },
+      error: { code: err?.code || 'webhook_dispatch_failed', message: String(err?.message ?? err) },
     });
   }
 }
@@ -180,7 +194,7 @@ async function handleInboundWebhookPost(runtime, rawSegment, req, res) {
   });
 
   if (!ver.ok) {
-    sendWebhookVerificationRejection(res, parsedId.webhookId, req, ver);
+    sendWebhookVerificationRejection(res, ver);
     return;
   }
   await dispatchVerifiedWebhook(runtime, ver, rawBody, res);

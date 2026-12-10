@@ -19,18 +19,16 @@ import {
   normalizeQuietDelivery,
 } from '../../src/shared/bot-quiet-result.js';
 import { collectDueScheduleSlots, computeNextScheduleAt } from './cron-rrule.js';
-import { matchesWebhookContains } from './connectors-service.js';
 import { createFolderWatcher } from './folder-watcher.js';
+import { ingestWebhookEvent, resolveWebhookDispatchPlan } from './automations-webhook.js';
 import {
   DEFAULT_LAUNCH_DELIVER_TIMEOUT_MS,
   DEFAULT_LAUNCH_FIRST_PACKET_TIMEOUT_MS,
   DEFAULT_LAUNCH_PREPARE_TIMEOUT_MS,
   DEFAULT_RECOVERY_WINDOW_MS,
-  automationMatchesWebhookContains,
   buildAutomationPrompt,
   evaluateBudgetGuard,
   executePhasedAutomationTurn,
-  findWebhookRuleMeta,
   normalizeTriggers,
   positiveTimeoutOr,
   recoverInterruptedClaims,
@@ -115,6 +113,8 @@ export function createAutomationsService(deps) {
   );
   /** @type {Set<string>} */
   const runningIds = new Set();
+  /** @type {Map<string, Promise<any>>} */
+  const inFlightByAuto = new Map();
   let lastManualSlot = 0;
   let closed = false;
   /** @type {Promise<any> | null} */
@@ -401,6 +401,40 @@ export function createAutomationsService(deps) {
     };
   }
 
+  /** @param {any} auto @param {any} bot @param {string} runId @param {Record<string, any>} options @param {number} now */
+  function acquireAutomationClaim(auto, bot, runId, options, now) {
+    if (options.preClaimed?.claimId) {
+      return { claimed: true, claim: options.preClaimed };
+    }
+    if (typeof workStore.claimAutomationSlot !== 'function') {
+      throw Object.assign(
+        new Error('Durable workStore.claimAutomationSlot is required to execute automations'),
+        { code: 'durable_claim_unavailable' },
+      );
+    }
+    const triggerKind = options.triggerKind || 'manual';
+    const coalescedCount = Math.max(1, Math.trunc(options.coalescedCount ?? 1));
+    const slotAt = Number.isFinite(options.slotAt) ? Math.trunc(options.slotAt) : nextUniqueSlotAt(now);
+    return workStore.claimAutomationSlot(
+      { automationId: auto.id, botId: bot.id, slotAt, triggerKind, coalescedCount, runId },
+      now,
+    );
+  }
+
+  /** @param {Record<string, any>} options */
+  function resolveRunId(options) {
+    if (typeof options.runId === 'string' && options.runId.trim()) return options.runId.trim();
+    if (options.preClaimed?.runId) return String(options.preClaimed.runId);
+    return `run-${crypto.randomUUID().slice(0, 12)}`;
+  }
+
+  /** @param {string} autoId */
+  async function waitForInFlightAutomation(autoId) {
+    while (inFlightByAuto.has(autoId) && !closed) {
+      await inFlightByAuto.get(autoId)?.catch(() => null);
+    }
+  }
+
   /** @param {string} id @param {Record<string, any>} [options] */
   async function runNow(id, options = {}) {
     const now = Number.isFinite(options.now) ? options.now : nowFn();
@@ -409,16 +443,18 @@ export function createAutomationsService(deps) {
     const auto = workStore.getAutomation(id);
     if (!auto) throw Object.assign(new Error(`Automation not found: ${id}`), { code: 'not_found' });
     const bot = requireBot(auto.botId);
-    if (runningIds.has(auto.id)) return { ok: true, alreadyRunning: true, automationId: auto.id };
+    if (options.preClaimed?.claimId) {
+      await waitForInFlightAutomation(auto.id);
+      if (closed) return { ok: false, closed: true, claimId: options.preClaimed.claimId, automationId: auto.id };
+    } else if (runningIds.has(auto.id)) {
+      return { ok: true, alreadyRunning: true, automationId: auto.id };
+    }
 
     runningIds.add(auto.id);
     let handedOff = false;
     try {
-      const runId = `run-${crypto.randomUUID().slice(0, 12)}`;
-      const slotAt = Number.isFinite(options.slotAt) ? Math.trunc(options.slotAt) : nextUniqueSlotAt(now);
-      const claimRes = typeof workStore.claimAutomationSlot === 'function'
-        ? workStore.claimAutomationSlot({ automationId: auto.id, botId: bot.id, slotAt, triggerKind, coalescedCount, runId }, now)
-        : { claimed: true, claim: { claimId: `ephemeral-${runId}`, status: 'claimed' } };
+      const runId = resolveRunId(options);
+      const claimRes = acquireAutomationClaim(auto, bot, runId, options, now);
 
       if (!claimRes.claimed) {
         return {
@@ -433,6 +469,8 @@ export function createAutomationsService(deps) {
       if (closed) return { ok: false, closed: true, runId, claimId: claimRes.claim.claimId, automationId: auto.id };
       if (!budgetCheck.allowed) return recordBudgetSkip(auto, bot, claimRes.claim, budgetCheck, options, now);
 
+      /** @type {Promise<any>} */
+      let executionPromise;
       const runExecution = async () => {
         try {
           return await executeClaimedAutomation(auto, bot, claimRes.claim, {
@@ -444,10 +482,12 @@ export function createAutomationsService(deps) {
           return handleAutomationRunFailure(auto, bot, runId, claimRes.claim, error, now);
         } finally {
           runningIds.delete(auto.id);
+          if (inFlightByAuto.get(auto.id) === executionPromise) inFlightByAuto.delete(auto.id);
         }
       };
 
-      const executionPromise = runExecution();
+      executionPromise = runExecution();
+      inFlightByAuto.set(auto.id, executionPromise);
       handedOff = true;
       if (options.background === true) {
         void executionPromise.then((res) => {
@@ -603,31 +643,14 @@ export function createAutomationsService(deps) {
     slotAt,
     now = nowFn(),
   }) {
-    const webhookMeta = findWebhookRuleMeta(botsStore, botId, webhookId);
-    const effectiveWebhookContains = contains !== undefined ? contains : webhookMeta?.contains;
-    if (effectiveWebhookContains !== undefined && effectiveWebhookContains !== null) {
-      if (!matchesWebhookContains({ contains: effectiveWebhookContains, rawBody, payload })) {
-        return { matched: 0, dispatches: [], filtered: true, reason: 'contains_mismatch' };
-      }
-    }
-
-    const candidates = automationId
-      ? [workStore.getAutomation(automationId)].filter((a) => a && a.enabled)
-      : workStore.listAutomations({ botId, enabledOnly: true }).filter((/** @type {any} */ auto) => (
-        Array.isArray(auto.triggers) && auto.triggers.some((/** @type {any} */ t) => (
-          t.kind === 'webhook' && (!t.webhookId || !webhookId || t.webhookId === webhookId)
-        ))
-      ));
-    let filteredCount = 0;
-    const targets = candidates.filter((/** @type {any} */ auto) => {
-      const ok = automationMatchesWebhookContains(auto, webhookId, rawBody, payload);
-      if (!ok) filteredCount += 1;
-      return ok;
+    const plan = resolveWebhookDispatchPlan({
+      botsStore, workStore, automationId, botId, webhookId, contains, rawBody, payload,
     });
+    if (plan.webhookFiltered) {
+      return { matched: 0, dispatches: [], filtered: true, reason: 'contains_mismatch' };
+    }
     const dispatches = [];
-    for (const auto of targets) {
-      const bot = botsStore.getBot(auto.botId);
-      if (!bot || bot.paused) continue;
+    for (const auto of plan.targets) {
       dispatches.push(await runNow(auto.id, {
         now,
         triggerKind: 'webhook',
@@ -636,10 +659,15 @@ export function createAutomationsService(deps) {
       }));
     }
     return {
-      matched: targets.length,
+      matched: plan.targets.length,
       dispatches,
-      ...(filteredCount > 0 ? { filteredCount } : {}),
+      ...(plan.filteredCount > 0 ? { filteredCount: plan.filteredCount } : {}),
     };
+  }
+
+  /** @param {any} params */
+  async function ingestWebhook(params) {
+    return ingestWebhookEvent({ botsStore, workStore, nextUniqueSlotAt, runNow, nowFn }, params ?? {});
   }
 
   /** @param {string} botId @param {string} waitId @param {number} [now] */
@@ -756,7 +784,7 @@ export function createAutomationsService(deps) {
 
   return {
     list, create, update, delete: remove, runNow, tick,
-    handleFolderEvent, triggerWebhook, cancelWait, sendRunAgain,
+    handleFolderEvent, triggerWebhook, ingestWebhook, cancelWait, sendRunAgain,
     listClaims, reconcileInterrupted, recoverInterrupted, syncFolderWatches, close,
     getStartupRecovery: () => ({ ...startupRecovery }),
   };
