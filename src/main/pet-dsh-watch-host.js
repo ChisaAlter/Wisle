@@ -10,6 +10,7 @@ const DEFAULT_WATCH_WORKER_RESOURCE_LIMITS = Object.freeze({
   stackSizeMb: 4,
 });
 
+/** @param {any} next @param {any} outboxBefore @param {string} outboxFile */
 function restoreOutboxOffset(next, outboxBefore, outboxFile) {
   if (!outboxBefore || !outboxFile) return;
   if (outboxBefore.offset === undefined) delete next.files[outboxFile];
@@ -19,19 +20,25 @@ function restoreOutboxOffset(next, outboxBefore, outboxFile) {
 
 // One manager owns one watcher generation. Filesystem work and the existing
 // parser run off-thread; only effects and durable ledger commits cross back.
+/** @param {Record<string, any>} options */
 function createDshWatchWorker(options) {
   const workerFile = path.join(__dirname, 'pet-dsh-watch-worker.js')
     .replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
   const limits = { ...DEFAULT_WATCH_WORKER_RESOURCE_LIMITS, ...(options.resourceLimits || {}) };
+  /** @type {any} */
   let worker = null;
   let closed = false;
-  let timer = null;
+  let timer = /** @type {any} */ (null);
   let nextId = 0;
+  /** @type {any} */
   let active = null;
+  /** @type {any} */
   let runtime = null;
+  /** @type {Promise<void> | null} */
   let closing = null;
 
   const read = () => normalizeDshState(options.getDsh?.());
+  /** @param {any} w @param {number} id */
   const isCurrentPoll = (w, id) => !closed && worker === w && active?.id === id;
 
   function applyEffects(effects, allowOutbox = true) {
@@ -48,6 +55,7 @@ function createDshWatchWorker(options) {
     return outboxDeferred;
   }
 
+  /** @param {any} w @param {unknown} error */
   function drop(w, error) {
     if (worker !== w) return;
     worker = null;
@@ -58,6 +66,7 @@ function createDshWatchWorker(options) {
 
   // Strictly commit checkpoint BEFORE publishing events to renderer/mirror:
   // if saveDsh throws or rejects, zero effects fire and runtime rolls back.
+  /** @param {any} w @param {any} msg */
   async function handleCheckpoint(w, msg) {
     const next = normalizeDshState(msg.dsh);
     let outboxDeferred = Boolean(msg.outboxBefore && options.isPetVisible?.() === false);
@@ -86,6 +95,7 @@ function createDshWatchWorker(options) {
     }
   }
 
+  /** @param {any} msg */
   function handleResult(msg) {
     const pending = active;
     active = null;

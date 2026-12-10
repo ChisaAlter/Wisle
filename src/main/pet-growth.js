@@ -555,14 +555,15 @@ const DEFAULT_SCAN_WORKER_RESOURCE_LIMITS = Object.freeze({
 });
 const DEFAULT_SCAN_WORKER_IDLE_MS = 120_000;
 
+/** @param {{ workerFile?: string, resourceLimits?: Record<string, any>, idleTimeoutMs?: number }} [options] */
 function createScanWorker({ workerFile, resourceLimits, idleTimeoutMs = DEFAULT_SCAN_WORKER_IDLE_MS } = {}) {
   const file = workerFile || unpackedPath(path.join(__dirname, 'pet-growth-scan-worker.js'));
   const limits = { ...DEFAULT_SCAN_WORKER_RESOURCE_LIMITS, ...(resourceLimits || {}) };
   const idleMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? Math.floor(idleTimeoutMs) : 0;
-  let worker = null;
+  let worker = /** @type {any} */ (null);
   let closed = false;
   let seq = 0;
-  let idleTimer = null;
+  let idleTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
   const pending = new Map();
 
   function clearIdleTimer() {
@@ -581,7 +582,7 @@ function createScanWorker({ workerFile, resourceLimits, idleTimeoutMs = DEFAULT_
     idleTimer.unref?.();
   }
 
-  function drop(target, err) {
+  function drop(/** @type {any} */ target, /** @type {unknown} */ err) {
     if (target && worker !== target) return;
     clearIdleTimer();
     worker = null;
@@ -589,7 +590,7 @@ function createScanWorker({ workerFile, resourceLimits, idleTimeoutMs = DEFAULT_
     pending.clear();
   }
 
-  function handleMessage(w, msg) {
+  function handleMessage(/** @type {any} */ w, /** @type {any} */ msg) {
     if (worker !== w) return;
     const p = pending.get(msg && msg.id);
     if (!p) return;
@@ -733,23 +734,25 @@ function foldGrowthRefresh(g, scan, day) {
   return { next, dirty: isGrowthDirty(g, next, food, foodChanged) };
 }
 
+/** @param {{ sessionsDir?: string, getGrowth?: () => any, saveGrowth?: (g: any) => void, scanTokens?: (dir: string) => any, usageFile?: string }} opts */
 function createGrowthTracker({ sessionsDir, getGrowth, saveGrowth, scanTokens, usageFile }) {
+  /** @type {{ scan: (sessionsDir: any, usageFile?: any) => Promise<any>, pause?: (reason?: string) => Promise<void>, close?: () => Promise<void> }} */
   const scanner = scanTokens
-    ? { scan: (dir) => scanTokens(dir) }
+    ? { scan: (/** @type {any} */ dir) => Promise.resolve(scanTokens(dir)) }
     : createScanWorker();
   const magpieFile = usageFile === undefined ? magpieUsageFile() : usageFile;
   function read() {
     return normalizeGrowthState(getGrowth?.());
   }
 
-  function write(next) {
+  function write(/** @type {any} */ next) {
     saveGrowth?.(normalizeGrowthState(next));
   }
 
   // refresh() is async now that the scan lives off-thread; concurrent
   // callers (60s tick vs feed/status IPCs) share one in-flight scan instead
   // of queueing duplicate corpus reads.
-  let inFlight = null;
+  let inFlight = /** @type {Promise<any> | null} */ (null);
   function refresh() {
     if (!inFlight) {
       inFlight = (async () => {

@@ -24,15 +24,18 @@ const {
 
 const REMOTE_FEATURE_ENABLED = true;
 
+/** @param {unknown} value @returns {value is Record<string, any>} */
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** @param {unknown} value @param {number} fallback */
 function clampRatio(value, fallback) {
   const ratio = Number(value);
   return Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : fallback;
 }
 
+/** @param {unknown} value */
 function normalizePetState(value) {
   const source = isPlainObject(value) ? value : {};
   return {
@@ -43,6 +46,7 @@ function normalizePetState(value) {
   };
 }
 
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizePetStateInConfig(config) {
   return {
     ...config,
@@ -50,8 +54,9 @@ function normalizePetStateInConfig(config) {
   };
 }
 
+/** @param {unknown} value @returns {Record<string, any>} */
 function normalizeLive2dPetState(value) {
-  if (value !== undefined && value === settingsCache?.config.live2dPet) return value;
+  if (value !== undefined && value === settingsCache?.config.live2dPet) return /** @type {Record<string, any>} */ (value);
   const source = isPlainObject(value) ? value : {};
   return {
     enabled: source.enabled === true,
@@ -66,6 +71,7 @@ function normalizeLive2dPetState(value) {
   };
 }
 
+/** @param {unknown} value */
 function publicLive2dPetState(value) {
   if (value !== undefined && value === settingsCache?.config.live2dPet && settingsCache.publicLive2dPet) {
     return settingsCache.publicLive2dPet;
@@ -73,6 +79,7 @@ function publicLive2dPetState(value) {
   return publicLive2dPetProjection(normalizeLive2dPetState(value));
 }
 
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizeLive2dPetStateInConfig(config) {
   return { ...config, live2dPet: normalizeLive2dPetState(config?.live2dPet) };
 }
@@ -87,7 +94,7 @@ function normalizeStarPromptState(value) {
   };
 }
 
-/** @param {Record<string, any>} config */
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizeStarPromptInConfig(config) {
   return { ...config, starPrompt: normalizeStarPromptState(config?.starPrompt) };
 }
@@ -100,11 +107,11 @@ const RENDERER_BOOL_KEYS = new Set([
 /** @type {Record<string, (value: unknown) => unknown>} */
 const RENDERER_FIELD_VALIDATORS = {
   harnessRestartMaxAttempts(value) {
-    if (!Number.isInteger(value) || value < 1 || value > 10) throw new TypeError('harnessRestartMaxAttempts must be an integer from 1 to 10');
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 10) throw new TypeError('harnessRestartMaxAttempts must be an integer from 1 to 10');
     return value;
   },
   harnessRestartBaseDelayMs(value) {
-    if (!Number.isInteger(value) || value < 500 || value > 30_000) throw new TypeError('harnessRestartBaseDelayMs must be an integer from 500 to 30000');
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 500 || value > 30_000) throw new TypeError('harnessRestartBaseDelayMs must be an integer from 500 to 30000');
     return value;
   },
   locale(value) {
@@ -125,8 +132,10 @@ const RENDERER_FIELD_VALIDATORS = {
   },
 };
 
+/** @param {unknown} patch */
 function normalizeRendererConfigPatch(patch) {
   if (!isPlainObject(patch)) throw new TypeError('Config patch must be an object');
+  /** @type {Record<string, any>} */
   const next = {};
   for (const [key, value] of Object.entries(patch)) {
     if (RENDERER_BOOL_KEYS.has(key)) {
@@ -141,6 +150,7 @@ function normalizeRendererConfigPatch(patch) {
   return next;
 }
 
+/** @param {unknown} value */
 function normalizeRemoteBindAddress(value) {
   const raw = String(value || '').trim();
   if (raw === '0.0.0.0') return raw;
@@ -148,6 +158,7 @@ function normalizeRemoteBindAddress(value) {
   return raw.split('.').map(Number).every((p) => p >= 0 && p <= 255) ? raw : DEFAULTS.remoteBindAddress;
 }
 
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizeRemoteConfig(config) {
   const next = { ...config };
   next.remoteEnabled = REMOTE_FEATURE_ENABLED && next.remoteEnabled === true;
@@ -174,6 +185,7 @@ function normalizeRemoteConfig(config) {
   return next;
 }
 
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizeHarnessRecovery(config) {
   const next = { ...config };
   next.harnessAutoRestart = typeof next.harnessAutoRestart === 'boolean' ? next.harnessAutoRestart : DEFAULTS.harnessAutoRestart;
@@ -184,6 +196,7 @@ function normalizeHarnessRecovery(config) {
   return next;
 }
 
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizePluginRecovery(config) {
   const value = isPlainObject(config.pluginRecovery) ? config.pluginRecovery : {};
   return {
@@ -194,12 +207,13 @@ function normalizePluginRecovery(config) {
       at: typeof value.at === 'string' ? value.at.slice(0, 80) : '',
       appVersion: typeof value.appVersion === 'string' ? value.appVersion.slice(0, 80) : '',
       logTail: Array.isArray(value.logTail)
-        ? value.logTail.filter((line) => typeof line === 'string').slice(-80).map((line) => line.slice(0, 240))
+        ? value.logTail.filter((/** @type {unknown} */ line) => typeof line === 'string').slice(-80).map((/** @type {string} */ line) => line.slice(0, 240))
         : [],
     },
   };
 }
 
+/** @param {unknown} list */
 function normalizeDisabledPlugins(list) {
   const { withoutAcpAgentsAliases } = require('./dsh-acp-agents-desktop');
   const { withoutDshImAliases } = require('./dsh-im-desktop');
@@ -221,6 +235,7 @@ function validUpdateProxy(value) {
   try { return normalizeUpdateProxy(value); } catch { return ''; }
 }
 
+/** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizeLauncherSettings(config) {
   return {
     ...config,
@@ -237,15 +252,17 @@ function normalizeLauncherSettings(config) {
   };
 }
 
+/** @param {unknown} patch */
 function normalizeLauncherConfigPatch(patch) {
   if (!isPlainObject(patch)) throw new TypeError('Config patch must be an object');
+  /** @type {Record<string, any>} */
   const next = {};
   for (const [key, value] of Object.entries(patch)) {
     if (['quitAfterStart', 'autoStartDesktop', 'askOnUpdate', 'closeToTray'].includes(key)) {
       if (typeof value !== 'boolean') throw new TypeError(`${key} must be a boolean`);
       next[key] = value;
     } else if (key === 'downloadRoute') {
-      if (!['', 'github', 'cnb'].includes(value)) throw new TypeError('downloadRoute must be "", "github" or "cnb"');
+      if (typeof value !== 'string' || !['', 'github', 'cnb'].includes(value)) throw new TypeError('downloadRoute must be "", "github" or "cnb"');
       next[key] = value;
     } else if (key === 'components') {
       if (!isPlainObject(value) || JSON.stringify(value).length > 65536) throw new TypeError('components must be a plain object under 64KiB');
@@ -280,13 +297,15 @@ function parseJsonText(text) {
  * is moved aside so its contents survive the defaults written after it. Any
  * other read failure marks the file unreadable: a save must not replace
  * settings it could not see.
+ * @param {string} file @param {boolean} [readOnly]
+ * @returns {{ stored: Record<string, any>, unreadable?: unknown, skipCache?: boolean }}
  */
 function readSettingsFile(file, readOnly = false) {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (error) {
-    return error.code === 'ENOENT' ? { stored: {} } : { stored: {}, unreadable: error };
+    return /** @type {{ code?: string }} */ (error).code === 'ENOENT' ? { stored: {} } : { stored: {}, unreadable: error };
   }
   try {
     const parsed = parseJsonText(text);
@@ -298,6 +317,7 @@ function readSettingsFile(file, readOnly = false) {
   }
 }
 
+/** @param {string} file @param {unknown} data @param {Record<string, any>} [options] */
 function writeJson(file, data, options = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // The launcher and the desktop are separate processes writing the same files.
@@ -318,12 +338,14 @@ let credentialsCache = null;
 /** @type {any} */
 let canEncryptVerifiedImpl = null;
 
+/** @param {any} impl */
 function setSafeStorageForTests(impl) {
   safeStorageImpl = impl === undefined ? safeStorage : impl;
   credentialsCache = null;
   canEncryptVerifiedImpl = null;
 }
 
+/** @param {string} file @param {boolean} canEncrypt @param {boolean} fresh */
 function getCachedCredentials(file, canEncrypt, fresh) {
   const key = settingsFileKey(file);
   if (!fresh && key !== null && credentialsCache?.key === key
@@ -334,6 +356,7 @@ function getCachedCredentials(file, canEncrypt, fresh) {
   return { key, hit: null };
 }
 
+/** @param {string} file @param {string | null} key @param {boolean} canEncrypt @param {Record<string, any>} creds */
 function cacheCredentialsResult(file, key, canEncrypt, creds) {
   const afterKey = settingsFileKey(file);
   if (key !== null && afterKey !== null && key === afterKey) {
@@ -358,11 +381,12 @@ function canEncryptCredentials(readOnly = false) {
   }
 }
 
+/** @param {unknown} raw @returns {raw is { version: string, payload: string }} */
 function isEncryptedCredentialsFile(raw) {
   return Boolean(raw)
     && typeof raw === 'object'
-    && raw.version === CREDENTIALS_ENVELOPE_VERSION
-    && typeof raw.payload === 'string';
+    && /** @type {Record<string, unknown>} */ (raw).version === CREDENTIALS_ENVELOPE_VERSION
+    && typeof /** @type {Record<string, unknown>} */ (raw).payload === 'string';
 }
 
 /**
@@ -385,7 +409,7 @@ function readCredentials(fresh = false, readOnly = false) {
   try {
     raw = parseJsonText(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    return error.code === 'ENOENT' ? { creds: {}, needsWrite: true } : { creds: {}, needsWrite: false, unreadable: true };
+    return /** @type {{ code?: string }} */ (error).code === 'ENOENT' ? { creds: {}, needsWrite: true } : { creds: {}, needsWrite: false, unreadable: true };
   }
   if (isEncryptedCredentialsFile(raw)) {
     if (!canEncrypt) return { creds: {}, needsWrite: false, unreadable: true };
@@ -424,7 +448,7 @@ function credentialStorageMode() {
   return canEncryptCredentials() ? 'encrypted' : 'plaintext';
 }
 
-/** Persist credentials, encrypted via safeStorage whenever the OS allows. */
+/** Persist credentials, encrypted via safeStorage whenever the OS allows. @param {Record<string, any>} data */
 function writeCredentials(data) {
   credentialsCache = null;
   const file = credentialsPath();
@@ -437,6 +461,7 @@ function writeCredentials(data) {
   writeJson(file, { version: CREDENTIALS_ENVELOPE_VERSION, payload }, { mode: 0o600 });
 }
 
+/** @param {string} dir */
 function isUnsafeWorkspace(dir) {
   if (!app.isPackaged || !dir) return false;
   const resources = path.normalize(process.resourcesPath);
@@ -471,6 +496,7 @@ const petLedgerStore = createPetLedgerStore({
   writeConfigJson: writeJson,
 });
 
+/** @param {string} file */
 function settingsFileKey(file) {
   try {
     const stat = fs.statSync(file, { bigint: true });
@@ -480,6 +506,7 @@ function settingsFileKey(file) {
   }
 }
 
+/** @template T @param {T} value @returns {T} */
 function freezeSettings(value) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
   for (const child of Object.values(value)) freezeSettings(child);
@@ -495,6 +522,7 @@ function loadPetLedger(options = {}) {
   return petLedgerStore.load(options);
 }
 
+/** @param {Record<string, any>} patch @param {Record<string, any>} [options] */
 function savePetLedger(patch, options = {}) {
   return petLedgerStore.save(patch, options);
 }
@@ -507,6 +535,7 @@ function flushPetLedgerSync() {
   return petLedgerStore.flushSync();
 }
 
+/** @param {string} file @param {boolean} fresh @param {boolean} readOnly */
 function loadSettingsSnapshot(file, fresh, readOnly) {
   const key = settingsFileKey(file);
   const ledgerFile = petLedgerPath();
@@ -596,6 +625,7 @@ function readConfigSnapshot() {
 
 const CREDENTIAL_KEYS = ['apiKey', 'baseUrl', 'githubToken', 'remoteToken', 'remoteRelayToken', 'remoteDevices'];
 
+/** @param {Record<string, any>} publicLayer @param {Record<string, any>} stored */
 function retainUnmigratedCredentials(publicLayer, stored) {
   for (const key of CREDENTIAL_KEYS) {
     if (Object.prototype.hasOwnProperty.call(stored, key)) publicLayer[key] = stored[key];
@@ -603,6 +633,7 @@ function retainUnmigratedCredentials(publicLayer, stored) {
   return publicLayer;
 }
 
+/** @param {Record<string, any>} merged @param {Record<string, any>} stored @param {any} ledgerState @param {any} next */
 function persistPetLedgerForSave(merged, stored, ledgerState, next) {
   const nextGrowth = merged.live2dPet.growth;
   const nextDsh = merged.live2dPet.dsh;
@@ -618,9 +649,10 @@ function persistPetLedgerForSave(merged, stored, ledgerState, next) {
   }
 }
 
+/** @param {Record<string, any>} [next] */
 function saveConfig(next) {
   const { config: current, stored, creds, credentialsNeedWrite, configUnreadable, credentialsUnreadable, ledgerState } = readConfigLayers(true);
-  if (configUnreadable) throw new Error(`设置文件暂时无法读取，未保存：${configUnreadable.code || configUnreadable.message}`);
+  if (configUnreadable) throw new Error(`设置文件暂时无法读取，未保存：${/** @type {any} */ (configUnreadable).code || /** @type {any} */ (configUnreadable).message}`);
   const credentialPatch = CREDENTIAL_KEYS.some((key) => Object.prototype.hasOwnProperty.call(next || {}, key));
   if (credentialsUnreadable && credentialPatch) {
     throw new Error('凭据暂时无法读取（系统钥匙串不可用或文件被占用），未保存，原有凭据保持不变');
@@ -661,6 +693,7 @@ function saveConfig(next) {
   return merged;
 }
 
+/** @param {Record<string, any>} config */
 function publicConfig(config) {
   return {
     ...config,
@@ -684,6 +717,7 @@ function publicConfig(config) {
   };
 }
 
+/** @param {unknown} snap */
 function parkRemoteSnapshot(snap) {
   const base = snap && typeof snap === 'object' ? snap : {};
   return {
@@ -699,6 +733,7 @@ function parkRemoteSnapshot(snap) {
   };
 }
 
+/** @param {{ disabledPlugins?: string[] }} [options] */
 function readDisabledPlugins(options = {}) {
   if (Array.isArray(options.disabledPlugins)) return options.disabledPlugins;
   try {

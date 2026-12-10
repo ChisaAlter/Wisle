@@ -157,7 +157,7 @@ function bindPowerMonitorEvents(powerMonitor, surfaceWatch, onPause, onWake) {
   }
 }
 
-function resolveLive2dStorageDeps(options) {
+function resolveLive2dStorageDeps(/** @type {Record<string, any>} */ options) {
   const configMod = require('./config');
   const useLedgerStore = Boolean(options.savePetLedger) || !options.saveConfig;
   const sessionsDir = options.sessionsDir || '';
@@ -176,7 +176,7 @@ function resolveLive2dStorageDeps(options) {
   };
 }
 
-function resolveLive2dDeps(options) {
+function resolveLive2dDeps(/** @type {Record<string, any>} */ options) {
   const electron = options.electron || require('electron');
   return {
     electron,
@@ -221,7 +221,7 @@ function createLive2dPetManager(options = {}) {
   let dshActivityState = 'idle';
   let interactive = false;
   let chatFocusWanted = false;
-  let chatFocusTimer = 0;
+  let chatFocusTimer = /** @type {any} */ (0);
   let surfaceRegionKey = '';
   let handlersRegistered = false;
   let systemWatchersBound = false;
@@ -352,7 +352,7 @@ function createLive2dPetManager(options = {}) {
   };
   const MIRROR_MAX_REJECT_RETRIES = 3;
   let pendingPersonality = null;
-  let mirrorTimer = 0;
+  let mirrorTimer = /** @type {any} */ (0);
   let mirrorInFlight = false;
   let mirrorRejectRetries = 0;
   function clearMirrorState() {
@@ -1408,7 +1408,7 @@ function createLive2dPetManager(options = {}) {
 
 let activeManager = null;
 
-function configureLive2dPet(options) {
+function configureLive2dPet(/** @type {Record<string, any>} */ options) {
   if (!LIVE2D_PET_FEATURE) {
     return null;
   }

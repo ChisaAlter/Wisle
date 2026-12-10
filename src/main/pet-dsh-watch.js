@@ -209,6 +209,7 @@ function createDshWatch({
   let lastPollAt = 0;
   let lastState = '';
   let lastUsageJson = '';
+  /** @type {any} */
   let runtimeDsh = null;
   // Per-session lastWins usage slots: {sessKey: Map<'t:s', tokens>}.
   // In-memory only — a restart may re-count one in-flight turn's usage,
@@ -458,6 +459,7 @@ function createDshWatch({
     const runtimeProjection = normalizeDshState(dsh);
     const withoutActiveTime = (value) => JSON.stringify({ ...value, activeMsToday: 0 });
     let saved;
+    /** @param {unknown} deferred */
     function restoreDeferredOutbox(deferred) {
       // Visibility may change during a scan. Unaccepted outbox lines stay
       // unread even if the main ledger write also failed in that poll.
@@ -467,6 +469,7 @@ function createDshWatch({
         dsh.lastSeenAt = outboxBefore.lastSeenAt;
       }
     }
+    /** @param {unknown} deferred */
     function rollbackFailedCheckpoint(deferred) {
       restoreDeferredOutbox(deferred);
       runtimeDsh = prevRuntimeDsh;
@@ -479,7 +482,7 @@ function createDshWatch({
       try {
         saved = write(dsh, outboxBefore);
       } catch (error) {
-        rollbackFailedCheckpoint(error?.outboxDeferred);
+        rollbackFailedCheckpoint(/** @type {any} */ (error)?.outboxDeferred);
         throw error;
       }
     }
@@ -510,11 +513,11 @@ function createDshWatch({
     }
     // In-process consumers stay synchronous. The production worker waits for
     // the main process to commit this checkpoint before publishing its mirror.
-    if (saved && typeof saved.then === 'function') return saved.then((commit) => {
+    if (saved && typeof saved.then === 'function') return saved.then((/** @type {any} */ commit) => {
       restoreDeferredOutbox(commit?.outboxDeferred);
       mirrorUsage();
-    }, (error) => {
-      rollbackFailedCheckpoint(error?.outboxDeferred);
+    }, (/** @type {unknown} */ error) => {
+      rollbackFailedCheckpoint(/** @type {any} */ (error)?.outboxDeferred);
       throw error;
     });
     mirrorUsage();
