@@ -983,3 +983,51 @@ test('production authority reads project.json once, caches roots, and avoids sta
   invalidateWorkspaceAuthorities();
   assert.equal(authority.resolveAuthorizedCwd(ws2), null);
 });
+
+test('registeredRootsFingerprint invalidates immediately on same-size atomic workspace.json replacement', (t) => {
+  const { atomicWriteFileSync } = require('../shared/fs-safe');
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
+  const home = makeRoot();
+  const boot = makeRoot();
+  const parent = makeRoot();
+  const wsA = path.join(parent, 'ws-a');
+  const wsB = path.join(parent, 'ws-b');
+  fs.mkdirSync(wsA, { recursive: true });
+  fs.mkdirSync(wsB, { recursive: true });
+  const previousConfig = require.cache[require.resolve('./config')];
+
+  t.after(() => {
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[require.resolve('./config')] = previousConfig;
+    else delete require.cache[require.resolve('./config')];
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(boot, { recursive: true, force: true });
+    fs.rmSync(parent, { recursive: true, force: true });
+  });
+
+  const wsFile = path.join(home, 'storages', 'workspace.json');
+  fs.mkdirSync(path.dirname(wsFile), { recursive: true });
+  const writeStore = (targetPath) => atomicWriteFileSync(wsFile, JSON.stringify({
+    unit: { name: 'workspace' },
+    tables: { workspaces: { w1: { path: targetPath } } },
+  }), 'utf8');
+
+  require.cache[require.resolve('./config')] = {
+    id: require.resolve('./config'),
+    filename: require.resolve('./config'),
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+
+  writeStore(wsA);
+  const authority = loadWorkspaceAuthority();
+  assert.equal(authority.resolveAuthorizedCwd(wsA), canonical(wsA));
+
+  // Atomically replace workspace.json with identical byte length inside the same TTL window.
+  writeStore(wsB);
+  assert.equal(authority.resolveAuthorizedCwd(wsA), null, 'revoked root must not remain allowed via stale mtimeMs/size fingerprint');
+  assert.equal(authority.resolveAuthorizedCwd(wsB), canonical(wsB));
+});
