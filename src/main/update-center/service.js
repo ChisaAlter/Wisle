@@ -117,7 +117,7 @@ function createUpdateCenter(deps) {
     saveAutoDownload = () => {},
     getProxy = () => '',
     saveProxy = (/** @type {string} */ _value) => {},
-    getPackagedChannel = () => defaultPackagedChannel(currentVersion()),
+    getPackagedChannel = () => defaultPackagedChannel(typeof currentVersion === 'function' ? currentVersion() : ''),
     getChannel = () => getPackagedChannel(),
     saveChannel = (/** @type {'stable' | 'nightly'} */ _channel) => {},
     resolveRelease,
