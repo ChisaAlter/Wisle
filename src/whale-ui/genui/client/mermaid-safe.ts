@@ -69,13 +69,47 @@ const SVG_URL_ATTRIBUTES = new Set([
 const URL_NOISE = /[\s\p{Cc}\p{Cf}]/gu
 
 /** CSS constructs that reach script or the network: `@import`, `expression(`,
- * `-moz-binding`, `behavior:`, `vbscript:`/`javascript:` in any value, and
+ * `-moz-binding`, `behavior:`, `vbscript:`/`javascript:` in any value,
+ * `image-set(` (which accepts bare string URLs without `url()`), and
  * `url(...)` whose target is not a same-document `#` fragment. Matched on the
- * normalized (noise-stripped, lowercased) text. */
-const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:/
+ * CSS-unescaped, noise-stripped, lowercased text. */
+const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:|(?:-webkit-)?image-set\(/
 const CSS_URL = /url\(['"]?/g
+const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g
+/** CSS Syntax Level 3 §4.3.7 escape sequences: 1-6 hex digits with an optional
+ * single trailing whitespace (CRLF counts as one), or a single non-hex,
+ * non-newline character. */
+const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/g
 
-function assertSafeCssText(compact: string, where: string): void {
+const TEXT_NODE = 3
+const CDATA_SECTION_NODE = 4
+const COMMENT_NODE = 8
+
+function unescapeCssText(raw: string): string {
+  // Replace comments with a single space before decoding escapes so a comment
+  // boundary cannot merge trailing hex digits into a preceding hex escape,
+  // while URL_NOISE still collapses spaces afterwards.
+  const withoutComments = raw.replace(CSS_COMMENT, ' ')
+  return withoutComments.replace(CSS_ESCAPE, (_match, hex?: string, literal?: string) => {
+    if (hex !== undefined) {
+      const cp = Number.parseInt(hex, 16)
+      if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+        return '\uFFFD'
+      }
+      return String.fromCodePoint(cp)
+    }
+    return literal ?? ''
+  })
+}
+
+function assertSafeCssText(raw: string, where: string, rejectRemainingBackslash = false): void {
+  // Decode CSS escapes BEFORE stripping URL_NOISE: a trailing space terminates
+  // a 1-to-5-digit CSS hex escape (e.g. `\75 rl(`).
+  const decoded = unescapeCssText(raw)
+  if (rejectRemainingBackslash && decoded.includes('\\')) {
+    throw new Error(`mermaid output failed the sanitization check: unsafe CSS escape in ${where}`)
+  }
+  const compact = decoded.toLowerCase().replace(URL_NOISE, '')
   if (CSS_HAZARD.test(compact)) {
     throw new Error(`mermaid output failed the sanitization check: unsafe CSS in ${where}`)
   }
@@ -88,32 +122,21 @@ function assertSafeCssText(compact: string, where: string): void {
   }
 }
 
-/** Throws when `svg` — parsed as XML, the same text that will be re-parsed by
- * the HTML parser at the injection point — contains a non-whitelisted
- * element, an `on*` event-handler attribute, a URL attribute pointing outside
- * the document, or hostile CSS. Under mermaid's strict security level a
- * legitimate diagram contains none of these, so a hit means the sanitizer
- * failed (a mermaid regression or a bypass): throw and let the caller show
- * the plain source fallback instead of injecting the markup. Exported for
- * tests; `renderMermaid` is the only caller in production. */
-export function assertSafeSvg(svg: string): void {
-  const fail = (reason: string): never => {
-    throw new Error(`mermaid output failed the sanitization check: ${reason}; refusing to render`)
-  }
-  // A processing instruction (`<?xml-stylesheet href=…?>`) can attach an
-  // external stylesheet to the document; mermaid output never carries one.
-  if (svg.includes('<?')) fail('processing instruction')
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
-  if (doc.doctype !== null || doc.getElementsByTagName('parsererror').length > 0) {
-    fail('unparseable or DTD-bearing markup')
-  }
-  const root = doc.documentElement
-  if (root === null || root.localName.toLowerCase() !== 'svg') fail('root is not <svg>')
+function validateElementTree(root: Element, fail: (reason: string) => never): void {
   const elements = root.getElementsByTagName('*')
   for (let index = -1; index < elements.length; index++) {
     const el = index === -1 ? root : elements[index]!
     const tag = el.localName.toLowerCase()
     if (!SAFE_SVG_ELEMENTS.has(tag)) fail(`element <${el.tagName}>`)
+    const children = el.childNodes
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!
+      if (child.nodeType === CDATA_SECTION_NODE) fail('CDATA section')
+      if (tag === 'style') {
+        if (child.nodeType === COMMENT_NODE) fail('comment inside <style>')
+        if (child.nodeType !== TEXT_NODE) fail('non-text node inside <style>')
+      }
+    }
     const attrs = el.attributes
     for (let i = 0; i < attrs.length; i++) {
       const attr = attrs[i]!
@@ -128,12 +151,66 @@ export function assertSafeSvg(svg: string): void {
           fail(`URL ${attr.name}=${JSON.stringify(attr.value)}`)
         }
       }
-      assertSafeCssText(compact, `attribute ${attr.name}`)
+      const isStyleAttr = name === 'style' || local === 'style'
+      assertSafeCssText(attr.value, `attribute ${attr.name}`, isStyleAttr)
     }
     if (tag === 'style') {
-      assertSafeCssText((el.textContent ?? '').toLowerCase().replace(URL_NOISE, ''), '<style>')
+      const cssText = el.textContent ?? ''
+      if (/<\/style/i.test(cssText)) fail('closing </style> inside <style>')
+      assertSafeCssText(cssText, '<style>', true)
     }
   }
+}
+
+/** Throws when `svg` — validated under both XML (`image/svg+xml`) and HTML5
+ * (`text/html`, matching the `dangerouslySetInnerHTML` injection sink) —
+ * contains a non-whitelisted element, an `on*` event-handler attribute, a URL
+ * attribute pointing outside the document, CDATA/comment parser differentials,
+ * or hostile CSS. Returns the canonical HTML5-serialized `<svg>` markup so the
+ * injected string matches the validated DOM. Under mermaid's strict security
+ * level a legitimate diagram contains none of these, so a hit means the
+ * sanitizer failed (a mermaid regression or a bypass): throw and let the caller
+ * show the plain source fallback instead of injecting the markup. Exported for
+ * tests; `renderMermaid` is the only caller in production. */
+export function assertSafeSvg(svg: string): string {
+  const fail: (reason: string) => never = (reason) => {
+    throw new Error(`mermaid output failed the sanitization check: ${reason}; refusing to render`)
+  }
+  // A processing instruction (`<?xml-stylesheet href=…?>`) can attach an
+  // external stylesheet to the document; mermaid output never carries one.
+  if (svg.includes('<?')) fail('processing instruction')
+  // CDATA sections are inert in XML `<style>` but break out under HTML5
+  // parsing inside `<foreignObject><style>`.
+  if (svg.includes('<![CDATA[')) fail('CDATA section')
+  const parser = new DOMParser()
+  const xmlDoc = parser.parseFromString(svg, 'image/svg+xml')
+  if (xmlDoc.doctype !== null || xmlDoc.getElementsByTagName('parsererror').length > 0) {
+    fail('unparseable or DTD-bearing markup')
+  }
+  const xmlRoot = xmlDoc.documentElement
+  if (xmlRoot === null || xmlRoot.localName.toLowerCase() !== 'svg') fail('root is not <svg>')
+  validateElementTree(xmlRoot, fail)
+
+  // Re-validate under the HTML5 parser to eliminate XML-to-HTML parser
+  // differentials before injecting via dangerouslySetInnerHTML.
+  const htmlDoc = parser.parseFromString(svg, 'text/html')
+  if (htmlDoc.head.children.length > 0) fail('unexpected <head> content under HTML5 parsing')
+  if (htmlDoc.body.children.length !== 1) fail('expected single root element under HTML5 parsing')
+  const htmlRoot = htmlDoc.body.firstElementChild
+  if (htmlRoot === null || htmlRoot.localName.toLowerCase() !== 'svg') {
+    fail('HTML5 root is not <svg>')
+  }
+  const bodyNodes = htmlDoc.body.childNodes
+  for (let i = 0; i < bodyNodes.length; i++) {
+    const node = bodyNodes[i]!
+    if (node === htmlRoot) continue
+    if (node.nodeType === CDATA_SECTION_NODE) fail('CDATA section')
+    if (node.nodeType === TEXT_NODE && (node.textContent ?? '').trim() !== '') {
+      fail('unexpected text outside <svg> under HTML5 parsing')
+    }
+  }
+  validateElementTree(htmlRoot, fail)
+  return htmlRoot.outerHTML
 }
 
 /**

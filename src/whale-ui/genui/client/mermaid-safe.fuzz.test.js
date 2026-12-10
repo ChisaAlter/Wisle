@@ -65,24 +65,28 @@ const URL_ATTRIBUTES = new Set([
   'background', 'lowsrc', 'dynsrc', 'base', 'cite', 'longdesc', 'profile',
 ]);
 const URL_NOISE = /[\s\p{Cc}\p{Cf}]/gu;
-const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:/;
+const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:|(?:-webkit-)?image-set\(/;
+const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g;
+const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/g;
 
-// Independent oracle for "would a browser find something scriptable in the
-// parsed tree": every element name must be outside NEVER_ELEMENTS, no `on*`
-// attribute may exist, every URL-bearing attribute must normalize to a
-// same-document `#` fragment (no remote fetch — #507), and CSS must carry no
-// import/external url().
-function* hazards(svg) {
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-  if (doc.doctype !== null || doc.getElementsByTagName('parsererror').length > 0) {
-    yield 'not a well-formed standalone svg document';
-    return;
-  }
-  const root = doc.documentElement;
-  if (root === null || root.localName.toLowerCase() !== 'svg') yield 'non-svg root';
-  for (const el of doc.getElementsByTagName('*')) {
+function decodeCss(raw) {
+  return raw.replace(CSS_COMMENT, ' ').replace(CSS_ESCAPE, (_m, hex, literal) => {
+    if (hex !== undefined) {
+      const cp = Number.parseInt(hex, 16);
+      return (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) ? '\uFFFD' : String.fromCodePoint(cp);
+    }
+    return literal ?? '';
+  });
+}
+
+function* treeHazards(root) {
+  for (const el of [root, ...root.getElementsByTagName('*')]) {
     const tag = el.localName.toLowerCase();
     if (NEVER_ELEMENTS.has(tag)) yield `element <${tag}>`;
+    for (const child of el.childNodes) {
+      if (child.nodeType === 4) yield 'cdata section';
+      if (tag === 'style' && child.nodeType === 8) yield 'comment in <style>';
+    }
     const attrs = el.attributes;
     for (let i = 0; i < attrs.length; i++) {
       const attr = attrs[i];
@@ -93,18 +97,45 @@ function* hazards(svg) {
       if (URL_ATTRIBUTES.has(local) || URL_ATTRIBUTES.has(name)) {
         if (!compact.startsWith('#')) yield `url ${attr.name}=${attr.value}`;
       }
-      if (CSS_HAZARD.test(compact)) yield `css hazard in ${attr.name}`;
-      for (const m of compact.matchAll(/url\(['"]?/g)) {
-        if (compact[m.index + m[0].length] !== '#') yield `external url() in ${attr.name}`;
+      const cssCompact = decodeCss(attr.value).toLowerCase().replace(URL_NOISE, '');
+      if (CSS_HAZARD.test(cssCompact)) yield `css hazard in ${attr.name}`;
+      for (const m of cssCompact.matchAll(/url\(['"]?/g)) {
+        if (cssCompact[m.index + m[0].length] !== '#') yield `external url() in ${attr.name}`;
       }
     }
     if (tag === 'style') {
-      const compact = (el.textContent ?? '').toLowerCase().replace(URL_NOISE, '');
-      if (CSS_HAZARD.test(compact)) yield 'css hazard in <style>';
-      for (const m of compact.matchAll(/url\(['"]?/g)) {
-        if (compact[m.index + m[0].length] !== '#') yield 'external url() in <style>';
+      const cssCompact = decodeCss(el.textContent ?? '').toLowerCase().replace(URL_NOISE, '');
+      if (CSS_HAZARD.test(cssCompact)) yield 'css hazard in <style>';
+      for (const m of cssCompact.matchAll(/url\(['"]?/g)) {
+        if (cssCompact[m.index + m[0].length] !== '#') yield 'external url() in <style>';
       }
     }
+  }
+}
+
+// Independent oracle for "would a browser find something scriptable in the
+// parsed tree": every element name must be outside NEVER_ELEMENTS, no `on*`
+// attribute may exist, every URL-bearing attribute must normalize to a
+// same-document `#` fragment (no remote fetch — #507), and CSS must carry no
+// import/external url() under both XML and HTML5 parsing.
+function* hazards(svg) {
+  if (svg.includes('<![CDATA[')) yield 'cdata section';
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(svg, 'image/svg+xml');
+  if (doc.doctype !== null || doc.getElementsByTagName('parsererror').length > 0) {
+    yield 'not a well-formed standalone svg document';
+    return;
+  }
+  const root = doc.documentElement;
+  if (root === null || root.localName.toLowerCase() !== 'svg') yield 'non-svg root';
+  else yield* treeHazards(root);
+
+  const htmlDoc = parser.parseFromString(svg, 'text/html');
+  if (htmlDoc.head.children.length > 0) yield 'unexpected html head content';
+  if (htmlDoc.body.children.length !== 1 || htmlDoc.body.firstElementChild?.localName.toLowerCase() !== 'svg') {
+    yield 'non-svg html5 root';
+  } else {
+    yield* treeHazards(htmlDoc.body.firstElementChild);
   }
 }
 
@@ -182,6 +213,26 @@ test('assertSafeSvg: known XSS payloads all throw', (t) => {
     `<svg ${NS}><rect style="fill:url(javascript:alert(1))"/></svg>`,
     `<svg ${NS}><rect style="behavior: url(#x) javascript:alert(1)"/></svg>`,
     `<svg ${NS}><rect style="-moz-binding: url(https://evil/x)"/></svg>`,
+    // XML-to-HTML5 parser differentials: CDATA and comments inside <style>
+    `<svg ${NS}><foreignObject><style><![CDATA[</style><span data-mxss="1"></span>]]></style></foreignObject></svg>`,
+    `<svg ${NS}><style><![CDATA[rect{fill:#000}]]></style></svg>`,
+    `<svg ${NS}><foreignObject><style><!--</style><img src="x" onerror="alert(1)">--></style></foreignObject></svg>`,
+    `<svg ${NS}><style><!-- comment -->rect{fill:#000}</style></svg>`,
+    `<svg ${NS}><style>&lt;/style&gt;&lt;img src="x" onerror="alert(1)"&gt;</style></svg>`,
+    // CSS Syntax Level 3 backslash hex escapes, comment splits, image-set()
+    `<svg ${NS}><style>#r1{background-image:\\000075rl(https://example.invalid/ping)}</style><rect id="r1" width="10" height="10"/></svg>`,
+    `<svg ${NS}><style id="imp">@\\000069mport "https://example.invalid/x.css";</style></svg>`,
+    `<svg ${NS}><rect id="r2" style="background-image:\\75 rl(https://example.invalid/attr)" width="10" height="10"/></svg>`,
+    `<svg ${NS}><style>#r3{background-image:\\75 rl(https://example.invalid/style)}</style><rect id="r3"/></svg>`,
+    `<svg ${NS}><rect style="background-image:\\000075rl(https://example.invalid/attr2)"/></svg>`,
+    `<svg ${NS}><rect style="@\\000069mport 'https://example.invalid/a.css'"/></svg>`,
+    `<svg ${NS}><style>rect{background-image:u/*c*/rl(https://example.invalid/c)}</style></svg>`,
+    `<svg ${NS}><style>@/*c*/import "https://example.invalid/c.css";</style></svg>`,
+    `<svg ${NS}><style>rect{background-image:\\u\\r\\l(https://example.invalid/s)}</style></svg>`,
+    `<svg ${NS}><style>rect{background-image:image-set("https://example.invalid/x.png" 1x)}</style></svg>`,
+    `<svg ${NS}><rect style="background-image:-webkit-image-set('https://example.invalid/x.png' 1x)"/></svg>`,
+    `<svg ${NS}><style>rect{background-image:\\\\75 rl(https://example.invalid/dbl)}</style></svg>`,
+    `<svg ${NS}><rect style="background-image:u\\\nrl(https://example.invalid/nl)"/></svg>`,
   ];
   for (const payload of payloads) {
     assert.throws(() => assertSafeSvg(payload), /sanitization check/, payload);
@@ -263,9 +314,14 @@ test('assertSafeSvg: whitelisted constructs pass', (t) => {
     `<svg ${NS}><switch><foreignObject requiredExtensions="x"><div xmlns="http://www.w3.org/1999/xhtml">section</div></foreignObject><text>fallback</text></switch></svg>`,
     '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
     `<svg ${NS}><title>t</title><desc>d</desc><clipPath id="c"><rect/></clipPath><rect clip-path="url(#c)"/></svg>`,
+    `<svg ${NS}><style>.node\\-label{fill:#fff;font-family:\\"Segoe UI\\",sans-serif}</style><rect class="node-label"/></svg>`,
+    `<svg ${NS}><rect style="font-family:Segoe\\20 UI,sans-serif;fill:url(#g)"/></svg>`,
   ];
   for (const markup of accepted) {
-    assert.doesNotThrow(() => assertSafeSvg(markup), markup);
+    let out;
+    assert.doesNotThrow(() => { out = assertSafeSvg(markup); }, markup);
+    assert.equal(typeof out, 'string');
+    assert.match(out, /^<svg[\s>]/i);
   }
 });
 
