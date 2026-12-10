@@ -45,7 +45,9 @@
         ],
         "outputs": [
           "lib/client.js",
-          "lib/index.js"
+          "lib/index.js",
+          "lib/channels",
+          "lib/chunks"
         ]
       }
     },
