@@ -345,7 +345,7 @@ export async function decodeWallpaperBitmap(
     ) {
       const objectUrl = URL.createObjectURL(source)
       try {
-        await downscaleWallpaper(objectUrl, { signal, timeoutMs })
+        await downscaleWallpaper(objectUrl, signal === undefined ? { timeoutMs } : { signal, timeoutMs })
       } finally {
         URL.revokeObjectURL(objectUrl)
       }
@@ -496,7 +496,7 @@ export async function encodeWallpaperFile(
     return null
   }
   if (signal?.aborted || !raw.startsWith('data:image/')) return null
-  const resized = await downscaleWallpaper(raw, { signal })
+  const resized = await downscaleWallpaper(raw, signal === undefined ? undefined : { signal })
   if (signal?.aborted) return null
   const next = resized ?? (isWallpaperDataUrl(raw) ? raw : null)
   if (next === null || next.length > MAX_WALLPAPER_DATA_URL_CHARS) return null

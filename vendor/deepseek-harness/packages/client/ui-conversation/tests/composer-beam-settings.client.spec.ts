@@ -324,7 +324,7 @@ describe('composer beam settings', () => {
 
     const nightEnabled = {
       ...DEFAULT_COMPOSER_BEAM_STYLE,
-      night: { enabled: true, startHour: 0, endHour: 24, factor: 0.5 },
+      night: { enabled: true, fromMinute: 1320, toMinute: 360, dim: 50 },
     }
     const { container } = render(createElement(ComposerBeam, {
       active: true,

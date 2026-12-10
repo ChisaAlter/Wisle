@@ -920,7 +920,7 @@ describe('panel-model budgets', () => {
     expect(shouldCollapseInitialFiles(1, files)).toBe(true)
 
     const views = buildFileViews(
-      [{ key: 'combined:oversized.ts', path: 'oversized.ts', section: 'combined', status: 'modified' }],
+      [{ key: 'combined:oversized.ts', path: 'oversized.ts', section: 'combined', entry: null }],
       new Set(['combined:oversized.ts']),
       files,
       {},
