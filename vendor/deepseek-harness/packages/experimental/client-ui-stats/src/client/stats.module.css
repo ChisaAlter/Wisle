@@ -507,7 +507,7 @@
   padding: 0 6px;
   border-radius: 2px;
   background: var(--dsw-alias-state-error-primary);
-  color: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-on-color);
   font-size: 10px;
   font-weight: 650;
   line-height: 14px;
