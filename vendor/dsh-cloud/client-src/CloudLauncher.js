@@ -354,7 +354,9 @@ export function createCloudNotices({ useCloudState }) {
           ? 'launcher.noticeBroken'
           : devStateName === 'orphaned'
             ? 'launcher.noticeOrphaned'
-            : '';
+            : devStateName === 'stopped'
+              ? 'launcher.noticeStopped'
+              : '';
     if (!noticeKey) return null;
     return h(
       'button',

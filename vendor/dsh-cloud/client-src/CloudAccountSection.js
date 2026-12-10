@@ -143,14 +143,56 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
     const desc = minVer
       ? t('account.stoppedUpdateDesc', { version: minVer })
       : (reasonText || t('account.stoppedDesc'));
+    const updateUrl = (typeof state.deviceState?.updateUrl === 'string' && state.deviceState.updateUrl.trim())
+      || (typeof state.serverInfo?.clientUpdateUrl === 'string' && state.serverInfo.clientUpdateUrl.trim())
+      || 'https://github.com/ChisaAlter/Wisle/releases';
+    const canReconnect = typeof cloudStore?.reconnectDevice === 'function';
     return h(
       'div',
-      { className: 'dshc-listItem dshc-deviceBanner', 'data-cloud-device-banner': 'stopped' },
+      {
+        className: 'dshc-listItem dshc-deviceBanner',
+        'data-cloud-device-banner': 'stopped',
+        ...(rawReason ? { 'data-cloud-device-reason': rawReason } : {}),
+      },
       h(
         'div',
         { className: 'dshc-col dshc-grow' },
         h('strong', null, t('account.stoppedTitle')),
         h('div', { className: 'dshc-caption' }, desc),
+      ),
+      h(
+        'div',
+        { className: 'dshc-row' },
+        h(
+          'a',
+          {
+            className: 'dshc-link',
+            href: updateUrl,
+            target: '_blank',
+            rel: 'noreferrer',
+            'data-cloud-action': 'check-updates',
+            onClick: (event) => {
+              if (typeof cloudStore?.openExternalUrl === 'function') {
+                event?.preventDefault?.();
+                cloudStore.openExternalUrl(updateUrl);
+              }
+            },
+          },
+          t('account.stoppedUpdateAction'),
+        ),
+        h(
+          Button,
+          {
+            type: 'button',
+            variant: 'ghost',
+            size: 'sm',
+            'data-cloud-action': 'reconnect-device',
+            loading: state.busy,
+            disabled: state.busy || !canReconnect,
+            onClick: () => void cloudStore.reconnectDevice?.(),
+          },
+          t('account.stoppedRecheckAction'),
+        ),
       ),
     );
   }
@@ -171,6 +213,7 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
       ? 'account.orphanedAction'
       : 'account.brokenAction';
   const isKeychainUnavailable = currentDevState === 'broken' && rawReason === 'keychain-unavailable';
+  const canReconnect = typeof cloudStore?.reconnectDevice === 'function';
   const canRepair = typeof cloudStore?.repairDevice === 'function' && Boolean(spaceId);
 
   return h(
@@ -194,29 +237,30 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
           Button,
           {
             type: 'button',
-            variant: 'ghost',
+            variant: 'primary',
             size: 'sm',
-            'data-cloud-action': 'retry-device-check',
-            disabled: state.busy,
-            onClick: () => void cloudStore.refreshDetails?.(),
+            className: 'dshc-btnPrimary',
+            'data-cloud-action': 'reconnect-device',
+            loading: state.busy,
+            disabled: state.busy || !canReconnect,
+            onClick: () => void cloudStore.reconnectDevice?.(),
           },
           t('account.keychainRetryAction'),
         )
-        : null,
-      h(
-        Button,
-        {
-          type: 'button',
-          variant: 'primary',
-          size: 'sm',
-          className: 'dshc-btnPrimary',
-          'data-cloud-action': 'repair-device',
-          loading: state.busy,
-          disabled: state.busy || !canRepair,
-          onClick: () => void cloudStore.repairDevice({ spaceId, confirmed: true }),
-        },
-        t(actionKey),
-      ),
+        : h(
+          Button,
+          {
+            type: 'button',
+            variant: 'primary',
+            size: 'sm',
+            className: 'dshc-btnPrimary',
+            'data-cloud-action': 'repair-device',
+            loading: state.busy,
+            disabled: state.busy || !canRepair,
+            onClick: () => void cloudStore.repairDevice({ spaceId, confirmed: true }),
+          },
+          t(actionKey),
+        ),
     ),
   );
 }
@@ -361,7 +405,6 @@ function DevicesPanel({ state, cloudStore, t }) {
     !ALERT_DEVICE_STATES.has(currentDevState) && deviceReason
       ? h('div', { className: 'dshc-caption' }, deviceReason)
       : null,
-    h(DeviceStatusBanner, { state, cloudStore, t }),
     devices.length === 0
       ? h('div', { className: 'dshc-caption' }, t('account.devicesEmpty'))
       : h(
@@ -1148,6 +1191,21 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
         ? h(
           'div',
           { className: 'dshc-row' },
+          currentDevState === 'active' && state.tunnelConnected === false
+            ? h(
+              Button,
+              {
+                type: 'button',
+                variant: 'outline',
+                size: 'sm',
+                'data-cloud-action': 'reconnect-device',
+                loading: state.busy,
+                disabled: state.busy || typeof cloudStore?.reconnectDevice !== 'function',
+                onClick: () => void cloudStore.reconnectDevice?.(),
+              },
+              t('account.reconnectAction'),
+            )
+            : null,
           accountCenterUrl
             ? h(
               Button,

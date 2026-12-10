@@ -970,6 +970,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
     ['signOut', 'shell:cloud-sign-out', []],
     ['confirmForeignDevice', 'shell:cloud-confirm-foreign-device', [{ spaceId: 'sp1', action: 'replace' }]],
     ['repairDevice', 'shell:cloud-repair-device', [{ spaceId: 'sp1', confirmed: true }]],
+    ['reconnectDevice', 'shell:cloud-reconnect-device', [{}]],
     ['listDevices', 'shell:cloud-list-devices', [{ spaceId: 'sp1' }]],
     ['revokeDevice', 'shell:cloud-revoke-device', [{ deviceId: 'dev1' }]],
     ['setTrustMode', 'shell:cloud-set-trust-mode', [{ mode: 'observe' }]],

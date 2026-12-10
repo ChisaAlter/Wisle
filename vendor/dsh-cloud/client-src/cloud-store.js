@@ -765,6 +765,7 @@ export function createCloudStore(options = {}) {
     }),
     confirmForeignDevice: (payload) => runBridgeCall('confirmForeignDevice', [payload]),
     repairDevice: (payload) => runBridgeCall('repairDevice', [payload]),
+    reconnectDevice: (opts) => runBridgeCall('reconnectDevice', opts ? [opts] : []),
     listDevices: (opts) => runBridgeCall('listDevices', opts ? [opts] : []),
     revokeDevice: (payload) => runBridgeCall('revokeDevice', [{
       deviceId: payload.deviceId,

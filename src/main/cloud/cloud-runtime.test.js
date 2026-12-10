@@ -1479,3 +1479,103 @@ test('cloudRuntime recovers broken(unauthorized) device via explicit repairDevic
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('cloudRuntime recovers broken(keychain-unavailable) device via reconnectDevice after OS keychain unlock', async () => {
+  await withOwnedTempDir('wisle-cloud-reconnect-rt-', async (tmpDir) => {
+    let keychainAvailable = true;
+    const baseStorage = createFakeSafeStorage();
+    const toggleStorage = {
+      isEncryptionAvailable: () => keychainAvailable,
+      encryptString: (/** @type {string} */ s) => {
+        if (!keychainAvailable) throw new Error('keychain locked');
+        return baseStorage.encryptString(s);
+      },
+      decryptString: (/** @type {Buffer} */ buf) => {
+        if (!keychainAvailable) throw new Error('keychain locked');
+        return baseStorage.decryptString(buf);
+      },
+    };
+
+    const server = http.createServer(async (req, res) => {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      const ok = (/** @type {any} */ data) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_reconn', displayName: 'Reconnect Cloud', oauth: { enabled: true } });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/auth/login') {
+        return ok({
+          accessToken: 'tok_reconn_1',
+          refreshToken: 'ref_reconn_1',
+          expiresInSec: 3600,
+          user: { id: 'u_reconn', email: 'reconn@example.com', username: 'reconn', displayName: 'Reconnect User', avatarUrl: null },
+          spaces: [{ id: 'sp_reconn', name: 'Reconnect Space', role: 'owner' }],
+          defaultSpace: { id: 'sp_reconn', name: 'Reconnect Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/devices/register') {
+        return ok({
+          deviceId: 'dev_reconn_1',
+          deviceSecret: 'dsec_reconn_1',
+          serverId: 'srv_reconn',
+        });
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    /** @type {any[]} */
+    const emittedStates = [];
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      officialServerOrigin: origin,
+      safeStorage: toggleStorage,
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+      webSocketFactory: (_url, opts) => {
+        const sock = new (require('node:events'))();
+        /** @type {any} */ (sock).headers = opts.headers;
+        /** @type {any} */ (sock).readyState = 1;
+        /** @type {any} */ (sock).send = (/** @type {string} */ raw) => {
+          const frame = JSON.parse(raw);
+          if (frame.type === 'device.hello') {
+            sock.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: frame.deviceId }));
+          }
+        };
+        /** @type {any} */ (sock).close = () => {};
+        setTimeout(() => sock.emit('open'), 1);
+        return sock;
+      },
+    });
+    const off = runtime.onStateChanged((/** @type {any} */ snapshot) => emittedStates.push(snapshot));
+    await runtime.start();
+    try {
+      await runtime.signInPassword({ email: 'reconn@example.com', password: 'Password123!', serverOrigin: origin });
+      await new Promise((r) => setTimeout(r, 25));
+      assert.equal(runtime.getState().deviceState.state, 'active');
+      assert.equal(runtime.getState().tunnelConnected, true);
+
+      // Lock OS keychain and reconnect -> tunnel stops and state reports broken(keychain-unavailable)
+      keychainAvailable = false;
+      const lockedState = await runtime.reconnectDevice();
+      assert.equal(lockedState.deviceState.state, 'broken');
+      assert.equal(lockedState.deviceState.reason, 'keychain-unavailable');
+      assert.equal(lockedState.tunnelConnected, false);
+
+      // Unlock OS keychain and call reconnectDevice without restarting runtime -> tunnelConnected restores
+      emittedStates.length = 0;
+      keychainAvailable = true;
+      const recoveredState = await runtime.reconnectDevice();
+      await new Promise((r) => setTimeout(r, 25));
+      assert.equal(recoveredState.deviceState.state, 'active');
+      assert.equal(runtime.getState().tunnelConnected, true);
+      assert.equal(emittedStates.some((s) => s.deviceState?.state === 'active' && s.tunnelConnected === true), true);
+    } finally {
+      off();
+      await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});

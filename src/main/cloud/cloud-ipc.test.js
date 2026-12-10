@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
 const { registerCloudIpc } = require('./cloud-ipc');
 
-test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards state-changed events', async () => {
+test('registerCloudIpc mounts all 33 shell:cloud-* invoke channels and forwards state-changed events', async () => {
   /** @type {Map<string, Function>} */
   const handlers = new Map();
   const emitter = new EventEmitter();
@@ -24,6 +24,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
     signOut: async () => { calls.push({ name: 'signOut', arg: null }); return { ok: 4 }; },
     confirmForeignDevice: async (/** @type {any} */ arg) => { calls.push({ name: 'confirmForeignDevice', arg }); return { ok: 5 }; },
     repairDevice: async (/** @type {any} */ arg) => { calls.push({ name: 'repairDevice', arg }); return { ok: 29 }; },
+    reconnectDevice: async (/** @type {any} */ arg) => { calls.push({ name: 'reconnectDevice', arg }); return { ok: 30 }; },
     listDevices: async (/** @type {any} */ arg) => { calls.push({ name: 'listDevices', arg }); return { ok: 6 }; },
     revokeDevice: async (/** @type {any} */ arg) => { calls.push({ name: 'revokeDevice', arg }); return { ok: 7 }; },
     setTrustMode: async (/** @type {any} */ arg) => { calls.push({ name: 'setTrustMode', arg }); return { ok: 8 }; },
@@ -72,6 +73,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
     'shell:cloud-sign-out',
     'shell:cloud-confirm-foreign-device',
     'shell:cloud-repair-device',
+    'shell:cloud-reconnect-device',
     'shell:cloud-list-devices',
     'shell:cloud-revoke-device',
     'shell:cloud-set-trust-mode',
@@ -104,6 +106,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
   await handlers.get('shell:cloud-sign-in-oauth')?.({}, undefined);
   await handlers.get('shell:cloud-cancel-sign-in')?.({});
   await handlers.get('shell:cloud-repair-device')?.({}, { spaceId: 's', confirmed: true });
+  await handlers.get('shell:cloud-reconnect-device')?.({}, undefined);
   await handlers.get('shell:cloud-handoff-to-cloud')?.({}, { spaceId: 's', sessionId: 'c', sourceRepoPath: '/r' });
   await handlers.get('shell:cloud-auth-providers')?.({}, undefined);
   await handlers.get('shell:cloud-sign-in-external')?.({}, { provider: 'github', serverOrigin: 'https://cloud.example' });
@@ -118,7 +121,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
   await handlers.get('shell:cloud-linked-server-rotate-secret')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-delete')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-switch')?.({}, { mode: 'official' });
-  assert.equal(calls.length, 19);
+  assert.equal(calls.length, 20);
 
   emitter.emit('state', { signedIn: false });
   assert.deepEqual(sentEvents, [{ channel: 'shell:cloud-state-changed', payload: { signedIn: false } }]);

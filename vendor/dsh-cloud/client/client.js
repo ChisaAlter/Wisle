@@ -2830,9 +2830,10 @@ var zh = Object.freeze({
   "launcher.officialCloud": "\u5B98\u65B9\u4E91",
   "launcher.selfHosted": "\u81EA\u5EFA\u670D\u52A1\u5668",
   "launcher.noticeForeign": "\u5F53\u524D\u8BBE\u5907\u5C5E\u4E8E\u5176\u4ED6\u8D26\u53F7\u7ED1\u5B9A\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u786E\u8BA4\u66FF\u6362\u6216\u53D6\u6D88\u3002",
-  "launcher.noticeTombstone": "\u672C\u673A\u7ED1\u5B9A\u5DF2\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u9CB8\u5C7F\u8D26\u53F7\u6062\u590D\u8FDE\u63A5\u3002",
+  "launcher.noticeTombstone": "\u672C\u673A\u8BBE\u5907\u7ED1\u5B9A\u5DF2\u540A\u9500\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u91CD\u65B0\u914D\u5BF9\u6062\u590D\u8FDE\u63A5\u3002",
   "launcher.noticeBroken": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u68C0\u67E5\u3002",
-  "launcher.noticeOrphaned": "\u672A\u627E\u5230\u5BF9\u5E94\u7684\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u8BF7\u5237\u65B0\u6216\u5207\u6362\u3002",
+  "launcher.noticeOrphaned": "\u4E91\u7AEF\u672A\u627E\u5230\u672C\u673A\u8BBE\u5907\u8BB0\u5F55\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u91CD\u65B0\u6CE8\u518C\u672C\u673A\u3002",
+  "launcher.noticeStopped": "\u672C\u673A\u8BBE\u5907\u8FDE\u63A5\u5DF2\u6682\u505C\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u67E5\u770B\u66F4\u65B0\u6216\u91CD\u65B0\u68C0\u6D4B\u3002",
   "account.nav": "\u8D26\u53F7",
   "account.title": "\u8D26\u53F7",
   "account.summary": "\u7BA1\u7406\u9CB8\u5C7F\u4E91\u7AEF\u534F\u540C\u8D26\u53F7\u4E0E DeepSeek \u5B98\u65B9\u8D26\u53F7\u3002",
@@ -2940,7 +2941,10 @@ var zh = Object.freeze({
   "account.stoppedTitle": "\u672C\u673A\u8BBE\u5907\u8FDE\u63A5\u5DF2\u6682\u505C",
   "account.stoppedDesc": "\u670D\u52A1\u7AEF\u5DF2\u6682\u505C\u6B64\u8BBE\u5907\u7684\u96A7\u9053\u8FDE\u63A5\uFF0C\u8BF7\u5347\u7EA7\u5BA2\u6237\u7AEF\u6216\u7A0D\u540E\u91CD\u8BD5\u3002",
   "account.stoppedUpdateDesc": "\u5F53\u524D\u5BA2\u6237\u7AEF\u7248\u672C\u8FC7\u4F4E\uFF0C\u8BF7\u5347\u7EA7\u81F3 {version} \u6216\u66F4\u9AD8\u7248\u672C\u540E\u518D\u6062\u590D\u8FDE\u63A5\u3002",
-  "account.keychainRetryAction": "\u91CD\u65B0\u68C0\u6D4B",
+  "account.stoppedUpdateAction": "\u68C0\u67E5\u66F4\u65B0",
+  "account.stoppedRecheckAction": "\u91CD\u65B0\u68C0\u6D4B\u8FDE\u63A5",
+  "account.keychainRetryAction": "\u91CD\u65B0\u68C0\u6D4B\u5E76\u91CD\u8FDE",
+  "account.reconnectAction": "\u91CD\u65B0\u8FDE\u63A5",
   "account.deviceReason.unauthorized": "\u670D\u52A1\u7AEF\u5DF2\u62D2\u7EDD\u672C\u673A\u65E7\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u670D\u52A1\u7AEF\u91CD\u7F6E\u6216\u8BBE\u5907\u5BC6\u94A5\u5931\u6548\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u672C\u673A\u51ED\u636E\u3002",
   "account.deviceReason.decrypt-failed": "\u65E0\u6CD5\u901A\u8FC7\u7CFB\u7EDF\u5BC6\u94A5\u94FE\u89E3\u5BC6\u672C\u673A\u4FDD\u5B58\u7684\u8BBE\u5907\u51ED\u636E\uFF08\u53EF\u80FD\u56E0\u7CFB\u7EDF\u91CD\u88C5\u3001\u7528\u6237\u73AF\u5883\u53D8\u66F4\u6216\u5BC6\u6587\u635F\u574F\uFF09\uFF0C\u8BF7\u91CD\u65B0\u914D\u5BF9\u3002",
   "account.deviceReason.keychain-unavailable": "\u7CFB\u7EDF\u5BC6\u94A5\u94FE\uFF08DPAPI / Keychain\uFF09\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u8BFB\u53D6\u6216\u4FDD\u5B58\u52A0\u5BC6\u51ED\u636E\uFF1B\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u51ED\u636E\u670D\u52A1\u540E\u91CD\u8BD5\u3002",
@@ -3131,9 +3135,10 @@ var en = Object.freeze({
   "launcher.officialCloud": "Official Cloud",
   "launcher.selfHosted": "Self-Hosted Server",
   "launcher.noticeForeign": "Device belongs to another account. Open Account settings to switch or cancel.",
-  "launcher.noticeTombstone": "Device binding was revoked. Sign in again to restore connectivity.",
+  "launcher.noticeTombstone": "Device binding was revoked. Open Account settings to re-pair this device.",
   "launcher.noticeBroken": "Local cloud credential state needs attention in Account settings.",
-  "launcher.noticeOrphaned": "Active Workspace was not found. Refresh or switch Workspace.",
+  "launcher.noticeOrphaned": "Device registration was not found in the active workspace. Open Account settings to re-register.",
+  "launcher.noticeStopped": "Device connection is paused. Open Account settings to check for updates or re-check connection.",
   "account.nav": "Account",
   "account.title": "Account",
   "account.summary": "Manage your Wisle collaboration account and DeepSeek official account.",
@@ -3241,7 +3246,10 @@ var en = Object.freeze({
   "account.stoppedTitle": "Device Connection Paused",
   "account.stoppedDesc": "The cloud server paused tunnel connections for this device. Please update the client or check server requirements.",
   "account.stoppedUpdateDesc": "This client version is too old. Update to {version} or later to reconnect.",
-  "account.keychainRetryAction": "Re-check",
+  "account.stoppedUpdateAction": "Check for Updates",
+  "account.stoppedRecheckAction": "Re-check Connection",
+  "account.keychainRetryAction": "Re-check & Reconnect",
+  "account.reconnectAction": "Reconnect",
   "account.deviceReason.unauthorized": "The server rejected the stored device secret (for example after a server reset or key rotation). Re-pair to issue fresh credentials.",
   "account.deviceReason.decrypt-failed": "Unable to decrypt the stored device secret with the OS keychain. Re-pair to create a new encrypted credential.",
   "account.deviceReason.keychain-unavailable": "OS keychain encryption is currently unavailable, so credentials cannot be read or saved. Restore OS credential services and retry.",
@@ -5112,6 +5120,7 @@ function createCloudStore(options = {}) {
     }),
     confirmForeignDevice: (payload) => runBridgeCall("confirmForeignDevice", [payload]),
     repairDevice: (payload) => runBridgeCall("repairDevice", [payload]),
+    reconnectDevice: (opts) => runBridgeCall("reconnectDevice", opts ? [opts] : []),
     listDevices: (opts) => runBridgeCall("listDevices", opts ? [opts] : []),
     revokeDevice: (payload) => runBridgeCall("revokeDevice", [{
       deviceId: payload.deviceId,
@@ -6719,7 +6728,7 @@ function createCloudNotices({ useCloudState }) {
     const state = useCloudState();
     if (!state.signedIn) return null;
     const devStateName = deviceStateNameOf(state);
-    const noticeKey = devStateName === "foreign" ? "launcher.noticeForeign" : devStateName === "tombstone" ? "launcher.noticeTombstone" : devStateName === "broken" ? "launcher.noticeBroken" : devStateName === "orphaned" ? "launcher.noticeOrphaned" : "";
+    const noticeKey = devStateName === "foreign" ? "launcher.noticeForeign" : devStateName === "tombstone" ? "launcher.noticeTombstone" : devStateName === "broken" ? "launcher.noticeBroken" : devStateName === "orphaned" ? "launcher.noticeOrphaned" : devStateName === "stopped" ? "launcher.noticeStopped" : "";
     if (!noticeKey) return null;
     return h(
       "button",
@@ -7657,14 +7666,54 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
   if (currentDevState === "stopped") {
     const minVer = typeof state.deviceState?.minClientVersion === "string" ? state.deviceState.minClientVersion.trim() : "";
     const desc = minVer ? t("account.stoppedUpdateDesc", { version: minVer }) : reasonText || t("account.stoppedDesc");
+    const updateUrl = typeof state.deviceState?.updateUrl === "string" && state.deviceState.updateUrl.trim() || typeof state.serverInfo?.clientUpdateUrl === "string" && state.serverInfo.clientUpdateUrl.trim() || "https://github.com/ChisaAlter/Wisle/releases";
+    const canReconnect2 = typeof cloudStore?.reconnectDevice === "function";
     return h5(
       "div",
-      { className: "dshc-listItem dshc-deviceBanner", "data-cloud-device-banner": "stopped" },
+      {
+        className: "dshc-listItem dshc-deviceBanner",
+        "data-cloud-device-banner": "stopped",
+        ...rawReason ? { "data-cloud-device-reason": rawReason } : {}
+      },
       h5(
         "div",
         { className: "dshc-col dshc-grow" },
         h5("strong", null, t("account.stoppedTitle")),
         h5("div", { className: "dshc-caption" }, desc)
+      ),
+      h5(
+        "div",
+        { className: "dshc-row" },
+        h5(
+          "a",
+          {
+            className: "dshc-link",
+            href: updateUrl,
+            target: "_blank",
+            rel: "noreferrer",
+            "data-cloud-action": "check-updates",
+            onClick: (event) => {
+              if (typeof cloudStore?.openExternalUrl === "function") {
+                event?.preventDefault?.();
+                cloudStore.openExternalUrl(updateUrl);
+              }
+            }
+          },
+          t("account.stoppedUpdateAction")
+        ),
+        h5(
+          import_dsh_client_ui_primitives4.Button,
+          {
+            type: "button",
+            variant: "ghost",
+            size: "sm",
+            "data-cloud-action": "reconnect-device",
+            loading: state.busy,
+            disabled: state.busy || !canReconnect2,
+            onClick: () => void cloudStore.reconnectDevice?.()
+          },
+          t("account.stoppedRecheckAction")
+        )
       )
     );
   }
@@ -7672,6 +7721,7 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
   const fallbackDescKey = currentDevState === "tombstone" ? "account.tombstoneDesc" : currentDevState === "orphaned" ? "account.orphanedDesc" : "account.brokenDesc";
   const actionKey = currentDevState === "tombstone" ? "account.tombstoneAction" : currentDevState === "orphaned" ? "account.orphanedAction" : "account.brokenAction";
   const isKeychainUnavailable = currentDevState === "broken" && rawReason === "keychain-unavailable";
+  const canReconnect = typeof cloudStore?.reconnectDevice === "function";
   const canRepair = typeof cloudStore?.repairDevice === "function" && Boolean(spaceId);
   return h5(
     "div",
@@ -7693,15 +7743,16 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
         import_dsh_client_ui_primitives4.Button,
         {
           type: "button",
-          variant: "ghost",
+          variant: "primary",
           size: "sm",
-          "data-cloud-action": "retry-device-check",
-          disabled: state.busy,
-          onClick: () => void cloudStore.refreshDetails?.()
+          className: "dshc-btnPrimary",
+          "data-cloud-action": "reconnect-device",
+          loading: state.busy,
+          disabled: state.busy || !canReconnect,
+          onClick: () => void cloudStore.reconnectDevice?.()
         },
         t("account.keychainRetryAction")
-      ) : null,
-      h5(
+      ) : h5(
         import_dsh_client_ui_primitives4.Button,
         {
           type: "button",
@@ -7843,7 +7894,6 @@ function DevicesPanel({ state, cloudStore, t }) {
       )
     ),
     !ALERT_DEVICE_STATES.has(currentDevState) && deviceReason ? h5("div", { className: "dshc-caption" }, deviceReason) : null,
-    h5(DeviceStatusBanner, { state, cloudStore, t }),
     devices.length === 0 ? h5("div", { className: "dshc-caption" }, t("account.devicesEmpty")) : h5(
       "div",
       { className: "dshc-list" },
@@ -8520,6 +8570,19 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
       state.signedIn ? h5(
         "div",
         { className: "dshc-row" },
+        currentDevState === "active" && state.tunnelConnected === false ? h5(
+          import_dsh_client_ui_primitives4.Button,
+          {
+            type: "button",
+            variant: "outline",
+            size: "sm",
+            "data-cloud-action": "reconnect-device",
+            loading: state.busy,
+            disabled: state.busy || typeof cloudStore?.reconnectDevice !== "function",
+            onClick: () => void cloudStore.reconnectDevice?.()
+          },
+          t("account.reconnectAction")
+        ) : null,
         accountCenterUrl ? h5(
           import_dsh_client_ui_primitives4.Button,
           {

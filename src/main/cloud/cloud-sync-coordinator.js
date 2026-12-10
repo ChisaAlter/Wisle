@@ -435,6 +435,17 @@ function createCloudDeviceOps(deps) {
     return deps.getState();
   }
 
+  /** @param {{ spaceId?: string }} [_opts] */
+  async function reconnectDevice(_opts = {}) {
+    const active = deps.getActiveSession();
+    if (!active) {
+      throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Must sign in before reconnecting device');
+    }
+    await ensureDeviceConnected();
+    deps.emitStateChanged();
+    return deps.getState();
+  }
+
   /** @param {{ spaceId?: string }} [opts] */
   async function listDevices(opts = {}) {
     const active = deps.getActiveSession();
@@ -506,6 +517,7 @@ function createCloudDeviceOps(deps) {
     ensureDeviceConnected,
     confirmForeignDevice,
     repairDevice,
+    reconnectDevice,
     listDevices,
     revokeDevice,
   };

@@ -278,6 +278,7 @@ function harnessApi(renderer, remoteFeature) {
       signOut: invoke(renderer, 'shell:cloud-sign-out'),
       confirmForeignDevice: invoke(renderer, 'shell:cloud-confirm-foreign-device'),
       repairDevice: invoke(renderer, 'shell:cloud-repair-device'),
+      reconnectDevice: invoke(renderer, 'shell:cloud-reconnect-device'),
       listDevices: invoke(renderer, 'shell:cloud-list-devices'),
       revokeDevice: invoke(renderer, 'shell:cloud-revoke-device'),
       setTrustMode: invoke(renderer, 'shell:cloud-set-trust-mode'),

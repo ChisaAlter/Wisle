@@ -145,6 +145,15 @@ function createUiHarness(initialState) {
       }
       return { ok: true };
     },
+    async reconnectDevice(opts) {
+      apiCalls.push(['reconnectDevice', opts]);
+      if (state.deviceState?.state === 'broken' && state.deviceState?.reason === 'keychain-unavailable') {
+        state = { ...state, tunnelConnected: true, deviceState: { ...(state.deviceState || {}), state: 'active', canConnect: true, reason: null } };
+      } else if (state.deviceState?.state === 'active') {
+        state = { ...state, tunnelConnected: true };
+      }
+      return { ok: true };
+    },
     async listDevices(opts) {
       apiCalls.push(['listDevices', opts]);
       return state.devicesPayload || {
@@ -2624,10 +2633,19 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
   // Account page immediately surfaces broken diagnosis + repair button without expanding advanced row
   h.resetHooks();
   let accTree = h.renderTree(AccountSection, { t });
-  const wisleCard = findAll(accTree, (n) => n.props['data-cloud-section'] === 'wisle')[0];
+  let wisleCard = findAll(accTree, (n) => n.props['data-cloud-section'] === 'wisle')[0];
   assert.match(wisleCard.props.className, /dshc-cardWarn/);
-  const brokenBanner = findAll(wisleCard, (n) => n.props['data-cloud-device-banner'] === 'broken')[0];
-  assert.ok(brokenBanner, 'expected top-level broken device banner on WisleAccountCard');
+  // Expand Advanced & Security and verify exactly one DeviceStatusBanner is rendered inside WisleAccountCard
+  const advToggle = findAll(wisleCard, (n) => n.props['data-cloud-advanced-toggle'] === 'closed')[0];
+  assert.ok(advToggle, 'expected collapsed Advanced & Security toggle');
+  advToggle.children.find((c) => c.type === 'div').children.find((c) => c.type === 'button').props.onClick();
+  accTree = h.renderTree(AccountSection, { t });
+  wisleCard = findAll(accTree, (n) => n.props['data-cloud-section'] === 'wisle')[0];
+  assert.equal(findAll(wisleCard, (n) => n.props['data-cloud-section'] === 'devices').length, 1, 'expected DevicesPanel mounted when expanded');
+  const bannersWhenExpanded = findAll(wisleCard, (n) => n.props['data-cloud-device-banner'] !== undefined);
+  assert.equal(bannersWhenExpanded.length, 1, 'expected exactly one DeviceStatusBanner even when Advanced & Security is expanded');
+  const brokenBanner = bannersWhenExpanded[0];
+  assert.equal(brokenBanner.props['data-cloud-device-banner'], 'broken');
   assert.match(textOf(brokenBanner), /服务端已拒绝本机旧设备凭据/);
   const repairBtn = findAll(brokenBanner, (n) => n.props['data-cloud-action'] === 'repair-device')[0];
   assert.ok(repairBtn, 'expected repair-device action button');
@@ -2641,20 +2659,117 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
   assert.equal(findAll(accTree, (n) => n.props['data-cloud-device-banner'] !== undefined).length, 0);
   assert.equal(h.renderTree(Notices, { openSettings: () => {}, t }), null);
 
-  // Tombstone and orphaned states also render top-level recovery banners
+  // Tombstone and orphaned states render top-level recovery banners and accurate bilingual sidebar notices
   h.setState({ deviceState: { state: 'tombstone', canConnect: false, deviceId: 'dev-revoked', reason: 'revoked' }, tunnelConnected: false });
   await store.refreshDetails();
   h.resetHooks();
   accTree = h.renderTree(AccountSection, { t });
-  assert.ok(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'tombstone')[0]);
+  assert.equal(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'tombstone').length, 1);
   assert.match(textOf(accTree), /重新配对恢复连接/);
+  const tombNoticeZh = h.renderTree(Notices, { openSettings: () => {}, t });
+  const tombNoticeEn = h.renderTree(Notices, { openSettings: () => {}, t: (k, v) => translateCloud('en', k, v) });
+  assert.equal(tombNoticeZh.props['data-cloud-notice'], 'tombstone');
+  assert.doesNotMatch(textOf(tombNoticeZh), /重新登录/);
+  assert.match(textOf(tombNoticeZh), /账号设置/);
+  assert.doesNotMatch(textOf(tombNoticeEn), /Sign in again/i);
+  assert.match(textOf(tombNoticeEn), /Account settings/i);
 
   h.setState({ deviceState: { state: 'orphaned', canConnect: false, deviceId: 'dev-orphan', reason: 'device-not-found' }, tunnelConnected: false });
   await store.refreshDetails();
   h.resetHooks();
   accTree = h.renderTree(AccountSection, { t });
-  assert.ok(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'orphaned')[0]);
+  assert.equal(findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'orphaned').length, 1);
   assert.match(textOf(accTree), /重新注册本机/);
+  const orphanNoticeZh = h.renderTree(Notices, { openSettings: () => {}, t });
+  const orphanNoticeEn = h.renderTree(Notices, { openSettings: () => {}, t: (k, v) => translateCloud('en', k, v) });
+  assert.equal(orphanNoticeZh.props['data-cloud-notice'], 'orphaned');
+  assert.doesNotMatch(textOf(orphanNoticeZh), /切换/);
+  assert.match(textOf(orphanNoticeZh), /账号设置/);
+  assert.doesNotMatch(textOf(orphanNoticeEn), /switch Workspace/i);
+  assert.match(textOf(orphanNoticeEn), /Account settings/i);
+
+  store.dispose();
+});
+
+test('DeviceStatusBanner and CloudNotices handle keychain-unavailable, stopped, and disconnected active tunnel via reconnectDevice', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    user: { id: 'usr_k', displayName: 'KeychainUser', email: 'kc@wisle.test' },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1', name: 'Personal' }],
+    deviceState: { state: 'broken', canConnect: false, deviceId: 'dev-kc', reason: 'keychain-unavailable' },
+    tunnelConnected: false,
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  const useCloudState = () => store.getSnapshot();
+  const Notices = loaded.createCloudNotices({ useCloudState });
+  const AccountSection = loaded.createCloudAccountSection({ cloudStore: store, useCloudState });
+  const tEn = (key, vars) => translateCloud('en', key, vars);
+  const tZh = (key, vars) => translateCloud('zh', key, vars);
+
+  // 1. broken(keychain-unavailable): renders primary Re-check & Reconnect button and zero repair-device buttons
+  h.resetHooks();
+  let accTree = h.renderTree(AccountSection, { t: tEn });
+  const kcBanner = findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'broken')[0];
+  assert.ok(kcBanner, 'expected broken banner for keychain-unavailable');
+  assert.equal(findAll(kcBanner, (n) => n.props['data-cloud-action'] === 'repair-device').length, 0);
+  const kcReconnectBtn = findAll(kcBanner, (n) => n.props['data-cloud-action'] === 'reconnect-device')[0];
+  assert.ok(kcReconnectBtn, 'expected reconnect-device button on keychain-unavailable banner');
+  assert.equal(kcReconnectBtn.props.variant, 'primary');
+  assert.equal(textOf(kcReconnectBtn), 'Re-check & Reconnect');
+
+  kcReconnectBtn.props.onClick();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(h.apiCalls.some((c) => c[0] === 'reconnectDevice'), true);
+  assert.equal(store.getSnapshot().tunnelConnected, true);
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t: tEn });
+  assert.equal(findAll(accTree, (n) => n.props['data-cloud-device-banner'] !== undefined).length, 0);
+
+  // 2. active + tunnelConnected: false renders inline Reconnect action in WisleAccountCard
+  h.setState({
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-kc', reason: null },
+    tunnelConnected: false,
+  });
+  await store.refreshDetails();
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t: tEn });
+  const inlineReconnectBtn = findAll(accTree, (n) => n.props['data-cloud-action'] === 'reconnect-device')[0];
+  assert.ok(inlineReconnectBtn, 'expected inline Reconnect button when active and tunnelConnected is false');
+  assert.equal(textOf(inlineReconnectBtn), 'Reconnect');
+  inlineReconnectBtn.props.onClick();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(store.getSnapshot().tunnelConnected, true);
+
+  // 3. stopped state: renders clickable sidebar notice and stopped banner with update link + Re-check Connection
+  h.setState({
+    deviceState: { state: 'stopped', canConnect: false, deviceId: 'dev-kc', reason: 'update-required', minClientVersion: '0.4.0' },
+    tunnelConnected: false,
+  });
+  await store.refreshDetails();
+  let openedSec = null;
+  const stoppedNoticeEn = h.renderTree(Notices, { openSettings: (sec) => { openedSec = sec; }, t: tEn });
+  assert.ok(stoppedNoticeEn, 'expected clickable sidebar notice for stopped state');
+  assert.equal(stoppedNoticeEn.props['data-cloud-notice'], 'stopped');
+  assert.match(textOf(stoppedNoticeEn), /Account settings/i);
+  stoppedNoticeEn.props.onClick();
+  assert.equal(openedSec, 'account');
+  const stoppedNoticeZh = h.renderTree(Notices, { openSettings: () => {}, t: tZh });
+  assert.match(textOf(stoppedNoticeZh), /账号设置/);
+
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t: tEn });
+  const stoppedBanner = findAll(accTree, (n) => n.props['data-cloud-device-banner'] === 'stopped')[0];
+  assert.ok(stoppedBanner, 'expected stopped banner');
+  assert.match(textOf(stoppedBanner), /0\.4\.0/);
+  const updateLink = findAll(stoppedBanner, (n) => n.props['data-cloud-action'] === 'check-updates')[0];
+  assert.ok(updateLink, 'expected update link on stopped banner');
+  assert.equal(textOf(updateLink), 'Check for Updates');
+  const stoppedRecheckBtn = findAll(stoppedBanner, (n) => n.props['data-cloud-action'] === 'reconnect-device')[0];
+  assert.ok(stoppedRecheckBtn, 'expected Re-check Connection button on stopped banner');
+  assert.equal(textOf(stoppedRecheckBtn), 'Re-check Connection');
 
   store.dispose();
 });
