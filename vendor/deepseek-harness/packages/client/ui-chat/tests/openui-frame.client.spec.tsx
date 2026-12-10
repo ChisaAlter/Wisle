@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { OpenUiFrame } from '../src/client/chat/OpenUiFrame.tsx'
+import { hasActiveOpenUiState, OPENUI_HIBERNATE_ROOT_MARGIN, OPENUI_STREAM_THROTTLE_MS, OpenUiFrame } from '../src/client/chat/OpenUiFrame.tsx'
 import { readOpenUiState, saveOpenUiState } from '../src/client/chat/openui.ts'
 import { en } from '../src/client/locale.ts'
 
@@ -14,6 +14,7 @@ type FrameProps = Parameters<typeof OpenUiFrame>[0]
 
 beforeEach(() => { localStorage.clear() })
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -361,5 +362,245 @@ describe('Whale UI parent bridge', () => {
       openUi={{ ...h.props.openUi, publishPanel }} />)
     emit(frame, { type: 'panel', operation })
     expect(publishPanel).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Whale UI performance optimization guards', () => {
+  it('caches resolved theme CSS variables across streaming token updates and invalidates on theme signal', async () => {
+    const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle')
+    const h = harness()
+    const view = render(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("Start")])' />)
+    const { outbound } = await connect(view)
+
+    expect(getComputedStyleSpy.mock.calls.length).toBeGreaterThan(0)
+    getComputedStyleSpy.mockClear()
+    outbound.mockClear()
+
+    // Simulate multiple streaming token updates without changing theme
+    for (let i = 1; i <= 5; i++) {
+      view.rerender(<OpenUiFrame {...h.props} streaming={true} program={`root = Col([Text("Token ${i}")])`} />)
+    }
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, OPENUI_STREAM_THROTTLE_MS + 25))
+    })
+    expect(getComputedStyleSpy).not.toHaveBeenCalled()
+
+    // Theme prop change invalidates cache and re-reads CSS variables
+    view.rerender(
+      <OpenUiFrame
+        {...h.props}
+        streaming={true}
+        program='root = Col([Text("Theme changed")])'
+        openUi={{ ...h.props.openUi, theme: { active: { colorScheme: 'light' } } as never }}
+      />,
+    )
+    expect(getComputedStyleSpy.mock.calls.length).toBeGreaterThan(0)
+
+    // DOM theme attribute change invalidates cache via MutationObserver
+    getComputedStyleSpy.mockClear()
+    document.documentElement.dataset.theme = 'custom-night'
+    try {
+      await act(async () => {
+        await Promise.resolve()
+      })
+      view.rerender(
+        <OpenUiFrame
+          {...h.props}
+          streaming={true}
+          program='root = Col([Text("DOM theme changed")])'
+          openUi={{ ...h.props.openUi, theme: { active: { colorScheme: 'light' } } as never }}
+        />,
+      )
+      expect(getComputedStyleSpy.mock.calls.length).toBeGreaterThan(0)
+    } finally {
+      delete document.documentElement.dataset.theme
+    }
+  })
+
+  it('throttles rapid streaming renders and flushes the final frame immediately when streaming ends', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    const view = render(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("A")])' />)
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const frame = view.container.querySelector('iframe')!
+    expect(frame).not.toBeNull()
+    const outbound = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    emit(frame, { type: 'ready' })
+    expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'render', program: 'root = Col([Text("A")])' }), '*')
+    outbound.mockClear()
+
+    // Rapid streaming updates within the throttle window are coalesced rather than posted synchronously each time
+    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("AB")])' />)
+    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("ABC")])' />)
+    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("ABCD")])' />)
+    expect(outbound).not.toHaveBeenCalled()
+
+    await act(async () => {
+      vi.advanceTimersByTime(OPENUI_STREAM_THROTTLE_MS + 30)
+    })
+    const throttledRenders = outbound.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'render')
+    expect(throttledRenders).toHaveLength(1)
+    expect(throttledRenders[0]?.[0]).toMatchObject({ type: 'render', program: 'root = Col([Text("ABCD")])', streaming: true })
+    outbound.mockClear()
+
+    // Queue another throttled streaming update, then immediately end streaming -> must flush synchronously
+    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("ABCDE")])' />)
+    expect(outbound).not.toHaveBeenCalled()
+
+    view.rerender(<OpenUiFrame {...h.props} streaming={false} program='root = Col([Text("FINAL")])' />)
+    const finalRenders = outbound.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'render')
+    expect(finalRenders).toHaveLength(1)
+    expect(finalRenders[0]?.[0]).toMatchObject({ type: 'render', program: 'root = Col([Text("FINAL")])', streaming: false })
+  })
+
+  it('detects active user form state accurately via hasActiveOpenUiState', () => {
+    expect(hasActiveOpenUiState({})).toBe(false)
+    expect(hasActiveOpenUiState({ format: 'whale-ui-state', version: 1, values: {} })).toBe(false)
+    expect(hasActiveOpenUiState({ amount: 42 })).toBe(true)
+    expect(hasActiveOpenUiState({ format: 'whale-ui-state', version: 1, values: { email: 'user@example.com' } })).toBe(true)
+  })
+
+  it('hibernates distant idle stateless frames with cached height and skips hibernation when streaming, panel, active state, pending, or focused', async () => {
+    let observerCallback: IntersectionObserverCallback | null = null
+    let observerOptions: IntersectionObserverInit | undefined
+    let activeObserver: MockIntersectionObserver | null = null
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root: Element | Document | null
+      readonly rootMargin: string
+      readonly scrollMargin = ''
+      readonly thresholds: ReadonlyArray<number> = [0]
+      disconnected = false
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        observerCallback = callback
+        observerOptions = options
+        activeObserver = this
+        this.root = options?.root ?? null
+        this.rootMargin = options?.rootMargin ?? '0px'
+      }
+      observe = observe
+      unobserve = vi.fn()
+      disconnect = () => {
+        this.disconnected = true
+        disconnect()
+      }
+      takeRecords = vi.fn(() => [])
+    }
+
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const h = harness()
+    const view = render(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} />
+      </div>,
+    )
+    const { frame } = await connect(view)
+    emit(frame, { type: 'height', height: 420 })
+
+    const scrollContainer = view.container.querySelector('[data-conversation-scroll="true"]')
+    const rootSection = view.container.querySelector('section')!
+    expect(observerOptions?.rootMargin).toBe(OPENUI_HIBERNATE_ROOT_MARGIN)
+    expect(observerOptions?.root).toBe(scrollContainer)
+    expect(observe).toHaveBeenCalledWith(rootSection)
+
+    const triggerIntersection = (isIntersecting: boolean) => {
+      act(() => {
+        if (activeObserver === null || activeObserver.disconnected) return
+        observerCallback?.(
+          [{ isIntersecting, target: rootSection, intersectionRatio: isIntersecting ? 1 : 0 } as unknown as IntersectionObserverEntry],
+          activeObserver,
+        )
+      })
+    }
+
+    // Distant & idle & stateless -> hibernate to placeholder preserving height
+    triggerIntersection(false)
+    expect(rootSection.getAttribute('data-whale-ui-hibernated')).toBe('true')
+    expect(view.container.querySelector('iframe')).toBeNull()
+    const placeholder = view.container.querySelector('[data-openui-hibernated="true"]') as HTMLElement | null
+    expect(placeholder).not.toBeNull()
+    expect(placeholder?.style.getPropertyValue('--openui-height')).toBe('420px')
+
+    // Re-enter viewport -> remount iframe from cached html without re-invoking openuiViewer
+    triggerIntersection(true)
+    expect(rootSection.getAttribute('data-whale-ui-hibernated')).toBeNull()
+    const wokenFrame = await waitFor(() => {
+      const el = view.container.querySelector('iframe')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(h.shell.openuiViewer).toHaveBeenCalledOnce()
+    const wokenOutbound = vi.spyOn(wokenFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    emit(wokenFrame, { type: 'ready' })
+    expect(wokenOutbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'render', program: h.props.program }), '*')
+
+    // Guard 1: streaming=true prevents hibernation
+    view.rerender(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={true} />
+      </div>,
+    )
+    triggerIntersection(false)
+    expect(view.container.querySelector('iframe')).not.toBeNull()
+    triggerIntersection(true)
+
+    // Guard 2: panel=true prevents hibernation
+    view.rerender(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} panel />
+      </div>,
+    )
+    triggerIntersection(false)
+    expect(view.container.querySelector('iframe')).not.toBeNull()
+
+    // Guard 3: active user form state prevents hibernation
+    view.rerender(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} />
+      </div>,
+    )
+    emit(wokenFrame, { type: 'state', state: { name: 'Bob' } })
+    triggerIntersection(false)
+    expect(view.container.querySelector('iframe')).not.toBeNull()
+
+    // Return to viewport before clearing form state, then verify focus prevents hibernation
+    triggerIntersection(true)
+    emit(wokenFrame, { type: 'state', state: {} })
+    fireEvent.focus(wokenFrame)
+    triggerIntersection(false)
+    expect(view.container.querySelector('iframe')).not.toBeNull()
+    triggerIntersection(true)
+    fireEvent.blur(wokenFrame)
+
+    // Guard 4: unresolved pending action prevents hibernation
+    let resolveSend!: (value: { ok: true }) => void
+    const pendingSend = vi.fn(() => new Promise<{ ok: true }>(resolve => { resolveSend = resolve }))
+    view.rerender(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} openUi={{ ...h.props.openUi, send: pendingSend }} />
+      </div>,
+    )
+    emit(wokenFrame, { type: 'action', action: 'assistant', requestId: 'req-1', message: 'hi' })
+    triggerIntersection(false)
+    expect(view.container.querySelector('iframe')).not.toBeNull()
+
+    await act(async () => {
+      resolveSend({ ok: true })
+      await Promise.resolve()
+    })
+
+    // Once settled and stateless again, offscreen hibernates cleanly
+    triggerIntersection(false)
+    expect(view.container.querySelector('iframe')).toBeNull()
+    expect(view.container.querySelector('[data-openui-hibernated="true"]')).not.toBeNull()
+
+    view.unmount()
+    expect(disconnect).toHaveBeenCalled()
   })
 })

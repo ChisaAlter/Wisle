@@ -18,6 +18,87 @@ const {
 const { createCloudError, errorCodeOf, errorMessageOf, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
 const { DEVICE_STATES } = require('./device-store');
 
+const RETRYABLE_NETWORK_ERROR_CODES = new Set([
+  'SERVER_UNREACHABLE',
+  'BAD_GATEWAY',
+  'SERVICE_UNAVAILABLE',
+  'GATEWAY_TIMEOUT',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'TIMEOUT',
+]);
+
+/**
+ * Determine whether an API/transport error is a transient network or 5xx error eligible
+ * for sessionEpoch-bound background retry.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isRetryableNetworkError(error) {
+  if (!error || typeof error !== 'object') return false;
+  const code = errorCodeOf(error);
+  if (RETRYABLE_NETWORK_ERROR_CODES.has(code)) return true;
+  const status = typeof /** @type {any} */ (error).status === 'number'
+    ? Number(/** @type {any} */ (error).status)
+    : 0;
+  return status >= 500 || status === 408 || status === 429;
+}
+
+/**
+ * Return true if the evaluated device state is a security-gated hold state that must
+ * require explicit user confirmation or client upgrade before reconnecting.
+ * @param {Record<string, any> | null | undefined} deviceState
+ * @returns {boolean}
+ */
+function isSecurityBlockedDeviceState(deviceState) {
+  if (!deviceState || typeof deviceState !== 'object') return false;
+  const state = deviceState.state;
+  if (
+    state === DEVICE_STATES.TOMBSTONE
+    || state === DEVICE_STATES.FOREIGN
+    || state === DEVICE_STATES.STOPPED
+  ) {
+    return true;
+  }
+  if ((state === DEVICE_STATES.BROKEN || state === DEVICE_STATES.ORPHANED) && !deviceState.needsTokenHeal) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Enforce security confirmation gates for `reconnect()`: never silently bypass
+ * `tombstone`, `foreign`, `stopped`, or non-healable `broken`/`orphaned` states.
+ * @param {Record<string, any> | null | undefined} deviceState
+ */
+function assertReconnectAllowed(deviceState) {
+  if (!isSecurityBlockedDeviceState(deviceState)) return;
+  const state = deviceState?.state;
+  const reason = typeof deviceState?.reason === 'string' ? deviceState.reason : '';
+  if (state === DEVICE_STATES.TOMBSTONE) {
+    throw createCloudError('DEVICE_TOMBSTONED', 'Device is tombstoned; explicit re-pair confirmation required');
+  }
+  if (state === DEVICE_STATES.FOREIGN) {
+    throw createCloudError('DEVICE_FOREIGN', 'Device belongs to another account; explicit replacement confirmation required');
+  }
+  if (state === DEVICE_STATES.STOPPED) {
+    throw createCloudError('INVALID_TRANSITION', 'Device is paused pending a client update');
+  }
+  if (reason === 'corrupt-store') {
+    throw createCloudError('CORRUPT_STORE', 'Device credential store is corrupted; explicit repair confirmation required');
+  }
+  if (reason === 'keychain-unavailable') {
+    throw createCloudError('KEYCHAIN_UNAVAILABLE', 'OS keychain encryption is unavailable; explicit recovery required');
+  }
+  throw createCloudError(
+    'CONFIRMATION_REQUIRED',
+    `Device state "${String(state || 'blocked')}" (${reason || 'blocked'}) requires explicit repair confirmation`,
+  );
+}
+
 /**
  * Create the runtime profile/subscription sync and refresh-persistence coordinator.
  * @param {{
@@ -38,6 +119,7 @@ const { DEVICE_STATES } = require('./device-store');
  *   bumpSubscriptionSyncVersion: () => void,
  *   clearRuntimeCaches: () => void,
  *   stopNetworkOnExpiry: () => Promise<void>,
+ *   ensureDeviceConnectedIfNeeded?: (expectedEpoch: number) => Promise<boolean | void>,
  *   withFreshAuth: () => <T>(fn: (s: { serverOrigin: string, accessToken: string }) => Promise<T>) => Promise<T>,
  *   now: () => number,
  *   log: (line: string) => void,
@@ -65,39 +147,57 @@ function createCloudSyncCoordinator(deps) {
   /**
    * Explicitly sync current user's profile and spaces via `/api/v1/auth/me`
    * with single-flight coalescing per `sessionEpoch` and automatic token refresh.
-   * @param {Record<string, any>} [_opts]
+   * When profile sync succeeds with a valid session/space and the device is `unpaired`
+   * or `active` without a running tunnel, automatically calls `ensureDeviceConnectedIfNeeded`.
+   * @param {{ skipAutoEnsureDevice?: boolean }} [opts]
    */
-  async function syncProfile(_opts = {}) {
+  async function syncProfile(opts = {}) {
     const active = deps.getActiveSession();
     if (!active) {
       return { ok: true, signedIn: false, changed: false, state: deps.getState() };
     }
     const curEpoch = deps.getSessionEpoch();
+    /** @type {Promise<{ ok: true, signedIn: boolean, changed: boolean, state: any }>} */
+    let promise;
     if (inFlightProfileSync && inFlightProfileSync.epoch === curEpoch) {
-      return await inFlightProfileSync.promise;
+      promise = inFlightProfileSync.promise;
+    } else {
+      const captured = deps.captureExpectedSession(active, curEpoch);
+      const reqProfileSeq = deps.nextProfileSyncSeq();
+      const runAuth = deps.withFreshAuth();
+      promise = (async () => {
+        const me = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.fetchCurrentUser(serverOrigin, accessToken));
+        const changed = Boolean(me && deps.syncActiveUserProfile(me, captured, reqProfileSeq));
+        if (changed) {
+          deps.emitStateChanged();
+        }
+        return {
+          ok: /** @type {const} */ (true),
+          signedIn: Boolean(deps.getActiveSession()),
+          changed,
+          state: deps.getState(),
+        };
+      })().finally(() => {
+        if (inFlightProfileSync && inFlightProfileSync.promise === promise) {
+          inFlightProfileSync = null;
+        }
+      });
+      inFlightProfileSync = { epoch: curEpoch, promise };
     }
-    const captured = deps.captureExpectedSession(active, curEpoch);
-    const reqProfileSeq = deps.nextProfileSyncSeq();
-    const runAuth = deps.withFreshAuth();
-    const promise = (async () => {
-      const me = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.fetchCurrentUser(serverOrigin, accessToken));
-      const changed = Boolean(me && deps.syncActiveUserProfile(me, captured, reqProfileSeq));
-      if (changed) {
-        deps.emitStateChanged();
+
+    const result = await promise;
+    if (
+      !opts?.skipAutoEnsureDevice
+      && result.signedIn
+      && deps.getSessionEpoch() === curEpoch
+      && typeof deps.ensureDeviceConnectedIfNeeded === 'function'
+    ) {
+      const ensured = await deps.ensureDeviceConnectedIfNeeded(curEpoch);
+      if (ensured) {
+        return { ...result, state: deps.getState() };
       }
-      return {
-        ok: /** @type {const} */ (true),
-        signedIn: Boolean(deps.getActiveSession()),
-        changed,
-        state: deps.getState(),
-      };
-    })().finally(() => {
-      if (inFlightProfileSync && inFlightProfileSync.promise === promise) {
-        inFlightProfileSync = null;
-      }
-    });
-    inFlightProfileSync = { epoch: curEpoch, promise };
-    return await promise;
+    }
+    return result;
   }
 
   /** @param {number} [delayMs] */
@@ -274,6 +374,9 @@ function createCloudSyncCoordinator(deps) {
  * }} deps
  */
 function createCloudDeviceOps(deps) {
+  /** @type {{ epoch: number, spaceId: string, promise: Promise<void> } | null} */
+  let inFlightEnsure = null;
+
   /** @param {string} spaceId @param {string} [deviceId] */
   async function registerRemoteDevice(spaceId, deviceId) {
     const reg = await deps.withFreshAuth(({ serverOrigin, accessToken }) => deps.apiClient.registerDevice(serverOrigin, accessToken, {
@@ -296,65 +399,82 @@ function createCloudDeviceOps(deps) {
     const active = deps.getActiveSession();
     const spaceId = deps.getActiveSpaceId();
     if (!active || !spaceId) return;
-    const serverOrigin = active.serverOrigin;
-    const userId = active.userId;
-    const reconciled = deps.deviceStore.reconcileSession({
-      serverOrigin,
-      spaceId,
-      userId,
-      clientVersion: deps.clientVersion,
-    });
-
-    if (
-      reconciled.state === DEVICE_STATES.TOMBSTONE
-      || reconciled.state === DEVICE_STATES.FOREIGN
-      || reconciled.state === DEVICE_STATES.STOPPED
-      || ((reconciled.state === DEVICE_STATES.BROKEN || reconciled.state === DEVICE_STATES.ORPHANED) && !reconciled.needsTokenHeal)
-    ) {
-      await deps.tunnelClient.stop({ keepDispatcher: true });
-      return;
+    const expectedEpoch = deps.getSessionEpoch();
+    if (inFlightEnsure && inFlightEnsure.epoch === expectedEpoch && inFlightEnsure.spaceId === spaceId) {
+      return await inFlightEnsure.promise;
     }
 
-    const registerFn = (/** @type {{ spaceId: string, deviceId?: string }} */ params) =>
-      registerRemoteDevice(params.spaceId, params.deviceId);
-
-    if (reconciled.needsTokenHeal) {
-      await deps.deviceStore.healMissingToken({
+    const run = (async () => {
+      const serverOrigin = active.serverOrigin;
+      const userId = active.userId;
+      const reconciled = deps.deviceStore.reconcileSession({
         serverOrigin,
         spaceId,
         userId,
-        serverId: deps.getServerInfo()?.serverId || undefined,
         clientVersion: deps.clientVersion,
-        registerDevice: registerFn,
       });
-    } else if (reconciled.state === DEVICE_STATES.UNPAIRED) {
-      const deviceId = reconciled.deviceId || deps.deviceStore.getOrCreateDeviceId({ serverOrigin, spaceId }).deviceId;
-      const reg = await registerFn({ spaceId, deviceId });
-      deps.deviceStore.savePairing({
-        serverOrigin,
-        spaceId,
-        userId,
-        serverId: reg.serverId,
-        deviceId: reg.deviceId,
-        deviceSecret: reg.deviceSecret,
-      });
-    }
 
-    const latest = deps.deviceStore.getDeviceState({
-      serverOrigin,
-      spaceId,
-      currentUserId: userId,
-      clientVersion: deps.clientVersion,
-    });
-    if (latest.state === DEVICE_STATES.ACTIVE && latest.deviceId && latest.deviceSecret) {
-      await deps.tunnelClient.connect({
+      if (
+        reconciled.state === DEVICE_STATES.TOMBSTONE
+        || reconciled.state === DEVICE_STATES.FOREIGN
+        || reconciled.state === DEVICE_STATES.STOPPED
+        || ((reconciled.state === DEVICE_STATES.BROKEN || reconciled.state === DEVICE_STATES.ORPHANED) && !reconciled.needsTokenHeal)
+      ) {
+        await deps.tunnelClient.stop({ keepDispatcher: true });
+        return;
+      }
+
+      const registerFn = (/** @type {{ spaceId: string, deviceId?: string }} */ params) =>
+        registerRemoteDevice(params.spaceId, params.deviceId);
+
+      if (reconciled.needsTokenHeal) {
+        await deps.deviceStore.healMissingToken({
+          serverOrigin,
+          spaceId,
+          userId,
+          serverId: deps.getServerInfo()?.serverId || undefined,
+          clientVersion: deps.clientVersion,
+          registerDevice: registerFn,
+        });
+      } else if (reconciled.state === DEVICE_STATES.UNPAIRED) {
+        const deviceId = reconciled.deviceId || deps.deviceStore.getOrCreateDeviceId({ serverOrigin, spaceId }).deviceId;
+        const reg = await registerFn({ spaceId, deviceId });
+        if (deps.getSessionEpoch() !== expectedEpoch || !deps.getActiveSession()) return;
+        deps.deviceStore.savePairing({
+          serverOrigin,
+          spaceId,
+          userId,
+          serverId: reg.serverId,
+          deviceId: reg.deviceId,
+          deviceSecret: reg.deviceSecret,
+        });
+      }
+
+      if (deps.getSessionEpoch() !== expectedEpoch || !deps.getActiveSession()) return;
+
+      const latest = deps.deviceStore.getDeviceState({
         serverOrigin,
         spaceId,
-        deviceId: latest.deviceId,
-        deviceSecret: latest.deviceSecret,
+        currentUserId: userId,
         clientVersion: deps.clientVersion,
       });
-    }
+      if (latest.state === DEVICE_STATES.ACTIVE && latest.deviceId && latest.deviceSecret) {
+        await deps.tunnelClient.connect({
+          serverOrigin,
+          spaceId,
+          deviceId: latest.deviceId,
+          deviceSecret: latest.deviceSecret,
+          clientVersion: deps.clientVersion,
+        });
+      }
+    })().finally(() => {
+      if (inFlightEnsure && inFlightEnsure.promise === run) {
+        inFlightEnsure = null;
+      }
+    });
+
+    inFlightEnsure = { epoch: expectedEpoch, spaceId, promise: run };
+    return await run;
   }
 
   /** @param {{ spaceId: string, action: 'replace' | 'cancel' }} payload */
@@ -514,4 +634,7 @@ function createCloudDeviceOps(deps) {
 module.exports = {
   createCloudSyncCoordinator,
   createCloudDeviceOps,
+  isRetryableNetworkError,
+  isSecurityBlockedDeviceState,
+  assertReconnectAllowed,
 };

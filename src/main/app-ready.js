@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { detectGpuTier } = require('./gpu-tier');
@@ -17,7 +17,6 @@ const {
   showMain,
   openHarnessSettings,
   openHarnessSession,
-  prepareLauncher,
   setRenderHintsSource,
 } = require('./window');
 const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
@@ -179,7 +178,22 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
     deepLinkCoordinator: deepLinks,
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
-  taskProtection.onCommitCleanup(() => state.cloudRuntime?.stop());
+  const onSystemResume = () => {
+    void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
+      dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
+    });
+  };
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', onSystemResume);
+    powerMonitor.on('unlock-screen', onSystemResume);
+  }
+  taskProtection.onCommitCleanup(() => {
+    if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
+      powerMonitor.removeListener('resume', onSystemResume);
+      powerMonitor.removeListener('unlock-screen', onSystemResume);
+    }
+    return state.cloudRuntime?.stop();
+  });
 }
 
 /**
@@ -216,6 +230,21 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
 }
 
 /**
+ * Bind Windows file-handle quiesce callback so plugin uninstall/rollback retries
+ * can gracefully stop the running Harness Host before renaming locked modules.
+ * @param {import('./dsh').DshManager} dsh
+ * @param {any} taskProtection
+ */
+function installPluginQuiesceHandler(dsh, taskProtection) {
+  const { registerHostQuiesceHandler } = require('./marketplace-install');
+  registerHostQuiesceHandler(async ({ reason }) => {
+    dsh.log(`释放插件文件句柄，准备${reason === 'uninstall-lock' ? '卸载' : '回滚'}前停机…`, 'app');
+    await dsh.stop();
+  });
+  taskProtection?.onCommitCleanup?.(() => registerHostQuiesceHandler(null));
+}
+
+/**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
  * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
  * desktop install control channel, task-control peer, update center, IPC +
@@ -234,7 +263,6 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
  * @param {() => void} deps.quitApp
  * @param {any} deps.projectEnvironment
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
- * @param {(win: any) => any} deps.bindLauncherClose
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
  * @param {(delegatedToken?: any, options?: Record<string, any>) => any} deps.restartWithCleanup
@@ -266,7 +294,6 @@ async function runAppReady({
   quitApp,
   projectEnvironment,
   openLauncher,
-  bindLauncherClose,
   showForeground,
   startDesktopFromLauncher,
   restartWithCleanup,
@@ -382,6 +409,7 @@ async function runAppReady({
   app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
+  installPluginQuiesceHandler(dsh, taskProtection);
 
   startDesktopInstallControl({
     installPlugin: (/** @type {any} */ spec, /** @type {Record<string, any>} */ options) => installPlugin(spec, {
@@ -703,8 +731,6 @@ async function runAppReady({
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));
 
   await yieldTurn();
-  const launcherWin = await prepareLauncher();
-  bindLauncherClose(launcherWin);
   startDesktopCloudRuntime(state, dsh);
   const startupOptions = { activate: !state.backgroundStartup };
   try {

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isNativeWindowMaximized } = require('./native-window-motion');
+const { readSystemTransparencyEnabled } = require('./window-transparency');
 
 // Match the page silhouette in harness-chrome-inject.js and boot.css.
 const FRAME_RADIUS_DIP = 20;
@@ -24,17 +25,10 @@ function loadBackdropLibrary() {
   } catch {
     updateTint = null;
   }
-  let isSystemTransparencyEnabledNative = null;
-  try {
-    isSystemTransparencyEnabledNative = lib.func('int IsSystemTransparencyEnabled()');
-  } catch {
-    isSystemTransparencyEnabledNative = null;
-  }
   return {
     create: lib.func('long CreateWindowAcrylic(uintptr_t hwnd, _Out_ void **result)'),
     update: lib.func('long UpdateWindowAcrylic(void *backdrop, int visible, uint radiusDip)'),
     updateTint,
-    isSystemTransparencyEnabled: isSystemTransparencyEnabledNative,
     destroy: lib.func('void DestroyWindowAcrylic(void *backdrop)'),
   };
 }
@@ -77,9 +71,13 @@ function prepareWindowAcrylic(win) {
       for (const event of GEOMETRY_EVENTS) events.removeListener(event, refresh);
     };
     const refresh = () => {
-      if (win.isDestroyed()) {
+      if (!visible || win.isDestroyed()) {
         detachListeners();
         visible = false;
+        return;
+      }
+      if ((typeof win.isVisible === 'function' && !win.isVisible())
+        || (typeof win.isMinimized === 'function' && win.isMinimized())) {
         return;
       }
       try {
@@ -147,21 +145,13 @@ function setWindowAcrylic(win, visible, options = {}) {
 }
 
 /**
- * Read the OS global "Transparency effects" toggle from the native DLL (Win32).
- * Returns true on non-Windows hosts or when the native bridge is unavailable so
- * caller logic never misclassifies a missing helper as disabled.
+ * Read the OS global "Transparency effects" toggle.
+ * Delegates to the direct Win32 registry reader instead of the retired acrylic DLL
+ * so missing native binaries never misreport OS transparency as enabled.
  * @returns {boolean}
  */
 function isSystemTransparencyEnabled() {
-  if (process.platform !== 'win32') return true;
-  try {
-    if (library === undefined) library = loadBackdropLibrary();
-    if (!library || typeof library.isSystemTransparencyEnabled !== 'function') return true;
-    return library.isSystemTransparencyEnabled() !== 0;
-  } catch (error) {
-    console.warn('[window-acrylic] Failed to query system transparency state:', error);
-    return true;
-  }
+  return readSystemTransparencyEnabled();
 }
 
 module.exports = { prepareWindowAcrylic, setWindowAcrylic, isSystemTransparencyEnabled };

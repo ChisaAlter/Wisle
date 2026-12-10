@@ -7,16 +7,16 @@ import { callBillingGet } from './api.ts'
 import { currentBilling, publishBilling, subscribeBilling } from './billing-bus.ts'
 
 export const PALETTE = [
-  'var(--dsw-static-deepseek-500)',
+  'var(--dsw-alias-state-business-primary)',
   'var(--dsw-alias-state-success-primary)',
   'var(--dsw-alias-state-warn-primary)',
   'var(--dsw-alias-state-error-primary)',
-  'var(--dsw-static-deepseek-600)',
-  'var(--dsw-static-deepseek-400)',
-  'color-mix(in srgb, var(--dsw-static-deepseek-500) 70%, var(--dsw-alias-state-warn-primary))',
-  'color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, var(--dsw-static-deepseek-500))',
-  'color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, var(--dsw-static-deepseek-800))',
-  'color-mix(in srgb, var(--dsw-static-deepseek-500) 50%, var(--dsw-alias-label-secondary))',
+  'color-mix(in srgb, var(--dsw-alias-state-business-primary) 72%, var(--dsw-alias-label-primary))',
+  'color-mix(in srgb, var(--dsw-alias-state-business-primary) 68%, var(--dsw-alias-state-success-primary))',
+  'color-mix(in srgb, var(--dsw-alias-state-business-primary) 70%, var(--dsw-alias-state-warn-primary))',
+  'color-mix(in srgb, var(--dsw-alias-state-success-primary) 70%, var(--dsw-alias-state-business-primary))',
+  'color-mix(in srgb, var(--dsw-alias-state-error-primary) 65%, var(--dsw-alias-state-business-primary))',
+  'color-mix(in srgb, var(--dsw-alias-state-business-primary) 50%, var(--dsw-alias-label-secondary))',
 ]
 
 /** Top-5 models with stable colors + a merged "其他/other" row (v0.1.0). */

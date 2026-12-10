@@ -517,7 +517,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
               title={tr('bots.new.picture', 'Picture')}
               style={{
                 padding: 0,
-                border: '3px solid var(--dsw-alias-bg-panel-solid)',
+                border: '3px solid var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2))',
                 borderRadius: 16,
                 background: 'transparent',
                 cursor: 'pointer',

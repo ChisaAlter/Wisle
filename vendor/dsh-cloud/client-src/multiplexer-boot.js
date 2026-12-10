@@ -128,14 +128,16 @@ function buildLocalBackend(originalTransport, originalFileUpload, fetchImpl, wsF
     wsFactory,
     locationObj,
   });
+  const hasOriginalRpc = Boolean(originalTransport && originalTransport.rpc);
   return {
     isAvailable: () => true,
     fetch: originalFileUpload && typeof originalFileUpload.fetch === 'function'
       ? originalFileUpload.fetch.bind(originalFileUpload)
       : fallback.fetch,
-    rpc: originalTransport && originalTransport.rpc
+    rpc: hasOriginalRpc
       ? originalTransport.rpc
       : fallback.rpc,
+    ...(hasOriginalRpc ? {} : { resetStreams: fallback.resetStreams }),
     dispose: () => {
       if (!originalTransport?.rpc) fallback.dispose();
     },
@@ -268,7 +270,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
     const spaceIds = Array.from(new Set([
       typeof state.activeSpaceId === 'string' ? state.activeSpaceId : '',
       ...spaces.map((sp) => (typeof sp === 'string' ? sp : (sp?.spaceId || sp?.id || ''))),
-    ].filter(Boolean)));
+    ].filter(Boolean))).sort();
     return `${state.activeSpaceId || ''}|${trimTrailingSlashes(state.proxyBaseUrl)}|${spaceIds.join(',')}`;
   };
 
@@ -339,6 +341,18 @@ export function bootstrapCloudMultiplexer(options = {}) {
             return response;
           },
           open: (channel, endpoint, payload, signal, uplink) => muxRpc.open(channel, endpoint, payload, signal, uplink),
+          resetStreams: (reason) => {
+            const backendReset = typeof activeLocalBackend?.resetStreams === 'function'
+              ? activeLocalBackend.resetStreams
+              : null;
+            const rpcReset = typeof activeLocalBackend?.rpc?.resetStreams === 'function'
+              ? activeLocalBackend.rpc.resetStreams
+              : null;
+            backendReset?.(reason);
+            if (rpcReset && rpcReset !== backendReset) {
+              rpcReset.call(activeLocalBackend.rpc, reason);
+            }
+          },
         };
         win.__DSH_TRANSPORT__ = { ...(original.transport || {}), rpc: wrappedRpc };
         win.__DSH_FILE_UPLOAD__ = mux.fileUpload;
@@ -390,10 +404,14 @@ export function bootstrapCloudMultiplexer(options = {}) {
     const wasActive = mux !== null;
     const prevSignature = attachedSignature;
     const nextSignature = computeSignature(latestState);
-    if (!wasActive || prevSignature !== nextSignature) {
+    if (!wasActive) {
       attachMux(latestState);
       attachedSignature = nextSignature;
       triggerReconnect();
+    } else if (prevSignature !== nextSignature) {
+      attachMux(latestState);
+      attachedSignature = nextSignature;
+      mux?.$mux?.reconnectCloud?.();
     }
     return true;
   };
