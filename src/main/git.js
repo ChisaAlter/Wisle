@@ -33,9 +33,11 @@ const {
   normalizeGitRemoteUrl,
   parseGitHubRepositoryNameWithOwner,
   providerFromRemoteUrl,
+  listRemoteDetails,
   listRemoteNames,
   resolvePrimaryRemoteName,
   selectProviderContext,
+  selectProviderContextFromRemotes,
   changeRequestTerms,
   defaultRefName,
   resolveBaseBranchForNoUpstream,
@@ -138,6 +140,12 @@ function parsePorcelainV2Path(line) {
   return null;
 }
 
+function isNotWorkTreeStderr(stderr) {
+  const lower = String(stderr || '').toLowerCase();
+  return lower.includes('not a git repository')
+    || lower.includes('must be run in a work tree');
+}
+
 function isUnbornHeadStderr(stderr) {
   const lower = String(stderr || '').toLowerCase();
   return lower.includes('unknown revision') && lower.includes('path not in the working tree');
@@ -186,8 +194,10 @@ async function readWorkingTreeNumstat(root, run = runGit) {
   const head = await run(root, ['diff', 'HEAD', '--numstat']);
   if (head.code === 0) return parseNumstatEntries(head.stdout);
   if (isUnbornHeadStderr(head.stderr)) {
-    const unstaged = await run(root, ['diff', '--numstat']);
-    const staged = await run(root, ['diff', '--cached', '--numstat']);
+    const [unstaged, staged] = await Promise.all([
+      run(root, ['diff', '--numstat']),
+      run(root, ['diff', '--cached', '--numstat']),
+    ]);
     return mergeNumstatMaps([
       ...parseNumstatEntries(staged.stdout),
       ...parseNumstatEntries(unstaged.stdout),
@@ -291,13 +301,23 @@ async function statusForRoot(root, owner) {
 
 /** The unmemoized status walk; `gitStatus` owns the context lifetime. */
 async function readGitStatus(root, run = runGit) {
-  const inside = await run(root, ['rev-parse', '--is-inside-work-tree']);
-  if (inside.missing || inside.code !== 0 || inside.stdout.trim() !== 'true') {
-    return notARepoStatus();
+  const [porcelain, remoteDetails] = await Promise.all([
+    run(root, ['status', '--porcelain=v2', '--branch']),
+    listRemoteDetails(root, run),
+  ]);
+  if (porcelain.missing) return notARepoStatus();
+  if (porcelain.code !== 0) {
+    if (isNotWorkTreeStderr(porcelain.stderr)) {
+      return notARepoStatus();
+    }
+    if (!porcelain.timedOut) {
+      const inside = await run(root, ['rev-parse', '--is-inside-work-tree']);
+      if (inside.missing || inside.code !== 0 || inside.stdout.trim() !== 'true') {
+        return notARepoStatus();
+      }
+    }
+    return null;
   }
-
-  const porcelain = await run(root, ['status', '--porcelain=v2', '--branch']);
-  if (porcelain.code !== 0) return null;
   let refName = null;
   let upstreamRef = null;
   let aheadCount = 0;
@@ -331,28 +351,29 @@ async function readGitStatus(root, run = runGit) {
     }
   }
 
-  const remotes = await run(root, ['remote']);
-  const remoteNames = remotes.code === 0
-    ? remotes.stdout.split(/\r?\n/).map((item) => item.trim()).filter(Boolean)
-    : [];
-  const hasPrimaryRemote = remoteNames.includes('origin');
+  const hasPrimaryRemote = remoteDetails.names.includes('origin');
+  const numstatPromise = hasWorkingTreeChanges
+    ? readWorkingTreeNumstat(root, run)
+    : Promise.resolve([]);
   const defaultRef = await defaultRefName(root, hasPrimaryRemote, run);
   const isDefaultRef = refName !== null && (
     refName === defaultRef || (defaultRef === null && (refName === 'main' || refName === 'master'))
   );
   // Porcelain v2 omits `# branch.ab` when the listed upstream is gone.
   const hasUsableUpstream = upstreamRef !== null && sawAheadBehind;
-  const vsDefault = refName && (!isDefaultRef || !hasUsableUpstream)
-    ? await computeAheadCountAgainstBase(root, refName, run)
-    : { count: 0, unreliable: false };
+  const [vsDefault, numstatEntries] = await Promise.all([
+    refName && (!isDefaultRef || !hasUsableUpstream)
+      ? computeAheadCountAgainstBase(root, refName, run)
+      : Promise.resolve({ count: 0, unreliable: false }),
+    numstatPromise,
+  ]);
   if (!hasUsableUpstream && refName) {
     aheadCount = vsDefault.count;
     behindCount = 0;
   }
   const aheadOfDefaultCount = isDefaultRef ? 0 : vsDefault.count;
-  const selected = await selectProviderContext(root, run);
+  const selected = selectProviderContextFromRemotes(remoteDetails);
   const sourceControlProvider = selected?.provider;
-  const numstatEntries = await readWorkingTreeNumstat(root, run);
 
   return {
     refName,
