@@ -85,7 +85,7 @@ button, input, textarea { letter-spacing: 0; }
 @keyframes mobile-surface-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 button, input, textarea { -webkit-tap-highlight-color: transparent; }
-button:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
+button:focus-visible, summary:focus-visible, .diff-hunk:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 body {
   font-family: var(--dsw-font-family);
   font-size: 14px;
@@ -1567,9 +1567,13 @@ button { cursor: pointer; }
 }
 .diff-file-head {
   display: flex; align-items: center; gap: 8px;
-  padding: 10px 12px; cursor: pointer; list-style: none;
+  padding: 0 12px 0 0;
 }
-.diff-file-head::-webkit-details-marker { display: none; }
+.diff-file-toggle {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  padding: 10px 0 10px 12px; border: 0; background: transparent; text-align: left;
+}
+.diff-file-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .diff-path {
   flex: 1; min-width: 0; font-size: 12px; line-height: 18px;
   font-family: var(--ds-font-family-code); word-break: break-all;
