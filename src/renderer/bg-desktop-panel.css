@@ -53,7 +53,7 @@ body {
   font-size: 12px;
   line-height: 18px;
   font-weight: 500;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
   color: var(--dsw-alias-label-primary);
 }
 
@@ -109,7 +109,7 @@ body {
   gap: 10px;
   padding: 12px 14px;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   border: 0.5px solid var(--dsw-alias-border-l2);
 }
 

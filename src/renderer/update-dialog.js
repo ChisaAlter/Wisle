@@ -30,11 +30,33 @@ function normalizeError(error, fallback = '无法加载对话框内容，请重�
 // (`dsh-webui-tokens.css`) ships its dark half behind `data-ds-dark-theme`.
 // `applyTheme` mirrors what `theme.js` does for boot/launcher surfaces; the
 // initial scheme arrives inside `view` and later flips land via `onTheme`.
+/** @param {string} scheme */
 function applyScheme(scheme) {
   const dark = scheme === 'dark';
   document.documentElement.toggleAttribute('data-ds-dark-theme', dark);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   document.body?.toggleAttribute('data-ds-dark-theme', dark);
+}
+
+/** @param {any} themeOrScheme */
+function applyTheme(themeOrScheme) {
+  if (!themeOrScheme) return;
+  const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+  if (typeof themeOrScheme === 'object') {
+    if (typeof applyShellTheme === 'function' && typeof themeOrScheme.scheme === 'string') {
+      applyShellTheme(themeOrScheme);
+      return;
+    }
+    if (typeof themeOrScheme.scheme === 'string') applyScheme(themeOrScheme.scheme);
+    return;
+  }
+  if (typeof themeOrScheme === 'string') {
+    if (typeof applyShellTheme === 'function') {
+      applyShellTheme({ scheme: themeOrScheme });
+      return;
+    }
+    applyScheme(themeOrScheme);
+  }
 }
 
 function dismiss() {
@@ -419,7 +441,7 @@ function render(state) {
   responding = false;
   view = state;
   applyWindowState(state);
-  applyScheme(state.scheme);
+  applyTheme(state.theme || state.scheme);
   document.documentElement.lang = state.locale;
   document.title = state.title;
   document.getElementById('title').textContent = state.message;
@@ -502,5 +524,5 @@ const initialLoader = resilience && typeof resilience.createInitialLoader === 'f
   };
 void initialLoader.load();
 if (typeof api.onTheme === 'function') {
-  api.onTheme((theme) => applyScheme(theme?.scheme));
+  api.onTheme((theme) => applyTheme(theme));
 }
