@@ -86,8 +86,8 @@
         "artifacts": [
           "lib/client.js"
         ],
-        "sourceHash": "0eb12e2314edaf0d0003b8d625ca551e07dc6ebc1b317ba4f634c455ba311cc6",
-        "artifactHash": "c532a337b63472c1efd937432dff0dc5f8454fd96ef03280dcef1cd88828585d"
+        "sourceHash": "028dc99994d5de6bec6e845bf3698f90fef06321606d979263146a12cc4aecbf",
+        "artifactHash": "c7c3ac284769489d0c5f146f65488a79c70008a8c99b3850847cc9a3a51a3ebb"
       },
       "recordCommands": [
         [
@@ -141,7 +141,7 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "204531b40f258abb3b8aa12a5c5603c2842daed64c8c4962b595658889d840a6",
+        "sourceHash": "1283400ad484ff4f2a8e3511fd9ad738656f5d994f299ad887fcaf042cb15ff2",
         "artifactHash": "527a3733b2ff9cf91d9600070fb4afd1cad1b8e6c2d4ccb104b193b0dbe2b16f"
       }
     },
