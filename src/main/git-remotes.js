@@ -1,4 +1,4 @@
-const { runGit } = require('./git-exec');
+const { runGit, safeRefName } = require('./git-exec');
 
 function parseRemoteHost(remoteUrl) {
   const trimmed = String(remoteUrl || '').trim();
@@ -117,13 +117,19 @@ function providerFromRemoteUrl(url) {
 async function listRemoteNames(cwd, run = runGit) {
   const listed = await run(cwd, ['remote']);
   if (listed.code !== 0) return [];
-  return listed.stdout.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  /** @type {string[]} */
+  const names = [];
+  for (const item of listed.stdout.split(/\r?\n/)) {
+    const safe = safeRefName(item);
+    if (safe) names.push(safe);
+  }
+  return names;
 }
 
 async function resolvePrimaryRemoteName(cwd, run = runGit) {
   const remotes = await listRemoteNames(cwd, run);
-  if (remotes.includes('origin')) return 'origin';
-  return remotes[0] || null;
+  const primary = remotes.includes('origin') ? 'origin' : (remotes[0] || null);
+  return primary ? safeRefName(primary) : null;
 }
 
 /**
@@ -135,7 +141,7 @@ async function selectProviderContext(cwd, run = runGit) {
   const names = await listRemoteNames(cwd, run);
   const candidates = [];
   for (const name of names) {
-    const urlResult = await run(cwd, ['remote', 'get-url', name]);
+    const urlResult = await run(cwd, ['remote', 'get-url', '--end-of-options', name]);
     if (urlResult.code !== 0 || !urlResult.stdout.trim()) continue;
     const provider = providerFromRemoteUrl(urlResult.stdout);
     if (!provider) continue;
@@ -163,7 +169,7 @@ async function defaultRefName(cwd, hasPrimaryRemote, run = runGit) {
       if (symbolic.code === 0) {
         const prefix = `refs/remotes/${primary}/`;
         const raw = symbolic.stdout.trim();
-        const name = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw.replace(/^refs\/remotes\/[^/]+\//, '');
+        const name = safeRefName(raw.startsWith(prefix) ? raw.slice(prefix.length) : raw.replace(/^refs\/remotes\/[^/]+\//, ''));
         if (name) return name;
       }
     }
@@ -200,21 +206,22 @@ async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
     else if (primary && primary !== 'origin' && normalized.startsWith(`${primary}/`)) {
       normalized = normalized.slice(primary.length + 1);
     }
-    if (!normalized || normalized === refName) continue;
+    const safeNormalized = safeRefName(normalized);
+    if (!safeNormalized || safeNormalized === refName) continue;
     if (primary) {
-      const remote = await run(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/${primary}/${normalized}`]);
-      if (remote.code === 0) return `${primary}/${normalized}`;
+      const remote = await run(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/${primary}/${safeNormalized}`]);
+      if (remote.code === 0) return `${primary}/${safeNormalized}`;
     }
-    const local = await run(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${normalized}`]);
-    if (local.code === 0) return normalized;
+    const local = await run(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${safeNormalized}`]);
+    if (local.code === 0) return safeNormalized;
   }
   return null;
 }
 
 async function computeAheadCountAgainstBase(cwd, refName, run = runGit) {
-  const baseRef = await resolveBaseBranchForNoUpstream(cwd, refName, run);
+  const baseRef = safeRefName(await resolveBaseBranchForNoUpstream(cwd, refName, run));
   if (!baseRef) return { count: 0, unreliable: false };
-  const listed = await run(cwd, ['rev-list', '--count', `${baseRef}..HEAD`]);
+  const listed = await run(cwd, ['rev-list', '--count', '--end-of-options', `${baseRef}..HEAD`]);
   if (listed.code !== 0) return { count: 0, unreliable: true };
   const count = Number(listed.stdout.trim());
   if (!Number.isFinite(count)) return { count: 0, unreliable: true };
@@ -229,19 +236,24 @@ async function resolveCurrentUpstream(cwd, run = runGit) {
   for (const remote of remotes) {
     const prefix = `${remote}/`;
     if (ref.startsWith(prefix)) {
-      return { remoteName: remote, branchName: ref.slice(prefix.length), upstreamRef: ref };
+      const branchName = safeRefName(ref.slice(prefix.length));
+      if (!branchName) return null;
+      return { remoteName: remote, branchName, upstreamRef: `${remote}/${branchName}` };
     }
   }
   const slash = ref.indexOf('/');
   if (slash <= 0 || slash === ref.length - 1) return null;
-  return { remoteName: ref.slice(0, slash), branchName: ref.slice(slash + 1), upstreamRef: ref };
+  const remoteName = safeRefName(ref.slice(0, slash));
+  const branchName = safeRefName(ref.slice(slash + 1));
+  if (!remoteName || !branchName) return null;
+  return { remoteName, branchName, upstreamRef: `${remoteName}/${branchName}` };
 }
 
 async function resolvePushRemoteName(cwd, refName) {
   const branchPush = await runGit(cwd, ['config', '--get', `branch.${refName}.pushRemote`]);
-  if (branchPush.code === 0 && branchPush.stdout.trim()) return branchPush.stdout.trim();
+  if (branchPush.code === 0 && branchPush.stdout.trim()) return safeRefName(branchPush.stdout);
   const pushDefault = await runGit(cwd, ['config', '--get', 'remote.pushDefault']);
-  if (pushDefault.code === 0 && pushDefault.stdout.trim()) return pushDefault.stdout.trim();
+  if (pushDefault.code === 0 && pushDefault.stdout.trim()) return safeRefName(pushDefault.stdout);
   return resolvePrimaryRemoteName(cwd);
 }
 

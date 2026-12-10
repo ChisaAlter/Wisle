@@ -718,7 +718,7 @@ async function gitReadPullRequest(cwd, owner) {
 
 async function ensurePrimaryRemoteHead(root, fallbackBranch) {
   try {
-    const primary = await resolvePrimaryRemoteName(root);
+    const primary = safeRefName(await resolvePrimaryRemoteName(root));
     if (!primary) return;
     const headRef = `refs/remotes/${primary}/HEAD`;
     const existing = await runGit(root, ['symbolic-ref', '--quiet', headRef]);
@@ -729,7 +729,7 @@ async function ensurePrimaryRemoteHead(root, fallbackBranch) {
         if (hasTarget.code === 0) return;
       }
     }
-    const auto = await runGit(root, ['remote', 'set-head', primary, '--auto']);
+    const auto = await runGit(root, ['remote', 'set-head', '--auto', '--end-of-options', primary]);
     if (auto.code === 0) {
       const after = await runGit(root, ['symbolic-ref', '--quiet', headRef]);
       if (after.code === 0) {
@@ -740,9 +740,9 @@ async function ensurePrimaryRemoteHead(root, fallbackBranch) {
         }
       }
     }
-    const name = typeof fallbackBranch === 'string' ? fallbackBranch.trim() : '';
+    const name = safeRefName(fallbackBranch);
     if (!name) return;
-    await runGit(root, ['remote', 'set-head', primary, name]);
+    await runGit(root, ['remote', 'set-head', '--end-of-options', primary, name]);
   } catch {
     // Best-effort: missing origin/HEAD only affects default-ref CTA, not the push.
   }
@@ -791,16 +791,22 @@ async function gitPush(cwd, onProgress) {
   invalidateReadContext(root);
   if (status.hasUpstream) {
     const upstream = await resolveCurrentUpstream(root);
-    upstreamBranch = upstream?.upstreamRef || null;
+    const safeUpstreamRemote = safeRefName(upstream?.remoteName);
+    const safeUpstreamBranch = safeRefName(upstream?.branchName);
+    if (upstream && (!safeUpstreamRemote || !safeUpstreamBranch)) {
+      return fail('Cannot push because the configured upstream remote or branch name is invalid.');
+    }
+    upstreamBranch = upstream ? `${safeUpstreamRemote}/${safeUpstreamBranch}` : null;
     pushed = upstream
-      ? await runGitWithProgress(root, ['push', upstream.remoteName, `HEAD:refs/heads/${upstream.branchName}`], emit, limits)
+      ? await runGitWithProgress(root, ['push', '--end-of-options', safeUpstreamRemote, `HEAD:refs/heads/${safeUpstreamBranch}`], emit, limits)
       : await runGitWithProgress(root, ['push'], emit, limits);
   } else {
-    const remote = await resolvePushRemoteName(root, status.refName);
+    const remote = safeRefName(await resolvePushRemoteName(root, status.refName));
     if (!remote) return fail('Cannot push because no git remote is configured for this repository.');
-    const publishBranch = await resolvePublishBranchName(root, status.refName);
+    const publishBranch = safeRefName(await resolvePublishBranchName(root, status.refName));
+    if (!publishBranch) return fail('Cannot push because the current branch name is invalid.');
     upstreamBranch = `${remote}/${publishBranch}`;
-    pushed = await runGitWithProgress(root, ['push', '-u', remote, `HEAD:refs/heads/${publishBranch}`], emit, limits);
+    pushed = await runGitWithProgress(root, ['push', '-u', '--end-of-options', remote, `HEAD:refs/heads/${publishBranch}`], emit, limits);
   }
   if (pushed.missing) return fail(GIT_UNAVAILABLE);
   if (pushed.timedOut) return fail('Git command timed out.');
@@ -944,9 +950,11 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
     if (targetRepository) {
       remote = null;
       for (const name of await listRemoteNames(root)) {
-        const url = await runGit(root, ['remote', 'get-url', name]);
+        const safeName = safeRefName(name);
+        if (!safeName) continue;
+        const url = await runGit(root, ['remote', 'get-url', '--end-of-options', safeName]);
         if (url.code === 0 && normalizeGitRemoteUrl(url.stdout) === normalizeGitRemoteUrl(targetRepository.url)) {
-          remote = name;
+          remote = safeName;
           break;
         }
       }
