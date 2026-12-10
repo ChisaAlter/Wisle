@@ -559,8 +559,12 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
   function applyTheme(theme) {
     const dark = theme?.scheme === 'dark';
     document.documentElement.toggleAttribute('data-ds-dark-theme', dark);
-    document.body.toggleAttribute('data-ds-dark-theme', dark);
+    document.body?.toggleAttribute('data-ds-dark-theme', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+    if (typeof applyShellTheme === 'function' && typeof theme?.scheme === 'string') {
+      applyShellTheme(theme);
+    }
   }
 
   /**
