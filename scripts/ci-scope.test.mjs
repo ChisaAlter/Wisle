@@ -343,6 +343,7 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   for (const file of [
     'knip.json',
     '.cursor/rules/example.mdc',
+    '.githooks/pre-commit',
     'AGENTS.md',
     'CLAUDE.md',
     'GEMINI.md',
