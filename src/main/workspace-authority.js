@@ -3,6 +3,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { logicalRealpathSync } = require('./logical-realpath');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
+const {
+  computeRegistryStamp,
+  readHarnessRegisteredWorkspacePaths,
+  readLegacyProjectRegisteredPaths,
+  readProjectExecutionPaths,
+  readProjectRegisteredPaths,
+  scanProjectsDirectory,
+} = require('./workspace-root-registry');
+
+/** @typedef {{ exactKeys: Set<string>, entries: Array<{ root: string, key: string, prefix: string }> }} RootLookup */
+/** @typedef {{ roots: string[], lookup?: RootLookup, fromCache: boolean }} RootSnapshot */
 
 /** @type {WeakMap<Function, (cwd: unknown, relativePath: unknown) => { base: string, target: string } | null>} */
 const defaultResolveInsideWithBase = new WeakMap();
@@ -60,6 +71,12 @@ function createWorkspaceAuthority({
     return [...extras, ...listed];
   }
 
+  /**
+   * @param {string} real
+   * @param {string[]} roots
+   * @param {RootLookup} [lookup]
+   * @returns {string | null}
+   */
   function matchAuthorizedRoot(real, roots, lookup) {
     if (lookup) {
       const realKey = identityKey(real);
@@ -251,6 +268,10 @@ function collectRoots(candidates) {
   return roots;
 }
 
+/**
+ * @param {string} resolved
+ * @returns {string}
+ */
 function identityKey(resolved) {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
@@ -368,252 +389,6 @@ function dshHome() {
  */
 function scratchWorkspacePath(homeDir = dshHome()) {
   return path.join(homeDir, 'no-workspace');
-}
-
-/**
- * Paths persisted by `dsh-workspace` under `$DSH_HOME/storages/workspace.json`.
- * Missing, unreadable, or malformed files yield an empty list rather than
- * disabling the boot workspace.
- * @param {string} [homeDir] - harness home; defaults to the desktop DSH home.
- * @returns {string[]} registered workspace paths.
- */
-function readHarnessRegisteredWorkspacePaths(homeDir = dshHome()) {
-  const file = path.join(homeDir, 'storages', 'workspace.json');
-  let text;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return [];
-  }
-  let document;
-  try {
-    document = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  if (typeof document !== 'object' || document === null) return [];
-  const unit = document.unit;
-  if (typeof unit !== 'object' || unit === null || unit.name !== 'workspace') {
-    return [];
-  }
-  const tables = document.tables;
-  if (typeof tables !== 'object' || tables === null) return [];
-  const records = tables.workspaces;
-  if (typeof records !== 'object' || records === null || Array.isArray(records)) {
-    return [];
-  }
-  const paths = [];
-  for (const record of Object.values(records)) {
-    if (typeof record !== 'object' || record === null) continue;
-    if (typeof record.path === 'string' && record.path.trim() !== '') {
-      paths.push(record.path);
-    }
-  }
-  return paths;
-}
-
-const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/;
-
-function safeChild(parentReal, segment) {
-  const current = path.join(parentReal, segment);
-  try {
-    if (fs.lstatSync(current).isSymbolicLink()
-      || identityKey(fs.realpathSync.native(current)) !== identityKey(current)) return null;
-  } catch {
-    return null;
-  }
-  return current;
-}
-
-function collectV2TaskExecutionPaths(doc, worktreesDir, projectId, pushUnique) {
-  const tasks = Array.isArray(doc?.tasks) ? doc.tasks : [];
-  if (tasks.length === 0 || !worktreesDir) return;
-  let projectWorktreeDir;
-  for (const task of tasks) {
-    const taskId = typeof task?.id === 'string' ? task.id : '';
-    if (!SAFE_ID_RE.test(taskId)) continue;
-    if (typeof task?.worktreePath !== 'string' || !task.worktreePath.trim()) continue;
-    if (projectWorktreeDir === undefined) {
-      projectWorktreeDir = safeChild(worktreesDir, projectId);
-    }
-    if (!projectWorktreeDir) return;
-    const cwd = safeChild(projectWorktreeDir, taskId);
-    if (!cwd) continue;
-    try {
-      const declaredReal = fs.realpathSync.native(path.resolve(task.worktreePath));
-      if (identityKey(declaredReal) === identityKey(cwd) && fs.statSync(cwd).isDirectory()) {
-        pushUnique(cwd);
-      }
-    } catch { /* Missing or moved worktree grants no authority. */ }
-  }
-}
-
-function isValidLegacyReceipt(record, projectId, workstreamId, cwd) {
-  return record.projectId === projectId
-    && record.workstreamId === workstreamId
-    && record.ownership === 'project'
-    && record.mode === 'worktree'
-    && record.state === 'ready'
-    && typeof record.receipt === 'string'
-    && Boolean(record.receipt)
-    && typeof record.canonicalPath === 'string'
-    && identityKey(record.canonicalPath) === identityKey(cwd)
-    && record.directoryIdentity === identityKey(cwd);
-}
-
-function collectLegacyProjectExecutionPaths(projectDir, worktreesDir, projectId, pushUnique) {
-  if (!worktreesDir) return;
-  const internalDir = safeChild(projectDir, 'internal');
-  if (!internalDir) return;
-  const bindings = safeChild(internalDir, 'desktop-workspaces');
-  if (!bindings) return;
-  let files;
-  try { files = fs.readdirSync(bindings); } catch { return; }
-  let projectWorktreeDir;
-  for (const filename of files) {
-    const workstreamId = filename.replace(/\.json$/, '');
-    if (filename !== `${workstreamId}.json` || !SAFE_ID_RE.test(workstreamId)) continue;
-    const file = safeChild(bindings, filename);
-    if (!file) continue;
-    if (projectWorktreeDir === undefined) {
-      projectWorktreeDir = safeChild(worktreesDir, projectId);
-    }
-    if (!projectWorktreeDir) return;
-    const cwd = safeChild(projectWorktreeDir, workstreamId);
-    if (!cwd) continue;
-    try {
-      const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (!isValidLegacyReceipt(record, projectId, workstreamId, cwd)) continue;
-      if (!fs.statSync(cwd).isDirectory()) continue;
-      pushUnique(cwd);
-    } catch { /* An unavailable or invalid receipt grants no authority. */ }
-  }
-}
-
-/**
- * Single-pass scan of `$DSH_HOME/projects/` so each v2 `project.json` is read
- * and parsed once per cache miss for both project workspaces and task worktrees.
- * @param {string} [homeDir]
- * @param {{ includeWorkspaces?: boolean, includeExecution?: boolean }} [options]
- * @returns {{ v2WorkspacePaths: string[], executionPaths: string[] }}
- */
-function scanProjectsDirectory(homeDir = dshHome(), {
-  includeWorkspaces = true,
-  includeExecution = true,
-} = {}) {
-  const v2WorkspacePaths = [];
-  const executionPaths = [];
-  let realHome;
-  try { realHome = fs.realpathSync.native(homeDir); } catch { return { v2WorkspacePaths, executionPaths }; }
-  const projectsDir = safeChild(realHome, 'projects');
-  if (!projectsDir) return { v2WorkspacePaths, executionPaths };
-  let projectIds;
-  try { projectIds = fs.readdirSync(projectsDir); } catch { return { v2WorkspacePaths, executionPaths }; }
-  const worktreesDir = includeExecution ? safeChild(realHome, 'project-worktrees') : null;
-  const seenExecution = new Set();
-  const pushUniqueExecution = (candidate) => {
-    const key = identityKey(candidate);
-    if (!seenExecution.has(key)) {
-      seenExecution.add(key);
-      executionPaths.push(candidate);
-    }
-  };
-  for (const projectId of projectIds) {
-    if (!SAFE_ID_RE.test(projectId)) continue;
-    const projectDir = safeChild(projectsDir, projectId);
-    if (!projectDir) continue;
-    const projectFile = safeChild(projectDir, 'project.json');
-    if (projectFile) {
-      let doc = null;
-      try {
-        doc = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
-      } catch { /* Missing or malformed v2 project record never disables other projects. */ }
-      if (doc && typeof doc === 'object') {
-        if (includeWorkspaces && typeof doc.workspace === 'string' && doc.workspace.trim()) {
-          try {
-            const real = fs.realpathSync.native(path.resolve(doc.workspace));
-            if (fs.statSync(real).isDirectory()) v2WorkspacePaths.push(real);
-          } catch { /* Missing or unresolvable workspace never disables tasks or other projects. */ }
-        }
-        if (includeExecution) {
-          collectV2TaskExecutionPaths(doc, worktreesDir, projectId, pushUniqueExecution);
-        }
-      }
-    }
-    if (includeExecution) {
-      collectLegacyProjectExecutionPaths(projectDir, worktreesDir, projectId, pushUniqueExecution);
-    }
-  }
-  return { v2WorkspacePaths, executionPaths };
-}
-
-/**
- * App-created worktrees are execution directories, not user Workspace rows.
- * Only exact ready receipts beneath the desktop home add a root; neither the
- * Project store nor a receipt-supplied arbitrary path becomes authorized.
- */
-function readProjectExecutionPaths(homeDir = dshHome()) {
-  return scanProjectsDirectory(homeDir, {
-    includeWorkspaces: false,
-    includeExecution: true,
-  }).executionPaths;
-}
-
-function verifiedProjectPaths(projects) {
-  if (!Array.isArray(projects)) return [];
-  return projects.flatMap(project => {
-    if (!project || !['ready', 'archived'].includes(project.lifecycle) || typeof project.canonicalWorkingDirectory !== 'string') return [];
-    try {
-      const real = fs.realpathSync.native(project.canonicalWorkingDirectory);
-      return identityKey(real) === project.directoryIdentity && identityKey(real) === identityKey(project.canonicalWorkingDirectory) ? [real] : [];
-    } catch { return []; }
-  });
-}
-
-function readPerRecordProjects(homeDir) {
-  const dir = path.join(homeDir, 'storages', 'whale_project_local', 'projects');
-  let names;
-  try { names = fs.readdirSync(dir); } catch { return null; }
-  const projects = [];
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    try {
-      const doc = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
-      if (doc?.version === 1 && doc.record && typeof doc.record === 'object') projects.push(doc.record);
-    } catch { /* One malformed record file never disables other registered projects. */ }
-  }
-  return projects;
-}
-
-function readLegacyProjectRegisteredPaths(homeDir) {
-  const perRecord = readPerRecordProjects(homeDir);
-  if (perRecord !== null) {
-    return verifiedProjectPaths(perRecord);
-  }
-  try {
-    const file = path.join(homeDir, 'storages', 'whale_project_local.json');
-    const document = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (document.unit?.name === 'whale_project_local') {
-      return verifiedProjectPaths(document.tables?.state?.catalog?.projects);
-    }
-  } catch { /* No legacy single-file project catalog. */ }
-  return [];
-}
-
-/** Project selections are registered roots without creating ordinary Workspace rows. */
-function readProjectRegisteredPaths(homeDir = dshHome()) {
-  const { v2WorkspacePaths } = scanProjectsDirectory(homeDir, {
-    includeWorkspaces: true,
-    includeExecution: false,
-  });
-  const roots = [...v2WorkspacePaths, ...readLegacyProjectRegisteredPaths(homeDir)];
-  const seen = new Set();
-  return roots.filter(root => {
-    const key = identityKey(root);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 /**
@@ -760,20 +535,13 @@ let authorityEpoch = 0;
 /** Bounded TTL for stat-validated root snapshots so revoked roots expire promptly. */
 const ROOT_SNAPSHOT_TTL_MS = 2_000;
 const ROOT_SNAPSHOT_CACHE_MAX_ENTRIES = 32;
-const REGISTRY_STAMP_REL_PATHS = [
-  ['storages', 'workspace.json'],
-  ['projects'],
-  ['project-worktrees'],
-  ['storages', 'whale_project_local', 'projects'],
-  ['storages', 'whale_project_local.json'],
-];
 
 /**
  * Shared canonicalized root snapshots keyed by
  * `[dshHome, bootRoot, allowScratchCwd, authorityEpoch, configRevision]`.
  * @type {Map<string, {
  *   roots: string[],
- *   lookup: { exactKeys: Set<string>, entries: Array<{ root: string, key: string, prefix: string }> },
+ *   lookup: RootLookup,
  *   stamp: string,
  *   createdAt: number,
  *   realpath: typeof fs.realpathSync,
@@ -782,7 +550,12 @@ const REGISTRY_STAMP_REL_PATHS = [
  */
 const rootSnapshotCache = new Map();
 
+/**
+ * @param {string[]} roots
+ * @returns {RootLookup}
+ */
 function buildRootLookup(roots) {
+  /** @type {Set<string>} */
   const exactKeys = new Set();
   const entries = roots.map((root) => {
     const key = identityKey(root);
@@ -793,23 +566,12 @@ function buildRootLookup(roots) {
   return { exactKeys, entries };
 }
 
-function statStamp(targetPath) {
-  try {
-    const st = fs.statSync(targetPath);
-    return `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
-  } catch (error) {
-    const code = /** @type {NodeJS.ErrnoException} */ (error)?.code || 'ERR';
-    return `missing:${code}`;
-  }
-}
-
-function computeRegistryStamp(homeDir) {
-  if (!homeDir) return 'no-home';
-  return REGISTRY_STAMP_REL_PATHS
-    .map((parts) => statStamp(path.join(homeDir, ...parts)))
-    .join('|');
-}
-
+/**
+ * @param {string | null} homeDir
+ * @param {string | null} bootRoot
+ * @param {boolean} allowScratchCwd
+ * @returns {string[]}
+ */
 function collectProductionRoots(homeDir, bootRoot, allowScratchCwd) {
   if (!homeDir) {
     return collectRoots([bootRoot]);
@@ -833,7 +595,7 @@ function collectProductionRoots(homeDir, bootRoot, allowScratchCwd) {
  * or `forceRefresh` is requested (e.g. on an authorization miss).
  * @param {{ bootRoot: string | null, allowScratchCwd: boolean }} config
  * @param {{ forceRefresh?: boolean }} [options]
- * @returns {{ roots: string[], fromCache: boolean }}
+ * @returns {RootSnapshot}
  */
 function resolveProductionRootsSnapshot({ bootRoot, allowScratchCwd }, { forceRefresh = false } = {}) {
   const homeDir = tryGetDesktopDshHome();

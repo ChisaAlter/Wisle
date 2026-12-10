@@ -7547,32 +7547,13 @@
       "TS2322": {
         "Type 'unknown[]' is not assignable to type 'string[]'.": 1
       },
-      "TS7005": {
-        "Variable 'paths' implicitly has an 'any[]' type.": 8
-      },
       "TS7006": {
-        "Parameter 'candidate' implicitly has an 'any' type.": 3,
+        "Parameter 'candidate' implicitly has an 'any' type.": 2,
         "Parameter 'candidates' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 1,
         "Parameter 'fromBase' implicitly has an 'any' type.": 1,
-        "Parameter 'homeDir' implicitly has an 'any' type.": 2,
         "Parameter 'listRegisteredWorkspaces' implicitly has an 'any' type.": 1,
-        "Parameter 'projectId' implicitly has an 'any' type.": 3,
-        "Parameter 'projects' implicitly has an 'any' type.": 1,
-        "Parameter 'pushUnique' implicitly has an 'any' type.": 2,
-        "Parameter 'realHome' implicitly has an 'any' type.": 1,
-        "Parameter 'record' implicitly has an 'any' type.": 1,
-        "Parameter 'resolved' implicitly has an 'any' type.": 1,
         "Parameter 'root' implicitly has an 'any' type.": 1,
-        "Parameter 'safePath' implicitly has an 'any' type.": 2,
-        "Parameter 'target' implicitly has an 'any' type.": 1,
-        "Parameter 'workstreamId' implicitly has an 'any' type.": 1
-      },
-      "TS7019": {
-        "Rest parameter 'parts' implicitly has an 'any[]' type.": 1
-      },
-      "TS7034": {
-        "Variable 'paths' implicitly has type 'any[]' in some locations where its type cannot be determined.": 2
+        "Parameter 'target' implicitly has an 'any' type.": 1
       }
     },
     "src/main/workspace-fs.js": {
@@ -7584,10 +7565,10 @@
         "Parameter 'authorityForRead' implicitly has an 'any' type.": 1,
         "Parameter 'buf' implicitly has an 'any' type.": 1,
         "Parameter 'code' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 8,
+        "Parameter 'cwd' implicitly has an 'any' type.": 6,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'relativePath' implicitly has an 'any' type.": 9,
+        "Parameter 'relativePath' implicitly has an 'any' type.": 8,
         "Parameter 'target' implicitly has an 'any' type.": 1,
         "Parameter 'text' implicitly has an 'any' type.": 1
       },
