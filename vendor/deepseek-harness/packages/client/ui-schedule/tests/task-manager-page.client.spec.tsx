@@ -1939,7 +1939,7 @@ describe('Mock detail metrics shared with the task list', () => {
     expect(notice).toMatch(/padding:\s*12px 14px;/)
     expect(notice).toMatch(/gap:\s*9px;/)
     expect(notice).toMatch(/align-items:\s*flex-start;/)
-    expect(notice).toMatch(/background:\s*var\(--dsw-specific-sidebar-fill\);/)
+    expect(notice).toMatch(/background:\s*var\(--dsh-panel-subtle-bg,\s*var\(--dsw-alias-bg-layer-1\)\);/)
     expect(notice).toMatch(/border-radius:\s*var\(--dsw-radius-lg\);/)
     expect(notice).toMatch(/margin:\s*0 0 20px;/)
     // The notice keeps the colour this box had before it took the mock's

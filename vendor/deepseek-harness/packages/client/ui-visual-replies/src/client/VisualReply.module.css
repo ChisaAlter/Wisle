@@ -43,8 +43,10 @@
   width: min(1100px, 100%);
   max-height: 100%;
   padding-bottom: 0;
-  /* Page and source reading need a solid ground even with translucent themes. */
-  background: var(--dsw-alias-bg-panel-solid);
+}
+/* Override Modal's ::before backing without stacking a second painted layer on .dialog. */
+.dialog.dialog::before {
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
 }
 .dialog .actions { display: inline-flex; vertical-align: middle; }
 .dialog .actions + button { vertical-align: middle; }

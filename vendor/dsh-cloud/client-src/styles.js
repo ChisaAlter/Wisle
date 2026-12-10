@@ -71,7 +71,7 @@ const CSS = `
   display: flex; align-items: center; gap: 8px; width: 100%; max-width: 100%; padding: 8px 12px; margin-bottom: 4px;
   box-sizing: border-box; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-state-warn-primary);
-  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2))); color: var(--dsw-alias-label-primary);
   font-size: 12px; line-height: 18px; text-align: left; cursor: pointer;
   -webkit-app-region: no-drag;
 }
@@ -90,7 +90,7 @@ const CSS = `
   display: flex; flex-direction: column; gap: 16px; padding: 16px 20px;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill));
 }
 .dshc-cardWarn { border-color: var(--dsw-alias-state-warn-primary); }
 .dshc-cardHead { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -137,7 +137,7 @@ const CSS = `
 }
 .dshc-deviceBanner {
   border-color: var(--dsw-alias-state-warn-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
 }
 .dshc-statusPill {
   display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px;
@@ -438,8 +438,8 @@ const CSS = `
 }
 .dshc-btnPrimary:disabled:not([aria-busy='true']) {
   opacity: 1;
-  background: color-mix(in srgb, var(--dsw-alias-button-primary-fill) 18%, var(--dsw-alias-bg-base));
-  color: color-mix(in srgb, var(--dsw-alias-label-primary) 72%, var(--dsw-alias-bg-base));
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
 }
 .dshc-serverModal[role='dialog'] { width: min(440px, 100%); max-height: 100%; }
@@ -471,7 +471,7 @@ const CSS = `
 .dshc-snippetBox {
   margin: 0; padding: 12px; border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-1)));
   color: var(--dsw-alias-label-primary);
   font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere;
