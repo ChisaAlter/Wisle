@@ -2,10 +2,17 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
-const { childSpawnEnv } = require('./child-spawn-env');
+const {
+  childSpawnEnv,
+  resolveCompileCacheConfig,
+  pruneStaleCompileCaches,
+} = require('./child-spawn-env');
 const { setDesktopDshHome, clearDesktopDshHome } = require('./dsh-home');
+const pkg = require('../../package.json');
 
 const HOME = path.resolve(path.sep, 'desktop', 'user-data', 'dsh-home');
 
@@ -65,4 +72,75 @@ test('childSpawnEnv 不改动 baseEnv 本体', () => {
   const baseEnv = { DSH_HOME: '/home/user/.dsh', PATH: '/usr/bin' };
   childSpawnEnv({}, { baseEnv, extras: ['/x'] });
   assert.deepEqual(baseEnv, { DSH_HOME: '/home/user/.dsh', PATH: '/usr/bin' });
+});
+
+test('childSpawnEnv 注入版本化 NODE_COMPILE_CACHE 目录并支持 userDataDir/appVersion', () => {
+  const env = childSpawnEnv({}, { baseEnv: {} });
+  assert.equal(
+    env.NODE_COMPILE_CACHE,
+    path.join(path.dirname(HOME), 'cache', 'v8-compile-cache', pkg.version),
+  );
+
+  const customUserData = path.resolve(path.sep, 'custom', 'user-data');
+  const explicit = childSpawnEnv({}, {
+    baseEnv: {},
+    userDataDir: customUserData,
+    appVersion: '1.2.3-beta.1',
+  });
+  assert.equal(
+    explicit.NODE_COMPILE_CACHE,
+    path.join(customUserData, 'cache', 'v8-compile-cache', '1.2.3-beta.1'),
+  );
+});
+
+test('childSpawnEnv 尊重 NODE_COMPILE_CACHE 显式覆盖与关闭开关', () => {
+  const override = childSpawnEnv({}, {
+    baseEnv: { node_compile_cache: '/tmp/custom-cache' },
+  });
+  assert.equal(override.NODE_COMPILE_CACHE, '/tmp/custom-cache');
+  assert.equal(override.node_compile_cache, undefined);
+
+  const resolvedOverride = resolveCompileCacheConfig({
+    baseEnv: { NODE_COMPILE_CACHE: '/tmp/custom-cache' },
+    dshHome: HOME,
+  });
+  assert.equal(resolvedOverride.overridden, true);
+  assert.equal(resolvedOverride.managedRoot, null);
+
+  for (const baseEnv of [
+    { NODE_DISABLE_COMPILE_CACHE: '1' },
+    { DSHD_DISABLE_COMPILE_CACHE: '1' },
+    { NODE_COMPILE_CACHE: '' },
+    { NODE_COMPILE_CACHE: '0' },
+    { NODE_COMPILE_CACHE: 'off' },
+    { NODE_COMPILE_CACHE: 'false' },
+  ]) {
+    const disabled = childSpawnEnv({}, { baseEnv });
+    assert.equal(disabled.NODE_COMPILE_CACHE, undefined);
+  }
+});
+
+test('pruneStaleCompileCaches 异步清理旧版本目录并保留当前版本', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-compile-cache-'));
+  try {
+    const managedRoot = path.join(root, 'cache', 'v8-compile-cache');
+    fs.mkdirSync(path.join(managedRoot, '0.3.15'), { recursive: true });
+    fs.writeFileSync(path.join(managedRoot, '0.3.15', 'old.bin'), 'stale');
+    fs.mkdirSync(path.join(managedRoot, '0.3.16'), { recursive: true });
+    fs.mkdirSync(path.join(managedRoot, '0.3.17'), { recursive: true });
+    fs.writeFileSync(path.join(managedRoot, '0.3.17', 'cur.bin'), 'keep');
+
+    const result = await pruneStaleCompileCaches(managedRoot, '0.3.17');
+    assert.deepEqual(result.removed.sort(), ['0.3.15', '0.3.16']);
+    assert.deepEqual(result.failed, []);
+    assert.equal(fs.existsSync(path.join(managedRoot, '0.3.15')), false);
+    assert.equal(fs.existsSync(path.join(managedRoot, '0.3.16')), false);
+    assert.equal(fs.existsSync(path.join(managedRoot, '0.3.17', 'cur.bin')), true);
+
+    // 不存在的目录静默返回，不抛错。
+    const missing = await pruneStaleCompileCaches(path.join(root, 'missing'), '0.3.17');
+    assert.deepEqual(missing, { removed: [], failed: [] });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
