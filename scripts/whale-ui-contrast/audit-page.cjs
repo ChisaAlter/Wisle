@@ -145,6 +145,7 @@ function isRendered(element) {
 
 var SKIPPED_TEXT_TAGS = /^(script|style|noscript|option|optgroup|select|textarea|datalist|title|desc|head)$/i
 var NON_TEXT_INPUTS = /^(checkbox|radio|range|button|submit|reset|image|file|hidden|color)$/i
+var CONTROL_BORDER_SELECTOR = '.whale-button[data-variant="outline"], .whale-input, .whale-segments, .whale-radio-group[data-variant="cards"] > .whale-radio-option, .whale-radio-group[data-variant="pills"] > .whale-radio-option'
 
 function ownText(element) {
   var text = ''
@@ -201,6 +202,38 @@ function auditContrast(options) {
     var tag = element.tagName.toLowerCase()
     if (element.closest(':disabled') || !isRendered(element)) return
 
+    var style = getComputedStyle(element)
+    if (typeof element.matches === 'function' && element.matches(CONTROL_BORDER_SELECTOR)) {
+      var borderWidth = numberOr(style.borderTopWidth, 0)
+      if (borderWidth > 0 && style.borderTopStyle !== 'none') {
+        var borderColor = withAlpha(resolveColor(style.borderTopColor), groupOpacity(element))
+        var adjacent = backgroundBehind(element.parentElement || element, backdrop).color
+        var visibleBorder = over(borderColor, adjacent)
+        var borderRatio = contrastRatio(visibleBorder, adjacent)
+        checked++
+        if (borderRatio < CONTRAST_FAIL_BELOW) {
+          var borderKey = ['control-border', describe(element), rgbText(visibleBorder), rgbText(adjacent)].join('|')
+          if (seen[borderKey]) {
+            seen[borderKey].count++
+          } else {
+            var borderFinding = {
+              kind: 'control-border',
+              severity: 'fail',
+              selector: describe(element),
+              text: ownText(element).slice(0, 40) || '(border)',
+              foreground: rgbText(visibleBorder),
+              background: rgbText(adjacent),
+              ratio: Math.round(borderRatio * 100) / 100,
+              large: false,
+              count: 1,
+            }
+            seen[borderKey] = borderFinding
+            findings.push(borderFinding)
+          }
+        }
+      }
+    }
+
     if (tag === 'select') {
       var behind = backgroundBehind(element, backdrop)
       var selected = element.selectedOptions[0]
@@ -250,9 +283,59 @@ function frameBackdrops(options) {
   })
 }
 
+/** Measures Whale UI non-text border and status tokens against the resolved base and panel surfaces. */
+function auditTokenContrast(options) {
+  var backdrop = options.backdrop
+  var bodyStyle = getComputedStyle(document.body || document.documentElement)
+  var findings = []
+  var checked = 0
+
+  function resolveToken(name, fallback) {
+    var raw = bodyStyle.getPropertyValue(name).trim()
+    if (!raw) return fallback || null
+    var resolved = resolveColor(raw)
+    return resolved && resolved.a > 0 ? resolved : (fallback || resolved)
+  }
+
+  var baseBg = over(resolveToken('--whale-bg', backdrop) || backdrop, backdrop)
+  var panelBg = over(resolveToken('--whale-panel', baseBg) || baseBg, baseBg)
+  var checks = [
+    { token: '--whale-border-control', kind: 'control-border', surface: 'base', bg: baseBg },
+    { token: '--whale-border-control', kind: 'control-border', surface: 'panel', bg: panelBg },
+    { token: '--whale-ok', kind: 'status-token', surface: 'base', bg: baseBg },
+    { token: '--whale-ok', kind: 'status-token', surface: 'panel', bg: panelBg },
+    { token: '--whale-warn', kind: 'status-token', surface: 'base', bg: baseBg },
+    { token: '--whale-warn', kind: 'status-token', surface: 'panel', bg: panelBg },
+  ]
+
+  checks.forEach(function (item) {
+    var raw = bodyStyle.getPropertyValue(item.token).trim()
+    if (!raw) return
+    var color = resolveColor(raw)
+    var visible = over(color, item.bg)
+    var ratio = contrastRatio(visible, item.bg)
+    checked++
+    if (ratio < CONTRAST_FAIL_BELOW) {
+      findings.push({
+        kind: item.kind,
+        severity: 'fail',
+        selector: item.token,
+        text: item.token + ' on ' + item.surface,
+        foreground: rgbText(visible),
+        background: rgbText(item.bg),
+        ratio: Math.round(ratio * 100) / 100,
+        large: false,
+        count: 1,
+      })
+    }
+  })
+
+  return { checked: checked, findings: findings }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    auditContrast, backgroundBehind, classify, contrastRatio, frameBackdrops, isLargeText,
+    auditContrast, auditTokenContrast, backgroundBehind, classify, contrastRatio, frameBackdrops, isLargeText,
     luminance, over, parseColor, popupBackground, rgbText,
   }
 }
