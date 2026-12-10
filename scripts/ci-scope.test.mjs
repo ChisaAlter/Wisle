@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parse as load } from 'yaml'
-import { applyEventScope, applyReleaseScope, parseTargetedHarnessArgs, selectChecks, selectHarnessTargets, versionChanged } from './ci-scope.mjs'
+import { applyEventScope, applyReleaseScope, loadHarnessReverseDeps, parseTargetedHarnessArgs, selectChecks, selectHarnessTargets, versionChanged } from './ci-scope.mjs'
 
 const EMPTY = {
   product: false,
@@ -61,15 +63,15 @@ test('relocated ACP source and tests retain plugin checks while its docs stay li
 
 test('leaf harness packages select targeted tests while shared/core harness changes run full suites', () => {
   const leafFiles = [
-    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css',
-    'vendor/deepseek-harness/packages/host/open-in-app/src/resolver.ts',
+    'vendor/deepseek-harness/packages/client/ui-diff/src/index.ts',
+    'vendor/deepseek-harness/packages/host/directory-picker-auto/src/index.ts',
   ]
   assert.deepEqual(selectChecks(leafFiles), scope({ product: true, harness: true, whale_web: true, tools: true }))
-  assert.equal(selectHarnessTargets(leafFiles), 'packages/client/ui-sidebar packages/host/open-in-app')
+  assert.equal(selectHarnessTargets(leafFiles), 'packages/client/ui-diff packages/host/directory-picker-auto')
 
   const leafWithDesktop = [...leafFiles, 'src/main/update.js']
   assert.equal(selectChecks(leafWithDesktop).harness_full, false)
-  assert.equal(selectHarnessTargets(leafWithDesktop), 'packages/client/ui-sidebar packages/host/open-in-app')
+  assert.equal(selectHarnessTargets(leafWithDesktop), 'packages/client/ui-diff packages/host/directory-picker-auto')
 
   const manyLeaves = Array.from({ length: 7 }, (_, i) => `vendor/deepseek-harness/packages/client/ui-leaf-${i}/src/index.ts`)
   assert.equal(selectChecks(manyLeaves).harness_full, true)
@@ -80,9 +82,9 @@ test('leaf harness packages select targeted tests while shared/core harness chan
   assert.equal(selectChecks(['vendor/deepseek-harness/packages/client/web/src/boot.ts']).motion, true)
   assert.equal(selectChecks(['vendor/deepseek-harness/packages/core/session/src/index.ts']).motion, false)
 
-  assert.deepEqual(parseTargetedHarnessArgs('packages/client/ui-sidebar packages/host/open-in-app'), [
-    'packages/client/ui-sidebar/',
-    'packages/host/open-in-app/',
+  assert.deepEqual(parseTargetedHarnessArgs('packages/client/ui-diff packages/host/directory-picker-auto'), [
+    'packages/client/ui-diff/',
+    'packages/host/directory-picker-auto/',
   ])
   assert.throws(() => parseTargetedHarnessArgs(''), /Expected at least one targeted harness package/)
   assert.throws(() => parseTargetedHarnessArgs('packages/client/../core'), /Invalid harness target/)
@@ -104,15 +106,15 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['.nvmrc', ['.nvmrc'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['deepseek-harness core source', ['vendor/deepseek-harness/packages/core/session/src/index.ts'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['deepseek-harness web shell source', ['vendor/deepseek-harness/packages/client/web/src/index.ts'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true, motion: true })],
-    ['deepseek-harness leaf UI source', ['vendor/deepseek-harness/packages/client/ui-sidebar/src/index.ts'], scope({ product: true, harness: true, whale_web: true, tools: true })],
-    ['vendor/harness-upstream.json', ['vendor/harness-upstream.json'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
+    ['deepseek-harness leaf UI source', ['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts'], scope({ product: true, harness: true, whale_web: true, tools: true })],
+    ['vendor/harness-upstream.json', ['vendor/harness-upstream.json'], scope({ product: true, packaging: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['src/shared/harness-desktop-forks.js', ['src/shared/harness-desktop-forks.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['vendor/dsh-whale client tsx', ['vendor/dsh-whale/src/client/BotSidebarCard.tsx'], scope({ product: true, vendor_plugins: true, whale_web: true, tools: true })],
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true })],
-    ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
+    ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, packaging: true, harness: true, harness_full: true, whale_web: true, tools: true })],
   ]
   for (const [label, files, expected] of cases) {
     assert.deepEqual(selectChecks(files), expected, label)
@@ -122,7 +124,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
   const mainDesktop = applyEventScope(selectChecks(['src/main/update.js']), { mainPush: true })
   assert.equal(mainDesktop.packaging, true, 'main push touching product must build installers')
 
-  const mainLeafHarness = applyEventScope(selectChecks(['vendor/deepseek-harness/packages/client/ui-sidebar/src/index.ts']), { mainPush: true })
+  const mainLeafHarness = applyEventScope(selectChecks(['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts']), { mainPush: true })
   assert.equal(mainLeafHarness.packaging, true)
   assert.equal(mainLeafHarness.harness_full, true, 'main push touching harness must run full harness suites')
 
@@ -303,6 +305,7 @@ test('windows-harness supports targeted leaf PR runs and full suites while windo
   }
   const retainedWinChecks = [
     ['npm run lint', "needs.scope.outputs.tools != 'true'"],
+    ['node scripts/check-harness-client-freshness.mjs', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.packaging == 'true'"],
     ['npm test', undefined],
     ['node scripts/eval-harness.mjs --mode offline', undefined],
     ['node scripts/check-skip-compose-contract.js vendor/deepseek-harness', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.vendor_plugins == 'true'"],
@@ -316,6 +319,9 @@ test('windows-harness supports targeted leaf PR runs and full suites while windo
     assert.ok(step, `windows missing ${expected}`)
     assertActiveStep(step, expectedIf)
   }
+  const winSetupHarnessIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run setup:harness')
+  const winFreshnessIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'node scripts/check-harness-client-freshness.mjs')
+  assert.ok(winSetupHarnessIdx >= 0 && winFreshnessIdx > winSetupHarnessIdx, 'windows must run freshness gate after setup:harness')
 })
 
 test('CSS static gates run before heavy installs in windows and web jobs', () => {
@@ -354,4 +360,111 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => String(s.run || '').includes('npm run check:guards')))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
+})
+
+test('dynamic harness reverse-dependency graph escalates shared packages and keeps zero-consumer leaves targeted', () => {
+  const reverseDeps = loadHarnessReverseDeps()
+  assert.ok(reverseDeps instanceof Map, 'real harness workspace reverse-dependency map must load')
+  assert.ok((reverseDeps.get('packages/client/ui-conversation')?.size ?? 0) > 0)
+  assert.ok((reverseDeps.get('packages/client/ui-renderer')?.size ?? 0) > 0)
+
+  for (const sharedPath of [
+    'vendor/deepseek-harness/packages/client/ui-conversation/src/index.ts',
+    'vendor/deepseek-harness/packages/client/ui-renderer/src/index.ts',
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css',
+    'vendor/deepseek-harness/packages/host/open-in-app/src/resolver.ts',
+  ]) {
+    const result = selectChecks([sharedPath])
+    assert.equal(result.harness, true, sharedPath)
+    assert.equal(result.harness_full, true, sharedPath)
+    assert.equal(result.packaging, false, `${sharedPath} must not trigger full installer packaging`)
+    assert.equal(selectHarnessTargets([sharedPath]), '', sharedPath)
+  }
+
+  const injected = new Map([
+    ['packages/client/ui-only-bundle', new Set(['packages/bundle/web-app'])],
+    ['packages/client/ui-shared-custom', new Set(['packages/client/ui-consumer'])],
+  ])
+  const bundleOnlyFile = ['vendor/deepseek-harness/packages/client/ui-only-bundle/src/index.ts']
+  assert.equal(selectChecks(bundleOnlyFile, { harnessConsumers: injected }).harness_full, false)
+  assert.equal(selectHarnessTargets(bundleOnlyFile, { harnessConsumers: injected }), 'packages/client/ui-only-bundle')
+
+  const sharedCustomFile = ['vendor/deepseek-harness/packages/client/ui-shared-custom/src/index.ts']
+  assert.equal(selectChecks(sharedCustomFile, { harnessConsumers: injected }).harness_full, true)
+  assert.equal(selectHarnessTargets(sharedCustomFile, { harnessConsumers: injected }), '')
+})
+
+test('harness dependency resolver fails closed to harness_full when workspace or manifests cannot be read or parsed', () => {
+  const leafFile = ['vendor/deepseek-harness/packages/client/ui-leaf/src/index.ts']
+
+  assert.equal(selectChecks(leafFile, { harnessConsumers: null }).harness_full, true)
+  assert.equal(selectHarnessTargets(leafFile, { harnessConsumers: null }), '')
+
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'wisle-ci-scope-'))
+  try {
+    assert.equal(loadHarnessReverseDeps(tmpRoot), null)
+    assert.equal(selectChecks(leafFile, { rootDir: tmpRoot }).harness_full, true)
+    assert.equal(selectHarnessTargets(leafFile, { rootDir: tmpRoot }), '')
+
+    const leafDir = join(tmpRoot, 'vendor', 'deepseek-harness', 'packages', 'client', 'ui-leaf')
+    const appDir = join(tmpRoot, 'vendor', 'deepseek-harness', 'apps', 'web')
+    mkdirSync(leafDir, { recursive: true })
+    mkdirSync(appDir, { recursive: true })
+    writeFileSync(join(leafDir, 'package.json'), JSON.stringify({ name: '@test/ui-leaf' }))
+    writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: '@test/web' }))
+
+    assert.equal(selectChecks(leafFile, { rootDir: tmpRoot }).harness_full, false)
+    assert.equal(selectHarnessTargets(leafFile, { rootDir: tmpRoot }), 'packages/client/ui-leaf')
+
+    writeFileSync(join(appDir, 'package.json'), '{ invalid json')
+    assert.equal(loadHarnessReverseDeps(tmpRoot), null)
+    assert.equal(selectChecks(leafFile, { rootDir: tmpRoot }).harness_full, true)
+    assert.equal(selectHarnessTargets(leafFile, { rootDir: tmpRoot }), '')
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true })
+  }
+})
+
+test('packaging, motion QA, and desktop bridge triggers cover upstream syncs, theme/layout, and preload/main bridges', () => {
+  for (const pkgPath of [
+    'vendor/harness-upstream.json',
+    'scripts/setup-harness.js',
+    'scripts/check-harness-client-freshness.mjs',
+    'vendor/deepseek-harness/package.json',
+    'vendor/deepseek-harness/pnpm-lock.yaml',
+  ]) {
+    assert.equal(selectChecks([pkgPath]).packaging, true, `${pkgPath} must trigger packaging`)
+  }
+
+  for (const leafOnlyPath of [
+    'vendor/deepseek-harness/packages/client/ui-diff/src/styles.css',
+    'vendor/deepseek-harness/packages/client/ui-diff/src/index.test.mjs',
+  ]) {
+    const result = selectChecks([leafOnlyPath])
+    assert.equal(result.harness, true, leafOnlyPath)
+    assert.equal(result.harness_full, false, leafOnlyPath)
+    assert.equal(result.packaging, false, `${leafOnlyPath} must not trigger full packaging`)
+  }
+
+  for (const motionPath of [
+    'vendor/deepseek-harness/packages/client/ui-theme/src/motion.css',
+    'vendor/deepseek-harness/packages/client/ui-layout/src/index.ts',
+  ]) {
+    const result = selectChecks([motionPath])
+    assert.equal(result.motion, true, `${motionPath} must trigger motion QA`)
+    assert.equal(result.harness, true, motionPath)
+    assert.equal(result.harness_full, true, motionPath)
+  }
+
+  for (const bridgePath of [
+    'src/preload/index.js',
+    'src/main/dsh.js',
+    'src/main/harness-chrome-inject.js',
+  ]) {
+    assert.deepEqual(
+      selectChecks([bridgePath]),
+      scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true }),
+      bridgePath,
+    )
+  }
 })
