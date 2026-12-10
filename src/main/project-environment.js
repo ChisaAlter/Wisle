@@ -129,6 +129,12 @@ function createProjectEnvironment(options = {}) {
     }
     return null;
   }
+  /**
+   * @param {string} projectId
+   * @param {string} workstreamId
+   * @param {{ canonicalPath?: string, receipt?: string } | null} [expected]
+   * @param {boolean} [readStatus]
+   */
   async function verifyWorkspace(projectId, workstreamId, expected, readStatus = true) {
     const { binding } = bindingFor(projectId, workstreamId);
     if (binding.state !== 'ready') throw new Error('后台工作目录尚未准备完成或已清理');
@@ -397,6 +403,7 @@ function createProjectEnvironment(options = {}) {
       // .gitignore. Explicit child specs keep untracked directories opaque here.
       const listed = await git(root, ['ls-files', '--others', '--directory', '-z', '--', ...specs], limits);
       if (listed.code !== 0 || listed.truncated) throw new Error(gitFailureMessage(listed, '读取需求快照路径失败'));
+      /** @type {string[]} */
       const candidates = listed.stdout.split('\0').filter(Boolean);
       for (const name of candidates) {
         if (['.gitignore', '.gitattributes'].includes(path.basename(name))) authorizeChangePaths(root, workingDirectory, name);
@@ -419,7 +426,9 @@ function createProjectEnvironment(options = {}) {
           throw new Error(gitFailureMessage(ignored, '检查需求快照忽略规则失败'));
         }
         if (ignored.code === 0) {
-          ignoredPaths = new Set(ignored.stdout.split('\0').filter(Boolean).map(item => item.replace(/\/$/, '')));
+          /** @type {string[]} */
+          const ignoredEntries = ignored.stdout.split('\0').filter(Boolean);
+          ignoredPaths = new Set(ignoredEntries.map(item => item.replace(/\/$/, '')));
         }
       }
       for (const entry of entries) {

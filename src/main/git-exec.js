@@ -102,6 +102,12 @@ function killProcessTree(child, { platform = process.platform, stopTree: stop = 
   child.kill();
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {{ timeoutMs?: number, maxBytes?: number, env?: NodeJS.ProcessEnv, onLine?: (line: string) => void, input?: string | Buffer }} [limits]
+ */
 function run(command, args, cwd, limits = {}) {
   const timeoutMs = limits.timeoutMs ?? GIT_TIMEOUT_MS;
   const maxBytes = limits.maxBytes ?? GIT_MAX_OUTPUT_BYTES;
@@ -163,7 +169,7 @@ function run(command, args, cwd, limits = {}) {
         if (clean) onLine(clean);
       }
     };
-    child.stdout.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       const next = stdoutBytes + chunk.length;
       if (next > maxBytes) {
         const remain = Math.max(0, maxBytes - stdoutBytes);
@@ -179,7 +185,7 @@ function run(command, args, cwd, limits = {}) {
       stdoutChunks.push(chunk);
       pushLines(chunk);
     });
-    child.stderr.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       // Bound stderr the same way as stdout.
       const next = stderrBytes + chunk.length;
       if (next > maxBytes) {
