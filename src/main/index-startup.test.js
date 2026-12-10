@@ -549,11 +549,11 @@ test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', (
   const coldGate = sliceEntry('function runColdStartGate(', 'const drainParkedUpdateCheck =');
   for (const marker of [
     'isLauncherPackage()',
-    'runtimeInstall.checkDesktopUpdate()',
+    'checkDesktopUpdate()',
     "async () => ({ status: 'none' })",
     'installUpdate: gateInstallUpdate',
     'check.downloadMode = result.downloadMode',
-    'runtimeInstall.startExternalDesktop()',
+    'startExternalDesktop()',
     'startDesktopFromLauncher(options)',
     'recoverInterruptedImport',
     'readImportJournal',
