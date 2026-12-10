@@ -678,10 +678,16 @@ function ensureHarnessView(win) {
     prepareHarnessChrome(win);
     syncHarnessChrome(win, harnessView.webContents);
   };
+  const reassertInPageChrome = () => {
+    if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) {
+      return;
+    }
+    void reassertHarnessChrome(win, harnessView.webContents);
+  };
   harnessView.webContents.on('did-finish-load', applyChrome);
   harnessView.webContents.on('dom-ready', applyChrome);
   harnessView.webContents.on('did-navigate', applyChrome);
-  harnessView.webContents.on('did-navigate-in-page', applyChrome);
+  harnessView.webContents.on('did-navigate-in-page', reassertInPageChrome);
   bindHarnessWindowLifecycle(win);
   win._dshSyncSystemTransparency?.(true);
   return harnessView;
@@ -822,6 +828,10 @@ function createLauncherWindow() {
     },
   });
   attachWindowsAppDetails(launcherWindow);
+  if (Array.isArray(sendToLauncher._pending) && sendToLauncher._pending.length) {
+    launcherWindow._dshPendingMessages = sendToLauncher._pending;
+    sendToLauncher._pending = null;
+  }
   if (typeof process === 'undefined' || process.platform !== 'win32') {
     markWindowTransparent(launcherWindow);
   }
@@ -831,6 +841,7 @@ function createLauncherWindow() {
   });
   launcherWindow.on('closed', () => {
     launcherWindow = null;
+    if (sendToLauncher._pending) sendToLauncher._pending = null;
   });
   attachPrivilegedNavigationGuards(launcherWindow.webContents, {
     allowUrl: isLauncherNavigationUrl,
@@ -879,12 +890,13 @@ function showLauncher({ activate = true } = {}) {
 function prepareLauncher() { return Promise.resolve(createLauncherWindow()); }
 
 function sendToLauncher(channel, payload) {
+  if (launcherWindow && launcherWindow.isDestroyed()) return;
   const win = getLauncherWindow();
-  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed?.()) return;
-  if (!win._dshLauncherLoad && isLauncherNavigationUrl(win.webContents.getURL())) {
+  if (win && (!win.webContents || win.webContents.isDestroyed?.())) return;
+  if (win && !win._dshLauncherLoad && isLauncherNavigationUrl(win.webContents.getURL())) {
     win.webContents.send(channel, payload); return;
   }
-  const queued = (win._dshPendingMessages ||= []);
+  const queued = win ? (win._dshPendingMessages ||= []) : (sendToLauncher._pending ||= []);
   if (channel === 'shell:show-tab' || channel === 'shell:update-progress'
     || channel === 'shell:desktop-ready' || channel === 'shell:desktop-failed'
     || channel === 'shell:desktop-stopped') {
@@ -898,10 +910,11 @@ function sendToLauncher(channel, payload) {
 function closeLauncherWindow() {
   const win = getLauncherWindow();
   if (win) win.close();
+  else if (sendToLauncher._pending) sendToLauncher._pending = null;
 }
 
 module.exports = {
-  setRenderHintsSource, createMainWindow, getMainWindow, getHarnessView, getHarnessWebContents,
+  setRenderHintsSource, isLowPowerGpu: () => renderHints.lowPowerGpu, createMainWindow, getMainWindow, getHarnessView, getHarnessWebContents,
   getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, isHarnessNavigationUrl, hideHarnessView,
   dismissMainWindow, showBoot, showHarness, showMain, openHarnessSettings, openMarketplace, openHarnessSession,
   sendToBoot, createLauncherWindow, getLauncherWindow, showLauncher, prepareLauncher, sendToLauncher,

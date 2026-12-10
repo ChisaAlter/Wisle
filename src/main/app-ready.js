@@ -17,7 +17,6 @@ const {
   showMain,
   openHarnessSettings,
   openHarnessSession,
-  prepareLauncher,
   setRenderHintsSource,
 } = require('./window');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
@@ -230,7 +229,6 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
  * @param {() => void} deps.quitApp
  * @param {any} deps.projectEnvironment
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
- * @param {(win: any) => any} deps.bindLauncherClose
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
  * @param {(delegatedToken?: any, options?: Record<string, any>) => any} deps.restartWithCleanup
@@ -262,7 +260,6 @@ async function runAppReady({
   quitApp,
   projectEnvironment,
   openLauncher,
-  bindLauncherClose,
   showForeground,
   startDesktopFromLauncher,
   restartWithCleanup,
@@ -694,8 +691,6 @@ async function runAppReady({
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));
 
   await yieldTurn();
-  const launcherWin = await prepareLauncher();
-  bindLauncherClose(launcherWin);
   startDesktopCloudRuntime(state, dsh);
   const startupOptions = { activate: !state.backgroundStartup };
   try {
