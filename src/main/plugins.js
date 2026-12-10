@@ -214,7 +214,8 @@ function stripNamedBlock(text, begin, end) {
   if (start === -1 || stop === -1 || stop < start) {
     return text;
   }
-  return `${text.slice(0, start)}${text.slice(stop + end.length)}`.replace(/\n{3,}/g, '\n\n');
+  const tail = text.slice(stop + end.length).replace(/^\r?\n/, '');
+  return `${text.slice(0, start)}${tail}`.replace(/\n{3,}/g, '\n\n');
 }
 
 /** Whether the text carries any YAML document content (a non-comment line). */

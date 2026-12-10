@@ -1,17 +1,15 @@
 'use strict';
 
-const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const {
   canonicalHarnessRoot,
-  isHarnessRootReady,
   resolveHarnessPeerDirectories,
-  stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
-const { webProfileDir } = require('./plugins');
-const { atomicWriteFileIfChanged } = require('../shared/fs-safe');
+const {
+  createOverlayInstaller,
+  resolveProjectSourceDir,
+} = require('./desktop-plugin-installer');
 
 const DSH_PROJECT_PACKAGE = 'dsh-project';
 const DSH_PROJECT_ALIASES = [DSH_PROJECT_PACKAGE];
@@ -19,7 +17,11 @@ const DSH_PROJECT_OVERLAY_FILENAME = 'desktop-project.patch.yml';
 const DSH_PROJECT_ENTRIES = ['package.json', 'lib', 'icon.svg', 'cordis.patch.yml', 'README.md'];
 const DSH_PROJECT_LINKED_ENTRIES = ['client', 'locale'];
 
-/** Resolve peers from the same CLI/bundle instances that compose Harness. */
+/**
+ * Resolve peers from the same CLI/bundle instances that compose Harness.
+ * @param {string} harnessRoot
+ * @param {{ peerDependencies?: Record<string, string> }} manifest
+ */
 function projectPeerDirectories(harnessRoot, manifest) {
   return resolveHarnessPeerDirectories(harnessRoot, manifest, { label: 'Project' });
 }
@@ -27,13 +29,12 @@ function projectPeerDirectories(harnessRoot, manifest) {
 // Project is on by default and can be disabled from Settings › Interface. Hidden
 // means not mounted: its data on disk is kept. WHALE_PROJECT=1 mounts it for
 // development regardless of the setting.
+/**
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {{ projectEnabled?: boolean }} [config]
+ */
 function projectAvailable(env = process.env, config = {}) {
   return env.WHALE_PROJECT === '1' || config?.projectEnabled !== false;
-}
-
-function defaultHarnessRoot() {
-  try { return require('./paths').harnessRoot(); }
-  catch { return path.join(__dirname, '..', '..', 'vendor', 'deepseek-harness'); }
 }
 
 /** @param {unknown} error */
@@ -45,62 +46,45 @@ function projectErrorMessage(error) {
   return String(error || 'Harness 启动失败');
 }
 
-/**
- * Mount Project without changing the user patch or the configured Team service.
- * Project enables the native Team on its own root; ordinary conversations retain their selection.
- * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean, skipUserPlugins?: boolean }} [options]
- */
-async function ensureDesktopDshProject(options = {}) {
-  const sourceDir = options.sourceDir || path.join(require('./paths').projectRoot(), 'vendor', DSH_PROJECT_PACKAGE);
-  const profileDir = options.profileDir || webProfileDir();
-  const overlayFile = path.join(profileDir, 'desktop-plugins', DSH_PROJECT_PACKAGE, DSH_PROJECT_OVERLAY_FILENAME);
-  if (options.enabled === false || options.skipUserPlugins === true) {
-    // Remove only our own overlay. The package link and Project data are retained.
-    for (const folder of [path.join(profileDir, 'desktop-plugins'), path.dirname(overlayFile)]) {
-      try { if (fs.lstatSync(folder).isSymbolicLink()) throw new Error(`Project overlay directory was replaced: ${folder}`); }
-      catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
-    }
-    try { fs.unlinkSync(overlayFile); } catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
-    return { ok: true, disabled: true, sourceDir };
-  }
-  let manifest;
-  try { manifest = JSON.parse(fs.readFileSync(path.join(sourceDir, 'package.json'), 'utf8')); }
-  catch { return { ok: false, sourceDir, error: 'missing-source:package.json' }; }
-  const missing = [...missingDeclaredEntries(sourceDir, manifest), ...missingRuntimeFiles(sourceDir)];
-  if (missing.length) return { ok: false, sourceDir, error: `missing-source:${missing.join(',')}` };
-  const explicitHarness = options.harnessRoot;
-  const resolvedHarness = explicitHarness || defaultHarnessRoot();
-  const harnessReady = Boolean(explicitHarness || isHarnessRootReady(resolvedHarness));
-  const { runtimeDir } = await stageDesktopPluginRuntimeAsync({
+const dshProjectInstaller = createOverlayInstaller({
+  packageName: DSH_PROJECT_PACKAGE,
+  overlayFilename: DSH_PROJECT_OVERLAY_FILENAME,
+  label: 'Project',
+  resolveSourceDir: () => resolveProjectSourceDir('vendor', DSH_PROJECT_PACKAGE),
+  isDisabled: (options) => options.enabled === false || options.skipUserPlugins === true,
+  formatDisabledResult: ({ sourceDir }) => ({ ok: true, disabled: true, sourceDir }),
+  includeAddedOnError: false,
+  runtimeStaging: {
     packageName: DSH_PROJECT_PACKAGE,
-    sourceDir,
-    profileDir,
-    harnessRoot: resolvedHarness,
-    manifest,
     entries: DSH_PROJECT_ENTRIES,
     linkedEntries: DSH_PROJECT_LINKED_ENTRIES,
     label: 'Project',
-    linkPeers: harnessReady,
-  });
-  const added = !fs.existsSync(overlayFile);
-  await fs.promises.mkdir(path.dirname(overlayFile), { recursive: true });
-  const contents = [
+  },
+  renderOverlay: ({ runtimeDir }) => [
     '# Desktop-owned optional Project overlay.',
     '# The user cordis.patch.yml is never changed by this overlay.',
     '- insert:',
     '    - id: dsh-project',
     `      name: ${JSON.stringify(pathToFileURL(path.join(runtimeDir, 'lib', 'index.js')).href)}`,
     '',
-  ].join('\n');
-  await atomicWriteFileIfChanged(overlayFile, contents, { encoding: 'utf8' });
-  return {
+  ].join('\n'),
+  formatResult: ({ sourceDir, runtimeDir, overlayFile, existed, peersHarnessRoot }) => ({
     ok: true,
     sourceDir,
     runtimeDir,
     overlayFile,
-    added,
-    peersHarnessRoot: harnessReady ? canonicalHarnessRoot(resolvedHarness) : null,
-  };
+    added: !existed,
+    peersHarnessRoot,
+  }),
+});
+
+/**
+ * Mount Project without changing the user patch or the configured Team service.
+ * Project enables the native Team on its own root; ordinary conversations retain their selection.
+ * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean, skipUserPlugins?: boolean }} [options]
+ */
+async function ensureDesktopDshProject(options = {}) {
+  return dshProjectInstaller.ensureAsync(options);
 }
 
 /**

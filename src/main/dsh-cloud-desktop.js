@@ -11,9 +11,12 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
-const { stageDesktopPluginRuntime, stageDesktopPluginRuntimeAsync } = require('./desktop-plugin-runtime');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
+const {
+  createAliasFilter,
+  createOverlayInstaller,
+  resolveDefaultHarnessRoot,
+  resolveProjectSourceDir,
+} = require('./desktop-plugin-installer');
 
 const DSH_CLOUD_PACKAGE = 'dsh-cloud';
 const DSH_CLOUD_INSERT_ID = 'dsh-cloud';
@@ -46,182 +49,65 @@ const DSH_CLOUD_LINKED_ENTRIES = ['client'];
  * @property {string} [error]
  */
 
-/** @returns {string} */
-function defaultSourceDir() {
-  try {
-    return path.join(require('./paths').projectRoot(), 'vendor', DSH_CLOUD_PACKAGE);
-  } catch {
-    /* Non-Electron Node contexts (unit tests / compose contract checks) resolve relative to repo root. */
-    return path.resolve(__dirname, '..', '..', 'vendor', DSH_CLOUD_PACKAGE);
-  }
-}
-
-/** @returns {string} */
-function defaultHarnessRoot() {
-  try {
-    return require('./paths').harnessRoot();
-  } catch {
-    /* Non-Electron Node contexts resolve vendored Harness relative to repo root. */
-    return path.resolve(__dirname, '..', '..', 'vendor', 'deepseek-harness');
-  }
-}
-
-/**
- * Strip any legacy managed `dsh-cloud` block from user `cordis.patch.yml`.
- * @param {string} raw
- * @returns {{ changed: boolean, next: string }}
- */
-function stripLegacyCloudBlock(raw) {
-  const start = raw.indexOf(DSH_CLOUD_BEGIN);
-  if (start === -1) return { changed: false, next: raw };
-  const end = raw.indexOf(DSH_CLOUD_END, start);
-  if (end === -1) return { changed: false, next: raw };
-  let after = end + DSH_CLOUD_END.length;
-  if (raw.slice(after, after + 2) === '\r\n') after += 2;
-  else if (raw[after] === '\n') after += 1;
-  const before = raw.slice(0, start);
-  const rest = raw.slice(after);
-  return { changed: true, next: before + rest };
-}
-
-/**
- * Remove legacy managed block from user `cordis.patch.yml` only if present.
- * @param {string} profileDir
- */
-function migrateLegacyPatchBlock(profileDir) {
-  const userPatch = path.join(profileDir, 'cordis.patch.yml');
-  if (!fs.existsSync(userPatch)) return;
-  const raw = fs.readFileSync(userPatch, 'utf8');
-  const { changed, next } = stripLegacyCloudBlock(raw);
-  if (changed) {
-    atomicWriteFileSync(userPatch, next, { encoding: 'utf8' });
-  }
-}
-
-/**
- * Validate `vendor/dsh-cloud` manifest, declared entries, runtime files, and client bundle.
- * @param {string} sourceDir
- * @returns {{ ok: true, manifest: Record<string, any> } | { ok: false, error: string }}
- */
-function inspectDshCloudSource(sourceDir) {
-  let manifest;
-  try {
-    manifest = JSON.parse(fs.readFileSync(path.join(sourceDir, 'package.json'), 'utf8'));
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    return { ok: false, error: `missing-source:package.json (${detail})` };
-  }
-  const missing = [...missingDeclaredEntries(sourceDir, manifest), ...missingRuntimeFiles(sourceDir)];
-  if (!fs.existsSync(path.join(sourceDir, 'cordis.patch.yml'))) missing.push('cordis.patch.yml');
-  if (!fs.existsSync(path.join(sourceDir, 'client', 'client.js'))) missing.push('client/client.js');
-  if (manifest.name !== DSH_CLOUD_PACKAGE) missing.push('package.json:name');
-  if (missing.length) {
-    return { ok: false, error: `missing-source:${missing.join(',')}` };
-  }
-  return { ok: true, manifest };
-}
-
-/**
- * @param {string} profileDir
- * @returns {string}
- */
-function overlayPathOf(profileDir) {
-  return path.join(profileDir, 'desktop-plugins', DSH_CLOUD_PACKAGE, DSH_CLOUD_OVERLAY_FILENAME);
-}
-
-/**
- * Drop the desktop overlay when `dsh-cloud` is disabled.
- * @param {string} profileDir
- * @returns {boolean}
- */
-function dropOverlayIfPresent(profileDir) {
-  const patchFile = overlayPathOf(profileDir);
-  if (!fs.existsSync(patchFile)) return false;
-  fs.rmSync(patchFile, { force: true });
-  return true;
-}
-
-/**
- * Write the desktop `--patch` overlay atomically only when absent or changed.
- * @param {string} profileDir
- * @returns {{ overlayFile: string, added: boolean, patchChanged: boolean }}
- */
-function writeCloudOverlay(profileDir) {
-  const overlayFile = overlayPathOf(profileDir);
-  const contents = [
+const dshCloudInstaller = createOverlayInstaller({
+  packageName: DSH_CLOUD_PACKAGE,
+  overlayFilename: DSH_CLOUD_OVERLAY_FILENAME,
+  label: 'Cloud',
+  resolveSourceDir: () => resolveProjectSourceDir('vendor', DSH_CLOUD_PACKAGE),
+  legacyBlock: { begin: DSH_CLOUD_BEGIN, end: DSH_CLOUD_END },
+  isDisabled: (options) => (
+    options.enabled === false
+    || (Array.isArray(options.disabledPlugins) && options.disabledPlugins.includes(DSH_CLOUD_PACKAGE))
+  ),
+  formatDisabledResult: ({ sourceDir, overlayFile, overlayRemoved }) => ({
+    ok: true,
+    added: false,
+    disabled: true,
+    sourceDir,
+    patchFile: overlayFile,
+    patchChanged: overlayRemoved,
+  }),
+  validation: {
+    requiredFiles: ['cordis.patch.yml', 'client/client.js'],
+    expectedName: DSH_CLOUD_PACKAGE,
+    includeParseErrorDetail: true,
+  },
+  includeAddedOnError: false,
+  runtimeStaging: {
+    packageName: DSH_CLOUD_PACKAGE,
+    entries: DSH_CLOUD_ENTRIES,
+    linkedEntries: DSH_CLOUD_LINKED_ENTRIES,
+    label: 'Cloud',
+    resolveHarness: (options) => {
+      const harnessRoot = options.harnessRoot || resolveDefaultHarnessRoot();
+      const resolvedHarness = fs.existsSync(harnessRoot) ? harnessRoot : resolveDefaultHarnessRoot();
+      const harnessReady = fs.existsSync(path.join(resolvedHarness, 'node_modules'));
+      return { resolvedHarness, harnessReady, peersHarnessRoot: null };
+    },
+  },
+  renderOverlay: () => [
     '# Desktop-owned Wisle Cloud plugin, mounted via --patch.',
     '# User cordis.patch.yml never stores this entry.',
     '- insert:',
     `    - id: ${DSH_CLOUD_INSERT_ID}`,
     `      name: ${JSON.stringify(DSH_CLOUD_PACKAGE)}`,
     '',
-  ].join('\n');
-  const existed = fs.existsSync(overlayFile);
-  const patchChanged = !existed || fs.readFileSync(overlayFile, 'utf8') !== contents;
-  if (patchChanged) {
-    fs.mkdirSync(path.dirname(overlayFile), { recursive: true });
-    atomicWriteFileSync(overlayFile, contents, { encoding: 'utf8' });
-  }
-  return { overlayFile, added: !existed, patchChanged };
-}
+  ].join('\n'),
+  formatResult: ({ existed, sourceDir, runtimeDir, overlayFile, overlayChanged }) => ({
+    ok: true,
+    added: !existed,
+    sourceDir,
+    runtimeDir,
+    overlayFile,
+    patchFile: overlayFile,
+    patchChanged: overlayChanged,
+  }),
+});
 
 /**
  * Strip `dsh-cloud` from a disabled-bundle list so built-in desktop cloud stays recoverable.
- * @param {unknown} list
- * @returns {string[]}
  */
-function withoutDshCloudAliases(list) {
-  return Array.isArray(list) ? list.filter((id) => id !== DSH_CLOUD_PACKAGE) : [];
-}
-
-/**
- * Resolve staging prerequisites and handle disabled state / validation before staging.
- * @param {EnsureDshCloudOptions} options
- * @returns {{ done: true, result: EnsureDshCloudResult } | { done: false, sourceDir: string, profileDir: string, resolvedHarness: string, harnessReady: boolean, manifest: Record<string, any> }}
- */
-function prepareDshCloudInputs(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || require('./plugins').webProfileDir();
-  const harnessRoot = options.harnessRoot || defaultHarnessRoot();
-  migrateLegacyPatchBlock(profileDir);
-
-  const disabledByList = Array.isArray(options.disabledPlugins)
-    && options.disabledPlugins.includes(DSH_CLOUD_PACKAGE);
-  if (options.enabled === false || disabledByList) {
-    const patchFile = overlayPathOf(profileDir);
-    const patchChanged = dropOverlayIfPresent(profileDir);
-    return {
-      done: true,
-      result: /** @type {EnsureDshCloudResult} */ ({
-        ok: true,
-        added: false,
-        disabled: true,
-        sourceDir,
-        patchFile,
-        patchChanged,
-      }),
-    };
-  }
-
-  const check = inspectDshCloudSource(sourceDir);
-  if (!check.ok) {
-    return {
-      done: true,
-      result: /** @type {EnsureDshCloudResult} */ ({ ok: false, sourceDir, error: check.error }),
-    };
-  }
-
-  const resolvedHarness = fs.existsSync(harnessRoot) ? harnessRoot : defaultHarnessRoot();
-  const harnessReady = fs.existsSync(path.join(resolvedHarness, 'node_modules'));
-  return {
-    done: false,
-    sourceDir,
-    profileDir,
-    resolvedHarness,
-    harnessReady,
-    manifest: check.manifest,
-  };
-}
+const withoutDshCloudAliases = createAliasFilter([DSH_CLOUD_PACKAGE]);
 
 /**
  * Synchronously stage `vendor/dsh-cloud` and write its desktop `--patch` overlay.
@@ -229,29 +115,7 @@ function prepareDshCloudInputs(options = {}) {
  * @returns {EnsureDshCloudResult}
  */
 function ensureDesktopDshCloud(options = {}) {
-  const prep = prepareDshCloudInputs(options);
-  if (prep.done) return prep.result;
-  const { runtimeDir } = stageDesktopPluginRuntime({
-    packageName: DSH_CLOUD_PACKAGE,
-    sourceDir: /** @type {string} */ (prep.sourceDir),
-    profileDir: /** @type {string} */ (prep.profileDir),
-    harnessRoot: /** @type {string} */ (prep.resolvedHarness),
-    manifest: /** @type {Record<string, any>} */ (prep.manifest),
-    entries: DSH_CLOUD_ENTRIES,
-    linkedEntries: DSH_CLOUD_LINKED_ENTRIES,
-    label: 'Cloud',
-    linkPeers: Boolean(prep.harnessReady),
-  });
-  const { overlayFile, added, patchChanged } = writeCloudOverlay(/** @type {string} */ (prep.profileDir));
-  return {
-    ok: true,
-    added,
-    sourceDir: prep.sourceDir,
-    runtimeDir,
-    overlayFile,
-    patchFile: overlayFile,
-    patchChanged,
-  };
+  return /** @type {EnsureDshCloudResult} */ (dshCloudInstaller.ensure(options));
 }
 
 /**
@@ -260,29 +124,7 @@ function ensureDesktopDshCloud(options = {}) {
  * @returns {Promise<EnsureDshCloudResult>}
  */
 async function ensureDesktopDshCloudAsync(options = {}) {
-  const prep = prepareDshCloudInputs(options);
-  if (prep.done) return prep.result;
-  const { runtimeDir } = await stageDesktopPluginRuntimeAsync({
-    packageName: DSH_CLOUD_PACKAGE,
-    sourceDir: /** @type {string} */ (prep.sourceDir),
-    profileDir: /** @type {string} */ (prep.profileDir),
-    harnessRoot: /** @type {string} */ (prep.resolvedHarness),
-    manifest: /** @type {Record<string, any>} */ (prep.manifest),
-    entries: DSH_CLOUD_ENTRIES,
-    linkedEntries: DSH_CLOUD_LINKED_ENTRIES,
-    label: 'Cloud',
-    linkPeers: Boolean(prep.harnessReady),
-  });
-  const { overlayFile, added, patchChanged } = writeCloudOverlay(/** @type {string} */ (prep.profileDir));
-  return {
-    ok: true,
-    added,
-    sourceDir: prep.sourceDir,
-    runtimeDir,
-    overlayFile,
-    patchFile: overlayFile,
-    patchChanged,
-  };
+  return /** @type {EnsureDshCloudResult} */ (await dshCloudInstaller.ensureAsync(options));
 }
 
 /**
