@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect } from './check-regression-guards.mjs';
@@ -80,6 +81,68 @@ test('unindexed feature card, invalid feature index target, and empty fork marke
   const noIndexOut = collect(noIndexWithActiveCard).join('\n');
   assert.match(noIndexOut, /docs\/features\/openui\.md: active feature card requires docs\/features\/README\.md index/);
   assert.match(noIndexOut, /docs\/features\/new-unindexed\.md: active feature card requires docs\/features\/README\.md index/);
+});
+
+test('vendor fork guard calls assertDesktopForks with trimmed npm, reports fork errors, and rejects missing/empty npm', (t) => {
+  const localRequire = createRequire(import.meta.url);
+  const stubForks = (body) => [
+    'const calls = [];',
+    'module.exports = {',
+    '  calls,',
+    "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+    "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+    "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+    `  assertDesktopForks(vendorRoot, npmVersion) { ${body} },`,
+    '};',
+  ].join('\n');
+
+  const okRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': JSON.stringify({ npm: ' 0.2.3-alpha.2 ' }),
+    'src/shared/harness-desktop-forks.js': stubForks('calls.push([vendorRoot, npmVersion]);'),
+  });
+  assert.deepEqual(collect(okRoot), []);
+  const okMod = localRequire(join(okRoot, 'src/shared/harness-desktop-forks.js'));
+  assert.deepEqual(okMod.calls, [[join(okRoot, 'vendor/deepseek-harness'), '0.2.3-alpha.2']]);
+
+  const throwingRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': JSON.stringify({ npm: '0.2.3-alpha.2' }),
+    'src/shared/harness-desktop-forks.js': stubForks('throw new Error("fork marker drifted");'),
+  });
+  assert.match(
+    collect(throwingRoot).join('\n'),
+    /src\/shared\/harness-desktop-forks\.js: fork marker drifted/,
+  );
+
+  for (const [label, meta] of [
+    ['missing npm with legacy npmVersion', JSON.stringify({ npmVersion: '0.2.3-alpha.2' })],
+    ['empty npm', JSON.stringify({ npm: '' })],
+    ['whitespace npm', JSON.stringify({ npm: '   ' })],
+  ]) {
+    const badMetaRoot = makeFixture(t, {
+      'vendor/deepseek-harness/package.json': '{}\n',
+      'vendor/harness-upstream.json': meta,
+      'src/shared/harness-desktop-forks.js': stubForks('calls.push([vendorRoot, npmVersion]);'),
+    });
+    assert.match(
+      collect(badMetaRoot).join('\n'),
+      /vendor\/harness-upstream\.json: missing non-empty "npm" version string/,
+      label,
+    );
+    const badMetaMod = localRequire(join(badMetaRoot, 'src/shared/harness-desktop-forks.js'));
+    assert.deepEqual(badMetaMod.calls, [], `${label} must not invoke assertDesktopForks`);
+  }
+
+  const invalidJsonRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{not-json\n',
+    'src/shared/harness-desktop-forks.js': stubForks('calls.push([vendorRoot, npmVersion]);'),
+  });
+  assert.match(
+    collect(invalidJsonRoot).join('\n'),
+    /src\/shared\/harness-desktop-forks\.js:/,
+  );
 });
 
 test('design invariants guard blocks boot token leaks, parallel palette, fw 650, backdrop animation, and custom scrollbars', (t) => {

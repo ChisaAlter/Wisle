@@ -189,9 +189,12 @@ function verifyVendorForks(root, mod, violations) {
   if (typeof mod.assertDesktopForks !== 'function') return;
   try {
     const upstreamMeta = JSON.parse(read(upstreamMetaPath));
-    if (typeof upstreamMeta?.npmVersion === 'string') {
-      mod.assertDesktopForks(vendorRoot, upstreamMeta.npmVersion);
+    const npmVersion = typeof upstreamMeta?.npm === 'string' ? upstreamMeta.npm.trim() : '';
+    if (!npmVersion) {
+      fail(violations, 'vendor/harness-upstream.json', 'missing non-empty "npm" version string');
+      return;
     }
+    mod.assertDesktopForks(vendorRoot, npmVersion);
   } catch (error) {
     fail(violations, 'src/shared/harness-desktop-forks.js', error instanceof Error ? error.message : String(error));
   }
