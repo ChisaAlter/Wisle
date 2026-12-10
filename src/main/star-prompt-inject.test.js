@@ -759,3 +759,39 @@ test('late getStarPromptState resolution does not overwrite newer onStarPromptCh
   assert.equal(card.getAttribute('data-state'), 'open');
   assert.ok(card.textContent.includes('Star Wisle'));
 });
+
+test('detaches global activity listeners immediately when initial or pushed state is retired', async () => {
+  const initiallyRetired = createDomEnv({
+    initialView: { visible: false, phase: 'hidden', mode: 'direct', locale: 'zh', errorCode: '', retired: true },
+  });
+  initiallyRetired.runInject();
+  await initiallyRetired.flushMicrotasks();
+
+  initiallyRetired.window.dispatchEvent('pointerdown');
+  initiallyRetired.setNow(2000);
+  initiallyRetired.window.dispatchEvent('keydown');
+  initiallyRetired.setNow(3000);
+  initiallyRetired.window.dispatchEvent('wheel');
+  initiallyRetired.setNow(4000);
+  initiallyRetired.window.dispatchEvent('touchstart');
+  assert.equal(initiallyRetired.activityCalls.length, 0, 'retired initial view must detach all activity listeners');
+
+  // Even when already hidden with style mounted, receiving retired: true must detach listeners.
+  const runtimeRetired = createDomEnv({
+    initialView: { visible: false, phase: 'hidden', mode: 'direct', locale: 'zh', errorCode: '', retired: false },
+  });
+  runtimeRetired.runInject();
+  await runtimeRetired.flushMicrotasks();
+
+  runtimeRetired.window.dispatchEvent('keydown');
+  assert.equal(runtimeRetired.activityCalls.length, 1);
+
+  runtimeRetired.pushView({ visible: false, phase: 'hidden', mode: 'direct', locale: 'zh', errorCode: '', retired: true });
+  runtimeRetired.setNow(3000);
+  runtimeRetired.window.dispatchEvent('pointerdown');
+  runtimeRetired.setNow(4000);
+  runtimeRetired.window.dispatchEvent('keydown');
+  runtimeRetired.setNow(5000);
+  runtimeRetired.window.dispatchEvent('wheel');
+  assert.equal(runtimeRetired.activityCalls.length, 1, 'pushing retired: true while hidden must detach listeners');
+});

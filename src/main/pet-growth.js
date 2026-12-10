@@ -35,9 +35,7 @@ const LEVELS = [
 function levelFor(points) {
   let level = 1;
   for (let i = 0; i < LEVELS.length; i += 1) {
-    if (points >= LEVELS[i].at) {
-      level = i + 1;
-    }
+    if (points >= LEVELS[i].at) level = i + 1;
   }
   return level;
 }
@@ -62,25 +60,17 @@ function usageTokens(usage) {
 // carry the last 'usage' chunk.
 function usageSampleOf(event) {
   const data = event?.data;
-  if (!data || typeof data !== 'object') {
-    return undefined;
-  }
+  if (!data || typeof data !== 'object') return undefined;
   if (event.type === 'assistant/message') {
-    return data.usage !== undefined
-      ? { turn: data.turn, step: data.step, usage: data.usage }
-      : undefined;
+    return data.usage !== undefined ? { turn: data.turn, step: data.step, usage: data.usage } : undefined;
   }
   if (event.type === 'assistant/attempt' || event.type === 'assistant/chunk') {
     const chunk = data.chunk && data.chunk.type === 'usage' ? data.chunk
       : Array.isArray(data.stream) ? [...data.stream].reverse().find((c) => c?.type === 'usage')
         : undefined;
-    return chunk && chunk.usage !== undefined
-      ? { turn: data.turn, step: data.step, usage: chunk.usage }
-      : undefined;
+    return chunk && chunk.usage !== undefined ? { turn: data.turn, step: data.step, usage: chunk.usage } : undefined;
   }
   if (event.type === 'compaction/summary' && data.usage !== undefined) {
-    // Compaction usage is billed separately — still real spend, so she can
-    // eat it, keyed to its own slot so it never collides with a step.
     return { turn: -1, step: event.seq ?? 0, usage: data.usage };
   }
   return undefined;
@@ -508,26 +498,16 @@ function scanUsage({ sessionsDir, usageFile, cache, includeSamples = false } = {
 // object in the config (one key per observed request), so repeated norms must
 // not walk it four times.
 function normalizeLedger(ledger) {
-  if (!ledger || typeof ledger !== 'object' || Array.isArray(ledger)) {
-    return null;
-  }
-  if (ledger.version !== 1 || !Number.isFinite(ledger.available) || ledger.available < 0) {
-    return null;
-  }
-  if (!ledger.seen || typeof ledger.seen !== 'object' || Array.isArray(ledger.seen)) {
-    return null;
-  }
+  if (!ledger || typeof ledger !== 'object' || Array.isArray(ledger)) return null;
+  if (ledger.version !== 1 || !Number.isFinite(ledger.available) || ledger.available < 0) return null;
+  if (!ledger.seen || typeof ledger.seen !== 'object' || Array.isArray(ledger.seen)) return null;
   const seen = {};
   for (const [key, amount] of Object.entries(ledger.seen)) {
-    if (!/^[a-f0-9]{64}$/.test(key) || !Number.isFinite(amount) || amount < 0) {
-      return null;
-    }
+    if (!/^[a-f0-9]{64}$/.test(key) || !Number.isFinite(amount) || amount < 0) return null;
     seen[key] = Math.floor(amount);
   }
   return {
     version: 1,
-    // Which accounting source the observed keys belong to; '' when the ledger
-    // predates the marker.
     source: typeof ledger.source === 'string' ? ledger.source : '',
     available: Math.floor(ledger.available),
     seen,
@@ -567,95 +547,119 @@ function unpackedPath(file) {
 
 // Main-thread handle to pet-growth-scan-worker.js. The worker owns the
 // per-file decode cache; requests are serialized by the worker's message
-// loop. A crashed worker is respawned on the next scan; close() is terminal.
-function createScanWorker({ workerFile } = {}) {
+// loop. A crashed or paused worker is respawned on the next scan; close() is terminal.
+const DEFAULT_SCAN_WORKER_RESOURCE_LIMITS = Object.freeze({
+  maxOldGenerationSizeMb: 128,
+  maxYoungGenerationSizeMb: 32,
+  stackSizeMb: 4,
+});
+const DEFAULT_SCAN_WORKER_IDLE_MS = 120_000;
+
+/** @param {{ workerFile?: string, resourceLimits?: Record<string, any>, idleTimeoutMs?: number }} [options] */
+function createScanWorker({ workerFile, resourceLimits, idleTimeoutMs = DEFAULT_SCAN_WORKER_IDLE_MS } = {}) {
   const file = workerFile || unpackedPath(path.join(__dirname, 'pet-growth-scan-worker.js'));
-  let worker = null;
+  const limits = { ...DEFAULT_SCAN_WORKER_RESOURCE_LIMITS, ...(resourceLimits || {}) };
+  const idleMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? Math.floor(idleTimeoutMs) : 0;
+  let worker = /** @type {any} */ (null);
   let closed = false;
   let seq = 0;
+  let idleTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
   const pending = new Map();
 
-  function drop(err) {
-    for (const p of pending.values()) {
-      p.reject(err);
-    }
-    pending.clear();
+  function clearIdleTimer() {
+    if (!idleTimer) return;
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+
+  function scheduleIdleRecycle() {
+    clearIdleTimer();
+    if (!idleMs || closed || !worker || pending.size > 0) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = null;
+      if (!closed && worker && pending.size === 0) void pause('pet scan worker idle');
+    }, idleMs);
+    idleTimer.unref?.();
+  }
+
+  function drop(/** @type {any} */ target, /** @type {unknown} */ err) {
+    if (target && worker !== target) return;
+    clearIdleTimer();
     worker = null;
+    for (const p of pending.values()) p.reject(err);
+    pending.clear();
+  }
+
+  function handleMessage(/** @type {any} */ w, /** @type {any} */ msg) {
+    if (worker !== w) return;
+    const p = pending.get(msg && msg.id);
+    if (!p) return;
+    pending.delete(msg.id);
+    if (msg.ok) {
+      p.resolve({
+        total: msg.total,
+        sessions: msg.sessions,
+        ...(msg.sampleTotals ? { sampleTotals: msg.sampleTotals } : {}),
+        ...(Number.isFinite(msg.todayUsed) ? { todayUsed: msg.todayUsed } : {}),
+        ...(msg.source === 'magpie' ? { source: 'magpie' } : {}),
+      });
+    } else {
+      p.reject(new Error(msg.error || 'session scan failed'));
+    }
+    scheduleIdleRecycle();
   }
 
   function ensure() {
-    if (worker) {
-      return worker;
-    }
-    const w = new Worker(file);
-    // Idle worker must not keep the app alive; dispose() terminates it.
+    if (worker) return worker;
+    const w = new Worker(file, { resourceLimits: limits });
+    // Idle worker must not keep the app alive; pause()/close() terminates it.
     w.unref?.();
-    w.on('message', (msg) => {
-      const p = pending.get(msg && msg.id);
-      if (!p) {
-        return;
-      }
-      pending.delete(msg.id);
-      if (msg.ok) {
-        p.resolve({
-          total: msg.total,
-          sessions: msg.sessions,
-          ...(msg.sampleTotals ? { sampleTotals: msg.sampleTotals } : {}),
-          // Optional extras: present only when Magpie's usage log answered.
-          ...(Number.isFinite(msg.todayUsed) ? { todayUsed: msg.todayUsed } : {}),
-          ...(msg.source === 'magpie' ? { source: 'magpie' } : {}),
-        });
-      } else {
-        p.reject(new Error(msg.error || 'session scan failed'));
-      }
-    });
-    w.on('error', (err) => drop(err));
+    w.on('message', (msg) => handleMessage(w, msg));
+    w.on('error', (err) => drop(w, err));
     w.on('exit', (code) => {
-      if (code === 0) {
-        worker = null;
-      } else {
-        drop(new Error(`pet scan worker exited with code ${code}`));
-      }
+      if (worker !== w) return;
+      if (code === 0) { clearIdleTimer(); worker = null; }
+      else drop(w, new Error(`pet scan worker exited with code ${code}`));
     });
     worker = w;
     return w;
   }
 
+  // Non-terminal recycle: terminates the idle/paused worker to free heap while
+  // keeping the handle usable for subsequent scan() calls after show()/resume().
+  async function pause(reason = 'pet scan worker paused') {
+    clearIdleTimer();
+    const w = worker;
+    drop(w, new Error(reason));
+    if (w) {
+      try { await w.terminate(); } catch { /* already exited */ }
+    }
+  }
+
   return {
-    // `usageFile` is Magpie's usage log; '' forces the session-log fallback.
     scan(sessionsDir, usageFile) {
-      if (closed) {
-        return Promise.reject(new Error('pet scan worker closed'));
-      }
+      if (closed) return Promise.reject(new Error('pet scan worker closed'));
+      clearIdleTimer();
       return new Promise((resolve, reject) => {
         let w;
-        try {
-          w = ensure();
-        } catch (err) {
-          reject(err);
-          return;
-        }
+        try { w = ensure(); } catch (err) { reject(err); return; }
         const id = ++seq;
         pending.set(id, { resolve, reject });
         try {
-          w.postMessage({
-            type: 'scan', id, sessionsDir: sessionsDir || '', usageFile: usageFile || '',
-          });
+          w.postMessage({ type: 'scan', id, sessionsDir: sessionsDir || '', usageFile: usageFile || '' });
         } catch (err) {
           pending.delete(id);
+          scheduleIdleRecycle();
           reject(err);
         }
       });
     },
+    pause,
+    isActive: () => worker !== null,
+    resourceLimits: limits,
     async close() {
       closed = true;
-      const w = worker;
-      drop(new Error('pet scan worker closed'));
-      if (w) {
-        try {
-          await w.terminate();
-        } catch { /* Pending requests were rejected above; an already exited worker needs no further shutdown. */ }
-      }
+      await pause('pet scan worker closed');
     },
   };
 }
@@ -730,23 +734,25 @@ function foldGrowthRefresh(g, scan, day) {
   return { next, dirty: isGrowthDirty(g, next, food, foodChanged) };
 }
 
+/** @param {{ sessionsDir?: string, getGrowth?: () => any, saveGrowth?: (g: any) => void, scanTokens?: (dir: string) => any, usageFile?: string }} opts */
 function createGrowthTracker({ sessionsDir, getGrowth, saveGrowth, scanTokens, usageFile }) {
+  /** @type {{ scan: (sessionsDir: any, usageFile?: any) => Promise<any>, pause?: (reason?: string) => Promise<void>, close?: () => Promise<void> }} */
   const scanner = scanTokens
-    ? { scan: (dir) => scanTokens(dir) }
+    ? { scan: (/** @type {any} */ dir) => Promise.resolve(scanTokens(dir)) }
     : createScanWorker();
   const magpieFile = usageFile === undefined ? magpieUsageFile() : usageFile;
   function read() {
     return normalizeGrowthState(getGrowth?.());
   }
 
-  function write(next) {
+  function write(/** @type {any} */ next) {
     saveGrowth?.(normalizeGrowthState(next));
   }
 
   // refresh() is async now that the scan lives off-thread; concurrent
   // callers (60s tick vs feed/status IPCs) share one in-flight scan instead
   // of queueing duplicate corpus reads.
-  let inFlight = null;
+  let inFlight = /** @type {Promise<any> | null} */ (null);
   function refresh() {
     if (!inFlight) {
       inFlight = (async () => {
@@ -757,6 +763,10 @@ function createGrowthTracker({ sessionsDir, getGrowth, saveGrowth, scanTokens, u
       })().finally(() => { inFlight = null; });
     }
     return inFlight;
+  }
+
+  function pause() {
+    return scanner.pause?.();
   }
 
   function close() {
@@ -827,7 +837,7 @@ function createGrowthTracker({ sessionsDir, getGrowth, saveGrowth, scanTokens, u
     return { ...snap, fed, leveledUp: snap.level > was };
   }
 
-  return { refresh, feedable, snapshot, feed, close };
+  return { refresh, feedable, snapshot, feed, pause, close };
 }
 
 module.exports = {
@@ -844,6 +854,7 @@ module.exports = {
   magpieUsageFile,
   inheritedCut,
   ACCOUNTING_VERSION,
+  DEFAULT_SCAN_WORKER_RESOURCE_LIMITS,
   normalizeGrowthState,
   createGrowthTracker,
   createScanWorker,
