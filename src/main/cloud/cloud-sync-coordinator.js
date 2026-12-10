@@ -157,6 +157,7 @@ function createCloudSyncCoordinator(deps) {
       return { ok: true, signedIn: false, changed: false, state: deps.getState() };
     }
     const curEpoch = deps.getSessionEpoch();
+    /** @type {Promise<{ ok: true, signedIn: boolean, changed: boolean, state: any }>} */
     let promise;
     if (inFlightProfileSync && inFlightProfileSync.epoch === curEpoch) {
       promise = inFlightProfileSync.promise;

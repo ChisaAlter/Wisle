@@ -104,6 +104,32 @@ function defaultWebSocketFactory(url, wsOptions) {
 /**
  * Normalize `createTunnelClient` options into concrete timings and callbacks.
  * @param {Record<string, any>} options
+ * @returns {{
+ *   wsFactory: (url: string, opts: { headers: Record<string, string>, handshakeTimeout?: number }) => any,
+ *   baseReconnectMs: number,
+ *   maxReconnectMs: number,
+ *   sessionReplacedBaseReconnectMs: number,
+ *   handshakeTimeoutMs: number,
+ *   helloAckTimeoutMs: number,
+ *   livenessIdleMs: number,
+ *   pongTimeoutMs: number,
+ *   randomFn: () => number,
+ *   now: () => number,
+ *   onStateChanged: (snapshot: {
+ *     connected: boolean,
+ *     connecting: boolean,
+ *     terminalState: string | null,
+ *     lastError: string | null,
+ *     tunnelConnected: boolean,
+ *     tunnelState: 'connected' | 'connecting' | 'reconnecting' | 'disconnected',
+ *     tunnelError: string,
+ *     tunnelReconnectAttempt: number,
+ *   }) => void,
+ *   onHelloAck: (frame: Record<string, any>, meta: { isReconnect: boolean }) => void,
+ *   onAccountProfileUpdated: (frame: Record<string, any>) => void,
+ *   onAccountSubscriptionUpdated: (frame: Record<string, any>) => void,
+ *   log: (line: string) => void,
+ * }}
  */
 function normalizeTunnelClientOptions(options) {
   const hasExplicitBaseReconnect = Number.isFinite(options.baseReconnectMs) && Number(options.baseReconnectMs) > 0;
