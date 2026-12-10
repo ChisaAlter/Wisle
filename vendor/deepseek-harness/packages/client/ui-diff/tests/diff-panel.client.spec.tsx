@@ -797,6 +797,22 @@ describe('DiffPanel', () => {
     fireEvent.click(commentButtons[2]!)
     expect(appendComposerText).toHaveBeenCalledWith(SID, 'L2 `README.md`\n\n```diff\n+world\n```')
   })
+
+  it('renders each diff file title as a semantic button that opens the file without toggling the row', async () => {
+    const b = mount({ cwd: '/tmp/repo', status: { refName: 'main' }, diff: SAMPLE })
+    await waitFor(() => {
+      expect(screen.getByText('README.md')).toBeTruthy()
+    })
+    const titleButton = screen.getByText('README.md').closest('button')
+    expect(titleButton).not.toBeNull()
+    expect(titleButton?.type).toBe('button')
+    const toggleButton = screen.getByRole('button', { expanded: true })
+    expect(titleButton).not.toBe(toggleButton)
+
+    fireEvent.click(titleButton!)
+    expect(b.openFile).toHaveBeenCalledWith('README.md')
+    expect(toggleButton.getAttribute('aria-expanded')).toBe('true')
+  })
 })
 
 describe('pickBranchBase', () => {

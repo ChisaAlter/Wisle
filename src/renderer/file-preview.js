@@ -14,12 +14,17 @@ function applyTheme(theme) {
   }
 }
 
+/**
+ * @param {{ locale?: string } | null | undefined} state
+ * @param {'loading' | 'failed' | 'truncated' | 'textRegion'} key
+ */
 function textFor(state, key) {
   const en = state?.locale === 'en';
   const labels = {
     loading: en ? 'Loading preview…' : '正在载入预览…',
     failed: en ? 'Could not load this preview.' : '无法载入此预览。',
     truncated: en ? 'File is too large; showing the beginning.' : '文件过长，仅显示开头。',
+    textRegion: en ? 'File content preview' : '文件内容预览',
   };
   return labels[key];
 }
@@ -85,6 +90,9 @@ function render(state) {
   if (state.kind === 'text') {
     const wrap = document.createElement('div');
     wrap.className = 'textWrap';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', state.name || textFor(state, 'textRegion'));
     if (state.truncated) {
       truncationNotice = window.shellFeedback.notice({ body: textFor(state, 'truncated') });
     }

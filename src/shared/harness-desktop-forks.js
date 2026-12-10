@@ -141,7 +141,10 @@ const FORK_FILE_MARKERS = [
   // Local Project continuations use explicit cwd/preset and admission policy.
   // Ordinary Team and Session ownership are not changed by this feature.
   // SettingsSelect: official Menu pill for every settings value dropdown.
-  { file: 'packages/client/ui-primitives/src/index.ts', includes: ['export { SettingsSelect }', 'ReviewDiff'] },
+  { file: 'packages/client/ui-primitives/src/index.ts', includes: ['export { SettingsSelect }', 'ReviewDiff', 'ResizeSeparator'] },
+  // Shared keyboard primitives: ResizeSeparator and interactive DisclosureRow titles.
+  { file: 'packages/client/ui-primitives/src/ResizeSeparator.tsx', includes: ['export function ResizeSeparator', 'role="separator"', 'aria-valuenow'] },
+  { file: 'packages/client/ui-primitives/src/DisclosureRow.tsx', includes: ['onTitleActivate', 'css.titleButton'] },
   { file: 'packages/client/ui-settings-mcp/src/client/McpSection.tsx', includes: ['SettingsSelect', 'joinValidationErrors', 'cleanErrorText', 'dangerAction', 'editorModal'] },
   { file: 'packages/client/ui-settings-skills/src/client/SkillsSection.tsx', includes: ['SettingsSelect', 'actionSpacer', 'missingRequired'] },
   { file: 'packages/client/ui-settings-general/src/client/CloseBehaviorRow.tsx', includes: ['SettingsSelect'] },

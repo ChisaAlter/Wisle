@@ -31,6 +31,8 @@ export interface TerminalPaneProps {
   active: boolean
   /** Mark this pane's session active without moving DOM focus onto the chrome. */
   onActivate: () => void
+  /** Move keyboard focus out of the terminal textarea without closing the drawer. */
+  onFocusEscape?: (() => void) | undefined
   /** Forward terminal input to the PTY. */
   onData: (bytes: string) => void
   /** Report the fitted geometry so the PTY can be resized. */
@@ -56,17 +58,17 @@ export interface TerminalPaneProps {
  * @returns the Ghostty host element and the selection action bar.
  */
 export function TerminalPane({
-  id, output, active, onActivate, onResize, sessionId, cwd,
+  id, output, active, onActivate, onFocusEscape, onResize, sessionId, cwd,
   mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal, t,
   onData,
 }: TerminalPaneProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<GhosttyTerminalSurface | null>(null)
   const callbacksRef = useRef({
-    onData, onResize, onActivate, cwd, mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
+    onData, onResize, onActivate, onFocusEscape, cwd, mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
   })
   callbacksRef.current = {
-    onData, onResize, onActivate, cwd, mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
+    onData, onResize, onActivate, onFocusEscape, cwd, mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
   }
   const [selection, setSelection] = useState('')
   const [initializing, setInitializing] = useState(true)
@@ -122,6 +124,15 @@ export function TerminalPane({
       },
       onCopy: (text) => { void callbacksRef.current.writeClipboard(text) },
       beforeKey: (event) => handleBeforeKey(event),
+      inputLabel: t('input.label'),
+      focusEscapeHint: t('focus.escapeHint'),
+      onFocusEscape: () => {
+        if (callbacksRef.current.onFocusEscape !== undefined) {
+          callbacksRef.current.onFocusEscape()
+          return
+        }
+        host.closest<HTMLElement>('[role="group"]')?.focus()
+      },
       onLinkActivate: (text, event) => {
         if (!isTerminalLinkActivation(event)) return
         activateTerminalTarget(text, callbacksRef.current.cwd, callbacksRef.current)

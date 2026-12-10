@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   Button, DEFAULT_PROGRESSIVE_CHUNK_LINES, DisclosureRow, IconCodeOutline16, IconCompareSplitOutlineRegular,
@@ -427,26 +427,20 @@ export function DiffPanel({
   }
 
   const fileRow = (row: VisibleDiffRow, actions: ReactNode): ReactNode => (
-    <div
+    <DisclosureRow
       key={row.key}
-      onClick={(event: MouseEvent<HTMLDivElement>) => {
-        const target = event.target as HTMLElement
-        if (target.closest(`.${css.fileTitle}`) !== null) void openWorkspaceFile(row.path)
-      }}
+      icon={<IconCodeOutline16 size={14} />}
+      title={row.path}
+      titleClassName={css.fileTitle}
+      open={openKeys.has(row.key)}
+      expandable
+      onToggle={() => { toggle(row.key) }}
+      onTitleActivate={() => { void openWorkspaceFile(row.path) }}
+      collapsedContent={actions}
+      keepContentWhenOpen
     >
-      <DisclosureRow
-        icon={<IconCodeOutline16 size={14} />}
-        title={row.path}
-        titleClassName={css.fileTitle}
-        open={openKeys.has(row.key)}
-        expandable
-        onToggle={() => { toggle(row.key) }}
-        collapsedContent={actions}
-        keepContentWhenOpen
-      >
-        {hunksFor(row)}
-      </DisclosureRow>
-    </div>
+      {hunksFor(row)}
+    </DisclosureRow>
   )
 
   const scopeLabel = scope === 'branch' && baseRef !== null
