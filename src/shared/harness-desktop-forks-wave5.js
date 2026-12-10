@@ -712,6 +712,37 @@ const WAVE5_FORK_FILE_MARKERS = [
       'recoveryEligible',
     ],
   },
+  // WCAG 2.2 SC 2.5.8 shared target-size tokens and ::before hit-area expansion.
+  {
+    file: 'packages/client/ui-theme/src/styles/base.css',
+    includes: [
+      '--dsw-target-size-min: 24px;',
+      '--dsw-target-size-touch: 44px;',
+    ],
+  },
+  {
+    file: 'packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css',
+    includes: [
+      '.sessionClose::before',
+      'min-width: var(--dsw-target-size-min);',
+      'min-height: var(--dsw-target-size-min);',
+    ],
+  },
+  {
+    file: 'packages/client/ui-diff/src/client/DiffPanel.module.css',
+    includes: [
+      'min-width: var(--dsw-target-size-min);',
+      'min-height: var(--dsw-target-size-min);',
+    ],
+  },
+  {
+    file: 'packages/client/ui-primitives/src/ReviewDiff.module.css',
+    includes: [
+      '.lineCommentBtn::before',
+      'min-width: var(--dsw-target-size-min);',
+      'min-height: var(--dsw-target-size-min);',
+    ],
+  },
 ];
 
 module.exports = { WAVE5_FORK_FILE_MARKERS };

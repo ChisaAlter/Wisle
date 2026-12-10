@@ -146,6 +146,12 @@
 }
 
 .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--dsw-target-size-min);
+  min-height: var(--dsw-target-size-min);
   margin-left: 4px;
   padding: 0 8px;
   border: none;
@@ -165,6 +171,12 @@
 }
 
 .hunkAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--dsw-target-size-min);
+  min-height: var(--dsw-target-size-min);
   padding: 1px 6px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
