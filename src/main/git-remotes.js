@@ -154,6 +154,7 @@ async function listRemoteDetails(cwd, run = runGit) {
   return parseRemoteVerbose(listed.stdout);
 }
 
+/** @param {string} cwd */
 async function listRemoteNames(cwd, run = runGit) {
   const { names } = await listRemoteDetails(cwd, run);
   return names;
@@ -228,24 +229,13 @@ async function defaultRefName(cwd, hasPrimaryRemote, run = runGit) {
 }
 
 /**
- * No-upstream base: gh-merge-base, then default, then main/master.
- * Prefers the primary remote-tracking ref when it exists.
- * @param {string} cwd
+ * Normalize and deduplicate candidate base branch names while preserving order.
+ * @param {(string | null | undefined)[]} rawCandidates
+ * @param {string | null} primary
  * @param {string} refName
- * @returns {Promise<string | null>}
+ * @returns {string[]}
  */
-async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
-  const configuredPromise = run(cwd, ['config', '--get', `branch.${refName}.gh-merge-base`]);
-  const primary = await resolvePrimaryRemoteName(cwd, run);
-  const [configured, defaultRef] = await Promise.all([
-    configuredPromise,
-    defaultRefName(cwd, Boolean(primary), run),
-  ]);
-  const rawCandidates = [
-    configured.code === 0 ? configured.stdout.trim() : '',
-    defaultRef,
-    ...DEFAULT_BASE_BRANCH_CANDIDATES,
-  ];
+function normalizeBaseBranchCandidates(rawCandidates, primary, refName) {
   const normalizedCandidates = [];
   const seen = new Set();
   for (const candidate of rawCandidates) {
@@ -259,6 +249,28 @@ async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
     seen.add(normalized);
     normalizedCandidates.push(normalized);
   }
+  return normalizedCandidates;
+}
+
+/**
+ * No-upstream base: gh-merge-base, then default, then main/master.
+ * Prefers the primary remote-tracking ref when it exists.
+ * @param {string} cwd
+ * @param {string} refName
+ * @returns {Promise<string | null>}
+ */
+async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
+  const configuredPromise = run(cwd, ['config', '--get', `branch.${refName}.gh-merge-base`]);
+  const primary = await resolvePrimaryRemoteName(cwd, run);
+  const [configured, defaultRef] = await Promise.all([
+    configuredPromise,
+    defaultRefName(cwd, Boolean(primary), run),
+  ]);
+  const normalizedCandidates = normalizeBaseBranchCandidates([
+    configured.code === 0 ? configured.stdout.trim() : '',
+    defaultRef,
+    ...DEFAULT_BASE_BRANCH_CANDIDATES,
+  ], primary, refName);
   if (normalizedCandidates.length === 0) return null;
   const refPatterns = [];
   for (const normalized of normalizedCandidates) {
@@ -268,7 +280,7 @@ async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
   const refs = await run(cwd, ['for-each-ref', '--format=%(refname)', ...refPatterns]);
   if (refs.code !== 0) return null;
   const existing = new Set(
-    refs.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+    String(refs.stdout || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
   );
   for (const normalized of normalizedCandidates) {
     if (primary && existing.has(`refs/remotes/${primary}/${normalized}`)) {
