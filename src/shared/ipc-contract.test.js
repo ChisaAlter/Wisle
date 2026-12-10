@@ -212,7 +212,7 @@ function mountChannels(drivers) {
   return mounted;
 }
 
-test('main-process registrations equal the contract invoke/send rows', () => {
+test('main-process registrations equal the contract invoke/send rows', (t) => {
   const mounted = mountChannels([
     // Core boot/harness/launcher surface; also mounts the shared launcher
     // lane, ipc-components, ipc-delta, launcher-confirm, pty and preview.
@@ -286,16 +286,22 @@ test('main-process registrations equal the contract invoke/send rows', () => {
       preloadFile: () => 'pet-preload.js',
       Menu: { buildFromTemplate: () => ({ popup() {} }) },
     })],
-    ['../main/desktop-live2d', (m) => m.createLive2dPetManager({
-      ipcMain: { handle() {} },
-      protocol: { handle() {} },
-      loadConfig: () => ({}),
-      saveConfig() {},
-      rendererFile: () => 'pet.html',
-      preloadFile: () => 'pet-preload.js',
-      getMainWindow: () => null,
-      sessionsDir: '',
-    })],
+    // desktop-live2d mounts its 19 pet channels lazily when enabled so a
+    // disabled pet keeps zero IPC/listeners/timers; drive the enabled state
+    // here to verify every channel against IPC_CONTRACT, then dispose cleanly.
+    ['../main/desktop-live2d', (m) => {
+      const pet = m.createLive2dPetManager({
+        ipcMain: { handle() {}, removeHandler() {} },
+        protocol: { handle() {}, unhandle() {} },
+        loadConfig: () => ({ live2dPet: { enabled: true } }),
+        saveConfig() {},
+        rendererFile: () => 'pet.html',
+        preloadFile: () => 'pet-preload.js',
+        getMainWindow: () => null,
+        sessionsDir: '',
+      });
+      t.after(() => pet.dispose());
+    }],
     ['../main/approval-monitor', (m) => m.registerApprovalPopupIpc({
       ipcMain: {},
       authorize: () => true,

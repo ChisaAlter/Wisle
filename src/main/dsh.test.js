@@ -1891,3 +1891,42 @@ test('stop() interrupts an in-flight start waiting on ensureMagpieRuntime immedi
   assert.ok(Date.now() - t0 < 500);
   assert.equal(h.manager.state, 'idle');
 });
+
+test('start injects versioned NODE_COMPILE_CACHE and prunes stale caches once after ready', async (t) => {
+  const pruned = [];
+  const prevCache = process.env.NODE_COMPILE_CACHE;
+  const prevDisable = process.env.NODE_DISABLE_COMPILE_CACHE;
+  const prevDshdDisable = process.env.DSHD_DISABLE_COMPILE_CACHE;
+  delete process.env.NODE_COMPILE_CACHE;
+  delete process.env.NODE_DISABLE_COMPILE_CACHE;
+  delete process.env.DSHD_DISABLE_COMPILE_CACHE;
+  t.after(() => {
+    if (prevCache === undefined) delete process.env.NODE_COMPILE_CACHE;
+    else process.env.NODE_COMPILE_CACHE = prevCache;
+    if (prevDisable === undefined) delete process.env.NODE_DISABLE_COMPILE_CACHE;
+    else process.env.NODE_DISABLE_COMPILE_CACHE = prevDisable;
+    if (prevDshdDisable === undefined) delete process.env.DSHD_DISABLE_COMPILE_CACHE;
+    else process.env.DSHD_DISABLE_COMPILE_CACHE = prevDshdDisable;
+  });
+
+  const h = makeHarness({
+    deps: {
+      pruneStaleCompileCaches: async (managedRoot, version) => {
+        pruned.push({ managedRoot, version });
+        return { removed: [], failed: [] };
+      },
+    },
+  });
+  t.after(h.cleanup);
+  h.setReachable(true);
+  await h.manager.start();
+
+  const injected = h.calls.spawn.options.env.NODE_COMPILE_CACHE;
+  assert.ok(typeof injected === 'string' && injected.includes(path.join('cache', 'v8-compile-cache')));
+  assert.equal(pruned.length, 1);
+  assert.equal(path.join(pruned[0].managedRoot, pruned[0].version), injected);
+
+  // Restart does not re-prune within the same manager instance.
+  await h.manager.restart();
+  assert.equal(pruned.length, 1);
+});

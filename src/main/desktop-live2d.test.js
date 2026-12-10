@@ -1257,3 +1257,123 @@ test('render-process-gone recreates the overlay window instead of leaving an opa
   assert.equal(dead[0].destroyed, true);
   assert.equal(created[1].destroyed, false);
 });
+
+test('disabled pet registers zero business IPC, zero system listeners, zero timers, and repeated enable/disable leaks nothing', async (t) => {
+  const { EventEmitter } = require('node:events');
+  const activeIntervals = new Set();
+  const activeTimeouts = new Set();
+  t.mock.method(global, 'setInterval', (fn, ms) => {
+    const token = { fn, ms, unref() {} };
+    activeIntervals.add(token);
+    return token;
+  });
+  t.mock.method(global, 'clearInterval', (token) => activeIntervals.delete(token));
+  t.mock.method(global, 'setTimeout', (fn, ms) => {
+    const token = { fn, ms, unref() {} };
+    activeTimeouts.add(token);
+    return token;
+  });
+  t.mock.method(global, 'clearTimeout', (token) => activeTimeouts.delete(token));
+
+  const screen = Object.assign(new EventEmitter(), {
+    getPrimaryDisplay: () => ({ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+    getAllDisplays: () => [{ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } }],
+    getCursorScreenPoint: () => ({ x: 50, y: 50 }),
+  });
+  const powerMonitor = new EventEmitter();
+  const protocols = new Set();
+  const ipcMain = stubIpcMain();
+  const deps = live2dDeps({
+    sessionsDir: require('node:os').tmpdir(),
+    electron: {
+      BrowserWindow: class {},
+      screen,
+      powerMonitor,
+      ipcMain,
+      protocol: {
+        handle: (scheme) => protocols.add(scheme),
+        unhandle: (scheme) => protocols.delete(scheme),
+      },
+    },
+    scanTokens: async () => ({ total: 0, sessions: 0 }),
+  });
+  deps.loadConfig = () => ({ whaleAssistantEnabled: false, live2dPet: { enabled: false } });
+
+  const totalListeners = (emitter) => emitter.eventNames().reduce((sum, ev) => sum + emitter.listenerCount(ev), 0);
+
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+
+  // Disabled state: 0 business IPC handlers, 0 pet protocol handler, 0 screen/power listeners, 0 timers.
+  assert.equal(manager.isEnabled(), false);
+  assert.equal(ipcMain.handlers.size, 0);
+  assert.equal(protocols.size, 0);
+  assert.equal(totalListeners(screen), 0);
+  assert.equal(totalListeners(powerMonitor), 0);
+  assert.equal(activeIntervals.size, 0);
+  assert.equal(activeTimeouts.size, 0);
+
+  // Repeat enable/disable 5 times: active counts stay constant, disabled counts return to zero.
+  for (let i = 0; i < 5; i += 1) {
+    manager.setEnabled(true);
+    assert.equal(ipcMain.handlers.size, 19);
+    assert.equal(protocols.has('pet'), true);
+    assert.equal(totalListeners(screen), 3);
+    assert.equal(totalListeners(powerMonitor), 4);
+    assert.ok(activeIntervals.size > 0);
+
+    manager.setEnabled(false);
+    assert.equal(ipcMain.handlers.size, 0);
+    assert.equal(protocols.size, 0);
+    assert.equal(totalListeners(screen), 0);
+    assert.equal(totalListeners(powerMonitor), 0);
+    assert.equal(activeIntervals.size, 0);
+    assert.equal(activeTimeouts.size, 0);
+  }
+});
+
+test('hide() pauses the real scan worker non-terminally so a later show() refreshes growth without closed errors', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const zlib = require('node:zlib');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-hide-show-worker-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const sessionsDir = path.join(home, 'sessions');
+  const sessionDir = path.join(sessionsDir, 'ws-a', 'sess-1');
+  fs.mkdirSync(sessionDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(sessionDir, 'session.jsonl.zstd'),
+    zlib.zstdCompressSync(Buffer.from(JSON.stringify({ type: 'assistant/message', data: { turn: 0, step: 0, usage: { inputTokens: 1200 } } }) + '\n')),
+  );
+
+  const ledgerWrites = [];
+  let flushCount = 0;
+  const deps = live2dDeps({
+    sessionsDir,
+    loadConfig: () => ({ live2dPet: { enabled: true, growth: { accountingVersion: 2, baseline: 0 } } }),
+    saveConfig: () => {},
+    savePetLedger: async (patch) => { ledgerWrites.push(patch); return patch; },
+    flushPetLedger: async () => { flushCount += 1; },
+    flushPetLedgerSync: () => { flushCount += 1; },
+  });
+  // Keep scanTokens undefined so the real Worker path runs.
+  delete deps.scanTokens;
+
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.show();
+  const growthHandler = deps.electron.ipcMain.handlers.get('shell:live2d-growth');
+  const snap1 = await growthHandler(authorizedEvent(deps));
+  assert.ok(snap1.tokensSeen >= 0);
+
+  // Hide recycles the scan worker non-terminally and flushes the ledger.
+  manager.hide();
+  assert.ok(flushCount >= 1);
+
+  // Show again and invoke growth refresh — must NOT reject with "pet scan worker closed".
+  manager.show();
+  const snap2 = await growthHandler(authorizedEvent(deps));
+  assert.ok(snap2.tokensSeen >= 0);
+  assert.ok(ledgerWrites.length >= 1);
+});
