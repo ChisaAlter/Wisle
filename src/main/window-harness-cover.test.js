@@ -36,7 +36,7 @@ test('missing Windows ICO falls back to a bounded PNG while other platforms reta
   }
 });
 
-test('boot caption disables drag while the harness BrowserView covers it', () => {
+test('boot caption disables drag while the harness WebContentsView covers it', () => {
   const css = fs.readFileSync(path.join(__dirname, '../renderer/boot.css'), 'utf8');
   assert.match(css, /body\[data-harness-covered\] \.caption/);
   assert.match(css, /body\[data-harness-covered\] \.caption[\s\S]*?-webkit-app-region:\s*no-drag/);
@@ -74,12 +74,23 @@ function revealFixture({ rejectCss = false, chrome = Promise.resolve(), warm = P
       return Promise.resolve();
     },
   } };
+  const childViews = [];
   const win = {
     isDestroyed: () => false,
-    getBrowserViews: () => [],
-    addBrowserView() { events.push('attach'); },
-    setTopBrowserView() {}, isMaximized: () => false, getContentBounds: () => ({width: 1440, height: 920}),
-    removeBrowserView() {},
+    contentView: {
+      children: childViews,
+      addChildView(candidate) {
+        events.push('attach');
+        const idx = childViews.indexOf(candidate);
+        if (idx !== -1) childViews.splice(idx, 1);
+        childViews.push(candidate);
+      },
+      removeChildView(candidate) {
+        const idx = childViews.indexOf(candidate);
+        if (idx !== -1) childViews.splice(idx, 1);
+      },
+    },
+    isMaximized: () => false, getContentBounds: () => ({ width: 1440, height: 920 }),
     webContents: { executeJavaScript: () => Promise.resolve() },
   };
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
@@ -523,7 +534,7 @@ test('setBootHarnessCovered toggles the boot flag only on boot.html', () => {
     filename: electronPath,
     loaded: true,
     exports: {
-      BrowserView: class {},
+      WebContentsView: class {},
       BrowserWindow: class {},
       shell: { openExternal() {} },
       nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
@@ -623,7 +634,7 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
     }
   }
 
-  class FakeBrowserView {
+  class FakeWebContentsView {
     constructor(options) {
       this.webContents = new FakeWebContents();
       this.webContents.ownerOptions = options;
@@ -631,7 +642,6 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
     }
 
     setBounds(bounds) { this.boundsLog.push(bounds); }
-    setAutoResize() {}
   }
 
   class FakeBrowserWindow extends EventEmitter {
@@ -640,23 +650,25 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
       this.webContents = new FakeWebContents();
       this.webContents.ownerOptions = options;
       this.views = [];
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+          this.views.push(view);
+        },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+        },
+      };
     }
 
     isDestroyed() { return false; }
     setBackgroundColor() {}
     getContentBounds() { return { width: 1_440, height: 920 }; }
-    getBrowserViews() { return this.views; }
-    setTopBrowserView() {}
     show() {}
     setAppDetails(details) { this.appDetails = details; }
-
-    addBrowserView(view) {
-      if (!this.views.includes(view)) this.views.push(view);
-    }
-
-    removeBrowserView(view) {
-      this.views = this.views.filter((candidate) => candidate !== view);
-    }
 
     loadFile(file) {
       this.webContents.url = `file:///${file.replaceAll('\\\\', '/')}`;
@@ -670,7 +682,7 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
     loaded: true,
     exports: {
       app: { isPackaged: false, getAppPath: () => 'C:/app' },
-      BrowserView: FakeBrowserView,
+      WebContentsView: FakeWebContentsView,
       BrowserWindow: FakeBrowserWindow,
       shell: { openExternal() {} },
       nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
@@ -768,7 +780,7 @@ test('showBoot cancels a plugin boot watch before its first probe', { timeout: 1
   }
 });
 
-test('showBoot prewarms one hidden BrowserView after renderHints settle, showHarness reuses it, and hideHarnessView cleans up unused views', { timeout: 2_000 }, async () => {
+test('showBoot prewarms one hidden WebContentsView after renderHints settle, showHarness reuses it, and hideHarnessView cleans up unused views', { timeout: 2_000 }, async () => {
   const electronPath = require.resolve('electron');
   const chromePath = require.resolve('./chrome.js');
   const pathsPath = require.resolve('./paths.js');
@@ -791,26 +803,37 @@ test('showBoot prewarms one hidden BrowserView after renderHints settle, showHar
     loadURL(url) { this.url = url; return Promise.resolve(); }
     executeJavaScript() { return Promise.resolve({ pending: true, ready: 0, total: 0, failed: false, hasApp: false, error: '' }); }
   }
-  class FakeBrowserView {
+  class FakeWebContentsView {
     constructor(options) {
       this.webContents = new FakeWebContents();
       this.webContents.ownerOptions = options;
       createdViews.push(this);
     }
     setBounds() {}
-    setAutoResize() {}
   }
   class FakeBrowserWindow extends EventEmitter {
-    constructor() { super(); this.webContents = new FakeWebContents(); this.views = []; }
+    constructor() {
+      super();
+      this.webContents = new FakeWebContents();
+      this.views = [];
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+          this.views.push(view);
+        },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+        },
+      };
+    }
     isDestroyed() { return false; }
     setBackgroundColor() {}
     getContentBounds() { return { width: 1_440, height: 920 }; }
-    getBrowserViews() { return this.views; }
-    setTopBrowserView() {}
     show() {}
     setAppDetails() {}
-    addBrowserView(view) { if (!this.views.includes(view)) this.views.push(view); }
-    removeBrowserView(view) { this.views = this.views.filter((candidate) => candidate !== view); }
     loadFile(file) { this.webContents.url = pathToFileURL(path.resolve(file)).href; return Promise.resolve(); }
   }
 
@@ -818,7 +841,7 @@ test('showBoot prewarms one hidden BrowserView after renderHints settle, showHar
     id: electronPath, filename: electronPath, loaded: true,
     exports: {
       app: { isPackaged: false, getAppPath: () => 'C:/app' },
-      BrowserView: FakeBrowserView, BrowserWindow: FakeBrowserWindow,
+      WebContentsView: FakeWebContentsView, BrowserWindow: FakeBrowserWindow,
       shell: { openExternal() {} }, nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
     },
   };
@@ -857,13 +880,13 @@ test('showBoot prewarms one hidden BrowserView after renderHints settle, showHar
 
     resolveHints({ lowPower: true });
     await new Promise((resolve) => setTimeout(resolve, 25));
-    assert.equal(createdViews.length, 1, 'prewarm creates one hidden BrowserView once renderHints settle');
+    assert.equal(createdViews.length, 1, 'prewarm creates one hidden WebContentsView once renderHints settle');
     assert.equal(getHarnessView(), null, 'prewarmed view stays hidden from getHarnessView until claimed');
     assert.ok(createdViews[0].webContents.ownerOptions.webPreferences.additionalArguments.includes('--dshd-low-power-gpu=1'));
 
     const outcome = showHarness('http://127.0.0.1:3080/').catch((error) => error);
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(createdViews.length, 1, 'showHarness reuses the prewarmed BrowserView instead of spawning a second one');
+    assert.equal(createdViews.length, 1, 'showHarness reuses the prewarmed WebContentsView instead of spawning a second one');
     assert.equal(getHarnessView(), createdViews[0]);
 
     await showBoot();
@@ -1002,7 +1025,7 @@ test('watchPluginBoot fails closed without revealHarnessView when PLUGIN_BOOT_TI
     }
   }
 
-  class FakeBrowserView {
+  class FakeWebContentsView {
     constructor(options) {
       this.webContents = new FakeWebContents();
       this.webContents.ownerOptions = options;
@@ -1010,7 +1033,6 @@ test('watchPluginBoot fails closed without revealHarnessView when PLUGIN_BOOT_TI
     }
 
     setBounds(bounds) { this.boundsLog.push(bounds); }
-    setAutoResize() {}
   }
 
   class FakeBrowserWindow extends EventEmitter {
@@ -1021,26 +1043,32 @@ test('watchPluginBoot fails closed without revealHarnessView when PLUGIN_BOOT_TI
       this.views = [];
       this.addedViews = [];
       this.topViews = [];
+      this.contentBounds = { width: 1_440, height: 920 };
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => {
+          this.addedViews.push(view);
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) {
+            this.views.splice(idx, 1);
+            this.topViews.push(view);
+          }
+          this.views.push(view);
+        },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+        },
+      };
     }
 
     isDestroyed() { return Boolean(this.destroyed); }
     isMaximized() { return false; }
     setBackgroundColor() {}
-    getContentBounds() { return { width: 1_440, height: 920 }; }
-    getBrowserViews() { return this.views; }
-    setTopBrowserView(view) { this.topViews.push(view); }
+    getContentBounds() { return this.contentBounds; }
     show() {}
     destroy() { this.destroyed = true; this.emit('closed'); }
     setAppDetails() {}
-
-    addBrowserView(view) {
-      this.addedViews.push(view);
-      if (!this.views.includes(view)) this.views.push(view);
-    }
-
-    removeBrowserView(view) {
-      this.views = this.views.filter((candidate) => candidate !== view);
-    }
 
     loadFile(file) {
       this.webContents.url = `file:///${file.replaceAll('\\', '/')}`;
@@ -1054,7 +1082,7 @@ test('watchPluginBoot fails closed without revealHarnessView when PLUGIN_BOOT_TI
     loaded: true,
     exports: {
       app: { isPackaged: false, getAppPath: () => 'C:/app' },
-      BrowserView: FakeBrowserView,
+      WebContentsView: FakeWebContentsView,
       BrowserWindow: FakeBrowserWindow,
       shell: { openExternal() {} },
       nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
@@ -1133,6 +1161,11 @@ test('watchPluginBoot fails closed without revealHarnessView when PLUGIN_BOOT_TI
     assert.equal(getHarnessWebContents().insertedCss, 1);
     assert.ok(win.views[0]?.boundsLog.some((bounds) => bounds.width > 0 && bounds.height > 0));
 
+    // Verify bindHarnessWindowLifecycle relayouts the harness WebContentsView on window resize.
+    win.contentBounds = { width: 1_600, height: 1_000 };
+    win.emit('resize');
+    assert.deepEqual(win.views[0]?.boundsLog.at(-1), { x: 0, y: 0, width: 1_600, height: 1_000 });
+
     dismissMainWindow();
   } finally {
     Date.now = originalDateNow;
@@ -1169,21 +1202,33 @@ test('harness window lifecycle registers one consolidated closed listener that c
     loadURL(url) { this.url = url; return Promise.resolve(); }
     executeJavaScript() { return Promise.resolve({ pending: true, ready: 0, total: 0, failed: false, hasApp: false, error: '' }); }
   }
-  class FakeBrowserView {
+  class FakeWebContentsView {
     constructor() { this.webContents = new FakeWebContents(); }
     setBounds() {}
   }
   class FakeBrowserWindow extends EventEmitter {
-    constructor() { super(); this.webContents = new FakeWebContents(); this.views = []; }
+    constructor() {
+      super();
+      this.webContents = new FakeWebContents();
+      this.views = [];
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+          this.views.push(view);
+        },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+        },
+      };
+    }
     isDestroyed() { return false; }
     setBackgroundColor() {}
     getContentBounds() { return { width: 1200, height: 800 }; }
-    getBrowserViews() { return this.views; }
-    setTopBrowserView() {}
     show() {}
     setAppDetails() {}
-    addBrowserView(view) { if (!this.views.includes(view)) this.views.push(view); }
-    removeBrowserView(view) { this.views = this.views.filter((v) => v !== view); }
     loadFile(file) { this.webContents.url = pathToFileURL(path.resolve(file)).href; return Promise.resolve(); }
   }
 
@@ -1191,7 +1236,7 @@ test('harness window lifecycle registers one consolidated closed listener that c
     id: electronPath, filename: electronPath, loaded: true,
     exports: {
       app: { isPackaged: false, getAppPath: () => 'C:/app' },
-      BrowserView: FakeBrowserView, BrowserWindow: FakeBrowserWindow,
+      WebContentsView: FakeWebContentsView, BrowserWindow: FakeBrowserWindow,
       screen: fakeScreen, powerMonitor: fakePowerMonitor,
       shell: { openExternal() {} }, nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
     },

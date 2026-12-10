@@ -4642,8 +4642,8 @@
     },
     "src/main/desktop-pet.js": {
       "TS2339": {
-        "Property 'BrowserView' does not exist on type '{}'.": 1,
         "Property 'Menu' does not exist on type '{}'.": 1,
+        "Property 'WebContentsView' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type 'Error'.": 1,
         "Property 'currentTheme' does not exist on type '{}'.": 1,
         "Property 'deltaX' does not exist on type '{}'.": 1,

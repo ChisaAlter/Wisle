@@ -34,7 +34,7 @@ function loadWindowWithOpenExternal(opened) {
     filename: electronPath,
     loaded: true,
     exports: {
-      BrowserView: class {},
+      WebContentsView: class {},
       BrowserWindow: class {},
       shell: { openExternal: (url) => { opened.push(url); } },
       nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
@@ -339,7 +339,7 @@ test('window launcher and boot helpers guard destroyed windows and webContents',
   require.cache[electronPath] = {
     id: electronPath, filename: electronPath, loaded: true,
     exports: {
-      BrowserView: class {},
+      WebContentsView: class {},
       BrowserWindow: FakeBrowserWindow,
       shell: { openExternal() {} },
       nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },

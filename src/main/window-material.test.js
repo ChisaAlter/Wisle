@@ -392,10 +392,9 @@ test('window advertises native DWM material only with OS support and non-softwar
       }
       close() { this.destroyed = true; }
     }
-    class FakeBrowserView {
+    class FakeWebContentsView {
       constructor(options) { createdViewOptions = options; this.webContents = new FakeWebContents(); }
       setBounds() {}
-      setAutoResize() {}
       setBackgroundColor(c) { viewBgCalls.push(c); }
     }
     class FakeBrowserWindow extends EventEmitter {
@@ -403,6 +402,18 @@ test('window advertises native DWM material only with OS support and non-softwar
         super();
         this.webContents = new FakeWebContents();
         this.views = [];
+        this.contentView = {
+          children: this.views,
+          addChildView: (view) => {
+            const idx = this.views.indexOf(view);
+            if (idx !== -1) this.views.splice(idx, 1);
+            this.views.push(view);
+          },
+          removeChildView: (view) => {
+            const idx = this.views.indexOf(view);
+            if (idx !== -1) this.views.splice(idx, 1);
+          },
+        };
       }
       isDestroyed() { return false; }
       isMinimized() { return false; }
@@ -412,10 +423,6 @@ test('window advertises native DWM material only with OS support and non-softwar
       setAppDetails() {}
       setBackgroundColor() {}
       getContentBounds() { return { width: 1280, height: 800 }; }
-      getBrowserViews() { return this.views; }
-      addBrowserView(view) { if (!this.views.includes(view)) this.views.push(view); }
-      removeBrowserView(view) { this.views = this.views.filter((v) => v !== view); }
-      setTopBrowserView() {}
       loadFile(file) {
         this.webContents.url = pathToFileURL(file).href;
         return Promise.resolve();
@@ -428,7 +435,7 @@ test('window advertises native DWM material only with OS support and non-softwar
         loaded: true,
         exports: {
           app: { isPackaged: false, getAppPath: () => 'C:/app' },
-          BrowserView: FakeBrowserView,
+          WebContentsView: FakeWebContentsView,
           BrowserWindow: FakeBrowserWindow,
           nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
           screen: {},
@@ -484,7 +491,7 @@ test('window advertises native DWM material only with OS support and non-softwar
         supported && !softwareRenderer,
       );
       if (process.platform === 'win32') {
-        assert.equal(viewBgCalls[0], '#ffffff', 'Windows BrowserView starts opaque to unlock DirectFlip');
+        assert.equal(viewBgCalls[0], '#ffffff', 'Windows WebContentsView starts opaque to unlock DirectFlip');
       }
       const owner = winMod.getMainWindow();
       winMod.hideHarnessView(owner);
@@ -498,7 +505,7 @@ test('window advertises native DWM material only with OS support and non-softwar
   }
 });
 
-test('opaque window material maps crystal to native mica and syncs BrowserView backgroundColor for DirectFlip', () => {
+test('opaque window material maps crystal to native mica and syncs WebContentsView backgroundColor for DirectFlip', () => {
   const { win, calls } = fakeWindow();
   const viewBg = [];
   const view = { setBackgroundColor: (c) => viewBg.push(c) };

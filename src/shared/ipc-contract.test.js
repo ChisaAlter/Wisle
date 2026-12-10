@@ -97,7 +97,6 @@ function electronStub() {
   return {
     ipcMain: { handle() {}, handleOnce() {}, on() {}, once() {}, removeHandler() {} },
     BrowserWindow: FakeWindow,
-    BrowserView: class {},
     WebContentsView: class {},
     Menu: { buildFromTemplate: () => ({ popup() {} }) },
     nativeTheme: { on() {}, off() {}, removeListener() {}, themeSource: 'system', shouldUseDarkColors: false },
