@@ -841,3 +841,109 @@ test('default autonomy is auto, slot-freed settle auto-relays queued tasks, huma
   // Prompt Cache prefix remained byte-identical across all task transitions!
   assert.equal(service.runner.coordinatorSectionFor({ agent: coord }), staticBefore);
 });
+
+test('listProjects serves primed cache, reconciles disk on { refresh: true }, and maintains reverse session indices', async (t) => {
+  const { createProjectStore } = await import('../lib/store.js');
+  const home = makeTempHome(t);
+  const store = createProjectStore({ home });
+
+  assert.equal(store.isPrimed(), false);
+  store.primeSync();
+  assert.equal(store.isPrimed(), true);
+
+  const p1 = await store.writeProject({
+    id: 'p-11111111',
+    name: 'Project One',
+    coordinatorSessionId: 'coord-a',
+    updatedAt: 1000,
+    tasks: [
+      { id: 't-11111111', title: 'Task 1', childSessionId: 'worker-a1' },
+      { id: 't-22222222', title: 'Task 2', childSessionId: 'worker-a2' },
+    ],
+  });
+  const p2 = await store.writeProject({
+    id: 'p-22222222',
+    name: 'Project Two',
+    coordinatorSessionId: 'coord-b',
+    updatedAt: 2000,
+    tasks: [
+      { id: 't-33333333', title: 'Task 3', childSessionId: 'worker-b1' },
+    ],
+  });
+
+  // 1. Default listProjects() serves from primed cache in updatedAt descending order with cloned snapshots
+  const firstList = await store.listProjects();
+  assert.deepEqual(firstList.map((p) => p.id), [p2.id, p1.id]);
+  firstList[0].name = 'Mutated Caller Snapshot';
+  assert.equal(store.getCachedProject(p2.id).name, 'Project Two');
+
+  // 2. Out-of-band disk edits and deletions are not read until { refresh: true }
+  const p1File = store.projectFile(p1.id);
+  const onDiskP1 = JSON.parse(fs.readFileSync(p1File, 'utf8'));
+  onDiskP1.name = 'Project One (External Edit)';
+  onDiskP1.updatedAt = 3000;
+  fs.writeFileSync(p1File, `${JSON.stringify(onDiskP1, null, 2)}\n`, 'utf8');
+  fs.rmSync(store.projectDir(p2.id), { recursive: true, force: true });
+
+  const cachedList = await store.listProjects();
+  assert.deepEqual(cachedList.map((p) => p.id), [p2.id, p1.id]);
+  assert.equal(cachedList[1].name, 'Project One');
+
+  // 3. { refresh: true } reconciles external edits and prunes deleted projects & their session indices
+  const refreshedList = await store.listProjects({ refresh: true });
+  assert.deepEqual(refreshedList.map((p) => p.id), [p1.id]);
+  assert.equal(refreshedList[0].name, 'Project One (External Edit)');
+  assert.equal(store.getCoordinatorInfo('coord-b'), null);
+  assert.equal(store.getWorkerInfo('worker-b1'), null);
+
+  // 4. Reverse index cleanup on session changes and safe reassignment across projects
+  const p3 = await store.writeProject({
+    id: 'p-33333333',
+    name: 'Project Three',
+    coordinatorSessionId: 'coord-a', // reassigned from p1
+    updatedAt: 4000,
+    tasks: [
+      { id: 't-44444444', title: 'Task 4', childSessionId: 'worker-a1' }, // reassigned from p1
+    ],
+  });
+  assert.equal(store.getCoordinatorInfo('coord-a')?.id, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a1')?.projectId, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a2')?.projectId, p1.id);
+
+  // Updating p1 to drop its sessions must NOT clobber coord-a or worker-a1 now owned by p3,
+  // while still removing worker-a2 that p1 still owns.
+  await store.writeProject({
+    ...p1,
+    coordinatorSessionId: 'coord-a-new',
+    tasks: [{ id: 't-22222222', title: 'Task 2', childSessionId: '' }],
+  });
+  assert.equal(store.getCoordinatorInfo('coord-a')?.id, p3.id);
+  assert.equal(store.getCoordinatorInfo('coord-a-new')?.id, p1.id);
+  assert.equal(store.getWorkerInfo('worker-a1')?.projectId, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a2'), null);
+
+  // Deleting p1 clears its remaining coordinator index without affecting p3
+  await store.deleteProjectDir(p1.id);
+  assert.equal(store.getCoordinatorInfo('coord-a-new'), null);
+  assert.equal(store.getCoordinatorInfo('coord-a')?.id, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a1')?.projectId, p3.id);
+
+  // 5. Unprimed store scans disk once on listProjects(), marks itself primed, and ProjectService forwards options
+  const unprimed = createProjectStore({ home });
+  assert.equal(unprimed.isPrimed(), false);
+  const initialScan = await unprimed.listProjects();
+  assert.equal(unprimed.isPrimed(), true);
+  assert.deepEqual(initialScan.map((p) => p.id), [p3.id]);
+
+  const { ctx } = makeMockCtx();
+  const service = new ProjectService(ctx, { home });
+  t.after(() => service.dispose());
+  const p3File = service.store.projectFile(p3.id);
+  const onDiskP3 = JSON.parse(fs.readFileSync(p3File, 'utf8'));
+  onDiskP3.name = 'Project Three (Refreshed via Service)';
+  fs.writeFileSync(p3File, `${JSON.stringify(onDiskP3, null, 2)}\n`, 'utf8');
+
+  assert.equal((await service.listProjects())[0].name, 'Project Three');
+  assert.equal((await service.listProjects({ refresh: true }))[0].name, 'Project Three (Refreshed via Service)');
+});
+

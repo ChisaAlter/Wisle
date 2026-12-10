@@ -610,47 +610,47 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     return { retried: true, dispatched, task: finalTask };
   }
 
+  /** @param {string} childId */
+  async function locateWorkerOwner(childId) {
+    for (const entry of activeRuns.values()) {
+      if (entry.childSessionId === childId) {
+        return { projectId: entry.projectId, taskId: entry.taskId, matchedFromActiveRun: true };
+      }
+    }
+    const indexed = store.getWorkerInfo?.(childId);
+    if (indexed) {
+      return { projectId: indexed.projectId, taskId: indexed.taskId, matchedFromActiveRun: false };
+    }
+    const hasPrimedIndex = typeof store.getWorkerInfo === 'function' && store.isPrimed?.() !== false;
+    if (hasPrimedIndex || typeof store.listProjects !== 'function') {
+      return null;
+    }
+    const projects = await store.listProjects();
+    for (const project of projects) {
+      const found = project.tasks.find((candidate) => candidate.childSessionId === childId);
+      if (found) {
+        return { projectId: project.id, taskId: found.id, matchedFromActiveRun: false };
+      }
+    }
+    return null;
+  }
+
   async function settleWorker(info) {
     if (!info || typeof info.id !== 'string') return;
     const childId = info.id;
 
-    // Locate owning project (prefer activeRuns or index cache, fallback to disk scan).
-    let matchProjectId = '';
-    let matchTaskId = '';
-    let matchedFromActiveRun = false;
-    for (const entry of activeRuns.values()) {
-      if (entry.childSessionId === childId) {
-        matchProjectId = entry.projectId;
-        matchTaskId = entry.taskId;
-        matchedFromActiveRun = true;
-        break;
-      }
-    }
-    if (!matchProjectId) {
-      const indexed = store.getWorkerInfo?.(childId);
-      if (indexed) {
-        matchProjectId = indexed.projectId;
-        matchTaskId = indexed.taskId;
-      }
-    }
-    if (!matchProjectId) {
-      const projects = await store.listProjects();
-      for (const project of projects) {
-        const found = project.tasks.find((candidate) => candidate.childSessionId === childId);
-        if (found) {
-          matchProjectId = project.id;
-          matchTaskId = found.id;
-          break;
-        }
-      }
-    }
-    if (!matchProjectId) {
+    // Locate owning project (prefer activeRuns or index cache, fallback to disk scan only when unprimed).
+    const owner = await locateWorkerOwner(childId);
+    if (!owner) {
       if (inFlightDispatches.size > 0) {
         pruneEarlySettlements();
         earlySettlements.set(childId, { info, at: Date.now() });
       }
       return;
     }
+    const matchProjectId = owner.projectId;
+    let matchTaskId = owner.taskId;
+    const { matchedFromActiveRun } = owner;
 
     const key = taskKey(matchProjectId, matchTaskId);
     if (stoppingTasks.has(key)) {

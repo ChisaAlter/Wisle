@@ -419,8 +419,8 @@ export class ProjectService {
   // -------------------------------------------------------------------------
   // Project CRUD
 
-  async listProjects() {
-    return this.store.listProjects();
+  async listProjects(/** @type {{ refresh?: boolean } | undefined} */ options) {
+    return this.store.listProjects(options);
   }
 
   async readProject(id) {
