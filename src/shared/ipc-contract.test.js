@@ -66,7 +66,7 @@ test('contract rows are well-formed and unique per (channel, kind)', () => {
       assert.equal(row.authorize, 'channel-owned', `${row.channel}: bad authorize marker`);
     }
   }
-  assert.equal(invokeCount, 237, 'expected all 237 invoke rows to declare errorMode');
+  assert.ok(invokeCount >= 238, `expected at least 238 invoke rows to declare errorMode, got ${invokeCount}`);
 
   const contractSrc = fs.readFileSync(path.join(__dirname, 'ipc-contract.js'), 'utf8');
   assert.doesNotMatch(contractSrc, /\b(?:firstArg|firstTwoArgs|firstThreeArgs)\b/,

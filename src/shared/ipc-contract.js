@@ -592,6 +592,7 @@ const IPC_CONTRACT = Object.freeze([
   // --- Wisle Cloud runtime & handoff (harness) ----------------------------------------------
   { channel: 'shell:cloud-get-state', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:cloud-sync-profile', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:cloud-reconnect', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-set-server', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-sign-in-oauth', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-cancel-sign-in', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },

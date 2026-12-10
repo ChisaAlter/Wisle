@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { defaultMounter, McpServersFile } from '../src/service.ts'
 import type { ChildHandle, McpClientMounter } from '../src/service.ts'
@@ -265,5 +265,85 @@ servers:
     expect(errors).toHaveLength(1)
     expect(String(errors[0])).toContain('mcp apply failed')
     void handle.dispose()
+  })
+
+  it('defers @deepseek-ai/dsh-mcp-client and chokidar watcher until an enabled server exists', async () => {
+    vi.resetModules()
+    const watchCalls: unknown[] = []
+    let closeCalls = 0
+    let mcpClientImports = 0
+
+    vi.doMock('chokidar', () => ({
+      watch: (target: unknown, options: unknown) => {
+        watchCalls.push({ target, options })
+        return {
+          on: () => {},
+          close: async () => { closeCalls += 1 },
+        }
+      },
+    }))
+    vi.doMock('@deepseek-ai/dsh-mcp-client', () => {
+      mcpClientImports += 1
+      return {
+        name: 'mock-mcp-client',
+        inject: ['tools'],
+        apply: () => {},
+        mcpClientStatus: () => undefined,
+        reportMcpClientStatus: () => {},
+      }
+    })
+
+    const dshHome = await home()
+    const ctx = new Context()
+    contexts.push(ctx)
+    let stop: (() => void) | undefined
+    try {
+      const { McpServersFile: LazyMcpServersFile } = await import('../src/service.ts')
+      const service = new LazyMcpServersFile(ctx, { dshHome, watch: true })
+      const mounted: McpClientConfig[] = []
+      service.useMounter((_c, config) => {
+        mounted.push(config)
+        return { dispose: () => {}, phase: () => 'active' }
+      })
+      stop = service.start()
+      // Empty config must neither import mcp-client nor launch chokidar 10ms polling.
+      await service.remount('missing').catch(() => {})
+      expect(mcpClientImports).toBe(0)
+      expect(watchCalls).toHaveLength(0)
+
+      // Adding a disabled record keeps both mcp-client and chokidar deferred.
+      await service.upsert({
+        id: 'disabled-srv',
+        enabled: false,
+        transport: 'stdio',
+        serverName: 'disabled-srv',
+        command: 'npx',
+      })
+      expect(mcpClientImports).toBe(0)
+      expect(watchCalls).toHaveLength(0)
+      expect(mounted).toHaveLength(0)
+
+      // Enabling/adding an active record dynamically loads client and starts watcher.
+      await service.upsert({
+        id: 'github',
+        enabled: true,
+        transport: 'stdio',
+        serverName: 'github',
+        command: 'npx',
+      })
+      expect(mcpClientImports).toBe(1)
+      expect(watchCalls).toHaveLength(1)
+      expect(mounted.map(c => c.serverName)).toEqual(['github'])
+
+      // Disabling the last active server tears down the watcher cleanly.
+      await service.setEnabled('github', false)
+      expect(closeCalls).toBe(1)
+    } finally {
+      stop?.()
+      await rm(dshHome, { recursive: true, force: true })
+      vi.doUnmock('chokidar')
+      vi.doUnmock('@deepseek-ai/dsh-mcp-client')
+      vi.resetModules()
+    }
   })
 })

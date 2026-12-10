@@ -7,8 +7,8 @@
   height: 28px;
   padding: 0 8px;
   box-sizing: border-box;
-  border: 1px solid transparent;
-  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid transparent;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -30,9 +30,10 @@
   grid-template-columns: 14px;
   justify-content: center;
   column-gap: 0;
-  width: 36px;
-  height: 36px;
+  width: var(--dsh-status-seat-size, 36px);
+  height: var(--dsh-status-seat-size, 36px);
   padding: 0;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
 }
 
 @keyframes indicator-enter {
@@ -42,28 +43,20 @@
 }
 
 .warning {
-  background: var(--dsw-alias-state-warn-tertiary);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
   color: var(--dsw-alias-state-warn-label);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-label) 20%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .warning:hover {
-    background: color-mix(
-      in srgb,
-      var(--dsw-alias-state-warn-tertiary),
-      var(--dsw-alias-state-warn-primary) 6%
-    );
+    background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
   }
 }
 
 .warning:active {
-  background: color-mix(
-    in srgb,
-    var(--dsw-alias-state-warn-tertiary),
-    var(--dsw-alias-state-warn-primary) 10%
-  );
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 22%, transparent);
 }
 
 .warning:focus-visible {
@@ -72,9 +65,15 @@
 }
 
 .success {
-  background: var(--dsw-alias-state-success-tertiary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
   color: var(--dsw-alias-state-success-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 20%, transparent);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-success-primary) 22%, transparent);
+}
+
+.compact.success {
+  background: transparent;
+  border-color: transparent;
+  color: var(--dsw-alias-state-success-primary);
 }
 
 .icon {
