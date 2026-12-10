@@ -5,7 +5,7 @@
  * `React.memo(SessionTabItem)` with an O(1) workspace lookup Map so streaming
  * updates on one session never re-render sibling tabs.
  */
-import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import {
   IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconPlusOutlineRegular, Menu, minimalModeActive, Tooltip,
@@ -113,6 +113,7 @@ interface SessionTabItemProps {
   readonly id: SessionId
   readonly index: number
   readonly active: boolean
+  readonly focusable: boolean
   readonly entering: boolean
   readonly dropBefore: boolean
   readonly workspaceName: string | undefined
@@ -151,6 +152,7 @@ const SessionTabItem = memo(function SessionTabItem({
   id,
   index,
   active,
+  focusable,
   entering,
   dropBefore,
   workspaceName,
@@ -178,7 +180,7 @@ const SessionTabItem = memo(function SessionTabItem({
     <div
       ref={(node) => { bindNode(id, node) }}
       role="tab"
-      tabIndex={active ? 0 : -1}
+      tabIndex={focusable ? 0 : -1}
       aria-selected={active}
       data-dsh-session-tab={id}
       data-active={active ? 'true' : undefined}
@@ -211,9 +213,15 @@ const SessionTabItem = memo(function SessionTabItem({
         }
       }}
       onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onSelect(id)
+          return
+        }
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault()
+          onClose(id)
         }
       }}
     >
@@ -225,6 +233,7 @@ const SessionTabItem = memo(function SessionTabItem({
         {hasDot && <span className={clsx(css.dot, running && !failed && css.dotRunning, failed && css.dotWarn)} aria-hidden="true" />}
         <button
           type="button"
+          tabIndex={focusable ? 0 : -1}
           className={css.closeBtn}
           data-dsh-session-tab-close={id}
           aria-label={t('tabs.close')}
@@ -360,9 +369,14 @@ export function SessionTabBar({
   const [enteringIds, setEnteringIds] = useState<ReadonlySet<SessionId>>(() => new Set())
   const [exitingTabs, setExitingTabs] = useState<readonly ExitingTabGhost[]>([])
   const [overflowing, setOverflowing] = useState(false)
+  const overflowingRef = useRef(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
+  const [focusedTabId, setFocusedTabId] = useState<SessionId | undefined>(undefined)
   const scrollStripRef = useRef<HTMLDivElement | null>(null)
+  const newBtnRef = useRef<HTMLButtonElement | null>(null)
   const tabNodesRef = useRef<Map<SessionId, HTMLDivElement>>(new Map())
+  const pendingFocusRef = useRef<SessionId | 'newBtn' | null>(null)
+  const visibleTabIdsRef = useRef<readonly SessionId[]>([])
   const mountedRef = useRef(false)
   const prevVisibleIdsRef = useRef<Set<SessionId>>(new Set())
   const prevLeftsRef = useRef<Map<SessionId, number>>(new Map())
@@ -464,17 +478,63 @@ export function SessionTabBar({
     () => tabIds.filter(id => sessionIdSet.has(id)),
     [tabIds, sessionIdSet],
   )
+  visibleTabIdsRef.current = visibleTabIds
+
+  const defaultFocusableId = useMemo<SessionId | undefined>(() => {
+    if (activePanelId === null && currentId !== undefined && visibleTabIds.includes(currentId)) {
+      return currentId
+    }
+    const lastActive = lastActiveTabIdRef.current
+    if (lastActive !== undefined && visibleTabIds.includes(lastActive)) {
+      return lastActive
+    }
+    return visibleTabIds[0]
+  }, [activePanelId, currentId, visibleTabIds])
+
+  const focusableTabId = focusedTabId !== undefined && visibleTabIds.includes(focusedTabId)
+    ? focusedTabId
+    : defaultFocusableId
+
+  useEffect(() => {
+    setFocusedTabId(undefined)
+  }, [currentId])
+
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current
+    if (target === null) return
+    pendingFocusRef.current = null
+    if (target === 'newBtn') {
+      newBtnRef.current?.focus()
+      return
+    }
+    const node = tabNodesRef.current.get(target)
+    if (node !== undefined) {
+      node.focus()
+      if (typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: motionDisabled() ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
+      }
+      return
+    }
+    newBtnRef.current?.focus()
+  }, [visibleTabIds])
 
   useLayoutEffect(() => {
     const el = scrollStripRef.current
     if (el === null) {
-      setOverflowing(false)
+      if (overflowingRef.current) {
+        overflowingRef.current = false
+        setOverflowing(false)
+        setOverflowOpen(false)
+      }
       return
     }
     const measureOverflow = () => {
       const next = el.scrollWidth > el.clientWidth + 2
-      setOverflowing(prev => (prev === next ? prev : next))
-      if (!next) setOverflowOpen(false)
+      if (overflowingRef.current !== next) {
+        overflowingRef.current = next
+        setOverflowing(next)
+        if (!next) setOverflowOpen(false)
+      }
     }
     measureOverflow()
     window.addEventListener('resize', measureOverflow)
@@ -554,6 +614,7 @@ export function SessionTabBar({
     emptyDraftRef.current = { active: false, closedId: undefined, draftId: undefined }
     pendingNewTabRef.current = { active: false, fromId: undefined }
     lastActiveTabIdRef.current = id
+    setFocusedTabId(undefined)
     const node = tabNodesRef.current.get(id)
     if (node !== undefined && typeof node.scrollIntoView === 'function') {
       node.scrollIntoView({ behavior: motionDisabled() ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
@@ -565,6 +626,16 @@ export function SessionTabBar({
   }, [activePanelId, currentId, focusConversation, openSession])
 
   const handleClose = useCallback((id: SessionId) => {
+    const closingNode = tabNodesRef.current.get(id)
+    const shouldRestoreFocus = closingNode !== undefined && closingNode.contains(document.activeElement)
+    if (shouldRestoreFocus) {
+      const visible = visibleTabIdsRef.current
+      const visibleIdx = visible.indexOf(id)
+      const remaining = visible.filter(item => item !== id)
+      const focusTarget = (visibleIdx > 0 ? remaining[visibleIdx - 1] : undefined) ?? remaining[0]
+      setFocusedTabId(focusTarget)
+      pendingFocusRef.current = focusTarget ?? 'newBtn'
+    }
     if (!motionDisabled()) {
       const node = tabNodesRef.current.get(id)
       if (node !== undefined && node.offsetWidth > 0) {
@@ -592,6 +663,7 @@ export function SessionTabBar({
     }
     setTabIds((prev) => {
       const idx = prev.indexOf(id)
+      if (idx === -1) return prev
       const next = prev.filter(item => item !== id)
       persistTabs(next)
       if (next.length === 0) {
@@ -648,6 +720,44 @@ export function SessionTabBar({
     setDropBeforeIndex(prev => (prev === index ? prev : index))
   }, [])
 
+  const handleTabListKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return
+    const visible = visibleTabIdsRef.current
+    if (visible.length === 0) return
+    const tabEl = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-dsh-session-tab]')
+    const currentTabId = tabEl?.getAttribute('data-dsh-session-tab') as SessionId | null
+    const currentIndex = currentTabId !== null ? visible.indexOf(currentTabId) : -1
+    let nextIndex: number
+    if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = visible.length - 1
+    } else if (event.key === 'ArrowRight') {
+      nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % visible.length
+    } else {
+      nextIndex = currentIndex < 0 ? visible.length - 1 : (currentIndex - 1 + visible.length) % visible.length
+    }
+    const nextId = visible[nextIndex]
+    if (nextId === undefined) return
+    event.preventDefault()
+    setFocusedTabId(nextId)
+    const node = tabNodesRef.current.get(nextId)
+    if (node !== undefined) {
+      node.focus()
+      if (typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: motionDisabled() ? 'auto' : 'smooth', inline: 'nearest', block: 'nearest' })
+      }
+    }
+  }, [])
+
+  const handleTabListBlur = useCallback((event: FocusEvent<HTMLDivElement>) => {
+    if (pendingFocusRef.current !== null) return
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setFocusedTabId(undefined)
+    }
+  }, [])
+
   return (
     <div
       className={clsx(
@@ -681,6 +791,8 @@ export function SessionTabBar({
         className={clsx(css.strip, overflowing && css.stripOverflow)}
         role="tablist"
         aria-label={t('section.sessions')}
+        onKeyDown={handleTabListKeyDown}
+        onBlur={handleTabListBlur}
       >
         {visibleTabIds.map((id, index) => (
           <SessionTabItem
@@ -688,6 +800,7 @@ export function SessionTabBar({
             id={id}
             index={index}
             active={activePanelId === null && id === currentId}
+            focusable={id === focusableTabId}
             entering={enteringIds.has(id)}
             dropBefore={dropBeforeIndex === index}
             workspaceName={workspaceNameBySession.get(id)}
@@ -719,6 +832,7 @@ export function SessionTabBar({
           {canCreateSession && (
             <Tooltip label={t('session.new.label')} side="bottom" delayMs={500} portal>
               <button
+                ref={newBtnRef}
                 type="button"
                 className={css.newBtn}
                 data-dsh-session-tab-new=""

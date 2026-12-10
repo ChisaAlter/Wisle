@@ -636,6 +636,46 @@ const WAVE5_FORK_FILE_MARKERS = [
     file: 'packages/client/ui-conversation/src/client/chat/PeakValleyRow.tsx',
     includes: ['const showCost = costVisible && priced'],
   },
+  // WAI-ARIA roving tablist and desktopTabs chrome focus restoration.
+  {
+    file: 'packages/client/ui-workspace/src/client/SessionTabBar.tsx',
+    includes: [
+      'readonly focusable: boolean',
+      'tabIndex={focusable ? 0 : -1}',
+      'if (event.target !== event.currentTarget) return',
+      'handleTabListKeyDown',
+      'focusableTabId',
+    ],
+  },
+  {
+    file: 'packages/client/ui-workspace/src/client/SessionTabBar.module.css',
+    includes: [
+      '.tab:focus-within .dot',
+      '.closeBtn:focus-visible',
+    ],
+  },
+  {
+    file: 'packages/client/ui-sidebar/src/client/stores.ts',
+    includes: [
+      'bindFocusHandlers',
+      'focusControl',
+    ],
+  },
+  {
+    file: 'packages/client/ui-sidebar/src/client/HeaderLeadingControls.tsx',
+    includes: [
+      'sidebarChrome.bindFocusHandlers',
+      'ref={searchBtnRef}',
+      'ref={toggleBtnRef}',
+    ],
+  },
+  {
+    file: 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx',
+    includes: [
+      "sidebarChrome?.focusControl('toggle')",
+      "sidebarChrome?.focusControl('search')",
+    ],
+  },
 ];
 
 module.exports = { WAVE5_FORK_FILE_MARKERS };
