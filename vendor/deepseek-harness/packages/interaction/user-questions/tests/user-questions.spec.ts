@@ -367,6 +367,42 @@ describe('UserQuestionService', () => {
     ])
     expect(p.seen[0]?.questions[1]?.intent).toEqual(intent)
   })
+
+  it('rejects timed wait for both plan-review and approval intents so viewers can never answer them', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(UserQuestionService)
+    const p = { ask: vi.fn(async () => ({ answers: [] })) }
+    registerAnswerer(ctx, p)
+    const agent = liveAgent('owner-session')
+    ctx.agents.enter(agent)
+
+    await expect(ctx.userQuestions.askTimed({
+      agent,
+      questions: [{
+        id: 'plan-review', question: 'Approve plan?', detail: '# Plan',
+        options: [{ label: 'Approve' }, { label: 'Revise' }],
+        intent: { kind: 'plan-review', approve: 'Approve' },
+      }],
+    }, brandString<ToolCallId>('call-plan-timed'), 5_000)).rejects.toMatchObject({
+      name: 'UserQuestionError',
+      code: 'BAD_INTENT',
+    })
+
+    await expect(ctx.userQuestions.askTimed({
+      agent,
+      questions: [{
+        id: 'cua-approval', question: 'Allow app?', detail: 'scope',
+        options: [{ label: 'Allow' }, { label: 'Deny' }],
+        intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+      }],
+    }, brandString<ToolCallId>('call-cua-timed'), 5_000)).rejects.toMatchObject({
+      name: 'UserQuestionError',
+      code: 'BAD_INTENT',
+    })
+    expect(p.ask).not.toHaveBeenCalled()
+  })
 })
 
 /** Rejection as the Client runtime ships it across the wire: a plain Error carrying the typed name and code. */

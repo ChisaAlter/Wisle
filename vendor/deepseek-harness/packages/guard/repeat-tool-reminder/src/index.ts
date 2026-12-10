@@ -19,12 +19,20 @@ declare module '@deepseek-ai/dsh-llm' {
 
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
-import type { PostToolDecision, PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
+import type { PostToolDecision, PreToolDecision, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 
 export const name = 'repeat-tool-reminder'
 
 /** Default threshold at which repeated identical or ABAB-oscillating calls hard-stop the turn. */
 export const DEFAULT_HARD_STOP_THRESHOLD = 10
+
+/** Default consecutive same-error (across varying arguments) counts that emit reminders. */
+export const DEFAULT_ERROR_FINGERPRINT_THRESHOLDS: readonly number[] = [2, 4]
+
+/** Default consecutive same-error (across varying arguments) count that hard-stops the turn. */
+export const DEFAULT_ERROR_FINGERPRINT_HARD_STOP_THRESHOLD = 6
+
+const MAX_ERROR_FINGERPRINT_CHARS = 240
 
 /**
  * Plugin config, validated by the same-named schemastery schema plus the
@@ -40,6 +48,10 @@ export interface Config {
   thresholds?: number[]
   /** High repeat or ABAB-oscillation count that blocks further execution and stops the turn (default `10`). */
   hardStopThreshold?: number
+  /** Consecutive same-error counts (across varying arguments) that trigger a reminder (default `[2, 4]`). */
+  errorFingerprintThresholds?: number[]
+  /** High same-error count (across varying arguments) that hard-stops the turn (default `6`). */
+  errorFingerprintHardStopThreshold?: number
   /** Tool-name patterns to track; empty means every tool is tracked. */
   include?: string[]
   /** Tool-name patterns transparent to the chain (neither count nor reset). */
@@ -57,6 +69,8 @@ export interface Config {
 export const Config: z<Config> = z.object({
   thresholds: z.array(z.number()).default([3, 5, 8]),
   hardStopThreshold: z.number().default(DEFAULT_HARD_STOP_THRESHOLD),
+  errorFingerprintThresholds: z.array(z.number()).default([...DEFAULT_ERROR_FINGERPRINT_THRESHOLDS]),
+  errorFingerprintHardStopThreshold: z.number().default(DEFAULT_ERROR_FINGERPRINT_HARD_STOP_THRESHOLD),
   include: z.array(z.string()).default([]),
   exclude: z.array(z.string()).default([]),
   argumentsPreviewChars: z.number().default(500),
@@ -110,9 +124,70 @@ function detailedOscillationReminder(
     + 'changing approach or concluding the task.'
 }
 
-function hardStopReason(toolName: string, count: number, mode: 'consecutive' | 'oscillation'): string {
-  const kindLabel = mode === 'oscillation' ? 'alternating ABAB oscillation' : 'consecutive identical calls'
+function hardStopReason(toolName: string, count: number, mode: 'consecutive' | 'oscillation' | 'error-fingerprint'): string {
+  const kindLabel = mode === 'oscillation'
+    ? 'alternating ABAB oscillation'
+    : mode === 'error-fingerprint'
+      ? 'repeated identical error patterns across different arguments'
+      : 'consecutive identical calls'
   return `Repeat tool guard hard stop: tool "${toolName}" reached ${count} ${kindLabel} without progress; blocking further execution to force convergence.`
+}
+
+const GENTLE_ERROR_FINGERPRINT_REMINDER =
+  'You are hitting the same error pattern repeatedly even though you changed tool arguments. '
+  + 'Stop tweaking arguments blindly: inspect the root cause of the error, check prerequisites or permissions, and switch to a different strategy.'
+
+function detailedErrorFingerprintReminder(
+  toolName: string,
+  count: number,
+  distinctArgsCount: number,
+  fingerprint: string,
+): string {
+  return 'Repeated same-error pattern across varying arguments detected:\n'
+    + `- tool: ${toolName}\n`
+    + `- consecutive_same_errors: ${count} (${distinctArgsCount} distinct argument sets)\n`
+    + `- normalized_error: ${fingerprint}\n`
+    + 'Changing arguments is not resolving the underlying failure. Diagnose the root cause, verify environment/inputs, or stop and report the blocker.'
+}
+
+/**
+ * Normalize a tool error message into a stable fingerprint by stripping
+ * volatile tokens (timestamps, durations, UUIDs, file paths, line/col numbers,
+ * hex hashes, and multi-digit numeric ids) so repeated same-root-cause failures
+ * across different arguments map to the same key.
+ */
+export function normalizeErrorFingerprint(toolName: string, errorText: string): string {
+  const normalized = errorText
+    .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g, '<ts>')
+    .replace(/\b\d+(?:\.\d+)?\s*(?:ms|us|ns|s|sec|secs|seconds|min|mins)\b/gi, '<dur>')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>')
+    .replace(/[A-Za-z]:\\[^\s'"`,;)}\]:]+/g, '<path>')
+    .replace(/(?:^|[\s('"`:=])\/(?:[\w.@-]+\/)+[\w.@-]*/g, match => `${match[0] === '/' ? '' : match[0]}<path>`)
+    .replace(/:\d+(?::\d+)?\b/g, ':<loc>')
+    .replace(/\b(?:line|col|column)\s+\d+\b/gi, '<loc>')
+    .replace(/\b0x[0-9a-f]+\b/gi, '<hex>')
+    .replace(/\b[0-9a-f]{7,64}\b/gi, '<hex>')
+    .replace(/\b(pid|port|id|exit code|status)([=:\s]+)\d+\b/gi, '$1$2<num>')
+    .replace(/\b\d{2,}\b/g, '<num>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .slice(0, MAX_ERROR_FINGERPRINT_CHARS)
+  return `${toolName}::${normalized}`
+}
+
+/** Extract searchable error text from a failed tool execution result. */
+export function extractToolErrorText(result: ToolExecutionResult): string {
+  if (!result.isError) return ''
+  const parts: string[] = []
+  if (result.error?.info?.code) parts.push(result.error.info.code)
+  if (result.error?.message) parts.push(result.error.message)
+  for (const block of result.content) {
+    if (block.type === 'text' && block.text.trim().length > 0) {
+      parts.push(block.text.trim())
+    }
+  }
+  return parts.join(' | ').trim()
 }
 
 function parsedToolName(chainKey: string): string {
@@ -207,6 +282,13 @@ interface Chain {
   }
 }
 
+/** One agent's consecutive same-error-fingerprint state (across varying arguments). */
+interface ErrorFingerprintChain {
+  readonly fingerprint: string
+  count: number
+  readonly distinctArgs: Set<string>
+}
+
 type Observation =
   | { readonly kind: 'none' }
   | { readonly kind: 'reminder'; readonly message: UserMessage }
@@ -254,6 +336,17 @@ export function apply(ctx: Context, config: Config): void {
   if (!Number.isInteger(hardStopThreshold) || hardStopThreshold < 2) {
     throw new Error(`repeat-tool-reminder: invalid hardStopThreshold ${hardStopThreshold} — must be an integer >= 2`)
   }
+  const errorFingerprintThresholds = validateThresholds(
+    (config.errorFingerprintThresholds ?? [...DEFAULT_ERROR_FINGERPRINT_THRESHOLDS]),
+  )
+  const errorFingerprintThresholdSet = new Set(errorFingerprintThresholds)
+  const errorFingerprintHardStopThreshold = config.errorFingerprintHardStopThreshold
+    ?? DEFAULT_ERROR_FINGERPRINT_HARD_STOP_THRESHOLD
+  if (!Number.isInteger(errorFingerprintHardStopThreshold) || errorFingerprintHardStopThreshold < 2) {
+    throw new Error(
+      `repeat-tool-reminder: invalid errorFingerprintHardStopThreshold ${errorFingerprintHardStopThreshold} — must be an integer >= 2`,
+    )
+  }
   const includePatterns = (config.include as string[]).map(wildcardToRegExp)
   const excludePatterns = (config.exclude as string[]).map(wildcardToRegExp)
   const argumentsPreviewChars = config.argumentsPreviewChars as number
@@ -262,7 +355,9 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   const chains = new WeakMap<Agent, Chain>()
+  const errorChains = new WeakMap<Agent, ErrorFingerprintChain>()
   const observedExecs = new WeakMap<ToolExecution, Observation>()
+  const errorObservedExecs = new WeakSet<ToolExecution>()
   const hardStoppedAgents = new WeakSet<Agent>()
 
   /** Whether a tool participates in the chain (untracked calls are transparent: they neither count nor reset). */
@@ -338,6 +433,57 @@ export function apply(ctx: Context, config: Config): void {
     return { kind: 'none' }
   }
 
+  /**
+   * Track normalized error fingerprints across varying arguments for one
+   * settled execution (idempotent across `tools/post-execute` and `tools/result`).
+   */
+  function observeErrorResult(exec: ToolExecution, result: ToolExecutionResult): Observation {
+    if (errorObservedExecs.has(exec)) return { kind: 'none' }
+    errorObservedExecs.add(exec)
+    if (!exec.agent || exec.parent !== undefined) return { kind: 'none' }
+    if (!tracked(exec.name)) return { kind: 'none' }
+    if (!result.isError) {
+      errorChains.delete(exec.agent)
+      return { kind: 'none' }
+    }
+    const errorText = extractToolErrorText(result)
+    if (errorText.length === 0) return { kind: 'none' }
+    const fingerprint = normalizeErrorFingerprint(exec.name, errorText)
+    const canonicalArgs = canonicalize(exec.arguments)
+    const previous = errorChains.get(exec.agent)
+    let next: ErrorFingerprintChain
+    if (previous !== undefined && previous.fingerprint === fingerprint) {
+      previous.count += 1
+      previous.distinctArgs.add(canonicalArgs)
+      next = previous
+    } else {
+      next = { fingerprint, count: 1, distinctArgs: new Set([canonicalArgs]) }
+      errorChains.set(exec.agent, next)
+    }
+
+    // Identical-argument loops are owned by the primary consecutive-call chain;
+    // the error-fingerprint guard specifically catches same-error retries across varying arguments.
+    if (next.distinctArgs.size < 2) return { kind: 'none' }
+
+    if (next.count >= errorFingerprintHardStopThreshold) {
+      hardStoppedAgents.add(exec.agent)
+      return { kind: 'hard-stop', reason: hardStopReason(exec.name, next.count, 'error-fingerprint') }
+    }
+    if (errorFingerprintThresholdSet.has(next.count)) {
+      const text = next.count === errorFingerprintThresholds[0]
+        ? GENTLE_ERROR_FINGERPRINT_REMINDER
+        : detailedErrorFingerprintReminder(exec.name, next.count, next.distinctArgs.size, fingerprint)
+      return {
+        kind: 'reminder',
+        message: createUserMessage({
+          content: [{ type: 'text', text }],
+          source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} error × ${next.count}` },
+        }),
+      }
+    }
+    return { kind: 'none' }
+  }
+
   ctx.on('tools/pre-execute', async (exec, next): Promise<PreToolDecision> => {
     const observation = observe(exec)
     observedExecs.set(exec, observation)
@@ -354,11 +500,39 @@ export function apply(ctx: Context, config: Config): void {
 
   // Enrich post-execute decisions (including calls denied by an earlier
   // pre-execute listener before ours ran) without overwriting downstream state.
-  ctx.on('tools/post-execute', async (exec, _result, next): Promise<PostToolDecision> => {
+  ctx.on('tools/post-execute', async (exec, result, next): Promise<PostToolDecision> => {
     const observation = observedExecs.get(exec) ?? observe(exec)
     const downstream = await next()
-    if (observation.kind !== 'reminder') return downstream
-    return { ...downstream, additionalContexts: prependContext(observation.message, downstream.additionalContexts) }
+    const errorObservation = observeErrorResult(exec, result)
+    let additionalContexts = downstream.additionalContexts
+    if (errorObservation.kind === 'reminder' && observation.kind === 'none') {
+      additionalContexts = prependContext(errorObservation.message, additionalContexts)
+    } else if (errorObservation.kind === 'hard-stop') {
+      const stopNotice = createUserMessage({
+        content: [{ type: 'text', text: errorObservation.reason }],
+        source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} error hard-stop` },
+      })
+      additionalContexts = prependContext(stopNotice, additionalContexts)
+    }
+    if (observation.kind === 'reminder') {
+      additionalContexts = prependContext(observation.message, additionalContexts)
+    }
+    if (additionalContexts === undefined || additionalContexts === downstream.additionalContexts) return downstream
+    return { ...downstream, additionalContexts }
+  })
+
+  // Catch `final-result` and thrown exceptions that bypass `tools/post-execute`
+  // so error-fingerprint tracking and hard-stop never have a blind spot.
+  ctx.on('tools/result', (exec, result) => {
+    const errorObservation = observeErrorResult(exec, result)
+    if (errorObservation.kind === 'reminder') {
+      exec.agent?.inject(errorObservation.message)
+    } else if (errorObservation.kind === 'hard-stop') {
+      exec.agent?.inject(createUserMessage({
+        content: [{ type: 'text', text: errorObservation.reason }],
+        source: { ...REMINDER_SOURCE, form: 'notice', summary: `${exec.name} error hard-stop` },
+      }))
+    }
   })
 
   // A user interjection changes the context and resets the guard. When hard-stopped
@@ -366,12 +540,14 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('agent/pre-step', ({ agent, messages }, next): Promise<PreStepDecision> => {
     if (messages.some(message => message.source.kind === 'user')) {
       chains.delete(agent)
+      errorChains.delete(agent)
       hardStoppedAgents.delete(agent)
       return next()
     }
     if (hardStoppedAgents.has(agent)) {
       hardStoppedAgents.delete(agent)
       chains.delete(agent)
+      errorChains.delete(agent)
       return Promise.resolve({ kind: 'reject' })
     }
     return next()

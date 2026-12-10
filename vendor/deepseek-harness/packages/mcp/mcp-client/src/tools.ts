@@ -25,7 +25,13 @@ import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
-import { createDeferredToolDefinitions, resolveToolDiscoveryStrategy, type ToolDiscoveryMode } from './deferred-tools.ts'
+import {
+  countInlineMcpTools,
+  createDeferredToolDefinitions,
+  DEFAULT_GLOBAL_INLINE_TOOL_CAP,
+  resolveToolDiscoveryStrategy,
+  type ToolDiscoveryMode,
+} from './deferred-tools.ts'
 import type { McpListedTool, McpSchemaCache } from './schema-cache.ts'
 import type { McpToolLoader } from './tool-loading.ts'
 
@@ -197,6 +203,10 @@ export async function syncTools(
       toolsList.length,
       opts.toolDiscoveryMode,
       opts.inlineToolThreshold,
+      {
+        existingInlineCount: countInlineMcpTools(ctx, opts.serverName),
+        globalInlineCap: DEFAULT_GLOBAL_INLINE_TOOL_CAP,
+      },
     )
     : 'eager'
 

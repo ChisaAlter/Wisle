@@ -105,16 +105,22 @@ export type {
   SubagentSendMessageOptions,
   SubagentStartRequest,
   ResolvedSubagentStartRequest,
+  SubagentParkedEventData,
   SubagentStopReason,
   SubagentStopReasonMap,
+  SubagentWorktreeBaseMode,
   SubagentWorktreeOutcome,
   SubagentWorktreeSpec,
 } from './types.ts'
+export { isSessionParked } from './manager.ts'
 export {
   createIsolatedSubagentWorktree,
+  DEFAULT_MAX_DIRTY_BYTES,
+  DEFAULT_MAX_DIRTY_FILES,
   finalizeIsolatedSubagentWorktree,
   formatWorktreeOutcomeNotice,
   rollbackIsolatedSubagentWorktree,
+  SUBAGENT_SEED_REF_PREFIX,
 } from './worktree.ts'
 export type { CreateSubagentWorktreeOptions } from './worktree.ts'
 export {
@@ -141,6 +147,7 @@ export {
   resolveChildAgentOptions,
   resolveChildDepth,
   SubagentDepthError,
+  WORKING_TREE_SEED_CONTEXT,
 } from './child-agent.ts'
 export type { ChildComposition, DelegatedPolicyOverrides } from './child-agent.ts'
 export type { AgentMessageSource, SubagentSettledMessageSource } from './continuation-messages.ts'
@@ -475,6 +482,11 @@ export class SubagentRuntime extends TypertRemoteService {
     options?: SubagentInterruptOptions,
   ): void {
     this.manager?.interrupt(targetSessionId, authority, options)
+  }
+
+  /** Whether a local subagent session is currently durably parked by an interrupt. */
+  isParked(sessionId: SessionId): boolean {
+    return this.manager?.isParked(sessionId) ?? false
   }
 
   /**

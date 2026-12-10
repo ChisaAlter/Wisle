@@ -723,6 +723,21 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/core/tool-executor-ptc/src/ptc.ts', includes: ['withholding durable copy (fail-closed)', "safeOutputPublish('ptc-program'"], excludes: ['logging the original settled content'] },
   { file: 'packages/core/tool-executor-ptc/src/runtime-types.ts', includes: ['A throwing listener fails closed'], excludes: ['logging the original settled content'] },
   { file: 'packages/mcp/mcp-client/src/credentials.ts', includes: ['registerActiveSecret'] },
+  // B1-4: Subagent durable parked & working-tree dirty snapshot, error-fingerprint guard, MCP global 20-tool inline cap, and user-questions blocking intent guard.
+  { file: 'packages/bundle/web-app/presets/standard.patch.yml', includes: ['interrupt: true'], excludes: ['deferLoading: true'] },
+  { file: 'packages/bundle/web-app/presets/ptc.patch.yml', includes: ['interrupt: true'], excludes: ['deferLoading: true'] },
+  { file: 'packages/subagent/subagent/src/types.ts', includes: ['SubagentParkedEventData', 'SubagentWorktreeBaseMode'] },
+  { file: 'packages/subagent/subagent/src/error.ts', includes: ['WORKTREE_DIRTY_TOO_LARGE'] },
+  { file: 'packages/subagent/subagent/src/child-agent.ts', includes: ['WORKING_TREE_SEED_CONTEXT'] },
+  { file: 'packages/subagent/subagent/src/worktree.ts', includes: ['SUBAGENT_SEED_REF_PREFIX', 'DEFAULT_MAX_DIRTY_FILES'] },
+  { file: 'packages/subagent/subagent/src/manager.ts', includes: ['isSessionParked', "append('subagent/parked'"] },
+  { file: 'packages/subagent/subagent/src/index.ts', includes: ['isParked(sessionId: SessionId)', 'SUBAGENT_SEED_REF_PREFIX'] },
+  { file: 'packages/subagent/tool-subagent/src/index.ts', includes: ['worktree_base', 'baseMode: worktreeBase'] },
+  { file: 'packages/subagent/tool-subagent-control/src/index.ts', includes: ['durably parked across restarts'] },
+  { file: 'packages/guard/repeat-tool-reminder/src/index.ts', includes: ['normalizeErrorFingerprint', 'DEFAULT_ERROR_FINGERPRINT_THRESHOLDS'] },
+  { file: 'packages/mcp/mcp-client/src/deferred-tools.ts', includes: ['DEFAULT_GLOBAL_INLINE_TOOL_CAP', 'countInlineMcpTools', 'createGlobalInlineToolBudget'] },
+  { file: 'packages/mcp/mcp-client/src/tools.ts', includes: ['countInlineMcpTools(ctx, opts.serverName)'] },
+  { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
 ];
 
 module.exports = { WAVE5_FORK_FILE_MARKERS };

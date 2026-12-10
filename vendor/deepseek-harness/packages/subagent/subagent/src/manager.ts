@@ -22,7 +22,7 @@ import type { SessionObservation, SessionQueryEngine } from '@deepseek-ai/dsh-se
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import {
   appendDelegatedPolicyOverrides, applyChildComposition, captureDelegatedPolicyOverrides,
-  childSessionMeta, resolveChildAgentOptions, resolveChildDepth,
+  childSessionMeta, resolveChildAgentOptions, resolveChildDepth, WORKING_TREE_SEED_CONTEXT,
 } from './child-agent.ts'
 import type { ChildComposition, DelegatedPolicyOverrides } from './child-agent.ts'
 import {
@@ -141,6 +141,22 @@ function failureMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'unknown teardown failure'
 }
 
+/**
+ * Derive durable parked status from a session's persisted events.
+ * Scans in reverse for the latest `subagent/parked` event so parked state
+ * survives host restarts and suppresses automatic wakes until explicitly resumed.
+ */
+export function isSessionParked(events: readonly SessionEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i]
+    if (event?.type === 'subagent/parked') {
+      const data = event.data as { parked?: unknown } | undefined
+      return data?.parked === true
+    }
+  }
+  return false
+}
+
 /** Own subagent requests and the resources of every live activation. */
 export class SubagentManager {
   /** Child session id → its live Activation. Process-local, never durable. */
@@ -159,6 +175,8 @@ export class SubagentManager {
   private readonly closingRoots = new Set<Agent>()
   /** Sibling names held by creations that have not committed their catalog entry. */
   private readonly names = new SiblingNameReservations()
+  /** Process-local cache of durably parked child sessions (synced with `subagent/parked` session events). */
+  private readonly parkedSessions = new Set<SessionId>()
   private draining = false
 
   /**
@@ -262,6 +280,7 @@ export class SubagentManager {
     }
 
     const kind = authority.kind === 'user' ? 'user' : 'parent'
+    const atMs = Date.now()
     try {
       for (const item of scheduled) {
         // Re-check in case an earlier leaf cancel synchronously removed or began closing an ancestor.
@@ -269,6 +288,12 @@ export class SubagentManager {
           continue
         }
         if (item.kind === 'local') {
+          this.parkedSessions.add(item.childId)
+          try {
+            item.handle.agent.session.append('subagent/parked', { parked: true, reason: kind, atMs }, { ignorable: true })
+          } catch (_error: unknown) {
+            // Best-effort durable append; in-memory parked set still suppresses wakes for this residency.
+          }
           item.handle.agent.cancel({ kind }, { keepInbox: true })
         } else {
           item.controller.abort({ kind })
@@ -280,6 +305,36 @@ export class SubagentManager {
       for (const item of scheduled) {
         this.interrupting.delete(item)
       }
+    }
+  }
+
+  /** Whether a live agent or session id is durably parked by an interrupt and awaiting explicit resume. */
+  isParked(sessionId: SessionId): boolean {
+    const resident = this.resident.get(sessionId)
+    if (resident?.kind === 'local') {
+      return this.isAgentParked(resident.handle.agent)
+    }
+    return this.parkedSessions.has(sessionId)
+  }
+
+  /** Inspect both in-memory cache and persisted `subagent/parked` events on a live agent. */
+  private isAgentParked(agent: Agent): boolean {
+    if (this.parkedSessions.has(agent.id)) return true
+    const events = agent.session.snapshotEvents()
+    const parked = isSessionParked(events)
+    if (parked) this.parkedSessions.add(agent.id)
+    return parked
+  }
+
+  /** Clear durable parked state ONLY for an explicitly addressed session (never its descendants). */
+  private clearParkedOnExplicitResume(agent: Agent): void {
+    const wasParked = this.isAgentParked(agent)
+    this.parkedSessions.delete(agent.id)
+    if (!wasParked) return
+    try {
+      agent.session.append('subagent/parked', { parked: false, reason: 'resumed', atMs: Date.now() }, { ignorable: true })
+    } catch (_error: unknown) {
+      // Unpark cache already cleared for the resumed turn.
     }
   }
 
@@ -943,6 +998,15 @@ export class SubagentManager {
           await workingDirectory.set(child, create.cwd, inputs.signal)
         }
         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
+        if (inputs.worktree?.baseMode === 'working-tree' && inputs.worktree.seedCommit !== undefined) {
+          childCtx.systemPrompt.context({
+            name: 'subagent:working-tree-seed',
+            order: childCtx.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'),
+            required: true,
+            interpolate: false,
+            text: WORKING_TREE_SEED_CONTEXT,
+          })
+        }
         if (inputs.outputSchema !== undefined) {
           structured = attachStructuredRuntime(childCtx, inputs.outputSchema, () =>
             child.inbox.nextStep.length === 0
@@ -1246,6 +1310,11 @@ export class SubagentManager {
         activation.childId, agentAddress(activation.path, activation.childId), terminal,
         activation.kind === 'local', activation.kind === 'local' && activation.omitClosingText, activation.runId,
       )
+      if (this.isAgentParked(parent)) {
+        // Durably parked parents stay halted across child settlements and must
+        // neither wake nor hold resident activation slots open on parked notices.
+        return
+      }
       if (this.closingTeardownFor(parent) !== undefined) {
         parent.inject(message)
         return
@@ -1470,6 +1539,9 @@ export class SubagentManager {
     options.authorize?.()
     this.assertAdmitting(parent)
     try {
+      if (activation.kind === 'local') {
+        this.clearParkedOnExplicitResume(activation.handle.agent)
+      }
       this.deliver(activation, message, options.delivery)
     } finally {
       this.wake(activation)

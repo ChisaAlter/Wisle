@@ -13,6 +13,23 @@ import type { ContentBlock, MessageId } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 
+/** Durable parked-state marker persisted on a subagent session when interrupted or resumed. */
+export interface SubagentParkedEventData {
+  readonly parked: boolean
+  readonly reason: 'user' | 'parent' | 'resumed'
+  readonly atMs: number
+}
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface SessionEventMap {
+    /** Durable parked-state transition preventing automatic wakes across restarts until explicitly resumed. */
+    'subagent/parked': SubagentParkedEventData
+  }
+}
+
+/** Base snapshot source for an isolated subagent Git worktree. */
+export type SubagentWorktreeBaseMode = 'head' | 'working-tree'
+
 /** Current concurrency capacity of one subagent tree; observing it reserves no slots. */
 export interface SubagentCapacity {
   /** Occupied slots, including starting, resident, and stopping children; excludes the root. */
@@ -77,7 +94,7 @@ export interface SubagentWorktreeSpec {
   readonly path: string
   /** Exclusive branch checked out inside the isolated worktree. */
   readonly branch: string
-  /** Commit hash the worktree branch was created from (`HEAD` at delegation). */
+  /** Commit hash the worktree branch was created from (`HEAD` or private working-tree seed commit). */
   readonly baseCommit: string
   /** Absolute path to the repository root owning the worktree pool. */
   readonly repoRoot: string
@@ -85,6 +102,16 @@ export interface SubagentWorktreeSpec {
   readonly gitCommonDir: string
   /** Initial working directory inside the worktree for the child agent. */
   readonly childCwd?: string
+  /** Snapshot source mode selected at delegation (`'head'` default, or `'working-tree'`). */
+  readonly baseMode?: SubagentWorktreeBaseMode
+  /** Private Git ref (`refs/wisle/subagent-seed/*`) pinning a synthetic working-tree seed commit, if created. */
+  readonly seedRef?: string
+  /** Synthetic commit SHA created from the parent's dirty working tree when `baseMode === 'working-tree'`. */
+  readonly seedCommit?: string
+  /** Count of dirty/untracked files captured into `seedCommit`, when applicable. */
+  readonly includedDirtyFiles?: number
+  /** Total bytes of dirty/untracked files captured into `seedCommit`, when applicable. */
+  readonly includedDirtyBytes?: number
 }
 
 /** Final disposition of a subagent's isolated Git worktree after teardown. */
