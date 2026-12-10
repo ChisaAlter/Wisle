@@ -712,6 +712,23 @@ const WAVE5_FORK_FILE_MARKERS = [
       'recoveryEligible',
     ],
   },
+  // Unified shared focus-ring tokens and :focus-visible styling in upstream-owned desktop welcome and onboarding CSS.
+  {
+    file: 'apps/desktop/renderer/welcome.css',
+    includes: [
+      '--dsw-focus-ring-width: 2px;',
+      '--dsw-focus-ring-color:',
+      '.key-field input:focus-visible',
+      '.actions button:focus-visible',
+    ],
+  },
+  {
+    file: 'packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
+    includes: [
+      '.title:focus:not(:focus-visible)',
+      '.title:focus-visible',
+    ],
+  },
 ];
 
 module.exports = { WAVE5_FORK_FILE_MARKERS };

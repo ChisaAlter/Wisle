@@ -40,6 +40,11 @@ const GENERIC_USER_NAMES = new Set([
 ]);
 const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
 const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
+const FOCUS_OUTLINE_EXTRA_PATHS = [
+  'vendor/dsh-whale/src/client/styles/bots.css',
+  'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
+];
+const BARE_OUTLINE_SUPPRESSION_RE = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
 const BOOT_VAR_ALLOWED = new Set([
   'src/renderer/boot.css',
   'src/renderer/boot-tokens.css',
@@ -245,6 +250,144 @@ function stripCssComments(text) {
 }
 
 /**
+ * Split a comma-separated CSS selector list at top-level commas.
+ * @param {string} selectorList
+ * @returns {string[]}
+ */
+function splitSelectors(selectorList) {
+  /** @type {string[]} */
+  const out = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of selectorList) {
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      const trimmed = current.trim();
+      if (trimmed) out.push(trimmed);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  const trimmed = current.trim();
+  if (trimmed) out.push(trimmed);
+  return out;
+}
+
+/**
+ * Extract leaf CSS rules `{ selector, body }` from a comment-stripped stylesheet.
+ * @param {string} css
+ * @returns {Array<{ selector: string, body: string }>}
+ */
+function extractCssRules(css) {
+  /** @type {Array<{ selector: string, body: string }>} */
+  const rules = [];
+  let i = 0;
+  const n = css.length;
+  /** @param {number} start */
+  function scanBlock(start) {
+    let pos = start;
+    while (pos < n) {
+      while (pos < n && /[\s;]/.test(css[pos])) pos += 1;
+      if (pos >= n || css[pos] === '}') return pos + 1;
+      const headerStart = pos;
+      let paren = 0;
+      let bracket = 0;
+      while (pos < n) {
+        const ch = css[pos];
+        if (ch === '(') paren += 1;
+        else if (ch === ')') paren = Math.max(0, paren - 1);
+        else if (ch === '[') bracket += 1;
+        else if (ch === ']') bracket = Math.max(0, bracket - 1);
+        else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
+        pos += 1;
+      }
+      if (pos >= n) return pos;
+      if (css[pos] === ';') { pos += 1; continue; }
+      if (css[pos] === '}') return pos + 1;
+      const header = css.slice(headerStart, pos).trim();
+      pos += 1; // skip '{'
+      if (header.startsWith('@')) {
+        if (/^@(?:media|supports|layer|container|scope|document)\b/i.test(header)) {
+          pos = scanBlock(pos);
+        } else {
+          let depth = 1;
+          while (pos < n && depth > 0) {
+            if (css[pos] === '{') depth += 1;
+            else if (css[pos] === '}') depth -= 1;
+            pos += 1;
+          }
+        }
+        continue;
+      }
+      const bodyStart = pos;
+      let depth = 1;
+      while (pos < n && depth > 0) {
+        if (css[pos] === '{') depth += 1;
+        else if (css[pos] === '}') depth -= 1;
+        pos += 1;
+      }
+      const body = css.slice(bodyStart, pos - 1);
+      if (header) rules.push({ selector: header, body });
+    }
+    return pos;
+  }
+  scanBlock(i);
+  return rules;
+}
+
+/**
+ * Find bare `outline: none` / `outline: 0` declarations lacking a matching `:focus-visible` rule.
+ * @param {string} cssText
+ * @returns {string[]}
+ */
+export function findBareOutlineSuppressions(cssText) {
+  const rules = extractCssRules(stripCssComments(cssText));
+  /** @type {Set<string>} */
+  const focusVisibleBases = new Set();
+  for (const { selector, body } of rules) {
+    const suppresses = BARE_OUTLINE_SUPPRESSION_RE.test(body);
+    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
+    if (suppresses && !hasVisualReplacement) continue;
+    for (const sel of splitSelectors(selector)) {
+      if (/:not\(\s*:focus-visible\s*\)/i.test(sel)) continue;
+      if (!/:focus-visible\b/i.test(sel)) continue;
+      const base = sel.replace(/:focus-visible\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (base) focusVisibleBases.add(base);
+    }
+  }
+  /** @type {string[]} */
+  const issues = [];
+  for (const { selector, body } of rules) {
+    if (!BARE_OUTLINE_SUPPRESSION_RE.test(body)) continue;
+    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
+    for (const sel of splitSelectors(selector)) {
+      if (/:not\(\s*:focus-visible\s*\)/i.test(sel)) continue;
+      if (/:focus-within\b/i.test(sel)) continue;
+      if (/:focus-visible\b/i.test(sel) && hasVisualReplacement) continue;
+      const base = sel.replace(/:focus\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (focusVisibleBases.has(base)) continue;
+      issues.push(sel.replace(/\s+/g, ' '));
+    }
+  }
+  return issues;
+}
+
+/**
+ * Extract inline `<style>...</style>` CSS content from an HTML document.
+ * @param {string} html
+ * @returns {string}
+ */
+function extractHtmlStyleBlocks(html) {
+  let css = '';
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    css += `${m[1]}\n`;
+  }
+  return css;
+}
+
+/**
  * @param {string} root
  * @param {string[]} violations
  */
@@ -259,6 +402,12 @@ function checkDesignInvariants(root, violations) {
       if (!BOOT_VAR_ALLOWED.has(r) && /--boot-/.test(text)) {
         fail(violations, r, 'forbidden --boot-* token outside boot canvas');
       }
+      const cssForFocus = r.endsWith('.css') ? raw : extractHtmlStyleBlocks(text);
+      if (cssForFocus) {
+        for (const sel of findBareOutlineSuppressions(cssForFocus)) {
+          fail(violations, r, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
+        }
+      }
       if (!r.endsWith('.css')) continue;
       if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
         fail(violations, r, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
@@ -272,6 +421,13 @@ function checkDesignInvariants(root, violations) {
       if (!SCROLLBAR_ALLOWED.has(r) && /::-webkit-scrollbar/.test(text)) {
         fail(violations, r, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
       }
+    }
+  }
+  for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
+    const abs = join(root, relPath);
+    if (!existsSync(abs)) continue;
+    for (const sel of findBareOutlineSuppressions(read(abs))) {
+      fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
     }
   }
 }
