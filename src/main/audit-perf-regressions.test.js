@@ -119,12 +119,16 @@ test('createLive2dPetManager skips dshWatch when disabled and pauses/resumes on 
   });
   t.after(() => mgr.dispose());
   assert.equal(timers.some((x) => x.ms === 2000), false, 'disabled pet must not start 2s dshWatch');
+  assert.equal(powerMonitor.listenerCount('lock-screen'), 0, 'disabled pet must not bind powerMonitor');
   mgr.setEnabled(true);
   assert.equal(timers.some((x) => x.ms === 2000), true, 'enabled pet starts dshWatch');
+  assert.equal(powerMonitor.listenerCount('lock-screen'), 1, 'enabled pet binds powerMonitor once');
   powerMonitor.emit('lock-screen');
   assert.ok(sends.some(([ch, p]) => ch === 'shell:live2d-power' && p.paused === true));
   powerMonitor.emit('unlock-screen');
   assert.ok(sends.some(([ch, p]) => ch === 'shell:live2d-power' && p.paused === false));
+  mgr.setEnabled(false);
+  assert.equal(powerMonitor.listenerCount('lock-screen'), 0, 'disabling pet unbinds powerMonitor');
 });
 
 test('createDshWatch prunes removed sessions and day rollover from usageSeen without throwing', () => {

@@ -62,20 +62,67 @@ export function apply(ctx) {
   let injectedSessions = null;
   let injectedUiWorkspace = null;
   let injectedWorkspaces = null;
+  const connectionListeners = new Set();
+  /** @type {(() => void) | null} */
+  let offConnectionState = null;
+  const emitConnectionState = () => {
+    for (const listener of [...connectionListeners]) {
+      listener();
+    }
+  };
+  const getConnection = () => injectedConnection || safeGetService(ctx, 'connection');
+  const bindConnectionState = (conn) => {
+    if (offConnectionState) {
+      offConnectionState();
+      offConnectionState = null;
+    }
+    if (conn?.state && typeof conn.state.subscribe === 'function') {
+      const unsub = conn.state.subscribe(emitConnectionState);
+      offConnectionState = typeof unsub === 'function' ? unsub : null;
+    }
+    emitConnectionState();
+  };
+  const getConnectionSnapshot = () => {
+    const conn = getConnection();
+    return typeof conn?.state?.getSnapshot === 'function' ? conn.state.getSnapshot() : undefined;
+  };
+  const subscribeConnectionState = (listener) => {
+    connectionListeners.add(listener);
+    return () => { connectionListeners.delete(listener); };
+  };
+  const useConnectionState = () => React.useSyncExternalStore(
+    subscribeConnectionState,
+    getConnectionSnapshot,
+    getConnectionSnapshot,
+  );
+  const reconnectConnection = () => {
+    const conn = getConnection();
+    if (conn && typeof conn.reconnect === 'function') {
+      try {
+        conn.reconnect();
+      } catch {
+        /* Keep launcher reconnect resilient if connection loop has not started yet. */
+      }
+    }
+  };
   const t = ctx.locale.bind(NS);
   const sessionController = createCloudSessionController({ cloudStore, translate: t });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, 'connection'),
-    getConnection: () => injectedConnection || safeGetService(ctx, 'connection'),
+    getConnection,
   });
 
   if (typeof ctx.inject === 'function') {
     ctx.inject(['connection'], (scope) => {
       scope.effect(() => {
         injectedConnection = scope.connection || safeGetService(scope, 'connection');
+        bindConnectionState(injectedConnection);
         void muxBridge.sync();
-        return () => { injectedConnection = null; };
+        return () => {
+          injectedConnection = null;
+          bindConnectionState(safeGetService(ctx, 'connection'));
+        };
       }, 'dsh-cloud: connection');
     });
     ctx.inject(['sessions'], (scope) => {
@@ -123,9 +170,15 @@ export function apply(ctx) {
   }
 
   ctx.effect(() => {
+    bindConnectionState(getConnection());
     const stopDeepSeek = deepseekStore.start();
     void cloudStore.start().then(() => muxBridge.sync());
     return () => {
+      if (offConnectionState) {
+        offConnectionState();
+        offConnectionState = null;
+      }
+      connectionListeners.clear();
       stopDeepSeek?.();
       deepseekStore.dispose();
       muxBridge.dispose();
@@ -140,8 +193,10 @@ export function apply(ctx) {
     useCloudState,
     deepseekStore,
     useDeepSeekState,
+    useConnectionState,
+    reconnectConnection,
   });
-  const CloudNotices = createCloudNotices({ useCloudState });
+  const CloudNotices = createCloudNotices({ cloudStore, useCloudState });
   const CloudAccountSection = createCloudAccountSection({
     cloudStore,
     useCloudState,

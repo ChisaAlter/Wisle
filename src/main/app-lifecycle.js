@@ -241,11 +241,14 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
           dsh.log(`后台桌面清理失败：${/** @type {any} */ (error).message}`, 'app');
         }
       }
-      if (state.platformView && typeof state.platformView.close === 'function') {
-        await Promise.resolve(state.platformView.close()).catch((error) => {
-          dsh.log(`平台视图关闭失败：${/** @type {any} */ (error).message}`, 'app');
-        });
-      }
+    }
+    if (state.platformView) {
+      const platformCleanup = state.stoppingForQuit && typeof state.platformView.dispose === 'function'
+        ? state.platformView.dispose()
+        : state.platformView.close?.();
+      await Promise.resolve(platformCleanup).catch((error) => {
+        dsh.log(`平台视图关闭失败：${/** @type {any} */ (error).message}`, 'app');
+      });
     }
     if (!state.desktopResources) {
       await flushBootLogs();

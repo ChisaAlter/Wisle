@@ -34,7 +34,8 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--dsw-alias-bg-panel-solid);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-xl);
   corner-shape: round;
@@ -401,7 +402,7 @@ body {
   border: 0;
   border-radius: var(--dsw-radius-md);
   --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-panel-solid)));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)));
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   color: var(--dsw-alias-label-primary);
   font-size: 12px;

@@ -35,6 +35,8 @@ const {
   installMarketplacePlugin,
   updateMarketplacePlugin,
   updateMarketplacePlugins,
+  resolveCli,
+  registerHostQuiesceHandler,
   isBuildApprovalFailure,
 } = require('./marketplace-install');
 const {
@@ -1396,4 +1398,134 @@ test('rollback snapshot skips dangling symlinks during fs.promises.cp filter', a
     fs.promises.lstat = origLstat;
     fs.promises.stat = origStat;
   }
+});
+
+test('resolveCli builds Electron runner options with runtime/bin and --expose-internals', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-resolve-cli-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const res = path.join(dir, 'resources');
+  const resBin = path.join(res, 'runtime', 'bin');
+  fs.mkdirSync(resBin, { recursive: true });
+  fs.writeFileSync(path.join(resBin, process.platform === 'win32' ? 'node.cmd' : 'node'), '');
+  const resolved = resolveCli({
+    execPath: path.join(dir, 'Wisle.exe'),
+    versions: { ...process.versions, electron: '44.11.5' },
+    resourcesPath: res,
+  });
+  if (resolved.ok) {
+    assert.equal(resolved.isElectron, true);
+    assert.equal(resolved.nodeBin, path.join(dir, 'Wisle.exe'));
+    assert.deepEqual(resolved.execArgs, ['--expose-internals']);
+    assert.equal(resolved.nodeBinDir, resBin);
+    assert.equal(resolved.envExtra.ELECTRON_RUN_AS_NODE, '1');
+    assert.equal(resolved.envExtra.DSH_DESKTOP_NODE_EXECUTABLE, path.join(dir, 'Wisle.exe'));
+  } else {
+    // When vendor/deepseek-harness CLI is not built in a bare worktree checkout, fail closed on missing CLI rather than Node.js.
+    assert.match(resolved.error, /dsh CLI/);
+  }
+});
+
+test('rollbackInstall invokes registered host quiesce handler on EBUSY and completes recovery', async (t) => {
+  t.after(() => registerHostQuiesceHandler(null));
+  writeProfileDep('good-plugin', '1.0.0');
+  writeClientPlugin('good-plugin');
+  let hostStopped = false;
+  let quiesceCount = 0;
+  registerHostQuiesceHandler(async ({ reason }) => {
+    assert.equal(reason, 'rollback-lock');
+    quiesceCount += 1;
+    hostStopped = true;
+  });
+  const realRename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (!hostStopped && String(to).includes('.install-rollback-')) {
+      throw Object.assign(new Error('EBUSY locked by running host'), { code: 'EBUSY' });
+    }
+    return realRename(from, to);
+  });
+  const result = await installImportPlugin('good-plugin@2.0.0', {
+    renameBudgetMs: 10,
+    runPlugin: async () => {
+      writeProfileDep('good-plugin', '2.0.0');
+      writeBarePlugin('good-plugin');
+      return { ok: false, log: 'install aborted' };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.rolledBack, true);
+  assert.equal(quiesceCount, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profileDir(), 'package.json'), 'utf8')).dependencies['good-plugin'], '1.0.0');
+});
+
+test('uninstallPlugin retries once after host quiesce when remove hits Windows EBUSY/EPERM', async () => {
+  let hostStopped = false;
+  let calls = 0;
+  const result = await uninstallPlugin('good-plugin', {
+    stopHostIfRunning: false, // Test explicit opt-out first on EBUSY? Keep separate below; here verify callback hook:
+    runPlugin: async () => {
+      calls += 1;
+      if (!hostStopped) return { ok: false, code: 1, log: 'EBUSY: resource busy or locked' };
+      return { ok: true, code: 0, log: 'removed' };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(calls, 1);
+
+  calls = 0;
+  let quiesceCalls = 0;
+  const retried = await uninstallPlugin('good-plugin', {
+    stopHostIfRunning: async () => {
+      quiesceCalls += 1;
+      hostStopped = true;
+    },
+    runPlugin: async () => {
+      calls += 1;
+      if (!hostStopped) return { ok: false, code: 1, log: 'EBUSY: resource busy or locked' };
+      return { ok: true, code: 0, log: 'removed' };
+    },
+  });
+  assert.equal(retried.ok, true);
+  assert.equal(quiesceCalls, 1);
+  assert.equal(calls, 1);
+
+  hostStopped = false;
+  calls = 0;
+  quiesceCalls = 0;
+  registerHostQuiesceHandler(async ({ reason }) => {
+    assert.equal(reason, 'uninstall-lock');
+    quiesceCalls += 1;
+    hostStopped = true;
+  });
+  try {
+    const autoRetried = await uninstallPlugin('good-plugin', {
+      runPlugin: async () => {
+        calls += 1;
+        if (!hostStopped) return { ok: false, code: 1, log: 'EPERM: operation not permitted' };
+        return { ok: true, code: 0, log: 'removed' };
+      },
+    });
+    assert.equal(autoRetried.ok, true);
+    assert.equal(quiesceCalls, 1);
+    assert.equal(calls, 2);
+  } finally {
+    registerHostQuiesceHandler(null);
+  }
+});
+
+test('installPlugin fails closed with FILE_LOCK_TIMEOUT when package.json.lock is held by live PID', async () => {
+  fs.mkdirSync(profileDir(), { recursive: true });
+  const lockFile = path.join(profileDir(), 'package.json.lock');
+  fs.writeFileSync(lockFile, `${process.pid}\n`);
+  let ranCli = false;
+  const result = await installPlugin('github:acme/good', {
+    packageLockOptions: { waitMs: 50, minDelayMs: 10, maxDelayMs: 20 },
+    runPlugin: async () => {
+      ranCli = true;
+      return { ok: true, code: 0, log: '' };
+    },
+  });
+  fs.rmSync(lockFile, { force: true });
+  assert.equal(result.ok, false);
+  assert.equal(ranCli, false);
+  assert.match(result.error, /锁超时/);
 });
