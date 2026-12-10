@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const zlib = require('node:zlib');
 const { readBodyLimited } = require('../../shared/secret');
-const { createCloudProxyServer } = require('./cloud-proxy');
+const { createCloudProxyServer, bridgeUpgradedSockets } = require('./cloud-proxy');
 
 /**
  * Send a raw HTTP/1.1 WebSocket Upgrade probe via `node:http` to inspect exact status & headers.
@@ -511,4 +511,30 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
       upstream.close(resolve);
     });
   }
+});
+
+test('bridgeUpgradedSockets enables setNoDelay and setKeepAlive(true, 30_000) on both client and upstream sockets', () => {
+  const { PassThrough } = require('node:stream');
+  const makeTrackedSocket = () => {
+    const s = new PassThrough();
+    /** @type {any[]} */
+    const noDelayCalls = [];
+    /** @type {any[]} */
+    const keepAliveCalls = [];
+    /** @type {any} */ (s).setNoDelay = (/** @type {boolean} */ flag) => { noDelayCalls.push(flag); };
+    /** @type {any} */ (s).setKeepAlive = (/** @type {boolean} */ enable, /** @type {number} */ delay) => { keepAliveCalls.push([enable, delay]); };
+    return { sock: s, noDelayCalls, keepAliveCalls };
+  };
+  const client = makeTrackedSocket();
+  const upstream = makeTrackedSocket();
+  const active = new Set();
+
+  bridgeUpgradedSockets(client.sock, upstream.sock, Buffer.alloc(0), Buffer.alloc(0), {}, active);
+  assert.deepEqual(client.noDelayCalls, [true]);
+  assert.deepEqual(upstream.noDelayCalls, [true]);
+  assert.deepEqual(client.keepAliveCalls, [[true, 30_000]]);
+  assert.deepEqual(upstream.keepAliveCalls, [[true, 30_000]]);
+
+  client.sock.destroy();
+  upstream.sock.destroy();
 });

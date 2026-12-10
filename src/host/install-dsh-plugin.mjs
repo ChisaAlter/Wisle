@@ -20,12 +20,33 @@ function controlConfig() {
   return { url, token }
 }
 
+function loadInstallAnchorModule() {
+  const require = createRequire(import.meta.url)
+  for (const rel of ['./dsh-install-anchor.js', '../shared/dsh-install-anchor.js']) {
+    try {
+      const mod = require(rel)
+      if (mod && typeof mod.dshInstallAnchorCandidates === 'function') return mod
+    } catch {
+      // Standalone copies without a sibling shared helper fall back to inline dual-anchor candidates.
+    }
+  }
+  return null
+}
+
 function requireAnchors() {
   const anchors = []
   const harnessRoot = process.env.DSH_HARNESS_ROOT
   if (harnessRoot) {
-    anchors.push(path.join(harnessRoot, 'package.json'))
-    anchors.push(path.join(harnessRoot, 'apps', 'cli', 'package.json'))
+    const helper = loadInstallAnchorModule()
+    if (helper) {
+      anchors.push(...helper.dshInstallAnchorCandidates(harnessRoot, { includeRootPackage: true }))
+    } else {
+      anchors.push(
+        path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
+        path.join(harnessRoot, 'apps', 'cli', 'package.json'),
+        path.join(harnessRoot, 'package.json'),
+      )
+    }
   }
   anchors.push(fileURLToPath(import.meta.url))
   return anchors
