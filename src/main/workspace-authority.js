@@ -629,8 +629,8 @@ let registeredRootsCache = null;
 /** @param {string} target */
 function statSignature(target) {
   try {
-    const st = fs.statSync(target);
-    return `${st.mtimeMs}:${st.size}`;
+    const st = fs.statSync(target, { bigint: true });
+    return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
   } catch {
     return '0';
   }
