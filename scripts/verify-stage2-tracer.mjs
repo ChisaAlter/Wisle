@@ -403,7 +403,7 @@ async function withCdpSocket(wsUrl, fn) {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`CDP request ${method} timed out`));
-    }, 30_000);
+    }, 60_000);
     pending.set(id, { resolve, reject, timer });
     ws.send(JSON.stringify({ id, method, params }));
   });
