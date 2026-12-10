@@ -247,6 +247,7 @@ function normalizeLauncherSettings(config) {
     askOnUpdate: config.askOnUpdate !== false,
     autoDownloadUpdates: config.autoDownloadUpdates !== false,
     updateProxy: validUpdateProxy(config.updateProxy),
+    updateChannel: ['stable', 'nightly'].includes(config.updateChannel) ? config.updateChannel : '',
     downloadRoute: config.downloadRoute === 'gitee' ? 'cnb' : ['github', 'cnb'].includes(config.downloadRoute) ? config.downloadRoute : '',
     disabledPlugins: normalizeDisabledPlugins(config.disabledPlugins),
   };

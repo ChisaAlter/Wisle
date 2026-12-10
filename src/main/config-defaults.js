@@ -46,6 +46,8 @@ const DEFAULTS = {
   autoDownloadUpdates: true,
   // Plain HTTP proxy for update downloads ('' = follow the system proxy).
   updateProxy: '',
+  // Release update channel ('' = follow packaged channel; 'stable' | 'nightly').
+  updateChannel: '',
   // Download route for the managed DSHD runtime ('' = user has not picked yet;
   // enum mirrors src/launcher/release-source.js ROUTES keys).
   downloadRoute: '',

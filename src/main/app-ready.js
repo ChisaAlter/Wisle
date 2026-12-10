@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { detectGpuTier } = require('./gpu-tier');
@@ -44,6 +44,7 @@ const { readImportJournal, journalIsBlocked } = require('./data-import');
 const {
   setGithubTokenProvider,
   setUpdateRouteProvider,
+  setUpdateChannelProvider,
   setUpdateStateSink,
   checkUpdate,
   currentVersion,
@@ -225,6 +226,26 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
   taskProtection?.onCommitCleanup?.(() => registerHostQuiesceHandler(null));
 }
 
+function harnessWebContentsList() {
+  const targets = new Set();
+  const primary = getHarnessWebContents(getMainWindow());
+  if (primary) targets.add(primary);
+  for (const win of BrowserWindow.getAllWindows()) {
+    const wc = getHarnessWebContents(win);
+    if (wc) targets.add(wc);
+  }
+  return targets;
+}
+
+/** @param {any} updateCenter */
+function channelWiringFor(updateCenter) {
+  if (!updateCenter) return {};
+  return {
+    initialChannelState: updateCenter.channelState(),
+    onSetChannel: (/** @type {'stable' | 'nightly'} */ channel) => updateCenter.setChannel(channel),
+  };
+}
+
 /**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
  * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
@@ -386,6 +407,7 @@ async function runAppReady({
   app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
+  setUpdateChannelProvider(() => loadConfig().updateChannel);
   installPluginQuiesceHandler(dsh, taskProtection);
 
   startDesktopInstallControl({
@@ -612,8 +634,15 @@ async function runAppReady({
   // chip reads status() and open() joins the shell-owned check→confirm→
   // install flow — identical gates to the launcher ask.
   const { createUpdatesState } = require('./updates-state');
-  const updatesState = createUpdatesState({ onOpen: openDesktopUpdate });
+  const updatesState = createUpdatesState({
+    onOpen: openDesktopUpdate,
+    ...channelWiringFor(state.updateCenter),
+  });
   if (state.updateCenter) {
+    state.updateCenter.subscribeChannel((/** @type {any} */ nextChannelState) => {
+      updatesState.presentChannel(nextChannelState);
+      updatesState.broadcastChannel(harnessWebContentsList());
+    });
     let lastPhase = '';
     const { registerUpdateCenterIpc } = require('./update-center/ipc');
     const { ipcSenderRole } = require('./ipc-authorization');
