@@ -29,15 +29,17 @@ describe('SidebarRight.module.css', () => {
       + String.raw`\.panel\[data-sidebar-right-open\] ${host}[^{}]*\{\s*transition: none;\s*}`))
   })
 
-  it('draws the reveal glow inside a docked pane above sticky code banners, and outside a floating panel over its own shadow', () => {
+  it('draws the reveal glow inside a docked pane above sticky code banners, and composites flash opacity on pseudo-elements for both docked and floating panels', () => {
     const pane = String.raw`\.panel :global\(\[data-dockkit-pane\]\[data-sidebar-right-flash\]\)`
     const float = String.raw`\.panel :global\(\[data-dockkit-float\]\[data-sidebar-right-flash\]\)`
-    const layer = new RegExp(String.raw`${pane}::after\s*\{([^{}]*)}`).exec(css)?.[1] ?? ''
-    expect(layer).toMatch(/content: '';\s*position: absolute;\s*inset: 0;\s*z-index: 7;\s*pointer-events: none;/)
-    expect(layer).toMatch(/--sidebar-right-flash-from:\s*inset /)
+    const paneLayer = new RegExp(String.raw`${pane.slice(0, -2)}::after\)\s*\{([^{}]*)}`).exec(css)?.[1] ?? ''
+    expect(paneLayer).toMatch(/content: '';\s*position: absolute;\s*inset: 0;\s*z-index: 7;\s*pointer-events: none;\s*opacity: 0;/)
+    expect(paneLayer).toMatch(/box-shadow:\s*inset /)
     expect(css).toMatch(new RegExp(String.raw`${pane}\s*\{\s*position: relative;\s*}`))
-    const panel = new RegExp(String.raw`${float}\s*\{(\s*--sidebar-right-flash-from[^{}]*)}`).exec(css)?.[1] ?? ''
-    expect(panel).toMatch(/--sidebar-right-flash-from:\s*var\(--dsw-elevation-prominent\),/)
-    expect(panel).toMatch(/--sidebar-right-flash-to:\s*var\(--dsw-elevation-prominent\),/)
+    const floatLayer = new RegExp(String.raw`${float}::after\s*\{([^{}]*)}`).exec(css)?.[1] ?? ''
+    expect(floatLayer).toMatch(/content: '';\s*position: absolute;\s*inset: 0;\s*z-index: 7;\s*border-radius: inherit;\s*pointer-events: none;\s*opacity: 0;/)
+    expect(floatLayer).toMatch(/box-shadow:\s*0 0 0 1px var\(--sidebar-right-flash-ring\)/)
+    expect(css).toMatch(/@keyframes flashOdd\s*\{\s*from\s*\{\s*opacity:\s*1;\s*\}\s*to\s*\{\s*opacity:\s*0;\s*\}\s*\}/)
+    expect(css).toMatch(/@keyframes flashEven\s*\{\s*from\s*\{\s*opacity:\s*1;\s*\}\s*to\s*\{\s*opacity:\s*0;\s*\}\s*\}/)
   })
 })

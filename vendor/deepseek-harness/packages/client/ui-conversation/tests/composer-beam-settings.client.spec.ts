@@ -309,4 +309,63 @@ describe('composer beam settings', () => {
     expect(feather).toBeLessThanOrEqual(outset)
     expect(beam.style.getPropertyValue('--dsh-composer-beam-inner-opacity')).toBe('0.48')
   })
+
+  it('pauses beam animations and night interval when blurred/hidden and reacts to reduced-motion changes', async () => {
+    vi.useFakeTimers()
+    let focused = true
+    vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
+    let reducedMatches = false
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() { return reducedMatches },
+      addEventListener: (_type: string, cb: () => void) => { listeners.add(cb) },
+      removeEventListener: (_type: string, cb: () => void) => { listeners.delete(cb) },
+    }))
+
+    const nightEnabled = {
+      ...DEFAULT_COMPOSER_BEAM_STYLE,
+      night: { enabled: true, startHour: 0, endHour: 24, factor: 0.5 },
+    }
+    const { container } = render(createElement(ComposerBeam, {
+      active: true,
+      appearance: nightEnabled,
+    }))
+
+    const beam = () => container.querySelector('[data-composer-beam]') as HTMLElement | null
+    act(() => { vi.advanceTimersByTime(50) })
+    expect(beam()?.dataset.beamPhase).toBe('active')
+    expect(beam()?.dataset.beamPaused).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(1)
+
+    // Window blur pauses animations and clears the 60s night-dim interval timer.
+    focused = false
+    act(() => { window.dispatchEvent(new Event('blur')) })
+    expect(beam()?.dataset.beamPaused).toBe('true')
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Focus restores active animation and restarts the night clock timer.
+    focused = true
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    expect(beam()?.dataset.beamPaused).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(1)
+
+    // data-dshd-window-hidden sets dormant pause immediately via MutationObserver.
+    await act(async () => {
+      document.documentElement.setAttribute('data-dshd-window-hidden', '')
+      await Promise.resolve()
+    })
+    expect(beam()?.dataset.beamPaused).toBe('true')
+    expect(vi.getTimerCount()).toBe(0)
+
+    await act(async () => {
+      document.documentElement.removeAttribute('data-dshd-window-hidden')
+      await Promise.resolve()
+    })
+    expect(beam()?.dataset.beamPaused).toBeUndefined()
+
+    // Dynamic prefers-reduced-motion toggle unmounts the beam immediately.
+    reducedMatches = true
+    act(() => { listeners.forEach(cb => { cb() }) })
+    expect(beam()).toBeNull()
+  })
 })

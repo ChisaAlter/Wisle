@@ -303,7 +303,7 @@ button.danger > .shell-button-overlay { color: var(--dsw-alias-state-error-prima
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes shell-feedback-fade { to { opacity: 0; visibility: hidden; } }
+@keyframes shell-feedback-fade { to { opacity: 0; } }
 @keyframes shell-feedback-spin { to { transform: rotate(360deg); } }
 .shell-feedback-stack[data-avoid-gutter] .shell-feedback-toast,
 .shell-feedback-stack[data-avoid-gutter] .shell-feedback-pane {
