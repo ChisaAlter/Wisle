@@ -501,12 +501,22 @@ function registerIpc({
   handle('shell:read-file', (_event, cwd, relativePath) => require('./workspace-fs').readFile(cwd, relativePath));
   handle('shell:read-file-media', (_event, cwd, relativePath) => require('./workspace-fs').readFileMedia(cwd, relativePath));
   handle('shell:write-file', (_event, cwd, relativePath, text) => require('./workspace-fs').writeFile(cwd, relativePath, text));
-  handle('shell:list-editors', () => require('./editors').listAvailableEditors());
-  handle('shell:open-in-editor', (_event, input) => require('./editors').openInEditor(input));
-  handle('shell:show-item-in-folder', (_event, cwd, relativePath) => require('./editors').revealInFolder(cwd, relativePath));
-  handle('shell:open-with-default', (_event, cwd, relativePath) => (
-    require('./editors').openWithSystemDefault({ cwd, relativePath })
-  ));
+  handle('shell:list-editors', () => {
+    const { listAvailableEditors } = require('./editors');
+    return listAvailableEditors();
+  });
+  handle('shell:open-in-editor', (_event, input) => {
+    const { openInEditor } = require('./editors');
+    return openInEditor(input);
+  });
+  handle('shell:show-item-in-folder', (_event, cwd, relativePath) => {
+    const { revealInFolder } = require('./editors');
+    return revealInFolder(cwd, relativePath);
+  });
+  handle('shell:open-with-default', (_event, cwd, relativePath) => {
+    const { openWithSystemDefault } = require('./editors');
+    return openWithSystemDefault({ cwd, relativePath });
+  });
   handle('shell:git-stage', guardGitIpc((_event, cwd, relativePath) => git().gitStage(cwd, relativePath)));
   handle('shell:git-stage-patch', guardGitIpc((/** @type {unknown} */ _event, /** @type {unknown} */ cwd, /** @type {unknown} */ patchText) => git().gitStagePatch(cwd, patchText)));
   handle('shell:git-unstage', guardGitIpc((_event, cwd, relativePath) => git().gitUnstage(cwd, relativePath)));

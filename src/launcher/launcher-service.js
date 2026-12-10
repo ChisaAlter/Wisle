@@ -11,7 +11,10 @@ const { isPluginTreeFailure } = require('../main/plugin-tree-failure');
 const { readLastDesktopStart, stickySkipActive, peekParkedUpdateCheck } = require('../main/launcher-gate');
 const { loadConfig, saveConfig, normalizeLauncherConfigPatch } = require('../main/config');
 const releaseSource = require('./release-source');
-const runtimeInstall = require('./runtime-install');
+const {
+  installedInfo: readInstalledInfo, configuredRoute: readConfiguredRoute, checkDesktopUpdate,
+  installRuntime, cancelRuntimeInstall, startExternalDesktop, stopExternalDesktop, probeDesktopRunning,
+} = require('./runtime-install');
 const deltaInstall = require('./delta/install');
 const forensicsLog = require('./forensics-log');
 const { isLauncherPackage, runtimeTarget, desktopStateDir, desktopUserDataDir } = require('./product');
@@ -320,16 +323,16 @@ function createLauncherService(deps) {
   // index.js can share it.
 
   function installedInfo(options) {
-    return runtimeInstall.installedInfo(options);
+    return readInstalledInfo(options);
   }
 
   function configuredRoute(config) {
-    return runtimeInstall.configuredRoute(config ? { loadConfig: () => config } : {});
+    return readConfiguredRoute(config ? { loadConfig: () => config } : {});
   }
 
   function desktopSnapshot() {
     if (isLauncherPackage()) {
-      const running = runtimeInstall.probeDesktopRunning();
+      const running = probeDesktopRunning();
       return { state: running ? 'running-external' : 'idle', external: true };
     }
     return harness ? harness.snapshot() : dsh.snapshot();
@@ -347,7 +350,7 @@ function createLauncherService(deps) {
       return Promise.resolve({ ok: false, error: 'operation-in-progress', status: 'error', message: '已有其他任务进行中' });
     }
     return Promise.resolve()
-      .then(() => runtimeInstall.installRuntime(options, onProgress, {
+      .then(() => installRuntime(options, onProgress, {
         confirmUnverified: options.confirmUnverified || confirmUnverifiedInstall,
         expectedCheck,
       }))
@@ -445,16 +448,16 @@ function createLauncherService(deps) {
     try {
       return await deltaInstall.installDelta(tag, onProgress, {
         beforeApply: async () => {
-          if (!runtimeInstall.probeDesktopRunning()) {
+          if (!probeDesktopRunning()) {
             return { ok: true };
           }
           // Download and checksum verification have completed. The desktop
           // peer now protects its tasks and grants shutdown before patching.
-          const stopped = await runtimeInstall.stopExternalDesktop();
+          const stopped = await stopExternalDesktop();
           if (stopped?.ok === false) {
             return stopped;
           }
-          return runtimeInstall.probeDesktopRunning()
+          return probeDesktopRunning()
             ? { ok: false, error: 'runtime-busy' }
             : { ok: true };
         },
@@ -476,7 +479,7 @@ function createLauncherService(deps) {
     try {
     if (isLauncherPackage()) {
       return Promise.resolve()
-        .then(() => runtimeInstall.startExternalDesktop())
+        .then(() => startExternalDesktop())
         .finally(() => releaseMaintenanceSlot(guard));
     }
     const wasSticky = stickySkipActive(harness);
@@ -515,7 +518,7 @@ function createLauncherService(deps) {
       // Cross-process plugin skip is not plumbed yet; forward the flag for
       // future desktop-side honoring and start anyway.
       return Promise.resolve()
-        .then(() => runtimeInstall.startExternalDesktop(['--skip-user-plugins']))
+        .then(() => startExternalDesktop(['--skip-user-plugins']))
         .finally(() => releaseMaintenanceSlot(guard));
     }
     if (harness && typeof harness.writePluginSkip === 'function') {
@@ -561,7 +564,7 @@ function createLauncherService(deps) {
     const releaseSlot = slot.release;
     try {
       if (isLauncherPackage()) {
-        const res = await runtimeInstall.stopExternalDesktop();
+        const res = await stopExternalDesktop();
         if (res && res.ok) sendToLauncher?.('shell:desktop-stopped', { state: 'idle' });
         return res;
       }
@@ -593,7 +596,7 @@ function createLauncherService(deps) {
     harness,
     startHarness,
     startDesktop,
-    runtimeInstall,
+    runtimeInstall: { startExternalDesktop, stopExternalDesktop },
     marketInstall,
     listProfilePlugins,
     OFFICIAL_TEMPLATE_BUNDLES,
@@ -679,7 +682,7 @@ function createLauncherService(deps) {
         // The launcher's "check for updates" is about the managed runtime:
         // nothing installed → nothing to update (the install card is the
         // surface), so the snapshot clamps 'available' to 'none'.
-        return runtimeInstall.checkDesktopUpdate();
+        return checkDesktopUpdate();
       }
       return update.checkUpdate();
     },
@@ -705,7 +708,7 @@ function createLauncherService(deps) {
 
     installRuntime: installRuntimeOp,
 
-    cancelRuntimeInstall: runtimeInstall.cancelRuntimeInstall,
+    cancelRuntimeInstall,
 
     uninstallApp() {
       return update.launchUninstaller({ target: runtimeTarget() });

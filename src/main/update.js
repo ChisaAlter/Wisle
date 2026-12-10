@@ -11,8 +11,7 @@ const { checkInstallSpace } = require('./install-space');
 const { openExternalHttp } = require('./open-external');
 const { sanitizeDownloadFilename } = require('./download-path');
 const { setTimeout: delay } = require('node:timers/promises');
-const installDetect = require('../launcher/install-detect');
-const { currentVersion, getInstalledAppInfo } = installDetect;
+const { APP_ID, PRODUCT_NAME, currentVersion, discoverWindowsInstall, getInstalledAppInfo, launchUninstaller, parseRegBlock, uninstallExeCandidates } = require('../launcher/install-detect');
 const GITHUB_OWNER = 'ChisaAlter';
 const GITHUB_REPO = 'Wisle';
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -1124,5 +1123,5 @@ module.exports = {
   pickChecksumAsset,
   // Install detection moved to src/launcher/install-detect.js; re-exported so
   // existing consumers (index.js, ipc.js, tests) keep one import surface.
-  ...installDetect,
+  APP_ID, PRODUCT_NAME, currentVersion, discoverWindowsInstall, getInstalledAppInfo, launchUninstaller, parseRegBlock, uninstallExeCandidates,
 };

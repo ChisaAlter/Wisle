@@ -10,7 +10,7 @@ const path = require('path');
 const update = require('../../main/update');
 const { sanitizeDownloadFilename } = require('../../main/download-path');
 const releaseSource = require('../release-source');
-const runtimeInstall = require('../runtime-install');
+const { installedInfo, configuredRoute } = require('../runtime-install');
 const { isLauncherPackage } = require('../product');
 const apply = require('./apply');
 const manifest = require('./manifest');
@@ -90,13 +90,13 @@ async function installDelta(tag, onProgress, deps = {}) {
     }
     const installed = typeof deps.installedInfo === 'function'
       ? await deps.installedInfo({ fresh: true })
-      : runtimeInstall.installedInfo({ fresh: true });
+      : installedInfo({ fresh: true });
     if (!installed?.registeredInstall || !installed.installPath) {
       return failed('no-installed-base');
     }
 
     const route = releaseSource.normalizeRoute(deps.route)
-      || runtimeInstall.configuredRoute(deps)
+      || configuredRoute(deps)
       || 'github';
     const release = await fetchRelease(route, resolvedTag, deps);
     if (!release || release.draft) {

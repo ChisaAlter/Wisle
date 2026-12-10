@@ -61,4 +61,4 @@ function createUpdatesState({ onOpen }) {
   };
 }
 
-module.exports = { createUpdatesState, UPDATE_IPC: IPC };
+module.exports = { createUpdatesState };

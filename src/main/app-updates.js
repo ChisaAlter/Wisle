@@ -6,7 +6,7 @@ const { loadConfig } = require('./config');
 const { checkUpdate, updateDownloadMethods, currentVersion } = require('./update');
 const { plainReleaseNotes, releaseNotesTabs } = require('../shared/release-notes');
 const { isLauncherPackage } = require('../launcher/product');
-const runtimeInstall = require('../launcher/runtime-install');
+const { checkDesktopUpdate, startExternalDesktop } = require('../launcher/runtime-install');
 const {
   runColdStartGate: runLauncherColdStartGate,
   createParkedUpdateDrainer,
@@ -167,7 +167,7 @@ function createUpdateFlow({
       // The update center checks and downloads in the background; the cold
       // start never waits for or asks about updates in the desktop package.
       checkUpdate: launcherPackage
-        ? () => runtimeInstall.checkDesktopUpdate()
+        ? () => checkDesktopUpdate()
         : async () => ({ status: 'none' }),
       installUpdate: gateInstallUpdate,
       confirmUpdate: async (/** @type {any} */ check) => {
@@ -187,7 +187,7 @@ function createUpdateFlow({
       readImportJournal,
       journalIsBlocked,
       startDesktop: launcherPackage
-        ? () => runtimeInstall.startExternalDesktop()
+        ? () => startExternalDesktop()
         : () => startDesktopFromLauncher(options),
       log: /** @type {any} */ ((/** @type {any} */ line, /** @type {any} */ level) => dsh.log(line, level)),
     });

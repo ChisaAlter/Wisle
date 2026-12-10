@@ -656,7 +656,8 @@ function ensureHarnessView(win) {
     // simply runs without the bridge until the next view creation.
   }
   try {
-    require('./browser-guests').getBrowserGuests()?.bind(
+    const { getBrowserGuests } = require('./browser-guests');
+    getBrowserGuests()?.bind(
       harnessView.webContents,
       win,
       (guest, name) => require('./shortcuts').getShortcutService()?.attachGuest(guest, name),

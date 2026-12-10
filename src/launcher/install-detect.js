@@ -768,8 +768,6 @@ module.exports = {
   PRODUCT_NAME,
   DESKTOP_TARGET,
   currentVersion,
-  readPackagedFlag,
-  resolveTarget,
   discoverWindowsInstall,
   getInstalledAppInfo,
   launchUninstaller,
@@ -781,5 +779,4 @@ module.exports = {
   parseRegBlock,
   uninstallExeCandidates,
   nsisUninstallRegistryId,
-  uninstallRegistryKeyPaths,
 };

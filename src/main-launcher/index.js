@@ -82,7 +82,12 @@ const {
 } = require('../shared/dsh-home');
 const { recoverInterruptedImport } = require('../main/data-import');
 const { recoverPendingDeltas } = require('../launcher/delta/apply');
-const runtimeInstall = require('../launcher/runtime-install');
+const {
+  installedInfo,
+  checkDesktopUpdate,
+  installRuntime,
+  startExternalDesktop,
+} = require('../launcher/runtime-install');
 const {
   runColdStartGate,
   createParkedUpdateDrainer,
@@ -215,7 +220,7 @@ async function confirmUpdateAsk(check) {
  * @param {{tag?: string, route?: string} | undefined} check
  */
 function gateInstallUpdate(onProgress, check) {
-  return runtimeInstall.installRuntime(
+  return installRuntime(
     check ? { tag: check.tag, route: check.route } : {},
     onProgress,
     { confirmUnverified, expectedCheck: check },
@@ -330,7 +335,7 @@ if (!gotLock) {
     attachLauncherWindowListeners(win);
 
     try {
-      const installed = runtimeInstall.installedInfo({ fresh: true });
+      const installed = installedInfo({ fresh: true });
       if (installed?.installPath) {
         const res = recoverPendingDeltas(installed.installPath);
         if (res.recovered > 0) {
@@ -345,13 +350,13 @@ if (!gotLock) {
       config: loadConfig(),
       userDataDir: desktopDir,
       isPackaged: app.isPackaged,
-      checkUpdate: () => runtimeInstall.checkDesktopUpdate(),
+      checkUpdate: () => checkDesktopUpdate(),
       confirmUpdate: confirmUpdateAsk,
       installUpdate: gateInstallUpdate,
       openLauncher,
       sendToLauncher,
       recoverInterruptedImport: () => recoverInterruptedImport({ userDataDir: desktopDir }),
-      startDesktop: () => runtimeInstall.startExternalDesktop(),
+      startDesktop: () => startExternalDesktop(),
       log: /** @type {(line: string, level?: string) => void} */ ((line, level) => {
         trace(`gate:${line}`);
         (level === 'error' ? console.error : console.log)(`[launcher] ${line}`);

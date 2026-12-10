@@ -3,7 +3,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const detect = require('./install-detect');
+const {
+  DESKTOP_TARGET,
+  desktopExeCandidates,
+  findRegisteredWindowsInstall,
+  getInstalledAppInfo,
+  nsisUninstallRegistryId,
+  probeDesktopProcess,
+  probeDesktopProcessAsync,
+} = require('./install-detect');
 const { execFileSync } = require('node:child_process');
 
 test('native Windows registration preserves Chinese and emoji paths with redirected output', { skip: process.platform !== 'win32' }, () => {
@@ -20,7 +28,7 @@ test('native Windows registration preserves Chinese and emoji paths with redirec
     for (const [name, value] of Object.entries(fields)) {
       execFileSync('reg', ['add', key, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true, stdio: 'pipe' });
     }
-    const result = detect.findRegisteredWindowsInstall({ target: { appId, productName: 'Encoding QA' } });
+    const result = findRegisteredWindowsInstall({ target: { appId, productName: 'Encoding QA' } });
     assert.equal(result.installPath, installPath);
     assert.equal(result.uninstallCommand, fields.UninstallString);
     assert.equal(result.displayVersion, '1.2.3');
@@ -31,7 +39,7 @@ test('native Windows registration preserves Chinese and emoji paths with redirec
 });
 
 test('current desktop target still accepts the previous installed executables', () => {
-  const candidates = detect.desktopExeCandidates('C:\\Apps\\Wisle');
+  const candidates = desktopExeCandidates('C:\\Apps\\Wisle');
   assert.deepEqual(candidates, [
     path.join('C:\\Apps\\Wisle', 'Wisle.exe'),
     path.join('C:\\Apps\\Wisle', 'app', 'Wisle.exe'),
@@ -46,7 +54,7 @@ test('current desktop target still accepts the previous installed executables', 
 
 test('legacy install registration remains discoverable after the rename', () => {
   const previous = 'Deepseek-Harness-Desktop';
-  const result = detect.findRegisteredWindowsInstall({
+  const result = findRegisteredWindowsInstall({
     platform: 'win32',
     execFileSync: (_command, args) => {
       if (args.includes(previous)) {
@@ -60,7 +68,7 @@ test('legacy install registration remains discoverable after the rename', () => 
 });
 
 test('running legacy desktop executable is still detected by the launcher', () => {
-  const legacy = detect.probeDesktopProcess({
+  const legacy = probeDesktopProcess({
     platform: 'win32',
     execFileSync: (_command, args) => args.some((arg) => arg.includes('Deepseek-Harness-Desktop.exe'))
       ? '"Deepseek-Harness-Desktop.exe","100","Console","1","50 K"'
@@ -70,7 +78,7 @@ test('running legacy desktop executable is still detected by the launcher', () =
 });
 
 test('empty DisplayVersion falls back to the runtime exe product version', () => {
-  const info = detect.getInstalledAppInfo({
+  const info = getInstalledAppInfo({
     platform: 'win32',
     isPackaged: true,
     target: { appId: 'ai.deepseek.harness.gui', productName: 'Wisle' },
@@ -95,8 +103,8 @@ test('NSIS UUIDv5 uninstall keys match builder-util-runtime and prevent Wisle La
   const ns = UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3');
   const guiUuid = UUID.v5('ai.deepseek.harness.gui', ns);
   const launcherUuid = UUID.v5('ai.deepseek.harness.launcher', ns);
-  assert.equal(detect.nsisUninstallRegistryId('ai.deepseek.harness.gui'), guiUuid);
-  assert.equal(detect.nsisUninstallRegistryId('ai.deepseek.harness.launcher'), launcherUuid);
+  assert.equal(nsisUninstallRegistryId('ai.deepseek.harness.gui'), guiUuid);
+  assert.equal(nsisUninstallRegistryId('ai.deepseek.harness.launcher'), launcherUuid);
 
   const launcherBlock = [
     `HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${launcherUuid}`,
@@ -128,30 +136,30 @@ test('NSIS UUIDv5 uninstall keys match builder-util-runtime and prevent Wisle La
     return matched.join('\r\n\r\n');
   };
 
-  const legacyCoexist = detect.getInstalledAppInfo({
+  const legacyCoexist = getInstalledAppInfo({
     platform: 'win32',
     isPackaged: true,
-    target: detect.DESKTOP_TARGET,
+    target: DESKTOP_TARGET,
     existsSync: (p) => p.startsWith('C:\\Apps\\WhaleIsle\\'),
     execFileSync: makeScanOnlyRegExec([launcherBlock, legacyDesktopBlock]),
   });
   assert.equal(legacyCoexist.installPath, 'C:\\Apps\\WhaleIsle');
   assert.equal(legacyCoexist.version, '0.3.16');
 
-  const newCoexist = detect.getInstalledAppInfo({
+  const newCoexist = getInstalledAppInfo({
     platform: 'win32',
     isPackaged: true,
-    target: detect.DESKTOP_TARGET,
+    target: DESKTOP_TARGET,
     existsSync: (p) => p.startsWith('C:\\Apps\\Wisle\\'),
     execFileSync: makeScanOnlyRegExec([launcherBlock, newDesktopBlock]),
   });
   assert.equal(newCoexist.installPath, 'C:\\Apps\\Wisle');
   assert.equal(newCoexist.version, '0.3.17');
 
-  const launcherOnly = detect.getInstalledAppInfo({
+  const launcherOnly = getInstalledAppInfo({
     platform: 'win32',
     isPackaged: true,
-    target: detect.DESKTOP_TARGET,
+    target: DESKTOP_TARGET,
     existsSync: () => true,
     execFileSync: makeScanOnlyRegExec([launcherBlock]),
   });
@@ -161,7 +169,7 @@ test('NSIS UUIDv5 uninstall keys match builder-util-runtime and prevent Wisle La
 
 test('probeDesktopProcessAsync uses non-blocking execFile and respects sync fallback seam', async () => {
   let asyncCalls = 0;
-  const hit = await detect.probeDesktopProcessAsync({
+  const hit = await probeDesktopProcessAsync({
     platform: 'win32',
     target: { productName: 'Wisle' },
     execFile: (_cmd, _args, _opts, cb) => {
@@ -175,12 +183,12 @@ test('probeDesktopProcessAsync uses non-blocking execFile and respects sync fall
   assert.equal(hit, true);
   assert.equal(asyncCalls, 1);
 
-  const syncCompat = await detect.probeDesktopProcessAsync({
+  const syncCompat = await probeDesktopProcessAsync({
     platform: 'win32',
     target: { productName: 'Wisle' },
     execFileSync: () => '"Wisle.exe","5555"\r\n',
   });
   assert.equal(syncCompat, true);
 
-  assert.equal(await detect.probeDesktopProcessAsync({ platform: 'linux' }), false);
+  assert.equal(await probeDesktopProcessAsync({ platform: 'linux' }), false);
 });
