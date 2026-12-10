@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 
 const css = readFileSync(new URL('../src/client/SettingsRoot.module.css', import.meta.url), 'utf8')
+const updateCss = readFileSync(new URL('../src/client/DesktopUpdateIndicator.module.css', import.meta.url), 'utf8')
 
 it('keeps the indicator carrier full-width without inspecting account state', () => {
   // The desktop insets the full-width carrier by the 2px focus gutter on each side.
@@ -38,4 +39,12 @@ it('anchors the docked sidebar notice to the full footer dock without hardcoded 
     /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.root:not\(\.railRoot\)\s+\.notice\s*\{[^}]*inset-inline: 0;[^}]*bottom: calc\(100% \+ 6px\);[^}]*min-width: 0;/,
   )
   expect(css).not.toMatch(/\.notice\s*\{[^}]*min-width:\s*244px/)
+})
+
+it('publishes --dsh-status-seat-size so compact status indicators align with the 28px dock and 36px rail without overflow', () => {
+  expect(css).toMatch(/\.statusSeat\s*\{[^}]*--dsh-status-seat-size:\s*36px;/)
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.triggerRow:not\(\.railRow\)\s+\.statusSeat\s*\{[^}]*--dsh-status-seat-size:\s*28px;[^}]*width:\s*28px;[^}]*height:\s*28px;/,
+  )
+  expect(updateCss).toMatch(/\.indicator\s*\{[^}]*width:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*height:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*border:\s*0\.5px solid/)
 })

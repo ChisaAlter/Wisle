@@ -360,7 +360,10 @@ describe('model tool effect registry', () => {
   });
 
   test('shipped dsh-im bundle keeps the confirm endpoint call', () => {
-    const bundle = fs.readFileSync(path.join(ROOT, 'vendor/dsh-im/lib/index.js'), 'utf8');
+    const libDir = path.join(ROOT, 'vendor/dsh-im/lib');
+    const files = collectFiles(libDir);
+    assert.ok(files.some((file) => path.basename(file) === 'index.js'), 'shipped dsh-im entry missing');
+    const bundle = files.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
     assert.ok(bundle.includes('dsh_im_return_file'));
     assert.ok(bundle.includes('/desktop/confirm'));
   });
