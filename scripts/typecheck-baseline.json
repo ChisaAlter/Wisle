@@ -10764,24 +10764,22 @@
         "Variable 'unsubTodos' implicitly has an 'any' type.": 2
       },
       "TS7006": {
-        "Parameter 'card' implicitly has an 'any' type.": 4,
+        "Parameter 'card' implicitly has an 'any' type.": 3,
         "Parameter 'cards' implicitly has an 'any' type.": 1,
         "Parameter 'change' implicitly has an 'any' type.": 1,
-        "Parameter 'ctx' implicitly has an 'any' type.": 4,
+        "Parameter 'ctx' implicitly has an 'any' type.": 1,
         "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'eventName' implicitly has an 'any' type.": 3,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'pending' implicitly has an 'any' type.": 1,
         "Parameter 'req' implicitly has an 'any' type.": 1,
         "Parameter 'res' implicitly has an 'any' type.": 1,
         "Parameter 'resident' implicitly has an 'any' type.": 1,
         "Parameter 'residentSessionId' implicitly has an 'any' type.": 1,
         "Parameter 'serviceName' implicitly has an 'any' type.": 1,
-        "Parameter 'session' implicitly has an 'any' type.": 3,
-        "Parameter 'settings' implicitly has an 'any' type.": 1,
-        "Parameter 'sid' implicitly has an 'any' type.": 1
+        "Parameter 'session' implicitly has an 'any' type.": 2,
+        "Parameter 'settings' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'boundTodoService' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
