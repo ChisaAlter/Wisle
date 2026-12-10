@@ -46,3 +46,32 @@ test('isPluginTreeFailure recognizes the screenshot web boot audit in singular a
   assert.equal(isPluginTreeFailure('plugin-status: failed'), false);
   assert.equal(isPluginTreeFailure('listen EACCES: permission denied 127.0.0.1:3080'), false);
 });
+
+test('isPluginTreeFailure recognizes official app-boot StartupError and overlay parse failures', () => {
+  assert.equal(isPluginTreeFailure([
+    'dsh: startup failed: 1 required plugin did not activate',
+    '',
+    'Failed plugins (1):',
+    '  web-runtime (required)',
+    '    Error: STAGE2_BOOM',
+  ].join('\n')), true);
+  assert.equal(isPluginTreeFailure('dsh: startup failed: 2 required plugins did not activate'), true);
+  assert.equal(isPluginTreeFailure([
+    'dsh: startup failed: 1 required plugin did not activate',
+    '  webserver (required)',
+    '    Error: listen EADDRINUSE: address already in use 127.0.0.1:3080',
+  ].join('\n')), false);
+  assert.equal(isPluginTreeFailure([
+    'dsh: startup failed: 1 required plugin did not activate',
+    '  webserver (required)',
+    '    Error: listen EACCES: permission denied 127.0.0.1:3080',
+  ].join('\n')), false);
+  assert.equal(
+    isPluginTreeFailure('dsh: failed to parse overlay C:\\dsh-home\\profiles\\web\\cordis.patch.yml: YAMLParseError'),
+    true,
+  );
+  assert.equal(
+    isPluginTreeFailure('dsh: overlay C:\\dsh-home\\profiles\\web\\cordis.patch.yml must be a top-level YAML array of loader patch entries'),
+    true,
+  );
+});

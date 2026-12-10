@@ -384,6 +384,7 @@ test('syncMaximizedState preserves _dshNormalBounds during minimize, hide, fulls
   win.isDestroyed = () => destroyed;
   const { chrome, restore } = loadChrome({ mainWindow: win });
   try {
+    chrome.markWindowTransparent(win);
     chrome.attachIntegratedChrome(win);
     assert.deepEqual(win._dshNormalBounds, { x: 80, y: 60, width: 1200, height: 760 });
 
@@ -423,5 +424,54 @@ test('syncMaximizedState preserves _dshNormalBounds during minimize, hide, fulls
   } finally {
     restore();
     Object.defineProperty(process, 'platform', platform);
+  }
+});
+
+test('non-transparent windows skip resize geometry sync while transparent windows still track bounds', () => {
+  const win = chromeTestWindow();
+  let getBoundsCalls = 0;
+  let bounds = { x: 80, y: 60, width: 1200, height: 800 };
+  win.getBounds = () => {
+    getBoundsCalls += 1;
+    return bounds;
+  };
+  const { chrome, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.attachIntegratedChrome(win);
+    const baselineBoundsCalls = getBoundsCalls;
+    win.states.length = 0;
+
+    bounds = { x: 0, y: 0, width: 1707, height: 920 };
+    win.emit('resize');
+    assert.equal(getBoundsCalls, baselineBoundsCalls, 'opaque resize must skip syncMaximizedState geometry reads');
+    assert.equal(win.states.length, 0, 'opaque resize must not push fake-maximized state');
+
+    chrome.markWindowTransparent(win);
+    win.emit('resize');
+    assert.ok(getBoundsCalls > baselineBoundsCalls, 'transparent window resize must evaluate bounds');
+    assert.equal(win.states.at(-1).state.maximized, true);
+  } finally {
+    restore();
+  }
+});
+
+test('did-navigate-in-page on harness window uses lightweight alive probe instead of full reinjection', async () => {
+  const win = chromeTestWindow();
+  const harnessUrl = 'http://127.0.0.1:3080/chat/123';
+  win.webContents.getURL = () => harnessUrl;
+  const scripts = [];
+  win.webContents.executeJavaScript = (script) => {
+    scripts.push(script);
+    return Promise.resolve(true);
+  };
+  const { chrome, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.attachIntegratedChrome(win);
+    win.webContents.emit('did-navigate-in-page');
+    await Promise.resolve();
+    assert.equal(scripts.length, 1);
+    assert.ok(scripts[0].length < 200, 'in-page navigation must run only the 1-line alive probe');
+  } finally {
+    restore();
   }
 });

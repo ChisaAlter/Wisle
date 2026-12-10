@@ -47,6 +47,12 @@
   border: 0;
 }
 
+.placeholder {
+  display: block;
+  width: 100%;
+  height: var(--openui-height, 320px);
+}
+
 .frame[hidden] {
   display: none;
 }
@@ -63,7 +69,7 @@
 .frame + .loading {
   position: absolute;
   inset: 0;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
 }
 
 .error {
@@ -77,7 +83,9 @@
   padding: 8px 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-panel-solid);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   color: var(--dsw-alias-state-error-primary);
   font-size: 13px;
   line-height: 20px;
