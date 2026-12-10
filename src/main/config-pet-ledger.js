@@ -450,12 +450,10 @@ function createPetLedgerStore({ onChange, getConfigFile, readConfigFile, writeCo
 
 module.exports = {
   PET_LEDGER_VERSION,
-  DEFAULT_PET_LEDGER_DEBOUNCE_MS,
   petLedgerPath,
   isDefaultPetLedger,
   hasLegacyPetLedger,
   stripPetLedgerFields,
-  stripLegacyPetLedgerFromRaw,
   publicLive2dPetProjection,
   createPetLedgerStore,
 };
