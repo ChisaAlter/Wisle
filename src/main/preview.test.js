@@ -2510,3 +2510,107 @@ test('the preview controller exposes no automation surface', async () => {
   assert.deepEqual(automationMethods, []);
 });
 
+test('hidden preview tabs enable setBackgroundThrottling(true) except during active recording', async () => {
+  const throttles = [];
+  const base = fakeAttach();
+  const preview = createPreviewController({
+    attach(opts) {
+      const view = base.attach(opts);
+      view.webContents.setBackgroundThrottling = (v) => throttles.push(v);
+      return view;
+    },
+  });
+  const tab = await preview.open({ url: 'http://127.0.0.1:3000/a' });
+  assert.equal(throttles.at(-1), false);
+
+  await preview.hide(tab.id);
+  assert.equal(throttles.at(-1), true);
+
+  await preview.startRecording(tab.id);
+  assert.equal(throttles.at(-1), false, 'recording keeps hidden preview unthrottled');
+
+  await preview.stopRecording(tab.id);
+  assert.equal(throttles.at(-1), true, 'stopping recording restores throttling while hidden');
+
+  await preview.show(tab.id);
+  assert.equal(throttles.at(-1), false);
+  await preview.closeAll();
+});
+
+test('excess hidden preview tabs hibernate in LRU order after threshold, exclude protected tabs, and restore on show', async () => {
+  let clock = 1000;
+  const evalScripts = [];
+  const throttles = [];
+  const base = fakeAttach();
+  const preview = createPreviewController({
+    now: () => clock,
+    maxActive: 3,
+    hibernateAfterMs: 5 * 60 * 1000,
+    attach(opts) {
+      const view = base.attach(opts);
+      view.webContents.setBackgroundThrottling = (v) => throttles.push({ id: opts.id, v });
+      view.webContents.isCurrentlyAudible = () => view.audible === true;
+      view.webContents.executeJavaScript = async (script) => {
+        evalScripts.push({ id: opts.id, script });
+        if (script.includes('scrollX')) return { x: 12, y: 340 };
+        return undefined;
+      };
+      return view;
+    },
+  });
+
+  const t1 = await preview.open({ url: 'http://127.0.0.1:3000/one', bounds: { x: 0, y: 0, width: 800, height: 600 } });
+  await preview.zoomIn(t1.id);
+  await preview.setColorScheme(t1.id, 'dark');
+  const t2 = await preview.open({ url: 'http://127.0.0.1:3000/two' });
+  base.views[1].audible = true;
+
+  clock = 2000;
+  await preview.hide(t1.id);
+  await preview.hide(t2.id);
+
+  // Advance past 5 minutes and open 2 more tabs -> total 4 (> maxActive 3).
+  clock += 6 * 60 * 1000;
+  const t3 = await preview.open({ url: 'http://127.0.0.1:3000/three' });
+  const t4 = await preview.open({ url: 'http://127.0.0.1:3000/four' });
+  await new Promise((r) => setTimeout(r, 20));
+
+  // t1 is hidden >5min and eligible -> hibernated; t2 is audible -> strictly protected!
+  assert.equal(base.destroyed.includes(t1.id), true, 'LRU hidden tab past 5min must hibernate');
+  assert.equal(base.destroyed.includes(t2.id), false, 'audible hidden tab must never hibernate');
+  const hState = await preview.state(t1.id);
+  assert.equal(hState.hibernated, true);
+  assert.equal(hState.url, 'http://127.0.0.1:3000/one');
+
+  // Re-activating t1 seamlessly restores view, zoom, colorScheme, and scroll position.
+  await preview.show(t1.id);
+  const restoredView = base.views.at(-1);
+  assert.equal(restoredView.webContents.getZoomFactor(), 1.1);
+  assert.equal(restoredView.webContents.debugger.commands.at(-1).params.features[0].value, 'dark');
+  restoredView.webContents.emit('did-finish-load');
+  assert.ok(evalScripts.some((entry) => entry.id === t1.id && entry.script === 'window.scrollTo(12, 340);'));
+  assert.equal((await preview.state(t1.id)).hibernated, undefined);
+
+  // Low-power GPU restricts maxActive to 1.
+  const lowPowerBase = fakeAttach();
+  let lpClock = 0;
+  const lpPreview = createPreviewController({
+    now: () => lpClock,
+    lowPowerGpu: true,
+    hibernateAfterMs: 5 * 60 * 1000,
+    attach: lowPowerBase.attach,
+  });
+  const a1 = await lpPreview.open({ url: 'http://127.0.0.1:3000/lp1' });
+  lpClock = 1000;
+  await lpPreview.hide(a1.id);
+  lpClock += 6 * 60 * 1000;
+  await lpPreview.open({ url: 'http://127.0.0.1:3000/lp2' });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(lowPowerBase.destroyed.includes(a1.id), true, 'lowPowerGpu maxActive=1 hibernates hidden tab on 2nd tab open');
+
+  await lpPreview.closeAll();
+  await preview.close(t3.id);
+  await preview.close(t4.id);
+  await preview.closeAll();
+});
+
