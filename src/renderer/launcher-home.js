@@ -125,6 +125,17 @@ function phaseRank(phase) {
   return index === -1 ? 0 : index;
 }
 
+/** @param {string} prefix @param {string} phase @param {number | null} percent @param {boolean} unsettled */
+function paintProgressBar(prefix, phase, percent, unsettled) {
+  const bar = $(`${prefix}-bar`);
+  if (!bar) return;
+  const track = bar.parentElement;
+  if (track) track.hidden = unsettled;
+  const fill = percent === null ? (phase === 'download' ? 0 : /** @type {Record<string, number>} */ (PHASE_FILL)[phase] ?? null) : percent;
+  if (fill !== null) { bar.style.transform = `scaleX(${fill / 100})`; track?.setAttribute('aria-valuenow', String(Math.round(fill))); }
+  else track?.removeAttribute('aria-valuenow');
+}
+
 // Paints one structured progress card; `prefix` is 'install-progress' (home
 // runtime install) or 'update-progress' (versions install / delta update).
 function paintProgress(prefix, payload) {
@@ -144,14 +155,7 @@ function paintProgress(prefix, payload) {
   if (pct) {
     pct.textContent = percent === null ? '' : `${percent}%`;
   }
-  const bar = $(`${prefix}-bar`);
-  if (bar) {
-    bar.parentElement.hidden = unsettled;
-    const fill = percent === null ? (phase === 'download' ? 0 : PHASE_FILL[phase] ?? null) : percent;
-    if (fill !== null) {
-      bar.style.transform = `scaleX(${fill / 100})`;
-    }
-  }
+  paintProgressBar(prefix, phase, percent, unsettled);
   const kind = $(`${prefix}-kind`);
   if (kind) {
     kind.hidden = !(payload?.differential || payload?.delta === true || payload?.mode === 'delta');

@@ -20,7 +20,7 @@ import { currentModeState, currentRow, renderHeader } from './header.js?v=202611
 import { renderLog } from './log.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './new-session.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
 import { openPicker, renderSheet } from './pickers.js?v=20261117-app-split';
 import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
@@ -277,8 +277,7 @@ function renderPhoneAppearance() {
     store.uiFont = value;
     persistPhoneStore('uiFont', value);
     applyAppearance();
-  });
-  fontInput.setAttribute('aria-label', '界面字体');
+  }, { label: '界面字体' });
   options.append(sectionNode(
     '字体',
     '留空则用系统默认。只作用于这台手机。',
@@ -497,32 +496,40 @@ function renderWorkspacePane() {
   gitBlock.className = 'git-block';
   gitBlock.append(gitCapsuleNode(), descNode(gitStatusLine(state.gitStatus), 'row-desc git-status-line'));
   options.append(gitBlock);
-  const tabs = document.createElement('div');
-  tabs.className = 'ws-tabs';
-  for (const [id, label] of [['changes', '更改'], ['files', '文件']]) {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'ws-tab';
-    tab.setAttribute('aria-selected', String(state.wsTab === id));
-    tab.textContent = label;
-    tab.addEventListener('click', () => {
+  const tabs = tabListNode({
+    tabs: [
+      { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel' },
+      { id: 'files', label: '文件', idAttr: 'ws-tab-files', controls: 'ws-tabpanel' },
+    ],
+    activeId: state.wsTab,
+    label: '工作区视图',
+    className: 'ws-tabs',
+    tabClassName: 'ws-tab',
+    onSelect: (/** @type {string} */ id) => {
       state.wsTab = id;
       if (id === 'files') openFilesPane();
       if (id === 'changes') openChangesTab();
       renderSettings();
-    });
-    tabs.append(tab);
-  }
+    },
+  });
   options.append(tabs);
+  const panel = document.createElement('div');
+  panel.id = 'ws-tabpanel';
+  panel.setAttribute('role', 'tabpanel');
+  panel.setAttribute('aria-labelledby', state.wsTab === 'files' ? 'ws-tab-files' : 'ws-tab-changes');
+  panel.style.display = 'flex';
+  panel.style.flexDirection = 'column';
+  panel.style.gap = '24px';
   if (state.wsTab === 'files') {
-    renderFilesInto(options);
+    renderFilesInto(panel);
   } else if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    renderDiffInto(options);
+    renderDiffInto(panel);
   } else {
-    options.append(descNode(state.gitStatus.hasWorkingTreeChanges
+    panel.append(descNode(state.gitStatus.hasWorkingTreeChanges
       ? '有未提交更改。用顶部胶囊提交，或到文件 Tab 插入路径。'
       : '工作区是干净的。'));
   }
+  options.append(panel);
 }
 
 function renderHostRequestPane(pane) {

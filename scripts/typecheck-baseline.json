@@ -582,13 +582,10 @@
         "Parameter 'label' implicitly has an 'any' type.": 2,
         "Parameter 'on' implicitly has an 'any' type.": 1,
         "Parameter 'onClick' implicitly has an 'any' type.": 2,
-        "Parameter 'onInput' implicitly has an 'any' type.": 1,
         "Parameter 'onToggle' implicitly has an 'any' type.": 1,
-        "Parameter 'placeholder' implicitly has an 'any' type.": 1,
         "Parameter 'text' implicitly has an 'any' type.": 4,
         "Parameter 'title' implicitly has an 'any' type.": 2,
-        "Parameter 'trailing' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
+        "Parameter 'trailing' implicitly has an 'any' type.": 1
       },
       "TS7019": {
         "Rest parameter 'children' implicitly has an 'any[]' type.": 2
@@ -7865,9 +7862,6 @@
       }
     },
     "src/renderer/launcher-home.js": {
-      "TS18047": {
-        "'bar.parentElement' is possibly 'null'.": 1
-      },
       "TS2304": {
         "Cannot find name 'refreshReleases'.": 3,
         "Cannot find name 'renderVersionsHead'.": 1
@@ -7914,7 +7908,6 @@
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ ready: string; starting: string; stopping: string; error: string; stopped: string; idle: string; 'running-external': string; }'.": 1,
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ resolve: number; verify: number; install: number; 'install-wait': number; done: number; }'.": 1,
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ waiting: string; error: string; cancelled: string; done: string; }'.": 1,
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ resolve: string; download: string; verify: string; install: string; 'install-wait': string; }'.": 1
       }

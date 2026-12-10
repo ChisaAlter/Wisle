@@ -353,7 +353,7 @@ function buildSessionClusterNode(key, items, expanded, slimPackage) {
         class: `import-fold${expanded ? '' : ' is-collapsed'}`,
         dataset: { importFold: key },
         'aria-expanded': expanded ? 'true' : 'false',
-        'aria-label': '折叠或展开分组',
+        'aria-label': `折叠或展开分组：${label}`,
       },
         h('svg', { class: 'import-fold-icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' },
           h('path', { fill: 'currentColor', d: 'M6.2 3.2 10.8 8 6.2 12.8 5.2 11.8 8.8 8 5.2 4.2z' }))),

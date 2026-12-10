@@ -86,14 +86,141 @@ export function primaryButton(label, onClick) {
   return button;
 }
 
-export function fieldInput(value, placeholder, onInput) {
+let fieldIdSeq = 0;
+
+function nextFieldId(prefix = 'wisle-field') {
+  fieldIdSeq += 1;
+  return `${prefix}-${fieldIdSeq}`;
+}
+
+/**
+ * @typedef {{
+ *   label?: string,
+ *   id?: string,
+ *   type?: string,
+ *   autocomplete?: AutoFill,
+ *   className?: string,
+ *   disabled?: boolean,
+ * }} FieldInputOptions
+ */
+
+/**
+ * @param {string} value
+ * @param {string} placeholder
+ * @param {(value: string) => void} onInput
+ * @param {string | FieldInputOptions} [options]
+ */
+export function fieldInput(value, placeholder, onInput, options = {}) {
+  /** @type {FieldInputOptions} */
+  const opts = typeof options === 'string' ? { label: options } : (options || {});
   const input = document.createElement('input');
-  input.className = 'paste';
-  input.type = 'text';
+  input.className = opts.className || 'paste';
+  input.type = opts.type || 'text';
+  if (opts.id) input.id = opts.id;
+  if (opts.autocomplete) input.autocomplete = opts.autocomplete;
   input.value = value;
   input.placeholder = placeholder;
+  if (opts.disabled) input.disabled = true;
+  if (opts.label) input.setAttribute('aria-label', opts.label);
   input.addEventListener('input', () => onInput(input.value));
   return input;
+}
+
+/**
+ * @param {{
+ *   label: string,
+ *   value?: string,
+ *   placeholder?: string,
+ *   onInput: (value: string) => void,
+ *   type?: string,
+ *   id?: string,
+ *   autocomplete?: AutoFill,
+ *   inputClass?: string,
+ *   labelClass?: string,
+ *   disabled?: boolean,
+ * }} config
+ */
+export function labeledFieldNode({
+  label,
+  value = '',
+  placeholder = '',
+  onInput,
+  type = 'text',
+  id,
+  autocomplete,
+  inputClass = 'paste',
+  labelClass = 'field-label',
+  disabled = false,
+}) {
+  const fieldId = id || nextFieldId();
+  const labelEl = document.createElement('label');
+  labelEl.className = labelClass;
+  labelEl.htmlFor = fieldId;
+  labelEl.textContent = label;
+  const input = fieldInput(value, placeholder, onInput, {
+    id: fieldId,
+    type,
+    autocomplete,
+    className: inputClass,
+    disabled,
+  });
+  return { label: labelEl, input, nodes: [labelEl, input] };
+}
+
+/**
+ * @param {{
+ *   tabs: Array<{ id: string, label: string, idAttr?: string, controls?: string }>,
+ *   activeId: string,
+ *   label?: string,
+ *   className?: string,
+ *   tabClassName?: string,
+ *   onSelect: (id: string) => void,
+ * }} config
+ */
+export function tabListNode({
+  tabs,
+  activeId,
+  label,
+  className = 'ws-tabs',
+  tabClassName = 'ws-tab',
+  onSelect,
+}) {
+  const list = document.createElement('div');
+  list.className = className;
+  list.setAttribute('role', 'tablist');
+  if (label) list.setAttribute('aria-label', label);
+  const buttons = tabs.map((tab) => {
+    const selected = tab.id === activeId;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = tabClassName;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    if (tab.idAttr) button.id = tab.idAttr;
+    if (tab.controls) button.setAttribute('aria-controls', tab.controls);
+    button.textContent = tab.label;
+    button.addEventListener('click', () => onSelect(tab.id));
+    list.append(button);
+    return button;
+  });
+  list.addEventListener('keydown', (event) => {
+    if (!buttons.length) return;
+    const currentIndex = buttons.indexOf(/** @type {HTMLButtonElement} */ (event.target));
+    if (currentIndex === -1) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % buttons.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + buttons.length) % buttons.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = buttons.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    onSelect(nextTab.id);
+    const nextEl = nextTab.idAttr ? document.getElementById(nextTab.idAttr) : buttons[nextIndex];
+    nextEl?.focus();
+  });
+  return list;
 }
 
 export function hairRow(title, desc, trailing) {
@@ -117,7 +244,6 @@ export function switchNode(on, onToggle) {
   button.className = 'switch';
   button.setAttribute('role', 'switch');
   button.setAttribute('aria-checked', String(on));
-  button.setAttribute('aria-pressed', String(on));
   button.addEventListener('click', onToggle);
   return button;
 }

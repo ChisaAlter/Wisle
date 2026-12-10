@@ -4,6 +4,8 @@
 // riding E2EE `dshBots.rpc`.
 import { hostCall } from '../host/backend.js';
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- query-stamped sibling import required by mobile/web/app-structure.test.js
+import { tabListNode } from './nodes.js?v=20261117-app-split';
 
 export const MOBILE_BOTS_RPC_ALLOWLIST = Object.freeze([
   'bots.list', 'bots.items.list', 'bots.items.detail', 'bots.items.ownerComment',
@@ -726,16 +728,25 @@ export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state:
   backBtn.setAttribute('aria-label', '返回');
   const refreshBtn = actionButton(view.loading ? '…' : '刷新', 'ghost-btn', () => { void refreshBotsOverview({ phone, state, onBack }); }, view.loading);
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', null, '大肥鱼'), refreshBtn);
-  const tabBar = h('div', { class: 'tiles', role: 'tablist', 'aria-label': '大肥鱼视图' }, ...BOTS_TABS.map(([id, label]) => {
-    const tabBtn = actionButton(label, 'tile', () => {
+  const tabBar = tabListNode({
+    tabs: BOTS_TABS.map(([id, label]) => ({ id, label, idAttr: `bots-tab-${id}`, controls: 'bots-tabpanel' })),
+    activeId: view.tab,
+    label: '大肥鱼视图',
+    className: 'tiles',
+    tabClassName: 'tile',
+    onSelect: (/** @type {string} */ id) => {
       Object.assign(view, { tab: id, selectedItemUid: '', selectedGroupId: '', selectedThreadId: '', renamingKind: '', renameDraft: '' });
       rerender();
-    });
-    tabBtn.setAttribute('aria-pressed', String(view.tab === id));
-    return tabBtn;
-  }));
+    },
+  });
 
   const bodyNodes = [...(view.error ? [h('p', { class: 'error' }, view.error)] : []), ...buildBotsTabBody(view, rerender, runAction)];
+  const panel = h('div', {
+    id: 'bots-tabpanel',
+    role: 'tabpanel',
+    'aria-labelledby': `bots-tab-${view.tab}`,
+    style: 'display:flex;flex-direction:column;gap:24px',
+  }, ...bodyNodes);
   const undoToast = renderUndoCountdownToast(view, {
     onCommitNow: () => {
       const undo = view.pendingUndo;
@@ -745,6 +756,6 @@ export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state:
     },
     onCancelUndo: () => { clearPendingUndoTimer(view); rerender(); },
   });
-  const content = h('div', { class: 'options surface-content' }, tabBar, ...bodyNodes);
+  const content = h('div', { class: 'options surface-content' }, tabBar, panel);
   overlay.replaceChildren(...(undoToast ? [head, content, undoToast] : [head, content]));
 }

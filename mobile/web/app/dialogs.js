@@ -8,7 +8,7 @@ import { createBranch, gitAction, gitBusyLabel, loadCommitFiles } from './git.js
 import { updateQueueItem } from './log-rows.js?v=20261117-app-split';
 import { navigation, navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { clearExclusiveDialogs, submitFolderCreate, submitWorkspaceRename } from './new-session.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, labeledFieldNode, primaryButton } from './nodes.js?v=20261117-app-split';
 import { runSessionConfirm, submitSessionRename } from './session-actions.js?v=20261117-app-split';
 import { closeGitLayer } from './sheets.js?v=20261117-app-split';
 
@@ -88,7 +88,7 @@ function renderNamedDialog({ title, hint, field, placeholder, saveLabel, busy, o
   body.append(fieldInput(field, placeholder, (value) => {
     saveBtn.disabled = busy || !value.trim();
     onSave.draft(value);
-  }));
+  }, { label: placeholder }));
   dialog.append(body);
   const saveBtn = buttonBusy(primaryButton(saveLabel, () => onSave.submit()), busy, { label: saveLabel === '创建' ? '创建中…' : '保存中…' });
   saveBtn.disabled = busy || !String(field || '').trim();
@@ -152,7 +152,7 @@ function renderSessionRenameDialog() {
   body.append(fieldInput(rename.value, '会话名称', (value) => {
     rename.value = value;
     saveBtn.disabled = rename.busy || !value.trim();
-  }));
+  }, { label: '会话名称' }));
   dialog.append(body);
   const saveBtn = buttonBusy(primaryButton('保存', () => submitSessionRename()), rename.busy, { label: '保存中…' });
   saveBtn.disabled = rename.busy || !rename.value.trim();
@@ -296,12 +296,16 @@ export function renderDialog() {
     }
     card.append(refRow, descNode(state.gitStatus.hasWorkingTreeChanges ? '有未提交更改' : '无'));
     body.append(card);
-    body.append(descNode('提交信息（可选）', 'field-label'));
-    const messageInput = fieldInput(state.commitMessage, '留空则自动生成', (value) => {
-      state.commitMessage = value;
+    const messageField = labeledFieldNode({
+      label: '提交信息（可选）',
+      value: state.commitMessage,
+      placeholder: '留空则自动生成',
+      onInput: (value) => {
+        state.commitMessage = value;
+      },
+      disabled: state.gitBusy || Boolean(state.gitRetry),
     });
-    messageInput.disabled = state.gitBusy || Boolean(state.gitRetry);
-    body.append(messageInput);
+    body.append(...messageField.nodes);
     const onBranch = document.createElement('label');
     onBranch.className = 'row-desc';
     const check = document.createElement('input');
@@ -345,13 +349,17 @@ export function renderDialog() {
     dialogHead(dialog, '创建并检出新分支', '基于当前 HEAD 创建一个新的本地分支，并在创建成功后立即切换过去。');
     const body = document.createElement('div');
     body.className = 'dialog-body';
-    body.append(descNode('分支名', 'field-label'));
-    const input = fieldInput(state.newBranchName, '例如 feature/git-branch-switcher', (value) => {
-      state.newBranchName = value;
-      createBtn.disabled = !value.trim();
+    const branchField = labeledFieldNode({
+      label: '分支名',
+      value: state.newBranchName,
+      placeholder: '例如 feature/git-branch-switcher',
+      onInput: (value) => {
+        state.newBranchName = value;
+        createBtn.disabled = !value.trim();
+      },
+      disabled: state.gitBusy || Boolean(state.gitRetry),
     });
-    input.disabled = state.gitBusy || Boolean(state.gitRetry);
-    body.append(input);
+    body.append(...branchField.nodes);
     dialog.append(body);
     const createBtn = buttonBusy(primaryButton('Create branch', () => createBranch()), state.gitBusy, { label: gitBusyLabel() });
     createBtn.dataset.gitFeedback = '';
@@ -365,12 +373,22 @@ export function renderDialog() {
     dialogHead(dialog, 'Publish repository', '在没有 origin 时把仓库发布到 GitHub（gh）或添加已有远程 URL。');
     const body = document.createElement('div');
     body.className = 'dialog-body';
-    body.append(descNode('仓库名', 'field-label'));
-    body.append(fieldInput(state.publishName, '留空则用目录名', (value) => {
-      state.publishName = value;
-    }));
-    body.append(descNode('已有远程地址（可选）', 'field-label'));
-    body.append(fieldInput(state.publishRemoteUrl, 'https://… 或 git@…', (value) => { state.publishRemoteUrl = value; }));
+    const publishNameField = labeledFieldNode({
+      label: '仓库名',
+      value: state.publishName,
+      placeholder: '留空则用目录名',
+      onInput: (value) => {
+        state.publishName = value;
+      },
+    });
+    body.append(...publishNameField.nodes);
+    const publishRemoteField = labeledFieldNode({
+      label: '已有远程地址（可选）',
+      value: state.publishRemoteUrl,
+      placeholder: 'https://… 或 git@…',
+      onInput: (value) => { state.publishRemoteUrl = value; },
+    });
+    body.append(...publishRemoteField.nodes);
     const visibility = document.createElement('div'); visibility.className = 'effort-segment';
     for (const [value, label] of [['private', 'Private'], ['public', 'Public']]) {
       const choice = ghostButton(label, () => {

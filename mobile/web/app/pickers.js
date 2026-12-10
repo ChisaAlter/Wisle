@@ -207,8 +207,7 @@ function renderModelPickerMore(sheet, { current, rows, pane }) {
   const searchInput = fieldInput(state.modelQuery, '搜索模型或提供方', (value) => {
     state.modelQuery = value;
     renderRows();
-  });
-  searchInput.setAttribute('aria-label', '搜索模型');
+  }, { label: '搜索模型' });
   searchInput.classList.add('model-search');
   sheet.append(searchInput);
   const list = document.createElement('div');
@@ -497,7 +496,7 @@ export function renderSheet() {
     sheet.append(fieldInput(state.branchQuery, '搜索分支…', (value) => {
       state.branchQuery = value;
       renderRows();
-    }), list);
+    }, { label: '搜索分支' }), list);
     renderRows();
     sheetRoot.append(layer);
     return;

@@ -210,8 +210,7 @@ export function renderDiffInto(target) {
   if (!pane.loaded && !pane.loading && !pane.error) void loadDiff();
   const refRow = document.createElement('div');
   refRow.className = 'diff-ref';
-  const input = fieldInput(pane.baseRef, '对比引用，留空查看未提交更改', (value) => { pane.baseRef = value.trim(); });
-  input.setAttribute('aria-label', '对比引用');
+  const input = fieldInput(pane.baseRef, '对比引用，留空查看未提交更改', (value) => { pane.baseRef = value.trim(); }, { label: '对比引用' });
   input.setAttribute('enterkeyhint', 'go');
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing) {
@@ -300,10 +299,8 @@ function filteredExtList(pane, rows, { text, render, empty }) {
     const input = fieldInput(pane.filter, '筛选', (value) => {
       pane.filter = value;
       paint();
-    });
-    input.type = 'search';
+    }, { label: '筛选', type: 'search' });
     input.classList.add('ext-filter');
-    input.setAttribute('aria-label', '筛选');
     wrap.append(input);
   }
   paint();

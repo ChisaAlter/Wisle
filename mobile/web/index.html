@@ -39,6 +39,7 @@
           <p class="row-desc hidden" id="scan-unavailable"></p>
           <button class="ghost-btn paste-toggle" type="button" id="paste-toggle" aria-expanded="false" aria-controls="paste-panel">粘贴配对链接</button>
           <div class="paste-panel hidden" id="paste-panel">
+            <label class="sr-only" for="paste">配对链接</label>
             <input class="paste" id="paste" type="url" placeholder="粘贴含 #offer= 的完整链接" autocomplete="off" />
             <button class="ghost-btn paste-submit" type="button" id="paste-enter">连接</button>
             <p class="row-desc">微信 / QQ 会丢掉 #offer= 密钥，请粘贴完整链接。</p>
@@ -143,7 +144,7 @@
         <button class="jump-bottom hidden" type="button" id="jump-bottom" aria-label="回到最新消息">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <div class="slash-pop hidden" id="slash-pop"></div>
+        <div class="slash-pop hidden" id="slash-pop" role="listbox" aria-label="斜杠命令"></div>
         <p class="readonly-note hidden" id="readonly-note"></p>
         <form class="composer" id="composer">
           <div class="beam-layer" aria-hidden="true">
@@ -152,7 +153,8 @@
             <span class="beam-bloom"></span>
           </div>
           <div class="attach-rail hidden" id="attach-rail"></div>
-          <textarea id="draft" rows="2" placeholder="给智能体发消息"></textarea>
+          <label class="sr-only" for="draft">给智能体发消息</label>
+          <textarea id="draft" rows="2" placeholder="给智能体发消息" role="combobox" aria-autocomplete="list" aria-controls="slash-pop" aria-expanded="false"></textarea>
           <div class="composer-row">
             <button class="icon-btn composer-round" type="button" id="attach-toggle" aria-label="添加附件">
               <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -230,6 +232,7 @@
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m9 11 7-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </div>
+      <label class="sr-only" for="search">搜索会话</label>
       <input class="search" id="search" type="search" placeholder="搜索会话" />
       <div class="session-list" id="session-list"></div>
     </section>
