@@ -2,10 +2,10 @@
  * Main ProjectService orchestrating store, shared memory, worktree, runner,
  * model catalog, session archiving, desktop open-path, and cross-plugin bridges.
  */
-import { realpath, rm, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
-import { withinPath } from '../../dsh-shared/lib/path-guard.mjs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withinPath } from 'dsh-shared/path-guard';
+import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import {
   acceptAuthorizedHandoff,
   inspectBridgeProject,
@@ -13,12 +13,16 @@ import {
 } from './bridge.js';
 import { createLibraryManager } from './library.js';
 import { createMemoryManager } from './memory.js';
+import { COORDINATOR_PRESET_ID, isCoordinatorSessionRole } from './presets.js';
 import { createRunner } from './runner.js';
 import {
   AUTONOMY,
+  COMMENT_AUTHORS,
   HUMAN_STATUSES,
   HUMAN_TASK_FIELDS,
   MAX_BRIEF,
+  MAX_COMMENTS,
+  MAX_COMMENT_TEXT,
   MAX_CONCURRENCY,
   MAX_DEPENDS_ON,
   MAX_GOAL,
@@ -38,12 +42,22 @@ import {
   newId,
   normalizeProject,
   normalizeTask,
+  normalizeTaskLinks,
   presetValue,
+  pruneSettledHandoffGrants,
   text,
   workerIsLive,
 } from './schema.js';
-import { createProjectStore, isDirectory } from './store.js';
+import { createProjectStore } from './store.js';
+import {
+  collectAllowedOpenRoots,
+  findMatchingWorktreeTask,
+  resolveOpenPathCandidate,
+  validateWorkspacePath,
+} from './workspace-guard.js';
 import { createWorktreeManager } from './worktree.js';
+
+export { validateWorkspacePath };
 
 export const SESSION_ACTIONS = Object.freeze(['archive']);
 export const SESSION_DELETE_SPELLINGS = Object.freeze(['1', 'true', 'delete', 'remove', 'yes']);
@@ -53,90 +67,6 @@ export const SESSION_DELETE_REFUSED =
   + 'The task was not deleted.';
 
 const MODEL_CACHE_MS = 60_000;
-
-function hasUnsafeWorkspaceSyntax(raw) {
-  if (/[\0\r\n]/.test(raw)) return true;
-  if (/^(?:\\\\|\/\/)/.test(raw)) return true;
-  if (process.platform === 'win32') {
-    const afterDrive = raw.replace(/^[A-Za-z]:/, '');
-    if (afterDrive.includes(':')) return true;
-    const segments = afterDrive.split(/[\\/]+/).filter(Boolean);
-    if (segments.some((segment) => segment !== '.' && segment !== '..' && /[. ]$/.test(segment))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-async function highRiskAnchors(dshHome) {
-  const candidates = [];
-  const home = homedir();
-  if (home) {
-    candidates.push(home);
-    if (process.platform === 'darwin') {
-      candidates.push(join(home, 'Library'), join(home, 'Library', 'Application Support'));
-    }
-    candidates.push(join(home, '.config'), join(home, '.ssh'));
-  }
-  for (const key of ['APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME']) {
-    const value = process.env[key];
-    if (typeof value === 'string' && value.trim()) candidates.push(value);
-  }
-  if (dshHome) {
-    candidates.push(dshHome, dirname(resolve(dshHome)));
-  }
-  const anchors = [];
-  for (const candidate of candidates) {
-    try {
-      anchors.push(await realpath(resolve(candidate)));
-    } catch {
-      // Missing anchor cannot be exposed.
-    }
-  }
-  return { home, dshHome, anchors };
-}
-
-export async function validateWorkspacePath(rawWorkspace, dshHome = '') {
-  const trimmed = text(rawWorkspace, 1024).trim();
-  if (!trimmed) return '';
-  if (hasUnsafeWorkspaceSyntax(trimmed)) {
-    throw httpError(
-      400,
-      '不支持网络共享路径、设备路径或含保留/异常字符的目录路径，请选择本机普通文件夹。',
-      { code: 'invalid_workspace' },
-    );
-  }
-  if (!isAbsolute(trimmed)) {
-    throw httpError(400, '工作目录必须是本机绝对路径。', { code: 'invalid_workspace' });
-  }
-  let canonical;
-  try {
-    canonical = await realpath(resolve(trimmed));
-    const info = await stat(canonical);
-    if (!info.isDirectory()) {
-      throw httpError(400, '所选工作路径不是文件夹。', { code: 'invalid_workspace' });
-    }
-  } catch (error) {
-    if (error?.status) throw error;
-    throw httpError(400, `找不到工作目录：${trimmed}`, { code: 'invalid_workspace' });
-  }
-  if (parse(canonical).root === canonical) {
-    throw httpError(400, '磁盘根目录不能作为项目工作目录，请选择具体的项目文件夹。', { code: 'invalid_workspace' });
-  }
-  const { home, anchors } = await highRiskAnchors(dshHome);
-  const canonicalHome = home ? await realpath(resolve(home)).catch(() => '') : '';
-  if (canonicalHome && withinPath(canonical, canonicalHome)) {
-    throw httpError(400, '用户主目录不能作为项目工作目录，请选择其中的具体项目文件夹。', { code: 'invalid_workspace' });
-  }
-  const canonicalDshHome = dshHome ? await realpath(resolve(dshHome)).catch(() => '') : '';
-  if (canonicalDshHome && (withinPath(canonicalDshHome, canonical) || withinPath(canonical, canonicalDshHome))) {
-    throw httpError(400, 'Wisle 数据目录不能作为项目工作目录，请选择你的项目文件夹。', { code: 'invalid_workspace' });
-  }
-  if (anchors.some((anchor) => anchor !== canonicalHome && anchor !== canonicalDshHome && withinPath(canonical, anchor))) {
-    throw httpError(400, '系统配置目录不能作为项目工作目录，请选择具体的项目文件夹。', { code: 'invalid_workspace' });
-  }
-  return canonical;
-}
 
 export function coordinatorPresentationOf(project) {
   return {
@@ -223,6 +153,57 @@ function appendTaskBrief(task, rawAddition) {
   task.pendingNotes = [...queued, addition];
 }
 
+function validateOptionalVerifyCmd(raw) {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string') throw httpError(400, 'verifyCmd must be a string.', { code: 'invalid_verify_command' });
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const parsed = parseAndValidateVerifyCommand(trimmed);
+  if (!parsed.ok) throw httpError(400, parsed.error, { code: 'invalid_verify_command' });
+  return trimmed;
+}
+
+/** @param {any} input */
+function extractScopeTaskFields(input) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  const rawScope = typeof input?.scopeCeiling === 'string' ? input.scopeCeiling.trim() : '';
+  if (SCOPE_CEILINGS.includes(rawScope)) out.scopeCeiling = rawScope;
+  if (input?.writeDenied === true) out.writeDenied = true;
+  if (Array.isArray(input?.writePaths)) out.writePaths = input.writePaths;
+  const handoffId = typeof input?.handoffId === 'string' ? input.handoffId.trim() : '';
+  if (handoffId) out.handoffId = handoffId;
+  return out;
+}
+
+/** @param {any} input @param {string[]} dependsOn @param {string | undefined} verifyCmd */
+function buildNewTaskFromInput(input, dependsOn, verifyCmd) {
+  const now = Date.now();
+  return normalizeTask({
+    id: newId('t'),
+    title: input?.title,
+    brief: input?.brief,
+    status: 'queued',
+    approved: input?.approved === true,
+    dependsOn,
+    model: input?.model,
+    agentPreset: input?.agentPreset,
+    reasoningEffort: input?.reasoningEffort,
+    ...extractScopeTaskFields(input),
+    ...(verifyCmd ? { verifyCmd } : {}),
+    ...(Array.isArray(input?.links) ? { links: input.links } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+/** @param {any} project @param {string | undefined} handoffId */
+function markGrantLinkedIfPresent(project, handoffId) {
+  if (!handoffId || !Array.isArray(project.handoffGrants)) return;
+  const grant = project.handoffGrants.find((/** @type {any} */ g) => g.handoffId === handoffId);
+  if (grant) grant.hadTasks = true;
+}
+
 function applyTaskPatch(task, patch) {
   if (!patch || typeof patch !== 'object') return;
   if (patch.title !== undefined) task.title = text(patch.title, 200).trim() || task.title;
@@ -234,6 +215,16 @@ function applyTaskPatch(task, patch) {
   if (patch.model !== undefined) task.model = modelValue(patch.model);
   if (patch.agentPreset !== undefined) task.agentPreset = presetValue(patch.agentPreset);
   if (patch.reasoningEffort !== undefined) task.reasoningEffort = effortValue(patch.reasoningEffort);
+  if (patch.links !== undefined) {
+    const links = normalizeTaskLinks(patch.links);
+    if (links.length > 0) task.links = links;
+    else delete task.links;
+  }
+  if (patch.verifyCmd !== undefined) {
+    const valid = validateOptionalVerifyCmd(patch.verifyCmd);
+    if (valid) task.verifyCmd = valid;
+    else delete task.verifyCmd;
+  }
 }
 
 async function enumerateProviderModels(llm, providerIds) {
@@ -281,10 +272,21 @@ export class ProjectService {
       worktree: this.worktree,
       library: this.library,
       ...(options.notifyBatchMs !== undefined ? { notifyBatchMs: options.notifyBatchMs } : {}),
+      ...(typeof (/** @type {any} */ (options)).verifyExecutor === 'function' ? { verifyExecutor: /** @type {any} */ (options).verifyExecutor } : {}),
     });
     this.modelCache = new Map();
-    this.handoffReceipts = new Map();
     this.store.primeSync();
+  }
+
+  /** @param {any} target */
+  isCoordinatorSession(target) {
+    return isCoordinatorSessionRole(this.store, target, this.ctx);
+  }
+
+  /** @param {string} projectId @param {string} [query] @param {{ limit?: number }} [options] */
+  searchMemory(projectId, query = '', options = {}) {
+    if (!this.available) return [];
+    return this.memory.searchMemoryEntriesSync(projectId, query, options);
   }
 
   admissionOpen() {
@@ -376,6 +378,7 @@ export class ProjectService {
 
       const created = await controller.create({
         ...(project.workspace ? { cwd: project.workspace } : {}),
+        agentPreset: COORDINATOR_PRESET_ID,
         presentation: coordinatorPresentationOf(project),
       });
       const sid = String(created?.sessionId || created?.id || '').trim();
@@ -567,63 +570,102 @@ export class ProjectService {
   // -------------------------------------------------------------------------
   // Task operations
 
+  /** @param {string} projectId @param {Record<string, any>} [input] */
   async addTask(projectId, input = {}) {
+    const verifyCmd = validateOptionalVerifyCmd(input?.verifyCmd);
+    const dependsOn = dependencyIds(input?.dependsOn ?? input?.depends_on);
+    if (dependsOn.length > MAX_DEPENDS_ON) {
+      throw httpError(400, `too_many_dependencies: a task may depend on at most ${MAX_DEPENDS_ON} tasks (got ${dependsOn.length})`);
+    }
+    /** @type {any} */
     const result = await this.store.withProjectLock(projectId, async () => {
       const project = await this.store.readProject(projectId);
       if (project.tasks.length >= MAX_TASKS) throw httpError(409, 'too_many_tasks');
-      const dependsOn = dependencyIds(input?.dependsOn ?? input?.depends_on);
-      if (dependsOn.length > MAX_DEPENDS_ON) {
-        throw httpError(
-          400,
-          `too_many_dependencies: a task may depend on at most ${MAX_DEPENDS_ON} tasks (got ${dependsOn.length})`,
-        );
-      }
-      const scopeCeiling = typeof input?.scopeCeiling === 'string' && SCOPE_CEILINGS.includes(input.scopeCeiling.trim())
-        ? input.scopeCeiling.trim()
-        : undefined;
-      const writePaths = Array.isArray(input?.writePaths) ? input.writePaths : undefined;
-      const task = normalizeTask({
-        id: newId('t'),
-        title: input?.title,
-        brief: input?.brief,
-        status: 'queued',
-        approved: input?.approved === true,
-        dependsOn,
-        model: input?.model,
-        agentPreset: input?.agentPreset,
-        reasoningEffort: input?.reasoningEffort,
-        ...(scopeCeiling ? { scopeCeiling } : {}),
-        ...(writePaths ? { writePaths } : {}),
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      });
+      /** @type {any} */
+      const task = buildNewTaskFromInput(input, dependsOn, verifyCmd);
       project.tasks.push(task);
+      markGrantLinkedIfPresent(project, task.handoffId);
       project.updatedAt = Date.now();
       const saved = await this.store.writeProject(project);
-      const storedTask = saved.tasks.find((item) => item.id === task.id) || task;
-      return { project: saved, task: storedTask };
+      return { project: saved, task: saved.tasks.find((/** @type {any} */ item) => item.id === task.id) || task };
     });
     this.store.emitChange({ type: 'task.added', projectId: result.project.id, taskId: result.task.id });
     return result;
   }
 
+  /** @param {string} projectId @param {string} taskId @param {Record<string, any>} [patch] */
   async updateTask(projectId, taskId, patch = {}) {
+    if (patch?.verifyCmd !== undefined) validateOptionalVerifyCmd(patch.verifyCmd);
+    /** @type {any} */
     const result = await this.store.withProjectLock(projectId, async () => {
       const project = await this.store.readProject(projectId);
-      const task = project.tasks.find((candidate) => candidate.id === taskId);
+      const task = project.tasks.find((/** @type {any} */ candidate) => candidate.id === taskId);
       if (!task) throw httpError(404, 'task_not_found');
       applyTaskPatch(task, patch);
       task.updatedAt = Date.now();
+      if (task.status === 'resolved') pruneSettledHandoffGrants(project);
       project.updatedAt = Date.now();
       const saved = await this.store.writeProject(project);
-      const storedTask = saved.tasks.find((item) => item.id === taskId) || task;
-      return { project: saved, task: storedTask };
+      return { project: saved, task: saved.tasks.find((/** @type {any} */ item) => item.id === taskId) || task };
     });
     this.store.emitChange({ type: 'task.updated', projectId: result.project.id, taskId: result.task.id });
     if (Array.isArray(patch?.artifacts) && patch.artifacts.length > 0) {
       await this.library.recordTaskArtifacts(result.project, result.task, patch.artifacts, { source: 'explicit' });
     }
     return result;
+  }
+
+  /** @param {string} projectId @param {string} taskId @param {any} project @param {any} task @param {any} input */
+  async maybeResumeCommentedTask(projectId, taskId, project, task, input) {
+    const canResume = input?.resume !== false
+      && (task.status === 'review' || task.status === 'blocked')
+      && !project.archived
+      && !project.paused;
+    if (!canResume) return { project, task, resumed: false, dispatchMessage: '' };
+    const agent = input?.exec?.agent ?? (await this.runner.resolveCoordinatorAgent(project));
+    if (!agent) return { project, task, resumed: false, dispatchMessage: '' };
+    try {
+      const dispatchMessage = String(await this.runner.dispatchTask(projectId, taskId, { agent }, ''));
+      const resumed = /^(Dispatched|Continued) task\b/.test(dispatchMessage);
+      if (!resumed) return { project, task, resumed: false, dispatchMessage };
+      const latestProject = await this.store.readProject(projectId);
+      const latestTask = latestProject.tasks.find((/** @type {any} */ item) => item.id === taskId) || task;
+      return { project: latestProject, task: latestTask, resumed: true, dispatchMessage };
+    } catch {
+      return { project, task, resumed: false, dispatchMessage: '' };
+    }
+  }
+
+  /** @param {string} projectId @param {string} taskId @param {Record<string, any>} [input] */
+  async addTaskComment(projectId, taskId, input = {}) {
+    const body = text(typeof input?.text === 'string' ? input.text.trim() : '', MAX_COMMENT_TEXT);
+    if (!body) throw httpError(400, 'comment_text_required');
+    const rawAuthor = typeof input?.author === 'string' ? input.author.trim().toLowerCase() : '';
+    const author = COMMENT_AUTHORS.includes(rawAuthor) ? rawAuthor : 'human';
+    /** @type {any} */
+    const result = await this.store.withProjectLock(projectId, async () => {
+      const project = await this.store.readProject(projectId);
+      const task = project.tasks.find((/** @type {any} */ candidate) => candidate.id === taskId);
+      if (!task) throw httpError(404, 'task_not_found');
+      const now = Date.now();
+      const comment = { id: newId('c'), author, text: body, createdAt: now };
+      task.comments = [...(Array.isArray(task.comments) ? task.comments : []), comment].slice(-MAX_COMMENTS);
+      const note = `[Comment (${author})]: ${body}`;
+      task.pendingNotes = [...(Array.isArray(task.pendingNotes) ? task.pendingNotes : []), note].slice(-MAX_PENDING_NOTES);
+      task.updatedAt = now;
+      project.updatedAt = now;
+      const saved = await this.store.writeProject(project);
+      return { project: saved, task: saved.tasks.find((/** @type {any} */ item) => item.id === taskId) || task, comment };
+    });
+    this.store.emitChange({ type: 'task.commented', projectId, taskId, commentId: result.comment.id });
+    const resumedState = await this.maybeResumeCommentedTask(projectId, taskId, result.project, result.task, input);
+    return {
+      project: resumedState.project,
+      task: resumedState.task,
+      comment: result.comment,
+      resumed: resumedState.resumed,
+      ...(resumedState.dispatchMessage ? { dispatchMessage: resumedState.dispatchMessage } : {}),
+    };
   }
 
   /**
@@ -735,6 +777,7 @@ export class ProjectService {
       const session = action === 'archive' ? await this.archiveTaskSession(project, task) : null;
       const worktree = await this.worktree.cleanupTaskWorktree(project, task);
       project.tasks.splice(index, 1);
+      pruneSettledHandoffGrants(project);
       project.updatedAt = Date.now();
       const saved = await this.store.writeProject(project);
       return { project: saved, session, worktree };
@@ -905,65 +948,18 @@ export class ProjectService {
     return { restored: true };
   }
 
-  async collectAllowedOpenRoots(project) {
-    const candidates = [
-      project.workspace,
-      this.memory.memoryDir(project.id),
-      join(this.store.projectDir(project.id), 'docs'),
-      ...(project.tasks || []).map((task) => task.worktreePath),
-    ].filter(Boolean);
-    const roots = [];
-    for (const dir of candidates) {
-      if (await isDirectory(dir)) roots.push(await realpath(dir));
-    }
-    return roots;
-  }
-
-  async findMatchingWorktreeTask(project, actualTarget) {
-    for (const task of project.tasks || []) {
-      if (!task?.worktreePath) continue;
-      try {
-        const wtReal = await realpath(task.worktreePath);
-        if (withinPath(wtReal, actualTarget)) {
-          return { id: task.id, path: wtReal };
-        }
-      } catch {
-        // Ignore stale worktree path.
-      }
-    }
-    return null;
-  }
-
-  async resolveOpenPathCandidate(project, requestedPath) {
-    const rawTarget = typeof requestedPath === 'string' && requestedPath.trim()
-      ? requestedPath.trim()
-      : project.workspace;
-    if (!rawTarget) throw httpError(400, 'path_required');
-    const candidate = isAbsolute(rawTarget)
-      ? resolve(rawTarget)
-      : project.workspace
-        ? resolve(project.workspace, rawTarget)
-        : '';
-    if (!candidate) throw httpError(400, 'invalid_path');
-    try {
-      return await realpath(candidate);
-    } catch {
-      throw httpError(404, 'path_not_found');
-    }
-  }
-
   async openPath({ projectId = '', path: requestedPath = '' } = {}) {
     const project = await this.store.readProject(projectId);
-    const actualTarget = await this.resolveOpenPathCandidate(project, requestedPath);
+    const actualTarget = await resolveOpenPathCandidate(project, requestedPath);
 
-    const allowedRoots = await this.collectAllowedOpenRoots(project);
+    const allowedRoots = await collectAllowedOpenRoots(this.store, this.memory, project);
     const inAllowedRoot = allowedRoots.some((root) => withinPath(root, actualTarget));
     const inLibrary = inAllowedRoot ? false : await this.library.isRegisteredLibraryFile(project.id, actualTarget);
     if (!inAllowedRoot && !inLibrary) {
       throw httpError(403, 'path_outside_project_scope');
     }
     if (!this.desktop) throw httpError(503, 'desktop_bridge_unavailable');
-    const matchingWorktreeTask = await this.findMatchingWorktreeTask(project, actualTarget);
+    const matchingWorktreeTask = await findMatchingWorktreeTask(project, actualTarget);
     const response = await this.desktop('open-path', {
       projectId: project.id,
       ...(matchingWorktreeTask ? { taskId: matchingWorktreeTask.id } : {}),

@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createSecretRedactor } from '../../../dsh-shared/lib/secret-redactor.mjs';
+import { createSecretRedactor } from 'dsh-shared/secret-redactor';
 import {
   parseBotMemoryLine,
   scanBotMemoryLines,

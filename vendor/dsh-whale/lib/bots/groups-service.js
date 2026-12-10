@@ -7,6 +7,7 @@
  * real in-flight turn cancellation in `stop()`, and `@Name` bot handoffs.
  */
 import crypto from 'node:crypto';
+import { beginDesktopAdmission } from 'dsh-shared/managed-task-runtime';
 import {
   BOT_GROUP_MEMBER_SESSION_PREFIX,
   buildQuotedRoomHistory,
@@ -51,6 +52,7 @@ import {
   validatePlanSteps,
 } from './groups-plan-gate.js';
 import { annotateWakeMessageIfNeeded, createGroupTurnDriver, normalizeInputImages } from './groups-turns.js';
+import { createGroupsResumer } from './groups-resume.js';
 
 export {
   HANDOFF_EXCERPT_AFTER,
@@ -95,14 +97,29 @@ function createSafeGroupOpQueue() {
 
 /**
  * Create the multi-bot groups runtime service.
- * @param {{ botsStore: any, groupsStore: any, sessionRuntime: any, eventBus: any, logger?: any }} deps
+ * @param {{ ctx?: any, botsStore: any, groupsStore: any, sessionRuntime: any, eventBus: any, logger?: any }} deps
  */
 export function createGroupsService(deps) {
-  const { botsStore, groupsStore, sessionRuntime, eventBus, logger = console } = deps;
+  const { ctx = null, botsStore, groupsStore, sessionRuntime, eventBus, logger = console } = deps;
 
   const enqueueGroupOp = createSafeGroupOpQueue();
   /** @type {Map<string, { operationId: string, groupId: string, botId: string, sessionId: string, messageId: string, rootSequence: number, startedAt?: number }>} */
   const activeTurns = new Map();
+  /** @type {Set<string>} */
+  const inFlightPendingOps = new Set();
+
+  function isAdmissionOpen() {
+    const admission = ctx?.get?.('desktopTaskAdmission');
+    if (!admission || typeof admission.check !== 'function') return true;
+    return Boolean(admission.check());
+  }
+
+  /** @param {string} label */
+  function beginAdmission(label) {
+    return beginDesktopAdmission(ctx, label, {
+      lockedMessage: '桌面正在维护或停止，暂不派发新的群协作任务。',
+    });
+  }
 
   /** @param {any} group */
   function enrichGroup(group) {
@@ -428,6 +445,7 @@ export function createGroupsService(deps) {
     });
 
     if (plans.length === 0) return [];
+    if (!isAdmissionOpen()) return [];
     const latestMessage = findMessageById(groupId, threadId, ownerMessage.id) ?? ownerMessage;
     /** @type {Promise<any>[]} */
     const jobs = plans.map((plan) => driveMemberReply({
@@ -471,8 +489,23 @@ export function createGroupsService(deps) {
   });
   scheduleHandoffsRef = scheduleMentionHandoffs;
 
-  const { findGroupMessage, driveCoordinatorPhase1, prepareCoordinatorDispatch, prepareDirectDispatch, approveGroupPlan } = createCoordinatorPlanGate({
-    botsStore, groupsStore, eventBus, enrichGroup, ensureMemberSession, driveMemberReply,
+  const {
+    findGroupMessage,
+    driveCoordinatorPhase1,
+    prepareCoordinatorDispatch,
+    prepareDirectDispatch,
+    approveGroupPlan,
+    resumeExecutingPlan,
+    listActivePlanExecutions,
+  } = createCoordinatorPlanGate({
+    botsStore,
+    groupsStore,
+    eventBus,
+    enrichGroup,
+    ensureMemberSession,
+    driveMemberReply,
+    beginAdmission,
+    isAdmissionOpen,
   });
 
   /** @param {Record<string, any>} [params] */
@@ -485,17 +518,23 @@ export function createGroupsService(deps) {
       throw Object.assign(new Error('Message text or images are required'), { code: 'invalid_argument' });
     }
 
-    const prepared = /** @type {any} */ (await enqueueGroupOp(groupId, async () => {
-      const rawGroup = groupsStore.getGroup(groupId);
-      if (!rawGroup) throw Object.assign(new Error(`Group not found: ${groupId}`), { code: 'not_found' });
-      const group = enrichGroup(rawGroup);
-      const memberBots = (group.botIds ?? []).map((/** @type {string} */ id) => botsStore.getBot(id)).filter(Boolean);
-      const explicitMentions = parseGroupMentions(text, memberBots, group.botIds ?? []).flatMap((m) => m.ids);
-      if (group.replyMode?.kind === 'coordinator' && explicitMentions.length === 0) {
-        return prepareCoordinatorDispatch({ groupId, threadId, text, images, params });
-      }
-      return prepareDirectDispatch({ group, groupId, threadId, text, images, params, toSharedGroupShape });
-    }));
+    const admissionPermit = beginAdmission(`dsh-bots:group-send:${groupId}`);
+    let prepared;
+    try {
+      prepared = /** @type {any} */ (await enqueueGroupOp(groupId, async () => {
+        const rawGroup = groupsStore.getGroup(groupId);
+        if (!rawGroup) throw Object.assign(new Error(`Group not found: ${groupId}`), { code: 'not_found' });
+        const group = enrichGroup(rawGroup);
+        const memberBots = (group.botIds ?? []).map((/** @type {string} */ id) => botsStore.getBot(id)).filter(Boolean);
+        const explicitMentions = parseGroupMentions(text, memberBots, group.botIds ?? []).flatMap((m) => m.ids);
+        if (group.replyMode?.kind === 'coordinator' && explicitMentions.length === 0) {
+          return prepareCoordinatorDispatch({ groupId, threadId, text, images, params });
+        }
+        return prepareDirectDispatch({ group, groupId, threadId, text, images, params, toSharedGroupShape });
+      }));
+    } finally {
+      admissionPermit.release();
+    }
 
     if (prepared.deduplicated) {
       return { message: prepared.appended.message, deduplicated: true, targetBotIds: prepared.targetBotIds };
@@ -572,11 +611,17 @@ export function createGroupsService(deps) {
     if (!cleanGroupId || !bot) {
       throw Object.assign(new Error('Invalid group or bot for automation'), { code: 'invalid_argument' });
     }
-    const sessionId = await enqueueGroupOp(cleanGroupId, async () => {
-      const group = groupsStore.getGroup(cleanGroupId);
-      if (!group) throw Object.assign(new Error(`Group not found: ${cleanGroupId}`), { code: 'not_found' });
-      return ensureMemberSession(group, bot, String(threadId ?? ''));
-    });
+    const admissionPermit = beginAdmission(`dsh-bots:group-automation:${cleanGroupId}`);
+    let sessionId;
+    try {
+      sessionId = await enqueueGroupOp(cleanGroupId, async () => {
+        const group = groupsStore.getGroup(cleanGroupId);
+        if (!group) throw Object.assign(new Error(`Group not found: ${cleanGroupId}`), { code: 'not_found' });
+        return ensureMemberSession(group, bot, String(threadId ?? ''));
+      });
+    } finally {
+      admissionPermit.release();
+    }
     const turn = await sessionRuntime.runSingleTurn(sessionId, prompt, {
       timeoutMs: 120_000,
       botId: bot.id,
@@ -630,85 +675,22 @@ export function createGroupsService(deps) {
     return cleaned;
   }
 
-  /**
-   * Validate and launch one pending delivery item, or discard it if stale/stopped.
-   * @param {any} group
-   * @param {any} pending
-   */
-  async function resumeOnePending(group, pending) {
-    const parsed = parsePendingContext(pending);
-    const bot = parsed.botId ? botsStore.getBot(parsed.botId) : null;
-    const latestGroup = groupsStore.getGroup(group.id);
-    const ownerMessage = findPendingOwnerMessage(group.id, parsed.threadId, pending);
-    const seq = parsed.rootSequence ?? (ownerMessage?.sequence ?? 0);
-    const turnEntry = ownerMessage?.turns?.find((/** @type {any} */ t) => t.operationId === pending.operationId) ?? null;
-
-    if (shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turnEntry, isStoppedAt })) {
-      groupsStore.deletePending(pending.operationId);
-      if (ownerMessage && turnEntry && DEAD_TURN_STATUSES.has(turnEntry.status)) {
-        markTurnStopped(groupsStore, ownerMessage.id, pending.operationId);
-      }
-      return { kind: 'discarded' };
-    }
-    if (activeTurns.has(pending.operationId)) return { kind: 'active' };
-
-    let sessionId = parsed.sessionId;
-    if (!sessionId) {
-      try { sessionId = await enqueueGroupOp(group.id, () => ensureMemberSession(groupsStore.getGroup(group.id), bot, parsed.threadId)); }
-      catch (err) { logger?.warn?.(`[dsh-bots:groups] resume session failed for ${bot.id}:`, err); return { kind: 'failed' }; }
-    }
-    const quotedHistory = parsed.quotedHistory
-      ?? buildQuotedRoomHistory(groupsStore.readMessages(group.id, { threadId: parsed.threadId, limit: 40 }).messages, null, { botId: bot.id, sessionId });
-
-    const job = driveMemberReply({
-      groupId: group.id,
-      threadId: parsed.threadId,
-      ownerMessage,
-      bot,
-      sessionId,
-      operationId: pending.operationId,
-      quotedHistory,
-      triggerText: parsed.triggerText,
-      authorName: parsed.authorName,
-      handoff: parsed.handoff,
-    }).catch(() => null);
-    return { kind: 'resumed', operationId: pending.operationId, job };
-  }
-
-  /**
-   * Recover interrupted `bot_group_pending` deliveries on startup and clear dead
-   * `Starting…` turns orphaned from a previous crash.
-   * @param {{ waitForReplies?: boolean }} [options]
-   */
-  async function resumePending({ waitForReplies = false } = {}) {
-    const groups = groupsStore.listGroups();
-    /** @type {Promise<any>[]} */
-    const jobs = [];
-    /** @type {string[]} */
-    const resumedOperations = [];
-    let cleanedDeadCount = 0;
-    let discardedCount = 0;
-
-    for (const group of groups) {
-      const pendingList = groupsStore.listPending(group.id);
-      const pendingIds = new Set(pendingList.map((/** @type {any} */ p) => p.operationId));
-      cleanedDeadCount += sweepGroupDeadTurns(group, pendingIds);
-
-      for (const pending of pendingList) {
-        const res = await resumeOnePending(group, pending);
-        if (res.kind === 'discarded') {
-          discardedCount += 1;
-        } else if (res.kind === 'resumed' && res.operationId && res.job) {
-          resumedOperations.push(res.operationId);
-          jobs.push(res.job);
-        }
-      }
-    }
-
-    if (cleanedDeadCount > 0 || discardedCount > 0 || resumedOperations.length > 0) eventBus.emit({ kinds: ['groups'] });
-    if (waitForReplies && jobs.length > 0) await Promise.all(jobs);
-    return { resumedCount: resumedOperations.length, cleanedDeadCount, discardedCount, operations: resumedOperations };
-  }
+  const { resumePending, inspectActiveWork } = createGroupsResumer({
+    groupsStore,
+    botsStore,
+    eventBus,
+    activeTurns,
+    inFlightPendingOps,
+    isAdmissionOpen,
+    findPendingOwnerMessage,
+    sweepGroupDeadTurns,
+    enqueueGroupOp,
+    ensureMemberSession,
+    driveMemberReply,
+    resumeExecutingPlan,
+    listActivePlanExecutions,
+    logger,
+  });
 
   /** @param {string | Record<string, any>} [params] */
   function stop(params = {}) {
@@ -731,7 +713,7 @@ export function createGroupsService(deps) {
 
   return {
     list, create, update, renameGroup, delete: remove, reorder, read, newThread, send,
-    approveGroupPlan, approvePlan: approveGroupPlan, stop, resumePending,
+    approveGroupPlan, approvePlan: approveGroupPlan, stop, resumePending, inspectActiveWork,
     postAutomationResult, runAutomationInGroup,
   };
 }

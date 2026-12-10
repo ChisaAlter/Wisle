@@ -12,6 +12,7 @@
 import z from '@deepseek-ai/schemastery';
 import { internalSecret } from './internal-secret.mjs';
 import { registerProjectsHttp } from './http.js';
+import { COORDINATOR_PRESET_ID, registerProjectPresets } from './presets.js';
 import {
   COORDINATOR_CONTEXT_NAME,
   COORDINATOR_CONTEXT_ORDER,
@@ -26,15 +27,6 @@ import { registerProjectTools } from './tools.js';
 export const name = 'dsh-project';
 export const inject = ['tools'];
 export const Config = z.object({});
-
-const LEGACY_PRESET_ALIASES = Object.freeze([
-  'project-coordinator',
-  'project-worker',
-  'project-worker-readonly',
-  'project-worker-research',
-  'project-worker-docs',
-  'project-worker-development',
-]);
 
 function createDesktopBridge() {
   return async (action, payload = {}) => {
@@ -61,38 +53,6 @@ function createDesktopBridge() {
     }
     return result;
   };
-}
-
-function registerLegacyPresetAliases(ctx) {
-  ctx.inject(['agentPresets'], async (presetCtx) => {
-    const registry = presetCtx.agentPresets;
-    if (!registry || typeof registry.register !== 'function') return;
-    let existing = new Set();
-    try {
-      if (typeof registry.list === 'function') {
-        const rows = await registry.list();
-        existing = new Set((Array.isArray(rows) ? rows : []).map((row) => row?.id).filter(Boolean));
-      }
-    } catch {
-      existing = new Set();
-    }
-    for (const id of LEGACY_PRESET_ALIASES) {
-      if (existing.has(id)) continue;
-      try {
-        const dispose = await registry.register({
-          id,
-          name: `Legacy ${id}`,
-          hidden: true,
-          plugins: [],
-        });
-        if (typeof dispose === 'function') {
-          presetCtx.effect(() => dispose, `dsh-project: legacy preset alias ${id}`);
-        }
-      } catch (error) {
-        console.warn(`dsh-project: could not register legacy preset alias ${id}: ${messageOf(error)}`);
-      }
-    }
-  });
 }
 
 export function apply(ctx) {
@@ -159,7 +119,7 @@ export function apply(ctx) {
     }
   }
 
-  registerLegacyPresetAliases(ctx);
+  registerProjectPresets(ctx);
   registerProjectsHttp(ctx, service);
   registerProjectTools(ctx, service);
 
@@ -176,4 +136,4 @@ export function apply(ctx) {
   }
 }
 
-export { ProjectService };
+export { COORDINATOR_PRESET_ID, ProjectService };

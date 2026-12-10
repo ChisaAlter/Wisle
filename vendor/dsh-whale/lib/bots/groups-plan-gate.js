@@ -9,10 +9,35 @@ import {
   buildQuotedRoomHistory,
   resolveGroupTargets,
 } from '../../src/shared/index.js';
+import { isStoppedAt } from './groups-store.js';
+import { DEAD_TURN_STATUSES, memberSessionKey } from './groups-handoff.js';
+import { createPlanExecutionRunner } from './groups-plan-runner.js';
 
 export const MAX_PLAN_DEPTH = 6;
 export const MAX_PLAN_CONCURRENCY = BOT_WORKER_MAX_CONCURRENCY;
 export const COORDINATOR_META_KEY = '__replyModeCoordinatorBotId__';
+
+const TERMINAL_STEP_STATUSES = new Set(['done', 'quiet', 'error', 'stopped']);
+
+/** @param {string} groupId @param {string} messageId */
+export function buildPlanPhase1OperationId(groupId, messageId) {
+  return `gop-plan-p1:${String(groupId)}:${String(messageId)}`;
+}
+
+/** @param {number} planRevision @param {string} stepId */
+export function buildPlanStepKey(planRevision, stepId) {
+  return `r${planRevision}:${String(stepId)}`;
+}
+
+/** @param {string} groupId @param {string} messageId @param {number} planRevision @param {string} stepId */
+export function buildPlanStepOperationId(groupId, messageId, planRevision, stepId) {
+  return `gop-plan-step:${String(groupId)}:${String(messageId)}:r${planRevision}:${String(stepId)}`;
+}
+
+/** @param {string} groupId @param {string} messageId @param {number} planRevision */
+export function buildPlanSummaryOperationId(groupId, messageId, planRevision) {
+  return `gop-plan-summary:${String(groupId)}:${String(messageId)}:r${planRevision}`;
+}
 
 /** @param {unknown} value */
 export const cleanStr = (value) => (typeof value === 'string' && value.trim() ? value.trim() : '');
@@ -252,17 +277,27 @@ function parseCoordinatorPlanSteps(planText, allMemberBots, coordinatorBotId) {
   }));
 }
 
-/** @param {Array<any>} stepPlans @param {number} maxConcurrency @param {(plan: any) => Promise<void>} runStep */
-async function runDagBounded(stepPlans, maxConcurrency, runStep) {
-  const completedIds = new Set();
+/**
+ * @param {Array<any>} stepPlans
+ * @param {number} maxConcurrency
+ * @param {(plan: any) => Promise<{ deferred?: boolean } | void>} runStep
+ * @param {{ initialCompletedIds?: Iterable<string>, shouldStop?: () => boolean }} [options]
+ */
+async function runDagBounded(stepPlans, maxConcurrency, runStep, options = {}) {
+  const completedIds = new Set(options.initialCompletedIds ?? []);
+  const shouldStop = typeof options.shouldStop === 'function' ? options.shouldStop : () => false;
   const pendingQueue = [...stepPlans];
   const active = new Set();
-  while (pendingQueue.length > 0 || active.size > 0) {
-    while (active.size < maxConcurrency) {
-      const readyIdx = pendingQueue.findIndex((p) => p.dependsOn.every((/** @type {string} */ depId) => completedIds.has(depId)));
+  while ((pendingQueue.length > 0 && !shouldStop()) || active.size > 0) {
+    while (active.size < maxConcurrency && !shouldStop()) {
+      const readyIdx = pendingQueue.findIndex((p) => (p.dependsOn ?? []).every((/** @type {string} */ depId) => completedIds.has(depId)));
       if (readyIdx === -1) break;
       const [nextPlan] = pendingQueue.splice(readyIdx, 1);
-      const job = runStep(nextPlan).then(() => { completedIds.add(nextPlan.stepId); }).finally(() => { active.delete(job); });
+      const job = Promise.resolve(runStep(nextPlan))
+        .then((res) => {
+          if (!res?.deferred) completedIds.add(nextPlan.stepId);
+        })
+        .finally(() => { active.delete(job); });
       active.add(job);
     }
     if (active.size > 0) await Promise.race(active);
@@ -270,8 +305,38 @@ async function runDagBounded(stepPlans, maxConcurrency, runStep) {
   }
 }
 
+/** @param {{ group: any, plan: any, planText: string, images?: any[] }} input */
+function buildPlanStepPrompt({ group, plan, planText, images = [] }) {
+  const imgLine = formatImageLines(images);
+  return [
+    `[Wisle: Group "${group.name}" · Coordinator Plan Step ${plan.stepId} (depth ${plan.depth}/${MAX_PLAN_DEPTH})]`,
+    plan.quotedHistory ?? '',
+    '',
+    `Coordinator plan:\n${planText ?? ''}`,
+    '',
+    `Your assigned task:\n${plan.task}`,
+    ...(imgLine ? [imgLine] : []),
+  ].join('\n');
+}
+
 /** @param {any} deps */
-export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, enrichGroup, ensureMemberSession, driveMemberReply }) {
+export function createCoordinatorPlanGate({
+  botsStore,
+  groupsStore,
+  eventBus,
+  enrichGroup,
+  ensureMemberSession,
+  driveMemberReply,
+  beginAdmission = null,
+  isAdmissionOpen = null,
+}) {
+  /** @type {Map<string, { groupId: string, messageId: string, planRevision: number, threadId: string }>} */
+  const activePlanExecutions = new Map();
+  const admissionOpen = () => (typeof isAdmissionOpen === 'function' ? Boolean(isAdmissionOpen()) : true);
+
+  /** @param {string} groupId @param {string} messageId @param {number} planRevision */
+  const planExecutionKey = (groupId, messageId, planRevision) => `${groupId}:${messageId}:r${planRevision}`;
+
   /** @param {string} groupId @param {string} messageId @param {string | null} [preferredThreadId] */
   function findGroupMessage(groupId, messageId, preferredThreadId = null) {
     const group = groupsStore.getGroup(groupId);
@@ -312,26 +377,55 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
       return res;
     }
     const steps = parseCoordinatorPlanSteps(res.reply || '', memberBots, coordinatorBot.id);
-    groupsStore.updateMessage(ownerMessage.id, (/** @type {any} */ msg) => ({
-      ...msg,
-      planGate: { ...(msg.planGate ?? {}), status: 'awaiting_approval', coordinatorBotId: coordinatorBot.id, planText: res.reply || '', steps, updatedAt: Date.now() },
-    }));
+    let nextRevision = 1;
+    groupsStore.updateMessage(ownerMessage.id, (/** @type {any} */ msg) => {
+      const prevRev = Number.isInteger(msg.planGate?.planRevision) && msg.planGate.planRevision > 0 ? msg.planGate.planRevision : 0;
+      nextRevision = prevRev + 1;
+      return {
+        ...msg,
+        planGate: {
+          ...(msg.planGate ?? {}),
+          status: 'awaiting_approval',
+          planRevision: nextRevision,
+          coordinatorBotId: coordinatorBot.id,
+          planText: res.reply || '',
+          steps,
+          updatedAt: Date.now(),
+        },
+      };
+    });
     eventBus.emit({ kinds: ['groups'] });
-    return { ...res, planStatus: 'awaiting_approval', steps };
+    return { ...res, planStatus: 'awaiting_approval', planRevision: nextRevision, steps };
   }
 
-  /** @param {{ group: any, message: any, threadId: string, coordinatorBot: any, results: Array<any> }} input */
-  async function runCoordinatorSummary({ group, message, threadId, coordinatorBot, results }) {
-    const summaryOpId = `gop-summary-${crypto.randomUUID()}`;
+  /** @param {{ group: any, message: any, threadId: string, coordinatorBot: any, planRevision: number, results: Array<any> }} input */
+  async function runCoordinatorSummary({ group, message, threadId, coordinatorBot, planRevision, results }) {
+    const summaryOpId = buildPlanSummaryOperationId(group.id, message.id, planRevision);
     const coordSessionId = await ensureMemberSession(groupsStore.getGroup(group.id), coordinatorBot, threadId);
-    groupsStore.updateMessage(message.id, (/** @type {any} */ msg) => ({
-      ...msg,
-      turns: [...(msg.turns ?? []), {
-        operationId: summaryOpId, botId: coordinatorBot.id, botName: coordinatorBot.name,
-        sessionId: coordSessionId, phase: 'summary', status: 'running', reply: null,
-      }],
-    }));
-    groupsStore.enqueuePending(summaryOpId, group.id, { messageId: message.id, botId: coordinatorBot.id, threadId, phase: 'summary' });
+    groupsStore.updateMessage(message.id, (/** @type {any} */ msg) => {
+      const existingTurns = Array.isArray(msg.turns) ? msg.turns : [];
+      const hasSummaryTurn = existingTurns.some((/** @type {any} */ t) => t.operationId === summaryOpId);
+      const nextTurns = hasSummaryTurn
+        ? existingTurns.map((/** @type {any} */ t) => (
+          t.operationId === summaryOpId ? { ...t, sessionId: coordSessionId, status: DEAD_TURN_STATUSES.has(t.status) ? t.status : 'running' } : t
+        ))
+        : [...existingTurns, {
+          operationId: summaryOpId, botId: coordinatorBot.id, botName: coordinatorBot.name,
+          sessionId: coordSessionId, phase: 'summary', planRevision, status: 'running', reply: null,
+        }];
+      return { ...msg, turns: nextTurns };
+    });
+    groupsStore.registerOperation?.(summaryOpId, message.id);
+    groupsStore.enqueuePendingOnce?.(summaryOpId, group.id, {
+      messageId: message.id,
+      rootRequestId: message.rootRequestId || message.id,
+      rootSequence: message.sequence,
+      botId: coordinatorBot.id,
+      sessionId: coordSessionId,
+      threadId,
+      phase: 'summary',
+      planRevision,
+    });
     const memberReport = results.map((/** @type {any} */ r) => `- [${r.stepId}] ${r.botName} (${r.status}): ${r.reply || r.error || '(no output)'}`).join('\n');
     const summaryPrompt = [
       `[Wisle: Group "${group.name}" · Coordinator Phase 2 Summary]`,
@@ -344,43 +438,37 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
     });
   }
 
-  /** @param {string} groupId @param {string} threadId @param {Array<any>} validatedSteps */
-  async function prepareApprovedStepPlans(groupId, threadId, validatedSteps) {
+  /** @param {string} groupId @param {string} threadId @param {string} messageId @param {Array<any>} claimedSteps */
+  async function prepareApprovedStepPlans(groupId, threadId, messageId, claimedSteps) {
     const historyBefore = groupsStore.readMessages(groupId, { threadId, limit: 40 }).messages;
     const stepPlans = [];
-    for (const step of validatedSteps) {
+    for (const step of claimedSteps) {
       const bot = botsStore.getBot(step.botId);
       if (!bot || bot.paused) continue;
-      const sessionId = await ensureMemberSession(groupsStore.getGroup(groupId), bot, threadId);
-      const operationId = `gop-plan-${crypto.randomUUID()}`;
+      const sessionId = step.sessionId || await ensureMemberSession(groupsStore.getGroup(groupId), bot, threadId);
       const quotedHistory = buildQuotedRoomHistory(historyBefore, null, { botId: bot.id, sessionId });
-      stepPlans.push({ ...step, bot, sessionId, operationId, quotedHistory });
+      stepPlans.push({ ...step, bot, sessionId, quotedHistory });
+    }
+    if (stepPlans.length > 0) {
+      const sessionByOp = new Map(stepPlans.map((p) => [p.operationId, p.sessionId]));
+      groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
+        ...msg,
+        turns: (msg.turns ?? []).map((/** @type {any} */ t) => (
+          sessionByOp.has(t.operationId) ? { ...t, sessionId: sessionByOp.get(t.operationId) } : t
+        )),
+      }));
+      for (const p of stepPlans) {
+        const existingPending = groupsStore.getPending(p.operationId);
+        if (existingPending) {
+          groupsStore.enqueuePending(p.operationId, groupId, {
+            ...existingPending.context,
+            sessionId: p.sessionId,
+            quotedHistory: p.quotedHistory,
+          });
+        }
+      }
     }
     return stepPlans;
-  }
-
-  /** @param {string} groupId @param {string} threadId @param {string} messageId @param {Array<any>} stepPlans @param {number} maxConcurrency */
-  function persistExecutingPlan(groupId, threadId, messageId, stepPlans, maxConcurrency) {
-    groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
-      ...msg,
-      turns: [...(msg.turns ?? []), ...stepPlans.map((/** @type {any} */ p) => ({
-        operationId: p.operationId, botId: p.bot.id, botName: p.bot.name, sessionId: p.sessionId,
-        phase: 'execute', stepId: p.stepId, depth: p.depth, status: 'running', reply: null,
-      }))],
-      planGate: {
-        ...msg.planGate,
-        status: 'executing', approvedAt: Date.now(), maxConcurrency,
-        steps: stepPlans.map((/** @type {any} */ p) => ({
-          stepId: p.stepId, fromBotId: p.fromBotId, botId: p.bot.id, botName: p.bot.name,
-          task: p.task, depth: p.depth, dependsOn: p.dependsOn, operationId: p.operationId,
-          status: 'pending', reply: null, error: null,
-        })),
-      },
-    }));
-    for (const p of stepPlans) {
-      groupsStore.enqueuePending(p.operationId, groupId, { messageId, botId: p.bot.id, threadId, phase: 'execute', stepId: p.stepId });
-    }
-    eventBus.emit({ kinds: ['groups'] });
   }
 
   /** @param {string} messageId @param {string} stepId @param {any} res */
@@ -405,8 +493,8 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
     }
     const historyBefore = groupsStore.readMessages(groupId, { threadId, limit: 40 }).messages;
     const sessionId = await ensureMemberSession(groupsStore.getGroup(groupId), coordinatorBot, threadId);
-    const opId = `gop-plan-p1-${crypto.randomUUID()}`;
     const msgId = params.messageId || crypto.randomUUID();
+    const opId = buildPlanPhase1OperationId(groupId, msgId);
     const rootRequestId = params.rootRequestId || msgId;
     const quotedHistory = buildQuotedRoomHistory(historyBefore, null, { botId: coordinatorBot.id, sessionId });
     const appended = groupsStore.appendMessage(groupId, {
@@ -415,13 +503,13 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
       text, images, targetBotIds: [coordinatorBot.id],
       turns: [{ operationId: opId, botId: coordinatorBot.id, botName: coordinatorBot.name, sessionId, phase: 'plan', status: 'running', reply: null, rootRequestId }],
       planGate: {
-        status: 'planning', coordinatorBotId: coordinatorBot.id, planText: null, steps: [],
+        status: 'planning', planRevision: 0, coordinatorBotId: coordinatorBot.id, planText: null, steps: [],
         depth: 1, maxDepth: MAX_PLAN_DEPTH, createdAt: Date.now(), approvedAt: null, completedAt: null, summary: null,
       },
     }, { operationId: opId });
 
     if (appended.deduplicated) return { kind: 'coordinator', group, appended, deduplicated: true, targetBotIds: [coordinatorBot.id] };
-    groupsStore.enqueuePending(opId, groupId, {
+    groupsStore.enqueuePendingOnce?.(opId, groupId, {
       messageId: appended.message.id, rootRequestId, rootSequence: appended.message.sequence,
       botId: coordinatorBot.id, sessionId, threadId, phase: 'plan', quotedHistory,
       triggerText: text, authorName: appended.message.authorName,
@@ -430,62 +518,222 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
     return { kind: 'coordinator', group, coordinatorBot, sessionId, opId, quotedHistory, appended, deduplicated: false, targetBotIds: [coordinatorBot.id] };
   }
 
+  const { executeClaimedPlan, resumeExecutingPlan } = createPlanExecutionRunner({
+    groupsStore,
+    botsStore,
+    eventBus,
+    activePlanExecutions,
+    admissionOpen,
+    findGroupMessage,
+    ensureMemberSession,
+    driveMemberReply,
+    recordPlanStepResult,
+    buildPlanStepPrompt,
+    runCoordinatorSummary,
+    runDagBounded,
+    cleanStr,
+    buildPlanStepKey,
+    buildPlanStepOperationId,
+    buildPlanSummaryOperationId,
+    planExecutionKey,
+    MAX_PLAN_CONCURRENCY,
+  });
+
   /** @param {string | Record<string, any>} groupIdOrParams @param {string} [maybeMessageId] @param {Record<string, any>} [maybeOptions] */
-  function resolveApprovePlanContext(groupIdOrParams, maybeMessageId, maybeOptions) {
+  function parseApprovePlanParams(groupIdOrParams, maybeMessageId, maybeOptions) {
     const params = typeof groupIdOrParams === 'object' && groupIdOrParams !== null
       ? groupIdOrParams
       : { groupId: groupIdOrParams, messageId: maybeMessageId, ...(maybeOptions ?? {}) };
     const groupId = firstText(params, ['groupId', 'id']);
     const messageId = cleanStr(params.messageId);
     if (!groupId || !messageId) throw Object.assign(new Error('groupId and messageId are required'), { code: 'invalid_argument' });
-    const { group, message, threadId } = findGroupMessage(groupId, messageId, params.threadId);
-    const gate = message.planGate;
-    if (!gate || gate.status !== 'awaiting_approval') throw Object.assign(new Error(`Plan for message ${messageId} is not awaiting approval`), { code: 'invalid_state' });
-    const coordinatorBotId = cleanStr(gate.coordinatorBotId || group.replyMode?.coordinatorBotId);
-    const coordinatorBot = botsStore.getBot(coordinatorBotId);
-    if (!coordinatorBot) throw Object.assign(new Error(`Coordinator bot not found: ${coordinatorBotId}`), { code: 'not_found' });
-    const validatedSteps = validatePlanSteps({
-      coordinatorBotId, steps: Array.isArray(params.steps) ? params.steps : gate.steps,
-      memberBotIds: group.botIds, baseDepth: Number.isInteger(gate.depth) ? gate.depth : 1, maxDepth: MAX_PLAN_DEPTH,
-    });
+    const rawRev = params.planRevision ?? params.expectedPlanRevision;
+    const expectedPlanRevision = rawRev !== undefined && rawRev !== null && rawRev !== '' ? Number(rawRev) : undefined;
+    if (expectedPlanRevision !== undefined && (!Number.isInteger(expectedPlanRevision) || expectedPlanRevision <= 0)) {
+      throw Object.assign(new Error('planRevision must be a positive integer'), { code: 'invalid_argument' });
+    }
     const maxConcurrency = Math.max(1, Math.min(Number(params.maxConcurrency) || MAX_PLAN_CONCURRENCY, MAX_PLAN_CONCURRENCY));
-    return { groupId, messageId, group, message, threadId, gate, coordinatorBot, validatedSteps, maxConcurrency };
+    return { params, groupId, messageId, expectedPlanRevision, maxConcurrency };
   }
 
   /** @param {string | Record<string, any>} groupIdOrParams @param {string} [maybeMessageId] @param {Record<string, any>} [maybeOptions] */
   async function approveGroupPlan(groupIdOrParams, maybeMessageId = undefined, maybeOptions = {}) {
-    const {
-      groupId, messageId, group, message, threadId, gate, coordinatorBot, validatedSteps, maxConcurrency,
-    } = resolveApprovePlanContext(groupIdOrParams, maybeMessageId, maybeOptions);
-    const stepPlans = await prepareApprovedStepPlans(groupId, threadId, validatedSteps);
-    persistExecutingPlan(groupId, threadId, messageId, stepPlans, maxConcurrency);
+    const { params, groupId, messageId, expectedPlanRevision, maxConcurrency } = parseApprovePlanParams(
+      groupIdOrParams, maybeMessageId, maybeOptions,
+    );
 
-    /** @type {Array<any>} */
-    const results = [];
-    const imgLine = formatImageLines(message.images);
-    await runDagBounded(stepPlans, maxConcurrency, async (plan) => {
-      const stepPrompt = [
-        `[Wisle: Group "${group.name}" · Coordinator Plan Step ${plan.stepId} (depth ${plan.depth}/${MAX_PLAN_DEPTH})]`,
-        plan.quotedHistory, '', `Coordinator plan:\n${gate.planText}`, '', `Your assigned task:\n${plan.task}`,
-        ...(imgLine ? [imgLine] : []),
-      ].join('\n');
-      const res = await driveMemberReply({
-        groupId, threadId, ownerMessage: message, bot: plan.bot, sessionId: plan.sessionId,
-        operationId: plan.operationId, quotedHistory: plan.quotedHistory, customPrompt: stepPrompt, enableHandoff: false,
+    const admissionPermit = typeof beginAdmission === 'function'
+      ? beginAdmission(`dsh-bots:group-plan-approve:${groupId}:${messageId}`)
+      : null;
+    let permitReleased = false;
+    const releasePermit = () => {
+      if (permitReleased) return;
+      permitReleased = true;
+      admissionPermit?.release?.();
+    };
+
+    let claimed;
+    try {
+      // Synchronous SQLite CAS BEFORE any await: atomically flips awaiting_approval -> executing
+      // keyed by (groupId, messageId, planRevision) and enqueues stable (planRevision, stepId) ops.
+      claimed = groupsStore.claimPlanGateApproval({
+        groupId,
+        messageId,
+        expectedPlanRevision,
+        /** @param {{ group: any, message: any, gate: any, planRevision: number }} claimCtx */
+        buildPlanUpdate({ group: rawGroup, message, gate, planRevision }) {
+          const enriched = enrichGroup(rawGroup);
+          const threadId = cleanStr(params.threadId) || String(message.threadId ?? '');
+          const coordinatorBotId = cleanStr(gate.coordinatorBotId || enriched.replyMode?.coordinatorBotId);
+          const coordinatorBot = botsStore.getBot(coordinatorBotId);
+          if (!coordinatorBot) throw Object.assign(new Error(`Coordinator bot not found: ${coordinatorBotId}`), { code: 'not_found' });
+          const validatedSteps = validatePlanSteps({
+            coordinatorBotId,
+            steps: Array.isArray(params.steps) ? params.steps : gate.steps,
+            memberBotIds: enriched.botIds,
+            baseDepth: Number.isInteger(gate.depth) ? gate.depth : 1,
+            maxDepth: MAX_PLAN_DEPTH,
+          });
+          const activeSteps = [];
+          const existingTurns = Array.isArray(message.turns) ? [...message.turns] : [];
+          const existingTurnOps = new Set(existingTurns.map((/** @type {any} */ t) => t.operationId));
+          const pendingEntries = [];
+
+          for (const step of validatedSteps) {
+            const bot = botsStore.getBot(step.botId);
+            if (!bot || bot.paused) continue;
+            const operationId = buildPlanStepOperationId(groupId, messageId, planRevision, step.stepId);
+            const stepKey = buildPlanStepKey(planRevision, step.stepId);
+            const preSessionId = rawGroup.memberSessionIds?.[memberSessionKey(bot.id, threadId)] ?? null;
+            const entry = {
+              stepId: step.stepId,
+              stepKey,
+              planRevision,
+              fromBotId: step.fromBotId,
+              botId: bot.id,
+              botName: bot.name,
+              task: step.task,
+              depth: step.depth,
+              dependsOn: step.dependsOn,
+              operationId,
+              sessionId: typeof preSessionId === 'string' && preSessionId.trim() ? preSessionId.trim() : null,
+              status: 'pending',
+              reply: null,
+              error: null,
+            };
+            activeSteps.push(entry);
+            if (!existingTurnOps.has(operationId)) {
+              existingTurnOps.add(operationId);
+              existingTurns.push({
+                operationId,
+                botId: bot.id,
+                botName: bot.name,
+                sessionId: entry.sessionId,
+                phase: 'execute',
+                planRevision,
+                stepId: step.stepId,
+                stepKey,
+                depth: step.depth,
+                status: 'running',
+                reply: null,
+              });
+            }
+            pendingEntries.push({
+              operationId,
+              context: {
+                messageId,
+                rootRequestId: message.rootRequestId || messageId,
+                rootSequence: message.sequence,
+                botId: bot.id,
+                sessionId: entry.sessionId,
+                threadId,
+                phase: 'execute',
+                planRevision,
+                stepId: step.stepId,
+                stepKey,
+                depth: step.depth,
+                dependsOn: step.dependsOn,
+                task: step.task,
+                planText: gate.planText ?? '',
+              },
+            });
+          }
+
+          return {
+            message: {
+              ...message,
+              turns: existingTurns,
+              planGate: {
+                ...gate,
+                status: 'executing',
+                planRevision,
+                approvedAt: Date.now(),
+                maxConcurrency,
+                steps: activeSteps.map(({ sessionId: _sid, ...persisted }) => persisted),
+              },
+            },
+            pendingEntries,
+            extra: { threadId, coordinatorBot, activeSteps },
+          };
+        },
       });
-      results.push({ ...res, stepId: plan.stepId, botName: plan.bot.name });
-      recordPlanStepResult(messageId, plan.stepId, res);
-    });
+    } catch (error) {
+      releasePermit();
+      throw error;
+    }
 
-    const summaryRes = await runCoordinatorSummary({ group, message, threadId, coordinatorBot, results });
-    const allFailed = results.length > 0 && results.every((r) => r.status === 'error');
-    const finalStatus = (summaryRes.stopped || summaryRes.status === 'stopped') ? 'stopped' : (allFailed ? 'failed' : 'completed');
-    groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
-      ...msg, planGate: { ...msg.planGate, status: finalStatus, summary: summaryRes.reply ?? null, completedAt: Date.now() },
-    }));
+    if (!claimed.claimed && claimed.alreadyExecuting) {
+      releasePermit();
+      return {
+        alreadyExecuting: true,
+        status: 'executing',
+        planRevision: claimed.planRevision,
+        message: claimed.message,
+        planGate: claimed.message.planGate,
+        summary: claimed.message.planGate?.summary ?? '',
+        results: [],
+      };
+    }
+
+    const { threadId, coordinatorBot, activeSteps } = claimed.extra;
+    const planRevision = claimed.planRevision;
+    const execKey = planExecutionKey(groupId, messageId, planRevision);
+    activePlanExecutions.set(execKey, { groupId, messageId, planRevision, threadId });
     eventBus.emit({ kinds: ['groups'] });
-    const refreshed = findGroupMessage(groupId, messageId, threadId).message;
-    return { message: refreshed, planGate: refreshed.planGate, summary: summaryRes.reply ?? '', results };
+
+    try {
+      const stepPlans = await prepareApprovedStepPlans(groupId, threadId, messageId, activeSteps);
+      // Release short creation permit once steps & sessions are persisted so maintenance locks can
+      // inspect active bot-group-plan work without stalling drain on long LLM turns.
+      releasePermit();
+      return await executeClaimedPlan({
+        groupId,
+        messageId,
+        threadId,
+        planRevision,
+        maxConcurrency,
+        coordinatorBot,
+        stepPlans,
+      });
+    } catch (error) {
+      releasePermit();
+      groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
+        ...msg,
+        planGate: msg.planGate
+          ? { ...msg.planGate, status: 'failed', error: String(/** @type {any} */ (error)?.message ?? error), updatedAt: Date.now() }
+          : msg.planGate,
+      }));
+      for (const s of activeSteps) groupsStore.deletePending(s.operationId);
+      eventBus.emit({ kinds: ['groups'] });
+      throw error;
+    } finally {
+      releasePermit();
+      activePlanExecutions.delete(execKey);
+    }
+  }
+
+  function listActivePlanExecutions() {
+    return [...activePlanExecutions.values()];
   }
 
   /** @param {{ group: any, groupId: string, threadId: string, text: string, images: Array<any>, params: Record<string, any>, toSharedGroupShape: any }} input */
@@ -528,5 +776,13 @@ export function createCoordinatorPlanGate({ botsStore, groupsStore, eventBus, en
     return { kind: 'direct', appended, dispatchPlans, targetBotIds: activeTargets.map((/** @type {any} */ b) => b.id), deduplicated: false };
   }
 
-  return { findGroupMessage, driveCoordinatorPhase1, prepareCoordinatorDispatch, prepareDirectDispatch, approveGroupPlan };
+  return {
+    findGroupMessage,
+    driveCoordinatorPhase1,
+    prepareCoordinatorDispatch,
+    prepareDirectDispatch,
+    approveGroupPlan,
+    resumeExecutingPlan,
+    listActivePlanExecutions,
+  };
 }

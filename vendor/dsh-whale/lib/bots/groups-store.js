@@ -605,11 +605,127 @@ export function createGroupsStore(db) {
     return mapMessageRow(selectMsgByOpStmt.get(String(operationId)));
   }
 
+  /** @param {string} operationId @param {string} messageId */
+  function registerOperation(operationId, messageId) {
+    const info = db.prepare(
+      'INSERT OR IGNORE INTO bot_group_operations (operation_id, message_id) VALUES (?, ?)',
+    ).run(String(operationId), String(messageId));
+    return Number(info.changes ?? 0) > 0;
+  }
+
+  /** @param {string} operationId */
+  function hasOperation(operationId) {
+    const row = db.prepare('SELECT 1 FROM bot_group_operations WHERE operation_id = ? LIMIT 1')
+      .get(String(operationId));
+    return Boolean(row);
+  }
+
   function enqueuePending(operationId, groupId, context) {
     db.prepare(`
       INSERT INTO bot_group_pending (operation_id, group_id, context) VALUES (?, ?, ?)
       ON CONFLICT(operation_id) DO UPDATE SET group_id = excluded.group_id, context = excluded.context
     `).run(String(operationId), String(groupId), JSON.stringify(context ?? {}));
+  }
+
+  /** @param {string} operationId @param {string} groupId @param {any} context */
+  function enqueuePendingOnce(operationId, groupId, context) {
+    const opId = String(operationId);
+    const info = db.prepare(
+      'INSERT OR IGNORE INTO bot_group_pending (operation_id, group_id, context) VALUES (?, ?, ?)',
+    ).run(opId, String(groupId), JSON.stringify(context ?? {}));
+    return { enqueued: Number(info.changes ?? 0) > 0, pending: getPending(opId) };
+  }
+
+  /**
+   * Synchronous SQLite-transaction CAS for approving a Coordinator Plan-Gate by
+   * `(groupId, messageId, planRevision)`. Atomically transitions `awaiting_approval`
+   * -> `executing` and idempotently registers/enqueues all step operations before
+   * any async work starts.
+   * @param {{
+   *   groupId: string,
+   *   messageId: string,
+   *   expectedPlanRevision?: number | null,
+   *   buildPlanUpdate: (ctx: { group: any, message: any, gate: any, planRevision: number }) => {
+   *     message: any,
+   *     pendingEntries?: Array<{ operationId: string, context: any }>,
+   *     extra?: any,
+   *   },
+   * }} input
+   */
+  function claimPlanGateApproval({ groupId, messageId, expectedPlanRevision = undefined, buildPlanUpdate }) {
+    const gid = String(groupId ?? '').trim();
+    const mid = String(messageId ?? '').trim();
+    if (!gid || !mid) throw new BotGroupError('invalid_argument', 'groupId and messageId are required');
+    return withTransaction(db, () => {
+      const group = requireGroup(gid);
+      const row = db.prepare('SELECT * FROM bot_group_messages WHERE id = ? AND group_id = ?').get(mid, gid);
+      if (!row) throw new BotGroupError('not_found', `Group message not found: ${mid}`);
+      const current = mapMessageRow(row);
+      const gate = current?.planGate;
+      if (!gate || typeof gate !== 'object') {
+        throw new BotGroupError('invalid_state', `Plan for message ${mid} is not awaiting approval`);
+      }
+      const planRevision = Number.isInteger(gate.planRevision) && gate.planRevision > 0 ? gate.planRevision : 1;
+      if (expectedPlanRevision !== undefined && expectedPlanRevision !== null && Number(expectedPlanRevision) !== planRevision) {
+        throw new BotGroupError(
+          'conflict',
+          `Plan revision mismatch for message ${mid}: expected ${expectedPlanRevision}, actual ${planRevision}`,
+          { expectedPlanRevision: Number(expectedPlanRevision), actualPlanRevision: planRevision, status: gate.status },
+        );
+      }
+      if (gate.status === 'executing') {
+        return {
+          claimed: false,
+          alreadyExecuting: true,
+          planRevision,
+          group: decorateWithSidebar(group, selectSidebarStmt.get(gid)),
+          message: current,
+          extra: null,
+        };
+      }
+      if (gate.status !== 'awaiting_approval') {
+        throw new BotGroupError(
+          'invalid_state',
+          `Plan for message ${mid} is not awaiting approval (current status: ${gate.status})`,
+          { status: gate.status, planRevision },
+        );
+      }
+      const built = buildPlanUpdate({
+        group: decorateWithSidebar(group, selectSidebarStmt.get(gid)),
+        message: structuredClone(current),
+        gate: structuredClone(gate),
+        planRevision,
+      });
+      const record = { ...(built.message ?? current) };
+      delete record.id;
+      delete record.groupId;
+      delete record.sequence;
+      db.prepare('UPDATE bot_group_messages SET record = ? WHERE id = ? AND group_id = ?')
+        .run(JSON.stringify(record), mid, gid);
+
+      const insertOpStmt = db.prepare(
+        'INSERT OR IGNORE INTO bot_group_operations (operation_id, message_id) VALUES (?, ?)',
+      );
+      const insertPendingStmt = db.prepare(
+        'INSERT OR IGNORE INTO bot_group_pending (operation_id, group_id, context) VALUES (?, ?, ?)',
+      );
+      let enqueuedCount = 0;
+      for (const entry of built.pendingEntries ?? []) {
+        const opId = String(entry.operationId);
+        insertOpStmt.run(opId, mid);
+        const info = insertPendingStmt.run(opId, gid, JSON.stringify(entry.context ?? {}));
+        if (Number(info.changes ?? 0) > 0) enqueuedCount += 1;
+      }
+      return {
+        claimed: true,
+        alreadyExecuting: false,
+        planRevision,
+        group: decorateWithSidebar(group, selectSidebarStmt.get(gid)),
+        message: mapMessageRow(selectMsgByIdStmt.get(mid)),
+        enqueuedCount,
+        extra: built.extra ?? null,
+      };
+    });
   }
 
   function getPending(operationId) {
@@ -660,28 +776,10 @@ export function createGroupsStore(db) {
   }
 
   return {
-    createGroup,
-    getGroup,
-    listGroups,
-    updateGroup,
-    renameGroup,
-    deleteGroup,
-    reorderGroups,
-    createThread,
-    setStoppedThrough,
-    updateSidebarLatest,
-    appendMessage,
-    updateMessage,
-    readMessages,
-    getMessageByOperation,
-    enqueuePending,
-    getPending,
-    listPending,
-    deletePending,
-    clearPendingForBot,
-    bindWorker,
-    getWorkerOperation,
-    listWorkersForOperation,
-    unbindWorker,
+    createGroup, getGroup, listGroups, updateGroup, renameGroup, deleteGroup, reorderGroups,
+    createThread, setStoppedThrough, updateSidebarLatest, appendMessage, updateMessage,
+    readMessages, getMessageByOperation, registerOperation, hasOperation, enqueuePending,
+    enqueuePendingOnce, claimPlanGateApproval, getPending, listPending, deletePending,
+    clearPendingForBot, bindWorker, getWorkerOperation, listWorkersForOperation, unbindWorker,
   };
 }

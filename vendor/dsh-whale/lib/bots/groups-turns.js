@@ -101,7 +101,6 @@ export function createGroupTurnDriver(deps) {
       return { ok: false, error: error instanceof Error ? error.message : String(error), reply: '', startedAt };
     } finally {
       activeTurns.delete(operationId);
-      groupsStore.deletePending(operationId);
     }
   }
 
@@ -189,10 +188,12 @@ export function createGroupTurnDriver(deps) {
 
     const latestGroup = groupsStore.getGroup(groupId);
     if (!latestGroup || isStoppedAt(latestGroup, bot.id, ownerMessage.sequence)) {
+      groupsStore.deletePending(operationId);
       return finishStoppedMemberTurn(ownerMessage.id, operationId, bot.id);
     }
     const outcome = { ...normalizeGroupTurnOutcome(turn), startedAt: turn?.startedAt };
     persistMemberOutcome(groupId, ownerMessage, bot, operationId, outcome);
+    groupsStore.deletePending(operationId);
 
     const handoffs = enableHandoff && outcome.status === 'done' && outcome.cleanReply
       ? await scheduleMentionHandoffs({ groupId, threadId, ownerMessage, senderBot: bot, sourceOperationId: operationId, cleanReply: outcome.cleanReply })

@@ -149,6 +149,7 @@ test('apply registers exactly the 8 projects_* tools, coordinator system prompt 
 
   const aliasIds = registeredPresets.map((p) => p.id).sort();
   assert.deepEqual(aliasIds, [
+    'dsh-project-coordinator',
     'project-coordinator',
     'project-worker',
     'project-worker-development',
@@ -536,19 +537,15 @@ test('startup recovery converts orphaned running tasks to blocked (interrupted_b
 
 test('tool scope isolation via when(context), defineTool validation/presentation, and worker scopeCeiling guard', async (t) => {
   const home = makeTempHome(t);
+  const coordEvents = [];
   const coord = {
     id: 'coord-scope',
     session: {
       id: 'coord-scope',
-      snapshotEvents: () => [{
-        seq: 1,
-        type: 'user/message',
-        data: {
-          id: 'msg-ho',
-          source: { plugin: 'dsh-whale:handoff', handoffId: 'ho-docs-1' },
-          content: [{ type: 'text', text: '[Whale Assistant Handoff]\nhandoffId: ho-docs-1' }],
-        },
-      }],
+      snapshotEvents: () => coordEvents,
+    },
+    async followup(msg) {
+      coordEvents.push({ seq: coordEvents.length + 1, type: 'user/message', data: msg });
     },
   };
   const { ctx, tools, toolOptions } = makeMockCtx({
@@ -568,23 +565,25 @@ test('tool scope isolation via when(context), defineTool validation/presentation
   const project = await service.createProject({ name: 'ScopeProj', workspace: repoDir, autonomy: 'auto' });
   await service.updateProject(project.id, { coordinatorSessionId: 'coord-scope' });
 
-  // Simulate recorded handoff receipt with docs ceiling
-  service.handoffReceipts.set('ho-docs-1', {
+  // Persist an authorized handoff grant with docs ceiling via the canonical bridge entry point.
+  await service.acceptAuthorizedHandoff({
     projectId: project.id,
-    coordinatorSessionId: 'coord-scope',
-    messageId: 'msg-ho',
+    title: 'Update guide',
+    goal: 'Edit docs/guide.md only',
     scopeCeiling: 'docs',
     writePaths: ['docs/guide.md'],
+    confirmedByDesktop: true,
+    handoffId: 'ho-docs-1',
+    sourceSessionId: 'whale-resident',
   });
 
-  // Coordinator attempts to widen scopeCeiling to 'development' -> clamped back to 'docs' & handoff writePaths!
+  // Coordinator attempts to widen scopeCeiling to 'development' (without writePaths) -> clamped back to 'docs' & handoff writePaths!
   const addRes = await tools.get('projects_add_task').execute(
     {
       project_id: project.id,
       title: 'Update guide',
       brief: 'Edit docs/guide.md',
       scopeCeiling: 'development',
-      writePaths: ['src/index.js'],
     },
     { agent: coord },
   );
@@ -593,6 +592,24 @@ test('tool scope isolation via when(context), defineTool validation/presentation
   const task = savedProject.tasks.find((item) => item.id === taskId);
   assert.equal(task.scopeCeiling, 'docs');
   assert.deepEqual(task.writePaths, ['docs/guide.md']);
+  assert.equal(task.handoffId, 'ho-docs-1');
+
+  // Disjoint writePaths request -> empty intersection MUST lock writeDenied=true (never fallback to parent writePaths!).
+  const addDisjointRes = await tools.get('projects_add_task').execute(
+    {
+      project_id: project.id,
+      title: 'Disjoint edit attempt',
+      brief: 'Try editing src/index.js',
+      scopeCeiling: 'development',
+      writePaths: ['src/index.js'],
+    },
+    { agent: coord },
+  );
+  const disjointTaskId = /Added task (t-[0-9a-f]{8})/.exec(addDisjointRes)[1];
+  const disjointTask = (await service.readProject(project.id)).tasks.find((item) => item.id === disjointTaskId);
+  assert.equal(disjointTask.scopeCeiling, 'docs');
+  assert.equal(disjointTask.writeDenied, true);
+  assert.equal(disjointTask.writePaths, undefined);
 
   await service.dispatchTask(project.id, taskId, { agent: coord });
 
@@ -706,15 +723,15 @@ test('early subagent/end race, stopTask single-SSE & interrupt, embedded worker 
   assert.match(afterFastFail.output, /Crash before persist/);
   assert.equal(service.inspect().details.length, 0);
 
-  // 2. Embedded worker manual follow-up (after finishedAt already set) refreshes output and transitions failed -> review
+  // 2. Late `completed` event on an already-settled `failed` task MUST NOT overwrite status to `review` (#11)
   await service.settleWorker({
     id: 'w-race-1',
     stopReason: 'completed',
-    lastAssistantMessage: [{ type: 'text', text: 'Fixed after manual follow-up in right panel' }],
+    lastAssistantMessage: [{ type: 'text', text: 'Late completed arrival' }],
   });
-  const afterFollowUp = (await service.readProject(project.id)).tasks.find((item) => item.id === t1.id);
-  assert.equal(afterFollowUp.status, 'review');
-  assert.equal(afterFollowUp.output, 'Fixed after manual follow-up in right panel');
+  const afterLateCompleted = (await service.readProject(project.id)).tasks.find((item) => item.id === t1.id);
+  assert.equal(afterLateCompleted.status, 'failed');
+  assert.match(afterLateCompleted.output, /Crash before persist/);
 
   // 3. Changing project default model forces fresh worker session on next dispatch (not continuation!)
   await service.updateProject(project.id, { model: 'deepseek/deepseek-reasoner' });
@@ -832,7 +849,9 @@ test('default autonomy is auto, slot-freed settle auto-relays queued tasks, huma
   const receiptText = coordinatorPrompts[0].content[0].text;
   assert.match(receiptText, /First parallel slice/);
   assert.match(receiptText, /Second queued slice/);
-  assert.match(receiptText, /全部活跃任务已收尾/);
+  assert.match(receiptText, /all active tasks settled/);
+  assert.match(receiptText, /verification: not_required/);
+  assert.doesNotMatch(receiptText, /请用简洁的中文/);
   const notifiedEv = sseEvents.find((ev) => ev.type === 'coordinator.notified');
   assert.ok(notifiedEv);
   assert.equal(notifiedEv.allSettled, true);

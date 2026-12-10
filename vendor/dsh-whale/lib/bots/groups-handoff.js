@@ -297,13 +297,15 @@ export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pen
  *   bot: any,
  *   seq: number,
  *   turnEntry: any,
+ *   planStepEntry?: any,
  *   isStoppedAt: (group: any, botId: string, seq: number) => boolean,
  * }} args
  */
-export function shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turnEntry, isStoppedAt }) {
+export function shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turnEntry, planStepEntry = null, isStoppedAt }) {
   if (!latestGroup || !ownerMessage || !bot || bot.paused) return true;
   if (!(latestGroup.botIds ?? []).includes(bot.id)) return true;
   if (isStoppedAt(latestGroup, bot.id, seq)) return true;
+  if (planStepEntry && !DEAD_TURN_STATUSES.has(planStepEntry.status) && planStepEntry.status !== 'pending') return true;
   return Boolean(turnEntry && !DEAD_TURN_STATUSES.has(turnEntry.status));
 }
 
@@ -314,6 +316,7 @@ export function shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turn
 export function parsePendingContext(pending) {
   const ctx = pending?.context ?? {};
   return {
+    messageId: ctx.messageId ? String(ctx.messageId).trim() : null,
     botId: String(ctx.botId ?? '').trim(),
     threadId: String(ctx.threadId ?? ''),
     sessionId: ctx.sessionId || null,
@@ -322,6 +325,14 @@ export function parsePendingContext(pending) {
     triggerText: ctx.triggerText ?? null,
     authorName: ctx.authorName ?? null,
     handoff: ctx.handoff ?? null,
+    phase: ctx.phase ? String(ctx.phase).trim() : null,
+    planRevision: Number.isInteger(ctx.planRevision) ? ctx.planRevision : null,
+    stepId: ctx.stepId ? String(ctx.stepId).trim() : null,
+    stepKey: ctx.stepKey ? String(ctx.stepKey).trim() : null,
+    depth: Number.isInteger(ctx.depth) ? ctx.depth : null,
+    dependsOn: Array.isArray(ctx.dependsOn) ? ctx.dependsOn.map((/** @type {any} */ d) => String(d).trim()).filter(Boolean) : [],
+    task: typeof ctx.task === 'string' ? ctx.task : null,
+    planText: typeof ctx.planText === 'string' ? ctx.planText : null,
   };
 }
 

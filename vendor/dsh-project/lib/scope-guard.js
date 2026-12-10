@@ -7,7 +7,6 @@ import { SCOPE_CEILINGS } from './schema.js';
 
 const DOC_EXT_RE = /\.(md|mdx|txt|rst|adoc)$/i;
 const PATCH_PATH_RE = /^\*\*\*\s+(?:Add File|Update File|Delete File|Move to):\s*(.+)$/i;
-const HANDOFF_ID_LINE_RE = /^handoffId:\s*([^\r\n]+)/m;
 
 /** @type {Readonly<Record<string, number>>} */
 export const SCOPE_RANK = Object.freeze({
@@ -135,61 +134,86 @@ function extractSessionId(agent) {
   return typeof sid === 'string' && sid.trim() ? sid.trim() : '';
 }
 
-/** @param {any} content */
-function extractTextFromMessageContent(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((block) => (block && block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-    .filter(Boolean)
-    .join('\n');
-}
-
-/** @param {any} ev */
-function extractHandoffIdFromEvent(ev) {
-  const source = ev.data?.source ?? {};
-  if (typeof source.handoffId === 'string' && source.handoffId) return source.handoffId;
-  if (typeof source.rpcId === 'string' && source.rpcId) return source.rpcId;
-  const msgText = extractTextFromMessageContent(ev.data?.content);
-  const match = HANDOFF_ID_LINE_RE.exec(msgText);
-  return match ? match[1].trim() : '';
+/** @param {any} project @param {string} targetId @param {string} projectId */
+function findPersistedGrant(project, targetId, projectId) {
+  const grants = Array.isArray(project?.handoffGrants) ? project.handoffGrants : [];
+  const grant = grants.find((/** @type {any} */ candidate) => candidate?.handoffId === targetId);
+  if (!grant || grant.projectId !== projectId || !grant.scopeCeiling) return null;
+  return grant;
 }
 
 /**
- * Inspect the coordinator's latest user message to see if the current turn
- * originated from a recorded Whale Assistant handoff, returning its scope policy.
+ * Resolve the persisted, immutable handoff grant currently active for `projectId`
+ * directly from durable `project.json` state (never from volatile memory Maps or
+ * by scraping the last user message).
  * @param {any} service
  * @param {string} projectId
  * @param {any} exec
  */
 export function resolveActiveHandoffScope(service, projectId, exec) {
-  const receipts = service?.handoffReceipts;
-  if (!(receipts instanceof Map) || receipts.size === 0) return null;
-  const events = exec?.agent?.session?.snapshotEvents?.();
-  if (!Array.isArray(events) || events.length === 0) return null;
+  const project = service?.store?.getCachedProject?.(projectId);
+  if (!project) return null;
 
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i];
-    if (ev?.type !== 'user/message') continue;
-    const handoffId = extractHandoffIdFromEvent(ev);
-    if (!handoffId) return null;
-    const receipt = receipts.get(handoffId);
-    if (!receipt || receipt.projectId !== projectId || !receipt.scopeCeiling) return null;
-    return {
-      handoffId,
-      scopeCeiling: receipt.scopeCeiling,
-      writePaths: Array.isArray(receipt.writePaths) ? receipt.writePaths : [],
-    };
+  const explicitId = typeof exec?.handoffId === 'string' ? exec.handoffId.trim() : '';
+  const activeId = typeof project.activeHandoffId === 'string' ? project.activeHandoffId.trim() : '';
+  const targetId = explicitId || activeId;
+  if (!targetId) return null;
+
+  const grant = findPersistedGrant(project, targetId, projectId);
+  if (!grant) return null;
+
+  const sid = extractSessionId(exec?.agent);
+  if (!explicitId && sid && grant.coordinatorSessionId && sid !== grant.coordinatorSessionId) {
+    return null;
   }
-  return null;
+
+  return {
+    handoffId: grant.handoffId,
+    scopeCeiling: grant.scopeCeiling,
+    writePaths: Array.isArray(grant.writePaths) ? [...grant.writePaths] : [],
+    writeDenied: grant.writeDenied === true,
+  };
+}
+
+/**
+ * Compute path-level intersection of requested relative paths against a parent
+ * allowlist (`a ∩ b`). Preserves whichever side is more specific (child under
+ * parent or parent under child). An empty result means no overlap -> write-denied.
+ * @param {string[]} requestedPaths
+ * @param {string[]} parentPaths
+ * @returns {string[]}
+ */
+export function intersectWritePaths(requestedPaths, parentPaths) {
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set();
+  for (const reqRaw of requestedPaths) {
+    const req = normalizeRulePath(reqRaw);
+    if (!req) continue;
+    for (const parRaw of parentPaths) {
+      const par = normalizeRulePath(parRaw);
+      if (!par) continue;
+      let match = '';
+      if (matchesWritePaths(req, [par])) match = req;
+      else if (matchesWritePaths(par, [req])) match = par;
+      if (!match) continue;
+      const dedupeKey = process.platform === 'win32' ? match.toLowerCase() : match;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      out.push(match);
+    }
+  }
+  return out;
 }
 
 /**
  * Merge explicitly requested task scope fields with any active handoff ceiling.
  * A task created during a handoff turn can narrow the ceiling, never widen it.
+ * Empty `writePaths` intersection yields an explicit `writeDenied: true` marker
+ * rather than falling back to parent `writePaths` or unrestricted `[]`.
  * @param {any} requestedScope
  * @param {any} requestedWritePaths
- * @param {{ scopeCeiling: string, writePaths: string[] } | null | undefined} activeHandoff
+ * @param {{ handoffId?: string, scopeCeiling: string, writePaths: string[], writeDenied?: boolean } | null | undefined} activeHandoff
  */
 export function clampTaskScope(requestedScope, requestedWritePaths, activeHandoff) {
   const validRequested = typeof requestedScope === 'string' && SCOPE_CEILINGS.includes(requestedScope.trim())
@@ -206,29 +230,43 @@ export function clampTaskScope(requestedScope, requestedWritePaths, activeHandof
     };
   }
 
+  const handoffTag = activeHandoff.handoffId ? { handoffId: activeHandoff.handoffId } : {};
   const ceiling = validRequested && SCOPE_RANK[validRequested] <= SCOPE_RANK[activeHandoff.scopeCeiling]
     ? validRequested
     : activeHandoff.scopeCeiling;
 
-  /** @type {string[]} */
-  let writePaths = [];
   if (ceiling === 'readonly' || ceiling === 'research') {
-    writePaths = [];
-  } else if (activeHandoff.writePaths.length > 0) {
+    return { scopeCeiling: ceiling, ...handoffTag };
+  }
+  if (activeHandoff.writeDenied === true) {
+    return { scopeCeiling: ceiling, writeDenied: true, ...handoffTag };
+  }
+
+  const parentPaths = Array.isArray(activeHandoff.writePaths) ? activeHandoff.writePaths : [];
+  if (parentPaths.length > 0) {
     if (cleanedRequestedPaths.length === 0) {
-      writePaths = [...activeHandoff.writePaths];
-    } else {
-      const filtered = cleanedRequestedPaths.filter((p) => matchesWritePaths(p, activeHandoff.writePaths));
-      writePaths = filtered.length > 0 ? filtered : [...activeHandoff.writePaths];
+      return { scopeCeiling: ceiling, writePaths: [...parentPaths], ...handoffTag };
     }
-  } else {
-    writePaths = cleanedRequestedPaths;
+    const intersected = intersectWritePaths(cleanedRequestedPaths, parentPaths);
+    if (intersected.length === 0) {
+      return { scopeCeiling: ceiling, writeDenied: true, ...handoffTag };
+    }
+    return { scopeCeiling: ceiling, writePaths: intersected, ...handoffTag };
   }
 
   return {
     scopeCeiling: ceiling,
-    ...(writePaths.length > 0 ? { writePaths } : {}),
+    ...(cleanedRequestedPaths.length > 0 ? { writePaths: cleanedRequestedPaths } : {}),
+    ...handoffTag,
   };
+}
+
+/** @param {any} task @param {string} toolName */
+function guardWriteDenied(task, toolName) {
+  if (isWriteTool(toolName) || isShellTool(toolName)) {
+    return `Task ${task.id} has writeDenied=true (empty writePaths intersection): tool "${toolName}" is not permitted.`;
+  }
+  return undefined;
 }
 
 /** @param {any} task @param {string} ceiling @param {string} toolName @param {any} args */
@@ -299,6 +337,9 @@ function evaluateWorkerToolCall(worker, exec) {
   if (ceiling === 'readonly' || ceiling === 'research') {
     return guardRestrictedCeiling(task, ceiling, toolName, args);
   }
+  if (task.writeDenied === true) {
+    return guardWriteDenied(task, toolName);
+  }
   const baseDir = task.worktreePath || project.workspace || exec?.agent?.session?.header?.cwd || '';
   const allowedPaths = Array.isArray(task.writePaths) ? task.writePaths : [];
   if (ceiling === 'docs') {
@@ -311,8 +352,8 @@ function evaluateWorkerToolCall(worker, exec) {
 }
 
 /**
- * Creates a `ctx.tools.guard` callback that enforces task `scopeCeiling` and
- * `writePaths` on every tool call executed by a project worker subagent.
+ * Creates a `ctx.tools.guard` callback that enforces task `scopeCeiling`,
+ * `writeDenied`, and `writePaths` on every tool call executed by a project worker subagent.
  * @param {any} service
  */
 export function createWorkerScopeGuard(service) {
@@ -321,7 +362,7 @@ export function createWorkerScopeGuard(service) {
     const sid = extractSessionId(exec?.agent);
     if (!sid) return undefined;
     const worker = service.store.getWorkerInfo(sid);
-    if (!worker?.task?.scopeCeiling) return undefined;
+    if (!worker?.task?.scopeCeiling && worker?.task?.writeDenied !== true) return undefined;
     return evaluateWorkerToolCall(worker, exec);
   };
 }

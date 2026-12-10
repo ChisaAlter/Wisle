@@ -2,7 +2,7 @@
 // provenance tagging, anti-forgery sanitization, unauthorized-delete restoration,
 // and secret redaction for 90-day undo history.
 
-import { createSecretRedactor } from '../../../dsh-shared/lib/secret-redactor.mjs';
+import { createSecretRedactor } from 'dsh-shared/secret-redactor';
 import { parseMemoryLineKind } from './bot-memory-line-kinds.js';
 
 export * from './bot-memory-line-kinds.js';

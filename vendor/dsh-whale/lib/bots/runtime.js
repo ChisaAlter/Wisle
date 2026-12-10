@@ -250,7 +250,7 @@ export function createBotsRuntime(options) {
   const itemsStore = createItemsStore(db, { dshHome, botsStore });
   const groupsStore = createGroupsStore(db);
   const workStore = createWorkStore(db);
-  const memoryService = createMemoryService({ metaRoot, db });
+  const memoryService = createMemoryService({ metaRoot, db, ctx });
 
   // Zero-LLM monthly journal hook: append closed Work Items to memory/journal/YYYY-MM.md
   itemsStore.onItemClosed((/** @type {any} */ item) => {
@@ -386,6 +386,7 @@ export function createBotsRuntime(options) {
   });
 
   runtime.groupsService = createGroupsService({
+    ctx,
     botsStore,
     groupsStore,
     sessionRuntime: runtime.sessionRuntime,

@@ -1399,9 +1399,15 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
     assert.ok(capped.lineCount <= 12);
     assert.ok(capped.byteLength <= 1500);
 
-    // 4. Hook wiring: linkedSkills passed automatically & tainted non-owner IM session BLOCKS Active Work & Memory
+    // 4. Hook wiring: linkedSkills passed automatically, dynamic active-work/project-memory in required context, & tainted non-owner IM session BLOCKS Memory & Active Work
     const sections = [];
-    const ctx = { systemPrompt: { section: (s) => sections.push(s) } };
+    const contexts = [];
+    const ctx = {
+      systemPrompt: {
+        section: (s) => sections.push(s),
+        context: (c) => contexts.push(c),
+      },
+    };
     const runtime = {
       dshHome: root,
       botsStore: {
@@ -1417,10 +1423,15 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
       const ownerCtx = { agent: { id: 's-home', session: { id: 's-home', snapshotEvents: () => [] } } };
       const identityOut = sections.find((s) => s.name === 'dsh-bots:identity').text(ownerCtx);
       assert.ok(identityOut.includes('## Linked Project Skills\n- release-check'));
-      const activeOut = sections.find((s) => s.name === 'dsh-bots:active-work').text(ownerCtx);
+      assert.equal(sections.some((s) => s.name === 'dsh-bots:active-work' || s.order === 22), false);
+      const activeCtxEntry = contexts.find((c) => c.name === 'dsh-bots:active-work');
+      const projectCtxEntry = contexts.find((c) => c.name === 'dsh-bots:project-memory');
+      assert.equal(activeCtxEntry?.required, true);
+      assert.equal(projectCtxEntry?.required, true);
+      const activeOut = activeCtxEntry.text(ownerCtx);
       assert.ok(activeOut.includes('Oldest ask'));
 
-      // Non-owner IM tainted session MUST receive empty string for memory AND active-work
+      // Non-owner IM tainted session MUST receive empty string for memory, project-memory, AND active-work
       const taintedCtx = {
         agent: {
           id: 's-home',
@@ -1434,7 +1445,8 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
         },
       };
       assert.equal(sections.find((s) => s.name === 'dsh-bots:memory').text(taintedCtx), '');
-      assert.equal(sections.find((s) => s.name === 'dsh-bots:active-work').text(taintedCtx), '');
+      assert.equal(projectCtxEntry.text(taintedCtx), '');
+      assert.equal(activeCtxEntry.text(taintedCtx), '');
     } finally {
       dispose();
     }

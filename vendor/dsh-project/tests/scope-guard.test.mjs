@@ -5,9 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { createWorkerScopeGuard } from '../lib/scope-guard.js';
+import { clampTaskScope, createWorkerScopeGuard, intersectWritePaths } from '../lib/scope-guard.js';
 
-function makeService({ scopeCeiling, writePaths = [], workspace = path.resolve('repo') } = {}) {
+function makeService({ scopeCeiling, writePaths = [], writeDenied = false, workspace = path.resolve('repo') } = {}) {
   return {
     store: {
       getWorkerInfo(sid) {
@@ -17,7 +17,8 @@ function makeService({ scopeCeiling, writePaths = [], workspace = path.resolve('
           task: {
             id: 't-1',
             scopeCeiling,
-            ...(writePaths.length > 0 ? { writePaths } : {}),
+            ...(writeDenied ? { writeDenied: true } : {}),
+            ...(writePaths.length > 0 && !writeDenied ? { writePaths } : {}),
           },
         };
       },
@@ -94,4 +95,38 @@ test('docs ceiling enforces all write/edit/delete aliases and blocks non-doc ext
   assert.match(String(guard({ name: 'edit_file', arguments: { path: 'src/app.js' }, agent })), /not permitted/i);
   assert.match(String(guard({ name: 'rm', arguments: { path: 'docs/other.md' }, agent })), /outside allowed writePaths/i);
   assert.equal(guard({ name: 'edit_file', arguments: { path: 'docs/guide.md' }, agent }), undefined);
+});
+
+test('#08 clampTaskScope empty writePaths intersection produces explicit writeDenied=true and blocks all writes/shell', () => {
+  const parentGrant = {
+    handoffId: 'ho-narrow-1',
+    scopeCeiling: 'development',
+    writePaths: ['src/module-a', 'docs/guide.md'],
+  };
+
+  // Disjoint requested paths MUST NOT fall back to parent writePaths and MUST NOT yield unrestricted [].
+  const disjoint = clampTaskScope('development', ['src/module-b'], parentGrant);
+  assert.equal(disjoint.scopeCeiling, 'development');
+  assert.equal(disjoint.writeDenied, true);
+  assert.equal(disjoint.writePaths, undefined);
+  assert.equal(disjoint.handoffId, 'ho-narrow-1');
+
+  // Guard enforces writeDenied=true fail-closed across write tools and shell tools — even on parent paths!
+  const guard = createWorkerScopeGuard(makeService({
+    scopeCeiling: disjoint.scopeCeiling,
+    writeDenied: disjoint.writeDenied,
+    writePaths: [],
+  }));
+  const agent = workerAgent();
+  assert.match(String(guard({ name: 'write_file', arguments: { file_path: 'src/module-a/index.js' }, agent })), /writeDenied=true/i);
+  assert.match(String(guard({ name: 'edit_file', arguments: { file_path: 'docs/guide.md' }, agent })), /writeDenied=true/i);
+  assert.match(String(guard({ name: 'bash', arguments: { command: 'ls' }, agent })), /writeDenied=true/i);
+  assert.equal(guard({ name: 'read_file', arguments: { file_path: 'src/module-a/index.js' }, agent }), undefined);
+
+  // Overlapping requests narrow to the true intersection in both directions.
+  assert.deepEqual(intersectWritePaths(['docs'], ['docs/guide.md']), ['docs/guide.md']);
+  assert.deepEqual(intersectWritePaths(['src/module-a/sub.js'], ['src/module-a']), ['src/module-a/sub.js']);
+  const narrowed = clampTaskScope('development', ['docs'], parentGrant);
+  assert.equal(narrowed.writeDenied, undefined);
+  assert.deepEqual(narrowed.writePaths, ['docs/guide.md']);
 });

@@ -33,6 +33,8 @@ registerHooks({
       && !specifier.startsWith('.')
       && !specifier.startsWith('node:')
       && !specifier.startsWith('file:')
+      && specifier !== 'dsh-shared'
+      && !specifier.startsWith('dsh-shared/')
     ) {
       return { url: pathToFileURL(resolvePackage(specifier)).href, shortCircuit: true };
     }

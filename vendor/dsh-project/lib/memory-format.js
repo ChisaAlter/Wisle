@@ -359,6 +359,51 @@ export function searchMemoryRanked(files, query, limit = MEMORY_SEARCH_LIMIT) {
   };
 }
 
+/** @param {any} raw @param {number} maxChars */
+function compactSnippetText(raw, maxChars) {
+  const compact = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  return compact.length > maxChars ? `${compact.slice(0, maxChars).trimEnd()}…` : compact;
+}
+
+/** @param {string} line @param {string} needle @param {string[]} terms */
+function scoreSnippetLine(line, needle, terms) {
+  const lower = line.toLowerCase();
+  let score = lower.includes(needle) ? 10 : 0;
+  for (const term of terms) {
+    if (lower.includes(term)) score += 1;
+  }
+  return score;
+}
+
+/**
+ * Extract a concise excerpt around the best matching line in a memory file.
+ * @param {any} file
+ * @param {string} query
+ * @param {number} [maxChars]
+ * @returns {string}
+ */
+export function extractMemorySnippet(file, query = '', maxChars = 400) {
+  const body = String(file?.body ?? '').trim();
+  const fallback = body || String(file?.description ?? '').trim() || String(file?.name ?? '');
+  if (!fallback) return '';
+  const needle = String(query ?? '').trim().toLowerCase();
+  if (!needle || !body) return compactSnippetText(fallback, maxChars);
+
+  const terms = tokenizeSearchTerms(needle);
+  let bestLine = '';
+  let bestScore = 0;
+  for (const rawLine of body.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const score = scoreSnippetLine(line, needle, terms);
+    if (score > bestScore) {
+      bestScore = score;
+      bestLine = line;
+    }
+  }
+  return compactSnippetText(bestScore > 0 ? bestLine : fallback, maxChars);
+}
+
 export function searchMemory(files, query, limit = MEMORY_SEARCH_LIMIT) {
   const needle = String(query ?? '').trim();
   if (!needle) throw httpError(400, 'query is required for action "search"');

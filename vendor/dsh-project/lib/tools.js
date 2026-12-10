@@ -10,6 +10,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { memoryIndex, memoryNameOrThrow, searchMemory } from './memory.js';
 import {
+  LINK_KINDS,
   MAX_DEPENDS_ON,
   MAX_NOTE,
   MEMORY_BUDGET,
@@ -60,13 +61,17 @@ function formatTaskLine(task) {
   const model = task.model ? ` model=${task.model}` : '';
   const effort = task.reasoningEffort ? ` effort=${task.reasoningEffort}` : '';
   const preset = task.agentPreset ? ` preset=${task.agentPreset}` : '';
-  const scope = task.scopeCeiling ? ` scope=${task.scopeCeiling}` : '';
+  const scope = task.scopeCeiling
+    ? ` scope=${task.scopeCeiling}${task.writeDenied ? '(write-denied)' : ''}`
+    : task.writeDenied ? ' write=denied' : '';
+  const verify = task.verification ? ` verify=${task.verification}` : '';
+  const links = Array.isArray(task.links) && task.links.length > 0 ? ` links=${task.links.length}` : '';
   const deps = task.dependsOn.length > 0 ? ` deps: ${task.dependsOn.length}` : '';
   let worktree = '';
   if (task.worktreePath) worktree = ` worktree=${task.worktreePath} branch=${task.branch || '(unknown)'}`;
   else if (task.worktreeDegraded) worktree = ` worktree=off(${task.worktreeDegraded})`;
   const out = [
-    `- ${task.id} [${task.status}]${task.approved ? ' approved' : ''}${worker}${model}${effort}${preset}${scope}${deps}${worktree} ${task.title}`,
+    `- ${task.id} [${task.status}]${task.approved ? ' approved' : ''}${worker}${model}${effort}${preset}${scope}${verify}${links}${deps}${worktree} ${task.title}`,
   ];
   if (task.worktreeNote) out.push(`    worktree: ${task.worktreeNote}`);
   if (task.output) out.push(`    output: ${task.output.replace(/\n+/g, ' ').slice(0, 300)}`);
@@ -130,7 +135,7 @@ const PROJECT_PATCH_KEYS = [
   'name', 'goal', 'workspace', 'autonomy', 'concurrency',
   'paused', 'autoCompact', 'memoryBudget', 'worktreeIsolation',
 ];
-const TASK_PATCH_KEYS = ['status', 'output', 'approved', 'model', 'reasoningEffort', 'agentPreset'];
+const TASK_PATCH_KEYS = ['status', 'output', 'approved', 'model', 'reasoningEffort', 'agentPreset', 'verifyCmd', 'links'];
 
 async function readMemoryEntry(service, project, targetArg) {
   if (!targetArg) return service.memory.memoryIndexForTool(project);
@@ -380,6 +385,23 @@ export function registerProjectTools(ctx, service) {
         items: { type: 'string' },
         description: 'Optional relative path allowlist enforced for docs/development workers.',
       },
+      verifyCmd: {
+        type: 'string',
+        description: 'Optional direct verification command (no shell operators or interpreters) run on settlement.',
+      },
+      links: {
+        type: 'array',
+        description: 'Optional related references (task ids, PR/issue URLs, or workspace file paths).',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            kind: { type: 'string', enum: LINK_KINDS, description: 'Link kind: task, pr, issue, file, or url.' },
+            target: { type: 'string', required: true, description: 'Target task id, URL, or relative file path.' },
+            label: { type: 'string', description: 'Optional display label.' },
+          },
+        },
+      },
     },
     output: TEXT_OUTPUT,
     presentCall: (args) => genericCall(`Add task: ${args.title}`, 'edit', args.brief ? args.brief.slice(0, 140) : ''),
@@ -393,7 +415,9 @@ export function registerProjectTools(ctx, service) {
         dependsOn: args?.depends_on,
         ...scoped,
       });
-      const scopeTag = task.scopeCeiling ? `, scope=${task.scopeCeiling}` : '';
+      const scopeTag = task.scopeCeiling
+        ? `, scope=${task.scopeCeiling}${task.writeDenied ? '(write-denied)' : ''}`
+        : '';
       return `Added task ${task.id} "${task.title}" to project ${projectId} (status queued${scopeTag}).`;
     },
   });
@@ -432,6 +456,20 @@ export function registerProjectTools(ctx, service) {
       model: { type: 'string', description: 'Per-task model override. Empty clears to project default.' },
       reasoningEffort: { type: 'string', description: 'Per-task reasoning effort override. Empty clears to project default.' },
       agentPreset: { type: 'string', description: 'Per-task agent preset override. Empty clears to project default.' },
+      verifyCmd: { type: 'string', description: 'Optional direct verification command run on settlement. Empty clears it.' },
+      links: {
+        type: 'array',
+        description: 'Optional related references (task ids, PR/issue URLs, or workspace file paths).',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            kind: { type: 'string', enum: LINK_KINDS, description: 'Link kind: task, pr, issue, file, or url.' },
+            target: { type: 'string', required: true, description: 'Target task id, URL, or relative file path.' },
+            label: { type: 'string', description: 'Optional display label.' },
+          },
+        },
+      },
     },
     output: TEXT_OUTPUT,
     presentCall: (args) => genericCall(

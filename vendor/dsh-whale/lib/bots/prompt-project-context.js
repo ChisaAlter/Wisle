@@ -1,8 +1,7 @@
 /**
- * Bound `dsh-project` / workspace resolution and project-scoped FTS memory helpers
- * for `prompt-engine.js`.
+ * Bound `dsh-project` / workspace resolution and unified `ProjectService.searchMemory`
+ * bridge helpers for `prompt-engine.js` and `memory-service.js`.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { fenceQuotedText } from '../../src/shared/index.js';
 
@@ -110,49 +109,85 @@ export function resolveBoundProjectContext(runtime, bot) {
   return { id: projectId, title: projectId, path: null, goal: null, kind: 'project' };
 }
 
-/**
- * Ensure `PROJECT_MEMORY.md` in `boundProject.path` is indexed into SQLite FTS5.
- * @param {any} memoryService
- * @param {string} projectId
- * @param {any} boundProject
- */
-function indexBoundProjectMemoryIfPresent(memoryService, projectId, boundProject) {
-  if (!boundProject?.path || typeof memoryService.indexProjectMemory !== 'function') return;
-  const projectMemFile = path.join(boundProject.path, 'PROJECT_MEMORY.md');
-  if (!fs.existsSync(projectMemFile)) return;
-  try {
-    memoryService.indexProjectMemory({ projectId, projectDir: boundProject.path });
-  } catch {
-    // Best-effort project memory indexing.
-  }
+/** @param {any} raw */
+function parseProjectMemoryTimestamp(raw) {
+  const str = typeof raw?.updatedAt === 'string' ? raw.updatedAt.trim() : '';
+  const factDate = raw?.factDate ?? (/^\d{4}-\d{2}-\d{2}/u.test(str) ? str.slice(0, 10) : null);
+  const parsedMs = str ? Date.parse(str) : Number.NaN;
+  const updatedAt = typeof raw?.updatedAt === 'number' ? raw.updatedAt : (Number.isFinite(parsedMs) ? parsedMs : 0);
+  return { factDate, updatedAt };
 }
 
 /**
- * Fallback lookup reading recent indexed project memory entries directly from SQLite.
- * @param {any} db
+ * Normalize one hit returned by `ProjectService.searchMemory(projectId, query, { limit })`
+ * into the common memory-hit shape consumed by prompt rendering and memory search RPCs.
+ * @param {any} raw
  * @param {string} projectId
- * @param {number} limit
  */
-function queryRecentProjectMemoryRows(db, projectId, limit) {
-  if (!db) return [];
+function normalizeProjectMemoryHit(raw, projectId) {
+  if (!raw || typeof raw !== 'object') return null;
+  const body = String(raw.snippet ?? raw.body ?? raw.description ?? '').trim();
+  if (!body) return null;
+  const topic = String(raw.topic ?? raw.sourceFile ?? '').trim() || 'memory';
+  const { factDate, updatedAt } = parseProjectMemoryTimestamp(raw);
+  const rawScore = Number(raw.score);
+  return {
+    entryId: `project:${projectId}:${topic}`,
+    scope: 'project',
+    scopeId: projectId,
+    botId: null,
+    topic,
+    sourceFile: topic,
+    description: typeof raw.description === 'string' ? raw.description.trim() : '',
+    snippet: body,
+    body,
+    factDate,
+    updatedAt,
+    score: Number.isFinite(rawScore) ? rawScore : 0,
+  };
+}
+
+/**
+ * Check whether the `dsh-project` plugin bridge exposes `ProjectService.searchMemory`.
+ * @param {any} ctx
+ */
+export function hasProjectMemorySearchBridge(ctx) {
+  const projectsSvc = getCtxService(ctx, 'projects');
+  return Boolean(projectsSvc && typeof projectsSvc.searchMemory === 'function');
+}
+
+/**
+ * Query project memory exclusively through `ProjectService.searchMemory(projectId, query, { limit })`
+ * on the cross-plugin `projects` service bridge.
+ * @param {any} ctx
+ * @param {string | null | undefined} projectId
+ * @param {string} [query]
+ * @param {{ limit?: number }} [options]
+ */
+export function searchProjectMemoryViaBridge(ctx, projectId, query = '', options = {}) {
+  const pid = typeof projectId === 'string' ? projectId.trim() : '';
+  if (!pid) return [];
+  const projectsSvc = getCtxService(ctx, 'projects');
+  if (!projectsSvc || typeof projectsSvc.searchMemory !== 'function') return [];
+  const safeLimit = Math.min(100, Math.max(1, Number(options.limit) || 5));
   try {
-    return db
-      .prepare(
-        `SELECT entry_id AS entryId, scope, scope_id AS scopeId, bot_id AS botId,
-                source_file AS sourceFile, fact_date AS factDate, body
-         FROM memory_fts
-         WHERE scope = 'project' AND scope_id = ?
-         LIMIT ?`,
-      )
-      .all(projectId, limit);
+    const raw = projectsSvc.searchMemory(pid, String(query ?? '').trim(), { limit: safeLimit });
+    if (!Array.isArray(raw)) return [];
+    /** @type {Array<NonNullable<ReturnType<typeof normalizeProjectMemoryHit>>>} */
+    const hits = [];
+    for (const item of raw) {
+      const normalized = normalizeProjectMemoryHit(item, pid);
+      if (normalized) hits.push(normalized);
+      if (hits.length >= safeLimit) break;
+    }
+    return hits;
   } catch {
     return [];
   }
 }
 
 /**
- * Search project-scoped FTS memory (`scope = 'project'`, `scopeId = bot.projectId`)
- * for a bound bot.
+ * Search project memory for a bound bot via `ProjectService.searchMemory(projectId, query, { limit })`.
  * @param {any} runtime
  * @param {any} bot
  * @param {string} query
@@ -161,34 +196,8 @@ function queryRecentProjectMemoryRows(db, projectId, limit) {
 export function searchProjectMemoryForBot(runtime, bot, query, options = {}) {
   const projectId = typeof bot?.projectId === 'string' ? bot.projectId.trim() : '';
   if (!projectId) return [];
-  const memoryService = runtime?.memoryService;
-  if (!memoryService || typeof memoryService.searchMemory !== 'function') return [];
-
-  const boundProject = options.boundProject ?? resolveBoundProjectContext(runtime, bot);
-  indexBoundProjectMemoryIfPresent(memoryService, projectId, boundProject);
-
   const limit = options.limit ?? 5;
-  const trimmedQuery = String(query ?? '').trim();
-  const candidates = trimmedQuery
-    ? [trimmedQuery]
-    : [boundProject?.title ? String(boundProject.title).trim() : '', projectId].filter(Boolean);
-
-  for (const candidate of candidates) {
-    try {
-      const hits = memoryService.searchMemory({
-        botId: bot.id,
-        query: candidate,
-        scope: 'project',
-        projectId,
-        limit,
-      }) ?? [];
-      if (hits.length > 0) return hits;
-    } catch {
-      // Ignore search errors and try fallback.
-    }
-  }
-
-  return trimmedQuery ? [] : queryRecentProjectMemoryRows(runtime?.db, projectId, limit);
+  return searchProjectMemoryViaBridge(runtime?.ctx ?? null, projectId, query, { limit });
 }
 
 /**
@@ -228,14 +237,16 @@ export function formatLinkedSkillsSection(linkedSkills) {
 
 /**
  * Format the `## Project Memory` prompt section from search hits.
- * @param {Array<{ sourceFile?: string, factDate?: string | null, body?: string }> | undefined} projectHits
+ * @param {Array<{ topic?: string, sourceFile?: string, factDate?: string | null, snippet?: string, body?: string }> | undefined} projectHits
  */
 export function formatProjectMemorySection(projectHits) {
-  const hits = Array.isArray(projectHits) ? projectHits.filter((h) => h && h.body) : [];
+  const hits = Array.isArray(projectHits) ? projectHits.filter((h) => h && (h.body || h.snippet)) : [];
   if (hits.length === 0) return '';
   const hitLines = hits.map((h) => {
-    const tag = [h.sourceFile, h.factDate].filter(Boolean).join(' · ');
-    return tag ? `- [${tag}] ${h.body}` : `- ${h.body}`;
+    const label = h.topic || h.sourceFile || '';
+    const tag = [label, h.factDate].filter(Boolean).join(' · ');
+    const text = String(h.body ?? h.snippet ?? '').trim();
+    return tag ? `- [${tag}] ${text}` : `- ${text}`;
   });
   return [
     '## Project Memory',

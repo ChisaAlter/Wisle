@@ -9,6 +9,11 @@ export const HUMAN_TASK_FIELDS = Object.freeze(['status']);
 export const HUMAN_STATUSES = Object.freeze(['resolved', 'review']);
 export const AUTONOMY = Object.freeze(['manual', 'auto']);
 export const SCOPE_CEILINGS = Object.freeze(['readonly', 'research', 'docs', 'development']);
+export const COORDINATOR_PRESET_ID = 'dsh-project-coordinator';
+export const VERIFICATION_STATES = Object.freeze(['not_required', 'passed', 'failed']);
+export const HANDOFF_OUTBOX_STATUSES = Object.freeze(['pending', 'delivered', 'failed']);
+export const LINK_KINDS = Object.freeze(['task', 'pr', 'issue', 'file', 'url']);
+export const COMMENT_AUTHORS = Object.freeze(['human', 'coordinator', 'system']);
 
 export const MAX_GOAL = 16_000;
 export const MAX_BRIEF = 8_000;
@@ -17,6 +22,14 @@ export const MAX_NOTE = 4_000;
 export const MAX_PENDING_NOTES = 20;
 export const MAX_TASKS = 200;
 export const MAX_DEPENDS_ON = 20;
+export const MAX_LINKS = 20;
+export const MAX_LINK_TARGET = 500;
+export const MAX_LINK_LABEL = 160;
+export const MAX_COMMENTS = 50;
+export const MAX_COMMENT_TEXT = 4_000;
+export const MAX_VERIFY_CMD = 2_000;
+export const MAX_VERIFY_TAIL = 1_600;
+export const MAX_HANDOFF_PROMPT = 12_000;
 export const MAX_MODEL = 200;
 export const MAX_PRESET = 120;
 export const MAX_EFFORT = 60;
@@ -169,13 +182,242 @@ function attachScopeFields(task, raw) {
   if (typeof raw.scopeCeiling === 'string' && SCOPE_CEILINGS.includes(raw.scopeCeiling.trim())) {
     task.scopeCeiling = raw.scopeCeiling.trim();
   }
+  if (raw.writeDenied === true) {
+    task.writeDenied = true;
+  }
   if (Array.isArray(raw.writePaths)) {
     const paths = raw.writePaths
       .filter((entry) => typeof entry === 'string' && entry.trim())
       .slice(0, 32)
       .map((entry) => text(entry.trim(), 500));
-    if (paths.length > 0) task.writePaths = paths;
+    if (paths.length > 0 && task.writeDenied !== true) task.writePaths = paths;
   }
+  if (typeof raw.handoffId === 'string' && raw.handoffId.trim()) {
+    task.handoffId = text(raw.handoffId.trim(), 200);
+  }
+}
+
+const LINK_SCHEME_RE = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+
+/** @param {any} raw @param {string} target */
+function inferLinkKind(raw, target) {
+  const explicit = typeof raw.kind === 'string' ? raw.kind.trim().toLowerCase() : '';
+  if (LINK_KINDS.includes(explicit)) return explicit;
+  if (typeof raw.taskId === 'string' || TASK_ID_RE.test(target)) return 'task';
+  if (typeof raw.path === 'string') return 'file';
+  if (/^https?:\/\//i.test(target)) return 'url';
+  return 'file';
+}
+
+/** @param {string} kind @param {string} target */
+function isValidLinkTarget(kind, target) {
+  if (kind === 'url' || kind === 'pr' || kind === 'issue') {
+    const schemeMatch = LINK_SCHEME_RE.exec(target);
+    return !schemeMatch || /^https?$/i.test(schemeMatch[1]);
+  }
+  if (kind === 'file') {
+    return !target.split(/[\\/]+/).some((/** @type {string} */ part) => part === '..');
+  }
+  return kind !== 'task' || TASK_ID_RE.test(target);
+}
+
+/** @param {any} raw */
+function normalizeSingleLink(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawTarget = raw.target ?? raw.url ?? raw.path ?? raw.ref ?? raw.taskId;
+  const target = text(typeof rawTarget === 'string' ? rawTarget.trim() : '', MAX_LINK_TARGET);
+  if (!target || /[\0\r\n]/.test(target)) return null;
+  const kind = inferLinkKind(raw, target);
+  if (!isValidLinkTarget(kind, target)) return null;
+  const label = text(typeof raw.label === 'string' ? raw.label.trim() : '', MAX_LINK_LABEL);
+  return { kind, target, ...(label ? { label } : {}) };
+}
+
+/** @param {any} rawLinks */
+export function normalizeTaskLinks(rawLinks) {
+  if (!Array.isArray(rawLinks)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const entry of rawLinks) {
+    if (out.length >= MAX_LINKS) break;
+    const norm = normalizeSingleLink(entry);
+    if (!norm) continue;
+    const dedupeKey = `${norm.kind}\u0000${norm.target}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push(norm);
+  }
+  return out;
+}
+
+/** @param {any} rawComments */
+export function normalizeTaskComments(rawComments) {
+  if (!Array.isArray(rawComments)) return [];
+  const out = [];
+  for (const entry of rawComments.slice(-MAX_COMMENTS)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const body = text(typeof entry.text === 'string' ? entry.text.trim() : '', MAX_COMMENT_TEXT);
+    if (!body) continue;
+    const rawAuthor = typeof entry.author === 'string' ? entry.author.trim().toLowerCase() : '';
+    const author = COMMENT_AUTHORS.includes(rawAuthor) ? rawAuthor : 'human';
+    const id = typeof entry.id === 'string' && entry.id.trim()
+      ? text(entry.id.trim(), 80)
+      : newId('c');
+    out.push({
+      id,
+      author,
+      text: body,
+      createdAt: Number(entry.createdAt) || Date.now(),
+    });
+  }
+  return out;
+}
+
+/** @param {any} raw */
+export function normalizeVerificationReceipt(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const verification = typeof raw.verification === 'string' && VERIFICATION_STATES.includes(raw.verification.trim())
+    ? raw.verification.trim()
+    : '';
+  if (!verification) return null;
+  /** @type {Record<string, any>} */
+  const receipt = {
+    verification,
+    checkedAt: Number(raw.checkedAt) || Date.now(),
+  };
+  if (typeof raw.command === 'string' && raw.command.trim()) {
+    receipt.command = text(raw.command.trim(), MAX_VERIFY_CMD);
+  }
+  if (typeof raw.headSha === 'string' && /^[0-9a-f]{7,64}$/i.test(raw.headSha.trim())) {
+    receipt.headSha = raw.headSha.trim();
+  }
+  if (Number.isInteger(raw.exitCode)) receipt.exitCode = raw.exitCode;
+  if (raw.timedOut === true) receipt.timedOut = true;
+  if (Number.isFinite(raw.durationMs) && raw.durationMs >= 0) receipt.durationMs = Math.round(raw.durationMs);
+  if (typeof raw.tail === 'string' && raw.tail.trim()) {
+    receipt.tail = text(raw.tail.trim(), MAX_VERIFY_TAIL);
+  }
+  if (typeof raw.reason === 'string' && raw.reason.trim()) {
+    receipt.reason = text(raw.reason.trim(), 200);
+  }
+  return receipt;
+}
+
+/** @param {any} task @param {any} raw */
+function attachVerificationAndCollaborationFields(task, raw) {
+  if (typeof raw.verifyCmd === 'string' && raw.verifyCmd.trim()) {
+    task.verifyCmd = text(raw.verifyCmd.trim(), MAX_VERIFY_CMD);
+  }
+  const receipt = normalizeVerificationReceipt(raw.verificationReceipt);
+  if (receipt) {
+    task.verification = receipt.verification;
+    task.verificationReceipt = receipt;
+  } else if (typeof raw.verification === 'string' && VERIFICATION_STATES.includes(raw.verification.trim())) {
+    task.verification = raw.verification.trim();
+  }
+  const links = normalizeTaskLinks(raw.links);
+  if (links.length > 0) task.links = links;
+  const comments = normalizeTaskComments(raw.comments);
+  if (comments.length > 0) task.comments = comments;
+}
+
+/** @param {any} rawOutbox */
+function normalizeHandoffOutbox(rawOutbox) {
+  const box = rawOutbox && typeof rawOutbox === 'object' ? rawOutbox : {};
+  const rawStatus = typeof box.status === 'string' ? box.status.trim() : '';
+  const status = HANDOFF_OUTBOX_STATUSES.includes(rawStatus) ? rawStatus : 'pending';
+  return {
+    status,
+    messageId: typeof box.messageId === 'string' ? text(box.messageId.trim(), 200) : '',
+    attempts: Math.max(0, Math.round(Number(box.attempts) || 0)),
+    lastError: typeof box.lastError === 'string' ? text(box.lastError.trim(), 500) : '',
+    deliveredAt: Number(box.deliveredAt) || 0,
+    promptText: typeof box.promptText === 'string' ? text(box.promptText, MAX_HANDOFF_PROMPT) : '',
+  };
+}
+
+/** @param {any} rawPaths @param {string} scopeCeiling */
+function normalizeGrantPaths(rawPaths, scopeCeiling) {
+  if (scopeCeiling === 'readonly' || scopeCeiling === 'research' || !Array.isArray(rawPaths)) return [];
+  return rawPaths
+    .filter((entry) => typeof entry === 'string' && entry.trim())
+    .slice(0, 32)
+    .map((entry) => text(entry.trim(), 500));
+}
+
+/** @param {any} raw @param {string} projectId */
+export function normalizeHandoffGrant(raw, projectId) {
+  if (!raw || typeof raw !== 'object') return null;
+  const handoffId = typeof raw.handoffId === 'string' ? text(raw.handoffId.trim(), 200) : '';
+  if (!handoffId) return null;
+  const rawScope = typeof raw.scopeCeiling === 'string' ? raw.scopeCeiling.trim() : '';
+  const scopeCeiling = SCOPE_CEILINGS.includes(rawScope) ? rawScope : 'research';
+  const createdAt = Number(raw.createdAt) || Date.now();
+  const sourcePlugin = typeof raw.sourcePlugin === 'string' ? text(raw.sourcePlugin.trim(), 120) : '';
+  return {
+    handoffId,
+    projectId: typeof raw.projectId === 'string' && raw.projectId.trim() ? raw.projectId.trim() : projectId,
+    coordinatorSessionId: typeof raw.coordinatorSessionId === 'string' ? text(raw.coordinatorSessionId.trim(), 128) : '',
+    scopeCeiling,
+    writePaths: normalizeGrantPaths(raw.writePaths, scopeCeiling),
+    sourceSessionId: typeof raw.sourceSessionId === 'string' ? text(raw.sourceSessionId.trim(), 200) : '',
+    sourcePlugin: sourcePlugin || 'dsh-whale:handoff',
+    title: text(raw.title, 160).trim(),
+    goal: text(raw.goal, 4_000).trim(),
+    createdAt,
+    updatedAt: Number(raw.updatedAt) || createdAt,
+    hadTasks: raw.hadTasks === true,
+    outbox: normalizeHandoffOutbox(raw.outbox),
+  };
+}
+
+/** @param {any} tasks */
+function collectOpenHandoffRefs(tasks) {
+  const openRefs = new Set();
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    if (task?.handoffId && task.status !== 'resolved') openRefs.add(task.handoffId);
+  }
+  return openRefs;
+}
+
+/** @param {any} grant @param {Set<string>} openRefs @param {string} activeId */
+function shouldKeepHandoffGrant(grant, openRefs, activeId) {
+  const isReferenced = openRefs.has(grant.handoffId);
+  const outboxStatus = grant.outbox?.status || 'pending';
+  const isActive = activeId === grant.handoffId;
+  if (isActive && grant.hadTasks && !isReferenced && outboxStatus === 'delivered') {
+    return { keep: false, clearActive: true };
+  }
+  const keep = isReferenced || outboxStatus === 'pending' || outboxStatus === 'failed' || !grant.hadTasks || isActive;
+  return { keep, clearActive: false };
+}
+
+/**
+ * Retain every handoff grant that is still pending/failed, still referenced by an open
+ * (non-resolved) task, or active before its tasks settle. Never evicts grants by fixed count.
+ * @param {any} project
+ */
+export function pruneSettledHandoffGrants(project) {
+  if (!project || !Array.isArray(project.handoffGrants)) return false;
+  const openRefs = collectOpenHandoffRefs(project.tasks);
+  const beforeLen = project.handoffGrants.length;
+  let activeCleared = false;
+  const kept = [];
+  for (const grant of project.handoffGrants) {
+    if (!grant?.handoffId) continue;
+    const verdict = shouldKeepHandoffGrant(grant, openRefs, project.activeHandoffId);
+    if (verdict.clearActive) {
+      delete project.activeHandoffId;
+      activeCleared = true;
+    }
+    if (verdict.keep) kept.push(grant);
+  }
+  project.handoffGrants = kept;
+  if (project.activeHandoffId && !kept.some((g) => g.handoffId === project.activeHandoffId)) {
+    delete project.activeHandoffId;
+    activeCleared = true;
+  }
+  return activeCleared || kept.length !== beforeLen;
 }
 
 export function normalizeTask(raw = {}) {
@@ -197,6 +439,7 @@ export function normalizeTask(raw = {}) {
   attachSessionFields(task, raw);
   attachWorktreeFields(task, raw);
   attachScopeFields(task, raw);
+  attachVerificationAndCollaborationFields(task, raw);
   return task;
 }
 
@@ -204,8 +447,39 @@ export function memoryBudgetOf(project) {
   return intIn(project?.memoryBudget, MEMORY_BUDGET_MIN, MEMORY_BUDGET_MAX, MEMORY_BUDGET);
 }
 
+/** @param {any} raw @param {string} id */
+function normalizeProjectGrants(raw, id) {
+  const seen = new Set();
+  const handoffGrants = [];
+  for (const entry of Array.isArray(raw.handoffGrants) ? raw.handoffGrants : []) {
+    const grant = normalizeHandoffGrant(entry, id);
+    if (!grant || seen.has(grant.handoffId)) continue;
+    seen.add(grant.handoffId);
+    handoffGrants.push(grant);
+  }
+  const candidate = typeof raw.activeHandoffId === 'string' ? raw.activeHandoffId.trim() : '';
+  return {
+    handoffGrants,
+    activeHandoffId: candidate && seen.has(candidate) ? candidate : '',
+  };
+}
+
+/** @param {any} raw */
+function normalizeLastCompaction(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    at: Number(raw.at) || 0,
+    before: Number(raw.before) || 0,
+    after: Number(raw.after) || 0,
+    archived: Number(raw.archived) || 0,
+  };
+}
+
 export function normalizeProject(raw = {}) {
   const id = typeof raw.id === 'string' && PROJECT_ID_RE.test(raw.id) ? raw.id : newId('p');
+  const { handoffGrants, activeHandoffId } = normalizeProjectGrants(raw, id);
+  const lastCompaction = normalizeLastCompaction(raw.lastCompaction);
+  const coordinatorSessionId = typeof raw.coordinatorSessionId === 'string' ? raw.coordinatorSessionId.trim() : '';
   return {
     version: 2,
     id,
@@ -222,19 +496,10 @@ export function normalizeProject(raw = {}) {
     reasoningEffort: effortValue(raw.reasoningEffort),
     autoCompact: raw.autoCompact !== false,
     memoryBudget: memoryBudgetOf(raw),
-    ...(raw.lastCompaction && typeof raw.lastCompaction === 'object'
-      ? {
-          lastCompaction: {
-            at: Number(raw.lastCompaction.at) || 0,
-            before: Number(raw.lastCompaction.before) || 0,
-            after: Number(raw.lastCompaction.after) || 0,
-            archived: Number(raw.lastCompaction.archived) || 0,
-          },
-        }
-      : {}),
-    ...(typeof raw.coordinatorSessionId === 'string' && raw.coordinatorSessionId.trim()
-      ? { coordinatorSessionId: raw.coordinatorSessionId.trim() }
-      : {}),
+    ...(lastCompaction ? { lastCompaction } : {}),
+    ...(coordinatorSessionId ? { coordinatorSessionId } : {}),
+    ...(activeHandoffId ? { activeHandoffId } : {}),
+    ...(handoffGrants.length > 0 ? { handoffGrants } : {}),
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
     tasks: Array.isArray(raw.tasks) ? raw.tasks.slice(0, MAX_TASKS).map(normalizeTask) : [],
