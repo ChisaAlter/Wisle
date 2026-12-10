@@ -1,6 +1,5 @@
 'use strict';
 
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -8,6 +7,38 @@ const MAX_PREPARED_HTML_BYTES = 25 * 1024 * 1024;
 const CAPTURE_TIMEOUT_MS = 20_000;
 const MAX_CAPTURE_HEIGHT = 4000;
 const MAX_CONSOLE_MESSAGES = 20;
+const HTML_PREVIEW_PARTITION = 'dshd-html-preview-shared';
+
+/** @type {Promise<void>} */
+let captureQueue = Promise.resolve();
+/** @type {WeakSet<Electron.Session>} */
+const configuredPartitions = new WeakSet();
+/** @type {string | null} */
+let cachedWebUiTokensCss = null;
+
+/**
+ * Lazily read and cache the shared WebUI design tokens CSS injected into captures.
+ * @returns {string}
+ */
+function readTokensCss() {
+  if (cachedWebUiTokensCss === null) {
+    cachedWebUiTokensCss = fs.readFileSync(path.join(__dirname, '..', 'shared', 'dsh-webui-tokens.css'), 'utf8');
+  }
+  return cachedWebUiTokensCss;
+}
+
+/**
+ * Ensure permission deny-by-default and download blocking are attached once on the
+ * reused in-memory preview partition.
+ * @param {Electron.Session} partition
+ */
+function ensureSharedPartitionGuards(partition) {
+  if (configuredPartitions.has(partition)) return;
+  configuredPartitions.add(partition);
+  partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  partition.setPermissionCheckHandler(() => false);
+  partition.on('will-download', event => event.preventDefault());
+}
 
 /**
  * Render only the supplied page in a fresh in-memory Chromium partition.
@@ -29,16 +60,29 @@ async function captureHtmlPreview(input, signal) {
     throw new Error('Preview appearance must be light or dark.');
   }
   signal?.throwIfAborted();
+  const runCapture = () => executeHtmlPreviewCapture(input, width, appearance, signal);
+  const scheduled = captureQueue.then(runCapture, runCapture);
+  captureQueue = scheduled.then(() => undefined, () => undefined);
+  return scheduled;
+}
+
+/**
+ * Execute one serialized capture on the shared in-memory HTML preview partition.
+ * @param {{ html: string }} input
+ * @param {number} width
+ * @param {'light' | 'dark'} appearance
+ * @param {AbortSignal} [signal]
+ */
+async function executeHtmlPreviewCapture(input, width, appearance, signal) {
+  signal?.throwIfAborted();
   const { BrowserWindow, session } = require('electron');
-  const partition = session.fromPartition(`dshd-html-preview-${crypto.randomUUID()}`);
-  partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  partition.setPermissionCheckHandler(() => false);
+  const partition = session.fromPartition('dshd-html-preview-shared');
+  ensureSharedPartitionGuards(partition);
   // The document and embedded images use data:. Nothing may fetch a file,
   // desktop endpoint, LAN service, CDN, or other external resource.
   partition.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
     callback({ cancel: !details.url.startsWith('data:') && details.url !== 'about:blank' });
   });
-  partition.on('will-download', event => event.preventDefault());
   const window = new BrowserWindow({
     show: false,
     skipTaskbar: true,
@@ -96,7 +140,7 @@ async function captureHtmlPreview(input, signal) {
     await contents.loadURL('about:blank');
     await contents.executeJavaScript(`document.open();document.write(${JSON.stringify(input.html)});document.close();`);
     // Use the shipped shell mirror of ui-theme, including its light/dark rules.
-    await contents.insertCSS(fs.readFileSync(path.join(__dirname, '..', 'shared', 'dsh-webui-tokens.css'), 'utf8'));
+    await contents.insertCSS(readTokensCss());
     const unknownSvgTags = await contents.executeJavaScript(`(async()=>{
       document.documentElement.style.colorScheme=${JSON.stringify(appearance)};
       document.documentElement.toggleAttribute('data-ds-dark-theme',${JSON.stringify(appearance === 'dark')});
@@ -134,7 +178,12 @@ async function captureHtmlPreview(input, signal) {
     // A cancelled capture owns no live renderer when the tool settles.
     await work.catch(() => { /* The cancelled capture already owns its error; wait for renderer cleanup. */ });
     partition.webRequest.onBeforeRequest(null);
+    await Promise.allSettled([
+      partition.clearStorageData?.(),
+      partition.clearCache?.(),
+      partition.clearAuthCache?.(),
+    ]);
   }
 }
 
-module.exports = { captureHtmlPreview };
+module.exports = { captureHtmlPreview, HTML_PREVIEW_PARTITION };
