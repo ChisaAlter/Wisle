@@ -527,9 +527,53 @@ if (role === 'harness' && isMainFrame) {
       setMinimalMode: invoke(ipcRenderer, 'shell:set-render-mode'),
       claimSuggestion: invoke(ipcRenderer, 'shell:claim-minimal-suggestion'),
     },
+    fileActions: {
+      save: invoke(ipcRenderer, 'shell:file-save'),
+      readClipboardImage: invoke(ipcRenderer, 'shell:clipboard-image-read'),
+    },
+    fileDrag: {
+      prepare: invoke(ipcRenderer, 'shell:file-drag-prepare'),
+      cancel: (/** @type {unknown} */ requestId) => {
+        void ipcRenderer.invoke('shell:file-drag-cancel', requestId).catch(() => {
+          // Main-process shutdown cancels any remaining preparations.
+        });
+      },
+      start: invoke(ipcRenderer, 'shell:file-drag-start'),
+      release: (/** @type {unknown} */ handle) => {
+        void ipcRenderer.invoke('shell:file-drag-release', handle).catch(() => {
+          // Main-process shutdown also releases every prepared file.
+        });
+      },
+    },
+    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: subscribe(ipcRenderer, 'shell:shortcuts-input'),
+      subscribe: (/** @type {(input: unknown) => void} */ listener) => {
+        /** @param {unknown} _event @param {any} input */
+        const handle = (_event, input) => {
+          if (input && typeof input === 'object') {
+            if (input.kind === 'iframe') {
+              const element = typeof document !== 'undefined' ? document.activeElement : null;
+              if (typeof HTMLIFrameElement !== 'function' || !(element instanceof HTMLIFrameElement)
+                || !element.isConnected
+                || typeof element.matches !== 'function'
+                || !element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return;
+              if (input.frameName === '' || element.name !== input.frameName) return;
+            }
+            if (input.kind === 'webview') {
+              const element = typeof document !== 'undefined' ? document.activeElement : null;
+              if (typeof element?.matches !== 'function'
+                || element.matches('webview[data-sidebar-browser-frame]') !== true
+                || !element.isConnected
+                || input.frameName === ''
+                || element.getAttribute('name') !== input.frameName) return;
+            }
+          }
+          listener(input);
+        };
+        ipcRenderer.on('shell:shortcuts-input', handle);
+        return () => { ipcRenderer.removeListener('shell:shortcuts-input', handle); };
+      },
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(
@@ -579,6 +623,13 @@ if (role === 'harness' && isMainFrame) {
         },
       };
     })(),
+  });
+
+  // Upstream locale bootstrap & sync bridge (globalThis.__DSH_LOCALE__):
+  // reads OS languages + persisted preference before mount and notifies main on change.
+  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+    read: invoke(ipcRenderer, 'shell:locale-bootstrap'),
+    onChange: (/** @type {unknown} */ locale) => { ipcRenderer.send('shell:locale-changed', locale); },
   });
 
   // Upstream PlatformBridge (globalThis.dshPlatform): non-secret commands to

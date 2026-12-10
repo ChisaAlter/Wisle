@@ -458,6 +458,96 @@ test('harness preload exposes upstream dshDesktop.updates/browser and dshPlatfor
   assert.equal(typeof platform?.open, 'function');
   assert.equal(typeof platform?.setBounds, 'function');
   assert.equal(typeof platform?.close, 'function');
+  const fileActions = exposures.dshDesktop?.fileActions;
+  assert.equal(typeof fileActions?.save, 'function');
+  assert.equal(typeof fileActions?.readClipboardImage, 'function');
+  const fileDrag = exposures.dshDesktop?.fileDrag;
+  assert.equal(typeof fileDrag?.prepare, 'function');
+  assert.equal(typeof fileDrag?.cancel, 'function');
+  assert.equal(typeof fileDrag?.start, 'function');
+  assert.equal(typeof fileDrag?.release, 'function');
+  assert.equal(typeof exposures.dshDesktop?.deviceInfo, 'function');
+  const locale = exposures.__DSH_LOCALE__;
+  assert.equal(typeof locale?.read, 'function');
+  assert.equal(typeof locale?.onChange, 'function');
+});
+
+test('non-harness roles and subframes do not expose fileActions, fileDrag, deviceInfo, or __DSH_LOCALE__', (t) => {
+  withMainFrame(t, true);
+  const boot = loadPreload(['electron', '--dshd-shell-role=boot']).exposures;
+  assert.equal(boot.dshDesktop, undefined);
+  assert.equal(boot.__DSH_LOCALE__, undefined);
+
+  withMainFrame(t, false);
+  const subframe = loadPreload(['electron', '--dshd-shell-role=harness']).exposures;
+  assert.equal(subframe.dshDesktop, undefined);
+  assert.equal(subframe.__DSH_LOCALE__, undefined);
+});
+
+test('dshDesktop.keyboard.subscribe filters iframe and webview shortcuts by activeElement and frameName', (t) => {
+  withMainFrame(t, true);
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedIFrame = Object.getOwnPropertyDescriptor(globalThis, 'HTMLIFrameElement');
+  class MockHTMLIFrameElement {
+    constructor({ name, connected, selector }) {
+      this.name = name;
+      this.isConnected = connected;
+      this._selector = selector;
+    }
+    matches(sel) { return sel.includes(this._selector); }
+  }
+  globalThis.HTMLIFrameElement = MockHTMLIFrameElement;
+  globalThis.document = { activeElement: null, documentElement: null };
+  t.after(() => {
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+    if (savedIFrame) Object.defineProperty(globalThis, 'HTMLIFrameElement', savedIFrame);
+    else delete globalThis.HTMLIFrameElement;
+  });
+
+  const listeners = new Map();
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=harness'], {
+    ipcRenderer: {
+      ...fakeRenderer(),
+      on: (ch, fn) => listeners.set(ch, fn),
+      removeListener: (ch, fn) => { if (listeners.get(ch) === fn) listeners.delete(ch); },
+    },
+  });
+  const received = [];
+  const unsub = exposures.dshDesktop.keyboard.subscribe((input) => received.push(input));
+  const emit = (payload) => listeners.get('shell:shortcuts-input')({}, payload);
+
+  // Regular keyboard events pass through regardless of activeElement.
+  emit({ kind: 'keyboard', frameName: '', code: 'KeyK' });
+  assert.equal(received.length, 1);
+
+  // Iframe event dropped when activeElement is null or wrong selector or wrong frameName.
+  emit({ kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  assert.equal(received.length, 1);
+
+  globalThis.document.activeElement = new MockHTMLIFrameElement({
+    name: 'preview-1', connected: true, selector: 'iframe[data-html-preview]',
+  });
+  emit({ kind: 'iframe', frameName: 'other', code: 'KeyW' });
+  assert.equal(received.length, 1);
+  emit({ kind: 'iframe', frameName: '', code: 'KeyW' });
+  assert.equal(received.length, 1);
+  emit({ kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  assert.equal(received.length, 2);
+
+  // Webview event requires matching webview[data-sidebar-browser-frame], connected, and name attribute.
+  globalThis.document.activeElement = {
+    isConnected: true,
+    matches: (sel) => sel === 'webview[data-sidebar-browser-frame]',
+    getAttribute: (attr) => (attr === 'name' ? 'lease-1' : null),
+  };
+  emit({ kind: 'webview', frameName: 'lease-2', code: 'KeyR' });
+  assert.equal(received.length, 2);
+  emit({ kind: 'webview', frameName: 'lease-1', code: 'KeyR' });
+  assert.equal(received.length, 3);
+
+  unsub();
+  assert.equal(listeners.has('shell:shortcuts-input'), false);
 });
 
 test('harness main-frame keeps component management launcher-only after the account entry is retired', (t) => {

@@ -264,6 +264,8 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
  * @param {any} [deps.deepLinks]
  * @param {() => Record<string, any>} deps.welcomeClientMetadata
  * @param {() => string|undefined} deps.getWelcomeLocaleId
+ * @param {() => Promise<string|null>} [deps.readLocalePreference]
+ * @param {(locale: string) => void} [deps.setWelcomeLocale]
  */
 async function runAppReady({
   state,
@@ -295,6 +297,8 @@ async function runAppReady({
   deepLinks,
   welcomeClientMetadata,
   getWelcomeLocaleId,
+  readLocalePreference,
+  setWelcomeLocale,
 }) {
   const shortcutMigration = await migrateLegacyNotificationShortcut(/** @type {Record<string, any>} */ ({
     isPackaged: app.isPackaged,
@@ -660,6 +664,45 @@ async function runAppReady({
     ipcMain,
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
+  });
+
+  // Upstream desktop product bridges: native file save/clipboard image read,
+  // native OS file drag-out, feedback device info, and OS locale bootstrap/sync.
+  const { installFileActions } = require('./file-actions');
+  installFileActions({
+    ipcMain,
+    app,
+    session: session.defaultSession,
+    getView: () => getHarnessView(),
+    getOrigin: () => getHarnessOrigin(),
+    getWindow: () => getMainWindow(),
+  });
+  const { createWorkspaceDragResourceResolver, installDesktopFileDrag } = require('./file-drag');
+  const { createCachedWorkspaceAuthority } = require('./workspace-authority');
+  const dragWorkspaceAuthority = createCachedWorkspaceAuthority();
+  state.disposeFileDrag = installDesktopFileDrag({
+    ipcMain,
+    app,
+    getView: () => getHarnessView(),
+    getOrigin: () => getHarnessOrigin(),
+    resolveResource: createWorkspaceDragResourceResolver({
+      getWorkspaceAuthority: () => dragWorkspaceAuthority.get(),
+    }),
+  });
+  const { installDeviceInfoIpc } = require('./device-info');
+  installDeviceInfoIpc({
+    ipcMain,
+    getView: () => getHarnessView(),
+    getOrigin: () => getHarnessOrigin(),
+  });
+  const { installLocaleBridgeIpc } = require('./locale-cache');
+  installLocaleBridgeIpc({
+    ipcMain,
+    app,
+    getView: () => getHarnessView(),
+    getOrigin: () => getHarnessOrigin(),
+    readPreference: readLocalePreference,
+    onLocaleChanged: (localeId) => { setWelcomeLocale?.(localeId); },
   });
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView

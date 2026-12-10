@@ -65,6 +65,7 @@ class HarnessController extends EventEmitter {
       || (async () => ({ ok: true, added: false }));
     this.ensureDesktopPlatformSession = options.ensureDesktopPlatformSession
       || (async () => ({ ok: true, added: false }));
+    this.ensureDesktopSidebarBrowser = options.ensureDesktopSidebarBrowser;
     this.ensureDesktopAcpAgents = options.ensureDesktopAcpAgents
       || (async () => ({ ok: true, added: false }));
     this.removeDshMarketPreset = options.removeDshMarketPreset
@@ -673,16 +674,16 @@ class HarnessController extends EventEmitter {
       throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`);
     }
     // Independent overlays (no shared cordis.patch.yml mutation) yield between sync FS probes.
-    const [platformSession, acpAgents, office] = await this.runYieldedPrepBatch([
+    const [platformSession, sidebarBrowser, acpAgents, office] = await this.runYieldedPrepBatch([
       () => this.prepareLoggedStep('平台文档会话路由未接入', () => (typeof this.ensureDesktopPlatformSession === 'function' ? this.ensureDesktopPlatformSession() : null), checkCurrent),
+      () => this.prepareLoggedStep('侧边栏浏览器未接入', () => (typeof this.ensureDesktopSidebarBrowser === 'function' ? this.ensureDesktopSidebarBrowser() : null), checkCurrent),
       () => this.prepareLoggedStep('外部 ACP 智能体插件未接入', () => prepareAcpAgentsStep(this, startConfig), checkCurrent),
       () => this.prepareOptionalBuiltin('Office 运行时', () => this.ensureDesktopOfficeRuntime(), checkCurrent),
     ], checkCurrent);
     checkCurrent();
-    if (platformSession?.overlayFile) patchFiles.push(platformSession.overlayFile);
+    for (const res of [platformSession, sidebarBrowser]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
     recordAcpAgentsResult(this, acpAgents, patchFiles);
-    if (desktopInstall?.overlayFile) patchFiles.push(desktopInstall.overlayFile);
-    if (office?.overlayFile) patchFiles.push(office.overlayFile);
+    for (const res of [desktopInstall, office]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
     if (office && office.ok && office.disabled) {
       this.dsh.log('桌面内置 Office 已按环境变量关闭', 'app');
     } else if (office && office.ok && office.present) {

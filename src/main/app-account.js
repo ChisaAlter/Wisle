@@ -100,10 +100,33 @@ function createDesktopAccount({ state, dsh }) {
     return welcomeLocale?.id;
   }
 
+  /**
+   * Read the Host's persisted locale preference if the welcome backend is connected.
+   * @returns {Promise<string|null>}
+   */
+  async function readLocalePreference() {
+    if (welcomeBackend === undefined) return null;
+    return welcomeBackend.readLocalePreference();
+  }
+
+  /**
+   * Update the shell's active welcome locale when the renderer switches language.
+   * @param {string} nextLocale
+   */
+  function setWelcomeLocale(nextLocale) {
+    const { resolveDesktopLocale } = require('./desktop-locale');
+    const resolved = resolveDesktopLocale(nextLocale);
+    if (welcomeLocale?.id === resolved.id) return;
+    welcomeLocale = resolved;
+    state.platformView?.notifyLocaleChanged?.();
+  }
+
   return {
     welcomeClientMetadata,
     initializeDesktopAccount,
     getWelcomeLocaleId,
+    readLocalePreference,
+    setWelcomeLocale,
   };
 }
 
