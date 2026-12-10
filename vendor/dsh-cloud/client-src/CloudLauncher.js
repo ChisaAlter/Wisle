@@ -1,24 +1,26 @@
 /**
  * Sidebar dual-account launcher (`settings.launcher`) and notice banner (`settings.notice`).
  *
- * - Signed out (neither Wisle nor DeepSeek): renders `IconSettingsOutlineMedium` + Settings label.
- * - Signed in (Wisle and/or DeepSeek): renders 24px circular avatar + display name (Wisle preferred).
+ * - Signed out (neither Wisle nor DeepSeek): renders settings/user icon.
+ * - Signed in (Wisle and/or DeepSeek): renders 22px avatar with zero-noise healthy state
+ *   and a subtle 7x7 corner badge only when local or cloud connection needs attention.
  * - Menu preserves single `settings` entry invariant, restores focus to `triggerRef.current`,
- *   renders contributed `settings.launcher.action` entries, and routes account sign-in/management
- *   straight to `openSettings('account')`.
+ *   renders contributed `settings.launcher.action` entries, surfaces live connection status
+ *   with 1-click reconnect/repair, and routes account management to `openSettings('account')`.
+ * - `CloudNotices` renders a frosted-glass dismissible card only for blocking device states
+ *   with in-place repair/switch actions.
  */
 
 import * as React from 'react';
 import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import {
+  Button,
   IconDeviceOutline16,
   IconSettingsOutlineMedium,
   IconSettingsOutlineRegular,
   IconUserOutlineRegular,
   Menu,
-  StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives';
-import { NS } from './locales.js';
 import { deviceStateNameOf } from './cloud-store.js';
 
 const h = React.createElement;
@@ -32,6 +34,61 @@ const FALLBACK_DEEPSEEK_STATE = Object.freeze({
   busy: false,
   error: '',
 });
+
+const BLOCKING_DEVICE_STATES = new Set(['foreign', 'tombstone', 'broken', 'orphaned', 'stopped']);
+const REPAIRABLE_DEVICE_STATES = new Set(['broken', 'tombstone', 'orphaned']);
+const KNOWN_DEVICE_REASON_KEYS = new Set([
+  'unauthorized',
+  'decrypt-failed',
+  'keychain-unavailable',
+  'corrupt-envelope',
+  'corrupt-payload',
+  'corrupt-store',
+  'binding-mismatch',
+  'slot-isolation-mismatch',
+  'missing-token',
+  'integrity-error',
+  'device-not-found',
+  'revoked',
+  'second-factor',
+  'update-required',
+]);
+
+function ReconnectOutlineIcon({ size = 14 }) {
+  return h(
+    'svg',
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 16 16',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 1.4,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      'aria-hidden': 'true',
+    },
+    h('path', { d: 'M13.5 8a5.5 5.5 0 1 1-1.35-3.6' }),
+    h('path', { d: 'M13.5 3v2.75H10.75' }),
+  );
+}
+
+function CloseSmallIcon({ size = 12 }) {
+  return h(
+    'svg',
+    {
+      width: size,
+      height: size,
+      viewBox: '0 0 12 12',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 1.4,
+      strokeLinecap: 'round',
+      'aria-hidden': 'true',
+    },
+    h('path', { d: 'M3 3l6 6M9 3L3 9' }),
+  );
+}
 
 /**
  * Resolve slot label string across function and literal label definitions.
@@ -87,13 +144,111 @@ function useLauncherActions(slots, localeService) {
   return { entries: sorted, locale: snap.locale };
 }
 
+function resolveConnectionBadge({ cloudBlocking, localDisconnected, cloudReconnecting, cloudOffline }) {
+  if (cloudBlocking) return { badgeTone: 'error', badgePulse: false };
+  if (cloudReconnecting) return { badgeTone: 'warn', badgePulse: true };
+  if (localDisconnected || cloudOffline) return { badgeTone: 'warn', badgePulse: false };
+  return { badgeTone: 'none', badgePulse: false };
+}
+
+function resolveConnectionStatusText(flags, t) {
+  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudOnline, cloudReconnecting, cloudOffline, devState } = flags;
+  if (localDisconnected) return t('launcher.statusLocalDisconnected');
+  if (localConnecting) return t('launcher.statusLocalConnecting');
+  if (!signedIn || !loaded) return '';
+  if (cloudBlocking) return t('launcher.statusCloudAlert', { state: t(`account.deviceState.${devState}`) });
+  if (cloudOnline) return t('launcher.statusCloudOnline');
+  if (cloudReconnecting) return t('launcher.statusCloudReconnecting');
+  if (cloudOffline) return t('launcher.statusCloudOffline');
+  return '';
+}
+
+function resolveConnectionAction({ localDisconnected, cloudBlocking, cloudOffline, cloudReconnecting, devState }, t) {
+  if (localDisconnected) return { kind: 'local', label: t('launcher.reconnectNow') };
+  if (cloudBlocking) {
+    if (REPAIRABLE_DEVICE_STATES.has(devState)) return { kind: 'cloud-repair', label: t('launcher.repairConnection') };
+    if (devState === 'foreign') return { kind: 'cloud-foreign', label: t('launcher.resolveAccountConflict') };
+    return { kind: 'cloud-details', label: t('launcher.checkConnectionDetails') };
+  }
+  if (cloudOffline || cloudReconnecting) return { kind: 'cloud-reconnect', label: t('launcher.reconnectNow') };
+  return null;
+}
+
+function resolveLauncherConnectionFlags(cloudState, connectionState) {
+  const signedIn = Boolean(cloudState?.signedIn);
+  const loaded = Boolean(cloudState?.loaded);
+  const tunnelConnected = Boolean(cloudState?.tunnelConnected);
+  const devState = deviceStateNameOf(cloudState);
+  const cloudBlocking = signedIn && BLOCKING_DEVICE_STATES.has(devState);
+  const tunnelState = typeof cloudState?.tunnelState === 'string'
+    ? cloudState.tunnelState
+    : (tunnelConnected ? 'connected' : 'disconnected');
+  const cloudReconnecting = signedIn && !cloudBlocking && !tunnelConnected
+    && (tunnelState === 'connecting' || tunnelState === 'reconnecting');
+  return {
+    localDisconnected: connectionState === 'disconnected',
+    localConnecting: connectionState === 'connecting',
+    signedIn,
+    loaded,
+    devState,
+    cloudBlocking,
+    cloudOnline: signedIn && !cloudBlocking && tunnelConnected,
+    cloudReconnecting,
+    cloudOffline: signedIn && loaded && !cloudBlocking && !tunnelConnected && !cloudReconnecting,
+  };
+}
+
+/**
+ * Resolve unified avatar badge, menu status summary, and 1-click reconnect action
+ * across local Harness connection state and Wisle Cloud tunnel/device state.
+ * Healthy online state produces `badgeTone: 'none'` (zero green dot / zero noise).
+ * @param {Record<string, any>} cloudState
+ * @param {string | undefined} connectionState
+ * @param {Function} t
+ */
+function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
+  const flags = resolveLauncherConnectionFlags(cloudState, connectionState);
+  const { badgeTone, badgePulse } = resolveConnectionBadge(flags);
+  return {
+    badgeTone,
+    badgePulse,
+    statusText: resolveConnectionStatusText(flags, t),
+    action: resolveConnectionAction(flags, t),
+    devState: flags.devState,
+  };
+}
+
 /**
  * Build `<Menu items={...}>` entries preserving the single Settings entry invariant.
  * @param {Record<string, any>} params
  */
-function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBridge, cloudState, deepseekState, identity, t }) {
-  const identityHeader = identity?.signedIn
-    ? [{ type: 'label', id: 'identity-header', text: identity.label }]
+function buildLauncherMenuItems({
+  actions,
+  locale,
+  settingsShortcut,
+  hasCloudBridge,
+  cloudState,
+  deepseekState,
+  identity,
+  connStatus,
+  t,
+}) {
+  const headerItems = [];
+  if (identity?.signedIn) {
+    headerItems.push({ type: 'label', id: 'identity-header', text: identity.label });
+  }
+  if (connStatus?.statusText) {
+    headerItems.push({ type: 'label', id: 'connection-status', text: connStatus.statusText });
+  }
+  const connectionActionItems = connStatus?.action
+    ? [
+      {
+        id: 'connection-action',
+        label: connStatus.action.label,
+        icon: h(ReconnectOutlineIcon, { size: 14 }),
+      },
+      { type: 'separator', id: 'sep-connection' },
+    ]
     : [];
   const settingsItem = {
     id: 'settings',
@@ -115,11 +270,12 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
   const anySignedIn = Boolean(cloudState.signedIn || deepseekState.signedIn);
   const showAccountEntries = Boolean(hasCloudBridge || deepseekState.available || anySignedIn);
   if (!showAccountEntries) {
-    return [...identityHeader, settingsItem, ...actionItems];
+    return [...headerItems, ...connectionActionItems, settingsItem, ...actionItems];
   }
 
   return [
-    ...identityHeader,
+    ...headerItems,
+    ...connectionActionItems,
     settingsItem,
     ...actionItems,
     { type: 'separator', id: 'sep-account' },
@@ -137,50 +293,42 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
  * @param {Record<string, any>} deepseekState
  * @param {Function} t
  */
-function resolveWisleLauncherIdentity(cloudState, t) {
-  const user = cloudState.user || {};
-  const displayName = user.displayName || user.username || user.email || user.id || user.userId || t('launcher.account');
-  const avatarUrl = typeof user.avatarUrl === 'string' && user.avatarUrl.trim() ? user.avatarUrl.trim() : '';
-  const dotState = deviceStateNameOf(cloudState) === 'active' && cloudState.tunnelConnected ? 'done' : 'idle';
-  return {
-    source: 'wisle',
-    signedIn: true,
-    label: String(displayName),
-    avatarUrl,
-    avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'W',
-    dotState,
-  };
-}
-
-function resolveDeepSeekLauncherIdentity(deepseekState, t) {
-  const profile = deepseekState.profile || {};
-  const displayName = profile.name || profile.contact || t('deepseek.title');
-  const readyAvatar = deepseekState.avatar?.status === 'ready' ? deepseekState.avatar.url : '';
-  return {
-    source: 'deepseek',
-    signedIn: true,
-    label: String(displayName),
-    avatarUrl: readyAvatar || '',
-    avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'D',
-    dotState: null,
-  };
-}
-
 function resolveLauncherIdentity(cloudState, deepseekState, t) {
-  if (cloudState.signedIn) return resolveWisleLauncherIdentity(cloudState, t);
-  if (deepseekState.signedIn) return resolveDeepSeekLauncherIdentity(deepseekState, t);
+  if (cloudState.signedIn) {
+    const user = cloudState.user || {};
+    const displayName = user.displayName || user.username || user.email || user.id || user.userId || t('launcher.account');
+    const avatarUrl = typeof user.avatarUrl === 'string' && user.avatarUrl.trim() ? user.avatarUrl.trim() : '';
+    return {
+      source: 'wisle',
+      signedIn: true,
+      label: String(displayName),
+      avatarUrl,
+      avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'W',
+    };
+  }
+  if (deepseekState.signedIn) {
+    const profile = deepseekState.profile || {};
+    const displayName = profile.name || profile.contact || t('deepseek.title');
+    const readyAvatar = deepseekState.avatar?.status === 'ready' ? deepseekState.avatar.url : '';
+    return {
+      source: 'deepseek',
+      signedIn: true,
+      label: String(displayName),
+      avatarUrl: readyAvatar || '',
+      avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || 'D',
+    };
+  }
   return {
     source: 'none',
     signedIn: false,
     label: t('launcher.settings'),
     avatarUrl: '',
     avatarText: '',
-    dotState: null,
   };
 }
 
 /**
- * Render the 24px circular launcher avatar for the active identity.
+ * Render the 22px circular launcher avatar for the active identity.
  * @param {Record<string, any>} props
  */
 function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError }) {
@@ -210,9 +358,87 @@ function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError
   return h('span', { className, 'aria-hidden': 'true' }, identity.avatarText);
 }
 
+function renderLauncherStatusBadge(connStatus) {
+  if (connStatus.badgeTone === 'none') return null;
+  return h('span', {
+    className: [
+      'dshc-avatarBadge',
+      connStatus.badgeTone === 'error' ? 'dshc-avatarBadgeError' : 'dshc-avatarBadgeWarn',
+      connStatus.badgePulse ? 'dshc-avatarBadgePulse' : '',
+    ].filter(Boolean).join(' '),
+    'data-avatar-badge': connStatus.badgeTone,
+    'data-avatar-badge-pulse': connStatus.badgePulse ? 'true' : 'false',
+    'aria-hidden': 'true',
+  });
+}
+
+function renderLauncherTriggerButton({ triggerRef, wide, identity, connStatus, menuOpen, imgFailed, setImgFailed, deepseekStore, t, onToggle }) {
+  const triggerGlyph = identity.signedIn
+    ? h(LauncherAvatar, {
+      identity,
+      imgFailed,
+      onImgError: () => setImgFailed(true),
+      onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.(),
+    })
+    : wide
+      ? h('span', { className: 'dshc-avatarSignedOut', 'aria-hidden': 'true' }, h(IconUserOutlineRegular, { size: 15 }))
+      : h(IconSettingsOutlineMedium, { size: 16 });
+  const baseLabel = identity.signedIn ? identity.label : t('launcher.settings');
+  const triggerTitle = connStatus.badgeTone !== 'none' && connStatus.statusText
+    ? `${baseLabel} · ${connStatus.statusText}`
+    : baseLabel;
+
+  return h(
+    'button',
+    {
+      ref: triggerRef,
+      type: 'button',
+      className: wide ? 'dshc-launcherTrigger dshc-launcherCompact' : 'dshc-launcherTrigger',
+      'data-collapsed': !wide,
+      'data-signed-out': !identity.signedIn,
+      'data-launcher-source': identity.source,
+      'aria-haspopup': 'menu',
+      'aria-expanded': menuOpen,
+      'aria-label': identity.signedIn ? `${identity.label} · ${t('launcher.menu')}` : t('launcher.menu'),
+      title: triggerTitle,
+      'data-cloud-launcher': identity.signedIn ? 'signed-in' : 'signed-out',
+      onClick: onToggle,
+    },
+    h('span', { className: 'dshc-avatarWrap' }, triggerGlyph, renderLauncherStatusBadge(connStatus)),
+  );
+}
+
+function runLauncherConnectionAction(kind, { reconnectConnection, cloudStore, cloudState, openSettings }) {
+  if (kind === 'local') {
+    reconnectConnection?.();
+    return;
+  }
+  if (kind === 'cloud-reconnect') {
+    void cloudStore?.reconnect?.();
+    return;
+  }
+  if (kind === 'cloud-repair') {
+    const spaceId = cloudState.activeSpaceId || '';
+    if (spaceId && typeof cloudStore?.repairDevice === 'function') {
+      void cloudStore.repairDevice({ spaceId, confirmed: true });
+      return;
+    }
+  }
+  openSettings('account');
+}
+
 /**
- * Create the `settings.launcher` component bound to Wisle + DeepSeek stores.
- * @param {{ slots: any, locale: any, cloudStore: any, useCloudState: () => Record<string, any>, deepseekStore?: any, useDeepSeekState?: () => Record<string, any> }} deps
+ * Create the `settings.launcher` component bound to Wisle + DeepSeek stores and local connection state.
+ * @param {{
+ *   slots: any,
+ *   locale: any,
+ *   cloudStore: any,
+ *   useCloudState: () => Record<string, any>,
+ *   deepseekStore?: any,
+ *   useDeepSeekState?: () => Record<string, any>,
+ *   useConnectionState?: () => (string | undefined),
+ *   reconnectConnection?: () => void,
+ * }} deps
  */
 export function createCloudLauncher({
   slots,
@@ -221,6 +447,8 @@ export function createCloudLauncher({
   useCloudState,
   deepseekStore = null,
   useDeepSeekState = null,
+  useConnectionState = null,
+  reconnectConnection = null,
 }) {
   /**
    * @param {{ wide?: boolean, settingsOpen?: boolean, settingsShortcut?: { keys: readonly string[], aria?: string }, openSettings: (sectionId?: string) => void, renderSlot: Function, t: Function }} props
@@ -229,6 +457,7 @@ export function createCloudLauncher({
     const { wide = true, settingsOpen = false, settingsShortcut, openSettings, renderSlot, t } = props;
     const cloudState = useCloudState();
     const deepseekState = typeof useDeepSeekState === 'function' ? useDeepSeekState() : FALLBACK_DEEPSEEK_STATE;
+    const connectionState = typeof useConnectionState === 'function' ? useConnectionState() : undefined;
     const { entries: actions, locale } = useLauncherActions(slots, localeService);
     const [menuOpen, setMenuOpen] = React.useState(false);
     const [selectedAction, setSelectedAction] = React.useState(/** @type {string | null} */ (null));
@@ -251,6 +480,7 @@ export function createCloudLauncher({
     }, [actions, selectedAction]);
 
     const identity = resolveLauncherIdentity(cloudState, deepseekState, t);
+    const connStatus = resolveLauncherConnectionStatus(cloudState, connectionState, t);
 
     React.useEffect(() => {
       setImgFailed(false);
@@ -261,50 +491,37 @@ export function createCloudLauncher({
       triggerRef.current?.focus?.();
     }, []);
 
-    const hasCloudBridge = cloudStore.isAvailable();
-
-    const triggerButton = h(
-      'button',
-      {
-        ref: triggerRef,
-        type: 'button',
-        className: wide ? 'dshc-launcherTrigger dshc-launcherCompact' : 'dshc-launcherTrigger',
-        'data-collapsed': !wide,
-        'data-signed-out': !identity.signedIn,
-        'data-launcher-source': identity.source,
-        'aria-haspopup': 'menu',
-        'aria-expanded': menuOpen,
-        'aria-label': identity.signedIn ? `${identity.label} · ${t('launcher.menu')}` : t('launcher.menu'),
-        title: identity.signedIn ? identity.label : t('launcher.settings'),
-        'data-cloud-launcher': identity.signedIn ? 'signed-in' : 'signed-out',
-        onClick: () => setMenuOpen((prev) => !prev),
-      },
-      identity.signedIn
-        ? h(LauncherAvatar, {
-          identity,
-          imgFailed,
-          onImgError: () => setImgFailed(true),
-          onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.(),
-        })
-        : wide
-          ? h('span', { className: 'dshc-avatarSignedOut', 'aria-hidden': 'true' }, h(IconUserOutlineRegular, { size: 15 }))
-          : h(IconSettingsOutlineMedium, { size: 16 }),
-    );
+    const triggerButton = renderLauncherTriggerButton({
+      triggerRef,
+      wide,
+      identity,
+      connStatus,
+      menuOpen,
+      imgFailed,
+      setImgFailed,
+      deepseekStore,
+      t,
+      onToggle: () => setMenuOpen((prev) => !prev),
+    });
 
     const menuItems = buildLauncherMenuItems({
       actions,
       locale,
       settingsShortcut,
-      hasCloudBridge,
+      hasCloudBridge: cloudStore.isAvailable(),
       cloudState,
       deepseekState,
       identity,
+      connStatus,
       t,
     });
 
     const handleSelect = (id) => {
       setMenuOpen(false);
-      if (id === 'settings') {
+      if (id === 'connection-action' && connStatus.action) {
+        triggerRef.current?.focus?.();
+        runLauncherConnectionAction(connStatus.action.kind, { reconnectConnection, cloudStore, cloudState, openSettings });
+      } else if (id === 'settings') {
         triggerRef.current?.focus?.();
         openSettings();
       } else if (id === 'account-open') {
@@ -315,18 +532,16 @@ export function createCloudLauncher({
       }
     };
 
+    const layerClass = wide ? 'dshc-launcherLayer' : 'dshc-launcherLayer dshc-launcherRail';
     return h(
       'div',
-      {
-        className: wide ? 'dshc-launcherLayer' : 'dshc-launcherLayer dshc-launcherRail',
-        'data-inset': identity.signedIn && wide,
-      },
+      { className: layerClass, 'data-inset': identity.signedIn && wide },
       h(Menu, {
         open: menuOpen,
         side: 'top',
         portal: true,
         autoFocus: true,
-        className: wide ? 'dshc-launcherLayer' : 'dshc-launcherLayer dshc-launcherRail',
+        className: layerClass,
         anchor: triggerButton,
         items: menuItems,
         onClose: () => setMenuOpen(false),
@@ -340,37 +555,161 @@ export function createCloudLauncher({
 }
 
 /**
- * Create the `settings.notice` component surfacing critical cloud device conflicts/revocations.
- * Returns null when signed out or healthy so pure local `dsh web` sees zero visual noise.
- * @param {{ useCloudState: () => Record<string, any> }} deps
+ * Format specific device failure reason text for blocking `CloudNotices`.
+ * @param {Function} t
+ * @param {string} devStateName
+ * @param {Record<string, any>} deviceState
+ * @returns {string}
  */
-export function createCloudNotices({ useCloudState }) {
+function resolveNoticeReason(t, devStateName, deviceState) {
+  const minVer = typeof deviceState?.minClientVersion === 'string' ? deviceState.minClientVersion.trim() : '';
+  if (devStateName === 'stopped' && minVer) {
+    return t('account.stoppedUpdateDesc', { version: minVer });
+  }
+  const rawReason = typeof deviceState?.reason === 'string' ? deviceState.reason.trim() : '';
+  if (rawReason && KNOWN_DEVICE_REASON_KEYS.has(rawReason)) {
+    return t(`account.deviceReason.${rawReason}`);
+  }
+  if (devStateName === 'foreign') return t('account.foreignDesc');
+  if (devStateName === 'tombstone') return t('account.tombstoneDesc');
+  if (devStateName === 'orphaned') return t('account.orphanedDesc');
+  if (devStateName === 'stopped') return t('launcher.noticeStopped');
+  return t('account.brokenDesc');
+}
+
+const NOTICE_TITLE_KEYS = Object.freeze({
+  foreign: 'account.foreignTitle',
+  tombstone: 'account.tombstoneTitle',
+  orphaned: 'account.orphanedTitle',
+  stopped: 'account.stoppedTitle',
+});
+
+function resolveNoticePrimaryAction({ devStateName, spaceId, cloudStore, openSettings, setActing, t }) {
+  if (REPAIRABLE_DEVICE_STATES.has(devStateName)) {
+    const primaryLabel = devStateName === 'orphaned'
+      ? t('launcher.noticeActionReregister')
+      : t('launcher.noticeActionRepair');
+    const onPrimary = () => {
+      if (spaceId && typeof cloudStore?.repairDevice === 'function') {
+        setActing(true);
+        void Promise.resolve(cloudStore.repairDevice({ spaceId, confirmed: true })).finally(() => setActing(false));
+      } else {
+        openSettings('account');
+      }
+    };
+    return { primaryLabel, onPrimary };
+  }
+  if (devStateName === 'foreign') {
+    const onPrimary = () => {
+      if (typeof cloudStore?.confirmForeignDevice === 'function') {
+        setActing(true);
+        void Promise.resolve(cloudStore.confirmForeignDevice({ spaceId, action: 'replace' })).finally(() => setActing(false));
+      } else {
+        openSettings('account');
+      }
+    };
+    return { primaryLabel: t('account.foreignReplace'), onPrimary };
+  }
+  return { primaryLabel: '', onPrimary: null };
+}
+
+/**
+ * Create the `settings.notice` component surfacing critical cloud device conflicts/revocations.
+ * Only appears for blocking states requiring user action (`foreign`/`tombstone`/`broken`/`orphaned`/`stopped`),
+ * never for transient recoverable disconnects. Supports in-place repair/switch and dismissal.
+ * @param {{ cloudStore?: any, useCloudState: () => Record<string, any> }} deps
+ */
+export function createCloudNotices({ cloudStore = null, useCloudState }) {
   /** @param {{ openSettings: (sectionId?: string) => void, t: Function }} props */
   return function CloudNotices({ openSettings, t }) {
     const state = useCloudState();
-    if (!state.signedIn) return null;
-    const devStateName = deviceStateNameOf(state);
-    const noticeKey = devStateName === 'foreign'
-      ? 'launcher.noticeForeign'
-      : devStateName === 'tombstone'
-        ? 'launcher.noticeTombstone'
-        : devStateName === 'broken'
-          ? 'launcher.noticeBroken'
-          : devStateName === 'orphaned'
-            ? 'launcher.noticeOrphaned'
-            : '';
-    if (!noticeKey) return null;
+    const [dismissedSig, setDismissedSig] = React.useState('');
+    const [acting, setActing] = React.useState(false);
+
+    const devStateName = state.signedIn ? deviceStateNameOf(state) : '';
+    const isBlocking = Boolean(state.signedIn) && BLOCKING_DEVICE_STATES.has(devStateName);
+    const rawReason = typeof state.deviceState?.reason === 'string' ? state.deviceState.reason.trim() : '';
+    const minVer = typeof state.deviceState?.minClientVersion === 'string' ? state.deviceState.minClientVersion.trim() : '';
+    const noticeSig = isBlocking
+      ? `${devStateName}:${rawReason}:${state.deviceState?.deviceId || ''}:${minVer}`
+      : '';
+
+    React.useEffect(() => {
+      if (!isBlocking && dismissedSig) setDismissedSig('');
+    }, [isBlocking, dismissedSig]);
+
+    if (!isBlocking || (dismissedSig && dismissedSig === noticeSig)) return null;
+
+    const titleKey = NOTICE_TITLE_KEYS[devStateName] || 'account.brokenTitle';
+    const reasonText = resolveNoticeReason(t, devStateName, state.deviceState || {});
+    const busy = acting || Boolean(state.busy);
+    const { primaryLabel, onPrimary } = resolveNoticePrimaryAction({
+      devStateName,
+      spaceId: state.activeSpaceId || '',
+      cloudStore,
+      openSettings,
+      setActing,
+      t,
+    });
+
     return h(
-      'button',
+      'div',
       {
-        type: 'button',
         className: 'dshc-noticeCard',
         role: 'status',
         'data-cloud-notice': devStateName,
-        onClick: () => openSettings('account'),
+        'data-cloud-notice-tone': devStateName === 'foreign' ? 'warn' : 'error',
       },
-      h(StateDot, { state: 'error' }),
-      h('span', null, t(noticeKey)),
+      h(
+        'div',
+        { className: 'dshc-noticeHead' },
+        h('span', { className: 'dshc-noticeTitle' }, t(titleKey)),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dshc-noticeDismiss',
+            'data-cloud-notice-action': 'dismiss',
+            'aria-label': t('launcher.noticeDismiss'),
+            title: t('launcher.noticeDismiss'),
+            onClick: () => setDismissedSig(noticeSig),
+          },
+          h(CloseSmallIcon, { size: 12 }),
+        ),
+      ),
+      h('div', { className: 'dshc-noticeReason' }, reasonText),
+      h(
+        'div',
+        { className: 'dshc-noticeActions' },
+        primaryLabel && onPrimary
+          ? h(
+            Button,
+            {
+              type: 'button',
+              variant: 'primary',
+              size: 'sm',
+              className: 'dshc-btnPrimary dshc-noticeBtn',
+              'data-cloud-notice-action': 'primary',
+              loading: busy,
+              disabled: busy,
+              onClick: onPrimary,
+            },
+            primaryLabel,
+          )
+          : null,
+        h(
+          Button,
+          {
+            type: 'button',
+            variant: 'ghost',
+            size: 'sm',
+            className: 'dshc-noticeBtn',
+            'data-cloud-notice-action': 'details',
+            onClick: () => openSettings('account'),
+          },
+          t('launcher.noticeDetails'),
+        ),
+      ),
     );
   };
 }

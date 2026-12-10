@@ -265,7 +265,7 @@ test('createHttpBackendDescriptor omits credentials and sends requests under pro
   assert.equal(requests[1].init.credentials, 'omit');
 });
 
-test('multiplexer-boot triggers connection.reconnect() on mount, Space switch, device block, and signOut restore', async () => {
+test('multiplexer-boot triggers connection.reconnect() only on first mount and detach, keeping local WS intact on Space switch', async () => {
   const originalTransport = {
     rpc: {
       call: async () => ({ ok: true, value: { localOnly: true } }),
@@ -275,6 +275,7 @@ test('multiplexer-boot triggers connection.reconnect() on mount, Space switch, d
   const fakeWin = { __DSH_TRANSPORT__: originalTransport };
   let reconnectCount = 0;
   let activeConnection = null;
+  let cloudReconnectCalls = 0;
 
   const mock = createMockCloudApi({
     signedIn: false,
@@ -303,7 +304,7 @@ test('multiplexer-boot triggers connection.reconnect() on mount, Space switch, d
   assert.equal(boot.isActive(), false);
   assert.equal(reconnectCount, 0);
 
-  // Initial mount triggers reconnect once
+  // Initial mount triggers local reconnect once (native -> mux)
   mock.emit({
     signedIn: true,
     user: { id: 'usr-1' },
@@ -315,40 +316,48 @@ test('multiplexer-boot triggers connection.reconnect() on mount, Space switch, d
   assert.equal(boot.isActive(), true);
   assert.equal(reconnectCount, 1);
 
+  const origReconnectCloud = boot.getMux().$mux.reconnectCloud;
+  boot.getMux().$mux.reconnectCloud = (...args) => {
+    cloudReconnectCalls += 1;
+    return origReconnectCloud.apply(boot.getMux().$mux, args);
+  };
+
   // Non-routing state update keeps current multiplexer without redundant reconnect
   mock.emit({
     tunnelConnected: true,
     activeTunnelTasks: [{ id: 'task-1' }],
   });
   assert.equal(reconnectCount, 1);
+  assert.equal(cloudReconnectCalls, 0);
 
-  // Switching Space triggers hot reconnect
+  // Switching Space while mux is already active hot-swaps cloud backends & calls reconnectCloud(), NEVER interrupting local WS
   mock.emit({
     activeSpaceId: 'sp-beta',
     proxyBaseUrl: 'http://127.0.0.1:41000/spaces/sp-beta',
   });
-  assert.equal(reconnectCount, 2);
+  assert.equal(reconnectCount, 1);
+  assert.equal(cloudReconnectCalls, 1);
 
-  // Device block restores global transport and triggers reconnect
+  // Device block restores global transport and triggers reconnect (mux -> native)
   mock.emit({
     deviceState: { state: 'tombstone', canConnect: false, deviceId: 'dev-1', reason: 'revoked' },
   });
   assert.equal(boot.isActive(), false);
   assert.equal(fakeWin.__DSH_TRANSPORT__, originalTransport);
-  assert.equal(reconnectCount, 3);
+  assert.equal(reconnectCount, 2);
 
-  // Recover active -> re-mounts and triggers reconnect
+  // Recover active -> re-mounts (native -> mux) and triggers reconnect
   mock.emit({
     deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
   });
   assert.equal(boot.isActive(), true);
-  assert.equal(reconnectCount, 4);
+  assert.equal(reconnectCount, 3);
 
-  // Sign out -> restores original globals and triggers reconnect
+  // Sign out -> restores original globals (mux -> native) and triggers reconnect
   await store.signOut();
   assert.equal(boot.isActive(), false);
   assert.equal(fakeWin.__DSH_TRANSPORT__, originalTransport);
-  assert.equal(reconnectCount, 5);
+  assert.equal(reconnectCount, 4);
 
   boot.dispose();
   store.dispose();
@@ -841,4 +850,246 @@ test('cloud-store avoids refreshDetails storm on profile updates and throttles f
   store.dispose();
   assert.equal(winListeners.size, 0);
   assert.equal(docListeners.size, 0);
+});
+
+test('multiplexer-boot ignores spaceIds order permutations without rebuilding cloud backends or triggering reconnect', async () => {
+  let reconnectCount = 0;
+  let cloudFactoryCalls = 0;
+  const fakeWin = { location: { protocol: 'http:', host: '127.0.0.1:41965' } };
+
+  const mock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'usr-order' },
+    activeSpaceId: 'sp-alpha',
+    spaces: [{ spaceId: 'sp-beta' }, { spaceId: 'sp-alpha' }, { spaceId: 'sp-gamma' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    proxyBaseUrl: 'http://127.0.0.1:41966/cloud-proxy',
+  });
+  const store = createCloudStore({ cloudApi: mock.api });
+  const boot = bootstrapCloudMultiplexer({
+    cloudStore: store,
+    cloudApi: mock.api,
+    windowObj: fakeWin,
+    connection: { reconnect() { reconnectCount += 1; } },
+    createCloudBackend: (spaceId) => {
+      cloudFactoryCalls += 1;
+      return createFakeStreamBackend(spaceId, async () => ({ ok: true, value: { spaceId } }));
+    },
+  });
+
+  await store.start();
+  await boot.sync();
+  assert.equal(boot.isActive(), true);
+  assert.equal(reconnectCount, 1);
+  assert.equal(cloudFactoryCalls, 3);
+
+  // Permute spaces array order -> canonical sorted signature is identical, zero rebuilds/reconnects
+  mock.emit({
+    spaces: [{ spaceId: 'sp-gamma' }, { spaceId: 'sp-alpha' }, { spaceId: 'sp-beta' }],
+  });
+  assert.equal(reconnectCount, 1);
+  assert.equal(cloudFactoryCalls, 3);
+
+  boot.dispose();
+  store.dispose();
+});
+
+test('harness-rpc-backend resetStreams() closes half-open/in-flight sockets with carrier error, enforces connect timeout, and prevents dispose leaks', async () => {
+  // 1) Half-open active socket reset through wrappedRpc.resetStreams()
+  const sockets = [];
+  const fakeWin = { location: { protocol: 'http:', host: '127.0.0.1:41970' } };
+  const mock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'usr-rst' },
+    activeSpaceId: 'sp-alpha',
+    spaces: [{ spaceId: 'sp-alpha' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    proxyBaseUrl: 'http://127.0.0.1:41971/cloud-proxy',
+  });
+  const store = createCloudStore({ cloudApi: mock.api });
+  const boot = bootstrapCloudMultiplexer({
+    cloudStore: store,
+    cloudApi: mock.api,
+    windowObj: fakeWin,
+    fetchImpl: async () => new Response(JSON.stringify({ ok: true, value: {} }), { status: 200 }),
+    wsFactory: (url, protocols) => createMockMuxWebSocket(url, protocols, sockets),
+  });
+  await store.start();
+  await boot.sync();
+
+  const ac1 = new AbortController();
+  const stream1 = fakeWin.__DSH_TRANSPORT__.rpc.open('/api', '$events', { args: {} }, ac1.signal)[Symbol.asyncIterator]();
+  await new Promise((r) => setTimeout(r, 15));
+  const localSocketsBefore = sockets.filter((s) => s.url === 'ws://127.0.0.1:41970/api/remote.mux');
+  assert.equal(localSocketsBefore.length, 1);
+  const firstLocalWs = localSocketsBefore[0];
+  assert.equal(firstLocalWs.readyState, 1);
+
+  // Simulate half-open reset requested by gateway: physical WS must close and a new open creates a fresh WS
+  fakeWin.__DSH_TRANSPORT__.rpc.resetStreams('reconnect-requested');
+  assert.equal(firstLocalWs.readyState, 3);
+  ac1.abort();
+  await stream1.return?.().catch(() => { /* aborted stream teardown */ });
+
+  const ac2 = new AbortController();
+  const stream2 = fakeWin.__DSH_TRANSPORT__.rpc.open('/api', '$events', { args: {} }, ac2.signal)[Symbol.asyncIterator]();
+  await new Promise((r) => setTimeout(r, 15));
+  const localSocketsAfter = sockets.filter((s) => s.url === 'ws://127.0.0.1:41970/api/remote.mux');
+  assert.equal(localSocketsAfter.length, 2);
+  assert.equal(localSocketsAfter[1].readyState, 1);
+  ac2.abort();
+  await stream2.return?.().catch(() => { /* aborted stream teardown */ });
+  boot.dispose();
+  store.dispose();
+
+  // 2) Direct harness-rpc-backend: connect timeout, in-flight dispose cleanup, and readyState guard on sendOpenFrame
+  const manualSockets = [];
+  const createManualSocket = (url, protocols) => {
+    const listeners = new Map();
+    const sock = {
+      url,
+      protocols,
+      readyState: 0,
+      closedCount: 0,
+      sentFrames: [],
+      addEventListener(type, fn) {
+        const list = listeners.get(type) || [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+      send(raw) { sock.sentFrames.push(JSON.parse(raw)); },
+      close() {
+        sock.closedCount += 1;
+        sock.readyState = 3;
+        for (const fn of [...(listeners.get('close') || [])]) fn({});
+      },
+      emitOpen() {
+        sock.readyState = 1;
+        for (const fn of [...(listeners.get('open') || [])]) fn({});
+      },
+    };
+    manualSockets.push(sock);
+    return sock;
+  };
+
+  // 2a) Connect timeout rejects with gateway/carrier-lost and closes stalled socket
+  const timeoutBackend = createHttpBackendDescriptor({
+    spaceId: null,
+    baseUrl: 'http://127.0.0.1:41972',
+    isAvailable: () => true,
+    wsConnectTimeoutMs: 25,
+    wsFactory: createManualSocket,
+  });
+  const timedIter = timeoutBackend.rpc.open('/api', '$events', {})[Symbol.asyncIterator]();
+  await assert.rejects(
+    () => timedIter.next(),
+    (err) => err?.code === 'gateway/carrier-lost' && err?.dshRemoteStreamFailure?.kind === 'carrier',
+  );
+  assert.equal(manualSockets[0].closedCount >= 1, true);
+  timeoutBackend.dispose();
+
+  // 2b) dispose() while socket is still connecting closes the in-flight socket and prevents orphan leak
+  const disposeBackend = createHttpBackendDescriptor({
+    spaceId: null,
+    baseUrl: 'http://127.0.0.1:41973',
+    isAvailable: () => true,
+    wsConnectTimeoutMs: 5_000,
+    wsFactory: createManualSocket,
+  });
+  const inFlightIter = disposeBackend.rpc.open('/api', '$events', {})[Symbol.asyncIterator]();
+  const pendingNext = inFlightIter.next();
+  assert.equal(manualSockets.length, 2);
+  disposeBackend.dispose();
+  await assert.rejects(
+    () => pendingNext,
+    (err) => err?.code === 'gateway/carrier-lost',
+  );
+  assert.equal(manualSockets[1].closedCount >= 1, true);
+
+  // 2c) readyState !== 1 right before sendOpenFrame throws carrier error immediately
+  const guardBackend = createHttpBackendDescriptor({
+    spaceId: null,
+    baseUrl: 'http://127.0.0.1:41974',
+    isAvailable: () => true,
+    wsConnectTimeoutMs: 5_000,
+    wsFactory: (url, protocols) => {
+      const sock = createManualSocket(url, protocols);
+      queueMicrotask(() => {
+        sock.emitOpen();
+        sock.readyState = 2; // CLOSING before sendOpenFrame executes
+      });
+      return sock;
+    },
+  });
+  const guardIter = guardBackend.rpc.open('/api', '$events', {})[Symbol.asyncIterator]();
+  await assert.rejects(
+    () => guardIter.next(),
+    (err) => err?.code === 'gateway/carrier-lost' && err?.dshRemoteStreamFailure?.kind === 'carrier',
+  );
+  guardBackend.dispose();
+});
+
+test('cloud-store normalizes tunnelState/tunnelError/tunnelReconnectAttempt and reconnect() uses bridge.reconnect or falls back to syncProfile', async () => {
+  let reconnectCalls = 0;
+  let syncProfileCalls = 0;
+  const mock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'usr-tun' },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    tunnelConnected: false,
+    tunnelState: 'reconnecting',
+    tunnelError: 'ETIMEDOUT',
+    tunnelReconnectAttempt: 3,
+    proxyBaseUrl: 'http://127.0.0.1:41980',
+  });
+  mock.api.reconnect = async (payload) => {
+    reconnectCalls += 1;
+    mock.emit({
+      tunnelConnected: true,
+      tunnelState: 'connected',
+      tunnelError: '',
+      tunnelReconnectAttempt: 0,
+    });
+    return { ok: true, payload };
+  };
+
+  const store = createCloudStore({ cloudApi: mock.api });
+  await store.start();
+  assert.equal(store.getSnapshot().tunnelState, 'reconnecting');
+  assert.equal(store.getSnapshot().tunnelError, 'ETIMEDOUT');
+  assert.equal(store.getSnapshot().tunnelReconnectAttempt, 3);
+
+  const res = await store.reconnect({ reason: 'user-click' });
+  assert.equal(res.ok, true);
+  assert.equal(reconnectCalls, 1);
+  assert.equal(store.getSnapshot().tunnelConnected, true);
+  assert.equal(store.getSnapshot().tunnelState, 'connected');
+  assert.equal(store.getSnapshot().tunnelError, '');
+  assert.equal(store.getSnapshot().tunnelReconnectAttempt, 0);
+  store.dispose();
+
+  // Legacy bridge without reconnect() gracefully falls back to syncProfile()
+  const legacyMock = createMockCloudApi({
+    signedIn: true,
+    user: { id: 'usr-legacy' },
+    activeSpaceId: 'sp-1',
+    spaces: [{ spaceId: 'sp-1' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    tunnelConnected: false,
+  });
+  legacyMock.api.syncProfile = async () => {
+    syncProfileCalls += 1;
+    return { ok: true, changed: true, state: { ...(await legacyMock.api.getState()), tunnelConnected: true } };
+  };
+  const legacyStore = createCloudStore({ cloudApi: legacyMock.api });
+  await legacyStore.start();
+  assert.equal(legacyStore.getSnapshot().tunnelState, 'disconnected');
+  const legacyRes = await legacyStore.reconnect();
+  assert.equal(legacyRes.ok, true);
+  assert.equal(syncProfileCalls, 1);
+  assert.equal(legacyStore.getSnapshot().tunnelConnected, true);
+  assert.equal(legacyStore.getSnapshot().tunnelState, 'connected');
+  legacyStore.dispose();
 });

@@ -159,11 +159,14 @@ export function DeviceStatusBanner({ state, cloudStore, t }) {
   const keys = REPAIRABLE_BANNER_KEYS[currentDevState] || REPAIRABLE_BANNER_KEYS.broken;
   const isKeychainUnavailable = currentDevState === 'broken' && rawReason === 'keychain-unavailable';
   const canRepair = typeof cloudStore?.repairDevice === 'function' && Boolean(spaceId);
+  const bannerClassName = currentDevState === 'broken' || currentDevState === 'tombstone'
+    ? 'dshc-listItem dshc-deviceBanner dshc-deviceBannerError'
+    : 'dshc-listItem dshc-deviceBanner';
 
   return h(
     'div',
     {
-      className: 'dshc-listItem dshc-deviceBanner',
+      className: bannerClassName,
       'data-cloud-device-banner': currentDevState,
       ...(rawReason ? { 'data-cloud-device-reason': rawReason } : {}),
     },

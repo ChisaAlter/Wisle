@@ -2833,6 +2833,21 @@ var zh = Object.freeze({
   "launcher.noticeTombstone": "\u672C\u673A\u7ED1\u5B9A\u5DF2\u540A\u9500\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u9CB8\u5C7F\u8D26\u53F7\u6062\u590D\u8FDE\u63A5\u3002",
   "launcher.noticeBroken": "\u672C\u673A\u8FDE\u63A5\u51ED\u636E\u5F02\u5E38\uFF0C\u70B9\u51FB\u8FDB\u5165\u8D26\u53F7\u8BBE\u7F6E\u68C0\u67E5\u3002",
   "launcher.noticeOrphaned": "\u672A\u627E\u5230\u5BF9\u5E94\u7684\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u8BF7\u5237\u65B0\u6216\u5207\u6362\u3002",
+  "launcher.noticeStopped": "\u672C\u673A\u8BBE\u5907\u96A7\u9053\u5DF2\u88AB\u670D\u52A1\u7AEF\u6682\u505C\uFF0C\u8BF7\u67E5\u770B\u8BE6\u60C5\u6216\u5347\u7EA7\u5BA2\u6237\u7AEF\u3002",
+  "launcher.noticeActionRepair": "\u91CD\u65B0\u914D\u5BF9",
+  "launcher.noticeActionReregister": "\u91CD\u65B0\u6CE8\u518C",
+  "launcher.noticeDetails": "\u8BE6\u60C5",
+  "launcher.noticeDismiss": "\u6682\u907F\u63D0\u793A",
+  "launcher.statusCloudOnline": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 \u5728\u7EBF",
+  "launcher.statusCloudReconnecting": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 \u91CD\u8FDE\u4E2D\u2026",
+  "launcher.statusCloudOffline": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 \u672A\u8FDE\u63A5",
+  "launcher.statusCloudAlert": "\u9CB8\u5C7F\u4E91\u7AEF \xB7 {state}",
+  "launcher.statusLocalDisconnected": "\u672C\u5730\u670D\u52A1 \xB7 \u672A\u8FDE\u63A5",
+  "launcher.statusLocalConnecting": "\u672C\u5730\u670D\u52A1 \xB7 \u91CD\u8FDE\u4E2D\u2026",
+  "launcher.reconnectNow": "\u7ACB\u5373\u91CD\u65B0\u8FDE\u63A5",
+  "launcher.repairConnection": "\u4FEE\u590D\u672C\u673A\u8FDE\u63A5",
+  "launcher.resolveAccountConflict": "\u786E\u8BA4\u8D26\u53F7\u5F52\u5C5E\u2026",
+  "launcher.checkConnectionDetails": "\u67E5\u770B\u8FDE\u63A5\u72B6\u6001\u2026",
   "account.nav": "\u8D26\u53F7",
   "account.title": "\u8D26\u53F7",
   "account.summary": "\u7BA1\u7406\u9CB8\u5C7F\u4E91\u7AEF\u534F\u540C\u8D26\u53F7\u4E0E DeepSeek \u5B98\u65B9\u8D26\u53F7\u3002",
@@ -2879,6 +2894,8 @@ var zh = Object.freeze({
   "account.identityTitle": "\u9CB8\u5C7F\u8D26\u53F7",
   "account.tunnelConnected": "\u8BBE\u5907\u96A7\u9053\u5728\u7EBF",
   "account.tunnelDisconnected": "\u8BBE\u5907\u96A7\u9053\u672A\u8FDE\u63A5",
+  "account.tunnelReconnecting": "\u6B63\u5728\u91CD\u8FDE\u2026",
+  "account.tunnelReconnect": "\u91CD\u65B0\u8FDE\u63A5",
   "account.activeTasks": "\u8FDB\u884C\u4E2D\u7684\u534F\u4F5C\u4EFB\u52A1\uFF1A{count}",
   "account.advancedTitle": "\u9AD8\u7EA7\u4E0E\u5B89\u5168\u8BBE\u7F6E",
   "account.billingTitle": "\u7528\u91CF\u4E0E\u914D\u989D",
@@ -3134,6 +3151,21 @@ var en = Object.freeze({
   "launcher.noticeTombstone": "Device binding was revoked. Sign in again to restore connectivity.",
   "launcher.noticeBroken": "Local cloud credential state needs attention in Account settings.",
   "launcher.noticeOrphaned": "Active Workspace was not found. Refresh or switch Workspace.",
+  "launcher.noticeStopped": "Device tunnel was paused by the server. Check details or update the client.",
+  "launcher.noticeActionRepair": "Re-pair",
+  "launcher.noticeActionReregister": "Re-register",
+  "launcher.noticeDetails": "Details",
+  "launcher.noticeDismiss": "Dismiss notice",
+  "launcher.statusCloudOnline": "Wisle Cloud \xB7 Online",
+  "launcher.statusCloudReconnecting": "Wisle Cloud \xB7 Reconnecting\u2026",
+  "launcher.statusCloudOffline": "Wisle Cloud \xB7 Offline",
+  "launcher.statusCloudAlert": "Wisle Cloud \xB7 {state}",
+  "launcher.statusLocalDisconnected": "Local Service \xB7 Disconnected",
+  "launcher.statusLocalConnecting": "Local Service \xB7 Reconnecting\u2026",
+  "launcher.reconnectNow": "Reconnect Now",
+  "launcher.repairConnection": "Repair Device Connection",
+  "launcher.resolveAccountConflict": "Resolve Account Conflict\u2026",
+  "launcher.checkConnectionDetails": "Check Connection Status\u2026",
   "account.nav": "Account",
   "account.title": "Account",
   "account.summary": "Manage your Wisle collaboration account and DeepSeek official account.",
@@ -3180,6 +3212,8 @@ var en = Object.freeze({
   "account.identityTitle": "Wisle Account",
   "account.tunnelConnected": "Device tunnel online",
   "account.tunnelDisconnected": "Device tunnel offline",
+  "account.tunnelReconnecting": "Reconnecting\u2026",
+  "account.tunnelReconnect": "Reconnect",
   "account.activeTasks": "Active tasks: {count}",
   "account.advancedTitle": "Advanced & Security",
   "account.billingTitle": "Usage & Quota",
@@ -3467,6 +3501,42 @@ var CSS = `
 .dshc-launcherRail .dshc-launcherTrigger[data-signed-out='true'] {
   width: 36px; height: 36px; justify-content: center; padding: 0; gap: 0;
 }
+.dshc-avatarWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.dshc-avatarBadge {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  corner-shape: round;
+  pointer-events: none;
+  box-shadow: 0 0 0 1.5px var(--dsh-sidebar-bg, var(--dsw-specific-sidebar-fill));
+}
+.dshc-avatarBadgeError {
+  background: var(--dsw-alias-state-error-primary);
+}
+.dshc-avatarBadgeWarn {
+  background: var(--dsw-alias-state-warn-primary);
+}
+@keyframes dshc-badge-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+.dshc-avatarBadgePulse {
+  animation: dshc-badge-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dshc-avatarBadgePulse { animation: none; }
+}
 .dshc-avatar {
   flex: none; width: 22px; height: 22px; border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm)); overflow: hidden;
   display: inline-flex; align-items: center; justify-content: center;
@@ -3485,14 +3555,95 @@ var CSS = `
 .dshc-avatarImg { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dshc-launcherLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dshc-noticeCard {
-  display: flex; align-items: center; gap: 8px; width: 100%; max-width: 100%; padding: 8px 12px; margin-bottom: 4px;
-  box-sizing: border-box; border-radius: var(--dsw-radius-md);
-  border: 0.5px solid var(--dsw-alias-state-warn-primary);
-  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2))); color: var(--dsw-alias-label-primary);
-  font-size: 12px; line-height: 18px; text-align: left; cursor: pointer;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  padding: 10px 12px 10px 14px;
+  margin-bottom: 4px;
+  box-sizing: border-box;
+  border-radius: var(--dsh-popover-radius, var(--dsw-radius-md));
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
   -webkit-app-region: no-drag;
 }
-.dshc-noticeCard > span { min-width: 0; overflow-wrap: anywhere; }
+.dshc-noticeCard::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  bottom: 10px;
+  width: 2.5px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-state-error-primary);
+}
+.dshc-noticeCard[data-cloud-notice-tone='warn']::before {
+  background: var(--dsw-alias-state-warn-primary);
+}
+.dshc-noticeHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.dshc-noticeTitle {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dshc-noticeDismiss {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin: -2px -4px 0 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.dshc-noticeDismiss:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-noticeDismiss:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+.dshc-noticeReason {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+.dshc-noticeActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.dshc-noticeBtn {
+  min-height: 24px;
+}
 [data-dsh-sidebar-dock='true'] .dshc-noticeCard { margin-bottom: 0; }
 
 .dshc-page {
@@ -3509,7 +3660,9 @@ var CSS = `
   border-radius: var(--dsw-radius-md);
   background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill));
 }
-.dshc-cardWarn { border-color: var(--dsw-alias-state-warn-primary); }
+.dshc-cardWarn {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 38%, var(--dsw-alias-settings-card-stroke));
+}
 .dshc-cardHead { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .dshc-cardIdentity { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 240px; }
 .dshc-cardAvatar {
@@ -3553,8 +3706,12 @@ var CSS = `
   padding: 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md);
 }
 .dshc-deviceBanner {
-  border-color: var(--dsw-alias-state-warn-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 28%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+}
+.dshc-deviceBannerError {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 .dshc-statusPill {
   display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px;
@@ -3923,6 +4080,31 @@ var DEFAULT_ROUTING_POLICY = Object.freeze({
   blockServerFallback: false
 });
 var BLOCKED_DEVICE_STATES = /* @__PURE__ */ new Set(["tombstone", "foreign", "broken", "orphaned"]);
+var VALID_TUNNEL_STATES = /* @__PURE__ */ new Set(["connected", "connecting", "reconnecting", "disconnected"]);
+function normalizeTunnelState(raw, tunnelConnected, prev) {
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    if (VALID_TUNNEL_STATES.has(clean)) {
+      return (
+        /** @type {'connected' | 'connecting' | 'reconnecting' | 'disconnected'} */
+        clean
+      );
+    }
+  }
+  if (typeof tunnelConnected === "boolean") {
+    return tunnelConnected ? "connected" : "disconnected";
+  }
+  if (typeof prev === "string") {
+    const cleanPrev = prev.trim().toLowerCase();
+    if (VALID_TUNNEL_STATES.has(cleanPrev)) {
+      return (
+        /** @type {'connected' | 'connecting' | 'reconnecting' | 'disconnected'} */
+        cleanPrev
+      );
+    }
+  }
+  return "disconnected";
+}
 function normalizeDeviceState(raw, prev) {
   if (typeof raw === "string" && raw) {
     return {
@@ -4243,6 +4425,9 @@ function createEmptyCloudState() {
     trustMode: normalizeTrustMode("enforce"),
     standingGrants: [],
     tunnelConnected: false,
+    tunnelState: "disconnected",
+    tunnelError: "",
+    tunnelReconnectAttempt: 0,
     activeTunnelTasks: [],
     proxyBaseUrl: null,
     localDevices: [],
@@ -4312,7 +4497,7 @@ function resolveCloudBridge(explicitBridge) {
     /** @type {any} */
     globalThis.window || globalThis
   ) : null;
-  const candidate = win && win.shell && win.shell.cloud ? win.shell.cloud : null;
+  const candidate = win?.shell?.cloud || win?.dshDesktop?.shell?.cloud || null;
   if (candidate && typeof candidate.getState === "function") {
     return candidate;
   }
@@ -4410,6 +4595,17 @@ function resolvePendingAuthPatch(prev, src, signedIn) {
   }
   return { signInPending, authorizeUrl };
 }
+function resolveTunnelPatch(prev, src, signedIn) {
+  const tunnelConnected = typeof src.tunnelConnected === "boolean" ? src.tunnelConnected : signedIn ? Boolean(prev.tunnelConnected) : false;
+  if (!signedIn) {
+    return { tunnelConnected: false, tunnelState: "disconnected", tunnelError: "", tunnelReconnectAttempt: 0 };
+  }
+  const tunnelState = src.tunnelState !== void 0 ? normalizeTunnelState(src.tunnelState, tunnelConnected, prev.tunnelState) : typeof src.tunnelConnected === "boolean" ? src.tunnelConnected ? "connected" : "disconnected" : normalizeTunnelState(prev.tunnelState, tunnelConnected, "disconnected");
+  const tunnelError = typeof src.tunnelError === "string" ? src.tunnelError.trim() : src.tunnelError === null || tunnelState === "connected" ? "" : String(prev.tunnelError || "");
+  const prevAttempt = Number.isFinite(prev.tunnelReconnectAttempt) ? Math.max(0, Math.floor(prev.tunnelReconnectAttempt)) : 0;
+  const tunnelReconnectAttempt = typeof src.tunnelReconnectAttempt === "number" && Number.isFinite(src.tunnelReconnectAttempt) ? Math.max(0, Math.floor(src.tunnelReconnectAttempt)) : tunnelState === "connected" ? 0 : prevAttempt;
+  return { tunnelConnected, tunnelState, tunnelError, tunnelReconnectAttempt };
+}
 function resolveIdentityPatch(prev, src, signedIn) {
   const spaces = Array.isArray(src.spaces) ? src.spaces.map(normalizeSpaceEntry) : signedIn ? (prev.spaces || []).map(normalizeSpaceEntry) : [];
   const activeSpaceId = typeof src.activeSpaceId === "string" ? src.activeSpaceId : signedIn ? prev.activeSpaceId : "";
@@ -4419,7 +4615,7 @@ function resolveIdentityPatch(prev, src, signedIn) {
     activeSpaceId,
     spaces,
     deviceState,
-    tunnelConnected: typeof src.tunnelConnected === "boolean" ? src.tunnelConnected : signedIn ? prev.tunnelConnected : false,
+    ...resolveTunnelPatch(prev, src, signedIn),
     activeTunnelTasks: Array.isArray(src.activeTunnelTasks) ? src.activeTunnelTasks : signedIn ? prev.activeTunnelTasks : []
   };
 }
@@ -4442,6 +4638,10 @@ function resetAccountSwitchCaches(next) {
 function resetSignedOutFields(next) {
   resetContextSwitchCaches(next);
   resetAccountSwitchCaches(next);
+  next.tunnelConnected = false;
+  next.tunnelState = "disconnected";
+  next.tunnelError = "";
+  next.tunnelReconnectAttempt = 0;
   next.executionTarget = "local";
   next.targetDeviceId = "";
 }
@@ -5212,6 +5412,25 @@ function createCloudStore(options = {}) {
     requireSameSpace: false,
     isCurrentEpoch: () => reqId === epochs.linkedServersActionGen
   });
+  const reconnect = async (payload) => {
+    if (disposed || !bridge) {
+      return { ok: false, error: "reconnect unavailable" };
+    }
+    if (typeof bridge.reconnect === "function") {
+      const args = payload !== void 0 ? [payload] : [];
+      return runBridgeCall("reconnect", args, (res) => {
+        const nextSnapshot = res && typeof res === "object" && res.state && typeof res.state === "object" ? res.state : res && typeof res === "object" && "signedIn" in res ? res : null;
+        if (nextSnapshot) {
+          syncExternalSnapshot(nextSnapshot);
+        }
+      });
+    }
+    if (state.signedIn) {
+      return syncProfile({ force: true, includeBilling: false });
+    }
+    await refreshDetails();
+    return { ok: true };
+  };
   return {
     isAvailable: () => Boolean(bridge),
     getSnapshot,
@@ -5220,6 +5439,7 @@ function createCloudStore(options = {}) {
     dispose,
     refreshDetails,
     syncProfile,
+    reconnect,
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,
@@ -5952,17 +6172,28 @@ function pumpStreamUplink(socket, streamId, uplink, signal, inbox) {
   })();
   return { stop, done };
 }
-function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
+var DEFAULT_WS_CONNECT_TIMEOUT_MS = 1e4;
+function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory, connectTimeoutMs = DEFAULT_WS_CONNECT_TIMEOUT_MS }) {
   let activeSocket = null;
+  let connectingSocket = null;
   let connectingPromise = null;
+  let cancelConnecting = null;
   let disposed = false;
   const streams = /* @__PURE__ */ new Map();
+  const effectiveConnectTimeoutMs = Number.isFinite(connectTimeoutMs) && Number(connectTimeoutMs) > 0 ? Number(connectTimeoutMs) : DEFAULT_WS_CONNECT_TIMEOUT_MS;
   const failAllStreams = (error) => {
     for (const stream of streams.values()) {
       stream.stopPump?.();
       stream.inbox.fail(error);
     }
     streams.clear();
+  };
+  const closeSocketQuietly = (socket, code, reason) => {
+    if (!socket) return;
+    try {
+      socket.close?.(code, reason);
+    } catch {
+    }
   };
   const openPhysicalSocket = () => {
     const createWs = typeof wsFactory === "function" ? wsFactory : (url, protos) => {
@@ -5971,9 +6202,20 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
       return Array.isArray(protos) && protos.length > 0 ? new WsCtor(url, protos) : new WsCtor(url);
     };
     const socket = createWs(wsUrl, protocols);
+    connectingSocket = socket;
     return new Promise((resolve, reject) => {
       let settled = false;
+      let connectTimer = null;
+      const clearConnectTimer = () => {
+        if (connectTimer !== null) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
+      };
       const dropSocket = (msg) => {
+        clearConnectTimer();
+        if (connectingSocket === socket) connectingSocket = null;
+        if (cancelConnecting === abortInFlight) cancelConnecting = null;
         const carrierErr = createMarkedStreamError(msg, { kind: "carrier" });
         if (activeSocket === socket) {
           activeSocket = null;
@@ -5984,21 +6226,45 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
           reject(carrierErr);
         }
       };
+      const abortInFlight = (msg, closeCode = 1e3, closeReason = "reset") => {
+        clearConnectTimer();
+        if (connectingSocket === socket) connectingSocket = null;
+        if (cancelConnecting === abortInFlight) cancelConnecting = null;
+        if (!settled) {
+          settled = true;
+          reject(createMarkedStreamError(msg, { kind: "carrier" }));
+        }
+        closeSocketQuietly(socket, closeCode, closeReason);
+      };
+      cancelConnecting = abortInFlight;
       const onOpen = () => {
+        clearConnectTimer();
+        if (connectingSocket === socket) connectingSocket = null;
+        if (cancelConnecting === abortInFlight) cancelConnecting = null;
+        if (settled || disposed) {
+          closeSocketQuietly(socket, 1e3, disposed ? "disposed" : "superseded");
+          return;
+        }
         settled = true;
         activeSocket = socket;
         resolve(socket);
       };
       const onMessage = (event) => {
+        if (activeSocket !== socket) return;
         try {
           handleServerMuxFrame(event?.data, streams);
         } catch (err) {
           const carrierErr = createMarkedStreamError("api gateway: invalid Remote stream frame", { kind: "carrier" });
           if (activeSocket === socket) activeSocket = null;
           failAllStreams(err instanceof Error ? err : carrierErr);
-          socket.close?.(4002, "invalid Remote stream frame");
+          closeSocketQuietly(socket, 4002, "invalid Remote stream frame");
         }
       };
+      connectTimer = setTimeout(() => {
+        connectTimer = null;
+        if (settled) return;
+        abortInFlight("api gateway: Remote stream WebSocket connect timeout", 4e3, "connect timeout");
+      }, effectiveConnectTimeoutMs);
       socket.addEventListener("open", onOpen, { once: true });
       socket.addEventListener("message", onMessage);
       socket.addEventListener("error", () => dropSocket("api gateway: Remote stream WebSocket error"));
@@ -6011,16 +6277,22 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
     }
     if (activeSocket && activeSocket.readyState === 1) return activeSocket;
     if (!connectingPromise) {
-      connectingPromise = openPhysicalSocket().finally(() => {
-        connectingPromise = null;
-      });
+      const pending = openPhysicalSocket();
+      const clearPending = () => {
+        if (connectingPromise === pending) {
+          connectingPromise = null;
+        }
+      };
+      connectingPromise = pending;
+      pending.then(clearPending, clearPending);
     }
-    if (!signal) return connectingPromise;
+    const currentPending = connectingPromise;
+    if (!signal) return currentPending;
     if (signal.aborted) throw signal.reason || new Error("Aborted");
     return new Promise((resolve, reject) => {
       const onAbort = () => reject(signal.reason || new Error("Aborted"));
       signal.addEventListener("abort", onAbort, { once: true });
-      connectingPromise.then(
+      currentPending.then(
         (sock) => {
           signal.removeEventListener("abort", onAbort);
           resolve(sock);
@@ -6033,12 +6305,21 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
     });
   };
   const sendOpenFrame = (socket, streamId, endpoint, payload) => {
-    socket.send(JSON.stringify({
-      type: "open",
-      streamId,
-      endpoint: String(endpoint || "").replace(/^\/+/, ""),
-      payload: payload ?? {}
-    }));
+    if (!socket || socket.readyState !== 1) {
+      if (activeSocket === socket) activeSocket = null;
+      throw createMarkedStreamError("api gateway: Remote stream WebSocket is not open", { kind: "carrier" });
+    }
+    try {
+      socket.send(JSON.stringify({
+        type: "open",
+        streamId,
+        endpoint: String(endpoint || "").replace(/^\/+/, ""),
+        payload: payload ?? {}
+      }));
+    } catch {
+      if (activeSocket === socket) activeSocket = null;
+      throw createMarkedStreamError("api gateway: Remote stream WebSocket send failed", { kind: "carrier" });
+    }
   };
   const sendCancelFrame = (socket, streamId) => {
     if (!socket || socket.readyState !== 1) return;
@@ -6092,17 +6373,29 @@ function createRemoteMuxSocketClient({ wsUrl, protocols, wsFactory }) {
       if (pump) await pump.done;
     }
   }
+  const reset = (reason = "reset") => {
+    const label = typeof reason === "string" && reason.trim() ? reason.trim() : "reset";
+    const message = `api gateway: Remote stream WebSocket ${label}`;
+    const prevActive = activeSocket;
+    const prevConnecting = connectingSocket;
+    const abortConnecting = cancelConnecting;
+    activeSocket = null;
+    connectingSocket = null;
+    connectingPromise = null;
+    cancelConnecting = null;
+    failAllStreams(createMarkedStreamError(message, { kind: "carrier" }));
+    if (abortConnecting) {
+      abortConnecting(message, 1e3, label);
+    } else if (prevConnecting && prevConnecting !== prevActive) {
+      closeSocketQuietly(prevConnecting, 1e3, label);
+    }
+    closeSocketQuietly(prevActive, 1e3, label);
+  };
   const dispose = () => {
     disposed = true;
-    const sock = activeSocket;
-    activeSocket = null;
-    failAllStreams(createMarkedStreamError("api gateway: Remote stream client disposed", { kind: "carrier" }));
-    try {
-      sock?.close?.(1e3, "disposed");
-    } catch {
-    }
+    reset("disposed");
   };
-  return { open, dispose };
+  return { open, reset, dispose };
 }
 function setBinaryAttachmentAtPath(root, pathSegments, bytes) {
   let parent = root;
@@ -6197,6 +6490,7 @@ function createHarnessRpcBackend({
   isAvailable,
   fetchImpl = globalThis.fetch,
   wsFactory,
+  wsConnectTimeoutMs,
   locationObj
 }) {
   const root = trimTrailingSlashes(baseUrl);
@@ -6211,11 +6505,15 @@ function createHarnessRpcBackend({
       client = createRemoteMuxSocketClient({
         wsUrl: resolveRemoteMuxWsUrl(root, ch, locationObj),
         protocols: effectiveProtocols,
-        wsFactory
+        wsFactory,
+        connectTimeoutMs: wsConnectTimeoutMs
       });
       muxClients.set(ch, client);
     }
     return client;
+  };
+  const resetStreams = (reason) => {
+    for (const client of muxClients.values()) client.reset(reason);
   };
   return {
     spaceId,
@@ -6257,8 +6555,10 @@ function createHarnessRpcBackend({
           throw new Error(`connection: streams require the /api channel, got ${JSON.stringify(channel)}`);
         }
         return getMuxClient(channel).open(endpoint, payload, signal, uplink);
-      }
+      },
+      resetStreams
     },
+    resetStreams,
     dispose() {
       for (const client of muxClients.values()) client.dispose();
       muxClients.clear();
@@ -6327,10 +6627,12 @@ function buildLocalBackend(originalTransport, originalFileUpload, fetchImpl, wsF
     wsFactory,
     locationObj
   });
+  const hasOriginalRpc = Boolean(originalTransport && originalTransport.rpc);
   return {
     isAvailable: () => true,
     fetch: originalFileUpload && typeof originalFileUpload.fetch === "function" ? originalFileUpload.fetch.bind(originalFileUpload) : fallback.fetch,
-    rpc: originalTransport && originalTransport.rpc ? originalTransport.rpc : fallback.rpc,
+    rpc: hasOriginalRpc ? originalTransport.rpc : fallback.rpc,
+    ...hasOriginalRpc ? {} : { resetStreams: fallback.resetStreams },
     dispose: () => {
       if (!originalTransport?.rpc) fallback.dispose();
     }
@@ -6425,7 +6727,7 @@ function bootstrapCloudMultiplexer(options = {}) {
     const spaceIds = Array.from(new Set([
       typeof state.activeSpaceId === "string" ? state.activeSpaceId : "",
       ...spaces.map((sp) => typeof sp === "string" ? sp : sp?.spaceId || sp?.id || "")
-    ].filter(Boolean)));
+    ].filter(Boolean))).sort();
     return `${state.activeSpaceId || ""}|${trimTrailingSlashes(state.proxyBaseUrl)}|${spaceIds.join(",")}`;
   };
   const disposeBackends = (list) => {
@@ -6481,7 +6783,15 @@ function bootstrapCloudMultiplexer(options = {}) {
             }
             return response;
           },
-          open: (channel, endpoint, payload, signal, uplink) => muxRpc.open(channel, endpoint, payload, signal, uplink)
+          open: (channel, endpoint, payload, signal, uplink) => muxRpc.open(channel, endpoint, payload, signal, uplink),
+          resetStreams: (reason) => {
+            const backendReset = typeof activeLocalBackend?.resetStreams === "function" ? activeLocalBackend.resetStreams : null;
+            const rpcReset = typeof activeLocalBackend?.rpc?.resetStreams === "function" ? activeLocalBackend.rpc.resetStreams : null;
+            backendReset?.(reason);
+            if (rpcReset && rpcReset !== backendReset) {
+              rpcReset.call(activeLocalBackend.rpc, reason);
+            }
+          }
         };
         win.__DSH_TRANSPORT__ = { ...original.transport || {}, rpc: wrappedRpc };
         win.__DSH_FILE_UPLOAD__ = mux.fileUpload;
@@ -6525,10 +6835,14 @@ function bootstrapCloudMultiplexer(options = {}) {
     const wasActive = mux !== null;
     const prevSignature = attachedSignature;
     const nextSignature = computeSignature(latestState);
-    if (!wasActive || prevSignature !== nextSignature) {
+    if (!wasActive) {
       attachMux(latestState);
       attachedSignature = nextSignature;
       triggerReconnect();
+    } else if (prevSignature !== nextSignature) {
+      attachMux(latestState);
+      attachedSignature = nextSignature;
+      mux?.$mux?.reconnectCloud?.();
     }
     return true;
   };
@@ -6577,6 +6891,58 @@ var FALLBACK_DEEPSEEK_STATE = Object.freeze({
   busy: false,
   error: ""
 });
+var BLOCKING_DEVICE_STATES = /* @__PURE__ */ new Set(["foreign", "tombstone", "broken", "orphaned", "stopped"]);
+var REPAIRABLE_DEVICE_STATES = /* @__PURE__ */ new Set(["broken", "tombstone", "orphaned"]);
+var KNOWN_DEVICE_REASON_KEYS = /* @__PURE__ */ new Set([
+  "unauthorized",
+  "decrypt-failed",
+  "keychain-unavailable",
+  "corrupt-envelope",
+  "corrupt-payload",
+  "corrupt-store",
+  "binding-mismatch",
+  "slot-isolation-mismatch",
+  "missing-token",
+  "integrity-error",
+  "device-not-found",
+  "revoked",
+  "second-factor",
+  "update-required"
+]);
+function ReconnectOutlineIcon({ size = 14 }) {
+  return h(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.4,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true"
+    },
+    h("path", { d: "M13.5 8a5.5 5.5 0 1 1-1.35-3.6" }),
+    h("path", { d: "M13.5 3v2.75H10.75" })
+  );
+}
+function CloseSmallIcon({ size = 12 }) {
+  return h(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 12 12",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.4,
+      strokeLinecap: "round",
+      "aria-hidden": "true"
+    },
+    h("path", { d: "M3 3l6 6M9 3L3 9" })
+  );
+}
 function resolveActionLabel(entry, locale) {
   const label = entry?.options?.label;
   if (typeof label === "function") {
@@ -6614,8 +6980,90 @@ function useLauncherActions(slots, localeService) {
   );
   return { entries: sorted, locale: snap.locale };
 }
-function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBridge, cloudState, deepseekState, identity, t }) {
-  const identityHeader = identity?.signedIn ? [{ type: "label", id: "identity-header", text: identity.label }] : [];
+function resolveConnectionBadge({ cloudBlocking, localDisconnected, cloudReconnecting, cloudOffline }) {
+  if (cloudBlocking) return { badgeTone: "error", badgePulse: false };
+  if (cloudReconnecting) return { badgeTone: "warn", badgePulse: true };
+  if (localDisconnected || cloudOffline) return { badgeTone: "warn", badgePulse: false };
+  return { badgeTone: "none", badgePulse: false };
+}
+function resolveConnectionStatusText(flags, t) {
+  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudOnline, cloudReconnecting, cloudOffline, devState } = flags;
+  if (localDisconnected) return t("launcher.statusLocalDisconnected");
+  if (localConnecting) return t("launcher.statusLocalConnecting");
+  if (!signedIn || !loaded) return "";
+  if (cloudBlocking) return t("launcher.statusCloudAlert", { state: t(`account.deviceState.${devState}`) });
+  if (cloudOnline) return t("launcher.statusCloudOnline");
+  if (cloudReconnecting) return t("launcher.statusCloudReconnecting");
+  if (cloudOffline) return t("launcher.statusCloudOffline");
+  return "";
+}
+function resolveConnectionAction({ localDisconnected, cloudBlocking, cloudOffline, cloudReconnecting, devState }, t) {
+  if (localDisconnected) return { kind: "local", label: t("launcher.reconnectNow") };
+  if (cloudBlocking) {
+    if (REPAIRABLE_DEVICE_STATES.has(devState)) return { kind: "cloud-repair", label: t("launcher.repairConnection") };
+    if (devState === "foreign") return { kind: "cloud-foreign", label: t("launcher.resolveAccountConflict") };
+    return { kind: "cloud-details", label: t("launcher.checkConnectionDetails") };
+  }
+  if (cloudOffline || cloudReconnecting) return { kind: "cloud-reconnect", label: t("launcher.reconnectNow") };
+  return null;
+}
+function resolveLauncherConnectionFlags(cloudState, connectionState) {
+  const signedIn = Boolean(cloudState?.signedIn);
+  const loaded = Boolean(cloudState?.loaded);
+  const tunnelConnected = Boolean(cloudState?.tunnelConnected);
+  const devState = deviceStateNameOf(cloudState);
+  const cloudBlocking = signedIn && BLOCKING_DEVICE_STATES.has(devState);
+  const tunnelState = typeof cloudState?.tunnelState === "string" ? cloudState.tunnelState : tunnelConnected ? "connected" : "disconnected";
+  const cloudReconnecting = signedIn && !cloudBlocking && !tunnelConnected && (tunnelState === "connecting" || tunnelState === "reconnecting");
+  return {
+    localDisconnected: connectionState === "disconnected",
+    localConnecting: connectionState === "connecting",
+    signedIn,
+    loaded,
+    devState,
+    cloudBlocking,
+    cloudOnline: signedIn && !cloudBlocking && tunnelConnected,
+    cloudReconnecting,
+    cloudOffline: signedIn && loaded && !cloudBlocking && !tunnelConnected && !cloudReconnecting
+  };
+}
+function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
+  const flags = resolveLauncherConnectionFlags(cloudState, connectionState);
+  const { badgeTone, badgePulse } = resolveConnectionBadge(flags);
+  return {
+    badgeTone,
+    badgePulse,
+    statusText: resolveConnectionStatusText(flags, t),
+    action: resolveConnectionAction(flags, t),
+    devState: flags.devState
+  };
+}
+function buildLauncherMenuItems({
+  actions,
+  locale,
+  settingsShortcut,
+  hasCloudBridge,
+  cloudState,
+  deepseekState,
+  identity,
+  connStatus,
+  t
+}) {
+  const headerItems = [];
+  if (identity?.signedIn) {
+    headerItems.push({ type: "label", id: "identity-header", text: identity.label });
+  }
+  if (connStatus?.statusText) {
+    headerItems.push({ type: "label", id: "connection-status", text: connStatus.statusText });
+  }
+  const connectionActionItems = connStatus?.action ? [
+    {
+      id: "connection-action",
+      label: connStatus.action.label,
+      icon: h(ReconnectOutlineIcon, { size: 14 })
+    },
+    { type: "separator", id: "sep-connection" }
+  ] : [];
   const settingsItem = {
     id: "settings",
     label: t("launcher.settings"),
@@ -6633,10 +7081,11 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
   const anySignedIn = Boolean(cloudState.signedIn || deepseekState.signedIn);
   const showAccountEntries = Boolean(hasCloudBridge || deepseekState.available || anySignedIn);
   if (!showAccountEntries) {
-    return [...identityHeader, settingsItem, ...actionItems];
+    return [...headerItems, ...connectionActionItems, settingsItem, ...actionItems];
   }
   return [
-    ...identityHeader,
+    ...headerItems,
+    ...connectionActionItems,
     settingsItem,
     ...actionItems,
     { type: "separator", id: "sep-account" },
@@ -6647,43 +7096,37 @@ function buildLauncherMenuItems({ actions, locale, settingsShortcut, hasCloudBri
     }
   ];
 }
-function resolveWisleLauncherIdentity(cloudState, t) {
-  const user = cloudState.user || {};
-  const displayName = user.displayName || user.username || user.email || user.id || user.userId || t("launcher.account");
-  const avatarUrl = typeof user.avatarUrl === "string" && user.avatarUrl.trim() ? user.avatarUrl.trim() : "";
-  const dotState = deviceStateNameOf(cloudState) === "active" && cloudState.tunnelConnected ? "done" : "idle";
-  return {
-    source: "wisle",
-    signedIn: true,
-    label: String(displayName),
-    avatarUrl,
-    avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || "W",
-    dotState
-  };
-}
-function resolveDeepSeekLauncherIdentity(deepseekState, t) {
-  const profile = deepseekState.profile || {};
-  const displayName = profile.name || profile.contact || t("deepseek.title");
-  const readyAvatar = deepseekState.avatar?.status === "ready" ? deepseekState.avatar.url : "";
-  return {
-    source: "deepseek",
-    signedIn: true,
-    label: String(displayName),
-    avatarUrl: readyAvatar || "",
-    avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || "D",
-    dotState: null
-  };
-}
 function resolveLauncherIdentity(cloudState, deepseekState, t) {
-  if (cloudState.signedIn) return resolveWisleLauncherIdentity(cloudState, t);
-  if (deepseekState.signedIn) return resolveDeepSeekLauncherIdentity(deepseekState, t);
+  if (cloudState.signedIn) {
+    const user = cloudState.user || {};
+    const displayName = user.displayName || user.username || user.email || user.id || user.userId || t("launcher.account");
+    const avatarUrl = typeof user.avatarUrl === "string" && user.avatarUrl.trim() ? user.avatarUrl.trim() : "";
+    return {
+      source: "wisle",
+      signedIn: true,
+      label: String(displayName),
+      avatarUrl,
+      avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || "W"
+    };
+  }
+  if (deepseekState.signedIn) {
+    const profile = deepseekState.profile || {};
+    const displayName = profile.name || profile.contact || t("deepseek.title");
+    const readyAvatar = deepseekState.avatar?.status === "ready" ? deepseekState.avatar.url : "";
+    return {
+      source: "deepseek",
+      signedIn: true,
+      label: String(displayName),
+      avatarUrl: readyAvatar || "",
+      avatarText: String(displayName).trim().slice(0, 1).toUpperCase() || "D"
+    };
+  }
   return {
     source: "none",
     signedIn: false,
     label: t("launcher.settings"),
     avatarUrl: "",
-    avatarText: "",
-    dotState: null
+    avatarText: ""
   };
 }
 function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError }) {
@@ -6712,18 +7155,80 @@ function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError
   }
   return h("span", { className, "aria-hidden": "true" }, identity.avatarText);
 }
+function renderLauncherStatusBadge(connStatus) {
+  if (connStatus.badgeTone === "none") return null;
+  return h("span", {
+    className: [
+      "dshc-avatarBadge",
+      connStatus.badgeTone === "error" ? "dshc-avatarBadgeError" : "dshc-avatarBadgeWarn",
+      connStatus.badgePulse ? "dshc-avatarBadgePulse" : ""
+    ].filter(Boolean).join(" "),
+    "data-avatar-badge": connStatus.badgeTone,
+    "data-avatar-badge-pulse": connStatus.badgePulse ? "true" : "false",
+    "aria-hidden": "true"
+  });
+}
+function renderLauncherTriggerButton({ triggerRef, wide, identity, connStatus, menuOpen, imgFailed, setImgFailed, deepseekStore, t, onToggle }) {
+  const triggerGlyph = identity.signedIn ? h(LauncherAvatar, {
+    identity,
+    imgFailed,
+    onImgError: () => setImgFailed(true),
+    onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.()
+  }) : wide ? h("span", { className: "dshc-avatarSignedOut", "aria-hidden": "true" }, h(import_dsh_client_ui_primitives.IconUserOutlineRegular, { size: 15 })) : h(import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size: 16 });
+  const baseLabel = identity.signedIn ? identity.label : t("launcher.settings");
+  const triggerTitle = connStatus.badgeTone !== "none" && connStatus.statusText ? `${baseLabel} \xB7 ${connStatus.statusText}` : baseLabel;
+  return h(
+    "button",
+    {
+      ref: triggerRef,
+      type: "button",
+      className: wide ? "dshc-launcherTrigger dshc-launcherCompact" : "dshc-launcherTrigger",
+      "data-collapsed": !wide,
+      "data-signed-out": !identity.signedIn,
+      "data-launcher-source": identity.source,
+      "aria-haspopup": "menu",
+      "aria-expanded": menuOpen,
+      "aria-label": identity.signedIn ? `${identity.label} \xB7 ${t("launcher.menu")}` : t("launcher.menu"),
+      title: triggerTitle,
+      "data-cloud-launcher": identity.signedIn ? "signed-in" : "signed-out",
+      onClick: onToggle
+    },
+    h("span", { className: "dshc-avatarWrap" }, triggerGlyph, renderLauncherStatusBadge(connStatus))
+  );
+}
+function runLauncherConnectionAction(kind, { reconnectConnection, cloudStore, cloudState, openSettings }) {
+  if (kind === "local") {
+    reconnectConnection?.();
+    return;
+  }
+  if (kind === "cloud-reconnect") {
+    void cloudStore?.reconnect?.();
+    return;
+  }
+  if (kind === "cloud-repair") {
+    const spaceId = cloudState.activeSpaceId || "";
+    if (spaceId && typeof cloudStore?.repairDevice === "function") {
+      void cloudStore.repairDevice({ spaceId, confirmed: true });
+      return;
+    }
+  }
+  openSettings("account");
+}
 function createCloudLauncher({
   slots,
   locale: localeService,
   cloudStore,
   useCloudState,
   deepseekStore = null,
-  useDeepSeekState = null
+  useDeepSeekState = null,
+  useConnectionState = null,
+  reconnectConnection = null
 }) {
   return function CloudLauncher(props) {
     const { wide = true, settingsOpen = false, settingsShortcut, openSettings, renderSlot, t } = props;
     const cloudState = useCloudState();
     const deepseekState = typeof useDeepSeekState === "function" ? useDeepSeekState() : FALLBACK_DEEPSEEK_STATE;
+    const connectionState = typeof useConnectionState === "function" ? useConnectionState() : void 0;
     const { entries: actions, locale } = useLauncherActions(slots, localeService);
     const [menuOpen, setMenuOpen] = React.useState(false);
     const [selectedAction, setSelectedAction] = React.useState(
@@ -6749,6 +7254,7 @@ function createCloudLauncher({
       }
     }, [actions, selectedAction]);
     const identity = resolveLauncherIdentity(cloudState, deepseekState, t);
+    const connStatus = resolveLauncherConnectionStatus(cloudState, connectionState, t);
     React.useEffect(() => {
       setImgFailed(false);
     }, [identity.avatarUrl, identity.source]);
@@ -6756,43 +7262,35 @@ function createCloudLauncher({
       setSelectedAction(null);
       triggerRef.current?.focus?.();
     }, []);
-    const hasCloudBridge = cloudStore.isAvailable();
-    const triggerButton = h(
-      "button",
-      {
-        ref: triggerRef,
-        type: "button",
-        className: wide ? "dshc-launcherTrigger dshc-launcherCompact" : "dshc-launcherTrigger",
-        "data-collapsed": !wide,
-        "data-signed-out": !identity.signedIn,
-        "data-launcher-source": identity.source,
-        "aria-haspopup": "menu",
-        "aria-expanded": menuOpen,
-        "aria-label": identity.signedIn ? `${identity.label} \xB7 ${t("launcher.menu")}` : t("launcher.menu"),
-        title: identity.signedIn ? identity.label : t("launcher.settings"),
-        "data-cloud-launcher": identity.signedIn ? "signed-in" : "signed-out",
-        onClick: () => setMenuOpen((prev) => !prev)
-      },
-      identity.signedIn ? h(LauncherAvatar, {
-        identity,
-        imgFailed,
-        onImgError: () => setImgFailed(true),
-        onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.()
-      }) : wide ? h("span", { className: "dshc-avatarSignedOut", "aria-hidden": "true" }, h(import_dsh_client_ui_primitives.IconUserOutlineRegular, { size: 15 })) : h(import_dsh_client_ui_primitives.IconSettingsOutlineMedium, { size: 16 })
-    );
+    const triggerButton = renderLauncherTriggerButton({
+      triggerRef,
+      wide,
+      identity,
+      connStatus,
+      menuOpen,
+      imgFailed,
+      setImgFailed,
+      deepseekStore,
+      t,
+      onToggle: () => setMenuOpen((prev) => !prev)
+    });
     const menuItems = buildLauncherMenuItems({
       actions,
       locale,
       settingsShortcut,
-      hasCloudBridge,
+      hasCloudBridge: cloudStore.isAvailable(),
       cloudState,
       deepseekState,
       identity,
+      connStatus,
       t
     });
     const handleSelect = (id) => {
       setMenuOpen(false);
-      if (id === "settings") {
+      if (id === "connection-action" && connStatus.action) {
+        triggerRef.current?.focus?.();
+        runLauncherConnectionAction(connStatus.action.kind, { reconnectConnection, cloudStore, cloudState, openSettings });
+      } else if (id === "settings") {
         triggerRef.current?.focus?.();
         openSettings();
       } else if (id === "account-open") {
@@ -6802,18 +7300,16 @@ function createCloudLauncher({
         setSelectedAction(id.slice("action:".length));
       }
     };
+    const layerClass = wide ? "dshc-launcherLayer" : "dshc-launcherLayer dshc-launcherRail";
     return h(
       "div",
-      {
-        className: wide ? "dshc-launcherLayer" : "dshc-launcherLayer dshc-launcherRail",
-        "data-inset": identity.signedIn && wide
-      },
+      { className: layerClass, "data-inset": identity.signedIn && wide },
       h(import_dsh_client_ui_primitives.Menu, {
         open: menuOpen,
         side: "top",
         portal: true,
         autoFocus: true,
-        className: wide ? "dshc-launcherLayer" : "dshc-launcherLayer dshc-launcherRail",
+        className: layerClass,
         anchor: triggerButton,
         items: menuItems,
         onClose: () => setMenuOpen(false),
@@ -6823,24 +7319,134 @@ function createCloudLauncher({
     );
   };
 }
-function createCloudNotices({ useCloudState }) {
+function resolveNoticeReason(t, devStateName, deviceState) {
+  const minVer = typeof deviceState?.minClientVersion === "string" ? deviceState.minClientVersion.trim() : "";
+  if (devStateName === "stopped" && minVer) {
+    return t("account.stoppedUpdateDesc", { version: minVer });
+  }
+  const rawReason = typeof deviceState?.reason === "string" ? deviceState.reason.trim() : "";
+  if (rawReason && KNOWN_DEVICE_REASON_KEYS.has(rawReason)) {
+    return t(`account.deviceReason.${rawReason}`);
+  }
+  if (devStateName === "foreign") return t("account.foreignDesc");
+  if (devStateName === "tombstone") return t("account.tombstoneDesc");
+  if (devStateName === "orphaned") return t("account.orphanedDesc");
+  if (devStateName === "stopped") return t("launcher.noticeStopped");
+  return t("account.brokenDesc");
+}
+var NOTICE_TITLE_KEYS = Object.freeze({
+  foreign: "account.foreignTitle",
+  tombstone: "account.tombstoneTitle",
+  orphaned: "account.orphanedTitle",
+  stopped: "account.stoppedTitle"
+});
+function resolveNoticePrimaryAction({ devStateName, spaceId, cloudStore, openSettings, setActing, t }) {
+  if (REPAIRABLE_DEVICE_STATES.has(devStateName)) {
+    const primaryLabel = devStateName === "orphaned" ? t("launcher.noticeActionReregister") : t("launcher.noticeActionRepair");
+    const onPrimary = () => {
+      if (spaceId && typeof cloudStore?.repairDevice === "function") {
+        setActing(true);
+        void Promise.resolve(cloudStore.repairDevice({ spaceId, confirmed: true })).finally(() => setActing(false));
+      } else {
+        openSettings("account");
+      }
+    };
+    return { primaryLabel, onPrimary };
+  }
+  if (devStateName === "foreign") {
+    const onPrimary = () => {
+      if (typeof cloudStore?.confirmForeignDevice === "function") {
+        setActing(true);
+        void Promise.resolve(cloudStore.confirmForeignDevice({ spaceId, action: "replace" })).finally(() => setActing(false));
+      } else {
+        openSettings("account");
+      }
+    };
+    return { primaryLabel: t("account.foreignReplace"), onPrimary };
+  }
+  return { primaryLabel: "", onPrimary: null };
+}
+function createCloudNotices({ cloudStore = null, useCloudState }) {
   return function CloudNotices({ openSettings, t }) {
     const state = useCloudState();
-    if (!state.signedIn) return null;
-    const devStateName = deviceStateNameOf(state);
-    const noticeKey = devStateName === "foreign" ? "launcher.noticeForeign" : devStateName === "tombstone" ? "launcher.noticeTombstone" : devStateName === "broken" ? "launcher.noticeBroken" : devStateName === "orphaned" ? "launcher.noticeOrphaned" : "";
-    if (!noticeKey) return null;
+    const [dismissedSig, setDismissedSig] = React.useState("");
+    const [acting, setActing] = React.useState(false);
+    const devStateName = state.signedIn ? deviceStateNameOf(state) : "";
+    const isBlocking = Boolean(state.signedIn) && BLOCKING_DEVICE_STATES.has(devStateName);
+    const rawReason = typeof state.deviceState?.reason === "string" ? state.deviceState.reason.trim() : "";
+    const minVer = typeof state.deviceState?.minClientVersion === "string" ? state.deviceState.minClientVersion.trim() : "";
+    const noticeSig = isBlocking ? `${devStateName}:${rawReason}:${state.deviceState?.deviceId || ""}:${minVer}` : "";
+    React.useEffect(() => {
+      if (!isBlocking && dismissedSig) setDismissedSig("");
+    }, [isBlocking, dismissedSig]);
+    if (!isBlocking || dismissedSig && dismissedSig === noticeSig) return null;
+    const titleKey = NOTICE_TITLE_KEYS[devStateName] || "account.brokenTitle";
+    const reasonText = resolveNoticeReason(t, devStateName, state.deviceState || {});
+    const busy = acting || Boolean(state.busy);
+    const { primaryLabel, onPrimary } = resolveNoticePrimaryAction({
+      devStateName,
+      spaceId: state.activeSpaceId || "",
+      cloudStore,
+      openSettings,
+      setActing,
+      t
+    });
     return h(
-      "button",
+      "div",
       {
-        type: "button",
         className: "dshc-noticeCard",
         role: "status",
         "data-cloud-notice": devStateName,
-        onClick: () => openSettings("account")
+        "data-cloud-notice-tone": devStateName === "foreign" ? "warn" : "error"
       },
-      h(import_dsh_client_ui_primitives.StateDot, { state: "error" }),
-      h("span", null, t(noticeKey))
+      h(
+        "div",
+        { className: "dshc-noticeHead" },
+        h("span", { className: "dshc-noticeTitle" }, t(titleKey)),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "dshc-noticeDismiss",
+            "data-cloud-notice-action": "dismiss",
+            "aria-label": t("launcher.noticeDismiss"),
+            title: t("launcher.noticeDismiss"),
+            onClick: () => setDismissedSig(noticeSig)
+          },
+          h(CloseSmallIcon, { size: 12 })
+        )
+      ),
+      h("div", { className: "dshc-noticeReason" }, reasonText),
+      h(
+        "div",
+        { className: "dshc-noticeActions" },
+        primaryLabel && onPrimary ? h(
+          import_dsh_client_ui_primitives.Button,
+          {
+            type: "button",
+            variant: "primary",
+            size: "sm",
+            className: "dshc-btnPrimary dshc-noticeBtn",
+            "data-cloud-notice-action": "primary",
+            loading: busy,
+            disabled: busy,
+            onClick: onPrimary
+          },
+          primaryLabel
+        ) : null,
+        h(
+          import_dsh_client_ui_primitives.Button,
+          {
+            type: "button",
+            variant: "ghost",
+            size: "sm",
+            className: "dshc-noticeBtn",
+            "data-cloud-notice-action": "details",
+            onClick: () => openSettings("account")
+          },
+          t("launcher.noticeDetails")
+        )
+      )
     );
   };
 }
@@ -7778,7 +8384,7 @@ var DEVICE_STATE_KEYS = Object.freeze([
   "stopped"
 ]);
 var ALERT_DEVICE_STATES = /* @__PURE__ */ new Set(["foreign", "broken", "tombstone", "orphaned", "stopped"]);
-var KNOWN_DEVICE_REASON_KEYS = /* @__PURE__ */ new Set([
+var KNOWN_DEVICE_REASON_KEYS2 = /* @__PURE__ */ new Set([
   "unauthorized",
   "decrypt-failed",
   "keychain-unavailable",
@@ -7818,7 +8424,7 @@ function formatDeviceState(t, stateName) {
 function formatDeviceReason(t, rawReason) {
   const reason = typeof rawReason === "string" ? rawReason.trim() : "";
   if (!reason) return "";
-  if (KNOWN_DEVICE_REASON_KEYS.has(reason)) {
+  if (KNOWN_DEVICE_REASON_KEYS2.has(reason)) {
     return t(`account.deviceReason.${reason}`);
   }
   return reason;
@@ -7891,10 +8497,11 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
   const keys = REPAIRABLE_BANNER_KEYS[currentDevState] || REPAIRABLE_BANNER_KEYS.broken;
   const isKeychainUnavailable = currentDevState === "broken" && rawReason === "keychain-unavailable";
   const canRepair = typeof cloudStore?.repairDevice === "function" && Boolean(spaceId);
+  const bannerClassName = currentDevState === "broken" || currentDevState === "tombstone" ? "dshc-listItem dshc-deviceBanner dshc-deviceBannerError" : "dshc-listItem dshc-deviceBanner";
   return h5(
     "div",
     {
-      className: "dshc-listItem dshc-deviceBanner",
+      className: bannerClassName,
       "data-cloud-device-banner": currentDevState,
       ...rawReason ? { "data-cloud-device-reason": rawReason } : {}
     },
@@ -8821,11 +9428,17 @@ function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
   return t("account.wisleSummarySignedOut");
 }
 function resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t) {
-  const statusTagTone = hasDeviceAlert ? currentDevState === "broken" || currentDevState === "tombstone" ? "danger" : "warning" : "outline";
-  if (!state.signedIn) return { statusTagTone, statusTagLabel: t("account.wisleBadgeOffline") };
-  if (hasDeviceAlert) return { statusTagTone, statusTagLabel: formatDeviceState(t, currentDevState) };
-  const statusTagLabel = state.tunnelConnected ? t("account.tunnelConnected") : t("account.wisleBadgeOnline");
-  return { statusTagTone, statusTagLabel };
+  const tunnelState = typeof state.tunnelState === "string" ? state.tunnelState : state.tunnelConnected ? "connected" : "disconnected";
+  const tunnelReconnecting = Boolean(state.signedIn) && !hasDeviceAlert && !state.tunnelConnected && (tunnelState === "reconnecting" || tunnelState === "connecting");
+  const tunnelOffline = Boolean(state.signedIn) && !hasDeviceAlert && !state.tunnelConnected && !tunnelReconnecting;
+  const statusTagTone = hasDeviceAlert ? currentDevState === "broken" || currentDevState === "tombstone" ? "danger" : "warning" : tunnelReconnecting || tunnelOffline ? "warning" : "outline";
+  let statusTagLabel = t("account.wisleBadgeOffline");
+  if (state.signedIn) {
+    if (hasDeviceAlert) statusTagLabel = formatDeviceState(t, currentDevState);
+    else if (state.tunnelConnected) statusTagLabel = t("account.tunnelConnected");
+    else statusTagLabel = tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelDisconnected");
+  }
+  return { statusTagTone, statusTagLabel, tunnelReconnecting };
 }
 function resolveUserDisplayName(user, fallback) {
   return user.displayName || user.username || user.email || user.id || user.userId || fallback;
@@ -8842,7 +9455,7 @@ function resolveWisleCardMeta(state, t) {
   const currentDevState = deviceStateNameOf(state);
   const hasDeviceAlert = state.signedIn && ALERT_DEVICE_STATES.has(currentDevState);
   const cardWarn = hasDeviceAlert || state.signedIn && Boolean(state.trustMode?.tamperDetected);
-  const { statusTagTone, statusTagLabel } = resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t);
+  const { statusTagTone, statusTagLabel, tunnelReconnecting } = resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t);
   const oauthDisabled = isCustomSelfHosted && state.serverInfo?.oauth?.enabled === false;
   const accountCenterUrl = buildAccountCenterUrl(state.serverOrigin);
   return {
@@ -8851,9 +9464,11 @@ function resolveWisleCardMeta(state, t) {
     initialGlyph,
     taskCount,
     subtitle,
+    hasDeviceAlert,
     cardWarn,
     statusTagTone,
     statusTagLabel,
+    tunnelReconnecting,
     oauthDisabled,
     accountCenterUrl
   };
@@ -8963,6 +9578,19 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             { className: "dshc-cardTitle" },
             h7("span", null, state.signedIn ? meta.displayName : t("account.wisleTitle")),
             h7(import_dsh_client_ui_primitives6.Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
+            state.signedIn && !meta.hasDeviceAlert && !state.tunnelConnected && typeof cloudStore?.reconnect === "function" ? h7(
+              import_dsh_client_ui_primitives6.Button,
+              {
+                type: "button",
+                variant: "outline",
+                size: "sm",
+                "data-wisle-action": "reconnect",
+                loading: Boolean(state.busy || meta.tunnelReconnecting),
+                disabled: Boolean(state.busy),
+                onClick: () => void cloudStore.reconnect()
+              },
+              meta.tunnelReconnecting ? t("account.tunnelReconnecting") : t("account.tunnelReconnect")
+            ) : null,
             state.signedIn && state.billingSummary?.subscription?.planName ? h7("span", { "data-cloud-subscription": "header-plan" }, h7(import_dsh_client_ui_primitives6.Tag, { tone: "outline" }, state.billingSummary.subscription.planName)) : null
           ),
           meta.subtitle ? h7("div", { className: "dshc-cardSub" }, meta.subtitle) : null
@@ -11589,20 +12217,65 @@ function apply(ctx) {
   let injectedSessions = null;
   let injectedUiWorkspace = null;
   let injectedWorkspaces = null;
+  const connectionListeners = /* @__PURE__ */ new Set();
+  let offConnectionState = null;
+  const emitConnectionState = () => {
+    for (const listener of [...connectionListeners]) {
+      listener();
+    }
+  };
+  const getConnection = () => injectedConnection || safeGetService(ctx, "connection");
+  const bindConnectionState = (conn) => {
+    if (offConnectionState) {
+      offConnectionState();
+      offConnectionState = null;
+    }
+    if (conn?.state && typeof conn.state.subscribe === "function") {
+      const unsub = conn.state.subscribe(emitConnectionState);
+      offConnectionState = typeof unsub === "function" ? unsub : null;
+    }
+    emitConnectionState();
+  };
+  const getConnectionSnapshot = () => {
+    const conn = getConnection();
+    return typeof conn?.state?.getSnapshot === "function" ? conn.state.getSnapshot() : void 0;
+  };
+  const subscribeConnectionState = (listener) => {
+    connectionListeners.add(listener);
+    return () => {
+      connectionListeners.delete(listener);
+    };
+  };
+  const useConnectionState = () => React15.useSyncExternalStore(
+    subscribeConnectionState,
+    getConnectionSnapshot,
+    getConnectionSnapshot
+  );
+  const reconnectConnection = () => {
+    const conn = getConnection();
+    if (conn && typeof conn.reconnect === "function") {
+      try {
+        conn.reconnect();
+      } catch {
+      }
+    }
+  };
   const t = ctx.locale.bind(NS);
   const sessionController = createCloudSessionController({ cloudStore, translate: t });
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, "connection"),
-    getConnection: () => injectedConnection || safeGetService(ctx, "connection")
+    getConnection
   });
   if (typeof ctx.inject === "function") {
     ctx.inject(["connection"], (scope) => {
       scope.effect(() => {
         injectedConnection = scope.connection || safeGetService(scope, "connection");
+        bindConnectionState(injectedConnection);
         void muxBridge.sync();
         return () => {
           injectedConnection = null;
+          bindConnectionState(safeGetService(ctx, "connection"));
         };
       }, "dsh-cloud: connection");
     });
@@ -11656,9 +12329,15 @@ function apply(ctx) {
     });
   }
   ctx.effect(() => {
+    bindConnectionState(getConnection());
     const stopDeepSeek = deepseekStore.start();
     void cloudStore.start().then(() => muxBridge.sync());
     return () => {
+      if (offConnectionState) {
+        offConnectionState();
+        offConnectionState = null;
+      }
+      connectionListeners.clear();
       stopDeepSeek?.();
       deepseekStore.dispose();
       muxBridge.dispose();
@@ -11671,9 +12350,11 @@ function apply(ctx) {
     cloudStore,
     useCloudState,
     deepseekStore,
-    useDeepSeekState
+    useDeepSeekState,
+    useConnectionState,
+    reconnectConnection
   });
-  const CloudNotices = createCloudNotices({ useCloudState });
+  const CloudNotices = createCloudNotices({ cloudStore, useCloudState });
   const CloudAccountSection = createCloudAccountSection({
     cloudStore,
     useCloudState,

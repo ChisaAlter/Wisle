@@ -104,13 +104,22 @@ function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
 }
 
 function resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t) {
+  const tunnelState = typeof state.tunnelState === 'string'
+    ? state.tunnelState
+    : (state.tunnelConnected ? 'connected' : 'disconnected');
+  const tunnelReconnecting = Boolean(state.signedIn) && !hasDeviceAlert && !state.tunnelConnected
+    && (tunnelState === 'reconnecting' || tunnelState === 'connecting');
+  const tunnelOffline = Boolean(state.signedIn) && !hasDeviceAlert && !state.tunnelConnected && !tunnelReconnecting;
   const statusTagTone = hasDeviceAlert
     ? (currentDevState === 'broken' || currentDevState === 'tombstone' ? 'danger' : 'warning')
-    : 'outline';
-  if (!state.signedIn) return { statusTagTone, statusTagLabel: t('account.wisleBadgeOffline') };
-  if (hasDeviceAlert) return { statusTagTone, statusTagLabel: formatDeviceState(t, currentDevState) };
-  const statusTagLabel = state.tunnelConnected ? t('account.tunnelConnected') : t('account.wisleBadgeOnline');
-  return { statusTagTone, statusTagLabel };
+    : (tunnelReconnecting || tunnelOffline ? 'warning' : 'outline');
+  let statusTagLabel = t('account.wisleBadgeOffline');
+  if (state.signedIn) {
+    if (hasDeviceAlert) statusTagLabel = formatDeviceState(t, currentDevState);
+    else if (state.tunnelConnected) statusTagLabel = t('account.tunnelConnected');
+    else statusTagLabel = tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelDisconnected');
+  }
+  return { statusTagTone, statusTagLabel, tunnelReconnecting };
 }
 
 function resolveUserDisplayName(user, fallback) {
@@ -131,7 +140,7 @@ function resolveWisleCardMeta(state, t) {
   const currentDevState = deviceStateNameOf(state);
   const hasDeviceAlert = state.signedIn && ALERT_DEVICE_STATES.has(currentDevState);
   const cardWarn = hasDeviceAlert || (state.signedIn && Boolean(state.trustMode?.tamperDetected));
-  const { statusTagTone, statusTagLabel } = resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t);
+  const { statusTagTone, statusTagLabel, tunnelReconnecting } = resolveWisleStatusBadge(state, currentDevState, hasDeviceAlert, t);
   const oauthDisabled = isCustomSelfHosted && state.serverInfo?.oauth?.enabled === false;
   const accountCenterUrl = buildAccountCenterUrl(state.serverOrigin);
   return {
@@ -140,9 +149,11 @@ function resolveWisleCardMeta(state, t) {
     initialGlyph,
     taskCount,
     subtitle,
+    hasDeviceAlert,
     cardWarn,
     statusTagTone,
     statusTagLabel,
+    tunnelReconnecting,
     oauthDisabled,
     accountCenterUrl,
   };
@@ -266,6 +277,21 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             { className: 'dshc-cardTitle' },
             h('span', null, state.signedIn ? meta.displayName : t('account.wisleTitle')),
             h(Tag, { tone: meta.statusTagTone }, meta.statusTagLabel),
+            state.signedIn && !meta.hasDeviceAlert && !state.tunnelConnected && typeof cloudStore?.reconnect === 'function'
+              ? h(
+                Button,
+                {
+                  type: 'button',
+                  variant: 'outline',
+                  size: 'sm',
+                  'data-wisle-action': 'reconnect',
+                  loading: Boolean(state.busy || meta.tunnelReconnecting),
+                  disabled: Boolean(state.busy),
+                  onClick: () => void cloudStore.reconnect(),
+                },
+                meta.tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelReconnect'),
+              )
+              : null,
             state.signedIn && state.billingSummary?.subscription?.planName
               ? h('span', { 'data-cloud-subscription': 'header-plan' }, h(Tag, { tone: 'outline' }, state.billingSummary.subscription.planName))
               : null,
