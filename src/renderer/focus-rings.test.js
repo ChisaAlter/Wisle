@@ -7,8 +7,43 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { killProcessTree, spawnTreeOptions } = require('../shared/process-tree');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+const TMP_ENV_NAMES = new Set(['TMPDIR', 'TEMP', 'TMP']);
+
+function buildChildTmpEnv(tmpDir) {
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!TMP_ENV_NAMES.has(key.toUpperCase())) env[key] = value;
+  }
+  env.TMPDIR = tmpDir;
+  env.TEMP = tmpDir;
+  env.TMP = tmpDir;
+  return env;
+}
+
+function waitForProcessExit(proc, timeoutMs) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      proc.off('exit', onExit);
+      resolve(false);
+    }, timeoutMs);
+    function onExit() {
+      clearTimeout(timer);
+      resolve(true);
+    }
+    proc.once('exit', onExit);
+  });
+}
+
+async function forceKillProcessTree(proc) {
+  if (proc.exitCode !== null || proc.signalCode !== null || !proc.pid) return;
+  try {
+    await killProcessTree(proc.pid, { graceMs: 1000 });
+  } catch { /* ignore already-exited browser */ }
+}
 
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -64,46 +99,78 @@ function startStaticServer() {
 }
 
 async function launchCdpSession(chromeBin) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-focus-chrome-'));
+  const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-focus-chrome-'));
+  const userDataDir = path.join(sessionDir, 'profile');
+  const chromeTmpDir = path.join(sessionDir, 'tmp');
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.mkdirSync(chromeTmpDir, { recursive: true });
   const proc = spawn(chromeBin, [
     '--headless=new',
     '--no-sandbox',
     '--disable-gpu',
     '--disable-dev-shm-usage',
     '--disable-extensions',
+    '--disable-crash-reporter',
+    '--disable-background-networking',
+    '--no-first-run',
+    '--no-default-browser-check',
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
     'about:blank',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], {
+    ...spawnTreeOptions(),
+    env: buildChildTmpEnv(chromeTmpDir),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
-  const wsUrl = await new Promise((resolve, reject) => {
-    let stderr = '';
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools:\n${stderr}`)), 15000);
-    proc.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8');
-      const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
-      if (m) {
+  let ws = null;
+  async function cleanup() {
+    if (ws) {
+      try { ws.close(); } catch { /* ignore websocket teardown errors */ }
+    }
+    const exited = await waitForProcessExit(proc, 5000);
+    if (!exited) {
+      await forceKillProcessTree(proc);
+      await waitForProcessExit(proc, 3000);
+    }
+    fs.rmSync(sessionDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+
+  let wsUrl;
+  try {
+    wsUrl = await new Promise((resolve, reject) => {
+      let stderr = '';
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools:\n${stderr}`)), 15000);
+      proc.stderr.on('data', (chunk) => {
+        stderr += chunk.toString('utf8');
+        const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
+        if (m) {
+          clearTimeout(timer);
+          resolve(m[1]);
+        }
+      });
+      proc.on('exit', (code) => {
         clearTimeout(timer);
-        resolve(m[1]);
-      }
+        reject(new Error(`Chrome exited early (${code}):\n${stderr}`));
+      });
     });
-    proc.on('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited early (${code}):\n${stderr}`));
+
+    const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
+    const listRes = await fetch(`${baseHttp}/json/list`);
+    const targets = await listRes.json();
+    const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
+    assert.ok(pageTarget?.webSocketDebuggerUrl, 'expected a page target from Chrome CDP');
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
     });
-  });
-
-  const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-  const listRes = await fetch(`${baseHttp}/json/list`);
-  const targets = await listRes.json();
-  const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
-  assert.ok(pageTarget?.webSocketDebuggerUrl, 'expected a page target from Chrome CDP');
-
-  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener('open', resolve, { once: true });
-    ws.addEventListener('error', reject, { once: true });
-  });
+  } catch (err) {
+    await forceKillProcessTree(proc);
+    await cleanup();
+    throw err;
+  }
 
   let nextId = 1;
   const pending = new Map();
@@ -330,9 +397,13 @@ async function launchCdpSession(chromeBin) {
   }
 
   async function close() {
-    try { ws.close(); } catch { /* ignore websocket teardown errors */ }
-    try { proc.kill('SIGKILL'); } catch { /* ignore already-exited browser */ }
-    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch { /* ignore temp dir cleanup errors */ }
+    try {
+      await Promise.race([
+        send('Browser.close'),
+        new Promise((resolve) => setTimeout(resolve, 3000)),
+      ]);
+    } catch { /* ignore CDP shutdown errors */ }
+    await cleanup();
   }
 
   return { send, evaluate, navigate, setContent, pressTab, clickSelector, focusViaKeyboard, inspectRing, saveScreenshot, close };
@@ -544,6 +615,7 @@ test('browser focus-ring checks across approval-popup, welcome, pet-live2d, mobi
     }
   } finally {
     await cdp.close();
-    server.close();
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
   }
 });
