@@ -73,6 +73,12 @@
   min-height: 240px;
 }
 
+.placeholder {
+  display: block;
+  width: 100%;
+  height: var(--openui-height, 320px);
+}
+
 .frame[hidden] {
   display: none;
 }
