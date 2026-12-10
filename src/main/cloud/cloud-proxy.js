@@ -177,6 +177,8 @@ function buildClientUpgradeResponse(upstreamHeaders) {
 function bridgeUpgradedSockets(clientSocket, upstreamSocket, clientHead, upstreamHead, upstreamHeaders, activeSockets) {
   if ('setNoDelay' in clientSocket && typeof clientSocket.setNoDelay === 'function') clientSocket.setNoDelay(true);
   if ('setNoDelay' in upstreamSocket && typeof upstreamSocket.setNoDelay === 'function') upstreamSocket.setNoDelay(true);
+  if ('setKeepAlive' in clientSocket && typeof clientSocket.setKeepAlive === 'function') clientSocket.setKeepAlive(true, 30_000);
+  if ('setKeepAlive' in upstreamSocket && typeof upstreamSocket.setKeepAlive === 'function') upstreamSocket.setKeepAlive(true, 30_000);
   activeSockets.add(clientSocket);
   activeSockets.add(upstreamSocket);
   clientSocket.write(buildClientUpgradeResponse(upstreamHeaders));
@@ -731,4 +733,4 @@ function createCloudProxyServer(options) {
   return { start, stop, getBaseUrl: () => baseUrl, isRunning: () => server !== null };
 }
 
-module.exports = { createCloudProxyServer };
+module.exports = { createCloudProxyServer, bridgeUpgradedSockets };
