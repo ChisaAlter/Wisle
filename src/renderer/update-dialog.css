@@ -33,7 +33,7 @@ main {
   border-radius: var(--dsw-radius-dialog);
   corner-shape: round;
   border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-panel-solid);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   box-shadow: var(--dsw-shadow-lv3);
 }
 main[data-kind="update"] {
@@ -334,7 +334,7 @@ main[data-kind="update"] #content {
   gap: 8px;
   flex: none;
   padding: 14px 20px 18px;
-  background: var(--dsw-alias-bg-panel-solid);
+  background: transparent;
 }
 #content:not([hidden]) + #actions {
   margin-top: 12px;

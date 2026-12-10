@@ -1545,3 +1545,293 @@ test('resetTrustAfterTamper surfaces macOS rebrand key mismatch dialog and exits
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('cloudRuntime retries startup transient 5xx/network failures bound to sessionEpoch and cancels retry on signOut', async () => {
+  await withOwnedTempDir('wisle-cloud-startup-retry-', async (tmpDir) => {
+    const EventEmitter = require('node:events');
+    let failStartupRequests = true;
+    let meHits = 0;
+    let registerHits = 0;
+
+    const server = http.createServer((req, res) => {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      const ok = (/** @type {any} */ data, status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/auth/me') {
+        meHits += 1;
+        if (failStartupRequests) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'booting' } }));
+          return;
+        }
+        return ok({
+          user: { id: 'u_boot', email: 'boot@example.com', displayName: 'Boot User' },
+          spaces: [{ id: 'sp_boot', name: 'Boot Space', role: 'owner' }],
+          activeSpace: { id: 'sp_boot', name: 'Boot Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/devices/register') {
+        registerHits += 1;
+        if (failStartupRequests) {
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'booting' } }));
+          return;
+        }
+        return ok({ deviceId: `dev_boot_${registerHits}`, deviceSecret: `sec_boot_${registerHits}`, serverId: 'srv_boot' }, 201);
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/auth/logout') {
+        return ok({ loggedOut: true });
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    const safeStorage = createFakeSafeStorage();
+    const { createCloudSessionStore } = require('./session-store');
+    const seedStore = createCloudSessionStore({ userDataDir: tmpDir, safeStorage });
+    seedStore.save({
+      serverOrigin: origin,
+      userId: 'u_boot',
+      email: 'boot@example.com',
+      displayName: 'Boot User',
+      accessToken: 'tok_boot',
+      refreshToken: 'ref_boot',
+      expiresAtMs: Date.now() + 3_600_000,
+      activeSpaceId: '',
+    });
+
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      officialServerOrigin: origin,
+      safeStorage,
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+      startupRetryBaseMs: 25,
+      startupRetryMaxMs: 60,
+      webSocketFactory: () => {
+        const ws = new EventEmitter();
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).send = () => {};
+        /** @type {any} */ (ws).close = () => ws.emit('close', 1000, 'closed');
+        /** @type {any} */ (ws).terminate = () => { /** @type {any} */ (ws).readyState = 3; };
+        setImmediate(() => {
+          ws.emit('open');
+          ws.emit('message', JSON.stringify({ type: 'device.hello_ack' }));
+        });
+        return ws;
+      },
+    });
+
+    try {
+      const initial = await runtime.start();
+      assert.equal(initial.signedIn, true);
+      assert.equal(initial.deviceState.state, DEVICE_STATES.UNPAIRED);
+      assert.equal(initial.tunnelConnected, false);
+
+      // Flip server healthy and wait for sessionEpoch-bound startup retry to recover automatically.
+      failStartupRequests = false;
+      const deadline = Date.now() + 2000;
+      while (Date.now() < deadline && !runtime.getState().tunnelConnected) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      const recovered = runtime.getState();
+      assert.equal(recovered.activeSpaceId, 'sp_boot');
+      assert.equal(recovered.deviceState.state, DEVICE_STATES.ACTIVE);
+      assert.equal(recovered.tunnelConnected, true);
+      assert.equal(recovered.tunnelState, 'connected');
+      assert.ok(meHits >= 2);
+      assert.ok(registerHits >= 1);
+
+      // Second runtime instance: signOut while startup retry is pending must cancel retry cleanly.
+      await runtime.stop();
+      fs.rmSync(path.join(tmpDir, 'cloud-devices.json'), { force: true });
+      failStartupRequests = true;
+      const hitsBeforeSecondStart = registerHits;
+      const runtime2 = createCloudRuntime({
+        userDataDir: tmpDir,
+        officialServerOrigin: origin,
+        safeStorage,
+        workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+        startupRetryBaseMs: 40,
+        startupRetryMaxMs: 80,
+      });
+      try {
+        await runtime2.start();
+        await runtime2.signOut();
+        failStartupRequests = false;
+        await new Promise((r) => setTimeout(r, 90));
+        assert.equal(runtime2.getState().signedIn, false);
+        assert.equal(registerHits, hitsBeforeSecondStart, 'signOut must cancel pending startup retry');
+      } finally {
+        await runtime2.stop();
+      }
+    } finally {
+      await runtime.stop();
+      await new Promise((resolve) => {
+        if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        server.close(resolve);
+      });
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('cloudRuntime reconnect() and handleSystemResume() recover active/unpaired tunnels while strictly preserving security gates', async () => {
+  await withOwnedTempDir('wisle-cloud-reconnect-resume-', async (tmpDir) => {
+    const EventEmitter = require('node:events');
+    let meCalls = 0;
+    let registerCalls = 0;
+    let failFirstRegister = true;
+
+    const server = http.createServer((req, res) => {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      const ok = (/** @type {any} */ data, status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_rec', displayName: 'Reconnect Cloud' });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/auth/login') {
+        return ok({
+          accessToken: 'tok_rec',
+          refreshToken: 'ref_rec',
+          expiresInSec: 3600,
+          user: { id: 'u_rec', email: 'rec@example.com', username: 'rec', displayName: 'Rec User', avatarUrl: null },
+          spaces: [{ id: 'sp_rec', name: 'Rec Space', role: 'owner' }],
+          defaultSpace: { id: 'sp_rec', name: 'Rec Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/auth/me') {
+        meCalls += 1;
+        return ok({
+          user: { id: 'u_rec', email: 'rec@example.com', username: 'rec', displayName: 'Rec User', avatarUrl: null },
+          spaces: [{ id: 'sp_rec', name: 'Rec Space', role: 'owner' }],
+          activeSpace: { id: 'sp_rec', name: 'Rec Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/devices/register') {
+        registerCalls += 1;
+        if (failFirstRegister) {
+          failFirstRegister = false;
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'try later' } }));
+          return;
+        }
+        return ok({ deviceId: `dev_rec_${registerCalls}`, deviceSecret: `sec_rec_${registerCalls}`, serverId: 'srv_rec' }, 201);
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    let clockMs = 1_750_000_000_000;
+    /** @type {any[]} */
+    const sockets = [];
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      officialServerOrigin: origin,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+      now: () => clockMs,
+      startupRetryBaseMs: 60_000,
+      resumeThrottleMs: 2_000,
+      tunnelOptions: { baseReconnectMs: 5_000, maxReconnectMs: 30_000 },
+      webSocketFactory: () => {
+        const ws = new EventEmitter();
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).terminated = false;
+        /** @type {any} */ (ws).send = () => {};
+        /** @type {any} */ (ws).close = (/** @type {number} */ code = 1000, /** @type {string} */ reason = '') => {
+          /** @type {any} */ (ws).readyState = 3;
+          ws.emit('close', code, Buffer.from(reason, 'utf8'));
+        };
+        /** @type {any} */ (ws).terminate = () => {
+          /** @type {any} */ (ws).terminated = true;
+          /** @type {any} */ (ws).readyState = 3;
+        };
+        sockets.push(ws);
+        setImmediate(() => {
+          if (/** @type {any} */ (ws).readyState === 1) {
+            ws.emit('open');
+            ws.emit('message', JSON.stringify({ type: 'device.hello_ack' }));
+          }
+        });
+        return ws;
+      },
+    });
+
+    try {
+      await runtime.start();
+      // 1) Initial sign-in hits transient 503 during device register -> unpaired; reconnect() recovers immediately.
+      const afterSignIn = await runtime.signInPassword({ email: 'rec@example.com', password: 'pw', serverOrigin: origin });
+      assert.equal(afterSignIn.deviceState.state, DEVICE_STATES.UNPAIRED);
+      assert.equal(sockets.length, 0);
+
+      const reconnected = await runtime.reconnect();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(reconnected.deviceState.state, DEVICE_STATES.ACTIVE);
+      assert.equal(sockets.length, 1);
+      assert.equal(runtime.getState().tunnelState, 'connected');
+      assert.equal(runtime.getState().tunnelConnected, true);
+      assert.equal(runtime.getState().tunnelError, '');
+      assert.equal(runtime.getState().tunnelReconnectAttempt, 0);
+
+      // 2) Put tunnel into backoff (4008) -> reconnect() resets backoff and opens a new socket immediately.
+      sockets[0].close(4008, 'session replaced');
+      assert.equal(runtime.getState().tunnelState, 'reconnecting');
+      assert.equal(runtime.getState().tunnelError, 'session-replaced');
+      assert.equal(runtime.getState().tunnelReconnectAttempt, 1);
+      await runtime.reconnect();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(sockets.length, 2);
+      assert.equal(runtime.getState().tunnelState, 'connected');
+      assert.equal(runtime.getState().tunnelReconnectAttempt, 0);
+
+      // 3) handleSystemResume() forces reconnect on half-open socket and throttles duplicate unlock-screen within 2s.
+      const meBeforeResume = meCalls;
+      const firstResume = await runtime.handleSystemResume();
+      assert.equal(firstResume.handled, true);
+      assert.equal(sockets[1].terminated, true, 'resume must terminate potentially half-open socket');
+      assert.equal(sockets.length, 3);
+      assert.ok(meCalls > meBeforeResume);
+
+      const throttledResume = await runtime.handleSystemResume();
+      assert.equal(throttledResume.handled, false);
+      assert.equal(throttledResume.throttled, true);
+      assert.equal(sockets.length, 3);
+
+      // Advancing clock past 2s allows next resume.
+      clockMs += 2_500;
+      const secondResume = await runtime.handleSystemResume();
+      assert.equal(secondResume.handled, true);
+      assert.equal(sockets.length, 4);
+
+      // 4) Security gates: broken(unauthorized), stopped, tombstone, and corrupt-store MUST NEVER be bypassed by reconnect() or resume.
+      runtime.deviceStore.markBroken({ serverOrigin: origin, spaceId: 'sp_rec', reason: 'unauthorized' });
+      await assert.rejects(() => runtime.reconnect(), (/** @type {any} */ err) => err?.code === 'CONFIRMATION_REQUIRED');
+      clockMs += 2_500;
+      const resumeOnBroken = await runtime.handleSystemResume();
+      assert.equal(resumeOnBroken.handled, false);
+      assert.equal(resumeOnBroken.reason, DEVICE_STATES.BROKEN);
+      assert.equal(sockets.length, 4);
+
+      runtime.deviceStore.markStopped({ serverOrigin: origin, spaceId: 'sp_rec', reason: 'update-required', minClientVersion: '9.9.9' });
+      await assert.rejects(() => runtime.reconnect(), (/** @type {any} */ err) => err?.code === 'INVALID_TRANSITION');
+
+      runtime.deviceStore.markTombstone({ serverOrigin: origin, spaceId: 'sp_rec', reason: 'revoked' });
+      await assert.rejects(() => runtime.reconnect(), (/** @type {any} */ err) => err?.code === 'DEVICE_TOMBSTONED');
+
+      // Corrupt store file -> broken(corrupt-store) -> reconnect() rejects with CORRUPT_STORE.
+      fs.writeFileSync(path.join(tmpDir, 'cloud-devices.json'), '{not-valid-json', 'utf8');
+      await assert.rejects(() => runtime.reconnect(), (/** @type {any} */ err) => err?.code === 'CORRUPT_STORE');
+    } finally {
+      await runtime.stop();
+      await new Promise((resolve) => {
+        if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        server.close(resolve);
+      });
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});

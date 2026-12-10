@@ -9,6 +9,6 @@
 .location[aria-pressed="true"] { border-color: var(--dsl-g-accent, #315fa8); box-shadow: inset 3px 0 var(--dsl-g-accent, #315fa8); }
 .description, .status { font-size: .85em; opacity: .8; }
 .routes { margin: 0; padding-inline-start: 20px; }
-:global(.genui-map-marker) { width: 32px; height: 32px; padding: 0; background: white; color: #315fa8; border: 2px solid #315fa8; border-radius: 50%; cursor: pointer; }
-:global(.genui-map-marker[aria-pressed="true"]) { background: #315fa8; color: white; }
-:global(.genui-map-marker:focus-visible) { outline: 3px solid #172330; outline-offset: 2px; }
+:global(.genui-map-marker) { width: 32px; height: 32px; padding: 0; background: var(--dsl-g-surface, var(--dsw-alias-bg-layer-1)); color: var(--dsl-g-accent, var(--dsw-alias-state-business-primary)); border: 2px solid var(--dsl-g-accent, var(--dsw-alias-state-business-primary)); border-radius: 50%; cursor: pointer; }
+:global(.genui-map-marker[aria-pressed="true"]) { background: var(--dsl-g-accent, var(--dsw-alias-state-business-primary)); color: var(--dsw-alias-label-on-color, var(--dsw-alias-label-primary-foreground)); }
+:global(.genui-map-marker:focus-visible) { outline: 3px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
