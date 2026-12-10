@@ -141,3 +141,109 @@ test('dsh-platform:bootstrap returns credentials only to the active Platform mai
   bootstrapHandler(noViewEvent);
   assert.equal(noViewEvent.returnValue, null);
 });
+
+test('DesktopPlatformView thoroughly tears down webContents listeners, tolerates destroyed owner, and clears storageCleanup', async () => {
+  const { EventEmitter } = require('node:events');
+  const electronPath = require.resolve('electron');
+  const prevElectron = require.cache[electronPath];
+  const viewPath = require.resolve('./platform-view');
+  const prevView = require.cache[viewPath];
+  const sessions = new Map();
+  const createdViews = [];
+
+  class FakeWebContents extends EventEmitter {
+    constructor(session) {
+      super();
+      this.session = session;
+      this.mainFrame = { url: 'https://platform.example.com/usage' };
+      this.destroyed = false;
+      this.destroyCalls = 0;
+      this.closeCalls = 0;
+      this.windowOpenHandler = null;
+    }
+    isDestroyed() { return this.destroyed; }
+    setWindowOpenHandler(fn) { this.windowOpenHandler = fn; }
+    loadURL() { return Promise.resolve(); }
+    close() { this.closeCalls += 1; }
+    destroy() {
+      this.destroyCalls += 1;
+      this.destroyed = true;
+      this.emit('destroyed');
+    }
+  }
+
+  class FakeWebContentsView {
+    constructor({ webPreferences }) {
+      this.webContents = new FakeWebContents(webPreferences.session);
+      createdViews.push(this);
+    }
+    setVisible() {}
+    setBounds() {}
+  }
+
+  const makeSession = () => ({
+    webRequest: { onBeforeSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+    isPersistent: () => false,
+    flushStorageData() {},
+    closeAllConnections: async () => {},
+    clearStorageData: async () => {},
+    clearCache: async () => {},
+    clearAuthCache: async () => {},
+  });
+
+  require.cache[electronPath] = {
+    id: electronPath,
+    filename: electronPath,
+    loaded: true,
+    exports: {
+      WebContentsView: FakeWebContentsView,
+      session: {
+        fromPartition(name) {
+          if (!sessions.has(name)) sessions.set(name, makeSession());
+          return sessions.get(name);
+        },
+      },
+    },
+  };
+  delete require.cache[viewPath];
+  try {
+    const { DesktopPlatformView } = require('./platform-view');
+    const pv = new DesktopPlatformView('preload.js', () => 'zh_CN', 'win32', () => ({ version: '1.0.0', locale: 'zh-CN', timezoneOffsetSeconds: 0 }));
+    pv.setSession({ origin: 'https://platform.example.com', token: 't', userId: null });
+
+    const removedViews = [];
+    const owner = new EventEmitter();
+    owner.isDestroyed = () => false;
+    owner.contentView = { addChildView() {}, removeChildView(v) { removedViews.push(v); } };
+
+    const ownerContents = new EventEmitter();
+    ownerContents.isDestroyed = () => false;
+
+    await pv.open(owner, 'usage', { x: 0, y: 0, width: 100, height: 100 }, { ownerContents });
+    assert.equal(sessions.has('dsh-platform-anonymous'), true);
+    assert.equal(ownerContents.listenerCount('did-start-navigation'), 1);
+
+    const view = createdViews[0];
+    assert.equal(view.webContents.listenerCount('will-navigate'), 1);
+
+    // Simulate owner + ownerContents already destroyed before close() is called.
+    owner.isDestroyed = () => true;
+    ownerContents.isDestroyed = () => true;
+    ownerContents.removeListener = () => { throw new Error('Object has been destroyed'); };
+
+    await pv.dispose();
+    assert.equal(view.webContents.closeCalls, 1);
+    assert.equal(view.webContents.destroyCalls, 1, 'stalled close() must fall back to destroy()');
+    assert.equal(view.webContents.listenerCount('will-navigate'), 0);
+    assert.equal(view.webContents.listenerCount('will-redirect'), 0);
+    assert.equal(view.webContents.listenerCount('render-process-gone'), 0);
+    assert.equal(pv.storageCleanup.size, 0, 'settled storageCleanup entries must be evicted');
+  } finally {
+    if (prevElectron) require.cache[electronPath] = prevElectron;
+    else delete require.cache[electronPath];
+    if (prevView) require.cache[viewPath] = prevView;
+    else delete require.cache[viewPath];
+  }
+});

@@ -4,6 +4,7 @@ const { IPC_ROLES } = require('../shared/ipc-roles');
 const {
   ipcSenderRole,
   assertIpcSender,
+  resolveAllowedRoleSet,
   isWindowMainFrameSender,
   assertWindowMainFrameSender,
 } = require('./ipc-authorization');
@@ -193,4 +194,35 @@ test('isWindowMainFrameSender and assertWindowMainFrameSender enforce live windo
 
   // Missing URL validator fails closed.
   assert.equal(isWindowMainFrameSender(validEvent, win, /** @type {any} */ (null)), false);
+});
+
+test('assertIpcSender and resolveAllowedRoleSet reuse cached/prebuilt sets without allocating Set per call', () => {
+  const policy = options();
+  const frozenRoles = Object.freeze([IPC_ROLES.BOOT, IPC_ROLES.HARNESS]);
+  const cachedA = resolveAllowedRoleSet(frozenRoles);
+  const cachedB = resolveAllowedRoleSet(frozenRoles);
+  assert.equal(cachedA, cachedB, 'frozen role array must reuse WeakMap-cached Set');
+  assert.equal(
+    resolveAllowedRoleSet([IPC_ROLES.HARNESS]),
+    resolveAllowedRoleSet([IPC_ROLES.HARNESS]),
+    'single built-in role arrays reuse prebuilt singleton Set',
+  );
+
+  let setAllocations = 0;
+  const OriginalSet = globalThis.Set;
+  globalThis.Set = new Proxy(OriginalSet, {
+    construct(target, args, newTarget) {
+      setAllocations += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.harness), [IPC_ROLES.HARNESS], policy), IPC_ROLES.HARNESS);
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.harness), [IPC_ROLES.BOOT, IPC_ROLES.HARNESS], policy), IPC_ROLES.HARNESS);
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.boot), frozenRoles, policy), IPC_ROLES.BOOT);
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.harness), cachedA, policy), IPC_ROLES.HARNESS);
+    assert.equal(setAllocations, 0, 'hot assertIpcSender paths must allocate zero temporary Sets');
+  } finally {
+    globalThis.Set = OriginalSet;
+  }
 });

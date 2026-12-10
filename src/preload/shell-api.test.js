@@ -970,6 +970,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
   const expected = [
     ['getState', 'shell:cloud-get-state', []],
     ['syncProfile', 'shell:cloud-sync-profile', [{}]],
+    ['reconnect', 'shell:cloud-reconnect', [{}]],
     ['setServer', 'shell:cloud-set-server', [{ mode: 'official' }]],
     ['signInOAuth', 'shell:cloud-sign-in-oauth', [{ spaceId: 'sp1' }]],
     ['signInPassword', 'shell:cloud-sign-in-password', [{ email: 'a@b.c', password: 'pw' }]],

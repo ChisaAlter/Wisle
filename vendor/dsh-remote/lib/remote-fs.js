@@ -133,7 +133,7 @@ export async function previewRemoteFile(sftp, target, opts = {}) {
       truncated,
     }
   }
-  let content = decodeBuf(buf, encoding).replace(/\r\n/g, '\n')
+  let content = (await decodeBuf(buf, encoding)).replace(/\r\n/g, '\n')
   if (!truncated && content.length > cap) {
     truncated = true
     content = content.slice(0, cap)

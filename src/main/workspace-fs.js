@@ -45,14 +45,6 @@ function authority() {
   return authorityCache.get();
 }
 
-function asCwd(cwd) {
-  return authority().resolveAuthorizedCwd(cwd);
-}
-
-function resolveInside(cwd, relativePath) {
-  return authority().resolveInside(cwd, relativePath);
-}
-
 function fail(message, code) {
   return { ok: false, message, ...(code ? { code } : {}) };
 }
@@ -265,9 +257,9 @@ async function readFileUsing(authorityForRead, cwd, relativePath) {
   if (typeof relativePath !== 'string' || relativePath.trim() === '') {
     return fail('File path is required.');
   }
-  const target = authorityForRead.resolveInside(cwd, relativePath);
-  if (!target) return fail('Path is outside the workspace.');
-  const realTarget = await canonicalInside(cwd, target, authorityForRead);
+  const resolved = resolveInsideWithBase(authorityForRead, cwd, relativePath);
+  if (!resolved) return fail('Path is outside the workspace.');
+  const realTarget = await canonicalInside(cwd, resolved.target, authorityForRead, resolved.base);
   if (!realTarget) return fail('Path is outside the workspace.');
   let stat;
   try {
@@ -327,9 +319,10 @@ async function readFileMedia(cwd, relativePath) {
   const ext = path.extname(relativePath).slice(1).toLowerCase();
   const mime = IMAGE_MIME[ext];
   if (!mime) return fail('Not an image file.');
-  const target = resolveInside(cwd, relativePath);
-  if (!target) return fail('Path is outside the workspace.');
-  const realTarget = await canonicalInside(cwd, target);
+  const auth = authority();
+  const resolved = resolveInsideWithBase(auth, cwd, relativePath);
+  if (!resolved) return fail('Path is outside the workspace.');
+  const realTarget = await canonicalInside(cwd, resolved.target, auth, resolved.base);
   if (!realTarget) return fail('Path is outside the workspace.');
   let stat;
   try {
@@ -385,8 +378,10 @@ async function writeFile(cwd, relativePath, text) {
   if (touchesGitDir(relativePath)) {
     return fail('Saving inside .git is not allowed.');
   }
-  const target = resolveInside(cwd, relativePath);
-  if (!target) return fail('Path is outside the workspace.');
+  const auth = authority();
+  const resolved = resolveInsideWithBase(auth, cwd, relativePath);
+  if (!resolved) return fail('Path is outside the workspace.');
+  const { target, base } = resolved;
   try {
     const stat = await fs.promises.stat(target);
     if (!stat.isFile()) return fail('Not a file.');
@@ -402,7 +397,7 @@ async function writeFile(cwd, relativePath, text) {
     // `resolveInside` and here (check-then-use). Validate the complete
     // destination — final component included — and write to that canonical
     // path so a dangling or outside-resolving link cannot receive the bytes.
-    const realTarget = await canonicalInside(cwd, target);
+    const realTarget = await canonicalInside(cwd, target, auth, base);
     if (!realTarget) return fail('Path is outside the workspace.');
     await atomicWriteFile(realTarget, text, { encoding: 'utf8' });
   } catch (error) {

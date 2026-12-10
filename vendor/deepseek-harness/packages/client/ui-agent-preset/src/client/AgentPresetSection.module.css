@@ -37,7 +37,7 @@
   border-radius: var(--dsw-radius-md);
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   transition: border-color var(--ds-motion-duration-popover) var(--ds-ease-in-out), background var(--ds-motion-duration-popover) var(--ds-ease-in-out);
 }
 
