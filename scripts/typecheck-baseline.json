@@ -945,7 +945,7 @@
       "TS7006": {
         "Parameter 'busyId' implicitly has an 'any' type.": 1,
         "Parameter 'disabled' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 2,
+        "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 3,
         "Parameter 'hunk' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 5,

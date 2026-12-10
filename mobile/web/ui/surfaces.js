@@ -118,13 +118,19 @@ export function createFocusScope(document) {
   let current = null;
   let key = '';
   let origin = null;
+  /** @param {Element} node */
   const inClosedDetails = (node) => {
-    for (let el = node; el?.parentElement; el = el.parentElement) {
+    /** @type {Element | null} */
+    let el = node;
+    while (el) {
+      /** @type {HTMLElement | null} */
       const parent = el.parentElement;
-      if (parent.tagName === 'DETAILS' && !parent.open) {
+      if (!parent) break;
+      if (parent.tagName === 'DETAILS' && !/** @type {HTMLDetailsElement} */ (parent).open) {
         const firstSummary = [...parent.children].find((child) => child.tagName === 'SUMMARY');
         if (el !== firstSummary) return true;
       }
+      el = parent;
     }
     return false;
   };
