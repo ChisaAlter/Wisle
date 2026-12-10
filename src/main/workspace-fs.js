@@ -381,7 +381,7 @@ async function writeFile(cwd, relativePath, text) {
   const auth = authority();
   const resolved = resolveInsideWithBase(auth, cwd, relativePath);
   if (!resolved) return fail('Path is outside the workspace.');
-  const target = resolved.target;
+  const { target, base } = resolved;
   try {
     const stat = await fs.promises.stat(target);
     if (!stat.isFile()) return fail('Not a file.');
@@ -397,7 +397,7 @@ async function writeFile(cwd, relativePath, text) {
     // `resolveInside` and here (check-then-use). Validate the complete
     // destination — final component included — and write to that canonical
     // path so a dangling or outside-resolving link cannot receive the bytes.
-    const realTarget = await canonicalInside(cwd, target, auth, resolved.base);
+    const realTarget = await canonicalInside(cwd, target, auth, base);
     if (!realTarget) return fail('Path is outside the workspace.');
     await atomicWriteFile(realTarget, text, { encoding: 'utf8' });
   } catch (error) {

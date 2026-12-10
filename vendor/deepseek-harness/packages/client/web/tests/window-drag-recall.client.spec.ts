@@ -378,6 +378,50 @@ describe('what re-arms the watcher', () => {
     expect(seams.disposedWatchers()).toBe(0)
     stop()
   })
+
+  it('skips chat-flow, scrollport, and composer-seat mutations and transitions in O(1) without subtree scans', async () => {
+    const { seams, stop } = installed()
+    const dragRow = row()
+    const scroll = document.createElement('div')
+    scroll.setAttribute('data-conversation-scroll', '')
+    const chatFlow = document.createElement('div')
+    chatFlow.setAttribute('data-chat-flow', '')
+    scroll.append(chatFlow)
+    const composer = document.createElement('div')
+    composer.setAttribute('data-composer-seat', '')
+    document.body.append(scroll, composer)
+    await flushMutations()
+    settle(seams)
+    expect(seams.frames()).toBe(0)
+
+    const chatQuerySpy = vi.spyOn(chatFlow, 'querySelector')
+    const composerQuerySpy = vi.spyOn(composer, 'querySelector')
+    const streamed = document.createElement('p')
+    const streamedText = document.createTextNode('token 1')
+    streamed.append(streamedText)
+    chatFlow.append(streamed)
+    streamedText.textContent = 'token 1 token 2'
+    streamed.setAttribute('data-streaming', 'true')
+    composer.setAttribute('data-typing', 'true')
+    chatFlow.dispatchEvent(new Event('transitionstart'))
+    composer.dispatchEvent(new Event('animationstart'))
+    await flushMutations()
+
+    expect(seams.frames()).toBe(0)
+    expect(chatQuerySpy).not.toHaveBeenCalled()
+    expect(composerQuerySpy).not.toHaveBeenCalled()
+
+    // Text changes inside an actual live marked drag row still re-arm the watcher.
+    const title = document.createTextNode('initial')
+    dragRow.append(title)
+    await flushMutations()
+    settle(seams)
+    expect(seams.frames()).toBe(0)
+    title.textContent = 'updated'
+    await flushMutations()
+    expect(seams.frames()).toBe(1)
+    stop()
+  })
 })
 
 describe('the shell defaults', () => {

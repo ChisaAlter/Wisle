@@ -380,8 +380,8 @@ function readProjectRegisteredPaths(homeDir = dshHome()) {
  */
 function statStamp(targetPath) {
   try {
-    const st = fs.statSync(targetPath);
-    return `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+    const st = fs.statSync(targetPath, { bigint: true });
+    return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
   } catch (error) {
     const code = /** @type {NodeJS.ErrnoException} */ (error)?.code || 'ERR';
     return `missing:${code}`;

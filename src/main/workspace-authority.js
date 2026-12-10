@@ -19,14 +19,10 @@ const {
 const defaultResolveInsideWithBase = new WeakMap();
 
 /**
- * Workspace authority: the trust roots for desktop capabilities that touch
- * the filesystem (git, PTY, file browse/read). Every renderer-supplied cwd
- * must resolve inside the configured boot workspace, an explicit extra root
- * (for example the Host-owned no-workspace scratch cwd), or a workspace the
- * running harness has persisted under `$DSH_HOME/storages/workspace.json`.
- * Those registered roots may be siblings of the boot folder (a user-opened
- * project). A plugin that writes a filesystem root (`C:\`, `/`) into that
- * file does not expand the allowlist to the whole volume.
+ * Workspace authority: trust roots for desktop filesystem/git/PTY capabilities.
+ * Every renderer cwd must resolve inside the boot workspace, an explicit extra
+ * root, or a workspace persisted under `$DSH_HOME/storages/workspace.json` /
+ * projects (never volume roots or high-risk anchors).
  * @param {{
  *   workspace?: string,
  *   extraWorkspaces?: unknown,
@@ -41,11 +37,8 @@ function createWorkspaceAuthority({
   getRootsSnapshot,
 } = {}) {
   function bootRoot() {
-    return typeof workspace === 'string' && workspace.trim() !== ''
-      ? path.resolve(workspace)
-      : null;
+    return typeof workspace === 'string' && workspace.trim() !== '' ? path.resolve(workspace) : null;
   }
-
   /**
    * The configured boot filesystem root (null when none is configured).
    * Extra harness-registered roots are not this value; use
@@ -65,10 +58,10 @@ function createWorkspaceAuthority({
 
   function listExtras() {
     const extras = Array.isArray(extraWorkspaces) ? extraWorkspaces : [];
-    const listed = typeof listRegisteredWorkspaces === 'function'
+    const registered = typeof listRegisteredWorkspaces === 'function'
       ? safeListedWorkspaces(listRegisteredWorkspaces)
       : [];
-    return [...extras, ...listed];
+    return [...extras, ...registered];
   }
 
   /**
@@ -232,12 +225,7 @@ function resolveInsideAuthorizedBase(base, relativePath) {
 }
 
 function safeListedWorkspaces(listRegisteredWorkspaces) {
-  try {
-    const listed = listRegisteredWorkspaces();
-    return Array.isArray(listed) ? listed : [];
-  } catch {
-    return [];
-  }
+  try { const listed = listRegisteredWorkspaces(); return Array.isArray(listed) ? listed : []; } catch { return []; }
 }
 
 function collectRoots(candidates) {
@@ -246,20 +234,11 @@ function collectRoots(candidates) {
   for (const raw of candidates) {
     if (typeof raw !== 'string' || raw.trim() === '') continue;
     const resolved = path.resolve(raw);
-    try {
-      if (!fs.statSync(resolved).isDirectory()) continue;
-    } catch {
-      continue;
-    }
-    // Roots and checked cwds must live on the same path plane: a lexical root
-    // (e.g. macOS /var/...) never contains the realpathSync'd candidate
-    // (/private/var/...), so every accepted root is canonicalized here.
     let real;
     try {
+      if (!fs.statSync(resolved).isDirectory()) continue;
       real = logicalRealpathSync(resolved);
-    } catch {
-      continue;
-    }
+    } catch { continue; }
     const key = identityKey(real);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -298,18 +277,10 @@ function realPathOrNull(target) {
  * @returns {boolean}
  */
 function isAbsentNode(node) {
-  try {
-    fs.lstatSync(node);
-    return false;
-  } catch (error) {
-    return error.code === 'ENOENT' || error.code === 'ENOTDIR';
-  }
+  try { fs.lstatSync(node); return false; } catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; }
 }
-
-function containedIn(root, candidate) {
-  const fromRoot = path.relative(root, candidate);
-  return !escapesBase(fromRoot);
-}
+/** @param {string} root @param {string} candidate */
+function containedIn(root, candidate) { return !escapesBase(path.relative(root, candidate)); }
 
 /**
  * `path.relative()` reports a path outside the base either as absolute (other
