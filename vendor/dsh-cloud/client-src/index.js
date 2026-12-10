@@ -151,17 +151,18 @@ export function apply(ctx) {
   const ModelSyncExtras = createModelSyncExtras({ cloudStore, useCloudState });
   const CloudModelRoutingFooter = createCloudModelRoutingFooter({ cloudStore, useCloudState });
   const CloudSessionRowBadge = createSessionRowBadge({ useCloudState });
+  const getUiWorkspace = () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace');
   const HeroTargetSelector = createHeroTargetSelector({
     cloudStore,
     useCloudState,
     sessionController,
     getConnection: () => injectedConnection || safeGetService(ctx, 'connection'),
     getSessions: () => injectedSessions || safeGetService(ctx, 'sessions'),
-    getUiWorkspace: () => injectedUiWorkspace || safeGetService(ctx, 'uiWorkspace'),
+    getUiWorkspace,
     getWorkspaces: () => injectedWorkspaces || safeGetService(ctx, 'workspaces'),
   });
-  const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState, sessionController });
-  const CloudSessionOverlayHost = createCloudSessionOverlayHost({ cloudStore, useCloudState, sessionController });
+  const CloudSessionHeaderActions = createSessionHandoffActions({ cloudStore, useCloudState, sessionController, getUiWorkspace });
+  const CloudSessionOverlayHost = createCloudSessionOverlayHost({ cloudStore, useCloudState, sessionController, getUiWorkspace });
   const CloudContextMenuIcon = () => React.createElement(CloudOutlineIcon, { size: 14 });
 
   ctx.effect(() => ctx.slots.inject('settings.launcher', () => {
