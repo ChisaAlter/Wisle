@@ -16,7 +16,7 @@ import { TRUST_MODES, deviceStateNameOf } from './cloud-store.js';
 const h = React.createElement;
 const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
 
-export const DEVICE_STATE_KEYS = Object.freeze([
+const DEVICE_STATE_KEYS = Object.freeze([
   'unpaired',
   'active',
   'signed-out',
@@ -71,7 +71,7 @@ export function formatDeviceState(t, stateName) {
 }
 
 /** @param {Function} t @param {unknown} rawReason */
-export function formatDeviceReason(t, rawReason) {
+function formatDeviceReason(t, rawReason) {
   const reason = typeof rawReason === 'string' ? rawReason.trim() : '';
   if (!reason) return '';
   if (KNOWN_DEVICE_REASON_KEYS.has(reason)) {

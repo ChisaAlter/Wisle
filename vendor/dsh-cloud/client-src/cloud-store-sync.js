@@ -22,7 +22,7 @@ import {
 
 const AUTH_OVERRIDE_METHODS = new Set(['setServer', 'signInPassword', 'signOut']);
 
-export function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
+function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
   let updated = base;
   if (devRes) {
     const { localDevices, serverDevices, merged } = mergeDevicesResponse(devRes);

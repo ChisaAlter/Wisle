@@ -15,7 +15,7 @@ export function extractResultErrorMessage(method, result) {
   return formatCloudErrorMessage(rawMsg);
 }
 
-export function formatFailureText(method, res, err) {
+function formatFailureText(method, res, err) {
   if (err !== undefined) {
     return formatCloudErrorMessage(err) || `${method} failed`;
   }
