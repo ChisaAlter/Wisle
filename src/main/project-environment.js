@@ -108,11 +108,13 @@ function createProjectEnvironment(options = {}) {
     if (detected.code !== 0) return { ok: true, canonicalPath, isGit: false, repoIdentity: null,
       repositoryRoot: null, branch: null, headCommit: null, dirty: null };
     const repositoryRoot = fs.realpathSync.native(detected.stdout.trim());
-    const common = await command(canonicalPath, ['rev-parse', '--git-common-dir']);
+    const [common, head, branch, status] = await Promise.all([
+      command(canonicalPath, ['rev-parse', '--git-common-dir']),
+      git(canonicalPath, ['rev-parse', '--verify', 'HEAD^{commit}']),
+      git(canonicalPath, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
+      readStatus ? command(canonicalPath, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']) : null,
+    ]);
     const commonPath = fs.realpathSync.native(path.resolve(canonicalPath, common));
-    const head = await git(canonicalPath, ['rev-parse', '--verify', 'HEAD^{commit}']);
-    const branch = await git(canonicalPath, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
-    const status = readStatus ? await command(canonicalPath, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']) : null;
     return { ok: true, canonicalPath, isGit: true, repositoryRoot, repoIdentity: digest(identity(commonPath)),
       branch: branch.code === 0 ? branch.stdout.trim() : null, headCommit: head.code === 0 ? head.stdout.trim() : null, dirty: readStatus ? Boolean(status) : null };
   }
@@ -127,7 +129,7 @@ function createProjectEnvironment(options = {}) {
     }
     return null;
   }
-  async function checkWorkspace(projectId, workstreamId, expected, readStatus = true) {
+  async function verifyWorkspace(projectId, workstreamId, expected, readStatus = true) {
     const { binding } = bindingFor(projectId, workstreamId);
     if (binding.state !== 'ready') throw new Error('后台工作目录尚未准备完成或已清理');
     const cwd = fs.realpathSync.native(binding.canonicalPath);
@@ -147,11 +149,15 @@ function createProjectEnvironment(options = {}) {
       if (!registered || registered.branch !== `refs/heads/${binding.branch}`) throw new Error('Git worktree 登记已变化');
     }
     const branchChanged = current.branch !== binding.branch;
-    return {
+    const workspace = {
       ok: true, ...binding, branch: current.branch,
       ...(branchChanged ? { previousBranch: binding.branch, branchChanged: true } : {}),
       headCommit: current.headCommit, dirty: current.dirty, valid: true,
     };
+    return { workspace, repo: current };
+  }
+  async function checkWorkspace(projectId, workstreamId, expected, readStatus = true) {
+    return (await verifyWorkspace(projectId, workstreamId, expected, readStatus)).workspace;
   }
   async function prepareWorkspace(payload) {
     const projectId = identifier(payload.projectId, 'projectId'), workstreamId = identifier(payload.workstreamId, 'workstreamId');
@@ -199,26 +205,38 @@ function createProjectEnvironment(options = {}) {
   }
   async function snapshot(payload) {
     const current = payload.workstreamId
-      ? await checkWorkspace(payload.projectId, payload.workstreamId, payload.workspace)
-      : await repository(payload.workingDirectory);
+      ? await checkWorkspace(payload.projectId, payload.workstreamId, payload.workspace, false)
+      : await repositoryAt(canonicalize(payload.workingDirectory).canonicalPath, false);
     if (!current.repoIdentity) return { ok: true, isGit: false, headCommit: null, branch: null, dirty: null, files: [], diff: '', fingerprint: null };
-    const status = await git(current.canonicalPath, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+    const [status, diff] = await Promise.all([
+      git(current.canonicalPath, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']),
+      current.headCommit ? git(current.canonicalPath, ['diff', 'HEAD', '--'], { maxBytes: 1024 * 1024 }) : { code: 0, stdout: '', truncated: false },
+    ]);
     if (status.code !== 0 || status.truncated) throw new Error(gitFailureMessage(status, '读取目录变化失败'));
-    const entries = status.stdout.split('\0').filter(Boolean), files = [];
-    const scoped = createWorkspaceAuthority({ workspace: current.canonicalPath });
+    if (diff.code !== 0) throw new Error(gitFailureMessage(diff, '读取差异失败'));
+    const entries = status.stdout.split('\0').filter(Boolean);
+    /** @type {{ path: string, status: string, sha256?: string }[]} */
+    const files = [];
     for (let i = 0; i < entries.length; i++) {
       const relativePath = entries[i].slice(3), item = { path: relativePath, status: entries[i].slice(0, 2) };
       if (/[RC]/.test(item.status)) i++;
-      const target = scoped.resolveInside(current.canonicalPath, relativePath);
-      if (target && fs.existsSync(target) && fs.lstatSync(target).isFile()) {
-        const hash = crypto.createHash('sha256');
-        for await (const chunk of fs.createReadStream(target)) hash.update(chunk);
-        item.sha256 = hash.digest('hex');
-      }
       files.push(item);
     }
-    const diff = current.headCommit ? await git(current.canonicalPath, ['diff', 'HEAD', '--'], { maxBytes: 1024 * 1024 }) : { code: 0, stdout: '', truncated: false };
-    if (diff.code !== 0) throw new Error(gitFailureMessage(diff, '读取差异失败'));
+    const scoped = createWorkspaceAuthority({ workspace: current.canonicalPath });
+    const hashConcurrency = Math.min(8, files.length);
+    let nextIndex = 0;
+    const hashWorker = async () => {
+      while (nextIndex < files.length) {
+        const item = files[nextIndex++];
+        const target = scoped.resolveInside(current.canonicalPath, item.path);
+        if (target && fs.existsSync(target) && fs.lstatSync(target).isFile()) {
+          const hash = crypto.createHash('sha256');
+          for await (const chunk of fs.createReadStream(target)) hash.update(chunk);
+          item.sha256 = hash.digest('hex');
+        }
+      }
+    };
+    if (hashConcurrency > 0) await Promise.all(Array.from({ length: hashConcurrency }, hashWorker));
     return { ok: true, isGit: true, headCommit: current.headCommit, branch: current.branch, dirty: files.length > 0,
       files, diff: diff.stdout, truncated: Boolean(diff.truncated), fingerprint: digest(JSON.stringify({ head: current.headCommit, files })) };
   }
@@ -336,7 +354,7 @@ function createProjectEnvironment(options = {}) {
   // internal ref (`refs/whale-project/snapshots/...`) so `git gc --auto` never prunes active snapshots.
   async function changeScope(payload) {
     const current = payload.workstreamId
-      ? await repositoryAt((await checkWorkspace(payload.projectId, payload.workstreamId, payload.workspace, false)).canonicalPath, false)
+      ? (await verifyWorkspace(payload.projectId, payload.workstreamId, payload.workspace, false)).repo
       : await repositoryAt(canonicalize(payload.workingDirectory).canonicalPath, false);
     if (!current.isGit) return { current };
     const relative = path.relative(current.repositoryRoot, current.canonicalPath).split(path.sep).join('/') || '.';
@@ -383,15 +401,31 @@ function createProjectEnvironment(options = {}) {
       for (const name of candidates) {
         if (['.gitignore', '.gitattributes'].includes(path.basename(name))) authorizeChangePaths(root, workingDirectory, name);
       }
-      for (const name of candidates) {
+      const entries = candidates.map(name => {
         const target = path.resolve(root, name), isDirectory = name.endsWith('/');
-        if (isDirectory || !scoped.resolveInside(workingDirectory, path.relative(workingDirectory, target))) {
-          const ignored = await git(root, ['check-ignore', '--no-index', '--quiet', '--', name.replace(/\/$/, '')], limits);
-          if (ignored.code === 0 && !ignored.truncated) continue;
-          if (ignored.code !== 1 || ignored.truncated) throw new Error(gitFailureMessage(ignored, '检查需求快照忽略规则失败'));
+        const normalized = name.replace(/\/$/, '');
+        const needsIgnoreCheck = isDirectory || !scoped.resolveInside(workingDirectory, path.relative(workingDirectory, target));
+        return { name, target, isDirectory, normalized, needsIgnoreCheck };
+      });
+      const toCheck = entries.filter(entry => entry.needsIgnoreCheck).map(entry => entry.normalized);
+      /** @type {Set<string>} */
+      let ignoredPaths = new Set();
+      if (toCheck.length) {
+        const ignored = await git(root, ['check-ignore', '--no-index', '--stdin', '-z'], {
+          ...limits,
+          input: `${toCheck.join('\0')}\0`,
+        });
+        if (ignored.truncated || (ignored.code !== 0 && ignored.code !== 1)) {
+          throw new Error(gitFailureMessage(ignored, '检查需求快照忽略规则失败'));
         }
-        authorizeChangePaths(root, workingDirectory, name);
-        if (isDirectory && !fs.existsSync(path.join(target, '.git'))) pending.push({ directory: target, ancestors: [...ancestors, real] });
+        if (ignored.code === 0) {
+          ignoredPaths = new Set(ignored.stdout.split('\0').filter(Boolean).map(item => item.replace(/\/$/, '')));
+        }
+      }
+      for (const entry of entries) {
+        if (entry.needsIgnoreCheck && ignoredPaths.has(entry.normalized)) continue;
+        authorizeChangePaths(root, workingDirectory, entry.name);
+        if (entry.isDirectory && !fs.existsSync(path.join(entry.target, '.git'))) pending.push({ directory: entry.target, ancestors: [...ancestors, real] });
       }
     }
   }
@@ -462,10 +496,14 @@ function createProjectEnvironment(options = {}) {
     const targets = await git(root, [...args, '--name-only', '-z', '--', pathspec]);
     if (targets.code !== 0 || targets.truncated) throw new Error(gitFailureMessage(targets, '读取需求改动路径失败'));
     authorizeDiffPaths(root, current.canonicalPath, targets.stdout);
-    const files = changeRows(await command(root, [...args, '--numstat', '--', pathspec]), await command(root, [...args, '--name-status', '--', pathspec]));
+    const [numstat, nameStatus, diff] = await Promise.all([
+      command(root, [...args, '--numstat', '--', pathspec]),
+      command(root, [...args, '--name-status', '--', pathspec]),
+      payload.diff ? git(root, [...args, '--', pathspec], { maxBytes: 1024 * 1024 }) : null,
+    ]);
+    const files = changeRows(numstat, nameStatus);
     const refField = capturedEnd ? { endRef: capturedEnd.ref } : {};
-    if (!payload.diff) return { ok: true, files, end, ...refField };
-    const diff = await git(root, [...args, '--', pathspec], { maxBytes: 1024 * 1024 });
+    if (!diff) return { ok: true, files, end, ...refField };
     if (diff.code !== 0) throw new Error(gitFailureMessage(diff, '读取需求改动失败'));
     return { ok: true, files, end, ...refField, diff: diff.stdout, truncated: Boolean(diff.truncated) };
   }

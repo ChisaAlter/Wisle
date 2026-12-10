@@ -105,6 +105,7 @@ function killProcessTree(child, { platform = process.platform, stopTree: stop = 
 function run(command, args, cwd, limits = {}) {
   const timeoutMs = limits.timeoutMs ?? GIT_TIMEOUT_MS;
   const maxBytes = limits.maxBytes ?? GIT_MAX_OUTPUT_BYTES;
+  const hasInput = limits.input !== undefined && limits.input !== null;
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result) => {
@@ -116,7 +117,7 @@ function run(command, args, cwd, limits = {}) {
     const child = spawn(command, args, {
       cwd,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [hasInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       env: { ...gitChildEnv(), ...(limits.env || {}) },
       // POSIX group leader so the tree stop reaches hooks/helpers too.
       ...spawnTreeOptions(),
@@ -222,6 +223,10 @@ function run(command, args, cwd, limits = {}) {
         truncated,
       });
     });
+    if (hasInput && child.stdin) {
+      child.stdin.on('error', () => { /* Child exited before consuming stdin; close settles. */ });
+      child.stdin.end(limits.input);
+    }
   });
 }
 
