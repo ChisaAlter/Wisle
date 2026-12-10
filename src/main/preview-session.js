@@ -217,10 +217,469 @@ function previewGuestWebPreferences(options) {
   };
 }
 
+const PREVIEW_MAX_ACTIVE_DEFAULT = 3;
+const PREVIEW_MAX_ACTIVE_LOW_POWER = 1;
+const PREVIEW_HIBERNATE_AFTER_MS = 5 * 60 * 1000;
+const SCROLL_SNAPSHOT_TIMEOUT_MS = 200;
+
+/**
+ * Detect whether the main window reported a low-power GPU without triggering a
+ * top-level `require('./window')` side effect in isolated unit tests.
+ * @returns {boolean}
+ */
+function detectLowPowerGpuFromRuntime() {
+  try {
+    const winExports = require.cache[path.join(__dirname, 'window.js')]?.exports;
+    if (typeof winExports?.isLowPowerGpu === 'function') {
+      return Boolean(winExports.isLowPowerGpu());
+    }
+  } catch {
+    // Ignore when main window module is unavailable.
+  }
+  return Array.isArray(process.argv) && process.argv.includes('--dshd-low-power-gpu=1');
+}
+
+/**
+ * Resolve maximum number of simultaneously active (non-hibernated) preview views.
+ * Defaults to 3, or 1 on low-power GPUs unless explicitly overridden.
+ * @param {{ maxActive?: number, lowPowerGpu?: boolean, detectLowPowerGpu?: () => boolean }} [options]
+ * @returns {number}
+ */
+function resolvePreviewMaxActive(options = {}) {
+  if (typeof options.maxActive === 'number' && Number.isFinite(options.maxActive) && options.maxActive >= 1) {
+    return Math.floor(options.maxActive);
+  }
+  const lowPower = typeof options.lowPowerGpu === 'boolean'
+    ? options.lowPowerGpu
+    : (typeof options.detectLowPowerGpu === 'function' ? Boolean(options.detectLowPowerGpu()) : detectLowPowerGpuFromRuntime());
+  return lowPower ? PREVIEW_MAX_ACTIVE_LOW_POWER : PREVIEW_MAX_ACTIVE_DEFAULT;
+}
+
+/**
+ * Check whether a WebContents instance is missing, destroyed, or engaged in active
+ * user/media/network/devtools interaction that forbids hibernation.
+ * @param {any} wc
+ * @returns {boolean}
+ */
+function hasActiveGuestInteraction(wc) {
+  if (!wc || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) return true;
+  if (typeof wc.isCurrentlyAudible === 'function' && wc.isCurrentlyAudible()) return true;
+  if (typeof wc.isFocused === 'function' && wc.isFocused()) return true;
+  if (typeof wc.isDevToolsOpened === 'function' && wc.isDevToolsOpened()) return true;
+  if (typeof wc.isWaitingForResponse === 'function' && wc.isWaitingForResponse()) return true;
+  return false;
+}
+
+/**
+ * Check whether a preview tab's WebContentsView is strictly eligible for LRU hibernation.
+ * Excludes visible, recently hidden/active, loading, recording/PiP/pick, audible, focused,
+ * and DevTools-attached tabs.
+ * @param {any} session
+ * @param {{ hibernateAfterMs: number, isProtected?: (id: string) => boolean, allowHibernating?: boolean }} context
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+function isPreviewSessionHibernateEligible(session, context, now = Date.now()) {
+  if (!session || session.hibernated || !session.view) return false;
+  if (!context.allowHibernating && session.hibernating) return false;
+  if (!session.hidden || typeof session.hiddenAt !== 'number') return false;
+  if (now - session.hiddenAt < context.hibernateAfterMs) return false;
+  if (typeof session.lastActiveAt === 'number' && now - session.lastActiveAt < context.hibernateAfterMs) return false;
+  if (session.loading === true || context.isProtected?.(session.id)) return false;
+  return !hasActiveGuestInteraction(session.view.webContents);
+}
+
+/**
+ * Select hidden preview sessions eligible for bounded LRU hibernation so the
+ * count of live (non-hibernated) views returns within `maxActive`.
+ * @param {Iterable<any>} sessions
+ * @param {{ maxActive: number, hibernateAfterMs: number, isProtected?: (id: string) => boolean }} context
+ * @param {number} [now]
+ * @returns {any[]}
+ */
+function pickHibernatablePreviewSessions(sessions, context, now = Date.now()) {
+  const all = [...sessions];
+  const liveCount = all.filter((s) => !s.hibernated && !s.hibernating).length;
+  const excess = liveCount - context.maxActive;
+  if (excess <= 0) return [];
+  return all
+    .filter((s) => isPreviewSessionHibernateEligible(s, context, now))
+    .sort((a, b) => ((a.lastActiveAt ?? a.hiddenAt ?? 0) - (b.lastActiveAt ?? b.hiddenAt ?? 0))
+      || ((a.hiddenAt ?? 0) - (b.hiddenAt ?? 0)))
+    .slice(0, excess);
+}
+
+/**
+ * Best-effort bounded read of scroll offset before hibernating a preview view.
+ * @param {any} wc
+ * @returns {Promise<{ x: number, y: number } | null>}
+ */
+async function snapshotPreviewScroll(wc) {
+  if (!wc || typeof wc.executeJavaScript !== 'function' || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) {
+    return null;
+  }
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+  try {
+    const result = await Promise.race([
+      Promise.resolve(wc.executeJavaScript('({ x: window.scrollX || 0, y: window.scrollY || 0 })')).catch(() => null),
+      new Promise((resolve) => {
+        timer = setTimeout(() => { timer = null; resolve(null); }, SCROLL_SNAPSHOT_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    if (!result || !Number.isFinite(result.x) || !Number.isFinite(result.y)) return null;
+    if (result.x === 0 && result.y === 0) return null;
+    return { x: Math.round(result.x), y: Math.round(result.y) };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * Apply a `prefers-color-scheme` emulation override on a guest WebContents.
+ * @param {any} wc
+ * @param {(wc: any) => any} ensureDebugger
+ * @param {'light' | 'dark' | 'system'} scheme
+ */
+async function applyPreviewColorScheme(wc, ensureDebugger, scheme) {
+  const dbg = ensureDebugger(wc);
+  if (dbg && typeof dbg.sendCommand === 'function') {
+    await dbg.sendCommand('Emulation.setEmulatedMedia', {
+      features: [{
+        name: 'prefers-color-scheme',
+        value: scheme === 'system' ? '' : scheme,
+      }],
+    });
+  }
+}
+
+/**
+ * Create the mutable controller state record for a newly opened preview tab.
+ * @param {{ id: any, url: any, partition: any, bounds?: any, view: any, now: number, zoomFactor: any, annotationTheme: any }} fields
+ * @returns {any}
+ */
+function createPreviewSessionRecord({ id, url, partition, bounds, view, now, zoomFactor, annotationTheme }) {
+  return {
+    id,
+    url,
+    partition,
+    bounds: bounds ?? null,
+    view,
+    loading: false,
+    title: '',
+    unreachable: false,
+    hidden: false,
+    hiddenAt: null,
+    lastActiveAt: now,
+    hibernated: false,
+    hibernating: false,
+    scroll: null,
+    colorScheme: 'system',
+    zoomFactor,
+    annotationTheme,
+  };
+}
+
+/**
+ * Re-apply persisted zoom factor, color scheme, and pending scroll restore on a rebuilt view.
+ * @param {any} session
+ * @param {any} view
+ * @param {(wc: any) => any} ensureDebugger
+ * @param {string | undefined} reloadUrl
+ */
+async function restoreRebuiltPreviewView(session, view, ensureDebugger, reloadUrl) {
+  const wc = view.webContents;
+  if (typeof session.zoomFactor === 'number' && session.zoomFactor !== 1 && typeof wc?.setZoomFactor === 'function') {
+    wc.setZoomFactor(session.zoomFactor);
+  }
+  if (session.colorScheme && session.colorScheme !== 'system') {
+    await applyPreviewColorScheme(wc, ensureDebugger, session.colorScheme);
+  }
+  const scrollScript = !reloadUrl ? buildPreviewScrollRestoreScript(session.scroll) : null;
+  wc?.once?.('did-finish-load', () => {
+    session.scroll = null;
+    if (scrollScript && typeof wc.executeJavaScript === 'function' && (typeof wc.isDestroyed !== 'function' || !wc.isDestroyed())) {
+      void Promise.resolve(wc.executeJavaScript(scrollScript)).catch(() => { /* ignore torn down guest */ });
+    }
+  });
+}
+
+/**
+ * Build a safe scroll restoration script from numeric coordinates.
+ * @param {{ x: number, y: number } | null | undefined} scroll
+ * @returns {string | null}
+ */
+function buildPreviewScrollRestoreScript(scroll) {
+  if (!scroll || !Number.isFinite(scroll.x) || !Number.isFinite(scroll.y)) return null;
+  return `window.scrollTo(${Math.round(scroll.x)}, ${Math.round(scroll.y)});`;
+}
+
+/**
+ * Manage per-session background throttling and bounded LRU hibernation of
+ * hidden preview WebContentsViews while strictly protecting active interactions.
+ * @param {{
+ *   sessions: Map<string, any>,
+ *   attach: Function,
+ *   guardView: Function,
+ *   bindGuest: (session: any) => void,
+ *   urlPolicyOptions?: object,
+ *   isProtected: (id: string) => boolean,
+ *   ensureDebugger: (wc: any) => any,
+ *   readZoomFactor: (session: any) => number,
+ *   sessionState: (session: any) => any,
+ *   maxActive?: number,
+ *   lowPowerGpu?: boolean,
+ *   hibernateAfterMs?: number,
+ *   now?: () => number,
+ * }} deps
+ */
+function createPreviewLifecycleManager(deps) {
+  const {
+    sessions,
+    attach,
+    guardView,
+    bindGuest,
+    urlPolicyOptions,
+    isProtected,
+    ensureDebugger,
+    readZoomFactor,
+    sessionState,
+  } = deps;
+  const now = typeof deps.now === 'function' ? deps.now : Date.now;
+  const hibernateAfterMs = typeof deps.hibernateAfterMs === 'number'
+    && Number.isFinite(deps.hibernateAfterMs) && deps.hibernateAfterMs >= 0
+    ? deps.hibernateAfterMs
+    : PREVIEW_HIBERNATE_AFTER_MS;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let hibernateTimer = null;
+
+  const currentMaxActive = () => resolvePreviewMaxActive({
+    maxActive: deps.maxActive,
+    lowPowerGpu: deps.lowPowerGpu,
+  });
+
+  function clearTimer() {
+    if (hibernateTimer !== null) {
+      clearTimeout(hibernateTimer);
+      hibernateTimer = null;
+    }
+  }
+
+  /** @param {any} session */
+  function touch(session) {
+    if (session) session.lastActiveAt = now();
+  }
+
+  /** @param {any} session */
+  function syncThrottling(session) {
+    if (!session || !session.view || session.hibernated) return;
+    const wc = session.view.webContents;
+    if (!wc || typeof wc.setBackgroundThrottling !== 'function') return;
+    if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
+    wc.setBackgroundThrottling(Boolean(session.hidden) && !isProtected(session.id));
+  }
+
+  function scheduleSweep() {
+    clearTimer();
+    const list = [...sessions.values()];
+    const liveCount = list.filter((s) => !s.hibernated && !s.hibernating).length;
+    if (liveCount <= currentMaxActive()) return;
+    let earliestDue = Infinity;
+    for (const s of list) {
+      if (s.hibernated || s.hibernating || !s.hidden || isProtected(s.id)) continue;
+      const base = Math.max(s.hiddenAt ?? now(), s.lastActiveAt ?? s.hiddenAt ?? now());
+      earliestDue = Math.min(earliestDue, base + hibernateAfterMs);
+    }
+    if (!Number.isFinite(earliestDue)) return;
+    const delay = Math.max(10, Math.min(earliestDue - now(), Math.max(10, hibernateAfterMs)));
+    hibernateTimer = setTimeout(() => {
+      hibernateTimer = null;
+      void sweep();
+    }, delay);
+    hibernateTimer.unref?.();
+  }
+
+  /** @param {any} session */
+  async function hibernateOne(session) {
+    if (!session || session.hibernated || session.hibernating || sessions.get(session.id) !== session) return;
+    session.hibernating = true;
+    try {
+      const wc = session.view?.webContents;
+      const liveUrl = wc && typeof wc.getURL === 'function' && wc.getURL() ? wc.getURL() : session.url;
+      const zoomFactor = readZoomFactor(session);
+      const scroll = await snapshotPreviewScroll(wc);
+      if (sessions.get(session.id) !== session) return;
+      if (!isPreviewSessionHibernateEligible(session, { hibernateAfterMs, isProtected, allowHibernating: true }, now())) return;
+      session.url = liveUrl;
+      session.zoomFactor = zoomFactor;
+      session.scroll = scroll;
+      session.hibernated = true;
+      const view = session.view;
+      session.view = null;
+      view?.destroy?.();
+    } finally {
+      session.hibernating = false;
+    }
+  }
+
+  async function sweep() {
+    clearTimer();
+    const candidates = pickHibernatablePreviewSessions(sessions.values(), {
+      maxActive: currentMaxActive(),
+      hibernateAfterMs,
+      isProtected,
+    }, now());
+    for (const session of candidates) {
+      await hibernateOne(session);
+    }
+    scheduleSweep();
+  }
+
+  /** @param {any} session @param {{ bounds?: any, show?: boolean }} opts */
+  function activateLiveView(session, { bounds, show }) {
+    if (bounds) {
+      session.bounds = bounds;
+      session.view.setBounds(bounds);
+    }
+    if (show) {
+      session.hidden = false;
+      session.hiddenAt = null;
+      session.view.setVisible(true);
+    }
+    touch(session);
+    syncThrottling(session);
+    return session;
+  }
+
+  /**
+   * Ensure a preview session has a live WebContentsView, seamlessly restoring
+   * URL, zoom factor, color scheme, and scroll position when waking from hibernation.
+   * @param {any} session
+   * @param {{ reloadUrl?: string, show?: boolean, bounds?: any, waitForLoad?: boolean }} [opts]
+   */
+  async function ensureAwake(session, opts = {}) {
+    const { reloadUrl, show = false, bounds, waitForLoad = false } = opts;
+    if (!session.hibernated && session.view) {
+      return activateLiveView(session, { bounds, show });
+    }
+    const targetUrl = reloadUrl ?? session.url;
+    const nextBounds = bounds ?? session.bounds;
+    const view = attach({
+      id: session.id,
+      url: targetUrl,
+      bounds: nextBounds ?? undefined,
+      partition: session.partition,
+      extraHeaders: null,
+    });
+    guardView(view, urlPolicyOptions);
+    session.view = view;
+    session.hibernated = false;
+    session.hibernating = false;
+    session.url = targetUrl;
+    if (nextBounds) session.bounds = nextBounds;
+    if (show) {
+      session.hidden = false;
+      session.hiddenAt = null;
+    }
+    touch(session);
+    bindGuest(session);
+    await restoreRebuiltPreviewView(session, view, ensureDebugger, reloadUrl);
+    if (typeof view.setVisible === 'function') view.setVisible(!session.hidden);
+    syncThrottling(session);
+    const loadDone = Promise.resolve(view.webContents?.loadURL?.(targetUrl));
+    if (waitForLoad) await loadDone;
+    scheduleSweep();
+    return session;
+  }
+
+  /** @param {any} session */
+  function safeState(session) {
+    if (session.view) return sessionState(session);
+    return {
+      ok: true,
+      id: session.id,
+      url: session.url,
+      canGoBack: false,
+      canGoForward: false,
+      loading: false,
+      title: session.title,
+      unreachable: false,
+      zoomFactor: session.zoomFactor,
+      hibernated: true,
+    };
+  }
+
+  return {
+    touch,
+    syncThrottling,
+    activateLiveView,
+    clearTimer,
+    scheduleSweep,
+    sweep,
+    ensureAwake,
+    safeState,
+  };
+}
+
+/**
+ * Capture an element annotation screenshot crop from a preview guest WebContents.
+ * @param {any} wc
+ * @param {{ x: number, y: number, width: number, height: number } | null | undefined} cropRect
+ * @returns {Promise<{ dataUrl: string, width: number, height: number, cropRect: { x: number, y: number, width: number, height: number } } | null>}
+ */
+async function captureAnnotationScreenshot(wc, cropRect) {
+  if (typeof wc.capturePage !== 'function') return null;
+  const image = await Promise.resolve(
+    wc.capturePage(cropRect ? {
+      x: cropRect.x,
+      y: cropRect.y,
+      width: cropRect.width,
+      height: cropRect.height,
+    } : undefined),
+  );
+  if (!image) return null;
+  let dataUrl = null;
+  if (typeof image.toDataURL === 'function') {
+    dataUrl = image.toDataURL();
+  } else if (typeof image.toPNG === 'function') {
+    const png = image.toPNG();
+    if (!png) return null;
+    dataUrl = `data:image/png;base64,${Buffer.isBuffer(png) ? png.toString('base64') : Buffer.from(png).toString('base64')}`;
+  }
+  if (!dataUrl) return null;
+  const size = typeof image.getSize === 'function'
+    ? image.getSize()
+    : { width: cropRect ? cropRect.width : 0, height: cropRect ? cropRect.height : 0 };
+  return {
+    dataUrl,
+    width: size.width,
+    height: size.height,
+    cropRect: cropRect ?? { x: 0, y: 0, width: size.width, height: size.height },
+  };
+}
+
+/**
+ * Notify a preview guest WebContents that an annotation screenshot finished.
+ * @param {any} wc
+ * @param {string} channel
+ */
+function sendAnnotationCaptured(wc, channel) {
+  try {
+    if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
+    if (typeof wc.send === 'function') wc.send(channel);
+  } catch {
+    // Guest already gone after capture.
+  }
+}
+
 module.exports = {
   PREVIEW_PARTITION_PREFIX,
   PREVIEW_COOKIE_STORAGES,
   ALLOWED_PREVIEW_PERMISSIONS,
+  PREVIEW_MAX_ACTIVE_DEFAULT,
+  PREVIEW_MAX_ACTIVE_LOW_POWER,
+  PREVIEW_HIBERNATE_AFTER_MS,
   isPreviewPermissionAllowed,
   isTrustedPreviewOrigin,
   previewPartitionForScope,
@@ -229,6 +688,16 @@ module.exports = {
   createPreviewSessionCache,
   previewGuestPreloadPath,
   previewGuestWebPreferences,
+  resolvePreviewMaxActive,
+  isPreviewSessionHibernateEligible,
+  pickHibernatablePreviewSessions,
+  snapshotPreviewScroll,
+  buildPreviewScrollRestoreScript,
+  applyPreviewColorScheme,
+  createPreviewSessionRecord,
+  captureAnnotationScreenshot,
+  sendAnnotationCaptured,
+  createPreviewLifecycleManager,
   getPreviewSession: (scope = 'shared') => sharedPreviewSessions.getSession(scope),
   previewSessionForPartition: (/** @type {string} */ partition) => sharedPreviewSessions.getByPartition(partition),
   listPreviewSessions: () => sharedPreviewSessions.listSessions(),

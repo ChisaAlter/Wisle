@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,12 @@ const {
   nodeDistSha256,
   verifyNodeDistArchive,
   downloadSelfContainedNode,
+  copyNodeBinScripts,
+  resolvePackagedElectronExe,
+  assertPackagedDesktopHost,
+  assertDesktopHostElectronLoad,
+  assertDshImSharpRuntime,
+  assertPackagedWindowsBinaries,
 } = require('./after-pack.js');
 
 const version = '99.0.0';
@@ -145,4 +151,121 @@ test('collectFiles preserves shipped runtime skill markdown while stripping ordi
   for (const rel of stripped) {
     assert.equal(collected.has(rel), false, `expected non-runtime markdown to be stripped: ${rel}`);
   }
+});
+
+test('copyNodeBinScripts stages official node and node.cmd wrappers without bundled node binary', async (t) => {
+  const dir = await tempDir(t, 'after-pack-node-bin-');
+  const resources = join(dir, 'resources');
+  const repoRoot = join(import.meta.dirname, '..');
+  const binDir = copyNodeBinScripts(repoRoot, resources, { platform: 'linux' });
+  assert.equal(binDir, join(resources, 'runtime', 'bin'));
+  for (const name of ['node', 'node.cmd']) {
+    const src = join(repoRoot, 'vendor', 'deepseek-harness', 'apps', 'desktop', 'scripts', 'node-bin', name);
+    assert.equal(readFileSync(join(binDir, name), 'utf8'), readFileSync(src, 'utf8'));
+  }
+  if (process.platform !== 'win32') {
+    assert.equal((statSync(join(binDir, 'node')).mode & 0o111) !== 0, true);
+  }
+  assert.equal(existsSync(join(resources, 'node.exe')), false);
+  assert.equal(existsSync(join(resources, 'node')), false);
+});
+
+test('resolvePackagedElectronExe resolves platform binary names inside appOutDir', async (t) => {
+  const dir = await tempDir(t, 'after-pack-exe-path-');
+  const packager = { appInfo: { productFilename: 'Wisle', sanitizedProductName: 'wisle' }, config: { executableName: 'wisle' } };
+  assert.equal(resolvePackagedElectronExe({ appOutDir: dir, packager }, { platform: 'win32' }), join(dir, 'Wisle.exe'));
+  assert.equal(
+    resolvePackagedElectronExe({ appOutDir: dir, packager }, { platform: 'darwin' }),
+    join(dir, 'Wisle.app', 'Contents', 'MacOS', 'Wisle'),
+  );
+  writeFileSync(join(dir, 'wisle'), 'elf');
+  assert.equal(resolvePackagedElectronExe({ appOutDir: dir, packager }, { platform: 'linux' }), join(dir, 'wisle'));
+});
+
+test('assertPackagedDesktopHost validates desktop-host, authentication-desktop, and production deps', async (t) => {
+  const dir = await tempDir(t, 'after-pack-desktop-host-');
+  const harness = join(dir, 'harness');
+  const writePkg = (relDir, manifest, files = ['lib/index.js']) => {
+    const target = join(harness, relDir);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'package.json'), JSON.stringify(manifest));
+    for (const rel of files) {
+      mkdirSync(join(target, rel, '..'), { recursive: true });
+      writeFileSync(join(target, rel), 'export {};');
+    }
+  };
+  writePkg('apps/desktop-host', { name: '@deepseek-ai/dsh-desktop-host', version: '0.2.3-alpha.2' }, ['lib/index.js', 'lib/cli.js']);
+  writePkg('node_modules/@deepseek-ai/dsh-desktop-host', {
+    name: '@deepseek-ai/dsh-desktop-host',
+    version: '0.2.3-alpha.2',
+    main: 'lib/index.js',
+    dependencies: { '@deepseek-ai/dsh-host-authentication-desktop': 'workspace:*' },
+  }, ['lib/index.js', 'lib/cli.js']);
+  writePkg('node_modules/@deepseek-ai/dsh-host-authentication-desktop', {
+    name: '@deepseek-ai/dsh-host-authentication-desktop',
+    version: '0.2.3-alpha.2',
+    main: 'lib/index.js',
+  });
+  assert.doesNotThrow(() => assertPackagedDesktopHost(harness, { npm: '0.2.3-alpha.2' }));
+  assert.throws(() => assertPackagedDesktopHost(harness, { npm: '0.9.9' }), /pin\.npm/);
+  writeFileSync(join(harness, 'node_modules/@deepseek-ai/dsh-host-authentication-desktop/package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-host-authentication-desktop', version: '0.2.3-alpha.2', main: 'lib/missing.js',
+  }));
+  assert.throws(() => assertPackagedDesktopHost(harness, { npm: '0.2.3-alpha.2' }), /声明入口/);
+});
+
+test('assertDshImSharpRuntime and assertDesktopHostElectronLoad invoke runner in piped Electron Node mode', async (t) => {
+  const dir = await tempDir(t, 'after-pack-electron-runner-');
+  const calls = [];
+  const fakeSpawn = (bin, args, opts) => {
+    calls.push({ bin, args, opts });
+    return { status: 0, stdout: 'ok', stderr: '' };
+  };
+  assertDshImSharpRuntime(dir, process.execPath, { platform: process.platform, arch: process.arch }, {
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+    execPrefixArgs: ['--expose-internals'],
+    spawnSync: fakeSpawn,
+  });
+  assertDesktopHostElectronLoad(dir, process.execPath, { platform: process.platform, arch: process.arch }, {
+    spawnSync: fakeSpawn,
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].args[0], '--expose-internals');
+  assert.equal(calls[0].opts.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(calls[0].opts.stdio, 'pipe');
+  assert.equal(calls[0].opts.windowsHide, true);
+  assert.equal(calls[1].args[0], '--expose-internals');
+  assert.equal(calls[1].opts.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(calls[1].opts.stdio, 'pipe');
+  assert.throws(() => assertDesktopHostElectronLoad(dir, process.execPath, { platform: process.platform, arch: process.arch }, {
+    spawnSync: () => ({ status: 1, stdout: '', stderr: 'ERR_MOCK' }),
+  }), /ERR_MOCK/);
+});
+
+test('assertPackagedWindowsBinaries accepts missing resources/node.exe and enforces runtime/bin + conpty', async (t) => {
+  const dir = await tempDir(t, 'after-pack-win-bins-');
+  const resources = join(dir, 'resources');
+  const pnpmDest = join(resources, 'pnpm');
+  const arch = process.arch;
+  const required = [
+    join(dir, 'Wisle.exe'),
+    join(pnpmDest, 'pnpm-native.exe'),
+    join(resources, require('./build-bg-desktop-host.cjs').filename),
+    join(resources, require('./build-window-acrylic.cjs').filename),
+    join(resources, 'runtime', 'bin', 'node'),
+    join(resources, 'runtime', 'bin', 'node.cmd'),
+    join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`, 'conpty', 'OpenConsole.exe'),
+    join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`, 'conpty', 'conpty.dll'),
+    join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`, 'conpty.node'),
+  ];
+  for (const file of required) {
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, 'stub');
+  }
+  const context = { appOutDir: dir, packager: { appInfo: { productFilename: 'Wisle' } } };
+  assert.doesNotThrow(() => assertPackagedWindowsBinaries({ context, resources, pnpmDest, target: { arch } }));
+
+  const conptyDll = required[required.length - 2];
+  await rm(conptyDll);
+  assert.throws(() => assertPackagedWindowsBinaries({ context, resources, pnpmDest, target: { arch } }));
 });

@@ -9,6 +9,10 @@
   background: var(--dsw-alias-bg-base);
 }
 
+:global([data-dockkit-float]) .root {
+  background: transparent;
+}
+
 .toolbar {
   display: flex;
   flex: 0 0 auto;
@@ -101,12 +105,13 @@
   position: absolute;
   top: 6px;
   right: 8px;
-  padding-left: 8px;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-xxxs-11);
   line-height: 16px;
   pointer-events: none;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
 }
 
 .addressBox:focus-within .addressChanged {
@@ -125,7 +130,7 @@
   width: 100%;
   min-height: 0;
   border: 0;
-  background: var(--dsw-alias-bg-base);
+  background: transparent;
 }
 
 .content {
@@ -238,7 +243,7 @@
   bottom: 0;
   inset-inline: 0;
   pointer-events: none;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   margin: 0;
   padding: 4px 10px;
   overflow: hidden;

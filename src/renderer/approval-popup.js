@@ -130,6 +130,10 @@
       document.documentElement.toggleAttribute('data-ds-dark-theme', isDark);
       document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     }
+    const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+    if (typeof applyShellTheme === 'function' && typeof theme.scheme === 'string') {
+      applyShellTheme(theme);
+    }
     if (typeof theme.minimalMode === 'boolean') {
       document.documentElement.toggleAttribute('data-dsh-minimal', theme.minimalMode);
     }

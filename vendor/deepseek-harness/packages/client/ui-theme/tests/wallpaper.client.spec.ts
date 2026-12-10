@@ -566,6 +566,56 @@ describe('applyWallpaperLayer', () => {
     expect(raf.mock.calls.length + vi.getTimerCount()).toBeGreaterThan(0)
   })
 
+  it('preserves drawing buffer and repaints gradient canvas when skin or dark palette changes while stationary', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const frames = new Map<number, FrameRequestCallback>()
+    let nextRaf = 1
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      const id = nextRaf++
+      frames.set(id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames.delete(id) })
+
+    let capturedAttrs: WebGLContextAttributes | undefined
+    const webgl = createMockWebGL2Context()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type: string, attrs?: unknown) => {
+      if (type !== 'webgl2') return null
+      capturedAttrs = attrs as WebGLContextAttributes | undefined
+      return webgl.ctx as unknown as WebGL2RenderingContext
+    })
+
+    document.documentElement.setAttribute('data-dsh-backdrop', 'gradient')
+    document.documentElement.setAttribute(WINDOW_HIDDEN_ATTR, '')
+    document.body.setAttribute('data-ds-dark-theme', '')
+    applyWallpaperLayer({ wallpaperImage: '', wallpaperBlur: 0, wallpaperPixelate: 0, backgroundEffect: 'gradient' })
+    expect(capturedAttrs?.preserveDrawingBuffer).toBe(true)
+    expect(webgl.drawArrays).toHaveBeenCalledTimes(1)
+    const initialBloom0 = webgl.uniforms.get('u_bloom0')
+
+    // Switching root skin to Claude while stationary repaints synchronously and schedules one rAF commit.
+    document.documentElement.setAttribute('data-dsh-skin', 'claude')
+    await Promise.resolve()
+    expect(webgl.drawArrays).toHaveBeenCalledTimes(2)
+    expect(webgl.uniforms.get('u_bloom0')).not.toEqual(initialBloom0)
+    expect(frames.size).toBe(1)
+
+    const [rafId, commit] = [...frames.entries()][0]!
+    frames.delete(rafId)
+    commit(16)
+    expect(webgl.drawArrays).toHaveBeenCalledTimes(3)
+    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Body theme mutation while stationary updates the preserved buffer immediately even before rAF fires.
+    document.body.removeAttribute('data-ds-dark-theme')
+    await Promise.resolve()
+    expect(webgl.drawArrays).toHaveBeenCalledTimes(4)
+    expect(webgl.uniforms.get('u_isDark')).toEqual([0])
+    expect(frames.size).toBe(1)
+  })
+
   it('rebuilds a fresh WebGL2 canvas cleanly when intentional loseContext dispatches real webglcontextlost events before returning to gradient', async () => {
     vi.useFakeTimers()
     let now = 2000

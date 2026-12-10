@@ -6,6 +6,10 @@
   background: var(--dsw-alias-bg-base);
 }
 
+:global([data-dockkit-float]) .root {
+  background: transparent;
+}
+
 .body {
   flex: 1;
   min-height: 0;

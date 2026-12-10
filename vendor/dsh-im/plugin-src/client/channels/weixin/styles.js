@@ -36,7 +36,7 @@ const CSS = String.raw`
 .dxw-button[data-kind="primary"] { color: var(--dsw-alias-label-primary-foreground); border: none; background: var(--dsw-alias-button-primary-fill); }
 .dxw-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .dxw-button[data-kind="danger"] { color: var(--dxw-error); }
-.dxw-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)); box-shadow: none; }
+.dxw-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1))); box-shadow: none; }
 .dxw-cardBody { padding: 24px; }
 .dxw-empty { min-height: 230px; display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 30px; }
 .dxw-empty h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin-bottom: 8px; }
@@ -49,7 +49,7 @@ const CSS = String.raw`
 .dxw-qrFrame { position: relative; width: 270px; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; padding: 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
 .dxw-qrFrame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .dxw-qrFallback { padding: 24px; text-align: center; color: var(--dsw-alias-label-secondary); }
-.dxw-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; background: color-mix(in srgb, var(--dsw-alias-bg-base) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
+.dxw-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
 .dxw-countdown { width: 270px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dxw-countdown div { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .dxw-progress { height: 4px; overflow: hidden; border-radius: 99px; background: var(--dsw-alias-bg-module-platform); }
@@ -62,7 +62,7 @@ const CSS = String.raw`
 .dxw-verify h3 { margin: 8px 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .dxw-verify p { color: var(--dsw-alias-label-secondary); line-height: 1.6; }
 .dxw-codeRow { display: flex; justify-content: center; gap: 10px; margin: 24px 0 10px; }
-.dxw-input { width: 190px; height: 36px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 16px; letter-spacing: .16em; text-align: center; }
+.dxw-input { width: 190px; height: 36px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 16px; letter-spacing: .16em; text-align: center; }
 .dxw-statusNotice, .dxw-error { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border: 0.5px solid color-mix(in srgb, var(--dxw-error) 28%, transparent); border-radius: var(--dsw-radius-sm); color: var(--dxw-error); background: color-mix(in srgb, var(--dxw-error) 7%, transparent); font-size: 13px; }
 .dxw-error { align-items: flex-start; flex-direction: column; padding: 22px; }
 .dxw-error h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
