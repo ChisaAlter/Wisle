@@ -77,7 +77,53 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsw-alias-bg-base': '#ffffff',
     '--dsw-alias-bg-layer-1': '#ffffff',
     '--dsw-alias-bg-layer-2': '#f8f9fb',
+    '--dsw-alias-bg-layer-3': '#ffffff',
+    '--dsw-alias-bg-module-platform': '#f4f6f9',
+    '--dsw-alias-bg-multi-select': '#f4f6f9',
+    '--dsw-alias-bg-document-preview': '#ebeef2',
+    '--dsw-alias-phone-drawer-canvas': '#ffffff',
     '--dsw-specific-sidebar-fill': '#f0f2f5',
+    '--dsw-alias-card-fill': '#fafafa',
+    '--dsw-alias-card-fill-hover': '#f5f5f5',
+    '--dsw-alias-settings-card-fill': '#ffffff',
+    '--dsw-alias-button-elevated-fill': '#ffffff',
+    '--dsw-alias-button-floating-fill': '#ffffff',
+    '--dsw-alias-button-floating-hover': '#eff1f5',
+    '--dsw-alias-button-ghost-active-fill': '#ebeef2',
+    '--dsw-alias-button-ghost-active-hover': '#e9ecf2',
+    '--dsw-alias-interactive-bg-hover-solid': '#eff1f5',
+    '--dsw-alias-markdown-code-block': '#f7f8fa',
+    '--dsw-alias-markdown-code-block-banner': '#eff1f5',
+    '--dsw-alias-markdown-code-segment-selected': '#ffffff',
+    '--dsw-alias-markdown-code-segment-unselected': '#eff1f5',
+    '--dsw-alias-markdown-citation': '#ebeef2',
+    '--dsw-alias-markdown-placeholder': '#f4f6f9',
+    '--dsw-alias-markdown-tag': '#eff1f5',
+    '--dsh-codeblock-bg': '#f7f8fa',
+    '--dsh-codeblock-header-bg': '#eff1f5',
+    '--dsh-viewpill-track-bg': '#eef0f4',
+    '--dsh-viewpill-active-bg': '#ffffff',
+    '--dsw-specific-sidebar-nav-item-active': '#ebeef2',
+    '--dsw-specific-sidebar-nav-item-active-accent': '#e4edfd',
+    '--dsw-specific-selector': '#f4f6f9',
+    '--dsw-specific-tip': '#f4f6f9',
+    '--dsw-specific-input-major': '#ffffff',
+    '--dsw-specific-login-input': '#f7f8fa',
+    '--dsw-specific-bubble': '#eef4ff',
+    '--dsw-specific-bubble-highlight': '#d3e2ff',
+    '--dsh-bubble-user-bg': '#eef4ff',
+    '--dsw-alias-turn-trigger-bg': '#f7f8fa',
+    '--dsw-alias-hovercard-bg': '#22252d',
+    '--dsw-alias-tooltip-bg': '#1e2128',
+    '--dsw-alias-toast-bg': '#1e2128',
+    '--dsw-alias-menu-group-header-fill': '#f8f9fa',
+    '--dsw-alias-file-diff-added-bg': '#e6f4e7',
+    '--dsw-alias-file-diff-added-gutter': '#edf7ed',
+    '--dsw-alias-file-diff-deleted-bg': '#fce6e2',
+    '--dsw-alias-file-diff-deleted-gutter': '#fdece9',
+    '--dsw-alias-state-success-tertiary': '#e6faed',
+    '--dsw-alias-state-warn-tertiary': '#fef5e7',
+    '--dsw-alias-illustration-background': '#f5f7fa',
     '--dsh-chrome-topbar-bg': '#f0f2f5',
     '--dsh-sidebar-bg': '#f0f2f5',
     '--dsh-chrome-tab-active-bg': '#ffffff',
@@ -89,12 +135,59 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-panel-subtle-bg': '#f4f6f9',
     '--dsh-panel-card-bg': '#ffffff',
     '--dsh-panel-elevated-bg': '#ffffff',
+    '--dsh-panel-elevated-surface-bg': '#ffffff',
   }),
   dark: Object.freeze({
     '--dsw-alias-bg-base': '#181a1f',
     '--dsw-alias-bg-layer-1': '#181a1f',
     '--dsw-alias-bg-layer-2': '#1f2229',
+    '--dsw-alias-bg-layer-3': '#22252d',
+    '--dsw-alias-bg-module-platform': '#1c1f26',
+    '--dsw-alias-bg-multi-select': '#1f2229',
+    '--dsw-alias-bg-document-preview': '#181a1f',
+    '--dsw-alias-phone-drawer-canvas': '#111215',
     '--dsw-specific-sidebar-fill': '#111215',
+    '--dsw-alias-card-fill': '#1f2229',
+    '--dsw-alias-card-fill-hover': '#262a33',
+    '--dsw-alias-settings-card-fill': '#1f2229',
+    '--dsw-alias-button-elevated-fill': '#22252d',
+    '--dsw-alias-button-floating-fill': '#1f2229',
+    '--dsw-alias-button-floating-hover': '#272b34',
+    '--dsw-alias-button-ghost-active-fill': '#272b34',
+    '--dsw-alias-button-ghost-active-hover': '#313642',
+    '--dsw-alias-interactive-bg-hover-solid': '#262a33',
+    '--dsw-alias-markdown-code-block': '#13151a',
+    '--dsw-alias-markdown-code-block-banner': '#1c1f26',
+    '--dsw-alias-markdown-code-segment-selected': '#262a33',
+    '--dsw-alias-markdown-code-segment-unselected': '#181a1f',
+    '--dsw-alias-markdown-citation': '#262a33',
+    '--dsw-alias-markdown-placeholder': '#1f2229',
+    '--dsw-alias-markdown-tag': '#1f2229',
+    '--dsh-codeblock-bg': '#13151a',
+    '--dsh-codeblock-header-bg': '#1c1f26',
+    '--dsh-viewpill-track-bg': '#13151a',
+    '--dsh-viewpill-active-bg': '#22252d',
+    '--dsw-specific-sidebar-nav-item-active': '#252932',
+    '--dsw-specific-sidebar-nav-item-active-accent': '#1d273a',
+    '--dsw-specific-selector': '#1f2229',
+    '--dsw-specific-tip': '#1f2229',
+    '--dsw-specific-input-major': '#22252d',
+    '--dsw-specific-login-input': '#13151a',
+    '--dsw-specific-bubble': '#1d273a',
+    '--dsw-specific-bubble-highlight': '#26354f',
+    '--dsh-bubble-user-bg': '#1d273a',
+    '--dsw-alias-turn-trigger-bg': '#1f2229',
+    '--dsw-alias-hovercard-bg': '#22252d',
+    '--dsw-alias-tooltip-bg': '#272b34',
+    '--dsw-alias-toast-bg': '#272b34',
+    '--dsw-alias-menu-group-header-fill': '#252831',
+    '--dsw-alias-file-diff-added-bg': '#1f3124',
+    '--dsw-alias-file-diff-added-gutter': '#132016',
+    '--dsw-alias-file-diff-deleted-bg': '#3c1f1b',
+    '--dsw-alias-file-diff-deleted-gutter': '#28130e',
+    '--dsw-alias-state-success-tertiary': '#233c2c',
+    '--dsw-alias-state-warn-tertiary': '#27241f',
+    '--dsw-alias-illustration-background': '#1f2229',
     '--dsh-chrome-topbar-bg': '#111215',
     '--dsh-sidebar-bg': '#111215',
     '--dsh-chrome-tab-active-bg': '#22252d',
@@ -106,30 +199,102 @@ export const DEEPSEEK_SOLID_SURFACES = Object.freeze({
     '--dsh-panel-subtle-bg': '#1c1f26',
     '--dsh-panel-card-bg': '#1f2229',
     '--dsh-panel-elevated-bg': '#252831',
+    '--dsh-panel-elevated-surface-bg': '#252831',
   }),
 })
+
+type SolidSurfaceKey = keyof typeof DEEPSEEK_SOLID_SURFACES.light
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return max
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
+function isAlphaColor(value: string | undefined): boolean {
+  if (!value || value.length === 0) return false
+  return value.includes('color-mix') || value.startsWith('rgba(') || value.includes('/')
+}
+
 function solidColor(
   baseTokens: ThemeTokens | undefined,
   mode: 'light' | 'dark',
-  name: keyof typeof DEEPSEEK_SOLID_SURFACES.light,
+  name: SolidSurfaceKey,
+  fallbackName?: SolidSurfaceKey,
 ): string {
   const candidate = baseTokens?.[name]
-  if (candidate !== undefined && candidate.length > 0 && !candidate.includes('color-mix')) {
+  if (candidate !== undefined && candidate.length > 0 && !isAlphaColor(candidate)) {
     return candidate
   }
+  if (fallbackName !== undefined) {
+    const fallbackCandidate = baseTokens?.[fallbackName]
+    if (fallbackCandidate !== undefined && fallbackCandidate.length > 0 && !isAlphaColor(fallbackCandidate)) {
+      return fallbackCandidate
+    }
+  }
   return DEEPSEEK_SOLID_SURFACES[mode][name]
+}
+
+/**
+ * Lift dark near-black `#rgb`/`#rrggbb`/`rgb(...)` colors slightly toward white so
+ * frosted dark glass cards read as elevated glass panes rather than dark holes.
+ * Returns `0`-lift or non-parsable colors unchanged; reaches exact solid at `ratio <= 0`.
+ */
+function liftDarkColor(color: string, ratio: number): string {
+  if (ratio <= 0) return color
+  const clamped = Math.min(1, Math.max(0, ratio))
+  const trimmed = color.trim()
+  let r: number | null = null
+  let g: number | null = null
+  let b: number | null = null
+
+  if (trimmed.startsWith('#')) {
+    const body = trimmed.slice(1)
+    const full = body.length === 3
+      ? `${body[0]}${body[0]}${body[1]}${body[1]}${body[2]}${body[2]}`
+      : body.length === 6 || body.length === 8
+        ? body.slice(0, 6)
+        : null
+    if (full !== null) {
+      const pr = Number.parseInt(full.slice(0, 2), 16)
+      const pg = Number.parseInt(full.slice(2, 4), 16)
+      const pb = Number.parseInt(full.slice(4, 6), 16)
+      if (!Number.isNaN(pr) && !Number.isNaN(pg) && !Number.isNaN(pb)) {
+        r = pr
+        g = pg
+        b = pb
+      }
+    }
+  } else {
+    const rgbMatch = /^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/i.exec(trimmed)
+    if (rgbMatch !== null) {
+      r = Number.parseInt(rgbMatch[1]!, 10)
+      g = Number.parseInt(rgbMatch[2]!, 10)
+      b = Number.parseInt(rgbMatch[3]!, 10)
+    }
+  }
+
+  if (r === null || g === null || b === null) return color
+  const nr = Math.round(r + (255 - r) * clamped)
+  const ng = Math.round(g + (255 - g) * clamped)
+  const nb = Math.round(b + (255 - b) * clamped)
+  return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`
 }
 
 function mixAlpha(solid: string, alphaPercent: number): string {
   if (alphaPercent <= 0) return 'transparent'
   if (alphaPercent >= 100) return solid
   return `color-mix(in srgb, ${solid} ${alphaPercent}%, transparent)`
+}
+
+function translucentSurface(
+  solid: string,
+  alphaPercent: number,
+  mode: 'light' | 'dark',
+  darkLiftRatio: number,
+): string {
+  if (alphaPercent >= 100) return solid
+  const tinted = mode === 'dark' && darkLiftRatio > 0 ? liftDarkColor(solid, darkLiftRatio) : solid
+  return mixAlpha(tinted, alphaPercent)
 }
 
 /**
@@ -379,6 +544,24 @@ const VIBRANCY_LABEL_PALETTES: Record<'dark' | 'light', Record<VibrancyTier, Vib
   },
 }
 
+type TranslucentTuple = readonly [
+  token: SolidSurfaceKey,
+  fallback: SolidSurfaceKey | undefined,
+  alphaPercent: number,
+  darkLiftRatio: number,
+]
+
+function applyTranslucentTable(
+  tokens: ThemeTokens,
+  base: ThemeTokens | undefined,
+  mode: 'light' | 'dark',
+  rows: readonly TranslucentTuple[],
+): void {
+  for (const [token, fallback, alphaPercent, darkLiftRatio] of rows) {
+    tokens[token] = translucentSurface(solidColor(base, mode, token, fallback), alphaPercent, mode, darkLiftRatio)
+  }
+}
+
 export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens {
   const m = computeOpticalMetrics(input)
   const nativeWindowMaterial = input.backdrop === 'acrylic' || input.backdrop === 'crystal'
@@ -423,31 +606,74 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
 
   const base = input.baseTokens
   const mode = input.mode
+  const isDark = mode === 'dark'
+  const useGlassLift = nativeWindowMaterial || transparentLive
+  const darkCardLift = isDark ? (useGlassLift ? 0.24 : 0.14) * (1 - s) : 0
+  const darkSubtleLift = isDark ? (useGlassLift ? 0.20 : 0.12) * (1 - s) : 0
+  const darkOverlayLift = isDark ? (useGlassLift ? 0.12 : 0.06) * (1 - s) : 0
+
+  const cardAlpha = transparentLive
+    ? 18
+    : nativeWindowMaterial
+      ? (isDark ? Math.round(28 + 72 * s) : Math.round(48 + 52 * s))
+      : m.l3PanelCardAlpha
+  const cardHoverAlpha = transparentLive
+    ? 28
+    : Math.min(100, cardAlpha + Math.round(10 * (1 - s * 0.4)))
+  const buttonElevatedAlpha = s >= 1
+    ? 100
+    : (transparentLive ? (isDark ? 24 : 48) : m.l1TabAlpha)
+  const buttonFloatingAlpha = s >= 1
+    ? 100
+    : (transparentLive ? (isDark ? 56 : 72) : Math.round((isDark ? 56 : 68) + (nativeWindowMaterial ? 44 : 28) * s))
+  const buttonFloatingHoverAlpha = s >= 1 ? 100 : Math.min(98, buttonFloatingAlpha + 12)
+  const tintWashAlpha = transparentLive
+    ? (isDark ? 24 : 36)
+    : s >= 1
+      ? 100
+      : Math.round((isDark ? 30 : 42) + (nativeWindowMaterial ? 70 : 54) * s)
+  const badgeWashAlpha = transparentLive
+    ? 44
+    : s >= 1
+      ? 100
+      : Math.round(46 + (nativeWindowMaterial ? 54 : 50) * s)
+  const diffWashAlpha = transparentLive
+    ? 36
+    : s >= 1
+      ? 100
+      : Math.round(38 + (nativeWindowMaterial ? 62 : 58) * s)
+  const codeblockAlpha = transparentLive
+    ? (isDark ? 34 : 52)
+    : Math.round((isDark ? 34 : 52) + (nativeWindowMaterial ? 66 : 44) * s)
+  const elevatedOverlayAlpha = s >= 1 ? 100 : Math.round(88 + 10 * s)
+
   const surfaceSolid = solidColor(base, mode, '--dsh-workspace-surface-bg')
   const tabSolid = solidColor(base, mode, '--dsh-chrome-tab-active-bg')
   const rowSolid = solidColor(base, mode, '--dsh-sidebar-row-selected-bg')
   const composerSolid = solidColor(base, mode, '--dsh-composer-bg')
   const panelSolid = solidColor(base, mode, '--dsh-panel-bg')
   const panelRailSolid = solidColor(base, mode, '--dsh-panel-rail-bg')
-  const panelSubtleCandidate = base?.['--dsh-panel-subtle-bg'] ?? base?.['--dsw-alias-bg-module-platform']
-  const panelSubtleSolid = panelSubtleCandidate !== undefined
-    && panelSubtleCandidate.length > 0
-    && !panelSubtleCandidate.includes('color-mix')
-    ? panelSubtleCandidate
-    : DEEPSEEK_SOLID_SURFACES[mode]['--dsh-panel-subtle-bg']
+  const panelSubtleSolid = solidColor(base, mode, '--dsh-panel-subtle-bg', '--dsw-alias-bg-module-platform')
   const panelCardSolid = solidColor(base, mode, '--dsh-panel-card-bg')
+  const elevatedSurfaceSolid = solidColor(base, mode, '--dsh-panel-elevated-surface-bg', '--dsh-panel-elevated-bg')
   const bgBaseSolid = solidColor(base, mode, '--dsw-alias-bg-base')
   const layer1Solid = solidColor(base, mode, '--dsw-alias-bg-layer-1')
   const layer2Solid = solidColor(base, mode, '--dsw-alias-bg-layer-2')
+  const docPreviewSolid = solidColor(base, mode, '--dsw-alias-bg-document-preview', '--dsh-panel-rail-bg')
+  const codeblockBannerSolid = solidColor(base, mode, '--dsh-codeblock-header-bg', '--dsw-alias-markdown-code-block-banner')
+  const codeSegUnselectedSolid = solidColor(base, mode, '--dsw-alias-markdown-code-segment-unselected', '--dsh-codeblock-header-bg')
+  const viewpillTrackSolid = solidColor(base, mode, '--dsh-viewpill-track-bg', '--dsh-panel-rail-bg')
+  const menuGroupSolid = solidColor(base, mode, '--dsw-alias-menu-group-header-fill', '--dsh-panel-elevated-bg')
 
   // Single unified L0 frame canvas via --dsw-alias-bg-base; chrome bars stay transparent
   // so rounded workspace insets share one seamless tint without corner seams.
   tokens['--dsh-chrome-topbar-bg'] = 'transparent'
   tokens['--dsh-sidebar-bg'] = 'transparent'
   tokens['--dsw-specific-sidebar-fill'] = 'transparent'
-  tokens['--dsh-chrome-tab-active-bg'] = nativeWindowMaterial && s < 0.96 && mode === 'dark'
+  const tabActiveBg = nativeWindowMaterial && s < 0.96 && mode === 'dark'
     ? `rgba(255, 255, 255, ${(m.l1TabAlpha / 320).toFixed(3)})`
     : mixAlpha(tabSolid, m.l1TabAlpha)
+  tokens['--dsh-chrome-tab-active-bg'] = tabActiveBg
   tokens['--dsh-sidebar-row-selected-bg'] = mode === 'dark' && s < 0.96
     ? (transparentLive
         ? 'rgba(255, 255, 255, 0.11)'
@@ -469,13 +695,112 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-panel-subtle-bg'] = s >= 1
     ? panelSubtleSolid
     : (mode === 'dark' ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.04)')
-  tokens['--dsh-panel-card-bg'] = mixAlpha(panelCardSolid, m.l3PanelCardAlpha)
+  tokens['--dsh-panel-card-bg'] = translucentSurface(panelCardSolid, m.l3PanelCardAlpha, mode, darkCardLift)
+  tokens['--dsh-panel-elevated-surface-bg'] = translucentSurface(elevatedSurfaceSolid, m.l3ModalPanelAlpha, mode, darkOverlayLift)
 
   // Compatibility alias tokens aligned with the same optical ladder
   tokens['--dsw-alias-bg-base'] = mixAlpha(bgBaseSolid, m.l0TintPercent)
   tokens['--dsw-alias-bg-layer-1'] = mixAlpha(layer1Solid, m.l2SurfaceAlpha)
   tokens['--dsw-alias-bg-layer-2'] = mixAlpha(layer2Solid, m.l3PanelCardAlpha)
   tokens['--dsw-alias-terminal-pane'] = mixAlpha(bgBaseSolid, m.terminalAlpha)
+
+  // Embedded cards, sub-layers, buttons, codeblocks, diffs, and overlay surfaces
+  applyTranslucentTable(tokens, base, mode, [
+    ['--dsw-alias-bg-layer-3', '--dsh-panel-elevated-bg', transparentLive ? 26 : m.l3ComposerAlpha, darkCardLift * 0.85],
+    ['--dsw-alias-bg-module-platform', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
+    ['--dsw-alias-bg-multi-select', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
+    ['--dsw-alias-phone-drawer-canvas', '--dsh-panel-bg', m.l3ModalPanelAlpha, darkOverlayLift],
+    ['--dsw-alias-card-fill', '--dsh-panel-card-bg', cardAlpha, darkCardLift],
+    ['--dsw-alias-card-fill-hover', '--dsh-panel-card-bg', cardHoverAlpha, Math.min(0.45, darkCardLift * 1.18)],
+    ['--dsw-alias-settings-card-fill', '--dsh-panel-card-bg', cardAlpha, darkCardLift],
+    ['--dsw-alias-markdown-placeholder', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
+    ['--dsw-alias-illustration-background', '--dsh-panel-card-bg', cardAlpha, darkCardLift],
+    ['--dsw-alias-button-elevated-fill', '--dsh-chrome-tab-active-bg', buttonElevatedAlpha, darkCardLift * 0.8],
+    ['--dsw-alias-button-floating-fill', '--dsh-panel-card-bg', buttonFloatingAlpha, darkCardLift],
+    ['--dsw-alias-button-floating-hover', '--dsh-panel-card-bg', buttonFloatingHoverAlpha, Math.min(0.45, darkCardLift * 1.2)],
+    ['--dsw-alias-button-ghost-active-fill', '--dsh-panel-rail-bg', tintWashAlpha, darkCardLift * 0.85],
+    ['--dsw-alias-button-ghost-active-hover', '--dsh-panel-rail-bg', Math.min(100, tintWashAlpha + Math.round(10 * (1 - s * 0.4))), darkCardLift],
+    ['--dsw-alias-interactive-bg-hover-solid', '--dsh-panel-card-bg', cardHoverAlpha, darkCardLift],
+    ['--dsw-specific-sidebar-nav-item-active', '--dsh-sidebar-row-selected-bg', transparentLive ? (isDark ? 24 : 42) : (isDark ? Math.round(26 + 74 * s) : m.l1RowAlpha), darkCardLift],
+    ['--dsw-specific-sidebar-nav-item-active-accent', '--dsw-specific-bubble', transparentLive ? (isDark ? 34 : 52) : Math.round((isDark ? 36 : 56) + (nativeWindowMaterial ? 64 : 40) * s), darkSubtleLift * 0.7],
+    ['--dsw-alias-markdown-code-block', '--dsh-codeblock-bg', codeblockAlpha, darkSubtleLift * 0.55],
+    ['--dsh-codeblock-bg', '--dsw-alias-markdown-code-block', codeblockAlpha, darkSubtleLift * 0.55],
+    ['--dsw-alias-markdown-code-segment-selected', '--dsh-chrome-tab-active-bg', buttonElevatedAlpha, darkCardLift * 0.9],
+    ['--dsw-alias-markdown-citation', '--dsh-panel-card-bg', tintWashAlpha, darkCardLift],
+    ['--dsw-alias-markdown-tag', '--dsh-panel-subtle-bg', tintWashAlpha, darkCardLift],
+    ['--dsw-specific-input-major', '--dsh-composer-bg', m.l3ComposerAlpha, darkCardLift * 0.75],
+    ['--dsw-specific-login-input', '--dsh-codeblock-bg', m.l3ComposerAlpha, darkCardLift * 0.65],
+    ['--dsw-specific-selector', '--dsh-panel-bg', cardAlpha, darkCardLift],
+    ['--dsw-specific-tip', '--dsh-panel-bg', tintWashAlpha, darkSubtleLift],
+    ['--dsw-specific-bubble', '--dsh-bubble-user-bg', transparentLive ? (isDark ? 64 : 76) : Math.round((isDark ? 68 : 78) + (nativeWindowMaterial ? 32 : 18) * s), darkSubtleLift * 0.5],
+    ['--dsw-specific-bubble-highlight', '--dsw-specific-bubble', transparentLive ? (isDark ? 72 : 82) : Math.round((isDark ? 74 : 84) + (nativeWindowMaterial ? 26 : 14) * s), darkSubtleLift * 0.5],
+    ['--dsw-alias-hovercard-bg', '--dsh-panel-elevated-bg', elevatedOverlayAlpha, darkOverlayLift],
+    ['--dsw-alias-tooltip-bg', '--dsh-panel-elevated-bg', elevatedOverlayAlpha, darkOverlayLift],
+    ['--dsw-alias-toast-bg', '--dsh-panel-elevated-bg', elevatedOverlayAlpha, darkOverlayLift],
+    ['--dsw-alias-file-diff-added-bg', undefined, diffWashAlpha, darkSubtleLift * 0.5],
+    ['--dsw-alias-file-diff-added-gutter', undefined, diffWashAlpha, darkSubtleLift * 0.5],
+    ['--dsw-alias-file-diff-deleted-bg', undefined, diffWashAlpha, darkSubtleLift * 0.5],
+    ['--dsw-alias-file-diff-deleted-gutter', undefined, diffWashAlpha, darkSubtleLift * 0.5],
+    ['--dsw-alias-state-success-tertiary', undefined, badgeWashAlpha, darkSubtleLift * 0.55],
+    ['--dsw-alias-state-warn-tertiary', undefined, badgeWashAlpha, darkSubtleLift * 0.55],
+  ])
+
+  tokens['--dsw-alias-bg-document-preview'] = transparentLive
+    ? (isDark ? 'rgba(0, 0, 0, 0.16)' : 'rgba(15, 23, 42, 0.045)')
+    : translucentSurface(docPreviewSolid, m.l3PanelAlpha, mode, darkSubtleLift * 0.6)
+  tokens['--dsh-viewpill-track-bg'] = s >= 1
+    ? viewpillTrackSolid
+    : (isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.055)')
+  tokens['--dsh-viewpill-active-bg'] = transparentLive
+    ? (isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.56)')
+    : tabActiveBg
+
+  const codeblockHeaderBg = s >= 1
+    ? codeblockBannerSolid
+    : (isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(15, 23, 42, 0.045)')
+  tokens['--dsw-alias-markdown-code-block-banner'] = codeblockHeaderBg
+  tokens['--dsh-codeblock-header-bg'] = codeblockHeaderBg
+  tokens['--dsw-alias-markdown-code-segment-unselected'] = s >= 1
+    ? codeSegUnselectedSolid
+    : (isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.04)')
+
+  // Light mode defines solid turn triggers; DeepSeek dark already leaves them rgba-translucent.
+  const turnTriggerCandidate = base?.['--dsw-alias-turn-trigger-bg']
+  if (base !== undefined ? !isAlphaColor(turnTriggerCandidate) : !isDark) {
+    const turnTriggerSolid = turnTriggerCandidate && turnTriggerCandidate.length > 0
+      ? turnTriggerCandidate
+      : DEEPSEEK_SOLID_SURFACES[mode]['--dsw-alias-turn-trigger-bg']
+    tokens['--dsw-alias-turn-trigger-bg'] = translucentSurface(turnTriggerSolid, tintWashAlpha, mode, darkSubtleLift * 0.55)
+  }
+  const turnTriggerHoverCandidate = base?.['--dsw-alias-turn-trigger-bg-hover']
+  if (turnTriggerHoverCandidate !== undefined && turnTriggerHoverCandidate.length > 0 && !isAlphaColor(turnTriggerHoverCandidate)) {
+    tokens['--dsw-alias-turn-trigger-bg-hover'] = translucentSurface(
+      turnTriggerHoverCandidate,
+      Math.min(100, tintWashAlpha + 10),
+      mode,
+      darkCardLift,
+    )
+  }
+
+  tokens['--dsw-alias-menu-group-header-fill'] = mixAlpha(
+    menuGroupSolid,
+    transparentLive ? 78 : s >= 1 ? 94 : Math.round(78 + 16 * s),
+  )
+
+  const businessTertiaryCandidate = base?.['--dsw-alias-state-business-tertiary']
+  if (businessTertiaryCandidate !== undefined && businessTertiaryCandidate.length > 0 && !isAlphaColor(businessTertiaryCandidate)) {
+    tokens['--dsw-alias-state-business-tertiary'] = translucentSurface(
+      businessTertiaryCandidate,
+      badgeWashAlpha,
+      mode,
+      darkSubtleLift * 0.55,
+    )
+  }
+
+  const bubbleBg = tokens['--dsw-specific-bubble']
+  if (bubbleBg !== undefined && (base?.['--dsh-bubble-user-bg'] !== undefined || (nativeWindowMaterial && s >= 0.96))) {
+    tokens['--dsh-bubble-user-bg'] = bubbleBg
+  }
 
   const vibrancyTier: VibrancyTier | null = nativeWindowMaterial
     ? (s < 0.96 ? (isCrystal ? 'crystal' : 'acrylic') : null)

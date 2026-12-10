@@ -529,4 +529,200 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(claudeDarkOpaque['--dsh-panel-rail-bg']).toBe('#1a1917')
     expect(claudeDarkOpaque['--dsh-panel-subtle-bg']).toBe('#282622')
   })
+
+  it('derives complete surface, button, codeblock, diff, and overlay tokens across all built-in themes', () => {
+    const requiredTokens = [
+      '--dsw-alias-card-fill',
+      '--dsw-alias-card-fill-hover',
+      '--dsw-alias-card-tile-fill',
+      '--dsw-alias-settings-card-fill',
+      '--dsw-alias-bg-layer-3',
+      '--dsw-alias-bg-module-platform',
+      '--dsw-alias-bg-multi-select',
+      '--dsw-alias-bg-document-preview',
+      '--dsw-alias-bg-document-selection',
+      '--dsw-alias-label-document-preview',
+      '--dsw-alias-bg-skeleton',
+      '--dsw-alias-phone-drawer-canvas',
+      '--dsw-alias-button-elevated-fill',
+      '--dsw-alias-button-floating-fill',
+      '--dsw-alias-button-floating-hover',
+      '--dsw-alias-button-ghost-active-fill',
+      '--dsw-alias-button-ghost-active-hover',
+      '--dsw-alias-interactive-bg-hover-solid',
+      '--dsw-alias-markdown-code-block',
+      '--dsw-alias-markdown-code-block-banner',
+      '--dsw-alias-markdown-code-segment-selected',
+      '--dsw-alias-markdown-code-segment-unselected',
+      '--dsw-alias-markdown-citation',
+      '--dsw-alias-markdown-placeholder',
+      '--dsw-alias-markdown-tag',
+      '--dsh-codeblock-bg',
+      '--dsh-codeblock-header-bg',
+      '--dsh-viewpill-track-bg',
+      '--dsh-viewpill-active-bg',
+      '--dsw-specific-sidebar-nav-item-active',
+      '--dsw-specific-sidebar-nav-item-active-accent',
+      '--dsw-specific-selector',
+      '--dsw-specific-tip',
+      '--dsw-specific-input-major',
+      '--dsw-specific-login-input',
+      '--dsw-specific-bubble',
+      '--dsw-specific-bubble-highlight',
+      '--dsw-alias-turn-trigger-bg',
+      '--dsw-alias-turn-trigger-bg-hover',
+      '--dsw-alias-hovercard-bg',
+      '--dsw-alias-tooltip-bg',
+      '--dsw-alias-toast-bg',
+      '--dsw-alias-menu-group-header-fill',
+      '--dsw-alias-file-diff-added-bg',
+      '--dsw-alias-file-diff-added-gutter',
+      '--dsw-alias-file-diff-deleted-bg',
+      '--dsw-alias-file-diff-deleted-gutter',
+      '--dsw-alias-state-business-tertiary',
+      '--dsw-alias-state-success-tertiary',
+      '--dsw-alias-state-warn-tertiary',
+      '--dsw-alias-illustration-background',
+      '--dsh-panel-elevated-surface-bg',
+    ]
+
+    for (const family of BUILTIN_THEME_FAMILIES) {
+      if (family.id === 'deepseek') continue
+      for (const mode of ['light', 'dark'] as const) {
+        const derived = deriveThemeTokens(family[mode], mode)
+        for (const token of requiredTokens) {
+          expect(derived[token], `${family.id} ${mode} ${token}`).toBeTruthy()
+        }
+        expect(derived['--dsh-panel-elevated-surface-bg']).toBe(derived['--dsh-panel-elevated-bg'])
+      }
+    }
+
+    const codex = BUILTIN_THEME_FAMILIES.find(item => item.id === 'codex')!
+    const codexDark = deriveThemeTokens(codex.dark, 'dark')
+    const codexLight = deriveThemeTokens(codex.light, 'light')
+    expect(codexDark['--dsw-alias-card-fill']).toBe('#1a1a1f')
+    expect(codexDark['--dsw-alias-hovercard-bg']).toBe('#1f1f24')
+    expect(codexDark['--dsh-panel-elevated-surface-bg']).toBe(codexDark['--dsh-panel-elevated-bg'])
+    expect(codexLight['--dsw-alias-card-fill']).toBe('#fafafa')
+    expect(codexLight['--dsw-alias-button-floating-hover']).toBe('#f3f3f5')
+
+    const claude = BUILTIN_THEME_FAMILIES.find(item => item.id === 'claude')!
+    const claudeDark = deriveThemeTokens(claude.dark, 'dark')
+    expect(claudeDark['--dsw-alias-card-fill']).toBe('#2b2925')
+    expect(claudeDark['--dsw-alias-tooltip-bg']).toBe('#2f2d29')
+    expect(claudeDark['--dsh-panel-elevated-surface-bg']).toBe('#32302b')
+
+    const contrast = BUILTIN_THEME_FAMILIES.find(item => item.id === 'contrast')!
+    for (const mode of ['light', 'dark'] as const) {
+      const derived = deriveThemeTokens(contrast[mode], mode)
+      for (const neutralToken of ['--dsw-alias-card-fill', '--dsw-alias-settings-card-fill', '--dsh-codeblock-bg', '--dsh-panel-elevated-surface-bg']) {
+        const hex = derived[neutralToken]!
+        expect(hex, `contrast ${mode} ${neutralToken}`).toMatch(/^#[0-9a-f]{6}$/)
+        expect(hex.slice(1, 3)).toBe(hex.slice(3, 5))
+        expect(hex.slice(3, 5)).toBe(hex.slice(5, 7))
+      }
+    }
+  })
+
+  it('projects lifted translucent embedded cards, buttons, codeblocks, diffs, and floating surfaces while protecting menu contracts', () => {
+    const parseMixedHexLuminance = (expr: string): number => {
+      const match = /#([0-9a-f]{6})/i.exec(expr)
+      expect(match, expr).not.toBeNull()
+      const hex = match![1]!
+      return Number.parseInt(hex.slice(0, 2), 16) + Number.parseInt(hex.slice(2, 4), 16) + Number.parseInt(hex.slice(4, 6), 16)
+    }
+
+    const translucentTokens = [
+      '--dsh-panel-elevated-surface-bg',
+      '--dsw-alias-card-fill',
+      '--dsw-alias-card-fill-hover',
+      '--dsw-alias-settings-card-fill',
+      '--dsw-alias-bg-layer-3',
+      '--dsw-alias-bg-module-platform',
+      '--dsw-alias-button-elevated-fill',
+      '--dsw-alias-button-floating-fill',
+      '--dsh-codeblock-bg',
+      '--dsh-codeblock-header-bg',
+      '--dsh-viewpill-track-bg',
+      '--dsh-viewpill-active-bg',
+      '--dsw-specific-input-major',
+      '--dsw-specific-selector',
+      '--dsw-specific-sidebar-nav-item-active',
+      '--dsw-alias-file-diff-added-bg',
+      '--dsw-alias-file-diff-deleted-bg',
+      '--dsw-alias-state-success-tertiary',
+      '--dsw-alias-state-warn-tertiary',
+      '--dsw-alias-illustration-background',
+    ]
+
+    for (const backdrop of ['acrylic', 'crystal', 'gradient', 'wallpaper'] as const) {
+      const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      expect(dark['--dsh-panel-elevated-bg']).toBeUndefined()
+      expect(dark['--dsw-alias-bg-overlay']).toBeUndefined()
+      expect(dark['--dsw-alias-turn-trigger-bg']).toBeUndefined()
+      for (const token of translucentTokens) {
+        expect(dark[token], `${backdrop} dark ${token}`).toMatch(/^(color-mix\(|rgba\()/)
+      }
+      // Dark glass cards must lift slightly lighter than the solid #1f2229 baseline (31+34+41 = 106).
+      expect(parseMixedHexLuminance(dark['--dsw-alias-card-fill']!)).toBeGreaterThan(31 + 34 + 41)
+
+      const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
+      expect(light['--dsw-alias-turn-trigger-bg']).toMatch(/^color-mix\(/)
+      for (const token of translucentTokens) {
+        expect(light[token], `${backdrop} light ${token}`).toMatch(/^(color-mix\(|rgba\()/)
+      }
+    }
+
+    const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
+    expect(transparentDark['--dsh-viewpill-active-bg']).toBe('rgba(255, 255, 255, 0.16)')
+    expect(transparentDark['--dsw-alias-card-fill']).toMatch(/^color-mix\(/)
+    expect(parseMixedHexLuminance(transparentDark['--dsw-alias-card-fill']!)).toBeGreaterThan(31 + 34 + 41)
+
+    // Non-DeepSeek derived families project translucent business washes, preserve menu group hue, and converge to 100% solid at 100% glass.
+    const celadon = BUILTIN_THEME_FAMILIES.find(item => item.id === 'celadon')!
+    const celadonDarkBase = deriveThemeTokens(celadon.dark, 'dark')
+    const celadonDarkGlass = computeOpticalMaterial({
+      backdrop: 'acrylic',
+      mode: 'dark',
+      skin: celadon.skin ?? 'default',
+      glassOpacity: 40,
+      baseTokens: celadonDarkBase,
+    })
+    expect(celadonDarkGlass['--dsw-alias-state-business-tertiary']).toMatch(/^color-mix\(/)
+    expect(celadonDarkGlass['--dsw-alias-menu-group-header-fill']).toContain(celadonDarkBase['--dsh-panel-elevated-bg']!)
+    expect(celadonDarkGlass['--dsh-panel-elevated-surface-bg']).toContain('color-mix(')
+    expect(celadonDarkGlass['--dsh-panel-elevated-bg']).toBeUndefined()
+
+    const celadonDarkOpaque = computeOpticalMaterial({
+      backdrop: 'acrylic',
+      mode: 'dark',
+      skin: celadon.skin ?? 'default',
+      glassOpacity: 100,
+      baseTokens: celadonDarkBase,
+    })
+    expect(celadonDarkOpaque['--dsh-panel-elevated-surface-bg']).toBe(celadonDarkBase['--dsh-panel-elevated-bg'])
+    expect(celadonDarkOpaque['--dsw-alias-card-fill']).toBe(celadonDarkBase['--dsw-alias-card-fill'])
+    expect(celadonDarkOpaque['--dsh-codeblock-bg']).toBe(celadonDarkBase['--dsh-codeblock-bg'])
+
+    // Solid, minimal, and Codex flatChrome never emit translucent surface overrides.
+    for (const input of [
+      { backdrop: 'solid' as const, mode: 'dark' as const, glassOpacity: 40, baseTokens: celadonDarkBase },
+      { backdrop: 'acrylic' as const, mode: 'dark' as const, glassOpacity: 40, minimal: true, baseTokens: celadonDarkBase },
+      { backdrop: 'crystal' as const, mode: 'dark' as const, skin: 'codex' as const, glassOpacity: 40 },
+    ]) {
+      const flat = computeOpticalMaterial(input)
+      expect(flat['--dsh-panel-elevated-surface-bg']).toBeUndefined()
+      expect(flat['--dsw-alias-card-fill']).toBeUndefined()
+      expect(flat['--dsh-codeblock-bg']).toBeUndefined()
+    }
+
+    const materialCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/material.css', import.meta.url)),
+      'utf8',
+    )
+    expect(materialCss).toContain('--dsh-panel-elevated-surface-bg: var(--dsh-panel-elevated-bg);')
+    expect(materialCss).not.toMatch(/--dsw-specific-menu\s*:/)
+    expect(materialCss).not.toMatch(/--dsw-menu-surface-fill\s*:/)
+    expect(materialCss).not.toMatch(/--dsw-menu-backdrop-filter\s*:/)
+  })
 })

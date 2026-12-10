@@ -15,6 +15,10 @@
   line-height: 18px;
 }
 
+:global([data-dockkit-float]) .root {
+  --forge-changes-bg: transparent;
+}
+
 
 .header {
   display: flex;
@@ -220,11 +224,11 @@
 }
 
 .added {
-  color: var(--dsw-alias-state-success-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
 }
 
 .deleted {
-  color: var(--dsw-alias-state-error-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 85%, var(--dsw-alias-label-primary));
 }
 
 .tools {
@@ -403,7 +407,7 @@
   overflow: clip;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-lg);
-  background: var(--forge-changes-bg);
+  background: transparent;
 }
 
 .file + .file {
@@ -433,8 +437,8 @@
   min-height: 36px;
   padding: 0 4px 0 8px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
-  /* The hover tint over the view background stays opaque while code scrolls beneath the sticky header. */
-  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--forge-changes-bg);
+  /* Elevated surface beneath the hover tint keeps scrolled code from bleeding through the sticky header. */
+  background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
 }
 
 /* A bare chevron: its rotation shows whether the file is expanded, so it takes no fill in any state. */
