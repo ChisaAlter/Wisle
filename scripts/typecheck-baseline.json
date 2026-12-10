@@ -5089,7 +5089,6 @@
         "Parameter 'cwd' implicitly has an 'any' type.": 5,
         "Parameter 'hasPrimaryRemote' implicitly has an 'any' type.": 1,
         "Parameter 'host' implicitly has an 'any' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'refName' implicitly has an 'any' type.": 2,
         "Parameter 'remoteUrl' implicitly has an 'any' type.": 1,
