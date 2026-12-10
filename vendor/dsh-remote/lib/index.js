@@ -41,6 +41,7 @@ import { loadMachines as _loadMachines, saveMachines as _saveMachines, sanitizeM
 import { registerHttpTransports } from './http-transport.js'
 import { SshPool } from './pool.js'
 import { createFsRoutes } from './routes-fs.js'
+import { decodeBuf, encodeText } from './encoding.js'
 import { readBodyLimited } from '../../dsh-shared/lib/secret.mjs'
 
 export const name = 'dsh-remote'
@@ -210,31 +211,12 @@ const KNOWN_HOSTS_FILE = 'known_hosts.json'
 const knownHostsFile = () => path.join(remoteWorkspacesRoot(), KNOWN_HOSTS_FILE)
 const isHostKeyKnown = (host, port) => _isHostKeyKnown(knownHostsFile(), host, port)
 
-// ── lazy encoding & feature module loaders ───────────────────────────────
-
-let iconvPromise = null
-async function loadIconv() {
-  if (!iconvPromise) iconvPromise = import('iconv-lite').then((m) => m.default || m)
-  return iconvPromise
-}
+// ── lazy feature module loader ────────────────────────────────────────────
 
 let syncModPromise = null
 async function loadSyncMod() {
   if (!syncModPromise) syncModPromise = import('./sync.js')
   return syncModPromise
-}
-
-async function decodeBuf(buf, enc) {
-  const e = enc && !/^utf-?8$/i.test(String(enc)) ? String(enc).toLowerCase() : null
-  if (!e) return buf.toString('utf8')
-  const iconv = await loadIconv()
-  return iconv.decode(buf, e)
-}
-async function encodeText(s, enc) {
-  const e = enc && !/^utf-?8$/i.test(String(enc)) ? String(enc).toLowerCase() : null
-  if (!e) return Buffer.from(String(s), 'utf8')
-  const iconv = await loadIconv()
-  return iconv.encode(String(s), e)
 }
 
 // ── apply ─────────────────────────────────────────────────────────────────

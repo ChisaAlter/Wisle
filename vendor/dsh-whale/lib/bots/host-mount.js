@@ -246,3 +246,29 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     get instance() { return instance; },
   };
 }
+
+/**
+ * Delegate a legacy `/dsh-whale/*` RPC endpoint to Bots runtime when active or initialized.
+ * @param {any} botsRuntime
+ * @param {string} endpoint
+ * @param {any} input
+ */
+export async function delegateBotsEndpoint(botsRuntime, endpoint, input) {
+  if (typeof botsRuntime?.delegateLegacyEndpoint !== 'function') return undefined;
+  return botsRuntime.delegateLegacyEndpoint(endpoint, input);
+}
+
+/**
+ * Ensure the legacy Pet bot session if loaded, or invoke the Whale assistant fallback.
+ * @param {any} botsRuntime
+ * @param {() => any} ensureFallback
+ */
+export function ensureWhaleOrBotSession(botsRuntime, ensureFallback) {
+  const rt = typeof botsRuntime?.getRuntimeIfReady === 'function'
+    ? botsRuntime.getRuntimeIfReady()
+    : botsRuntime;
+  if (rt?.legacyCompat?.resolvePetBot?.()) {
+    return rt.legacyCompat.ensurePetSession();
+  }
+  return ensureFallback();
+}
