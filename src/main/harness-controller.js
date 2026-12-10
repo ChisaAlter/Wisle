@@ -69,11 +69,11 @@ class HarnessController extends EventEmitter {
       || (async () => ({ ok: true, added: false }));
     this.removeDshMarketPreset = options.removeDshMarketPreset
       || (async () => ({ ok: true, changed: false }));
-    this.ensureUsagePanelPlugin = options.ensureUsagePanelPlugin
+    this.ensureDesktopUsagePanel = options.ensureDesktopUsagePanel
       || (async () => ({ ok: true, added: false }));
     this.ensureSessionSearchOverlay = options.ensureSessionSearchOverlay
       || (async () => ({ ok: true }));
-    this.ensureDshImPlugin = options.ensureDshImPlugin
+    this.ensureDesktopDshIm = options.ensureDesktopDshIm
       || (async () => ({ ok: true, added: false }));
     this.ensureDshProjectPlugin = options.ensureDshProjectPlugin
       || (async () => ({ ok: true, added: false }));
@@ -697,7 +697,7 @@ class HarnessController extends EventEmitter {
     // plugin. Its overlay rides --patch on every start (including
     // skipUserPlugins recovery); the disable list never applies; missing
     // vendor deps leave it off for this start (listed in 启动诊断).
-    const usage = await this.prepareOptionalBuiltin('用量统计', () => this.ensureUsagePanelPlugin(), checkCurrent);
+    const usage = await this.prepareOptionalBuiltin('用量统计', () => this.ensureDesktopUsagePanel(), checkCurrent);
     if (usage?.overlayFile) patchFiles.push(usage.overlayFile);
     if (usage && usage.ok) this.dsh.log(usage.added ? '已接入桌面内置用量统计' : '桌面内置用量统计已就绪', 'app');
     if (!skipUserPlugins) {

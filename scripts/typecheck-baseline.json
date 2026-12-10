@@ -7277,7 +7277,6 @@
         "Parameter 'dir' implicitly has an 'any' type.": 3,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'list' implicitly has an 'any' type.": 1,
-        "Parameter 'options' implicitly has an 'any' type.": 1,
         "Parameter 'target' implicitly has an 'any' type.": 4
       }
     },
