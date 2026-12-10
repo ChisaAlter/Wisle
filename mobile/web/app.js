@@ -10,7 +10,9 @@ import { applyAppearance, applyComposerPreferences, showBanner, showError } from
 // @ts-expect-error cache-busting query string on browser ESM sibling import
 import { getBotsOverlayElement, hasBotsSubView, stepBackBotsView } from './app/bots-view.js?v=20261117-app-split';
 import { insertMention, renderComposer, renderSlashPop } from './app/composer.js?v=20261117-app-split';
-import { clearApproval, connect, connectCloud, connectSaved, draftStore, forceLogout, logoutCloudAccount, onCloudBundleImported, openSession, renderCloudDock, renderSavedComputers, resumeRemoteConnection, runReconnectResync, shell, switchCloudSpace } from './app/connect.js?v=20261117-app-split';
+import { connect, connectCloud, connectSaved } from './app/connect.js?v=20261117-app-split';
+// @ts-expect-error cache-busting query string on browser ESM sibling import
+import { clearApproval, draftStore, forceLogout, logoutCloudAccount, onCloudBundleImported, openSession, renderCloudDock, renderSavedComputers, resumeRemoteConnection, runReconnectResync, shell, switchCloudSpace } from './app/connect.js?v=20261117-app-split';
 import { accessChip, backdrop, blankWorkspaceChip, el, phone, planChip, settingsBack, state, stopBtn, subagentsBtn } from './app/context.js?v=20261117-app-split';
 import { copyGitError, renderDialog, renderLightbox, startConfirmAction } from './app/dialogs.js?v=20261117-app-split';
 import { loadSubagentCatalog, openSessionsPage, openSubagentSheet, renderDrawer, renderSessions } from './app/drawer.js?v=20261117-app-split';
