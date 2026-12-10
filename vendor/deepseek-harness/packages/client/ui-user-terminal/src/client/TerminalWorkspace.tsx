@@ -22,6 +22,7 @@ import {
   MAX_TERMINALS_PER_GROUP,
   releaseCreate,
   snapshotOf,
+  terminalOutputOf,
   type TerminalSplitDirection,
   type createTerminalSessionStore,
 } from './stores.ts'
@@ -370,7 +371,7 @@ export function TerminalWorkspace({
             style={paneGridStyle}
           >
             {visibleIds.map(id => {
-              const session = sessions.find(item => item.id === id)
+              const output = terminalOutputOf(actions, id)
               return (
                 <div
                   key={id}
@@ -384,7 +385,7 @@ export function TerminalWorkspace({
                 >
                   <TerminalPane
                     id={id}
-                    session={session}
+                    output={output}
                     active={id === activeId}
                     onActivate={() => { actions.activate(id) }}
                     sessionId={sessionId}

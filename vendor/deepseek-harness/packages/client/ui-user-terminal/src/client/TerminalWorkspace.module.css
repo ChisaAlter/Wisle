@@ -283,7 +283,7 @@
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
-  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
 }
 
 .selectionAction {
@@ -319,7 +319,7 @@
   width: 144px;
   min-width: 144px;
   border-left: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-base);
+  background: transparent;
 }
 
 .sidebarHeader {

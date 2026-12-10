@@ -20,6 +20,33 @@ const DEFAULT_ROUTING_POLICY = Object.freeze({
 });
 
 const BLOCKED_DEVICE_STATES = new Set(['tombstone', 'foreign', 'broken', 'orphaned']);
+const VALID_TUNNEL_STATES = new Set(['connected', 'connecting', 'reconnecting', 'disconnected']);
+
+/**
+ * Normalize optional tunnel connection state enum with backward-compatible boolean fallback.
+ * @param {unknown} raw
+ * @param {boolean} [tunnelConnected]
+ * @param {unknown} [prev]
+ * @returns {'connected' | 'connecting' | 'reconnecting' | 'disconnected'}
+ */
+function normalizeTunnelState(raw, tunnelConnected, prev) {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().toLowerCase();
+    if (VALID_TUNNEL_STATES.has(clean)) {
+      return /** @type {'connected' | 'connecting' | 'reconnecting' | 'disconnected'} */ (clean);
+    }
+  }
+  if (typeof tunnelConnected === 'boolean') {
+    return tunnelConnected ? 'connected' : 'disconnected';
+  }
+  if (typeof prev === 'string') {
+    const cleanPrev = prev.trim().toLowerCase();
+    if (VALID_TUNNEL_STATES.has(cleanPrev)) {
+      return /** @type {'connected' | 'connecting' | 'reconnecting' | 'disconnected'} */ (cleanPrev);
+    }
+  }
+  return 'disconnected';
+}
 
 /**
  * Normalize `deviceState` from either `cloud-runtime.js` object or string fallback.
@@ -403,6 +430,9 @@ export function createEmptyCloudState() {
     trustMode: normalizeTrustMode('enforce'),
     standingGrants: [],
     tunnelConnected: false,
+    tunnelState: 'disconnected',
+    tunnelError: '',
+    tunnelReconnectAttempt: 0,
     activeTunnelTasks: [],
     proxyBaseUrl: null,
     localDevices: [],
@@ -475,7 +505,7 @@ export function resolveCloudBridge(explicitBridge) {
     return explicitBridge;
   }
   const win = typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).window || globalThis : null;
-  const candidate = win && win.shell && win.shell.cloud ? win.shell.cloud : null;
+  const candidate = win?.shell?.cloud || win?.dshDesktop?.shell?.cloud || null;
   if (candidate && typeof candidate.getState === 'function') {
     return candidate;
   }
@@ -620,12 +650,37 @@ function resolveIdentityPatch(prev, src, signedIn) {
   const deviceState = src.deviceState !== undefined
     ? normalizeDeviceState(src.deviceState, prev.deviceState)
     : (signedIn ? prev.deviceState : normalizeDeviceState('signed-out'));
+  const tunnelConnected = typeof src.tunnelConnected === 'boolean'
+    ? src.tunnelConnected
+    : (signedIn ? Boolean(prev.tunnelConnected) : false);
+  const tunnelState = !signedIn
+    ? 'disconnected'
+    : (src.tunnelState !== undefined
+      ? normalizeTunnelState(src.tunnelState, tunnelConnected, prev.tunnelState)
+      : (typeof src.tunnelConnected === 'boolean'
+        ? (src.tunnelConnected ? 'connected' : 'disconnected')
+        : normalizeTunnelState(prev.tunnelState, tunnelConnected, 'disconnected')));
+  const tunnelError = !signedIn
+    ? ''
+    : (typeof src.tunnelError === 'string'
+      ? src.tunnelError.trim()
+      : (src.tunnelError === null || tunnelState === 'connected' ? '' : String(prev.tunnelError || '')));
+  const tunnelReconnectAttempt = !signedIn
+    ? 0
+    : (typeof src.tunnelReconnectAttempt === 'number' && Number.isFinite(src.tunnelReconnectAttempt)
+      ? Math.max(0, Math.floor(src.tunnelReconnectAttempt))
+      : (tunnelState === 'connected'
+        ? 0
+        : (Number.isFinite(prev.tunnelReconnectAttempt) ? Math.max(0, Math.floor(prev.tunnelReconnectAttempt)) : 0)));
   return {
     user: src.user !== undefined ? src.user : (signedIn ? prev.user : null),
     activeSpaceId,
     spaces,
     deviceState,
-    tunnelConnected: typeof src.tunnelConnected === 'boolean' ? src.tunnelConnected : (signedIn ? prev.tunnelConnected : false),
+    tunnelConnected,
+    tunnelState,
+    tunnelError,
+    tunnelReconnectAttempt,
     activeTunnelTasks: Array.isArray(src.activeTunnelTasks) ? src.activeTunnelTasks : (signedIn ? prev.activeTunnelTasks : []),
   };
 }
@@ -651,6 +706,10 @@ function resetAccountSwitchCaches(next) {
 function resetSignedOutFields(next) {
   resetContextSwitchCaches(next);
   resetAccountSwitchCaches(next);
+  next.tunnelConnected = false;
+  next.tunnelState = 'disconnected';
+  next.tunnelError = '';
+  next.tunnelReconnectAttempt = 0;
   next.executionTarget = 'local';
   next.targetDeviceId = '';
 }

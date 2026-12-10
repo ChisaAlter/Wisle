@@ -181,3 +181,14 @@
     animation: none;
   }
 }
+
+/* One-shot from-opacity-0 mount animations cannot run while keyframes are paused,
+ * or newly mounted settings panels/flip text freeze at opacity: 0. */
+html[data-dshd-window-hidden] [data-dsh-motion='swap'],
+html[data-dshd-window-hidden] [data-dsh-motion='flip'] > [data-dsh-motion-part] {
+  animation: none !important;
+}
+
+html[data-dshd-window-hidden] [data-dsh-motion='flip'] > [data-dsh-motion-part='outgoing'] {
+  display: none !important;
+}

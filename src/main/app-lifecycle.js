@@ -222,6 +222,15 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
     return outcome && outcome.proceeded === false ? null : chosen;
   }
 
+  function cleanupSshBridge() {
+    try {
+      state.desktopResources?.sshForward?.stopAll?.();
+      require('./ssh-bridge').getSshBridge().disposeAll();
+    } catch (error) {
+      dsh.log(`SSH 桥接清理失败：${/** @type {any} */ (error).message}`, 'app');
+    }
+  }
+
   /**
    * Tear down desktop-bound child processes and views (PTY, BrowserView).
    * Returns a promise that settles only after the preview close has completed —
@@ -241,11 +250,14 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
           dsh.log(`后台桌面清理失败：${/** @type {any} */ (error).message}`, 'app');
         }
       }
-      if (state.platformView && typeof state.platformView.close === 'function') {
-        await Promise.resolve(state.platformView.close()).catch((error) => {
-          dsh.log(`平台视图关闭失败：${/** @type {any} */ (error).message}`, 'app');
-        });
-      }
+    }
+    if (state.platformView) {
+      const platformCleanup = state.stoppingForQuit && typeof state.platformView.dispose === 'function'
+        ? state.platformView.dispose()
+        : state.platformView.close?.();
+      await Promise.resolve(platformCleanup).catch((error) => {
+        dsh.log(`平台视图关闭失败：${/** @type {any} */ (error).message}`, 'app');
+      });
     }
     if (!state.desktopResources) {
       await flushBootLogs();
@@ -263,12 +275,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
     } catch (error) {
       dsh.log(`PTY 清理失败：${/** @type {any} */ (error).message}`, 'app');
     }
-    try {
-      state.desktopResources.sshForward?.stopAll?.();
-      require('./ssh-bridge').getSshBridge().disposeAll();
-    } catch (error) {
-      dsh.log(`SSH 桥接清理失败：${/** @type {any} */ (error).message}`, 'app');
-    }
+    cleanupSshBridge();
     await Promise.resolve(state.desktopResources.preview.closeAll()).catch((error) => {
       dsh.log(`预览清理失败：${/** @type {any} */ (error).message}`, 'app');
     });
