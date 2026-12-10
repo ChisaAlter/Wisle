@@ -79,11 +79,27 @@ function createDesktopAccount({ state, dsh }) {
         const { resolveDesktopStartupLocale } = require('./desktop-locale');
         welcomeBackend = await connectWelcome(new URL(targetUrl).origin, () => dsh.sessionCookie);
         if (state.quitting) return;
+        let localePreference = null;
+        try {
+          if (typeof welcomeBackend.readStartupPreferences === 'function') {
+            const preferences = await welcomeBackend.readStartupPreferences();
+            localePreference = preferences?.localePreference ?? null;
+            const themePreference = preferences?.themePreference;
+            if (themePreference === 'light' || themePreference === 'dark' || themePreference === 'system') {
+              nativeTheme.themeSource = themePreference;
+            }
+          } else {
+            localePreference = await welcomeBackend.readLocalePreference();
+          }
+          if (state.quitting) return;
+          const languages = [];
+          try { languages.push(app.getLocale()); } catch { /* pre-ready */ }
+          welcomeLocale = resolveDesktopStartupLocale(localePreference, languages.length === 0 ? ['zh-CN'] : languages);
+        } catch (error) {
+          console.warn('dshd account: startup preferences failed', error);
+        }
+        if (state.quitting) return;
         startAccountWatch();
-        const preference = await welcomeBackend.readLocalePreference();
-        const languages = [];
-        try { languages.push(app.getLocale()); } catch { /* pre-ready */ }
-        welcomeLocale = resolveDesktopStartupLocale(preference, languages.length === 0 ? ['zh-CN'] : languages);
       } catch (error) {
         console.warn('dshd account: initialization failed', error);
       }

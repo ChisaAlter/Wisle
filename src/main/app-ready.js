@@ -3,6 +3,7 @@
 const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { resolveNativeThemeSource } = require('../shared/themes');
 const { detectGpuTier } = require('./gpu-tier');
 const {
   getMainWindow,
@@ -317,6 +318,7 @@ async function runAppReady({
   }
   const desktopHome = setDesktopDshHome(desktopDshHomeFromUserData(app.getPath('userData')));
   fs.mkdirSync(desktopHome, { recursive: true });
+  nativeTheme.themeSource = resolveNativeThemeSource();
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
   const config = loadConfig();
