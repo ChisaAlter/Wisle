@@ -217,7 +217,7 @@
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-placeholder);
   font: inherit;
   text-align: start;
   cursor: text;

@@ -235,6 +235,7 @@ export function BotAvatar({
       <span
         className={isTransparent ? 'dsh-bots-avatar-tile dsh-bots-avatar-tile-transparent' : 'dsh-bots-avatar-tile'}
         data-transparent={isTransparent ? 'true' : 'false'}
+        data-dark-bg={!isTransparent && isDarkBg ? 'true' : undefined}
         style={{
           position: 'relative',
           width: size,

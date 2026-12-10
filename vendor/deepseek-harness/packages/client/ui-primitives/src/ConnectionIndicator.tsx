@@ -25,7 +25,7 @@ const EXIT_MS = 150
  * @param props.reconnectActionLabel - accessible label for the outage action.
  * @param props.restartActionLabel - accessible label for replacing an active attempt.
  * @param props.onReconnect - request an immediate reconnect attempt.
- * @param props.compact - Use a fixed 36px icon control with tooltip copy.
+ * @param props.compact - Use a square icon control sized to --dsh-status-seat-size (default 36px) with tooltip copy.
  * @returns the indicator, or null when no connection feedback is active.
  */
 export function ConnectionIndicator({

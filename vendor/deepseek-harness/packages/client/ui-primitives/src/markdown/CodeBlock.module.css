@@ -119,15 +119,15 @@
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  background: var(--dsl-code-block-background);
+  background: transparent;
   /* Bottom radii stay on <pre> so scrolled highlight layers align cleanly with the container. */
   border-bottom-left-radius: var(--dsl-code-block-border-radius);
   border-bottom-right-radius: var(--dsl-code-block-border-radius);
 }
 
-/* Shiki inlines its theme background var; route it to the repo token. */
+/* Shiki inlines its theme background var; let .block own the single card fill. */
 .block :where(pre.shiki) {
-  background: var(--dsl-code-block-background) !important;
+  background: transparent !important;
 }
 
 .block :where(pre) code {
