@@ -2783,4 +2783,18 @@ describe('scroll collapse pill', () => {
     expect(sink).toHaveBeenCalledTimes(1)
     expect(card.hasAttribute('data-composer-collapsed')).toBe(true)
   })
+
+  it('does not re-render non-input composer chrome on steady plain-text keystrokes', () => {
+    const modelSlotRenders = vi.fn(() => <button type="button">model</button>)
+    const { shell, view } = bench({
+      renderSlot: (name: string) => (name === 'conversation.input.model' ? modelSlotRenders() : null),
+    } as never)
+    expect(view.container.querySelector('[data-composer-card]')).not.toBeNull()
+    writeDraft(shell, 'h')
+    const afterFirstChar = modelSlotRenders.mock.calls.length
+    writeDraft(shell, 'he')
+    writeDraft(shell, 'hel')
+    writeDraft(shell, 'hello world')
+    expect(modelSlotRenders.mock.calls.length).toBe(afterFirstChar)
+  })
 })
