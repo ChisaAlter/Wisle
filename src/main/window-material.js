@@ -1,7 +1,8 @@
 'use strict';
 
 const os = require('node:os');
-const { setWindowAcrylic, isSystemTransparencyEnabled } = require('./window-acrylic');
+const { setWindowAcrylic } = require('./window-acrylic');
+const { readSystemTransparencyEnabled } = require('./window-transparency');
 
 /** @typedef {'acrylic' | 'crystal' | 'none'} WindowMaterial */
 
@@ -226,7 +227,7 @@ function resolveSystemTransparencyEnabled(options = {}) {
   if (typeof options.systemTransparencyEnabled === 'boolean') {
     return options.systemTransparencyEnabled;
   }
-  return typeof isSystemTransparencyEnabled === 'function' ? isSystemTransparencyEnabled() : true;
+  return readSystemTransparencyEnabled();
 }
 
 /**
@@ -245,10 +246,10 @@ function applyTransparentMaterial(win, material, previous, options = {}) {
     });
   }
   if (material === 'crystal') {
-    const useCrystalFrost = resolveSystemTransparencyEnabled(options)
-      && (typeof options.crystalFrost === 'boolean'
-        ? options.crystalFrost
-        : windowsAcrylicSupported());
+    const crystalFrostWanted = typeof options.crystalFrost === 'boolean'
+      ? options.crystalFrost
+      : windowsAcrylicSupported();
+    const useCrystalFrost = crystalFrostWanted && resolveSystemTransparencyEnabled(options);
     if (useCrystalFrost) {
       const frosted = setWindowAcrylic(/** @type {Electron.BrowserWindow} */ (win), true, {
         tintArgb: resolveCrystalFrostTintArgb(win, options),
@@ -332,12 +333,13 @@ function applyWindowMaterial(win, material, options = {}) {
   }
   if (!isValidWindowMaterial(material)) return false;
 
-  const systemTransparencyOff = !resolveSystemTransparencyEnabled(options);
-  const effectiveMaterial = systemTransparencyOff
-    && (material === 'acrylic' || (material === 'crystal' && !options.transparent))
+  const previous = currentWindowMaterial(win);
+  if (material === 'none' && previous === 'none') return true;
+
+  const needsSystemTransparencyCheck = material === 'acrylic' || (material === 'crystal' && !options.transparent);
+  const effectiveMaterial = needsSystemTransparencyCheck && !resolveSystemTransparencyEnabled(options)
     ? 'none'
     : material;
-  const previous = currentWindowMaterial(win);
   if (effectiveMaterial === previous) return true;
 
   try {
