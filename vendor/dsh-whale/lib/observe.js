@@ -42,6 +42,7 @@ const state = {
   wake: null,
   logger: null,
   timer: null,
+  started: false,
   delivering: new Set(),
 };
 
@@ -198,6 +199,7 @@ export function addWatch({ sessionId, note = '', once = true }) {
     existing.note = trimTo(note, 300);
     existing.once = once === true;
     writeJson(WATCHES_FILE, state.watches);
+    syncPulseTimer();
     return { ok: true, watch: { ...existing }, detail: 'updated', alreadyIdle };
   }
   if (state.watches.length >= WATCH_MAX) return { ok: false, error: 'watch-list-full' };
@@ -210,6 +212,7 @@ export function addWatch({ sessionId, note = '', once = true }) {
   };
   state.watches.push(watch);
   writeJson(WATCHES_FILE, state.watches);
+  syncPulseTimer();
   return { ok: true, watch: { ...watch }, alreadyIdle };
 }
 
@@ -220,6 +223,7 @@ export function removeWatch(sessionId) {
   state.watches = state.watches.filter((w) => w.sessionId !== id && w.id !== id);
   if (state.watches.length === before) return { ok: false, error: 'watch-not-found' };
   writeJson(WATCHES_FILE, state.watches);
+  syncPulseTimer();
   return { ok: true };
 }
 
@@ -239,6 +243,7 @@ function maybeFireWatches(sessionId, event) {
     }
   }
   writeJson(WATCHES_FILE, state.watches);
+  syncPulseTimer();
   void deliverWatches().catch((error) => warn(`dsh-whale pulse event delivery failed: ${error?.message ?? error}`));
 }
 
@@ -309,6 +314,7 @@ export function addSchedule(input = {}) {
   }
   state.schedules.push(schedule);
   writeJson(SCHEDULES_FILE, state.schedules);
+  syncPulseTimer();
   return { ok: true, schedule: { ...schedule } };
 }
 
@@ -319,6 +325,7 @@ export function removeSchedule(id) {
   state.schedules = state.schedules.filter((s) => s.id !== wanted);
   if (state.schedules.length === before) return { ok: false, error: 'schedule-not-found' };
   writeJson(SCHEDULES_FILE, state.schedules);
+  syncPulseTimer();
   return { ok: true };
 }
 
@@ -368,6 +375,7 @@ async function deliverWatches() {
       writeJson(WATCHES_FILE, state.watches);
     }
   }
+  syncPulseTimer();
 }
 
 /**
@@ -386,6 +394,32 @@ function expireStaleSchedule(schedule, now) {
   writeJson(SCHEDULES_FILE, state.schedules);
 }
 
+function hasPulseWork() {
+  if (Array.isArray(state.watches) && state.watches.length > 0) return true;
+  const legacyFile = file(SCHEDULES_FILE);
+  if (legacyFile && !fs.existsSync(legacyFile) && fs.existsSync(`${legacyFile}.migrated`)) {
+    return false;
+  }
+  return Array.isArray(state.schedules) && state.schedules.some((s) => s && s.enabled !== false);
+}
+
+function syncPulseTimer() {
+  if (!state.started || !hasPulseWork()) {
+    if (state.timer) {
+      clearInterval(state.timer);
+      state.timer = null;
+    }
+    return;
+  }
+  if (state.timer) return;
+  state.timer = setInterval(() => {
+    void tick().catch((error) => {
+      warn(`dsh-whale pulse tick failed: ${error?.message ?? error}`);
+    });
+  }, TICK_MS);
+  state.timer.unref?.();
+}
+
 // Exported so tests can drive the scheduler without waiting on TICK_MS.
 // Once `schedules.json` has been migrated to native `@deepseek-ai/dsh-schedule`
 // (`schedules.json.migrated` exists and `schedules.json` is absent), legacy
@@ -396,10 +430,14 @@ export async function tick(now = Date.now()) {
   const legacyFile = file(SCHEDULES_FILE);
   if (legacyFile && !fs.existsSync(legacyFile) && fs.existsSync(`${legacyFile}.migrated`)) {
     state.schedules = [];
+    syncPulseTimer();
     return;
   }
   const due = state.schedules.filter((s) => s.enabled !== false && Number(s.nextRunAt) > 0 && s.nextRunAt <= now);
-  if (!due.length) return;
+  if (!due.length) {
+    syncPulseTimer();
+    return;
+  }
   for (const s of due) {
     if (state.delivering.has(s.id)) continue;
     if (now - s.nextRunAt > SCHEDULE_STALE_WINDOW_MS) {
@@ -422,6 +460,7 @@ export async function tick(now = Date.now()) {
       writeJson(SCHEDULES_FILE, state.schedules);
     }
   }
+  syncPulseTimer();
 }
 
 /**
@@ -430,7 +469,10 @@ export async function tick(now = Date.now()) {
  * The wake callback resolves her session and queues the prompt.
  */
 export function startPulse(ctx, { home, getSelfId, wake: deliver, logger } = {}) {
-  if (state.timer) clearInterval(state.timer);
+  if (state.timer) {
+    clearInterval(state.timer);
+    state.timer = null;
+  }
   if (state.home !== String(home ?? '')) {
     state.watches = null;
     state.schedules = null;
@@ -441,6 +483,7 @@ export function startPulse(ctx, { home, getSelfId, wake: deliver, logger } = {})
   state.getSelfId = typeof getSelfId === 'function' ? getSelfId : null;
   state.wake = typeof deliver === 'function' ? deliver : null;
   state.logger = logger ?? null;
+  state.started = true;
   ensureLoaded();
   ctx.on('session/event', (session, event) => {
     try {
@@ -452,13 +495,9 @@ export function startPulse(ctx, { home, getSelfId, wake: deliver, logger } = {})
       warn(`dsh-whale pulse event failed: ${error?.message ?? error}`);
     }
   }, { global: true });
-  state.timer = setInterval(() => {
-    void tick().catch((error) => {
-      warn(`dsh-whale pulse tick failed: ${error?.message ?? error}`);
-    });
-  }, TICK_MS);
-  state.timer.unref?.();
+  syncPulseTimer();
   ctx.effect?.(() => () => {
+    state.started = false;
     if (state.timer) {
       clearInterval(state.timer);
       state.timer = null;

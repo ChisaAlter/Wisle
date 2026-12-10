@@ -11,12 +11,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import z from '@deepseek-ai/schemastery';
-import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm';
 import { createWhaleScope, updateWhaleSettings } from './scope.js';
 import { buildPersonaText, normalizePersonality, PERSONALITIES } from './persona.js';
 import { startPulse } from './observe.js';
-import { mountWhaleTasks } from './task-service.js';
-import { mountWhaleTodos } from './todo-service.js';
 import { defaultTaskRootDir, resolvedTaskRootDir, validateTaskCwd } from './task-paths.js';
 import { isSessionTainted } from './call-origin.js';
 import {
@@ -26,8 +23,6 @@ import {
   memoryIndexPath,
   readPushIndex,
 } from './memory-store.js';
-import { installLegacyScheduleMigration } from './schedule-migration.js';
-import { askSideQuestion } from './side-qa.js';
 import { createWhaleSseHub } from './sse-hub.js';
 import {
   createWhalePulseWake,
@@ -58,8 +53,8 @@ import {
   whaleHomeDir,
   appendPetOutbox,
 } from './preset.js';
-import { delegateLegacyWhaleEndpoint, mountBotsIntoHost } from './bots/runtime.js';
-import { hasPreExistingLegacyWhaleData } from './bots/legacy-migration.js';
+import { mountBotsLazy } from './bots/host-mount.js';
+import { hasPreExistingLegacyWhaleData } from './bots/legacy-check.js';
 
 export const name = 'dsh-whale';
 export const inject = ['systemPrompt', 'connection', 'webServer'];
@@ -510,6 +505,7 @@ async function petLook(ctx, scope, { provider, model, image }) {
   } catch (error) {
     return { ok: false, error: 'image-rejected', detail: trimTo(error?.message ?? String(error), 200) };
   }
+  const { BlockAssembler, createUserMessage } = await import('@deepseek-ai/dsh-llm');
   const assembler = new BlockAssembler();
   // A glance needs no CoT pass — where the model exposes an "off" effort,
   // take it so hidden reasoning cannot eat the whole output budget.
@@ -635,6 +631,7 @@ async function logLookNote(ctx, scope, reply) {
       agent = resolved && 'agent' in resolved ? resolved.agent : undefined;
     }
     if (typeof agent?.session?.append !== 'function') return;
+    const { createUserMessage } = await import('@deepseek-ai/dsh-llm');
     agent.session.append('user/message', createUserMessage({
       source: {
         kind: 'dsh-whale:look',
@@ -655,7 +652,9 @@ function registerRpc(ctx, scope, sseHub, /** @type {any} */ botsRuntime = null) 
   };
   const handle = async (endpoint, input) => {
     const home = dshHomeDir();
-    const delegated = await delegateLegacyWhaleEndpoint(botsRuntime, endpoint, input);
+    const delegated = typeof botsRuntime?.delegateLegacyEndpoint === 'function'
+      ? await botsRuntime.delegateLegacyEndpoint(endpoint, input)
+      : undefined;
     if (delegated !== undefined) return delegated;
     if (endpoint.startsWith('todos/')) {
       return handleWhaleTodosEndpoint(ctx, scope, endpoint, input);
@@ -664,6 +663,7 @@ function registerRpc(ctx, scope, sseHub, /** @type {any} */ botsRuntime = null) 
       return handleLegacyTasksEndpoint(ctx, scope, endpoint, input, ensureTargetSession);
     }
     if (endpoint === 'side/ask') {
+      const { askSideQuestion } = await import('./side-qa.js');
       return askSideQuestion(ctx, scope, {
         question: input?.question,
         sessionId: input?.sessionId,
@@ -858,7 +858,7 @@ export function apply(ctx) {
     const preset = ensureWhalePreset(home);
     if (!preset.ok) ctx.logger?.warn?.(`dsh-whale preset ensure failed: ${preset.error}`);
   }
-  const botsRuntime = home ? mountBotsIntoHost(ctx, { home, allowLegacyMigration: hadLegacyWhale }) : null;
+  const botsRuntime = home ? mountBotsLazy(ctx, { home, allowLegacyMigration: hadLegacyWhale }) : null;
 
   // Persona resolves from the live catalog per assemble — renaming or
   // re-personalizing lands on the next turn without a preset rewrite. The
@@ -897,20 +897,29 @@ export function apply(ctx) {
     ctx.inject?.(['tools'], (host) => { installMemoryToolGuard(host, home); });
   }
   if (home) ctx.inject?.(['storageDomain', 'sessionController', 'agents'], host => host.effect(async () => {
+    const { mountWhaleTodos } = await import('./todo-service.js');
     await mountWhaleTodos(host, { home, scope });
   }));
   if (home) ctx.inject?.(['storageDomain', 'agents', 'agentPresets', 'sessionController', 'sessions', 'tools'], host => host.effect(async () => {
+    const { mountWhaleTasks } = await import('./task-service.js');
     await mountWhaleTasks(host, { home, scope });
   }));
 
   // Current Harness has no `.agent-presets` directory scanner. Register her
   // composition before attempting to create or reopen her session.
-  const runScheduleMigrationOnce = installLegacyScheduleMigration(ctx, scope, home, ensureAssistantSession);
+  const hasLegacySchedulesFile = Boolean(home && fs.existsSync(path.join(whaleHomeDir(home), 'schedules.json')));
+  let scheduleMigrationPromise = hasLegacySchedulesFile
+    ? import('./schedule-migration.js').then(({ installLegacyScheduleMigration }) =>
+      installLegacyScheduleMigration(ctx, scope, home, ensureAssistantSession))
+    : null;
   ctx.inject?.(['agentPresets', 'sessionController'], (host) => host.effect(async () => {
     const unregister = await host.agentPresets.register(whalePresetDefinition(home));
     if (hadLegacyWhale) {
       void ensureAssistantSession(ctx, scope, host.sessionController).then(async (ensured) => {
-        if (ensured?.ok && home) await runScheduleMigrationOnce(host, ensured.sessionId);
+        if (ensured?.ok && home && scheduleMigrationPromise) {
+          const runScheduleMigrationOnce = await scheduleMigrationPromise;
+          await runScheduleMigrationOnce(host, ensured.sessionId);
+        }
       }).catch((error) => {
         ctx.logger?.warn?.(`dsh-whale assistant ensure failed: ${error?.message ?? error}`);
       });
