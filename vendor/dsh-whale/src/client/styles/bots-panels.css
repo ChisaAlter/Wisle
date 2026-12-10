@@ -743,7 +743,8 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: color-mix(in srgb, var(--dsw-alias-bg-base) 88%, transparent);
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-layer-1));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
 }
 
 .dsh-bots-first-card {
@@ -969,7 +970,7 @@
 .dsh-bots-pcard {
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
@@ -980,7 +981,7 @@
 
 .dsh-bots-pcard-warn {
   border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
 }
 
 .dsh-bots-row {
@@ -1047,7 +1048,7 @@
   padding: 8px 10px;
   border-radius: var(--dsw-radius-inset);
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   cursor: pointer;
   transition:
     background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
@@ -1115,7 +1116,7 @@
 .dsh-bots-timeline-entry {
   padding: 8px 10px;
   border-left: 2px solid var(--dsw-alias-border-l2);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   border-radius: 0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;
   display: flex;
   flex-direction: column;
@@ -1463,7 +1464,7 @@
 
 .dsh-bots-settings-hero {
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   padding: 14px 16px;
   display: flex;
@@ -1479,7 +1480,7 @@
   padding: 10px 12px;
   border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
 }
 
 .dsh-bots-settings-nav-row {
@@ -1555,7 +1556,7 @@
   flex-direction: column;
   min-width: 0;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   overflow: hidden;
 }
@@ -1647,7 +1648,7 @@
   padding: 10px 14px;
   border: 0;
   border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));
-  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-panel-solid, var(--dsw-alias-bg-layer-3)));
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
   box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l2), var(--dsw-shadow-lv2);
 }
 
@@ -1692,7 +1693,7 @@
   padding: 14px;
   border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   white-space: pre-wrap;
   font-size: 13px;
   line-height: 22px;
@@ -1837,7 +1838,7 @@
   padding: 8px 10px;
   border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   font-variant-numeric: tabular-nums;
 }
 
@@ -1850,7 +1851,7 @@
 
 .dsh-bots-digest-stat[data-warn='true'] {
   border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
 }
 
 .dsh-bots-digest-group {
@@ -1882,7 +1883,7 @@
   padding: 6px 10px;
   border-radius: var(--dsw-radius-sm);
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
   font-size: 12px;
@@ -1967,7 +1968,7 @@
   padding: 8px 10px;
   border-radius: var(--dsw-radius-md);
   border: 0.5px solid var(--dsw-alias-border-l1);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 58%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
   font-size: 12px;
@@ -2443,7 +2444,7 @@
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 999px;
   corner-shape: round;
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 64%, transparent);
+  background: var(--dsw-alias-bg-module-platform);
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
   font-size: 11.5px;
@@ -2479,7 +2480,7 @@
   align-items: center;
   gap: 4px;
   color: var(--dsw-alias-label-secondary);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 70%, transparent);
+  background: var(--dsw-alias-bg-module-platform);
 }
 
 .dsh-bots-wait-banner {
@@ -2489,7 +2490,7 @@
   padding: 7px 9px;
   border-radius: var(--dsw-radius-sm);
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 70%, transparent);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   font-size: 12px;
   line-height: 17px;
 }
