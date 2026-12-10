@@ -7,7 +7,7 @@ const { createDshWatchWorker } = require('./pet-dsh-watch-host');
 const { createPetChat } = require('./pet-chat');
 const petStats = require('./pet-stats');
 const petSettings = require('./pet-settings');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, ipcFailure } = require('./ipc-register');
 const { createLive2dVoiceBridge } = require('./pet-voice-session');
 
 // Register privileged pet:// scheme before app ready so WebGPU & ES workers work.
@@ -1156,6 +1156,8 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: (_event, payload) => fileEat(payload?.names),
     });
+    /** @param {string} reason @param {Record<string, unknown>} [extra] */
+    const reasonFailure = (reason, extra) => ipcFailure(reason, reason, { ...(extra || {}), reason });
     // The 「⚙ 设置」cell: the settings page lives in the main window's
     // Settings shell (section `pet`), so this channel only navigates — the
     // pet surface stays read-only for settings.
@@ -1164,12 +1166,12 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: async () => {
       if (typeof options.openPetSettings !== 'function') {
-        return { ok: false, reason: 'unavailable' };
+        return reasonFailure('unavailable');
       }
       try {
         return (await options.openPetSettings()) || { ok: true };
       } catch (error) {
-        return { ok: false, reason: String(error?.message || error) };
+        return reasonFailure(String(error?.message || error));
       }
       },
     });
@@ -1182,7 +1184,7 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
       if (!petSettings.normalizeSettings(state.settings).chatEnabled) {
-        return { ok: false, reason: 'disabled' };
+        return reasonFailure('disabled');
       }
       return petChat.chat({
         text: payload?.text,
@@ -1204,11 +1206,11 @@ function createLive2dPetManager(options = {}) {
         includeCatalog: request?.includeCatalog !== false,
       });
       if (!res.ok) {
-        return { ok: false, enabled: true, reason: res.reason };
+        return reasonFailure(res.reason, { enabled: true });
       }
       const v = res.value || {};
       if (v.ok === false) {
-        return { ok: false, enabled: true, reason: v.error || 'whale-failed' };
+        return reasonFailure(v.error || 'whale-failed', { enabled: true });
       }
       return {
         ok: true,
@@ -1227,21 +1229,21 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
       if (!whaleEnabled()) {
-        return { ok: false, reason: 'disabled' };
+        return reasonFailure('disabled');
       }
       const provider = String(payload?.provider ?? '').trim();
       const model = String(payload?.model ?? '').trim();
       if (!provider || !model) {
-        return { ok: false, reason: 'invalid-model' };
+        return reasonFailure('invalid-model');
       }
       const res = await whalePost('pet/select-model', {
         provider,
         model,
         reasoningEffort: String(payload?.reasoningEffort ?? '').trim(),
       });
-      if (!res.ok) return { ok: false, reason: res.reason };
+      if (!res.ok) return reasonFailure(res.reason);
       if (res.value?.ok === false) {
-        return { ok: false, reason: res.value.error || 'whale-failed' };
+        return reasonFailure(res.value.error || 'whale-failed');
       }
       return { ok: true, selected: res.value?.selected ?? null };
       },
@@ -1253,12 +1255,12 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: async () => {
       if (typeof options.openWhaleAssistant !== 'function') {
-        return { ok: false, reason: 'unavailable' };
+        return reasonFailure('unavailable');
       }
       try {
         return (await options.openWhaleAssistant()) || { ok: true };
       } catch (error) {
-        return { ok: false, reason: String(error?.message || error) };
+        return reasonFailure(String(error?.message || error));
       }
       },
     });
@@ -1313,16 +1315,16 @@ function createLive2dPetManager(options = {}) {
       // desktopCapturer: a look that cannot succeed must not take a
       // screenshot at all.
       if (!lookModelOf()) {
-        return { ok: false, reason: 'no-vision-model' };
+        return reasonFailure('no-vision-model');
       }
       const now = Date.now();
       if (now - lastLookAt < LOOK_COOLDOWN_MS) {
-        return { ok: false, reason: 'cooldown' };
+        return reasonFailure('cooldown');
       }
       lastLookAt = now;
       const capturer = electron.desktopCapturer;
       if (!capturer?.getSources) {
-        return { ok: false, reason: 'no-capturer' };
+        return reasonFailure('no-capturer');
       }
       try {
         const pet = petPosition();
@@ -1336,7 +1338,7 @@ function createLive2dPetManager(options = {}) {
           || sources[0];
         const jpeg = source?.thumbnail?.toJPEG?.(70);
         if (!jpeg || !jpeg.length) {
-          return { ok: false, reason: 'no-frame' };
+          return reasonFailure('no-frame');
         }
         const route = lookRouteOf();
         return petChat.look({
@@ -1346,7 +1348,7 @@ function createLive2dPetManager(options = {}) {
           personality: petSettings.normalizeSettings(state.settings).personality,
         });
       } catch {
-        return { ok: false, reason: 'capture-failed' };
+        return reasonFailure('capture-failed');
       }
       },
     });

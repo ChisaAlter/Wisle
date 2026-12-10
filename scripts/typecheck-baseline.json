@@ -6355,7 +6355,6 @@
         "Property 'attach' does not exist on type '{}'.": 1,
         "Property 'authorize' does not exist on type '{}'.": 2,
         "Property 'clipboard' does not exist on type '{}'.": 1,
-        "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'createFilePreviewWindow' does not exist on type '{}'.": 1,
         "Property 'createPipWindow' does not exist on type '{}'.": 1,
         "Property 'filePreviewHtmlPath' does not exist on type '{}'.": 1,
@@ -6398,7 +6397,7 @@
         "Parameter 'sender' implicitly has an 'any' type.": 2,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1,
-        "Parameter 'work' implicitly has an 'any' type.": 2
+        "Parameter 'work' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'boundHost' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -6541,7 +6540,6 @@
         "Property 'authorize' does not exist on type '{}'.": 2,
         "Property 'coalesceBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
         "Property 'coalesceMs' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 2,
-        "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'cols' does not exist on type '{}'.": 1,
         "Property 'cwd' does not exist on type '{}'.": 1,
         "Property 'highWaterBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
