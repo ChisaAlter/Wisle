@@ -11,7 +11,7 @@ const { createWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudDeviceStore, DEVICE_STATES } = require('./device-store');
 const { createDeviceTrustManager } = require('./device-trust');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
-const { createTunnelClient } = require('./tunnel-client');
+const { createTunnelClient, defaultWebSocketFactory } = require('./tunnel-client');
 
 function createMockSafeStorage() {
   return {
@@ -30,6 +30,8 @@ class FakeWebSocket extends EventEmitter {
     this.readyState = 0;
     /** @type {any[]} */
     this.sent = [];
+    this.pingCount = 0;
+    this.terminated = false;
   }
 
   openNow() {
@@ -40,6 +42,19 @@ class FakeWebSocket extends EventEmitter {
   /** @param {string} raw */
   send(raw) {
     this.sent.push(JSON.parse(raw));
+  }
+
+  ping() {
+    this.pingCount += 1;
+  }
+
+  pongFromServer() {
+    this.emit('pong');
+  }
+
+  terminate() {
+    this.terminated = true;
+    this.readyState = 3;
   }
 
   /** @param {any} obj */
@@ -479,4 +494,233 @@ test('createTunnelDispatcher generates a safe snap_* snapshotId when handoff_cap
       await dispatcher.dispose();
     }
   });
+});
+
+test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liveness watchdogs, two-strike 4001/4004, and forceReconnect', async () => {
+  await withOwnedTempDir('wisle-tunnel-resilience-', async (tmpDir) => {
+    const safeStorage = createMockSafeStorage();
+    const deviceStore = createCloudDeviceStore({ userDataDir: tmpDir, safeStorage });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: tmpDir,
+      safeStorage,
+      workspaceAuthority: createWorkspaceAuthority({ workspace: tmpDir }),
+    });
+    deviceTrust.ensureInitialized();
+    deviceStore.savePairing({
+      serverOrigin: 'https://cloud.wisle.example',
+      spaceId: 'sp_1',
+      userId: 'user_1',
+      deviceId: 'dev_1',
+      deviceSecret: 'dev-secret-1',
+    });
+
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {any[]} */
+    const stateSnapshots = [];
+    const dispatcher = {
+      dispatch: async () => ({ ok: true }),
+      activeShellWork: () => [],
+      dispose: async () => undefined,
+    };
+    const client = createTunnelClient({
+      dispatcher,
+      deviceStore,
+      deviceTrust,
+      baseReconnectMs: 15,
+      sessionReplacedBaseReconnectMs: 20,
+      maxReconnectMs: 60,
+      helloAckTimeoutMs: 35,
+      livenessIdleMs: 40,
+      pongTimeoutMs: 30,
+      randomFn: () => 0.5,
+      onStateChanged: (snap) => stateSnapshots.push(snap),
+      webSocketFactory: (url, wsOpts) => {
+        const ws = new FakeWebSocket(url, wsOpts);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    try {
+      await client.connect({
+        serverOrigin: 'https://cloud.wisle.example',
+        spaceId: 'sp_1',
+        deviceId: 'dev_1',
+        deviceSecret: 'dev-secret-1',
+        clientVersion: '1.2.3',
+      });
+      assert.equal(sockets.length, 1);
+      assert.equal(sockets[0].wsOptions.handshakeTimeout, 10_000);
+      assert.equal(client.getState().tunnelState, 'connecting');
+      assert.equal(client.getState().tunnelConnected, false);
+
+      sockets[0].openNow();
+      sockets[0].receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+      assert.equal(client.getState().tunnelConnected, true);
+      assert.equal(client.getState().tunnelError, '');
+      assert.equal(client.getState().tunnelReconnectAttempt, 0);
+
+      // 1) 4008 SESSION_REPLACED must NOT become terminal; it enters reconnecting backoff and recovers.
+      sockets[0].close(4008, 'session replaced');
+      assert.equal(client.getState().tunnelState, 'reconnecting');
+      assert.equal(client.getState().tunnelError, 'session-replaced');
+      assert.equal(client.getState().tunnelReconnectAttempt, 1);
+      assert.equal(client.getState().terminalState, null);
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(sockets.length, 2, '4008 SESSION_REPLACED must auto-reconnect after backoff');
+      sockets[1].openNow();
+      sockets[1].receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+      assert.equal(client.getState().tunnelReconnectAttempt, 0);
+
+      // 2) Liveness watchdog sends ping after idle threshold; pong keeps socket alive; missing pong terminates & reconnects.
+      await new Promise((r) => setTimeout(r, 55));
+      assert.ok(sockets[1].pingCount >= 1, 'liveness watchdog should send WS ping after idle threshold');
+      sockets[1].pongFromServer();
+      assert.equal(sockets[1].terminated, false);
+      assert.equal(client.getState().tunnelState, 'connected');
+
+      // Now let pong time out -> socket terminated and reconnect scheduled.
+      await new Promise((r) => setTimeout(r, 110));
+      assert.equal(sockets[1].terminated, true, 'missed pong must terminate half-open socket');
+      assert.ok(sockets.length >= 3, 'liveness pong timeout must trigger reconnect');
+      const liveSock = sockets[sockets.length - 1];
+
+      // 3) device.hello_ack handshake timeout terminates stalled handshake and reconnects.
+      liveSock.openNow();
+      // Do NOT send hello_ack; wait for helloAckTimeoutMs (35ms) + backoff (15-20ms).
+      await new Promise((r) => setTimeout(r, 85));
+      assert.equal(liveSock.terminated, true, 'stalled device.hello handshake must terminate');
+      assert.ok(sockets.length >= 4, 'hello_ack timeout must schedule reconnect');
+
+      // 4) forceReconnect immediately replaces in-flight socket and resets backoff attempt.
+      const beforeForceCount = sockets.length;
+      const inFlight = sockets[sockets.length - 1];
+      const forced = client.forceReconnect();
+      assert.equal(forced, true);
+      assert.equal(inFlight.terminated, true);
+      assert.equal(sockets.length, beforeForceCount + 1);
+      assert.equal(client.getState().tunnelReconnectAttempt, 0);
+
+      const postForceSock = sockets[sockets.length - 1];
+      postForceSock.openNow();
+      postForceSock.receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+
+      // 5) Single raw 4001 close (no hello_error) retries once without persisting broken state;
+      //    recovering on retry resets the strike counter.
+      postForceSock.close(4001, 'transient gateway hiccup');
+      assert.equal(client.getState().tunnelState, 'reconnecting');
+      assert.equal(
+        deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
+        DEVICE_STATES.ACTIVE,
+        'single raw 4001 must not immediately persist broken state',
+      );
+      await new Promise((r) => setTimeout(r, 40));
+      const retry4001Sock = sockets[sockets.length - 1];
+      assert.notEqual(retry4001Sock, postForceSock);
+      retry4001Sock.openNow();
+      retry4001Sock.receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+
+      // 6) Two consecutive raw 4004 closes DO persist orphaned terminal state and block forceReconnect.
+      retry4001Sock.close(4004, 'device not found #1');
+      assert.equal(
+        deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
+        DEVICE_STATES.ACTIVE,
+      );
+      await new Promise((r) => setTimeout(r, 40));
+      const second4004Sock = sockets[sockets.length - 1];
+      second4004Sock.close(4004, 'device not found #2');
+      assert.equal(
+        deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
+        DEVICE_STATES.ORPHANED,
+      );
+      assert.equal(client.getState().tunnelState, 'disconnected');
+      assert.equal(client.forceReconnect(), false, 'forceReconnect must not bypass persisted terminal state');
+      assert.ok(stateSnapshots.some((s) => s.tunnelState === 'reconnecting' && s.tunnelReconnectAttempt >= 1));
+    } finally {
+      await client.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('defaultWebSocketFactory sets handshakeTimeout and enables TCP keepalive on connected socket', async () => {
+  const http = require('node:http');
+  const crypto = require('node:crypto');
+  /** @type {Set<import('node:stream').Duplex>} */
+  const serverSockets = new Set();
+  const server = http.createServer((_req, res) => {
+    res.writeHead(426);
+    res.end();
+  });
+  server.on('upgrade', (req, socket) => {
+    serverSockets.add(socket);
+    const key = String(req.headers['sec-websocket-key'] || '');
+    const accept = crypto.createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    socket.on('error', () => { if (!socket.destroyed) socket.destroy(); });
+    socket.once('close', () => serverSockets.delete(socket));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = /** @type {net.AddressInfo} */ (server.address());
+
+  /** @type {Array<[boolean, number | undefined]>} */
+  const keepAliveCalls = [];
+  const origSetKeepAlive = net.Socket.prototype.setKeepAlive;
+  net.Socket.prototype.setKeepAlive = function patchedSetKeepAlive(enable, initialDelay) {
+    keepAliveCalls.push([Boolean(enable), initialDelay]);
+    return origSetKeepAlive.call(this, enable, initialDelay);
+  };
+  const ws = defaultWebSocketFactory(`ws://127.0.0.1:${addr.port}/api/v1/devices/tunnel`, {
+    headers: { 'X-Wisle-Device-Id': 'dev_ka' },
+  });
+
+  // Also verify handshakeTimeout aborts stalled upgrade handshakes.
+  /** @type {Set<net.Socket>} */
+  const silentSockets = new Set();
+  const silentServer = net.createServer((sock) => {
+    silentSockets.add(sock);
+    sock.on('error', () => { if (!sock.destroyed) sock.destroy(); });
+    sock.once('close', () => silentSockets.delete(sock));
+  });
+  await new Promise((resolve) => silentServer.listen(0, '127.0.0.1', resolve));
+  const silentAddr = /** @type {net.AddressInfo} */ (silentServer.address());
+
+  try {
+    await new Promise((resolve, reject) => {
+      ws.once('open', resolve);
+      ws.once('error', reject);
+    });
+    assert.ok(keepAliveCalls.some(([enable, delay]) => enable === true && delay === 15_000));
+
+    const stalledWs = defaultWebSocketFactory(`ws://127.0.0.1:${silentAddr.port}/api/v1/devices/tunnel`, {
+      headers: { 'X-Wisle-Device-Id': 'dev_timeout' },
+      handshakeTimeout: 60,
+    });
+    const timeoutErr = await new Promise((resolve) => {
+      stalledWs.once('error', resolve);
+      stalledWs.once('open', () => resolve(null));
+    });
+    stalledWs.terminate();
+    assert.ok(timeoutErr instanceof Error, 'stalled handshake should fail with handshakeTimeout error');
+  } finally {
+    net.Socket.prototype.setKeepAlive = origSetKeepAlive;
+    ws.terminate();
+    for (const s of serverSockets) {
+      if (!s.destroyed) s.destroy();
+    }
+    for (const s of silentSockets) {
+      if (!s.destroyed) s.destroy();
+    }
+    await new Promise((resolve) => {
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+      server.close(resolve);
+    });
+    await new Promise((resolve) => silentServer.close(resolve));
+  }
 });
