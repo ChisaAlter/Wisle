@@ -151,7 +151,7 @@ app.whenReady().then(async () => {
     fs.writeFileSync(outPath, JSON.stringify(result, null, 2))
     const hasViolation = result.results.some((entry) => {
       const docs = [entry.main, ...(entry.frames || [])]
-      return docs.some((doc) => (doc.findings || []).some((finding) => finding.severity === 'fail' || finding.severity === 'warn'))
+      return docs.some((doc) => (doc.findings || []).some(/** @param {{ severity?: string }} finding */ (finding) => finding.severity === 'fail' || finding.severity === 'warn'))
     })
     if (hasViolation) code = 1
   } catch (error) {
