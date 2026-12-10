@@ -4,6 +4,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { sleep, waitUntil, pageEvalHelpers, pageScript } = require('../../core');
+const { connectWorkspaceViaPicker } = require('./workspace-connect');
 /** @import { QaWebContents, QaRecorder } from '../../core/page-globals' */
 
 /** @param {string | undefined} workspacePath */
@@ -381,119 +382,21 @@ function clickComposerSend(wc) {
   });
 }
 
-/** @param {Electron.WebContents} wc @param {Function | undefined} pressEscape */
-async function dismissStuckPicker(wc, pressEscape) {
-  await pageEvalHelpers(wc, ({ dshDialogNamed, dshShown, dshLabel }) => {
-    const dialog = dshDialogNamed('select workspace directory|选择工作区目录');
-    if (!dialog) return false;
-    const close = Array.from(dialog.querySelectorAll('button')).find((el) =>
-      dshShown(el) && /^(open|打开|cancel|取消|close|关闭)$/i.test(dshLabel(el)));
-    if (close) {
-      close.click();
-      return true;
-    }
-    return false;
-  });
-  if (typeof pressEscape === 'function') {
-    for (let i = 0; i < 4; i += 1) {
-      await pressEscape(wc);
-      await sleep(100);
-    }
-  }
-  return waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-    !dshDialogNamed('select workspace directory|选择工作区目录')), 5_000);
-}
-
 /**
  * Connect the configured desktop workspace through the in-app directory picker.
  * @param {Electron.WebContents} wc
- * @param {{ workspacePath?: string, pressEscape?: Function }} helpers
+ * @param {{ workspacePath?: string, pressEscape?: Function, maxAttempts?: number, editorTimeoutMs?: number, navigateTimeoutMs?: number }} helpers
  * @param {QaRecorder} rec
  */
 async function connectConfiguredWorkspace(wc, helpers, rec) {
-  const workspacePath = helpers.workspacePath;
-  rec('workspace.path', Boolean(workspacePath), workspacePath || 'missing', true);
-  if (!workspacePath) {
-    rec('workspace.connected', false, 'helpers.workspacePath missing');
-    return false;
-  }
-
-  let clicked = await clickNamed(wc, '^add workspace$|^添加工作区$');
-  if (!clicked) {
-    clicked = await pageScript(wc, `
-      const more = document.querySelector('[data-dsh-workspace-more="true"]');
-      if (!(more instanceof HTMLElement) || !dshShown(more)) return false;
-      more.click();
-      return true;
-    `);
-  }
-  rec('workspace.addClicked', Boolean(clicked), '', true);
-  await sleep(300);
-  await pageEvalHelpers(wc, ({ dshShown, dshLabel }) => {
-    const item = /** @type {HTMLElement | undefined} */ (Array.from(document.querySelectorAll('[role="menuitem"]')).find((el) =>
-      dshShown(el) && /add workspace|添加工作区/i.test(dshLabel(el))));
-    if (!item) return false;
-    item.click();
-    return true;
+  return connectWorkspaceViaPicker(wc, helpers, rec, {
+    sleep,
+    waitUntil,
+    pageScript,
+    pageEvalHelpers,
+    clickNamed,
+    pressEnter,
   });
-
-  const picker = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-    Boolean(dshDialogNamed('select workspace directory|选择工作区目录'))), 10_000);
-  rec('workspace.picker', Boolean(picker), picker ? '' : 'directory picker missing');
-  if (!picker) {
-    rec('workspace.connected', false, 'picker did not open');
-    return false;
-  }
-
-  await clickNamed(wc, 'edit path|编辑路径');
-  await sleep(250);
-  const filled = await pageScript(wc, `
-    const dialog = dshDialogNamed('select workspace directory|选择工作区目录');
-    if (!dialog) return false;
-    const input = Array.from(dialog.querySelectorAll('input, textarea')).find(dshShown)
-      || dshFind('edit path|编辑路径', dialog);
-    if (!input) return false;
-    input.focus();
-    return dshSetValue(input, args.path);
-  `, { path: workspacePath });
-  if (!filled) {
-    rec('workspace.connected', false, 'path editor missing');
-    return false;
-  }
-  await pressEnter(wc);
-  const openReady = await waitUntil(() => pageScript(wc, `
-    const dialog = dshDialogNamed('select workspace directory|选择工作区目录');
-    if (!dialog) return null;
-    const btn = Array.from(dialog.querySelectorAll('button')).find((el) =>
-      dshShown(el) && /^(open|打开)$/i.test(dshLabel(el)) && !el.disabled);
-    return Boolean(btn);
-  `), 12_000);
-  if (openReady) {
-    await pageScript(wc, `
-      const dialog = dshDialogNamed('select workspace directory|选择工作区目录');
-      const btn = dialog && Array.from(dialog.querySelectorAll('button')).find((el) =>
-        dshShown(el) && /^(open|打开)$/i.test(dshLabel(el)) && !el.disabled);
-      if (!btn) return false;
-      btn.click();
-      return true;
-    `);
-  } else {
-    await pressEnter(wc);
-  }
-  let pickerClosed = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-    !dshDialogNamed('select workspace directory|选择工作区目录')), 12_000);
-  if (!pickerClosed) {
-    await pressEnter(wc);
-    pickerClosed = await waitUntil(() => pageEvalHelpers(wc, ({ dshDialogNamed }) =>
-      !dshDialogNamed('select workspace directory|选择工作区目录')), 8_000);
-  }
-  const connected = await waitUntil(() => pageEvalHelpers(wc, ({ dshComposerReady }) => dshComposerReady()), 15_000);
-  if (connected && !pickerClosed) {
-    pickerClosed = await dismissStuckPicker(wc, helpers.pressEscape);
-  }
-  rec('workspace.pickerClosed', Boolean(pickerClosed), pickerClosed ? '' : 'picker stayed open', true);
-  rec('workspace.connected', Boolean(connected), connected ? workspacePath : 'session still locked');
-  return Boolean(connected);
 }
 
 module.exports = {

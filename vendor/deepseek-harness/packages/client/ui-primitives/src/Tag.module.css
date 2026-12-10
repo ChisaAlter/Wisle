@@ -22,7 +22,7 @@
 
 .tag[data-tone='solid'] {
   background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 
 .tag[data-tone='neutral'] {
