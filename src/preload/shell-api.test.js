@@ -1227,6 +1227,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
     isLauncherLoaded: () => false,
     currentTheme: () => ({ scheme, bg }),
     getMinimalMode: () => true,
+    setLauncherWindow() {},
   });
   const darkWin = api.createLauncherWindow();
   assert.equal(darkWin.options.transparent, true);
