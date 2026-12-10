@@ -164,13 +164,14 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
       dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
     });
   };
-  const powerEvents = ['resume', 'unlock-screen'];
   if (powerMonitor && typeof powerMonitor.on === 'function') {
-    for (const eventName of powerEvents) powerMonitor.on(eventName, onSystemResume);
+    powerMonitor.on('resume', onSystemResume);
+    powerMonitor.on('unlock-screen', onSystemResume);
   }
   taskProtection.onCommitCleanup(() => {
     if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
-      for (const eventName of powerEvents) powerMonitor.removeListener(eventName, onSystemResume);
+      powerMonitor.removeListener('resume', onSystemResume);
+      powerMonitor.removeListener('unlock-screen', onSystemResume);
     }
     return state.cloudRuntime?.stop();
   });
