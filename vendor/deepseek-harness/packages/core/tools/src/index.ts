@@ -3,6 +3,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { AnonymousEntries, NamedEntries, ScopedLayers, scopeOf, scopeChainOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
+import { setSessionAppendSanitizer } from '@deepseek-ai/dsh-session'
 import { ToolExecutorUnavailableError } from './executor.ts'
 import type { ToolExecutor, ToolBatchInput, ToolBatchResult } from './executor.ts'
 import './events.ts'
@@ -11,6 +12,7 @@ import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
 import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
+import { safeOutputPublish } from './redaction.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
   ResolvedToolSet, ToolActivationContext, ToolRegistrationOptions,
@@ -111,6 +113,16 @@ export class ToolsService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
+    setSessionAppendSanitizer((eventType, data) => {
+      if (eventType !== 'tool/result' && eventType !== 'tool/ptc-dispatch' && eventType !== 'hook/result') {
+        return data
+      }
+      const published = safeOutputPublish('session-log', data)
+      if (!published.ok) {
+        throw new Error(published.failureText)
+      }
+      return published.value
+    })
     ctx.systemPrompt.tools(({ scope, toolSet }) => {
       const executor = this.selectExecutor(scope)
       const description = executor.describe(this.definitions(scope, toolSet))
@@ -414,4 +426,5 @@ export * from './executor.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
+export * from './redaction.ts'
 export { ToolsService as ToolRuntime }

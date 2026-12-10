@@ -13,6 +13,7 @@ import type { ContentBlock, ImageBlock, LlmImageRequestPrice, ToolCallId } from 
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
 import type { PostToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { redactContentBlocks, REDACTION_FAILURE_TEXT } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-fs'
 import type { SpillPolicyExec } from './types.ts'
@@ -107,9 +108,16 @@ export function apply(ctx: Context, config: Config): void {
 
   /** Recoverably bound one display copy; failures leave successful tool content visible. */
   async function bound(
-    exec: ToolExecution, content: ContentBlock[], toolName: string, callId: ToolCallId, label: 'result' | 'dispatch',
+    exec: ToolExecution, rawContent: ContentBlock[], toolName: string, callId: ToolCallId, label: 'result' | 'dispatch',
   ): Promise<ContentBlock[] | undefined> {
-    if (!retainable(content)) return undefined
+    if (!retainable(rawContent)) return undefined
+    // `rawContent` already passed `retainable()` (text/image only) and `redactContentBlocks`
+    // only mutates text blocks, so the redacted result stays `RetainableBlock[]`.
+    const content = redactContentBlocks(rawContent) as RetainableBlock[]
+    const redactionFailed = content.some(block => block.type === 'text' && block.text === REDACTION_FAILURE_TEXT)
+    if (redactionFailed) {
+      return [{ type: 'text', text: REDACTION_FAILURE_TEXT }]
+    }
     const limitTokens = toolName === 'read' ? readCap : maxTokens
     if (toolName === 'read' && limitTokens === 0) return undefined
     try {

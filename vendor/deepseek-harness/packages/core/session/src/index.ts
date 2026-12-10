@@ -43,6 +43,32 @@ export { canonicalHeader, foldRequestHeader, headerEquals } from './request-head
 export { KNOWN_SESSION_EVENT_TYPES } from './known-event-types.ts'
 export { buildSessionHeader, needsInheritedSeedMarker, validateSessionLog } from './validation.ts'
 
+/**
+ * Synchronous sanitizer invoked before committing durable session events.
+ * Must be pure/synchronous (never awaits network I/O) and fail closed on error.
+ */
+export type SessionAppendSanitizer = (type: string, data: unknown) => unknown
+
+let activeAppendSanitizer: SessionAppendSanitizer | undefined
+
+/** Install or clear the synchronous session-append sanitizer (owned by `@deepseek-ai/dsh-tools`). */
+export function setSessionAppendSanitizer(sanitizer: SessionAppendSanitizer | undefined): void {
+  activeAppendSanitizer = sanitizer
+}
+
+/** Read the currently installed synchronous session-append sanitizer, if any. */
+export function getSessionAppendSanitizer(): SessionAppendSanitizer | undefined {
+  return activeAppendSanitizer
+}
+
+function sanitizeEventDataSync<T extends SessionEventType>(
+  type: T,
+  data: SessionEventMap[T] | undefined,
+): SessionEventMap[T] | undefined {
+  if (activeAppendSanitizer === undefined) return data
+  return activeAppendSanitizer(type, data) as SessionEventMap[T] | undefined
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     sessions: SessionStore
@@ -569,7 +595,8 @@ export class Session {
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     this.publicationEntry()
-    const snapshot = snapshotAppend(type, data, opts[0], `session event "${type}"`)
+    const sanitizedData = sanitizeEventDataSync(type, data)
+    const snapshot = snapshotAppend(type, sanitizedData, opts[0], `session event "${type}"`)
     // Payload getters can detach the Session while the snapshots are read.
     const entry = this.publicationEntry()
     const event = createAppendEvent(snapshot, SessionSeq(this.log.length))
@@ -590,7 +617,8 @@ export class Session {
       const input = inputs.at(index)
       if (input === undefined) throw new Error(`session batch has an empty member at index ${index}`)
       const [type, data, surfaceOpts] = input
-      return snapshotAppend(type, data, surfaceOpts, `session batch member ${index} ("${type}")`)
+      const sanitizedData = sanitizeEventDataSync(type, data)
+      return snapshotAppend(type, sanitizedData, surfaceOpts, `session batch member ${index} ("${type}")`)
     })
     // Payload getters may append to or detach the Session.
     const entry = this.publicationEntry()

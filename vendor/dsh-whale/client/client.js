@@ -4904,6 +4904,369 @@ function BotChevron({ open, size = 14, className }) {
 var import_react7 = require("react");
 var import_react_dom3 = require("react-dom");
 
+// vendor/dsh-shared/lib/secret-redactor.mjs
+var REDACTED_MARKER = "[REDACTED]";
+var REDACTION_FAILURE_TEXT = "[REDACTION_ERROR: output withheld for safety]";
+var MIN_ACTIVE_SECRET_LENGTH = 8;
+var REDACTION_PROFILES = Object.freeze(["tool-output", "memory", "audit"]);
+var DEFAULT_REDACTION_PROFILE = "tool-output";
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+var GIT_SHA40_RE = /^[0-9a-f]{40}$/i;
+var ALREADY_REDACTED_RE = /^\[(?:redacted|redacted-secret|redacted-credential)\]$/i;
+var PEM_BEGIN_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+var PEM_END_RE = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
+var PEM_END_CARRY_CHARS = 80;
+var SECRET_KEY_NAME_RE = /(?:secret|token|password|passwd|apikey|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|webhook[_-]?secret|account[_-]?key|authorization|cookie|private[_-]?key|credential)/i;
+var SECRET_ASSIGNMENT_KEY = "(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|webhook[_-]?secret|account[_-]?key|private[_-]?key|secret|token|password|passwd|cookie)";
+var SECRET_TOKEN_PATTERNS = Object.freeze([
+  // Closed or truncated PEM private key blocks
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+  // Bearer authorization tokens
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+  // JSON Web Tokens (header.payload.signature)
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  // OpenAI / Anthropic / Stripe / DeepSeek `sk-*` keys
+  /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b/g,
+  // GitHub classic & fine-grained PATs
+  /\bgh[pousr]_[A-Za-z0-9_]{16,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+  // GitLab PATs
+  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
+  // Slack tokens
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+  // Google API keys
+  /\bAIza[0-9A-Za-z_-]{20,}\b/g,
+  // AWS Access Key IDs
+  /\bAKIA[0-9A-Z]{16}\b/g
+]);
+var CREDENTIAL_URL_PATTERNS = Object.freeze([
+  /((?:https?|wss?|ftp|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?):\/\/)([^:@/\s]+):([^@/\s]+)@/gi,
+  /\b([A-Za-z][A-Za-z0-9._%+-]*):([^\s@/:]{4,})@(?=[A-Za-z0-9.-]+)/g
+]);
+var SECRET_ASSIGNMENT_PATTERN = new RegExp(
+  `((?:["']?\\b${SECRET_ASSIGNMENT_KEY}\\b["']?)\\s*[:=]\\s*['"]?)(\\[(?:REDACTED|redacted|redacted-secret|redacted-credential)\\]|[^\\s'",;&\\}\\]]{6,})(['"]?)`,
+  "gi"
+);
+function resolveProfile(raw, fallback) {
+  const chosen = raw === void 0 ? fallback : raw;
+  if (chosen !== "tool-output" && chosen !== "memory" && chosen !== "audit") {
+    throw new Error(`Unsupported redaction profile: ${String(chosen)}`);
+  }
+  return chosen;
+}
+function isBenignIdentifier(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  return UUID_RE.test(trimmed) || GIT_SHA40_RE.test(trimmed);
+}
+function deriveSecretVariants(secret) {
+  if (typeof secret !== "string" || secret.length < MIN_ACTIVE_SECRET_LENGTH) {
+    return [];
+  }
+  const variants = /* @__PURE__ */ new Set([secret]);
+  try {
+    const uri = encodeURIComponent(secret);
+    if (uri.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(uri);
+    const plusUri = uri.replaceAll("%20", "+");
+    if (plusUri.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(plusUri);
+  } catch {
+  }
+  const buf = Buffer.from(secret, "utf8");
+  const b64 = buf.toString("base64");
+  if (b64.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64);
+  const b64NoPad = b64.replace(/=+$/, "");
+  if (b64NoPad.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64NoPad);
+  const b64Url = buf.toString("base64url");
+  if (b64Url.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64Url);
+  return [...variants].sort((a, b) => b.length - a.length);
+}
+function createSecretPool() {
+  const entries = /* @__PURE__ */ new Map();
+  let anonSeq = 0;
+  let cachedVariants = null;
+  function invalidate() {
+    cachedVariants = null;
+  }
+  function register(idOrSecret, maybeSecret) {
+    const hasExplicitId = maybeSecret !== void 0;
+    const secret = hasExplicitId ? maybeSecret : idOrSecret;
+    if (typeof secret !== "string" || secret.length < MIN_ACTIVE_SECRET_LENGTH) {
+      return null;
+    }
+    const id = hasExplicitId ? String(idOrSecret) : `anon:${++anonSeq}`;
+    entries.set(id, deriveSecretVariants(secret));
+    invalidate();
+    return id;
+  }
+  function unregister(id) {
+    const deleted = entries.delete(String(id));
+    if (deleted) invalidate();
+    return deleted;
+  }
+  function has(id) {
+    return entries.has(String(id));
+  }
+  function clear() {
+    entries.clear();
+    invalidate();
+  }
+  function size() {
+    return entries.size;
+  }
+  function snapshotVariants() {
+    if (cachedVariants !== null) return cachedVariants;
+    const all = /* @__PURE__ */ new Set();
+    for (const list of entries.values()) {
+      for (const variant of list) all.add(variant);
+    }
+    cachedVariants = [...all].sort((a, b) => b.length - a.length);
+    return cachedVariants;
+  }
+  return Object.freeze({
+    register,
+    unregister,
+    has,
+    clear,
+    size,
+    snapshotVariants
+  });
+}
+function applyBroadSecretRules(input, rep) {
+  let text = input;
+  let hits = 0;
+  const bareUrlRe = CREDENTIAL_URL_PATTERNS[1];
+  bareUrlRe.lastIndex = 0;
+  text = text.replace(bareUrlRe, (full, _user, pass) => {
+    if (ALREADY_REDACTED_RE.test(pass)) return full;
+    hits += 1;
+    return `${rep}@`;
+  });
+  SECRET_ASSIGNMENT_PATTERN.lastIndex = 0;
+  text = text.replace(SECRET_ASSIGNMENT_PATTERN, (full, prefix, val, suffix) => {
+    if (ALREADY_REDACTED_RE.test(val)) return full;
+    hits += 1;
+    return `${prefix}${rep}${suffix}`;
+  });
+  return { text, hits };
+}
+function createSecretRedactor(config = {}) {
+  const pool = config.pool ?? createSecretPool();
+  const marker = typeof config.marker === "string" && config.marker ? config.marker : REDACTED_MARKER;
+  const defaultProfile = resolveProfile(config.profile, DEFAULT_REDACTION_PROFILE);
+  const extraPatterns = Array.isArray(config.extraPatterns) ? config.extraPatterns : [];
+  function redactText2(raw, options = {}) {
+    try {
+      const profile = resolveProfile(options.profile, defaultProfile);
+      const rep = typeof options.marker === "string" && options.marker ? options.marker : marker;
+      let text = String(raw ?? "");
+      if (text.length === 0) {
+        return { ok: true, text: "", redacted: false, matchCount: 0 };
+      }
+      let matchCount = 0;
+      const activeVariants = options.extraSecrets && options.extraSecrets.length > 0 ? [.../* @__PURE__ */ new Set([
+        ...pool.snapshotVariants(),
+        ...options.extraSecrets.flatMap((s) => deriveSecretVariants(s))
+      ])].sort((a, b) => b.length - a.length) : pool.snapshotVariants();
+      for (const variant of activeVariants) {
+        if (!variant || !text.includes(variant)) continue;
+        const parts = text.split(variant);
+        matchCount += parts.length - 1;
+        text = parts.join(rep);
+      }
+      const protoUrlRe = CREDENTIAL_URL_PATTERNS[0];
+      protoUrlRe.lastIndex = 0;
+      text = text.replace(protoUrlRe, (_m, proto) => {
+        matchCount += 1;
+        return `${proto}${rep}@`;
+      });
+      if (profile === "memory" || profile === "audit") {
+        const broad = applyBroadSecretRules(text, rep);
+        text = broad.text;
+        matchCount += broad.hits;
+      }
+      for (const pattern of SECRET_TOKEN_PATTERNS) {
+        pattern.lastIndex = 0;
+        text = text.replace(pattern, (match) => {
+          if (isBenignIdentifier(match)) return match;
+          matchCount += 1;
+          return rep;
+        });
+      }
+      for (const pattern of extraPatterns) {
+        if (!(pattern instanceof RegExp)) {
+          throw new TypeError("extraPatterns entries must be RegExp instances");
+        }
+        pattern.lastIndex = 0;
+        text = text.replace(pattern, () => {
+          matchCount += 1;
+          return rep;
+        });
+      }
+      return { ok: true, text, redacted: matchCount > 0, matchCount };
+    } catch {
+      return {
+        ok: false,
+        text: REDACTION_FAILURE_TEXT,
+        redacted: true,
+        matchCount: 0,
+        errorCode: "REDACTION_ENGINE_FAILURE"
+      };
+    }
+  }
+  function containsSecret2(raw, options = {}) {
+    const res = redactText2(raw, options);
+    return !res.ok || res.redacted;
+  }
+  function redactValue2(value, options = {}) {
+    let profile;
+    try {
+      profile = resolveProfile(options.profile, defaultProfile);
+    } catch {
+      return REDACTION_FAILURE_TEXT;
+    }
+    const redactKeyValues = profile === "memory" || profile === "audit";
+    const maxDepth = options.maxDepth ?? 8;
+    const maxArrayLength = options.maxArrayLength ?? 200;
+    const maxStringLength = options.maxStringLength ?? 0;
+    const seen = /* @__PURE__ */ new WeakSet();
+    function walk(node, depth) {
+      if (node === null || node === void 0) return node;
+      if (typeof node === "string") {
+        const res = redactText2(node, options);
+        return maxStringLength > 0 ? res.text.slice(0, maxStringLength) : res.text;
+      }
+      if (typeof node === "number" || typeof node === "boolean") return node;
+      if (depth > maxDepth) return "[TRUNCATED]";
+      if (typeof node !== "object") return REDACTION_FAILURE_TEXT;
+      if (seen.has(node)) return "[CIRCULAR]";
+      seen.add(node);
+      if (Array.isArray(node)) {
+        return node.slice(0, maxArrayLength).map((item) => walk(item, depth + 1));
+      }
+      const out = {};
+      for (const key of Object.keys(node)) {
+        let child;
+        try {
+          child = /** @type {Record<string, unknown>} */
+          node[key];
+        } catch {
+          out[key] = REDACTION_FAILURE_TEXT;
+          continue;
+        }
+        if (redactKeyValues && SECRET_KEY_NAME_RE.test(key) && typeof child === "string" && child.length > 0 && !ALREADY_REDACTED_RE.test(child)) {
+          out[key] = marker;
+        } else {
+          out[key] = walk(child, depth + 1);
+        }
+      }
+      return out;
+    }
+    try {
+      return walk(value, 0);
+    } catch {
+      return REDACTION_FAILURE_TEXT;
+    }
+  }
+  function createStreamRedactor(streamOptions = {}) {
+    const streamProfile = resolveProfile(streamOptions.profile, defaultProfile);
+    const rep = typeof streamOptions.marker === "string" && streamOptions.marker ? streamOptions.marker : marker;
+    const minLookbehind = Math.max(80, streamOptions.lookbehindChars ?? 256);
+    let buffer = "";
+    let inPemBlock = false;
+    let pemEndCarry = "";
+    function currentOverlap() {
+      const variants = pool.snapshotVariants();
+      const maxVariant = variants.length > 0 ? variants[0].length : 0;
+      return Math.max(minLookbehind, maxVariant + 16);
+    }
+    function push(chunk) {
+      let pending = String(chunk ?? "");
+      let emitted = "";
+      let redacted = false;
+      while (pending.length > 0) {
+        if (inPemBlock) {
+          const searchBuf = pemEndCarry + pending;
+          const endMatch = PEM_END_RE.exec(searchBuf);
+          redacted = true;
+          if (!endMatch) {
+            pemEndCarry = searchBuf.slice(-PEM_END_CARRY_CHARS);
+            return { ok: true, text: emitted, redacted: true };
+          }
+          inPemBlock = false;
+          pemEndCarry = "";
+          pending = searchBuf.slice(endMatch.index + endMatch[0].length);
+          continue;
+        }
+        const combined = buffer + pending;
+        buffer = "";
+        pending = "";
+        const beginMatch = PEM_BEGIN_RE.exec(combined);
+        if (beginMatch) {
+          const before = combined.slice(0, beginMatch.index);
+          if (before.length > 0) {
+            const resBefore = redactText2(before, { profile: streamProfile, marker: rep });
+            if (!resBefore.ok) {
+              inPemBlock = false;
+              pemEndCarry = "";
+              return { ok: false, text: resBefore.text, redacted: true };
+            }
+            emitted += resBefore.text;
+          }
+          emitted += rep;
+          redacted = true;
+          inPemBlock = true;
+          pemEndCarry = "";
+          pending = combined.slice(beginMatch.index + beginMatch[0].length);
+          continue;
+        }
+        const overlap = currentOverlap();
+        if (combined.length <= overlap) {
+          buffer = combined;
+          return { ok: true, text: emitted, redacted };
+        }
+        const res = redactText2(combined, { profile: streamProfile, marker: rep });
+        if (!res.ok) {
+          return { ok: false, text: res.text, redacted: true };
+        }
+        if (res.redacted) redacted = true;
+        const safeCut = Math.max(0, res.text.length - overlap);
+        emitted += res.text.slice(0, safeCut);
+        buffer = res.text.slice(safeCut);
+      }
+      return { ok: true, text: emitted, redacted };
+    }
+    function flush() {
+      if (inPemBlock) {
+        inPemBlock = false;
+        pemEndCarry = "";
+        return { ok: true, text: "", redacted: true };
+      }
+      if (!buffer) return { ok: true, text: "", redacted: false };
+      const tail = buffer;
+      buffer = "";
+      const res = redactText2(tail, { profile: streamProfile, marker: rep });
+      return { ok: res.ok, text: res.text, redacted: res.redacted };
+    }
+    return Object.freeze({ push, flush });
+  }
+  return Object.freeze({
+    pool,
+    registerSecret: pool.register,
+    unregisterSecret: pool.unregister,
+    clearSecrets: pool.clear,
+    redactText: redactText2,
+    redactValue: redactValue2,
+    containsSecret: containsSecret2,
+    createStreamRedactor
+  });
+}
+var defaultSecretRedactor = createSecretRedactor();
+var registerActiveSecret = defaultSecretRedactor.registerSecret;
+var unregisterActiveSecret = defaultSecretRedactor.unregisterSecret;
+var redactText = defaultSecretRedactor.redactText;
+var redactValue = defaultSecretRedactor.redactValue;
+var containsSecret = defaultSecretRedactor.containsSecret;
+
 // vendor/dsh-whale/src/shared/bot-memory-line-kinds.js
 var BOT_MEMORY_LINE_KINDS = Object.freeze([
   "rule",
@@ -4916,35 +5279,12 @@ var PROTECTED_MEMORY_KINDS = Object.freeze(["rule", "prefers", "decided"]);
 
 // vendor/dsh-whale/src/shared/bot-memory-lines.js
 var MEMORY_LOAD_LIMIT = 200;
-var SECRET_PATTERNS = [
-  /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
-  /\bsk-[A-Za-z0-9_-]{20,}\b/g,
-  /\bsk-ant-[A-Za-z0-9_-]{12,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/gi,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g
-];
-var CREDENTIAL_URL_PATTERN = /\b[A-Za-z0-9._%+-]+:[A-Za-z0-9._%+-]+@(?=[^/\s]+)/g;
-var SECRET_KEY = "(?:token|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|secret|password|account[_-]?key)";
-var SECRET_KEY_END = `(?:\\\\?["'])?\\s*[:=]`;
-var BEFORE_NEXT_SECRET = `(?![\\s,;&{]{0,8}\\\\?["']?\\b${SECRET_KEY}${SECRET_KEY_END})`;
-var SECRET_ASSIGNMENT_PATTERN = new RegExp(
-  `\\b(${SECRET_KEY})${SECRET_KEY_END}\\s*(?:\\\\"(?:${BEFORE_NEXT_SECRET}(?:\\\\[^"]|[^"\\\\\\r\\n]))*\\\\"|"(?:${BEFORE_NEXT_SECRET}(?:\\\\.|[^"\\\\\\r\\n]))*"|"[^"\\r\\n]*"|'[^'\\r\\n]*'|[^&\\s,;]+)`,
-  "gi"
-);
+var memoryRedactor = createSecretRedactor({ profile: "memory" });
 function redactSecretLike(value) {
   if (typeof value !== "string") {
     return "";
   }
-  let redacted = value.replace(CREDENTIAL_URL_PATTERN, "[redacted-credential]@");
-  redacted = redacted.replace(SECRET_ASSIGNMENT_PATTERN, (_match, key) => `${key}=[redacted]`);
-  for (const pattern of SECRET_PATTERNS) {
-    redacted = redacted.replace(pattern, "[redacted-secret]");
-  }
-  return redacted;
+  return memoryRedactor.redactText(value, { profile: "memory" }).text;
 }
 
 // vendor/dsh-whale/src/shared/bot-tools-schema.js

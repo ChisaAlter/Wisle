@@ -2,6 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { registerActiveSecret } from '@deepseek-ai/dsh-tools'
 import { assertTemplateSyntax, credentialRefsIn, resolveTemplateString } from './templates.ts'
 import { describeError, McpLocalError, redactSecrets } from './diagnostic.ts'
 import type { Config } from './index.ts'
@@ -50,7 +51,10 @@ export class McpTemplateBinding<T extends Config = Config> {
    * @returns the same value, for use inline.
    */
   remember<V extends string | undefined>(value: V): V {
-    if (value !== undefined && value !== '') this.secrets.add(value).add(encodeURIComponent(value))
+    if (value !== undefined && value !== '') {
+      this.secrets.add(value).add(encodeURIComponent(value))
+      registerActiveSecret(`mcp:${this.config.serverName}:${this.secrets.size}`, value)
+    }
     return value
   }
 

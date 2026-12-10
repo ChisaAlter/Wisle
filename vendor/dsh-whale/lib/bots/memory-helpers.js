@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { createSecretRedactor } from '../../../dsh-shared/lib/secret-redactor.mjs';
 import {
   parseBotMemoryLine,
   scanBotMemoryLines,
@@ -14,17 +15,7 @@ export const MEMORY_MAX_LOADED_LINES = 200;
 export const MEMORY_SOURCE_SEPARATOR = ' · from: ';
 
 const SPOOFED_SOURCE_RE = /\s*·\s*from\s*:/giu;
-
-const SECRET_PATTERNS = [
-  /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b/gu,
-  /\bgh[pousr]_[A-Za-z0-9]{16,}\b/gu,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/gu,
-  /\bAIza[0-9A-Za-z_-]{20,}\b/gu,
-  /\bAKIA[0-9A-Z]{16}\b/gu,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/giu,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/gu,
-  /\b(api[_-]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*(['"]?)[^\s'"]{6,}\2/giu,
-];
+const memoryRedactor = createSecretRedactor({ profile: 'memory' });
 
 export class BotMemoryError extends Error {
   /**
@@ -111,21 +102,12 @@ export function formatFactLine({ bullet = '- ', date = null, body, source = null
 }
 
 /**
- * Scan and redact credential-like strings from text.
+ * Scan and redact credential-like strings from text via canonical `secret-redactor` (`profile: 'memory'`).
  * @param {string} text
  */
 export function redactSecrets(text) {
-  let out = String(text ?? '');
-  let redacted = false;
-  for (const pattern of SECRET_PATTERNS) {
-    pattern.lastIndex = 0;
-    const replaced = out.replace(pattern, (_match, keyName) => {
-      redacted = true;
-      return keyName ? `${keyName}=[REDACTED]` : '[REDACTED]';
-    });
-    out = replaced;
-  }
-  return { text: out, redacted };
+  const res = memoryRedactor.redactText(String(text ?? ''), { profile: 'memory' });
+  return { text: res.text, redacted: res.redacted };
 }
 
 /** @param {string} text */

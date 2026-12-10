@@ -712,6 +712,17 @@ const WAVE5_FORK_FILE_MARKERS = [
       'recoveryEligible',
     ],
   },
+  // B1-2: Single-engine 4-exit secret redaction (tool-output, spill, session-log, PTC) & active secret registration.
+  { file: 'packages/core/tools/src/redaction.ts', includes: ['REDACTION_FAILURE_TEXT', 'safeOutputPublish', 'redactToolResult', 'createStreamRedactor'] },
+  { file: 'packages/core/tools/src/index.ts', includes: ['setSessionAppendSanitizer', "export * from './redaction.ts'"] },
+  { file: 'packages/core/tools/src/pipeline.ts', includes: ['redactToolResult(projected)', 'redactToolResult(finalResult)'] },
+  { file: 'packages/core/tools/src/batch.ts', includes: ['const safeResult = redactToolResult(result)'] },
+  { file: 'packages/core/session/src/index.ts', includes: ['setSessionAppendSanitizer', 'sanitizeEventDataSync'] },
+  { file: 'packages/core/agent-loop/src/agent.ts', includes: ["safeOutputPublish('session-log', event.data)"] },
+  { file: 'packages/spill/spill-policy/src/index.ts', includes: ['redactContentBlocks(rawContent)', 'REDACTION_FAILURE_TEXT'] },
+  { file: 'packages/core/tool-executor-ptc/src/ptc.ts', includes: ['withholding durable copy (fail-closed)', "safeOutputPublish('ptc-program'"], excludes: ['logging the original settled content'] },
+  { file: 'packages/core/tool-executor-ptc/src/runtime-types.ts', includes: ['A throwing listener fails closed'], excludes: ['logging the original settled content'] },
+  { file: 'packages/mcp/mcp-client/src/credentials.ts', includes: ['registerActiveSecret'] },
 ];
 
 module.exports = { WAVE5_FORK_FILE_MARKERS };

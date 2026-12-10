@@ -334,7 +334,8 @@ test('bot-memory-lines: 200-line cap, provenance anti-forgery, tamper restore, s
     { added: [{ line: '- 2026-10-05 key is sk-proj1234567890abcdefghij', after: null }], removed: [] },
   );
   assert.equal(secretRedacted.undoable, false);
-  assert.ok(secretRedacted.change.added[0].line.includes('[redacted-secret]'));
+  assert.ok(secretRedacted.change.added[0].line.includes('[REDACTED]'));
+  assert.equal(secretRedacted.change.added[0].line.includes('sk-proj1234567890abcdefghij'), false);
 
   const cleanRedacted = shared.redactSecretsInMemory(
     { kind: 'owner' },
