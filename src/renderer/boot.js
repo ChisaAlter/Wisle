@@ -54,6 +54,47 @@ let hintText = '';
 let auxText = '';
 let latestLogLine = '';
 let latestLogImportant = false;
+let lastAnnouncedStateKey = '';
+let lastAnnouncedRecoveryKey = '';
+
+/**
+ * Announce meaningful boot state and recovery transitions through the
+ * non-interactive live announcer (never from the 250ms countdown ticker).
+ * @param {string} message
+ * @param {'polite' | 'assertive'} [politeness]
+ * @param {string} [dedupeKey]
+ */
+function announceBoot(message, politeness = 'polite', dedupeKey) {
+  const feedback = /** @type {any} */ (window).shellFeedback;
+  if (feedback && typeof feedback.announce === 'function' && message) {
+    feedback.announce(message, { politeness, dedupeKey });
+  }
+}
+
+/**
+ * @param {any} snapshot
+ * @param {string} state
+ */
+function announceBootTransitions(snapshot, state) {
+  const statusCopy = statusTextEl?.textContent || '';
+  const stateAnnouncement = [statusCopy, hintText].filter(Boolean).join('。');
+  const stateKey = `${state}:${statusCopy}:${hintText}`;
+  if (stateKey !== lastAnnouncedStateKey) {
+    lastAnnouncedStateKey = stateKey;
+    announceBoot(stateAnnouncement, state === 'error' ? 'assertive' : 'polite', stateKey);
+  }
+  const recovery = snapshot?.recovery;
+  const recoveryStatusKey = recovery?.status
+    ? `${recovery.status}:${Number(recovery.attempt) || 0}:${recovery.reason || ''}`
+    : '';
+  if (recoveryStatusKey === lastAnnouncedRecoveryKey) return;
+  lastAnnouncedRecoveryKey = recoveryStatusKey;
+  if (!recoveryStatusKey) return;
+  const milestone = recoveryText(snapshot);
+  if (milestone) {
+    announceBoot(milestone, recovery.status === 'exhausted' ? 'assertive' : 'polite', `recovery:${recoveryStatusKey}`);
+  }
+}
 
 // The ticker line multiplexes three sources with clear precedence:
 // recovery/action feedback > state hint > latest log line.
@@ -217,8 +258,10 @@ function applyPluginBootCopy(payload) {
   if (payload.failed) {
     statusTextEl.textContent = '插件加载失败';
     statusEl.className = 'status error';
-    setHint(payload.error || '运行时已就绪，但客户端插件未能完成装载。');
-    showFailure(payload.error || '运行时已就绪，但客户端插件未能完成装载。');
+    const failMessage = payload.error || '运行时已就绪，但客户端插件未能完成装载。';
+    setHint(failMessage);
+    showFailure(failMessage);
+    announceBoot(`插件加载失败：${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
     document.body.dataset.state = 'error';
     if (actionsEl) actionsEl.hidden = false;
     updateRetryButton(false, false);
@@ -329,6 +372,7 @@ function renderState(snapshot) {
   }
 
   showFailure(state === 'error' ? failureText(failure, snapshot) : '');
+  announceBootTransitions(snapshot, state);
 
   const canAct = state === 'error' || recoveryScheduled || recoveryBusy;
   if (!canAct) {

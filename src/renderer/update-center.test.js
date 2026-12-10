@@ -89,7 +89,8 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.doesNotMatch(css, /\.segmented button\[aria-checked="true"\]\s*\{[^}]*var\(--dsw-elevation-panel\)/s);
   assert.doesNotMatch(css, /--dsw-elevation-subtle/);
   assert.match(css, /#bar-fill[\s\S]*?transform:\s*scaleX\(0\)/);
-  assert.doesNotMatch(html, /id="proxy-error"/);
+  assert.match(html, /<p id="proxy-error" class="pref-error" role="alert" hidden><\/p>/);
+  assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
   assert.match(html, /href="feedback\.css"/);
   assert.match(html, /src="feedback\.js"/);
 
@@ -177,10 +178,11 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   center.appendChild(progress);
   for (const id of ['headline', 'badge', 'subline', 'bar-fill', 'progress-text', 'problem', 'problem-text',
     'problem-actions', 'content', 'notes', 'notes-tabs', 'notes-body', 'routes', 'auto-download', 'proxy',
-    'actions', 'close']) {
+    'proxy-error', 'actions', 'close']) {
     const tag = (id === 'proxy' || id === 'auto-download') ? 'input' : (id === 'close' ? 'button' : 'div');
     center.appendChild(make(id, tag));
   }
+  byId.get('proxy-error').hidden = true;
   const docListeners = new Map();
   const docEl = new El('html');
   docEl.toggleAttribute = (k, on) => { if (on) docEl.attrs.set(k, ''); else docEl.attrs.delete(k); };
@@ -277,11 +279,16 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.equal(doc.activeElement, focusables[0], 'Tab wraps inside dialog');
 
   const proxy = byId.get('proxy');
+  const proxyError = byId.get('proxy-error');
   rejectProxy = true;
   proxy.value = 'socks5://bad';
   proxy.dispatch('change');
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
+  assert.equal(proxyError.hidden, false);
+  assert.equal(proxyError.textContent, '仅支持 HTTP 代理');
   assert.equal(notices.length, 1);
   assert.equal(notices[0].tone, 'error');
   assert.equal(notices[0].body, '仅支持 HTTP 代理');
@@ -291,6 +298,10 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   proxy.dispatch('change');
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
+  assert.equal(proxyError.hidden, true);
+  assert.equal(proxyError.textContent, '');
   assert.equal(closedToasts, 1);
 });
 

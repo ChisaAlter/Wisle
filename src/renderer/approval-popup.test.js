@@ -17,6 +17,9 @@ test('approval-popup.html narrows img-src and adds base-uri, form-action, and ob
   assert.match(html, /id="next-btn"[^>]*><svg\b/);
   assert.match(html, /id="dismiss-btn"[^>]*><svg\b/);
   assert.match(html, /class="toast-icon"/);
+  assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
+  assert.match(html, /id="toast"[^>]*role="alert"[^>]*hidden/);
+  assert.doesNotMatch(html, /id="toast"[^>]*aria-live="polite"/);
 });
 
 test('approval-popup.js validates subject.icon against harnessOrigin/bitmap data URI and syncs colorScheme', () => {
@@ -111,8 +114,14 @@ test('approval-popup reuses action buttons across state updates, clears stale to
     onState: (cb) => { onStateCb = cb; return () => {}; },
     onTheme: () => () => {},
   };
+  const announced = [];
   const win = {
     dshApprovalPopup: bridge,
+    whaleLiveAnnouncer: {
+      createLiveAnnouncer: () => ({
+        announce: (msg, opts) => { announced.push({ msg, opts }); return true; },
+      }),
+    },
     addEventListener: () => {},
     getComputedStyle: () => ({}),
   };
@@ -140,4 +149,19 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   assert.equal(byId.get('toast').hidden, false);
   assert.equal(byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-1:allow-once'), firstAllow, 'reuses action buttons for same eventId');
   assert.equal(doc.activeElement, firstAllow, 'preserves focus on active action button');
+
+  assert.equal(announced.length, 1);
+  assert.equal(announced[0].msg, '等待工具审批 · Run command');
+  assert.equal(announced[0].opts.politeness, 'assertive');
+
+  onStateCb({
+    ...viewBase,
+    total: 2,
+    selectedIndex: 1,
+    items: [{ eventId: 'evt-1', kind: 'tool-approval' }, { eventId: 'evt-2', kind: 'permission-approval' }],
+    activeItem: { ...viewBase.activeItem, eventId: 'evt-2', kind: 'permission-approval', title: 'Write file' },
+  });
+  assert.equal(announced.length, 2);
+  assert.equal(announced[1].msg, '等待权限审批 · Write file · 2 / 2');
+  assert.equal(announced[1].opts.politeness, 'assertive');
 });

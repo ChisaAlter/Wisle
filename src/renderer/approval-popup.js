@@ -115,6 +115,15 @@
   /** @type {PopupSnapshot | null} */
   let currentView = null;
   let lastErrorAt = 0;
+  let lastAnnouncedEventId = '';
+  let lastAnnouncedPager = '';
+  let wasVisible = false;
+  const announcerApi = /** @type {{ whaleLiveAnnouncer?: { createLiveAnnouncer?: (opts?: Record<string, unknown>) => { announce: (msg: string, opts?: Record<string, unknown>) => boolean } } }} */ (
+    /** @type {unknown} */ (window)
+  ).whaleLiveAnnouncer;
+  const announcer = announcerApi && typeof announcerApi.createLiveAnnouncer === 'function'
+    ? announcerApi.createLiveAnnouncer({ doc: document })
+    : null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let toastTimer = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -352,6 +361,38 @@
     }
   }
 
+  function resetAnnouncementState() {
+    wasVisible = false;
+    lastAnnouncedEventId = '';
+    lastAnnouncedPager = '';
+  }
+
+  /**
+   * @param {PopupSnapshot} view
+   * @param {ProjectedItem} item
+   * @param {string} kindText
+   * @param {string} pagerText
+   */
+  function announceActiveItem(view, item, kindText, pagerText) {
+    if (!view.visible) {
+      resetAnnouncementState();
+      return;
+    }
+    const itemChanged = !wasVisible || item.eventId !== lastAnnouncedEventId;
+    const pagerChanged = pagerText !== lastAnnouncedPager;
+    if (announcer && (itemChanged || pagerChanged)) {
+      const parts = [kindText, item.title];
+      if (pagerText) parts.push(pagerText);
+      announcer.announce(parts.filter(Boolean).join(' · '), {
+        politeness: itemChanged ? 'assertive' : 'polite',
+        dedupeKey: `${item.eventId}:${pagerText}`,
+      });
+    }
+    wasVisible = true;
+    lastAnnouncedEventId = item.eventId;
+    lastAnnouncedPager = pagerText;
+  }
+
   /** @param {PopupSnapshot} view */
   function render(view) {
     currentView = view;
@@ -382,14 +423,19 @@
     pruneLockedWidths(view.items);
 
     const item = view.activeItem;
-    if (!item) return;
+    if (!item) {
+      resetAnnouncementState();
+      return;
+    }
 
-    if (els.kindLabel) els.kindLabel.textContent = copy[item.kind] || copy['tool-approval'];
+    const kindText = copy[item.kind] || copy['tool-approval'];
+    if (els.kindLabel) els.kindLabel.textContent = kindText;
+    const pagerText = view.total > 1 ? `${view.selectedIndex + 1} / ${view.total}` : '';
     if (els.pager && els.pagerCount && els.prevBtn && els.nextBtn) {
       const multi = view.total > 1;
       els.pager.hidden = !multi;
       if (multi) {
-        els.pagerCount.textContent = `${view.selectedIndex + 1} / ${view.total}`;
+        els.pagerCount.textContent = pagerText;
         els.prevBtn.disabled = view.selectedIndex <= 0;
         els.nextBtn.disabled = view.selectedIndex >= view.total - 1;
       }
@@ -397,6 +443,7 @@
 
     renderItemBody(item, copy, /** @type {any} */ (view).harnessOrigin);
     renderActions(item, copy);
+    announceActiveItem(view, item, kindText, pagerText);
 
     if (view.error && view.error.at > lastErrorAt) {
       lastErrorAt = view.error.at;

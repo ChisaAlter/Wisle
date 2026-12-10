@@ -712,6 +712,21 @@ const WAVE5_FORK_FILE_MARKERS = [
       'recoveryEligible',
     ],
   },
+  // Accessibility live-region and error-identification bindings (WCAG 4.1.3 & 3.3.1).
+  {
+    file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx',
+    includes: [
+      'const credentialErrorId = `${props.provider}-credential-error`',
+      'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}',
+      "role={protocolKeyMissing ? undefined : 'alert'}",
+    ],
+  },
+  {
+    file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx',
+    includes: [
+      'return <div className={css.banner} role="status">{label}</div>',
+    ],
+  },
 ];
 
 module.exports = { WAVE5_FORK_FILE_MARKERS };

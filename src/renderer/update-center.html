@@ -46,6 +46,7 @@
             placeholder="http://127.0.0.1:7890" aria-describedby="proxy-hint">
         </label>
         <p id="proxy-hint" class="pref-hint">留空跟随系统代理。用于更新与组件下载，只支持普通 HTTP 代理；修改后会重新检查更新。</p>
+        <p id="proxy-error" class="pref-error" role="alert" hidden></p>
         <label class="pref-row toggle">
           <span class="pref-label">有新版本时在后台自动下载</span>
           <input id="auto-download" type="checkbox" role="switch">
@@ -55,6 +56,7 @@
       <div id="actions"></div>
     </main>
     <script src="../shared/dom.js"></script>
+    <script src="../shared/live-announcer.js"></script>
     <script src="../shared/release-notes.js"></script>
     <script src="feedback.js"></script>
     <script src="update-center.js"></script>

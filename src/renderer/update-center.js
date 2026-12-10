@@ -273,9 +273,11 @@
   }
 
   // A rejected proxy is an input problem, not a failed check: mark the field
-  // invalid and surface it via the shared bottom-right Toast without shifting
-  // dialog layout, while keeping what the user typed.
+  // invalid, expose a persistent inline error linked via aria-describedby and
+  // aria-errormessage, and surface it via the shared Toast while keeping what
+  // the user typed.
   const proxyInput = /** @type {HTMLInputElement} */ (document.getElementById('proxy'));
+  const proxyErrorEl = document.getElementById('proxy-error');
   /** @type {{ close: () => void } | null} */
   let proxyToast = null;
   let proxyRejected = false;
@@ -283,6 +285,17 @@
   function showProxyError(message) {
     proxyRejected = Boolean(message);
     proxyInput.setAttribute('aria-invalid', String(proxyRejected));
+    if (proxyRejected) {
+      proxyInput.setAttribute('aria-describedby', 'proxy-error proxy-hint');
+      proxyInput.setAttribute('aria-errormessage', 'proxy-error');
+    } else {
+      proxyInput.setAttribute('aria-describedby', 'proxy-hint');
+      proxyInput.removeAttribute('aria-errormessage');
+    }
+    if (proxyErrorEl) {
+      proxyErrorEl.textContent = message || '';
+      proxyErrorEl.hidden = !proxyRejected;
+    }
     if (proxyToast) {
       proxyToast.close();
       proxyToast = null;
