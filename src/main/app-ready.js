@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { detectGpuTier } = require('./gpu-tier');
@@ -159,7 +159,22 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
     deepLinkCoordinator: deepLinks,
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
-  taskProtection.onCommitCleanup(() => state.cloudRuntime?.stop());
+  const onSystemResume = () => {
+    void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
+      dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
+    });
+  };
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', onSystemResume);
+    powerMonitor.on('unlock-screen', onSystemResume);
+  }
+  taskProtection.onCommitCleanup(() => {
+    if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
+      powerMonitor.removeListener('resume', onSystemResume);
+      powerMonitor.removeListener('unlock-screen', onSystemResume);
+    }
+    return state.cloudRuntime?.stop();
+  });
 }
 
 /**
