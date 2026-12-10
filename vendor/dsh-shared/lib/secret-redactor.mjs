@@ -106,6 +106,25 @@ export function isBenignIdentifier(value) {
 }
 
 /**
+ * Encode a UTF-8 string to standard Base64 without requiring Node's `Buffer` global
+ * so browser bundles (such as `vendor/dsh-whale/client/client.js`) work identically.
+ * @param {string} value
+ * @returns {string}
+ */
+function encodeUtf8ToBase64(value) {
+  const NodeBuffer = globalThis.Buffer;
+  if (NodeBuffer && typeof NodeBuffer.from === 'function') {
+    return NodeBuffer.from(value, 'utf8').toString('base64');
+  }
+  const bytes = new globalThis.TextEncoder().encode(value);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return globalThis.btoa(binary);
+}
+
+/**
  * Compute literal, URL-encoded, and Base64/Base64URL variants for a secret >= 8 chars.
  * @param {string} secret
  * @returns {string[]}
@@ -124,12 +143,11 @@ export function deriveSecretVariants(secret) {
   } catch {
     // Lone surrogate strings cannot be URI-encoded; keep literal and base64 variants.
   }
-  const buf = Buffer.from(secret, 'utf8');
-  const b64 = buf.toString('base64');
+  const b64 = encodeUtf8ToBase64(secret);
   if (b64.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64);
   const b64NoPad = b64.replace(/=+$/, '');
   if (b64NoPad.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64NoPad);
-  const b64Url = buf.toString('base64url');
+  const b64Url = b64NoPad.replaceAll('+', '-').replaceAll('/', '_');
   if (b64Url.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64Url);
   return [...variants].sort((a, b) => b.length - a.length);
 }

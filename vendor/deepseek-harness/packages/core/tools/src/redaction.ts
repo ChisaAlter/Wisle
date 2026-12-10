@@ -695,8 +695,8 @@ function redactAdditionalContexts(
 
 /**
  * Redact all publication surfaces of a {@link ToolExecutionResult}: `content`,
- * `value`, `meta`, `error.message`, and `additionalContexts`. Fails closed to a
- * deterministic error envelope if redaction throws.
+ * `value`, `meta`, `error.message`, `error.info.reason`, and `additionalContexts`.
+ * Fails closed to a deterministic error envelope if redaction throws.
  */
 export function redactToolResult(
   result: ToolExecutionResult,
@@ -711,12 +711,20 @@ export function redactToolResult(
     const additionalContexts = redactAdditionalContexts(result.additionalContexts, redactor, options)
     if (result.isError) {
       const msgRes = redactor.redactText(result.error.message, options)
+      let safeInfo = result.error.info
+      if (safeInfo !== undefined && typeof safeInfo.reason === 'string') {
+        const reasonRes = redactor.redactText(safeInfo.reason, options)
+        safeInfo = {
+          ...safeInfo,
+          reason: reasonRes.ok ? reasonRes.text : REDACTION_FAILURE_TEXT,
+        }
+      }
       return {
         isError: true,
         content,
         error: {
           message: msgRes.ok ? msgRes.text : REDACTION_FAILURE_TEXT,
-          ...result.error.info === undefined ? {} : { info: result.error.info },
+          ...safeInfo === undefined ? {} : { info: safeInfo },
         },
         ...meta !== undefined ? { meta } : {},
         ...additionalContexts !== undefined ? { additionalContexts } : {},

@@ -127,9 +127,32 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
       const errRes = redactToolResult({
         isError: true,
         content: [{ type: 'text', text: canary }],
-        error: { message: canary },
+        error: {
+          message: canary,
+          info: { name: 'ToolError', code: 'EXEC_FAILED', reason: `raw-reason ${canary}` },
+        },
       })
       expect(errRes.isError && errRes.error.message).not.toContain(canary)
+      expect(errRes.isError && errRes.error.info?.name).toBe('ToolError')
+      expect(errRes.isError && errRes.error.info?.code).toBe('EXEC_FAILED')
+      expect(errRes.isError && errRes.error.info?.reason).not.toContain(canary)
+      expect(errRes.isError && errRes.error.info?.reason).toContain(REDACTED_MARKER)
+
+      // Fail-closed when redactor reports failure on error.info.reason
+      const brokenReasonRes = redactToolResult(
+        {
+          isError: true,
+          content: [{ type: 'text', text: 'ok' }],
+          error: {
+            message: 'ok',
+            info: { name: 'ToolError', code: 'EXEC_FAILED', reason: `sensitive=${canary}` },
+          },
+        },
+        undefined,
+        { profile: 'invalid-profile' as never },
+      )
+      expect(brokenReasonRes.isError && brokenReasonRes.error.info?.reason).toBe(REDACTION_FAILURE_TEXT)
+      expect(brokenReasonRes.isError && brokenReasonRes.error.info?.reason).not.toContain(canary)
       expect(REDACTION_FAILURE_TEXT).toContain('REDACTION_ERROR')
     } finally {
       unregisterActiveSecret(secretId)

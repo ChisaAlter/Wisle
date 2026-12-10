@@ -4959,6 +4959,18 @@ function isBenignIdentifier(value) {
   const trimmed = value.trim();
   return UUID_RE.test(trimmed) || GIT_SHA40_RE.test(trimmed);
 }
+function encodeUtf8ToBase64(value) {
+  const NodeBuffer = globalThis.Buffer;
+  if (NodeBuffer && typeof NodeBuffer.from === "function") {
+    return NodeBuffer.from(value, "utf8").toString("base64");
+  }
+  const bytes = new globalThis.TextEncoder().encode(value);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return globalThis.btoa(binary);
+}
 function deriveSecretVariants(secret) {
   if (typeof secret !== "string" || secret.length < MIN_ACTIVE_SECRET_LENGTH) {
     return [];
@@ -4971,12 +4983,11 @@ function deriveSecretVariants(secret) {
     if (plusUri.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(plusUri);
   } catch {
   }
-  const buf = Buffer.from(secret, "utf8");
-  const b64 = buf.toString("base64");
+  const b64 = encodeUtf8ToBase64(secret);
   if (b64.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64);
   const b64NoPad = b64.replace(/=+$/, "");
   if (b64NoPad.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64NoPad);
-  const b64Url = buf.toString("base64url");
+  const b64Url = b64NoPad.replaceAll("+", "-").replaceAll("/", "_");
   if (b64Url.length >= MIN_ACTIVE_SECRET_LENGTH) variants.add(b64Url);
   return [...variants].sort((a, b) => b.length - a.length);
 }

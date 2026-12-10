@@ -228,6 +228,50 @@ describe('dsh-shared secret-redactor (ESM + CJS)', () => {
     assert.equal(outC, `before\n${REDACTED_MARKER}`);
   });
 
+  test('works cleanly in browser-like environments without global Buffer', () => {
+    const canary = 'wisle+browser/密钥=2026?ok';
+    const expectedB64 = Buffer.from(canary, 'utf8').toString('base64');
+    const expectedB64Url = Buffer.from(canary, 'utf8').toString('base64url');
+    const savedBuffer = globalThis.Buffer;
+    try {
+      // Simulate browser global where Buffer is absent
+      Object.defineProperty(globalThis, 'Buffer', {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+      const redactor = createSecretRedactor();
+      const id = redactor.registerSecret('browser-canary', canary);
+      assert.equal(id, 'browser-canary');
+
+      const outRegistered = redactor.redactText(
+        `lit=${canary} b64=${expectedB64} url=${expectedB64Url}`,
+        { profile: 'memory' },
+      );
+      assert.equal(outRegistered.ok, true);
+      assert.equal(outRegistered.redacted, true);
+      assert.equal(outRegistered.text.includes(canary), false);
+      assert.equal(outRegistered.text.includes(expectedB64), false);
+      assert.equal(outRegistered.text.includes(expectedB64Url), false);
+
+      const extraCanary = 'extra_secret_browser_9988';
+      const outExtra = redactor.redactText(
+        `safe-prefix extra=${extraCanary}`,
+        { profile: 'tool-output', extraSecrets: [extraCanary] },
+      );
+      assert.equal(outExtra.ok, true);
+      assert.equal(outExtra.redacted, true);
+      assert.equal(outExtra.text.includes('safe-prefix'), true);
+      assert.equal(outExtra.text.includes(extraCanary), false);
+    } finally {
+      Object.defineProperty(globalThis, 'Buffer', {
+        value: savedBuffer,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
   test('CJS facade and desktop dual-layout loader share the exact same singleton active secret pool as ESM', () => {
     const cjs = require('./secret-redactor.cjs');
     const desktopLoader = require('../../../src/shared/secret-redactor.js');
