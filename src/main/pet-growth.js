@@ -855,7 +855,6 @@ module.exports = {
   inheritedCut,
   ACCOUNTING_VERSION,
   DEFAULT_SCAN_WORKER_RESOURCE_LIMITS,
-  DEFAULT_SCAN_WORKER_IDLE_MS,
   normalizeGrowthState,
   createGrowthTracker,
   createScanWorker,
