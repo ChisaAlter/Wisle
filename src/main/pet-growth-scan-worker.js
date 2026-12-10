@@ -20,9 +20,12 @@ const { scanUsage } = require('./pet-growth');
 const cache = new Map();
 
 parentPort.on('message', (msg) => {
-  if (!msg || msg.type !== 'scan') {
+  if (!msg) return;
+  if (msg.type === 'clear-cache') {
+    cache.clear();
     return;
   }
+  if (msg.type !== 'scan') return;
   try {
     const result = scanUsage({
       sessionsDir: msg.sessionsDir || '',

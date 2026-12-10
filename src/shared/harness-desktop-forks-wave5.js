@@ -183,19 +183,26 @@ const WAVE5_FORK_FILE_MARKERS = [
       "'settings.launcher.notifications'",
     ],
   },
-  // Connection dynamic __DSH_TRANSPORT__ proxy for cloud multiplexer hot-reconnect.
+  // Connection dynamic __DSH_TRANSPORT__ proxy, loopback network-watch bypass, and optional resetStreams hook.
+  {
+    file: 'packages/client/connection/src/rpc.ts',
+    includes: ['readonly resetStreams?: () => void'],
+  },
   {
     file: 'packages/client/connection/src/client/index.ts',
     includes: [
       'function createDynamicConnectionRpc',
       'const explicitTransport = options.transport',
       'openConnectionWebSocket(path, current?.createWebSocket, current?.streamBaseUrl)',
+      "Object.defineProperty(dynamicRpc, 'resetStreams'",
+      'const stopNetworkWatch = handle.isLoopback ? () => {} : watchBrowserNetwork(controller)',
     ],
   },
   {
     file: 'packages/client/connection/tests/client-apply.client.spec.ts',
     includes: [
       'dynamically tracks __DSH_TRANSPORT__ changes across reconnect() and preserves explicit transport',
+      'ignores browser offline and online events for loopback connections without suspending retries',
     ],
   },
   // Gateway RemoteStreamMuxClient suspend/restart & workspace-controller generation-change restart for Bug 8.
@@ -213,7 +220,16 @@ const WAVE5_FORK_FILE_MARKERS = [
       'if (this.streams.active) this.streams.reconnect()',
       'else this.streams.start()',
       'this.streams.suspend()',
+      'connection.rpc.resetStreams?.()',
     ],
+  },
+  {
+    file: 'packages/api/gateway/src/index.ts',
+    includes: ['const DEFAULT_WEBSOCKET_HEARTBEAT_INTERVAL_MS = 5_000'],
+  },
+  {
+    file: 'packages/api/gateway/src/stream-server.ts',
+    includes: ['const MAX_MISSED_HEARTBEATS = 3'],
   },
   {
     file: 'packages/api/gateway/tests/gateway.client.spec.ts',
@@ -635,6 +651,66 @@ const WAVE5_FORK_FILE_MARKERS = [
   {
     file: 'packages/client/ui-conversation/src/client/chat/PeakValleyRow.tsx',
     includes: ['const showCost = costVisible && priced'],
+  },
+  // Stage 1 deterministic frontend GPU/memory-leak & main-thread fixes.
+  {
+    file: 'packages/client/ui-theme/src/cursor-fluid.ts',
+    includes: ['deleteFramebuffer', 'deleteTexture', 'LOW_POWER_DYE_RESOLUTION', 'WINDOW_HIDDEN_ATTR', 'ResizeObserver'],
+    excludes: ['const DYE_RESOLUTION = 1440'],
+  },
+  {
+    file: 'packages/client/ui-theme/src/styles/gradient-shadow-text.css',
+    includes: ['[data-menu-material],', '--dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);'],
+    excludes: ['body * {'],
+  },
+  {
+    file: 'packages/client/web/src/window-drag/recall.ts',
+    includes: ['IGNORED_SUBTREE_SELECTOR', 'rowTextObserver'],
+    excludes: ['observer.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true })'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx',
+    includes: ['scanNonFlowScrollerFlags', 'scrollFrame = requestAnimationFrame(flushScroll)', 'useConversation(snapshot => snapshot.activeTargets.size > 0)'],
+  },
+  {
+    file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx',
+    includes: ['const hasInput = useInput(() => true) === true', "const draftEmpty = useInput(s => s.draft === '') ?? true"],
+    excludes: ['const input = useInput(s => s)'],
+  },
+  // Compact status seat sizing, transparent recovered checkmark, and quiet recovery confirmation.
+  {
+    file: 'packages/client/ui-primitives/src/ConnectionIndicator.module.css',
+    includes: [
+      'width: var(--dsh-status-seat-size, 36px);',
+      '.compact.success {',
+      'background: transparent;',
+      'border-color: transparent;',
+      'background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);',
+    ],
+    excludes: ['--dsw-alias-state-success-tertiary'],
+  },
+  {
+    file: 'packages/client/ui-settings-general/src/client/SettingsRoot.module.css',
+    includes: [
+      '--dsh-status-seat-size: 36px;',
+      '--dsh-status-seat-size: 28px;',
+    ],
+  },
+  {
+    file: 'packages/client/ui-settings-general/src/client/DesktopUpdateIndicator.module.css',
+    includes: [
+      'width: var(--dsh-status-seat-size, 36px);',
+      'height: var(--dsh-status-seat-size, 36px);',
+      'border: 0.5px solid',
+    ],
+  },
+  {
+    file: 'packages/client/ui-settings-general/src/client/SettingsRoot.tsx',
+    includes: [
+      'const RECOVERY_CONFIRMATION_MS = 1_200',
+      'const RECOVERY_SILENT_GRACE_MS = 400',
+      'recoveryEligible',
+    ],
   },
 ];
 
