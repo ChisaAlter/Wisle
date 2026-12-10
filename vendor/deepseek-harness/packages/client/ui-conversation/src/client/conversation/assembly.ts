@@ -89,6 +89,7 @@ class BoundConversation implements ConversationBinding {
     private readonly feed: SessionEventSource,
     private readonly assembler: ConversationNodeAssembler,
     private readonly retained: ObservableSnapshot<boolean>,
+    private readonly onDeactivate?: () => void,
   ) {
     this.viewStore = assembler
     this.snapshot = createSnapshotStore(this.currentSnapshot())
@@ -135,9 +136,18 @@ class BoundConversation implements ConversationBinding {
 
   dispose(): void {
     this.following = false
+    this.folded = false
+    this.revision = -1
     this.disposeRetained()
     this.cancelFrame()
     this.disposeFeed()
+    this.targetSources.clear()
+    try {
+      this.assembler.rebuildRegistry([], false)
+      this.assembler.flush()
+    } catch {
+      // Teardown clears folded assembler state best-effort without reviving subscribers.
+    }
   }
 
   /**
@@ -156,6 +166,7 @@ class BoundConversation implements ConversationBinding {
         this.assembler.rebuildRegistry([], false)
         return this.assembler.flush()
       })
+      this.onDeactivate?.()
       return
     }
     // A dispatch already in progress keeps a copy of its listeners, so the callback checks
@@ -345,6 +356,7 @@ export class UiConversation extends Service {
       owner.eventSource,
       new ConversationNodeAssembler(this.events, this.views, this.groups),
       this.retainedConversation(owner),
+      () => { this.images.releaseSettledBinding(owner) },
     )
     const record: BindingRecord = { source: owner, binding, disposeScope: () => {} }
     this.bindings.set(owner, record)
@@ -444,6 +456,7 @@ export class UiConversation extends Service {
     if (this.bindings.get(record.source) !== record) return
     this.bindings.delete(record.source)
     record.binding.dispose()
+    this.images.releaseBinding(record.source)
     if (releaseScope) record.disposeScope()
   }
 }

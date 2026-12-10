@@ -7,24 +7,38 @@ import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-s
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
+/** Fallback cap on idle recent views before Host configuration delivers `recentViewLimit`. */
+export const DEFAULT_UNCONFIGURED_RECENT_VIEW_LIMIT = 32
+
+/** Hard upper bound across all retained recent views (idle plus attention-protected). */
+export const DEFAULT_MAX_TOTAL_RECENT_VIEWS = 48
+
+/** Optional capacity bounds for {@link RecentSessionViews}. */
+export interface RecentSessionViewsOptions {
+  readonly maxFallbackLimit?: number
+  readonly maxTotalRetained?: number
+}
+
 /**
- * Attention-ordered retention of non-blank Sessions left by the main view.
+ * Attention-ordered bounded LRU retention of non-blank Sessions left by the main view.
  *
- * The state records only what the user did: the order in which Sessions left the main view and the Session it
+ * The state records only what the user did: the LRU order in which Sessions left the main view and the Session it
  * shows now. {@link RecentSessionViews.sync} derives the Sessions to hold from that state and the current Session,
  * Workspace, and status snapshots, then retains the missing ones before releasing the rest. Each held Session has
  * one `recentViews` reference without facets, so its history stays loaded but nothing is derived from it.
  *
- * A Session that is running, awaits the user, or has an unread completion is neither counted nor evicted; beyond
- * the limit, the least recently left unpinned Session is evicted first, then the least recently left pinned one.
- * An evicted, removed, archived, or blank Session also leaves the order, so it returns only when the main view
+ * A Session that is running, awaits the user, or has an unread completion is uncounted up to the hard total ceiling;
+ * beyond either bound, the least recently left unpinned Session is evicted first, then the least recently left pinned
+ * one. An evicted, removed, archived, or blank Session also leaves the LRU, so it returns only when the main view
  * leaves it again.
  */
 export class RecentSessionViews {
-  /** Sessions the main view left that are still candidates, most recently left first. */
-  private order: SessionId[] = []
+  /** Candidate Sessions left by the main view in LRU order (oldest first, most recently left last). */
+  private readonly lru = new Set<SessionId>()
   private current: SessionId | undefined
   private readonly held = new Map<SessionId, SessionReference>()
+  private readonly maxFallbackLimit: number
+  private readonly maxTotalRetained: number
   private syncing = false
   /** Incremented by every sync request, so a running pass repeats while requests arrive during it. */
   private requests = 0
@@ -35,13 +49,18 @@ export class RecentSessionViews {
    * @param status - unified Session UI status deciding which Sessions need attention.
    * @param limit - Host-synced count of Sessions needing no attention kept besides the main-view Session;
    * absent until a value arrives.
+   * @param options - Optional hard LRU capacity caps.
    */
   constructor(
     private readonly sessions: Pick<ISessions, 'list' | 'retain' | 'subagentAddress'>,
     private readonly workspaces: Pick<IWorkspaces, 'list'>,
     private readonly status: ObservableSnapshot<SessionStatusSnapshot>,
     private readonly limit: ObservableSnapshot<number | undefined>,
-  ) {}
+    options: RecentSessionViewsOptions = {},
+  ) {
+    this.maxFallbackLimit = Math.max(0, Math.floor(options.maxFallbackLimit ?? DEFAULT_UNCONFIGURED_RECENT_VIEW_LIMIT))
+    this.maxTotalRetained = Math.max(0, Math.floor(options.maxTotalRetained ?? DEFAULT_MAX_TOTAL_RECENT_VIEWS))
+  }
 
   /**
    * Record the Session the main view shows now and sync; call after retaining its main-view reference and before
@@ -51,9 +70,10 @@ export class RecentSessionViews {
   show(sessionId: SessionId | undefined): void {
     const previous = this.current
     if (previous !== undefined && previous !== sessionId) {
-      this.order = [previous, ...this.order.filter(id => id !== previous)]
+      this.lru.delete(previous)
+      this.lru.add(previous)
     }
-    if (sessionId !== undefined) this.order = this.order.filter(id => id !== sessionId)
+    if (sessionId !== undefined) this.lru.delete(sessionId)
     this.current = sessionId
     this.sync()
   }
@@ -72,7 +92,7 @@ export class RecentSessionViews {
     ]
     return () => {
       for (const stop of stops) stop()
-      this.order = []
+      this.lru.clear()
       this.current = undefined
       this.sync()
     }
@@ -90,9 +110,10 @@ export class RecentSessionViews {
       let handled: number
       do {
         handled = this.requests
-        this.order = this.selected()
-        const wanted = new Set(this.order)
-        for (const sessionId of this.order) {
+        const nextOrder = this.selected()
+        this.replaceLru(nextOrder)
+        const wanted = new Set(nextOrder)
+        for (const sessionId of nextOrder) {
           if (!this.held.has(sessionId)) this.acquire(sessionId)
         }
         for (const [sessionId, reference] of [...this.held]) {
@@ -106,26 +127,59 @@ export class RecentSessionViews {
     }
   }
 
+  private replaceLru(mostRecentFirst: readonly SessionId[]): void {
+    this.lru.clear()
+    for (let index = mostRecentFirst.length - 1; index >= 0; index -= 1) {
+      const id = mostRecentFirst[index]
+      if (id !== undefined) this.lru.add(id)
+    }
+  }
+
   /**
-   * The candidates to keep, in order: every eligible Session needing attention plus the first `limit` others.
-   * No limit keeps every counted Session, which reaches the same result as the main view alone being loaded before
-   * the Host sends one.
+   * The candidates to keep, most recently left first: attention-protected Sessions (up to the hard ceiling,
+   * prioritizing actively running / awaiting / main-view retained before unread completions) plus up to `limit`
+   * counted idle Sessions within the total ceiling.
    */
   private selected(): SessionId[] {
+    if (this.maxTotalRetained === 0 || this.lru.size === 0) return []
     const { byId } = this.sessions.list.getSnapshot()
     const workspaces = this.workspaces.list.getSnapshot()
     const status = this.status.getSnapshot()
-    const eligible = this.order.filter(id => id !== this.current && isEligible(id, byId, workspaces))
-    // A Session the main view already retains, but has not shown yet, takes no recent-view slot.
-    const counted = eligible.filter(id => !needsAttention(id, byId, status) && (byId[id]?.retainedBy.mainView ?? 0) === 0)
-    const countedIds = new Set(counted)
+    const archived = new Set(workspaces.archivedSessionIds)
+    const eligible: SessionId[] = []
+    for (const id of [...this.lru].reverse()) {
+      if (id !== this.current && isEligible(id, byId, archived)) eligible.push(id)
+    }
+    if (eligible.length === 0) return []
+
     const pinned = new Set(workspaces.pinnedSessionIds)
-    // Pinned Sessions take the limit first, so eviction reaches them only after every unpinned Session.
-    const kept = new Set([
-      ...counted.filter(id => pinned.has(id)),
-      ...counted.filter(id => !pinned.has(id)),
-    ].slice(0, this.limit.getSnapshot() ?? Number.POSITIVE_INFINITY))
-    return eligible.filter(id => kept.has(id) || !countedIds.has(id))
+    const counted: SessionId[] = []
+    const activeProtected: SessionId[] = []
+    const unreadProtected: SessionId[] = []
+    for (const id of eligible) {
+      if (isActiveProtected(id, byId, status)) {
+        activeProtected.push(id)
+      } else if (hasUnreadCompletion(id, status)) {
+        unreadProtected.push(id)
+      } else {
+        counted.push(id)
+      }
+    }
+
+    // Prioritize actively running / awaiting / main-view retained over unread completions when hitting hard cap.
+    const orderedProtected = [
+      ...orderByPin(activeProtected, pinned),
+      ...orderByPin(unreadProtected, pinned),
+    ].slice(0, this.maxTotalRetained)
+    const keptProtected = new Set(orderedProtected)
+
+    const configuredLimit = this.limit.getSnapshot()
+    const rawCountedLimit = configuredLimit === undefined ? this.maxFallbackLimit : Math.max(0, configuredLimit)
+    const remainingTotal = Math.max(0, this.maxTotalRetained - keptProtected.size)
+    const countedCap = Math.min(rawCountedLimit, remainingTotal)
+    const keptCounted = new Set(orderByPin(counted, pinned).slice(0, countedCap))
+
+    return eligible.filter(id => keptCounted.has(id) || keptProtected.has(id))
   }
 
   private acquire(sessionId: SessionId): void {
@@ -135,21 +189,30 @@ export class RecentSessionViews {
     } catch (error: unknown) {
       // Without the reference the Session is released with its main-view reference; navigation continues.
       console.warn('recent Session view retention failed:', error)
-      this.order = this.order.filter(id => id !== sessionId)
+      this.lru.delete(sessionId)
       this.requests++
     }
   }
 }
 
-/** Whether a left Session may be kept: it is listed, not blank, and not archived. */
-function isEligible(sessionId: SessionId, byId: SessionListState['byId'], workspaces: WorkspaceSnapshot): boolean {
-  const row = byId[sessionId]
-  return row !== undefined && !row.blank && !workspaces.archivedSessionIds.includes(sessionId)
+function orderByPin(ids: readonly SessionId[], pinned: ReadonlySet<SessionId>): SessionId[] {
+  return [...ids.filter(id => pinned.has(id)), ...ids.filter(id => !pinned.has(id))]
 }
 
-/** Whether the user is likely to return to a Session: it runs, awaits the user, or has an unread completion. */
-function needsAttention(sessionId: SessionId, byId: SessionListState['byId'], status: SessionStatusSnapshot): boolean {
+/** Whether a left Session may be kept: it is listed, not blank, and not archived. */
+function isEligible(sessionId: SessionId, byId: SessionListState['byId'], archived: ReadonlySet<SessionId>): boolean {
+  const row = byId[sessionId]
+  return row !== undefined && !row.blank && !archived.has(sessionId)
+}
+
+/** Whether the Session is running, awaiting user interaction, or already retained by mainView before display. */
+function isActiveProtected(sessionId: SessionId, byId: SessionListState['byId'], status: SessionStatusSnapshot): boolean {
   const current = status.get(sessionId)
   return byId[sessionId]?.running === true || current?.running === true
-    || current?.pendingInteraction !== undefined || current?.completionUnread === true
+    || current?.pendingInteraction !== undefined || (byId[sessionId]?.retainedBy.mainView ?? 0) > 0
+}
+
+/** Whether the Session holds an unread completion. */
+function hasUnreadCompletion(sessionId: SessionId, status: SessionStatusSnapshot): boolean {
+  return status.get(sessionId)?.completionUnread === true
 }
