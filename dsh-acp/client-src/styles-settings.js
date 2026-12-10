@@ -125,8 +125,8 @@ export const SETTINGS_CSS = `
   padding: 10px 12px;
   border-radius: 10px;
   cursor: pointer;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
-  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.05));
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)));
   text-align: left;
   min-width: 0;
   transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
@@ -189,7 +189,7 @@ export const SETTINGS_CSS = `
   padding: 14px 16px;
   border-radius: 12px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-layer-2, rgba(128, 128, 128, 0.05));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2)));
   min-width: 0;
   box-sizing: border-box;
 }
@@ -253,9 +253,9 @@ export const SETTINGS_CSS = `
   width: 100%;
   box-sizing: border-box;
   padding: 6px 10px;
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.1));
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
+  border: 0.5px solid var(--dsw-alias-border-l1);
   font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 16px;
@@ -446,8 +446,8 @@ export const SETTINGS_CSS = `
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 1px;
-  background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.14));
-  border: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
+  border: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
 }
 .dsh-acp-flow-url-row {
@@ -463,7 +463,7 @@ export const SETTINGS_CSS = `
   border-radius: 6px;
   font-family: var(--ds-font-family-code);
   font-size: 11px;
-  background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.1));
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary);
   overflow: hidden;
@@ -475,8 +475,8 @@ export const SETTINGS_CSS = `
   overflow-y: auto;
   margin: 0;
   padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-3, rgba(128, 128, 128, 0.14));
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-3)));
   border: 0.5px solid var(--dsw-alias-border-l2);
   font-family: var(--ds-font-family-code);
   font-size: 11px;
