@@ -195,6 +195,9 @@
     inset-block: 0;
     inset-inline-end: 0;
     width: min(340px, calc(100% - 40px));
+    background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
+    --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+    --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
     box-shadow: var(--dsw-elevation-panel);
   }
 }
