@@ -47,7 +47,7 @@
 }
 
 .dragPreview {
-  background: var(--dsw-specific-sidebar-fill);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
 }
 
 .searchResultRow {

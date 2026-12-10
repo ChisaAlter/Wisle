@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Durable drafts and asynchronous close confirmation share one file owner. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DesktopFileState, type DesktopFileSave } from '../src/client/desktop-file-state.ts'
+import { DesktopFileState, DRAFT_PERSIST_DEBOUNCE_MS, type DesktopFileSave } from '../src/client/desktop-file-state.ts'
 
 const ADDRESS = 'dsh-resource://file/session/session-files/src/a.ts'
 const OTHER = 'dsh-resource://file/session/session-files/src/b.ts'
@@ -11,7 +11,7 @@ function editor(save: () => Promise<boolean>): DesktopFileSave {
   return Object.assign(save, { pause: () => null, resume: () => {} })
 }
 
-afterEach(() => { vi.restoreAllMocks(); localStorage.clear() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear() })
 
 describe('DesktopFileState', () => {
   it('persists each edit immediately and restores it in a new plugin lifetime', () => {
@@ -24,29 +24,68 @@ describe('DesktopFileState', () => {
     expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
   })
 
-  it('writes each changed draft immediately without writing the render echo again', () => {
+  it('updates memory immediately and debounces localStorage writes by 500ms', () => {
+    vi.useFakeTimers()
     const write = vi.spyOn(Storage.prototype, 'setItem')
     const state = new DesktopFileState()
     for (const draft of ['a', 'ab', 'abc']) {
       state.write(ADDRESS, { text: 'disk', draft })
-      expect(new DesktopFileState().read(ADDRESS)?.draft).toBe(draft)
+      expect(state.read(ADDRESS)?.draft).toBe(draft)
       state.write(ADDRESS, { text: 'disk', draft })
     }
-    expect(write).toHaveBeenCalledTimes(3)
+    expect(write).not.toHaveBeenCalled()
+    expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
+
+    vi.advanceTimersByTime(DRAFT_PERSIST_DEBOUNCE_MS - 1)
+    expect(write).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(new DesktopFileState().read(ADDRESS)).toEqual({ text: 'disk', draft: 'abc' })
+
     state.write(ADDRESS, { text: 'new baseline', draft: 'abc' })
-    expect(write).toHaveBeenCalledTimes(4)
+    expect(write).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(DRAFT_PERSIST_DEBOUNCE_MS)
+    expect(write).toHaveBeenCalledTimes(2)
     expect(new DesktopFileState().read(ADDRESS)).toEqual({ text: 'new baseline', draft: 'abc' })
   })
 
+  it('flushes pending debounced drafts on explicit flush, pagehide, close, and dispose', () => {
+    vi.useFakeTimers()
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    const state = new DesktopFileState()
+    state.write(ADDRESS, { text: 'disk', draft: 'switched' })
+    state.write(OTHER, { text: 'disk', draft: 'page-hide' })
+    expect(write).not.toHaveBeenCalled()
+
+    state.flush(ADDRESS)
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(new DesktopFileState().read(ADDRESS)?.draft).toBe('switched')
+
+    window.dispatchEvent(new Event('pagehide'))
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(new DesktopFileState().read(OTHER)?.draft).toBe('page-hide')
+
+    state.write(ADDRESS, { text: 'disk', draft: 'cancelling-clean' })
+    state.write(ADDRESS, { text: 'disk', draft: 'disk' })
+    vi.advanceTimersByTime(DRAFT_PERSIST_DEBOUNCE_MS)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
+    state.dispose()
+  })
+
   it('does not treat a failed storage write as a persisted draft', () => {
+    vi.useFakeTimers()
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
       throw new Error('quota')
     })
     const state = new DesktopFileState()
     state.write(ADDRESS, dirty)
     expect(state.read(ADDRESS)).toEqual(dirty)
+    vi.advanceTimersByTime(DRAFT_PERSIST_DEBOUNCE_MS)
+    expect(write).toHaveBeenCalledTimes(1)
     expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
     state.write(ADDRESS, { ...dirty })
+    vi.advanceTimersByTime(DRAFT_PERSIST_DEBOUNCE_MS)
     expect(write).toHaveBeenCalledTimes(2)
     expect(new DesktopFileState().read(ADDRESS)).toEqual(dirty)
   })

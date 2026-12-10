@@ -702,3 +702,37 @@ test('searchContent searches with flags, skips binary/large/gitignored files, an
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test('readFile, readFileMedia, and writeFile pass resolved.base to avoid double authority scans', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-single-scan-'));
+  let listCalls = 0;
+  setWorkspaceAuthority(createWorkspaceAuthority({
+    workspace: cwd,
+    listRegisteredWorkspaces: () => {
+      listCalls += 1;
+      return [];
+    },
+  }));
+  try {
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'hello\n');
+    fs.writeFileSync(path.join(cwd, 'b.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    listCalls = 0;
+    const read = await readFile(cwd, 'a.txt');
+    assert.equal(read.ok, true);
+    assert.equal(listCalls, 1, 'readFile must resolve workspace authority once, not twice');
+
+    listCalls = 0;
+    const media = await readFileMedia(cwd, 'b.png');
+    assert.equal(media.ok, true);
+    assert.equal(listCalls, 1, 'readFileMedia must resolve workspace authority once, not twice');
+
+    listCalls = 0;
+    const written = await writeFile(cwd, 'c.txt', 'saved\n');
+    assert.equal(written.ok, true);
+    assert.equal(listCalls, 1, 'writeFile must resolve workspace authority once, not twice');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
