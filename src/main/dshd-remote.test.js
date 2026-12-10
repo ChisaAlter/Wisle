@@ -1561,3 +1561,52 @@ test('DshdRemote snapshot reads os.networkInterfaces only once per call', (t) =>
   assert.equal(calls, 1);
   assert.deepEqual(snap.addresses, ['192.168.1.42', '172.22.0.1']);
 });
+
+test('Wave B: dshd-remote and helpers lazy-load mobile-web-server only when LAN server starts', async (t) => {
+  const helperPath = require.resolve('./dshd-remote-helpers');
+  const remotePath = require.resolve('./dshd-remote');
+  const serverPath = require.resolve('./mobile-web-server');
+  const mobileWebPath = require.resolve('./mobile-web');
+  const wsPath = require.resolve('ws');
+  const targets = [helperPath, remotePath, serverPath, mobileWebPath, wsPath];
+  const savedCache = new Map(targets.map((id) => [id, require.cache[id]]));
+  for (const id of targets) {
+    delete require.cache[id];
+  }
+  t.after(() => {
+    for (const [id, mod] of savedCache) {
+      if (mod) require.cache[id] = mod;
+      else delete require.cache[id];
+    }
+  });
+
+  const lazyHelpers = require('./dshd-remote-helpers');
+  const { DshdRemote: LazyRemote } = require('./dshd-remote');
+  assert.equal(require.cache[serverPath], undefined, 'requiring dshd-remote must not load mobile-web-server');
+  assert.equal(require.cache[mobileWebPath], undefined, 'requiring dshd-remote must not load mobile-web');
+  assert.equal(require.cache[wsPath], undefined, 'requiring dshd-remote must not load ws');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-lazy-web-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const remote = new LazyRemote({
+    getConfig: () => ({ remoteEnabled: false, remoteMode: 'away' }),
+    saveConfig: () => {},
+    getHomeDir: () => tmpDir,
+  });
+  remote.snapshot();
+  remote.pairingAppBaseUrl();
+  assert.equal(require.cache[serverPath], undefined, 'snapshot/away pairingAppBaseUrl keep mobile-web-server unloaded');
+
+  try {
+    try {
+      await remote.ensureMobileWebServer({ remoteEnabled: true, remoteMode: 'lan', remoteMobileBind: '127.0.0.1' });
+    } catch (err) {
+      assert.ok(err instanceof Error);
+    }
+    assert.ok(require.cache[serverPath], 'ensureMobileWebServer lazily loads mobile-web-server when LAN starts');
+  } finally {
+    await remote.stopMobileWebServer();
+  }
+  const lazyServerMod = lazyHelpers.loadMobileWebServer();
+  assert.equal(lazyHelpers.MOBILE_WEB_PORT, lazyServerMod.MOBILE_WEB_PORT);
+});
