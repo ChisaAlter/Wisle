@@ -7,14 +7,25 @@ import { listStickyServerIds, getMostRecentStickyServerId } from '../chisacode/s
 import { loadCloudSession } from '../cloud/cloud-store.js';
 import { responseForAction, genericResponse } from '../chisacode/approvals.js';
 import { composerOffline, showBanner } from './chrome.js?v=20261117-app-split';
-import { renderComposer } from './composer.js?v=20261117-app-split';
-import { connectCloud, connectSaved, draftStore, openSession, resumeRemoteConnection, runReconnectResync } from './connect.js?v=20261117-app-split';
 import { draft, nativeAndroidApp, state } from './context.js?v=20261117-app-split';
-import { currentModeState, currentModelState, currentReadOnlyReason, currentRow } from './header.js?v=20261117-app-split';
-import { loadOlderMessages } from './log.js?v=20261117-app-split';
-import { createWorkspaceSession } from './new-session.js?v=20261117-app-split';
-import { answerLegacyApproval, cancelRun, respondToPendingApproval, runHostCommand, sendPrompt } from './session-actions.js?v=20261117-app-split';
-import { changeAgentMode, changeAgentModel } from './settings.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { currentModeState, currentModelState, currentReadOnlyReason, currentRow } from './selectors.js?v=20261117-app-split';
+
+const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
+const connectCloud = (spaceId) => invoke(AppCommands.CONNECT_CLOUD, spaceId);
+const connectSaved = (serverId) => invoke(AppCommands.CONNECT_SAVED, serverId);
+const openSession = (sessionId) => invoke(AppCommands.SESSION_OPEN, sessionId);
+const resumeRemoteConnection = () => invoke(AppCommands.CONNECT_RESUME);
+const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
+const loadOlderMessages = () => invoke(AppCommands.LOG_LOAD_OLDER);
+const createWorkspaceSession = (workspaceId, extra) => invoke(AppCommands.NEW_SESSION_CREATE_WORKSPACE, workspaceId, extra);
+const answerLegacyApproval = (actionId) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, actionId);
+const cancelRun = () => invoke(AppCommands.SESSION_CANCEL_RUN);
+const respondToPendingApproval = (pending, reply) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
+const runHostCommand = (cmd) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
+const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
+const changeAgentMode = (id) => invoke(AppCommands.SETTINGS_CHANGE_MODE, id);
+const changeAgentModel = (provider, model, effort) => invoke(AppCommands.SETTINGS_CHANGE_MODEL, provider, model, effort);
 
 let nativeSnapshotQueued = false;
 
@@ -90,6 +101,7 @@ if (nativeAndroidApp) {
     });
     if (!action) return false;
     const execute = async () => {
+      const draftStore = invoke(AppCommands.CONNECT_DRAFT_STORE);
       switch (action.type) {
         case 'open': await openSession(action.sessionId); break;
         case 'new':

@@ -2,18 +2,22 @@
 import { workspaceChoices, presetChoices, browseStartPath, workspaceIdFromCreate } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
-import { historyQuery } from '../host/history.js?v=20261028-mobile';
 import { operationError, setToast, showBanner } from './chrome.js?v=20261117-app-split';
-import { renderComposer } from './composer.js?v=20261117-app-split';
-import { openSession, runReconnectResync } from './connect.js?v=20261117-app-split';
 import { state } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
-import { renderSessions, subagentHistoryAddress } from './drawer.js?v=20261117-app-split';
-import { renderHeader } from './header.js?v=20261117-app-split';
-import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { setDrawerOpen } from './screens.js?v=20261117-app-split';
-import { refreshHostCatalog } from './session.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
+
+const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
+const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderSessions = () => emit(AppEvents.RENDER_SESSIONS);
+const renderHeader = () => emit(AppEvents.RENDER_HEADER);
+const renderApproval = () => emit(AppEvents.RENDER_APPROVAL);
+const renderLog = (opts) => emit(AppEvents.RENDER_LOG, opts);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const refreshHostCatalog = () => invoke(AppCommands.SESSION_REFRESH_CATALOG);
 
 // —— 新会话：已有工作区 / 无目录 / 浏览本机目录 —— //
 
@@ -189,15 +193,6 @@ export async function createBrowsedWorkspace() {
   }
 }
 
-export function clearExclusiveDialogs() {
-  state.workspaceRename = null;
-  state.folderCreate = null;
-  state.sessionRename = null;
-  state.sessionConfirm = null;
-  state.queueEdit = null;
-  state.confirmAction = null;
-}
-
 export function startFolderCreate() {
   if (!state.newSession?.browse?.path) return;
   clearExclusiveDialogs();
@@ -235,11 +230,6 @@ export async function submitFolderCreate() {
     });
     renderDialog();
   }
-}
-
-export function historyRequest(sessionId, extra = {}) {
-  const address = subagentHistoryAddress(sessionId);
-  return historyQuery(sessionId, address ? { address, ...extra } : extra);
 }
 
 export function clearSessionView(sessionId) {

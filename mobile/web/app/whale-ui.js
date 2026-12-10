@@ -2,10 +2,12 @@
 import { schemeIsDark } from '../ui/settings-hub.js?v=20261028-mobile';
 import { normalizeUiLanguage } from '../conversation/markdown.js?v=20261028-mobile';
 import { composerOffline, copyText, setToast } from './chrome.js?v=20261117-app-split';
-import { renderComposer } from './composer.js?v=20261117-app-split';
 import { darkQuery, draft, state, store } from './context.js?v=20261117-app-split';
-import { currentReadOnlyReason } from './header.js?v=20261117-app-split';
-import { sendPrompt } from './session-actions.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
+
+const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
+const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
 
 const UI_FENCE_TITLE = /Title\(\s*"([^"]+)"/;
 

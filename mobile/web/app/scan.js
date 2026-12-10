@@ -3,9 +3,11 @@ import { detectScanSupport, scanUnavailableHint, classifyScan } from '../pair/sc
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { runScanAction } from '../pair/native-scan.js';
 import { operationError, showError } from './chrome.js?v=20261117-app-split';
-import { connect } from './connect.js?v=20261117-app-split';
 import { el, nativeAndroidApp, origin, scanOpen, scanTip, scanTorch, scanUnavailable, scanVideo, state } from './context.js?v=20261117-app-split';
-import { renderScreen } from './screens.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+
+const connect = (input) => invoke(AppCommands.CONNECT_PAIR, input);
+const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
 
 let scanStream = null;
 

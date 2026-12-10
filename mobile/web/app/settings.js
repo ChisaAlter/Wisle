@@ -9,23 +9,31 @@ import { hostCall } from '../host/backend.js';
 import { flattenModels, modelChipLabel, effortsFor, isRoutable } from '../host/models.js';
 import { sessionUsage, formatTokens } from '../host/projections.js?v=20261028-mobile';
 import { applyAppearance, applyComposerPreferences, connectionLabel, operationError, setToast, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { renderComposer } from './composer.js?v=20261117-app-split';
-import { forceLogout, logoutCloudAccount, onCloudBundleImported, shell, switchCloudSpace } from './connect.js?v=20261117-app-split';
 import { renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
 import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
-import { currentModeState, currentRow, renderHeader } from './header.js?v=20261117-app-split';
-import { renderLog } from './log.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './new-session.js?v=20261117-app-split';
 import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
-import { openPicker, renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, currentRow } from './selectors.js?v=20261117-app-split';
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
-import { runHostCommand } from './session-actions.js?v=20261117-app-split';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
+
+const renderComposer = (opts) => emit(AppEvents.RENDER_COMPOSER, opts);
+const forceLogout = (msg) => emit(AppEvents.CONNECT_FORCE_LOGOUT, msg);
+const logoutCloudAccount = (opts) => invoke(AppCommands.CONNECT_LOGOUT_CLOUD, opts);
+const onCloudBundleImported = (res) => invoke(AppCommands.CONNECT_CLOUD_BUNDLE_IMPORTED, res);
+const shell = (name, payload) => invoke(AppCommands.CONNECT_SHELL, name, payload);
+const switchCloudSpace = (spaceId) => invoke(AppCommands.CONNECT_SWITCH_CLOUD_SPACE, spaceId);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderHeader = () => emit(AppEvents.RENDER_HEADER);
+const renderLog = (opts) => emit(AppEvents.RENDER_LOG, opts);
+const openPicker = (sheet) => emit(AppEvents.PICKER_OPEN, sheet);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
+const setDrawerOpen = (open) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const runHostCommand = (cmd) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {

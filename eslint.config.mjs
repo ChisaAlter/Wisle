@@ -436,4 +436,12 @@ export default [
     plugins: { whaleisle },
     rules: { 'whaleisle/shared-layer-boundary': 'error' },
   },
+  // Mobile web layer boundary & zero-cycle gate: enforce 4-layer hierarchy in
+  // mobile/web/app/ and disallow circular ES module imports across mobile/web/.
+  {
+    files: ['mobile/web/**/*.{js,mjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/mobile-web-boundary': 'error' },
+  },
 ];

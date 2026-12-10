@@ -8,11 +8,14 @@ import { gitTunnelAction, gitCommitPayload } from '../git/bridge.js';
 import { runStackedGit } from '../git/stack.js?v=20260906-interaction';
 import { openPullRequest, operationError, renderToast, setToast, showBanner, toastTimer } from './chrome.js?v=20261117-app-split';
 import { gitPill, phone, state } from './context.js?v=20261117-app-split';
-import { copyGitError, renderDialog } from './dialogs.js?v=20261117-app-split';
-import { renderHeader } from './header.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './new-session.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
+import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
+
+const copyGitError = (text) => emit(AppEvents.DIALOG_COPY_GIT_ERROR, text);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderHeader = () => emit(AppEvents.RENDER_HEADER);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 // —— Git / 工作区（M5）—— //
 

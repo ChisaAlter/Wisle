@@ -1,26 +1,14 @@
 // app/header.js — split from app.js (#442).
 import { gitPillLabel as gitPillText } from '../git/quick.js';
-import { withHeldLiveRow } from '../host/catalog.js';
-import { DEFAULT_PRESETS, permissionLabel } from '../host/permission.js';
-import { modelChipLabel } from '../host/models.js';
-import { isReadOnlyRow, isSubagentRow, directSubagentRows } from '../chisacode/directory.js?v=20261115-subagents';
+import { isSubagentRow, directSubagentRows } from '../chisacode/directory.js?v=20261115-subagents';
 import { sessionTitle } from '../conversation/title.js';
 import { updateDocumentTitle } from './chrome.js?v=20261117-app-split';
 import { blankWorkspaceChip, chatTitle, composer, gitPill, gitPillCount, gitPillLabel, hostLine, phone, sendBtn, state, stopBtn, store, subagentsBtn } from './context.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
+import { currentRow } from './selectors.js?v=20261117-app-split';
 
-export function currentRow() {
-  const live = state.sessions.find((row) => row.sessionId === state.sessionId);
-  if (live) return live;
-  if (state.heldSession?.sessionId === state.sessionId) return state.heldSession;
-  if (state.subagentRow?.sessionId === state.sessionId) return state.subagentRow;
-  return undefined;
-}
-
-export function promoteHeldLive() {
-  state.sessions = withHeldLiveRow(state.sessions, state.heldSession);
-}
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 
 function syncRunning() {
   state.running = currentRow()?.running === true;
@@ -30,39 +18,6 @@ function syncRunning() {
   // Border beam on the composer capsule while the agent is thinking/streaming
   // (desktop InputBar `cardBeam`).
   composer.classList.toggle('is-running', state.running);
-}
-
-export function currentModeState() {
-  const current = state.permission.current;
-  return {
-    modes: DEFAULT_PRESETS,
-    currentModeId: current || null,
-    currentLabel: permissionLabel(current) || '权限',
-  };
-}
-
-export function currentModelState() {
-  const { current, rows } = state.modelCatalog;
-  // `current` may be replaced by selectModel echoes that omit capability
-  // fields; resolve supportsImages from the matching catalog row each time.
-  const row = current
-    ? (Array.isArray(rows) ? rows : []).find((item) => item.provider === current.provider && item.id === current.model)
-    : null;
-  return {
-    modelId: current?.model || null,
-    label: modelChipLabel(current, rows),
-    current: current ? { ...current, supportsImages: row ? row.supportsImages : current.supportsImages } : null,
-  };
-}
-
-/** Subagent and archived sessions open read-only; the composer is hidden. */
-export function currentReadOnlyReason() {
-  const row = currentRow();
-  if (!row || !isReadOnlyRow(row)) return '';
-  if (row.archived === true) {
-    return '已归档会话（只读）。可在「已归档会话」里取消归档。';
-  }
-  return '子智能体会话（只读）。由父会话驱动，不能直接发消息。';
 }
 
 function headerHostLabel() {

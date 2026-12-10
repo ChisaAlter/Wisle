@@ -5,16 +5,27 @@ import { sessionTitle } from '../conversation/title.js';
 import { insertSessionMove } from '../host/catalog.js';
 import { isSubagentRow, parentSessionIdOf, subagentSheetItems } from '../chisacode/directory.js?v=20261115-subagents';
 import { showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { openSession } from './connect.js?v=20261117-app-split';
 import { accessChip, drawerDirectory, el, gitPill, modelChip, sessionList, sheetRoot, state, subagentsBtn } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
-import { loadSubagentCatalog, sessionRowById } from './drawer.js?v=20261117-app-split';
-import { currentRow } from './header.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigation, navigationBusy } from './navigation.js?v=20261117-app-split';
-import { browseDirectory, chooseNewSessionWorkspace, createBrowsedWorkspace, retryCreatedSession, startFolderCreate } from './new-session.js?v=20261117-app-split';
 import { descNode, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { forkSession, loadHistoryPage, moveSession, startSessionConfirm, startSessionRename, unarchiveFromHistory } from './session-actions.js?v=20261117-app-split';
+import { currentRow, sessionRowById } from './selectors.js?v=20261117-app-split';
+
+const openSession = (sessionId, opts) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const loadSubagentCatalog = (parentSessionId) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, parentSessionId);
+const browseDirectory = (path) => invoke(AppCommands.NEW_SESSION_BROWSE_DIRECTORY, path);
+const chooseNewSessionWorkspace = (workspace) => invoke(AppCommands.NEW_SESSION_CHOOSE_WORKSPACE, workspace);
+const createBrowsedWorkspace = () => invoke(AppCommands.NEW_SESSION_CREATE_BROWSED);
+const retryCreatedSession = () => invoke(AppCommands.NEW_SESSION_RETRY_CREATED);
+const startFolderCreate = () => emit(AppEvents.NEW_SESSION_START_FOLDER_CREATE);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const forkSession = (sessionId) => invoke(AppCommands.SESSION_FORK, sessionId);
+const loadHistoryPage = (opts) => invoke(AppCommands.SESSION_LOAD_HISTORY_PAGE, opts);
+const moveSession = (sessionId, workspaceId) => invoke(AppCommands.SESSION_MOVE, sessionId, workspaceId);
+const startSessionConfirm = (kind, row) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
+const startSessionRename = (row) => emit(AppEvents.SESSION_START_RENAME, row);
+const unarchiveFromHistory = (sessionId) => invoke(AppCommands.SESSION_UNARCHIVE, sessionId);
 
 // —— sheet / dialog / toast / lightbox —— //
 
