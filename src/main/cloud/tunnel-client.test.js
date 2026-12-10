@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const EventEmitter = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -10,6 +12,7 @@ const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { createWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudDeviceStore, DEVICE_STATES } = require('./device-store');
 const { createDeviceTrustManager } = require('./device-trust');
+const { getHandoffPackStagingDir } = require('./handoff-git');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
 const { createTunnelClient, defaultWebSocketFactory } = require('./tunnel-client');
 
@@ -723,4 +726,226 @@ test('defaultWebSocketFactory sets handshakeTimeout and enables TCP keepalive on
     });
     await new Promise((resolve) => silentServer.close(resolve));
   }
+});
+
+test('tunnel dispatcher enforces deviceTrust pathPrefixes on packPath/packOutPath and blocks directory deletion and symlink escape', async () => {
+  await withOwnedTempDir('wisle-tunnel-handoff-scope-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const repoDir = path.join(tmpDir, 'repo');
+    const outsideDir = path.join(tmpDir, 'outside');
+    const handoffDir = path.join(repoDir, 'handoff');
+    const innocentDir = path.join(repoDir, 'innocent');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(repoDir, { recursive: true });
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.mkdirSync(handoffDir, { recursive: true });
+    fs.mkdirSync(innocentDir, { recursive: true });
+    fs.writeFileSync(path.join(innocentDir, 'important.txt'), 'do-not-delete\n', 'utf8');
+
+    const git = (/** @type {string[]} */ args) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8', windowsHide: true }).trim();
+    git(['init', '-b', 'main']);
+    git(['config', 'user.email', 'test@wisle.local']);
+    git(['config', 'user.name', 'Wisle Test']);
+    git(['config', 'core.autocrlf', 'false']);
+    fs.writeFileSync(path.join(repoDir, 'README.md'), 'hello\n', 'utf8');
+    git(['add', 'README.md']);
+    git(['commit', '-m', 'init']);
+
+    const outsideCanary = path.join(outsideDir, 'canary.txt');
+    const canaryBytes = Buffer.from('OUTSIDE_SECRET_PAYLOAD\n', 'utf8');
+    fs.writeFileSync(outsideCanary, canaryBytes);
+    const outsideSha256 = crypto.createHash('sha256').update(canaryBytes).digest('hex');
+
+    const authority = createWorkspaceAuthority({ workspace: repoDir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    deviceTrust.ensureInitialized();
+    await deviceTrust.issueStandingGrant({
+      allowedTier: 'run',
+      spaceId: 'space-1',
+      botId: 'bot-1',
+      logicalRepoKey: 'repo-1',
+      toolAllowlist: ['handoff_capture', 'handoff_restore', 'worktree_restore', 'handoff_release'],
+      pathPrefixes: ['handoff'],
+      ttlMs: 86400_000,
+    });
+
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+    });
+
+    try {
+      // 1) Standing grant scoped to pathPrefixes: ['handoff'] must block handoff_release targeting innocentDir
+      //    even when caller supplies a decoy relativePath: 'handoff'.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-delete-1',
+          method: 'handoff_release',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: repoDir,
+            logicalRepoKey: 'repo-1',
+            relativePath: 'handoff',
+            snapshotId: 'snap-verify-1',
+            packPath: innocentDir,
+          },
+        }),
+        (err) => err.code === 'DEVICE_TRUST_DENIED' || err.code === 'WORKSPACE_UNAUTHORIZED',
+      );
+      assert.equal(fs.existsSync(innocentDir), true);
+      assert.equal(fs.readFileSync(path.join(innocentDir, 'important.txt'), 'utf8'), 'do-not-delete\n');
+
+      // 1b) handoff_capture packOutPath outside granted pathPrefixes must be denied by deviceTrust.
+      const outsidePrefixPack = path.join(innocentDir, 'escape.pack');
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-capture-outside-prefix',
+          method: 'handoff_capture',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: repoDir,
+            logicalRepoKey: 'repo-1',
+            relativePath: 'handoff',
+            snapshotId: 'snap-outside-prefix',
+            packOutPath: outsidePrefixPack,
+          },
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+      assert.equal(fs.existsSync(outsidePrefixPack), false);
+
+      // 1c) worktree_restore packPath outside granted pathPrefixes must be denied by deviceTrust.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-worktree-restore-outside-prefix',
+          method: 'worktree_restore',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            targetWorktreePath: repoDir,
+            logicalRepoKey: 'repo-1',
+            relativePath: 'handoff',
+            requireUntouched: false,
+            packPath: path.join(innocentDir, 'important.txt'),
+            snapshotCommitSha: '0'.repeat(40),
+          },
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+
+      // 2) Leaf symlink inside handoff pointing to outsideCanary must be rejected before reading/hashing.
+      const symlinkPack = path.join(handoffDir, 'symlink.pack');
+      let symlinkCreated = false;
+      try {
+        fs.symlinkSync(outsideCanary, symlinkPack);
+        symlinkCreated = true;
+      } catch (error) {
+        if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+      }
+      if (symlinkCreated) {
+        await assert.rejects(
+          () => dispatcher.dispatch({
+            rpcId: 'rpc-symlink-2',
+            method: 'handoff_restore',
+            spaceId: 'space-1',
+            botId: 'bot-1',
+            params: {
+              targetWorktreePath: repoDir,
+              logicalRepoKey: 'repo-1',
+              relativePath: 'handoff',
+              requireUntouched: false,
+              packPath: symlinkPack,
+              expectedBundleSha256: outsideSha256,
+              snapshotCommitSha: '0'.repeat(40),
+            },
+          }),
+          (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+        );
+      }
+
+      // 3) Valid packfile inside granted pathPrefix ('handoff/') succeeds end-to-end.
+      const allowedPack = path.join(handoffDir, 'valid.pack');
+      const captured = await dispatcher.dispatch({
+        rpcId: 'rpc-capture-ok',
+        method: 'handoff_capture',
+        spaceId: 'space-1',
+        botId: 'bot-1',
+        params: {
+          repoPath: repoDir,
+          logicalRepoKey: 'repo-1',
+          relativePath: 'handoff',
+          snapshotId: 'snap-valid-1',
+          packOutPath: allowedPack,
+        },
+      });
+      assert.equal(captured.snapshotId, 'snap-valid-1');
+      assert.equal(fs.existsSync(allowedPack), true);
+
+      const released = await dispatcher.dispatch({
+        rpcId: 'rpc-release-ok',
+        method: 'handoff_release',
+        spaceId: 'space-1',
+        botId: 'bot-1',
+        params: {
+          repoPath: repoDir,
+          logicalRepoKey: 'repo-1',
+          relativePath: 'handoff',
+          snapshotId: 'snap-valid-1',
+          packPath: allowedPack,
+        },
+      });
+      assert.equal(released.released, true);
+      assert.equal(fs.existsSync(allowedPack), false);
+
+      // 4) Valid packfile inside dedicated Wisle handoff staging dir also succeeds under pathPrefixes: ['handoff'].
+      const stagingDir = getHandoffPackStagingDir();
+      fs.mkdirSync(stagingDir, { recursive: true });
+      const stagingSubdir = fs.mkdtempSync(path.join(stagingDir, 'tunnel-stage-'));
+      const stagedPack = path.join(stagingSubdir, 'staged.pack');
+      try {
+        const stagedCap = await dispatcher.dispatch({
+          rpcId: 'rpc-capture-staged',
+          method: 'handoff_capture',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: repoDir,
+            logicalRepoKey: 'repo-1',
+            relativePath: 'handoff',
+            snapshotId: 'snap-staged-tunnel',
+            packOutPath: stagedPack,
+          },
+        });
+        assert.equal(stagedCap.snapshotId, 'snap-staged-tunnel');
+        assert.equal(fs.existsSync(stagedPack), true);
+
+        const stagedRel = await dispatcher.dispatch({
+          rpcId: 'rpc-release-staged',
+          method: 'handoff_release',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: repoDir,
+            logicalRepoKey: 'repo-1',
+            relativePath: 'handoff',
+            snapshotId: 'snap-staged-tunnel',
+            packPath: stagedPack,
+          },
+        });
+        assert.equal(stagedRel.released, true);
+        assert.equal(fs.existsSync(stagedPack), false);
+      } finally {
+        fs.rmSync(stagingSubdir, { recursive: true, force: true });
+      }
+    } finally {
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });

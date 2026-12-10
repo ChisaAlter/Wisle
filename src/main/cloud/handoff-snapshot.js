@@ -16,10 +16,10 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { atomicWriteFile, safeRemove, withOwnedTempDir } = require('../../shared/fs-safe');
+const { atomicWriteFile, withOwnedTempDir } = require('../../shared/fs-safe');
 const { safeRefName } = require('../git-exec');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
-const { createCloudError } = require('./crypto-envelope');
+const { createCloudError, errorCodeOf } = require('./crypto-envelope');
 const {
   HEX_SHA_RE,
   assertSafePackFilePath,
@@ -158,7 +158,7 @@ async function captureSnapshot(options) {
 
   let validatedPackOutPath = null;
   if (typeof options?.packOutPath === 'string' && options.packOutPath.trim()) {
-    validatedPackOutPath = assertSafePackFilePath(options.packOutPath, authority.authorizedRoots());
+    validatedPackOutPath = assertSafePackFilePath(options.packOutPath, authority.authorizedRoots(), { mode: 'write' });
   }
 
   const statusRes = await execGitOrThrow(repoCwd, ['status', '--porcelain=v1', '-z', '-uall'], { binary: true });
@@ -191,7 +191,8 @@ async function captureSnapshot(options) {
   }
   const bundleSha256 = crypto.createHash('sha256').update(packBuffer).digest('hex');
   if (validatedPackOutPath) {
-    await atomicWriteFile(validatedPackOutPath, packBuffer, { encoding: null, mode: 0o600 });
+    const safeWriteTarget = assertSafePackFilePath(validatedPackOutPath, authority.authorizedRoots(), { mode: 'write' });
+    await atomicWriteFile(safeWriteTarget, packBuffer, { encoding: null, mode: 0o600 });
   }
 
   return {
@@ -374,6 +375,37 @@ async function ensureHandoffWorktree(options) {
 }
 
 /**
+ * Read a validated packfile without following symlinks (`O_NOFOLLOW` where
+ * supported, plus pre-open lstat/realpath containment verification on Windows).
+ * @param {string} safePack
+ * @param {string[]} authorizedRoots
+ * @returns {Promise<Buffer>}
+ */
+async function readSafePackFile(safePack, authorizedRoots) {
+  const noFollowFlag = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0;
+  if (!noFollowFlag) {
+    assertSafePackFilePath(safePack, authorizedRoots, { mode: 'read' });
+  }
+  let handle;
+  try {
+    handle = await fs.promises.open(safePack, fs.constants.O_RDONLY | noFollowFlag);
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw createCloudError('WORKSPACE_UNAUTHORIZED', 'packPath must be a regular file');
+    }
+    return await handle.readFile();
+  } catch (error) {
+    const code = errorCodeOf(error);
+    if (code === 'ELOOP' || code === 'EISDIR') {
+      throw createCloudError('WORKSPACE_UNAUTHORIZED', 'packPath must be a regular file and must not be a symlink or directory');
+    }
+    throw error;
+  } finally {
+    if (handle) await handle.close().catch(() => { /* Preserve original read failure if closing the file handle also fails. */ });
+  }
+}
+
+/**
  * Unpack optional packBuffer or packPath into `targetCwd` after verifying SHA-256.
  * @param {string} targetCwd
  * @param {ReturnType<typeof loadWorkspaceAuthority>} authority
@@ -382,8 +414,9 @@ async function ensureHandoffWorktree(options) {
 async function importPackIfProvided(targetCwd, authority, options) {
   let packBuf = options.packBuffer;
   if (!packBuf && typeof options.packPath === 'string' && options.packPath.trim()) {
-    const safePack = assertSafePackFilePath(options.packPath, authority.authorizedRoots());
-    packBuf = await fs.promises.readFile(safePack);
+    const authorizedRoots = authority.authorizedRoots();
+    const safePack = assertSafePackFilePath(options.packPath, authorizedRoots, { mode: 'read' });
+    packBuf = await readSafePackFile(safePack, authorizedRoots);
   }
   if (!packBuf) return;
   if (!Buffer.isBuffer(packBuf) || packBuf.length < 12) {
@@ -526,15 +559,31 @@ async function releaseSnapshot(options) {
   const refName = `${HANDOFF_REF_PREFIX}${snapshotId}`;
   await resolveGitDir(repoCwd);
 
+  let safePackToDelete = null;
+  if (typeof options?.packPath === 'string' && options.packPath.trim()) {
+    try {
+      safePackToDelete = assertSafePackFilePath(options.packPath, authority.authorizedRoots(), { mode: 'delete' });
+    } catch (error) {
+      if (errorCodeOf(error) !== 'ENOENT') throw error;
+    }
+  }
+
   const check = await runGitRaw(repoCwd, ['show-ref', '--verify', '--quiet', refName]);
   let released = false;
   if (check.code === 0) {
     await execGitOrThrow(repoCwd, ['update-ref', '-d', refName]);
     released = true;
   }
-  if (typeof options?.packPath === 'string' && options.packPath.trim()) {
-    const safePack = assertSafePackFilePath(options.packPath, authority.authorizedRoots());
-    await safeRemove(safePack);
+  if (safePackToDelete) {
+    try {
+      const leafStat = await fs.promises.lstat(safePackToDelete);
+      if (leafStat.isSymbolicLink() || !leafStat.isFile()) {
+        throw createCloudError('WORKSPACE_UNAUTHORIZED', 'packPath must be a regular file and must not be a symlink or directory');
+      }
+      await fs.promises.unlink(safePackToDelete);
+    } catch (error) {
+      if (errorCodeOf(error) !== 'ENOENT') throw error;
+    }
   }
   return { ok: true, released, refName };
 }
