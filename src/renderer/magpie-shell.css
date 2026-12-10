@@ -56,7 +56,7 @@ html[data-platform="win32"] body {
   gap: 12px;
   height: var(--caption-h);
   padding-inline: 18px 8px;
-  background: var(--dsw-alias-bg-panel-solid);
+  background: var(--dsh-chrome-topbar-bg, var(--dsw-specific-sidebar-fill));
   border-bottom: var(--dsh-window-hairline, 1px) solid var(--dsw-alias-border-l2);
   -webkit-app-region: drag;
   user-select: none;

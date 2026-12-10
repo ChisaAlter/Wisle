@@ -110,4 +110,24 @@ function bindDisplayResize(cfg) {
   }
 }
 
-module.exports = { createWakeRecovery, bindDisplayResize };
+/**
+ * Binds powerMonitor suspend/lock/resume/unlock events to pause and wake hooks.
+ * @param {any} powerMonitor
+ * @param {Array<() => void>} surfaceWatch
+ * @param {() => void} onPause
+ * @param {(ev: string) => void} onWake
+ */
+function bindPowerMonitorEvents(powerMonitor, surfaceWatch, onPause, onWake) {
+  if (!powerMonitor || typeof powerMonitor.on !== 'function') return;
+  for (const ev of ['suspend', 'lock-screen']) {
+    powerMonitor.on(ev, onPause);
+    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, onPause));
+  }
+  for (const ev of ['resume', 'unlock-screen']) {
+    const handler = () => onWake(ev);
+    powerMonitor.on(ev, handler);
+    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, handler));
+  }
+}
+
+module.exports = { createWakeRecovery, bindDisplayResize, bindPowerMonitorEvents };

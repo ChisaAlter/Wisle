@@ -30,28 +30,27 @@ describe('elevation tokens', () => {
   const bodyOnly = new Map(rules
     .filter(rule => rule.selectors.length === 1 && rule.selectors[0] === 'body')
     .flatMap(rule => rule.declarations))
-  const perElement = new Map(rules
-    .filter(rule => rule.selectors.includes('body *'))
+  const scopedElevation = new Map(rules
+    .filter(rule => rule.selectors.includes('body') && rule.selectors.includes('[data-menu-material]'))
     .flatMap(rule => rule.declarations))
 
   it('defaults the stroke color on body alone, so a surface rebind inherits', () => {
-    // Declared per element, `body *` would beat inheritance on every
-    // descendant and a surface's rebind could not reach the box that carries
-    // the shadow; declared on body alone, the rebind inherits down.
+    // Declared on elevation containers, `--dsw-elevation-stroke-color` would beat
+    // inheritance on every surface; declared on body alone, each surface rebind
+    // inherits down cleanly.
     expect(bodyOnly.get(STROKE_COLOR)).toBe('var(--dsw-alias-border-l4)')
-    expect(perElement.has(STROKE_COLOR)).toBe(false)
+    expect(scopedElevation.has(STROKE_COLOR)).toBe(false)
   })
 
-  it('declares the derived values per element, so a stroke rebind takes effect', () => {
-    // A custom property computes with var() already substituted, and
-    // descendants inherit that computed value: derived tokens declared only on
-    // body would bake in body's stroke color, making every
-    // --dsw-elevation-stroke-color rebind a no-op. Per-element declarations
-    // re-substitute against the color each element sees (the same contract
-    // scrollbar.css states for --dsh-scrollbar-thumb).
-    expect(perElement.get('--dsw-elevation-stroke')).toBe(`0 0 0 0.5px var(${STROKE_COLOR})`)
+  it('declares derived values on scoped elevation containers without universal body *', () => {
+    // A custom property computes with var() already substituted, so scoped
+    // elevation containers re-substitute against their local stroke color
+    // without forcing full-tree `body *` variable redeclaration on every text
+    // and code token node.
+    expect(rules.some(rule => rule.selectors.includes('body *'))).toBe(false)
+    expect(scopedElevation.get('--dsw-elevation-stroke')).toBe(`0 0 0 0.5px var(${STROKE_COLOR})`)
     for (const name of ['--dsw-elevation-panel', '--dsw-elevation-prominent', '--dsw-elevation-soft']) {
-      expect(perElement.get(name), name).toMatch(/^var\(--dsw-elevation-stroke\), 0 /)
+      expect(scopedElevation.get(name), name).toMatch(/^var\(--dsw-elevation-stroke\), 0 /)
       expect(bodyOnly.has(name), name).toBe(false)
     }
   })

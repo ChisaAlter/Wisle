@@ -15,7 +15,9 @@ const { runSkipComposeContract } = require('./check-skip-compose-contract');
 const { assembleRuntimeInstances } = require('./runtime-instance-graph');
 const { selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExclusion,
   pruneRuntimeFiles, isLicenseDocumentation, pruneOfficeRuntime, officePayloadDigest,
-  verifyLibreOfficeKitClosure } = require('./production-runtime');
+  verifyLibreOfficeKitClosure, copyNodeBinScripts, resolvePackagedElectronExe,
+  createElectronAsNodeSpawnSync, assertPackagedDesktopHost, assertDesktopHostElectronLoad,
+  verifyPackagedWindowsBinaries } = require('./production-runtime');
 const { RUNTIME_LINKS, removeRuntimeLinks } = require('../src/shared/runtime-links');
 const { writeRuntimeArchiveIdentity } = require('../src/shared/harness-runtime-identity');
 const { writeRuntimeArchive } = require('./runtime-archive');
@@ -268,15 +270,20 @@ function missingDshImRuntimeClosure(packageDir, target = {}) {
   return missing;
 }
 
-function assertDshImSharpRuntime(packageDir, nodeBinary = process.execPath, target = {}) {
+function assertDshImSharpRuntime(packageDir, nodeBinary = process.execPath, target = {}, options = {}) {
   if ((target.platform && target.platform !== process.platform)
     || (target.arch && target.arch !== process.arch)) {
     throw new Error('sharp runtime verification requires a native runner matching the desktop target');
   }
   assertExecutableIntegrity(nodeBinary);
+  const opts = /** @type {{ env?: Record<string, string | undefined>, execPrefixArgs?: string[], spawnSync?: typeof spawnSync }} */ (options || {});
+  const prefixArgs = Array.isArray(opts.execPrefixArgs) ? opts.execPrefixArgs : [];
+  const spawn = opts.spawnSync || spawnSync;
   // Run after pruning, in a fresh process: a prior require cache or undeclared
   // WASM fallback must not make the final staged native runtime appear usable.
-  const result = spawnSync(nodeBinary, ['-e', `
+  const spawnOpts = { cwd: packageDir, encoding: 'utf8', stdio: 'pipe', windowsHide: true, timeout: 30_000,
+    ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}) };
+  const result = spawn(nodeBinary, [...prefixArgs, '-e', `
     const sharp = require('sharp');
     (async () => {
       const png = await sharp({ create: { width: 1, height: 1, channels: 4,
@@ -285,32 +292,18 @@ function assertDshImSharpRuntime(packageDir, nodeBinary = process.execPath, targ
       if (info.width !== 1 || info.height !== 1 || info.channels !== 4
         || !data.equals(Buffer.from([23, 45, 67, 255]))) throw new Error('sharp PNG round-trip failed');
     })().catch(error => { console.error(error); process.exitCode = 1; });
-  `], { cwd: packageDir, encoding: 'utf8', stdio: 'pipe', windowsHide: true, timeout: 30_000 });
+  `], /** @type {any} */ (spawnOpts));
   if (result.error || result.status !== 0) {
     throw new Error(formatWindowsProcessFailure(result, {
-      label: 'dsh-im sharp 运行时自检失败',
-      binary: nodeBinary,
-      cwd: packageDir,
+      label: 'dsh-im sharp 运行时自检失败', binary: nodeBinary, cwd: packageDir,
     }));
   }
 }
 
-/** @param {{ context: any, resources: string, nodeDest: string, pnpmDest: string, target: { arch?: string } }} params */
-function assertPackagedWindowsBinaries({ context, resources, nodeDest, pnpmDest, target }) {
-  const productExe = path.join(context.appOutDir, `${context.packager?.appInfo?.productFilename || 'Wisle'}.exe`);
-  const required = [
-    productExe,
-    nodeDest,
-    path.join(pnpmDest, 'pnpm-native.exe'),
-    path.join(resources, require('./build-bg-desktop-host.cjs').filename),
-    path.join(resources, require('./build-window-acrylic.cjs').filename),
-  ];
-  for (const binary of required) assertExecutableIntegrity(binary);
-  const arch = target?.arch || process.arch;
-  for (const binary of [
-    path.join(resources, 'runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe'),
-    path.join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`, 'conpty', 'OpenConsole.exe'),
-  ]) if (fs.existsSync(binary)) assertExecutableIntegrity(binary);
+/** @param {{ context: any, resources: string, nodeDest?: string, pnpmDest: string, target: { arch?: string } }} params */
+function assertPackagedWindowsBinaries({ context, resources, pnpmDest, target }) {
+  return verifyPackagedWindowsBinaries({ context, resources, pnpmDest, target, extraFiles: [
+    require('./build-bg-desktop-host.cjs').filename, require('./build-window-acrylic.cjs').filename] });
 }
 
 async function assertDshdRemoteRuntime(resources, target = { platform: process.platform, arch: process.arch }) {
@@ -1822,8 +1815,12 @@ module.exports = async function afterPack(context) {
 
   assertNoDevOnlyPackages(harnessDest);
 
-  const nodeDest = copyBundledNode(resources, projectDir);
-  assertDshImSharpRuntime(path.join(resources, 'vendor', 'dsh-im'), nodeDest, target);
+  const productExe = resolvePackagedElectronExe(context, target);
+  assertExecutableIntegrity(productExe);
+  const nodeBinDir = copyNodeBinScripts(projectDir, resources, target);
+  assertDshImSharpRuntime(path.join(resources, 'vendor', 'dsh-im'), productExe, target, {
+    env: { ELECTRON_RUN_AS_NODE: '1' }, execPrefixArgs: ['--expose-internals'],
+  });
   const pnpmDest = copyBundledPnpm(projectDir, resources, target);
   const pin = JSON.parse(fs.readFileSync(path.join(projectDir, 'vendor', 'harness-upstream.json'), 'utf8'));
   fs.mkdirSync(path.join(resources, 'vendor'), { recursive: true });
@@ -1832,6 +1829,8 @@ module.exports = async function afterPack(context) {
     `${JSON.stringify(pin, null, 2)}\n`,
   );
   assertHarnessRuntime(harnessDest, pin, target.platform, target.arch);
+  assertPackagedDesktopHost(harnessDest, pin, resolvePackageFrom);
+  assertDesktopHostElectronLoad(harnessDest, productExe, target);
   assertVendoredPluginRuntimeDeps(resources, 'dsh-project');
   require('../src/main/desktop-plugin-runtime').resolveHarnessPeerDirectories(harnessDest, JSON.parse(fs.readFileSync(path.join(resources, 'vendor', 'dsh-project', 'package.json'), 'utf8')), { label: 'Project' });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-whale');
@@ -1853,7 +1852,7 @@ module.exports = async function afterPack(context) {
   // the desktop-owned overlays mount task-control + install + Office + usage +
   // dsh-im + market + whale + remote on every start and session-search only on full starts.
   console.log('校验 skip compose 契约（真实 CLI dump-config，skip + full 双轮）…');
-  await runSkipComposeContract(harnessDest, { log: (line) => console.log(line) });
+  await runSkipComposeContract(harnessDest, { log: (line) => console.log(line), nodeBin: productExe, spawnSync: createElectronAsNodeSpawnSync(spawnSync) });
 
   const archive = path.join(resources, 'vendor', 'deepseek-harness.tar');
   removeRuntimeLinks(harnessDest);
@@ -1873,10 +1872,10 @@ module.exports = async function afterPack(context) {
       ['src/shared/runtime-links.js', 'runtime-links.js'],
       ['src/shared/harness-runtime-identity.js', 'harness-runtime-identity.js'],
     ]) fs.copyFileSync(path.join(projectDir, source), path.join(installerRuntime, name));
-    assertPackagedWindowsBinaries({ context, resources, nodeDest, pnpmDest, target });
+    assertPackagedWindowsBinaries({ context, resources, pnpmDest, target });
   }
 
-  console.log(`已复制 ${copied} 个文件，写入 ${nodeDest} 与 ${pnpmDest}`);
+  console.log(`已复制 ${copied} 个文件，写入 ${nodeBinDir} 与 ${pnpmDest}`);
   console.log(`运行时归档 ${((fs.statSync(archive).size / 1048576).toFixed(1))} MB`);
   console.log(`afterPack 完成 ${((Date.now() - started) / 1000).toFixed(1)}s`);
 };
@@ -1916,3 +1915,8 @@ module.exports.CLOSURE_INCOMPLETE_MARKER = CLOSURE_INCOMPLETE_MARKER;
 module.exports.nodePtyPrebuildRelative = nodePtyPrebuildRelative;
 module.exports.restoreVendoredPluginNodeModules = restoreVendoredPluginNodeModules;
 module.exports.ensureGhosttyAssetsInHarness = ensureGhosttyAssetsInHarness;
+module.exports.copyNodeBinScripts = copyNodeBinScripts;
+module.exports.resolvePackagedElectronExe = resolvePackagedElectronExe;
+module.exports.assertPackagedDesktopHost = assertPackagedDesktopHost;
+module.exports.assertDesktopHostElectronLoad = assertDesktopHostElectronLoad;
+module.exports.assertPackagedWindowsBinaries = assertPackagedWindowsBinaries;

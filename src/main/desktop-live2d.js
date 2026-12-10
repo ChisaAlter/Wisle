@@ -9,7 +9,7 @@ const petStats = require('./pet-stats');
 const petSettings = require('./pet-settings');
 const { createRegisterIpc } = require('./ipc-register');
 const { createLive2dVoiceBridge } = require('./pet-voice-session');
-const { createWakeRecovery, bindDisplayResize } = require('./desktop-live2d-surface');
+const { createWakeRecovery, bindDisplayResize, bindPowerMonitorEvents } = require('./desktop-live2d-surface');
 
 // Register privileged pet:// scheme before app ready so WebGPU & ES workers work.
 try {
@@ -41,6 +41,16 @@ const MIME_TYPES = {
   '.onnx': 'application/octet-stream',
   '.wasm': 'application/wasm',
 };
+
+const LIVE2D_IPC_CHANNELS = Object.freeze([
+  'shell:live2d-interactive', 'shell:live2d-drag-start', 'shell:live2d-drag-move',
+  'shell:live2d-drag-commit', 'shell:live2d-relocate', 'shell:live2d-hide',
+  'shell:live2d-growth', 'shell:live2d-feed', 'shell:live2d-care',
+  'shell:live2d-settings-get', 'shell:live2d-open-settings', 'shell:live2d-roam',
+  'shell:live2d-file-eat', 'shell:live2d-chat', 'shell:live2d-chat-focus',
+  'shell:live2d-chat-state', 'shell:live2d-chat-select-model', 'shell:live2d-open-whale',
+  'shell:live2d-look',
+]);
 
 // Keep the feature available, but only create the window after opt-in.
 const LIVE2D_PET_FEATURE = true;
@@ -145,30 +155,52 @@ function pointInsideBounds(point, b) {
   return point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height;
 }
 
-function bindPowerMonitorEvents(powerMonitor, surfaceWatch, onPause, onWake) {
-  if (!powerMonitor || typeof powerMonitor.on !== 'function') return;
-  for (const ev of ['suspend', 'lock-screen']) {
-    powerMonitor.on(ev, onPause);
-    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, onPause));
-  }
-  for (const ev of ['resume', 'unlock-screen']) {
-    const handler = () => onWake(ev);
-    powerMonitor.on(ev, handler);
-    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, handler));
-  }
+function resolveLive2dStorageDeps(/** @type {Record<string, any>} */ options) {
+  const configMod = require('./config');
+  const useLedgerStore = Boolean(options.savePetLedger) || !options.saveConfig;
+  const sessionsDir = options.sessionsDir || '';
+  const dataWhaleDir = sessionsDir ? path.join(path.dirname(sessionsDir), 'data', 'whale') : '';
+  return {
+    loadConfig: options.loadConfig || configMod.loadConfig,
+    saveConfig: options.saveConfig || configMod.saveConfig,
+    useLedgerStore,
+    savePetLedger: options.savePetLedger || (useLedgerStore ? configMod.savePetLedger : null),
+    flushPetLedger: options.flushPetLedger || (useLedgerStore ? configMod.flushPetLedger : null),
+    flushPetLedgerSync: options.flushPetLedgerSync || (useLedgerStore ? configMod.flushPetLedgerSync : null),
+    sessionsDir,
+    outboxFile: dataWhaleDir ? path.join(dataWhaleDir, 'pet-outbox.jsonl') : '',
+    usageFile: dataWhaleDir ? path.join(dataWhaleDir, 'usage-today.json') : '',
+    whaleSettingsFile: dataWhaleDir ? path.join(dataWhaleDir, 'settings.json') : '',
+  };
+}
+
+function resolveLive2dDeps(/** @type {Record<string, any>} */ options) {
+  const electron = options.electron || require('electron');
+  return {
+    electron,
+    BrowserWindow: options.BrowserWindow || electron.BrowserWindow,
+    screen: options.screen || electron.screen,
+    ipcMain: options.ipcMain || electron.ipcMain,
+    protocol: options.protocol || electron.protocol,
+    powerMonitor: options.powerMonitor || electron.powerMonitor,
+    rendererFile: options.rendererFile || require('./paths').rendererFile,
+    preloadFile: options.preloadFile || require('./paths').preloadFile,
+    getMainWindow: options.getMainWindow || (() => null),
+    mirrorRetryMs: typeof options.mirrorRetryMs === 'number' && options.mirrorRetryMs > 0 ? options.mirrorRetryMs : 30000,
+    optionsLookModel: typeof options.lookModel === 'string' ? options.lookModel.trim() : '',
+    optionsLookProvider: typeof options.lookProvider === 'string' ? options.lookProvider.trim() : '',
+    chatModel: options.chatModel || 'deepseek-chat',
+    ...resolveLive2dStorageDeps(options),
+  };
 }
 
 function createLive2dPetManager(options = {}) {
-  const electron = options.electron || require('electron');
-  const BrowserWindow = options.BrowserWindow || electron.BrowserWindow;
-  const screen = options.screen || electron.screen;
-  const ipcMain = options.ipcMain || electron.ipcMain;
-  const protocol = options.protocol || electron.protocol;
-  const rendererFile = options.rendererFile || require('./paths').rendererFile;
-  const preloadFile = options.preloadFile || require('./paths').preloadFile;
-  const loadConfig = options.loadConfig || require('./config').loadConfig;
-  const saveConfig = options.saveConfig || require('./config').saveConfig;
-  const getMainWindow = options.getMainWindow || (() => null);
+  const {
+    electron, BrowserWindow, screen, ipcMain, protocol, rendererFile, preloadFile,
+    loadConfig, saveConfig, useLedgerStore, savePetLedger, flushPetLedger, flushPetLedgerSync,
+    getMainWindow, sessionsDir, outboxFile, usageFile, whaleSettingsFile, mirrorRetryMs,
+    optionsLookModel, optionsLookProvider, chatModel, powerMonitor,
+  } = resolveLive2dDeps(options);
   const petUrl = PET_PAGE_URL;
 
   let state = normalizeLive2dPetState(loadConfig()?.live2dPet);
@@ -187,59 +219,58 @@ function createLive2dPetManager(options = {}) {
   let dshActivityState = 'idle';
   let interactive = false;
   let chatFocusWanted = false;
+  let chatFocusTimer = /** @type {any} */ (0);
   let surfaceRegionKey = '';
   let handlersRegistered = false;
+  let systemWatchersBound = false;
 
   function persist() {
     state = normalizeLive2dPetState(state);
     saveConfig({ live2dPet: state });
   }
 
-  // Token feeding: cumulative usage is re-scanned from the session logs and
-  // fed amount is persisted — feeding is idempotent across restarts.
+  function flushLedgerBestEffort() {
+    if (!useLedgerStore) return Promise.resolve();
+    try { flushPetLedgerSync?.(); } catch { /* best-effort sync flush; async flush follows */ }
+    return Promise.resolve(flushPetLedger?.()).catch(() => { /* best-effort ledger flush during hide/pause/dispose */ });
+  }
+
   const growth = createGrowthTracker({
-    sessionsDir: options.sessionsDir || '',
+    sessionsDir,
     getGrowth: () => state.growth,
     saveGrowth: (next) => {
       const previous = state.growth;
       state.growth = next;
-      try {
-        persist();
-      } catch (error) {
-        state.growth = previous;
-        throw error;
+      if (useLedgerStore && savePetLedger) {
+        void Promise.resolve(savePetLedger({ growth: next })).catch((error) => {
+          if (state.growth === next) state.growth = previous;
+          dbg(`pet: ledger growth save failed ${String(error)}`);
+        });
+        return;
       }
+      try { persist(); } catch (error) { state.growth = previous; throw error; }
     },
     scanTokens: options.scanTokens,
   });
   /** @type {any} */
   let growthTimer = 0;
 
-  // DSH link (§B6): the watcher tails session logs and emits already-gated
-  // speech events — work starting, a turn landing, an error, token
-  // milestones, the 45-minute rest nudge, and the 久别 greeting. Events push
-  // to the renderer over shell:live2d-dsh; the alert arbitration there
-  // decides when she may actually speak.
   const dshWatch = createDshWatchWorker({
-    sessionsDir: options.sessionsDir || '',
-    outboxFile: options.sessionsDir
-      ? path.join(path.dirname(options.sessionsDir), 'data', 'whale', 'pet-outbox.jsonl')
-      : '',
-    usageFile: options.sessionsDir
-      ? path.join(path.dirname(options.sessionsDir), 'data', 'whale', 'usage-today.json')
-      : '',
+    sessionsDir,
+    outboxFile,
+    usageFile,
     getDsh: () => state.dsh,
     saveDsh: (next) => {
       const previous = state.dsh;
-      state.dsh = petSettings.normalizeDshState(next);
-      try {
-        persist();
-      } catch (error) {
-        // The watcher compares against this in-memory projection on the next
-        // poll. Keep the last committed value so a failed disk write retries.
-        state.dsh = previous;
-        throw error;
+      const normalized = petSettings.normalizeDshState(next);
+      state.dsh = normalized;
+      if (useLedgerStore && savePetLedger) {
+        return Promise.resolve(savePetLedger({ dsh: normalized })).catch((error) => {
+          if (state.dsh === normalized) state.dsh = previous;
+          throw error;
+        });
       }
+      try { persist(); } catch (error) { state.dsh = previous; throw error; }
     },
     onEvent: (ev) => {
       if (!win || win.isDestroyed?.()
@@ -317,32 +348,27 @@ function createLive2dPetManager(options = {}) {
       return false;
     }
   };
-  // Personality mirror: sync pet personality to assistant catalog with bounded retries.
-  const MIRROR_RETRY_MS = 30000;
   const MIRROR_MAX_REJECT_RETRIES = 3;
-  const mirrorRetryMs = typeof options.mirrorRetryMs === 'number' && options.mirrorRetryMs > 0
-    ? options.mirrorRetryMs : MIRROR_RETRY_MS;
   let pendingPersonality = null;
-  let mirrorTimer = 0;
+  let mirrorTimer = /** @type {any} */ (0);
   let mirrorInFlight = false;
   let mirrorRejectRetries = 0;
+  function clearMirrorState() {
+    clearTimeout(mirrorTimer);
+    mirrorTimer = 0;
+    pendingPersonality = null;
+    mirrorRejectRetries = 0;
+  }
   function scheduleMirrorRetry() {
-    if (mirrorTimer) return;
-    mirrorTimer = setTimeout(() => {
-      mirrorTimer = 0;
-      void flushPersonalityMirror();
-    }, mirrorRetryMs);
+    if (mirrorTimer || !state.enabled) return;
+    mirrorTimer = setTimeout(() => { mirrorTimer = 0; void flushPersonalityMirror(); }, mirrorRetryMs);
     mirrorTimer?.unref?.();
   }
   async function flushPersonalityMirror() {
-    if (pendingPersonality === null || mirrorInFlight) {
-      return;
-    }
+    if (pendingPersonality === null || mirrorInFlight) return;
     mirrorInFlight = true;
     const personality = pendingPersonality;
     try {
-      // Assistant off → her route is unmounted; park the value and let a
-      // later retry deliver it instead of posting a guaranteed 404.
       const res = whaleEnabled() === false
         ? { ok: false, transport: true, reason: 'assistant-disabled' }
         : await whalePost('settings/update', { personality });
@@ -353,65 +379,38 @@ function createLive2dPetManager(options = {}) {
         scheduleMirrorRetry();
       } else {
         dbg(`personality mirror rejected: ${res.reason || 'unknown'}`);
-        if (mirrorRejectRetries < MIRROR_MAX_REJECT_RETRIES) {
-          mirrorRejectRetries += 1;
-          scheduleMirrorRetry();
-        } else {
-          pendingPersonality = null;
-          mirrorRejectRetries = 0;
-        }
+        if (mirrorRejectRetries < MIRROR_MAX_REJECT_RETRIES) { mirrorRejectRetries += 1; scheduleMirrorRetry(); }
+        else { pendingPersonality = null; mirrorRejectRetries = 0; }
       }
     } finally {
       mirrorInFlight = false;
-      if (pendingPersonality !== null && pendingPersonality !== personality) {
-        void flushPersonalityMirror();
-      }
+      if (pendingPersonality !== null && pendingPersonality !== personality) void flushPersonalityMirror();
     }
   }
   function queuePersonalityMirror(value) {
-    if (typeof value !== 'string' || !value) {
-      return;
-    }
+    if (!state.enabled || typeof value !== 'string' || !value) return;
     pendingPersonality = value;
     mirrorRejectRetries = 0;
     void flushPersonalityMirror();
   }
-  // Vision route for 「看看屏幕」: settings-page lookProvider/lookModel with options fallback.
-  const optionsLookModel = typeof options.lookModel === 'string' ? options.lookModel.trim() : '';
-  const optionsLookProvider = typeof options.lookProvider === 'string' ? options.lookProvider.trim() : '';
   const lookRouteOf = () => {
     const s = petSettings.normalizeSettings(state.settings);
-    return {
-      provider: s.lookProvider || optionsLookProvider,
-      model: s.lookModel || optionsLookModel,
-    };
+    return { provider: s.lookProvider || optionsLookProvider, model: s.lookModel || optionsLookModel };
   };
   const lookModelOf = () => lookRouteOf().model;
-  // The fallback persona is the same file her session reads: a quick-chat
-  // reply while the harness is down still answers with the user's settings.
-  const whaleSettingsFile = options.sessionsDir
-    ? path.join(path.dirname(options.sessionsDir), 'data', 'whale', 'settings.json')
-    : '';
   const getWhaleSettings = () => {
     if (!whaleSettingsFile) return undefined;
     try {
       const raw = JSON.parse(fs.readFileSync(whaleSettingsFile, 'utf8'));
       return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : undefined;
-    } catch {
-      return undefined;
-    }
+    } catch { return undefined; }
   };
   const petChat = createPetChat({
     getCreds: () => {
-      try {
-        const cfg = loadConfig() || {};
-        return { apiKey: cfg.apiKey, baseUrl: cfg.baseUrl };
-      } catch {
-        return {};
-      }
+      try { const cfg = loadConfig() || {}; return { apiKey: cfg.apiKey, baseUrl: cfg.baseUrl }; } catch { return {}; }
     },
     lookModel: lookModelOf,
-    model: options.chatModel || 'deepseek-chat',
+    model: chatModel,
     whale: { enabled: whaleEnabled, post: whalePost },
     getWhaleSettings,
   });
@@ -505,51 +504,32 @@ function createLive2dPetManager(options = {}) {
     persist();
   }
   function care(kind) {
-    if (!petStats.CARE[kind]) {
-      return;
-    }
+    if (!petStats.CARE[kind]) return;
     writeStats(petStats.applyCare(readStats(), kind, Date.now()).state);
     pushGrowth(growth.snapshot());
   }
 
   function pushGrowth(snap) {
-    const payload = snap && typeof snap === 'object'
-      ? { ...snap, stats: petStats.statsSnapshot(readStats()) }
-      : snap;
+    const payload = snap && typeof snap === 'object' ? { ...snap, stats: petStats.statsSnapshot(readStats()) } : snap;
     win?.webContents?.send?.('shell:live2d-growth', payload);
   }
 
-  // One shape for every settings surface: normalized settings plus the
-  // derived capability flag — the 「看看」cell appears/disappears live as
-  // the user edits the look-model field.
   function settingsPayload() {
-    return {
-      ...petSettings.normalizeSettings(state.settings),
-      lookAvailable: Boolean(lookModelOf()),
-    };
+    return { ...petSettings.normalizeSettings(state.settings), lookAvailable: Boolean(lookModelOf()) };
   }
 
   function pushSettings() {
     win?.webContents?.send?.('shell:live2d-settings', settingsPayload());
   }
 
-  // Single writer for live2dPet.settings: normalize the patch (or restore
-  // defaults on reset), persist, then push the same normalized object to the
-  // pet window. The settings UI lives in the main window now — writes land
-  // here through shell:live2d-pet-settings so the live pet converges without
-  // a restart.
   function applySettings(payload) {
     const body = payload && typeof payload === 'object' ? payload : {};
     const patch = body.patch && typeof body.patch === 'object' ? body.patch : body;
     const personalityBefore = state.settings?.personality;
-    state.settings = body.reset === true
-      ? petSettings.defaultSettings()
-      : petSettings.normalizePatch(state.settings, patch);
+    state.settings = body.reset === true ? petSettings.defaultSettings() : petSettings.normalizePatch(state.settings, patch);
     persist();
     pushSettings();
-    if (state.settings.personality !== personalityBefore) {
-      queuePersonalityMirror(state.settings.personality);
-    }
+    if (state.settings.personality !== personalityBefore) queuePersonalityMirror(state.settings.personality);
     return settingsPayload();
   }
 
@@ -608,6 +588,7 @@ function createLive2dPetManager(options = {}) {
     const res = growth.feed(amount);
     if (res.fed > 0) {
       writeStats(petStats.applyCare(readStats(), 'feedToken', Date.now()).state);
+      if (useLedgerStore) await flushLedgerBestEffort();
     }
     pushGrowth(res);
     return res;
@@ -887,20 +868,37 @@ function createLive2dPetManager(options = {}) {
     }
   }
 
+  /** @type {Array<() => void>} */
   const surfaceWatch = [];
-  bindDisplayResize({
-    screen, surfaceWatch, isEnabled: () => state.enabled, getWindow,
-    overlayBounds, setCachedBounds: (b) => { cachedWinBounds = b; }, sendLayout, dbg,
-  });
   const wakeOpts = /** @type {any} */ (options);
   const wakeRecovery = createWakeRecovery({
     isEnabled: () => state.enabled, getWindow, recreateWindow, dbg,
     platform: wakeOpts.platform, wakeDebounceMs: wakeOpts.wakeDebounceMs,
     checkSurfaceHealth: wakeOpts.checkSurfaceHealth,
   });
-  surfaceWatch.push(wakeRecovery.cancel);
+  function bindSystemWatchers() {
+    if (systemWatchersBound) return;
+    systemWatchersBound = true;
+    bindDisplayResize({
+      screen, surfaceWatch, isEnabled: () => state.enabled, getWindow,
+      overlayBounds, setCachedBounds: (b) => { cachedWinBounds = b; }, sendLayout, dbg,
+    });
+    bindPowerMonitorEvents(powerMonitor, surfaceWatch, pauseForPower, (ev) => {
+      resumeFromPower();
+      wakeRecovery.schedule(ev);
+    });
+    surfaceWatch.push(wakeRecovery.cancel);
+  }
+  function unbindSystemWatchers() {
+    systemWatchersBound = false;
+    powerPaused = false;
+    wakeRecovery.cancel();
+    while (surfaceWatch.length) {
+      try { surfaceWatch.pop()?.(); } catch { /* Continue releasing remaining watchers */ }
+    }
+  }
   function startDshWatchIfNeeded() {
-    if (!options.sessionsDir || !state.enabled || powerPaused || stopDshWatch) return;
+    if (!sessionsDir || !state.enabled || powerPaused || stopDshWatch) return;
     stopDshWatch = dshWatch.start(2000) || null;
   }
   function stopDshWatchIfRunning() {
@@ -915,6 +913,8 @@ function createLive2dPetManager(options = {}) {
     growthTimer = 0;
     stopCursorPump();
     stopDshWatchIfRunning();
+    void Promise.resolve(growth.pause?.()).catch(() => { /* best-effort non-terminal worker pause */ });
+    void flushLedgerBestEffort();
     try { win?.webContents?.send?.('shell:live2d-power', { paused: true }); } catch { /* overlay closing */ }
   }
   function startGrowthTimer() {
@@ -933,14 +933,31 @@ function createLive2dPetManager(options = {}) {
       if (win && !win.isDestroyed?.()) { startGrowthTimer(); startCursorPump(); }
     }
   }
-  bindPowerMonitorEvents(options.powerMonitor || electron.powerMonitor, surfaceWatch, pauseForPower, (ev) => {
-    resumeFromPower();
-    wakeRecovery.schedule(ev);
-  });
+
+  function activateRuntime() {
+    if (!state.enabled) return;
+    registerHandlers();
+    bindSystemWatchers();
+    startDshWatchIfNeeded();
+    queuePersonalityMirror(state.settings?.personality);
+  }
+
+  function unregisterHandlers() {
+    if (!handlersRegistered) return;
+    protocol?.unhandle?.('pet');
+    for (const ch of LIVE2D_IPC_CHANNELS) ipcMain.removeHandler?.(ch);
+    handlersRegistered = false;
+  }
+
+  function deactivateRuntime() {
+    clearMirrorState();
+    unregisterHandlers();
+    unbindSystemWatchers();
+  }
 
   function show() {
     if (!state.enabled) return null;
-    startDshWatchIfNeeded();
+    activateRuntime();
     startGrowthTimer();
     startCursorPump();
     if (!win || win.isDestroyed?.()) return createWindow();
@@ -953,12 +970,18 @@ function createLive2dPetManager(options = {}) {
     wakeRecovery.cancel();
     clearInterval(growthTimer);
     growthTimer = 0;
+    clearTimeout(chatFocusTimer);
+    chatFocusTimer = 0;
     stopCursorPump();
     stopDshWatchIfRunning();
+    // Non-terminal recycle so a subsequent show() cleanly respawns the worker.
+    void Promise.resolve(growth.pause?.()).catch(() => { /* best-effort non-terminal worker pause */ });
     if (win && !win.isDestroyed?.()) win.close();
     win = null;
     cachedWinBounds = null;
     interactive = false;
+    if (!state.enabled) deactivateRuntime();
+    void flushLedgerBestEffort();
   }
 
   function setEnabled(enabled) {
@@ -969,8 +992,6 @@ function createLive2dPetManager(options = {}) {
     } else {
       hide();
     }
-    // Every enabled flip — pet panel 隐藏, settings page, tray — reaches this
-    // funnel; the shell rebuilds its tray checkbox snapshot off the callback.
     try { options.onEnabledChange?.(state.enabled); } catch (error) { console.warn('[desktop-live2d] notify enabled change failed', error); }
     return { ...state };
   }
@@ -1286,15 +1307,16 @@ function createLive2dPetManager(options = {}) {
           // a still-focused noactivate pet silently eats keystrokes. If it
           // stuck, hand focus to the main window so typing lands somewhere
           // real instead of a hidden-card window.
-          setTimeout(() => {
+          clearTimeout(chatFocusTimer);
+          chatFocusTimer = setTimeout(() => {
+            chatFocusTimer = 0;
             try {
-              if (chatFocusWanted || !win || win.isDestroyed?.() || !win.isFocused?.()) { return; }
+              if (chatFocusWanted || !win || win.isDestroyed?.() || !win.isFocused?.()) return;
               const main = getMainWindow();
-              if (main && !main.isDestroyed?.() && main.isVisible?.()) {
-                main.focus();
-              }
+              if (main && !main.isDestroyed?.() && main.isVisible?.()) main.focus();
             } catch { /* focus handoff is best-effort */ }
           }, 120);
+          chatFocusTimer.unref?.();
         }
       } catch { /* platform without setFocusable — input just stays read-only */ }
       return null;
@@ -1359,41 +1381,20 @@ function createLive2dPetManager(options = {}) {
     clearInterval(growthTimer);
     growthTimer = 0;
     const growthClosed = Promise.resolve(growth.close?.()).catch(() => { /* Continue releasing IPC, windows and watchers even if growth disposal failed. */ });
-    clearTimeout(mirrorTimer);
-    mirrorTimer = 0;
+    clearMirrorState();
+    clearTimeout(chatFocusTimer);
+    chatFocusTimer = 0;
     stopCursorPump();
     voice.dispose();
     hide();
-    let watcherClosed;
-    if (stopDshWatch) {
-      watcherClosed = stopDshWatch();
-      stopDshWatch = null;
-    } else {
-      watcherClosed = dshWatch.close();
-    }
-    if (handlersRegistered) {
-      protocol?.unhandle?.('pet');
-      for (const ch of [
-        'shell:live2d-interactive', 'shell:live2d-drag-start', 'shell:live2d-drag-move',
-        'shell:live2d-drag-commit', 'shell:live2d-relocate', 'shell:live2d-hide',
-        'shell:live2d-growth', 'shell:live2d-feed', 'shell:live2d-care',
-        'shell:live2d-settings-get', 'shell:live2d-open-settings', 'shell:live2d-roam',
-        'shell:live2d-file-eat', 'shell:live2d-chat', 'shell:live2d-chat-focus',
-        'shell:live2d-chat-state', 'shell:live2d-chat-select-model', 'shell:live2d-open-whale',
-        'shell:live2d-look',
-      ]) ipcMain.removeHandler?.(ch);
-      handlersRegistered = false;
-    }
-    while (surfaceWatch.length) {
-      try { surfaceWatch.pop()(); } catch { /* Continue releasing the other watchers even if one is already disposed. */ }
-    }
-    return Promise.all([growthClosed, watcherClosed]);
+    const watcherClosed = stopDshWatch ? (() => { const fn = stopDshWatch; stopDshWatch = null; return fn(); })() : dshWatch.close();
+    deactivateRuntime();
+    return Promise.all([growthClosed, watcherClosed, flushLedgerBestEffort()]);
   }
 
-  registerHandlers();
-  startDshWatchIfNeeded();
-  // Re-assert pet personality into assistant catalog on startup (retries if harness is down).
-  queuePersonalityMirror(state.settings?.personality);
+  if (state.enabled) {
+    activateRuntime();
+  }
   return {
     show, hide, setEnabled, applySettings, getSettings: settingsPayload, setInteractive,
     moveTo, commitPosition, pollCursor, dispose, recreateWindow, getWindow,
@@ -1405,7 +1406,7 @@ function createLive2dPetManager(options = {}) {
 
 let activeManager = null;
 
-function configureLive2dPet(options) {
+function configureLive2dPet(/** @type {Record<string, any>} */ options) {
   if (!LIVE2D_PET_FEATURE) {
     return null;
   }

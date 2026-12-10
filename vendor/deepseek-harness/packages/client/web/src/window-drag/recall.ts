@@ -25,6 +25,16 @@ import { DRAG_MARK, RECALL_MARK } from './regions.ts'
 const ROW_SELECTOR = `[${DRAG_MARK}], [data-dshd-caption="band"], [data-window-drag-controls]`
 
 /**
+ * High-churn conversation and composer subtrees that never contain window drag
+ * rows. Skipping mutations inside them in O(1) avoids DOM scans during AI
+ * streaming and typing.
+ */
+const IGNORED_SUBTREE_SELECTOR = '[data-chat-flow], [data-conversation-scroll], [data-composer-seat]'
+
+/** Attributes whose write can turn an element into or out of a marked drag row. */
+const ROW_MARK_ATTRIBUTES = new Set([DRAG_MARK, 'data-dshd-caption', 'data-window-drag-controls'])
+
+/**
  * Quiet frames a report tolerates before the loop stops again. A CSS transition's
  * first frame still reports the box's from-value, so a report that arrives before
  * the surface starts moving must not end the loop on its first unchanged sample.
@@ -124,14 +134,23 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
 
   /** Keep one box watcher per live row, re-watching when its frame moves or unmounts. */
   const watchBoxes = (rows: readonly Element[]): void => {
+    let changed = false
     for (const [row, dispose] of boxes) {
       if (rows.includes(row)) continue
       dispose()
       boxes.delete(row)
+      changed = true
     }
     for (const row of rows) {
       if (boxes.has(row)) continue
       boxes.set(row, watchBox(row, arm))
+      changed = true
+    }
+    if (changed) {
+      rowTextObserver.disconnect()
+      for (const row of boxes.keys()) {
+        rowTextObserver.observe(row, { subtree: true, characterData: true })
+      }
     }
   }
 
@@ -143,7 +162,10 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
    */
   const movesRows = (target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return false
-    return target.closest(ROW_SELECTOR) !== null || target.querySelector(ROW_SELECTOR) !== null
+    if (target.closest(IGNORED_SUBTREE_SELECTOR) !== null) return false
+    if (target.closest(ROW_SELECTOR) !== null) return true
+    for (const row of geometry.keys()) if (target.contains(row)) return true
+    return geometry.size === 0 && target.querySelector(ROW_SELECTOR) !== null
   }
 
   /** Re-arm for a transition or animation that can be sliding a marked row. */
@@ -151,10 +173,16 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     if (movesRows(event.target)) arm()
   }
 
+  // Only watch characterData inside live marked chrome rows (typically 1-4 nodes),
+  // never across doc.body, so streamed tokens and editor keystrokes generate no records.
+  const rowTextObserver = new MutationObserver(() => {
+    arm()
+  })
+
   const observer = new MutationObserver((records) => {
     if (records.some(record => touchesRows(record, geometry.keys()))) arm()
   })
-  observer.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true })
+  observer.observe(doc.body, { subtree: true, childList: true, attributes: true })
   for (const type of MOTION_EVENTS) doc.addEventListener(type, onMotion, true)
   // The first frame collects the surface as it stands today.
   arm()
@@ -162,6 +190,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   return () => {
     disposed = true
     observer.disconnect()
+    rowTextObserver.disconnect()
     for (const type of MOTION_EVENTS) doc.removeEventListener(type, onMotion, true)
     if (cancelPending !== undefined) cancelPending()
     for (const dispose of boxes.values()) dispose()
@@ -193,22 +222,33 @@ function touchesRows(record: MutationRecord, rows: Iterable<Element>): boolean {
   // The pulse writes its own mark on the body; that write is not a movement, and
   // treating it as one would re-arm the watcher from its own output every frame.
   if (record.attributeName === RECALL_MARK) return false
-  for (const node of [...record.addedNodes, ...record.removedNodes]) {
-    if (node instanceof Element && (node.matches(ROW_SELECTOR) || node.querySelector(ROW_SELECTOR) !== null)) {
-      return true
-    }
-  }
   const target = record.target instanceof Element ? record.target : record.target.parentElement
   /* v8 ignore next -- the observer watches body's subtree, so a text target always has a parent element. */
   if (target === null) return false
+  if (target.closest(IGNORED_SUBTREE_SELECTOR) !== null) return false
   if (record.type === 'childList') {
+    for (let i = 0; i < record.addedNodes.length; i += 1) {
+      const node = record.addedNodes[i]
+      if (node instanceof Element && (node.matches(ROW_SELECTOR) || node.querySelector(ROW_SELECTOR) !== null)) {
+        return true
+      }
+    }
+    for (let i = 0; i < record.removedNodes.length; i += 1) {
+      const node = record.removedNodes[i]
+      if (!(node instanceof Element)) continue
+      if (node.matches(ROW_SELECTOR)) return true
+      for (const row of rows) if (node.contains(row)) return true
+    }
     // A plain sibling inserted or removed beside a marked row shifts that row without
     // resizing it, so the box watcher never reports it. Only the container a row lives
     // in can move it, which keeps streamed appends outside the surface out of here.
     for (const row of rows) if (target.contains(row)) return true
     return false
   }
-  return target.closest(ROW_SELECTOR) !== null || target.querySelector(ROW_SELECTOR) !== null
+  if (record.attributeName !== null && ROW_MARK_ATTRIBUTES.has(record.attributeName)) return true
+  if (target.closest(ROW_SELECTOR) !== null) return true
+  for (const row of rows) if (target.contains(row)) return true
+  return false
 }
 
 /** Schedule one frame through the browser's animation frame queue. */

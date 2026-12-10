@@ -16,7 +16,7 @@ export const modules = [
       { id: 'boot-url', before: 'sender === surfaces.boot && bootUrl(frame.url)', after: 'sender === surfaces.boot' },
       { id: 'harness-origin', before: 'sender === surfaces.harness && harnessUrl(frame.url, surfaces.harnessOrigin)', after: 'sender === surfaces.harness' },
       { id: 'launcher-url', before: 'sender === surfaces.launcher && launcherUrl(frame.url)', after: 'sender === surfaces.launcher' },
-      { id: 'role-allowlist', before: '!role || !allowed.has(role)', after: '!role' },
+      { id: 'role-allowlist', before: '!isRoleAllowed(allowedRoles, role)', after: '!role' },
       { id: 'unknown-sender', before: '\n  return null;\n}', after: '\n  return IPC_ROLES.HARNESS;\n}' },
     ],
   },
