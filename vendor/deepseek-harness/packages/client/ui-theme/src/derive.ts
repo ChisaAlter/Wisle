@@ -89,6 +89,9 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
   let panelBg: string
   let panelRailBg: string
   let viewpillTrackBg: string
+  let cardFill: string
+  let cardFillHover: string
+  let docPreviewBg: string
 
   if (isDark) {
     const baseL = clamp(bgLch.L, 0.12, 0.26)
@@ -130,6 +133,9 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     panelBg = oklchToHex({ L: panelL, C: cardC, H: surfaceHue })
     panelRailBg = oklchToHex({ L: panelRailL, C: frameC, H: surfaceHue })
     viewpillTrackBg = oklchToHex({ L: trackL, C: cardC * 0.85, H: surfaceHue })
+    cardFill = rowSelectedBg
+    cardFillHover = mixOklch(cardFill, seeds.foreground, 0.055)
+    docPreviewBg = surfaceBg
   } else {
     const rawSurfaceL = Math.min(0.996, bgLch.L + (1 - bgLch.L) * 0.35)
     const surfaceL = Math.max(0.92, rawSurfaceL)
@@ -150,6 +156,8 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     const panelL = Math.max(frameL + 0.012, surfaceL - 0.014 * stepScale)
     const panelRailL = Math.max(frameL, surfaceL - 0.032 * stepScale)
     const trackL = Math.max(0.86, surfaceL - 0.036 * stepScale)
+    const cardL = Math.max(frameL + 0.014, surfaceL - 0.012 * stepScale)
+    const cardHoverL = Math.max(frameL + 0.006, surfaceL - 0.026 * stepScale)
 
     sidebarBg = frameBg
     codeblockBg = oklchToHex({ L: codeL, C: cardC * 0.95, H: surfaceHue })
@@ -161,6 +169,9 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     panelBg = oklchToHex({ L: panelL, C: cardC * 0.95, H: surfaceHue })
     panelRailBg = oklchToHex({ L: panelRailL, C: frameC * 0.95, H: surfaceHue })
     viewpillTrackBg = oklchToHex({ L: trackL, C: frameC * 0.9, H: surfaceHue })
+    cardFill = oklchToHex({ L: cardL, C: cardC, H: surfaceHue })
+    cardFillHover = oklchToHex({ L: cardHoverL, C: cardC, H: surfaceHue })
+    docPreviewBg = panelRailBg
   }
 
   // Accent washes for bubbles and subtle semantic highlights (OKLCH-interpolated, never muddy).
@@ -246,6 +257,35 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     H: (acLch.H + 14) % 360,
   })
 
+  const cardTileFill = isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.52)'
+  const floatingFill = isDark ? cardFill : tabActiveBg
+  const floatingHover = mixOklch(floatingFill, seeds.foreground, isDark ? 0.065 : 0.045)
+  const ghostActiveFill = isDark ? mixOklch(rowSelectedBg, seeds.foreground, 0.04) : panelRailBg
+  const ghostActiveHover = mixOklch(ghostActiveFill, seeds.foreground, isDark ? 0.07 : 0.04)
+  const ghostActiveBorder = withAlpha(borderInkHex, isDark ? 0.34 : 0.36)
+  const hoverSolid = mixOklch(surfaceBg, seeds.foreground, isDark ? 0.075 : 0.052)
+  const codeSegmentSelected = isDark ? cardFillHover : tabActiveBg
+  const codeSegmentUnselected = isDark ? surfaceBg : codeblockHeaderBg
+  const hovercardBg = isDark
+    ? popoverBg
+    : oklchToHex({ L: 0.25, C: achromaticTheme ? 0 : Math.min(frameC, 0.015), H: surfaceHue })
+  const tooltipBg = isDark
+    ? tabActiveBg
+    : oklchToHex({ L: 0.24, C: achromaticTheme ? 0 : Math.min(frameC, 0.015), H: surfaceHue })
+  const tooltipLabel = isDark ? seeds.foreground : '#ffffff'
+  const dimmedForeground = mixOklch(seeds.foreground, surfaceBg, isDark ? 0.72 : 0.80)
+  const primaryDimmedForeground = isDark ? mixOklch(seeds.foreground, surfaceBg, 0.10) : seeds.foreground
+  const statusSuccessTertiary = mixOklch(surfaceBg, status.success, isDark ? 0.16 : 0.12)
+  const statusWarnTertiary = mixOklch(surfaceBg, status.warning, isDark ? 0.16 : 0.12)
+  const diffAddedBg = mixOklch(surfaceBg, status.success, isDark ? 0.15 : 0.11)
+  const diffAddedGutter = mixOklch(surfaceBg, status.success, isDark ? 0.09 : 0.08)
+  const diffDeletedBg = mixOklch(surfaceBg, status.destructive, isDark ? 0.15 : 0.11)
+  const diffDeletedGutter = mixOklch(surfaceBg, status.destructive, isDark ? 0.09 : 0.08)
+  const illustrationBg = isDark ? cardFill : panelBg
+  const illustrationBacking = mixOklch(surfaceBg, borderInkHex, isDark ? 0.10 : 0.18)
+  const illustrationSurface = mixOklch(surfaceBg, borderInkHex, isDark ? 0.15 : 0.06)
+  const illustrationDetail = mixOklch(surfaceBg, borderInkHex, isDark ? 0.24 : 0.20)
+
   const tokens: ThemeTokens = {
     // Core alias & surface palette
     '--dsw-alias-bg-base': seeds.background,
@@ -254,20 +294,48 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsw-alias-bg-layer-3': popoverBg,
     '--dsw-alias-bg-overlay': overlay,
     '--dsw-alias-bg-module-platform': panelBg,
+    '--dsw-alias-bg-multi-select': panelBg,
+    '--dsw-alias-bg-document-preview': docPreviewBg,
+    '--dsw-alias-bg-document-selection': withAlpha(seeds.accent, 0.36),
+    '--dsw-alias-label-document-preview': secondaryForeground,
+    '--dsw-alias-bg-skeleton': withAlpha(borderInkHex, isDark ? 0.08 : 0.05),
+    '--dsw-alias-phone-drawer-canvas': isDark ? sidebarBg : surfaceBg,
+    '--dsw-alias-card-fill': cardFill,
+    '--dsw-alias-card-fill-hover': cardFillHover,
+    '--dsw-alias-card-tile-fill': cardTileFill,
     '--dsw-alias-settings-card-fill': isDark ? rowSelectedBg : tabActiveBg,
+    '--dsw-alias-button-contrast-fill': secondaryForeground,
     '--dsw-alias-button-elevated-fill': isDark ? tabActiveBg : surfaceBg,
+    '--dsw-alias-button-floating-fill': floatingFill,
+    '--dsw-alias-button-floating-hover': floatingHover,
+    '--dsw-alias-button-ghost-active-border': ghostActiveBorder,
+    '--dsw-alias-button-ghost-active-fill': ghostActiveFill,
+    '--dsw-alias-button-ghost-active-hover': ghostActiveHover,
+    '--dsw-alias-button-primary-dimmed': mixOklch(surfaceBg, neutralControlFill, 0.16),
+    '--dsw-alias-markdown-citation': isDark ? cardFillHover : ghostActiveFill,
     '--dsw-alias-markdown-code-block': codeblockBg,
     '--dsw-alias-markdown-code-block-banner': codeblockHeaderBg,
+    '--dsw-alias-markdown-code-segment-selected': codeSegmentSelected,
+    '--dsw-alias-markdown-code-segment-unselected': codeSegmentUnselected,
+    '--dsw-alias-markdown-inline-code': withAlpha(borderInkHex, isDark ? 0.08 : 0.055),
+    '--dsw-alias-markdown-placeholder': panelBg,
+    '--dsw-alias-markdown-tag': isDark ? cardFill : codeblockHeaderBg,
     '--dsw-alias-terminal-pane': codeblockBg,
+    '--dsw-alias-turn-trigger-bg': isDark ? interactiveHover : codeblockBg,
+    '--dsw-alias-turn-trigger-bg-hover': isDark ? interactiveActive : interactiveHover,
 
     // Typography & contrast
     '--dsw-alias-label-primary': seeds.foreground,
     '--dsw-alias-label-secondary': secondaryForeground,
     '--dsw-alias-label-tertiary': tertiaryForeground,
     '--dsw-alias-label-caption': captionForeground,
+    '--dsw-alias-label-dimmed': dimmedForeground,
+    '--dsw-alias-label-primary-dimmed': primaryDimmedForeground,
     '--dsw-alias-label-primary-foreground': onPrimary,
     '--dsw-alias-label-primary-inverted': onPrimary,
     '--dsw-alias-label-primary-bluish': seeds.foreground,
+    '--dsw-alias-label-shimmer': withAlpha(seeds.foreground, isDark ? 0.45 : 0.30),
+    '--dsw-alias-menu-icon': secondaryForeground,
     '--dsw-alias-link': readableLink,
 
     // Brand & interactive actions
@@ -277,6 +345,7 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsw-alias-brand-primary-new-colorprimary-new-color': seeds.accent,
     '--dsw-alias-button-primary-fill': neutralControlFill,
     '--dsw-alias-button-primary-hover': primaryHover,
+    '--dsw-alias-switch-thumb': isDark ? tertiaryForeground : '#ffffff',
     '--dsw-alias-switch-track-checked': neutralControlFill,
     '--dsw-alias-switch-thumb-checked': neutralControlFg,
     '--dsw-alias-button-info-fill': seeds.accent,
@@ -284,17 +353,48 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsw-alias-state-business-primary': seeds.accent,
     '--dsw-alias-state-business-tertiary': accentWash,
     '--dsw-alias-interactive-bg-hover': interactiveHover,
+    '--dsw-alias-interactive-bg-hover-solid': hoverSolid,
     '--dsw-alias-interactive-bg-active': interactiveActive,
     '--dsw-alias-interactive-bg-hover-accent': withAlpha(seeds.accent, isDark ? 0.22 : 0.14),
 
     // Borders & semantic status
     '--dsw-alias-border-l1': borderL1,
     '--dsw-alias-border-l2': borderL2,
+    '--dsw-alias-border-l2-darkmode-thin': isDark ? withAlpha(borderInkHex, 0.06 + contrastFactor * 0.02) : borderL2,
     '--dsw-alias-border-l3': borderL3,
     '--dsw-alias-border-l4': borderL4,
+    '--dsw-alias-border-selected': withAlpha(borderInkHex, 0.42),
     '--dsw-alias-state-error-primary': status.destructive,
     '--dsw-alias-state-success-primary': status.success,
+    '--dsw-alias-state-success-tertiary': statusSuccessTertiary,
     '--dsw-alias-state-warn-primary': status.warning,
+    '--dsw-alias-state-warn-tertiary': statusWarnTertiary,
+    '--dsw-alias-file-diff-added-bg': diffAddedBg,
+    '--dsw-alias-file-diff-added-gutter': diffAddedGutter,
+    '--dsw-alias-file-diff-added-marker': status.success,
+    '--dsw-alias-file-diff-deleted-bg': diffDeletedBg,
+    '--dsw-alias-file-diff-deleted-gutter': diffDeletedGutter,
+    '--dsw-alias-file-diff-deleted-marker': status.destructive,
+    '--dsw-alias-trajectory-accent': readableLink,
+
+    // Overlays, hovercards, tooltips, toasts, and illustrations
+    '--dsw-alias-hovercard-bg': hovercardBg,
+    '--dsw-alias-hovercard-label-primary': '#ffffff',
+    '--dsw-alias-hovercard-label-secondary': mixOklch('#ffffff', hovercardBg, 0.26),
+    '--dsw-alias-hovercard-label-tertiary': mixOklch('#ffffff', hovercardBg, 0.44),
+    '--dsw-alias-tooltip-bg': tooltipBg,
+    '--dsw-alias-tooltip-label': tooltipLabel,
+    '--dsw-alias-tooltip-key-bg': 'rgba(255, 255, 255, 0.16)',
+    '--dsw-alias-toast-bg': tooltipBg,
+    '--dsw-alias-toast-label': tooltipLabel,
+    '--dsw-alias-toast-action': readableLink,
+    '--dsw-alias-menu-group-header-fill': withAlpha(popoverBg, 0.94),
+    '--dsw-alias-illustration-background': illustrationBg,
+    '--dsw-alias-illustration-backing': illustrationBacking,
+    '--dsw-alias-illustration-surface': illustrationSurface,
+    '--dsw-alias-illustration-detail': illustrationDetail,
+    '--dsw-alias-illustration-inset': isDark ? illustrationBacking : illustrationSurface,
+    '--dsw-alias-illustration-shadow': isDark ? illustrationBacking : illustrationSurface,
 
     // Specific legacy consumers aligned with the unified ladder
     '--dsw-specific-bubble': accentWash,
@@ -303,7 +403,9 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsw-specific-sidebar-nav-item-active': navActive,
     '--dsw-specific-sidebar-nav-item-active-accent': navActiveAccent,
     '--dsw-specific-input-major': composerBg,
+    '--dsw-specific-login-input': codeblockBg,
     '--dsw-specific-selector': panelBg,
+    '--dsw-specific-tip': panelBg,
 
     // Direct desktop shell semantic tokens (single source of truth)
     '--dsh-shadow-rgb': shadowRgb,
@@ -346,6 +448,7 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     '--dsh-panel-rail-bg': panelRailBg,
     '--dsh-panel-card-bg': isDark ? rowSelectedBg : tabActiveBg,
     '--dsh-panel-elevated-bg': popoverBg,
+    '--dsh-panel-elevated-surface-bg': popoverBg,
 
     '--dsh-accent-soft': withAlpha(seeds.accent, isDark ? 0.15 : 0.10),
     '--dsh-accent-ring': withAlpha(seeds.accent, isDark ? 0.30 : 0.22),
