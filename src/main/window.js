@@ -828,9 +828,9 @@ function createLauncherWindow() {
     },
   });
   attachWindowsAppDetails(launcherWindow);
-  if (Array.isArray(sendToLauncher._pending) && sendToLauncher._pending.length) {
-    launcherWindow._dshPendingMessages = sendToLauncher._pending;
-    sendToLauncher._pending = null;
+  if (Array.isArray(createLauncherWindow._pending) && createLauncherWindow._pending.length) {
+    launcherWindow._dshPendingMessages = createLauncherWindow._pending;
+    createLauncherWindow._pending = null;
   }
   if (typeof process === 'undefined' || process.platform !== 'win32') {
     markWindowTransparent(launcherWindow);
@@ -841,7 +841,7 @@ function createLauncherWindow() {
   });
   launcherWindow.on('closed', () => {
     launcherWindow = null;
-    if (sendToLauncher._pending) sendToLauncher._pending = null;
+    if (createLauncherWindow._pending) createLauncherWindow._pending = null;
   });
   attachPrivilegedNavigationGuards(launcherWindow.webContents, {
     allowUrl: isLauncherNavigationUrl,
@@ -896,7 +896,7 @@ function sendToLauncher(channel, payload) {
   if (win && !win._dshLauncherLoad && isLauncherNavigationUrl(win.webContents.getURL())) {
     win.webContents.send(channel, payload); return;
   }
-  const queued = win ? (win._dshPendingMessages ||= []) : (sendToLauncher._pending ||= []);
+  const queued = win ? (win._dshPendingMessages ||= []) : (createLauncherWindow._pending ||= []);
   if (channel === 'shell:show-tab' || channel === 'shell:update-progress'
     || channel === 'shell:desktop-ready' || channel === 'shell:desktop-failed'
     || channel === 'shell:desktop-stopped') {
@@ -910,7 +910,7 @@ function sendToLauncher(channel, payload) {
 function closeLauncherWindow() {
   const win = getLauncherWindow();
   if (win) win.close();
-  else if (sendToLauncher._pending) sendToLauncher._pending = null;
+  else if (createLauncherWindow._pending) createLauncherWindow._pending = null;
 }
 
 module.exports = {
