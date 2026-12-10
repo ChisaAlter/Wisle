@@ -237,3 +237,51 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
   });
   assert.match(out, /check-regression-guards: ok/);
 });
+
+test('cross-layer cycle detector flags synthetic cross-layer SCCs while allowing intra-layer cycles', (t) => {
+  const crossCycle = makeFixture(t, {
+    'src/launcher/a.js': "const b = require('../main/b');\nmodule.exports = { b };\n",
+    'src/main/b.js': "const c = require('./c');\nmodule.exports = { c };\n",
+    'src/main/c.js': "const a = require('../launcher/a');\nmodule.exports = { a };\n",
+  });
+  const crossOut = collect(crossCycle).join('\n');
+  assert.match(crossOut, /cross-layer dependency cycle across \[src\/launcher, src\/main\]/);
+
+  const intraCycle = makeFixture(t, {
+    'src/main/a.js': "const b = require('./b');\nmodule.exports = { b };\n",
+    'src/main/b.js': "const a = require('./a');\nmodule.exports = { a };\n",
+  });
+  assert.deepEqual(collect(intraCycle), []);
+
+  const commentOnly = makeFixture(t, {
+    'src/launcher/a.js': "const b = require('../main/b');\nmodule.exports = { b };\n",
+    'src/main/b.js': "/** @typedef {import('../launcher/a')} A */\nmodule.exports = {};\n",
+  });
+  assert.deepEqual(collect(commentOnly), []);
+});
+
+test('layer-boundary ratchet guard rejects stale baseline entries and accepts live ones', (t) => {
+  const valid = makeFixture(t, {
+    'src/launcher/a.js': "const b = require('../main/b');\nmodule.exports = { b };\n",
+    'src/main/b.js': 'module.exports = {};\n',
+    'scripts/layer-boundary-baseline.json': JSON.stringify({
+      allowedEdges: { 'src/launcher/a.js': ['src/main/b.js'] },
+    }),
+  });
+  assert.deepEqual(collect(valid), []);
+
+  const stale = makeFixture(t, {
+    'src/launcher/a.js': 'module.exports = {};\n',
+    'src/main/b.js': 'module.exports = {};\n',
+    'scripts/layer-boundary-baseline.json': JSON.stringify({
+      allowedEdges: {
+        'src/launcher/a.js': ['src/main/b.js'],
+        'src/main/deleted.js': ['src/launcher/a.js'],
+      },
+    }),
+  });
+  const staleOut = collect(stale).join('\n');
+  assert.match(staleOut, /stale layer-boundary allowlist entry "src\/launcher\/a\.js -> src\/main\/b\.js"/);
+  assert.match(staleOut, /stale layer-boundary allowlist entry "src\/main\/deleted\.js -> src\/launcher\/a\.js"/);
+});
+
