@@ -16,9 +16,12 @@ const {
   GIT_TIMEOUT_MS,
   GIT_MAX_OUTPUT_BYTES,
 } = require('./git-exec');
+const {
+  isSafeRelativePathSyntax,
+  untrackedAsDiffWithRoot,
+  appendUntrackedDiffs,
+} = require('./git-diff-untracked');
 
-const MAX_UNTRACKED_BYTES = 256 * 1024;
-const UNTRACKED_CONCURRENCY = 8;
 const MAX_PATCH_BYTES = 8 * 1024 * 1024;
 const GIT_UNAVAILABLE = 'Git is unavailable. Install Git for Windows: run "winget install Git.Git" or download https://git-scm.com/download/win';
 
@@ -166,114 +169,8 @@ function parseUnifiedDiff(text) {
   return files;
 }
 
-const BINARY_PREFIX_BYTES = 8192;
-
-/**
- * @param {string} target
- * @returns {Promise<boolean>}
- */
-async function hasBinaryNullByte(target) {
-  const handle = await fs.promises.open(target, 'r');
-  try {
-    const probe = Buffer.allocUnsafe(BINARY_PREFIX_BYTES);
-    const { bytesRead } = await handle.read(probe, 0, BINARY_PREFIX_BYTES, 0);
-    return probe.subarray(0, bytesRead).includes(0);
-  } finally {
-    await handle.close();
-  }
-}
-
-function hasGitSegment(/** @type {string} */ relativePath) {
-  return relativePath.split(/[\\/]+/).some((/** @type {string} */ seg) => seg.toLowerCase() === '.git');
-}
-
-const IGNORED_UNTRACKED_LSTAT_CODES = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR']);
-
-/**
- * @param {unknown} error
- * @returns {boolean}
- */
-function isIgnoredUntrackedFsError(error) {
-  const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
-  return typeof code === 'string' && IGNORED_UNTRACKED_LSTAT_CODES.has(code);
-}
-
-/**
- * @param {string} target
- * @returns {Promise<fs.Stats | null>}
- */
-async function lstatUntrackedTarget(target) {
-  try {
-    return await fs.promises.lstat(target);
-  } catch (error) {
-    if (isIgnoredUntrackedFsError(error)) return null;
-    throw error;
-  }
-}
-
-/**
- * @param {string} root
- * @param {string} rel
- * @param {string} [realRoot]
- */
-async function untrackedAsDiff(root, rel, realRoot) {
-  if (!isSafeRelativePathSyntax(rel)) return null;
-  const target = realRoot
-    ? path.resolve(root, rel)
-    : resolveInsideWorkspace(root, rel);
-  if (!target) return null;
-  if (realRoot) {
-    const relTarget = path.relative(root, target);
-    if (relTarget === '' || relTarget === '..' || relTarget.startsWith(`..${path.sep}`) || path.isAbsolute(relTarget)) {
-      return null;
-    }
-  }
-  const stat = await lstatUntrackedTarget(target);
-  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
-  let resolvedRoot;
-  let realTarget;
-  try {
-    resolvedRoot = realRoot || await fs.promises.realpath(root);
-    realTarget = await fs.promises.realpath(target);
-  } catch {
-    return null;
-  }
-  const relReal = path.relative(resolvedRoot, realTarget);
-  if (relReal === '' || relReal === '..' || relReal.startsWith(`..${path.sep}`) || path.isAbsolute(relReal)) {
-    return null;
-  }
-  if (hasGitSegment(relReal)) return null;
-  if (stat.size > MAX_UNTRACKED_BYTES) {
-    try {
-      return (await hasBinaryNullByte(realTarget))
-        ? { path: rel, status: 'added', binary: true, hunks: [] }
-        : { path: rel, status: 'added', tooLarge: true, hunks: [] };
-    } catch (error) {
-      if (isIgnoredUntrackedFsError(error)) return null;
-      throw error;
-    }
-  }
-  let buf;
-  try {
-    buf = await fs.promises.readFile(realTarget);
-  } catch (error) {
-    if (isIgnoredUntrackedFsError(error)) return null;
-    throw error;
-  }
-  if (buf.includes(0)) {
-    return { path: rel, status: 'added', binary: true, hunks: [] };
-  }
-  const body = buf.toString('utf8').replace(/\r\n/g, '\n');
-  const rows = body.split('\n');
-  if (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
-  return {
-    path: rel,
-    status: 'added',
-    hunks: [{
-      header: `@@ -0,0 +1,${rows.length} @@`,
-      lines: rows.map((text) => ({ kind: 'add', text })),
-    }],
-  };
+function untrackedAsDiff(root, rel) {
+  return untrackedAsDiffWithRoot(root, rel);
 }
 
 /**
@@ -331,96 +228,17 @@ function buildDiffArgs(baseArgs, targetPath) {
 }
 
 /**
- * Estimate serialized payload bytes for an untracked diff entry.
- * @param {{ path: string, hunks: Array<{ lines: Array<{ text: string }> }> }} entry
- * @returns {number}
- */
-function estimateUntrackedEntryBytes(entry) {
-  let bytes = Buffer.byteLength(entry.path, 'utf8') + 80;
-  for (const hunk of entry.hunks) {
-    for (const line of hunk.lines) {
-      bytes += Buffer.byteLength(line.text, 'utf8') + 25;
-    }
-  }
-  return bytes;
-}
-
-/**
  * @param {string} root
  * @param {Array<{ path: string }>} files
  * @param {string | null} targetPath
- * @param {number} [maxBytes]
- * @returns {Promise<boolean>}
+ * @param {number} trackedBytes
+ * @param {boolean} alreadyTruncated
+ * @returns {Promise<{ files: Array<{ path: string }>, truncated?: true }>}
  */
-async function appendUntrackedDiffs(root, files, targetPath, maxBytes = GIT_MAX_OUTPUT_BYTES) {
-  const lsArgs = targetPath
-    ? ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', targetPath]
-    : ['ls-files', '--others', '--exclude-standard', '-z'];
-  const untracked = await runGit(root, lsArgs);
-  let truncated = Boolean(untracked.truncated);
-  if ((untracked.code !== 0 && !truncated) || !untracked.stdout) return truncated;
-
-  const rawPaths = truncated
-    ? untracked.stdout.slice(0, Math.max(0, untracked.stdout.lastIndexOf('\0')))
-    : untracked.stdout;
-  const seenPaths = new Set(files.map((file) => file.path));
-  /** @type {string[]} */
-  const candidates = [];
-  for (const rel of rawPaths.split('\0')) {
-    if (!rel) continue;
-    if (targetPath && rel !== targetPath) continue;
-    if (seenPaths.has(rel)) continue;
-    seenPaths.add(rel);
-    candidates.push(rel);
-  }
-  if (candidates.length === 0) return truncated;
-
-  const budget = Math.max(0, maxBytes);
-  if (budget <= 0) return true;
-
-  let realRoot;
-  try {
-    realRoot = await fs.promises.realpath(root);
-  } catch {
-    return truncated;
-  }
-
-  /** @type {Array<{ entry: NonNullable<Awaited<ReturnType<typeof untrackedAsDiff>>>, bytes: number } | null>} */
-  const results = new Array(candidates.length).fill(null);
-  let nextIndex = 0;
-  let readBytes = 0;
-  let budgetExhausted = false;
-
-  const workerCount = Math.min(UNTRACKED_CONCURRENCY, candidates.length);
-  const workers = Array.from({ length: workerCount }, async () => {
-    while (!budgetExhausted && nextIndex < candidates.length) {
-      const idx = nextIndex;
-      nextIndex += 1;
-      const added = await untrackedAsDiff(root, candidates[idx], realRoot);
-      if (!added) continue;
-      const bytes = estimateUntrackedEntryBytes(added);
-      results[idx] = { entry: added, bytes };
-      readBytes += bytes;
-      if (readBytes > budget) {
-        budgetExhausted = true;
-      }
-    }
-  });
-  await Promise.all(workers);
-
-  let acceptedBytes = 0;
-  for (let i = 0; i < nextIndex; i += 1) {
-    const item = results[i];
-    if (!item) continue;
-    if (acceptedBytes + item.bytes > budget) {
-      truncated = true;
-      break;
-    }
-    acceptedBytes += item.bytes;
-    files.push(item.entry);
-  }
-
-  return truncated;
+async function finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, alreadyTruncated) {
+  const remainingBytes = Math.max(0, GIT_MAX_OUTPUT_BYTES - trackedBytes);
+  const untrackedTruncated = await appendUntrackedDiffs(root, files, targetPath, remainingBytes);
+  return (alreadyTruncated || untrackedTruncated) ? { files, truncated: true } : { files };
 }
 
 async function gitDiff(cwd, options) {
@@ -457,13 +275,9 @@ async function gitDiff(cwd, options) {
     const args = buildDiffArgs(['diff', '--no-color', '--no-ext-diff', '--find-renames'], targetPath);
     const diff = await runGit(root, args);
     if (diff.missing || diff.code !== 0) return null;
-    truncated = Boolean(diff.truncated);
     files.push(...parseUnifiedDiff(diff.stdout));
-    const remainingBytes = Math.max(0, GIT_MAX_OUTPUT_BYTES - Buffer.byteLength(diff.stdout, 'utf8'));
-    if (await appendUntrackedDiffs(root, files, targetPath, remainingBytes)) {
-      truncated = true;
-    }
-    return truncated ? { files, truncated: true } : { files };
+    const trackedBytes = Buffer.byteLength(diff.stdout, 'utf8');
+    return finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, Boolean(diff.truncated));
   }
 
   let trackedBytes = 0;
@@ -484,42 +298,7 @@ async function gitDiff(cwd, options) {
     files.push(...parseUnifiedDiff(stagedDiff.stdout), ...parseUnifiedDiff(unstagedDiff.stdout));
   }
 
-  const remainingBytes = Math.max(0, GIT_MAX_OUTPUT_BYTES - trackedBytes);
-  if (await appendUntrackedDiffs(root, files, targetPath, remainingBytes)) {
-    truncated = true;
-  }
-  return truncated ? { files, truncated: true } : { files };
-}
-
-/**
- * @param {string} rel
- * @returns {boolean}
- */
-function isNtfsReservedPatchPath(rel) {
-  const normalized = String(rel || '').replaceAll('\\', '/');
-  return normalized.split('/').some((part) => {
-    const stem = part.replace(/[. ]+$/g, '').split('.')[0];
-    return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem);
-  });
-}
-
-/**
- * @param {unknown} rel
- * @returns {rel is string}
- */
-function isSafeRelativePathSyntax(rel) {
-  if (typeof rel !== 'string' || rel.trim() === '' || /[\0\r\n]/.test(rel)) {
-    return false;
-  }
-  if (path.isAbsolute(rel) || rel.startsWith('/') || rel.startsWith('\\') || /^[A-Za-z]:/.test(rel)) {
-    return false;
-  }
-  const parts = rel.replaceAll('\\', '/').split('/');
-  if (parts.some((seg) => seg === '' || seg === '.' || seg === '..' || seg.toLowerCase() === '.git')) {
-    return false;
-  }
-  if (isNtfsReservedPatchPath(rel)) return false;
-  return true;
+  return finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, truncated);
 }
 
 /**
