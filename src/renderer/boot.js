@@ -58,6 +58,7 @@ let latestLogImportant = false;
 // The ticker line multiplexes three sources with clear precedence:
 // recovery/action feedback > state hint > latest log line.
 function refreshTickerLine() {
+  if (!tickerLineEl) return;
   const text = auxText || hintText || latestLogLine;
   const important = !auxText && !hintText && latestLogImportant;
   tickerLineEl.classList.toggle('important', important);

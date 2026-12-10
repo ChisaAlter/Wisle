@@ -125,62 +125,45 @@ function phaseRank(phase) {
   return index === -1 ? 0 : index;
 }
 
+/** @param {HTMLElement} host @param {string} phase @param {boolean} unsettled */
+function renderProgressPhases(host, phase, unsettled) {
+  host.hidden = unsettled;
+  host.setAttribute('role', 'list');
+  host.setAttribute('aria-label', '安装阶段');
+  const now = phaseRank(phase);
+  const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
+  mount(host, ...PHASE_STEPS.map((step, index) => {
+    const state = index < now ? 'done' : (index === now ? 'active' : 'pending');
+    const cls = index < now ? ' done' : (index === now ? ' now' : '');
+    const icon = typeof createGlyph === 'function'
+      ? createGlyph(state, { className: 'phase-icon', size: 14 })
+      : h('i', { class: 'phase-dot', 'aria-hidden': 'true' });
+    return h('span', { class: `phase${cls}`, role: 'listitem', 'aria-current': index === now ? 'step' : false }, icon, PHASE_LABELS[step]);
+  }));
+}
+
 // Paints one structured progress card; `prefix` is 'install-progress' (home
 // runtime install) or 'update-progress' (versions install / delta update).
 function paintProgress(prefix, payload) {
-  const card = $(`${prefix}-card`);
-  if (!card) {
-    return;
-  }
+  if (!$(`${prefix}-card`)) return;
   const phase = payload?.phase || '';
   progressPanels.get(prefix)?.show({ active: !['waiting', 'error', 'cancelled', 'done'].includes(phase) });
   const terminalTitle = { waiting: '安装结果待确认', error: '安装未完成', cancelled: '操作已取消', done: '安装完成' }[phase];
   if (terminalTitle && $(`${prefix}-title`)) $(`${prefix}-title`).textContent = terminalTitle;
   const unsettled = ['waiting', 'error', 'cancelled'].includes(phase);
-  const percent = phase === 'download' && Number.isFinite(payload?.percent)
-    ? Math.max(0, Math.min(100, Number(payload.percent)))
-    : null;
+  const percent = phase === 'download' && Number.isFinite(payload?.percent) ? Math.max(0, Math.min(100, Number(payload.percent))) : null;
   const pct = $(`${prefix}-pct`);
-  if (pct) {
-    pct.textContent = percent === null ? '' : `${percent}%`;
-  }
+  if (pct) pct.textContent = percent === null ? '' : `${percent}%`;
   const bar = $(`${prefix}-bar`);
   if (bar) {
     bar.parentElement.hidden = unsettled;
     const fill = percent === null ? (phase === 'download' ? 0 : PHASE_FILL[phase] ?? null) : percent;
-    if (fill !== null) {
-      bar.style.transform = `scaleX(${fill / 100})`;
-    }
+    if (fill !== null) bar.style.transform = `scaleX(${fill / 100})`;
   }
   const kind = $(`${prefix}-kind`);
-  if (kind) {
-    kind.hidden = !(payload?.differential || payload?.delta === true || payload?.mode === 'delta');
-  }
+  if (kind) kind.hidden = !(payload?.differential || payload?.delta === true || payload?.mode === 'delta');
   const host = $(`${prefix}-phases`);
-  if (host) {
-    host.hidden = unsettled;
-    host.setAttribute('role', 'list');
-    host.setAttribute('aria-label', '安装阶段');
-    const now = phaseRank(phase);
-    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
-    mount(host, ...PHASE_STEPS.map((step, index) => {
-      const state = index < now ? 'done' : (index === now ? 'active' : 'pending');
-      const cls = index < now ? ' done' : (index === now ? ' now' : '');
-      const icon = typeof createGlyph === 'function'
-        ? createGlyph(state, { className: 'phase-icon', size: 14 })
-        : h('i', { class: 'phase-dot', 'aria-hidden': 'true' });
-      return h(
-        'span',
-        {
-          class: `phase${cls}`,
-          role: 'listitem',
-          'aria-current': index === now ? 'step' : false,
-        },
-        icon,
-        PHASE_LABELS[step],
-      );
-    }));
-  }
+  if (host) renderProgressPhases(host, phase, unsettled);
 }
 
 /** @param {string} prefix @param {string} phase @param {string} text */
