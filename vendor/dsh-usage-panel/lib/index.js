@@ -1,4 +1,4 @@
-var __knownSymbol = (name2, symbol) => (symbol = Symbol[name2]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name2);
+var __knownSymbol = (name2, symbol) => (symbol = Symbol[name2]) ? symbol : Symbol.for("Symbol." + name2);
 var __typeError = (msg) => {
   throw TypeError(msg);
 };
@@ -1051,10 +1051,26 @@ var usagePanelProjectionDefinition = {
 // src/host/pacing.ts
 var BATCH_SIZE = 5;
 var PROGRESS_EVERY = 200;
+var SCAN_CONCURRENCY = 16;
 function yieldLoop() {
   return new Promise((resolve2) => {
     setImmediate(resolve2);
   });
+}
+async function mapWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  if (items.length === 0) return results;
+  const concurrency = Math.max(1, Math.min(limit, items.length));
+  let nextIndex = 0;
+  async function runWorker() {
+    while (nextIndex < items.length) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+  return results;
 }
 function scanPacer(log) {
   return {
@@ -1111,79 +1127,109 @@ async function scanFallback(deps, now) {
   let sessionsPending = 0;
   let eventsCounted = 0;
   let sessions = [];
-  try {
-    sessions = await sq.listSessions();
-  } catch (err) {
-    logFailure("listSessions failed: " + String(err?.message ?? err));
-    return finalizeOverview({
-      aggregate: a,
-      now,
-      mode: "scan",
-      sessionsTotal: 0,
-      sessionsOk: 0,
-      sessionsFailed: 0,
-      sessionsPending: 0,
-      eventsCounted: 0,
-      titles,
-      providerNames,
-      magpie: deps.magpie
-    });
+  if (deps.sessions !== void 0) {
+    sessions = deps.sessions;
+  } else {
+    try {
+      sessions = await sq.listSessions();
+    } catch (err) {
+      logFailure("listSessions failed: " + String(err?.message ?? err));
+      return finalizeOverview({
+        aggregate: a,
+        now,
+        mode: "scan",
+        sessionsTotal: 0,
+        sessionsOk: 0,
+        sessionsFailed: 0,
+        sessionsPending: 0,
+        eventsCounted: 0,
+        titles,
+        providerNames,
+        magpie: deps.magpie
+      });
+    }
   }
   const pacer = scanPacer((message) => console.log("[dsh-usage-panel]", message));
-  let index = 0;
-  for (const rec of sessions) {
-    index += 1;
-    const header = rec && rec.header;
-    if (!header) {
-      sessionsTotal += 1;
-      sessionsFailed += 1;
-      await pacer.beat(index, sessions.length);
-      continue;
-    }
-    const sessionId = header.id;
-    sessionsTotal += 1;
-    if (!rec.persisted) {
-      sessionsPending += 1;
-      await pacer.beat(index, sessions.length);
-      continue;
-    }
-    let snapshot = null;
-    try {
-      snapshot = await sq.readSession(header.id);
-    } catch (err) {
-      sessionsFailed += 1;
-      if (failed.length < 50) failed.push(sessionId);
-      logFailure("readSession " + sessionId + " failed: " + String(err?.message ?? err));
-      await pacer.beat(index, sessions.length);
-      continue;
-    }
-    const events = snapshot && snapshot.events;
-    if (!events || !events.length) {
-      sessionsOk += 1;
-      await pacer.beat(index, sessions.length);
-      continue;
-    }
-    const seedLength = Number(header.seedLength) || 0;
-    let seedEnd = 0;
-    for (const event of events) {
-      if (event.type === "session/end-seed") seedEnd = event.seq;
-    }
-    if (seedEnd === 0 && seedLength > 0) seedEnd = seedLength + 1;
-    let state = snapshot?.inheritedEventCount !== void 0 ? initState(header, snapshot.inheritedEventCount) : { ...initState(), seedEnd };
-    let title = null;
-    for (const event of events) {
-      if (event.type === "session/title") {
-        title = event.data.title;
+  let completed = 0;
+  const outcomes = await mapWithConcurrency(
+    sessions,
+    SCAN_CONCURRENCY,
+    async (rec) => {
+      const header = rec && rec.header;
+      if (!header) {
+        completed += 1;
+        await pacer.beat(completed, sessions.length);
+        return { kind: "missing-header" };
       }
-      if (isCountedEvent(state, event)) eventsCounted += 1;
-      state = applyEvent(state, event);
+      const sessionId = header.id;
+      if (!rec.persisted) {
+        completed += 1;
+        await pacer.beat(completed, sessions.length);
+        return { kind: "pending" };
+      }
+      let snapshot = null;
+      try {
+        snapshot = await sq.readSession(header.id);
+      } catch (err) {
+        completed += 1;
+        await pacer.beat(completed, sessions.length);
+        return { kind: "failed", sessionId, error: String(err?.message ?? err) };
+      }
+      const events = snapshot && snapshot.events;
+      if (!events || !events.length) {
+        completed += 1;
+        await pacer.beat(completed, sessions.length);
+        return { kind: "empty" };
+      }
+      const seedLength = Number(header.seedLength) || 0;
+      let seedEnd = 0;
+      for (const event of events) {
+        if (event.type === "session/end-seed") seedEnd = event.seq;
+      }
+      if (seedEnd === 0 && seedLength > 0) seedEnd = seedLength + 1;
+      let state = snapshot?.inheritedEventCount !== void 0 ? initState(header, snapshot.inheritedEventCount) : { ...initState(), seedEnd };
+      let title = null;
+      let sessionEventsCounted = 0;
+      for (const event of events) {
+        if (event.type === "session/title") {
+          title = event.data.title;
+        }
+        if (isCountedEvent(state, event)) sessionEventsCounted += 1;
+        state = applyEvent(state, event);
+      }
+      const depth = Number(header.delegationDepth) || 0;
+      const cwd = header.cwd || null;
+      completed += 1;
+      await pacer.beat(completed, sessions.length);
+      return {
+        kind: "ok",
+        sessionId,
+        state,
+        title,
+        depth,
+        cwd: typeof cwd === "string" ? cwd : null,
+        eventsCounted: sessionEventsCounted
+      };
     }
-    titles.set(sessionId, title);
-    const depth = Number(header.delegationDepth) || 0;
-    const cwd = header.cwd || null;
-    a = mergeSessionValue(a, state, sessionId, now, depth, typeof cwd === "string" ? cwd : null);
-    sessionsOk += 1;
-    await pacer.beat(index, sessions.length);
+  );
+  for (const outcome of outcomes) {
+    sessionsTotal += 1;
+    if (outcome.kind === "missing-header") {
+      sessionsFailed += 1;
+    } else if (outcome.kind === "pending") {
+      sessionsPending += 1;
+    } else if (outcome.kind === "empty") {
+      sessionsOk += 1;
+    } else if (outcome.kind === "failed") {
+      sessionsFailed += 1;
+      if (failed.length < 50) failed.push(outcome.sessionId);
+      logFailure("readSession " + outcome.sessionId + " failed: " + outcome.error);
+    } else {
+      titles.set(outcome.sessionId, outcome.title);
+      a = mergeSessionValue(a, outcome.state, outcome.sessionId, now, outcome.depth, outcome.cwd);
+      eventsCounted += outcome.eventsCounted;
+      sessionsOk += 1;
+    }
   }
   deps.storeIndex(rankSessions(a.sessions, Number.MAX_SAFE_INTEGER));
   deps.storeFailed(failed);
@@ -1507,7 +1553,6 @@ var BillingStore = class {
     this.medium = medium;
     this.mode = medium === void 0 ? "memory" : "durable";
   }
-  warn;
   cache = null;
   medium;
   mode;
@@ -2289,6 +2334,7 @@ function apply(ctx) {
   const scopedCtx = channelContext(ctx);
   const sq = ctx.get("sessionQuery");
   const registry = ctx.get("sessionProjections");
+  const projCache = ctx.get("sessionProjectionCache");
   const connection = scopedCtx.get("connection");
   const llm = ctx.get("llm");
   let mode = "projection";
@@ -2316,15 +2362,19 @@ function apply(ctx) {
   }
   let cache = null;
   let inflight = null;
+  let inflightForced = false;
+  let hydrateInflight = null;
   let disposed = false;
   let sessionIndex = [];
   let failedSessionIds = [];
+  const sessionStateMap = /* @__PURE__ */ new Map();
   let reportedSource = "";
   const reportedCostFailures = /* @__PURE__ */ new Set();
   let statsCache = null;
   let statsCachePromise = null;
+  let statsCacheUnavailable = false;
   function ensureStatsCache() {
-    if (disposed) return Promise.resolve(null);
+    if (disposed || statsCacheUnavailable) return Promise.resolve(null);
     if (statsCache !== null) return Promise.resolve(statsCache);
     if (statsCachePromise === null) {
       statsCachePromise = openStatsCache(resolveDshHome(), (message) => console.warn(tag, message)).then((opened) => {
@@ -2337,9 +2387,16 @@ function apply(ctx) {
           }
           return null;
         }
+        if (opened === null) {
+          statsCacheUnavailable = true;
+          return null;
+        }
         statsCache = opened;
         return opened;
-      }).catch(() => null).finally(() => {
+      }).catch(() => {
+        if (!disposed) statsCacheUnavailable = true;
+        return null;
+      }).finally(() => {
         statsCachePromise = null;
       });
     }
@@ -2370,7 +2427,15 @@ function apply(ctx) {
   function logFailure(message) {
     console.warn(tag, message);
   }
-  async function scanProjection(now, magpie) {
+  function probeCachedSnapshot(header) {
+    if (!projCache || typeof projCache.cachedSnapshot !== "function") return void 0;
+    try {
+      return projCache.cachedSnapshot(header);
+    } catch {
+      return void 0;
+    }
+  }
+  async function scanProjection(now, magpie, sessions, force) {
     let a = emptyAggregate();
     let sessionsTotal = 0;
     let sessionsOk = 0;
@@ -2378,56 +2443,122 @@ function apply(ctx) {
     let sessionsPending = 0;
     const failures = [];
     const titles = /* @__PURE__ */ new Map();
-    let sessions = [];
-    try {
-      sessions = await sq.listSessions();
-    } catch (err) {
-      logFailure("listSessions failed: " + String(err?.message ?? err));
-      return emptyOverview(now);
+    const listedIds = /* @__PURE__ */ new Set();
+    for (const rec of sessions) {
+      if (rec?.header?.id) listedIds.add(rec.header.id);
     }
+    await ensureStatsCache();
     const pacer = scanPacer((message) => console.log(tag, message));
-    const failed = [];
-    for (let i = 0; i < sessions.length; i += 1) {
-      const rec = sessions[i];
-      const header = rec && rec.header;
-      if (!header) {
-        sessionsTotal += 1;
-        sessionsFailed += 1;
-        await pacer.beat(i + 1, sessions.length);
-        continue;
-      }
-      const id = header.id;
-      sessionsTotal += 1;
-      if (!rec.persisted) {
-        sessionsPending += 1;
-        await pacer.beat(i + 1, sessions.length);
-        continue;
-      }
-      try {
-        var _stack = [];
-        try {
-          const observation = __using(_stack, await sq.observeSession(id));
-          const value = observation.projections?.values.usagePanel;
-          const title = observation.projections?.values.title;
-          if (typeof title === "string" || title === null) titles.set(id, title);
-          if (!value) {
-            sessionsPending += 1;
-            await pacer.beat(i + 1, sessions.length);
-            continue;
-          }
-          a = mergeSessionValue(a, value, id, now, 0, observation.header.cwd ?? null);
-          sessionsOk += 1;
-        } catch (_) {
-          var _error = _, _hasError = true;
-        } finally {
-          __callDispose(_stack, _error, _hasError);
+    let completed = 0;
+    const outcomes = await mapWithConcurrency(
+      sessions,
+      SCAN_CONCURRENCY,
+      async (rec) => {
+        if (disposed) return { kind: "aborted" };
+        const header = rec && rec.header;
+        if (!header) {
+          completed += 1;
+          await pacer.beat(completed, sessions.length);
+          return { kind: "missing-header" };
         }
-      } catch (err) {
-        sessionsFailed += 1;
-        if (!isSessionGone(err) && failed.length < 50) failed.push(id);
-        if (failures.length < 3) failures.push(String(err?.message ?? err));
+        const id = header.id;
+        if (!rec.persisted) {
+          completed += 1;
+          await pacer.beat(completed, sessions.length);
+          return { kind: "pending" };
+        }
+        if (!force) {
+          const cachedSnap = probeCachedSnapshot(header);
+          if (cachedSnap !== void 0 && typeof cachedSnap.asOfSeq === "number") {
+            const mem = sessionStateMap.get(id);
+            const ledgerSeq = !disposed && statsCache !== null ? await statsCache.ledgerGet(id) : mem ? mem.asOfSeq : null;
+            if (ledgerSeq !== null && cachedSnap.asOfSeq === ledgerSeq) {
+              const cachedValue = cachedSnap.values?.usagePanel;
+              const cachedTitleRaw = cachedSnap.values?.title;
+              const cachedTitle = typeof cachedTitleRaw === "string" || cachedTitleRaw === null ? cachedTitleRaw : void 0;
+              if (mem !== void 0 && mem.asOfSeq === ledgerSeq) {
+                completed += 1;
+                await pacer.beat(completed, sessions.length);
+                return { kind: "ok", id, value: mem.value, title: mem.title, cwd: mem.cwd };
+              }
+              if (cachedValue !== void 0) {
+                const cwd = header.cwd ?? null;
+                sessionStateMap.set(id, { asOfSeq: cachedSnap.asOfSeq, value: cachedValue, title: cachedTitle, cwd });
+                completed += 1;
+                await pacer.beat(completed, sessions.length);
+                return { kind: "ok", id, value: cachedValue, title: cachedTitle, cwd };
+              }
+            }
+          }
+        }
+        try {
+          var _stack = [];
+          try {
+            const observation = __using(_stack, await sq.observeSession(id));
+            const asOfSeq = observation.projections?.asOfSeq;
+            const value = observation.projections?.values.usagePanel;
+            const titleRaw = observation.projections?.values.title;
+            const title = typeof titleRaw === "string" || titleRaw === null ? titleRaw : void 0;
+            if (!value) {
+              completed += 1;
+              await pacer.beat(completed, sessions.length);
+              return { kind: "pending" };
+            }
+            const cwd = observation.header.cwd ?? null;
+            if (typeof asOfSeq === "number") {
+              sessionStateMap.set(id, { asOfSeq, value, title, cwd });
+              if (!disposed && statsCache !== null) {
+                await statsCache.ledgerPut(id, asOfSeq);
+              }
+            }
+            completed += 1;
+            await pacer.beat(completed, sessions.length);
+            return { kind: "ok", id, value, title, cwd };
+          } catch (_) {
+            var _error = _, _hasError = true;
+          } finally {
+            __callDispose(_stack, _error, _hasError);
+          }
+        } catch (err) {
+          const gone = isSessionGone(err);
+          if (gone) {
+            sessionStateMap.delete(id);
+            if (!disposed && statsCache !== null) {
+              await statsCache.ledgerDelete(id);
+            }
+          }
+          completed += 1;
+          await pacer.beat(completed, sessions.length);
+          return { kind: "failed", id, gone, error: String(err?.message ?? err) };
+        }
       }
-      await pacer.beat(i + 1, sessions.length);
+    );
+    if (disposed) return cache ? cache.payload : emptyOverview(now);
+    for (const id of [...sessionStateMap.keys()]) {
+      if (!listedIds.has(id)) {
+        sessionStateMap.delete(id);
+        if (!disposed && statsCache !== null) {
+          await statsCache.ledgerDelete(id);
+        }
+      }
+    }
+    const failed = [];
+    for (const outcome of outcomes) {
+      if (outcome.kind === "aborted") continue;
+      sessionsTotal += 1;
+      if (outcome.kind === "missing-header") {
+        sessionsFailed += 1;
+      } else if (outcome.kind === "pending") {
+        sessionsPending += 1;
+      } else if (outcome.kind === "failed") {
+        sessionsFailed += 1;
+        if (!outcome.gone && failed.length < 50) failed.push(outcome.id);
+        if (failures.length < 3) failures.push(outcome.error);
+      } else {
+        if (outcome.title !== void 0) titles.set(outcome.id, outcome.title);
+        a = mergeSessionValue(a, outcome.value, outcome.id, now, 0, outcome.cwd);
+        sessionsOk += 1;
+      }
     }
     failedSessionIds = failed;
     if (failures.length > 0) {
@@ -2463,17 +2594,16 @@ function apply(ctx) {
   async function gatewaySource() {
     return loadMagpieSource(void 0, (message) => console.warn(tag, message));
   }
-  async function scan(now, magpie) {
+  async function scan(now, magpie, sessions, force) {
     if (disposed) return cache ? cache.payload : emptyOverview(now);
-    if (mode === "projection") return scanProjection(now, magpie);
+    if (mode === "projection") return scanProjection(now, magpie, sessions, force);
     return scanFallback({ sq, providerNames, logFailure, storeIndex: (rows) => {
       sessionIndex = rows;
     }, storeFailed: (ids) => {
       failedSessionIds = ids;
-    }, magpie }, now);
+    }, magpie, sessions }, now);
   }
-  async function watermarkKey() {
-    const sessions = await sq.listSessions();
+  function watermarkKeyOf(sessions) {
     let to = null;
     for (const rec of sessions) {
       const created = rec?.header?.createdAt;
@@ -2481,26 +2611,23 @@ function apply(ctx) {
     }
     return statsCacheKey({ sessionsTotal: sessions.length, to });
   }
-  async function hydrateFromCache() {
-    if (cache !== null || disposed) return;
-    const dbCache = await ensureStatsCache();
-    if (dbCache === null || disposed || cache !== null) return;
-    let payload = null;
-    try {
-      payload = await dbCache.get(await watermarkKey());
-    } catch {
-      payload = null;
-    }
-    if (payload !== null && !disposed) {
-      cache = { at: 0, payload };
-      console.log(tag, "stats cache hit \u2014 awaiting exact demand refresh");
-    }
-  }
-  function startScan() {
+  function startScan(opts) {
     if (disposed) return Promise.resolve(cache ? cache.payload : emptyOverview(Date.now()));
     if (inflight) return inflight;
     const run = (async () => {
-      await hydrateFromCache();
+      let sessions;
+      if (opts.prefetchedSessions !== void 0) {
+        sessions = opts.prefetchedSessions;
+      } else {
+        try {
+          sessions = await sq.listSessions();
+        } catch (err) {
+          logFailure("listSessions failed: " + String(err?.message ?? err));
+          return emptyOverview(Date.now());
+        }
+      }
+      if (disposed) return cache ? cache.payload : emptyOverview(Date.now());
+      const cacheKey = watermarkKeyOf(sessions);
       const magpie = await gatewaySource();
       const magpieKey = magpie === null ? "logs" : magpie.file;
       if (magpieKey !== reportedSource) {
@@ -2517,7 +2644,7 @@ function apply(ctx) {
           );
         }
       }
-      const payload = await scan(Date.now(), magpie);
+      const payload = await scan(Date.now(), magpie, sessions, opts.force);
       if (payload !== null && !disposed) {
         cache = { at: Date.now(), payload };
         if (!disposed) {
@@ -2527,9 +2654,7 @@ function apply(ctx) {
               try {
                 const dbCache = await ensureStatsCache();
                 if (dbCache === null || disposed) return;
-                const key = await watermarkKey();
-                if (disposed) return;
-                await dbCache.put(key, payload);
+                await dbCache.put(cacheKey, payload);
               } catch {
               }
             })();
@@ -2539,17 +2664,72 @@ function apply(ctx) {
       return payload;
     })();
     inflight = run;
+    inflightForced = opts.force;
     run.catch(() => {
     }).then(() => {
-      if (inflight === run) inflight = null;
+      if (inflight === run) {
+        inflight = null;
+        inflightForced = false;
+      }
     });
     return run;
   }
+  function currentCachedPayload(now) {
+    return cache ? cache.payload : emptyOverview(now);
+  }
   async function overview(args) {
     const force = !!(args && args.force);
+    if (disposed) return currentCachedPayload(Date.now());
+    if (force) {
+      if (inflight !== null) {
+        if (inflightForced) return inflight;
+        await inflight.catch(() => {
+        });
+        if (disposed) return currentCachedPayload(Date.now());
+      }
+      return startScan({ force: true });
+    }
+    if (cache !== null) {
+      if (Date.now() - cache.at >= STALE_MS && inflight === null) {
+        void startScan({ force: false });
+      }
+      return cache.payload;
+    }
     if (inflight !== null) return inflight;
-    if (!force && cache !== null && Date.now() - cache.at < STALE_MS) return cache.payload;
-    return startScan();
+    if (hydrateInflight !== null) return hydrateInflight;
+    const run = (async () => {
+      const dbCache = await ensureStatsCache();
+      if (disposed) return currentCachedPayload(Date.now());
+      let sessions;
+      try {
+        sessions = await sq.listSessions();
+      } catch (err) {
+        logFailure("listSessions failed: " + String(err?.message ?? err));
+        return emptyOverview(Date.now());
+      }
+      if (disposed) return currentCachedPayload(Date.now());
+      if (dbCache !== null) {
+        let payload = null;
+        try {
+          payload = await dbCache.get(watermarkKeyOf(sessions));
+        } catch {
+          payload = null;
+        }
+        if (payload !== null && !disposed) {
+          cache = { at: 0, payload };
+          console.log(tag, "stats cache hit \u2014 serving cached overview and refreshing in background");
+          void startScan({ force: false, prefetchedSessions: sessions });
+          return payload;
+        }
+      }
+      return startScan({ force: false, prefetchedSessions: sessions });
+    })();
+    hydrateInflight = run;
+    run.catch(() => {
+    }).then(() => {
+      if (hydrateInflight === run) hydrateInflight = null;
+    });
+    return run;
   }
   const ZERO_TOTALS = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
   const ZERO_PHASE = {
@@ -2612,8 +2792,14 @@ function apply(ctx) {
     return { prices: pricesSource.snapshot(), peakValleyEnabled: true };
   }
   const sortOf = (payload) => payload?.sort ?? "tokens";
-  async function sessionsMore(payload) {
+  async function ensureSessionIndex() {
     await overview(void 0);
+    if (sessionIndex.length === 0 && inflight !== null) {
+      await inflight;
+    }
+  }
+  async function sessionsMore(payload) {
+    await ensureSessionIndex();
     const offset = Math.max(0, payload?.offset ?? 0);
     const sort = sortOf(payload);
     const ranked = rankSessionsBy(sessionIndex, sort, pricesSource.snapshot(), true);
@@ -2642,7 +2828,7 @@ function apply(ctx) {
     };
   }
   async function projectsMore(payload) {
-    await overview(void 0);
+    await ensureSessionIndex();
     const offset = Math.max(0, payload?.offset ?? 0);
     const all = projectRowsOf(sessionIndex, sortOf(payload), pricesSource.snapshot(), true);
     const { rows, hasMore } = pageOf(all, offset, PAGE_SIZE);
@@ -2655,6 +2841,11 @@ function apply(ctx) {
     }
     const outcome = await repairSessionLog(resolveDshHome(), sessionId, decodeStorageRecord);
     failedSessionIds = failedSessionIds.filter((id) => id !== sessionId);
+    sessionStateMap.delete(sessionId);
+    const dbCache = await ensureStatsCache();
+    if (dbCache !== null && !disposed) {
+      await dbCache.ledgerDelete(sessionId);
+    }
     cache = null;
     return outcome;
   }
