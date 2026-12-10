@@ -20,6 +20,7 @@ const {
   magpieUsageFile,
   inheritedCut,
   ACCOUNTING_VERSION,
+  DEFAULT_SCAN_WORKER_RESOURCE_LIMITS,
   normalizeGrowthState,
   createGrowthTracker,
   createScanWorker,
@@ -930,4 +931,63 @@ test('asarUnpack ships the whole scan worker import chain', () => {
   for (const rel of seen) {
     assert.ok(unpacked.has(rel), `${rel} is imported by the pet scan worker but missing from build.asarUnpack`);
   }
+});
+
+test('scan worker enforces resourceLimits, supports non-terminal pause/resume, and auto-recycles when idle', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-growth-pause-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeLog(root, 'a', 'session.jsonl.zstd', [
+    { type: 'assistant/message', data: { turn: 0, step: 0, usage: { inputTokens: 120 } } },
+  ]);
+  const worker = createScanWorker({ idleTimeoutMs: 40 });
+  t.after(() => worker.close());
+  assert.equal(worker.resourceLimits.maxOldGenerationSizeMb, DEFAULT_SCAN_WORKER_RESOURCE_LIMITS.maxOldGenerationSizeMb);
+  assert.equal(worker.isActive(), false);
+
+  const first = await worker.scan(root);
+  assert.equal(first.total, 120);
+  assert.equal(worker.isActive(), true);
+
+  // Non-terminal pause terminates the worker to reclaim memory without closing the handle.
+  await worker.pause();
+  assert.equal(worker.isActive(), false);
+
+  // Subsequent scan seamlessly respawns the worker instead of throwing "closed".
+  writeLog(root, 'b', 'session.jsonl.zstd', [
+    { type: 'assistant/message', data: { turn: 0, step: 0, usage: { inputTokens: 80 } } },
+  ]);
+  const resumed = await worker.scan(root);
+  assert.equal(resumed.total, 200);
+  assert.equal(worker.isActive(), true);
+
+  // Idle timeout auto-recycles the worker, and a later scan still succeeds.
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.equal(worker.isActive(), false);
+  const afterIdle = await worker.scan(root);
+  assert.equal(afterIdle.total, 200);
+  assert.equal(worker.isActive(), true);
+});
+
+test('growth tracker pause() is recoverable while close() stays terminal', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-growth-tracker-pause-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeLog(root, 'a', 'session.jsonl.zstd', [
+    { type: 'assistant/message', data: { turn: 0, step: 0, usage: { inputTokens: 75 } } },
+  ]);
+  let stored = { accountingVersion: ACCOUNTING_VERSION, baseline: 0 };
+  const tracker = createGrowthTracker({
+    sessionsDir: root,
+    getGrowth: () => stored,
+    saveGrowth: (next) => { stored = next; },
+    usageFile: '',
+  });
+  t.after(() => tracker.close());
+  assert.equal((await tracker.refresh()).tokensSeen, 75);
+  await tracker.pause();
+  writeLog(root, 'b', 'session.jsonl.zstd', [
+    { type: 'assistant/message', data: { turn: 0, step: 0, usage: { inputTokens: 25 } } },
+  ]);
+  assert.equal((await tracker.refresh()).tokensSeen, 100);
+  await tracker.close();
+  await assert.rejects(tracker.refresh(), /closed/);
 });

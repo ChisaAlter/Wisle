@@ -565,7 +565,7 @@
   margin: 4px var(--dsh-sidebar-paint-inset, 3px) 6px;
   border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));
   border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
-  background: var(--dsh-panel-card-bg, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 86%, transparent));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   text-align: center;
 }
 
@@ -1126,8 +1126,12 @@
   align-items: center;
   justify-content: center;
   font-weight: 600;
-  color: var(--dsw-alias-hovercard-bg);
+  color: var(--dsw-static-neutral-1000);
   user-select: none;
+}
+
+.dsh-bots-avatar-tile[data-dark-bg='true'] .dsh-bots-avatar-fallback {
+  color: var(--dsw-alias-label-on-color);
 }
 
 .dsh-bots-avatar-tile-transparent .dsh-bots-avatar-fallback {
@@ -1428,7 +1432,7 @@
   border-radius: 999px;
   corner-shape: round;
   border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
-  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-layer-2));
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   color: var(--dsw-alias-label-primary);
   display: inline-flex;
   align-items: center;
@@ -1574,7 +1578,7 @@
 
 @media (hover: hover) {
   .dsh-bots-btn[data-variant='danger']:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-alias-hovercard-bg));
+    background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 88%, var(--dsw-static-neutral-1000));
 }
 }
 
@@ -1785,7 +1789,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 0 2px var(--dsw-alias-bg-panel-solid);
+  box-shadow: 0 0 0 2px var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   animation: dsh-bots-check-pop var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
@@ -1999,7 +2003,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--dsw-alias-bg-panel-solid);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   color: var(--dsw-alias-label-secondary);
   pointer-events: none;
 }

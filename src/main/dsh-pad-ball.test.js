@@ -112,3 +112,28 @@ test('the corner left behind by earlier boots falls back to the default position
 test('a saved ball outside the revealed viewport is still kept fully visible', () => {
   assert.deepEqual(renderBall({ ball: { x: 3000, y: 3000 } }), { left: 1441 - 28 - 1, top: 912 - 28 - 1 });
 });
+
+test('BallDisc generates unique gradient ids across separate mounts', () => {
+  function findGradientId(node) {
+    if (node === null || typeof node !== 'object') return undefined;
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = findGradientId(child);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    if (typeof node.type === 'function') return findGradientId(node.type(node.props ?? {}));
+    if (node.type === 'linearGradient' && typeof node.props?.id === 'string') return node.props.id;
+    return findGradientId(node.props?.children);
+  }
+  const first = startPad();
+  first.window.innerWidth = VIEWPORT.width;
+  first.window.innerHeight = VIEWPORT.height;
+  const second = startPad();
+  second.window.innerWidth = VIEWPORT.width;
+  second.window.innerHeight = VIEWPORT.height;
+  const idA = findGradientId(first.Dock({ t: (k) => k }));
+  const idB = findGradientId(first.Dock({ t: (k) => k }));
+  assert.ok(idA && idB && idA !== idB, `expected distinct gradient ids, got ${idA} vs ${idB}`);
+});

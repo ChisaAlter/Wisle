@@ -2,16 +2,19 @@
  * Terminal session store: one handle owns one session table. Split honors
  * MAX_TERMINALS_PER_GROUP. Separate handles do not share sessions.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   acquireCreate,
   BUFFER_REALIGN_WINDOW,
+  clearTerminalOutput,
+  createTerminalOutputChannel,
   createTerminalSessionStore,
   MAX_TERMINAL_BUFFER,
   MAX_TERMINALS_PER_GROUP,
   realignBufferStart,
   releaseCreate,
   sessionBuffer,
+  terminalOutputOf,
 } from '../src/client/stores.ts'
 
 function sameHandleShells() {
@@ -43,7 +46,6 @@ describe('createTerminalSessionStore', () => {
       cwd: '/work',
       cols: 120,
       rows: 40,
-      buffer: '',
     })
     expect(surface.store.getSnapshot().sessions).toHaveLength(0)
     expect(surface.store.getSnapshot().activeId).toBe('')
@@ -126,36 +128,57 @@ describe('createTerminalSessionStore', () => {
     releaseCreate(surface.actions)
   })
 
-  it('caps the retained buffer at MAX_TERMINAL_BUFFER and drops from the head', () => {
-    const { store, actions } = createTerminalSessionStore().create('session-1')
-    actions.newTerminal('t1', '/work')
-    actions.appendData('t1', 'under')
-    expect(store.getSnapshot().sessions[0]?.buffer).toBe('under')
-    actions.appendData('t1', 'x'.repeat(MAX_TERMINAL_BUFFER - 5))
-    expect(store.getSnapshot().sessions[0]?.buffer).toHaveLength(MAX_TERMINAL_BUFFER)
-    actions.appendData('t1', 'YZ')
-    const buffer = store.getSnapshot().sessions[0]?.buffer ?? ''
+  it('keeps high-frequency PTY output out of React store state and snapshots', () => {
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    instance.actions.newTerminal('t1', '/work')
+    const listener = vi.fn()
+    const unsubscribe = instance.subscribe(listener)
+    const beforeSnapshot = instance.getSnapshot()
+
+    expect(handle.dispatchData('t1', 'chunk-1\n', 1)).toBe(1)
+    expect(handle.dispatchData('t1', 'chunk-2\n', 2)).toBe(2)
+
+    expect(listener).not.toHaveBeenCalled()
+    expect(instance.getSnapshot()).toBe(beforeSnapshot)
+    expect(terminalOutputOf(instance.actions, 't1')?.readText()).toBe('chunk-1\nchunk-2\n')
+    unsubscribe()
+  })
+
+  it('caps the retained circular chunk buffer at MAX_TERMINAL_BUFFER and drops from the head', () => {
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    instance.actions.newTerminal('t1', '/work')
+    const channel = terminalOutputOf(instance.actions, 't1')!
+    expect(handle.dispatchData('t1', 'under', 1)).toBe(1)
+    expect(channel.readText()).toBe('under')
+    expect(handle.dispatchData('t1', 'x'.repeat(MAX_TERMINAL_BUFFER - 5), 2)).toBe(2)
+    expect(channel.readText()).toHaveLength(MAX_TERMINAL_BUFFER)
+    expect(handle.dispatchData('t1', 'YZ', 3)).toBe(3)
+    const buffer = channel.readText()
     expect(buffer).toHaveLength(MAX_TERMINAL_BUFFER)
     expect(buffer.endsWith('YZ')).toBe(true)
     expect(buffer.startsWith('under')).toBe(false)
   })
 
   it('realigns the overflow cut to the next line start near the cap cut', () => {
-    const { store, actions } = createTerminalSessionStore().create('session-1')
-    actions.newTerminal('t1', '/work')
-    actions.appendData('t1', 'ab\nrest')
-    actions.appendData('t1', 'y'.repeat(MAX_TERMINAL_BUFFER - 5))
-    const buffer = store.getSnapshot().sessions[0]?.buffer ?? ''
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    instance.actions.newTerminal('t1', '/work')
+    handle.dispatchData('t1', 'ab\nrest', 1)
+    handle.dispatchData('t1', 'y'.repeat(MAX_TERMINAL_BUFFER - 5), 2)
+    const buffer = terminalOutputOf(instance.actions, 't1')?.readText() ?? ''
     expect(buffer.startsWith('rest')).toBe(true)
     expect(buffer.includes('\n')).toBe(false)
   })
 
   it('realigns the overflow cut to the next escape when no newline is near', () => {
-    const { store, actions } = createTerminalSessionStore().create('session-1')
-    actions.newTerminal('t1', '/work')
-    actions.appendData('t1', 'ab\u001b[0m')
-    actions.appendData('t1', 'y'.repeat(MAX_TERMINAL_BUFFER - 4))
-    const buffer = store.getSnapshot().sessions[0]?.buffer ?? ''
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    instance.actions.newTerminal('t1', '/work')
+    handle.dispatchData('t1', 'ab\u001b[0m', 1)
+    handle.dispatchData('t1', 'y'.repeat(MAX_TERMINAL_BUFFER - 4), 2)
+    const buffer = terminalOutputOf(instance.actions, 't1')?.readText() ?? ''
     expect(buffer.startsWith('\u001b[0m')).toBe(true)
   })
 
@@ -165,9 +188,46 @@ describe('createTerminalSessionStore', () => {
     instance.actions.newTerminal('pty-1', '/work')
     expect(handle.dispatchData('pty-1', 'hello', 1)).toBe(1)
     expect(handle.dispatchData('pty-1', '!', 2)).toBe(2)
-    expect(instance.getSnapshot().sessions[0]?.buffer).toBe('hello!')
+    expect(terminalOutputOf(instance.actions, 'pty-1')?.readText()).toBe('hello!')
     handle.dispatchExit('pty-1')
     expect(instance.getSnapshot().sessions).toHaveLength(0)
+  })
+
+  it('clears retained output and emits reset events without mutating React state', () => {
+    const handle = createTerminalSessionStore()
+    const instance = handle.create('session-1')
+    instance.actions.newTerminal('pty-1', '/work')
+    const channel = terminalOutputOf(instance.actions, 'pty-1')!
+    const events: string[] = []
+    channel.subscribe((event) => {
+      events.push(event.kind === 'reset' ? `reset:${event.epoch}` : `data:${event.data}`)
+    })
+    handle.dispatchData('pty-1', 'before', 1)
+    handle.clearOutput('pty-1')
+    expect(channel.readText()).toBe('')
+    handle.dispatchData('pty-1', 'after', 2)
+    expect(channel.readText()).toBe('after')
+    clearTerminalOutput(instance.actions, 'pty-1')
+    expect(channel.readText()).toBe('')
+    expect(events).toEqual(['data:before', 'reset:1', 'data:after', 'reset:2'])
+  })
+
+  it('supports incremental readSince and reset fallback past 256KiB rollover', () => {
+    const channel = createTerminalOutputChannel(64)
+    channel.append('aaaa')
+    const initial = channel.readReplay()
+    expect(initial).toEqual({ text: 'aaaa', cursor: { epoch: 0, offset: 4 } })
+
+    channel.append('bbbb')
+    const delta = channel.readSince(initial.cursor)
+    expect(delta).toEqual({ reset: false, text: 'bbbb', cursor: { epoch: 0, offset: 8 } })
+    expect(channel.readSince(delta.cursor)).toEqual({ reset: false, text: '', cursor: { epoch: 0, offset: 8 } })
+
+    channel.append('c'.repeat(100))
+    const rolled = channel.readSince(initial.cursor)
+    expect(rolled.reset).toBe(true)
+    expect(rolled.text).toHaveLength(64)
+    expect(rolled.cursor.offset).toBe(108)
   })
 
   it('reports nothing consumed for an id no instance owns', () => {
@@ -178,7 +238,7 @@ describe('createTerminalSessionStore', () => {
     // so the main process keeps the backend paused instead of queuing output
     // nobody stores.
     expect(handle.dispatchData('pty-other', 'orphan', 7)).toBe(0)
-    expect(instance.getSnapshot().sessions[0]?.buffer).toBe('')
+    expect(terminalOutputOf(instance.actions, 'pty-1')?.readText()).toBe('')
   })
 
   it('reports the sequence only for instances that actually stored the frame', () => {
@@ -187,7 +247,7 @@ describe('createTerminalSessionStore', () => {
     const idle = handle.create('session-1')
     owner.actions.newTerminal('pty-1', '/work')
     expect(handle.dispatchData('pty-1', 'owned', 3)).toBe(3)
-    expect(owner.getSnapshot().sessions[0]?.buffer).toBe('owned')
+    expect(terminalOutputOf(owner.actions, 'pty-1')?.readText()).toBe('owned')
     expect(idle.getSnapshot().sessions).toHaveLength(0)
   })
 })
@@ -207,8 +267,11 @@ describe('realignBufferStart', () => {
 })
 
 describe('sessionBuffer', () => {
-  it('returns the record buffer and empty string when the row is missing', () => {
+  it('returns the channel text, string fallback, or empty string when missing', () => {
     expect(sessionBuffer(undefined)).toBe('')
-    expect(sessionBuffer({ id: 'pty-1', cwd: '/work', cols: 80, rows: 24, buffer: 'hello' })).toBe('hello')
+    expect(sessionBuffer('hello')).toBe('hello')
+    const channel = createTerminalOutputChannel()
+    channel.append('streamed')
+    expect(sessionBuffer(channel)).toBe('streamed')
   })
 })

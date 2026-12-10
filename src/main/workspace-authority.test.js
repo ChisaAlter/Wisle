@@ -898,3 +898,136 @@ test('highRiskAnchorPaths does not negative-cache absent sensitive anchors creat
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('production authority reads project.json once, caches roots, and avoids stale allow/deny on create/delete', (t) => {
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
+  const home = makeRoot();
+  const boot = makeRoot();
+  const ws1 = makeRoot();
+  const ws2 = makeRoot();
+  const previousConfig = require.cache[require.resolve('./config')];
+  const origReadFileSync = fs.readFileSync;
+  let projectJsonReads = 0;
+
+  t.after(() => {
+    fs.readFileSync = origReadFileSync;
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[require.resolve('./config')] = previousConfig;
+    else delete require.cache[require.resolve('./config')];
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(boot, { recursive: true, force: true });
+    fs.rmSync(ws1, { recursive: true, force: true });
+    fs.rmSync(ws2, { recursive: true, force: true });
+  });
+
+  const wt1 = path.join(home, 'project-worktrees', 'proj-1', 'task-1');
+  const wt2 = path.join(home, 'project-worktrees', 'proj-1', 'task-2');
+  fs.mkdirSync(wt1, { recursive: true });
+  fs.mkdirSync(path.join(home, 'projects', 'proj-1'), { recursive: true });
+  const projFile = path.join(home, 'projects', 'proj-1', 'project.json');
+  fs.writeFileSync(projFile, JSON.stringify({
+    id: 'proj-1',
+    workspace: ws1,
+    tasks: [{ id: 'task-1', worktreePath: wt1 }],
+  }), 'utf8');
+
+  require.cache[require.resolve('./config')] = {
+    id: require.resolve('./config'),
+    filename: require.resolve('./config'),
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+
+  fs.readFileSync = (file, ...args) => {
+    if (typeof file === 'string' && path.basename(file) === 'project.json') {
+      projectJsonReads += 1;
+    }
+    return origReadFileSync.call(fs, file, ...args);
+  };
+
+  const authority = loadWorkspaceAuthority();
+  assert.equal(authority.resolveAuthorizedCwd(ws1), canonical(ws1));
+  assert.equal(projectJsonReads, 1, 'single-pass scan must read each project.json only once');
+
+  // Repeated resolves within TTL hit the registered-roots cache (0 extra project.json reads).
+  assert.equal(authority.resolveAuthorizedCwd(wt1), canonical(wt1));
+  assert.equal(authority.resolveAuthorizedCwd(ws1), canonical(ws1));
+  assert.equal(projectJsonReads, 1, 'subsequent hits within TTL must reuse cached roots');
+
+  // Newly added worktree in the same project gains authority immediately via miss-refresh (0ms no-false-deny).
+  fs.mkdirSync(wt2, { recursive: true });
+  fs.writeFileSync(projFile, JSON.stringify({
+    id: 'proj-1',
+    workspace: ws1,
+    tasks: [
+      { id: 'task-1', worktreePath: wt1 },
+      { id: 'task-2', worktreePath: wt2 },
+    ],
+  }), 'utf8');
+  assert.equal(authority.resolveAuthorizedCwd(wt2), canonical(wt2));
+
+  // Creating a new project directory invalidates immediately via directory fingerprint.
+  fs.mkdirSync(path.join(home, 'projects', 'proj-2'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'projects', 'proj-2', 'project.json'), JSON.stringify({
+    id: 'proj-2',
+    workspace: ws2,
+    tasks: [],
+  }), 'utf8');
+  assert.equal(authority.resolveAuthorizedCwd(ws2), canonical(ws2));
+
+  // Deleting proj-2 and calling invalidateWorkspaceAuthorities immediately revokes authority (no stale allow).
+  fs.rmSync(path.join(home, 'projects', 'proj-2'), { recursive: true, force: true });
+  invalidateWorkspaceAuthorities();
+  assert.equal(authority.resolveAuthorizedCwd(ws2), null);
+});
+
+test('registeredRootsFingerprint invalidates immediately on same-size atomic workspace.json replacement', (t) => {
+  const { atomicWriteFileSync } = require('../shared/fs-safe');
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
+  const home = makeRoot();
+  const boot = makeRoot();
+  const parent = makeRoot();
+  const wsA = path.join(parent, 'ws-a');
+  const wsB = path.join(parent, 'ws-b');
+  fs.mkdirSync(wsA, { recursive: true });
+  fs.mkdirSync(wsB, { recursive: true });
+  const previousConfig = require.cache[require.resolve('./config')];
+
+  t.after(() => {
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[require.resolve('./config')] = previousConfig;
+    else delete require.cache[require.resolve('./config')];
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(boot, { recursive: true, force: true });
+    fs.rmSync(parent, { recursive: true, force: true });
+  });
+
+  const wsFile = path.join(home, 'storages', 'workspace.json');
+  fs.mkdirSync(path.dirname(wsFile), { recursive: true });
+  const writeStore = (targetPath) => atomicWriteFileSync(wsFile, JSON.stringify({
+    unit: { name: 'workspace' },
+    tables: { workspaces: { w1: { path: targetPath } } },
+  }), 'utf8');
+
+  require.cache[require.resolve('./config')] = {
+    id: require.resolve('./config'),
+    filename: require.resolve('./config'),
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+
+  writeStore(wsA);
+  const authority = loadWorkspaceAuthority();
+  assert.equal(authority.resolveAuthorizedCwd(wsA), canonical(wsA));
+
+  // Atomically replace workspace.json with identical byte length inside the same TTL window.
+  writeStore(wsB);
+  assert.equal(authority.resolveAuthorizedCwd(wsA), null, 'revoked root must not remain allowed via stale mtimeMs/size fingerprint');
+  assert.equal(authority.resolveAuthorizedCwd(wsB), canonical(wsB));
+});

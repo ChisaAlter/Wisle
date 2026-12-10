@@ -179,9 +179,98 @@ test('启动顺序：ready 阶段步骤次序固定', () => {
     'installMediaPermissions(',
     'pruneCrashReports(',
     "on('will-download'",
-    'await prepareLauncher()',
-    'bindLauncherClose(launcherWin)',
+    'startDesktopCloudRuntime(state, dsh)',
+    'await runColdStartGate(startupOptions)',
   ]);
+  const appReadySrc = entryFile('async function runAppReady(').source;
+  assert.equal(appReadySrc.includes('prepareLauncher('), false, 'ready 阶段禁止无条件预建启动器窗口');
+});
+
+test('启动顺序：冷启动直进工作台不预建启动器，且 openLauncher 前的 sendToLauncher 消息完整保留', async () => {
+  const winSrc = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8').replace(/\r\n/g, '\n');
+  const slice = winSrc.slice(
+    winSrc.indexOf('function getLauncherWindow'),
+    winSrc.indexOf('module.exports = {'),
+  );
+  const sent = [];
+  let createdCount = 0;
+  let loaded = false;
+  class FakeLauncherWindow {
+    constructor() {
+      createdCount += 1;
+      this.webContents = {
+        getURL: () => (loaded ? 'file:///app/launcher.html' : ''),
+        send: (channel, payload) => sent.push({ channel, payload }),
+      };
+    }
+    isDestroyed() { return false; }
+    isMinimized() { return false; }
+    once() {}
+    on() {}
+    close() {}
+    loadFile() { loaded = true; return Promise.resolve(); }
+    show() {}
+    focus() {}
+    showInactive() {}
+  }
+  const api = vm.runInNewContext(
+    `let launcherWindow = null;\n${slice}\n({ getLauncherWindow, showLauncher, sendToLauncher, closeLauncherWindow })`,
+    {
+      BrowserWindow: FakeLauncherWindow,
+      shellWindowChrome: (o) => o,
+      iconImage: () => null,
+      preloadFile: () => 'preload.js',
+      rendererFile: (name) => name,
+      attachWindowsAppDetails() {},
+      markWindowTransparent() {},
+      attachIntegratedChrome() {},
+      hideNativeMenu() {},
+      attachPrivilegedNavigationGuards() {},
+      attachRendererRecovery() {},
+      isLauncherNavigationUrl: (url) => url.includes('launcher.html'),
+    },
+  );
+  // 1) 直进工作台门禁路径下未曾调用 openLauncher 时不创建启动器实例
+  const os = require('node:os');
+  const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-startup-'));
+  try {
+    const { runColdStartGate } = require('./launcher-gate');
+    let openedLauncher = 0;
+    const gateOutcome = await runColdStartGate({
+      config: { autoStartDesktop: true },
+      userDataDir: tmpUserData,
+      isPackaged: false,
+      checkUpdate: async () => ({ status: 'none' }),
+      confirmUpdate: async () => false,
+      installUpdate: async () => ({ ok: true }),
+      openLauncher: async () => { openedLauncher += 1; },
+      sendToLauncher: api.sendToLauncher,
+      recoverInterruptedImport: () => ({ recovered: false, blocked: false }),
+      startDesktop: async () => ({ ok: true }),
+    });
+    assert.equal(gateOutcome.outcome, 'desktop');
+    assert.equal(openedLauncher, 0);
+    assert.equal(createdCount, 0, '冷启动直进工作台期间不应创建 launcherWindow');
+    assert.equal(api.getLauncherWindow(), null);
+  } finally {
+    fs.rmSync(tmpUserData, { recursive: true, force: true });
+  }
+
+  // 2) openLauncher 之前调用 sendToLauncher 的消息先缓存合并，待懒建 showLauncher 时无损回放
+  api.sendToLauncher('shell:show-tab', { tab: 'import' });
+  api.sendToLauncher('shell:show-tab', { tab: 'home' });
+  api.sendToLauncher('shell:launcher-hint', { check: { status: 'ready' } });
+  assert.equal(createdCount, 0);
+  assert.deepEqual(sent, []);
+
+  await api.showLauncher({ activate: false });
+  assert.equal(createdCount, 1);
+  assert.deepEqual(sent, [
+    { channel: 'shell:launcher-hint', payload: { check: { status: 'none' } } },
+    { channel: 'shell:show-tab', payload: { tab: 'home' } },
+    { channel: 'shell:launcher-hint', payload: { check: { status: 'ready' } } },
+  ]);
+  api.closeLauncherWindow();
 });
 
 test('启动顺序：--dshd-from-launcher 直通分支与 backgroundStartup 复位', () => {
@@ -220,15 +309,12 @@ test('启动容错：whenReady 挂载 catch、pre-UI 异常与未处理拒绝接
   assert.match(index.source, /handleFatalStartup\(reason,\s*'unhandledRejection'\)/);
   assert.match(index.source, /\}\)\.catch\(\(error\)\s*=>\s*\{\s*void handleFatalStartup\(error,\s*'whenReady'\);\s*\}\);/);
 
-  const ready = entryFile('await prepareLauncher()');
+  const ready = entryFile('async function runAppReady(');
   const trayAt = ready.source.indexOf('createTray(');
   const readyAfterTray = ready.source.indexOf('state.startupUiReady = true;', trayAt);
-  const launcherAt = ready.source.indexOf('await prepareLauncher()');
-  const readyAfterLauncher = ready.source.indexOf('state.startupUiReady = true;', launcherAt);
-  assert.ok(trayAt > 0 && readyAfterTray > trayAt && readyAfterTray < launcherAt,
+  const gateAt = ready.source.indexOf('startDesktopCloudRuntime(state, dsh)', trayAt);
+  assert.ok(trayAt > 0 && readyAfterTray > trayAt && readyAfterTray < gateAt,
     'createTray 成功后应置位 state.startupUiReady');
-  assert.ok(readyAfterLauncher > launcherAt,
-    'prepareLauncher 成功后应置位 state.startupUiReady');
 });
 
 // ---------------------------------------------------------------------------
@@ -612,9 +698,24 @@ test('控制通道：startDesktopInstallControl 装配确认/重启/desktop 能�
 
 test('控制通道：令牌与环境经 dsh.js 注入 Harness 子进程', () => {
   const dsh = fs.readFileSync(path.join(__dirname, 'dsh.js'), 'utf8');
+  const hostProc = fs.readFileSync(path.join(__dirname, 'desktop-host-process.js'), 'utf8');
+  const hostEntry = fs.readFileSync(path.join(__dirname, 'wisle-desktop-host.mjs'), 'utf8');
   assert.match(dsh, /desktopInstallEnv\(\)/, 'DSH_DESKTOP_INSTALL_URL 注入子进程环境');
-  assert.match(dsh, /'DSH_DESKTOP_INSTALL_TOKEN',\s*desktopInstallToken\(\)/,
-    'Bearer 令牌经秘密通道下发给 Harness');
+  assert.match(dsh, /\bdesktopInstallToken\b/, 'dsh.js 依赖注入默认绑定 desktopInstallToken');
+  assert.match(
+    dsh,
+    /internalSecrets:\s*\{[^}]*DSH_DESKTOP_INSTALL_TOKEN:\s*(?:this\._deps\.)?desktopInstallToken\(\)/,
+    'Desktop Host 路径经 IPC internalSecrets 下发 Bearer 令牌',
+  );
+  assert.match(
+    dsh,
+    /passSecretToChild\(\s*child\s*,\s*'DSH_DESKTOP_INSTALL_TOKEN'\s*,\s*(?:this\._deps\.)?desktopInstallToken\(\)\s*\)/,
+    '源码子进程路径经 stdin 秘密通道下发 Bearer 令牌',
+  );
+  assert.match(hostProc, /SENSITIVE_ENV_KEYS[\s\S]*'DSH_DESKTOP_INSTALL_TOKEN'/,
+    'DesktopHostProcess 禁止从子进程 env 泄露 DSH_DESKTOP_INSTALL_TOKEN');
+  assert.match(hostEntry, /SECRET_ENV_KEYS[\s\S]*'DSH_DESKTOP_INSTALL_TOKEN'/,
+    'wisle-desktop-host.mjs 启动时剥离 env 令牌并写入 internalSecrets');
 });
 
 test('控制通道：/desktop/state 形状固定', () => {

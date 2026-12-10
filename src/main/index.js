@@ -257,7 +257,6 @@ if (!gotLock) {
       quitApp,
       projectEnvironment,
       openLauncher: windows.openLauncher,
-      bindLauncherClose: windows.bindLauncherClose,
       showForeground: windows.showForeground,
       startDesktopFromLauncher: lifecycle.startDesktopFromLauncher,
       restartWithCleanup: lifecycle.restartWithCleanup,
