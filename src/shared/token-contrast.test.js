@@ -222,7 +222,8 @@ function auditTokenContrast({ desktopCss, mobileCss, bootTokensCss, bootCss }) {
 
     if (label === 'desktop') {
       const warnLabel = parseCssColor(resolveToken(sheet, 'light', '--dsw-alias-state-warn-label'));
-      const businessBg = parseCssColor(resolveToken(sheet, 'light', '--dsw-alias-state-business-tertiary'));
+      const rawBusinessBg = parseCssColor(resolveToken(sheet, 'light', '--dsw-alias-state-business-tertiary'));
+      const businessBg = rawBusinessBg[3] < 1 ? compositeOver(rawBusinessBg, bgBase) : rawBusinessBg;
       check('light', '--dsw-alias-state-warn-label', 'desktop --dsw-alias-state-warn-tertiary', warnLabel, warnBg);
       check('light', '--dsw-alias-state-business-primary', 'desktop --dsw-alias-state-business-tertiary', business, businessBg);
     }

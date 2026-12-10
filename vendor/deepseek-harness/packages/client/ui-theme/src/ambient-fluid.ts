@@ -660,7 +660,7 @@ function createWebGLBackend(canvas: HTMLCanvasElement): WebGLBackendResult {
     antialias: false,
     depth: false,
     stencil: false,
-    preserveDrawingBuffer: false,
+    preserveDrawingBuffer: true,
     powerPreference: 'low-power',
   }
   let gl: WebGLRenderingContext | null = null
@@ -966,6 +966,7 @@ export function createAmbientFluidRenderer(
   let palette: GradientPalette = resolveGradientPalette(config.customColors)
   let rafId = 0
   let themeMutationRafId = 0
+  let pendingStaticCommit = false
   let paceTimer: ReturnType<typeof setTimeout> | null = null
   let resizeTimer: ReturnType<typeof setTimeout> | null = null
   let focused = preview ? true : (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
@@ -1341,14 +1342,17 @@ export function createAmbientFluidRenderer(
 
   const flushThemeMutation = (): void => {
     themeMutationRafId = 0
+    const commitStatic = pendingStaticCommit
+    pendingStaticCommit = false
     if (destroyed) return
     if (!isGradientSurfaceAllowed()) {
       releaseBackend()
       return
     }
     const nextPalette = resolveGradientPalette(config.customColors)
-    if (!samePalette(palette, nextPalette)) {
-      palette = nextPalette
+    const paletteChanged = !samePalette(palette, nextPalette)
+    if (paletteChanged) palette = nextPalette
+    if (paletteChanged || commitStatic || backend === null) {
       syncLoop(true)
       return
     }
@@ -1363,19 +1367,35 @@ export function createAmbientFluidRenderer(
         if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(themeMutationRafId)
         themeMutationRafId = 0
       }
+      pendingStaticCommit = false
       if (!isGradientSurfaceAllowed()) {
         releaseBackend()
         return
       }
+      const hadBackend = backend !== null
       const nextPalette = resolveGradientPalette(config.customColors)
       const paletteChanged = !samePalette(palette, nextPalette)
       if (paletteChanged) palette = nextPalette
-      syncLoop(paletteChanged || backend === null)
+      syncLoop(paletteChanged || !hadBackend)
+      // Commit a single rAF frame when stationary (unfocused / hidden / reduced-motion)
+      // so Chromium marks the WebGL layer damaged alongside the synchronous static draw.
+      if (!shouldAnimate() && isGradientSurfaceAllowed() && typeof requestAnimationFrame === 'function') {
+        pendingStaticCommit = true
+        themeMutationRafId = requestAnimationFrame(flushThemeMutation)
+      }
       return
     }
     if (!isGradientSurfaceAllowed()) {
       releaseBackend()
       return
+    }
+    // Paint immediately into the preserved buffer when paused so hidden windows do not wait on throttled rAF.
+    if (!shouldAnimate()) {
+      const nextPalette = resolveGradientPalette(config.customColors)
+      if (!samePalette(palette, nextPalette)) {
+        palette = nextPalette
+        syncLoop(true)
+      }
     }
     if (typeof requestAnimationFrame === 'function') {
       if (themeMutationRafId === 0) {
@@ -1434,6 +1454,7 @@ export function createAmbientFluidRenderer(
         if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(themeMutationRafId)
         themeMutationRafId = 0
       }
+      pendingStaticCommit = false
       if (resizeTimer !== null) {
         clearTimeout(resizeTimer)
         resizeTimer = null
