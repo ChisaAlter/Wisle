@@ -197,6 +197,21 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
 }
 
 /**
+ * Bind Windows file-handle quiesce callback so plugin uninstall/rollback retries
+ * can gracefully stop the running Harness Host before renaming locked modules.
+ * @param {import('./dsh').DshManager} dsh
+ * @param {any} taskProtection
+ */
+function installPluginQuiesceHandler(dsh, taskProtection) {
+  const { registerHostQuiesceHandler } = require('./marketplace-install');
+  registerHostQuiesceHandler(async ({ reason }) => {
+    dsh.log(`释放插件文件句柄，准备${reason === 'uninstall-lock' ? '卸载' : '回滚'}前停机…`, 'app');
+    await dsh.stop();
+  });
+  taskProtection?.onCommitCleanup?.(() => registerHostQuiesceHandler(null));
+}
+
+/**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
  * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
  * desktop install control channel, task-control peer, update center, IPC +
@@ -359,6 +374,7 @@ async function runAppReady({
   app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
+  installPluginQuiesceHandler(dsh, taskProtection);
 
   startDesktopInstallControl({
     installPlugin: (/** @type {any} */ spec, /** @type {Record<string, any>} */ options) => installPlugin(spec, {
