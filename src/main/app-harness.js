@@ -3,6 +3,7 @@
 const { app } = require('electron');
 const { DshManager, ensureOwnedPort } = require('./dsh');
 const { HarnessController } = require('./harness-controller');
+const { attachDesktopEngineeringPolicyOverlay } = require('./dsh-engineering-policy-desktop');
 const { loadConfig, saveConfig, readConfigSnapshot, configRevision } = require('./config');
 const {
   getMainWindow,
@@ -30,6 +31,8 @@ const {
  * @returns {HarnessController}
  */
 function createAppHarness({ state, dsh, remote, createMainWindow, initializeDesktopAccount }) {
+  attachDesktopEngineeringPolicyOverlay(dsh);
+
   /**
    * Resolve the port from the start's config snapshot. The revision is handed
    * back so `performStartOnce` can prove the port still belongs to the config
