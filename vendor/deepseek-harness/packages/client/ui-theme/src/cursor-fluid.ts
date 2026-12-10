@@ -16,16 +16,24 @@ import type { CursorFxConfig, CursorFxHandle } from './cursor-fx.ts'
 
 /** Sim grid short-edge resolution (the long edge scales by aspect). */
 const SIM_RESOLUTION = 128
-/** Dye texture short-edge resolution. */
-const DYE_RESOLUTION = 1440
+/** Dye texture short-edge resolution (upscaled with hardware linear filtering). */
+const DYE_RESOLUTION = 720
+/** Dye texture short-edge resolution on integrated / low-power GPUs. */
+const LOW_POWER_DYE_RESOLUTION = 512
 /** Dye fade rate at speed 100%; scales with the speed slider. */
 const BASE_DENSITY_DISSIPATION = 3.5
 /** Velocity fade rate; not exposed to the slider. */
 const VELOCITY_DISSIPATION = 2
 /** Pressure solver decay per iteration. */
 const PRESSURE = 0.1
-/** Jacobi iterations per frame. */
-const PRESSURE_ITERATIONS = 20
+/** Jacobi iterations per frame on discrete / normal GPUs. */
+const PRESSURE_ITERATIONS = 12
+/** Jacobi iterations per frame on integrated / low-power GPUs. */
+const LOW_POWER_PRESSURE_ITERATIONS = 10
+/** Root attribute set by the desktop shell while the window is hidden/minimized. */
+const WINDOW_HIDDEN_ATTR = 'data-dshd-window-hidden'
+/** Root attribute set by the desktop shell on integrated / low-power GPUs. */
+const LOW_POWER_GPU_ATTR = 'data-dsh-low-power-gpu'
 /** Vorticity confinement strength. */
 const CURL = 3
 /** Splat radius at size 100% (percent units divided by 100 below). */
@@ -115,6 +123,12 @@ function HSVtoRGB(h: number, s: number, v: number): Rgb {
   }
 }
 
+function isLowPowerGpu(): boolean {
+  const desktop = (globalThis as { dshDesktop?: { renderHints?: { lowPowerGpu?: unknown } } }).dshDesktop
+  if (desktop?.renderHints?.lowPowerGpu === true) return true
+  return typeof document !== 'undefined' && document.documentElement?.hasAttribute(LOW_POWER_GPU_ATTR) === true
+}
+
 function supportRenderTextureFormat(
   gl: WebGLRenderingContext,
   internalFormat: number,
@@ -131,7 +145,12 @@ function supportRenderTextureFormat(
   const fbo = gl.createFramebuffer()
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
-  return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+  const supported = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.bindTexture(gl.TEXTURE_2D, null)
+  gl.deleteFramebuffer(fbo)
+  gl.deleteTexture(texture)
+  return supported
 }
 
 function getSupportedFormat(
@@ -269,6 +288,9 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
   const context = getWebGLContext(canvas)
   if (context === null) return null
   const { gl, ext } = context
+  const lowPower = isLowPowerGpu()
+  const dyeResolution = lowPower ? LOW_POWER_DYE_RESOLUTION : DYE_RESOLUTION
+  const pressureIterations = lowPower ? LOW_POWER_PRESSURE_ITERATIONS : PRESSURE_ITERATIONS
 
   let palette = config.colors.length > 0 ? config.colors.map(hexToRGB) : null
   let splatRadius = BASE_SPLAT_RADIUS * (config.size / 100)
@@ -684,9 +706,21 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
     }
   }
 
+  function deleteFBO(target: FBO | undefined): void {
+    if (target === undefined) return
+    gl.deleteFramebuffer(target.fbo)
+    gl.deleteTexture(target.texture)
+  }
+
+  function deleteDoubleFBO(target: DoubleFBO | undefined): void {
+    if (target === undefined) return
+    deleteFBO(target.read)
+    deleteFBO(target.write)
+  }
+
   function getResolution(resolution: number): { width: number; height: number } {
-    const w = gl.drawingBufferWidth
-    const h = gl.drawingBufferHeight
+    const w = Math.max(1, gl.drawingBufferWidth || canvas.width)
+    const h = Math.max(1, gl.drawingBufferHeight || canvas.height)
     const aspectRatio = w / h
     const aspect = aspectRatio < 1 ? 1 / aspectRatio : aspectRatio
     const min = Math.round(resolution)
@@ -725,6 +759,8 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
     copyProgram.bind()
     if (copyProgram.uniforms.uTexture) gl.uniform1i(copyProgram.uniforms.uTexture, target.attach(0))
     blit(next)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    deleteFBO(target)
     return next
   }
 
@@ -738,7 +774,9 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
     param: number,
   ): DoubleFBO {
     if (target.width === w && target.height === h) return target
+    const prevWrite = target.write
     target.read = resizeFBO(target.read, w, h, internalFormat, format, type, param)
+    deleteFBO(prevWrite)
     target.write = createFBO(w, h, internalFormat, format, type, param)
     target.width = w
     target.height = h
@@ -749,7 +787,7 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
 
   function initFramebuffers(): void {
     const simRes = getResolution(SIM_RESOLUTION)
-    const dyeRes = getResolution(DYE_RESOLUTION)
+    const dyeRes = getResolution(dyeResolution)
     const texType = ext.halfFloatTexType
     const filtering = ext.supportLinearFiltering ? gl.LINEAR : gl.NEAREST
     gl.disable(gl.BLEND)
@@ -760,16 +798,53 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
     velocity = velocity === undefined
       ? createDoubleFBO(simRes.width, simRes.height, ext.formatRG.internalFormat, ext.formatRG.format, texType, filtering)
       : resizeDoubleFBO(velocity, simRes.width, simRes.height, ext.formatRG.internalFormat, ext.formatRG.format, texType, filtering)
+    deleteFBO(divergence)
     divergence = createFBO(simRes.width, simRes.height, ext.formatR.internalFormat, ext.formatR.format, texType, gl.NEAREST)
+    deleteFBO(curl)
     curl = createFBO(simRes.width, simRes.height, ext.formatR.internalFormat, ext.formatR.format, texType, gl.NEAREST)
+    deleteDoubleFBO(pressure)
     pressure = createDoubleFBO(simRes.width, simRes.height, ext.formatR.internalFormat, ext.formatR.format, texType, gl.NEAREST)
   }
 
-  const scaleByPixelRatio = (input: number): number => Math.floor(input * (window.devicePixelRatio || 1))
+  let cssWidth = 0
+  let cssHeight = 0
+  let rectLeft = 0
+  let rectTop = 0
+  let cachedDpr = 0
+  let geometryDirty = true
 
-  function resizeCanvas(): boolean {
-    const width = Math.max(1, scaleByPixelRatio(canvas.clientWidth))
-    const height = Math.max(1, scaleByPixelRatio(canvas.clientHeight))
+  const markGeometryDirty = (): void => {
+    geometryDirty = true
+  }
+
+  const onScroll = (event: Event): void => {
+    const target = event.target
+    if (target === document || target === window || (target instanceof Node && target.contains(canvas))) {
+      geometryDirty = true
+    }
+  }
+
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(markGeometryDirty)
+    : null
+  resizeObserver?.observe(canvas)
+  window.addEventListener('resize', markGeometryDirty, { passive: true })
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true })
+
+  const scaleByPixelRatio = (input: number): number => Math.floor(input * (cachedDpr || window.devicePixelRatio || 1))
+
+  function syncGeometry(): boolean {
+    const dpr = window.devicePixelRatio || 1
+    if (!geometryDirty && dpr === cachedDpr && cssWidth > 0 && cssHeight > 0) return false
+    geometryDirty = false
+    cachedDpr = dpr
+    cssWidth = canvas.clientWidth
+    cssHeight = canvas.clientHeight
+    const rect = canvas.getBoundingClientRect()
+    rectLeft = rect.left
+    rectTop = rect.top
+    const width = Math.max(1, Math.floor(cssWidth * dpr))
+    const height = Math.max(1, Math.floor(cssHeight * dpr))
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width
       canvas.height = height
@@ -839,7 +914,7 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
       gl.uniform2f(pressureProgram.uniforms.texelSize, velocity.texelSizeX, velocity.texelSizeY)
     }
     if (pressureProgram.uniforms.uDivergence) gl.uniform1i(pressureProgram.uniforms.uDivergence, divergence.attach(0))
-    for (let i = 0; i < PRESSURE_ITERATIONS; i += 1) {
+    for (let i = 0; i < pressureIterations; i += 1) {
       if (pressureProgram.uniforms.uPressure) gl.uniform1i(pressureProgram.uniforms.uPressure, pressure.read.attach(1))
       blit(pressure.write)
       pressure.swap()
@@ -906,6 +981,21 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
   let lastInputAt = Date.now()
   let frame = 0
   let disposed = false
+  let windowBlurred = false
+
+  function isPaused(): boolean {
+    if (windowBlurred) return true
+    if (typeof document === 'undefined') return false
+    if (document.visibilityState === 'hidden') return true
+    return document.documentElement?.hasAttribute(WINDOW_HIDDEN_ATTR) === true
+  }
+
+  function cancelLoop(): void {
+    if (frame !== 0) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+  }
 
   function calcDeltaTime(): number {
     const now = Date.now()
@@ -915,10 +1005,13 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
   }
 
   function updateFrame(): void {
-    if (disposed) return
+    if (disposed || isPaused()) {
+      frame = 0
+      return
+    }
     frame = 0
     const dt = calcDeltaTime()
-    if (resizeCanvas()) initFramebuffers()
+    if (syncGeometry()) initFramebuffers()
     colorUpdateTimer += dt * colorUpdateSpeed
     if (colorUpdateTimer >= 1) {
       colorUpdateTimer = colorUpdateTimer % 1
@@ -933,28 +1026,36 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
     render()
     // Idle tail: keep stepping while dye visibly dissipates, then park the
     // loop until the next pointer event wakes it.
-    if (Date.now() - lastInputAt <= FLUID_IDLE_MS) {
+    if (Date.now() - lastInputAt <= FLUID_IDLE_MS && !isPaused()) {
       frame = requestAnimationFrame(updateFrame)
     }
   }
 
   function wake(): void {
     lastInputAt = Date.now()
-    if (disposed || frame !== 0) return
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    if (disposed || frame !== 0 || isPaused()) return
+    lastUpdateTime = Date.now()
     frame = requestAnimationFrame(updateFrame)
   }
 
-  function onVisibilityChange(): void {
+  function syncPauseState(): void {
     if (disposed) return
-    if (document.visibilityState === 'hidden') {
-      if (frame !== 0) {
-        cancelAnimationFrame(frame)
-        frame = 0
-      }
+    if (isPaused()) {
+      cancelLoop()
     } else if (Date.now() - lastInputAt <= FLUID_IDLE_MS && frame === 0) {
+      lastUpdateTime = Date.now()
       frame = requestAnimationFrame(updateFrame)
     }
+  }
+
+  function onWindowBlur(): void {
+    windowBlurred = true
+    syncPauseState()
+  }
+
+  function onWindowFocus(): void {
+    windowBlurred = false
+    syncPauseState()
   }
 
   function correctDeltaX(delta: number): number {
@@ -968,17 +1069,28 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
   }
 
   function toTexcoord(x: number, y: number): { tx: number; ty: number } {
-    const rect = canvas.getBoundingClientRect()
-    const posX = scaleByPixelRatio(x - rect.left)
-    const posY = scaleByPixelRatio(y - rect.top)
+    if (syncGeometry()) initFramebuffers()
+    const posX = scaleByPixelRatio(x - rectLeft)
+    const posY = scaleByPixelRatio(y - rectTop)
     return { tx: posX / canvas.width, ty: 1 - posY / canvas.height }
   }
 
-  resizeCanvas()
+  syncGeometry()
   initFramebuffers()
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', onVisibilityChange)
+  const hiddenObserver = typeof document !== 'undefined' && typeof MutationObserver === 'function'
+    ? new MutationObserver(syncPauseState)
+    : null
+  if (hiddenObserver !== null && document.documentElement !== null) {
+    hiddenObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [WINDOW_HIDDEN_ATTR],
+    })
   }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', syncPauseState)
+  }
+  window.addEventListener('blur', onWindowBlur)
+  window.addEventListener('focus', onWindowFocus)
 
   return {
     update(next: CursorFxConfig): void {
@@ -1013,13 +1125,26 @@ export function mountFluidCursor(canvas: HTMLCanvasElement, config: CursorFxConf
     dispose(): void {
       if (disposed) return
       disposed = true
-      if (frame !== 0) {
-        cancelAnimationFrame(frame)
-        frame = 0
-      }
+      cancelLoop()
+      resizeObserver?.disconnect()
+      hiddenObserver?.disconnect()
+      window.removeEventListener('resize', markGeometryDirty)
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('focus', onWindowFocus)
       if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange)
+        document.removeEventListener('visibilitychange', syncPauseState)
       }
+      deleteDoubleFBO(dye)
+      dye = undefined
+      deleteDoubleFBO(velocity)
+      velocity = undefined
+      deleteFBO(divergence)
+      divergence = undefined
+      deleteFBO(curl)
+      curl = undefined
+      deleteDoubleFBO(pressure)
+      pressure = undefined
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     },
   }
