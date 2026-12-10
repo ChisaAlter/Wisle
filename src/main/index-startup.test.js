@@ -593,9 +593,24 @@ test('控制通道：startDesktopInstallControl 装配确认/重启/desktop 能�
 
 test('控制通道：令牌与环境经 dsh.js 注入 Harness 子进程', () => {
   const dsh = fs.readFileSync(path.join(__dirname, 'dsh.js'), 'utf8');
+  const hostProc = fs.readFileSync(path.join(__dirname, 'desktop-host-process.js'), 'utf8');
+  const hostEntry = fs.readFileSync(path.join(__dirname, 'wisle-desktop-host.mjs'), 'utf8');
   assert.match(dsh, /desktopInstallEnv\(\)/, 'DSH_DESKTOP_INSTALL_URL 注入子进程环境');
-  assert.match(dsh, /'DSH_DESKTOP_INSTALL_TOKEN',\s*desktopInstallToken\(\)/,
-    'Bearer 令牌经秘密通道下发给 Harness');
+  assert.match(dsh, /\bdesktopInstallToken\b/, 'dsh.js 依赖注入默认绑定 desktopInstallToken');
+  assert.match(
+    dsh,
+    /internalSecrets:\s*\{[^}]*DSH_DESKTOP_INSTALL_TOKEN:\s*(?:this\._deps\.)?desktopInstallToken\(\)/,
+    'Desktop Host 路径经 IPC internalSecrets 下发 Bearer 令牌',
+  );
+  assert.match(
+    dsh,
+    /passSecretToChild\(\s*child\s*,\s*'DSH_DESKTOP_INSTALL_TOKEN'\s*,\s*(?:this\._deps\.)?desktopInstallToken\(\)\s*\)/,
+    '源码子进程路径经 stdin 秘密通道下发 Bearer 令牌',
+  );
+  assert.match(hostProc, /SENSITIVE_ENV_KEYS[\s\S]*'DSH_DESKTOP_INSTALL_TOKEN'/,
+    'DesktopHostProcess 禁止从子进程 env 泄露 DSH_DESKTOP_INSTALL_TOKEN');
+  assert.match(hostEntry, /SECRET_ENV_KEYS[\s\S]*'DSH_DESKTOP_INSTALL_TOKEN'/,
+    'wisle-desktop-host.mjs 启动时剥离 env 令牌并写入 internalSecrets');
 });
 
 test('控制通道：/desktop/state 形状固定', () => {
