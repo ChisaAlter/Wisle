@@ -3443,3 +3443,434 @@ domTest('P0-7 + P1-1 + P1-5 desktop upgrades: permissions.resolved, SOUL diff to
     'clicking item chip must drill right group workbench into that item detail',
   );
 });
+
+nodeTest('bots.css defines visible :focus-visible styles for cards, sub-rows, worker rows, and menu items', () => {
+  const botsCss = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'vendor', 'dsh-whale', 'src', 'client', 'styles', 'bots.css'),
+    'utf8',
+  );
+  for (const selector of ['.dsh-bots-card', '.dsh-bots-subrow', '.dsh-bots-worker-row', '.dsh-bots-menu-item']) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(
+      botsCss,
+      new RegExp(`${escaped}[^{]*:focus-visible`),
+      `bots.css must define a :focus-visible rule for ${selector}`,
+    );
+  }
+});
+
+domTest('shared accessible primitives: SplitRow, manual sort reorder, AccessibleMenu, ModalDialog, and TabList/TabPanel', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+    url: 'http://localhost:3456/',
+  });
+  const eventSources = [];
+  const rpcCalls = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+
+  const fixtures = defaultBotFixtures();
+  const activityItems = [
+    {
+      uid: 'item-a11y-1',
+      botId: 'bot-whale',
+      number: 1,
+      title: '巡检报告',
+      status: 'waiting',
+      summary: '等待确认',
+      lastActivityAt: Date.now(),
+    },
+  ];
+  let activePanelId = null;
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!String(url).endsWith('/dsh-bots/rpc')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
+    let result = { ok: true, items: [], chats: [], files: [], requests: [], automations: [], suggestions: [] };
+    if (body.method === 'bots.list') {
+      result = fixtures;
+    } else if (body.method === 'bots.reorder') {
+      const ids = Array.isArray(body.params?.ids) ? body.params.ids : [];
+      const byId = new Map(fixtures.bots.map((b) => [b.id, b]));
+      fixtures.bots = ids.map((id) => byId.get(id)).filter(Boolean);
+      result = { ok: true, bots: fixtures.bots };
+    } else if (body.method === 'bots.items.owner.list') {
+      result = { items: activityItems, latestEventId: 1 };
+    } else if (body.method === 'bots.groups.items') {
+      result = { items: [] };
+    } else if (body.method === 'bots.chats.list') {
+      result = { chats: fixtures.chatsByBot[body.params?.botId]?.chats ?? [] };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
+  };
+
+  const savedGlobals = {
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    document: Object.getOwnPropertyDescriptor(globalThis, 'document'),
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+    EventSource: Object.getOwnPropertyDescriptor(globalThis, 'EventSource'),
+    fetch: Object.getOwnPropertyDescriptor(globalThis, 'fetch'),
+    IS_REACT_ACT_ENVIRONMENT: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT'),
+  };
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    localStorage: dom.window.localStorage,
+    EventSource: FakeEventSource,
+    fetch: fetchImpl,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+
+  let spec = null;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: dom.window.document,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      setTimeout: dom.window.setTimeout.bind(dom.window),
+      clearTimeout: dom.window.clearTimeout.bind(dom.window),
+      setInterval: dom.window.setInterval.bind(dom.window),
+      clearInterval: dom.window.clearInterval.bind(dom.window),
+      AbortController,
+      URL,
+      URLSearchParams,
+      CustomEvent: dom.window.CustomEvent,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const registrations = [];
+  const declared = new Set(ALL_SLOT_SPECS);
+  const panelListeners = new Set();
+  const ctx = {
+    locale: { register: () => () => {}, getLocale: () => ({ active: 'en-US' }), subscribe: () => () => {} },
+    layout: {
+      selectPanel: (id) => {
+        activePanelId = id;
+        for (const l of panelListeners) l();
+      },
+      panelInfo: {
+        getSnapshot: () => ({ activePanelId }),
+        subscribe: (l) => { panelListeners.add(l); return () => panelListeners.delete(l); },
+      },
+    },
+    settingsNavigation: { open: () => {}, close: () => {} },
+    sessions: {
+      list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} },
+    },
+    sidebarRight: {
+      openTab: () => {},
+      openTabIn: () => true,
+      isExpanded: () => true,
+      toggleExpanded: () => {},
+    },
+    sidebarRightTabs: { register: () => () => {} },
+    slots: {
+      spec: (n) => (declared.has(n) ? {} : undefined),
+      subscribe: () => () => {},
+      inject: (_n, fn) => fn(),
+      register: (decl, component) => { registrations.push({ decl, component }); return () => {}; },
+    },
+    inject: (_d, cb) => { cb(ctx); return () => {}; },
+    effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => d?.(); },
+  };
+  pluginExports.apply(ctx);
+
+  const slotComp = (pred) => registrations.find((r) => pred(r.decl))?.component;
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  const OverlayComp = slotComp((d) => d.name === 'shell.overlay' && d.id === 'dsh-bots.modals');
+
+  const mainEl = dom.window.document.querySelector('main');
+  const root = createRoot(mainEl);
+  t.after(async () => {
+    await act(async () => root.unmount());
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    dom.window.close();
+    for (const [k, desc] of Object.entries(savedGlobals)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+  });
+
+  const flush = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => { await new Promise((r) => setImmediate(r)); });
+    }
+  };
+
+  await act(async () => {
+    root.render(h('div', null,
+      h(SidebarComp, { wide: true }),
+      h(RightPanelComp, { sessionId: 'sess-whale-home' }),
+      h(OverlayComp, {}),
+    ));
+  });
+  await flush();
+
+  const doc = dom.window.document;
+
+  // 1. SplitRow: native primary <button> siblings & zero nested interactive elements.
+  // Ensure bot sub-chats are expanded so sub-rows and worker rows are rendered too.
+  const foldBtn = doc.querySelector('.dsh-bots-card-fold-btn');
+  assert.ok(foldBtn, 'BotSidebarCard must render fold toggle button as a sibling');
+  if (foldBtn.getAttribute('aria-expanded') === 'false') {
+    await act(async () => { foldBtn.click(); });
+    await flush();
+  }
+
+  assert.equal(
+    doc.querySelectorAll('button button, button input, button a[href]').length,
+    0,
+    'must not render nested interactive controls inside any <button>',
+  );
+  assert.ok(
+    doc.querySelector('.dsh-bots-card > button.dsh-bots-split-row-primary'),
+    'BotSidebarCard and BotGroupSidebarCard must use a native button for the primary row action',
+  );
+  assert.ok(
+    doc.querySelector('.dsh-bots-subrow > button.dsh-bots-split-row-primary'),
+    'BotSubChatList sub-chat row must use a native button for the primary row action',
+  );
+  assert.ok(
+    doc.querySelector('.dsh-bots-worker-row > button.dsh-bots-split-row-primary'),
+    'BotSubChatList worker row must use a native button for the primary row action',
+  );
+  assert.ok(
+    doc.querySelector('.dsh-bots-item-row > button.dsh-bots-split-row-primary'),
+    'BotActivityTab item row must use a native button for the primary row action',
+  );
+
+  // 2. AccessibleMenu: OptionsPopover keyboard navigation, ARIA roles/checked, Escape focus restoration.
+  const optionsTrigger = doc.querySelector('[data-dsh-bots-trigger="options"]');
+  assert.ok(optionsTrigger, 'SidebarBotsSection must render options menu trigger');
+  optionsTrigger.focus();
+  await act(async () => { optionsTrigger.click(); });
+  await flush();
+
+  const optionsMenu = doc.querySelector('[role="menu"][data-dsh-bots-popover="options"]');
+  assert.ok(optionsMenu, 'OptionsPopover must render with role="menu"');
+  const optionItems = [...optionsMenu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')];
+  assert.ok(optionItems.length >= 4, 'OptionsPopover must render menu items');
+  assert.equal(doc.activeElement, optionItems[0], 'opening AccessibleMenu must focus the first enabled menu item');
+
+  const radioItems = [...optionsMenu.querySelectorAll('[role="menuitemradio"]')];
+  assert.equal(radioItems.length, 4, 'OptionsPopover must render 4 sort options as menuitemradio');
+  const checkboxItems = [...optionsMenu.querySelectorAll('[role="menuitemcheckbox"]')];
+  assert.ok(checkboxItems.length >= 2, 'OptionsPopover must render showPaused/showGroups as menuitemcheckbox');
+  assert.ok(
+    checkboxItems.every((el) => el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-checked') === 'false'),
+    'menuitemcheckbox items must expose aria-checked',
+  );
+
+  // ArrowDown -> End -> Home inside AccessibleMenu.
+  await act(async () => {
+    optionsMenu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  assert.equal(doc.activeElement, optionItems[1], 'ArrowDown must move focus to next menu item');
+  await act(async () => {
+    optionsMenu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  });
+  assert.equal(doc.activeElement, optionItems[optionItems.length - 1], 'End must move focus to last menu item');
+  await act(async () => {
+    optionsMenu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  });
+  assert.equal(doc.activeElement, optionItems[0], 'Home must move focus to first menu item');
+
+  // Escape closes menu and restores focus to trigger.
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.equal(doc.querySelector('[data-dsh-bots-popover="options"]'), null, 'Escape must close OptionsPopover');
+  assert.equal(doc.activeElement, optionsTrigger, 'Escape must restore focus to menu trigger');
+
+  // 3. Manual sort mode: switch to manual, test inline Move down button, Alt+ArrowUp, and aria-live status.
+  await act(async () => { optionsTrigger.click(); });
+  await flush();
+  const manualRadio = [...doc.querySelectorAll('[data-dsh-bots-popover="options"] [role="menuitemradio"]')]
+    .find((el) => /manual/i.test(el.textContent || ''));
+  assert.ok(manualRadio, 'OptionsPopover must include Manual sort menuitemradio');
+  await act(async () => { manualRadio.click(); });
+  await flush();
+
+  // Ensure "Hide paused bots" is unchecked so both bot-whale and bot-paused are visible in manual sort.
+  if (!doc.querySelector('[data-dsh-bots-popover="options"]')) {
+    await act(async () => { optionsTrigger.click(); });
+    await flush();
+  }
+  const hidePausedCheckbox = [...doc.querySelectorAll('[data-dsh-bots-popover="options"] [role="menuitemcheckbox"]')]
+    .find((el) => /paused/i.test(el.textContent || ''));
+  if (hidePausedCheckbox && hidePausedCheckbox.getAttribute('aria-checked') === 'true') {
+    await act(async () => { hidePausedCheckbox.click(); });
+    await flush();
+  }
+  if (doc.querySelector('[data-dsh-bots-popover="options"]')) {
+    await act(async () => {
+      doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await flush();
+  }
+
+  const moveDownBtn = doc.querySelector('.dsh-bots-card-reorder-group button[title*="Move down"]');
+  assert.ok(moveDownBtn, 'manual sort mode must render inline Move down button on bot card');
+  rpcCalls.length = 0;
+  await act(async () => { moveDownBtn.click(); });
+  await flush();
+
+  const updateCalls1 = rpcCalls.filter((c) => c.method === 'bots.update' && typeof c.params?.sidebarOrder === 'number');
+  assert.ok(updateCalls1.length >= 2, 'clicking Move down must invoke bots.update sidebarOrder RPCs via botsStore.reorderBots');
+  assert.deepEqual(
+    updateCalls1.map((c) => [c.params.botId, c.params.sidebarOrder]),
+    [['bot-paused', 0], ['bot-whale', 1]],
+    'Move down must move first bot after second',
+  );
+
+  const liveRegion = doc.querySelector('.dsh-bots-section [role="status"][aria-live="polite"]');
+  assert.ok(liveRegion, 'SidebarBotsSection must render aria-live="polite" status region');
+  assert.match(liveRegion.textContent || '', /Moved .* position 2 of 2/, 'status region must announce new position');
+
+  // Alt+ArrowUp on second bot card's primary button moves it back to position 1.
+  const botCardsAfter = [...doc.querySelectorAll('.dsh-bots-card')].filter((el) => !el.textContent?.includes('核心小组'));
+  const secondCardPrimary = botCardsAfter[1]?.querySelector('button.dsh-bots-split-row-primary');
+  assert.ok(secondCardPrimary, 'second bot card must have a primary button');
+  rpcCalls.length = 0;
+  await act(async () => {
+    secondCardPrimary.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+  });
+  await flush();
+  const updateCalls2 = rpcCalls.filter((c) => c.method === 'bots.update' && typeof c.params?.sidebarOrder === 'number');
+  assert.ok(updateCalls2.length >= 2, 'Alt+ArrowUp must invoke bots.update sidebarOrder RPCs via botsStore.reorderBots');
+  assert.deepEqual(
+    updateCalls2.map((c) => [c.params.botId, c.params.sidebarOrder]),
+    [['bot-whale', 0], ['bot-paused', 1]],
+    'Alt+ArrowUp must move second bot back to first',
+  );
+
+  // Card action menu trigger opens BotContextMenu with Move down item and Delete item.
+  const cardMoreBtn = botCardsAfter[0]?.querySelector('.dsh-bots-card-more-btn');
+  assert.ok(cardMoreBtn, 'BotSidebarCard must expose keyboard-reachable action menu button');
+  cardMoreBtn.focus();
+  await act(async () => { cardMoreBtn.click(); });
+  await flush();
+  const botMenu = doc.querySelector('[role="menu"]');
+  assert.ok(botMenu, 'clicking card action menu button must open BotContextMenu');
+  const botMenuItems = [...botMenu.querySelectorAll('[role="menuitem"]')];
+  assert.ok(botMenuItems.some((el) => /Move down/i.test(el.textContent || '')), 'BotContextMenu must include Move down in manual sort');
+
+  // 4. ModalDialog: open DeleteBotConfirmDialog (alertdialog) from menu, verify ARIA, background hiding, focus trap, Escape close.
+  const deleteItem = botMenuItems.find((el) => el.getAttribute('data-danger') === 'true' || /Delete|Remove|删除/i.test(el.textContent || ''));
+  assert.ok(deleteItem, 'BotContextMenu must include Delete item');
+  await act(async () => { deleteItem.click(); });
+  await flush();
+
+  const alertDialog = doc.querySelector('[role="alertdialog"][aria-modal="true"]');
+  assert.ok(alertDialog, 'DeleteBotConfirmDialog must render via ModalDialog with role="alertdialog" and aria-modal="true"');
+  const alertTitleId = alertDialog.getAttribute('aria-labelledby');
+  const alertDescId = alertDialog.getAttribute('aria-describedby');
+  assert.ok(alertTitleId && doc.getElementById(alertTitleId)?.textContent?.trim(), 'alertdialog aria-labelledby must reference a non-empty title');
+  assert.ok(alertDescId && doc.getElementById(alertDescId)?.textContent?.trim(), 'alertdialog aria-describedby must reference a non-empty description');
+  assert.equal(mainEl.getAttribute('aria-hidden'), 'true', 'opening ModalDialog must hide background content with aria-hidden="true"');
+  assert.ok(alertDialog.contains(doc.activeElement), 'opening ModalDialog must move focus inside the dialog');
+
+  // Focus trap: Tab wraps from last button to first, Shift+Tab wraps from first to last.
+  const dialogButtons = [...alertDialog.querySelectorAll('button:not([disabled])')];
+  assert.ok(dialogButtons.length >= 2, 'alertdialog must have Cancel and Delete buttons');
+  dialogButtons[dialogButtons.length - 1].focus();
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  });
+  assert.equal(doc.activeElement, dialogButtons[0], 'Tab from last focusable must wrap to first focusable');
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
+  });
+  assert.equal(doc.activeElement, dialogButtons[dialogButtons.length - 1], 'Shift+Tab from first focusable must wrap to last focusable');
+
+  // Escape closes alertdialog and restores background aria-hidden.
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  await flush();
+  assert.equal(doc.querySelector('[role="alertdialog"]'), null, 'Escape must close ModalDialog');
+  assert.equal(mainEl.getAttribute('aria-hidden'), null, 'closing ModalDialog must restore background aria-hidden');
+
+  // Also test CreateMenuPopover -> NewBotDialog (role="dialog", aria-labelledby, focus restoration to trigger).
+  const createBtn = doc.querySelector('[data-dsh-bots-trigger="create"]');
+  assert.ok(createBtn, 'SidebarBotsSection must render Create menu button');
+  createBtn.focus();
+  await act(async () => { createBtn.click(); });
+  await flush();
+  const createMenu = doc.querySelector('[role="menu"][data-dsh-bots-popover="create"]');
+  assert.ok(createMenu, 'CreateMenuPopover must render with role="menu"');
+  // Tab closes CreateMenuPopover.
+  await act(async () => {
+    createMenu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  });
+  await flush();
+  assert.equal(doc.querySelector('[data-dsh-bots-popover="create"]'), null, 'Tab must close CreateMenuPopover');
+
+  // 5. TabList & TabPanel in BotRightPanel: roving tabindex, ArrowRight/Left/End/Home, aria-controls/aria-labelledby.
+  const tablist = doc.querySelector('[role="tablist"]');
+  assert.ok(tablist, 'BotRightPanel must render a role="tablist"');
+  assert.ok(tablist.getAttribute('aria-label'), 'TabList must have an aria-label');
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+  assert.equal(tabs.length, 4, 'BotRightPanel must render 4 bot tabs');
+  assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+  assert.equal(tabs[0].getAttribute('tabindex'), '0', 'selected tab must have tabIndex=0');
+  assert.ok(tabs.slice(1).every((tab) => tab.getAttribute('tabindex') === '-1'), 'unselected tabs must have tabIndex=-1');
+
+  const panel0 = doc.getElementById(tabs[0].getAttribute('aria-controls'));
+  assert.ok(panel0 && panel0.getAttribute('role') === 'tabpanel', 'selected tab aria-controls must reference a role="tabpanel"');
+  assert.equal(panel0.getAttribute('aria-labelledby'), tabs[0].id, 'tabpanel aria-labelledby must match selected tab id');
+
+  tabs[0].focus();
+  await act(async () => {
+    doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  });
+  await flush();
+  assert.equal(tabs[1].getAttribute('aria-selected'), 'true', 'ArrowRight must select the next tab');
+  assert.equal(doc.activeElement, tabs[1], 'ArrowRight must move focus to the next tab');
+  assert.equal(tabs[1].getAttribute('tabindex'), '0');
+  assert.equal(tabs[0].getAttribute('tabindex'), '-1');
+
+  await act(async () => {
+    doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  });
+  await flush();
+  assert.equal(tabs[3].getAttribute('aria-selected'), 'true', 'End must select the last tab');
+  assert.equal(doc.activeElement, tabs[3], 'End must move focus to the last tab');
+
+  await act(async () => {
+    doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  });
+  await flush();
+  assert.equal(tabs[0].getAttribute('aria-selected'), 'true', 'Home must select the first tab');
+  assert.equal(doc.activeElement, tabs[0], 'Home must move focus to the first tab');
+
+  await act(async () => {
+    doc.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  });
+  await flush();
+  assert.equal(tabs[3].getAttribute('aria-selected'), 'true', 'ArrowLeft from first tab must wrap to last tab');
+  assert.equal(doc.activeElement, tabs[3], 'ArrowLeft must move focus to wrapped last tab');
+});
+

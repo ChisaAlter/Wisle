@@ -18,7 +18,7 @@ import { BotTemplatesDialog } from './BotTemplatesDialog';
 import { HandToBotDialog, type HandToBotWorkspace } from './HandToBotDialog';
 import { IconAlertTriangle, IconTrash } from './Icons';
 import { NewBotDialog } from './NewBotDialog';
-import { resolveUiToast } from './Primitives';
+import { ModalDialog, resolveUiToast } from './Primitives';
 
 interface UnsavedDraftBlockers {
   soulDirty: boolean;
@@ -138,64 +138,51 @@ function ConfirmDialogShell({
 }) {
   const { tr } = useBotsLocale();
 
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handleEsc = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onCancel();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onCancel, open]);
-
-  if (!open || typeof document === 'undefined') {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
-          onCancel();
-        }
-      }}
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onCancel}
+      role="alertdialog"
+      hasDescription
+      dialogClassName="dsh-bots-modal-sm"
+      closeDisabled={Boolean(busy)}
     >
-      <div role="alertdialog" aria-modal="true" className="dsh-bots-modal dsh-bots-modal-sm">
-        <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 22 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {danger ? (
-              <IconTrash size={16} style={{ color: 'var(--dsw-alias-state-error-primary)' }} />
-            ) : (
-              <IconAlertTriangle size={16} style={{ color: 'var(--dsw-alias-state-warn-primary)' }} />
-            )}
-            <div className="dsh-bots-modal-title">{title}</div>
+      {({ titleId, descriptionId }) => (
+        <>
+          <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 22 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {danger ? (
+                <IconTrash size={16} style={{ color: 'var(--dsw-alias-state-error-primary)' }} />
+              ) : (
+                <IconAlertTriangle size={16} style={{ color: 'var(--dsw-alias-state-warn-primary)' }} />
+              )}
+              <div id={titleId} className="dsh-bots-modal-title">{title}</div>
+            </div>
+            <div
+              id={descriptionId}
+              style={{ fontSize: 14, lineHeight: '22px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-all' }}
+            >
+              {description}
+            </div>
+            {extra}
           </div>
-          <div style={{ fontSize: 14, lineHeight: '22px', color: 'var(--dsw-alias-label-secondary)', wordBreak: 'break-all' }}>
-            {description}
+          <div className="dsh-bots-modal-footer" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="dsh-bots-btn" onClick={onCancel} disabled={busy}>
+              {tr('bots.new.cancel', 'Cancel')}
+            </button>
+            <button
+              type="button"
+              className="dsh-bots-btn"
+              data-variant={danger ? 'danger' : 'primary'}
+              disabled={busy || confirmDisabled}
+              onClick={onConfirm}
+            >
+              {confirmLabel}
+            </button>
           </div>
-          {extra}
-        </div>
-        <div className="dsh-bots-modal-footer" style={{ justifyContent: 'flex-end' }}>
-          <button type="button" className="dsh-bots-btn" onClick={onCancel} disabled={busy}>
-            {tr('bots.new.cancel', 'Cancel')}
-          </button>
-          <button
-            type="button"
-            className="dsh-bots-btn"
-            data-variant={danger ? 'danger' : 'primary'}
-            disabled={busy || confirmDisabled}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </ModalDialog>
   );
 }
 
