@@ -906,8 +906,16 @@ test('tunnel dispatcher enforces deviceTrust pathPrefixes on packPath/packOutPat
 
       // 4) Valid packfile inside dedicated Wisle handoff staging dir also succeeds under pathPrefixes: ['handoff'].
       const stagingDir = getHandoffPackStagingDir();
-      fs.mkdirSync(stagingDir, { recursive: true });
-      const stagingSubdir = fs.mkdtempSync(path.join(stagingDir, 'tunnel-stage-'));
+      let stagingSubdir = '';
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        fs.mkdirSync(stagingDir, { recursive: true });
+        try {
+          stagingSubdir = fs.mkdtempSync(path.join(stagingDir, 'tunnel-stage-'));
+          break;
+        } catch (error) {
+          if (error?.code !== 'ENOENT' || attempt === 2) throw error;
+        }
+      }
       const stagedPack = path.join(stagingSubdir, 'staged.pack');
       try {
         const stagedCap = await dispatcher.dispatch({
@@ -942,7 +950,12 @@ test('tunnel dispatcher enforces deviceTrust pathPrefixes on packPath/packOutPat
         assert.equal(stagedRel.released, true);
         assert.equal(fs.existsSync(stagedPack), false);
       } finally {
-        fs.rmSync(stagingSubdir, { recursive: true, force: true });
+        fs.rmSync(stagingSubdir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+        try {
+          fs.rmdirSync(stagingDir);
+        } catch {
+          /* Best-effort empty-dir cleanup: ignore ENOENT/ENOTEMPTY/EBUSY when concurrent tests share stagingDir. */
+        }
       }
     } finally {
       await dispatcher.dispose();

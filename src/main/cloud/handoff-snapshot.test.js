@@ -387,8 +387,16 @@ test('hardens packPath against directory deletion, leaf symlink escape, arbitrar
 
     // 2) Dedicated Wisle handoff staging subdirectory under os.tmpdir() is accepted for capture, restore, and release.
     const stagingDir = getHandoffPackStagingDir();
-    fs.mkdirSync(stagingDir, { recursive: true });
-    const stagingSubdir = fs.mkdtempSync(path.join(stagingDir, 'test-stage-'));
+    let stagingSubdir = '';
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      fs.mkdirSync(stagingDir, { recursive: true });
+      try {
+        stagingSubdir = fs.mkdtempSync(path.join(stagingDir, 'test-stage-'));
+        break;
+      } catch (error) {
+        if (error?.code !== 'ENOENT' || attempt === 2) throw error;
+      }
+    }
     const stagedPack = path.join(stagingSubdir, 'staged.pack');
     try {
       const snap = await captureSnapshot({
@@ -418,7 +426,12 @@ test('hardens packPath against directory deletion, leaf symlink escape, arbitrar
       assert.equal(relAgain.ok, true);
       assert.equal(relAgain.released, false);
     } finally {
-      fs.rmSync(stagingSubdir, { recursive: true, force: true });
+      fs.rmSync(stagingSubdir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+      try {
+        fs.rmdirSync(stagingDir);
+      } catch {
+        /* Best-effort empty-dir cleanup: ignore ENOENT/ENOTEMPTY/EBUSY when concurrent tests share stagingDir. */
+      }
     }
 
     // 3) releaseSnapshot must reject directory packPath with WORKSPACE_UNAUTHORIZED and never delete it.
