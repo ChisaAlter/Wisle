@@ -7,6 +7,7 @@ const DEFAULT_FAMILY_ID = 'deepseek';
 /**
  * @typedef {Object} ThemeSeeds
  * @property {string} accent
+ * @property {string} [businessAccent]
  * @property {string} background
  * @property {string} foreground
  */
@@ -28,6 +29,7 @@ const DEFAULT_FAMILY_ID = 'deepseek';
  * @property {string} fg
  * @property {string} muted
  * @property {string} accent
+ * @property {string} businessAccent
  * @property {string} field
  * @property {string} line
  * @property {string} buttonFg
@@ -37,8 +39,8 @@ const DEFAULT_FAMILY_ID = 'deepseek';
 const FAMILY_SEEDS = {
   deepseek: {
     name: 'DeepSeek',
-    light: { accent: '#4176e6', background: '#ffffff', foreground: '#0f1115' },
-    dark: { accent: '#679efe', background: '#151517', foreground: '#f5f5f5' },
+    light: { accent: '#2f6bff', background: '#ffffff', foreground: '#14161a' },
+    dark: { accent: '#5e9bff', background: '#181a1f', foreground: '#f4f6fa' },
   },
   midnight: {
     name: '午夜',
@@ -68,14 +70,14 @@ const FAMILY_SEEDS = {
   codex: {
     name: 'Codex',
     skin: 'codex',
-    light: { accent: '#2563eb', background: '#ffffff', foreground: '#0d0d0d' },
-    dark: { accent: '#338cff', background: '#181818', foreground: '#f5f5f5' },
+    light: { accent: '#09090b', businessAccent: '#2563eb', background: '#ffffff', foreground: '#09090b' },
+    dark: { accent: '#fafafa', businessAccent: '#60a5fa', background: '#131316', foreground: '#fafafa' },
   },
   claude: {
     name: 'Claude',
     skin: 'claude',
-    light: { accent: '#c96442', background: '#faf9f5', foreground: '#262624' },
-    dark: { accent: '#d97757', background: '#262624', foreground: '#f5f4ef' },
+    light: { accent: '#c96442', background: '#faf8f3', foreground: '#26231f' },
+    dark: { accent: '#de7c5a', background: '#23211e', foreground: '#f2efe8' },
   },
   contrast: {
     name: '对比',
@@ -318,6 +320,7 @@ function tokensFromSeeds(id, name, scheme, seeds) {
     fg,
     muted: mixHex(fg, bg, 0.42),
     accent,
+    businessAccent: seeds.businessAccent || accent,
     field: mixHex(bg, fg, 0.06),
     line: scheme === 'light' ? 'rgba(15, 17, 21, 0.12)' : 'rgba(245, 245, 245, 0.10)',
     buttonFg: mixHex(bg, '#000000', scheme === 'light' ? 0.08 : 0),
@@ -387,7 +390,7 @@ function resolveTheme(config = {}, options = {}) {
  * @returns {string}
  */
 function officialShellBackground(theme = {}) {
-  return theme.scheme === 'dark' ? '#151517' : '#FFFFFF';
+  return theme.scheme === 'dark' ? '#181a1f' : '#FFFFFF';
 }
 
 /**

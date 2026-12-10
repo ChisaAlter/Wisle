@@ -294,7 +294,10 @@ export function createWhaleSseHub(ctx, scope, options = {}) {
         clients.delete(res);
       }
     }
-    if (clients.size === 0) clearPendingTimers();
+    if (clients.size === 0) {
+      clearPendingTimers();
+      stopHeartbeat();
+    }
   }
 
   function startCooldown() {
@@ -369,18 +372,34 @@ export function createWhaleSseHub(ctx, scope, options = {}) {
       }, { global: true })
     : null;
 
-  const heartbeat = setInterval(() => {
-    for (const res of [...clients]) {
-      try {
-        if (res.writableEnded || res.destroyed) clients.delete(res);
-        else res.write(`: ping ${Date.now()}\n\n`);
-      } catch {
-        clients.delete(res);
-      }
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let heartbeat = null;
+
+  function stopHeartbeat() {
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      heartbeat = null;
     }
-    if (clients.size === 0) clearPendingTimers();
-  }, HEARTBEAT_MS);
-  heartbeat.unref?.();
+  }
+
+  function ensureHeartbeat() {
+    if (closed || heartbeat || clients.size === 0) return;
+    heartbeat = setInterval(() => {
+      for (const res of [...clients]) {
+        try {
+          if (res.writableEnded || res.destroyed) clients.delete(res);
+          else res.write(`: ping ${Date.now()}\n\n`);
+        } catch {
+          clients.delete(res);
+        }
+      }
+      if (clients.size === 0) {
+        clearPendingTimers();
+        stopHeartbeat();
+      }
+    }, HEARTBEAT_MS);
+    heartbeat.unref?.();
+  }
 
   function handleStream(req, res) {
     if (closed) {
@@ -397,18 +416,25 @@ export function createWhaleSseHub(ctx, scope, options = {}) {
     });
     res.flushHeaders?.();
     clients.add(res);
+    ensureHeartbeat();
     try {
       const snap = buildWorkbenchSnapshot(ctx, scope);
       res.write(formatFrame('snapshot', { ...snap, reason: 'connect' }));
     } catch {
       clients.delete(res);
-      if (clients.size === 0) clearPendingTimers();
+      if (clients.size === 0) {
+        clearPendingTimers();
+        stopHeartbeat();
+      }
       res.end();
       return;
     }
     const cleanup = () => {
       clients.delete(res);
-      if (clients.size === 0) clearPendingTimers();
+      if (clients.size === 0) {
+        clearPendingTimers();
+        stopHeartbeat();
+      }
     };
     req.on?.('close', cleanup);
     res.on?.('close', cleanup);
@@ -417,7 +443,7 @@ export function createWhaleSseHub(ctx, scope, options = {}) {
   function close() {
     closed = true;
     clearPendingTimers();
-    clearInterval(heartbeat);
+    stopHeartbeat();
     try { unsubTodos?.(); } catch { /* Ignore. */ }
     try { offService?.(); } catch { /* Ignore. */ }
     try { offSession?.(); } catch { /* Ignore. */ }
