@@ -483,8 +483,63 @@ class DesktopCommandManager {
   }
 }
 
+/**
+ * Wire DesktopCommandManager onto shell state and return menu/tray props.
+ * @param {{
+ *   app: any,
+ *   state: import('./app-shell-state').ShellState,
+ *   loadConfig: () => Record<string, any>,
+ *   confirmDialog?: (parentWindow: any, options: Record<string, any>) => Promise<any>,
+ *   firstVisibleWindow?: () => any,
+ *   presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>,
+ *   ignoreFailure: (promise: any) => void,
+ * }} deps
+ */
+function installDesktopCommandManager({
+  app,
+  state,
+  loadConfig,
+  confirmDialog,
+  firstVisibleWindow,
+  presentNativeMessageBox,
+  ignoreFailure,
+}) {
+  const { resolveDesktopLocale } = require('./desktop-locale');
+  const currentDesktopMessages = () => resolveDesktopLocale(loadConfig().locale === 'en' ? 'en' : 'zh').messages;
+  const supportsCliCommand = process.platform === 'darwin' || process.platform === 'win32';
+  const commandManager = new DesktopCommandManager({
+    resources: process.resourcesPath,
+    isPackaged: app.isPackaged,
+    isInstalledLocation: () => process.platform !== 'darwin'
+      || (typeof app.isInApplicationsFolder === 'function' ? app.isInApplicationsFolder() : true),
+    isInstalling: () => state.updateCenter?.snapshot?.()?.phase === 'installing' || Boolean(state.updateInstalling),
+    isQuitting: () => Boolean(state.quitting || state.stoppingForQuit),
+    messages: currentDesktopMessages,
+    show: (options) => {
+      if (typeof confirmDialog === 'function') {
+        return confirmDialog(firstVisibleWindow, options);
+      }
+      if (typeof presentNativeMessageBox === 'function') {
+        return presentNativeMessageBox(options);
+      }
+      return Promise.resolve({ response: 0 });
+    },
+  });
+  state.commandManager = commandManager;
+  const menuCommandProps = () => (supportsCliCommand ? {
+    onManageCommand: () => ignoreFailure(commandManager.show()),
+    manageCommandLabel: currentDesktopMessages().cliCommandMenu,
+  } : {});
+  const trayCommandProps = supportsCliCommand ? {
+    onManageCommand: () => ignoreFailure(commandManager.show()),
+    manageCommandLabel: () => currentDesktopMessages().cliCommandMenu,
+  } : {};
+  return { commandManager, menuCommandProps, trayCommandProps };
+}
+
 module.exports = {
   DesktopCommandManager,
+  installDesktopCommandManager,
   presentCommandManagement,
   probeShellCommand,
   sanitizeWorkerEnv,

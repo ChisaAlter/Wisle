@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { ensureDirectoryLink, linkInfo } = require('./desktop-plugin-link');
 const { inspectDeclaredEntries } = require('./plugin-runtime-files');
+const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const EXTRA_ANCHOR_BUNDLES = Object.freeze(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']);
 const COPY_SKIP_AGE_MS = 2000;
@@ -43,7 +44,7 @@ function canonicalHarnessRoot(root) {
 function isHarnessRootReady(root) {
   return Boolean(
     root
-    && (fs.existsSync(path.join(root, 'apps', 'cli', 'package.json'))
+    && (resolveDshInstallAnchor(root)
       || fs.existsSync(path.join(root, 'package.json'))),
   );
 }
@@ -386,6 +387,24 @@ function storeResolvedPeers(canonicalRoot, cliStatKey, rootPkgStatKey, bundleAnc
 
 /**
  * @param {string} canonicalRoot
+ * @returns {{ anchors: string[], cliStatKey: string | null }}
+ */
+function resolveCliAnchorState(canonicalRoot) {
+  const anchors = resolveDshInstallAnchors(canonicalRoot);
+  /** @type {string[]} */
+  const parts = [];
+  for (const pkgPath of anchors) {
+    const key = fileStatKey(pkgPath);
+    if (key !== null) parts.push(`${pkgPath}|${key}`);
+  }
+  return {
+    anchors,
+    cliStatKey: parts.length ? parts.join(';') : null,
+  };
+}
+
+/**
+ * @param {string} canonicalRoot
  * @param {string[]} peerNames
  * @param {string | null} cliStatKey
  * @param {string | null} rootPkgStatKey
@@ -393,11 +412,15 @@ function storeResolvedPeers(canonicalRoot, cliStatKey, rootPkgStatKey, bundleAnc
  * @returns {Map<string, string>}
  */
 function walkHarnessPeerDirectories(canonicalRoot, peerNames, cliStatKey, rootPkgStatKey, label) {
-  const cli = path.join(canonicalRoot, 'apps', 'cli', 'package.json');
+  const cliAnchors = resolveDshInstallAnchors(canonicalRoot);
   const rootPkg = path.join(canonicalRoot, 'package.json');
   /** @type {Array<{ pkgPath: string, ownerPeer: string | null }>} */
   const anchors = [];
-  if (cliStatKey !== null) anchors.push({ pkgPath: cli, ownerPeer: null });
+  if (cliStatKey !== null) {
+    for (const cli of cliAnchors) {
+      if (fileStatKey(cli) !== null) anchors.push({ pkgPath: cli, ownerPeer: null });
+    }
+  }
   if (rootPkgStatKey !== null) anchors.push({ pkgPath: rootPkg, ownerPeer: null });
   // Bound peer lookup strictly inside Harness so workspace node_modules
   // in development can never shadow packaged Harness dependencies.
@@ -479,7 +502,7 @@ function resolveHarnessPeerDirectories(harnessRoot, manifest, { label = 'Plugin'
   const peerNames = Object.keys(manifest?.peerDependencies || {});
   if (peerNames.length === 0) return new Map();
 
-  const cliStatKey = fileStatKey(path.join(canonicalRoot, 'apps', 'cli', 'package.json'));
+  const { cliStatKey } = resolveCliAnchorState(canonicalRoot);
   const rootPkgStatKey = fileStatKey(path.join(canonicalRoot, 'package.json'));
   const existing = harnessPeerCache.get(canonicalRoot);
   if (existing) {

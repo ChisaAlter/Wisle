@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { detectGpuTier } = require('./gpu-tier');
@@ -17,7 +17,6 @@ const {
   showMain,
   openHarnessSettings,
   openHarnessSession,
-  prepareLauncher,
   setRenderHintsSource,
 } = require('./window');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
@@ -160,7 +159,22 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
     deepLinkCoordinator: deepLinks,
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
-  taskProtection.onCommitCleanup(() => state.cloudRuntime?.stop());
+  const onSystemResume = () => {
+    void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
+      dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
+    });
+  };
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', onSystemResume);
+    powerMonitor.on('unlock-screen', onSystemResume);
+  }
+  taskProtection.onCommitCleanup(() => {
+    if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
+      powerMonitor.removeListener('resume', onSystemResume);
+      powerMonitor.removeListener('unlock-screen', onSystemResume);
+    }
+    return state.cloudRuntime?.stop();
+  });
 }
 
 /**
@@ -197,45 +211,18 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
 }
 
 /**
- * @param {import('./app-shell-state').ShellState} state
- * @param {((parentWindow: any, options: Record<string, any>) => Promise<any>) | undefined} confirmDialog
- * @param {(() => any) | undefined} firstVisibleWindow
- * @param {((options: Record<string, any>) => Promise<any>) | undefined} presentNativeMessageBox
- * @param {(promise: any) => void} ignoreFailure
+ * Bind Windows file-handle quiesce callback so plugin uninstall/rollback retries
+ * can gracefully stop the running Harness Host before renaming locked modules.
+ * @param {import('./dsh').DshManager} dsh
+ * @param {any} taskProtection
  */
-function installCommandManager(state, confirmDialog, firstVisibleWindow, presentNativeMessageBox, ignoreFailure) {
-  const { resolveDesktopLocale } = require('./desktop-locale');
-  const { DesktopCommandManager } = require('./command-management');
-  const currentDesktopMessages = () => resolveDesktopLocale(loadConfig().locale === 'en' ? 'en' : 'zh').messages;
-  const supportsCliCommand = process.platform === 'darwin' || process.platform === 'win32';
-  const commandManager = new DesktopCommandManager({
-    resources: process.resourcesPath,
-    isPackaged: app.isPackaged,
-    isInstalledLocation: () => process.platform !== 'darwin'
-      || (typeof app.isInApplicationsFolder === 'function' ? app.isInApplicationsFolder() : true),
-    isInstalling: () => state.updateCenter?.snapshot?.()?.phase === 'installing' || Boolean(state.updateInstalling),
-    isQuitting: () => Boolean(state.quitting || state.stoppingForQuit),
-    messages: currentDesktopMessages,
-    show: (options) => {
-      if (typeof confirmDialog === 'function') {
-        return confirmDialog(firstVisibleWindow, options);
-      }
-      if (typeof presentNativeMessageBox === 'function') {
-        return presentNativeMessageBox(options);
-      }
-      return Promise.resolve({ response: 0 });
-    },
+function installPluginQuiesceHandler(dsh, taskProtection) {
+  const { registerHostQuiesceHandler } = require('./marketplace-install');
+  registerHostQuiesceHandler(async ({ reason }) => {
+    dsh.log(`释放插件文件句柄，准备${reason === 'uninstall-lock' ? '卸载' : '回滚'}前停机…`, 'app');
+    await dsh.stop();
   });
-  state.commandManager = commandManager;
-  const menuCommandProps = () => (supportsCliCommand ? {
-    onManageCommand: () => ignoreFailure(commandManager.show()),
-    manageCommandLabel: currentDesktopMessages().cliCommandMenu,
-  } : {});
-  const trayCommandProps = supportsCliCommand ? {
-    onManageCommand: () => ignoreFailure(commandManager.show()),
-    manageCommandLabel: () => currentDesktopMessages().cliCommandMenu,
-  } : {};
-  return { commandManager, menuCommandProps, trayCommandProps };
+  taskProtection?.onCommitCleanup?.(() => registerHostQuiesceHandler(null));
 }
 
 /**
@@ -257,7 +244,6 @@ function installCommandManager(state, confirmDialog, firstVisibleWindow, present
  * @param {() => void} deps.quitApp
  * @param {any} deps.projectEnvironment
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
- * @param {(win: any) => any} deps.bindLauncherClose
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
  * @param {(delegatedToken?: any, options?: Record<string, any>) => any} deps.restartWithCleanup
@@ -291,7 +277,6 @@ async function runAppReady({
   quitApp,
   projectEnvironment,
   openLauncher,
-  bindLauncherClose,
   showForeground,
   startDesktopFromLauncher,
   restartWithCleanup,
@@ -405,6 +390,7 @@ async function runAppReady({
   app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
+  installPluginQuiesceHandler(dsh, taskProtection);
 
   startDesktopInstallControl({
     installPlugin: (/** @type {any} */ spec, /** @type {Record<string, any>} */ options) => installPlugin(spec, {
@@ -529,13 +515,16 @@ async function runAppReady({
     });
 
   await yieldTurn();
-  const { commandManager, menuCommandProps, trayCommandProps } = installCommandManager(
+  const { installDesktopCommandManager } = require('./command-management');
+  const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
+    app,
     state,
+    loadConfig,
     confirmDialog,
     firstVisibleWindow,
     presentNativeMessageBox,
     ignoreFailure,
-  );
+  });
   if (!isLauncherPackage()) {
     const { createDesktopUpdateCenter } = require('./update-center');
     state.updateCenter = createDesktopUpdateCenter(/** @type {any} */ ({
@@ -738,8 +727,6 @@ async function runAppReady({
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));
 
   await yieldTurn();
-  const launcherWin = await prepareLauncher();
-  bindLauncherClose(launcherWin);
   startDesktopCloudRuntime(state, dsh);
   const startupOptions = { activate: !state.backgroundStartup };
   try {

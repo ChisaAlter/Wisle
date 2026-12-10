@@ -1204,11 +1204,9 @@ async function scanFallback(deps, now) {
 }
 
 // src/host/magpie-usage.ts
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 var MAGPIE_AGENT = "dsh";
 var MAGPIE_USAGE_FILE_ENV = "MAGPIE_USAGE_FILE";
 function resolveMagpieUsageFile(env = process.env, home = homedir()) {
@@ -1296,35 +1294,181 @@ function createMagpieFolder(file = "") {
     }
   };
 }
+var CHUNK_BYTES = 64 * 1024;
+var HEAD_FINGERPRINT_BYTES = 512;
+var TAIL_FINGERPRINT_BYTES = 256;
 var cachedFold = null;
+function cloneMagpieSource(source) {
+  const byModel = {};
+  for (const [model, buckets] of Object.entries(source.byModel)) {
+    byModel[model] = { ...buckets };
+  }
+  const byDay = {};
+  for (const [day, models] of Object.entries(source.byDay)) {
+    const dayCopy = {};
+    for (const [model, buckets] of Object.entries(models)) {
+      dayCopy[model] = { ...buckets };
+    }
+    byDay[day] = dayCopy;
+  }
+  return {
+    file: source.file,
+    calls: source.calls,
+    totals: { ...source.totals },
+    byModel,
+    upstreamProviders: { ...source.upstreamProviders },
+    byDay,
+    from: source.from,
+    to: source.to
+  };
+}
+function applyRowToSource(source, row) {
+  source.calls += 1;
+  const b = row.buckets;
+  source.totals.input += b.input;
+  source.totals.output += b.output;
+  source.totals.cacheRead += b.cacheRead;
+  source.totals.cacheWrite += b.cacheWrite;
+  addInto2(source.byModel, row.model, b);
+  source.upstreamProviders[row.model] = row.provider;
+  if (row.at === null) return;
+  if (source.from === null || row.at < source.from) source.from = row.at;
+  if (source.to === null || row.at > source.to) source.to = row.at;
+  const day = dayKeyUTC(row.at);
+  const dayMap = source.byDay[day] ?? (source.byDay[day] = {});
+  addInto2(dayMap, row.model, b);
+}
+async function readExactSlice(fh, position, length) {
+  if (length <= 0) return Buffer.alloc(0);
+  const buf = Buffer.allocUnsafe(length);
+  let filled = 0;
+  while (filled < length) {
+    const { bytesRead } = await fh.read(buf, filled, length - filled, position + filled);
+    if (bytesRead === 0) break;
+    filled += bytesRead;
+  }
+  return filled === length ? buf : buf.subarray(0, filled);
+}
+async function matchesCommittedPrefix(fh, size, prev) {
+  if (prev.offset === 0 || size < prev.offset) return false;
+  if (prev.ino > 0 && prev.head.length === 0) return false;
+  if (prev.head.length > 0) {
+    const currentHead = await readExactSlice(fh, 0, prev.head.length);
+    if (!currentHead.equals(prev.head)) return false;
+  }
+  if (prev.tail.length > 0) {
+    const currentTail = await readExactSlice(fh, prev.tailStart, prev.tail.length);
+    if (!currentTail.equals(prev.tail)) return false;
+  }
+  return true;
+}
+function stripTrailingCr(buf) {
+  return buf.length > 0 && buf[buf.length - 1] === 13 ? buf.subarray(0, buf.length - 1) : buf;
+}
+async function readFoldRange(fh, startOffset, folder) {
+  const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
+  let pos = startOffset;
+  let committedOffset = startOffset;
+  let remainder = Buffer.alloc(0);
+  const prefixChunks = [];
+  let prefixBytes = 0;
+  while (true) {
+    const { bytesRead } = await fh.read(chunk, 0, CHUNK_BYTES, pos);
+    if (bytesRead === 0) break;
+    const slice = chunk.subarray(0, bytesRead);
+    if (startOffset === 0 && prefixBytes < HEAD_FINGERPRINT_BYTES) {
+      const take = slice.subarray(0, Math.min(bytesRead, HEAD_FINGERPRINT_BYTES - prefixBytes));
+      prefixChunks.push(Buffer.from(take));
+      prefixBytes += take.length;
+    }
+    let lineStart = 0;
+    while (lineStart < bytesRead) {
+      const nl = slice.indexOf(10, lineStart);
+      if (nl < 0) break;
+      const seg = slice.subarray(lineStart, nl);
+      const rawLine = remainder.length > 0 ? Buffer.concat([remainder, seg]) : seg;
+      remainder = Buffer.alloc(0);
+      folder.push(stripTrailingCr(rawLine).toString("utf8"));
+      committedOffset = pos + nl + 1;
+      lineStart = nl + 1;
+    }
+    if (lineStart < bytesRead) {
+      const trailing = slice.subarray(lineStart);
+      remainder = remainder.length > 0 ? Buffer.concat([remainder, trailing]) : Buffer.from(trailing);
+    }
+    pos += bytesRead;
+  }
+  const prefix = prefixChunks.length > 0 ? Buffer.concat(prefixChunks) : Buffer.alloc(0);
+  return { committedOffset, tailRemainder: remainder, prefix };
+}
 async function loadMagpieSource(file = resolveMagpieUsageFile(), warn) {
   let mtimeMs = 0;
   let size = 0;
+  let ino = 0;
   try {
     const info = await stat(file);
     if (!info.isFile()) return null;
     mtimeMs = info.mtimeMs;
     size = info.size;
+    ino = info.ino;
   } catch {
+    if (cachedFold?.file === file) cachedFold = null;
     return null;
   }
-  if (cachedFold !== null && cachedFold.mtimeMs === mtimeMs && cachedFold.size === size) {
+  if (cachedFold !== null && cachedFold.file === file && cachedFold.mtimeMs === mtimeMs && cachedFold.size === size && (cachedFold.ino === 0 || ino === 0 || cachedFold.ino === ino)) {
+    if (cachedFold.value === null) {
+      warn?.("magpie usage file has no agent=dsh rows; using session logs: " + file);
+    }
     return cachedFold.value;
   }
+  let fh = null;
   try {
-    const folder = createMagpieFolder(file);
-    const reader = createInterface({ input: createReadStream(file, { encoding: "utf8" }), crlfDelay: Infinity });
-    for await (const line of reader) folder.push(line);
-    const source = folder.result();
-    if (source.calls === 0) {
+    fh = await open(file, "r");
+    const st = await fh.stat();
+    if (!st.isFile()) return null;
+    const prev = cachedFold !== null && cachedFold.file === file ? cachedFold : null;
+    const sameInode = prev !== null && (prev.ino === 0 || st.ino === 0 || prev.ino === st.ino);
+    const isStrictAppend = prev !== null && sameInode && prev.offset > 0 && st.size >= prev.size && await matchesCommittedPrefix(fh, st.size, prev);
+    const folder = isStrictAppend ? prev.folder : createMagpieFolder(file);
+    const startOffset = isStrictAppend ? prev.offset : 0;
+    const { committedOffset, tailRemainder, prefix } = await readFoldRange(fh, startOffset, folder);
+    let head = isStrictAppend ? prev.head : prefix.subarray(0, Math.min(prefix.length, committedOffset));
+    if (head.length < HEAD_FINGERPRINT_BYTES && committedOffset > head.length) {
+      head = await readExactSlice(fh, 0, Math.min(HEAD_FINGERPRINT_BYTES, committedOffset));
+    }
+    const tailLen = Math.min(TAIL_FINGERPRINT_BYTES, committedOffset);
+    const tailStart = committedOffset - tailLen;
+    const tail = tailLen > 0 ? await readExactSlice(fh, tailStart, tailLen) : Buffer.alloc(0);
+    const snapshot = cloneMagpieSource(folder.result());
+    if (tailRemainder.length > 0) {
+      const trailingRow = parseMagpieRow(stripTrailingCr(tailRemainder).toString("utf8"));
+      if (trailingRow !== null) applyRowToSource(snapshot, trailingRow);
+    }
+    const value = snapshot.calls > 0 ? snapshot : null;
+    cachedFold = {
+      file,
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      ino: st.ino,
+      offset: committedOffset,
+      head,
+      tail,
+      tailStart,
+      folder,
+      value
+    };
+    if (value === null) {
       warn?.("magpie usage file has no agent=dsh rows; using session logs: " + file);
       return null;
     }
-    cachedFold = { mtimeMs, size, value: source };
-    return source;
+    return value;
   } catch (err) {
+    if (cachedFold?.file === file) cachedFold = null;
     warn?.("magpie usage file unreadable; using session logs: " + String(err?.message ?? err));
     return null;
+  } finally {
+    await fh?.close().catch(() => {
+    });
   }
 }
 
@@ -2178,9 +2322,29 @@ function apply(ctx) {
   let reportedSource = "";
   const reportedCostFailures = /* @__PURE__ */ new Set();
   let statsCache = null;
-  openStatsCache(resolveDshHome(), (message) => console.warn(tag, message)).then((cache2) => {
-    statsCache = cache2;
-  });
+  let statsCachePromise = null;
+  function ensureStatsCache() {
+    if (disposed) return Promise.resolve(null);
+    if (statsCache !== null) return Promise.resolve(statsCache);
+    if (statsCachePromise === null) {
+      statsCachePromise = openStatsCache(resolveDshHome(), (message) => console.warn(tag, message)).then((opened) => {
+        if (disposed) {
+          if (opened !== null) {
+            try {
+              opened.close();
+            } catch {
+            }
+          }
+          return null;
+        }
+        statsCache = opened;
+        return opened;
+      }).catch(() => null).finally(() => {
+        statsCachePromise = null;
+      });
+    }
+    return statsCachePromise;
+  }
   const settings = ctx.get("settings");
   const pricesSource = createPricesSource(settings, (message) => console.warn(tag, message));
   ctx.on("settings/document-updated", (ns) => {
@@ -2318,10 +2482,12 @@ function apply(ctx) {
     return statsCacheKey({ sessionsTotal: sessions.length, to });
   }
   async function hydrateFromCache() {
-    if (cache !== null || statsCache === null) return;
+    if (cache !== null || disposed) return;
+    const dbCache = await ensureStatsCache();
+    if (dbCache === null || disposed || cache !== null) return;
     let payload = null;
     try {
-      payload = await statsCache.get(await watermarkKey());
+      payload = await dbCache.get(await watermarkKey());
     } catch {
       payload = null;
     }
@@ -2354,13 +2520,16 @@ function apply(ctx) {
       const payload = await scan(Date.now(), magpie);
       if (payload !== null && !disposed) {
         cache = { at: Date.now(), payload };
-        if (statsCache !== null) {
+        if (!disposed) {
           setImmediate(() => {
             if (disposed) return;
             void (async () => {
               try {
+                const dbCache = await ensureStatsCache();
+                if (dbCache === null || disposed) return;
                 const key = await watermarkKey();
-                await statsCache.put(key, payload);
+                if (disposed) return;
+                await dbCache.put(key, payload);
               } catch {
               }
             })();
@@ -2657,6 +2826,13 @@ function apply(ctx) {
   );
   ctx.effect(() => () => {
     disposed = true;
+    if (statsCache !== null) {
+      try {
+        statsCache.close();
+      } catch {
+      }
+      statsCache = null;
+    }
     if (disposeUnit) disposeUnit();
     if (disposeRpc) disposeRpc();
   });
