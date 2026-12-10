@@ -305,25 +305,31 @@ async function withHostIpcSession(tracker, spec, onReady) {
 /** @param {SuiteContext} ctx */
 async function runGate2OfficialDesktopHost(ctx) {
   const gateDir = path.join(ctx.rootDir, 'gate2');
-  const workspace = path.join(gateDir, 'workspace');
   const dshHome = path.join(gateDir, 'dsh-home');
-  fs.mkdirSync(workspace, { recursive: true });
-  const env = buildIsolatedEnv(path.join(gateDir, 'home'), dshHome, ctx.exePath, {
-    DSH_PRIMARY_RUNTIME: path.join(ctx.resourcesDir, 'runtime', 'primary-runtime'),
-  });
+  const projectDir = path.join(dshHome, 'profiles', 'desktop');
+  fs.mkdirSync(projectDir, { recursive: true });
+  fs.writeFileSync(path.join(projectDir, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-desktop', private: true,
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+  }, null, 2));
+  fs.writeFileSync(path.join(projectDir, 'cordis.patch.yml'), '[]\n');
+  const env = buildIsolatedEnv(path.join(gateDir, 'home'), dshHome, ctx.exePath, { DSH_PRIMARY_RUNTIME: path.join(ctx.resourcesDir, 'runtime', 'primary-runtime') });
   const args = [
     '--expose-internals', path.join(ctx.harnessRoot, 'apps', 'desktop-host', 'lib', 'index.js'),
-    ctx.harnessRoot, workspace, env.DSH_PRIMARY_RUNTIME,
+    ctx.harnessRoot, projectDir, env.DSH_PRIMARY_RUNTIME,
     path.join(ctx.resourcesDir, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
     path.join(ctx.resourcesDir, 'runtime', 'bin'),
   ];
-  await withHostIpcSession(ctx.tracker, { exePath: ctx.exePath, args, cwd: ctx.harnessRoot, env, label: 'Gate 2 official desktop-host' }, async ({ url, authValue }) => {
+  await withHostIpcSession(ctx.tracker, { exePath: ctx.exePath, args, cwd: projectDir, env, label: 'Gate 2 official desktop-host' }, async ({ url, authValue }) => {
+    const unauth = await fetch(url);
+    if (unauth.status !== 401) throw new Error(`Gate 2 unauthenticated HTTP expected 401, got ${unauth.status}`);
     const res = await fetch(url, { headers: { Cookie: `dsh-desktop-session=${authValue}` } });
     if (res.status !== 200) throw new Error(`Gate 2 HTTP expected 200, got ${res.status}`);
-    if (!(await res.text()).includes('__DSH_BOOT__')) throw new Error('Gate 2 HTML response missing __DSH_BOOT__');
-    if (!fs.existsSync(path.join(dshHome, 'profiles', 'desktop'))) throw new Error('Gate 2 missing profiles/desktop');
+    const html = await res.text();
+    if (!/<html/i.test(html) || !html.includes('__DSH_BOOT_READY__')) throw new Error('Gate 2 HTML response missing __DSH_BOOT_READY__');
+    if (!fs.existsSync(projectDir)) throw new Error('Gate 2 missing profiles/desktop');
   });
-  console.log('[Gate 2] PASS official apps/desktop-host/lib/index.js IPC + HTTP 200 + graceful shutdown');
+  console.log('[Gate 2] PASS official apps/desktop-host/lib/index.js IPC + 401/200 + graceful shutdown');
 }
 
 /** @param {number} rootPid @returns {Array<{ pid: number, ppid: number, exe: string, cmd: string }>} */
@@ -361,27 +367,51 @@ function listDescendantProcesses(rootPid) {
 async function withCdpSocket(wsUrl, fn) {
   const ws = new WebSocket(wsUrl);
   let nextId = 1;
+  /** @type {Map<number, { resolve: (value: any) => void, reject: (error: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
   const pending = new Map();
+  /** @param {Error} err */
+  const rejectAll = (err) => {
+    for (const [id, entry] of pending.entries()) {
+      clearTimeout(entry.timer);
+      pending.delete(id);
+      entry.reject(err);
+    }
+  };
   await new Promise((resolve, reject) => {
     ws.addEventListener('open', () => resolve(undefined), { once: true });
     ws.addEventListener('error', (ev) => reject(new Error(`CDP error: ${String(ev)}`)), { once: true });
+    ws.addEventListener('close', (ev) => reject(new Error(`CDP closed before open (${ev.code})`)), { once: true });
   });
+  ws.addEventListener('close', (ev) => rejectAll(new Error(`CDP WebSocket closed (${ev.code})`)));
+  ws.addEventListener('error', (ev) => rejectAll(new Error(`CDP WebSocket error: ${String(ev)}`)));
   ws.addEventListener('message', (ev) => {
     const msg = JSON.parse(String(ev.data));
     const entry = msg.id ? pending.get(msg.id) : undefined;
     if (!entry) return;
+    clearTimeout(entry.timer);
     pending.delete(msg.id);
     if (msg.error) entry.reject(new Error(JSON.stringify(msg.error)));
     else entry.resolve(msg.result);
   });
   /** @param {string} method @param {Record<string, any>} [params] */
   const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (ws.readyState !== WebSocket.OPEN) {
+      reject(new Error(`CDP WebSocket not open (state=${ws.readyState})`));
+      return;
+    }
     const id = nextId++;
-    pending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`CDP request ${method} timed out`));
+    }, 30_000);
+    pending.set(id, { resolve, reject, timer });
     ws.send(JSON.stringify({ id, method, params }));
   });
   try { return await fn(send); }
-  finally { try { ws.close(); } catch (err) { console.warn(`关闭 CDP socket 异常：${String(err)}`); } }
+  finally {
+    rejectAll(new Error('CDP session closed'));
+    try { ws.close(); } catch (err) { console.warn(`关闭 CDP socket 异常：${String(err)}`); }
+  }
 }
 
 /** @param {number} cdpPort @param {number} httpPort @param {number} [timeoutMs] @returns {Promise<{ webSocketDebuggerUrl: string, url: string }>} */
@@ -415,15 +445,11 @@ function cdpEvaluate(wsUrl, expression) {
 
 /** @param {number} cdpPort @param {import('node:child_process').ChildProcess} child */
 async function closeWisleViaCdp(cdpPort, child) {
-  const exitPromise = child.exitCode !== null
-    ? Promise.resolve({ code: child.exitCode })
-    : new Promise((resolve) => child.once('exit', (code) => resolve({ code })));
+  const exitPromise = child.exitCode !== null ? Promise.resolve({ code: child.exitCode }) : new Promise((resolve) => child.once('exit', (code) => resolve({ code })));
   try {
     const verRes = await fetch(`http://127.0.0.1:${cdpPort}/json/version`);
-    if (verRes.ok) {
-      const ver = await verRes.json();
-      if (ver.webSocketDebuggerUrl) await withCdpSocket(ver.webSocketDebuggerUrl, (send) => send('Browser.close'));
-    }
+    const ver = verRes.ok ? await verRes.json() : null;
+    if (ver?.webSocketDebuggerUrl) await withCdpSocket(ver.webSocketDebuggerUrl, (send) => Promise.race([send('Browser.close'), new Promise((r) => setTimeout(r, 3000))]));
   } catch (err) { console.warn(`CDP Browser.close 异常：${err instanceof Error ? err.message : String(err)}`); }
   const settled = await Promise.race([exitPromise, new Promise((r) => setTimeout(() => r(null), 15_000))]);
   if (!settled) { await killProcessTree(child.pid || 0); throw new Error('Wisle.exe did not exit within 15s after Browser.close'); }
@@ -700,7 +726,7 @@ async function runGate5BCrashRecovery(ctx) {
       `  handler(_req, res) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true,"mode":"full"}'); } })); }`,
     ].join('\n'));
     patchPath = path.join(webProfile, 'cordis.patch.yml');
-    fs.writeFileSync(patchPath, '- insert:\n    - id: stage2-user-marker\n      name: ./stage2-user-marker.mjs\n    - id: stage2-boom\n      name: ./stage2-boom.mjs\n');
+    fs.writeFileSync(patchPath, '- id: web-runtime\n  disabled: true\n- insert:\n    - id: stage2-user-marker\n      name: ./stage2-user-marker.mjs\n    - id: web-runtime\n      name: ./stage2-boom.mjs\n');
   });
   try {
     const configPath = path.join(userData, 'config.json');
@@ -711,8 +737,19 @@ async function runGate5BCrashRecovery(ctx) {
     if (safeProbe.padStatus !== 200 || safeProbe.markerStatus !== 404) throw new Error(`Gate 5B safe mode invalid: ${JSON.stringify(safeProbe)}`);
 
     fs.writeFileSync(patchPath, '- insert:\n    - id: stage2-user-marker\n      name: ./stage2-user-marker.mjs\n');
-    try { await cdpEvaluate(safeTarget.webSocketDebuggerUrl, 'window.shell.retryFullPlugins()'); }
-    catch (err) { console.warn(`retryFullPlugins 页面重载断开 CDP：${err instanceof Error ? err.message : String(err)}`); }
+    const retryEnd = Date.now() + 30_000;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      let res;
+      try { res = await cdpEvaluate(safeTarget.webSocketDebuggerUrl, 'window.shell.retryFullPlugins()'); }
+      catch (err) {
+        console.warn(`retryFullPlugins 页面重载断开 CDP：${err instanceof Error ? err.message : String(err)}`);
+        break;
+      }
+      if (res?.ok !== false) break;
+      if (res.error !== 'maintenance-in-progress') throw new Error(`Gate 5B retryFullPlugins failed: ${JSON.stringify(res)}`);
+      if (Date.now() >= retryEnd || attempt === 119) throw new Error('Gate 5B retryFullPlugins stayed maintenance-in-progress for 30s');
+      await new Promise((r) => setTimeout(r, 500));
+    }
     await waitForConfigCondition(configPath, (cfg) => cfg.pluginRecovery?.skipUserPlugins !== true, 90_000);
     const fullTarget = await waitForCdpWorkbench(cdpPort, httpPort, 90_000);
     const fullProbe = await cdpEvaluate(fullTarget.webSocketDebuggerUrl, `(async () => {
@@ -725,9 +762,13 @@ async function runGate5BCrashRecovery(ctx) {
   }
 }
 
+let allGatesCompleted = false;
+process.on('beforeExit', () => {
+  if (!allGatesCompleted && !process.exitCode) { console.error('Stage-2 tracer event loop drained before completing all 5 gates.'); process.exitCode = 1; }
+});
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.help) { console.log('Usage: node scripts/verify-stage2-tracer.mjs [--exe <path>] [--keep-failed]'); return; }
+  if (args.help) { allGatesCompleted = true; console.log('Usage: node scripts/verify-stage2-tracer.mjs [--exe <path>] [--keep-failed]'); return; }
   if (!fs.existsSync(args.exePath)) throw new Error(`Packaged executable not found: ${args.exePath}`);
   const resourcesDir = resolveResourcesDir(args.exePath);
   assertPackagedLayout(args.exePath, resourcesDir);
@@ -741,6 +782,7 @@ async function main() {
     await runGate4ThirdPartyPluginLifecycle(ctx);
     await runGate5ARollbackTransaction(ctx);
     await runGate5BCrashRecovery(ctx);
+    allGatesCompleted = true;
     console.log('ALL 5 STAGE-2 TRACER GATES PASSED.');
   });
 }
