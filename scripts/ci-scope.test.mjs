@@ -355,3 +355,48 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   assert.ok(ci.jobs.tools.steps.some(s => String(s.run || '').includes('npm run check:guards')))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
 })
+
+test('SLSA provenance and signing workflows enforce read-only top-level permissions, SHA pinning, and PR secret isolation', () => {
+  const PINNED_SHA = /^[^@]+@[0-9a-f]{40}$/
+  const release = load(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
+  const android = load(readFileSync(new URL('../.github/workflows/release-android.yml', import.meta.url), 'utf8'))
+  const mirror = load(readFileSync(new URL('../.github/workflows/cnb-mirror.yml', import.meta.url), 'utf8'))
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  const macDiag = load(readFileSync(new URL('../.github/workflows/release-macos-diagnostic.yml', import.meta.url), 'utf8'))
+
+  for (const [name, wf] of [['release.yml', release], ['release-android.yml', android], ['cnb-mirror.yml', mirror], ['test.yml', ci], ['release-macos-diagnostic.yml', macDiag]]) {
+    assert.equal(wf.permissions.contents, 'read', `${name} top-level contents permission must stay read-only`)
+    assert.equal(wf.permissions['id-token'], undefined, `${name} top-level permissions must not grant id-token`)
+    assert.equal(wf.permissions.attestations, undefined, `${name} top-level permissions must not grant attestations`)
+    for (const [jobName, job] of Object.entries(wf.jobs)) {
+      for (const step of job.steps || []) {
+        if (typeof step.uses === 'string' && !step.uses.startsWith('./')) {
+          assert.match(step.uses, PINNED_SHA, `${name} job ${jobName} action must be pinned by full commit SHA: ${step.uses}`)
+        }
+      }
+    }
+  }
+
+  for (const [label, job] of [
+    ['release.yml#publish', release.jobs.publish],
+    ['release-android.yml#android', android.jobs.android],
+    ['cnb-mirror.yml#supplement-macos', mirror.jobs['supplement-macos']],
+  ]) {
+    assert.equal(job.permissions['id-token'], 'write', `${label} must grant id-token: write`)
+    assert.equal(job.permissions.attestations, 'write', `${label} must grant attestations: write`)
+    assert.ok(
+      job.steps.some(s => String(s.uses || '').startsWith('actions/attest-build-provenance@')),
+      `${label} must run actions/attest-build-provenance`,
+    )
+  }
+  assert.equal(mirror.jobs.sync.permissions, undefined, 'cnb-mirror.yml#sync must remain read-only')
+
+  assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
+  const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')
+  assert.ok(macSignStep && macSignStep.if.includes("github.event_name != 'pull_request'"))
+  const winSignStep = ci.jobs.windows.steps.find(s => s.id === 'signpath_exe_config')
+  assert.ok(winSignStep && winSignStep.if.includes("github.event_name != 'pull_request'"))
+  const exeUpload = ci.jobs.windows.steps.find(s => s.id === 'upload_wisle_exe')
+  assert.equal(exeUpload.with.path, 'dist/win-unpacked/Wisle.exe')
+  assert.equal(macDiag.jobs['packaged-chrome'].env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
+})

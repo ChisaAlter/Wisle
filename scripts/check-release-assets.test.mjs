@@ -29,6 +29,7 @@ import {
   SETUP_SUFFIX,
   validateReleaseAssets,
 } from './check-release-assets.mjs'
+import { regenerateSignedWindowsMetadata } from './publish-release.mjs'
 import { spawnSync } from 'node:child_process'
 import { copyFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -610,6 +611,31 @@ const MUTATION_CASES = [
     expectMessage: /size/,
   },
 ]
+
+test('rejects stale pre-signing latest.yml against signed installer and accepts regenerated post-signing metadata', async (t) => {
+  const f = createFixture(t)
+  const signedBytes = Buffer.from('synthetic-installer-bytes-with-authenticode-signature')
+  const signedDir = mkdtempSync(path.join(tmpdir(), 'dshd-signed-setup-'))
+  t.after(() => rmSync(signedDir, { recursive: true, force: true }))
+  const signedPath = path.join(signedDir, SETUP_NAME)
+  writeFileSync(signedPath, signedBytes)
+
+  // Replacing only the Setup with signed bytes must fail against stale latest.yml.
+  copyFileSync(signedPath, path.join(f.dir, SETUP_NAME))
+  await rejects(validate(f.dir), /size|SHA512/)
+
+  // Regenerating blockmap and latest.yml from the signed bytes restores consistency.
+  await regenerateSignedWindowsMetadata({
+    windowsDir: f.dir,
+    setupName: SETUP_NAME,
+    signedSetupPath: signedPath,
+    version: VERSION,
+  })
+  const verified = await validate(f.dir)
+  assert.equal(verified.size, signedBytes.length)
+  assert.equal(verified.sha256, sha256(signedBytes))
+  assert.equal(verified.sha512, sha512(signedBytes))
+})
 
 for (const mutationCase of MUTATION_CASES) {
   test(`mutation: deleting the ${mutationCase.name} check makes the validator accept a bad asset set`, (t) => {
