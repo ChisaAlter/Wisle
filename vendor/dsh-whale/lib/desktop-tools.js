@@ -53,7 +53,7 @@ function unavailable() {
 function combineSignal(timeoutMs, signal) {
   const timeout = AbortSignal.timeout(timeoutMs);
   if (!signal) return timeout;
-  return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, signal]) : signal;
+  return AbortSignal.any([timeout, signal]);
 }
 
 /**

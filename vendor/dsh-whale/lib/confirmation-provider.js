@@ -43,7 +43,7 @@ export function controlConfig() {
 function buildControlSignal(signal) {
   const timeout = AbortSignal.timeout(CONFIRM_TIMEOUT_MS);
   if (!signal) return timeout;
-  return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, signal]) : signal;
+  return AbortSignal.any([timeout, signal]);
 }
 
 /**

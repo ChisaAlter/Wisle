@@ -178,7 +178,7 @@ function buildCloudCredErrorOutcome(status, data) {
  * @param {Record<string, unknown>} body
  */
 async function queryCloudCredentials(control, fetchImpl, body) {
-  const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined;
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let response;
   try {
     response = await fetchImpl(`${control.url}/desktop/cloud-credentials`, {
@@ -189,7 +189,7 @@ async function queryCloudCredentials(control, fetchImpl, body) {
         Accept: 'application/json',
       },
       body: JSON.stringify(body),
-      ...(signal ? { signal } : {}),
+      signal,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error || 'network failure');
