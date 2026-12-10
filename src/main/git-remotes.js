@@ -276,12 +276,66 @@ async function resolvePublishBranchName(cwd, branchName) {
   return trimmed;
 }
 
+/**
+ * Find the first remote whose URL matches `targetUrl`.
+ * @param {string} cwd
+ * @param {string} targetUrl
+ * @returns {Promise<string | null>}
+ */
+async function resolveRemoteNameForUrl(cwd, targetUrl) {
+  const expected = normalizeGitRemoteUrl(targetUrl);
+  for (const name of await listRemoteNames(cwd)) {
+    const safeName = safeRefName(name);
+    if (!safeName) continue;
+    const url = await runGit(cwd, ['remote', 'get-url', '--end-of-options', safeName]);
+    if (url.code === 0 && normalizeGitRemoteUrl(url.stdout) === expected) return safeName;
+  }
+  return null;
+}
+
+/**
+ * Resolve validated `git push` arguments and resulting upstream ref.
+ * @param {string} cwd
+ * @param {{ hasUpstream?: boolean, refName: string }} status
+ * @returns {Promise<{ ok: true, args: string[], upstreamBranch: string | null } | { ok: false, error: string }>}
+ */
+async function resolvePushPlan(cwd, status) {
+  if (status.hasUpstream) {
+    const upstream = await resolveCurrentUpstream(cwd);
+    if (!upstream) return { ok: true, args: ['push'], upstreamBranch: null };
+    const remote = safeRefName(upstream.remoteName);
+    const branch = safeRefName(upstream.branchName);
+    if (!remote || !branch) {
+      return { ok: false, error: 'Cannot push because the configured upstream remote or branch name is invalid.' };
+    }
+    return {
+      ok: true,
+      args: ['push', '--end-of-options', remote, `HEAD:refs/heads/${branch}`],
+      upstreamBranch: `${remote}/${branch}`,
+    };
+  }
+  const remote = safeRefName(await resolvePushRemoteName(cwd, status.refName));
+  if (!remote) {
+    return { ok: false, error: 'Cannot push because no git remote is configured for this repository.' };
+  }
+  const publishBranch = safeRefName(await resolvePublishBranchName(cwd, status.refName));
+  if (!publishBranch) {
+    return { ok: false, error: 'Cannot push because the current branch name is invalid.' };
+  }
+  return {
+    ok: true,
+    args: ['push', '-u', '--end-of-options', remote, `HEAD:refs/heads/${publishBranch}`],
+    upstreamBranch: `${remote}/${publishBranch}`,
+  };
+}
+
 module.exports = {
   normalizeGitRemoteUrl,
   parseGitHubRepositoryNameWithOwner,
   providerFromRemoteUrl,
   listRemoteNames,
   resolvePrimaryRemoteName,
+  resolveRemoteNameForUrl,
   selectProviderContext,
   changeRequestTerms,
   defaultRefName,
@@ -289,5 +343,5 @@ module.exports = {
   computeAheadCountAgainstBase,
   resolveCurrentUpstream,
   resolvePushRemoteName,
-  resolvePublishBranchName,
+  resolvePushPlan,
 };

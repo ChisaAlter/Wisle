@@ -35,6 +35,7 @@ const {
   providerFromRemoteUrl,
   listRemoteNames,
   resolvePrimaryRemoteName,
+  resolveRemoteNameForUrl,
   selectProviderContext,
   changeRequestTerms,
   defaultRefName,
@@ -42,7 +43,7 @@ const {
   computeAheadCountAgainstBase,
   resolveCurrentUpstream,
   resolvePushRemoteName,
-  resolvePublishBranchName,
+  resolvePushPlan,
 } = require('./git-remotes');
 const {
   lookupOpenPullRequest,
@@ -784,37 +785,19 @@ async function gitPush(cwd, onProgress) {
     }
   }
   const limits = { timeoutMs: COMMIT_TIMEOUT_MS };
-  let pushed;
-  let upstreamBranch = null;
   // A push may update tracking refs before failing (partial refspec, rejected
   // updates); drop the memo up front so no reader survives a failed push.
   invalidateReadContext(root);
-  if (status.hasUpstream) {
-    const upstream = await resolveCurrentUpstream(root);
-    const safeUpstreamRemote = safeRefName(upstream?.remoteName);
-    const safeUpstreamBranch = safeRefName(upstream?.branchName);
-    if (upstream && (!safeUpstreamRemote || !safeUpstreamBranch)) {
-      return fail('Cannot push because the configured upstream remote or branch name is invalid.');
-    }
-    upstreamBranch = upstream ? `${safeUpstreamRemote}/${safeUpstreamBranch}` : null;
-    pushed = upstream
-      ? await runGitWithProgress(root, ['push', '--end-of-options', safeUpstreamRemote, `HEAD:refs/heads/${safeUpstreamBranch}`], emit, limits)
-      : await runGitWithProgress(root, ['push'], emit, limits);
-  } else {
-    const remote = safeRefName(await resolvePushRemoteName(root, status.refName));
-    if (!remote) return fail('Cannot push because no git remote is configured for this repository.');
-    const publishBranch = safeRefName(await resolvePublishBranchName(root, status.refName));
-    if (!publishBranch) return fail('Cannot push because the current branch name is invalid.');
-    upstreamBranch = `${remote}/${publishBranch}`;
-    pushed = await runGitWithProgress(root, ['push', '-u', '--end-of-options', remote, `HEAD:refs/heads/${publishBranch}`], emit, limits);
-  }
+  const plan = await resolvePushPlan(root, status);
+  if (!plan.ok) return fail(plan.error);
+  const pushed = await runGitWithProgress(root, plan.args, emit, limits);
   if (pushed.missing) return fail(GIT_UNAVAILABLE);
   if (pushed.timedOut) return fail('Git command timed out.');
   if (pushed.code !== 0) return fail(gitFailureMessage(pushed, 'git push failed.'));
   return done(ok({
     status: 'pushed',
     branch: status.refName,
-    upstreamBranch,
+    upstreamBranch: plan.upstreamBranch,
     commitSha: await readHeadSha(root),
   }));
 }
@@ -948,16 +931,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
     emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content...` });
     let remote = await resolvePrimaryRemoteName(root);
     if (targetRepository) {
-      remote = null;
-      for (const name of await listRemoteNames(root)) {
-        const safeName = safeRefName(name);
-        if (!safeName) continue;
-        const url = await runGit(root, ['remote', 'get-url', '--end-of-options', safeName]);
-        if (url.code === 0 && normalizeGitRemoteUrl(url.stdout) === normalizeGitRemoteUrl(targetRepository.url)) {
-          remote = safeName;
-          break;
-        }
-      }
+      remote = await resolveRemoteNameForUrl(root, targetRepository.url);
       if (!remote || (await runGit(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${baseBranch}`])).code !== 0) {
         return fail('Fetch the pull request target branch before generating PR content.');
       }
