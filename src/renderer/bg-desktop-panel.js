@@ -60,10 +60,15 @@
 
   /** @param {{ scheme?: string } | null | undefined} theme */
   function applyTheme(theme) {
-    const dark = !(theme && theme.scheme === 'light');
+    const scheme = theme && theme.scheme === 'light' ? 'light' : 'dark';
+    const dark = scheme === 'dark';
     document.documentElement.toggleAttribute('data-ds-dark-theme', dark);
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = scheme;
     document.body?.toggleAttribute('data-ds-dark-theme', dark);
+    const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+    if (typeof applyShellTheme === 'function') {
+      applyShellTheme(theme && typeof theme === 'object' ? { ...theme, scheme } : { scheme });
+    }
   }
 
   /** @param {HTMLElement} list @param {string} term @param {string} value */

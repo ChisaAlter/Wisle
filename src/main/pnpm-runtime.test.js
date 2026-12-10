@@ -7,7 +7,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { desktopCliArgs, resolvePnpmEntry } = require('./pnpm-runtime');
+const {
+  desktopCliArgs,
+  resolvePnpmEntry,
+  resolveDesktopNodeBinDir,
+  desktopPluginNodeEnv,
+  resolvePluginNodeRunner,
+  withProfilePackageLock,
+} = require('./pnpm-runtime');
 const { harnessWorkspace, requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
 const { localImportClosure } = require('../../scripts/lib/import-closure.cjs');
 
@@ -100,4 +107,124 @@ test('built dsh installs and removes an offline bundle from paths with Chinese a
   assert.equal(removed.code, 0, removed.log);
   assert.equal(fs.existsSync(path.join(profile, 'node_modules', name)), false);
   assert.ok(resolvePnpmEntry());
+});
+
+test('resolveDesktopNodeBinDir prefers packaged runtime/bin over source node-bin', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-node-bin-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const res = path.join(dir, 'resources');
+  const resBin = path.join(res, 'runtime', 'bin');
+  const srcBin = path.join(dir, 'project', 'vendor', 'deepseek-harness', 'apps', 'desktop', 'scripts', 'node-bin');
+  const shim = process.platform === 'win32' ? 'node.cmd' : 'node';
+  fs.mkdirSync(srcBin, { recursive: true });
+  fs.writeFileSync(path.join(srcBin, shim), '');
+  assert.equal(resolveDesktopNodeBinDir({ resourcesPath: res, projectRoot: path.join(dir, 'project') }), srcBin);
+
+  fs.mkdirSync(resBin, { recursive: true });
+  fs.writeFileSync(path.join(resBin, shim), '');
+  assert.equal(resolveDesktopNodeBinDir({ resourcesPath: res, projectRoot: path.join(dir, 'project') }), resBin);
+  assert.equal(resolveDesktopNodeBinDir({ resourcesPath: res, projectRoot: path.join(dir, 'project'), isPackaged: false }), srcBin);
+});
+
+test('desktopPluginNodeEnv & resolvePluginNodeRunner configure ELECTRON_RUN_AS_NODE=1 without system Node', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-electron-runner-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const res = path.join(dir, 'resources');
+  const resBin = path.join(res, 'runtime', 'bin');
+  const shim = process.platform === 'win32' ? 'node.cmd' : 'node';
+  fs.mkdirSync(resBin, { recursive: true });
+  fs.writeFileSync(path.join(resBin, shim), '');
+
+  const runner = resolvePluginNodeRunner({}, {
+    execPath: path.join(dir, 'Wisle.exe'),
+    versions: { ...process.versions, electron: '44.11.5' },
+    resourcesPath: res,
+    fallbackResolveNodeBin: () => null,
+  });
+  assert.ok(runner);
+  assert.equal(runner.isElectron, true);
+  assert.equal(runner.command, path.join(dir, 'Wisle.exe'));
+  assert.deepEqual(runner.execArgs, ['--expose-internals']);
+  assert.equal(runner.nodeBinDir, resBin);
+  assert.equal(runner.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(runner.env.DSH_DESKTOP_NODE_EXECUTABLE, path.join(dir, 'Wisle.exe'));
+
+  const env = desktopPluginNodeEnv({
+    Path: 'C:\\Windows\\System32',
+    ELECTRON_NO_ASAR: '1',
+    electron_run_as_node: '0',
+  }, {
+    executable: runner.command,
+    nodeBinDir: runner.nodeBinDir,
+    useElectronNodeMode: true,
+    ci: true,
+  });
+  assert.equal(env.ELECTRON_NO_ASAR, undefined);
+  assert.equal(env.electron_run_as_node, undefined);
+  assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(env.DSH_DESKTOP_NODE_EXECUTABLE, runner.command);
+  assert.equal(env.CI, '1');
+  const pathKey = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+  assert.equal(pathKey, 'Path');
+  assert.ok(env[pathKey].startsWith(`${resBin}${path.delimiter}`));
+
+  // Never inject nodeBinDir when executable is absent.
+  const noExecEnv = desktopPluginNodeEnv({ PATH: '/usr/bin' }, { nodeBinDir: resBin, useElectronNodeMode: false });
+  assert.equal(noExecEnv.PATH, '/usr/bin');
+
+  // Non-Electron fallback works cleanly when system/config Node is supplied or falls back to process.execPath.
+  const nodeRunner = resolvePluginNodeRunner({ nodeBin: '/custom/node' }, {
+    execPath: process.execPath,
+    versions: {},
+    isElectron: false,
+    resourcesPath: res,
+    fallbackResolveNodeBin: cfg => cfg.nodeBin,
+  });
+  assert.equal(nodeRunner?.isElectron, false);
+  assert.equal(nodeRunner?.command, '/custom/node');
+  assert.deepEqual(nodeRunner?.execArgs, []);
+  assert.equal(nodeRunner?.nodeBinDir, null);
+});
+
+test('withProfilePackageLock serializes calls, supports re-entrancy, times out on live holder, and reclaims dead PIDs', async t => {
+  const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-pkg-lock-'));
+  t.after(() => fs.promises.rm(profileDir, { recursive: true, force: true }));
+  const lockFile = path.join(profileDir, 'package.json.lock');
+
+  const events = [];
+  const p1 = withProfilePackageLock(profileDir, async () => {
+    events.push('start-1');
+    // Same async chain re-entrancy must not deadlock itself.
+    await withProfilePackageLock(profileDir, async () => {
+      events.push('reenter-1');
+    });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    events.push('end-1');
+  });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const p2 = withProfilePackageLock(profileDir, async () => {
+    events.push('start-2');
+    events.push('end-2');
+  });
+  await Promise.all([p1, p2]);
+  assert.deepEqual(events, ['start-1', 'reenter-1', 'end-1', 'start-2', 'end-2']);
+  assert.equal(fs.existsSync(lockFile), false);
+
+  // Live holder PID causes FILE_LOCK_TIMEOUT.
+  fs.writeFileSync(lockFile, `${process.pid}\n`);
+  await assert.rejects(
+    () => withProfilePackageLock(profileDir, async () => 'unreachable', { waitMs: 80, minDelayMs: 15, maxDelayMs: 30 }),
+    { code: 'FILE_LOCK_TIMEOUT' },
+  );
+  fs.rmSync(lockFile, { force: true });
+
+  // Dead PID lock is reclaimed cleanly.
+  let deadPid = 2147483000;
+  for (let probe = 999900; probe <= 999950; probe += 1) {
+    try { process.kill(probe, 0); } catch (err) { if (err.code === 'ESRCH') { deadPid = probe; break; } }
+  }
+  fs.writeFileSync(lockFile, `${deadPid}\n`);
+  const reclaimed = await withProfilePackageLock(profileDir, async () => 'reclaimed', { waitMs: 500 });
+  assert.equal(reclaimed, 'reclaimed');
+  assert.equal(fs.existsSync(lockFile), false);
 });

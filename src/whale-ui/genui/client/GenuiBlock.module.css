@@ -255,6 +255,13 @@
   width: 100%;
 }
 
+/* Native <select> popups composite <option> over <select> over UA white; bind an
+   opaque theme surface so translucent inputs preserve readable option contrast. */
+.select :is(option, optgroup) {
+  background-color: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-panel-solid, Canvas)));
+  color: var(--dsw-alias-label-primary, CanvasText);
+}
+
 .input:focus, .select:focus {
   border-color: var(--dsl-g-accent);
   outline: 2px solid var(--dsl-g-accent);
