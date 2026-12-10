@@ -25,11 +25,9 @@
 //    deduped session-log numbers without any special-casing.
 //  - The fold is cached by file mtime + size: the ledger is append-only and
 //    grows on every request, so a rescan re-reads it only when it changed.
-import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { open, stat, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
 import type { Buckets } from '../shared/contract.ts'
 import { dayKeyUTC, emptyBuckets } from '../shared/usage.ts'
 
@@ -188,21 +186,157 @@ export function foldMagpieLines(lines: Iterable<string>, file = ''): MagpieSourc
   return folder.result()
 }
 
+const CHUNK_BYTES = 64 * 1024
+const HEAD_FINGERPRINT_BYTES = 512
+const TAIL_FINGERPRINT_BYTES = 256
+
 interface CachedFold {
+  file: string
   mtimeMs: number
   size: number
-  value: MagpieSource
+  ino: number
+  /** Byte offset immediately after the last committed `\n`. */
+  offset: number
+  head: Buffer
+  /** Bytes immediately preceding `offset` (`[tailStart .. offset)`), empty when `offset === 0`. */
+  tail: Buffer
+  tailStart: number
+  folder: MagpieFolder
+  value: MagpieSource | null
 }
 
 let cachedFold: CachedFold | null = null
 
-/** Drop the mtime+size cache (tests switch files in the same process). */
+/** Drop the incremental file-offset + mtime cache (tests switch files in the same process). */
 export function resetMagpieCache(): void {
   cachedFold = null
 }
 
+function cloneMagpieSource(source: MagpieSource): MagpieSource {
+  const byModel: Record<string, Buckets> = {}
+  for (const [model, buckets] of Object.entries(source.byModel)) {
+    byModel[model] = { ...buckets }
+  }
+  const byDay: Record<string, Record<string, Buckets>> = {}
+  for (const [day, models] of Object.entries(source.byDay)) {
+    const dayCopy: Record<string, Buckets> = {}
+    for (const [model, buckets] of Object.entries(models)) {
+      dayCopy[model] = { ...buckets }
+    }
+    byDay[day] = dayCopy
+  }
+  return {
+    file: source.file,
+    calls: source.calls,
+    totals: { ...source.totals },
+    byModel,
+    upstreamProviders: { ...source.upstreamProviders },
+    byDay,
+    from: source.from,
+    to: source.to,
+  }
+}
+
+function applyRowToSource(source: MagpieSource, row: MagpieRow): void {
+  source.calls += 1
+  const b = row.buckets
+  source.totals.input += b.input
+  source.totals.output += b.output
+  source.totals.cacheRead += b.cacheRead
+  source.totals.cacheWrite += b.cacheWrite
+  addInto(source.byModel, row.model, b)
+  source.upstreamProviders[row.model] = row.provider
+  if (row.at === null) return
+  if (source.from === null || row.at < source.from) source.from = row.at
+  if (source.to === null || row.at > source.to) source.to = row.at
+  const day = dayKeyUTC(row.at)
+  const dayMap = source.byDay[day] ?? (source.byDay[day] = {})
+  addInto(dayMap, row.model, b)
+}
+
+async function readExactSlice(fh: FileHandle, position: number, length: number): Promise<Buffer> {
+  if (length <= 0) return Buffer.alloc(0)
+  const buf = Buffer.allocUnsafe(length)
+  let filled = 0
+  while (filled < length) {
+    const { bytesRead } = await fh.read(buf, filled, length - filled, position + filled)
+    if (bytesRead === 0) break
+    filled += bytesRead
+  }
+  return filled === length ? buf : buf.subarray(0, filled)
+}
+
+async function matchesCommittedPrefix(fh: FileHandle, size: number, prev: CachedFold): Promise<boolean> {
+  if (prev.offset === 0 || size < prev.offset) return false
+  if (prev.ino > 0 && prev.head.length === 0) return false
+  if (prev.head.length > 0) {
+    const currentHead = await readExactSlice(fh, 0, prev.head.length)
+    if (!currentHead.equals(prev.head)) return false
+  }
+  if (prev.tail.length > 0) {
+    const currentTail = await readExactSlice(fh, prev.tailStart, prev.tail.length)
+    if (!currentTail.equals(prev.tail)) return false
+  }
+  return true
+}
+
+function stripTrailingCr(buf: Buffer): Buffer {
+  return buf.length > 0 && buf[buf.length - 1] === 0x0d ? buf.subarray(0, buf.length - 1) : buf
+}
+
 /**
- * Load and fold the ledger, or return null when it cannot be used.
+ * Fold complete `\n`-terminated lines starting at `startOffset` into `folder`.
+ * Unterminated trailing bytes are returned separately so live writers finishing
+ * a partial JSONL line later resume cleanly from the last newline boundary.
+ */
+async function readFoldRange(
+  fh: FileHandle,
+  startOffset: number,
+  folder: MagpieFolder,
+): Promise<{ committedOffset: number; tailRemainder: Buffer; prefix: Buffer }> {
+  const chunk = Buffer.allocUnsafe(CHUNK_BYTES)
+  let pos = startOffset
+  let committedOffset = startOffset
+  let remainder = Buffer.alloc(0)
+  const prefixChunks: Buffer[] = []
+  let prefixBytes = 0
+
+  while (true) {
+    const { bytesRead } = await fh.read(chunk, 0, CHUNK_BYTES, pos)
+    if (bytesRead === 0) break
+    const slice = chunk.subarray(0, bytesRead)
+    if (startOffset === 0 && prefixBytes < HEAD_FINGERPRINT_BYTES) {
+      const take = slice.subarray(0, Math.min(bytesRead, HEAD_FINGERPRINT_BYTES - prefixBytes))
+      prefixChunks.push(Buffer.from(take))
+      prefixBytes += take.length
+    }
+
+    let lineStart = 0
+    while (lineStart < bytesRead) {
+      const nl = slice.indexOf(0x0a, lineStart)
+      if (nl < 0) break
+      const seg = slice.subarray(lineStart, nl)
+      const rawLine = remainder.length > 0 ? Buffer.concat([remainder, seg]) : seg
+      remainder = Buffer.alloc(0)
+      folder.push(stripTrailingCr(rawLine).toString('utf8'))
+      committedOffset = pos + nl + 1
+      lineStart = nl + 1
+    }
+
+    if (lineStart < bytesRead) {
+      const trailing = slice.subarray(lineStart)
+      remainder = remainder.length > 0 ? Buffer.concat([remainder, trailing]) : Buffer.from(trailing)
+    }
+    pos += bytesRead
+  }
+
+  const prefix = prefixChunks.length > 0 ? Buffer.concat(prefixChunks) : Buffer.alloc(0)
+  return { committedOffset, tailRemainder: remainder, prefix }
+}
+
+/**
+ * Load and fold the ledger incrementally using committed byte offsets +
+ * mtime/size/prefix validation, or return null when unusable.
  * Never throws: every failure degrades to the log-derived path.
  */
 export async function loadMagpieSource(
@@ -211,33 +345,87 @@ export async function loadMagpieSource(
 ): Promise<MagpieSource | null> {
   let mtimeMs = 0
   let size = 0
+  let ino = 0
   try {
     const info = await stat(file)
     if (!info.isFile()) return null
     mtimeMs = info.mtimeMs
     size = info.size
+    ino = info.ino
   } catch {
     // ENOENT / EACCES / anything: no usable ledger, fall back silently.
+    if (cachedFold?.file === file) cachedFold = null
     return null
   }
-  if (cachedFold !== null && cachedFold.mtimeMs === mtimeMs && cachedFold.size === size) {
+  if (
+    cachedFold !== null &&
+    cachedFold.file === file &&
+    cachedFold.mtimeMs === mtimeMs &&
+    cachedFold.size === size &&
+    (cachedFold.ino === 0 || ino === 0 || cachedFold.ino === ino)
+  ) {
+    if (cachedFold.value === null) {
+      warn?.('magpie usage file has no agent=dsh rows; using session logs: ' + file)
+    }
     return cachedFold.value
   }
+
+  let fh: FileHandle | null = null
   try {
-    // Streamed line by line: the ledger is append-only and can be tens of MB,
-    // and a row must never be buffered as one big string.
-    const folder = createMagpieFolder(file)
-    const reader = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity })
-    for await (const line of reader) folder.push(line)
-    const source = folder.result()
-    if (source.calls === 0) {
+    fh = await open(file, 'r')
+    const st = await fh.stat()
+    if (!st.isFile()) return null
+
+    const prev = cachedFold !== null && cachedFold.file === file ? cachedFold : null
+    const sameInode = prev !== null && (prev.ino === 0 || st.ino === 0 || prev.ino === st.ino)
+    const isStrictAppend =
+      prev !== null &&
+      sameInode &&
+      prev.offset > 0 &&
+      st.size >= prev.size &&
+      (await matchesCommittedPrefix(fh, st.size, prev))
+
+    const folder = isStrictAppend ? prev.folder : createMagpieFolder(file)
+    const startOffset = isStrictAppend ? prev.offset : 0
+    const { committedOffset, tailRemainder, prefix } = await readFoldRange(fh, startOffset, folder)
+
+    let head = isStrictAppend ? prev.head : prefix.subarray(0, Math.min(prefix.length, committedOffset))
+    if (head.length < HEAD_FINGERPRINT_BYTES && committedOffset > head.length) {
+      head = await readExactSlice(fh, 0, Math.min(HEAD_FINGERPRINT_BYTES, committedOffset))
+    }
+    const tailLen = Math.min(TAIL_FINGERPRINT_BYTES, committedOffset)
+    const tailStart = committedOffset - tailLen
+    const tail = tailLen > 0 ? await readExactSlice(fh, tailStart, tailLen) : Buffer.alloc(0)
+
+    const snapshot = cloneMagpieSource(folder.result())
+    if (tailRemainder.length > 0) {
+      const trailingRow = parseMagpieRow(stripTrailingCr(tailRemainder).toString('utf8'))
+      if (trailingRow !== null) applyRowToSource(snapshot, trailingRow)
+    }
+
+    const value = snapshot.calls > 0 ? snapshot : null
+    cachedFold = {
+      file,
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      ino: st.ino,
+      offset: committedOffset,
+      head,
+      tail,
+      tailStart,
+      folder,
+      value,
+    }
+    if (value === null) {
       warn?.('magpie usage file has no agent=dsh rows; using session logs: ' + file)
       return null
     }
-    cachedFold = { mtimeMs, size, value: source }
-    return source
+    return value
   } catch (err) {
+    if (cachedFold?.file === file) cachedFold = null
     warn?.('magpie usage file unreadable; using session logs: ' + String((err as Error)?.message ?? err))
     return null
+  } finally {
+    await fh?.close().catch(() => {})
   }
 }

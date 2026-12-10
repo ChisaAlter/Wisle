@@ -179,4 +179,33 @@ describe('testMcpServer', () => {
     expect(clients[0]?.close).toHaveBeenCalledTimes(1)
     expect(transports[0]?.close).toHaveBeenCalledTimes(1)
   })
+
+  it('defers importing @modelcontextprotocol/sdk modules until testMcpServer() runs', async () => {
+    vi.resetModules()
+    const loaded: string[] = []
+    vi.doMock('@modelcontextprotocol/sdk/client/index.js', () => {
+      loaded.push('client')
+      return { Client: MockClient }
+    })
+    vi.doMock('@modelcontextprotocol/sdk/client/stdio.js', () => {
+      loaded.push('stdio')
+      return { StdioClientTransport: MockStdioTransport }
+    })
+    vi.doMock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => {
+      loaded.push('http')
+      return { StreamableHTTPClientTransport: MockHttpTransport }
+    })
+    vi.doMock('@modelcontextprotocol/sdk/types.js', () => {
+      loaded.push('types')
+      return { ListToolsResultSchema: Symbol('ListToolsResultSchema') }
+    })
+
+    const lazyMod = await import('../src/test-connection.ts')
+    expect(loaded).toEqual([])
+
+    mockRequest.mockResolvedValue({ tools: [] })
+    await lazyMod.testMcpServer(stdioRecord, new AbortController().signal)
+    expect(loaded.sort()).toEqual(['client', 'http', 'stdio', 'types'])
+    vi.resetModules()
+  })
 })
