@@ -17,12 +17,26 @@ import {
   reserveBotFolder,
   writeAtomicFile,
 } from './fs-home.js';
+import {
+  LEGACY_MIGRATION_SETTING_KEY,
+  LEGACY_WHALE_AVATAR,
+  LEGACY_WHALE_BOT_ID,
+  hasPreExistingLegacyWhaleData,
+  hasSubstantiveLegacyMemoryOrSkills,
+  hasSubstantiveSettings,
+  legacySettingsPath,
+  legacyWhaleDir,
+  readLegacySettingsJson,
+} from './legacy-check.js';
 
-export const LEGACY_WHALE_BOT_ID = 'bot-legacy-whale';
-export const LEGACY_MIGRATION_SETTING_KEY = 'legacyWhaleMigrated';
-export const LEGACY_WHALE_AVATAR = 'mascot:W1';
-
-const DEFAULT_WHALE_MEMORY_PLACEHOLDER = '（还没有记住什么';
+export {
+  LEGACY_MIGRATION_SETTING_KEY,
+  LEGACY_WHALE_AVATAR,
+  LEGACY_WHALE_BOT_ID,
+  hasPreExistingLegacyWhaleData,
+  legacySettingsPath,
+  legacyWhaleDir,
+};
 
 const PERSONALITY_LABELS = Object.freeze({
   natural: '软萌温和，自然亲切，爱用「啦」「呀」「呢」，关心用户但不过分黏人。',
@@ -30,16 +44,6 @@ const PERSONALITY_LABELS = Object.freeze({
   tsundere: '傲娇：嘴上傲娇但行动靠谱，被夸会害羞地岔开话题。',
   poison: '毒舌但不下作：会吐槽熬夜/拖延，损里带关心，结尾把事办好。',
 });
-
-/** @param {string} dshHome */
-export function legacyWhaleDir(dshHome) {
-  return path.join(dshHome, 'data', 'whale');
-}
-
-/** @param {string} dshHome */
-export function legacySettingsPath(dshHome) {
-  return path.join(legacyWhaleDir(dshHome), 'settings.json');
-}
 
 /** @param {Record<string, any>} settings */
 export function buildMigratedSoul(settings) {
@@ -119,65 +123,6 @@ function pickUniqueBotName(botsStore, baseName) {
     if (!botsStore.getBotByName(candidate)) return candidate;
   }
   return `${baseName}-${Date.now()}`;
-}
-
-/** @param {string} file */
-function readLegacySettingsJson(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-/** @param {Record<string, any> | null} legacy */
-function hasSubstantiveSettings(legacy) {
-  if (!legacy || typeof legacy !== 'object') return false;
-  const name = String(legacy.name ?? '').trim();
-  const personality = String(legacy.personality ?? '').trim();
-  return Boolean(
-    String(legacy.sessionId ?? '').trim()
-    || (name && name !== '鲸鱼娘')
-    || (personality && personality !== 'natural')
-    || String(legacy.personaText ?? '').trim()
-    || String(legacy.userTitle ?? '').trim()
-    || String(legacy.modelModel ?? '').trim()
-    || String(legacy.modelProvider ?? '').trim()
-    || String(legacy.taskRootDir ?? '').trim(),
-  );
-}
-
-/** @param {string} legacyRoot */
-function hasSubstantiveLegacyMemoryOrSkills(legacyRoot) {
-  const memFile = path.join(legacyRoot, 'MEMORY.md');
-  if (fs.existsSync(memFile) && fs.lstatSync(memFile).isFile()) {
-    const text = fs.readFileSync(memFile, 'utf8').trim();
-    if (text && !text.includes(DEFAULT_WHALE_MEMORY_PLACEHOLDER) && text !== '# 鲸鱼娘的长期记忆') {
-      return true;
-    }
-  }
-  const memDir = path.join(legacyRoot, 'memory');
-  if (fs.existsSync(memDir) && fs.readdirSync(memDir).some((n) => n.endsWith('.md'))) return true;
-  const skillsDir = path.join(legacyRoot, 'skills');
-  if (fs.existsSync(skillsDir) && fs.readdirSync(skillsDir).length > 0) return true;
-  return false;
-}
-
-/**
- * Pure read-only check called BEFORE `ensureWhaleHome()` / `ensureAssistantSession()`
- * to determine whether a `$DSH_HOME` already carries real legacy Whale user data.
- * @param {string} dshHome
- */
-export function hasPreExistingLegacyWhaleData(dshHome) {
-  if (!dshHome) return false;
-  const settingsFile = legacySettingsPath(dshHome);
-  if (fs.existsSync(settingsFile)) {
-    const parsed = readLegacySettingsJson(settingsFile);
-    if (hasSubstantiveSettings(parsed)) return true;
-  }
-  if (fs.existsSync(path.join(dshHome, 'settings.yaml.imported'))) return true;
-  return hasSubstantiveLegacyMemoryOrSkills(legacyWhaleDir(dshHome));
 }
 
 /** @param {Record<string, any>} legacy @param {string} folder @param {string} name @param {number} now */
