@@ -1,14 +1,11 @@
 /**
  * Shared pure validation and normalization helpers for Wisle Cloud linked
- * servers and billing subscriptions.
+ * servers and billing subscriptions (`src/shared/cloud-validation.mjs`, mirrored
+ * verbatim at `mobile/web/cloud/cloud-validation.js` for the standalone mobile SPA).
  *
- * Canonical desktop copy: `src/shared/cloud-validation.mjs` (loaded via Node
- * `require()` from `src/main/cloud/*`).
- * Verbatim mobile SPA mirror: `mobile/web/cloud/cloud-validation.js` (public
- * SPA deploys only upload `mobile/web/`).
- *
- * Zero Node.js built-in imports and zero DOM dependencies. Kept byte-for-byte
- * identical and enforced by `src/main/cloud/cloud-linked-servers.test.js`.
+ * Zero Node.js built-in imports and zero DOM dependencies so this single ESM
+ * module executes natively in browser ESM (mobile/web SPA) and synchronously
+ * via Node `require()` in the Electron main process.
  */
 
 const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;

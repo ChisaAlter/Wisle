@@ -54,7 +54,6 @@ function runCloudValidation(fn) {
     throw error;
   }
 }
-
 /**
  * Validate a strict federated server origin (`https:` or local/private `http:` without path/query/hash/credentials).
  * @param {unknown} rawOrigin

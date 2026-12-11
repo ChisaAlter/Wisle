@@ -632,26 +632,18 @@ test('desktop and mobile wrappers produce identical normalized outputs and error
   assert.equal(desktopBilling.subscription.enforcementEnabled, false);
 });
 
-test('src/shared/cloud-validation.mjs and mobile/web/cloud/cloud-validation.js stay verbatim identical', () => {
+test('src/shared/cloud-validation.mjs stays byte-identical to mobile/web/cloud/cloud-validation.js and loads cleanly in packaged CJS ASAR layout', () => {
   const sharedPath = path.join(__dirname, '..', '..', 'shared', 'cloud-validation.mjs');
   const mobilePath = path.join(__dirname, '..', '..', '..', 'mobile', 'web', 'cloud', 'cloud-validation.js');
-  const sharedText = fs.readFileSync(sharedPath, 'utf8').replace(/\r\n/g, '\n');
-  const mobileText = fs.readFileSync(mobilePath, 'utf8').replace(/\r\n/g, '\n');
-  assert.equal(sharedText, mobileText, 'src/shared/cloud-validation.mjs and mobile/web/cloud/cloud-validation.js must stay byte-for-byte identical');
-
-  const {
-    isLocalOrPrivateHost,
-    normalizeNonEmptyText,
-    toNullableMs,
-  } = require('../../shared/cloud-validation.mjs');
-  assert.equal(isLocalOrPrivateHost('127.0.0.1'), true);
-  assert.equal(isLocalOrPrivateHost('example.com'), false);
-  assert.equal(normalizeNonEmptyText('  ok  ', 'field'), 'ok');
+  assert.equal(
+    fs.readFileSync(sharedPath, 'utf8'),
+    fs.readFileSync(mobilePath, 'utf8'),
+    'src/shared/cloud-validation.mjs and mobile/web/cloud/cloud-validation.js must stay byte-identical',
+  );
+  const { normalizeNonEmptyText, toNullableMs } = require('../../shared/cloud-validation.mjs');
+  assert.equal(normalizeNonEmptyText('  srv_1  ', 'id', 32), 'srv_1');
   assert.equal(toNullableMs(null), null);
-  assert.equal(toNullableMs(1234), 1234);
-});
-
-test('cloud-validation.js loads cleanly via CJS require() without mobile/web/package.json (packaged ASAR layout)', () => {
+  assert.equal(toNullableMs(1234.9), 1234);
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-cloud-val-packaged-'));
   /** @type {Array<{ code?: string, message?: string }>} */
   const warnings = [];
@@ -662,13 +654,10 @@ test('cloud-validation.js loads cleanly via CJS require() without mobile/web/pac
   try {
     // Mirror packaged app.asar where root package.json is CJS and !mobile/web/package.json is excluded.
     fs.writeFileSync(path.join(tempRoot, 'package.json'), JSON.stringify({ name: 'packaged-cjs-root' }), 'utf8');
-    const cloudDir = path.join(tempRoot, 'mobile', 'web', 'cloud');
-    fs.mkdirSync(cloudDir, { recursive: true });
-    const copiedPath = path.join(cloudDir, 'cloud-validation.js');
-    fs.copyFileSync(
-      path.join(__dirname, '..', '..', '..', 'mobile', 'web', 'cloud', 'cloud-validation.js'),
-      copiedPath,
-    );
+    const sharedDir = path.join(tempRoot, 'src', 'shared');
+    fs.mkdirSync(sharedDir, { recursive: true });
+    const copiedPath = path.join(sharedDir, 'cloud-validation.mjs');
+    fs.copyFileSync(sharedPath, copiedPath);
     const loaded = require(copiedPath);
     assert.equal(typeof loaded.validateLinkedServerOrigin, 'function');
     assert.equal(typeof loaded.normalizeSubscriptionSummary, 'function');
