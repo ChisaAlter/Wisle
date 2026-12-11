@@ -1,7 +1,7 @@
 /**
  * Form family: radio aggregation + submit grading, switch, slider, IME-safe
  * input/select/textarea. All state flows through the shared AnswersState.
- * @module @changfenhuang/dsh-genui/client/blocks/forms
+ * @module whale-ui/genui/client/blocks/forms
  */
 import { renderInline } from '../inline.ts'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -552,6 +552,3 @@ export function TextareaNode({ node, onAction, answers }: {
     </label>
   )
 }
-
-/** Accordion: collapsible sections with local open state. Headings and
- * bodies are wired via useId (`aria-controls`/`aria-labelledby`). */

@@ -9,7 +9,7 @@
  * curve in place. The plot itself supports drag-to-pan and wheel-to-zoom.
  */
 import { renderInline } from './inline.ts'
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sampleExpr } from './safe-math.ts'
 import { useGenuiComponentState } from './component-state.tsx'
 import { useGenuiRenderReporter } from './render-diagnostics.tsx'
@@ -147,7 +147,7 @@ export const PlotBlock = memo(function PlotBlock({
   // ONCE from the initial parameters and then fixed, so dragging a parameter
   // slider changes the curve's SHAPE (amplitude/slope) instead of rescaling
   // the axis every time — the user sees the function move, not the numbers.
-  const initialView = (() => {
+  const initialView = useMemo(() => {
     // Fit y from the default parameter values (the same fallback the render
     // path uses), so the initial axis already frames the default curve.
     const defaults: Record<string, number> = {}
@@ -171,7 +171,7 @@ export const PlotBlock = memo(function PlotBlock({
       yMin: yMin ?? autoLo,
       yMax: yMax ?? autoHi,
     }
-  })()
+  }, [series, propXMin, propXMax, yMin, yMax])
   const [view, setView] = useGenuiComponentState('view', initialView)
   const dragRef = useRef<{ startX: number; startY: number; xMin: number; xMax: number } | null>(null)
 
@@ -246,7 +246,6 @@ export const PlotBlock = memo(function PlotBlock({
   const hi = view.yMax
   const plotW = WIDTH - PAD_L - PAD_R
   const plotH = HEIGHT - PAD_T - PAD_B
-  const fromX = (px: number): number => xMin + ((px - PAD_L) / plotW) * (xMax - xMin)
   const toX = (x: number): number => PAD_L + ((x - xMin) / (xMax - xMin)) * plotW
   const toY = (y: number): number => PAD_T + (1 - (y - lo) / (hi - lo)) * plotH
 
@@ -336,23 +335,28 @@ export const PlotBlock = memo(function PlotBlock({
   // with no way back). The #63 requirement still holds for the modified case —
   // a native non-passive listener keeps the event from reaching the host.
   const svgRef = useRef<SVGSVGElement | null>(null)
+  const viewRef = useRef({ xMin, xMax })
+  viewRef.current = { xMin, xMax }
+  const canRenderSvg = hasData && hasValidRange
   useEffect(() => {
     const el = svgRef.current
     if (el === null) return
     const onWheel = (e: WheelEvent): void => {
       if (!e.metaKey && !e.ctrlKey) return
       e.preventDefault()
-      const span = xMax - xMin
+      const { xMin: curMin, xMax: curMax } = viewRef.current
+      const span = curMax - curMin
       const factor = e.deltaY > 0 ? 1.15 : 1 / 1.15
       const next = span * factor
       const rect = el.getBoundingClientRect()
-      const cx = fromX(((e.clientX - rect.left) / rect.width) * WIDTH)
-      const left = cx - ((cx - xMin) / span) * next
+      const svgX = ((e.clientX - rect.left) / rect.width) * WIDTH
+      const cx = curMin + ((svgX - PAD_L) / plotW) * span
+      const left = cx - ((cx - curMin) / span) * next
       setView(prev => ({ xMin: left, xMax: left + next, yMin: prev.yMin, yMax: prev.yMax }))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [xMin, xMax, fromX])
+  }, [canRenderSvg, plotW, setView])
 
   const hasParams = series.some(s => (s.params?.length ?? 0) > 0)
 

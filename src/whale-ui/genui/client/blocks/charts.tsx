@@ -8,7 +8,7 @@
  * screens got oversized labels, narrow ones got unreadable ones). Every chart
  * gets a y-axis with nice 1/2/5 ticks, and single-series bars render against a
  * true zero line so negative values are drawn, not clamped away.
- * @module @changfenhuang/dsh-genui/client/blocks/charts
+ * @module whale-ui/genui/client/blocks/charts
  */
 import { Fragment, memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react'
@@ -183,7 +183,7 @@ function TableExportChips({ columns, rows }: { columns: string[]; rows: Array<Ar
   useT()
   const [copied, setCopied] = useState<'md' | 'csv' | null>(null)
   const copy = (kind: 'md' | 'csv'): void => {
-    const text = kind === 'md' ? tableToMarkdown(columns, rows) : tableToCsv(rows)
+    const text = kind === 'md' ? tableToMarkdown(columns, rows) : tableToCsv(columns, rows)
     void writeClipboard(text).then(ok => {
       if (!ok) return
       setCopied(kind)
@@ -347,9 +347,14 @@ export const TableNode = memo(function TableNode({ node, renderDetail, filterVal
     )
   }
 
+  const exportedRows = sortedSections.flatMap(section => [
+    ...(section.header === null ? [] : [section.header.row]),
+    ...section.children.map(child => child.row),
+  ])
+
   return (
     <div className={css.tableWrap}>
-      {node.export === true && <TableExportChips columns={columns} rows={rows} />}
+      {node.export === true && <TableExportChips columns={columns} rows={exportedRows} />}
       <table className={css.table}>
         <thead>
           <tr>

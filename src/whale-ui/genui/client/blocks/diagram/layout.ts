@@ -13,9 +13,10 @@
  *
  * The output is a plain layout object consumed by the SVG renderer — no
  * React, no DOM, fully unit-testable.
- * @module @changfenhuang/dsh-genui/client/blocks/diagram/layout
+ * @module whale-ui/genui/client/blocks/diagram/layout
  */
 import type { GenuiDiagram, GenuiDiagramEdge, GenuiDiagramKind, GenuiDiagramNode } from '../../spec.ts'
+import { GENUI_LIMITS } from '../../genui-runtime/index.ts'
 import { Box } from './geometry.ts'
 
 export interface LayoutNode {
@@ -100,45 +101,66 @@ function layerLayout(nodes: GenuiDiagramNode[], perRow = 3): LayoutNode[] {
 /** Tree layout: level = depth, children fan out horizontally under the parent. */
 function treeLayout(nodes: GenuiDiagramNode[], parentOf: (id: string) => string | undefined): LayoutNode[] {
   const byId = new Map(nodes.map(n => [n.id, n]))
-  const childrenOf = new Map<string, string[]>()
+  const rawChildrenOf = new Map<string, string[]>()
   const roots: string[] = []
   for (const n of nodes) {
     const p = parentOf(n.id)
-    if (p === undefined || !byId.has(p)) {
+    if (p === undefined || p === n.id || !byId.has(p)) {
       roots.push(n.id)
     } else {
-      const list = childrenOf.get(p) ?? []
+      const list = rawChildrenOf.get(p) ?? []
       list.push(n.id)
-      childrenOf.set(p, list)
+      rawChildrenOf.set(p, list)
     }
   }
   const placed = new Map<string, Box>()
   const depthOf = new Map<string, number>()
+  const treeChildrenOf = new Map<string, string[]>()
+  const visited = new Set<string>()
 
-  // measure: leaf width = 1; parent width = sum of children widths.
-  const measure = (id: string, depth: number): number => {
+  // Measure depths while breaking cycles so every reachable node gets a finite depth.
+  const measure = (id: string, depth: number): void => {
+    visited.add(id)
     depthOf.set(id, depth)
-    const kids = childrenOf.get(id) ?? []
-    if (kids.length === 0) return 1
-    return kids.reduce((sum, k) => sum + measure(k, depth + 1), 0)
+    const kids: string[] = []
+    for (const k of rawChildrenOf.get(id) ?? []) {
+      if (visited.has(k)) continue
+      kids.push(k)
+      measure(k, depth + 1)
+    }
+    treeChildrenOf.set(id, kids)
   }
 
-  // assign: place children left→right, then center the parent above them.
+  for (const r of roots) {
+    if (!visited.has(r)) measure(r, 0)
+  }
+  // Detached cycles have no root ancestor; seed one node per cycle as a root.
+  for (const n of nodes) {
+    if (!visited.has(n.id)) {
+      roots.push(n.id)
+      measure(n.id, 0)
+    }
+  }
+
+  // Assign: place children left→right with GAP between subtrees, then center parent above them.
   const assign = (id: string, left: number): number => {
     const depth = depthOf.get(id) ?? 0
-    const kids = childrenOf.get(id) ?? []
+    const kids = treeChildrenOf.get(id) ?? []
     const w = NODE_W
-    let cursor = left
+    const y = MARGIN + depth * (NODE_H + GAP * 1.5)
     if (kids.length === 0) {
-      placed.set(id, { x: left, y: MARGIN + depth * (NODE_H + GAP * 1.5), w, h: NODE_H })
+      placed.set(id, { x: left, y, w, h: NODE_H })
       return left + w
     }
-    for (const k of kids) cursor = assign(k, cursor)
+    let cursor = left
+    for (let i = 0; i < kids.length; i++) {
+      cursor = assign(kids[i]!, i === 0 ? cursor : cursor + GAP)
+    }
     const first = placed.get(kids[0]!)!
     const last = placed.get(kids[kids.length - 1]!)!
     const cx = (first.x + last.x + last.w) / 2 - w / 2
-    placed.set(id, { x: Math.max(left, cx), y: MARGIN + depth * (NODE_H + GAP * 1.5), w, h: NODE_H })
-    return cursor
+    placed.set(id, { x: Math.max(left, cx), y, w, h: NODE_H })
+    return Math.max(cursor, left + w)
   }
 
   let left = MARGIN
@@ -174,7 +196,7 @@ export function resolveLayout(
     placed = treeLayout(nodes, parentOf ?? (() => undefined))
   } else if (diagram.kind === 'layers' || diagram.kind === 'pyramid' || diagram.kind === 'gantt') {
     placed = layerLayout(nodes)
-  } else if (diagram.kind === 'flowchart' || diagram.kind === 'process' || diagram.kind === 'sequence') {
+  } else if (diagram.kind === 'flowchart' || diagram.kind === 'sequence') {
     // Directed flows read top-down.
     placed = columnLayout(nodes)
   } else if (diagram.kind === 'timeline' || diagram.kind === 'line' || diagram.kind === 'scatter' || diagram.kind === 'bar') {
@@ -183,12 +205,16 @@ export function resolveLayout(
     placed = nodes.map((node, i) => ({ node, box: defaultBox(i, 3) }))
   }
 
-  // Canvas bounds.
+  // Canvas bounds (including zone overlays so outer zones are never clipped).
   let width = 0
   let height = 0
   for (const l of placed) {
     width = Math.max(width, l.box.x + l.box.w)
     height = Math.max(height, l.box.y + l.box.h)
+  }
+  for (const z of (diagram.zones ?? []).slice(0, GENUI_LIMITS.maxDiagramZones)) {
+    width = Math.max(width, (z.x ?? 0) + (z.w ?? 100))
+    height = Math.max(height, (z.y ?? 0) + (z.h ?? 100))
   }
   width = Math.max(320, Math.ceil((width + MARGIN) / 4) * 4)
   // Hug the content: the old 200px floor plus the legend strip made a 4-node

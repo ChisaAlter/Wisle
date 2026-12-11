@@ -4,7 +4,7 @@
  * Registers on `window.__GenuiAssets__.echartsFull`. Built as a standalone IIFE into
  * `echarts-full.js`, delivered by the host asset bridge and loaded on demand
  * by echarts-lazy when a spec needs the full engine.
- * @module @changfenhuang/dsh-genui/client/asset-echarts
+ * @module whale-ui/genui/client/asset-echarts
  */
 import { init as echartsInit, type EChartsType, type EChartsCoreOption } from 'echarts'
 import 'echarts-wordcloud'

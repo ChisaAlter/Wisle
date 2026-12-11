@@ -1,16 +1,12 @@
 /**
- * i18n public face: the translate function, the React binding, and the host
- * locale bridge.
+ * i18n public face: the translate function and React hooks.
  *
- * @module i18n
+ * @module whale-ui/genui/client/i18n
  */
 import { useSyncExternalStore } from 'react'
 import {
-  dictOf,
   getLocale,
   getLocaleRevision,
-  LOCALE_IDS,
-  setLocale,
   subscribeLocale,
   t,
   type LocaleId,
@@ -54,68 +50,6 @@ export function useT(): typeof t {
  */
 export function useLocaleRevision(): number {
   return useSyncExternalStore(subscribeLocale, getLocaleRevision, getLocaleRevision)
-}
-
-/** The minimal shape this package needs from the host locale runtime. */
-interface HostLocaleRuntime {
-  getLocale?: () => { active?: string }
-  subscribe?: (fn: () => void) => () => void
-  register?: (ns: string, locale: string, dict: Record<string, string>) => () => void
-}
-
-/** Namespace this package registers its dictionaries under on the host. */
-export const GENUI_LOCALE_NS = 'whale-ui.genui'
-
-/**
- * Bridge this package's locale to the DSH host language preference.
- *
- * The owning host controls the user's language choice; GenUI follows it.
- * The bridge:
- *  - publishes both dictionaries into the host registry (so host-side
- *    surfaces can read GenUI keys), and
- *  - mirrors the host's active locale into this runtime, now and on change.
- *
- * Hosts WITHOUT the locale service degrade silently to browser detection —
- * the service is read optionally, never declared in `inject`, because a
- * declared-but-absent service parks the fiber forever and would kill all
- * GenUI rendering when the host has no locale service.
- *
- * @param ctx - client cordis context (read optionally).
- * @returns disposer removing the registrations and the subscription.
- */
-export function bridgeHostLocale(ctx: { get?: (name: string) => unknown }): () => void {
-  const locale = typeof ctx.get === 'function'
-    ? (ctx.get('locale') as HostLocaleRuntime | undefined)
-    : undefined
-  if (locale === undefined) return () => {}
-
-  const disposers: Array<() => void> = []
-
-  // Publish our dictionaries under the plugin's own namespace. Untyped form:
-  // `genui` is not merged into the host's LocaleNamespaceMap.
-  if (typeof locale.register === 'function') {
-    for (const id of LOCALE_IDS) {
-      try {
-        disposers.push(locale.register(GENUI_LOCALE_NS, id, { ...dictOf(id) }))
-      } catch {
-        // A duplicate (ns, locale) registration throws — another GenUI
-        // instance already owns the namespace. Rendering is unaffected:
-        // this package always reads its own runtime, not the host registry.
-      }
-    }
-  }
-
-  // Mirror the host's active locale, now and on every change.
-  const sync = (): void => {
-    const active = locale.getLocale?.().active
-    if (typeof active === 'string') setLocale(active)
-  }
-  sync()
-  if (typeof locale.subscribe === 'function') disposers.push(locale.subscribe(sync))
-
-  return () => {
-    for (const dispose of disposers) dispose()
-  }
 }
 
 /** Current locale id, for non-React call sites. */

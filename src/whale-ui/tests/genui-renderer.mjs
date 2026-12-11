@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { loadGenui, installDom, changeInput, React } from './genui-helpers.mjs'
 const env = installDom()
@@ -637,4 +638,375 @@ test('EChartNode debounces ResizeObserver via RAF, cancels pending frame and dis
     globalThis.requestAnimationFrame = originalRaf
     globalThis.cancelAnimationFrame = originalCancel
   }
+})
+
+test('Diagram layout computes tree depths, breaks cycles, includes zones, routes all quadrants, and fans shared ports', async () => {
+  const local = await loadGenui(`
+    export { resolveLayout } from './genui/client/blocks/diagram/layout.ts'
+    export { orthogonalPath, fanPoint } from './genui/client/blocks/diagram/geometry.ts'
+    export { DiagramNode } from './genui/client/blocks/diagram/index.tsx'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  local.setLocale('en')
+
+  // Multi-level tree: depth increases downward and sibling subtrees keep GAP spacing.
+  const treeSpec = {
+    type: 'diagram',
+    kind: 'tree',
+    nodes: [
+      { id: 'r', label: 'Root' },
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+      { id: 'a1', label: 'A1' },
+    ],
+    edges: [
+      { from: 'r', to: 'a' },
+      { from: 'r', to: 'b' },
+      { from: 'a', to: 'a1' },
+    ],
+    zones: [{ label: 'Outer', x: 500, y: 400, w: 200, h: 150 }],
+  }
+  const parents = new Map([['a', 'r'], ['b', 'r'], ['a1', 'a']])
+  const treeLayout = local.resolveLayout(treeSpec, id => parents.get(id))
+  const byId = new Map(treeLayout.nodes.map(entry => [entry.node.id, entry.box]))
+  assert(byId.get('a').y > byId.get('r').y, 'child must sit below root')
+  assert(byId.get('a1').y > byId.get('a').y, 'grandchild must sit below child')
+  assert(byId.get('b').x >= byId.get('a').x + byId.get('a').w + 32, 'siblings must retain GAP spacing')
+  assert(treeLayout.width >= 740, 'canvas width must include outer zones')
+  assert(treeLayout.height >= 590, 'canvas height must include outer zones')
+
+  // Pure cycle terminates cleanly and places every node at finite non-overlapping coordinates.
+  const cycleParents = new Map([['x', 'y'], ['y', 'x']])
+  const cycleLayout = local.resolveLayout({
+    type: 'diagram',
+    kind: 'tree',
+    nodes: [{ id: 'x', label: 'X' }, { id: 'y', label: 'Y' }],
+    edges: [{ from: 'x', to: 'y' }, { from: 'y', to: 'x' }],
+  }, id => cycleParents.get(id))
+  assert.equal(cycleLayout.nodes.length, 2)
+  assert.notEqual(cycleLayout.nodes[0].box.y, cycleLayout.nodes[1].box.y)
+
+  // Orthogonal path signs and radius clamping across reverse/upward/short/mixed cases.
+  assert.equal(
+    local.orthogonalPath({ x: 100, y: 60, port: 'left' }, { x: 0, y: 0, port: 'right' }),
+    'M 100 60 H 58 Q 50 60 50 52 V 8 Q 50 0 42 0 H 0',
+  )
+  assert.equal(
+    local.orthogonalPath({ x: 0, y: 0, port: 'right' }, { x: 10, y: 6, port: 'left' }),
+    'M 0 0 H 2 Q 5 0 5 3 V 3 Q 5 6 8 6 H 10',
+  )
+  assert.equal(
+    local.orthogonalPath({ x: 100, y: 60, port: 'top' }, { x: 0, y: 0, port: 'bottom' }),
+    'M 100 60 V 38 Q 100 30 92 30 H 8 Q 0 30 0 22 V 0',
+  )
+  assert.equal(
+    local.orthogonalPath({ x: 100, y: 60, port: 'left' }, { x: 0, y: 0, port: 'bottom' }),
+    'M 100 60 H 8 Q 0 60 0 52 V 0',
+  )
+
+  // Shared-port multi-edges fan cleanly along the source box edge.
+  await render(h(local.DiagramNode, {
+    node: {
+      type: 'diagram',
+      kind: 'architecture',
+      nodes: [
+        { id: 'src', label: 'Src', x: 40, y: 120, w: 128, h: 64 },
+        { id: 't1', label: 'Top', x: 280, y: 40, w: 128, h: 64 },
+        { id: 't2', label: 'Bot', x: 280, y: 200, w: 128, h: 64 },
+      ],
+      edges: [
+        { from: 'src', to: 't1' },
+        { from: 'src', to: 't2' },
+      ],
+    },
+  }))
+  const paths = [...env.container.querySelectorAll('svg path[marker-end]')].map(el => el.getAttribute('d'))
+  assert.equal(paths.length, 2)
+  const starts = paths.map(d => /^M ([^ ]+ [^ ]+)/.exec(d)?.[1])
+  assert.notEqual(starts[0], starts[1], 'shared right-port edges must fan to distinct attach points')
+})
+
+test('PlotBlock caches initialView and keeps native wheel listener stable across parameter updates', async () => {
+  const local = await loadGenui(`
+    export { PlotBlock } from './genui/client/PlotBlock.tsx'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  local.setLocale('en')
+  let wheelAdds = 0
+  const origAdd = env.dom.window.EventTarget.prototype.addEventListener
+  env.dom.window.EventTarget.prototype.addEventListener = function (type, listener, options) {
+    if (type === 'wheel' && this.tagName?.toLowerCase() === 'svg') wheelAdds++
+    return origAdd.call(this, type, listener, options)
+  }
+  try {
+    const series = [{ expr: 'a*x', label: 'Linear', params: [{ name: 'a', value: 1, min: 0, max: 5, step: 0.5 }] }]
+    await render(h(local.PlotBlock, { series, xMin: -5, xMax: 5 }))
+    assert.equal(wheelAdds, 1)
+    const slider = env.container.querySelector('input[type="range"]')
+    await act(async () => changeInput(slider, '3'))
+    await act(async () => changeInput(slider, '4.5'))
+    assert.equal(wheelAdds, 1, 'parameter slider drags must not re-attach wheel listener')
+    const svg = env.container.querySelector('svg')
+    const plainWheel = new env.dom.window.WheelEvent('wheel', { deltaY: 120, cancelable: true })
+    svg.dispatchEvent(plainWheel)
+    assert.equal(plainWheel.defaultPrevented, false)
+    const ctrlWheel = new env.dom.window.WheelEvent('wheel', { deltaY: 120, ctrlKey: true, cancelable: true })
+    await act(async () => { svg.dispatchEvent(ctrlWheel) })
+    assert.equal(ctrlWheel.defaultPrevented, true)
+  } finally {
+    env.dom.window.EventTarget.prototype.addEventListener = origAdd
+  }
+})
+
+test('scene3d-core disposes GPU resources, adapts GridHelper theme, guards invalid colors, and requires Ctrl/Cmd for wheel', async () => {
+  const stats = { geoDisposed: 0, matDisposed: 0, gridDisposed: 0, rendererDisposed: 0, contextLost: 0, gridColors: [] }
+  globalThis.__testThreeStats = stats
+  const sceneCore = await loadGenui(`
+    export { mountScene } from './genui/client/scene3d-core.ts'
+  `, [{
+    name: 'mock-three-core',
+    setup(build) {
+      build.onResolve({ filter: /^three$/ }, () => ({ path: 'mock-three', namespace: 'mock-three' }))
+      build.onLoad({ filter: /.*/, namespace: 'mock-three' }, () => ({
+        loader: 'js',
+        contents: `
+          const stats = globalThis.__testThreeStats;
+          export class WebGLRenderer {
+            constructor() { this.domElement = document.createElement('canvas'); }
+            setSize() {}
+            setPixelRatio() {}
+            render() {}
+            dispose() { stats.rendererDisposed++; }
+            forceContextLoss() { stats.contextLost++; }
+          }
+          export class PerspectiveCamera {
+            constructor() { this.position = { set() {} }; }
+            lookAt() {}
+            updateProjectionMatrix() {}
+          }
+          export class Scene {
+            add() {}
+          }
+          export class Color {
+            constructor(v) {
+              if (v === 'not-a-valid-color') throw new Error('Invalid color');
+              this.value = v;
+            }
+          }
+          export class AmbientLight {}
+          export class DirectionalLight { constructor() { this.position = { set() {} }; } }
+          export class GridHelper {
+            constructor(_size, _div, c1, c2) { stats.gridColors.push([c1, c2]); }
+            dispose() { stats.gridDisposed++; }
+          }
+          class BaseGeo { dispose() { stats.geoDisposed++; } }
+          export class BoxGeometry extends BaseGeo {}
+          export class SphereGeometry extends BaseGeo {}
+          export class ConeGeometry extends BaseGeo {}
+          export class CylinderGeometry extends BaseGeo {}
+          export class TorusGeometry extends BaseGeo {}
+          export class MeshStandardMaterial { dispose() { stats.matDisposed++; } }
+          export class Mesh {
+            constructor(g, m) {
+              this.geometry = g; this.material = m;
+              this.position = { set() {} };
+              this.rotation = { set() {} };
+              this.scale = { set() {}, setScalar() {} };
+            }
+          }
+        `,
+      }))
+    },
+  }])
+  try {
+    delete document.documentElement.dataset.theme
+    document.body.removeAttribute('data-ds-dark-theme')
+    const host = document.createElement('div')
+    env.container.appendChild(host)
+    const disposeLight = await sceneCore.mountScene(host, {
+      type: 'scene3d',
+      meshes: [
+        { shape: 'box', color: 'not-a-valid-color' },
+        { shape: 'sphere', color: '#4f8ef7' },
+      ],
+    })
+    assert.deepEqual(stats.gridColors[0], [0xc2cad6, 0xdce2eb])
+    const canvas = host.querySelector('canvas')
+    const plainWheel = new env.dom.window.WheelEvent('wheel', { deltaY: 100, cancelable: true })
+    canvas.dispatchEvent(plainWheel)
+    assert.equal(plainWheel.defaultPrevented, false, 'plain wheel must not hijack conversation scroll')
+    const ctrlWheel = new env.dom.window.WheelEvent('wheel', { deltaY: 100, ctrlKey: true, cancelable: true })
+    canvas.dispatchEvent(ctrlWheel)
+    assert.equal(ctrlWheel.defaultPrevented, true, 'Ctrl+wheel must zoom 3D camera')
+    disposeLight()
+    assert.equal(stats.geoDisposed, 2)
+    assert.equal(stats.matDisposed, 2)
+    assert.equal(stats.gridDisposed, 1)
+    assert.equal(stats.rendererDisposed, 1)
+    assert.equal(stats.contextLost, 1)
+
+    document.documentElement.dataset.theme = 'dark'
+    const disposeDark = await sceneCore.mountScene(host, { type: 'scene3d', meshes: [{ shape: 'box' }] })
+    assert.deepEqual(stats.gridColors[1], [0x3a4152, 0x232a38])
+    disposeDark()
+  } finally {
+    delete globalThis.__testThreeStats
+    delete document.documentElement.dataset.theme
+    document.body.removeAttribute('data-ds-dark-theme')
+  }
+})
+
+test('EChartNode sanitizes direct raw options and ignores non-stylesheet document.head mutations', async () => {
+  const local = await loadGenui(`
+    export { EChartNode } from './genui/client/EChartNode.tsx'
+    export { setGenuiAssetLoader } from './genui/client/asset-loader.ts'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  local.setLocale('en')
+  const received = []
+  local.setGenuiAssetLoader(async () => ({
+    createChart: async (_el, option) => {
+      received.push(option)
+      return {
+        setOption(next) { received.push(next) },
+        resize() {},
+        dispose() {},
+      }
+    },
+  }))
+  const flushMutations = () => act(async () => { await new Promise(resolve => queueMicrotask(resolve)) })
+
+  // Direct caller with raw unsafe option (tooltip array + html injection) is sanitized.
+  await render(h(local.EChartNode, {
+    node: {
+      type: 'echart',
+      option: {
+        tooltip: [{ renderMode: 'html', formatter: '<img src=x onerror=alert(1)>' }],
+        series: [{ type: 'bar', data: [1, 2] }],
+      },
+    },
+  }))
+  assert(received.length >= 1)
+  const sanitized = received.at(-1)
+  assert.equal(sanitized.tooltip[0].renderMode, 'richText')
+  assert.equal(sanitized.tooltip[0].formatter, undefined)
+
+  // Non-stylesheet mutations in document.head do not trigger theme reflows on preset charts.
+  received.length = 0
+  await render(h(local.EChartNode, { node: { type: 'echart', preset: 'bar', data: [{ label: 'A', value: 1 }] } }))
+  const baselineCalls = received.length
+  const meta = document.createElement('meta')
+  meta.setAttribute('name', 'genui-test-unrelated')
+  document.head.appendChild(meta)
+  await flushMutations()
+  meta.remove()
+  await flushMutations()
+  assert.equal(received.length, baselineCalls)
+})
+
+test('Table CSV export includes header, respects active filter/sort, escapes CR, and localizes fallback column names', async () => {
+  const local = await loadGenui(`
+    export { GenuiBlock } from './genui/client/GenuiBlock.tsx'
+    export { tableToCsv } from './genui/client/table-export.ts'
+    export { prepareTableRows } from './genui/client/table-details.ts'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  assert.equal(
+    local.tableToCsv(['Name', 'Note'], [['Alpha', 'line1\r\nline2']]),
+    'Name,Note\nAlpha,"line1\r\nline2"',
+  )
+
+  local.setLocale('en')
+  assert.deepEqual(local.prepareTableRows({ rows: [['A', 'B'], ['OnlyOne']] }).columns, ['Column 1', 'Column 2'])
+  local.setLocale('zh')
+  assert.deepEqual(local.prepareTableRows({ rows: [['A', 'B'], ['OnlyOne']] }).columns, ['列1', '列2'])
+  local.setLocale('en')
+
+  let copiedText = ''
+  const prevClipboard = navigator.clipboard
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async text => { copiedText = text } },
+  })
+  try {
+    const spec = {
+      items: [
+        { type: 'input', id: 'q', value: 'Item' },
+        {
+          type: 'table',
+          columns: ['Name', 'Score'],
+          rows: [['Other', 99], ['Item B', 10], ['Item A', 30]],
+          filter: 'q',
+          export: true,
+        },
+      ],
+    }
+    await render(h(local.GenuiBlock, { spec }))
+    // Sort ascending by Name column header.
+    await click(env.container.querySelectorAll('thead th button')[0])
+    const csvBtn = [...env.container.querySelectorAll('button')].find(btn => btn.textContent.includes('Copy CSV'))
+    assert(csvBtn)
+    await click(csvBtn)
+    assert.equal(copiedText, 'Name,Score\nItem A,30\nItem B,10')
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: prevClipboard })
+  }
+})
+
+test('fileAddressFor matches Windows drive paths case-insensitively while preserving file casing', async () => {
+  const local = await loadGenui(`
+    export { fileAddressFor } from './genui/client/file-address.ts'
+  `)
+  assert.equal(
+    local.fileAddressFor('sess1', 'C:\\Work\\Repo', 'c:\\work\\repo\\Src\\App.tsx'),
+    'dsh-resource://file/session/sess1/Src/App.tsx',
+  )
+  assert.equal(
+    local.fileAddressFor('sess1', 'C:\\Work\\Repo\\', 'C:/WORK/REPO'),
+    'dsh-resource://file/session/sess1/',
+  )
+})
+
+test('asset-loader recovers after transient asset/bundle rejection and clears bundleCache on reconfiguration', async () => {
+  const local = await loadGenui(`
+    export {
+      loadGenuiAsset,
+      loadGenuiBundle,
+      setGenuiAssetLoader,
+      setGenuiBundleLoader,
+      clearGenuiBundleCache,
+    } from './genui/client/asset-loader.ts'
+  `)
+  let engineCalls = 0
+  local.setGenuiAssetLoader(async () => {
+    engineCalls++
+    if (engineCalls === 1) throw new Error('transient asset failure')
+    return { ok: true }
+  })
+  await assert.rejects(local.loadGenuiAsset('three'), /transient asset failure/)
+  const recovered = await local.loadGenuiAsset('three')
+  assert.deepEqual(recovered, { ok: true })
+  assert.equal(engineCalls, 2)
+
+  let bundleCalls = 0
+  local.setGenuiBundleLoader(async () => {
+    bundleCalls++
+    if (bundleCalls === 1) throw new Error('transient bundle failure')
+    return new Uint8Array([1, 2, 3])
+  })
+  await assert.rejects(local.loadGenuiBundle('mermaid.js'), /transient bundle failure/)
+  const firstBytes = await local.loadGenuiBundle('mermaid.js')
+  const secondBytes = await local.loadGenuiBundle('mermaid.js')
+  assert.deepEqual(firstBytes, new Uint8Array([1, 2, 3]))
+  assert.strictEqual(firstBytes, secondBytes)
+  assert.equal(bundleCalls, 2)
+
+  local.clearGenuiBundleCache()
+  await local.loadGenuiBundle('mermaid.js')
+  assert.equal(bundleCalls, 3)
+})
+
+test('GenuiBlock.tsx contains no raw NUL (0x00) bytes', () => {
+  const bytes = readFileSync(new URL('../genui/client/GenuiBlock.tsx', import.meta.url))
+  assert.equal(bytes.includes(0), false, 'GenuiBlock.tsx must use escaped \\0 instead of literal NUL byte')
 })
