@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, readFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
-import { resolve } from 'node:path'
+import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join, resolve } from 'node:path'
 import { modules as mutationModules } from './mutation/critical-boundaries.mjs'
 
 const MUTATION_GATED_TESTS = new Set(mutationModules.map((item) => item.test))
@@ -32,43 +32,155 @@ const generatedWatch = collectGeneratedArtifactWatchPaths()
 
 /** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, remote: boolean, tools: boolean, motion: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
+/** @typedef {Map<string, ReadonlySet<string> | readonly string[]> | Record<string, ReadonlySet<string> | readonly string[]>} HarnessConsumerMap */
+/** @typedef {{ manual?: boolean, rootDir?: string, harnessConsumers?: HarnessConsumerMap | null }} SelectChecksOptions */
 
+const DEFAULT_ROOT_DIR = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const CI_INFRA_RE = /^\.github\/(?:workflows|actions)\//
 const PACKAGE_MANIFEST_RE = /^package(-lock)?\.json$/
 const MAX_TARGETED_HARNESS_PACKAGES = 6
-const SHARED_HARNESS_GUI_PACKAGES = new Set([
-  'packages/client/config',
-  'packages/client/connection',
-  'packages/client/hmr',
-  'packages/client/locale',
-  'packages/client/modules',
-  'packages/client/remote-connection',
-  'packages/client/resources',
-  'packages/client/script-realm',
-  'packages/client/script-realm-iframe',
-  'packages/client/shortcuts',
-  'packages/client/store',
-  'packages/client/ui-layout',
-  'packages/client/ui-primitives',
-  'packages/client/ui-slots',
-  'packages/client/ui-theme',
-  'packages/client/web',
-  'packages/host/authentication-desktop',
-  'packages/host/authentication-token',
-  'packages/host/frontend-static',
-  'packages/host/webserver',
-])
+const DEP_FIELDS = /** @type {const} */ (['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'])
+
+/** @type {{ loaded: boolean, value: Map<string, Set<string>> | null }} */
+const defaultHarnessDepsCache = { loaded: false, value: null }
+
+/** @param {string} name */
+function isIgnoredWorkspaceDir(name) {
+  return name.startsWith('.') || name === 'node_modules'
+}
+
+/**
+ * @param {string} manifestPath
+ * @returns {Record<string, any>}
+ */
+function readWorkspaceManifest(manifestPath) {
+  const parsed = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Invalid package manifest: ${manifestPath}`)
+  }
+  return parsed
+}
+
+/**
+ * @param {string} harnessDir
+ * @returns {{ rel: string, data: Record<string, any> }[]}
+ */
+function collectWorkspaceManifests(harnessDir) {
+  /** @type {{ rel: string, data: Record<string, any> }[]} */
+  const manifests = []
+  const packagesDir = join(harnessDir, 'packages')
+  for (const cat of readdirSync(packagesDir, { withFileTypes: true })) {
+    if (!cat.isDirectory() || isIgnoredWorkspaceDir(cat.name)) continue
+    const catDir = join(packagesDir, cat.name)
+    for (const pkg of readdirSync(catDir, { withFileTypes: true })) {
+      if (!pkg.isDirectory() || isIgnoredWorkspaceDir(pkg.name)) continue
+      manifests.push({
+        rel: `packages/${cat.name}/${pkg.name}`,
+        data: readWorkspaceManifest(join(catDir, pkg.name, 'package.json')),
+      })
+    }
+  }
+  const appsDir = join(harnessDir, 'apps')
+  for (const app of readdirSync(appsDir, { withFileTypes: true })) {
+    if (!app.isDirectory() || isIgnoredWorkspaceDir(app.name)) continue
+    manifests.push({
+      rel: `apps/${app.name}`,
+      data: readWorkspaceManifest(join(appsDir, app.name, 'package.json')),
+    })
+  }
+  return manifests
+}
+
+/**
+ * @param {{ rel: string, data: Record<string, any> }[]} manifests
+ * @returns {Map<string, Set<string>>}
+ */
+function buildReverseDeps(manifests) {
+  /** @type {Map<string, string>} */
+  const nameToRel = new Map()
+  for (const { rel, data } of manifests) {
+    if (typeof data.name === 'string' && data.name) nameToRel.set(data.name, rel)
+  }
+  /** @type {Map<string, Set<string>>} */
+  const consumers = new Map()
+  for (const { rel, data } of manifests) {
+    if (rel.startsWith('packages/bundle/')) continue
+    for (const field of DEP_FIELDS) {
+      const deps = data[field]
+      if (!deps || typeof deps !== 'object' || Array.isArray(deps)) continue
+      for (const depName of Object.keys(deps)) {
+        const targetRel = nameToRel.get(depName)
+        if (!targetRel || targetRel === rel) continue
+        let set = consumers.get(targetRel)
+        if (!set) {
+          set = new Set()
+          consumers.set(targetRel, set)
+        }
+        set.add(rel)
+      }
+    }
+  }
+  return consumers
+}
+
+/**
+ * Read `vendor/deepseek-harness/packages/*\/*\/package.json` and `apps/*\/package.json`
+ * to build a reverse-dependency map of non-bundle workspace consumers.
+ * Returns `null` (fail closed) if the workspace directory or any manifest cannot be read or parsed.
+ * @param {string} [rootDir]
+ * @returns {Map<string, Set<string>> | null}
+ */
+export function loadHarnessReverseDeps(rootDir) {
+  const useDefault = rootDir === undefined
+  if (useDefault && defaultHarnessDepsCache.loaded) return defaultHarnessDepsCache.value
+  const resolvedRoot = useDefault ? DEFAULT_ROOT_DIR : resolve(rootDir)
+  /** @type {Map<string, Set<string>> | null} */
+  let result = null
+  try {
+    const manifests = collectWorkspaceManifests(join(resolvedRoot, 'vendor', 'deepseek-harness'))
+    if (manifests.length > 0) result = buildReverseDeps(manifests)
+  } catch {
+    result = null
+  }
+  if (useDefault) {
+    defaultHarnessDepsCache.loaded = true
+    defaultHarnessDepsCache.value = result
+  }
+  return result
+}
+
+/**
+ * @param {string} pkgRel
+ * @param {HarnessConsumerMap | null} harnessConsumers
+ * @returns {boolean}
+ */
+function hasNonBundleConsumer(pkgRel, harnessConsumers) {
+  if (harnessConsumers === null) return true
+  const entry = harnessConsumers instanceof Map
+    ? harnessConsumers.get(pkgRel)
+    : Object.hasOwn(harnessConsumers, pkgRel) ? harnessConsumers[pkgRel] : undefined
+  if (!entry) return false
+  for (const consumer of entry) {
+    if (!consumer.startsWith('packages/bundle/')) return true
+  }
+  return false
+}
 
 /** @param {string} path */
 function isDeepseekHarnessPath(path) {
   return path.startsWith('vendor/deepseek-harness/')
 }
 
-/** @param {string} path @returns {string | null} */
-function extractLeafHarnessPackage(path) {
+/**
+ * @param {string} path
+ * @param {HarnessConsumerMap | null} harnessConsumers
+ * @returns {string | null}
+ */
+function extractLeafHarnessPackage(path, harnessConsumers) {
+  if (harnessConsumers === null) return null
   const match = /^vendor\/deepseek-harness\/(packages\/(?:client|host)\/[a-z0-9-]+)\//.exec(path)
   if (!match) return null
-  return SHARED_HARNESS_GUI_PACKAGES.has(match[1]) ? null : match[1]
+  return hasNonBundleConsumer(match[1], harnessConsumers) ? null : match[1]
 }
 
 /** @param {string} path */
@@ -135,6 +247,7 @@ function isHarnessTrigger(path) {
   return isDeepseekHarnessPath(path) ||
     path === 'vendor/harness-upstream.json' ||
     /^src\/shared\/harness-(?:desktop-forks.*|upstream\.js|sync\.js)$/.test(path) ||
+    /^src\/(?:preload\/index|main\/(?:dsh|harness-chrome-inject))\.js$/.test(path) ||
     /^scripts\/(?:setup-harness\.js|sync-upstream\.js|check-skip-compose-contract\.js|check-built-shell\.mjs)$/.test(path) ||
     path === '.nvmrc' ||
     path.startsWith('.github/actions/')
@@ -146,17 +259,21 @@ function isPackagingPath(path) {
     /^(pnpm(-lock\.yaml|-workspace\.yaml)|\.npmrc|electron-builder.*\.yml)$/.test(path) ||
     /^(build\/|assets\/icon)/.test(path) ||
     CI_INFRA_RE.test(path) ||
-    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|run-packaged-smoke\.mjs|windows-directory-installer\.cjs|check-release-assets\.mjs)$/.test(path)
+    path === 'vendor/harness-upstream.json' ||
+    path === 'vendor/deepseek-harness/package.json' ||
+    path === 'vendor/deepseek-harness/pnpm-lock.yaml' ||
+    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|run-packaged-smoke\.mjs|windows-directory-installer\.cjs|check-release-assets\.mjs|setup-harness\.js|check-harness-client-freshness\.mjs)$/.test(path)
 }
 
 /**
  * @param {string} path
  * @param {CiScope} scope
  * @param {Set<string>} leafHarnessPackages
+ * @param {() => HarnessConsumerMap | null} getHarnessConsumers
  */
-function markHarnessTrigger(path, scope, leafHarnessPackages) {
+function markHarnessTrigger(path, scope, leafHarnessPackages, getHarnessConsumers) {
   scope.harness = true
-  const leaf = extractLeafHarnessPackage(path)
+  const leaf = extractLeafHarnessPackage(path, getHarnessConsumers())
   if (leaf) leafHarnessPackages.add(leaf)
   else scope.harness_full = true
 }
@@ -165,12 +282,13 @@ function markHarnessTrigger(path, scope, leafHarnessPackages) {
  * @param {string} path
  * @param {CiScope} scope
  * @param {Set<string>} leafHarnessPackages
+ * @param {() => HarnessConsumerMap | null} getHarnessConsumers
  */
-function classifyTestPath(path, scope, leafHarnessPackages) {
+function classifyTestPath(path, scope, leafHarnessPackages, getHarnessConsumers) {
   if (!path.startsWith('scripts/')) scope.product = true
   if (MUTATION_GATED_TESTS.has(path)) scope.tools = true
   if (isDeepseekHarnessPath(path)) {
-    markHarnessTrigger(path, scope, leafHarnessPackages)
+    markHarnessTrigger(path, scope, leafHarnessPackages, getHarnessConsumers)
     scope.whale_web = true
   }
   if (isVendorPluginPath(path)) scope.vendor_plugins = true
@@ -184,7 +302,7 @@ function isMotionPath(path) {
     path.startsWith('src/native/') ||
     path === 'scripts/build-window-acrylic.cjs' ||
     PACKAGE_MANIFEST_RE.test(path) ||
-    /^vendor\/deepseek-harness\/(?:packages\/client\/web|apps\/desktop)\//.test(path)
+    /^vendor\/deepseek-harness\/(?:packages\/client\/(?:web|ui-theme|ui-layout)|apps\/desktop)\//.test(path)
 }
 
 /** @param {string} path */
@@ -226,12 +344,13 @@ const SCOPE_RULES = [
  * @param {string} path
  * @param {CiScope} scope
  * @param {Set<string>} leafHarnessPackages
+ * @param {() => HarnessConsumerMap | null} getHarnessConsumers
  */
-function classifyPath(path, scope, leafHarnessPackages) {
+function classifyPath(path, scope, leafHarnessPackages, getHarnessConsumers) {
   if (path.startsWith('scripts/') || path.startsWith('dsh-acp/') || isTypecheckSourcePath(path)) scope.tools = true
   if (isToolOnlyInfraPath(path)) { scope.tools = true; return }
-  if (/\.test\.(js|mjs)$/.test(path)) { classifyTestPath(path, scope, leafHarnessPackages); return }
-  if (isHarnessTrigger(path)) markHarnessTrigger(path, scope, leafHarnessPackages)
+  if (/\.test\.(js|mjs)$/.test(path)) { classifyTestPath(path, scope, leafHarnessPackages, getHarnessConsumers); return }
+  if (isHarnessTrigger(path)) markHarnessTrigger(path, scope, leafHarnessPackages, getHarnessConsumers)
   for (const rule of SCOPE_RULES) {
     if (!rule.test(path)) continue
     for (const key of rule.scopes) scope[key] = true
@@ -240,10 +359,10 @@ function classifyPath(path, scope, leafHarnessPackages) {
 
 /**
  * @param {string[]} paths
- * @param {{ manual?: boolean }} [options]
+ * @param {SelectChecksOptions} [options]
  * @returns {{ scope: CiScope, leafHarnessPackages: Set<string> }}
  */
-function analyzePaths(paths, { manual = false } = {}) {
+function analyzePaths(paths, { manual = false, rootDir, harnessConsumers } = {}) {
   const scope = {
     product: manual,
     packaging: manual,
@@ -257,8 +376,17 @@ function analyzePaths(paths, { manual = false } = {}) {
   }
   /** @type {Set<string>} */
   const leafHarnessPackages = new Set()
+  let resolvedConsumers = harnessConsumers
+  let loadedConsumers = harnessConsumers !== undefined
+  const getHarnessConsumers = () => {
+    if (!loadedConsumers) {
+      resolvedConsumers = loadHarnessReverseDeps(rootDir)
+      loadedConsumers = true
+    }
+    return resolvedConsumers ?? null
+  }
   for (const path of paths) {
-    if (!isIgnoredDocPath(path)) classifyPath(path, scope, leafHarnessPackages)
+    if (!isIgnoredDocPath(path)) classifyPath(path, scope, leafHarnessPackages, getHarnessConsumers)
   }
   if (scope.harness) {
     scope.whale_web = true
@@ -271,7 +399,7 @@ function analyzePaths(paths, { manual = false } = {}) {
 
 /**
  * @param {string[]} paths
- * @param {{ manual?: boolean }} [options]
+ * @param {SelectChecksOptions} [options]
  * @returns {CiScope}
  */
 export function selectChecks(paths, options = {}) {
@@ -280,7 +408,7 @@ export function selectChecks(paths, options = {}) {
 
 /**
  * @param {string[]} paths
- * @param {{ manual?: boolean }} [options]
+ * @param {SelectChecksOptions} [options]
  * @returns {string}
  */
 export function selectHarnessTargets(paths, options = {}) {

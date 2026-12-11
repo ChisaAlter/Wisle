@@ -194,6 +194,12 @@ function harnessApi(renderer, remoteFeature) {
     installMarketplacePlugin: invoke(renderer, 'shell:install-marketplace-plugin'),
     updateMarketplacePlugin: invoke(renderer, 'shell:update-marketplace-plugin'),
     uninstallPlugin: invoke(renderer, 'shell:uninstall-plugin'),
+    reloadHarness: invoke(renderer, 'shell:reload-harness'),
+    reloadPlugin: invoke(renderer, 'shell:reload-plugin'),
+    pickLocalPluginDir: invoke(renderer, 'shell:pick-local-plugin-dir'),
+    sideloadLocalPlugin: invoke(renderer, 'shell:sideload-local-plugin'),
+    getPluginCapabilities: invoke(renderer, 'shell:get-plugin-capabilities'),
+    setPluginCapability: invoke(renderer, 'shell:set-plugin-capability'),
     onPluginProgress: subscribe(renderer, 'shell:plugin-progress'),
     gitStatus: invoke(renderer, 'shell:git-status'),
     gitFetchForStatus: invoke(renderer, 'shell:git-fetch-status'),
@@ -724,12 +730,8 @@ if (role === 'harness' && isMainFrame) {
       if (!root) return false;
       installed = true;
       if (materialBridgeActive) {
-        if (acrylicSupported) {
-          root.setAttribute('data-window-material-supported', '');
-        }
-        if (transparencyDisabledState) {
-          root.setAttribute('data-window-transparency-disabled', '');
-        }
+        if (acrylicSupported) root.setAttribute('data-window-material-supported', '');
+        if (transparencyDisabledState) root.setAttribute('data-window-transparency-disabled', '');
         root.setAttribute('data-window-crystal-supported', '');
       }
       if (typeof MutationObserver === 'function') {

@@ -93,8 +93,12 @@ async function recordMarketplaceOperation(kind, target, work) {
     const result = await work(payload => {
       row.log = `${row.log}${redactMarketLog(payload.line)}\n`.slice(-MAX_LOG);
     });
-    const restartUnconfirmed = result.ok === true && result.harnessStarted !== true && result.harnessStarted !== false;
-    row.status = result.ok === true && result.harnessStarted === true ? 'succeeded'
+    const restartUnconfirmed = result.ok === true
+      && result.restartPending !== true
+      && result.harnessStarted !== true
+      && result.harnessStarted !== false;
+    row.status = result.ok === true && (result.harnessStarted === true || result.restartPending === true)
+      ? 'succeeded'
       : restartUnconfirmed ? 'interrupted' : 'failed';
     row.error = redactMarketLog(result.error || (restartUnconfirmed
       ? '插件操作已返回，但 Harness 重启结果尚未确认。请检查运行状态后再操作。' : '')).slice(0, 2000);

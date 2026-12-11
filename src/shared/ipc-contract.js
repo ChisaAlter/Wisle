@@ -324,6 +324,17 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:update-marketplace-plugins', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
     validate: nameList },
   { channel: 'shell:uninstall-plugin', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
+  { channel: 'shell:reload-harness', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:reload-plugin', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
+  { channel: 'shell:pick-local-plugin-dir', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:sideload-local-plugin', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:get-plugin-capabilities', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
+  { channel: 'shell:set-plugin-capability', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [
+      asString(args[0]),
+      asString(args[1]),
+      typeof args[2] === 'boolean' ? args[2] : undefined,
+    ] },
   { channel: 'shell:plugin-progress', kind: 'event', roles: UPDATE_SURFACES },
 
   // --- Git (harness) ------------------------------------------------------------
