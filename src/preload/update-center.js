@@ -25,6 +25,11 @@ const api = {
     ipcRenderer.on('shell:theme', receive);
     return () => { ipcRenderer.removeListener('shell:theme', receive); };
   },
+  onLocale: (/** @type {(locale: unknown) => void} */ listener) => {
+    const receive = (/** @type {Electron.IpcRendererEvent} */ _event, /** @type {unknown} */ locale) => { listener(locale); };
+    ipcRenderer.on('shell:locale', receive);
+    return () => { ipcRenderer.removeListener('shell:locale', receive); };
+  },
   onWindowState: (/** @type {(state: unknown) => void} */ listener) => {
     const receive = (/** @type {Electron.IpcRendererEvent} */ _event, /** @type {unknown} */ state) => { listener(state); };
     ipcRenderer.on('shell:window-state', receive);

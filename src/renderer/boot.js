@@ -13,15 +13,41 @@ const retryEl = /** @type {HTMLButtonElement | null} */ (document.getElementById
 const cancelRestartEl = document.getElementById('cancel-restart');
 const openLauncherEl = document.getElementById('open-launcher');
 const saveLogEl = document.getElementById('save-log');
+const BOOT_FALLBACK_ZH = {
+  'boot.failure.detailsTitle': '错误详情',
+  'boot.drawer.lineCount': '{count} 行',
+  'boot.busy.saving': '保存中…',
+  'boot.busy.retrying': '重启中…',
+  'boot.busy.canceling': '取消中…',
+  'boot.busy.opening': '打开中…',
+  'boot.notice.logSaved': '日志已保存：{path}',
+  'boot.error.saveLogFailed': '保存日志失败：{message}',
+  'boot.error.retryFailed': '重新启动失败：{message}',
+  'boot.error.cancelFailed': '取消自动重启失败：{message}',
+  'boot.error.openLauncherFailed': '打开启动器失败：{message}',
+  'boot.error.unknown': '未知错误',
+};
+
+/**
+ * @param {string} key
+ * @param {Record<string, unknown>} [vars]
+ */
+function bootT(key, vars) {
+  const i18n = (/** @type {any} */ (window)).shellI18n;
+  if (i18n && typeof i18n.t === 'function') return i18n.t(key, vars);
+  const template = /** @type {Record<string, string>} */ (BOOT_FALLBACK_ZH)[key] || key;
+  return vars ? template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`)) : template;
+}
+
 const failurePanel = document.createElement('div');
 failurePanel.append(failureEl);
-const failureFeedback = window.shellFeedback.mountProgress(failurePanel, { title: '启动详情' });
+const failureFeedback = window.shellFeedback.mountProgress(failurePanel, { title: bootT('boot.failure.detailsTitle') });
 let lastFailureText = '';
 
 function showFailure(text) {
   failureEl.textContent = text;
   failureEl.hidden = !text;
-  if (text) failureFeedback.show({ active: false, reset: text !== lastFailureText });
+  if (text) failureFeedback.show({ active: false, reset: text !== lastFailureText, label: bootT('boot.failure.detailsTitle') });
   else failureFeedback.hide();
   lastFailureText = text;
 }
@@ -30,24 +56,26 @@ function actionFeedback(body, tone = 'error') {
   window.shellFeedback.notice({ body, tone });
 }
 
-const HINTS = {
-  idle: '',
-  starting: '',
-  ready: '正在打开 Web UI。',
-  stopping: '正在停止运行时。',
-  error: '可立即重启，或根据日志调整配置。',
-};
+/** @param {string} state */
+function hintForState(state) {
+  if (state === 'ready') return bootT('boot.hint.ready');
+  if (state === 'stopping') return bootT('boot.hint.stopping');
+  if (state === 'error') return bootT('boot.hint.error');
+  return '';
+}
 
-const LABELS = {
-  idle: '待机',
-  starting: '启动中',
-  ready: '就绪',
-  stopping: '正在停止',
-  error: '启动失败',
-};
+/** @param {string} state */
+function labelForState(state) {
+  const key = ['idle', 'starting', 'ready', 'stopping', 'error'].includes(state)
+    ? `boot.status.${state}`
+    : 'boot.status.starting';
+  return bootT(key);
+}
 
+/** @type {any} */
 let latestSnapshot = null;
 let countdownTimer = null;
+/** @type {any} */
 let pluginBoot = null;
 let actionNotice = '';
 let hintText = '';
@@ -200,7 +228,7 @@ function invoke(method, ...args) {
   try {
     const api = window.shell;
     if (!api || typeof api[method] !== 'function') {
-      return Promise.reject(new Error('桌面壳接口不可用'));
+      return Promise.reject(new Error(bootT('boot.error.bridgeUnavailable')));
     }
     return Promise.resolve(api[method](...args));
   } catch (error) {
@@ -231,21 +259,19 @@ function recoveryText(snapshot) {
     const at = Number(recovery.nextRetryAt);
     const remaining = Number.isFinite(at) ? Math.max(0, at - Date.now()) : 0;
     const seconds = Math.max(1, Math.ceil(remaining / 1000));
-    return `${seconds} 秒后进行第 ${attempt}/${maxAttempts} 次自动重启。`;
+    return bootT('boot.recovery.scheduled', { seconds, attempt, maxAttempts });
   }
   if (recovery.status === 'restarting') {
-    return `正在进行第 ${attempt}/${maxAttempts} 次自动重启。`;
+    return bootT('boot.recovery.restarting', { attempt, maxAttempts });
   }
   if (recovery.status === 'monitoring') {
-    return `第 ${attempt}/${maxAttempts} 次自动重启已完成，正在确认运行稳定。`;
+    return bootT('boot.recovery.monitoring', { attempt, maxAttempts });
   }
   if (recovery.status === 'exhausted') {
-    return `已完成 ${attempt} 次自动重启，仍未稳定运行。自动恢复已停止。`;
+    return bootT('boot.recovery.exhausted', { attempt });
   }
   if (recovery.status === 'cancelled') {
-    return recovery.reason === 'disabled'
-      ? '自动恢复已在设置中关闭。'
-      : '本轮自动恢复已取消。';
+    return bootT(recovery.reason === 'disabled' ? 'boot.recovery.disabled' : 'boot.recovery.cancelled');
   }
   return '';
 }
@@ -276,12 +302,12 @@ function setHint(text) {
 
 function applyPluginBootCopy(payload) {
   if (payload.failed) {
-    statusTextEl.textContent = '插件加载失败';
+    statusTextEl.textContent = bootT('boot.status.pluginFailed');
     statusEl.className = 'status error';
-    const failMessage = payload.error || '运行时已就绪，但客户端插件未能完成装载。';
+    const failMessage = payload.error || bootT('boot.hint.pluginFailed');
     setHint(failMessage);
     showFailure(failMessage);
-    announceBoot(`插件加载失败：${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
+    announceBoot(`${bootT('boot.status.pluginFailed')}：${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
     document.body.dataset.state = 'error';
     if (actionsEl) actionsEl.hidden = false;
     updateRetryButton(false, false);
@@ -289,10 +315,10 @@ function applyPluginBootCopy(payload) {
     return;
   }
   statusTextEl.textContent = payload.total > 0
-    ? `正在加载插件 ${payload.ready}/${payload.total}`
-    : '正在加载插件';
+    ? bootT('boot.status.pluginLoadingCount', { ready: payload.ready, total: payload.total })
+    : bootT('boot.status.pluginLoading');
   statusEl.className = 'status ready';
-  setHint('运行时已就绪，正在装载客户端插件。');
+  setHint(bootT('boot.hint.pluginLoading'));
 }
 
 function applyPluginRecoveryCopy(snapshot) {
@@ -318,12 +344,13 @@ function renderPluginBoot(payload) {
 }
 
 // Failure copy for people, not logs: known technical failures map to a
-// Chinese cause + next step; the raw message stays in the log dock.
+// localized cause + next step; the raw message stays in the log dock.
+/** @type {Array<[RegExp, string]>} */
 const FAILURE_TEXT_PATTERNS = [
-  [/spawn\s+\S+\s+ENOENT|ENOENT/i, '桌面运行时文件缺失，请重新安装桌面端。'],
-  [/EADDRINUSE|address already in use/i, '启动所需端口被其他程序占用，请关闭占用程序后重试。'],
-  [/EACCES|permission denied|EPERM/i, '没有权限访问所需资源，请检查安全软件拦截或重新安装。'],
-  [/dsh 进程结束|exit(?:ed)?\s+(?:with|code)/i, '桌面运行时进程已退出，可重试或回启动器排查。'],
+  [/spawn\s+\S+\s+ENOENT|ENOENT/i, 'boot.failure.enoent'],
+  [/EADDRINUSE|address already in use/i, 'boot.failure.eaddrinuse'],
+  [/EACCES|permission denied|EPERM/i, 'boot.failure.eacces'],
+  [/dsh 进程结束|exit(?:ed)?\s+(?:with|code)/i, 'boot.failure.exited'],
 ];
 
 function failureText(failure, snapshot) {
@@ -331,9 +358,9 @@ function failureText(failure, snapshot) {
   if (!raw) {
     return '';
   }
-  for (const [pattern, text] of FAILURE_TEXT_PATTERNS) {
+  for (const [pattern, key] of FAILURE_TEXT_PATTERNS) {
     if (pattern.test(raw)) {
-      return `${text}（详情见下方日志）`;
+      return bootT('boot.failure.detailsSuffix', { text: bootT(key) });
     }
   }
   // A plain sentence (spaces, CJK, punctuation) is already user copy; a bare
@@ -341,7 +368,7 @@ function failureText(failure, snapshot) {
   if (!/^[A-Za-z][\w./:-]*$/.test(raw)) {
     return raw;
   }
-  return '启动失败，请下载日志后回启动器排查。';
+  return bootT('boot.failure.generic');
 }
 
 /**
@@ -356,7 +383,7 @@ function updateRetryButton(runtimeFailure, recoveryBusy) {
   }
   retryEl.textContent = globalThis.BootRecovery?.retryActionLabel
     ? globalThis.BootRecovery.retryActionLabel(runtimeFailure)
-    : (runtimeFailure ? '立即重启' : '重试');
+    : bootT(runtimeFailure ? 'boot.action.restartNow' : 'boot.action.retry');
   retryEl.disabled = recoveryBusy;
 }
 
@@ -382,13 +409,13 @@ function renderState(snapshot) {
   if (!usingOfficialRecovery) {
     statusTextEl.textContent = state === 'error'
       ? (runtimeFailure
-        ? '桌面端意外退出'
-        : (globalThis.BootRecovery?.startupErrorLabel?.() || '桌面端启动失败'))
-      : LABELS[state] || LABELS.starting;
+        ? bootT('boot.status.runtimeCrash')
+        : (globalThis.BootRecovery?.startupErrorLabel?.() || bootT('boot.status.startupError')))
+      : labelForState(state);
     statusEl.className = `status ${state}`;
     setHint(runtimeFailure
-      ? '桌面端已返回恢复页面，失效的 Web UI 和手机 Remote 已停止使用旧进程。'
-      : (HINTS[state] ?? HINTS.starting));
+      ? bootT('boot.hint.runtimeCrash')
+      : hintForState(state));
   }
 
   showFailure(state === 'error' ? failureText(failure, snapshot) : '');
@@ -405,13 +432,13 @@ function renderState(snapshot) {
   updateRetryButton(runtimeFailure, recoveryBusy);
   setButtonLabelIfIdle(
     saveLogEl,
-    globalThis.BootRecovery?.downloadLogLabel ? globalThis.BootRecovery.downloadLogLabel() : '下载日志',
+    globalThis.BootRecovery?.downloadLogLabel ? globalThis.BootRecovery.downloadLogLabel() : bootT('boot.action.saveLog'),
   );
   // Plugin-level recovery lives on the launcher Recovery Board; the boot
   // page only bridges there on a settled failure.
   setButtonLabelIfIdle(
     openLauncherEl,
-    globalThis.BootRecovery?.openLauncherLabel ? globalThis.BootRecovery.openLauncherLabel() : '回启动器排查',
+    globalThis.BootRecovery?.openLauncherLabel ? globalThis.BootRecovery.openLauncherLabel() : bootT('boot.action.openLauncher'),
   );
   const recoveryStatus = snapshot?.recovery?.status;
   openLauncherEl.hidden = !(globalThis.BootRecovery?.showLauncherBridge
@@ -453,9 +480,9 @@ function isImportantLog(line) {
 }
 
 function updateLogCount() {
-  const total = logEl.children.length;
+  const total = logEl?.children?.length ?? 0;
   tickerCountEl.textContent = `L ${String(total).padStart(2, '0')}`;
-  logCountEl.textContent = `${total} 行`;
+  logCountEl.textContent = bootT('boot.drawer.lineCount', { count: total });
 }
 
 // The ticker only ever paints the latest line; the drawer keeps the full
@@ -485,7 +512,7 @@ if (retryEl) {
     actionNotice = '';
     retryButton.disabled = true;
     retryButton.setAttribute('aria-busy', 'true');
-    const restoreLabel = (/** @type {any} */ (window)).shellFeedback.buttonBusy(retryButton, '重启中…');
+    const restoreLabel = (/** @type {any} */ (window)).shellFeedback.buttonBusy(retryButton, bootT('boot.busy.restarting'));
     cancelRestartEl.hidden = true;
     renderState({ state: 'starting', recovery: { status: 'inactive' } });
     invoke('restart')
@@ -494,7 +521,7 @@ if (retryEl) {
           renderState(snapshot);
           return;
         }
-        const message = snapshot && snapshot.error ? String(snapshot.error) : '重启请求被拒绝，请重试';
+        const message = snapshot && snapshot.error ? String(snapshot.error) : bootT('boot.error.restartRejected');
         renderState({
           state: 'error',
           error: message,
@@ -530,11 +557,11 @@ cancelRestartEl.addEventListener('click', async () => {
   if (cancelRestartEl.getAttribute('aria-busy') === 'true') return;
   cancelRestartEl.disabled = true;
   cancelRestartEl.setAttribute('aria-busy', 'true');
-  const restoreLabel = window.shellFeedback.buttonBusy(cancelRestartEl, '取消中…');
+  const restoreLabel = window.shellFeedback.buttonBusy(cancelRestartEl, bootT('boot.busy.cancelling'));
   try {
     renderState(await invoke('cancelRestart'));
   } catch (error) {
-    actionFeedback(`取消失败：${error.message || String(error)}`);
+    actionFeedback(bootT('boot.error.cancelFailed', { message: error.message || String(error) }));
   } finally {
     restoreLabel();
     cancelRestartEl.removeAttribute('aria-busy');
@@ -546,14 +573,14 @@ openLauncherEl.addEventListener('click', async () => {
   if (openLauncherEl.getAttribute('aria-busy') === 'true') return;
   openLauncherEl.disabled = true;
   openLauncherEl.setAttribute('aria-busy', 'true');
-  const restoreLabel = window.shellFeedback.buttonBusy(openLauncherEl, '打开中…');
+  const restoreLabel = window.shellFeedback.buttonBusy(openLauncherEl, bootT('boot.busy.opening'));
   try {
     const result = await invoke('openLauncher');
     if (result && result.ok === false) {
-      actionFeedback(`打开启动器失败：${result.error || result.reason || '未知错误'}`);
+      actionFeedback(bootT('boot.error.openLauncherFailed', { message: result.error || result.reason || bootT('boot.error.unknown') }));
     }
   } catch (error) {
-    actionFeedback(`打开启动器失败：${error.message || String(error)}`);
+    actionFeedback(bootT('boot.error.openLauncherFailed', { message: error.message || String(error) }));
   } finally {
     restoreLabel();
     openLauncherEl.disabled = false;
@@ -565,17 +592,17 @@ saveLogEl.addEventListener('click', async () => {
   if (saveLogEl.getAttribute('aria-busy') === 'true') return;
   saveLogEl.disabled = true;
   saveLogEl.setAttribute('aria-busy', 'true');
-  const restoreLabel = window.shellFeedback.buttonBusy(saveLogEl, '保存中…');
+  const restoreLabel = window.shellFeedback.buttonBusy(saveLogEl, bootT('boot.busy.saving'));
   try {
     const result = await invoke('saveBootLog');
     if (!result || result.canceled) return;
     if (result.ok) {
-      actionFeedback(`日志已保存：${result.path}`, 'success');
+      actionFeedback(bootT('boot.notice.logSaved', { path: result.path }), 'success');
     } else {
-      actionFeedback(`保存日志失败：${result.error || '未知错误'}`);
+      actionFeedback(bootT('boot.error.saveLogFailed', { message: result.error || bootT('boot.error.unknown') }));
     }
   } catch (error) {
-    actionFeedback(`保存日志失败：${error.message || String(error)}`);
+    actionFeedback(bootT('boot.error.saveLogFailed', { message: error.message || String(error) }));
   } finally {
     restoreLabel();
     saveLogEl.disabled = false;
@@ -601,4 +628,16 @@ listen('onLog', (payload) => (Array.isArray(payload) ? payload : [payload]).forE
 listen('onPluginBoot', renderPluginBoot);
 if (typeof window.watchShellTheme === 'function') {
   window.watchShellTheme();
+}
+updateLogCount();
+if ((/** @type {any} */ (window)).shellI18n) {
+  (/** @type {any} */ (window)).shellI18n.watchLocale((/** @type {any} */ (window)).shell);
+  (/** @type {any} */ (window)).shellI18n.subscribe(() => {
+    updateLogCount();
+    if (latestSnapshot) {
+      renderState(latestSnapshot);
+    } else if (pluginBoot && !pluginBoot.settled) {
+      applyPluginBootCopy(pluginBoot);
+    }
+  });
 }
