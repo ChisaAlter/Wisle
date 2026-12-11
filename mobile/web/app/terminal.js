@@ -27,10 +27,12 @@ function errorMessage(error, fallback) {
 function loadTerminalRenderer() {
   if (!rendererPromise) {
     // @ts-expect-error -- browser cache-busting query string
-    rendererPromise = import('./terminal-renderer.js?v=20261209-terminal-auto').then((mod) => {
-      rendererModule = mod;
-      return mod;
-    });
+    rendererPromise = import('./terminal-renderer.js?v=20261209-terminal-auto').then(
+      ({ detachTerminalRenderer, renderTerminalView, updateTerminalOutputDom }) => {
+        rendererModule = { detachTerminalRenderer, renderTerminalView, updateTerminalOutputDom };
+        return rendererModule;
+      },
+    );
   }
   return rendererPromise;
 }
