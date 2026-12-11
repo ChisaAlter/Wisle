@@ -9624,23 +9624,20 @@
     "vendor/dsh-project/lib/tools.js": {
       "TS2339": {
         "Property 'appendBrief' does not exist on type '{}'.": 1,
-        "Property 'artifacts' does not exist on type '{}'.": 1,
-        "Property 'includeResolved' does not exist on type '{}'.": 1
+        "Property 'artifacts' does not exist on type '{}'.": 1
       },
       "TS7006": {
         "Parameter '_args' implicitly has an 'any' type.": 2,
         "Parameter 'action' implicitly has an 'any' type.": 1,
         "Parameter 'args' implicitly has an 'any' type.": 24,
         "Parameter 'context' implicitly has an 'any' type.": 3,
-        "Parameter 'ctx' implicitly has an 'any' type.": 1,
         "Parameter 'exec' implicitly has an 'any' type.": 5,
         "Parameter 'file' implicitly has an 'any' type.": 1,
         "Parameter 'keys' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
-        "Parameter 'memoryFiles' implicitly has an 'any' type.": 1,
-        "Parameter 'project' implicitly has an 'any' type.": 5,
+        "Parameter 'project' implicitly has an 'any' type.": 4,
         "Parameter 'result' implicitly has an 'any' type.": 9,
-        "Parameter 'service' implicitly has an 'any' type.": 4,
+        "Parameter 'service' implicitly has an 'any' type.": 3,
         "Parameter 'source' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 2,
         "Parameter 'targetArg' implicitly has an 'any' type.": 2,
