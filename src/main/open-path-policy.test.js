@@ -14,26 +14,75 @@ const {
   evaluateOpenPathPolicy,
 } = require('./open-path-policy');
 
-test('isSafeOpenFilePath allows only explicit safe document/media extensions and rejects evasions', () => {
-  for (const ext of ['.txt', '.md', '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.csv', '.json', '.log', '.mp4', '.mp3', '.wav', '.docx', '.xlsx', '.pptx']) {
+test('isSafeOpenFilePath allows only explicit safe document/config/media extensions and rejects executables, active markup, and evasions', () => {
+  const allowedExts = [
+    // Documents & plain text
+    '.txt', '.md', '.markdown', '.mdx', '.rst', '.pdf', '.csv', '.tsv', '.log',
+    '.diff', '.patch', '.rtf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp',
+    '.epub', '.pages', '.numbers', '.key',
+    // Structured data, configuration & stylesheets/schemas
+    '.json', '.jsonc', '.json5', '.jsonl', '.ndjson', '.yaml', '.yml', '.toml',
+    '.xml', '.ini', '.conf', '.cfg', '.properties', '.css', '.scss', '.less',
+    '.sql', '.graphql', '.gql', '.proto',
+    // Raster images
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.avif',
+    '.tif', '.tiff', '.heic', '.heif',
+    // Audio & video
+    '.mp4', '.mp3', '.wav', '.m4a', '.m4v', '.ogg', '.opus', '.flac', '.aac',
+    '.webm', '.mov', '.mkv', '.avi',
+  ];
+  for (const ext of allowedExts) {
     assert.equal(SAFE_OPEN_FILE_EXTENSIONS.has(ext), true, `allowlist must contain ${ext}`);
     assert.equal(isSafeOpenFilePath(`/workspace/sample${ext}`), true, `must allow ${ext}`);
     assert.equal(isSafeOpenFilePath(`/workspace/SAMPLE${ext.toUpperCase()}`), true, `must allow uppercase ${ext}`);
   }
 
   const disallowed = [
+    // Active web/scriptable markup (SVG/HTML execute inline JS in default browser)
+    '/workspace/vector.svg',
+    '/workspace/VECTOR.SVG',
+    '/workspace/index.html',
+    '/workspace/index.htm',
+    '/workspace/launcher.hta',
+    '/workspace/page.xhtml',
+    // Scripts & interpreted code
+    '/workspace/inert.sh',
+    '/workspace/INERT.SH',
+    '/workspace/run.bat',
+    '/workspace/run.cmd',
+    '/workspace/run.ps1',
+    '/workspace/run.vbs',
+    '/workspace/script.js',
+    '/workspace/module.mjs',
+    '/workspace/module.cjs',
+    '/workspace/script.py',
+    '/workspace/script.rb',
+    '/workspace/script.pl',
+    '/workspace/index.php',
+    // Executables, installers, disk images, shortcuts & macOS bundles
+    '/workspace/app.exe',
+    '/workspace/setup.msi',
+    '/workspace/inert.msix',
+    '/workspace/Demo.app',
+    '/workspace/run.command',
     '/workspace/inert.tool',
+    '/workspace/Inert.Tool',
     '/workspace/inert.jar',
     '/workspace/inert.chm',
     '/workspace/inert.msc',
-    '/workspace/inert.msix',
     '/workspace/inert.webloc',
-    '/workspace/inert.sh',
-    '/workspace/INERT.SH',
-    '/workspace/Inert.Tool',
-    '/workspace/script.js',
+    '/workspace/shortcut.lnk',
+    '/workspace/shortcut.url',
+    '/workspace/Inert.scptd',
+    '/workspace/Ext.osax',
+    '/workspace/Installer.pkg',
+    '/workspace/Image.dmg',
+    '/workspace/Runner.workflow',
+    '/workspace/Automator.action',
+    // Macro-enabled office documents & extensionless/evasion names
     '/workspace/macro.docm',
     '/workspace/macro.xlsm',
+    '/workspace/macro.pptm',
     '/workspace/Makefile',
     '/workspace/.txt',
     '/workspace/notes.txt.',
@@ -47,6 +96,7 @@ test('isSafeOpenFilePath allows only explicit safe document/media extensions and
   for (const target of disallowed) {
     assert.equal(isSafeOpenFilePath(target), false, `must reject ${JSON.stringify(target)}`);
   }
+  assert.equal(SAFE_OPEN_FILE_EXTENSIONS.has('.svg'), false, '.svg must not be in SAFE_OPEN_FILE_EXTENSIONS');
 });
 
 test('isBlockedDirectoryBundlePath catches all macOS bundle extensions, case variants, and trailing slashes/dots/spaces', () => {

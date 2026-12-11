@@ -70,8 +70,8 @@ test('openWorkspacePath blocks macOS bundle directories, symlinks, and non-allow
   fs.writeFileSync(path.join(plistDir, 'Contents', 'Info.plist'), '<plist/>');
   assert.equal((await openWorkspacePath(workspaceDir, 'DisguisedBundle')).ok, false);
 
-  // Non-allowlisted files
-  const blockedFiles = ['inert.tool', 'inert.jar', 'inert.chm', 'inert.msc', 'inert.msix', 'inert.webloc', 'inert.sh', 'script.js'];
+  // Non-allowlisted files (including scripts and active web markup like .svg/.html)
+  const blockedFiles = ['inert.tool', 'inert.jar', 'inert.chm', 'inert.msc', 'inert.msix', 'inert.webloc', 'inert.sh', 'script.js', 'icon.svg', 'page.html'];
   for (const name of blockedFiles) {
     fs.writeFileSync(path.join(workspaceDir, name), 'echo hi\n');
     assert.equal((await openWorkspacePath(workspaceDir, name)).ok, false, `must block file ${name}`);
@@ -91,15 +91,19 @@ test('openWorkspacePath blocks macOS bundle directories, symlinks, and non-allow
 
   assert.deepEqual(opened, [], 'shell.openPath must not be called for any blocked target');
 
-  // Normal directories and allowlisted files still open
+  // Normal directories and allowlisted document/config files still open
   const safeFile = path.join(workspaceDir, 'notes.md');
+  const safeConfig = path.join(workspaceDir, 'config.yaml');
   fs.writeFileSync(safeFile, '# Hello\n');
+  fs.writeFileSync(safeConfig, 'enabled: true\n');
   assert.equal((await openWorkspacePath(workspaceDir, '.')).ok, true);
   assert.equal((await openWorkspacePath(workspaceDir, 'NormalDir')).ok, true);
   assert.equal((await openWorkspacePath(workspaceDir, 'notes.md')).ok, true);
+  assert.equal((await openWorkspacePath(workspaceDir, 'config.yaml')).ok, true);
   assert.deepEqual(opened, [
     fs.realpathSync.native(workspaceDir),
     fs.realpathSync.native(normalDir),
     fs.realpathSync.native(safeFile),
+    fs.realpathSync.native(safeConfig),
   ]);
 });

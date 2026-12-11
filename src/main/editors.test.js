@@ -229,7 +229,7 @@ test('openWithSystemDefault refuses non-allowlisted extensions, bundles, and sym
     const blockedFiles = [
       'run.bat', 'run.cmd', 'tool.exe', 'link.lnk', 'script.ps1', 'evil.vbs', 'run.command',
       'inert.tool', 'inert.jar', 'inert.chm', 'inert.msc', 'inert.msix', 'inert.webloc', 'inert.sh',
-      'INERT.TOOL', 'Inert.Sh', 'script.js', 'Makefile',
+      'INERT.TOOL', 'Inert.Sh', 'script.js', 'script.py', 'page.html', 'vector.svg', 'Makefile',
     ];
     for (const filename of blockedFiles) {
       fs.writeFileSync(path.join(cwd, filename), 'echo hi\n');
@@ -245,17 +245,21 @@ test('openWithSystemDefault refuses non-allowlisted extensions, bundles, and sym
     }
 
     // Symlink from safe extension to non-allowlisted target is refused
-    fs.symlinkSync(path.join(cwd, 'inert.sh'), path.join(cwd, 'disguised.txt'));
-    assert.equal((await openWithSystemDefault({ cwd, relativePath: 'disguised.txt' }, { shell })).ok, false);
+    try {
+      fs.symlinkSync(path.join(cwd, 'inert.sh'), path.join(cwd, 'disguised.txt'));
+      assert.equal((await openWithSystemDefault({ cwd, relativePath: 'disguised.txt' }, { shell })).ok, false);
+    } catch (error) {
+      if (error.code !== 'EPERM' && error.code !== 'ENOTSUP') throw error;
+    }
     assert.deepEqual(opened, []);
 
-    // Allowlisted safe document/media files still open
-    for (const safeFile of ['readme.md', 'report.pdf', 'image.PNG']) {
+    // Allowlisted safe document/config/media files still open
+    for (const safeFile of ['readme.md', 'report.pdf', 'image.PNG', 'config.yaml', 'Cargo.toml', 'styles.css']) {
       fs.writeFileSync(path.join(cwd, safeFile), 'ok\n');
       const res = await openWithSystemDefault({ cwd, relativePath: safeFile }, { shell });
       assert.equal(res.ok, true, `must allow ${safeFile}`);
     }
-    assert.equal(opened.length, 3);
+    assert.equal(opened.length, 6);
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });

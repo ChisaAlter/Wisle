@@ -4,21 +4,29 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /**
- * Explicit allowlist of non-executable document, text, image, audio, and video
- * extensions that may be handed to `electron.shell.openPath`.
+ * Explicit allowlist of non-executable document, config/data, raster image,
+ * audio, and video extensions that may be handed to `electron.shell.openPath`.
  *
- * Macro-enabled office formats (.docm, .xlsm, .pptm), scripts, launchers,
- * archives, installers, and OS bundles are intentionally excluded.
+ * Active web/scriptable markup (.svg, .html, .htm, .hta, .xhtml),
+ * macro-enabled office formats (.docm, .xlsm, .pptm), scripts, executables,
+ * launchers, archives, disk images, installers, and OS bundles are
+ * intentionally excluded.
  */
 const SAFE_OPEN_FILE_EXTENSIONS = new Set([
   // Documents & plain text
-  '.txt', '.md', '.markdown', '.pdf', '.csv', '.tsv', '.json', '.log', '.rtf',
-  '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.epub',
-  // Images
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif',
-  '.tif', '.tiff', '.heic',
+  '.txt', '.md', '.markdown', '.mdx', '.rst', '.pdf', '.csv', '.tsv', '.log',
+  '.diff', '.patch', '.rtf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp',
+  '.epub', '.pages', '.numbers', '.key',
+  // Structured data, configuration & non-executable stylesheets/schemas
+  '.json', '.jsonc', '.json5', '.jsonl', '.ndjson', '.yaml', '.yml', '.toml',
+  '.xml', '.ini', '.conf', '.cfg', '.properties', '.css', '.scss', '.less',
+  '.sql', '.graphql', '.gql', '.proto',
+  // Raster images (.svg intentionally excluded: browsers execute inline script)
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.avif',
+  '.tif', '.tiff', '.heic', '.heif',
   // Audio & video
-  '.mp4', '.mp3', '.wav', '.m4a', '.ogg', '.flac', '.aac', '.webm', '.mov', '.mkv',
+  '.mp4', '.mp3', '.wav', '.m4a', '.m4v', '.ogg', '.opus', '.flac', '.aac',
+  '.webm', '.mov', '.mkv', '.avi',
 ]);
 
 /**
