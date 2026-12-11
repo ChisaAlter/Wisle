@@ -417,6 +417,24 @@ export class Session {
       emitBinary: (frame) => this.emitBinary(frame),
       hasBinaryChannel: () => this.onBinaryMessage !== null,
       isPathWithinRoot: (rootPath, candidatePath) => this.isPathWithinRoot(rootPath, candidatePath),
+      getAllowedWorkspaceRoots: async () => {
+        const [workspaces, projects] = await Promise.all([
+          this.workspaceRegistry.list(),
+          this.projectRegistry.list(),
+        ]);
+        const roots = new Set<string>();
+        for (const workspace of workspaces) {
+          if (!workspace.archivedAt && workspace.cwd) {
+            roots.add(workspace.cwd);
+          }
+        }
+        for (const project of projects) {
+          if (!project.archivedAt && project.rootPath) {
+            roots.add(project.rootPath);
+          }
+        }
+        return Array.from(roots);
+      },
       sessionLogger: this.sessionLogger,
     });
     this.createAgentLifecycleDispatch = new CreateAgentLifecycleDispatch({

@@ -108,6 +108,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['deepseek-harness leaf UI source', ['vendor/deepseek-harness/packages/client/ui-sidebar/src/index.ts'], scope({ product: true, harness: true, whale_web: true, tools: true })],
     ['vendor/harness-upstream.json', ['vendor/harness-upstream.json'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['src/shared/harness-desktop-forks.js', ['src/shared/harness-desktop-forks.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
+    ['src/shared/harness-sync.js', ['src/shared/harness-sync.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['vendor/dsh-whale client tsx', ['vendor/dsh-whale/src/client/BotSidebarCard.tsx'], scope({ product: true, vendor_plugins: true, whale_web: true, tools: true })],
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
@@ -236,9 +237,17 @@ test('development CI produces release assets on packaging runs; release has no r
   assert.deepEqual(ci.on.push.branches, ['main'])
   const commands = ci.jobs.windows.steps.map(s => s.run)
   assert.ok(commands.indexOf('npm run dist') < commands.indexOf('npm run smoke:packaged'))
-  const upload = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
-  assert.equal(upload.if, "needs.scope.outputs.packaging == 'true'")
-  assert.equal(upload.with['if-no-files-found'], 'error')
+  const uploadUnsigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64-unsigned')
+  assert.equal(uploadUnsigned.if, "needs.scope.outputs.packaging == 'true'")
+  assert.equal(uploadUnsigned.with['if-no-files-found'], 'error')
+  const uploadSigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
+  assert.equal(uploadSigned.if, "github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'")
+  assert.equal(uploadSigned.with['if-no-files-found'], 'error')
+  const refreshIdx = ci.jobs.windows.steps.findIndex(s => s.name === 'Refresh signed release metadata')
+  const uploadChecksumIdx = ci.jobs.windows.steps.findIndex(s => s.with?.name === 'Wisle-windows-x64-checksum')
+  assert.ok(refreshIdx >= 0 && uploadChecksumIdx > refreshIdx, 'Wisle-windows-x64-checksum must upload after signed metadata refresh')
+  assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].if, "needs.scope.outputs.packaging == 'true'")
+  assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].with['if-no-files-found'], 'error')
   assert.ok(release.on.workflow_run.workflows.includes(ci.name))
   assert.deepEqual(release.on.workflow_run.branches, ['main'])
   assert.equal(release.on.pull_request, undefined)

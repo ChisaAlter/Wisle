@@ -332,6 +332,68 @@ export function findAllMatches(
   return matches
 }
 
+/** Result of replacing a single match range in the editor document. */
+export interface CodeReplaceEdit {
+  readonly value: string
+  readonly selectionStart: number
+  readonly selectionEnd: number
+}
+
+/** Result of replacing all matches of a query in the editor document. */
+export interface CodeReplaceAllEdit {
+  readonly value: string
+  readonly count: number
+}
+
+/**
+ * Replace one match range `[match.start, match.end)` with `replacement` and return
+ * the updated text plus the selection covering the inserted replacement.
+ * @param text - current editor text.
+ * @param match - half-open UTF-16 range to replace.
+ * @param replacement - literal replacement text.
+ * @returns updated text and selection bounds covering the replacement.
+ */
+export function replaceMatchRange(
+  text: string,
+  match: TextMatchRange,
+  replacement: string,
+): CodeReplaceEdit {
+  const start = Math.max(0, Math.min(match.start, text.length))
+  const end = Math.max(start, Math.min(match.end, text.length))
+  const value = `${text.slice(0, start)}${replacement}${text.slice(end)}`
+  return {
+    value,
+    selectionStart: start,
+    selectionEnd: start + replacement.length,
+  }
+}
+
+/**
+ * Replace every non-overlapping literal occurrence of `query` in `text` with `replacement`.
+ * @param text - current editor text.
+ * @param query - search term; empty string leaves text unchanged with count 0.
+ * @param replacement - literal replacement text.
+ * @param caseSensitive - whether matching is case-sensitive (defaults to false).
+ * @returns updated text and number of replacements made.
+ */
+export function replaceAllMatches(
+  text: string,
+  query: string,
+  replacement: string,
+  caseSensitive = false,
+): CodeReplaceAllEdit {
+  const matches = findAllMatches(text, query, caseSensitive)
+  if (matches.length === 0) return { value: text, count: 0 }
+  const chunks: string[] = []
+  let cursor = 0
+  for (const match of matches) {
+    chunks.push(text.slice(cursor, match.start), replacement)
+    cursor = match.end
+  }
+  chunks.push(text.slice(cursor))
+  return { value: chunks.join(''), count: matches.length }
+}
+
 /**
  * Intersect one line's syntax highlight spans (or plain line text) with
  * find matches overlapping that line so `<mark>` elements preserve token colors.
