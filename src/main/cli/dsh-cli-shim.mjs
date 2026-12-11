@@ -4,11 +4,47 @@
  * (`<userData>/runtime/<appVersion>`) and executes it with the bundled Node and pnpm.
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const USER_DATA_CANDIDATES = ['Deepseek-Harness-Desktop', 'Wisle'];
+const require = createRequire(import.meta.url);
+
+/**
+ * Load `resolveDshBinEntry` from the staged sibling module (packaged) or
+ * `src/shared/dsh-install-anchor.js` (source tree), falling back to an inline
+ * dual-anchor lookup when invoked from an isolated directory.
+ * @returns {(root: string | null | undefined) => string | null}
+ */
+function loadResolveDshBinEntry() {
+  for (const candidate of ['./dsh-install-anchor.js', '../../shared/dsh-install-anchor.js']) {
+    try {
+      const mod = require(candidate);
+      if (typeof mod?.resolveDshBinEntry === 'function') {
+        return mod.resolveDshBinEntry;
+      }
+    } catch (error) {
+      if (/** @type {{ code?: string }} */ (error)?.code !== 'MODULE_NOT_FOUND') {
+        throw error;
+      }
+    }
+  }
+  return (root) => {
+    if (typeof root !== 'string' || !root.trim()) return null;
+    for (const segments of [
+      ['node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'],
+      ['apps', 'cli', 'lib', 'bin.js'],
+    ]) {
+      const candidate = path.join(root, ...segments);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return null;
+  };
+}
+
+const resolveDshBinEntry = loadResolveDshBinEntry();
 
 /**
  * Read the packaged app version recorded by after-pack.
@@ -88,8 +124,8 @@ export function resolveCliRuntime(options) {
   let harnessRoot = null;
   let cli = null;
   for (const root of roots) {
-    const candidate = path.join(root, 'apps', 'cli', 'lib', 'bin.js');
-    if (fs.existsSync(candidate)) {
+    const candidate = resolveDshBinEntry(root);
+    if (candidate) {
       harnessRoot = root;
       cli = candidate;
       break;
@@ -99,6 +135,33 @@ export function resolveCliRuntime(options) {
   const pnpmCandidate = path.join(resources, 'pnpm', 'bin', 'pnpm.mjs');
   const pnpm = fs.existsSync(pnpmCandidate) ? pnpmCandidate : null;
   return { cli, pnpm, harnessRoot, version };
+}
+
+/**
+ * Build `packageManager` options passed to `mod.runCli`, enabling Electron
+ * node mode (`--expose-internals`, `ELECTRON_RUN_AS_NODE=1`, and
+ * `DSH_DESKTOP_NODE_EXECUTABLE`) when running under Electron.
+ * @param {string | null} pnpm
+ * @param {{ execPath?: string, versions?: NodeJS.ProcessVersions | { electron?: string } }} [options]
+ * @returns {{ packageManager: { command: string, args: string[], env: Record<string, string> } } | undefined}
+ */
+export function buildCliRunOptions(pnpm, options = {}) {
+  if (!pnpm) return undefined;
+  const execPath = options.execPath ?? process.execPath;
+  const versions = options.versions ?? process.versions;
+  const isElectron = Boolean(versions?.electron);
+  return {
+    packageManager: {
+      command: execPath,
+      args: isElectron ? ['--expose-internals', pnpm] : [pnpm],
+      env: isElectron
+        ? {
+          ELECTRON_RUN_AS_NODE: '1',
+          DSH_DESKTOP_NODE_EXECUTABLE: execPath,
+        }
+        : {},
+    },
+  };
 }
 
 async function main() {
@@ -117,11 +180,7 @@ async function main() {
   process.argv = [process.execPath, resolved.cli, ...cliArgs];
   const mod = await import(pathToFileURL(resolved.cli).href);
   if (typeof mod.runCli === 'function') {
-    await mod.runCli(
-      resolved.pnpm
-        ? { packageManager: { command: process.execPath, args: [resolved.pnpm], env: {} } }
-        : undefined,
-    );
+    await mod.runCli(buildCliRunOptions(resolved.pnpm));
   }
 }
 
