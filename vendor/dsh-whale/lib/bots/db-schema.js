@@ -515,3 +515,4 @@ ALTER TABLE bot_usage_daily ADD COLUMN unknown_cost_events INTEGER NOT NULL DEFA
 `;
 
 export { SCHEMA_V6_SQL } from './db-schema-v6.js';
+export { SCHEMA_V7_SQL } from './db-schema-v7.js';

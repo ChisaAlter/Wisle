@@ -11,14 +11,31 @@ import { BotWorkError, mapWorkRow, trimStr, validateCloseReason } from './work-s
 import { buildWhere, clampLimit } from './work-store-governance.js';
 
 export const ACTIVE_EXECUTION_STATES = Object.freeze(['queued', 'preparing', 'running', 'verifying']);
+export const PARKED_EXECUTION_STATE = 'parked';
+export const LIVE_EXECUTION_STATES = Object.freeze([...ACTIVE_EXECUTION_STATES, PARKED_EXECUTION_STATE]);
 export const TERMINAL_EXECUTION_STATES = Object.freeze(['succeeded', 'failed', 'stopped', 'canceled']);
-export const EXECUTION_STATES = Object.freeze([...ACTIVE_EXECUTION_STATES, ...TERMINAL_EXECUTION_STATES]);
+export const EXECUTION_STATES = Object.freeze([...LIVE_EXECUTION_STATES, ...TERMINAL_EXECUTION_STATES]);
 export const WORKTREE_RECORD_STATUSES = Object.freeze(['active', 'retained', 'cleanup_pending', 'cleaned']);
 
 /** @param {string | null | undefined} raw @param {any} fallback */
 function safeParseJson(raw, fallback) {
   if (!raw) return fallback;
   try { return JSON.parse(String(raw)); } catch { return fallback; }
+}
+
+/** @param {any} row */
+function mapExecutionMultimachineFields(row) {
+  return {
+    requestId: row.request_id ?? null,
+    machineKind: row.machine_kind ?? 'local',
+    machineId: row.machine_id ?? null,
+    machineSize: row.machine_size ?? null,
+    intoMode: row.into_mode ?? (row.isolated_worktree ? 'new-worktree' : 'same-folder'),
+    parkedReason: row.parked_reason ?? null,
+    parkedCheckpoint: safeParseJson(row.parked_checkpoint_json, null),
+    parkedDeadline: row.parked_deadline ?? null,
+    budgetReservationId: row.budget_reservation_id ?? null,
+  };
 }
 
 /** @param {any} row */
@@ -38,6 +55,7 @@ function mapExecutionRow(row) {
     cwd: row.cwd,
     originalCwd: row.original_cwd,
     isolatedWorktree: Boolean(row.isolated_worktree),
+    ...mapExecutionMultimachineFields(row),
     repoRoot: row.repo_root ?? null,
     worktreePath: row.worktree_path ?? null,
     branchName: row.branch_name ?? null,
@@ -250,10 +268,11 @@ function createWakeOutboxAccess(db) {
 export function createExecutionStoreAccess(db) {
   const execById = db.prepare('SELECT * FROM bot_executions WHERE execution_id = ?');
   const execByDispatch = db.prepare('SELECT * FROM bot_executions WHERE dispatch_id = ?');
+  const execByBotRequest = db.prepare('SELECT * FROM bot_executions WHERE bot_id = ? AND request_id = ?');
   const workByDispatch = db.prepare('SELECT * FROM bot_work WHERE dispatch_id = ? ORDER BY created_at DESC LIMIT 1');
   const selectMaxGen = db.prepare('SELECT coalesce(max(generation), 0) AS max_gen FROM bot_work WHERE bot_id = ? AND source = ? AND external_id = ?');
   const countActiveExecs = db.prepare(
-    "SELECT count(*) AS cnt FROM bot_executions WHERE bot_id = ? AND state IN ('queued','preparing','running','verifying')",
+    "SELECT count(*) AS cnt FROM bot_executions WHERE bot_id = ? AND state IN ('queued','preparing','running','verifying','parked')",
   );
   const countLegacyOpenWork = db.prepare(`
     SELECT count(*) AS cnt FROM bot_work w
@@ -272,6 +291,12 @@ export function createExecutionStoreAccess(db) {
       source: trimStr(input.source) || 'app',
       workerSessionId: opt(input.workerSessionId),
       itemUid: opt(input.itemUid),
+      requestId: opt(input.requestId),
+      machineKind: trimStr(input.machineKind) || 'local',
+      machineId: opt(input.machineId),
+      machineSize: opt(input.machineSize),
+      intoMode: trimStr(input.intoMode) || (input.isolatedWorktree ? 'new-worktree' : 'same-folder'),
+      budgetReservationId: opt(input.budgetReservationId),
       specJson: JSON.stringify(input.spec ?? {}),
       isolatedWorktree: input.isolatedWorktree ? 1 : 0,
       repoRoot: opt(input.repoRoot),
@@ -306,12 +331,15 @@ export function createExecutionStoreAccess(db) {
         execution_id, dispatch_id, bot_id, parent_session_id, worker_session_id, item_uid,
         attempt_epoch, state, spec_digest, spec_json, cwd, original_cwd, isolated_worktree,
         repo_root, worktree_path, branch_name, base_sha, tree_digest, receipt_json, error,
-        created_at, updated_at, settled_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 1, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL)
+        created_at, updated_at, settled_at,
+        request_id, machine_kind, machine_id, machine_size, into_mode,
+        parked_reason, parked_checkpoint_json, parked_deadline, budget_reservation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, 1, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
     `).run(
       p.executionId, p.dispatchId, p.botId, p.parentSessionId, p.workerSessionId, p.itemUid,
       p.specDigest, p.specJson, p.cwd, p.originalCwd, p.isolatedWorktree,
       p.repoRoot, p.worktreePath, p.branchName, p.baseSha, now, now,
+      p.requestId, p.machineKind, p.machineId, p.machineSize, p.intoMode, p.budgetReservationId,
     );
     db.prepare('UPDATE bot_work SET current = 0 WHERE bot_id = ? AND source = ? AND external_id = ? AND current = 1')
       .run(p.botId, p.source, p.parentSessionId);
@@ -319,15 +347,41 @@ export function createExecutionStoreAccess(db) {
     db.prepare(`
       INSERT INTO bot_work (
         id, bot_id, source, external_id, generation, task_id, dispatch_id,
-        host, asked_in_app, current, created_at, closed_at, close_reason
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'local', 0, 1, ?, NULL, NULL)
-    `).run(p.workId, p.botId, p.source, p.parentSessionId, nextGen, p.taskId, p.dispatchId, now);
+        host, asked_in_app, current, created_at, closed_at, close_reason,
+        machine_kind, machine_id, machine_size, into_mode, attempt_epoch, budget_reservation_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, NULL, NULL, ?, ?, ?, ?, 1, ?)
+    `).run(
+      p.workId, p.botId, p.source, p.parentSessionId, nextGen, p.taskId, p.dispatchId,
+      p.machineKind, now, p.machineKind, p.machineId, p.machineSize, p.intoMode, p.budgetReservationId,
+    );
   }
 
   /** @param {any} input @param {number} [now] */
   function reserveExecutionAtomic(input, now = Date.now()) {
     const p = parseReserveInput(input);
     return withTransaction(db, () => {
+      if (p.requestId) {
+        const byReq = execByBotRequest.get(p.botId, p.requestId);
+        if (byReq) {
+          if (String(byReq.spec_digest) !== p.specDigest) {
+            throw new BotWorkError(
+              'request_id_conflict',
+              `requestId "${p.requestId}" already bound to a different execution specDigest`,
+              {
+                requestId: p.requestId,
+                existingDispatchId: byReq.dispatch_id,
+                existingSpecDigest: byReq.spec_digest,
+                specDigest: p.specDigest,
+              },
+            );
+          }
+          return {
+            idempotent: true,
+            execution: mapExecutionRow(byReq),
+            work: mapWorkRow(workByDispatch.get(String(byReq.dispatch_id))),
+          };
+        }
+      }
       const existing = execByDispatch.get(p.dispatchId);
       if (existing) {
         return { idempotent: true, execution: mapExecutionRow(existing), work: mapWorkRow(workByDispatch.get(p.dispatchId)) };
@@ -397,7 +451,7 @@ export function createExecutionStoreAccess(db) {
     if (!dispatchId || !TERMINAL_EXECUTION_STATES.includes(terminalState)) {
       throw new BotWorkError('invalid_argument', `Invalid terminal execution state: ${terminalState}`);
     }
-    const allowed = normalizeExpectedStates(params?.expectedState ?? ACTIVE_EXECUTION_STATES);
+    const allowed = normalizeExpectedStates(params?.expectedState ?? LIVE_EXECUTION_STATES);
     const now = Number.isFinite(params?.now) ? params.now : Date.now();
     const closeReason = validateCloseReason(params?.closeReason || (terminalState === 'succeeded' ? 'task_gone' : 'start_failed'));
 
@@ -410,6 +464,7 @@ export function createExecutionStoreAccess(db) {
             receipt_json = ?,
             error = ?,
             item_uid = coalesce(?, item_uid),
+            parked_deadline = NULL,
             settled_at = ?,
             updated_at = ?
         WHERE dispatch_id = ? AND attempt_epoch = ? AND state IN (${placeholders})
@@ -431,7 +486,7 @@ export function createExecutionStoreAccess(db) {
 
       db.prepare(`
         UPDATE bot_work
-        SET current = 0, closed_at = coalesce(closed_at, ?), close_reason = coalesce(close_reason, ?)
+        SET current = 0, closed_at = coalesce(closed_at, ?), close_reason = coalesce(close_reason, ?), parked_deadline = NULL
         WHERE dispatch_id = ? AND closed_at IS NULL
       `).run(now, closeReason, dispatchId);
 
@@ -458,11 +513,102 @@ export function createExecutionStoreAccess(db) {
     });
   }
 
-  /** @param {{ botId?: string | null, activeOnly?: boolean, limit?: number }} [filters] */
-  function listExecutions({ botId = null, activeOnly = false, limit = 100 } = {}) {
+  /** @param {any} params */
+  function parkExecutionAtomic(params) {
+    assertDatabaseWritable(db, 'db_read_only');
+    const dispatchId = trimStr(params?.dispatchId);
+    const attemptEpoch = Number(params?.attemptEpoch ?? 1);
+    const parkedReason = trimStr(params?.parkedReason || 'node_offline');
+    const deadline = Number(params?.parkedDeadline);
+    if (!dispatchId || !Number.isFinite(deadline) || deadline <= 0) {
+      throw new BotWorkError('invalid_argument', 'dispatchId and positive parkedDeadline are required to park execution');
+    }
+    const allowed = normalizeExpectedStates(params?.expectedState ?? ACTIVE_EXECUTION_STATES);
+    const now = Number.isFinite(params?.now) ? Number(params.now) : Date.now();
+    const checkpointJson = params?.checkpoint !== undefined && params?.checkpoint !== null
+      ? JSON.stringify(params.checkpoint)
+      : null;
+
+    return withTransaction(db, () => {
+      const placeholders = allowed.map(() => '?').join(', ');
+      const info = db.prepare(`
+        UPDATE bot_executions
+        SET state = 'parked',
+            parked_reason = ?,
+            parked_checkpoint_json = ?,
+            parked_deadline = ?,
+            updated_at = ?
+        WHERE dispatch_id = ? AND attempt_epoch = ? AND state IN (${placeholders})
+      `).run(parkedReason, checkpointJson, Math.trunc(deadline), now, dispatchId, attemptEpoch, ...allowed);
+      if (Number(info.changes ?? 0) === 0) {
+        return { parked: false, conflict: true, execution: mapExecutionRow(execByDispatch.get(dispatchId)) };
+      }
+      db.prepare(`
+        UPDATE bot_work
+        SET parked_reason = ?, parked_checkpoint_json = ?, parked_deadline = ?, attempt_epoch = ?
+        WHERE dispatch_id = ? AND closed_at IS NULL
+      `).run(parkedReason, checkpointJson, Math.trunc(deadline), attemptEpoch, dispatchId);
+      return { parked: true, conflict: false, execution: mapExecutionRow(execByDispatch.get(dispatchId)) };
+    });
+  }
+
+  /** @param {any} params */
+  function resumeParkedExecutionCas(params) {
+    assertDatabaseWritable(db, 'db_read_only');
+    const dispatchId = trimStr(params?.dispatchId);
+    const expectedAttemptEpoch = Number(params?.expectedAttemptEpoch);
+    const nextState = trimStr(params?.nextState || 'running');
+    if (!dispatchId || !Number.isInteger(expectedAttemptEpoch) || expectedAttemptEpoch < 1) {
+      throw new BotWorkError('invalid_argument', 'dispatchId and positive integer expectedAttemptEpoch are required');
+    }
+    if (!ACTIVE_EXECUTION_STATES.includes(nextState)) {
+      throw new BotWorkError('invalid_argument', `Invalid resume nextState: ${nextState}`);
+    }
+    const now = Number.isFinite(params?.now) ? Number(params.now) : Date.now();
+
+    return withTransaction(db, () => {
+      const info = db.prepare(`
+        UPDATE bot_executions
+        SET state = ?,
+            attempt_epoch = attempt_epoch + 1,
+            parked_reason = NULL,
+            parked_checkpoint_json = NULL,
+            parked_deadline = NULL,
+            updated_at = ?
+        WHERE dispatch_id = ? AND state = 'parked' AND attempt_epoch = ?
+      `).run(nextState, now, dispatchId, expectedAttemptEpoch);
+      if (Number(info.changes ?? 0) === 0) {
+        return { resumed: false, conflict: true, attemptEpoch: null, execution: mapExecutionRow(execByDispatch.get(dispatchId)) };
+      }
+      const nextEpoch = expectedAttemptEpoch + 1;
+      db.prepare(`
+        UPDATE bot_work
+        SET attempt_epoch = ?, parked_reason = NULL, parked_checkpoint_json = NULL, parked_deadline = NULL
+        WHERE dispatch_id = ? AND closed_at IS NULL
+      `).run(nextEpoch, dispatchId);
+      return { resumed: true, conflict: false, attemptEpoch: nextEpoch, execution: mapExecutionRow(execByDispatch.get(dispatchId)) };
+    });
+  }
+
+  /** @param {{ botId?: string | null, expiredBefore?: number | null, limit?: number }} [filters] */
+  function listParkedExecutions({ botId = null, expiredBefore = null, limit = 100 } = {}) {
+    const { whereSql, params } = buildWhere([
+      ["state = 'parked'", true],
+      ['bot_id = ?', botId ? String(botId) : null],
+      ['parked_deadline IS NOT NULL AND parked_deadline <= ?', Number.isFinite(expiredBefore) ? Number(expiredBefore) : null],
+    ]);
+    return db.prepare(`SELECT * FROM bot_executions ${whereSql} ORDER BY parked_deadline ASC, created_at ASC LIMIT ?`)
+      .all(...params, clampLimit(limit, 100)).map(mapExecutionRow);
+  }
+
+  /** @param {{ botId?: string | null, activeOnly?: boolean, includeParked?: boolean, limit?: number }} [filters] */
+  function listExecutions({ botId = null, activeOnly = false, includeParked = false, limit = 100 } = {}) {
+    const activeClause = includeParked
+      ? "state IN ('queued','preparing','running','verifying','parked')"
+      : "state IN ('queued','preparing','running','verifying')";
     const { whereSql, params } = buildWhere([
       ['bot_id = ?', botId ? String(botId) : null],
-      ["state IN ('queued','preparing','running','verifying')", activeOnly ? true : null],
+      [activeClause, activeOnly ? true : null],
     ]);
     return db.prepare(`SELECT * FROM bot_executions ${whereSql} ORDER BY created_at DESC LIMIT ?`)
       .all(...params, clampLimit(limit, 100)).map(mapExecutionRow);
@@ -472,8 +618,14 @@ export function createExecutionStoreAccess(db) {
     reserveExecutionAtomic,
     transitionExecutionState,
     settleExecutionConditional,
+    parkExecutionAtomic,
+    resumeParkedExecutionCas,
     getExecutionById: (/** @type {string} */ id) => mapExecutionRow(execById.get(trimStr(id))),
     getExecutionByDispatch: (/** @type {string} */ dispatchId) => mapExecutionRow(execByDispatch.get(trimStr(dispatchId))),
+    getExecutionByRequestId: (/** @type {string} */ botId, /** @type {string} */ requestId) => (
+      mapExecutionRow(execByBotRequest.get(trimStr(botId), trimStr(requestId)))
+    ),
+    listParkedExecutions,
     listExecutions,
     ...createWorktreeTableAccess(db),
     ...createWakeOutboxAccess(db),

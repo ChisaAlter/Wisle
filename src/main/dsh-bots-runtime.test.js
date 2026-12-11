@@ -452,13 +452,15 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
         return allowConfirm ? { ok: true } : { ok: false };
       },
     });
-    assert.equal(defs.length, 28);
+    assert.equal(defs.length, 30);
     const byName = new Map(defs.map((d) => [d.name, d]));
     assert.equal(byName.has('bot_memory_forget'), false);
     assert.equal(byName.has('bot_git_inspect'), true);
     assert.equal(byName.has('bot_gh_inspect'), true);
     assert.equal(byName.has('bot_file_write'), true);
     assert.equal(byName.has('bot_file_edit'), true);
+    assert.equal(byName.has('bot_machine_list'), true);
+    assert.equal(byName.has('bot_workspace_move'), true);
     const execCtx = { agent: { id: sid, session: { id: sid } } };
     const nonOwnerImCtx = {
       agent: {

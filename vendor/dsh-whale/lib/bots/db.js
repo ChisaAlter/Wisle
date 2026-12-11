@@ -14,11 +14,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL, SCHEMA_V6_SQL } from './db-schema.js';
+import {
+  SCHEMA_V1_SQL,
+  SCHEMA_V2_SQL,
+  SCHEMA_V3_SQL,
+  SCHEMA_V4_SQL,
+  SCHEMA_V5_SQL,
+  SCHEMA_V6_SQL,
+  SCHEMA_V7_SQL,
+} from './db-schema.js';
 import { buildBotsStore } from './db-bots-store.js';
 import { initHostBootMetaInTx, readHostBootMeta, reconcilePublishingReviews } from './db-startup.js';
 
-export const BOTS_SCHEMA_VERSION = 6;
+export const BOTS_SCHEMA_VERSION = 7;
 export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
 export { readHostBootMeta as getHostBootMeta, reconcilePublishingReviews };
@@ -135,6 +143,7 @@ const MIGRATIONS = [
   { version: 4, sql: SCHEMA_V4_SQL },
   { version: 5, sql: SCHEMA_V5_SQL },
   { version: 6, sql: SCHEMA_V6_SQL },
+  { version: 7, sql: SCHEMA_V7_SQL },
 ];
 
 /**

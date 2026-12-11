@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const net = require('node:net');
 const { isBlockedControlUrl } = require('../guest-network-policy');
+const { assertTargetNotBlockedControlOrigin } = require('./control-origin-guard');
 const { createCloudError, errorCodeOf, errorMessageOf, normalizeNonEmptyId } = require('./crypto-envelope');
 
 const PORT_FORWARD_CLOSE_TIMEOUT_MS = 1000;
@@ -77,6 +78,8 @@ function defaultMatchesPartition(record, request) {
  *   matchesPartition?: (record: { spaceId: string | null, partitionKey?: string | null }, request: Record<string, any> | undefined) => boolean,
  *   blockedControlOrigins?: string[] | (() => string[]),
  *   isBlockedTargetPort?: (targetPort: number) => boolean,
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
+ *   leaseReaper?: ReturnType<typeof import('./remote-lease-reaper').createRemoteLeaseReaper>,
  * }} options
  */
 function createPortForwardManager(options) {
@@ -85,8 +88,9 @@ function createPortForwardManager(options) {
   const normalizeSpaceId = typeof options.normalizeSpaceId === 'function' ? options.normalizeSpaceId : defaultNormalizeSpaceId;
   const normalizePartitionKey = typeof options.normalizePartitionKey === 'function' ? options.normalizePartitionKey : defaultNormalizePartitionKey;
   const matchesPartition = typeof options.matchesPartition === 'function' ? options.matchesPartition : defaultMatchesPartition;
+  const leaseReaper = options.leaseReaper || null;
 
-  /** @type {Map<string, { forwardId: string, spaceId: string | null, partitionKey: string | null, listenHost: '127.0.0.1', listenPort: number, targetPort: number, server: net.Server, activeSockets: Set<net.Socket> }>} */
+  /** @type {Map<string, { forwardId: string, spaceId: string | null, partitionKey: string | null, listenHost: '127.0.0.1', listenPort: number, targetHost: string, targetPort: number, leaseId: string | null, server: net.Server, activeSockets: Set<net.Socket> }>} */
   const portForwards = new Map();
 
   /** @param {Record<string, any>} [request] */
@@ -94,30 +98,60 @@ function createPortForwardManager(options) {
     return {
       forwards: Array.from(portForwards.values())
         .filter((entry) => matchesPartition(entry, request))
-        .map(({ forwardId, listenHost, listenPort, targetPort }) => ({
+        .map(({ forwardId, listenHost, listenPort, targetHost, targetPort, leaseId }) => ({
           forwardId,
           listenHost,
           listenPort,
+          targetHost,
           targetPort,
+          ...(leaseId ? { leaseId } : {}),
         })),
     };
   }
 
+  /** @param {string} targetHost @param {number} targetPort */
+  async function verifyForwardTargetAllowed(targetHost, targetPort) {
+    const extraBlocked = typeof options.blockedControlOrigins === 'function' ? options.blockedControlOrigins() : options.blockedControlOrigins;
+    const blockedOrigins = Array.isArray(extraBlocked) ? extraBlocked : [];
+    let safety;
+    try {
+      safety = await assertTargetNotBlockedControlOrigin({
+        targetHost,
+        targetPort,
+        blockedOrigins,
+        lookupImpl: options.lookupHost,
+      });
+    } catch (error) {
+      throw createCloudError('VALIDATION_ERROR', errorMessageOf(error), { reasonCode: 'SSRF_CONTROL_ORIGIN_BLOCKED' });
+    }
+    const checkHost = safety.resolvedAddresses[0] || targetHost;
+    const bracketHost = checkHost.includes(':') ? `[${checkHost}]` : checkHost;
+    let blockedByControl = false;
+    try {
+      blockedByControl = isBlockedControlUrl(new URL(`http://${bracketHost}:${targetPort}`), { blockedOrigins });
+    } catch {
+      blockedByControl = true;
+    }
+    if (blockedByControl || (typeof options.isBlockedTargetPort === 'function' && options.isBlockedTargetPort(targetPort))) {
+      throw createCloudError('VALIDATION_ERROR', `Port forwarding to desktop control-plane port is forbidden: ${targetHost}:${targetPort}`, { reasonCode: 'SSRF_CONTROL_ORIGIN_BLOCKED' });
+    }
+    return safety.resolvedAddresses[0] || targetHost;
+  }
+
   /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
   async function start(params, request) {
+    const targetHost = typeof params.targetHost === 'string' && params.targetHost.trim()
+      ? params.targetHost.trim()
+      : '127.0.0.1';
     const targetPort = Number(params.targetPort);
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
       throw createCloudError('VALIDATION_ERROR', 'targetPort must be an integer between 1 and 65535');
     }
-    const extraBlocked = typeof options.blockedControlOrigins === 'function' ? options.blockedControlOrigins() : options.blockedControlOrigins;
-    const blockedByControl = isBlockedControlUrl(new URL(`http://127.0.0.1:${targetPort}`), { blockedOrigins: Array.isArray(extraBlocked) ? extraBlocked : [] });
-    if (blockedByControl || (typeof options.isBlockedTargetPort === 'function' && options.isBlockedTargetPort(targetPort))) {
-      throw createCloudError('VALIDATION_ERROR', `Port forwarding to desktop control-plane port is forbidden: ${targetPort}`);
-    }
+    const connectHost = await verifyForwardTargetAllowed(targetHost, targetPort);
     /** @type {Set<net.Socket>} */
     const activeSockets = new Set();
     const server = createServerImpl((clientSocket) => {
-      const upstream = net.connect({ host: '127.0.0.1', port: targetPort });
+      const upstream = net.connect({ host: connectHost, port: targetPort });
       activeSockets.add(clientSocket);
       activeSockets.add(upstream);
       clientSocket.pipe(upstream);
@@ -161,11 +195,28 @@ function createPortForwardManager(options) {
       partitionKey: normalizePartitionKey(request),
       listenHost: /** @type {'127.0.0.1'} */ ('127.0.0.1'),
       listenPort: addr.port,
+      targetHost,
       targetPort,
+      leaseId: /** @type {string | null} */ (null),
       server,
       activeSockets,
     };
     portForwards.set(forwardId, entry);
+    let leaseSnapshot = null;
+    if (leaseReaper && Number.isFinite(params.leaseTtlMs) && Number(params.leaseTtlMs) > 0) {
+      leaseSnapshot = leaseReaper.registerLease({
+        kind: 'port-forward',
+        resourceId: forwardId,
+        ttlMs: Number(params.leaseTtlMs),
+        onExpire: async () => {
+          if (portForwards.get(forwardId) === entry) {
+            portForwards.delete(forwardId);
+          }
+          await closePortForwardEntry(entry);
+        },
+      });
+      entry.leaseId = leaseSnapshot.leaseId;
+    }
     server.on('error', (error) => {
       writeRedactedAudit({
         event: 'tunnel.port_forward.error',
@@ -180,9 +231,19 @@ function createPortForwardManager(options) {
       if (portForwards.get(forwardId) === entry) {
         portForwards.delete(forwardId);
       }
+      if (leaseReaper && entry.leaseId) {
+        void leaseReaper.release(entry.leaseId).catch(() => undefined);
+      }
       void closePortForwardEntry(entry);
     });
-    return { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort };
+    return {
+      forwardId,
+      listenHost: '127.0.0.1',
+      listenPort: addr.port,
+      targetHost,
+      targetPort,
+      ...(leaseSnapshot ? { leaseId: leaseSnapshot.leaseId, leaseExpiresAtMs: leaseSnapshot.expiresAtMs } : {}),
+    };
   }
 
   /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
@@ -194,6 +255,9 @@ function createPortForwardManager(options) {
       throw createCloudError('PORT_FORWARD_FORBIDDEN', `Port forward ${forwardId} is not accessible from this space`);
     }
     portForwards.delete(forwardId);
+    if (leaseReaper && entry.leaseId) {
+      await leaseReaper.release(entry.leaseId);
+    }
     await closePortForwardEntry(entry);
     return { ok: true, forwardId };
   }
@@ -201,7 +265,12 @@ function createPortForwardManager(options) {
   async function dispose() {
     const forwardsToClose = Array.from(portForwards.values());
     portForwards.clear();
-    await Promise.all(forwardsToClose.map((entry) => closePortForwardEntry(entry)));
+    await Promise.all(forwardsToClose.map(async (entry) => {
+      if (leaseReaper && entry.leaseId) {
+        await leaseReaper.release(entry.leaseId).catch(() => undefined);
+      }
+      await closePortForwardEntry(entry);
+    }));
   }
 
   return {

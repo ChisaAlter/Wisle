@@ -11,6 +11,164 @@ const { packLocalSessionToBundle, restoreBundleToLocalSession } = require('./por
 const { normalizeSubscriptionSummary } = require('../../shared/cloud-validation.mjs');
 
 const EXTERNAL_PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const USD_EPSILON = 1e-9;
+
+/**
+ * Normalize a non-negative finite USD amount.
+ * @param {unknown} raw
+ * @param {string} fieldName
+ * @returns {number}
+ */
+function parseNonNegativeUsd(raw, fieldName) {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) {
+    throw createCloudError('VALIDATION_ERROR', `${fieldName} must be a non-negative finite number`);
+  }
+  return Math.round(num * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Create an in-process idempotent in-flight billing reservation ledger (`reserve` / `settle` / `release`).
+ * Prevents concurrent dispatches from overspending the budget limit and guarantees idempotent settlement/rollback.
+ * @param {{
+ *   getBudgetLimitUsd?: () => number | null | undefined,
+ *   now?: () => number,
+ * }} [opts]
+ */
+function createDispatchBillingLedger(opts = {}) {
+  const now = typeof opts.now === 'function' ? opts.now : () => Date.now();
+  /** @type {Map<string, { reservationId: string, dispatchId: string, estimatedUsd: number, actualUsd: number | null, usageEventId: string | null, status: 'reserved' | 'settled' | 'released', reason: string, createdAtMs: number, updatedAtMs: number }>} */
+  const byDispatchId = new Map();
+  /** @type {Map<string, string>} */
+  const dispatchByUsageEventId = new Map();
+  let totalSettledUsd = 0;
+
+  function totalReservedUsd() {
+    let sum = 0;
+    for (const rec of byDispatchId.values()) {
+      if (rec.status === 'reserved') sum += rec.estimatedUsd;
+    }
+    return Math.round(sum * 1_000_000) / 1_000_000;
+  }
+
+  function snapshotSummary() {
+    const rawLimit = typeof opts.getBudgetLimitUsd === 'function' ? opts.getBudgetLimitUsd() : null;
+    const budgetLimitUsd = typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit >= 0 ? rawLimit : null;
+    const reservedUsd = totalReservedUsd();
+    const remainingUsd = budgetLimitUsd !== null
+      ? Math.max(0, Math.round((budgetLimitUsd - totalSettledUsd - reservedUsd) * 1_000_000) / 1_000_000)
+      : null;
+    return { budgetLimitUsd, settledUsd: totalSettledUsd, reservedUsd, remainingUsd };
+  }
+
+  /** @param {Record<string, any>} payload */
+  function reserve(payload) {
+    const dispatchId = normalizeNonEmptyId(payload.dispatchId, 'dispatchId', 128);
+    const estimatedUsd = parseNonNegativeUsd(payload.estimatedUsd, 'estimatedUsd');
+    const existing = byDispatchId.get(dispatchId);
+    if (existing) {
+      if (existing.status === 'reserved') {
+        if (Math.abs(existing.estimatedUsd - estimatedUsd) <= USD_EPSILON) {
+          return { ok: true, idempotent: true, reservation: { ...existing }, ...snapshotSummary() };
+        }
+        throw createCloudError('BILLING_RESERVATION_CONFLICT', `Dispatch ${dispatchId} already reserved with different amount`);
+      }
+      if (existing.status === 'settled') {
+        throw createCloudError('BILLING_ALREADY_SETTLED', `Dispatch ${dispatchId} is already settled`);
+      }
+      throw createCloudError('BILLING_RESERVATION_CONFLICT', `Dispatch ${dispatchId} reservation was already released`);
+    }
+    const summary = snapshotSummary();
+    if (summary.remainingUsd !== null && estimatedUsd > summary.remainingUsd + USD_EPSILON) {
+      throw createCloudError(
+        'BILLING_INSUFFICIENT_BUDGET',
+        `Estimated cost $${estimatedUsd} exceeds remaining budget $${summary.remainingUsd}`,
+      );
+    }
+    const reservationId = typeof payload.reservationId === 'string' && payload.reservationId.trim()
+      ? normalizeNonEmptyId(payload.reservationId, 'reservationId', 128)
+      : `res_${dispatchId}`;
+    const ts = now();
+    const record = {
+      reservationId,
+      dispatchId,
+      estimatedUsd,
+      actualUsd: null,
+      usageEventId: null,
+      status: /** @type {'reserved'} */ ('reserved'),
+      reason: typeof payload.reason === 'string' ? payload.reason.slice(0, 200) : '',
+      createdAtMs: ts,
+      updatedAtMs: ts,
+    };
+    byDispatchId.set(dispatchId, record);
+    return { ok: true, idempotent: false, reservation: { ...record }, ...snapshotSummary() };
+  }
+
+  /** @param {Record<string, any>} payload */
+  function settle(payload) {
+    const dispatchId = normalizeNonEmptyId(payload.dispatchId, 'dispatchId', 128);
+    const actualUsd = parseNonNegativeUsd(payload.actualUsd, 'actualUsd');
+    const usageEventId = normalizeNonEmptyId(payload.usageEventId, 'usageEventId', 128);
+    const existingUsageDispatch = dispatchByUsageEventId.get(usageEventId);
+    if (existingUsageDispatch && existingUsageDispatch !== dispatchId) {
+      throw createCloudError('BILLING_SETTLE_CONFLICT', `usageEventId ${usageEventId} belongs to another dispatch`);
+    }
+    const existing = byDispatchId.get(dispatchId);
+    if (!existing) {
+      throw createCloudError('BILLING_RESERVATION_NOT_FOUND', `No budget reservation found for dispatch ${dispatchId}`);
+    }
+    if (existing.status === 'settled') {
+      if (existing.usageEventId === usageEventId && Math.abs(Number(existing.actualUsd) - actualUsd) <= USD_EPSILON) {
+        return { ok: true, idempotent: true, reservation: { ...existing }, ...snapshotSummary() };
+      }
+      throw createCloudError('BILLING_SETTLE_CONFLICT', `Dispatch ${dispatchId} already settled with different usageEventId/amount`);
+    }
+    if (existing.status === 'released') {
+      throw createCloudError('BILLING_RESERVATION_RELEASED', `Cannot settle released reservation for dispatch ${dispatchId}`);
+    }
+    existing.status = 'settled';
+    existing.actualUsd = actualUsd;
+    existing.usageEventId = usageEventId;
+    existing.reason = typeof payload.reason === 'string' ? payload.reason.slice(0, 200) : existing.reason;
+    existing.updatedAtMs = now();
+    totalSettledUsd = Math.round((totalSettledUsd + actualUsd) * 1_000_000) / 1_000_000;
+    dispatchByUsageEventId.set(usageEventId, dispatchId);
+    return { ok: true, idempotent: false, reservation: { ...existing }, ...snapshotSummary() };
+  }
+
+  /** @param {Record<string, any>} payload */
+  function release(payload) {
+    const dispatchId = normalizeNonEmptyId(payload.dispatchId, 'dispatchId', 128);
+    const existing = byDispatchId.get(dispatchId);
+    if (!existing) {
+      return { ok: true, idempotent: true, released: false, reservation: null, ...snapshotSummary() };
+    }
+    if (existing.status === 'released') {
+      return { ok: true, idempotent: true, released: true, reservation: { ...existing }, ...snapshotSummary() };
+    }
+    if (existing.status === 'settled') {
+      throw createCloudError('BILLING_ALREADY_SETTLED', `Cannot release already settled dispatch ${dispatchId}`);
+    }
+    existing.status = 'released';
+    existing.reason = typeof payload.reason === 'string' ? payload.reason.slice(0, 200) : existing.reason;
+    existing.updatedAtMs = now();
+    return { ok: true, idempotent: false, released: true, reservation: { ...existing }, ...snapshotSummary() };
+  }
+
+  /** @param {Record<string, any>} payload */
+  function handle(payload) {
+    if (!isPlainObject(payload)) {
+      throw createCloudError('VALIDATION_ERROR', 'cloud-billing payload must be an object');
+    }
+    const action = typeof payload.action === 'string' ? payload.action.trim() : '';
+    if (action === 'reserve') return reserve(payload);
+    if (action === 'settle') return settle(payload);
+    if (action === 'release') return release(payload);
+    throw createCloudError('VALIDATION_ERROR', `Unsupported cloud-billing action: ${action || 'missing'}`);
+  }
+
+  return { reserve, settle, release, handle, snapshotSummary };
+}
 
 /**
  * Normalize billing summary query parameters (`spaceId`, `limit`, `offset`, `kind`).
@@ -86,11 +244,16 @@ function formatBillingSummary(account, ledger, limit, offset) {
  *   updateSpaceSummary?: (space: Record<string, any>, expectedSession?: { serverOrigin: string, userId?: string | null, sessionEpoch?: number }) => boolean | void,
  *   refreshActiveUserProfile?: (expectedSession: { serverOrigin: string, userId?: string | null, sessionEpoch?: number }) => Promise<boolean | void>,
  *   getDefaultDshHome: () => string | null,
+ *   getBudgetLimitUsd?: () => number | null | undefined,
  *   clientVersion: string,
  *   now: () => number,
  * }} deps
  */
 function createPhase2CloudOps(deps) {
+  const billingLedger = createDispatchBillingLedger({
+    getBudgetLimitUsd: deps.getBudgetLimitUsd,
+    now: deps.now,
+  });
   function requireSignedInSession() {
     const session = deps.getActiveSession();
     if (!session || typeof session.accessToken !== 'string' || !session.accessToken.trim()) {
@@ -359,6 +522,10 @@ function createPhase2CloudOps(deps) {
     listAuthProviders,
     signInExternalOAuth,
     getBillingSummary,
+    handleCloudBilling: billingLedger.handle,
+    reserveDispatchBudget: billingLedger.reserve,
+    settleDispatchBudget: billingLedger.settle,
+    releaseDispatchBudget: billingLedger.release,
     redeemSubscriptionCode,
     setSpaceSandboxConfig,
     exportSessionToCloud,

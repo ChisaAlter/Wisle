@@ -12,6 +12,7 @@ export const WORK_CLOSE_REASONS = Object.freeze([
   'superseded',
   'bot_gone',
   'start_failed',
+  'park_deadline_exceeded',
 ]);
 
 /** @type {readonly string[]} */
@@ -34,6 +35,12 @@ export class BotWorkError extends Error {
   }
 }
 
+/** @param {string | null | undefined} raw */
+function parseOptionalJson(raw) {
+  if (!raw) return null;
+  try { return JSON.parse(String(raw)); } catch { return null; }
+}
+
 /** @param {any} row */
 export function mapWorkRow(row) {
   if (!row) return null;
@@ -46,6 +53,15 @@ export function mapWorkRow(row) {
     taskId: row.task_id,
     dispatchId: row.dispatch_id,
     host: row.host,
+    machineKind: row.machine_kind ?? 'local',
+    machineId: row.machine_id ?? null,
+    machineSize: row.machine_size ?? null,
+    intoMode: row.into_mode ?? 'new-worktree',
+    parkedReason: row.parked_reason ?? null,
+    parkedCheckpoint: parseOptionalJson(row.parked_checkpoint_json),
+    parkedDeadline: row.parked_deadline ?? null,
+    attemptEpoch: Number(row.attempt_epoch ?? 1),
+    budgetReservationId: row.budget_reservation_id ?? null,
     askedInApp: Boolean(row.asked_in_app),
     current: Boolean(row.current),
     createdAt: row.created_at,

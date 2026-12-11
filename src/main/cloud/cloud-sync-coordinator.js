@@ -119,6 +119,7 @@ function assertReconnectAllowed(deviceState) {
  *   bumpSubscriptionSyncVersion: () => void,
  *   clearRuntimeCaches: () => void,
  *   stopNetworkOnExpiry: () => Promise<void>,
+ *   runInAuthEpochFence?: <T>(fn: () => Promise<T> | T) => Promise<T>,
  *   ensureDeviceConnectedIfNeeded?: (expectedEpoch: number) => Promise<boolean | void>,
  *   withFreshAuth: () => <T>(fn: (s: { serverOrigin: string, accessToken: string }) => Promise<T>) => Promise<T>,
  *   now: () => number,
@@ -274,19 +275,26 @@ function createCloudSyncCoordinator(deps) {
    * @param {unknown} error
    */
   async function handleSessionExpired(expectedEpoch, error) {
-    if (expectedEpoch !== deps.getSessionEpoch() || !deps.getActiveSession()) return;
-    clearDebounceTimers();
-    deps.bumpSessionEpoch();
-    deps.nextProfileSyncSeq();
-    deps.markSessionExpired(errorCodeOf(error) || 'AUTH_SESSION_EXPIRED');
-    deps.clearRuntimeCaches();
-    try {
-      deps.sessionStore.clear();
-    } catch (clearErr) {
-      deps.log(`cloud session clear after expiry failed: ${errorMessageOf(clearErr)}`);
-    }
-    deps.deviceStore.markAllSignedOut();
-    deps.setActiveSession(null);
+    const runFenced = typeof deps.runInAuthEpochFence === 'function'
+      ? deps.runInAuthEpochFence
+      : (/** @type {() => any} */ fn) => Promise.resolve(fn());
+    const didExpire = await runFenced(() => {
+      if (expectedEpoch !== deps.getSessionEpoch() || !deps.getActiveSession()) return false;
+      clearDebounceTimers();
+      deps.bumpSessionEpoch();
+      deps.nextProfileSyncSeq();
+      deps.markSessionExpired(errorCodeOf(error) || 'AUTH_SESSION_EXPIRED');
+      deps.clearRuntimeCaches();
+      try {
+        deps.sessionStore.clear();
+      } catch (clearErr) {
+        deps.log(`cloud session clear after expiry failed: ${errorMessageOf(clearErr)}`);
+      }
+      deps.deviceStore.markAllSignedOut();
+      deps.setActiveSession(null);
+      return true;
+    });
+    if (!didExpire) return;
     deps.emitStateChanged();
     await deps.stopNetworkOnExpiry();
     deps.emitStateChanged();

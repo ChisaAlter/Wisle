@@ -118,6 +118,15 @@ function drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now) {
   });
 }
 
+/** @param {any} runtime @param {number} now */
+async function drainExecutionQueues(runtime, now) {
+  const engine = runtime.executionEngine;
+  if (!engine) return { wakeOutbox: undefined, expiredParked: undefined };
+  const wakeOutbox = engine.drainWakeOutbox ? await engine.drainWakeOutbox() : undefined;
+  const expiredParked = engine.reapExpiredParkedExecutions ? await engine.reapExpiredParkedExecutions({ now }) : undefined;
+  return { wakeOutbox, expiredParked };
+}
+
 /** @param {any} runtime @param {any} deps @param {any} sweepOpts */
 async function executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsStore, dshHome, notifyWaitingCheckBackMail, sweepGovernanceRecords }, sweepOpts) {
   const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
@@ -126,9 +135,9 @@ async function executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsS
   notifyWaitingCheckBackMail(waiting);
   const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({ now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome) });
   const pendingCleanups = await runtime.worktreeRunner?.retryPendingCleanups?.();
-  const wakeOutbox = await runtime.executionEngine?.drainWakeOutbox?.();
+  const { wakeOutbox, expiredParked } = await drainExecutionQueues(runtime, now);
   const journalOutbox = drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now);
-  return { ok: true, quiet, waiting, worktrees, pendingCleanups, wakeOutbox, journalOutbox, governance: sweepGovernanceRecords(sweepOpts?.governance, now) };
+  return { ok: true, quiet, waiting, worktrees, pendingCleanups, wakeOutbox, expiredParked, journalOutbox, governance: sweepGovernanceRecords(sweepOpts?.governance, now) };
 }
 
 /** @param {any} runtime @param {any} workStore */
@@ -157,6 +166,14 @@ function resolveImOwnerAuthOptions(options) {
     verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
     singleOwnerGate: options.singleOwnerGate ?? null,
     authorizedMemberLookup: options.authorizedMemberLookup ?? null,
+  };
+}
+
+/** @param {Record<string, any>} options */
+function resolveMultimachineOptions(options) {
+  return {
+    controlBridge: options.controlBridge ?? null,
+    spaceId: options.spaceId ?? null,
   };
 }
 
@@ -246,6 +263,7 @@ export function createBotsRuntime(options) {
   const runtime = {
     ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
     migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge,
+    ...resolveMultimachineOptions(options),
     imService: options.imService ?? options.imSender ?? null,
     hadImService: Boolean(options.imService ?? options.imSender),
     hasCustomWakeBot: typeof options.wakeBot === 'function',
@@ -274,7 +292,7 @@ export function createBotsRuntime(options) {
     onFirstOwnerChat: (botId) => runtime.lookAroundService?.markFirstOwnerChat?.(botId),
   });
 
-  runtime.executionEngine = createExecutionEngine({ runtime, worktreeRunner });
+  runtime.executionEngine = createExecutionEngine({ runtime, worktreeRunner, controlBridge: runtime.controlBridge });
 
   runtime.botsService = createBotsService({
     ctx,

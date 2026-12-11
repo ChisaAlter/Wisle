@@ -87,6 +87,7 @@ function normalizeBudget(botId, row) {
   return {
     botId: String(botId),
     dailyLimitUsd: row?.dailyLimitUsd ?? DEFAULT_BOT_BUDGET.dailyLimitUsd,
+    monthlyLimitUsd: row?.monthlyLimitUsd ?? null,
     dailyLimitTokens: row?.dailyLimitTokens ?? DEFAULT_BOT_BUDGET.dailyLimitTokens,
     offPeakOnly: row ? Boolean(row.offPeakOnly) : DEFAULT_BOT_BUDGET.offPeakOnly,
     pauseOnExceed: row ? Boolean(row.pauseOnExceed) : DEFAULT_BOT_BUDGET.pauseOnExceed,
@@ -276,6 +277,13 @@ export function createBudgetService(deps) {
 
     const budget = getBudget(id);
     const today = workStore.sumBotUsageForDay(id, dayUtc);
+    const monthUtc = dayUtc.slice(0, 7);
+    const month = typeof workStore.sumBotUsageForMonth === 'function'
+      ? workStore.sumBotUsageForMonth(id, monthUtc)
+      : { monthUtc, botId: id, costUsd: today.costUsd, totalTokens: today.totalTokens };
+    const inFlight = typeof workStore.sumActiveBudgetReservations === 'function'
+      ? workStore.sumActiveBudgetReservations(id)
+      : { botId: id, totalReservedUsd: 0, activeCount: 0 };
     const todayRows = workStore.listBotUsageDaily({ botId: id, dayUtc });
     const history = workStore.listBotUsageDaily({ botId: id, fromDayUtc, toDayUtc: dayUtc });
     const limits = evaluateLimits(budget, today);
@@ -284,11 +292,15 @@ export function createBudgetService(deps) {
     return {
       botId: id,
       dayUtc,
+      monthUtc,
       budget,
       today: {
         ...today,
         cacheHitRate: computeCacheHitRate(today),
       },
+      month,
+      inFlightReservedUsd: inFlight.totalReservedUsd,
+      inFlightReservationCount: inFlight.activeCount,
       bySource: todayRows,
       history,
       ...limits,
@@ -368,12 +380,109 @@ export function createBudgetService(deps) {
     return workStore.listBotUsageDaily(filters);
   }
 
+  /**
+   * Idempotently reserve in-flight budget by `dispatchId`, checking both daily & monthly
+   * limits against spent + currently reserved in-flight totals.
+   * @param {{
+   *   botId: string,
+   *   dispatchId: string,
+   *   reservationId?: string,
+   *   estimatedUsd: number,
+   *   at?: number,
+   *   dayUtc?: string,
+   *   monthUtc?: string,
+   *   dailyLimitUsd?: number | null,
+   *   monthlyLimitUsd?: number | null,
+   * }} input
+   */
+  function reserveDispatchBudget(input) {
+    const at = Number.isFinite(input?.at) ? Number(input.at) : nowFn();
+    const dayUtc = input?.dayUtc || utcDayKey(at);
+    const monthUtc = input?.monthUtc || dayUtc.slice(0, 7);
+    const res = workStore.reserveDispatchBudgetAtomic({ ...input, dayUtc, monthUtc }, at);
+    if (res.ok && !res.idempotent) {
+      eventBus?.emit({ botIds: [String(input.botId)], kinds: ['bot', 'status'] });
+    }
+    return res;
+  }
+
+  /**
+   * Settle an active dispatch budget reservation by unique `usageEventId` and record actual spend.
+   * @param {{
+   *   dispatchId: string,
+   *   usageEventId: string,
+   *   actualUsd?: number,
+   *   costUsd?: number,
+   *   occurredAt?: number,
+   *   at?: number,
+   *   dayUtc?: string,
+   *   sourceKind?: string,
+   *   modelId?: string,
+   *   matchedModel?: string,
+   *   inputTokens?: number,
+   *   cacheReadTokens?: number,
+   *   cacheWriteTokens?: number,
+   *   outputTokens?: number,
+   *   isPeak?: boolean,
+   *   costKnown?: boolean,
+   * }} input
+   */
+  function settleDispatchBudget(input) {
+    const at = Number.isFinite(input?.at) ? Number(input.at) : nowFn();
+    const occurredAt = resolveOccurredAt(input, at);
+    const dayUtc = input?.dayUtc || utcDayKey(occurredAt);
+    const peak = resolveIsPeak(input, occurredAt);
+    const actualUsd = Number(input?.actualUsd ?? input?.costUsd ?? 0);
+    const res = workStore.settleDispatchBudgetAtomic({
+      ...input,
+      actualUsd,
+      occurredAt,
+      dayUtc,
+      isPeak: peak,
+      peakCostUsd: peak ? actualUsd : 0,
+      offPeakCostUsd: peak ? 0 : actualUsd,
+    }, at);
+    if (res.ok && !res.idempotent && res.reservation?.botId) {
+      eventBus?.emit({ botIds: [res.reservation.botId], kinds: ['bot', 'status'] });
+    }
+    return res;
+  }
+
+  /**
+   * Atomically release an un-settled dispatch budget reservation (e.g. launch/remote failure or cancel).
+   * @param {string | { dispatchId: string, at?: number }} input
+   */
+  function releaseDispatchBudget(input) {
+    const dispatchId = typeof input === 'string' ? input : input?.dispatchId;
+    const at = typeof input === 'object' && Number.isFinite(input?.at) ? Number(input.at) : nowFn();
+    const res = workStore.releaseDispatchBudgetAtomic({ dispatchId }, at);
+    if (res.ok && res.released && res.reservation?.botId) {
+      eventBus?.emit({ botIds: [res.reservation.botId], kinds: ['bot', 'status'] });
+    }
+    return res;
+  }
+
+  /** @param {string} dispatchId */
+  function getDispatchReservation(dispatchId) {
+    return workStore.getBudgetReservationByDispatch?.(dispatchId) ?? null;
+  }
+
+  /** @param {string} botId */
+  function getInFlightReservedUsd(botId) {
+    return workStore.sumActiveBudgetReservations?.(botId)?.totalReservedUsd ?? 0;
+  }
+
   return {
     getBudget,
     setBudget,
     recordUsage,
     getBudgetSummary,
     checkExecutionAllowed,
+    reserveDispatchBudget,
+    settleDispatchBudget,
+    releaseDispatchBudget,
+    getDispatchReservation,
+    getInFlightReservedUsd,
     listUsage,
     isPeakNow,
     isOffPeakNow,

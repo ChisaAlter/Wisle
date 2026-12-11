@@ -6,6 +6,11 @@ const https = require('node:https');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { readBodyLimited } = require('../../shared/secret');
+const {
+  assertUrlNotBlockedControlOrigin,
+  registerControlOrigin,
+  unregisterControlOrigin,
+} = require('./control-origin-guard');
 const { createCloudError, errorCodeOf, errorMessageOf, normalizeServerOrigin } = require('./crypto-envelope');
 const {
   isLoopbackAddress,
@@ -234,6 +239,8 @@ function classifyProxyAuthError(err) {
  * @param {{
  *   refreshAfterUnauthorized?: (failedAccessToken: string, sessionEpoch?: number) => Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>,
  *   getSession?: () => { serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
  *   retried?: boolean,
  * }} [retryOpts]
  */
@@ -283,42 +290,27 @@ function forwardUpgradeRequest(req, socket, head, validated, activeSockets, retr
       && !socket.destroyed
     ) {
       void Promise.resolve(retryOpts.refreshAfterUnauthorized(validated.accessToken, validated.sessionEpoch))
-        .then((refreshed) => {
-          if (socket.destroyed) {
-            activeSockets.delete(socket);
-            return;
-          }
+        .then(async (refreshed) => {
+          if (socket.destroyed) { activeSockets.delete(socket); return; }
           if (!refreshed || typeof refreshed.accessToken !== 'string' || !refreshed.accessToken.trim()) {
-            activeSockets.delete(socket);
-            writeUpgradeRejection(socket, 401, reason);
-            return;
+            activeSockets.delete(socket); writeUpgradeRejection(socket, 401, reason); return;
           }
-          const bound = {
-            serverOrigin: validated.upstreamOrigin,
-            sessionEpoch: validated.sessionEpoch,
-            userId: validated.userId,
-          };
+          const bound = { serverOrigin: validated.upstreamOrigin, sessionEpoch: validated.sessionEpoch, userId: validated.userId };
           if (!isSameProxySession(refreshed, bound) || (retryOpts.getSession && !isSameProxySession(retryOpts.getSession(), bound))) {
-            activeSockets.delete(socket);
-            writeUpgradeRejection(socket, 409, 'Conflict');
-            return;
+            activeSockets.delete(socket); writeUpgradeRejection(socket, 409, 'Conflict'); return;
+          }
+          const retryOrigin = normalizeServerOrigin(refreshed.serverOrigin);
+          try {
+            await assertUrlNotBlockedControlOrigin(retryOrigin, { blockedOrigins: retryOpts.blockedControlOrigins, lookupImpl: retryOpts.lookupHost });
+          } catch {
+            activeSockets.delete(socket); writeUpgradeRejection(socket, 403, 'Forbidden'); return;
           }
           forwardUpgradeRequest(req, socket, head, {
-            target: validated.target,
-            accessToken: refreshed.accessToken,
-            upstreamOrigin: normalizeServerOrigin(refreshed.serverOrigin),
-            sessionEpoch: refreshed.sessionEpoch,
-            userId: refreshed.userId ?? validated.userId,
-          }, activeSockets, {
-            refreshAfterUnauthorized: retryOpts.refreshAfterUnauthorized,
-            getSession: retryOpts.getSession,
-            retried: true,
-          });
+            target: validated.target, accessToken: refreshed.accessToken, upstreamOrigin: retryOrigin,
+            sessionEpoch: refreshed.sessionEpoch, userId: refreshed.userId ?? validated.userId,
+          }, activeSockets, { ...retryOpts, retried: true });
         })
-        .catch(() => {
-          activeSockets.delete(socket);
-          writeUpgradeRejection(socket, 401, reason);
-        });
+        .catch(() => { activeSockets.delete(socket); writeUpgradeRejection(socket, 401, reason); });
       return;
     }
 
@@ -344,6 +336,8 @@ function forwardUpgradeRequest(req, socket, head, validated, activeSockets, retr
  *   ensureFreshSession?: () => Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>,
  *   refreshAfterUnauthorized?: (failedAccessToken: string, sessionEpoch?: number) => Promise<{ serverOrigin: string, accessToken: string, sessionEpoch?: number, userId?: string } | null>,
  *   getAllowedOrigin?: () => string | null,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
  *   fetchImpl?: typeof fetch,
  *   maxBodyBytes?: number,
  * }} options
@@ -444,7 +438,23 @@ function createCloudProxyServer(options) {
     res.once('close', onClientClose);
 
     const targetUrl = new URL(target.upstreamPath, upstreamOrigin).toString();
+    try {
+      await assertUrlNotBlockedControlOrigin(upstreamOrigin, {
+        blockedOrigins: options.blockedControlOrigins,
+        lookupImpl: options.lookupHost,
+      });
+    } catch {
+      res.off('close', onClientClose);
+      sendJsonError(res, 403, 'SSRF_CONTROL_ORIGIN_BLOCKED', 'Upstream cloud target hits blocked desktop control origin', corsHeaders);
+      return;
+    }
     const sendUpstream = async (/** @type {string} */ token, /** @type {string} */ origin) => {
+      if (origin !== upstreamOrigin) {
+        await assertUrlNotBlockedControlOrigin(origin, {
+          blockedOrigins: options.blockedControlOrigins,
+          lookupImpl: options.lookupHost,
+        });
+      }
       const url = origin === upstreamOrigin ? targetUrl : new URL(target.upstreamPath, origin).toString();
       const upstreamHeaders = buildUpstreamHeaders(req, token, target.spaceId);
       return await fetchImpl(url, {
@@ -606,6 +616,15 @@ function createCloudProxyServer(options) {
       writeUpgradeRejection(socket, 502, 'Bad Gateway');
       return;
     }
+    try {
+      await assertUrlNotBlockedControlOrigin(upstreamOrigin, {
+        blockedOrigins: options.blockedControlOrigins,
+        lookupImpl: options.lookupHost,
+      });
+    } catch {
+      writeUpgradeRejection(socket, 403, 'Forbidden');
+      return;
+    }
     forwardUpgradeRequest(req, socket, head, {
       target: validatedTarget.target,
       accessToken: session.accessToken,
@@ -615,6 +634,8 @@ function createCloudProxyServer(options) {
     }, activeUpgradeSockets, {
       refreshAfterUnauthorized: options.refreshAfterUnauthorized,
       getSession: options.getSession,
+      blockedControlOrigins: options.blockedControlOrigins,
+      lookupHost: options.lookupHost,
       retried: false,
     });
   }
@@ -649,6 +670,7 @@ function createCloudProxyServer(options) {
     boundPort = addr.port;
     boundOrigin = `http://127.0.0.1:${addr.port}`;
     activeProxyOrigins.add(boundOrigin);
+    registerControlOrigin(boundOrigin);
     baseUrl = `${boundOrigin}/cloud-proxy/${proxyToken}`;
     return baseUrl;
   }
@@ -684,6 +706,7 @@ function createCloudProxyServer(options) {
     boundPort = 0;
     if (boundOrigin) {
       activeProxyOrigins.delete(boundOrigin);
+      unregisterControlOrigin(boundOrigin);
       boundOrigin = null;
     }
     for (const sock of rawUpgradeSockets) {

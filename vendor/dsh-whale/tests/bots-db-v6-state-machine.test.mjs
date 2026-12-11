@@ -74,7 +74,7 @@ function initGitRepo(repoDir) {
 }
 
 test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL collision and migrates legacy rows', async (t) => {
-  assert.equal(BOTS_SCHEMA_VERSION, 6);
+  assert.equal(BOTS_SCHEMA_VERSION, 7);
   const tmp = makeTempDir('dual-boot');
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const dbPath = path.join(tmp, 'bots.db');
@@ -112,8 +112,8 @@ test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL colli
   });
 
   const [r1, r2] = await Promise.all([runChild(), runChild()]);
-  assert.equal(r1.schemaVersion, 6);
-  assert.equal(r2.schemaVersion, 6);
+  assert.equal(r1.schemaVersion, 7);
+  assert.equal(r2.schemaVersion, 7);
   assert.ok(r1.localNodeId && r1.localNodeId === r2.localNodeId);
   assert.notEqual(r1.bootEpoch, r2.bootEpoch);
   assert.equal(r1.synchronous, 2, 'PRAGMA synchronous must be FULL (2)');

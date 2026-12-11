@@ -1,21 +1,34 @@
 /**
  * Unified Execution Engine for Whale Bots (`submitExecution`).
- *
- * Guarantees:
- * - Single-transaction idempotent reservation by `dispatchId` + atomic per-bot quota check
- * - Persisted `botId`, `parentSessionId`, `attemptEpoch`, frozen `specDigest`, branch/worktree ownership
- * - Strict worktree isolation (fail-closed on non-Git / unborn repos when `into === 'new-worktree'`)
- * - Safe long-lived task registration/unregistration with `desktopTaskAdmission`
- * - Conditional settlement by `(dispatchId, attemptEpoch, expectedState)` committing immutable receipt
- *   (`executionId + attempt + specDigest + treeDigest`), releasing quota, refreshing item `lastActivityAt`,
- *   and enqueuing persistent parent-Bot wake entries into `bot_wake_outbox`.
+ * Supports atomic dispatch/requestId idempotency, dual-gate in-flight budget
+ * reservation, four-carrier dispatch (`local | cloud | paired-device | ssh`),
+ * offline turn parking, and conditional receipt settlement with wake outbox.
  */
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import { BOT_WORKER_MAX_CONCURRENCY } from '../../src/shared/bot-types.js';
 import { BOT_WORKER_PRESET_ID } from '../preset.js';
 import { resolveWorkerTarget, runAcpWorkerTurn } from './acp-worker-bridge.js';
+import {
+  createCloudControlBridgeClient,
+  executeRemoteCarrierTurn,
+  releaseDualGateBudget,
+  reserveDualGateBudget,
+  settleDualGateBudget,
+} from './execution-carriers.js';
+import {
+  parkExecution as parkExecutionRecord,
+  reapExpiredParkedExecutions as reapExpiredParked,
+  resumeParkedExecution as resumeParked,
+} from './execution-parking.js';
+import {
+  BUILTIN_VERIFY_PROFILES,
+  EXECUTION_SPEC_VERSION,
+  VALID_INTO_MODES,
+  computeSpecDigest,
+  resolveVerifyProfileCommand,
+  validateExecutionSpec,
+} from './execution-spec.js';
 import { appendDecisionTsv, botMetaDir, botsRootDir, resolveWorktreePath } from './fs-home.js';
 import { BOT_OWNER_WORK } from './session-runtime.js';
 import { ACTIVE_EXECUTION_STATES } from './work-store-executions.js';
@@ -26,147 +39,14 @@ import {
   settleWorkerWorktree,
 } from './worktree-runner.js';
 
-export const EXECUTION_SPEC_VERSION = 1;
-export const VALID_INTO_MODES = Object.freeze(['new-worktree', 'shared', 'direct']);
-const VERIFY_PROFILE_ID_RE = /^[a-zA-Z0-9._:-]{1,64}$/u;
-
-/** Built-in allowlisted verification profiles (no freeform model-injected shell). */
-export const BUILTIN_VERIFY_PROFILES = Object.freeze({
-  'node-version': 'node --version',
-  'npm-test': 'npm test',
-  'npm-check': 'npm run check',
-  'npm-lint': 'npm run lint',
-  'npm-typecheck': 'npm run typecheck',
-  'pytest': 'pytest',
-  'go-test': 'go test ./...',
-  'cargo-test': 'cargo test',
-});
-
-/** @param {unknown} value @returns {unknown} */
-function canonicalizeValue(value) {
-  if (value === null || typeof value !== 'object') return value;
-  if (Array.isArray(value)) return value.map(canonicalizeValue);
-  /** @type {Record<string, unknown>} */
-  const sorted = {};
-  for (const key of Object.keys(value).sort()) {
-    const v = /** @type {Record<string, unknown>} */ (value)[key];
-    if (v !== undefined) sorted[key] = canonicalizeValue(v);
-  }
-  return sorted;
-}
-
-/** @param {Record<string, any>} spec */
-export function computeSpecDigest(spec) {
-  const payload = JSON.stringify(canonicalizeValue(spec));
-  return `sha256:${crypto.createHash('sha256').update(payload).digest('hex')}`;
-}
-
-/**
- * Resolve an allowlisted verification profile ID into a validated command string.
- * @param {string | null | undefined} profileId
- * @param {Record<string, string> | null} [customProfiles]
- */
-export function resolveVerifyProfileCommand(profileId, customProfiles = null) {
-  const id = typeof profileId === 'string' ? profileId.trim() : '';
-  if (!id) return null;
-  if (!VERIFY_PROFILE_ID_RE.test(id)) {
-    throw Object.assign(new Error(`Invalid verifyProfileId: ${id}`), { code: 'invalid_verify_profile' });
-  }
-  const map = /** @type {Record<string, string>} */ ({ ...BUILTIN_VERIFY_PROFILES, ...(customProfiles ?? {}) });
-  const cmd = typeof map[id] === 'string' ? map[id].trim() : '';
-  if (!cmd) {
-    throw Object.assign(new Error(`Unknown verifyProfileId: ${id}`), { code: 'unknown_verify_profile' });
-  }
-  const checked = parseAndValidateVerifyCommand(cmd);
-  if (!checked.ok) {
-    throw Object.assign(new Error(checked.error || `Unsafe verify profile command for ${id}`), { code: 'invalid_verify_profile' });
-  }
-  return cmd;
-}
-
-/** @param {unknown} rawInto @param {unknown} rawUseWorktree */
-function resolveIntoMode(rawInto, rawUseWorktree) {
-  const intoStr = typeof rawInto === 'string' ? rawInto.trim() : '';
-  if (intoStr) {
-    if (!VALID_INTO_MODES.includes(intoStr)) {
-      throw Object.assign(new Error(`Invalid execution 'into' mode: ${intoStr}`), { code: 'invalid_argument' });
-    }
-    return /** @type {'new-worktree' | 'shared' | 'direct'} */ (intoStr);
-  }
-  return rawUseWorktree === false ? 'direct' : 'new-worktree';
-}
-
-/**
-/** @param {unknown} v */
-const optTrimmedStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-
-/** @param {any} raw @param {any} options */
-function resolveSpecVerifyCommand(raw, options) {
-  const rawVerifyCmd = optTrimmedStr(raw.verifyCmd) ?? '';
-  if (rawVerifyCmd && options.allowCustomVerifyCmd !== true) {
-    throw Object.assign(
-      new Error('Freeform verifyCmd is not allowed without explicit authorization; use verifyProfileId instead.'),
-      { code: 'unauthorized_verify_cmd' },
-    );
-  }
-  if (rawVerifyCmd) {
-    const check = parseAndValidateVerifyCommand(rawVerifyCmd);
-    if (!check.ok) throw Object.assign(new Error(check.error || 'Invalid verifyCmd'), { code: 'invalid_verify_cmd' });
-  }
-  const verifyProfileId = optTrimmedStr(raw.verifyProfileId);
-  const profileCmd = verifyProfileId ? resolveVerifyProfileCommand(verifyProfileId, options.customVerifyProfiles) : null;
-  return { verifyProfileId, verifyCmd: rawVerifyCmd || profileCmd || null };
-}
-
-/** @param {any} raw */
-function resolveSpecWorkerIdentity(raw) {
-  const workerAgent = optTrimmedStr(raw.workerAgent);
-  const workerRuntime = raw.workerRuntime === 'acp' || (workerAgent && workerAgent.toLowerCase() !== 'wisle-core') ? 'acp' : 'native';
-  return {
-    workerAgent,
-    workerRuntime,
-    workerModel: optTrimmedStr(raw.workerModel),
-    workerLabel: optTrimmedStr(raw.workerLabel) || workerAgent || 'Wisle Core',
-  };
-}
-
-/**
- * Validate and freeze a versioned `ExecutionSpec`.
- * Rejects freeform `verifyCmd` unless `options.allowCustomVerifyCmd === true`.
- * @param {any} raw
- * @param {{ allowCustomVerifyCmd?: boolean, customVerifyProfiles?: Record<string, string> | null }} [options]
- */
-export function validateExecutionSpec(raw, options = {}) {
-  if (!raw || typeof raw !== 'object') {
-    throw Object.assign(new Error('ExecutionSpec must be an object'), { code: 'invalid_argument' });
-  }
-  const version = raw.version ?? EXECUTION_SPEC_VERSION;
-  if (version !== EXECUTION_SPEC_VERSION) {
-    throw Object.assign(new Error(`Unsupported ExecutionSpec version: ${version}`), { code: 'invalid_argument' });
-  }
-  const botId = optTrimmedStr(raw.botId) ?? '';
-  const parentSessionId = optTrimmedStr(raw.parentSessionId) ?? '';
-  const cwd = optTrimmedStr(raw.cwd) ?? '';
-  const prompt = optTrimmedStr(raw.prompt) ?? optTrimmedStr(raw.task) ?? '';
-  if (!botId || !parentSessionId || !cwd || !prompt) {
-    throw Object.assign(new Error('ExecutionSpec requires botId, parentSessionId, cwd, and prompt'), { code: 'invalid_argument' });
-  }
-  const into = resolveIntoMode(raw.into, raw.useWorktree);
-  const { verifyProfileId, verifyCmd } = resolveSpecVerifyCommand(raw, options);
-  const worker = resolveSpecWorkerIdentity(raw);
-  const keepWorktree = typeof raw.keepWorktree === 'boolean' ? raw.keepWorktree : undefined;
-
-  const frozen = Object.freeze({
-    version: EXECUTION_SPEC_VERSION,
-    dispatchId: optTrimmedStr(raw.dispatchId) || `disp-${crypto.randomUUID().slice(0, 12)}`,
-    botId, parentSessionId, cwd, into, useWorktree: into === 'new-worktree', prompt,
-    title: optTrimmedStr(raw.title), doneMeans: optTrimmedStr(raw.doneMeans),
-    ...worker, verifyProfileId, verifyCmd,
-    itemUid: optTrimmedStr(raw.itemUid), keepWorktree,
-    baseRef: optTrimmedStr(raw.baseRef), branchName: optTrimmedStr(raw.branchName),
-  });
-  return { spec: frozen, specDigest: computeSpecDigest(frozen) };
-}
+export {
+  BUILTIN_VERIFY_PROFILES,
+  EXECUTION_SPEC_VERSION,
+  VALID_INTO_MODES,
+  computeSpecDigest,
+  resolveVerifyProfileCommand,
+  validateExecutionSpec,
+};
 
 /** @param {any} settledWorktree @param {any} turn */
 function computeTreeDigest(settledWorktree, turn) {
@@ -184,19 +64,15 @@ function computeTreeDigest(settledWorktree, turn) {
 /** @param {any} ctx @param {string} taskId @param {Record<string, any>} meta */
 function safeRegisterAdmissionTask(ctx, taskId, meta) {
   const admission = ctx?.get?.('desktopTaskAdmission');
-  if (!admission || typeof admission.registerTask !== 'function') return null;
-  return admission.registerTask(taskId, meta);
+  return typeof admission?.registerTask === 'function' ? admission.registerTask(taskId, meta) : null;
 }
 
 /** @param {any} ctx @param {string} taskId @param {any} handle */
 function safeUnregisterAdmissionTask(ctx, taskId, handle) {
   try {
     if (typeof handle?.unregister === 'function') { handle.unregister(); return; }
-    const admission = ctx?.get?.('desktopTaskAdmission');
-    admission?.unregisterTask?.(taskId);
-  } catch {
-    /* Best-effort task unregistration. */
-  }
+    ctx?.get?.('desktopTaskAdmission')?.unregisterTask?.(taskId);
+  } catch { /* Best-effort task unregistration. */ }
 }
 
 /** @param {any} runtime @param {any} bot @param {any} spec */
@@ -212,29 +88,33 @@ function maybeCreateTrackingItem(runtime, bot, spec) {
       status: 'working', links: [{ kind: 'dispatch', ref: spec.dispatchId }],
     }, { kind: 'orca', why: 'worker_started' });
     return created?.item?.uid ?? null;
-  } catch {
-    return null;
+  } catch { return null; }
+}
+
+/** @param {any} params */
+function formatSettlementEvidence({ spec, verify, turn }) {
+  if (verify) {
+    const cmdLabel = spec.verifyCmd || (Array.isArray(spec.verifyArgv) ? spec.verifyArgv.join(' ') : '');
+    return `cmd=${cmdLabel} exit=${verify.exitCode} ${verify.tail || '(no output)'}`;
   }
+  return turn?.ok !== false
+    ? String(turn?.reply || 'worker turn completed').slice(0, 400)
+    : `turn_error=${turn?.error || 'worker_turn_failed'}`;
 }
 
 /** @param {any} params */
 function maybeAppendSettlementDecision({ homeDir, targetItemUid, bot, spec, verify, turn, passed, worktree }) {
   if (!targetItemUid || !homeDir) return null;
-  const turnOk = turn?.ok !== false;
-  const evidence = verify
-    ? `cmd=${spec.verifyCmd} exit=${verify.exitCode} ${verify.tail || '(no output)'}`
-    : (turnOk ? String(turn?.reply || 'worker turn completed').slice(0, 400) : `turn_error=${turn?.error || 'worker_turn_failed'}`);
+  const evidence = formatSettlementEvidence({ spec, verify, turn });
   const notesParts = [spec.doneMeans ? String(spec.doneMeans).slice(0, 220) : ''];
   if (worktree?.retained && worktree.worktreePath) notesParts.push(`worktree=${worktree.worktreePath}`);
   try {
     return appendDecisionTsv(homeDir, targetItemUid, {
-      actor: `worker:${spec.dispatchId}`, phase: spec.verifyCmd ? 'verify' : 'execute',
+      actor: `worker:${spec.dispatchId}`, phase: spec.verifyCmd || spec.verifyArgv ? 'verify' : 'execute',
       decision: passed ? 'verified' : 'failed',
       evidence: evidence.slice(0, 500), notes: notesParts.filter(Boolean).join(' | ').slice(0, 300),
     }, { botId: bot.id }).entry;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 /** @param {any} params */
@@ -250,36 +130,49 @@ function recordSettledItemAndDecision({ runtime, bot, homeDir, spec, executionId
         dispatchId: spec.dispatchId, executionId, attemptEpoch,
         status: passed ? undefined : 'needs_you', text: comment, receipt,
       });
-    } catch {
-      /* Preserve settlement even if item was deleted/closed concurrently. */
-    }
+    } catch { /* Preserve settlement even if item was deleted/closed concurrently. */ }
   }
   return { itemUid: targetItemUid, decisionEntry, comment };
 }
 
-/**
- * Create the unified Execution Engine bound to a Bots runtime.
- * @param {{
- *   runtime: any,
- *   worktreeRunner?: any,
- *   maxConcurrency?: number,
- *   customVerifyProfiles?: Record<string, string> | null,
- *   deliverWake?: (entry: any) => Promise<boolean | void>,
- *   onError?: (tag: string, err: unknown, meta?: Record<string, any>) => void,
- * }} deps
- */
+/** @param {any} turn @param {any} verify */
+function evaluateTurnOutcome(turn, verify) {
+  const turnOk = turn?.ok !== false;
+  const passed = turnOk && (!verify || verify.ok);
+  const exitCode = verify ? verify.exitCode : (turnOk ? 0 : 1);
+  const terminalState = turn?.stopped ? 'stopped' : (passed ? 'succeeded' : 'failed');
+  const error = passed
+    ? null
+    : (verify && !verify.ok ? `verify_failed(exit=${verify.exitCode})` : (turn?.error || 'worker_turn_failed'));
+  return { passed, exitCode, terminalState, error };
+}
+
+/** @param {any} row @param {any} tracked @param {any} inspection @param {boolean} shouldRetain @param {string} reason */
+function buildOrphanWorktreeSummary(row, tracked, inspection, shouldRetain, reason) {
+  const info = inspection && typeof inspection === 'object' ? inspection : {};
+  return {
+    isolated: true, retained: shouldRetain, cleanupPending: !shouldRetain && Boolean(tracked),
+    worktreePath: tracked?.worktreePath || row.worktreePath || row.cwd,
+    branch: info.branch ?? row.branchName ?? null, headSha: info.headSha ?? null,
+    treeOid: info.treeOid ?? null, candidateOid: info.candidateOid ?? null, summary: info.summary ?? reason,
+  };
+}
+
+/** @param {any} deps */
 export function createExecutionEngine(deps) {
   const { runtime, maxConcurrency = BOT_WORKER_MAX_CONCURRENCY, customVerifyProfiles = null, deliverWake = null, onError = null } = deps;
   if (!runtime) throw new Error('createExecutionEngine requires runtime');
   /** @type {Set<string>} */
   const inFlightDispatches = new Set();
 
-  const resolveRunner = (/** @type {any} */ override) => {
-    if (override) return override;
-    if (deps.worktreeRunner) return deps.worktreeRunner;
-    if (runtime.worktreeRunner) return runtime.worktreeRunner;
-    return createWorktreeRunner({ metaRoot: botMetaDir(runtime.dshHome), dshHome: runtime.dshHome, workStore: runtime.workStore });
-  };
+  const resolveBridge = (/** @type {any} */ override) => (
+    override ?? deps.controlBridge ?? runtime.controlBridge ?? createCloudControlBridgeClient()
+  );
+
+  const resolveRunner = (/** @type {any} */ override) => (
+    override ?? deps.worktreeRunner ?? runtime.worktreeRunner
+    ?? createWorktreeRunner({ metaRoot: botMetaDir(runtime.dshHome), dshHome: runtime.dshHome, workStore: runtime.workStore })
+  );
 
   /** @param {any} bot */
   const resolveBotHomeDir = (bot) => (runtime.dshHome && bot?.folder ? path.join(botsRootDir(runtime.dshHome), bot.folder) : '');
@@ -294,8 +187,7 @@ export function createExecutionEngine(deps) {
     for (const entry of pending) {
       try {
         if (typeof deliverWake === 'function') {
-          const ok = await deliverWake(entry);
-          if (ok === false) { failed += 1; continue; }
+          if ((await deliverWake(entry)) === false) { failed += 1; continue; }
         } else if (entry.itemUid && typeof runtime.sessionRuntime?.triggerOwedMail === 'function') {
           await runtime.sessionRuntime.triggerOwedMail();
         }
@@ -313,8 +205,7 @@ export function createExecutionEngine(deps) {
   async function launchWorkerChannel({ bot, spec, prepared, workId, taskId, exec, toolOptions, runWorkerTurn }) {
     if (typeof runWorkerTurn === 'function') {
       return {
-        ok: true,
-        workerSessionId: `custom-${spec.dispatchId}`,
+        ok: true, workerSessionId: `custom-${spec.dispatchId}`,
         activeTarget: { kind: spec.workerRuntime, agentId: spec.workerAgent || 'wisle-core', agentName: spec.workerLabel, model: spec.workerModel },
         runTurn: runWorkerTurn,
       };
@@ -324,9 +215,7 @@ export function createExecutionEngine(deps) {
     if (!target.ok) return { ok: false, error: target.error };
     if (target.kind === 'acp') {
       return {
-        ok: true,
-        workerSessionId: `acp-${spec.dispatchId}`,
-        activeTarget: target,
+        ok: true, workerSessionId: `acp-${spec.dispatchId}`, activeTarget: target,
         /** @param {{ workerPrompt: string, effectiveCwd: string }} args */
         runTurn: ({ workerPrompt, effectiveCwd }) => runAcpWorkerTurn({
           runtime, caller, target, effectiveCwd, workerPrompt, dispatchId: spec.dispatchId, args: spec, exec,
@@ -341,13 +230,10 @@ export function createExecutionEngine(deps) {
     });
     const sessionId = typeof started?.sessionId === 'string' ? started.sessionId.trim() : '';
     if (!started || started.ok === false || !sessionId) {
-      const reason = String(started?.refusal?.reason || started?.error || started?.code || 'worker_session_unavailable');
-      return { ok: false, error: `Failed to start worker session: ${reason}` };
+      return { ok: false, error: `Failed to start worker session: ${String(started?.refusal?.reason || started?.error || started?.code || 'worker_session_unavailable')}` };
     }
     return {
-      ok: true,
-      workerSessionId: sessionId,
-      activeTarget: target,
+      ok: true, workerSessionId: sessionId, activeTarget: target,
       /** @param {{ workerPrompt: string }} args */
       runTurn: ({ workerPrompt }) => runtime.sessionRuntime.runSingleTurn(sessionId, workerPrompt, {
         botId: bot.id, sourceKind: 'dsh-bots:worker', source: { kind: 'dsh-bots:worker', dispatchId: spec.dispatchId },
@@ -355,59 +241,31 @@ export function createExecutionEngine(deps) {
     };
   }
 
-  /**
-   * Conditional settlement: commits terminal state + immutable receipt, releases quota,
-   * records item receipt, and enqueues persistent wake outbox entry.
-   * @param {any} params
-   */
+  /** @param {any} params */
   function settleExecution(params) {
     const { bot, spec, executionId, attemptEpoch, expectedState, terminalState, passed, exitCode, turn, verify, worktree, error } = params;
     const settledAt = Date.now();
     const treeDigest = computeTreeDigest(worktree, turn);
     const receipt = Object.freeze({
-      version: 1,
-      executionId,
-      dispatchId: spec.dispatchId,
-      attempt: attemptEpoch,
-      specDigest: params.specDigest,
-      treeDigest,
-      state: terminalState,
-      passed,
-      exitCode,
+      version: 1, executionId, dispatchId: spec.dispatchId, attempt: attemptEpoch,
+      specDigest: params.specDigest, treeDigest, state: terminalState, passed, exitCode,
       verifyStatus: verify ? (verify.ok ? 'passed' : 'failed') : null,
       verifyExitCode: verify ? verify.exitCode : null,
-      worktree,
-      error: error ?? null,
-      settledAt,
+      worktree, error: error ?? null, settledAt,
     });
-
     const itemOutcome = recordSettledItemAndDecision({
       runtime, bot, homeDir: resolveBotHomeDir(bot), spec, executionId, attemptEpoch, verify, turn, passed, worktree, receipt,
     });
-
     const settled = runtime.workStore.settleExecutionConditional({
-      dispatchId: spec.dispatchId,
-      attemptEpoch,
-      expectedState: expectedState ?? ACTIVE_EXECUTION_STATES,
-      terminalState,
-      treeDigest,
-      receipt,
-      error: error ?? null,
-      closeReason: passed ? 'task_gone' : 'start_failed',
-      itemUid: itemOutcome.itemUid,
+      dispatchId: spec.dispatchId, attemptEpoch, expectedState: expectedState ?? ACTIVE_EXECUTION_STATES,
+      terminalState, treeDigest, receipt, error: error ?? null,
+      closeReason: passed ? 'task_gone' : 'start_failed', itemUid: itemOutcome.itemUid,
       wakePayload: {
-        kind: 'worker_settled',
-        executionId,
-        dispatchId: spec.dispatchId,
-        attempt: attemptEpoch,
-        state: terminalState,
-        passed,
-        summary: itemOutcome.comment,
-        receipt,
+        kind: 'worker_settled', executionId, dispatchId: spec.dispatchId, attempt: attemptEpoch,
+        state: terminalState, passed, summary: itemOutcome.comment, receipt,
       },
       now: settledAt,
     });
-
     runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
     if (settled.settled) {
       void drainWakeOutbox().catch((err) => onError?.('execution_engine:wake', err, { dispatchId: spec.dispatchId }));
@@ -415,21 +273,9 @@ export function createExecutionEngine(deps) {
     return { ...settled, receipt, treeDigest, decisionEntry: itemOutcome.decisionEntry, itemUid: itemOutcome.itemUid };
   }
 
-  /** @param {any} turn @param {any} verify */
-  function evaluateTurnOutcome(turn, verify) {
-    const turnOk = turn?.ok !== false;
-    const passed = turnOk && (!verify || verify.ok);
-    const exitCode = verify ? verify.exitCode : (turnOk ? 0 : 1);
-    const terminalState = turn?.stopped ? 'stopped' : (passed ? 'succeeded' : 'failed');
-    const error = passed
-      ? null
-      : (verify && !verify.ok ? `verify_failed(exit=${verify.exitCode})` : (turn?.error || 'worker_turn_failed'));
-    return { passed, exitCode, terminalState, error };
-  }
-
   /** @param {any} params */
-  async function runWorkerLifecycle(params) {
-    const { bot, spec, specDigest, executionId, attemptEpoch, prepared, launched, worktreeRunner, admissionTaskId, admissionHandle } = params;
+  async function runLocalWorkerLifecycle(params) {
+    const { bot, spec, specDigest, executionId, attemptEpoch, prepared, launched, worktreeRunner, admissionTaskId, admissionHandle, reservationId, controlBridge } = params;
     /** @type {any} */
     let worktree = null;
     let worktreeSettled = false;
@@ -458,6 +304,10 @@ export function createExecutionEngine(deps) {
         bot, spec, specDigest, executionId, attemptEpoch, expectedState: ['running', 'verifying'],
         ...evalRes, turn, verify, worktree: settledWt,
       });
+      await settleDualGateBudget({
+        budgetService: runtime.budgetService, controlBridge, spec, executionId, attemptEpoch,
+        reservationId, usage: turn?.usage ?? null, passed: evalRes.passed,
+      });
       return {
         ok: evalRes.passed, state: evalRes.terminalState, exitCode: evalRes.exitCode, turn, verify,
         worktree: settledWt, receipt: settledRes.receipt, decisionEntry: settledRes.decisionEntry,
@@ -472,9 +322,10 @@ export function createExecutionEngine(deps) {
         terminalState: 'failed', passed: false, exitCode: 1,
         turn: { ok: false, error: msg }, verify: null, worktree: settledWt, error: msg,
       });
+      await releaseDualGateBudget({ budgetService: runtime.budgetService, controlBridge, spec, reservationId, reason: 'worker_exception' });
       return {
-        ok: false, state: 'failed', exitCode: 1, error: msg,
-        worktree: settledWt, receipt: settledRes.receipt, decisionEntry: settledRes.decisionEntry,
+        ok: false, state: 'failed', exitCode: 1, error: msg, worktree: settledWt,
+        receipt: settledRes.receipt, decisionEntry: settledRes.decisionEntry,
         itemUid: settledRes.itemUid, executionId, dispatchId: spec.dispatchId, attemptEpoch, sessionId: launched.workerSessionId,
       };
     } finally {
@@ -487,8 +338,71 @@ export function createExecutionEngine(deps) {
   }
 
   /** @param {any} params */
-  async function prepareAndLaunch(params) {
-    const { bot, spec, specDigest, executionId, attemptEpoch, work, safeCwd, worktreeRunner, options, admissionTaskId } = params;
+  async function runRemoteCarrierLifecycle(params) {
+    const { bot, spec, specDigest, executionId, attemptEpoch, safeCwd, controlBridge, admissionTaskId, admissionHandle, reservationId } = params;
+    try {
+      const remoteRes = await executeRemoteCarrierTurn({
+        spec, controlBridge, localWorkspaceRoot: safeCwd, dshHome: runtime.dshHome,
+        onVerifying: () => {
+          runtime.workStore.transitionExecutionState({
+            dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'running', nextState: 'verifying',
+          });
+        },
+      });
+      if (remoteRes.parked) {
+        const parked = parkExecutionRecord({
+          workStore: runtime.workStore, eventBus: runtime.eventBus,
+          dispatchId: spec.dispatchId, attemptEpoch, expectedState: ['running', 'verifying'],
+          checkpoint: remoteRes.checkpoint ?? null, parkedReason: remoteRes.parkedReason || 'node_offline',
+          deadlineMs: spec.parkDeadlineMs,
+        });
+        return {
+          ok: true, parked: true, state: 'parked', exitCode: null,
+          parkedReason: remoteRes.parkedReason || 'node_offline', deadline: parked.deadline,
+          executionId, dispatchId: spec.dispatchId, attemptEpoch, sessionId: `remote-${spec.machineKind}-${spec.dispatchId}`,
+        };
+      }
+      const evalRes = evaluateTurnOutcome(remoteRes.turn, remoteRes.verify);
+      const settledRes = settleExecution({
+        bot, spec, specDigest, executionId, attemptEpoch, expectedState: ['running', 'verifying'],
+        ...evalRes, turn: remoteRes.turn, verify: remoteRes.verify, worktree: remoteRes.worktree,
+      });
+      await settleDualGateBudget({
+        budgetService: runtime.budgetService, controlBridge, spec, executionId, attemptEpoch,
+        reservationId, usage: remoteRes.usage ?? null, passed: evalRes.passed,
+      });
+      return {
+        ok: evalRes.passed, state: evalRes.terminalState, exitCode: evalRes.exitCode,
+        code: remoteRes.code ?? undefined, diffVerdict: remoteRes.diffVerdict ?? undefined,
+        turn: remoteRes.turn, verify: remoteRes.verify, worktree: remoteRes.worktree,
+        receipt: settledRes.receipt, decisionEntry: settledRes.decisionEntry,
+        itemUid: settledRes.itemUid, executionId, dispatchId: spec.dispatchId, attemptEpoch,
+        sessionId: `remote-${spec.machineKind}-${spec.dispatchId}`,
+      };
+    } catch (err) {
+      const msg = String(/** @type {any} */ (err)?.message ?? err);
+      onError?.('execution_engine:remote', err, { dispatchId: spec.dispatchId, executionId });
+      const settledRes = settleExecution({
+        bot, spec, specDigest, executionId, attemptEpoch, expectedState: ['running', 'verifying'],
+        terminalState: 'failed', passed: false, exitCode: 1,
+        turn: { ok: false, error: msg }, verify: null, worktree: null, error: msg,
+      });
+      await releaseDualGateBudget({ budgetService: runtime.budgetService, controlBridge, spec, reservationId, reason: 'remote_exception' });
+      return {
+        ok: false, state: 'failed', exitCode: 1, error: msg,
+        receipt: settledRes.receipt, decisionEntry: settledRes.decisionEntry,
+        itemUid: settledRes.itemUid, executionId, dispatchId: spec.dispatchId, attemptEpoch,
+        sessionId: `remote-${spec.machineKind}-${spec.dispatchId}`,
+      };
+    } finally {
+      safeUnregisterAdmissionTask(runtime.ctx, admissionTaskId, admissionHandle);
+      inFlightDispatches.delete(spec.dispatchId);
+    }
+  }
+
+  /** @param {any} params */
+  async function prepareAndLaunchLocal(params) {
+    const { bot, spec, specDigest, executionId, attemptEpoch, work, safeCwd, worktreeRunner, options, admissionTaskId, reservationId, controlBridge } = params;
     /** @type {any} */
     let admissionHandle = null;
     /** @type {any} */
@@ -506,14 +420,12 @@ export function createExecutionEngine(deps) {
         worktree: prepared ? { isolated: prepared.isolatedWorktree, retained: false, cleaned: true, worktreePath: prepared.cwd } : null,
         error: errMsg,
       });
+      await releaseDualGateBudget({ budgetService: runtime.budgetService, controlBridge, spec, reservationId, reason: 'launch_failed' });
     };
-
     try {
       admissionHandle = safeRegisterAdmissionTask(runtime.ctx, admissionTaskId, {
-        kind: 'bot-worker',
-        label: spec.title || `Worker · ${path.basename(safeCwd)}`,
-        detail: `${bot.name} (${spec.workerLabel})`,
-        owner: bot.id,
+        kind: 'bot-worker', label: spec.title || `Worker · ${path.basename(safeCwd)}`,
+        detail: `${bot.name} (${spec.workerLabel})`, owner: bot.id,
       });
       runtime.workStore.transitionExecutionState({ dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'queued', nextState: 'preparing' });
       prepared = await worktreeRunner.prepareWorkerCwd({
@@ -525,7 +437,6 @@ export function createExecutionEngine(deps) {
       await abortFail(String(/** @type {any} */ (err)?.message ?? err));
       throw err;
     }
-
     const launched = await launchWorkerChannel({
       bot, spec, prepared, workId: work.id, taskId: work.taskId,
       exec: options.exec, toolOptions: options.toolOptions, runWorkerTurn: options.runWorkerTurn,
@@ -538,51 +449,42 @@ export function createExecutionEngine(deps) {
   }
 
   /** @param {any} params */
-  function formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome }) {
+  function formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome, reservationId }) {
     const base = {
-      ok: true,
-      idempotent: false,
-      executionId,
-      dispatchId: spec.dispatchId,
-      attemptEpoch,
-      specDigest,
-      work,
-      sessionId: launched.workerSessionId,
-      preset: BOT_WORKER_PRESET_ID,
-      workerRuntime: launched.activeTarget.kind,
-      workerAgent: launched.activeTarget.agentId,
-      workerAgentName: launched.activeTarget.agentName,
-      workerModel: launched.activeTarget.model,
-      cwd: prepared.cwd,
-      isolatedWorktree: prepared.isolatedWorktree,
-      branchName: prepared.branchName ?? null,
+      ok: true, idempotent: false, executionId, dispatchId: spec.dispatchId,
+      requestId: spec.requestId ?? null, attemptEpoch, specDigest, work,
+      machineKind: spec.machineKind, machineId: spec.machineId ?? null, machineSize: spec.machineSize ?? null,
+      intoMode: spec.into, budgetReservationId: reservationId ?? null,
+      sessionId: launched.workerSessionId, preset: BOT_WORKER_PRESET_ID,
+      workerRuntime: launched.activeTarget.kind, workerAgent: launched.activeTarget.agentId,
+      workerAgentName: launched.activeTarget.agentName, workerModel: launched.activeTarget.model,
+      cwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree, branchName: prepared.branchName ?? null,
     };
     if (!outcome) {
       const policy = spec.keepWorktree === true ? 'keep' : (spec.keepWorktree === false ? 'discard' : 'keep-if-changed');
       return { ...base, worktreeRetentionPolicy: policy };
     }
+    if (outcome.parked) {
+      return { ...base, parked: true, state: 'parked', parkedReason: outcome.parkedReason, deadline: outcome.deadline };
+    }
     const wt = outcome.worktree ?? null;
     return {
-      ...base,
-      worktreeRetained: Boolean(wt?.retained),
-      worktreePath: wt?.retained ? wt.worktreePath : null,
-      worktree: wt,
-      completed: true,
-      state: outcome.state,
-      passed: outcome.ok,
-      exitCode: outcome.exitCode,
-      verify: outcome.verify ?? null,
-      receipt: outcome.receipt,
-      decisionEntry: outcome.decisionEntry ?? null,
+      ...base, worktreeRetained: Boolean(wt?.retained), worktreePath: wt?.retained ? wt.worktreePath : null,
+      worktree: wt, completed: true, state: outcome.state, passed: outcome.ok, exitCode: outcome.exitCode,
+      ...(outcome.code ? { code: outcome.code } : {}),
+      ...(outcome.diffVerdict ? { diffVerdict: outcome.diffVerdict } : {}),
+      verify: outcome.verify ?? null, receipt: outcome.receipt, decisionEntry: outcome.decisionEntry ?? null,
     };
   }
 
-  /** @param {any} reserved @param {string} dispatchId */
-  function formatIdempotentSubmitResponse(reserved, dispatchId) {
+  /** @param {any} reserved */
+  function formatIdempotentSubmitResponse(reserved) {
     const ex = reserved.execution;
     return {
-      ok: true, idempotent: true, executionId: ex.executionId, dispatchId,
-      attemptEpoch: ex.attemptEpoch, specDigest: ex.specDigest,
+      ok: true, idempotent: true, executionId: ex.executionId, dispatchId: ex.dispatchId,
+      requestId: ex.requestId ?? null, attemptEpoch: ex.attemptEpoch, specDigest: ex.specDigest,
+      machineKind: ex.machineKind, machineId: ex.machineId, machineSize: ex.machineSize,
+      intoMode: ex.intoMode, budgetReservationId: ex.budgetReservationId,
       execution: ex, work: reserved.work, cwd: ex.cwd,
       isolatedWorktree: ex.isolatedWorktree, receipt: ex.receipt ?? null,
     };
@@ -595,54 +497,86 @@ export function createExecutionEngine(deps) {
     catch { /* Item may already be linked or closed. */ }
   }
 
-  /**
-   * Single execution submission entry point.
-   * @param {any} rawSpec
-   * @param {{
-   *   allowCustomVerifyCmd?: boolean,
-   *   worktreeRunner?: any,
-   *   exec?: any,
-   *   toolOptions?: any,
-   *   runWorkerTurn?: (ctx: { workerPrompt: string, effectiveCwd: string, dispatchId: string, sessionId: string }) => Promise<any>,
-   *   awaitCompletion?: boolean,
-   *   createTrackingItem?: boolean,
-   * }} [options]
-   */
-  async function submitExecution(rawSpec, options = {}) {
-    const { spec, specDigest } = validateExecutionSpec(rawSpec, {
-      allowCustomVerifyCmd: options.allowCustomVerifyCmd === true, customVerifyProfiles,
+  /** @param {any} params */
+  async function dispatchRemoteExecution({ bot, spec, specDigest, executionId, attemptEpoch, work, safeCwd, controlBridge, admissionTaskId, reservationId, awaitCompletion }) {
+    const admissionHandle = safeRegisterAdmissionTask(runtime.ctx, admissionTaskId, {
+      kind: 'bot-worker', label: spec.title || `Remote Worker · ${spec.machineKind}`,
+      detail: `${bot.name} (${spec.machineRef || spec.machineKind})`, owner: bot.id,
     });
-    const fullSpec = { ...spec, createTrackingItem: Boolean(options.createTrackingItem ?? rawSpec?.createTrackingItem) };
-    const bot = runtime.botsStore?.getBot?.(spec.botId);
-    if (!bot) throw Object.assign(new Error(`Bot not found: ${spec.botId}`), { code: 'bot_not_found' });
-
-    const worktreeRunner = resolveRunner(options.worktreeRunner);
-    const safeCwd = worktreeRunner.validateWorkerCwd(spec.cwd);
-    const plannedWtPath = spec.useWorktree ? resolveWorktreePath(botMetaDir(runtime.dshHome), spec.dispatchId) : null;
-    const plannedBranch = spec.useWorktree ? (spec.branchName || `bot/${spec.dispatchId}`) : null;
-
-    const reserved = runtime.workStore.reserveExecutionAtomic({
-      dispatchId: spec.dispatchId, botId: bot.id, parentSessionId: spec.parentSessionId, itemUid: spec.itemUid,
-      specDigest, spec: fullSpec, cwd: plannedWtPath || safeCwd, originalCwd: safeCwd,
-      isolatedWorktree: spec.useWorktree, worktreePath: plannedWtPath, branchName: plannedBranch, maxConcurrency,
+    runtime.workStore.transitionExecutionState({ dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'queued', nextState: 'preparing' });
+    const remoteSessionId = `remote-${spec.machineKind}-${spec.dispatchId}`;
+    runtime.workStore.transitionExecutionState({
+      dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'preparing', nextState: 'running',
+      patch: { workerSessionId: remoteSessionId, cwd: safeCwd, isolatedWorktree: spec.useWorktree },
     });
-    if (reserved.idempotent) return formatIdempotentSubmitResponse(reserved, spec.dispatchId);
+    safeLinkStartedWorker(spec, bot);
+    runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
+    const prepared = { cwd: safeCwd, isolatedWorktree: spec.useWorktree, branchName: spec.branchName ?? null };
+    const launched = {
+      workerSessionId: remoteSessionId,
+      activeTarget: { kind: spec.machineKind, agentId: spec.machineRef || spec.machineKind, agentName: spec.machineRef || spec.machineKind, model: spec.workerModel },
+    };
+    const lifecycle = runRemoteCarrierLifecycle({
+      bot, spec, specDigest, executionId, attemptEpoch, safeCwd, controlBridge,
+      admissionTaskId, admissionHandle, reservationId,
+    });
+    if (awaitCompletion) {
+      const outcome = await lifecycle;
+      return formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome, reservationId });
+    }
+    lifecycle.then(undefined, (err) => onError?.('execution_engine:remote-async', err, { dispatchId: spec.dispatchId }));
+    return formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome: null, reservationId });
+  }
 
-    const { execution, work } = reserved;
-    const { executionId, attemptEpoch } = execution;
-    const admissionTaskId = `bot-exec:${spec.dispatchId}`;
-    inFlightDispatches.add(spec.dispatchId);
+  /** @param {any} botId @param {string | null} requestId @param {string} specDigest */
+  function lookupExistingByRequestId(botId, requestId, specDigest) {
+    if (!requestId || typeof runtime.workStore.getExecutionByRequestId !== 'function') return null;
+    const existing = runtime.workStore.getExecutionByRequestId(botId, requestId);
+    if (!existing) return null;
+    if (existing.specDigest !== specDigest) {
+      throw Object.assign(new Error(`requestId "${requestId}" already bound to a different execution specDigest`), {
+        code: 'request_id_conflict', requestId, existingDispatchId: existing.dispatchId,
+      });
+    }
+    return formatIdempotentSubmitResponse({
+      execution: existing, work: runtime.workStore.getWorkByDispatch?.(existing.dispatchId) ?? null,
+    });
+  }
+
+  /** @param {any} params */
+  async function reserveExecutionOrRollbackBudget({ bot, fullSpec, specDigest, safeCwd, isRemote, budgetGate, controlBridge }) {
+    const plannedWtPath = (!isRemote && fullSpec.useWorktree) ? resolveWorktreePath(botMetaDir(runtime.dshHome), fullSpec.dispatchId) : null;
+    const plannedBranch = (!isRemote && fullSpec.useWorktree) ? (fullSpec.branchName || `bot/${fullSpec.dispatchId}`) : null;
+    try {
+      return runtime.workStore.reserveExecutionAtomic({
+        dispatchId: fullSpec.dispatchId, requestId: fullSpec.requestId, botId: bot.id,
+        parentSessionId: fullSpec.parentSessionId, itemUid: fullSpec.itemUid,
+        specDigest, spec: fullSpec, cwd: plannedWtPath || safeCwd, originalCwd: safeCwd,
+        isolatedWorktree: !isRemote && fullSpec.useWorktree, worktreePath: plannedWtPath, branchName: plannedBranch,
+        machineKind: fullSpec.machineKind, machineId: fullSpec.machineId, machineSize: fullSpec.machineSize,
+        intoMode: fullSpec.into, budgetReservationId: budgetGate.reservationId, maxConcurrency,
+      });
+    } catch (err) {
+      if (budgetGate.reserved && !budgetGate.idempotent) {
+        await releaseDualGateBudget({ budgetService: runtime.budgetService, controlBridge, spec: fullSpec, reservationId: budgetGate.reservationId, reason: 'reserve_execution_failed' });
+      }
+      throw err;
+    }
+  }
+
+  /** @param {any} params */
+  async function dispatchLocalExecution({ bot, spec, specDigest, executionId, attemptEpoch, work, safeCwd, worktreeRunner, options, admissionTaskId, reservationId, controlBridge, awaitCompletion }) {
     let launchedBundle;
     try {
-      launchedBundle = await prepareAndLaunch({
-        bot, spec: fullSpec, specDigest, executionId, attemptEpoch, work, safeCwd, worktreeRunner, options, admissionTaskId,
+      launchedBundle = await prepareAndLaunchLocal({
+        bot, spec, specDigest, executionId, attemptEpoch, work, safeCwd, worktreeRunner,
+        options, admissionTaskId, reservationId, controlBridge,
       });
     } catch (err) {
       inFlightDispatches.delete(spec.dispatchId);
       throw err;
     }
     const { admissionHandle, prepared, launched } = launchedBundle;
-
     runtime.workStore.transitionExecutionState({
       dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'preparing', nextState: 'running',
       patch: {
@@ -653,31 +587,56 @@ export function createExecutionEngine(deps) {
     safeLinkStartedWorker(spec, bot);
     runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
 
-    const lifecycle = runWorkerLifecycle({
-      bot, spec: fullSpec, specDigest, executionId, attemptEpoch, prepared, launched, worktreeRunner, admissionTaskId, admissionHandle,
+    const lifecycle = runLocalWorkerLifecycle({
+      bot, spec, specDigest, executionId, attemptEpoch, prepared, launched, worktreeRunner,
+      admissionTaskId, admissionHandle, reservationId, controlBridge,
     });
-    if (options.awaitCompletion === true || rawSpec?.awaitCompletion === true) {
+    if (awaitCompletion) {
       const outcome = await lifecycle;
-      return formatSubmitResponse({ spec: fullSpec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome });
+      return formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome, reservationId });
     }
     lifecycle.then(undefined, (err) => onError?.('execution_engine:async', err, { dispatchId: spec.dispatchId }));
-    return formatSubmitResponse({ spec: fullSpec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome: null });
+    return formatSubmitResponse({ spec, specDigest, executionId, attemptEpoch, work, prepared, launched, outcome: null, reservationId });
   }
 
-  /** @param {any} row @param {any} tracked @param {any} inspection @param {boolean} shouldRetain @param {string} reason */
-  function buildOrphanWorktreeSummary(row, tracked, inspection, shouldRetain, reason) {
-    const info = inspection && typeof inspection === 'object' ? inspection : {};
-    return {
-      isolated: true,
-      retained: shouldRetain,
-      cleanupPending: !shouldRetain && Boolean(tracked),
-      worktreePath: tracked?.worktreePath || row.worktreePath || row.cwd,
-      branch: info.branch ?? row.branchName ?? null,
-      headSha: info.headSha ?? null,
-      treeOid: info.treeOid ?? null,
-      candidateOid: info.candidateOid ?? null,
-      summary: info.summary ?? reason,
+  /**
+   * Single execution submission entry point across all four machine carriers.
+   * @param {any} rawSpec
+   * @param {Record<string, any>} [options]
+   */
+  async function submitExecution(rawSpec, options = {}) {
+    const { spec, specDigest } = validateExecutionSpec(rawSpec, {
+      allowCustomVerifyCmd: options.allowCustomVerifyCmd === true, customVerifyProfiles,
+    });
+    const fullSpec = { ...spec, createTrackingItem: Boolean(options.createTrackingItem ?? rawSpec?.createTrackingItem) };
+    const bot = runtime.botsStore?.getBot?.(spec.botId);
+    if (!bot) throw Object.assign(new Error(`Bot not found: ${spec.botId}`), { code: 'bot_not_found' });
+
+    const worktreeRunner = resolveRunner(options.worktreeRunner);
+    const controlBridge = resolveBridge(options.controlBridge);
+    const isRemote = spec.machineKind !== 'local';
+    const safeCwd = (!isRemote || spec.machineKind === 'cloud') ? worktreeRunner.validateWorkerCwd(spec.cwd) : spec.cwd;
+
+    const existingReplay = lookupExistingByRequestId(bot.id, spec.requestId, specDigest);
+    if (existingReplay) return existingReplay;
+
+    const budgetGate = await reserveDualGateBudget({ budgetService: runtime.budgetService, controlBridge, spec: fullSpec });
+    const reserved = await reserveExecutionOrRollbackBudget({ bot, fullSpec, specDigest, safeCwd, isRemote, budgetGate, controlBridge });
+    if (reserved.idempotent) {
+      if (budgetGate.reserved && !budgetGate.idempotent && reserved.execution.dispatchId !== spec.dispatchId) {
+        await releaseDualGateBudget({ budgetService: runtime.budgetService, controlBridge, spec: fullSpec, reservationId: budgetGate.reservationId, reason: 'idempotent_replay' });
+      }
+      return formatIdempotentSubmitResponse(reserved);
+    }
+
+    const { execution, work } = reserved;
+    const dispatchArgs = {
+      bot, spec: fullSpec, specDigest, executionId: execution.executionId, attemptEpoch: execution.attemptEpoch,
+      work, safeCwd, worktreeRunner, options, controlBridge, admissionTaskId: `bot-exec:${spec.dispatchId}`,
+      reservationId: budgetGate.reservationId, awaitCompletion: options.awaitCompletion === true || rawSpec?.awaitCompletion === true,
     };
+    inFlightDispatches.add(spec.dispatchId);
+    return isRemote ? dispatchRemoteExecution(dispatchArgs) : dispatchLocalExecution(dispatchArgs);
   }
 
   /** @param {any} row @param {any} worktreeRunner @param {string} reason */
@@ -694,23 +653,7 @@ export function createExecutionEngine(deps) {
     return buildOrphanWorktreeSummary(row, tracked, inspection, shouldRetain, reason);
   }
 
-  /** @param {any} row @param {any} receipt @param {string} reason */
-  function recordOrphanItemReceipt(row, receipt, reason) {
-    if (!row.itemUid || typeof runtime.itemsStore?.recordWorkerReceipt !== 'function') return;
-    try {
-      runtime.itemsStore.recordWorkerReceipt(row.itemUid, {
-        dispatchId: row.dispatchId, executionId: row.executionId, attemptEpoch: row.attemptEpoch,
-        status: 'needs_you', text: `Worker \`${row.dispatchId}\` interrupted (${reason}).`, receipt,
-      });
-    } catch { /* Item may already be closed/deleted. */ }
-  }
-
-  /**
-   * Startup recovery: conditionally settle orphaned active executions left over from a prior
-   * crashed/restarted host process so they release Bot concurrency quota and notify parent bots.
-   * Live in-flight executions owned by this process are never touched.
-   * @param {{ now?: number, reason?: string }} [recoveryOpts]
-   */
+  /** @param {{ now?: number, reason?: string }} [recoveryOpts] */
   async function recoverOrphanedExecutions(recoveryOpts = {}) {
     const workStore = runtime.workStore;
     if (!workStore || typeof workStore.listExecutions !== 'function') {
@@ -747,7 +690,15 @@ export function createExecutionEngine(deps) {
       if (settled.settled) {
         recoveredDispatchIds.push(row.dispatchId);
         affectedBots.add(row.botId);
-        recordOrphanItemReceipt(row, receipt, reason);
+        runtime.budgetService?.releaseDispatchBudget?.({ dispatchId: row.dispatchId, at: now });
+        if (row.itemUid && typeof runtime.itemsStore?.recordWorkerReceipt === 'function') {
+          try {
+            runtime.itemsStore.recordWorkerReceipt(row.itemUid, {
+              dispatchId: row.dispatchId, executionId: row.executionId, attemptEpoch: row.attemptEpoch,
+              status: 'needs_you', text: `Worker \`${row.dispatchId}\` interrupted (${reason}).`, receipt,
+            });
+          } catch { /* Item may already be closed/deleted. */ }
+        }
       }
     }
     if (affectedBots.size > 0) {
@@ -758,15 +709,11 @@ export function createExecutionEngine(deps) {
 
   /** Report active executions for `botsTaskControl.inspect()`. */
   function inspectActiveExecutions() {
-    const active = runtime.workStore?.listExecutions?.({ activeOnly: true, limit: 200 }) ?? [];
+    const active = runtime.workStore?.listExecutions?.({ activeOnly: true, includeParked: true, limit: 200 }) ?? [];
     return active.map((/** @type {any} */ row) => ({
-      kind: 'bot-worker',
-      id: `bot-exec:${row.dispatchId}`,
-      executionId: row.executionId,
-      dispatchId: row.dispatchId,
-      botId: row.botId,
-      state: row.state,
-      detail: `${row.state} (${row.cwd})`,
+      kind: 'bot-worker', id: `bot-exec:${row.dispatchId}`, executionId: row.executionId,
+      dispatchId: row.dispatchId, botId: row.botId, state: row.state,
+      machineKind: row.machineKind, detail: `${row.state} (${row.cwd})`,
     }));
   }
 
@@ -775,6 +722,15 @@ export function createExecutionEngine(deps) {
     drainWakeOutbox,
     recoverOrphanedExecutions,
     inspectActiveExecutions,
+    parkExecution: (/** @type {any} */ params) => parkExecutionRecord({ workStore: runtime.workStore, eventBus: runtime.eventBus, ...params }),
+    resumeParkedExecution: (/** @type {any} */ params) => resumeParked({
+      workStore: runtime.workStore, budgetService: runtime.budgetService, itemsStore: runtime.itemsStore,
+      eventBus: runtime.eventBus, controlBridge: resolveBridge(params?.controlBridge), ...params,
+    }),
+    reapExpiredParkedExecutions: (/** @type {any} */ params = {}) => reapExpiredParked({
+      workStore: runtime.workStore, budgetService: runtime.budgetService, itemsStore: runtime.itemsStore,
+      eventBus: runtime.eventBus, controlBridge: resolveBridge(params?.controlBridge), ...params,
+    }),
     settleExecutionConditional: (/** @type {any} */ params) => runtime.workStore.settleExecutionConditional(params),
     getExecutionByDispatch: (/** @type {string} */ dispatchId) => runtime.workStore.getExecutionByDispatch(dispatchId),
     listExecutions: (/** @type {any} */ opts) => runtime.workStore.listExecutions(opts),

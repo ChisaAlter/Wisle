@@ -395,6 +395,22 @@ const BOT_TOOLS = Object.freeze({
       edit: { level: 'local', reason: '经句柄绑定硬写围栏原子编辑允许目录内的单个文件。' },
     },
   },
+  bot_machine_list: {
+    level: 'read',
+    confirm: false,
+    reason: '按宿主可信上下文先按授权范围过滤再计数，仅经显式公开白名单投影可用本机/云端/配对设备/SSH 执行节点。',
+    actions: {
+      list: { level: 'read', reason: '只读列出当前授权范围内可见的执行节点元数据。' },
+    },
+  },
+  bot_workspace_move: {
+    level: 'local',
+    confirm: true,
+    reason: '经主进程两阶段 staging 与 authEpoch CAS 栅栏跨机迁移工作区，执行前需桌面确认。',
+    actions: {
+      move: { level: 'local', reason: '跨机迁移工作区并在校验清单与认证 Epoch CAS 通过后提交。' },
+    },
+  },
 });
 
 // Ordering used when an action the registry does not know has to fall back

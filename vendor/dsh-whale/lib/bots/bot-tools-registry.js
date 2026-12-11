@@ -39,7 +39,8 @@ import { evaluateLookAroundToolPolicy } from './look-around-service.js';
 import { resolveBotForSession } from './prompt-engine.js';
 import { createToolWalManager } from './tool-wal.js';
 import { createWorktreeRunner } from './worktree-runner.js';
-import { executeWorkStart } from './bot-tools-work.js';
+import { BOT_WORK_START_PARAMETERS, executeWorkStart } from './bot-tools-work.js';
+import { buildMachineTools } from './bot-tools-machines.js';
 import { evaluateBotToolGuard, installBotToolGuard } from './bot-tools-guard.js';
 
 export { evaluateBotToolGuard, installBotToolGuard };
@@ -59,6 +60,7 @@ export const READ_ONLY_ALLOWED_TOOLS = Object.freeze([
   'bot_item_list',
   'bot_item_show',
   'bot_memory_search',
+  'bot_machine_list',
   ...READONLY_SCM_TOOL_NAMES,
 ]);
 
@@ -472,19 +474,7 @@ function buildGuardedBotTools(getRuntime, options) {
   const refuseNonOwnerIm = (exec) => (isNonOwnerImTurn(exec) ? errOut(NON_OWNER_IM_REFUSAL_TEXT) : null);
 
   return [
-    makeTool('bot_work_start', 'Dispatch a coding worker (`dsh-bot-worker` or configured ACP agent) with optional Git worktree isolation and empirical verification.', {
-      cwd: { type: 'string', description: 'Absolute path to target project repository.', required: true },
-      prompt: { type: 'string', description: 'Task instructions for the coding worker.', required: true },
-      itemUid: { type: 'string', description: 'Optional Work Item uid or #number to link and verify.' },
-      title: { type: 'string', description: 'Optional worker title.' },
-      doneMeans: { type: 'string', description: 'Acceptance criteria for the coding worker.' },
-      verifyCmd: { type: 'string', description: 'Optional command (no shell chaining/redirection) to empirically verify worker output.' },
-      workerAgent: { type: 'string', description: 'Optional coding worker runtime: omit or "wisle-core" for native worker, or pass an enabled ACP agent id (allowed as subagent).' },
-      workerModel: { type: 'string', description: 'Optional model id for the selected ACP coding worker.' },
-      useWorktree: { type: 'boolean', description: 'Isolate inside a detached Git worktree when cwd is a Git repo (default true).' },
-      keepWorktree: { type: 'boolean', description: 'Keep the isolated worktree after completion (default false).' },
-      awaitCompletion: { type: 'boolean', description: 'Wait for worker turn and verification before returning (default false).' },
-    }, async (args, exec) => {
+    makeTool('bot_work_start', 'Dispatch a coding worker across local, cloud, paired-device, or ssh carriers with isolation and verification.', BOT_WORK_START_PARAMETERS, async (args, exec) => {
       const blocked = refuseNonOwnerIm(exec);
       if (blocked) return blocked;
       if (isUnattendedPulseTurn(exec)) return errOut(UNATTENDED_REFUSAL_TEXT);
@@ -698,6 +688,15 @@ export function buildBotToolDefinitions(getRuntime = getActiveBotsRuntime, optio
       execFile: options?.execFile,
     }),
     ...buildGuardedBotTools(getRuntime, options),
+    ...buildMachineTools(getRuntime, options, {
+      resolveCallerBot,
+      requireConfirm: async (/** @type {any} */ req, /** @type {any} */ exec) => {
+        const confirmAction = options.confirmAction ?? confirmModelAction;
+        const decision = await confirmAction(req, exec?.signal, exec);
+        return decision?.ok === true ? null : errOut(refusalTextFor(decision, exec?.signal));
+      },
+      makeTool,
+    }),
   ].map((def) => wrapWithLookAroundPolicy(def, getRuntime));
   return allDefs.map((def) => ({
     ...def,

@@ -1,11 +1,13 @@
 /**
  * Live Work State snapshot builder (`buildActiveWorkSection`) for Bot prompt assembly.
  *
- * Priority order:
+ * Six-state priority order:
  * 1. `needs_you` items (oldest first, excluding snoozed)
- * 2. Running workers (deduplicated against workers already linked to open items)
- * 3. `working` and `review` items (excluding snoozed)
- * 4. Done items whose linked PR has `meta.state === 'open'`
+ * 2. `parked` executions / workers (offline node turn parking, with reason & deadline)
+ * 3. Running workers (deduplicated against parked executions and workers linked to open items)
+ * 4. `working` items (excluding snoozed)
+ * 5. `review` items (excluding snoozed)
+ * 6. Done items whose linked PR has `meta.state === 'open'`
  *
  * Caps: <= 12 lines and <= 1500 bytes (UTF-8), wrapped in `fenceQuotedText`.
  */
@@ -92,6 +94,18 @@ function formatWorkerLine(worker) {
   return `worker ${id}: ${label} (running)`;
 }
 
+/** @param {any} parked */
+function formatParkedLine(parked) {
+  const id = sanitizeInline(parked.dispatchId || parked.executionId || parked.id, 40);
+  const machine = sanitizeInline(parked.machineId || parked.machineKind || 'remote', 24);
+  const reason = sanitizeInline(parked.parkedReason || 'node_offline', 32);
+  const epoch = Number(parked.attemptEpoch ?? 1);
+  const deadlineSuffix = Number.isFinite(parked.parkedDeadline)
+    ? `, deadline=${new Date(Number(parked.parkedDeadline)).toISOString()}`
+    : '';
+  return `[parked] ${id}: ${machine} (${reason}, epoch=${epoch}${deadlineSuffix})`;
+}
+
 /** @param {string[]} lines @param {number} [maxLines] @param {number} [maxBytes] */
 function fitLinesWithinBudget(lines, maxLines = ACTIVE_WORK_MAX_LINES, maxBytes = ACTIVE_WORK_MAX_BYTES) {
   /** @type {string[]} */
@@ -148,15 +162,41 @@ function collectOpenItemsWithLinks(itemsStore, botId) {
   return { openItemsWithLinks, linkedDispatchRefs };
 }
 
-/** @param {any} workStore @param {string} botId @param {Set<string>} linkedDispatchRefs */
-function selectRunningWorkers(workStore, botId, linkedDispatchRefs) {
+/** @param {any} a @param {any} b */
+function compareParkedByDeadline(a, b) {
+  const aDl = Number(a.parkedDeadline ?? Number.MAX_SAFE_INTEGER);
+  const bDl = Number(b.parkedDeadline ?? Number.MAX_SAFE_INTEGER);
+  return (aDl - bDl) || String(a.dispatchId ?? '').localeCompare(String(b.dispatchId ?? ''));
+}
+
+/** @param {Map<string, any>} map @param {any[]} rows @param {(r: any) => string} pickKey */
+function collectParkedRowsIntoMap(map, rows, pickKey) {
+  for (const row of rows) {
+    const key = pickKey(row);
+    if (key && !map.has(key)) map.set(key, row);
+  }
+}
+
+/** @param {any} workStore @param {string} botId */
+function selectParkedExecutions(workStore, botId) {
+  /** @type {Map<string, any>} */
+  const byDispatch = new Map();
+  const execRows = typeof workStore?.listParkedExecutions === 'function' ? workStore.listParkedExecutions({ botId, limit: 50 }) : [];
+  collectParkedRowsIntoMap(byDispatch, execRows, (ex) => (ex?.state === 'parked' ? String(ex.dispatchId || ex.executionId || '') : ''));
+  const workRows = typeof workStore?.listWork === 'function' ? workStore.listWork({ botId, openOnly: true, limit: 50 }) : [];
+  collectParkedRowsIntoMap(byDispatch, workRows, (w) => (w && !w.closedAt && w.parkedReason ? String(w.dispatchId || w.id || '') : ''));
+  return [...byDispatch.values()].sort(compareParkedByDeadline);
+}
+
+/** @param {any} workStore @param {string} botId @param {Set<string>} linkedDispatchRefs @param {Set<string>} parkedDispatchRefs */
+function selectRunningWorkers(workStore, botId, linkedDispatchRefs, parkedDispatchRefs) {
   /** @type {any[]} */
   const rawWorkers = workStore?.listWork?.({ botId, openOnly: true, limit: 50 }) ?? [];
   return rawWorkers
-    .filter((/** @type {any} */ w) => w && !w.closedAt)
+    .filter((/** @type {any} */ w) => w && !w.closedAt && !w.parkedReason)
     .filter((/** @type {any} */ w) => {
       const refs = [w.dispatchId, w.taskId, w.id].filter(Boolean).map(String);
-      return !refs.some((ref) => linkedDispatchRefs.has(ref));
+      return !refs.some((ref) => linkedDispatchRefs.has(ref) || parkedDispatchRefs.has(ref));
     })
     .sort((/** @type {any} */ a, /** @type {any} */ b) => (
       (Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0))
@@ -190,13 +230,14 @@ function selectDoneItemsWithOpenPrs(itemsStore, botId, openPrSet, isPrOpenFn) {
 /**
  * @param {{
  *   needsYou: Array<{ item: any, links: any[] }>,
+ *   parkedExecutions: any[],
  *   runningWorkers: any[],
  *   workingItems: Array<{ item: any, links: any[] }>,
  *   reviewItems: Array<{ item: any, links: any[] }>,
  *   openPrItems: Array<{ item: any, links: any[] }>,
  * }} tiered
  */
-function assembleWorkLinesAndDelta({ needsYou, runningWorkers, workingItems, reviewItems, openPrItems }) {
+function assembleWorkLinesAndDelta({ needsYou, parkedExecutions, runningWorkers, workingItems, reviewItems, openPrItems }) {
   /** @type {string[]} */
   const allLines = [];
   /** @type {string[]} */
@@ -205,6 +246,10 @@ function assembleWorkLinesAndDelta({ needsYou, runningWorkers, workingItems, rev
   for (const { item, links } of needsYou) {
     allLines.push(formatItemWorkLine('[needs_you]', item, links));
     deltaParts.push(`ny:${item.uid ?? item.number}:${sanitizeInline(item.title, 80)}`);
+  }
+  for (const p of parkedExecutions) {
+    allLines.push(formatParkedLine(p));
+    deltaParts.push(`pk:${p.dispatchId || p.executionId || p.id}:${p.attemptEpoch ?? 1}:${p.parkedReason ?? ''}:${p.parkedDeadline ?? ''}`);
   }
   for (const w of runningWorkers) {
     allLines.push(formatWorkerLine(w));
@@ -255,7 +300,11 @@ export function buildActiveWorkSection(bot, deps = {}) {
   const needsYou = openItemsWithLinks
     .filter(({ item }) => item.status === 'needs_you' && !isItemSnoozed(item, now))
     .sort(compareItemsByActivity);
-  const runningWorkers = selectRunningWorkers(workStore, botId, linkedDispatchRefs);
+  const parkedExecutions = selectParkedExecutions(workStore, botId);
+  const parkedDispatchRefs = new Set(
+    parkedExecutions.flatMap((p) => [p.dispatchId, p.executionId, p.id].filter(Boolean).map(String)),
+  );
+  const runningWorkers = selectRunningWorkers(workStore, botId, linkedDispatchRefs, parkedDispatchRefs);
   const workingItems = openItemsWithLinks
     .filter(({ item }) => item.status === 'working' && !isItemSnoozed(item, now))
     .sort(compareItemsByActivity);
@@ -266,6 +315,7 @@ export function buildActiveWorkSection(bot, deps = {}) {
 
   const { allLines, deltaKey } = assembleWorkLinesAndDelta({
     needsYou,
+    parkedExecutions,
     runningWorkers,
     workingItems,
     reviewItems,

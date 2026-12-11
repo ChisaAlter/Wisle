@@ -25,7 +25,7 @@ import {
   overlapsSubtree,
   validateWorkspaceBoundary,
 } from 'dsh-shared/workspace-access';
-import { isNonOwnerImTurn } from '../call-origin.js';
+import { TAINTED_SESSION_REFUSAL_TEXT, isNonOwnerImTurn, isSessionTainted } from '../call-origin.js';
 import { NON_OWNER_IM_REFUSAL_TEXT } from '../desktop-confirm.js';
 import {
   BOT_PRESET_ID,
@@ -62,10 +62,17 @@ export const BOT_READ_ONLY_ALLOWED_TOOLS = Object.freeze(new Set([
   'ask_user_question',
   'web_fetch',
   'bot_memory_search',
+  'bot_machine_list',
 ]));
 
-/** Explicit fail-closed allowlist for non-owner IM turns (no memory search, no web_fetch, no MCP list). */
+/** Explicit fail-closed allowlist for non-owner IM turns (no memory search, no web_fetch, no MCP list, no machine list). */
 export const BOT_NON_OWNER_IM_ALLOWED_TOOLS = Object.freeze(new Set(BASE_READ_ONLY_TOOLS));
+
+/** Tools that hard-reject both non-owner IM turns AND irreversibly tainted sessions. */
+export const BOT_TAINT_SENSITIVE_TOOLS = Object.freeze(new Set([
+  'bot_machine_list',
+  'bot_workspace_move',
+]));
 
 /** Unsandboxed shell tools hard-blocked on v2 `dsh-bot` body (allowed only in `dsh-bot-worker`). */
 export const BOT_BODY_BLOCKED_SHELL_TOOLS = Object.freeze(new Set([
@@ -563,6 +570,17 @@ export function openBotAuthorizedPathHandle(runtime, bot, rawTarget, options = {
   return openNonBotHomeHandle(runtime, bot, rawTarget, { dshHome, mode, options, fsOverrides }) ?? homeHandle;
 }
 
+/** @param {string} toolName @param {string} normalized @param {any} exec */
+function evaluateTurnOriginAndTaint(toolName, normalized, exec) {
+  if (isNonOwnerImTurn(exec) && !BOT_NON_OWNER_IM_ALLOWED_TOOLS.has(normalized)) {
+    return makeGuardDenial('BOT_NON_OWNER_IM_BLOCKED', `${NON_OWNER_IM_REFUSAL_TEXT}（已拦截工具：${toolName}）`);
+  }
+  if (BOT_TAINT_SENSITIVE_TOOLS.has(normalized) && isSessionTainted(exec?.agent ?? exec?.session)) {
+    return makeGuardDenial('BOT_SESSION_TAINTED_BLOCKED', `${TAINTED_SESSION_REFUSAL_TEXT}（已拦截工具：${toolName}）`);
+  }
+  return undefined;
+}
+
 /**
  * Synchronous Harness `ToolGuard` evaluator for Bot & Bot Worker sessions.
  * Returns `undefined` to abstain, or a structured `ToolGuardDenial` to block.
@@ -576,8 +594,7 @@ export function evaluateBotToolGuard(runtime, exec, { presetScoped = false } = {
   if (!toolName) return undefined;
 
   const principal = resolveAuthenticatedBotPrincipal(runtime, exec);
-  const isBotSession = presetScoped || principal.isBotSession;
-  if (!isBotSession) return undefined;
+  if (!presetScoped && !principal.isBotSession) return undefined;
 
   const normalized = toolName.toLowerCase();
   const args = extractGuardArgs(exec);
@@ -589,12 +606,11 @@ export function evaluateBotToolGuard(runtime, exec, { presetScoped = false } = {
     }
   }
 
+  const originDenial = evaluateTurnOriginAndTaint(toolName, normalized, exec);
+  if (originDenial) return originDenial;
+
   if (principal.bot?.permissionMode === 'read-only' && !isReadOnlyAllowedTool(normalized, args, principal.isLookAround)) {
     return makeGuardDenial('BOT_READ_ONLY_BLOCKED', `${BOT_READ_ONLY_REFUSAL_TEXT}（已拦截工具：${toolName}）`);
-  }
-
-  if (isNonOwnerImTurn(exec) && !BOT_NON_OWNER_IM_ALLOWED_TOOLS.has(normalized)) {
-    return makeGuardDenial('BOT_NON_OWNER_IM_BLOCKED', `${NON_OWNER_IM_REFUSAL_TEXT}（已拦截工具：${toolName}）`);
   }
 
   if (principal.isV2BotBody) {
