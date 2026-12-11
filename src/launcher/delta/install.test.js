@@ -352,6 +352,275 @@ test('installDelta refuses a cross-rename delta before stopping the desktop so s
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// --- post-delta version sync, cache invalidation, and multi-hop updates -------
+
+test('installDelta invalidates installedCache and syncs DisplayVersion after applyDeltaFile succeeds', async () => {
+  const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const events = [];
+  const result = await installDelta('v2.0.0', null, baseDeps({
+    installedInfo: async () => ({
+      registeredInstall: true,
+      installPath: 'C:\\Apps\\Wisle',
+      version: '1.0.0',
+      registryKey: regKey,
+    }),
+    applyFile: async () => {
+      events.push('apply');
+      return { ok: true, applied: { added: 0, patched: 1, deleted: 0, skipped: 0 } };
+    },
+    invalidateInstalledCache: () => {
+      events.push('invalidate');
+    },
+    updateRegistryDisplayVersion: (key, version) => {
+      events.push(`sync:${key}:${version}`);
+      return true;
+    },
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(result.mode, 'delta');
+  assert.equal(result.to, '2.0.0');
+  assert.deepEqual(events, ['apply', 'invalidate', `sync:${regKey}:2.0.0`]);
+
+  // If applyDeltaFile fails, neither cache invalidation nor registry sync runs.
+  const failedEvents = [];
+  const failed = await installDelta('v2.0.0', null, baseDeps({
+    installedInfo: async () => ({
+      registeredInstall: true,
+      installPath: 'C:\\Apps\\Wisle',
+      version: '1.0.0',
+      registryKey: regKey,
+    }),
+    applyFile: async () => ({ ok: false, error: 'apply-failed' }),
+    invalidateInstalledCache: () => { failedEvents.push('invalidate'); },
+    updateRegistryDisplayVersion: () => { failedEvents.push('sync'); return true; },
+  }));
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failedEvents, []);
+});
+
+test('installDelta still returns ok:true when DisplayVersion registry write throws a permission error', async () => {
+  const regKey = 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  let invalidated = 0;
+  let syncAttempts = 0;
+  const result = await installDelta('v2.0.0', null, baseDeps({
+    installedInfo: async () => ({
+      registeredInstall: true,
+      installPath: 'C:\\Program Files\\Wisle',
+      version: '1.0.0',
+      registryKey: regKey,
+    }),
+    invalidateInstalledCache: () => { invalidated += 1; },
+    updateRegistryDisplayVersion: () => {
+      syncAttempts += 1;
+      const err = new Error('EACCES: permission denied');
+      err.code = 'EACCES';
+      throw err;
+    },
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(result.mode, 'delta');
+  assert.equal(result.to, '2.0.0');
+  assert.equal(invalidated, 1);
+  assert.equal(syncAttempts, 1);
+});
+
+test('end-to-end: checkDesktopUpdate right after installDelta compares against toVersion and does not re-offer', async (t) => {
+  const runtimeInstall = require('../runtime-install');
+  const installDetect = require('../install-detect');
+  const realGetInstalledAppInfo = installDetect.getInstalledAppInfo;
+  const regKey = 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const installDir = 'C:\\Apps\\Wisle-E2E-CheckUpdate';
+  // Simulate HKLM registry remaining stale at 1.0.0 (access denied on write),
+  // while the patched Wisle.exe on disk updates its mtimeMs and ProductVersion.
+  let exeVersion = '1.0.0.0';
+  let exeMtimeMs = 5001;
+  const probeInstalled = () => realGetInstalledAppInfo({
+    platform: 'win32',
+    isPackaged: true,
+    target: installDetect.DESKTOP_TARGET,
+    existsSync: () => true,
+    statSync: () => ({ mtimeMs: exeMtimeMs }),
+    execFileSync: (cmd, args) => {
+      if (cmd === 'reg') {
+        if (args[0] === 'query' && args[1] === regKey) {
+          return [
+            regKey,
+            '    DisplayName    REG_SZ    Wisle',
+            '    DisplayVersion    REG_SZ    1.0.0',
+            `    InstallLocation    REG_SZ    ${installDir}`,
+            `    UninstallString    REG_SZ    "${installDir}\\Uninstall Wisle.exe" /allusers`,
+            '',
+          ].join('\r\n');
+        }
+        throw new Error('not found');
+      }
+      if (cmd === 'powershell') return `${exeVersion}\r\n`;
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+
+  // Prime runtimeInstall's real installedCache before the delta runs.
+  t.mock.method(installDetect, 'getInstalledAppInfo', probeInstalled);
+  runtimeInstall.invalidateInstalledCache();
+  t.after(() => runtimeInstall.invalidateInstalledCache());
+
+  const before = runtimeInstall.installedInfo();
+  assert.equal(before.version, '1.0.0');
+  assert.equal(before.registryKey, regKey);
+
+  // Run installDelta using the real runtimeInstall.installedInfo + real invalidateInstalledCache.
+  const deltaResult = await installDelta('v2.0.0', null, baseDeps({
+    installedInfo: undefined,
+    platform: 'win32',
+    execFileSync: (_cmd, args) => {
+      if (args[0] === 'add') throw new Error('ERROR: Access is denied.');
+      return '';
+    },
+    applyFile: async () => {
+      exeVersion = '2.0.0.0';
+      exeMtimeMs = 5002;
+      return { ok: true, applied: { added: 0, patched: 1, deleted: 0, skipped: 0 } };
+    },
+  }));
+  assert.equal(deltaResult.ok, true);
+  assert.equal(deltaResult.to, '2.0.0');
+
+  // Even a non-fresh cached read immediately sees 2.0.0 because installedCache was invalidated.
+  assert.equal(runtimeInstall.installedInfo().version, '2.0.0');
+
+  // checkDesktopUpdate must compare against 2.0.0 and report 'current' (no re-offer).
+  const updateMod = require('../../main/update');
+  let seenInstalledVersion = '';
+  const snapshot = await runtimeInstall.checkDesktopUpdate({ route: 'github' }, {
+    releaseSource: {
+      normalizeRoute: (r) => r,
+      latestFor: async (_route, { installedVersion }) => {
+        seenInstalledVersion = installedVersion;
+        const newer = updateMod.compareVersions('2.0.0', installedVersion) > 0;
+        return { status: newer ? 'available' : 'current', latest: '2.0.0', tag: 'v2.0.0' };
+      },
+    },
+  });
+  assert.equal(seenInstalledVersion, '2.0.0');
+  assert.equal(snapshot.status, 'current');
+});
+
+test('sequential two-hop delta (1.0.0 -> 1.1.0 -> 1.2.0) resolves second pickDeltaAsset without delta-asset-missing', async (t) => {
+  const runtimeInstall = require('../runtime-install');
+  const installDetect = require('../install-detect');
+  const dir = tmpdir();
+  const v100Dir = path.join(dir, 'v1.0.0');
+  const v110Dir = path.join(dir, 'v1.1.0');
+  const v120Dir = path.join(dir, 'v1.2.0');
+  const installDir = path.join(dir, 'installed');
+  for (const d of [v100Dir, v110Dir, v120Dir]) fs.mkdirSync(d, { recursive: true });
+
+  fs.writeFileSync(path.join(v100Dir, 'Wisle.exe'), 'exe-1.0.0');
+  fs.writeFileSync(path.join(v110Dir, 'Wisle.exe'), 'exe-1.1.0');
+  fs.writeFileSync(path.join(v120Dir, 'Wisle.exe'), 'exe-1.2.0');
+  fs.cpSync(v100Dir, installDir, { recursive: true });
+
+  const zip1 = path.join(dir, 'Wisle-delta-1.0.0-1.1.0.zip');
+  const zip2 = path.join(dir, 'Wisle-delta-1.1.0-1.2.0.zip');
+  await buildDelta({ fromDir: v100Dir, toDir: v110Dir, outFile: zip1, product: 'Wisle', fromVersion: '1.0.0', toVersion: '1.1.0' });
+  await buildDelta({ fromDir: v110Dir, toDir: v120Dir, outFile: zip2, product: 'Wisle', fromVersion: '1.1.0', toVersion: '1.2.0' });
+  const zipBytes = {
+    'Wisle-delta-1.0.0-1.1.0.zip': fs.readFileSync(zip1),
+    'Wisle-delta-1.1.0-1.2.0.zip': fs.readFileSync(zip2),
+  };
+
+  const regKey = 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const realGetInstalledAppInfo = installDetect.getInstalledAppInfo;
+  let statMtime = 6001;
+  const probeInstalled = () => realGetInstalledAppInfo({
+    platform: 'win32',
+    isPackaged: true,
+    target: installDetect.DESKTOP_TARGET,
+    existsSync: (p) => fs.existsSync(p) || p.endsWith('Uninstall Wisle.exe'),
+    statSync: () => ({ mtimeMs: statMtime }),
+    execFileSync: (cmd, args) => {
+      if (cmd === 'reg') {
+        // Stale HKLM registry remains stuck at 1.0.0 across both hops.
+        if (args[0] === 'query' && args[1] === regKey) {
+          return [
+            regKey,
+            '    DisplayName    REG_SZ    Wisle',
+            '    DisplayVersion    REG_SZ    1.0.0',
+            `    InstallLocation    REG_SZ    ${installDir}`,
+            `    UninstallString    REG_SZ    "${installDir}\\Uninstall Wisle.exe" /allusers`,
+            '',
+          ].join('\r\n');
+        }
+        throw new Error('not found');
+      }
+      if (cmd === 'powershell') {
+        const content = fs.readFileSync(path.join(installDir, 'Wisle.exe'), 'utf8');
+        return `${content.replace('exe-', '')}.0\r\n`;
+      }
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+
+  t.mock.method(installDetect, 'getInstalledAppInfo', probeInstalled);
+  runtimeInstall.invalidateInstalledCache();
+  t.after(() => runtimeInstall.invalidateInstalledCache());
+
+  const releases = {
+    'v1.1.0': {
+      tag_name: 'v1.1.0',
+      name: 'v1.1.0',
+      assets: [
+        { name: 'Wisle-delta-1.0.0-1.1.0.zip', browser_download_url: 'https://x.test/1.0.0-1.1.0.zip' },
+        { name: 'SHA512SUMS.txt', browser_download_url: 'https://x.test/sums-1.1.0.txt' },
+      ],
+    },
+    'v1.2.0': {
+      tag_name: 'v1.2.0',
+      name: 'v1.2.0',
+      assets: [
+        { name: 'Wisle-delta-1.1.0-1.2.0.zip', browser_download_url: 'https://x.test/1.1.0-1.2.0.zip' },
+        { name: 'SHA512SUMS.txt', browser_download_url: 'https://x.test/sums-1.2.0.txt' },
+      ],
+    },
+  };
+
+  const makeHopDeps = () => baseDeps({
+    installedInfo: undefined,
+    fetchRelease: async (_route, tag) => releases[tag],
+    update: {
+      downloadReleaseAsset: async (info, dest) => {
+        fs.writeFileSync(dest, zipBytes[info.assetName]);
+        return dest;
+      },
+    },
+    applyFile: async (file, targetDir, options, deps) => {
+      const res = await applyDeltaFile(file, targetDir, options, deps);
+      statMtime += 1;
+      return res;
+    },
+    platform: 'win32',
+    execFileSync: (_cmd, args) => {
+      if (args[0] === 'add') throw new Error('ERROR: Access is denied.');
+      return '';
+    },
+    deltaDir: path.join(dir, 'cache'),
+  });
+
+  const hop1 = await installDelta('v1.1.0', null, makeHopDeps());
+  assert.equal(hop1.ok, true);
+  assert.equal(hop1.from, '1.0.0');
+  assert.equal(hop1.to, '1.1.0');
+  assert.equal(fs.readFileSync(path.join(installDir, 'Wisle.exe'), 'utf8'), 'exe-1.1.0');
+
+  // Second hop must detect 1.1.0 from Wisle.exe and pick Wisle-delta-1.1.0-1.2.0.zip
+  // instead of failing with delta-asset-missing against the stale 1.0.0 registry value.
+  const hop2 = await installDelta('v1.2.0', null, makeHopDeps());
+  assert.equal(hop2.ok, true);
+  assert.equal(hop2.from, '1.1.0');
+  assert.equal(hop2.to, '1.2.0');
+  assert.equal(fs.readFileSync(path.join(installDir, 'Wisle.exe'), 'utf8'), 'exe-1.2.0');
+});
+
 // --- ipc-delta contract -------------------------------------------------------
 
 function fakeCtx(install = async () => ({ ok: true, mode: 'delta' })) {

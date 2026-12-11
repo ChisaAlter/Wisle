@@ -67,6 +67,9 @@ test('zip round-trip: every written entry parses back byte-identical', async () 
       for (let i = 0; i < entries.length; i += 1) {
         assert.equal(parsed[i].name, entries[i].name);
         assert.deepEqual(zip.readEntry(file, parsed[i]), entries[i].data);
+        const dest = path.join(dir, 'extracted', String(i));
+        await zip.extractEntryTo(file, parsed[i], dest);
+        assert.deepEqual(fs.readFileSync(dest), entries[i].data);
       }
     });
   }), 'zip round-trip: every written entry parses back byte-identical', { numRuns: NUM_RUNS });
