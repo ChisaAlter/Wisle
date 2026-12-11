@@ -1,7 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { Button, CodeBlock, IconBrowseOutlineRegular, IconCloseOutlineRegular, IconCodeOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  CodeBlock,
+  IconBrowseOutlineRegular,
+  IconCloseOutlineRegular,
+  IconCodeOutlineRegular,
+  IconPanelRightOutline16,
+  IconPinOutlineRegular,
+  Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
-import type { AssistantOpenUi, WhaleActionResult, WhaleSourceLanguage } from './openui.ts'
+import {
+  validateWorkspaceRelativePath,
+  validateWorkspaceSavePath,
+  type AssistantOpenUi,
+  type WhaleActionResult,
+  type WhaleSourceLanguage,
+} from './openui.ts'
 import type { WhalePanelOrder } from './whale-ui-store.ts'
 import a11yCss from './accessibility.module.css'
 import css from './OpenUiFrame.module.css'
@@ -31,10 +46,20 @@ interface Props {
   readonly streaming: boolean
   /** A dock rendering must not republish its own normalized spec. */
   readonly panel?: boolean
+  /** True when rendered inside the pinned workbench `surfaces.whale-ui` tab. */
+  readonly inSurface?: boolean
+  /** Optional callback invoked after popping out from a pinned workbench tab. */
+  readonly onPopOut?: () => void
   /** Host-owned coordinates; the viewer cannot choose its Session or ordering. */
   readonly panelSource?: { readonly sourceId: string; readonly order: WhalePanelOrder } | undefined
   readonly openUi: AssistantOpenUi
   readonly t: ChatViewSlotProps['t']
+}
+
+interface PendingSave {
+  readonly suggestedPath: string
+  readonly content: string
+  readonly resolve: (result: WhaleActionResult) => void
 }
 
 type Source = { readonly program: string; readonly language: WhaleSourceLanguage; readonly streaming: boolean }
@@ -162,7 +187,9 @@ function download(filename: string, mime: string, content: string, t: ChatViewSl
 }
 
 /** A stable opaque-origin Whale UI viewer; all host actions stay in the owning Session. */
-export function OpenUiFrame({ instanceId, program, language = 'whale-ui', streaming, panel = false, panelSource, openUi, t }: Props) {
+export function OpenUiFrame({
+  instanceId, program, language = 'whale-ui', streaming, panel = false, inSurface = false, onPopOut, panelSource, openUi, t,
+}: Props) {
   const rootRef = useRef<HTMLElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const dismissButtonRef = useRef<HTMLButtonElement>(null)
@@ -179,6 +206,11 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
   const [actionError, setActionError] = useState<{ source: Source; error: string } | null>(null)
   const [viewerError, setViewerError] = useState<string | null>(null)
   const [publishedProgram, setPublishedProgram] = useState<string | null>(null)
+  const [pendingSave, setPendingSave] = useState<PendingSave | null>(null)
+  const [savePathInput, setSavePathInput] = useState('')
+  const [saving, setSaving] = useState(false)
+  const pendingSaveRef = useRef<PendingSave | null>(null)
+  pendingSaveRef.current = pendingSave
   const [hasActiveState, setHasActiveState] = useState(false)
   const [focused, setFocused] = useState(false)
   const [inViewportRange, setInViewportRange] = useState(true)
@@ -203,6 +235,8 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
 
   const canHibernate = !streaming
     && !panel
+    && !inSurface
+    && pendingSave === null
     && !hasActiveState
     && pending === 0
     && !focused
@@ -311,7 +345,7 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
   useEffect(() => retainDomThemeObserver(), [])
 
   useEffect(() => {
-    if (panel) {
+    if (panel || inSurface) {
       setInViewportRange(true)
       return
     }
@@ -332,7 +366,7 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
       disposed = true
       observer.disconnect()
     }
-  }, [panel])
+  }, [panel, inSurface])
 
   useLayoutEffect(() => {
     if (!hibernated) return
@@ -416,6 +450,59 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
           }
           download(data.filename, data.mime, data.content, current.current.t)
           return { ok: true }
+        case 'open-file': {
+          const rawPath = typeof data.path === 'string' ? data.path
+            : typeof data.relativePath === 'string' ? data.relativePath : ''
+          const normalized = validateWorkspaceRelativePath(rawPath, { allowGit: true })
+          if (normalized === null) throw new Error(label('openui.invalidAction'))
+          const rawLine = typeof data.revealLine === 'number' ? data.revealLine
+            : typeof data.line === 'number' ? data.line : undefined
+          const line = rawLine !== undefined && Number.isFinite(rawLine) && rawLine >= 1
+            ? Math.floor(rawLine)
+            : undefined
+          if (current.current.openUi.openFile !== undefined) {
+            return current.current.openUi.openFile(normalized, line === undefined ? undefined : { line })
+          }
+          window.dispatchEvent(new CustomEvent('dshd-open-surface', {
+            detail: { kind: 'file', relativePath: normalized, ...(line === undefined ? {} : { revealLine: line }) },
+          }))
+          return { ok: true }
+        }
+        case 'open-diff': {
+          const rawPath = typeof data.path === 'string' ? data.path
+            : typeof data.relativePath === 'string' ? data.relativePath : undefined
+          const normalized = rawPath === undefined || rawPath.trim() === ''
+            ? undefined
+            : validateWorkspaceRelativePath(rawPath, { allowGit: true })
+          if (rawPath !== undefined && rawPath.trim() !== '' && normalized === null) {
+            throw new Error(label('openui.invalidAction'))
+          }
+          if (current.current.openUi.openDiff !== undefined) {
+            return current.current.openUi.openDiff(normalized ?? undefined)
+          }
+          window.dispatchEvent(new CustomEvent('dshd-open-surface', {
+            detail: { kind: 'diff', ...(normalized ? { relativePath: normalized } : {}) },
+          }))
+          return { ok: true }
+        }
+        case 'save-file': {
+          const rawPath = typeof data.path === 'string' ? data.path
+            : typeof data.relativePath === 'string' ? data.relativePath : ''
+          if (typeof data.content !== 'string') throw new Error(label('openui.invalidAction'))
+          const normalized = validateWorkspaceSavePath(rawPath)
+          if (normalized === null) throw new Error(label('openui.invalidSavePath'))
+          if (current.current.openUi.saveFile === undefined) throw new Error(label('openui.desktopOnly'))
+          if (pendingSaveRef.current !== null) {
+            pendingSaveRef.current.resolve({ ok: false, error: label('openui.saveCancelled') })
+          }
+          const content = data.content
+          return new Promise<WhaleActionResult>((resolve) => {
+            const next: PendingSave = { suggestedPath: normalized, content, resolve }
+            pendingSaveRef.current = next
+            setSavePathInput(normalized)
+            setPendingSave(next)
+          })
+        }
         default: throw new Error(label('openui.invalidAction'))
       }
     }
@@ -530,6 +617,10 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
       active = false
       alive.current = false
       ready.current = false
+      if (pendingSaveRef.current !== null) {
+        pendingSaveRef.current.resolve({ ok: false, error: label('openui.saveCancelled') })
+        pendingSaveRef.current = null
+      }
       hasRenderedRef.current = false
       cancelScheduledRender()
       window.removeEventListener('message', receive)
@@ -544,8 +635,9 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
   const visibleError = error ?? (actionError !== null && sameSource(actionError.source, { program, language, streaming })
     ? actionError.error : null) ?? viewerError
   const published = publishedProgram === program
-  const frameTitle = title || t('openui.title')
-  const wakeLabel = `${frameTitle}: ${t('openui.resume')}`
+  const sourceLabel = t(source ? 'openui.preview' : 'openui.source')
+  const effectiveTitle = title || t('openui.title')
+  const wakeLabel = `${effectiveTitle}: ${t('openui.resume')}`
   const showPlaceholder = (hibernated || (waking && !loaded && error === null)) && !source && !published
 
   const handleWake = (): void => {
@@ -561,14 +653,51 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
     }
   }
 
-  const sourceLabel = t(source ? 'openui.preview' : 'openui.source')
+  const cancelPendingSave = (): void => {
+    const currentSave = pendingSaveRef.current
+    if (currentSave === null) return
+    pendingSaveRef.current = null
+    setPendingSave(null)
+    setSaving(false)
+    currentSave.resolve({ ok: false, error: t('openui.saveCancelled') })
+  }
+
+  const confirmPendingSave = (): void => {
+    const currentSave = pendingSaveRef.current
+    if (currentSave === null || saving) return
+    const confirmedPath = validateWorkspaceSavePath(savePathInput)
+    if (confirmedPath === null) {
+      setActionError({
+        source: { program, language, streaming },
+        error: `${t('openui.actionFailed')} ${t('openui.invalidSavePath')}`,
+      })
+      return
+    }
+    const saveFile = current.current.openUi.saveFile
+    if (saveFile === undefined) {
+      cancelPendingSave()
+      return
+    }
+    setSaving(true)
+    void saveFile(confirmedPath, currentSave.content)
+      .catch((cause: unknown): WhaleActionResult => ({ ok: false, error: messageOf(cause) }))
+      .then((result) => {
+        if (pendingSaveRef.current === currentSave) {
+          pendingSaveRef.current = null
+          setPendingSave(null)
+        }
+        setSaving(false)
+        currentSave.resolve(result)
+      })
+  }
 
   return <section
     ref={rootRef}
     className={css.root}
     tabIndex={-1}
-    aria-label={frameTitle}
+    aria-label={effectiveTitle}
     data-whale-ui-instance={instanceId}
+    data-in-surface={inSurface || undefined}
     data-whale-ui-hibernated={hibernated ? 'true' : undefined}
     aria-busy={(!hibernated && !loaded && error === null) || pending > 0}
     onFocusCapture={(event) => {
@@ -586,7 +715,7 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
       {!hibernated && html !== null && <iframe
         ref={frame}
         name={`whale-ui:${instanceId}`}
-        title={frameTitle}
+        title={effectiveTitle}
         className={css.frame}
         sandbox="allow-scripts"
         allow="fullscreen; picture-in-picture; encrypted-media"
@@ -615,17 +744,64 @@ export function OpenUiFrame({ instanceId, program, language = 'whale-ui', stream
       {source && <CodeBlock code={program} lang={language} streaming={streaming}
         copyLabel={t('copy')} copiedLabel={t('copied')} />}
       {!hibernated && !waking && !source && !published && !loaded && error === null && <div className={css.loading} role="status">{t('openui.loading')}</div>}
+      {pendingSave !== null && <div className={css.saveBar} role="region" aria-label={t('openui.saveConfirmTitle')} data-whale-ui-save-confirm>
+        <label className={css.saveLabel} htmlFor={`whale-save-${instanceId}`}>
+          {t('openui.saveDestination')}:
+        </label>
+        <input
+          id={`whale-save-${instanceId}`}
+          type="text"
+          className={css.saveInput}
+          value={savePathInput}
+          disabled={saving}
+          onChange={event => { setSavePathInput(event.target.value) }}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              confirmPendingSave()
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              cancelPendingSave()
+            }
+          }}
+        />
+        <div className={css.saveActions}>
+          <Button variant="ghost" size="sm" disabled={saving} onClick={cancelPendingSave}>
+            {t('openui.saveCancel')}
+          </Button>
+          <Button variant="primary" size="sm" disabled={saving} onClick={confirmPendingSave}>
+            {t('openui.saveConfirm')}
+          </Button>
+        </div>
+      </div>}
       {visibleError !== null && <div className={css.error} role="alert">
         <span>{visibleError}</span>
         {loaded && <Button ref={dismissButtonRef} size="sm" onClick={() => { setError(null); setActionError(null); setViewerError(null) }}
           aria-label={t('openui.dismiss')} icon={<IconCloseOutlineRegular />} />}
       </div>}
     </div>
-    <Tooltip label={sourceLabel} side="left" portal>
-      <Button className={css.sourceToggle} variant="ghost" size="sm" onClick={() => setSource(value => !value)}
-        aria-label={sourceLabel} aria-pressed={source}
-        icon={source ? <IconBrowseOutlineRegular /> : <IconCodeOutlineRegular />} />
-    </Tooltip>
+    <div className={css.controls}>
+      {!inSurface && openUi.pinToPanel !== undefined && <Tooltip label={t('openui.pinToPanel')} side="left" portal>
+        <Button className={css.sourceToggle} variant="ghost" size="sm"
+          onClick={() => { openUi.pinToPanel?.({ instanceId, title: effectiveTitle, code: program }) }}
+          aria-label={t('openui.pinToPanel')}
+          icon={<IconPinOutlineRegular />} />
+      </Tooltip>}
+      {openUi.popOut !== undefined && <Tooltip label={t('openui.popOut')} side="left" portal>
+        <Button className={css.sourceToggle} variant="ghost" size="sm"
+          onClick={() => {
+            openUi.popOut?.({ instanceId, title: effectiveTitle, code: program })
+            onPopOut?.()
+          }}
+          aria-label={t('openui.popOut')}
+          icon={<IconPanelRightOutline16 />} />
+      </Tooltip>}
+      <Tooltip label={sourceLabel} side="left" portal>
+        <Button className={css.sourceToggle} variant="ghost" size="sm" onClick={() => setSource(value => !value)}
+          aria-label={sourceLabel} aria-pressed={source}
+          icon={source ? <IconBrowseOutlineRegular /> : <IconCodeOutlineRegular />} />
+      </Tooltip>
+    </div>
     <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">
       {pending > 0 ? t('openui.sending') : published ? t('openui.panelPublished') : null}
     </span>
