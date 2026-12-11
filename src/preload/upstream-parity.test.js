@@ -32,9 +32,7 @@ const UPSTREAM_BUNDLE_PATCH_PATH = path.join(REPO_ROOT, 'vendor', 'deepseek-harn
  */
 const INTENTIONAL_DIVERGENCE_ALLOWLIST = Object.freeze({
   // Sub-members of `DshDesktopProductApi` that Wisle intentionally omits.
-  dshDesktopMembers: Object.freeze({
-    'updates.channels': 'Wisle owns its own GitHub/mirror update-center flow rather than upstream release channels.',
-  }),
+  dshDesktopMembers: Object.freeze({}),
   // `contextBridge.exposeInMainWorld(...)` globals in upstream `preload-app.ts`
   // that Wisle intentionally omits because it provides its own shell workflows.
   preloadGlobals: Object.freeze({
@@ -252,7 +250,9 @@ test('Wisle harness main-frame dshDesktop implements or explicitly allowlists ev
 
   // Guard against stale allowlist entries or accidental exposure of omitted members.
   assert.equal(dshDesktop.onboarding, false, 'Wisle must keep dshDesktop.onboarding === false');
-  assert.equal(dshDesktop.updates?.channels, undefined, 'Wisle must keep dshDesktop.updates.channels omitted');
+  assert.equal(typeof dshDesktop.updates?.channels?.get, 'function', 'Wisle must expose dshDesktop.updates.channels.get');
+  assert.equal(typeof dshDesktop.updates?.channels?.set, 'function', 'Wisle must expose dshDesktop.updates.channels.set');
+  assert.equal(typeof dshDesktop.updates?.channels?.subscribe, 'function', 'Wisle must expose dshDesktop.updates.channels.subscribe');
 });
 
 test('Wisle harness main-frame preload implements or explicitly allowlists every upstream preload-app.ts global', () => {
