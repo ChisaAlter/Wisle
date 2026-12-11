@@ -64,48 +64,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --ignore-scripts
-      - name: Check release preflight
-        id: preflight
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-          WINDOWS_ONLY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only_tag || '' }}
-        run: node scripts/publish-release.mjs --check-only
-      - name: Configure SignPath Windows installer signing
-        id: signpath_config
-        if: steps.preflight.outputs.should_publish == 'true' && steps.preflight.outputs.windows_artifact_id != ''
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$SIGNPATH_API_TOKEN" && -n "$SIGNPATH_ORGANIZATION_ID" && -n "$SIGNPATH_PROJECT_SLUG" && -n "$SIGNPATH_SIGNING_POLICY_SLUG" ]]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Sign Windows installer via SignPath
-        id: signpath
-        if: steps.signpath_config.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ steps.preflight.outputs.windows_artifact_id }}
-          wait-for-completion: 'true'
-          output-artifact-directory: ${{ runner.temp }}/signpath-signed
       - name: Publish checked assets
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
           WINDOWS_ONLY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.windows_only_tag || '' }}
-          SIGNED_WINDOWS_DIR: ${{ steps.signpath_config.outputs.enabled == 'true' && format('{0}/signpath-signed', runner.temp) || '' }}
           RELEASE_STAGE_DIR: ${{ runner.temp }}/release-published-assets
         run: node scripts/publish-release.mjs
       - name: Attest published release assets

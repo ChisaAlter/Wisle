@@ -130,6 +130,9 @@ jobs:
     if: needs.scope.outputs.product == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
     env:
       LEFTHOOK: '0'
       WHALE_REQUIRE_TEST_PREREQS: '1'
@@ -192,54 +195,6 @@ jobs:
       - name: Build Windows installer
         if: needs.scope.outputs.packaging == 'true'
         run: npm run dist
-      - name: Start the packaged application
-        if: needs.scope.outputs.packaging == 'true'
-        env:
-          DSH_SMOKE_TIMEOUT_MS: '600000'
-        run: npm run smoke:packaged
-      - name: Configure SignPath Wisle.exe signing
-        id: signpath_exe_config
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.scope.outputs.release == 'true'
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          SIGNPATH_EXE_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_EXE_ARTIFACT_CONFIGURATION_SLUG }}
-        run: |
-          if ($env:SIGNPATH_API_TOKEN -and $env:SIGNPATH_ORGANIZATION_ID -and $env:SIGNPATH_PROJECT_SLUG -and $env:SIGNPATH_SIGNING_POLICY_SLUG -and $env:SIGNPATH_EXE_ARTIFACT_CONFIGURATION_SLUG) {
-            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
-      - name: Upload unsigned Wisle.exe for SignPath
-        id: upload_wisle_exe
-        if: steps.signpath_exe_config.outputs.enabled == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Wisle-win-exe-unsigned
-          path: dist/win-unpacked/Wisle.exe
-          if-no-files-found: error
-          retention-days: 1
-      - name: Sign Wisle.exe via SignPath
-        if: steps.signpath_exe_config.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_EXE_ARTIFACT_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ steps.upload_wisle_exe.outputs.artifact-id }}
-          wait-for-completion: 'true'
-          output-artifact-directory: ${{ runner.temp }}/signpath-wisle-exe
-      - name: Repack Windows installer with signed Wisle.exe
-        if: steps.signpath_exe_config.outputs.enabled == 'true'
-        run: |
-          $signedExe = Get-ChildItem -Path "${{ runner.temp }}/signpath-wisle-exe" -Filter "Wisle.exe" -Recurse | Select-Object -First 1
-          if (-not $signedExe) { throw "Signed Wisle.exe not found in SignPath output" }
-          Copy-Item -Path $signedExe.FullName -Destination "dist/win-unpacked/Wisle.exe" -Force
-          node scripts/run-electron-builder.cjs --win --prepackaged dist/win-unpacked --publish never --skip-freshness
       - name: Record Windows installer SHA-256
         if: needs.scope.outputs.packaging == 'true'
         run: |
@@ -252,17 +207,61 @@ jobs:
             for await (const chunk of createReadStream("dist/" + file)) hash.update(chunk);
             writeFileSync("dist/windows-build-checksum.json", JSON.stringify({ file, sha256: hash.digest("hex") }, null, 2) + "\n");
           '
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Start the packaged application
         if: needs.scope.outputs.packaging == 'true'
+        env:
+          DSH_SMOKE_TIMEOUT_MS: '600000'
+        run: npm run smoke:packaged
+      - name: Upload unsigned Windows installer
+        id: upload-unsigned-artifact
+        if: needs.scope.outputs.packaging == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Wisle-windows-x64
+          name: Wisle-windows-x64-unsigned
           path: |
             dist/Wisle-Setup-*.exe
             dist/Wisle-Setup-*.exe.blockmap
             dist/latest.yml
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Submit signing request (test-signing)
+        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '25db986f-78fc-420a-84e1-a0774191d7a7'
+          project-slug: 'Wisle'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: 'windows-installer'
+          github-artifact-id: '${{ steps.upload-unsigned-artifact.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signed'
+      - name: Refresh signed release metadata
+        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Path signed -Filter 'Wisle-Setup-*.exe' -Recurse | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'Signed installer not found under signed/' }
+          $dir = Split-Path $exe -Parent
+          $base = [System.IO.Path]::GetFileNameWithoutExtension($exe)
+          node scripts/refresh-signed-release-meta.mjs $exe "$dir/$base.exe.blockmap" "$dir/latest.yml" dist/windows-build-checksum.json
+          New-Item -ItemType Directory -Force -Path signed-flat | Out-Null
+          Copy-Item $exe signed-flat/
+          Copy-Item "$dir/$base.exe.blockmap" signed-flat/
+          Copy-Item "$dir/latest.yml" signed-flat/
+      - name: Upload signed Windows installer
+        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-windows-x64
+          path: |
+            signed-flat/Wisle-Setup-*.exe
+            signed-flat/Wisle-Setup-*.exe.blockmap
+            signed-flat/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Windows installer checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: needs.scope.outputs.packaging == 'true'
         with:
           name: Wisle-windows-x64-checksum

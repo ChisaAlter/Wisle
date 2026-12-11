@@ -17,7 +17,7 @@ First-party optional native helper binaries built from `src/native/` (`whale-win
 
 Third-party upstream open-source runtimes bundled inside the installer (such as Node.js, Python, and ripgrep) are not re-signed with the SignPath Foundation certificate; they remain unmodified upstream open-source components. All first-party and vendored components in this repository are distributed under OSI-approved open-source licenses (see [LICENSE](LICENSE) and each component's license file).
 
-Every signed binary carries consistent `ProductName` (`Wisle`) and `ProductVersion` metadata matching the released version in [package.json](package.json). After SignPath signs `Wisle-Setup-<version>.exe`, the release workflow regenerates `Wisle-Setup-<version>.exe.blockmap`, `latest.yml`, and `SHA512SUMS.txt` from the final signed bytes before publishing.
+Every signed binary carries consistent `ProductName` (`Wisle`) and `ProductVersion` metadata matching the released version in [package.json](package.json). After SignPath signs `Wisle-Setup-<version>.exe` in [.github/workflows/test.yml](.github/workflows/test.yml), the build refreshes `Wisle-Setup-<version>.exe.blockmap`, `latest.yml`, and the Windows build checksum from the final signed bytes before [.github/workflows/release.yml](.github/workflows/release.yml) verifies them, generates `SHA512SUMS.txt`, and publishes with SLSA provenance.
 
 ### macOS (Apple Developer ID & Notarization)
 

@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
       inject: () => inject
     });
     module.exports = __toCommonJS(index_exports);
-    var import_react11 = require("react");
+    var import_react12 = require("react");
     var uiPrimitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 
     // src/client/locales.ts
@@ -523,6 +523,7 @@ window.__ModuleLoader__.load({
       ".dsw-ust-heat-legend{display:flex;align-items:center;gap:4px;margin-left:auto;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);flex-shrink:0}",
       ".dsw-ust-heat-swatch{width:12px;height:12px;border-radius:var(--dsw-radius-xs);display:inline-block}",
       ".dsw-ust-bar-seg{transform-origin:bottom;transform-box:fill-box;animation:dsw-ust-bar-grow .9s cubic-bezier(.16,1,.3,1) both}",
+      ".dsw-ust-bar-day:focus-visible,.dsw-ust-donut-seg:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}",
       ".dsw-ust-donut-seg{transform-box:fill-box;transform-origin:center;animation:dsw-ust-donut-spin .9s cubic-bezier(.16,1,.3,1) both}",
       "@keyframes dsw-ust-bar-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}",
       "@keyframes dsw-ust-donut-spin{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}",
@@ -620,7 +621,7 @@ window.__ModuleLoader__.load({
     ].join("\n");
 
     // src/client/StatsSection.tsx
-    var import_react9 = require("react");
+    var import_react10 = require("react");
 
     // src/shared/usage.ts
     function dayKeyUTC(ts) {
@@ -1036,13 +1037,6 @@ window.__ModuleLoader__.load({
       return ref;
     }
 
-    // src/client/components/Tooltip.tsx
-    var React = __toESM(require("react"), 1);
-    function Tooltip({ tip }) {
-      if (!tip) return null;
-      return /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-tooltip show", style: { left: tip.left, top: tip.top } }, /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-tooltip-title" }, tip.title), tip.lines.map((l, idx) => /* @__PURE__ */ React.createElement("div", { key: idx, className: "dsw-ust-tooltip-row" }, /* @__PURE__ */ React.createElement("i", { style: { background: l.color || "var(--dsw-alias-label-secondary)" } }), /* @__PURE__ */ React.createElement("span", { className: "dsw-ust-tooltip-label" }, l.label), /* @__PURE__ */ React.createElement("span", { className: "dsw-ust-tooltip-value" }, l.value))));
-    }
-
     // src/shared/pricing.ts
     var DEEPSEEK_OFFICIAL_PRICES = [
       {
@@ -1179,9 +1173,9 @@ window.__ModuleLoader__.load({
     }
 
     // src/client/components/KpiCards.tsx
-    var React2 = __toESM(require("react"), 1);
+    var React = __toESM(require("react"), 1);
     var import_react2 = require("react");
-    function KpiCards({ overview, i18n, rpc }) {
+    var KpiCards = React.memo(function KpiCards2({ overview, i18n, rpc }) {
       const t = i18n.t;
       const locale = i18n.locale;
       const allTime = overview.allTime || { totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, sessionCount: 0, byModel: [] };
@@ -1217,16 +1211,16 @@ window.__ModuleLoader__.load({
       const animatedCost = useCountUp(costTotal === null ? 0 : costTotal, 900);
       const costValue = costTotal === null ? "\u2014" : formatCost(animatedCost);
       const costDetail = split === null ? t("kpi.cost.none") : t("kpi.cost.detail", { peak: formatCost(split.peak), idle: formatCost(split.offPeak) });
-      return /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-kpis" }, /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React2.createElement("div", { className: "l" }, t("kpi.total")), /* @__PURE__ */ React2.createElement("div", { className: "v" }, fmtTokens(animatedTotal, locale)), /* @__PURE__ */ React2.createElement("div", { className: "d" }, t("kpi.total.detail", {
+      return /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-kpis" }, /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React.createElement("div", { className: "l" }, t("kpi.total")), /* @__PURE__ */ React.createElement("div", { className: "v" }, fmtTokens(animatedTotal, locale)), /* @__PURE__ */ React.createElement("div", { className: "d" }, t("kpi.total.detail", {
         input: fmtTokens(animatedInput, locale),
         output: fmtTokens(animatedOutput, locale),
         cacheRead: fmtTokens(animatedCacheRead, locale)
-      }))), /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React2.createElement("div", { className: "l" }, t("kpi.cost")), /* @__PURE__ */ React2.createElement("div", { className: "v v-sm", title: t("strip.estimate") }, costValue), /* @__PURE__ */ React2.createElement("div", { className: "d" }, costDetail)), /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React2.createElement("div", { className: "l" }, t("kpi.sessions")), /* @__PURE__ */ React2.createElement("div", { className: "v" }, String(Math.round(animatedSessions))), /* @__PURE__ */ React2.createElement("div", { className: "d" }, t("kpi.sessions.detail", {
+      }))), /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React.createElement("div", { className: "l" }, t("kpi.cost")), /* @__PURE__ */ React.createElement("div", { className: "v v-sm", title: t("strip.estimate") }, costValue), /* @__PURE__ */ React.createElement("div", { className: "d" }, costDetail)), /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React.createElement("div", { className: "l" }, t("kpi.sessions")), /* @__PURE__ */ React.createElement("div", { className: "v" }, String(Math.round(animatedSessions))), /* @__PURE__ */ React.createElement("div", { className: "d" }, t("kpi.sessions.detail", {
         total: coverage.sessionsTotal,
         main: coverage.usageSessionsMain,
         subagent: coverage.usageSessionsSubagent
-      }))), /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React2.createElement("div", { className: "l" }, t("kpi.topModel")), /* @__PURE__ */ React2.createElement("div", { className: "v v-sm" }, top ? top.model : "\u2014"), /* @__PURE__ */ React2.createElement("div", { className: "d" }, top ? t("kpi.topModel.detail", { pct: pctOf(top.total, total) }) : "")), /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React2.createElement("div", { className: "l" }, t("kpi.hitRate")), /* @__PURE__ */ React2.createElement("div", { className: "v v-sm" }, rate === null ? "\u2014" : pctFull(animatedRate / 100) + "%"), /* @__PURE__ */ React2.createElement("div", { className: "d" }, rate === null ? t("kpi.hitRate.none") : t("kpi.hitRate.detail", { read: fmtTokens(totals.cacheRead, locale), write: fmtTokens(totals.cacheWrite, locale) }))));
-    }
+      }))), /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React.createElement("div", { className: "l" }, t("kpi.topModel")), /* @__PURE__ */ React.createElement("div", { className: "v v-sm" }, top ? top.model : "\u2014"), /* @__PURE__ */ React.createElement("div", { className: "d" }, top ? t("kpi.topModel.detail", { pct: pctOf(top.total, total) }) : "")), /* @__PURE__ */ React.createElement("div", { className: "dsw-ust-kpi" }, /* @__PURE__ */ React.createElement("div", { className: "l" }, t("kpi.hitRate")), /* @__PURE__ */ React.createElement("div", { className: "v v-sm" }, rate === null ? "\u2014" : pctFull(animatedRate / 100) + "%"), /* @__PURE__ */ React.createElement("div", { className: "d" }, rate === null ? t("kpi.hitRate.none") : t("kpi.hitRate.detail", { read: fmtTokens(totals.cacheRead, locale), write: fmtTokens(totals.cacheWrite, locale) }))));
+    });
     function resolveModelPriceForSplit(provider, model, billing) {
       const price = resolveModelPrice(provider, model, billing.prices);
       if (price === null) return null;
@@ -1235,10 +1229,20 @@ window.__ModuleLoader__.load({
 
     // src/client/components/Heatmap.tsx
     var import_react3 = require("react");
+
+    // src/client/components/Tooltip.tsx
+    var React2 = __toESM(require("react"), 1);
+    function Tooltip({ tip }) {
+      if (!tip) return null;
+      return /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-tooltip show", style: { left: tip.left, top: tip.top } }, /* @__PURE__ */ React2.createElement("div", { className: "dsw-ust-tooltip-title" }, tip.title), tip.lines.map((l, idx) => /* @__PURE__ */ React2.createElement("div", { key: idx, className: "dsw-ust-tooltip-row" }, /* @__PURE__ */ React2.createElement("i", { style: { background: l.color || "var(--dsw-alias-label-secondary)" } }), /* @__PURE__ */ React2.createElement("span", { className: "dsw-ust-tooltip-label" }, l.label), /* @__PURE__ */ React2.createElement("span", { className: "dsw-ust-tooltip-value" }, l.value))));
+    }
+
+    // src/client/components/Heatmap.tsx
     var UiPrimitives = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
     var React3 = __toESM(require("react"), 1);
     var { Button } = UiPrimitives;
-    function Heatmap({ days, i18n, onTip, prices, peakValley = true, modelProviders = {} }) {
+    var EMPTY_PROVIDERS = {};
+    var Heatmap = React3.memo(function Heatmap2({ days, i18n, prices, peakValley = true, modelProviders = EMPTY_PROVIDERS }) {
       const t = i18n.t;
       const locale = i18n.locale;
       const minDate = days[0]?.date ?? "";
@@ -1252,6 +1256,7 @@ window.__ModuleLoader__.load({
       const [pickedStart, setPickedStart] = (0, import_react3.useState)(null);
       const [pickedEnd, setPickedEnd] = (0, import_react3.useState)(null);
       const [focusKey, setFocusKey] = (0, import_react3.useState)(null);
+      const [tip, setTip] = (0, import_react3.useState)(null);
       const gridRef = (0, import_react3.useRef)(null);
       const hasRange = pickedStart !== null && pickedEnd !== null && pickedEnd >= minDate;
       const start = hasRange ? pickedStart : minDate;
@@ -1259,7 +1264,7 @@ window.__ModuleLoader__.load({
       const selected = days.filter((day) => day.date >= start && day.date <= end);
       const selectedTotal = selected.reduce((sum, day) => sum + day.total, 0);
       const activeDays = selected.filter((day) => day.total > 0).length;
-      const showTip = (element, rec) => {
+      const showTip = (0, import_react3.useCallback)((element, rec) => {
         const rect = element.getBoundingClientRect();
         const lines = [];
         if (prices !== void 0) {
@@ -1275,14 +1280,14 @@ window.__ModuleLoader__.load({
             color: cents === null ? "var(--dsw-alias-label-tertiary)" : "var(--dsw-alias-state-success-primary)"
           });
         }
-        onTip({
+        setTip({
           left: rect.left + rect.width / 2,
           top: rect.top - 6,
           title: t("heat.day", { date: dateCN(rec.date, locale), tokens: fmtTokens(rec.total, locale) }),
           lines
         });
-      };
-      const pick = (key, extend) => {
+      }, [prices, modelProviders, peakValley, t, locale]);
+      const pick = (0, import_react3.useCallback)((key, extend) => {
         if (extend && pickedStart !== null) {
           if (key >= pickedStart) {
             setPickedEnd(key);
@@ -1294,7 +1299,7 @@ window.__ModuleLoader__.load({
           setPickedStart(key);
           setPickedEnd(key);
         }
-      };
+      }, [pickedStart, pickedEnd]);
       const focusable = focusKey !== null && focusKey >= minDate && focusKey <= maxDate ? focusKey : maxDate;
       const moveFocus = (fromKey, delta) => {
         const d = parseDayKeyUTC(fromKey);
@@ -1320,44 +1325,47 @@ window.__ModuleLoader__.load({
           moveFocus(maxDate, 0);
         }
       };
-      const cells = [];
-      for (const week of weeks) {
-        for (let r = 0; r < 7; r++) {
-          const rec = week[r];
-          if (rec === null || rec === void 0) {
-            cells.push(/* @__PURE__ */ React3.createElement("i", { key: "pad-" + cells.length, className: "dsw-ust-graph-pad", "aria-hidden": "true" }));
-            continue;
+      const cells = (0, import_react3.useMemo)(() => {
+        const out = [];
+        for (const week of weeks) {
+          for (let r = 0; r < 7; r++) {
+            const rec = week[r];
+            if (rec === null || rec === void 0) {
+              out.push(/* @__PURE__ */ React3.createElement("i", { key: "pad-" + out.length, className: "dsw-ust-graph-pad", "aria-hidden": "true" }));
+              continue;
+            }
+            const key = rec.date;
+            const outside = key < start || key > end;
+            out.push(
+              /* @__PURE__ */ React3.createElement(
+                "button",
+                {
+                  key,
+                  type: "button",
+                  "data-day": key,
+                  className: "dsw-ust-graph-day dsw-ust-h" + heatLevel(rec.total, q) + (outside ? " is-outside" : ""),
+                  tabIndex: key === focusable ? 0 : -1,
+                  "aria-label": t("heat.day", { date: dateCN(key, locale), tokens: fmtTokens(rec.total, locale) }),
+                  "aria-pressed": hasRange && start === key && end === key,
+                  onClick: (event) => pick(key, event.shiftKey),
+                  onMouseEnter: (event) => showTip(event.currentTarget, rec),
+                  onMouseLeave: () => setTip(null),
+                  onFocus: (event) => {
+                    setFocusKey(key);
+                    showTip(event.currentTarget, rec);
+                  },
+                  onBlur: () => setTip(null)
+                }
+              )
+            );
           }
-          const key = rec.date;
-          const outside = key < start || key > end;
-          cells.push(
-            /* @__PURE__ */ React3.createElement(
-              "button",
-              {
-                key,
-                type: "button",
-                "data-day": key,
-                className: "dsw-ust-graph-day dsw-ust-h" + heatLevel(rec.total, q) + (outside ? " is-outside" : ""),
-                tabIndex: key === focusable ? 0 : -1,
-                "aria-label": t("heat.day", { date: dateCN(key, locale), tokens: fmtTokens(rec.total, locale) }),
-                "aria-pressed": hasRange && start === key && end === key,
-                onClick: (event) => pick(key, event.shiftKey),
-                onMouseEnter: (event) => showTip(event.currentTarget, rec),
-                onMouseLeave: () => onTip(null),
-                onFocus: (event) => {
-                  setFocusKey(key);
-                  showTip(event.currentTarget, rec);
-                },
-                onBlur: () => onTip(null)
-              }
-            )
-          );
         }
-      }
+        return out;
+      }, [weeks, start, end, q, focusable, t, locale, hasRange, pick, showTip]);
       const weekdayText = locale === "zh-CN" ? ["\u4E00", "", "\u4E09", "", "\u4E94", "", ""] : ["Mon", "", "Wed", "", "Fri", "", ""];
       const rangeText = start === end ? dateCN(start, locale) : dateCN(start, locale) + " \u2013 " + dateCN(end, locale);
       const summaryText = hasRange ? t("heat.range", { range: rangeText, tokens: fmtTokens(selectedTotal, locale), active: activeDays, total: selected.length }) : t("heat.window", { tokens: fmtTokens(selectedTotal, locale), active: activeDays });
-      return /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-card dsw-ust-heat-card" }, /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React3.createElement("h3", null, t("heat.title")), /* @__PURE__ */ React3.createElement("span", { className: "dsw-ust-card-sub" }, t("heat.sub.fallback")))), /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-graph-wrap" }, /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-graph", role: "group", "aria-label": t("heat.title"), onKeyDown: onGridKeyDown }, /* @__PURE__ */ React3.createElement(
+      return /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-card dsw-ust-heat-card" }, /* @__PURE__ */ React3.createElement(Tooltip, { tip }), /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React3.createElement("h3", null, t("heat.title")), /* @__PURE__ */ React3.createElement("span", { className: "dsw-ust-card-sub" }, t("heat.sub.fallback")))), /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-graph-wrap" }, /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-graph", role: "group", "aria-label": t("heat.title"), onKeyDown: onGridKeyDown }, /* @__PURE__ */ React3.createElement(
         "div",
         {
           className: "dsw-ust-graph-months",
@@ -1369,15 +1377,16 @@ window.__ModuleLoader__.load({
         setPickedStart(null);
         setPickedEnd(null);
       } }, t("heat.clear")) : /* @__PURE__ */ React3.createElement("span", { className: "dsw-ust-graph-hint" }, t("heat.hint")), /* @__PURE__ */ React3.createElement("div", { className: "dsw-ust-heat-legend" }, /* @__PURE__ */ React3.createElement("span", null, t("heat.less")), [0, 1, 2, 3, 4].map((level) => /* @__PURE__ */ React3.createElement("i", { key: level, className: "dsw-ust-heat-swatch dsw-ust-h" + level })), /* @__PURE__ */ React3.createElement("span", null, t("heat.more")))));
-    }
+    });
 
     // src/client/components/BarChart.tsx
     var import_react4 = require("react");
     var React4 = __toESM(require("react"), 1);
-    function BarChart({ days, byModel, i18n, onTip }) {
+    var BarChart = React4.memo(function BarChart2({ days, byModel, i18n }) {
       const t = i18n.t;
       const locale = i18n.locale;
       const [range, setRange] = (0, import_react4.useState)(7);
+      const [tip, setTip] = (0, import_react4.useState)(null);
       const rows = modelRows(byModel, t("donut.other"));
       const topNames = {};
       for (let i = 0; i < byModel.length && i < 5; i++) topNames[byModel[i].model] = true;
@@ -1452,30 +1461,44 @@ window.__ModuleLoader__.load({
             )
           );
         }
+        let dayTotal = 0;
+        for (const r of rows) {
+          dayTotal += r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model].total : 0;
+        }
+        const barLabel = t("bar.day", { date: dateCN(d.date, locale), tokens: fmtTokens(d.total || dayTotal, locale) });
+        const showBarTip = (target) => {
+          const lines = [];
+          let tipAcc = 0;
+          for (const r of rows) {
+            const v = r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model].total : 0;
+            if (v > 0) {
+              lines.push({ label: r.model, value: fmtTokens(v, locale) + " Tokens", color: r.rest ? "var(--dsw-alias-label-secondary)" : r.color });
+              tipAcc += v;
+            }
+          }
+          const rect = target.getBoundingClientRect();
+          setTip({
+            left: rect.left + rect.width / 2,
+            top: rect.top - 6,
+            title: t("bar.day", { date: dateCN(d.date, locale), tokens: fmtTokens(d.total || tipAcc, locale) }),
+            lines
+          });
+        };
         return /* @__PURE__ */ React4.createElement(
           "g",
           {
             key: d.date,
             className: "dsw-ust-bar-day",
-            onMouseEnter: (e) => {
-              const lines = [];
-              let acc2 = 0;
-              for (const r of rows) {
-                const v = r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model].total : 0;
-                if (v > 0) {
-                  lines.push({ label: r.model, value: fmtTokens(v, locale) + " Tokens", color: r.rest ? "var(--dsw-alias-label-secondary)" : r.color });
-                  acc2 += v;
-                }
-              }
-              const rect = e.currentTarget.getBoundingClientRect();
-              onTip({
-                left: rect.left + rect.width / 2,
-                top: rect.top - 6,
-                title: t("bar.day", { date: dateCN(d.date, locale), tokens: fmtTokens(d.total || acc2, locale) }),
-                lines
-              });
-            },
-            onMouseLeave: () => onTip(null)
+            tabIndex: 0,
+            role: "img",
+            "aria-label": barLabel,
+            onMouseEnter: (e) => showBarTip(e.currentTarget),
+            onMouseLeave: () => setTip(null),
+            onFocus: (e) => showBarTip(e.currentTarget),
+            onBlur: () => setTip(null),
+            onKeyDown: (e) => {
+              if (e.key === "Escape") setTip(null);
+            }
           },
           segs
         );
@@ -1484,8 +1507,8 @@ window.__ModuleLoader__.load({
       const xLabels = rangeDays.map(
         (d, i) => i % xStep === 0 || i === n - 1 ? /* @__PURE__ */ React4.createElement("text", { key: d.date, x: PL + band * i + band / 2, y: H - 8, textAnchor: "middle", className: "dsw-ust-axis" }, dateLabel(d.date)) : null
       );
-      return /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React4.createElement("h3", null, t("bar.title")), /* @__PURE__ */ React4.createElement("span", { className: "dsw-ust-card-sub" }, t("bar.sub"))), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-range" }, [7, 14, 30].map((r) => /* @__PURE__ */ React4.createElement("button", { key: r, className: range === r ? "on" : "", onClick: () => setRange(r) }, r + "d")))), /* @__PURE__ */ React4.createElement("svg", { viewBox: "0 0 720 230", className: "dsw-ust-chart", preserveAspectRatio: "xMidYMid meet" }, yLines, bars, xLabels), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-legend" }, rows.map((r) => /* @__PURE__ */ React4.createElement("span", { key: r.model, className: "dsw-ust-legend-item" }, /* @__PURE__ */ React4.createElement("i", { style: { background: r.rest ? "var(--dsw-alias-label-secondary)" : r.color, opacity: r.rest ? 0.45 : 1 } }), r.model))));
-    }
+      return /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React4.createElement(Tooltip, { tip }), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React4.createElement("h3", null, t("bar.title")), /* @__PURE__ */ React4.createElement("span", { className: "dsw-ust-card-sub" }, t("bar.sub"))), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-range" }, [7, 14, 30].map((r) => /* @__PURE__ */ React4.createElement("button", { key: r, type: "button", "aria-pressed": range === r, className: range === r ? "on" : "", onClick: () => setRange(r) }, r + "d")))), /* @__PURE__ */ React4.createElement("svg", { viewBox: "0 0 720 230", className: "dsw-ust-chart", preserveAspectRatio: "xMidYMid meet" }, yLines, bars, xLabels), /* @__PURE__ */ React4.createElement("div", { className: "dsw-ust-legend" }, rows.map((r) => /* @__PURE__ */ React4.createElement("span", { key: r.model, className: "dsw-ust-legend-item" }, /* @__PURE__ */ React4.createElement("i", { style: { background: r.rest ? "var(--dsw-alias-label-secondary)" : r.color, opacity: r.rest ? 0.45 : 1 } }), r.model))));
+    });
 
     // src/client/components/SessionsCard.tsx
     var import_react6 = require("react");
@@ -1495,11 +1518,11 @@ window.__ModuleLoader__.load({
     var import_react5 = require("react");
     var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
     var React5 = __toESM(require("react"), 1);
-    function MoreRankModal({ kind, i18n, rpc, open, onClose }) {
+    function MoreRankModal({ kind, i18n, rpc, open, onClose, initialSort }) {
       const t = i18n.t;
       const locale = i18n.locale;
       const billing = useBillingSettings(rpc);
-      const [sort, setSort] = (0, import_react5.useState)("tokens");
+      const [sort, setSort] = (0, import_react5.useState)(initialSort ?? "tokens");
       const [sessions, setSessions] = (0, import_react5.useState)([]);
       const [projects, setProjects] = (0, import_react5.useState)([]);
       const [loading, setLoading] = (0, import_react5.useState)(false);
@@ -1544,7 +1567,7 @@ window.__ModuleLoader__.load({
       };
       React5.useEffect(() => {
         if (!open) return;
-        resetAndFetch(sort);
+        resetAndFetch(initialSort ?? "tokens");
       }, [open]);
       const title = kind === "sessions" ? t("sessions.title") : t("projects.title");
       const body = loadError !== null && (kind === "sessions" ? sessions.length === 0 : projects.length === 0) ? /* @__PURE__ */ React5.createElement("div", { className: "dsw-ust-bill-loading" }, /* @__PURE__ */ React5.createElement("div", null, t("billing.loadError", { msg: loadError })), /* @__PURE__ */ React5.createElement(import_dsh_client_ui_primitives.Button, { variant: "outline", size: "sm", onClick: () => resetAndFetch(sort) }, t("billing.retry"))) : /* @__PURE__ */ React5.createElement("div", { className: "dsw-ust-more-modal" }, /* @__PURE__ */ React5.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React5.createElement("span", { className: "dsw-ust-card-sub" }, t("sessions.sub")), /* @__PURE__ */ React5.createElement("div", { className: "dsw-ust-sort" }, /* @__PURE__ */ React5.createElement("span", null, t("sort.by")), /* @__PURE__ */ React5.createElement(
@@ -1598,13 +1621,44 @@ window.__ModuleLoader__.load({
 
     // src/client/components/SessionsCard.tsx
     var React6 = __toESM(require("react"), 1);
-    function SessionsCard({ sessions, i18n, rpc }) {
+    var SessionsCard = React6.memo(function SessionsCard2({ sessions, i18n, rpc }) {
       const t = i18n.t;
       const locale = i18n.locale;
       const billing = useBillingSettings(rpc);
       const [sort, setSort] = (0, import_react6.useState)("tokens");
+      const [costRows, setCostRows] = (0, import_react6.useState)([]);
+      const [costLoading, setCostLoading] = (0, import_react6.useState)(false);
+      const [costError, setCostError] = (0, import_react6.useState)(null);
       const [moreOpen, setMoreOpen] = (0, import_react6.useState)(false);
-      const rows = sessions;
+      const reqRef = (0, import_react6.useRef)(0);
+      const fetchCost = (0, import_react6.useCallback)(() => {
+        const req = ++reqRef.current;
+        setCostLoading(true);
+        setCostError(null);
+        callSessionPage(rpc, 0, "cost").then((page) => {
+          if (req !== reqRef.current) return;
+          setCostRows(page.sessions);
+        }).catch((err) => {
+          if (req !== reqRef.current) return;
+          setCostError(String(err?.message ?? err));
+        }).finally(() => {
+          if (req === reqRef.current) setCostLoading(false);
+        });
+      }, [rpc]);
+      (0, import_react6.useEffect)(() => {
+        if (sort !== "cost") {
+          reqRef.current += 1;
+          setCostLoading(false);
+          setCostError(null);
+          setCostRows([]);
+          return;
+        }
+        fetchCost();
+        return () => {
+          reqRef.current += 1;
+        };
+      }, [sort, fetchCost, billing, sessions]);
+      const rows = sort === "cost" ? costRows : sessions;
       return /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-card-head" }, /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-card-title" }, /* @__PURE__ */ React6.createElement("h3", null, t("sessions.title")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-card-sub" }, t("sessions.sub"))), /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-sort" }, /* @__PURE__ */ React6.createElement("span", null, t("sort.by")), /* @__PURE__ */ React6.createElement(
         import_dsh_client_ui_primitives2.SettingsSelect,
         {
@@ -1619,19 +1673,19 @@ window.__ModuleLoader__.load({
           ],
           onChange: (id) => setSort(id)
         }
-      ))), /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-table-head" }, /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-rank" }, "#"), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-session" }, t("sessions.hSession")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-type" }, t("sessions.hType")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-date" }, t("sessions.hActive")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-cost" }, t("sessions.hCost")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-tokens" }, t("sessions.hTokens"))), rows.map((s, i) => {
+      ))), /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-table-head" }, /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-rank" }, "#"), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-session" }, t("sessions.hSession")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-type" }, t("sessions.hType")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-date" }, t("sessions.hActive")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-cost" }, t("sessions.hCost")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-th-tokens" }, t("sessions.hTokens"))), sort === "cost" && costError !== null && costRows.length === 0 ? /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-bill-loading" }, /* @__PURE__ */ React6.createElement("div", null, t("billing.loadError", { msg: costError })), /* @__PURE__ */ React6.createElement(import_dsh_client_ui_primitives2.Button, { variant: "outline", size: "sm", onClick: fetchCost }, t("billing.retry"))) : sort === "cost" && costLoading && costRows.length === 0 ? /* @__PURE__ */ React6.createElement("div", { className: "dsw-ust-empty" }, t("sessions.moreLoading")) : rows.map((s, i) => {
         const d = new Date(s.lastActive);
         const date = d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
         const cents = billing === null ? null : sumCostCents(s.models.map((m) => costCentsFor(m.cost, m.provider, m.model, billing.prices, billing.peakValleyEnabled)));
         return /* @__PURE__ */ React6.createElement("div", { key: s.id, className: "dsw-ust-srow" }, /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-srank" }, i + 1), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-sname", title: s.id }, s.title || t("sessions.untitled")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-stag" + (s.depth > 0 ? " sub" : "") }, s.depth > 0 ? t("sessions.subagent") : t("sessions.main")), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-smeta" }, date), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-scost" + (cents === null ? " is-unpriced" : ""), title: cents === null ? t("sessions.cost.none") : t("strip.estimate") }, cents === null ? "\u2014" : formatCost(cents)), /* @__PURE__ */ React6.createElement("span", { className: "dsw-ust-stokens" }, fmtTokens(s.totals.total, locale)));
-      }), rows.length > 0 && /* @__PURE__ */ React6.createElement("button", { type: "button", className: "dsw-ust-more", onClick: () => setMoreOpen(true) }, t("sessions.more")), /* @__PURE__ */ React6.createElement(MoreRankModal, { kind: "sessions", i18n, rpc, open: moreOpen, onClose: () => setMoreOpen(false) }));
-    }
+      }), rows.length > 0 && /* @__PURE__ */ React6.createElement("button", { type: "button", className: "dsw-ust-more", onClick: () => setMoreOpen(true) }, t("sessions.more")), /* @__PURE__ */ React6.createElement(MoreRankModal, { kind: "sessions", i18n, rpc, open: moreOpen, onClose: () => setMoreOpen(false), initialSort: sort }));
+    });
 
     // src/client/components/ProjectRankCard.tsx
     var import_react7 = require("react");
     var import_dsh_client_ui_primitives3 = require("@deepseek-ai/dsh-client-ui-primitives");
     var React7 = __toESM(require("react"), 1);
-    function ProjectRankCard({ i18n, rpc }) {
+    var ProjectRankCard = React7.memo(function ProjectRankCard2({ i18n, rpc }) {
       const t = i18n.t;
       const locale = i18n.locale;
       const billing = useBillingSettings(rpc);
@@ -1676,25 +1730,27 @@ window.__ModuleLoader__.load({
       ))), /* @__PURE__ */ React7.createElement("div", { className: "dsw-ust-table-head" }, /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-th-rank" }, "#"), /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-th-session" }, t("projects.hProject")), /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-th-cost" }, t("projects.hCost")), /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-th-tokens" }, t("projects.hTokens"))), loadError !== null && rows.length === 0 ? /* @__PURE__ */ React7.createElement("div", { className: "dsw-ust-bill-loading" }, /* @__PURE__ */ React7.createElement("div", null, t("billing.loadError", { msg: loadError })), /* @__PURE__ */ React7.createElement(import_dsh_client_ui_primitives3.Button, { variant: "outline", size: "sm", onClick: () => fetchFirst(sort) }, t("billing.retry"))) : loading && rows.length === 0 ? /* @__PURE__ */ React7.createElement("div", { className: "dsw-ust-empty" }, t("projects.loading")) : rows.length === 0 ? /* @__PURE__ */ React7.createElement("div", { className: "dsw-ust-empty" }, t("projects.empty")) : rows.map((row, i) => {
         const cents = billing === null ? null : totalCostCents(row.models, billing.prices, billing.peakValleyEnabled);
         return /* @__PURE__ */ React7.createElement("div", { key: i, className: "dsw-ust-srow" }, /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-srank" }, i + 1), /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-sname", title: row.project ?? "" }, row.name), /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-scost" + (cents === null ? " is-unpriced" : ""), title: cents === null ? t("sessions.cost.none") : t("strip.estimate") }, cents === null ? "\u2014" : formatCost(cents)), /* @__PURE__ */ React7.createElement("span", { className: "dsw-ust-stokens" }, fmtTokens(row.totals.total, locale)));
-      }), /* @__PURE__ */ React7.createElement("button", { type: "button", className: "dsw-ust-more", onClick: () => setMoreOpen(true), disabled: rows.length === 0 }, t("sessions.more")), /* @__PURE__ */ React7.createElement(MoreRankModal, { kind: "projects", i18n, rpc, open: moreOpen, onClose: () => setMoreOpen(false) }));
-    }
+      }), /* @__PURE__ */ React7.createElement("button", { type: "button", className: "dsw-ust-more", onClick: () => setMoreOpen(true), disabled: rows.length === 0 }, t("sessions.more")), /* @__PURE__ */ React7.createElement(MoreRankModal, { kind: "projects", i18n, rpc, open: moreOpen, onClose: () => setMoreOpen(false), initialSort: sort }));
+    });
 
     // src/client/components/ProvidersCard.tsx
     var React8 = __toESM(require("react"), 1);
-    function ProvidersCard({ providers, i18n }) {
+    var ProvidersCard = React8.memo(function ProvidersCard2({ providers, i18n }) {
       const locale = i18n.locale;
       if (!providers.length) return null;
       if (providers.length === 1 && (providers[0].id === "unknown" || providers[0].totals.total <= 0)) return null;
       if (providers.length === 1 && providers[0].id === "unknown") return null;
       const top = Math.max(1, providers[0].totals.total);
       return /* @__PURE__ */ React8.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React8.createElement("h3", null, i18n.t("providers.title")), providers.map((p) => /* @__PURE__ */ React8.createElement("div", { key: p.id, className: "dsw-ust-prow" }, /* @__PURE__ */ React8.createElement("span", { className: "dsw-ust-pname", title: p.id }, p.name), /* @__PURE__ */ React8.createElement("div", { className: "dsw-ust-pbar" }, /* @__PURE__ */ React8.createElement("i", { style: { width: Math.max(2, Math.round(p.totals.total / top * 100)) + "%" } })), /* @__PURE__ */ React8.createElement("span", { className: "dsw-ust-ptokens" }, fmtTokens(p.totals.total, locale)))));
-    }
+    });
 
     // src/client/components/ModelDonut.tsx
+    var import_react8 = require("react");
     var React9 = __toESM(require("react"), 1);
-    function ModelDonut({ byModel, total, i18n, onTip }) {
+    var ModelDonut = React9.memo(function ModelDonut2({ byModel, total, i18n }) {
       const t = i18n.t;
       const locale = i18n.locale;
+      const [tip, setTip] = (0, import_react8.useState)(null);
       const rows = modelRows(byModel, t("donut.other"));
       const R = 70;
       const C = 2 * Math.PI * R;
@@ -1705,6 +1761,13 @@ window.__ModuleLoader__.load({
         if (frac <= 0) continue;
         const len = frac * C;
         const rate = hitRate(r.buckets);
+        const share = pctOf(r.total, total);
+        const tipLines = [
+          { label: t("unit.tokens", { n: "" }).trim() || "Tokens", value: fmtTokens(r.total, locale) },
+          { label: t("donut.share"), value: share + "%", color: r.rest ? "var(--dsw-alias-label-secondary)" : r.color },
+          { label: t("donut.hitRate"), value: rate === null ? "\u2014" : pctFull(rate) + "%" }
+        ];
+        const sliceLabel = `${r.model}: ${t("unit.tokens", { n: fmtTokens(r.total, locale) })} (${share}%)`;
         segs.push(
           /* @__PURE__ */ React9.createElement(
             "circle",
@@ -1715,24 +1778,36 @@ window.__ModuleLoader__.load({
               r: R,
               fill: "none",
               className: "dsw-ust-donut-seg",
+              tabIndex: 0,
+              role: "img",
+              "aria-label": sliceLabel,
               stroke: r.rest ? "var(--dsw-alias-label-secondary)" : r.color,
               strokeOpacity: r.rest ? 0.45 : 1,
               strokeWidth: 24,
               strokeDasharray: len + " " + (C - len),
               strokeDashoffset: -acc,
               onMouseEnter: (e) => {
-                onTip({
+                setTip({
                   left: e.clientX,
                   top: e.clientY - 6,
                   title: r.model,
-                  lines: [
-                    { label: t("unit.tokens", { n: "" }).trim() || "Tokens", value: fmtTokens(r.total, locale) },
-                    { label: t("donut.share"), value: pctOf(r.total, total) + "%", color: r.rest ? "var(--dsw-alias-label-secondary)" : r.color },
-                    { label: t("donut.hitRate"), value: rate === null ? "\u2014" : pctFull(rate) + "%" }
-                  ]
+                  lines: tipLines
                 });
               },
-              onMouseLeave: () => onTip(null)
+              onMouseLeave: () => setTip(null),
+              onFocus: (e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setTip({
+                  left: rect.left + rect.width / 2,
+                  top: rect.top - 6,
+                  title: r.model,
+                  lines: tipLines
+                });
+              },
+              onBlur: () => setTip(null),
+              onKeyDown: (e) => {
+                if (e.key === "Escape") setTip(null);
+              }
             }
           )
         );
@@ -1742,11 +1817,11 @@ window.__ModuleLoader__.load({
         const rate = hitRate(r.buckets);
         return /* @__PURE__ */ React9.createElement("div", { key: r.model, className: "dsw-ust-mrow" }, /* @__PURE__ */ React9.createElement("i", { className: "dsw-ust-dot", style: { background: r.rest ? "var(--dsw-alias-label-secondary)" : r.color, opacity: r.rest ? 0.45 : 1 } }), /* @__PURE__ */ React9.createElement("span", { className: "dsw-ust-mname", title: r.model }, r.model), /* @__PURE__ */ React9.createElement("span", { className: "dsw-ust-mtokens" }, fmtTokens(r.total, locale)), /* @__PURE__ */ React9.createElement("span", { className: "dsw-ust-mpct" }, pctOf(r.total, total) + "%"), /* @__PURE__ */ React9.createElement("span", { className: "dsw-ust-mrate" }, rate === null ? "\u2014" : pctFull(rate) + "%"));
       });
-      return /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React9.createElement("h3", null, t("donut.title")), /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-models" }, /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-donut" }, /* @__PURE__ */ React9.createElement("svg", { width: 180, height: 180, viewBox: "0 0 180 180" }, /* @__PURE__ */ React9.createElement("circle", { cx: 90, cy: 90, r: R, fill: "none", stroke: "var(--dsw-alias-bg-layer-2)", strokeWidth: 24 }), segs, /* @__PURE__ */ React9.createElement("text", { x: 90, y: 86, textAnchor: "middle", className: "dsw-ust-donut-total" }, fmtTokens(total, locale)), /* @__PURE__ */ React9.createElement("text", { x: 90, y: 106, textAnchor: "middle", className: "dsw-ust-donut-cap" }, t("donut.cap")))), /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-mlist" }, /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-mhead" }, /* @__PURE__ */ React9.createElement("span", { style: { width: 18, flexShrink: 0 } }), /* @__PURE__ */ React9.createElement("span", { className: "h-model" }, t("donut.model")), /* @__PURE__ */ React9.createElement("span", null, t("donut.tokens")), /* @__PURE__ */ React9.createElement("span", { className: "h-share" }, t("donut.share")), /* @__PURE__ */ React9.createElement("span", { className: "h-rate" }, t("donut.hitRate"))), listRows)));
-    }
+      return /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-card" }, /* @__PURE__ */ React9.createElement(Tooltip, { tip }), /* @__PURE__ */ React9.createElement("h3", null, t("donut.title")), /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-models" }, /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-donut" }, /* @__PURE__ */ React9.createElement("svg", { width: 180, height: 180, viewBox: "0 0 180 180" }, /* @__PURE__ */ React9.createElement("circle", { cx: 90, cy: 90, r: R, fill: "none", stroke: "var(--dsw-alias-bg-layer-2)", strokeWidth: 24 }), segs, /* @__PURE__ */ React9.createElement("text", { x: 90, y: 86, textAnchor: "middle", className: "dsw-ust-donut-total" }, fmtTokens(total, locale)), /* @__PURE__ */ React9.createElement("text", { x: 90, y: 106, textAnchor: "middle", className: "dsw-ust-donut-cap" }, t("donut.cap")))), /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-mlist" }, /* @__PURE__ */ React9.createElement("div", { className: "dsw-ust-mhead" }, /* @__PURE__ */ React9.createElement("span", { style: { width: 18, flexShrink: 0 } }), /* @__PURE__ */ React9.createElement("span", { className: "h-model" }, t("donut.model")), /* @__PURE__ */ React9.createElement("span", null, t("donut.tokens")), /* @__PURE__ */ React9.createElement("span", { className: "h-share" }, t("donut.share")), /* @__PURE__ */ React9.createElement("span", { className: "h-rate" }, t("donut.hitRate"))), listRows)));
+    });
 
     // src/client/components/ExportMenu.tsx
-    var import_react8 = require("react");
+    var import_react9 = require("react");
     var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
 
     // src/client/export.ts
@@ -1855,8 +1930,8 @@ window.__ModuleLoader__.load({
     var React10 = __toESM(require("react"), 1);
     function ExportMenu({ overview, i18n, rpc }) {
       const t = i18n.t;
-      const [open, setOpen] = (0, import_react8.useState)(false);
-      const [failure, setFailure] = (0, import_react8.useState)(null);
+      const [open, setOpen] = (0, import_react9.useState)(false);
+      const [failure, setFailure] = (0, import_react9.useState)(null);
       const failureId = React10.useRef(0);
       const billing = useBillingSettings(rpc);
       const prices = billing === null ? {} : billing.prices;
@@ -2330,20 +2405,17 @@ window.__ModuleLoader__.load({
       const i18n = useI18n(baseI18n);
       const t = i18n.t;
       const locale = i18n.locale;
-      const [data, setData] = (0, import_react9.useState)(null);
-      const [loading, setLoading] = (0, import_react9.useState)(false);
-      const [error, setError] = (0, import_react9.useState)(null);
-      const [freshness, setFreshness] = (0, import_react9.useState)("loading");
-      const [barTip, setBarTip] = (0, import_react9.useState)(null);
-      const [donutTip, setDonutTip] = (0, import_react9.useState)(null);
-      const [heatTip, setHeatTip] = (0, import_react9.useState)(null);
-      const [billingOpen, setBillingOpen] = (0, import_react9.useState)(false);
-      const [repairing, setRepairing] = (0, import_react9.useState)(false);
-      const [repairFeedback, setRepairFeedback] = (0, import_react9.useState)(null);
+      const [data, setData] = (0, import_react10.useState)(null);
+      const [loading, setLoading] = (0, import_react10.useState)(false);
+      const [error, setError] = (0, import_react10.useState)(null);
+      const [freshness, setFreshness] = (0, import_react10.useState)("loading");
+      const [billingOpen, setBillingOpen] = (0, import_react10.useState)(false);
+      const [repairing, setRepairing] = (0, import_react10.useState)(false);
+      const [repairFeedback, setRepairFeedback] = (0, import_react10.useState)(null);
       const repairFeedbackId = React12.useRef(0);
       const billing = useBillingSettings(rpc);
       const dataRef = useLatest(data);
-      const [overviewRequests] = (0, import_react9.useState)(createOverviewRequests);
+      const [overviewRequests] = (0, import_react10.useState)(createOverviewRequests);
       const repairFirst = () => {
         const targets = data?.coverage.failedSessionIds ?? [];
         if (targets.length === 0 || repairing) return;
@@ -2363,7 +2435,7 @@ window.__ModuleLoader__.load({
           setRepairFeedback({ id: ++repairFeedbackId.current, text: t("status.repairFailed", { msg: String(err?.message ?? err) }), success: false });
         }).finally(() => setRepairing(false));
       };
-      const load = (0, import_react9.useCallback)(
+      const load = (0, import_react10.useCallback)(
         (force) => {
           const isCurrent = overviewRequests.begin();
           setLoading(true);
@@ -2387,7 +2459,7 @@ window.__ModuleLoader__.load({
         },
         [rpc, dataRef, overviewRequests]
       );
-      (0, import_react9.useEffect)(() => {
+      (0, import_react10.useEffect)(() => {
         const cached = loadCached();
         if (cached) {
           setData(cached.payload);
@@ -2400,6 +2472,10 @@ window.__ModuleLoader__.load({
       const allTimeTotal = allTime.totals.total || 0;
       const recentByModel = data && data.byModel || [];
       const days = data && data.days || [];
+      const modelProviders = (0, import_react10.useMemo)(
+        () => Object.fromEntries((data?.allTime.byModel ?? []).map((m) => [m.model, m.provider])),
+        [data?.allTime.byModel]
+      );
       let subText = null;
       if (!data && !error) subText = t("status.loading");
       else if (data) {
@@ -2422,20 +2498,18 @@ window.__ModuleLoader__.load({
         body = /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-empty-title" }, magpieCalls ? t("empty.localTitle") : t("empty.title")), /* @__PURE__ */ React12.createElement("div", null, magpieCalls ? t("empty.localHint", { calls: magpieCalls }) : t("empty.hint")));
       } else {
         const overview = data;
-        const modelProviders = Object.fromEntries(overview.allTime.byModel.map((m) => [m.model, m.provider]));
         body = /* @__PURE__ */ React12.createElement(React12.Fragment, null, /* @__PURE__ */ React12.createElement(KpiCards, { overview, i18n, rpc }), /* @__PURE__ */ React12.createElement(
           Heatmap,
           {
             days,
             i18n,
-            onTip: setHeatTip,
             prices: billing?.prices,
             peakValley: billing?.peakValleyEnabled !== false,
             modelProviders
           }
-        ), /* @__PURE__ */ React12.createElement(BarChart, { days, byModel: recentByModel, i18n, onTip: setBarTip }), /* @__PURE__ */ React12.createElement(SessionsCard, { sessions: overview.topSessions, i18n, rpc }), !loading && freshness === "fresh" && /* @__PURE__ */ React12.createElement(ProjectRankCard, { key: overview.updatedAt, i18n, rpc }), /* @__PURE__ */ React12.createElement(ProvidersCard, { providers: overview.providers, i18n }), /* @__PURE__ */ React12.createElement(ModelDonut, { byModel: allTime.byModel, total: allTimeTotal, i18n, onTip: setDonutTip }));
+        ), /* @__PURE__ */ React12.createElement(BarChart, { days, byModel: recentByModel, i18n }), /* @__PURE__ */ React12.createElement(SessionsCard, { sessions: overview.topSessions, i18n, rpc }), !loading && freshness === "fresh" && /* @__PURE__ */ React12.createElement(ProjectRankCard, { key: overview.updatedAt, i18n, rpc }), /* @__PURE__ */ React12.createElement(ProvidersCard, { providers: overview.providers, i18n }), /* @__PURE__ */ React12.createElement(ModelDonut, { byModel: allTime.byModel, total: allTimeTotal, i18n }));
       }
-      return /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-root" }, /* @__PURE__ */ React12.createElement(Tooltip, { tip: barTip }), /* @__PURE__ */ React12.createElement(Tooltip, { tip: donutTip }), /* @__PURE__ */ React12.createElement(Tooltip, { tip: heatTip }), /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head-title" }, /* @__PURE__ */ React12.createElement("div", null, /* @__PURE__ */ React12.createElement("h2", null, t("nav.label")), subText ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-sub" }, subText) : null, source ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-source", title: source.title }, source.text) : null, data && data.coverage.failedSessionIds.length > 0 && /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-repair" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-repair-row" }, /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-repair-hint" }, t("status.repairHint", { count: data.coverage.failedSessionIds.length })), /* @__PURE__ */ React12.createElement(
+      return /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-root" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-head-title" }, /* @__PURE__ */ React12.createElement("div", null, /* @__PURE__ */ React12.createElement("h2", null, t("nav.label")), subText ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-sub" }, subText) : null, source ? /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-source", title: source.title }, source.text) : null, data && data.coverage.failedSessionIds.length > 0 && /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-repair" }, /* @__PURE__ */ React12.createElement("div", { className: "dsw-ust-repair-row" }, /* @__PURE__ */ React12.createElement("span", { className: "dsw-ust-repair-hint" }, t("status.repairHint", { count: data.coverage.failedSessionIds.length })), /* @__PURE__ */ React12.createElement(
         import_dsh_client_ui_primitives6.Button,
         {
           size: "sm",
@@ -2485,9 +2559,9 @@ window.__ModuleLoader__.load({
     }
 
     // src/client/boundary.tsx
-    var import_react10 = require("react");
+    var import_react11 = require("react");
     var React13 = __toESM(require("react"), 1);
-    var Boundary = class extends import_react10.Component {
+    var Boundary = class extends import_react11.Component {
       state = { error: null };
       static getDerivedStateFromError(err) {
         return { error: String(err?.message ?? err) };
@@ -2550,10 +2624,10 @@ window.__ModuleLoader__.load({
             // above the statistics they relate to.
             children: { "settings.usage.item": { kind: "list", scope: "root" } }
           },
-          (props) => (0, import_react11.createElement)(
+          (props) => (0, import_react12.createElement)(
             Boundary,
             { i18n },
-            (0, import_react11.createElement)(StatsSection, {
+            (0, import_react12.createElement)(StatsSection, {
               rpc: ctx.connection.rpc,
               i18n,
               indexOnly: props?.indexOnly,

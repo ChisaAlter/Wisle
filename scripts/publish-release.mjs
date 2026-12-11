@@ -3,16 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { appendFile, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { join, resolve, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import semver from 'semver'
-import { parseDocument, stringify } from 'yaml'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
 import { assertReleaseVersion } from './check-release-version.mjs'
 import { validateReleaseAssets } from './check-release-assets.mjs'
-
-const require = createRequire(import.meta.url)
 
 // Magpie and Android publish under their own tag schemes; only vX.Y.Z
 // tags are desktop releases for the version comparison below.
@@ -32,116 +28,6 @@ function requireWindowsArtifacts(artifacts) {
   if (checksums.length !== 1) throw new Error('Expected one Windows build checksum artifact')
   if (checksums[0].expired) throw new Error('Windows build checksum artifact expired; a new development build is needed')
   return null
-}
-
-/**
- * @param {string} inFile
- * @param {'gzip' | 'deflate'} compressionFormat
- * @param {string} outFile
- * @returns {Promise<{ size?: number, sha512?: string }>}
- */
-function defaultBuildBlockMap(inFile, compressionFormat, outFile) {
-  const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap.js')
-  return buildBlockMap(inFile, compressionFormat, outFile)
-}
-
-/**
- * @param {string} filePath
- * @param {string} label
- */
-async function assertRegularNonEmptyFile(filePath, label) {
-  const info = await lstat(filePath)
-  if (info.isSymbolicLink() || !info.isFile()) throw new Error(label + ' must be a regular file')
-  if (info.size <= 0) throw new Error(label + ' must not be empty')
-  return info
-}
-
-/**
- * @param {string} signedWindowsDir
- * @param {string} setupName
- * @returns {Promise<string>}
- */
-export async function locateSignedSetup(signedWindowsDir, setupName) {
-  const root = resolve(signedWindowsDir)
-  const rootInfo = await lstat(root)
-  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
-    throw new Error('SIGNED_WINDOWS_DIR must be a regular directory')
-  }
-  const matches = []
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    const candidate = join(root, entry.name)
-    if (entry.name === setupName) {
-      matches.push(candidate)
-    } else if (entry.isDirectory() && !entry.isSymbolicLink()) {
-      for (const nested of await readdir(candidate, { withFileTypes: true })) {
-        if (nested.name === setupName) matches.push(join(candidate, nested.name))
-      }
-    }
-  }
-  if (matches.length !== 1) {
-    throw new Error('Expected exactly one signed ' + setupName + ' in SIGNED_WINDOWS_DIR, found ' + matches.length)
-  }
-  await assertRegularNonEmptyFile(matches[0], 'Signed ' + setupName)
-  return matches[0]
-}
-
-/**
- * @param {string} metadataPath
- * @returns {Promise<string>}
- */
-async function readExistingReleaseDate(metadataPath) {
-  try {
-    const raw = await readFile(metadataPath, 'utf8')
-    const doc = parseDocument(raw, { schema: 'core', resolveKnownTags: false, logLevel: 'silent' })
-    const parsed = doc.toJS()
-    if (parsed && typeof parsed.releaseDate === 'string' && parsed.releaseDate.trim()) {
-      return parsed.releaseDate.trim()
-    }
-  } catch {
-    // Fall back to current timestamp when prior metadata has no releaseDate.
-  }
-  return new Date().toISOString()
-}
-
-/**
- * @param {{
- *   windowsDir: string,
- *   setupName: string,
- *   signedSetupPath: string,
- *   version: string,
- *   buildBlockMapFn?: (inFile: string, compressionFormat: 'gzip' | 'deflate', outFile: string) => Promise<{ size?: number, sha512?: string }>,
- * }} options
- */
-export async function regenerateSignedWindowsMetadata({
-  windowsDir,
-  setupName,
-  signedSetupPath,
-  version,
-  buildBlockMapFn = defaultBuildBlockMap,
-}) {
-  await assertRegularNonEmptyFile(signedSetupPath, 'Signed ' + setupName)
-  const setupPath = join(windowsDir, setupName)
-  const blockmapPath = join(windowsDir, setupName + '.blockmap')
-  const metadataPath = join(windowsDir, 'latest.yml')
-  if (resolve(signedSetupPath) !== resolve(setupPath)) {
-    await copyFile(signedSetupPath, setupPath)
-  }
-  const blockmapResult = await buildBlockMapFn(setupPath, 'gzip', blockmapPath)
-  const size = blockmapResult?.size
-  const sha512 = blockmapResult?.sha512
-  if (typeof sha512 !== 'string' || typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
-    throw new Error('Failed to regenerate blockmap metadata for signed ' + setupName)
-  }
-  const releaseDate = await readExistingReleaseDate(metadataPath)
-  const metadata = {
-    version,
-    files: [{ url: setupName, sha512, size }],
-    path: setupName,
-    sha512,
-    releaseDate,
-  }
-  await writeFile(metadataPath, stringify(metadata))
-  return { setupPath, blockmapPath, metadataPath, sha512, size }
 }
 
 /**
@@ -280,37 +166,6 @@ async function scanReleases(request, prefix, tag) {
     if (releases.length < 100) return { existing, latest }
   }
 }
-/**
- * @param {{
- *   repo: string,
- *   runId: string | number,
- *   request: (path: string, options?: any) => Promise<any>,
- *   sha: string,
- *   windowsOnlyTag?: string,
- *   root?: string,
- * }} options
- */
-export async function preflight({ repo, runId, request, sha, windowsOnlyTag = '', root = process.cwd() }) {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(String(runId))) throw new Error('Repository and numeric CI run ID are required')
-  const prefix = 'repos/' + repo
-  const run = await request(prefix + '/actions/runs/' + runId)
-  const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  const tag = 'v' + version
-  const [{ latest, existing }, artifactList] = await Promise.all([
-    scanReleases(request, prefix, tag),
-    request(prefix + '/actions/runs/' + runId + '/artifacts?per_page=100'),
-  ])
-  const decision = releaseDecision({ run, repo, sha, version, latest, existing, artifacts: artifactList.artifacts, windowsOnlyTag })
-  if ('skip' in decision) return { shouldPublish: false, skip: decision.skip }
-  const windowsArtifact = artifactList.artifacts.find((/** @type {{ name?: string, id?: number }} */ item) => item.name === 'Wisle-windows-x64')
-  return {
-    shouldPublish: true,
-    tag: decision.tag,
-    macos: decision.macos,
-    windowsArtifactId: windowsArtifact?.id != null ? String(windowsArtifact.id) : '',
-  }
-}
-
 export async function publish({
   repo,
   runId,
@@ -318,9 +173,7 @@ export async function publish({
   gh,
   sha,
   windowsOnlyTag = '',
-  signedWindowsDir = '',
   stageDir = '',
-  buildBlockMapFn = defaultBuildBlockMap,
   root = process.cwd(),
   output = console.log,
 }) {
@@ -348,13 +201,7 @@ export async function publish({
     await gh(['run', 'download', String(runId), '--repo', repo, '--name', WINDOWS_CHECKSUM_ARTIFACT, '--dir', checksumDir])
     const setupName = 'Wisle-Setup-' + version + '.exe'
     const expectedSetupSha256 = await readBuildChecksum(checksumDir, setupName)
-    let verified = await validateReleaseAssets({ assetDir: windowsDir, releaseTag: tag, packageVersion: version, expectedSetupSha256 })
-    if (signedWindowsDir) {
-      const signedSetupPath = await locateSignedSetup(signedWindowsDir, setupName)
-      await regenerateSignedWindowsMetadata({ windowsDir, setupName, signedSetupPath, version, buildBlockMapFn })
-      const signedDigest = await hash(join(windowsDir, setupName), 'sha256')
-      verified = await validateReleaseAssets({ assetDir: windowsDir, releaseTag: tag, packageVersion: version, expectedSetupSha256: signedDigest })
-    }
+    const verified = await validateReleaseAssets({ assetDir: windowsDir, releaseTag: tag, packageVersion: version, expectedSetupSha256 })
     const files = [setupName, verified.blockmapName, 'latest.yml'].map(name => join(windowsDir, name))
     if (decision.macos) {
       const macDir = join(directory, 'macos')
@@ -387,7 +234,7 @@ export async function publish({
       await stagePublishedFiles(stageDir, files)
     }
     output(published.html_url)
-    return { url: published.html_url, sha256: verified.sha256, tag, signed: Boolean(signedWindowsDir) }
+    return { url: published.html_url, sha256: verified.sha256, tag }
   })
 }
 
@@ -413,33 +260,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       return response.json()
     }
     const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-    const common = {
+    const result = await publish({
       repo: process.env.GITHUB_REPOSITORY || '',
       runId: process.env.RUN_ID || '',
       request,
       sha,
       windowsOnlyTag: process.env.WINDOWS_ONLY_TAG || '',
-    }
-    if (process.argv.includes('--check-only')) {
-      const check = await preflight(common)
-      await writeGithubOutputs({
-        should_publish: check.shouldPublish ? 'true' : 'false',
-        tag: check.tag || '',
-        windows_artifact_id: check.windowsArtifactId || '',
-      })
-      console.log(check.shouldPublish ? 'Release preflight ready: ' + check.tag : check.skip)
-    } else {
-      const result = await publish({
-        ...common,
-        signedWindowsDir: process.env.SIGNED_WINDOWS_DIR || '',
-        stageDir: process.env.RELEASE_STAGE_DIR || '',
-        gh: args => execFileSync(process.env.GH_PATH || 'gh', args, { stdio: 'inherit' }),
-      })
-      const published = !('skipped' in result && result.skipped)
-      await writeGithubOutputs({
-        published: published ? 'true' : 'false',
-        tag: 'tag' in result ? result.tag : '',
-      })
-    }
+      stageDir: process.env.RELEASE_STAGE_DIR || '',
+      gh: args => execFileSync(process.env.GH_PATH || 'gh', args, { stdio: 'inherit' }),
+    })
+    const published = !('skipped' in result && result.skipped)
+    await writeGithubOutputs({
+      published: published ? 'true' : 'false',
+      tag: 'tag' in result ? result.tag : '',
+    })
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

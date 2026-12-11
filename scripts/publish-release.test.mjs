@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSy
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { releaseDecision, publish, preflight, locateSignedSetup, regenerateSignedWindowsMetadata } from './publish-release.mjs'
+import { releaseDecision, publish } from './publish-release.mjs'
 
 const sha = 'a'.repeat(40)
 const repo = 'owner/project'
@@ -271,20 +271,15 @@ test('upload failure leaves a draft; retry uses the same CI artifact and draft',
   assert.ok(!retry.calls.some(([, o]) => o.method === 'POST'))
   assert.ok(retry.calls.some(([name, args]) => name === 'gh' && args[0] === 'run' && args[2] === '12'))
 })
-test('signed Windows installer regenerates blockmap, latest.yml, SHA512SUMS.txt and stages all published assets', async t => {
+test('stageDir captures all verified published release assets and SHA512SUMS.txt for SLSA attestation', async t => {
   const f = fixture(t)
-  const signedDir = mkdtempSync(join(tmpdir(), 'publish-signed-'))
   const stageDir = mkdtempSync(join(tmpdir(), 'publish-stage-'))
   t.after(() => {
-    rmSync(signedDir, { recursive: true, force: true })
     rmSync(stageDir, { recursive: true, force: true })
   })
-  const signedBytes = Buffer.from('authenticode-signed-installer-payload-bytes-with-signature-trailer')
-  writeFileSync(join(signedDir, 'Wisle-Setup-1.2.3.exe'), signedBytes)
 
-  const result = await publish({ ...f.options, signedWindowsDir: signedDir, stageDir })
-  assert.equal(result.signed, true)
-  assert.equal(result.sha256, createHash('sha256').update(signedBytes).digest('hex'))
+  const result = await publish({ ...f.options, stageDir })
+  assert.equal(result.tag, 'v1.2.3')
 
   const stagedNames = readdirSync(stageDir).sort()
   assert.deepEqual(stagedNames, [
@@ -294,21 +289,6 @@ test('signed Windows installer regenerates blockmap, latest.yml, SHA512SUMS.txt 
     'Wisle-Setup-1.2.3.exe.blockmap',
     'latest.yml',
   ])
-  const stagedSetup = readFileSync(join(stageDir, 'Wisle-Setup-1.2.3.exe'))
-  assert.ok(stagedSetup.equals(signedBytes))
-
-  const stagedMeta = parseYaml(readFileSync(join(stageDir, 'latest.yml'), 'utf8'))
-  const expectedBase64Sha512 = createHash('sha512').update(signedBytes).digest('base64')
-  assert.equal(stagedMeta.version, '1.2.3')
-  assert.equal(stagedMeta.files[0].url, 'Wisle-Setup-1.2.3.exe')
-  assert.equal(stagedMeta.files[0].size, signedBytes.length)
-  assert.equal(stagedMeta.files[0].sha512, expectedBase64Sha512)
-  assert.equal(stagedMeta.path, 'Wisle-Setup-1.2.3.exe')
-  assert.equal(stagedMeta.sha512, expectedBase64Sha512)
-
-  const stagedBlockmap = readFileSync(join(stageDir, 'Wisle-Setup-1.2.3.exe.blockmap'))
-  assert.notEqual(stagedBlockmap.toString('utf8'), 'blockmap')
-  assert.ok(stagedBlockmap.length > 0)
 
   const stagedSums = readFileSync(join(stageDir, 'SHA512SUMS.txt'), 'utf8')
   assert.equal(stagedSums, f.sums())
@@ -316,38 +296,6 @@ test('signed Windows installer regenerates blockmap, latest.yml, SHA512SUMS.txt 
     const expectedHex = createHash('sha512').update(readFileSync(join(stageDir, name))).digest('hex')
     assert.match(stagedSums, new RegExp(expectedHex + '  ' + name.replaceAll('.', '\\.')))
   }
-})
-
-test('locateSignedSetup and regenerateSignedWindowsMetadata reject missing or empty signed installers', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'publish-signed-bad-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  await assert.rejects(locateSignedSetup(dir, 'Wisle-Setup-1.2.3.exe'), /Expected exactly one signed/)
-  writeFileSync(join(dir, 'Wisle-Setup-1.2.3.exe'), Buffer.alloc(0))
-  await assert.rejects(locateSignedSetup(dir, 'Wisle-Setup-1.2.3.exe'), /must not be empty/)
-  await assert.rejects(regenerateSignedWindowsMetadata({
-    windowsDir: dir,
-    setupName: 'Wisle-Setup-1.2.3.exe',
-    signedSetupPath: join(dir, 'Wisle-Setup-1.2.3.exe'),
-    version: '1.2.3',
-  }), /must not be empty/)
-})
-
-test('preflight reports publish readiness with windowsArtifactId and skips non-publishable runs', async t => {
-  const f = fixture(t)
-  const withId = async (path, options) => {
-    const res = await f.options.request(path, options)
-    if (path.includes('/artifacts?')) {
-      return { artifacts: res.artifacts.map((a, i) => ({ ...a, id: 100 + i })) }
-    }
-    return res
-  }
-  const ready = await preflight({ ...f.options, request: withId })
-  assert.deepEqual(ready, { shouldPublish: true, tag: 'v1.2.3', macos: true, windowsArtifactId: '100' })
-
-  const skipped = fixture(t, { existing: { id: 9, draft: false, target_commitish: sha } })
-  const check = await preflight(skipped.options)
-  assert.equal(check.shouldPublish, false)
-  assert.match(check.skip, /already published/)
 })
 
 test('Development CI emits and uploads the separate Windows build checksum artifact', () => {
