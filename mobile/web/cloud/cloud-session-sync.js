@@ -17,7 +17,7 @@ import {
 import {
   nextOpSeq,
   resetCloudSessionUiCache,
-} from './cloud-session-ops.js';
+} from './cloud-session-state.js';
 
 /**
  * @typedef {import('./cloud-store.js').CloudSessionState} CloudSessionState

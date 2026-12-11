@@ -1,6 +1,7 @@
 /**
  * Shared pure validation and normalization helpers for Wisle Cloud linked
- * servers and billing subscriptions (`mobile/web/cloud/cloud-validation.js`).
+ * servers and billing subscriptions (`src/shared/cloud-validation.mjs`, mirrored
+ * verbatim at `mobile/web/cloud/cloud-validation.js` for the standalone mobile SPA).
  *
  * Zero Node.js built-in imports and zero DOM dependencies so this single ESM
  * module executes natively in browser ESM (mobile/web SPA) and synchronously
