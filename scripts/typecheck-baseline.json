@@ -535,13 +535,10 @@
         "Parameter 'label' implicitly has an 'any' type.": 2,
         "Parameter 'on' implicitly has an 'any' type.": 1,
         "Parameter 'onClick' implicitly has an 'any' type.": 2,
-        "Parameter 'onInput' implicitly has an 'any' type.": 1,
         "Parameter 'onToggle' implicitly has an 'any' type.": 1,
-        "Parameter 'placeholder' implicitly has an 'any' type.": 1,
         "Parameter 'text' implicitly has an 'any' type.": 4,
         "Parameter 'title' implicitly has an 'any' type.": 2,
-        "Parameter 'trailing' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
+        "Parameter 'trailing' implicitly has an 'any' type.": 1
       },
       "TS7019": {
         "Rest parameter 'children' implicitly has an 'any[]' type.": 2
@@ -4747,11 +4744,7 @@
     },
     "src/main/git-exec.js": {
       "TS2339": {
-        "Property 'code' does not exist on type 'Error'.": 1,
-        "Property 'env' does not exist on type '{}'.": 1,
-        "Property 'maxBytes' does not exist on type '{}'.": 1,
-        "Property 'onLine' does not exist on type '{}'.": 2,
-        "Property 'timeoutMs' does not exist on type '{}'.": 1
+        "Property 'code' does not exist on type 'Error'.": 1
       },
       "TS2345": {
         "Argument of type 'number | undefined' is not assignable to parameter of type 'number'.": 1,
@@ -4763,11 +4756,10 @@
         "Variable 'stdoutChunks' implicitly has an 'any[]' type.": 1
       },
       "TS7006": {
-        "Parameter 'args' implicitly has an 'any' type.": 3,
+        "Parameter 'args' implicitly has an 'any' type.": 2,
         "Parameter 'authority' implicitly has an 'any' type.": 1,
         "Parameter 'chunk' implicitly has an 'any' type.": 1,
-        "Parameter 'command' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 5,
+        "Parameter 'cwd' implicitly has an 'any' type.": 4,
         "Parameter 'limits' implicitly has an 'any' type.": 2,
         "Parameter 'line' implicitly has an 'any' type.": 4,
         "Parameter 'message' implicitly has an 'any' type.": 1,
@@ -6119,8 +6111,7 @@
         "Property 'directory' does not exist on type '{ directory: any; ancestors: never[]; } | undefined'.": 1,
         "Property 'home' does not exist on type '{}'.": 1,
         "Property 'openPath' does not exist on type '{}'.": 1,
-        "Property 'runGit' does not exist on type '{}'.": 1,
-        "Property 'sha256' does not exist on type '{ path: any; status: any; }'.": 1
+        "Property 'runGit' does not exist on type '{}'.": 1
       },
       "TS2345": {
         "Argument of type 'string | null' is not assignable to parameter of type 'string'.": 1
@@ -6556,8 +6547,7 @@
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'onProgress' implicitly has an 'any' type.": 2,
         "Parameter 'options' implicitly has an 'any' type.": 3,
-        "Parameter 'route' implicitly has an 'any' type.": 2,
-        "Parameter 'tag' implicitly has an 'any' type.": 1,
+        "Parameter 'route' implicitly has an 'any' type.": 1,
         "Parameter 'target' implicitly has an 'any' type.": 5,
         "Parameter 'url' implicitly has an 'any' type.": 3
       },
@@ -6808,7 +6798,6 @@
         "Parameter 'firstHop' implicitly has an 'any' type.": 1,
         "Parameter 'hops' implicitly has an 'any' type.": 1,
         "Parameter 'info' implicitly has an 'any' type.": 5,
-        "Parameter 'left' implicitly has an 'any' type.": 1,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
@@ -6816,14 +6805,12 @@
         "Parameter 'progress' implicitly has an 'any' type.": 2,
         "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'release' implicitly has an 'any' type.": 1,
-        "Parameter 'right' implicitly has an 'any' type.": 1,
         "Parameter 'route' implicitly has an 'any' type.": 1,
         "Parameter 'sink' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 1,
         "Parameter 'target' implicitly has an 'any' type.": 1,
-        "Parameter 'url' implicitly has an 'any' type.": 5,
-        "Parameter 'value' implicitly has an 'any' type.": 1
+        "Parameter 'url' implicitly has an 'any' type.": 5
       },
       "TS7031": {
         "Binding element 'installerArgs' implicitly has an 'any[]' type.": 1
@@ -7400,9 +7387,6 @@
       }
     },
     "src/renderer/launcher-home.js": {
-      "TS18047": {
-        "'bar.parentElement' is possibly 'null'.": 1
-      },
       "TS2304": {
         "Cannot find name 'refreshReleases'.": 3,
         "Cannot find name 'renderVersionsHead'.": 1
@@ -7449,7 +7433,6 @@
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ ready: string; starting: string; stopping: string; error: string; stopped: string; idle: string; 'running-external': string; }'.": 1,
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ resolve: number; verify: number; install: number; 'install-wait': number; done: number; }'.": 1,
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ waiting: string; error: string; cancelled: string; done: string; }'.": 1,
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ resolve: string; download: string; verify: string; install: string; 'install-wait': string; }'.": 1
       }

@@ -1060,7 +1060,8 @@ button { cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tile:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.tile[aria-pressed="true"] {
+.tile[aria-pressed="true"],
+.tile[aria-selected="true"] {
   border-color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-specific-sidebar-nav-item-active-accent);
   color: var(--dsw-alias-state-business-primary);
@@ -1562,7 +1563,8 @@ button { cursor: pointer; }
   width: 100%; padding: 6px 10px; border: 0; border-radius: 8px;
   background: transparent; text-align: left;
 }
-.slash-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.slash-item:hover,
+.slash-item[aria-selected="true"] { background: var(--dsw-alias-interactive-bg-hover); }
 .slash-item b { font-weight: 500; font-size: 13px; line-height: 20px; font-family: var(--ds-font-family-code); }
 .slash-item span {
   font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary);
