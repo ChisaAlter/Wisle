@@ -849,30 +849,41 @@ button.comp-state-details:focus-visible {
 
 .phases {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .phase {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: 5px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-card-fill);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
+  font-weight: 500;
   line-height: 18px;
 }
 
 .phase.done {
   color: var(--dsw-alias-state-success-primary);
   border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent);
 }
 
 .phase.now {
   color: var(--dsw-alias-state-business-primary);
   border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-tertiary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
+  font-weight: 600;
+}
+
+.phase-icon {
+  flex: none;
+  display: block;
 }
 
 .phase-dot {
@@ -924,6 +935,7 @@ body[data-launcher-state="notinstalled"] #ver-badge {
   display: none;
 }
 
+body[data-launcher-state="notinstalled"] .needs-runtime .import-head,
 body[data-launcher-state="notinstalled"] .needs-runtime .import-toolbar,
 body[data-launcher-state="notinstalled"] .needs-runtime .import-cats,
 body[data-launcher-state="notinstalled"] .needs-runtime .import-board,
@@ -1677,6 +1689,66 @@ details.comp-manage[open] > summary svg,
   margin: 4px 0 12px;
   font-size: 12px;
   line-height: 18px;
+}
+
+.import-slim-banner {
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+}
+
+.import-slim-banner[hidden] {
+  display: none;
+}
+
+.import-slim-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-label) 72%, var(--dsw-alias-label-primary));
+}
+
+.import-slim-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.import-slim-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.import-slim-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.import-slim-banner button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.import-pane.is-slim-preview .check-row input[type="checkbox"],
+.import-pane.is-slim-preview .import-board-actions,
+.import-pane.is-slim-preview .import-foot-opts,
+.import-pane.is-slim-preview #import-scope {
+  display: none;
+}
+
+.import-pane.is-slim-preview .import-foot-run {
+  width: 100%;
+  justify-content: space-between;
+  margin-left: 0;
 }
 
 .import-source-line {

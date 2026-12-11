@@ -13,7 +13,7 @@ import { readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from
 import { chmod, lstat, mkdir, open, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createSerialQueue } from '../../dsh-shared/lib/managed-task-runtime.mjs';
+import { createSerialQueue } from 'dsh-shared/managed-task-runtime';
 import { renameWithRetry, within } from './files.js';
 import {
   PROJECT_ID_RE,

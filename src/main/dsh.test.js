@@ -1891,3 +1891,256 @@ test('stop() interrupts an in-flight start waiting on ensureMagpieRuntime immedi
   assert.ok(Date.now() - t0 < 500);
   assert.equal(h.manager.state, 'idle');
 });
+
+test('whichCandidates and DshManager.spawnEnv inherit cached login-shell environment and preserve desktop DSH_HOME', (t) => {
+  const { whichCandidates } = require('./dsh');
+  const {
+    setCachedLoginShellEnvironment,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const h = makeHarness();
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+    h.cleanup();
+  });
+
+  const loginBinDir = path.join(os.tmpdir(), 'wisle-login-shell-bin');
+  setCachedLoginShellEnvironment({
+    PATH: [loginBinDir, '/usr/bin'].join(path.delimiter),
+    HTTP_PROXY: 'http://proxy.corp:8080',
+    CUSTOM_LOGIN_VAR: 'from-zshrc',
+    DSH_HOME: '/wrong/shell/dsh-home',
+  });
+
+  const candidates = whichCandidates('node');
+  assert.ok(
+    candidates.some((entry) => entry.startsWith(loginBinDir)),
+    'whichCandidates should include directories from cached login-shell PATH',
+  );
+
+  const env = h.manager.spawnEnv({ workspace: h.workspace }, null);
+  assert.equal(env.HTTP_PROXY, 'http://proxy.corp:8080');
+  assert.equal(env.CUSTOM_LOGIN_VAR, 'from-zshrc');
+  assert.ok(env.PATH.includes(loginBinDir));
+  assert.notEqual(env.DSH_HOME, '/wrong/shell/dsh-home');
+});
+
+test('DshManager.start awaits an in-flight login-shell probe before spawning', { skip: process.platform === 'win32' }, async (t) => {
+  const {
+    startLoginShellEnvironmentProbe,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const h = makeHarness();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-probe-await-'));
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+    h.cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const shellPath = path.join(dir, 'slow-login-shell');
+  fs.writeFileSync(
+    shellPath,
+    '#!/bin/sh\nsleep 0.05\nexport FROM_STARTUP_PROBE=ready-before-spawn\nexec /bin/sh -c "$2"\n',
+  );
+  fs.chmodSync(shellPath, 0o755);
+
+  startLoginShellEnvironmentProbe({
+    baseEnv: { PATH: '/usr/bin:/bin' },
+    config: { timeoutMs: 5_000 },
+    options: { platform: 'linux', shells: [shellPath] },
+  });
+
+  h.setReachable(true);
+  await h.manager.start();
+  assert.equal(h.calls.spawn.options.env.FROM_STARTUP_PROBE, 'ready-before-spawn');
+});
+
+test('start injects versioned NODE_COMPILE_CACHE and prunes stale caches once after ready', async (t) => {
+  const pruned = [];
+  const prevCache = process.env.NODE_COMPILE_CACHE;
+  const prevDisable = process.env.NODE_DISABLE_COMPILE_CACHE;
+  const prevDshdDisable = process.env.DSHD_DISABLE_COMPILE_CACHE;
+  delete process.env.NODE_COMPILE_CACHE;
+  delete process.env.NODE_DISABLE_COMPILE_CACHE;
+  delete process.env.DSHD_DISABLE_COMPILE_CACHE;
+  t.after(() => {
+    if (prevCache === undefined) delete process.env.NODE_COMPILE_CACHE;
+    else process.env.NODE_COMPILE_CACHE = prevCache;
+    if (prevDisable === undefined) delete process.env.NODE_DISABLE_COMPILE_CACHE;
+    else process.env.NODE_DISABLE_COMPILE_CACHE = prevDisable;
+    if (prevDshdDisable === undefined) delete process.env.DSHD_DISABLE_COMPILE_CACHE;
+    else process.env.DSHD_DISABLE_COMPILE_CACHE = prevDshdDisable;
+  });
+
+  const h = makeHarness({
+    deps: {
+      pruneStaleCompileCaches: async (managedRoot, version) => {
+        pruned.push({ managedRoot, version });
+        return { removed: [], failed: [] };
+      },
+    },
+  });
+  t.after(h.cleanup);
+  h.setReachable(true);
+  await h.manager.start();
+
+  const injected = h.calls.spawn.options.env.NODE_COMPILE_CACHE;
+  assert.ok(typeof injected === 'string' && injected.includes(path.join('cache', 'v8-compile-cache')));
+  assert.equal(pruned.length, 1);
+  assert.equal(path.join(pruned[0].managedRoot, pruned[0].version), injected);
+
+  // Restart does not re-prune within the same manager instance.
+  await h.manager.restart();
+  assert.equal(pruned.length, 1);
+});
+
+test('source launch builds desktop-host plan even without an external node binary', () => {
+  const manager = makeSourceLaunchManager({
+    resolveNodeBin: () => null,
+  });
+  const launch = manager.buildLaunch({
+    host: '127.0.0.1',
+    port: 3080,
+    workspace: 'C:/workspace',
+    skipUserPlugins: true,
+    patchFiles: ['p1.patch.yml'],
+  });
+  assert.equal(launch.mode, 'desktop-host');
+  assert.equal(launch.kind, 'source');
+  assert.equal(launch.command, process.execPath);
+  assert.equal(launch.harnessRoot, 'C:/harness');
+  assert.equal(launch.skipUserPlugins, true);
+  assert.deepEqual(launch.patchFiles, ['p1.patch.yml']);
+  assert.equal(launch.args.includes('--no-open'), true);
+});
+
+test('desktop-host mode populates baseUrl + sessionCookie, passes internalSecrets/primaryRuntime, and clears cookie on stop/restart', async (t) => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-dh-ws-'));
+  const desktopHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-dh-home-'));
+  setDesktopDshHome(desktopHome);
+  t.after(() => {
+    clearDesktopDshHome();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(desktopHome, { recursive: true, force: true });
+  });
+
+  const capturedOpts = [];
+  let stopCalls = 0;
+  let seq = 0;
+  const manager = new DshManager({
+    loadConfig: () => ({ workspace, host: '127.0.0.1', port: 3080, primaryRuntime: '' }),
+    ensurePackagedHarness: async () => 'C:/harness',
+    sourceHarnessStatus: () => ({ present: true, installed: true, built: true, root: 'C:/harness', bin: 'C:/harness/bin.js' }),
+    resolveNodeBin: () => null,
+    ensureGhosttyAssetsInHarness: () => ({ ok: true, roots: ['C:/harness'], detail: 'ok' }),
+    missingDesktopForkPackages: () => [],
+    desktopInstallToken: () => 'tok-install',
+    taskControlToken: () => 'tok-task',
+    platformToken: () => 'tok-plat',
+    resolvePnpmEntry: () => 'C:/pnpm.mjs',
+    createDesktopHostProcess: (opts) => {
+      capturedOpts.push(opts);
+      seq += 1;
+      const cookie = `dsh-desktop-session=secret-${seq}`;
+      return {
+        pid: 8000 + seq,
+        child: makeFakeChild(8000 + seq),
+        async start() {
+          return { url: 'http://127.0.0.1:4100/', baseUrl: 'http://127.0.0.1:4100', injections: ['<meta/>'], authenticationCookie: cookie };
+        },
+        async stop() { stopCalls += 1; },
+      };
+    },
+    processStartTime: async () => 't-0',
+    writePidFile: () => {},
+    clearPidFile: () => {},
+  });
+
+  const baseUrl = await manager.start({ patchFiles: ['ov.yml'], skipUserPlugins: true });
+  assert.equal(baseUrl, 'http://127.0.0.1:4100');
+  assert.equal(manager.state, 'ready');
+  assert.equal(manager.sessionCookie, 'dsh-desktop-session=secret-1');
+  assert.deepEqual(manager.injections, ['<meta/>']);
+  assert.equal(capturedOpts[0].primaryRuntime, '');
+  assert.equal(capturedOpts[0].skipUserPlugins, true);
+  assert.deepEqual(capturedOpts[0].patchFiles, ['ov.yml']);
+  assert.equal(capturedOpts[0].pnpmEntry, 'C:/pnpm.mjs');
+  assert.deepEqual(capturedOpts[0].internalSecrets, {
+    DSH_DESKTOP_INSTALL_TOKEN: 'tok-install',
+    DSHD_TASK_CONTROL_TOKEN: 'tok-task',
+    DSHD_PLATFORM_TOKEN: 'tok-plat',
+  });
+
+  await manager.restart();
+  assert.equal(stopCalls, 1);
+  assert.equal(manager.sessionCookie, 'dsh-desktop-session=secret-2');
+
+  await manager.stop();
+  assert.equal(stopCalls, 2);
+  assert.equal(manager.state, 'idle');
+  assert.equal(manager.sessionCookie, '');
+  assert.deepEqual(manager.injections, []);
+});
+
+test('desktop-host mode preserves IPC fatal diagnostic for plugin-tree recovery and handles mid-start cancel', async (t) => {
+  const { DesktopHostFatalError } = require('./desktop-host-process');
+  const { isPluginTreeFailure } = require('./plugin-tree-failure');
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-dh-fail-'));
+  const desktopHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-dh-fail-home-'));
+  setDesktopDshHome(desktopHome);
+  t.after(() => {
+    clearDesktopDshHome();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(desktopHome, { recursive: true, force: true });
+  });
+
+  let rejectStart;
+  let stopCount = 0;
+  let mode = 'fatal';
+  const manager = new DshManager({
+    loadConfig: () => ({ workspace, host: '127.0.0.1', port: 3080 }),
+    ensurePackagedHarness: async () => 'C:/harness',
+    sourceHarnessStatus: () => ({ present: true, installed: true, built: true, root: 'C:/harness', bin: 'C:/harness/bin.js' }),
+    resolveNodeBin: () => null,
+    ensureGhosttyAssetsInHarness: () => ({ ok: true, roots: ['C:/harness'], detail: 'ok' }),
+    missingDesktopForkPackages: () => [],
+    createDesktopHostProcess: () => ({
+      pid: 9001,
+      child: makeFakeChild(9001),
+      start() {
+        if (mode === 'fatal') {
+          return Promise.reject(new DesktopHostFatalError(
+            'startup failed',
+            'ERR_MODULE_NOT_FOUND: Cannot find module cordis-broken-plugin',
+          ));
+        }
+        return new Promise((_resolve, reject) => { rejectStart = reject; });
+      },
+      async stop() {
+        stopCount += 1;
+        if (rejectStart) rejectStart(new Error('Desktop host stopped before ready'));
+      },
+    }),
+    processStartTime: async () => 't-1',
+    writePidFile: () => {},
+    clearPidFile: () => {},
+  });
+
+  const fatalOutcome = await settle(manager.start());
+  assert.equal(fatalOutcome.ok, false);
+  assert.equal(manager.state, 'error');
+  assert.match(manager.failure.message, /ERR_MODULE_NOT_FOUND/);
+  assert.equal(isPluginTreeFailure(manager.failure.message), true);
+  assert.equal(isPluginTreeFailure(manager.logs.join('\n')), true);
+
+  mode = 'hang';
+  const pending = settle(manager.start());
+  await waitFor(() => Boolean(rejectStart));
+  await manager.stop();
+  const cancelled = await pending;
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.error.code, 'DSH_CANCELLED');
+  assert.equal(manager.state, 'idle');
+  assert.ok(stopCount >= 2);
+});

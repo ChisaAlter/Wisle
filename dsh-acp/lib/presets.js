@@ -2,14 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ensureDir, readJsonStore, writeJsonStore } from './store-file.js';
+import { SECRET_ENV_KEY, isSecretEnvKey, sanitizeId } from './shared-patterns.js';
+
+export { SECRET_ENV_KEY, isSecretEnvKey, sanitizeId };
 
 export const ACP_PROVIDER_PREFIX = 'acp:';
-
-export const DEFAULT_REASONING_EFFORTS = Object.freeze([
-  { id: 'low', name: 'Low' },
-  { id: 'medium', name: 'Medium' },
-  { id: 'high', name: 'High' },
-]);
 
 /**
  * Built-in v1 Agent presets (ACP parity):
@@ -159,15 +156,6 @@ export function isAcpProvider(providerId) {
   );
 }
 
-export function sanitizeId(raw) {
-  return String(raw || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-}
-
 export function inferBaseAgentId(raw = {}, preset = null) {
   if (preset?.baseAgentId) return preset.baseAgentId;
   const explicit = String(raw?.baseAgentId || '').trim().toLowerCase();
@@ -181,13 +169,6 @@ export function inferBaseAgentId(raw = {}, preset = null) {
   if (id.startsWith('antigravity') || id.startsWith('agy') || cmd.startsWith('agy')) return 'antigravity';
   if (id.startsWith('devin') || cmd.startsWith('devin')) return 'devin';
   return 'custom';
-}
-
-export function inferDriverKind(raw = {}, preset = null) {
-  // Only the ACP driver remains. Legacy stored kinds (`codex-app-server`,
-  // `claude-stream-json`) and legacy arg shapes are migrated to `acp` —
-  // registry source resolves the managed binaries directly.
-  return 'acp';
 }
 
 export function normalizeModelList(models, fallbackModels = []) {
@@ -313,7 +294,7 @@ export function normalizeAgentRecord(raw, preset = null) {
   ).trim();
   const command = resolveNormalizedCommand(raw, baseAgentId, basePreset, registrySource, id);
   const args = resolveNormalizedArgs(raw, baseAgentId, basePreset, registrySource);
-  const driverKind = inferDriverKind({ driverKind: raw?.driverKind, id, baseAgentId, command, args }, basePreset);
+  const driverKind = 'acp';
   const name = String(raw?.name ?? basePreset?.name ?? id).trim() || id;
   const badge = String(raw?.badge ?? basePreset?.badge ?? 'ACP').trim() || 'ACP';
   const description = String(raw?.description ?? basePreset?.description ?? '').trim();
@@ -444,7 +425,6 @@ export function mergeAgentsWithPresets(storedAgents = []) {
 }
 
 const HOST_SECRET_ENV_RE = /^(?:DSH_DESKTOP_INSTALL_URL|DSH_DESKTOP_INSTALL_TOKEN|DSH_ACP_STAGE_LOG|DSH_ACP_MCP_.*)$/i;
-const CREDENTIAL_URL_RE = /:\/\/[^\s/@]+:[^\s/@]+@/;
 
 /** Strip DSH-internal control and bridge secrets before exposing host env to agents/terminals. */
 export function sanitizeHostEnvForAgent(baseEnv = process.env) {
@@ -457,15 +437,34 @@ export function sanitizeHostEnvForAgent(baseEnv = process.env) {
   return out;
 }
 
+function deleteEnvKey(out, targetKey, caseInsensitive) {
+  if (!caseInsensitive) {
+    delete out[targetKey];
+    return;
+  }
+  const lower = targetKey.toLowerCase();
+  for (const existingKey of Object.keys(out)) {
+    if (existingKey.toLowerCase() === lower) {
+      delete out[existingKey];
+    }
+  }
+}
+
 /** Build a client-terminal env from sanitized host env + non-secret agent env entries. */
 export function buildTerminalEnv(baseEnv = process.env, agentEnv = {}) {
-  const out = sanitizeHostEnvForAgent(baseEnv);
+  const out = {};
+  for (const [key, value] of Object.entries(sanitizeHostEnvForAgent(baseEnv))) {
+    if (isSecretEnvKey(key, value)) continue;
+    out[key] = value;
+  }
+  const caseInsensitive = process.platform === 'win32';
   for (const [key, value] of Object.entries(agentEnv || {})) {
     if (value === undefined || value === null) continue;
     if (isSecretEnvKey(key, value)) {
-      delete out[key];
+      deleteEnvKey(out, key, caseInsensitive);
       continue;
     }
+    if (caseInsensitive) deleteEnvKey(out, key, true);
     out[key] = String(value);
   }
   return out;
@@ -739,39 +738,95 @@ export function saveSessionStore(sessions, storeFile) {
 }
 
 /**
- * Env-var names that look credential-bearing. Whole-token match so
- * `MONKEY`/`HOTKEY`/`HTTPS_PROXY` stay visible while `OPENAI_API_KEY`,
- * `ANTHROPIC_AUTH_TOKEN`, `MY_KEY`, `GPG_KEY` (and URLs containing embedded
- * user:pass credentials) are treated as secrets.
+ * Cohesive persistence store for configured agents and per-session resume state.
+ * Mutates in-memory snapshots only after disk writes succeed.
  */
-export const SECRET_ENV_KEY =
-  /(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSW(?:OR)?D|CREDENTIALS?|AUTH(?:_?TOKEN)?|PRIVATE_?KEY|KEY)(?:_|$)/i;
+export function createAgentConfigStore(storeFile) {
+  let agentList = loadAgentsConfig(storeFile);
+  let sessionStore = loadSessionStore(storeFile);
 
-export function isSecretEnvKey(key, value) {
-  if (SECRET_ENV_KEY.test(String(key || ''))) return true;
-  if (value !== undefined && value !== null && CREDENTIAL_URL_RE.test(String(value))) return true;
-  return false;
-}
+  const getAgents = () => agentList;
+  const getAgentById = (id) => {
+    const clean = sanitizeId(id);
+    return agentList.find((a) => a.id === clean) || null;
+  };
+  const getAgentByProvider = (providerId) => {
+    const id = agentIdFromProvider(providerId);
+    return id ? getAgentById(id) : null;
+  };
+  const saveAgents = (nextAgents) => {
+    agentList = saveAgentsConfig(nextAgents, storeFile);
+    return agentList;
+  };
+  const updateAgent = (id, patchOrFn) => {
+    const clean = sanitizeId(id);
+    const existing = getAgentById(clean);
+    if (!existing) return null;
+    const preset = BUILTIN_AGENT_PRESETS.find((p) => p.id === clean) || null;
+    const rawNext = typeof patchOrFn === 'function' ? patchOrFn(existing, preset) : { ...existing, ...patchOrFn };
+    if (!rawNext) return null;
+    const updated = normalizeAgentRecord({ ...rawNext, id: clean }, preset);
+    if (!updated) throw new Error('Invalid agent configuration');
+    saveAgents(agentList.map((a) => (a.id === clean ? updated : a)));
+    return updated;
+  };
+  const upsertAgent = (record) => {
+    if (!record?.id) throw new Error('Invalid agent configuration');
+    const exists = agentList.some((a) => a.id === record.id);
+    saveAgents(exists ? agentList.map((a) => (a.id === record.id ? record : a)) : [...agentList, record]);
+    return getAgentById(record.id);
+  };
+  const deleteOrResetAgent = (id) => {
+    const clean = sanitizeId(id);
+    const preset = BUILTIN_AGENT_PRESETS.find((p) => p.id === clean) || null;
+    const nextAgents = preset
+      ? agentList.map((a) => (a.id === clean ? normalizeAgentRecord(preset, preset) : a))
+      : agentList.filter((a) => a.id !== clean);
+    saveAgents(nextAgents);
+    return getAgentById(clean);
+  };
+  const getSessions = () => sessionStore;
+  const updateSession = (connKey, patch) => {
+    sessionStore[connKey] = { ...sessionStore[connKey], ...patch };
+    saveSessionStore(sessionStore, storeFile);
+    return sessionStore[connKey];
+  };
+  const removeSession = (connKey) => {
+    if (!(connKey in sessionStore)) return false;
+    delete sessionStore[connKey];
+    saveSessionStore(sessionStore, storeFile);
+    return true;
+  };
+  const removeAgentSessions = (agentId) => {
+    let modified = false;
+    for (const key of Object.keys(sessionStore)) {
+      const idx = key.lastIndexOf('::');
+      if (idx !== -1 && key.slice(idx + 2) === agentId) {
+        delete sessionStore[key];
+        modified = true;
+      }
+    }
+    if (modified) saveSessionStore(sessionStore, storeFile);
+    return modified;
+  };
+  const clearSessions = () => {
+    sessionStore = {};
+    saveSessionStore(sessionStore, storeFile);
+  };
 
-/**
- * Display-safe copies of secret-bearing env values for non-persist
- * payloads (catalog RPC, logs). The persisted record keeps real values —
- * saveAgentsConfig needs them verbatim for spawn injection — so a redacted
- * record must never be fed back into agent/save or normalize paths, or the
- * mask itself is persisted.
- */
-export function redactEnvSecrets(env, mask = '••••••••') {
-  const out = {};
-  for (const [key, value] of Object.entries(env || {})) {
-    out[key] =
-      isSecretEnvKey(key, value) && value !== undefined && value !== null && String(value) !== ''
-        ? mask
-        : value;
-  }
-  return out;
-}
-
-export function redactAgentSecrets(agent, mask) {
-  if (!agent || typeof agent !== 'object') return agent;
-  return { ...agent, env: redactEnvSecrets(agent.env, mask) };
+  return {
+    storeFile,
+    getAgents,
+    getAgentById,
+    getAgentByProvider,
+    saveAgents,
+    updateAgent,
+    upsertAgent,
+    deleteOrResetAgent,
+    getSessions,
+    updateSession,
+    removeSession,
+    removeAgentSessions,
+    clearSessions,
+  };
 }
