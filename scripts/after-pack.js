@@ -1833,6 +1833,7 @@ module.exports = async function afterPack(context) {
   }
   await writeRuntimeArchiveIdentity(archive);
   fs.rmSync(longPath(harnessDest), { recursive: true, force: true });
+  require('./after-pack-cli').stageCliCommandRuntime({ projectDir, resources, platform: context.electronPlatformName, arch: target.arch });
 
   if (context.electronPlatformName === 'win32') {
     const installerRuntime = path.join(resources, 'runtime');

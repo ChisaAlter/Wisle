@@ -1,9 +1,9 @@
 // app/navigation.js — split from app.js (#442).
-import { createNavigation, backTarget } from '../ui/navigation.js?v=20261115-subagents';
+import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/navigation.js?v=20261115-subagents';
 import { hasOfferFragment } from '../chisacode/session.js';
 // @ts-expect-error cache-busting query string on browser ESM sibling import
 import { getBotsOverlayElement, hasBotsSubView, stepBackBotsView } from './bots-view.js?v=20261117-app-split';
-import { accessChip, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
+import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
 import { renderDialog, renderLightbox } from './dialogs.js?v=20261117-app-split';
 import { updateNewSession } from './new-session.js?v=20261117-app-split';
 import { renderSheet } from './pickers.js?v=20261117-app-split';
@@ -66,10 +66,14 @@ function dismissBasicSurface(target) {
     if (state.pickerSheet === 'model' && state.pickerPage) state.pickerPage = '';
     else state.pickerSheet = '';
   } else if (target === 'attachment') state.attachOpen = false;
-  else if (target === 'settingsPane') state.settingsPane = '';
+  else if (target === 'settingsSubPane' || target === 'settingsPane') {
+    state.settingsPane = stepBackSettingsPane(state);
+    state.settingsParentPane = '';
+  }
   else if (target === 'settings') state.settingsOpen = false;
   else if (target === 'drawer') setDrawerOpen(false);
   else if (target === 'sessionMenu' || target === 'workspaceMenu') state[target] = '';
+  else if (target === 'approvalInbox') state.approvalInboxOpen = false;
   else if (target === 'subagents') state.subagentSheet = false;
   else if (target === 'sessions') state.sessionsOpen = false;
   else if (target === 'bots') stepBackBotsView(state);
@@ -116,6 +120,7 @@ export function scheduleNavigation() {
     const active = activeSurfaceElement();
     syncSurfaceInert(active);
     el('attach-toggle').setAttribute('aria-expanded', String(state.attachOpen));
+    approvalInboxBtn?.setAttribute('aria-expanded', String(state.approvalInboxOpen));
     accessChip.setAttribute('aria-expanded', String(state.pickerSheet === 'mode'));
     modelChip.setAttribute('aria-expanded', String(state.pickerSheet === 'model'));
     const menu = active?.matches('.menu-layer') ? active : null;
@@ -132,7 +137,7 @@ export function scheduleNavigation() {
 
 function surfaceIdentity() {
   const botsKey = state.botsOpen ? (hasBotsSubView(state) ? 'bots:sub' : 'bots') : '';
-  return `${effectiveBackTarget(state)}:${state.gitDialog}:${state.settingsPane}:${state.pickerSheet}:${state.pickerPage}:${state.newSession?.step || ''}:${botsKey}`;
+  return `${effectiveBackTarget(state)}:${state.gitDialog}:${state.settingsPane}:${state.settingsParentPane}:${state.pickerSheet}:${state.pickerPage}:${state.newSession?.step || ''}:${botsKey}`;
 }
 
 export function preserveSurfaceInput(root) {
