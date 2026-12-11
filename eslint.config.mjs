@@ -283,6 +283,7 @@ export default [
       'src/shared/dom.js',
       'src/shared/focus.js',
       'src/shared/launcher-recovery.js',
+      'src/shared/live-announcer.js',
       'src/shared/release-notes.js',
       'src/shared/status-indicator.js',
       'scripts/c-acceptance/*.mjs',
@@ -316,6 +317,7 @@ export default [
     files: [
       'src/renderer/boot-recovery.js',
       'src/renderer/feedback.js',
+      'src/renderer/file-preview.js',
       'src/renderer/pet-dialogue.js',
       'src/renderer/pet-wander.js',
       'src/renderer/update-center.js',

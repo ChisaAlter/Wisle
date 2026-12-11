@@ -31,14 +31,29 @@ test('desktop entry never imports or opens upstream welcome', () => {
   assert.doesNotMatch(`${source}\n${harnessSource}`, /openWelcomeWindow|showWelcome\(|pendingHarnessEntry/);
 });
 
-function accountFixture(connect) {
-  const calls = { opened: [], refreshed: 0 };
+function accountFixture(connect, { initialThemeSource = 'system', systemDark = false } = {}) {
+  const calls = { opened: [], refreshed: 0, themeSources: [] };
+  let themeSource = initialThemeSource;
+  const nativeTheme = {
+    get themeSource() {
+      return themeSource;
+    },
+    set themeSource(value) {
+      themeSource = value;
+      calls.themeSources.push(value);
+    },
+    get shouldUseDarkColors() {
+      if (themeSource === 'dark') return true;
+      if (themeSource === 'light') return false;
+      return systemDark;
+    },
+  };
   const accountModule = { exports: {} };
   const context = vm.createContext({
     module: accountModule, console, URL,
     require: name => {
       if (name === 'electron') {
-        return { app: { getLocale: () => 'zh-CN' }, nativeTheme: { shouldUseDarkColors: false } };
+        return { app: { getLocale: () => 'zh-CN' }, nativeTheme };
       }
       if (name === './welcome-backend') return { connectWelcome: connect };
       if (name === './open-external') return { openExternalHttp: async url => { calls.opened.push(url); return true; } };
@@ -52,7 +67,7 @@ function accountFixture(connect) {
     state: { quitting: false, platformSessionRefresh: () => { calls.refreshed++; } },
     dsh: { sessionCookie: 'session=test' },
   });
-  return { calls, initialize: initializeDesktopAccount };
+  return { calls, nativeTheme, initialize: initializeDesktopAccount };
 }
 
 test('sign-out and expiration refresh Platform without gating entry; settings login still opens browser', async () => {
@@ -73,6 +88,57 @@ test('sign-out and expiration refresh Platform without gating entry; settings lo
   stateChanged(pending);
   stateChanged(pending);
   assert.deepEqual(calls.opened, ['https://example.com/login?theme=light']);
+});
+
+test('initializeDesktopAccount syncs Host themeSource before starting account watch and uses ?theme=dark for login URLs', async () => {
+  const order = [];
+  const { calls, nativeTheme, initialize } = accountFixture(async () => ({
+    account: {
+      watch: (state) => {
+        order.push(`watch:${nativeTheme.themeSource}`);
+        state({
+          status: 'signed-out',
+          attempt: { id: 'login-dark', phase: 'waiting-browser', authorizeUrl: 'https://example.com/login' },
+        });
+      },
+    },
+    readStartupPreferences: async () => {
+      order.push('readStartupPreferences');
+      return { localePreference: 'en', themePreference: 'dark' };
+    },
+  }));
+  await initialize('http://localhost:3080');
+  assert.equal(nativeTheme.themeSource, 'dark');
+  assert.deepEqual(calls.themeSources, ['dark']);
+  assert.deepEqual(order, ['readStartupPreferences', 'watch:dark']);
+  assert.deepEqual(calls.opened, ['https://example.com/login?theme=dark']);
+});
+
+test('initializeDesktopAccount keeps disk-synced themeSource and still starts watch if startup preferences fail', async () => {
+  let watches = 0;
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const { calls, nativeTheme, initialize } = accountFixture(async () => ({
+      account: {
+        watch: (state) => {
+          watches++;
+          state({
+            status: 'signed-out',
+            attempt: { id: 'login-fallback', phase: 'waiting-browser', authorizeUrl: 'https://example.com/login' },
+          });
+        },
+      },
+      readStartupPreferences: async () => { throw new Error('rpc down'); },
+    }), { initialThemeSource: 'dark' });
+    await initialize('http://localhost:3080');
+    assert.equal(watches, 1);
+    assert.equal(nativeTheme.themeSource, 'dark');
+    assert.deepEqual(calls.themeSources, []);
+    assert.deepEqual(calls.opened, ['https://example.com/login?theme=dark']);
+  } finally {
+    console.warn = originalWarn;
+  }
 });
 
 test('account setup is deduplicated while pending and never queries credential state', async () => {

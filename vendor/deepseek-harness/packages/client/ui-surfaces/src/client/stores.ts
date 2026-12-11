@@ -7,10 +7,10 @@ import type { EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import { loadPersistedState } from './persist.ts'
 
 /** Surface kinds the empty-state cards and later occupants can open. */
-export type SurfaceKind = 'preview' | 'terminal' | 'files' | 'diff' | 'agents' | 'file'
+export type SurfaceKind = 'preview' | 'terminal' | 'files' | 'diff' | 'agents' | 'file' | 'whale-ui'
 
-/** Kinds `open` accepts; a file surface needs a path from a later occupant. */
-export type OpenableKind = Exclude<SurfaceKind, 'file'>
+/** Kinds `open` accepts; file and whale-ui surfaces carry payload from a later occupant. */
+export type OpenableKind = Exclude<SurfaceKind, 'file' | 'whale-ui'>
 
 /** One right-panel surface descriptor. */
 export type Surface =
@@ -25,6 +25,13 @@ export type Surface =
     relativePath: string
     revealLine?: number
     revealRequestId?: number
+  }
+  | {
+    id: string
+    kind: 'whale-ui'
+    instanceId: string
+    title: string
+    code: string
   }
 
 /** Per-session active id and ordered surface list. */
@@ -45,6 +52,11 @@ type SurfacesActions = {
     sessionId: string,
     relativePath: string,
     options?: { revealLine?: number },
+  ) => void
+  openWhaleUi: (
+    draft: SurfacesState,
+    sessionId: string,
+    payload: { instanceId: string; title: string; code: string },
   ) => void
   activate: (draft: SurfacesState, sessionId: string, id: string) => void
   close: (draft: SurfacesState, sessionId: string, id: string) => void
@@ -159,6 +171,29 @@ export function createSurfacesStore(): EngineStoreHandle<SurfacesState, Surfaces
           const existing = bucket.surfaces[existingIndex] as Extract<Surface, { kind: 'file' }>
           existing.revealLine = options.revealLine
           existing.revealRequestId = (existing.revealRequestId ?? 0) + 1
+        }
+        bucket.activeId = id
+      },
+      openWhaleUi: (
+        draft,
+        sessionId: string,
+        payload: { instanceId: string; title: string; code: string },
+      ) => {
+        const bucket = ensure(draft, sessionId)
+        const id = `whale-ui:${payload.instanceId}`
+        const existingIndex = bucket.surfaces.findIndex(surface => surface.id === id)
+        if (existingIndex < 0) {
+          bucket.surfaces.push({
+            id,
+            kind: 'whale-ui',
+            instanceId: payload.instanceId,
+            title: payload.title,
+            code: payload.code,
+          })
+        } else {
+          const existing = bucket.surfaces[existingIndex] as Extract<Surface, { kind: 'whale-ui' }>
+          existing.title = payload.title
+          existing.code = payload.code
         }
         bucket.activeId = id
       },

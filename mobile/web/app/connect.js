@@ -153,7 +153,7 @@ export async function onCloudBundleImported(result) {
   if (result?.sessionId) await openSession(result.sessionId);
 }
 
-async function runInitialConnect(attempt, { replace = false, serverId = '' } = {}) {
+export async function runInitialConnect(attempt, { replace = false, serverId = '' } = {}) {
   if (connectBusy && !replace) return;
   pendingConnect?.abort(new Error('连接已被新的配对替换'));
   const controller = new AbortController();
@@ -448,7 +448,7 @@ export async function resumeRemoteConnection() {
 }
 
 /** @param {any} paired */
-function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
+export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
   const isCurrent = () => (transport === 'cloud' ? state.cloud : state.chisacode) === paired;
   const disposeEvents = bindChisaCodeEvents(paired);
   const disposeWatch = watchConnection(paired.client, {

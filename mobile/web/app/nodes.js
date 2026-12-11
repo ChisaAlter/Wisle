@@ -61,6 +61,30 @@ export function descNode(text, cls = 'row-desc') {
   return node;
 }
 
+/**
+ * @param {string} text
+ * @param {string} [cls]
+ */
+export function statusNode(text, cls = 'row-desc') {
+  const node = document.createElement('p');
+  node.className = cls;
+  node.setAttribute('role', 'status');
+  node.textContent = text;
+  return node;
+}
+
+/**
+ * @param {string} text
+ * @param {string} [cls]
+ */
+export function errorNode(text, cls = 'row-desc ext-error') {
+  const node = document.createElement('p');
+  node.className = cls;
+  node.setAttribute('role', 'alert');
+  node.textContent = text;
+  return node;
+}
+
 export function ghostButton(label, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
