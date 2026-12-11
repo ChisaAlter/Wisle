@@ -7,7 +7,7 @@ const path = require('node:path');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { createWorkspaceAuthority } = require('../workspace-authority');
 const { createDeviceTrustManager, classifyInboundAction } = require('./device-trust');
-const { MAX_STANDING_GRANT_TTL_MS } = require('./trust-policy');
+const { MAX_STANDING_GRANT_TTL_MS, parseActiveStandingGrant } = require('./trust-policy');
 
 function createFakeSafeStorage({ available = true, failDecrypt = false } = {}) {
   return {
@@ -425,8 +425,17 @@ test('allows dev_loop_status and dev_loop_stop without cwd while still validatin
       spaceId: 'spc_1',
       botId: 'bot_1',
       allowedTier: 'run',
-      toolAllowlist: ['dev_loop_start', 'dev_loop_stop'],
+      toolAllowlist: ['dev_loop_stop'],
       pathPrefixes: ['.'],
+      ttlMs: 3600_000,
+    });
+    await manager.issueStandingGrant({
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      allowedTier: 'run',
+      toolAllowlist: ['dev_loop_start'],
+      pathPrefixes: ['.'],
+      commandPrefixes: ['npm run dev'],
       ttlMs: 3600_000,
     });
 
@@ -454,6 +463,95 @@ test('allows dev_loop_status and dev_loop_stop without cwd while still validatin
     });
     assert.equal(stopBadCwd.allowed, false);
     assert.equal(stopBadCwd.reason, 'workspace-unauthorized');
+  });
+});
+
+test('requires commandPrefixes for subprocess.exec and dev_loop_start standing grants while preserving non-subprocess run scoping', async () => {
+  await withOwnedTempDir('wisle-trust-cmd-prefix-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    fs.mkdirSync(ws, { recursive: true });
+    const authority = createWorkspaceAuthority({ workspace: ws });
+    const nowMs = 1_796_100_000_000;
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => nowMs,
+    });
+
+    // subprocess.exec without commandPrefixes must reject with VALIDATION_ERROR.
+    await assert.rejects(
+      () => manager.issueStandingGrant({
+        spaceId: 'spc_1',
+        botId: 'bot_1',
+        allowedTier: 'run',
+        toolAllowlist: ['subprocess.exec'],
+        pathPrefixes: ['.'],
+        ttlMs: 3600_000,
+      }),
+      (err) => err.code === 'VALIDATION_ERROR',
+    );
+
+    // dev_loop_start without commandPrefixes must reject with VALIDATION_ERROR.
+    await assert.rejects(
+      () => manager.issueStandingGrant({
+        spaceId: 'spc_1',
+        botId: 'bot_1',
+        allowedTier: 'run',
+        toolAllowlist: ['dev_loop_start'],
+        logicalRepoKey: 'repo-1',
+        ttlMs: 3600_000,
+      }),
+      (err) => err.code === 'VALIDATION_ERROR',
+    );
+
+    // Non-subprocess run-tier tools still work with pathPrefixes only.
+    const { grant: fsGrant } = await manager.issueStandingGrant({
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      allowedTier: 'run',
+      toolAllowlist: ['fs.write', 'ports.forward'],
+      pathPrefixes: ['.'],
+      ttlMs: 3600_000,
+    });
+    assert.deepEqual(fsGrant.commandPrefixes, []);
+
+    // Subprocess tools with explicit commandPrefixes succeed.
+    const { grant: execGrant } = await manager.issueStandingGrant({
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      allowedTier: 'run',
+      toolAllowlist: ['subprocess.exec', 'dev_loop_start'],
+      pathPrefixes: ['.'],
+      commandPrefixes: ['npm test'],
+      ttlMs: 3600_000,
+    });
+    assert.deepEqual(execGrant.commandPrefixes, ['npm test']);
+
+    // Legacy persisted grant allowing subprocess.exec without commandPrefixes is dropped fail-closed on load.
+    const legacyGrant = {
+      grantId: 'gr_legacy_1',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      deviceId: null,
+      logicalRepoKey: '',
+      allowedTier: 'run',
+      toolAllowlist: ['subprocess.exec'],
+      pathPrefixes: ['.'],
+      commandPrefixes: [],
+      createdAtMs: nowMs - 1000,
+      expiresAtMs: nowMs + 3600_000,
+      revokedAtMs: null,
+      localAttestation: {
+        scheme: 'wisle-local-trust-v1',
+        issuedAtMs: nowMs - 1000,
+        nonce: 'nonce-1',
+        trustMode: 'enforce',
+        digest: 'digest-1',
+      },
+    };
+    assert.equal(parseActiveStandingGrant(legacyGrant, nowMs), null);
   });
 });
 
