@@ -456,3 +456,63 @@ test('allows dev_loop_status and dev_loop_stop without cwd while still validatin
     assert.equal(stopBadCwd.reason, 'workspace-unauthorized');
   });
 });
+
+test('computer-use ALWAYS requires explicit confirmation across off, observe, and enforce modes and fails closed on tamper', async () => {
+  await withOwnedTempDir('wisle-trust-cu-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    fs.mkdirSync(ws, { recursive: true });
+    const authority = createWorkspaceAuthority({ workspace: ws });
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => 1_796_100_000_000,
+    });
+
+    for (const mode of ['enforce', 'observe', 'off']) {
+      await manager.setMode(mode);
+      assert.equal(manager.load().effectiveMode, mode);
+      const deniedCu = await manager.evaluateInboundAction({
+        method: 'screen.capture',
+        spaceId: 'spc_1',
+        botId: 'bot_1',
+      });
+      assert.equal(deniedCu.allowed, false, `mode=${mode} must NEVER auto-allow computer-use`);
+      assert.equal(deniedCu.reason, 'computer-use-confirmation-required');
+
+      const confirmedCu = await manager.evaluateInboundAction(
+        { method: 'screen.capture', spaceId: 'spc_1', botId: 'bot_1' },
+        { confirmAction: async () => ({ approved: true }) },
+      );
+      assert.equal(confirmedCu.allowed, true);
+      assert.equal(confirmedCu.decision, 'allow-once');
+    }
+
+    // Tamper the trust seal file -> computer-use fails closed even if confirmAction would approve
+    const sealBackup = fs.readFileSync(manager.sealFilePath, 'utf8');
+    fs.writeFileSync(manager.sealFilePath, '{"tampered":true}', 'utf8');
+    const tamperedCu = await manager.evaluateInboundAction(
+      { method: 'screen.capture', spaceId: 'spc_1', botId: 'bot_1' },
+      { confirmAction: async () => ({ approved: true }) },
+    );
+    assert.equal(tamperedCu.allowed, false);
+    assert.match(String(tamperedCu.reason), /^trust-tampered:/);
+
+    // Keychain unavailable -> computer-use ALSO fails closed even with confirmAction
+    fs.writeFileSync(manager.sealFilePath, sealBackup, 'utf8');
+    const unavailableManager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: { isEncryptionAvailable: () => false },
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => 1_796_100_000_000,
+    });
+    const unavailableCu = await unavailableManager.evaluateInboundAction(
+      { method: 'screen.capture', spaceId: 'spc_1', botId: 'bot_1' },
+      { confirmAction: async () => ({ approved: true }) },
+    );
+    assert.equal(unavailableCu.allowed, false);
+    assert.equal(unavailableCu.reason, 'trust-tampered:keychain-unavailable');
+  });
+});

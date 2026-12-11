@@ -9,8 +9,8 @@
  * and both aggregate programs without bundling.
  */
 
-import { rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import {
   CLIENT_BUILD_RECORD_PATH,
@@ -201,8 +201,12 @@ async function main(): Promise<number> {
   const stale = force === true ? [...BUILD_STAGES] : await stagesToRun(root, clientEnvironment, persisted, {}, createTreeIndex(root))
   const stages = stale.length === 0 && !clientBuildRecordIsValid(root, clientEnvironment) ? [...BUILD_STAGES] : stale
   const gates = reusableBuildGates(buildGates(root, scope, environment, serial), stages)
-  if (stages.length > 0) rmSync(resolve(root, CLIENT_BUILD_RECORD_PATH), { force: true })
-  else console.log('build: all artifact stages are up to date; reusing verified artifacts')
+  if (stages.length > 0) {
+    rmSync(resolve(root, CLIENT_BUILD_RECORD_PATH), { force: true })
+    if (stages.includes('host')) cleanStaleHostBundleChunks(root)
+  } else {
+    console.log('build: all artifact stages are up to date; reusing verified artifacts')
+  }
   const exitCode = gates.length === 0 ? 0 : await runAggregate(name, gates, workers(gates))
   if (exitCode !== 0) return exitCode
   await writeStageCredentials(root, await buildStageCredentials(root, clientEnvironment, stages, persisted, createTreeIndex(root)))
@@ -211,6 +215,56 @@ async function main(): Promise<number> {
     `build: recorded ${String(record.artifacts.fileCount)} client artifact(s) with ${String(Object.keys(record.environment).length)} public value(s)`,
   )
   return 0
+}
+
+const HASHED_HOST_CHUNK_RE = /^.+-(?<hash>[A-Za-z0-9_-]{8})\.(?:js|mjs|cjs)(?:\.map)?$/u
+
+function collectHostBundleLibDirs(root: string): string[] {
+  const dirs: string[] = []
+  const packagesRoot = resolve(root, 'packages')
+  if (existsSync(packagesRoot)) {
+    for (const group of readdirSync(packagesRoot, { withFileTypes: true })) {
+      if (!group.isDirectory()) continue
+      const groupDir = join(packagesRoot, group.name)
+      for (const pkg of readdirSync(groupDir, { withFileTypes: true })) {
+        if (!pkg.isDirectory()) continue
+        if (group.name === 'client' && pkg.name === 'ui-codex-sidebar') continue
+        const libDir = join(groupDir, pkg.name, 'lib')
+        if (existsSync(libDir)) dirs.push(libDir)
+      }
+    }
+  }
+  const vendorRoot = resolve(root, 'vendor')
+  if (existsSync(vendorRoot)) {
+    for (const pkg of readdirSync(vendorRoot, { withFileTypes: true })) {
+      if (!pkg.isDirectory()) continue
+      const libDir = join(vendorRoot, pkg.name, 'lib')
+      if (existsSync(libDir)) dirs.push(libDir)
+    }
+  }
+  for (const appRel of ['apps/cli/lib', 'apps/desktop-host/lib'] as const) {
+    const libDir = resolve(root, appRel)
+    if (existsSync(libDir)) dirs.push(libDir)
+  }
+  return dirs
+}
+
+/**
+ * Remove stale hashed `tsdown` code-split chunks (`lib/_chunks` and top-level
+ * `<name>-<8charHash>.js`) before rebuilding the `host` stage so `clean: false`
+ * never leaves restored-cache orphan chunks alongside freshly built ones.
+ */
+export function cleanStaleHostBundleChunks(root: string): void {
+  for (const libDir of collectHostBundleLibDirs(root)) {
+    rmSync(join(libDir, '_chunks'), { recursive: true, force: true })
+    for (const entry of readdirSync(libDir, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.name.startsWith('client.')) continue
+      const hash = HASHED_HOST_CHUNK_RE.exec(entry.name)?.groups?.hash
+      if (hash !== undefined && /[A-Z0-9]/u.test(hash)) {
+        rmSync(join(libDir, entry.name), { force: true })
+      }
+    }
+  }
 }
 
 /** Keep aggregate checks, skipping only artifact stages whose inputs and outputs still match. */

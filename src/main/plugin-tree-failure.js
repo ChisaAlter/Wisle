@@ -7,7 +7,13 @@ const PLUGIN_TREE_MARKERS = [
   'cannot resolve profile bundle',
   'failed to apply loader entry',
   'entries did not activate',
+  'failed to parse overlay ',
+  'must be a top-level yaml array of loader patch entries',
+  'must be a mapping (a loader patch entry)',
 ];
+
+const PORT_BIND_ERROR_RE = /\blisten\s+(?:eaddrinuse|eacces|eaddrnotavail)\b/;
+const REQUIRED_PLUGIN_STARTUP_RE = /\bstartup failed:\s+[1-9]\d*\s+required plugins?\s+did not activate\b/;
 
 /**
  * Classify composition / loader-tree failures from stderr, exit text, or logs.
@@ -23,6 +29,7 @@ function isPluginTreeFailure(text) {
   const blob = String(text || '').toLowerCase();
   if (!blob) return false;
   if (PLUGIN_TREE_MARKERS.some((marker) => blob.includes(marker))) return true;
+  if (REQUIRED_PLUGIN_STARTUP_RE.test(blob) && !PORT_BIND_ERROR_RE.test(blob)) return true;
   if (/\bweb boot:\s+[1-9]\d* entr(?:y|ies) did not activate\b/.test(blob)) return true;
   if (blob.includes('err_module_not_found')) return true;
   if ((blob.includes('cannot find package') || blob.includes('cannot find module'))

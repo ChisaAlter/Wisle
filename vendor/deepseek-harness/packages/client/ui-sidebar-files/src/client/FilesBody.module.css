@@ -45,6 +45,10 @@
   border-left: 0.5px solid var(--dsw-alias-border-l3);
 }
 
+:global([data-dockkit-float]) .navigator {
+  background: transparent;
+}
+
 /* The `files` page's navigator fills the page below its header. */
 .wholePage {
   flex: 1 1 auto;
@@ -148,6 +152,7 @@
     bottom: 8px;
     z-index: 2;
     height: auto;
+    background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
   }
 
   :global(body[data-ds-dark-theme]) .push,
@@ -363,7 +368,7 @@
 }
 
 .searchInput::placeholder {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-placeholder);
 }
 
 /* The bar's own clear control replaces the browser's. */
@@ -430,7 +435,7 @@
   flex-direction: column;
   min-height: 0;
   padding: 6px 4px 6px 10px;
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   border-radius: var(--dsw-radius-lg);
   outline: none;
   box-shadow: var(--dsw-elevation-prominent);
@@ -497,7 +502,7 @@
 }
 
 .ruleInput::placeholder {
-  color: var(--dsw-alias-label-dimmed);
+  color: var(--dsw-alias-label-placeholder);
 }
 
 .settingsError {

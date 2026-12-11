@@ -37,10 +37,13 @@ import { groupSections } from './settings-placement.ts'
 import { indexSection, revealSetting, searchSettings, type SearchEntry } from './settings-search.ts'
 import { resolveStaticSearchEntries } from './settings-search-catalog.ts'
 
-const RECOVERY_CONFIRMATION_MS = 2_000
+const RECOVERY_CONFIRMATION_MS = 1_200
 
 /** Minimum visible time for the connecting pill; shorter attempts read as flicker. */
 const CONNECTING_MIN_VISIBLE_MS = 800
+
+/** Brief automatic reconnects shorter than this threshold recover quietly without flashing a checkmark. */
+const RECOVERY_SILENT_GRACE_MS = 400
 
 type NavIconComponent = (props: { size?: number | undefined }) => ReactNode
 
@@ -382,6 +385,11 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   const desktopUpdate = useDesktopUpdate(state => state)
   const connectionState = useConnectionState(state => state)
   const previousConnectionState = useRef(connectionState)
+  const recoveryEligible = useRef(connectionState === 'disconnected')
+  const handleReconnect = useCallback(() => {
+    recoveryEligible.current = true
+    reconnect()
+  }, [reconnect])
   const onboardingSteps = useOnboardingSteps(s => s)
   const onboardingActive = useSessions((state) => {
     const main = Object.values(state.byId)
@@ -412,12 +420,55 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   useLayoutEffect(() => {
     const previous = previousConnectionState.current
     previousConnectionState.current = connectionState
-    if (connectionState !== 'connected') {
+
+    if (connectionState === 'disconnected') {
+      recoveryEligible.current = true
+      connectingShownAt.current = undefined
       setShowRecovery(false)
+      setHoldConnecting(false)
       return
     }
-    if (previous !== 'disconnected' && previous !== 'connecting') return
-    setShowRecovery(true)
+
+    if (connectionState === 'connecting') {
+      connectingShownAt.current = Date.now()
+      setShowRecovery(false)
+      setHoldConnecting(false)
+      if (recoveryEligible.current) return
+      const graceTimer = window.setTimeout(() => {
+        recoveryEligible.current = true
+      }, RECOVERY_SILENT_GRACE_MS)
+      return () => { window.clearTimeout(graceTimer) }
+    }
+
+    if (connectionState === 'connected') {
+      const shouldConfirm = recoveryEligible.current
+        && (previous === 'disconnected' || previous === 'connecting')
+      recoveryEligible.current = false
+      const shownAt = connectingShownAt.current
+      connectingShownAt.current = undefined
+
+      if (!shouldConfirm) {
+        setShowRecovery(false)
+        setHoldConnecting(false)
+        return
+      }
+
+      setShowRecovery(true)
+      if (shownAt === undefined) return
+      const remaining = CONNECTING_MIN_VISIBLE_MS - (Date.now() - shownAt)
+      if (remaining <= 0) return
+      setHoldConnecting(true)
+      const holdTimer = window.setTimeout(() => { setHoldConnecting(false) }, remaining)
+      return () => {
+        window.clearTimeout(holdTimer)
+        setHoldConnecting(false)
+      }
+    }
+
+    recoveryEligible.current = false
+    connectingShownAt.current = undefined
+    setShowRecovery(false)
+    setHoldConnecting(false)
   }, [connectionState])
 
   // The confirmation window starts when the recovered pill becomes visible,
@@ -427,24 +478,6 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     const timeout = window.setTimeout(() => { setShowRecovery(false) }, RECOVERY_CONFIRMATION_MS)
     return () => { window.clearTimeout(timeout) }
   }, [showRecovery, holdConnecting])
-
-  useLayoutEffect(() => {
-    if (connectionState === 'connecting') {
-      connectingShownAt.current = Date.now()
-      return
-    }
-    const shownAt = connectingShownAt.current
-    if (shownAt === undefined) return
-    connectingShownAt.current = undefined
-    const remaining = CONNECTING_MIN_VISIBLE_MS - (Date.now() - shownAt)
-    if (remaining <= 0) return
-    setHoldConnecting(true)
-    const timeout = window.setTimeout(() => { setHoldConnecting(false) }, remaining)
-    return () => {
-      window.clearTimeout(timeout)
-      setHoldConnecting(false)
-    }
-  }, [connectionState])
 
   const completeOnboardingStep = useCallback((id: string) => {
     if (explicitOnboarding === id) {
@@ -497,7 +530,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
               recoveredLabel={t('connection.connected')}
               reconnectActionLabel={t('connection.reconnect')}
               restartActionLabel={t('connection.restart')}
-              onReconnect={reconnect}
+              onReconnect={handleReconnect}
             />
             : <DesktopUpdateIndicator hidden={false}
               t={t} view={desktopUpdate} onOpen={openDesktopUpdate} />}

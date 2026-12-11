@@ -254,14 +254,41 @@ export function markTurnStopped(groupsStore, messageId, operationId, { onlyIfDea
   });
 }
 
+const TERMINAL_PLAN_STEP_STATUSES = new Set(['done', 'quiet', 'error', 'stopped']);
+const ACTIVE_PLAN_GATE_STATUSES = new Set(['planning', 'executing']);
+
+/** @param {any} msg @param {Map<string, any>} activeTurns @param {Set<string>} pendingOps @param {Set<string>} activePlanMsgIds @param {Set<string>} pendingMsgIds */
+function isOrphanedPlanGate(msg, activeTurns, pendingOps, activePlanMsgIds, pendingMsgIds) {
+  const gate = msg?.planGate;
+  if (!gate || !ACTIVE_PLAN_GATE_STATUSES.has(gate.status)) return false;
+  if (activePlanMsgIds.has(msg.id) || pendingMsgIds.has(msg.id)) return false;
+  for (const active of activeTurns.values()) {
+    if (active?.messageId === msg.id) return false;
+  }
+  const turns = Array.isArray(msg.turns) ? msg.turns : [];
+  if (turns.some((/** @type {any} */ t) => activeTurns.has(t.operationId) || pendingOps.has(t.operationId))) {
+    return false;
+  }
+  const steps = Array.isArray(gate.steps) ? gate.steps : [];
+  if (steps.some((/** @type {any} */ s) => s?.operationId && (activeTurns.has(s.operationId) || pendingOps.has(s.operationId)))) {
+    return false;
+  }
+  for (const opId of pendingOps) {
+    if (typeof opId === 'string' && opId.startsWith('gop-plan-') && opId.includes(`:${msg.id}`)) return false;
+  }
+  return true;
+}
+
 /**
- * Sweep orphaned dead turns in a list of messages and mark them `stopped`.
+ * Sweep orphaned dead turns and orphaned `planning`/`executing` `planGate` states
+ * in a list of messages and mark them `stopped`.
  * @param {any} groupsStore
  * @param {any[]} messages
  * @param {Map<string, any>} activeTurns
  * @param {Set<string>} pendingOps
+ * @param {{ activePlanExecutions?: Iterable<any>, pendingMessageIds?: Iterable<string> }} [opts]
  */
-export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pendingOps) {
+export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pendingOps, opts = {}) {
   let cleaned = 0;
   /** @param {any} t */
   const isOrphaned = (t) => (
@@ -269,10 +296,18 @@ export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pen
     && !activeTurns.has(t.operationId)
     && !pendingOps.has(t.operationId)
   );
+  const activePlanMsgIds = new Set();
+  for (const exec of opts?.activePlanExecutions ?? []) {
+    const mid = typeof exec === 'string' ? exec : exec?.messageId;
+    if (mid) activePlanMsgIds.add(String(mid));
+  }
+  const pendingMsgIds = new Set(opts?.pendingMessageIds ?? []);
   const finishedAt = Date.now();
   for (const msg of messages) {
     const turns = Array.isArray(msg.turns) ? msg.turns : [];
-    if (!turns.some(isOrphaned)) continue;
+    const hasDeadTurns = turns.some(isOrphaned);
+    const hasOrphanPlan = isOrphanedPlanGate(msg, activeTurns, pendingOps, activePlanMsgIds, pendingMsgIds);
+    if (!hasDeadTurns && !hasOrphanPlan) continue;
     groupsStore.updateMessage(msg.id, (/** @type {any} */ current) => {
       const nextTurns = (current.turns ?? []).map((/** @type {any} */ t) => {
         if (!isOrphaned(t)) return t;
@@ -282,6 +317,21 @@ export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pen
         return { ...t, status: 'stopped', error: 'interrupted_on_restart', startedAt, finishedAt, durationMs };
       });
       const nextMsg = { ...current, turns: nextTurns };
+      if (isOrphanedPlanGate(current, activeTurns, pendingOps, activePlanMsgIds, pendingMsgIds)) {
+        cleaned += 1;
+        nextMsg.planGate = {
+          ...current.planGate,
+          status: 'stopped',
+          error: current.planGate.error || 'interrupted_on_restart',
+          updatedAt: finishedAt,
+          completedAt: current.planGate.completedAt ?? finishedAt,
+          steps: (current.planGate.steps ?? []).map((/** @type {any} */ s) => (
+            TERMINAL_PLAN_STEP_STATUSES.has(s.status)
+              ? s
+              : { ...s, status: 'stopped', error: s.error || 'interrupted_on_restart' }
+          )),
+        };
+      }
       if (shouldMarkQuietWake(nextMsg)) nextMsg.quietWake = true;
       return nextMsg;
     });
@@ -297,13 +347,15 @@ export function sweepDeadTurnsInMessages(groupsStore, messages, activeTurns, pen
  *   bot: any,
  *   seq: number,
  *   turnEntry: any,
+ *   planStepEntry?: any,
  *   isStoppedAt: (group: any, botId: string, seq: number) => boolean,
  * }} args
  */
-export function shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turnEntry, isStoppedAt }) {
+export function shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turnEntry, planStepEntry = null, isStoppedAt }) {
   if (!latestGroup || !ownerMessage || !bot || bot.paused) return true;
   if (!(latestGroup.botIds ?? []).includes(bot.id)) return true;
   if (isStoppedAt(latestGroup, bot.id, seq)) return true;
+  if (planStepEntry && !DEAD_TURN_STATUSES.has(planStepEntry.status) && planStepEntry.status !== 'pending') return true;
   return Boolean(turnEntry && !DEAD_TURN_STATUSES.has(turnEntry.status));
 }
 
@@ -314,6 +366,7 @@ export function shouldDiscardPending({ latestGroup, ownerMessage, bot, seq, turn
 export function parsePendingContext(pending) {
   const ctx = pending?.context ?? {};
   return {
+    messageId: ctx.messageId ? String(ctx.messageId).trim() : null,
     botId: String(ctx.botId ?? '').trim(),
     threadId: String(ctx.threadId ?? ''),
     sessionId: ctx.sessionId || null,
@@ -322,6 +375,14 @@ export function parsePendingContext(pending) {
     triggerText: ctx.triggerText ?? null,
     authorName: ctx.authorName ?? null,
     handoff: ctx.handoff ?? null,
+    phase: ctx.phase ? String(ctx.phase).trim() : null,
+    planRevision: Number.isInteger(ctx.planRevision) ? ctx.planRevision : null,
+    stepId: ctx.stepId ? String(ctx.stepId).trim() : null,
+    stepKey: ctx.stepKey ? String(ctx.stepKey).trim() : null,
+    depth: Number.isInteger(ctx.depth) ? ctx.depth : null,
+    dependsOn: Array.isArray(ctx.dependsOn) ? ctx.dependsOn.map((/** @type {any} */ d) => String(d).trim()).filter(Boolean) : [],
+    task: typeof ctx.task === 'string' ? ctx.task : null,
+    planText: typeof ctx.planText === 'string' ? ctx.planText : null,
   };
 }
 
@@ -428,4 +489,85 @@ export function buildHandoffTurnAndPlan({
       handoff: handoffMeta,
     },
   };
+}
+
+/** @param {any} groupsStore @param {string} groupId @param {any} msg @param {string} coordId @param {any[]} activePlanExecutions */
+function reconcileSingleWorkerStopPlan(groupsStore, groupId, msg, coordId, activePlanExecutions) {
+  if (msg?.planGate?.status !== 'executing') return;
+  if (activePlanExecutions.some((e) => e.groupId === groupId && e.messageId === msg.id)) return;
+  const steps = Array.isArray(msg.planGate.steps) ? msg.planGate.steps : [];
+  if (steps.length === 0) return;
+  const rev = Number.isInteger(msg.planGate.planRevision) && msg.planGate.planRevision > 0 ? msg.planGate.planRevision : 1;
+  const summaryOpId = `gop-plan-summary:${String(groupId)}:${String(msg.id)}:r${rev}`;
+  if (steps.every((/** @type {any} */ s) => s.status === 'stopped')) {
+    const now = Date.now();
+    groupsStore.updateMessage(msg.id, (/** @type {any} */ cur) => ({
+      ...cur,
+      planGate: cur.planGate ? { ...cur.planGate, status: 'stopped', updatedAt: now, completedAt: cur.planGate.completedAt ?? now } : cur.planGate,
+    }));
+    groupsStore.deletePending(summaryOpId);
+    return;
+  }
+  if (steps.every((/** @type {any} */ s) => TERMINAL_PLAN_STEP_STATUSES.has(s.status))) {
+    const hasPending = groupsStore.listPending(groupId).some((/** @type {any} */ p) => p.context?.messageId === msg.id);
+    if (!hasPending && coordId) {
+      groupsStore.registerOperation?.(summaryOpId, msg.id);
+      groupsStore.enqueuePendingOnce?.(summaryOpId, groupId, {
+        messageId: msg.id, rootRequestId: msg.rootRequestId || msg.id, rootSequence: msg.sequence,
+        botId: coordId, sessionId: null, threadId: String(msg.threadId ?? ''), phase: 'summary', planRevision: rev,
+      });
+    }
+  }
+}
+
+const STOPPABLE_PLAN_GATE_STATUSES = new Set(['planning', 'awaiting_approval', 'executing']);
+
+/** @param {any} groupsStore @param {string} msgId @param {string | null} botId @param {boolean} stopsWholePlan @param {number} now */
+function applyStopToPlanMessage(groupsStore, msgId, botId, stopsWholePlan, now) {
+  return groupsStore.updateMessage(msgId, (/** @type {any} */ cur) => {
+    if (!cur.planGate || !STOPPABLE_PLAN_GATE_STATUSES.has(cur.planGate.status)) return cur;
+    const nextTurns = (cur.turns ?? []).map((/** @type {any} */ t) => {
+      if (!DEAD_TURN_STATUSES.has(t.status) || (!stopsWholePlan && t.botId !== botId)) return t;
+      const startedAt = Number.isFinite(t.startedAt) ? t.startedAt : now;
+      return { ...t, status: 'stopped', startedAt, finishedAt: now, durationMs: Math.max(0, now - startedAt) };
+    });
+    const nextSteps = (cur.planGate.steps ?? []).map((/** @type {any} */ s) => (
+      TERMINAL_PLAN_STEP_STATUSES.has(s.status) || (!stopsWholePlan && s.botId !== botId) ? s : { ...s, status: 'stopped' }
+    ));
+    return {
+      ...cur, turns: nextTurns,
+      planGate: { ...cur.planGate, ...(stopsWholePlan ? { status: 'stopped', completedAt: cur.planGate.completedAt ?? now } : {}), updatedAt: now, steps: nextSteps },
+    };
+  });
+}
+
+/**
+ * Advance `planning`/`awaiting_approval`/`executing` `planGate` records affected by `stop()`.
+ * @param {{ groupsStore: any, groupId: string, botId: string | null, seq: number, groupRecord: any, explicitThreadId: string | null, fallbackCoordId?: string, activePlanExecutions?: any[] }} params
+ */
+export function advanceStoppedPlanGates({
+  groupsStore, groupId, botId, seq, groupRecord, explicitThreadId, fallbackCoordId = '', activePlanExecutions = [],
+}) {
+  const threadIds = explicitThreadId !== null
+    ? [explicitThreadId]
+    : (Array.isArray(groupRecord?.threads) && groupRecord.threads.length > 0
+      ? groupRecord.threads.map((/** @type {any} */ t) => String(t.id ?? ''))
+      : ['']);
+  const now = Date.now();
+  for (const tid of threadIds) {
+    const msgs = groupsStore.readMessages(groupId, { threadId: tid, limit: 200 }).messages;
+    for (const msg of msgs) {
+      if (msg.sequence > seq || !msg.planGate || !STOPPABLE_PLAN_GATE_STATUSES.has(msg.planGate.status)) continue;
+      const coordId = String(msg.planGate.coordinatorBotId || fallbackCoordId || '').trim();
+      const stopsWholePlan = Boolean(!botId || (coordId && botId === coordId));
+      const updatedMsg = applyStopToPlanMessage(groupsStore, msg.id, botId, stopsWholePlan, now);
+      if (stopsWholePlan) {
+        for (const p of groupsStore.listPending(groupId)) {
+          if (p.context?.messageId === msg.id) groupsStore.deletePending(p.operationId);
+        }
+      } else {
+        reconcileSingleWorkerStopPlan(groupsStore, groupId, updatedMsg, coordId, activePlanExecutions);
+      }
+    }
+  }
 }
