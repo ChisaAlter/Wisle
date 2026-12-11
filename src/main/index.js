@@ -149,6 +149,7 @@ const windows = createAppWindows({
   quitApp,
   isDesktopKernelRunning: () => lifecycle.isDesktopKernelRunning(),
   drainParkedUpdateCheck: { drain: (options) => updates.drainParkedUpdateCheck.drain(options) },
+  log: (message) => dsh.log(message, 'error'),
 });
 const harness = createAppHarness({
   state,
@@ -177,39 +178,39 @@ const updates = createUpdateFlow({
 });
 const projectEnvironment = createProjectEnvironment({ getGithubToken: () => loadConfig().githubToken });
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  console.error(`${PRODUCT_NAME} is already running. Quit the installed app before npm start (same appId single-instance lock).`);
-  app.quit();
-} else {
-  const { isLauncherPackage } = require('../launcher/product');
-  const { createDeepLinkCoordinator } = require('./cloud/deep-link');
-  const deepLinks = createDeepLinkCoordinator({
-    isLauncherPackage,
-    log: message => dsh.log(message, 'app'),
-  });
-  if (!isLauncherPackage()) {
-    const path = require('node:path');
-    if ((/** @type {any} */ (process)).defaultApp && process.argv.length >= 2) {
-      app.setAsDefaultProtocolClient('wisle', process.execPath, [path.resolve(process.argv[1])]);
-    } else {
-      app.setAsDefaultProtocolClient('wisle');
-    }
-    deepLinks.enqueueArgv(process.argv);
-  }
-
-  registerAppEvents({
-    state,
-    showForeground: windows.showForeground,
-    log: message => dsh.log(message, 'app'),
-    onDeepLinkUrl: (/** @type {string} */ rawUrl) => deepLinks.enqueueUrl(rawUrl),
-    onSecondInstanceArgv: (/** @type {string[]} */ argv) => deepLinks.enqueueArgv(argv),
-    openLauncherTab: async (/** @type {'import' | 'plugins'} */ tab) => {
-      await windows.openLauncher({ activate: true });
-      sendToLauncher('shell:show-tab', { tab });
-    },
-  });
-
+const { isLauncherPackage } = require('../launcher/product');
+const { createDeepLinkCoordinator } = require('./cloud/deep-link');
+const { bootstrapSingleInstance } = require('../shared/single-instance-bootstrap');
+const deepLinks = createDeepLinkCoordinator({
+  isLauncherPackage,
+  log: message => dsh.log(message, 'app'),
+});
+const { gotLock } = bootstrapSingleInstance({
+  app,
+  processObj: process,
+  isLauncherPackage,
+  deepLinks,
+  duplicateMessage: `${PRODUCT_NAME} is already running. Quit the installed app before npm start (same appId single-instance lock).`,
+  registerEvents: ({ showForeground, onDeepLinkUrl, onSecondInstanceArgv }) => {
+    registerAppEvents({
+      state,
+      showForeground,
+      log: message => dsh.log(message, 'app'),
+      onDeepLinkUrl,
+      onSecondInstanceArgv,
+      openLauncherTab: async (/** @type {'import' | 'plugins'} */ tab) => {
+        await windows.openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab });
+      },
+    });
+  },
+  showForeground: windows.showForeground,
+  log: (message) => {
+    console.error(message);
+    dsh.log(message, 'app');
+  },
+});
+if (gotLock) {
   app.setName(PRODUCT_NAME);
   app.setAppUserModelId('ai.deepseek.harness.gui');
 

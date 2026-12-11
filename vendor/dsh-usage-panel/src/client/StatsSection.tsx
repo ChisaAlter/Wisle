@@ -3,16 +3,15 @@
 // (refresh failed, cached payload kept with last success timestamp) / error.
 // localStorage SWR cache makes a refresh render instantly (P1-⑨); the header
 // keeps the v0.1.0 refresh button and gains the export menu (P1-⑧).
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Overview } from '../shared/contract.ts'
 import { formatClock } from '../shared/format.ts'
 import { dayKeyUTC, isUsageEmpty } from '../shared/usage.ts'
 import { callOverview, callRepairSession, loadCached, saveCached } from './api.ts'
 import { createOverviewRequests } from './overview-requests.ts'
-import { useBillingSettings, useI18n, useLatest, type Tip } from './hooks.ts'
+import { useBillingSettings, useI18n, useLatest } from './hooks.ts'
 import type { RpcLike } from './ctx.ts'
 import type { I18n } from './locales.ts'
-import { Tooltip } from './components/Tooltip.tsx'
 import { KpiCards } from './components/KpiCards.tsx'
 import { Heatmap } from './components/Heatmap.tsx'
 import { BarChart } from './components/BarChart.tsx'
@@ -78,9 +77,6 @@ function StatsContent({ rpc, i18n: baseI18n, settingsRows }: StatsSectionProps):
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [freshness, setFreshness] = useState<Freshness>('loading')
-  const [barTip, setBarTip] = useState<Tip | null>(null)
-  const [donutTip, setDonutTip] = useState<Tip | null>(null)
-  const [heatTip, setHeatTip] = useState<Tip | null>(null)
   const [billingOpen, setBillingOpen] = useState(false)
   const [repairing, setRepairing] = useState(false)
   const [repairFeedback, setRepairFeedback] = useState<{ id: number; text: string; success: boolean } | null>(null)
@@ -162,6 +158,10 @@ function StatsContent({ rpc, i18n: baseI18n, settingsRows }: StatsSectionProps):
   const allTimeTotal = allTime.totals.total || 0
   const recentByModel = (data && data.byModel) || []
   const days = (data && data.days) || []
+  const modelProviders = useMemo(
+    () => Object.fromEntries((data?.allTime.byModel ?? []).map((m) => [m.model, m.provider])),
+    [data?.allTime.byModel],
+  )
 
   // Header subtitle: loading → update time (+ states).
   let subText: string | null = null
@@ -208,32 +208,27 @@ function StatsContent({ rpc, i18n: baseI18n, settingsRows }: StatsSectionProps):
     )
   } else {
     const overview = data!
-    const modelProviders = Object.fromEntries(overview.allTime.byModel.map((m) => [m.model, m.provider]))
     body = (
       <>
         <KpiCards overview={overview} i18n={i18n} rpc={rpc} />
         <Heatmap
           days={days}
           i18n={i18n}
-          onTip={setHeatTip}
           prices={billing?.prices}
           peakValley={billing?.peakValleyEnabled !== false}
           modelProviders={modelProviders}
         />
-        <BarChart days={days} byModel={recentByModel} i18n={i18n} onTip={setBarTip} />
+        <BarChart days={days} byModel={recentByModel} i18n={i18n} />
         <SessionsCard sessions={overview.topSessions} i18n={i18n} rpc={rpc} />
         {!loading && freshness === 'fresh' && <ProjectRankCard key={overview.updatedAt} i18n={i18n} rpc={rpc} />}
         <ProvidersCard providers={overview.providers} i18n={i18n} />
-        <ModelDonut byModel={allTime.byModel} total={allTimeTotal} i18n={i18n} onTip={setDonutTip} />
+        <ModelDonut byModel={allTime.byModel} total={allTimeTotal} i18n={i18n} />
       </>
     )
   }
 
   return (
     <div className="dsw-ust-root">
-      <Tooltip tip={barTip} />
-      <Tooltip tip={donutTip} />
-      <Tooltip tip={heatTip} />
       <div className="dsw-ust-head">
         <div className="dsw-ust-head-title">
           <div>
