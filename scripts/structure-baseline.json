@@ -557,9 +557,10 @@
       "resolveLauncherConnectionStatus": 39
     },
     "vendor/dsh-cloud/client-src/HybridExecutionUi.js": {
+      "SessionTransferModal": 23,
       "createCloudSessionController/runExportBundle": 25,
       "createCloudSessionController/runImportBundle": 29,
-      "createCloudSessionOverlayHost/CloudSessionOverlayHost": 24,
+      "createCloudSessionOverlayHost/CloudSessionOverlayHost": 25,
       "createHeroTargetSelector/HeroTargetSelector": 29,
       "createHeroTargetSelector/HeroTargetSelector/buildHeroMenuItems": 32,
       "createHeroTargetSelector/HeroTargetSelector/handleOpenFolder": 33,
@@ -569,7 +570,7 @@
       "extractActualSessionMeta": 46,
       "matchesTargetSession": 22,
       "needsTargetSessionRebind": 27,
-      "resolveConversationEnvironment": 30,
+      "resolveConversationEnvironment": 41,
       "resolveHeroEnvironment": 25
     },
     "vendor/dsh-cloud/client-src/ModelSyncExtras.js": {
