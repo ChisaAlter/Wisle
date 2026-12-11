@@ -23,6 +23,8 @@ export interface DisclosureRowProps {
   open: boolean
   expandable: boolean
   onToggle: () => void
+  /** Optional click/keyboard handler that renders the title as a native button when `expandOnRowClick` is false. */
+  onTitleActivate?: (() => void) | undefined
   /** Animate the complete header while its owning operation is running. */
   running?: boolean | undefined
   /** Makes the title row the disclosure target; with an accessory, it shrinks to its content width. */
@@ -58,6 +60,7 @@ export const DisclosureRow = memo(function DisclosureRow({
   open,
   expandable,
   onToggle,
+  onTitleActivate,
   running = false,
   expandOnRowClick = false,
   previewChevron = expandable,
@@ -138,7 +141,20 @@ export const DisclosureRow = memo(function DisclosureRow({
             </span>
           )}
           <TextShimmer active={running} className={contentClassName} contentClassName={contentLayoutClassName}>
-            <TextShimmer className={clsx(css.title, titleClassName)}>{title}</TextShimmer>
+            {onTitleActivate !== undefined && !expandOnRowClick ? (
+              <button
+                type="button"
+                className={clsx(css.title, css.titleButton, titleClassName)}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onTitleActivate()
+                }}
+              >
+                <TextShimmer>{title}</TextShimmer>
+              </button>
+            ) : (
+              <TextShimmer className={clsx(css.title, titleClassName)}>{title}</TextShimmer>
+            )}
             {(keepContentWhenOpen || !open) && collapsedContent}
           </TextShimmer>
         </div>

@@ -26,7 +26,7 @@ function stubIpcMain() {
 function petDeps(overrides = {}) {
   return {
     electron: {
-      BrowserView: class {},
+      WebContentsView: class {},
       Menu: { buildFromTemplate: () => ({ popup: () => {} }) },
       ipcMain: stubIpcMain(),
     },
@@ -127,4 +127,64 @@ test('pet IPC accepts only its exact file frame', () => {
   assert.equal(isPetFrameUrl(`${petUrl}#hash`, petUrl), true);
   assert.equal(isPetFrameUrl('file:///C:/app/src/renderer/boot.html', petUrl), false);
   assert.equal(isPetFrameUrl('https://example.test/pet.html', petUrl), false);
+});
+
+test('desktop pet mounts a transparent WebContentsView via contentView and detaches cleanly', (t) => {
+  const created = [];
+  class FakeWebContentsView {
+    constructor(options) {
+      this.options = options;
+      this.bgCalls = [];
+      this.boundsLog = [];
+      this.webContents = {
+        destroyed: false,
+        isDestroyed() { return this.destroyed; },
+        close() { this.destroyed = true; },
+        setWindowOpenHandler() {},
+        on() {},
+        send() {},
+        loadFile() { return Promise.resolve(); },
+      };
+      created.push(this);
+    }
+    setBackgroundColor(color) { this.bgCalls.push(color); }
+    setBounds(bounds) { this.boundsLog.push(bounds); }
+  }
+  const children = [];
+  const win = {
+    isDestroyed: () => false,
+    getContentBounds: () => ({ width: 1_200, height: 800 }),
+    contentView: {
+      children,
+      addChildView(view) {
+        const idx = children.indexOf(view);
+        if (idx !== -1) children.splice(idx, 1);
+        children.push(view);
+      },
+      removeChildView(view) {
+        const idx = children.indexOf(view);
+        if (idx !== -1) children.splice(idx, 1);
+      },
+    },
+  };
+  const manager = createDesktopPetManager(petDeps({
+    electron: {
+      WebContentsView: FakeWebContentsView,
+      Menu: { buildFromTemplate: () => ({ popup: () => {} }) },
+      ipcMain: stubIpcMain(),
+    },
+  }));
+  t.after(() => manager.dispose());
+
+  const view = manager.show(win);
+  assert.equal(created.length, 1);
+  assert.equal(view, created[0]);
+  assert.equal(view.options.backgroundColor, undefined);
+  assert.deepEqual(view.bgCalls, ['#00000000']);
+  assert.deepEqual(children, [view]);
+  assert.equal(view.boundsLog.length, 1);
+
+  manager.hide(win);
+  assert.deepEqual(children, []);
+  assert.equal(view.webContents.isDestroyed(), true);
 });

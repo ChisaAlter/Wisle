@@ -11,6 +11,15 @@ export interface SidebarChromeState {
   readonly collapsed: boolean
 }
 
+/** Focusable chrome control hosted by HeaderLeadingControls in desktopTabs mode. */
+export type SidebarChromeControl = 'toggle' | 'search'
+
+/** Focus callbacks registered by HeaderLeadingControls for chrome focus restoration. */
+export interface SidebarChromeFocusHandlers {
+  readonly toggle?: (() => void) | undefined
+  readonly search?: (() => void) | undefined
+}
+
 /** In-package coordinator bridging SidebarRoot and HeaderLeadingControls without window events. */
 export interface SidebarChromeBridge {
   readonly state: SnapshotStore<SidebarChromeState>
@@ -18,12 +27,15 @@ export interface SidebarChromeBridge {
   setCollapsed(collapsed: boolean): void
   bindSearchToggle(handler: (() => void) | null): void
   toggleSearch(): boolean
+  bindFocusHandlers(handlers: SidebarChromeFocusHandlers | null): void
+  focusControl(control: SidebarChromeControl): boolean
 }
 
 /** Create one scoped sidebar chrome bridge per plugin mount. */
 export function createSidebarChromeBridge(): SidebarChromeBridge {
   const state = createSnapshotStore<SidebarChromeState>({ searchOpen: false, collapsed: false })
   let toggleHandler: (() => void) | null = null
+  let focusHandlers: SidebarChromeFocusHandlers | null = null
   return {
     state,
     setSearchOpen(open: boolean) {
@@ -42,6 +54,15 @@ export function createSidebarChromeBridge(): SidebarChromeBridge {
     toggleSearch(): boolean {
       if (toggleHandler === null) return false
       toggleHandler()
+      return true
+    },
+    bindFocusHandlers(handlers: SidebarChromeFocusHandlers | null) {
+      focusHandlers = handlers
+    },
+    focusControl(control: SidebarChromeControl): boolean {
+      const handler = focusHandlers?.[control]
+      if (handler === undefined) return false
+      handler()
       return true
     },
   }
