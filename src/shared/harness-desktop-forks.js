@@ -202,7 +202,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-settings-models/src/client/ModelListEditor.tsx', includes: ['onReset?: (() => void) | undefined'] },
   { file: 'packages/client/ui-settings-models/tests/provider-form.client.spec.tsx', includes: ['offers no restore for a declared route with nothing to inherit'] },
   { file: 'packages/client/ui-settings-models/src/client/models-dev-metadata.ts', includes: ['models.dev'] },
-  { file: 'packages/client/ui-settings-models/scripts/live-fetch-enrich-probe.ts', includes: [] },
+  { file: 'packages/client/ui-settings-models/scripts/live-fetch-enrich-probe.ts', includes: ['enrichDiscoveredModelsBestEffort', 'DEEPSEEK_API_KEY'] },
   // Presentation skins (Claude / Codex): a family-level skin id and the
   // pre-paint root attribute and skin-selected mascot seats.
   { file: 'packages/client/ui-theme/src/theme-family.ts', includes: ['ThemeSkinId', 'skin?: ThemeSkinId', 'wallpaper?: string', 'export const DEFAULT_GLASS_OPACITY = MIN_GLASS_OPACITY'] },
@@ -247,7 +247,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['data-dsh-message-role'] },
   { file: 'packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx', includes: ['data-dsh-artifact'] },
   // Standing wallpaper fork on the upstream ui-theme package.
-  { file: 'packages/client/ui-theme/src/client/WallpaperGalleryModal.tsx', includes: [] },
+  { file: 'packages/client/ui-theme/src/client/WallpaperGalleryModal.tsx', includes: ['FAVORITES_TAB', 'WALLHAVEN_DEBOUNCE_MS'] },
   { file: 'packages/client/ui-theme/src/client/WallpaperRow.tsx', includes: ['skinWallpaperImage', 'wallpaper.skin'] },
   { file: 'packages/client/ui-theme/src/client/AppearanceSection.tsx', includes: ['skinWallpaperImage', 'effectiveWallpaperImage', 'glass.windowAcrylic', 'glass.transparentPausedByAcrylic'] },
   // Appearance section typography: the upstream sheet references
@@ -538,7 +538,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css', includes: ['caret-color: transparent'] },
   { file: 'packages/client/ui-conversation/src/client/settings/TypingFxRow.tsx', includes: ["'settings.appearance.item'", 'TypingFxModal'] },
   { file: 'packages/client/ui-conversation/src/client/settings/TypingFxModal.tsx', includes: ["'dsh-typing-fx'", 'data-typing-fx-root'] },
-  { file: 'packages/client/ui-conversation/src/client/settings/TypingFxModal.module.css', includes: [] },
+  { file: 'packages/client/ui-conversation/src/client/settings/TypingFxModal.module.css', includes: ['.previewLine', 'data-typing-fx-caret'] },
   { file: 'packages/client/ui-conversation/src/client/apply.ts', includes: ['TypingFxRow', "'settings.appearance.item'", 'typingFx: submissionPolicy.typingFx'] },
   { file: 'packages/client/ui-conversation/src/client/locales.ts', includes: ["'settings.typingFx.title'", "'settings.peakValley.title': '官方峰谷时段'"], excludes: ["'settings.peakValley.title': '官方峰谷时',"] },
   { file: 'packages/client/ui-conversation/tests/typing-fx.client.spec.ts', includes: ['diffInsertedText'] },

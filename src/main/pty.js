@@ -1,6 +1,17 @@
 const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createRegisterIpc } = require('./ipc-register');
+const {
+  isShellIntegrationEnabled,
+  applyShellIntegration,
+} = require('./pty-shell-integration');
+const { createPtyCommandStore } = require('./pty-command-tracker');
+const {
+  DEFAULT_OPEN_COLS,
+  DEFAULT_OPEN_ROWS,
+  createTerminalSpawnEnv,
+  ptySpawnOptions,
+} = require('./pty-env');
 const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
@@ -15,14 +26,10 @@ function asCwd(cwd) {
 }
 
 // Copied from the external desktop `apps/server/src/terminal/Manager.ts`.
-const DEFAULT_OPEN_COLS = 120;
-const DEFAULT_OPEN_ROWS = 30;
 const MIN_TERMINAL_COLUMNS = 1;
 const MIN_TERMINAL_ROWS = 1;
 const MAX_TERMINAL_COLUMNS = 1_000;
 const MAX_TERMINAL_ROWS = 1_000;
-const TERMINAL_ENV_BLOCKLIST = new Set(['PORT', 'ELECTRON_RENDERER_PORT', 'ELECTRON_RUN_AS_NODE', 'DSH_DESKTOP_NODE_EXECUTABLE']);
-const leftoverEnvPrefix = ['T', '3CODE_'].join('');
 
 /**
  * Terminal output coalescing window. A build or `cat` of a large file emits
@@ -50,17 +57,6 @@ const PTY_OUTPUT_COALESCE_BYTES = 32 * 1024;
 const PTY_OUTPUT_HIGH_WATER_BYTES = 256 * 1024;
 /** Resume mark. The gap to the high mark avoids pause/resume thrashing. */
 const PTY_OUTPUT_LOW_WATER_BYTES = 64 * 1024;
-
-function shouldExcludeTerminalEnvKey(key) {
-  const normalizedKey = key.toUpperCase();
-  if (normalizedKey.startsWith(leftoverEnvPrefix)) {
-    return true;
-  }
-  if (normalizedKey.startsWith('VITE_')) {
-    return true;
-  }
-  return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
-}
 
 function defaultShellResolver(platform, env) {
   if (platform === 'win32') {
@@ -192,91 +188,13 @@ function defaultShellArgs(platform = process.platform, env = process.env) {
   return candidate?.args ?? [];
 }
 
-// Marker variables the AppImage runtime injects into the process it launches.
-// They describe the AppImage itself, not the user's session, so terminals must
-// not inherit them.
-const APPIMAGE_RUNTIME_ENV_KEYS = ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD'];
-// Colon-separated search-path variables the AppImage runtime points at its
-// temporary mount (e.g. /tmp/.mount_*/usr/bin, the bundled glib schemas,
-// and an $APPDIR/usr/share XDG data entry). Only the mount segments are
-// dropped; the user's real entries are preserved. When nothing but mount
-// segments remain the variable is removed entirely so consumers fall back to
-// their platform default (e.g. gsettings finds the host schemas instead of
-// reporting "No schemas installed"). See issues #1699 and #5059.
-const APPIMAGE_PATH_LIKE_ENV_KEYS = [
-  'PATH',
-  'LD_LIBRARY_PATH',
-  'XDG_DATA_DIRS',
-  'GSETTINGS_SCHEMA_DIR',
-];
-
-function isPathSegmentUnderAppDir(segment, appDir) {
-  return segment === appDir || segment.startsWith(`${appDir}/`);
-}
-
-// On Linux AppImage builds the runtime mounts the app under a temporary dir and
-// injects APPIMAGE/APPDIR/ARGV0/OWD plus mount entries on PATH/LD_LIBRARY_PATH.
-// The integrated terminal inherits the server process environment, so without
-// this scrub those leak into the PTY and tools resolve against the AppImage
-// mount instead of the user's real environment (e.g. `php` reporting
-// PHP_BINARY as the AppImage path). See issue #1699. The scrub is gated on an
-// actual AppImage launch so non-AppImage environments are left untouched.
-function stripAppImageRuntimeEnv(env) {
-  if (env.APPIMAGE === undefined && env.APPDIR === undefined) return env;
-
-  const scrubbed = { ...env };
-  for (const key of APPIMAGE_RUNTIME_ENV_KEYS) {
-    delete scrubbed[key];
+function loadShellIntegrationConfigDefault() {
+  try {
+    const { loadConfig } = require('./config');
+    return loadConfig()?.terminalShellIntegrationEnabled !== false;
+  } catch {
+    return true;
   }
-
-  const appDir = env.APPDIR?.replace(/\/+$/, '');
-  if (appDir) {
-    for (const key of APPIMAGE_PATH_LIKE_ENV_KEYS) {
-      const value = scrubbed[key];
-      if (value === undefined) continue;
-      const kept = value
-        .split(':')
-        .filter((segment) => segment.length > 0 && !isPathSegmentUnderAppDir(segment, appDir));
-      if (kept.length > 0) {
-        scrubbed[key] = kept.join(':');
-      } else {
-        delete scrubbed[key];
-      }
-    }
-  }
-
-  return scrubbed;
-}
-
-function createTerminalSpawnEnv(baseEnv, runtimeEnv) {
-  const spawnEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value === undefined) continue;
-    if (shouldExcludeTerminalEnvKey(key)) continue;
-    spawnEnv[key] = value;
-  }
-  if (runtimeEnv) {
-    for (const [key, value] of Object.entries(runtimeEnv)) {
-      spawnEnv[key] = value;
-    }
-  }
-  return stripAppImageRuntimeEnv(spawnEnv);
-}
-
-function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = getCachedLoginShellEnvironment()) {
-  const spawnEnv = createTerminalSpawnEnv(env);
-  // Windows node-pty never writes `name` into $TERM. Electron stamps
-  // TERM=dumb on the GUI process; Ink then skips color. Drop only that stamp.
-  if (platform === 'win32' && spawnEnv.TERM === 'dumb') {
-    delete spawnEnv.TERM;
-  }
-  return {
-    cwd,
-    cols: cols ?? DEFAULT_OPEN_COLS,
-    rows: rows ?? DEFAULT_OPEN_ROWS,
-    name: platform === 'win32' ? 'xterm-color' : 'xterm-256color',
-    env: spawnEnv,
-  };
 }
 
 function defaultSpawn() {
@@ -286,15 +204,31 @@ function defaultSpawn() {
   } catch {
     throw new Error('node-pty is not available');
   }
-  return ({ cwd, cols, rows, onData, onExit }) => {
+  return (/** @type {any} */ { cwd, cols, rows, shellIntegration, onData, onExit }) => {
     const env = getCachedLoginShellEnvironment();
     const options = ptySpawnOptions({ cwd, cols, rows }, process.platform, env);
-    const candidates = resolveShellCandidates(() => defaultShellResolver(process.platform, env), process.platform, env);
+    const integrationEnabled = isShellIntegrationEnabled(
+      { shellIntegration },
+      env,
+      loadShellIntegrationConfigDefault(),
+    );
+    const candidates = resolveShellCandidates(
+      () => defaultShellResolver(process.platform, env),
+      process.platform,
+      env,
+    );
     let term;
     let lastError;
     for (const candidate of candidates) {
       try {
-        term = pty.spawn(candidate.shell, candidate.args ?? [], options);
+        const prepared = applyShellIntegration(candidate, options, {
+          platform: process.platform,
+          enabled: integrationEnabled,
+        });
+        term = pty.spawn(prepared.shell, prepared.args, {
+          ...options,
+          env: prepared.env,
+        });
         break;
       } catch (error) {
         lastError = error;
@@ -362,7 +296,7 @@ function normalizeTerminalDimensions(cols, rows) {
  * In-process PTY table used by Electron IPC. Tests inject a fake spawn that
  * echoes writes; production lazy-loads node-pty / conpty on the first create
  * so a missing optional native module cannot take down registerIpc.
- * @param {{ spawn?: Function | null, emit?: Function }} [options]
+ * @param {{ spawn?: Function | null, emit?: Function, maxCommandHistory?: number, maxCommandOutputBytes?: number, maxRawTailBytes?: number, coalesceMs?: number, coalesceBytes?: number, highWaterBytes?: number, lowWaterBytes?: number }} [options]
  */
 function createPtyController(options = {}) {
   let spawn = options.spawn;
@@ -629,8 +563,10 @@ function createPtyController(options = {}) {
     return session;
   }
 
+  const commandStore = createPtyCommandStore({ asCwd, publish, sessions, options });
+
   return {
-    async create(input = {}) {
+    async create(/** @type {any} */ input = {}) {
       const cwd = asCwd(input.cwd);
       if (!cwd) {
         throw new Error('ptyCreate requires a project cwd');
@@ -644,16 +580,21 @@ function createPtyController(options = {}) {
       }
       await awaitLoginShellEnvironment();
       const id = randomUUID();
+      const dimensions = normalizeTerminalDimensions(input.cols, input.rows);
       // Register before spawn: a backend is allowed to emit synchronously.
       activeOutputIds.add(id);
+      commandStore.register(id, cwd, dimensions);
       let session;
       try {
-        const dimensions = normalizeTerminalDimensions(input.cols, input.rows);
         session = backend({
           cwd,
           cols: dimensions.cols,
           rows: dimensions.rows,
+          shellIntegration: input.shellIntegration,
           onData(data) {
+            if (activeOutputIds.has(id)) {
+              commandStore.observeData(id, data);
+            }
             publishOutput(id, data);
           },
           onExit(code) {
@@ -661,11 +602,13 @@ function createPtyController(options = {}) {
             // exactly what the user is waiting to see.
             retireOutput(id);
             sessions.delete(id);
+            commandStore.remove(id);
             publish('shell:pty-exit', { id, code: Number(code) || 0 });
           },
         });
       } catch (error) {
         activeOutputIds.delete(id);
+        commandStore.remove(id);
         console.error('[pty] spawn failed:', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
@@ -687,6 +630,7 @@ function createPtyController(options = {}) {
 
     async resize(id, cols, rows) {
       const dimensions = normalizeTerminalDimensions(cols, rows);
+      commandStore.resize(id, dimensions.cols, dimensions.rows);
       requireSession(id).resize(dimensions.cols, dimensions.rows);
     },
 
@@ -694,7 +638,10 @@ function createPtyController(options = {}) {
       const session = sessions.get(id);
       if (!session) return;
       retireOutput(id);
-      try { await session.kill(); } finally { sessions.delete(id); }
+      try { await session.kill(); } finally {
+        sessions.delete(id);
+        commandStore.remove(id);
+      }
     },
 
     onEvent(listener) {
@@ -708,6 +655,22 @@ function createPtyController(options = {}) {
     /** Live session count — read-only surface for task-protection prompts. */
     count() {
       return sessions.size;
+    },
+
+    /**
+     * Read-only metadata snapshot of live PTY sessions authorized under the
+     * current workspace roots. Never exposes raw node-pty handles.
+     */
+    listSessions() {
+      return commandStore.listSessions();
+    },
+
+    /**
+     * Read-only inspection of a single live PTY session's recent command blocks
+     * and bounded output tail. Verifies workspace authorization via `asCwd`.
+     */
+    readSession(/** @type {unknown} */ id, readOptions = {}) {
+      return commandStore.readSession(id, readOptions);
     },
 
     /** Kill every live PTY (app quit, harness restart, renderer teardown). */
@@ -724,6 +687,7 @@ function createPtyController(options = {}) {
         }
       }
       sessions.clear();
+      commandStore.clear();
       return Promise.all(cleanup);
     },
   };
@@ -889,4 +853,6 @@ module.exports = {
   ptySpawnOptions,
   createTerminalSpawnEnv,
   resolveShellCandidates,
+  isShellIntegrationEnabled,
+  applyShellIntegration,
 };

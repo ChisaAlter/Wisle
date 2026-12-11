@@ -19,8 +19,8 @@ test('an available delta shows only its size; full download is a quiet link', ()
   assert.equal(view.headline, '新版本 v0.3.13');
   assert.match(view.subline, /需下载 21\.0 MB/);
   assert.doesNotMatch(JSON.stringify(view), /增量/);
-  assert.deepEqual(view.actions.map((a) => [a.id, a.kind]), [['download', 'primary'], ['downloadFull', 'link']]);
-  assert.equal(view.actions[1].label, '完整下载（329 MB）');
+  assert.deepEqual(view.actions.map((a) => [a.id, a.kind]), [['downloadFull', 'link'], ['download', 'primary']]);
+  assert.equal(view.actions[0].label, '完整下载（329 MB）');
 });
 
 test('without a delta there is no alternative method at all', () => {
@@ -34,17 +34,17 @@ test('downloading shows bytes, speed, time left and the resume position', () => 
     progress: { received: 128 * MB, total: 329 * MB, bytesPerSecond: 4.5 * MB, etaSeconds: 45, resumedFrom: 120 * MB } });
   assert.equal(view.progress.percent, 38);
   assert.equal(view.progress.text, '128 MB / 329 MB · 4.5 MB/s · 剩余约 45 秒 · 从 120 MB 处继续');
-  assert.deepEqual(ids(view.actions), ['pause', 'cancel']);
+  assert.deepEqual(ids(view.actions), ['cancel', 'pause']);
 });
 
 test('paused offers resume; ready offers install now or later', () => {
   const paused = describe({ ...base, phase: 'paused', progress: { received: 100 * MB, total: 329 * MB } });
   assert.equal(paused.progress.state, 'paused');
-  assert.deepEqual(ids(paused.actions), ['resume', 'cancel']);
+  assert.deepEqual(ids(paused.actions), ['cancel', 'resume']);
   const ready = describe({ ...base, phase: 'ready' });
   assert.equal(ready.headline, 'v0.3.13 已准备好');
-  assert.deepEqual(ready.actions.map((a) => a.label), ['安装并重启', '稍后']);
-  assert.equal(describe({ ...base, phase: 'ready', platform: 'darwin' }).actions[0].label, '打开安装映像');
+  assert.deepEqual(ready.actions.map((a) => a.label), ['稍后', '安装并重启']);
+  assert.equal(describe({ ...base, phase: 'ready', platform: 'darwin' }).actions[1].label, '打开安装映像');
 });
 
 test('a network failure explains itself and offers the other route and a resume', () => {
@@ -90,9 +90,13 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.doesNotMatch(css, /--dsw-elevation-subtle/);
   assert.match(css, /#bar-fill[\s\S]*?transform:\s*scaleX\(0\)/);
   assert.match(html, /<p\b[^>]*id="proxy-error"[^>]*class="[^"]*\bpref-error\b[^"]*"[^>]*role="alert"[^>]*hidden/);
+  assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
   assert.match(css, /\.pref-error\s*\{[^}]*color:\s*var\(--dsw-alias-state-error-primary\)/s);
   assert.match(html, /href="feedback\.css"/);
   assert.match(html, /src="feedback\.js"/);
+  assert.match(html, /src="\.\.\/shared\/focus\.js"/);
+  assert.doesNotMatch(css, /flex-direction:\s*row-reverse/);
+  assert.match(css, /main#center #actions\s*\{[^}]*flex-direction:\s*row;[^}]*justify-content:\s*flex-end;/s);
 
   class El {
     constructor(tag = 'div', id = '') {
@@ -139,6 +143,15 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
       for (const c of this.children) c.parentNode = null;
       this.children = [];
       for (const n of nodes) this.appendChild(n);
+      if (doc.activeElement && doc.activeElement !== center && !center.contains(doc.activeElement)) {
+        doc.activeElement = doc.body;
+      }
+    }
+    contains(target) {
+      for (let cur = target; cur; cur = cur.parentNode) {
+        if (cur === this) return true;
+      }
+      return false;
     }
     closest(sel) {
       let cur = this;
@@ -245,10 +258,12 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
     Date,
     Error,
   };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shared/focus.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'update-center.js'), 'utf8'), sandbox);
   await new Promise((r) => setImmediate(r));
 
   assert.equal(doc.activeElement, center, 'moves initial focus to dialog container');
+  assert.deepEqual(byId.get('actions').children.map((b) => b.dataset.actionKey), ['cancel:', 'pause:'], 'renders actions left-to-right');
   const firstAction = byId.get('actions').children[0];
   firstAction.focus();
   onPush({
@@ -258,6 +273,18 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.equal(byId.get('actions').children[0], firstAction, 'reuses action buttons across progress ticks');
   assert.equal(doc.activeElement, firstAction, 'preserves focus on action button');
   assert.equal(byId.get('bar-fill').style.transform, 'scaleX(0.5)');
+
+  // Phase transition downloading -> paused replaces buttons; focus stays on matching 'cancel:' button.
+  onPush({ ...initial, phase: 'paused' });
+  assert.equal(doc.activeElement, byId.get('actions').children[0], 'preserves focus on matching action key across phase replacement');
+  assert.equal(doc.activeElement.dataset.actionKey, 'cancel:');
+
+  // Phase transition paused -> verifying removes cancel and disables install; focus falls back to dialog container.
+  onPush({ ...initial, phase: 'verifying' });
+  assert.equal(doc.activeElement, center, 'falls back to dialog container when previous action disappears and remaining action is disabled');
+
+  // Restore downloading phase for remaining tab/radio/proxy assertions.
+  onPush(initial);
 
   const tabs = byId.get('notes-tabs').children;
   tabs[0].dispatch('keydown', { key: 'ArrowRight' });
@@ -287,6 +314,7 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
   assert.equal(proxyError.hidden, false);
   assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
   assert.equal(notices.length, 0, 'proxy validation error uses persistent inline text instead of auto-dismissing toast');
@@ -297,6 +325,7 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
   assert.equal(proxyError.textContent, '');
   assert.equal(closedToasts, 0);
@@ -495,7 +524,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   await new Promise((r) => setImmediate(r));
 
   // 2. Rejected install command shows install error copy and retries install.
-  byId.get('actions').children[0].dispatch('click');
+  byId.get('actions').children.find((b) => b.dataset.actionKey === 'install:').dispatch('click');
   assert.deepEqual(calls.at(-1), ['install', undefined]);
   onPush({ ...initial, phase: 'installing' });
   assert.equal(byId.get('headline').textContent, '正在安装 v0.3.13');
@@ -531,6 +560,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   assert.equal(proxy.value, 'socks5://127.0.0.1:1080', 'preserves rejected proxy value so the user can edit it');
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
   assert.equal(proxyError.hidden, false);
   assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
 
@@ -540,6 +570,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   proxy.dispatch('input');
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
   onPush({ ...initial, phase: 'checking' });
   assert.equal(proxy.value, '', 'preserves focused unsaved input across pushes');
@@ -554,6 +585,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   proxy.value = 'http://127.0.0.1:7890';
   proxy.dispatch('input');
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
 });
 

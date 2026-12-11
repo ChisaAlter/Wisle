@@ -900,6 +900,135 @@ test('buildDelta and applyDeltaFile refuse deltas that delete a renamed top-leve
   }
 });
 
+test('recoverPendingDeltas finalizes committed journals by pruning empty dirs and removing staging', () => {
+  const { recoverPendingDeltas } = require('./apply');
+  const dir = tmpdir();
+  try {
+    const target = path.join(dir, 'target');
+    const emptyNested = path.join(target, 'old-dir', 'nested');
+    const stagingDir = path.join(target, '.dshd-delta-1001-committed');
+    fs.mkdirSync(emptyNested, { recursive: true });
+    fs.mkdirSync(stagingDir, { recursive: true });
+    fs.writeFileSync(path.join(stagingDir, 'journal.json'), JSON.stringify({
+      version: 1,
+      phase: 'committed',
+      ops: [{ path: 'old-dir/nested/removed.txt', op: 'delete' }],
+    }));
+
+    const res = recoverPendingDeltas(target);
+    assert.deepEqual(res, { recovered: 1, failed: [] });
+    assert.equal(fs.existsSync(stagingDir), false);
+    assert.equal(fs.existsSync(path.join(target, 'old-dir')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('recoverPendingDeltas retains staging directory and throws rollbackIncomplete on corrupt journal.json', () => {
+  const { recoverPendingDeltas } = require('./apply');
+  const dir = tmpdir();
+  try {
+    const target = path.join(dir, 'target');
+    const stagingDir = path.join(target, '.dshd-delta-1002-corrupt');
+    fs.mkdirSync(path.join(stagingDir, 'old'), { recursive: true });
+    fs.writeFileSync(path.join(stagingDir, 'old', '0'), 'backup-bytes');
+    fs.writeFileSync(path.join(stagingDir, 'journal.json'), '{not-valid-json');
+
+    assert.throws(
+      () => recoverPendingDeltas(target),
+      (error) => error instanceof DeltaApplyError
+        && error.code === 'apply-failed'
+        && error.rollbackIncomplete === true
+        && error.detail?.rollbackIncomplete === true
+        && error.detail?.failed?.length === 1
+        && error.detail.failed[0].stagingDir === stagingDir
+        && error.detail.failed[0].errors[0].step === 'parse',
+    );
+    assert.equal(fs.existsSync(stagingDir), true);
+    assert.equal(fs.readFileSync(path.join(stagingDir, 'old', '0'), 'utf8'), 'backup-bytes');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('recoverPendingDeltas unplaces added files and restores deleted files during rollback', () => {
+  const { recoverPendingDeltas } = require('./apply');
+  const dir = tmpdir();
+  try {
+    const target = path.join(dir, 'target');
+    const stagingDir = path.join(target, '.dshd-delta-1003-rollback');
+    const addedFile = path.join(target, 'lib', 'newly-added.dat');
+    const deletedTarget = path.join(target, 'res', 'deep', 'restored.txt');
+    const deletedBackup = path.join(stagingDir, 'old', '0');
+
+    fs.mkdirSync(path.dirname(addedFile), { recursive: true });
+    fs.writeFileSync(addedFile, 'brand-new-bytes');
+    fs.mkdirSync(path.dirname(deletedBackup), { recursive: true });
+    fs.writeFileSync(deletedBackup, 'original-deleted-bytes');
+
+    fs.writeFileSync(path.join(stagingDir, 'journal.json'), JSON.stringify({
+      version: 1,
+      phase: 'committing',
+      ops: [
+        { path: 'lib/newly-added.dat', op: 'add', target: addedFile, backup: null, staged: null },
+        { path: 'res/deep/restored.txt', op: 'delete', target: deletedTarget, backup: deletedBackup, staged: null },
+      ],
+    }));
+
+    const res = recoverPendingDeltas(target);
+    assert.deepEqual(res, { recovered: 1, failed: [] });
+    assert.equal(fs.existsSync(addedFile), false);
+    assert.equal(fs.readFileSync(deletedTarget, 'utf8'), 'original-deleted-bytes');
+    assert.equal(fs.existsSync(stagingDir), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('applyDeltaFile forwards deps.sleep to forward-commit renameSyncWithRetry calls', async () => {
+  const dir = tmpdir();
+  try {
+    const fromDir = path.join(dir, 'from');
+    const toDir = path.join(dir, 'to');
+    const target = path.join(dir, 'target');
+    writeTree(fromDir, { 'app.exe': 'old-app' });
+    writeTree(toDir, { 'app.exe': 'new-app', 'extra.txt': 'added-file' });
+    fs.cpSync(fromDir, target, { recursive: true });
+
+    const out = path.join(dir, 'delta.zip');
+    await buildDelta({ fromDir, toDir, outFile: out });
+
+    let failedBackupOnce = false;
+    let failedPlaceOnce = false;
+    const sleepCalls = [];
+    const impl = Object.create(fs);
+    impl.renameSync = (from, to) => {
+      if (!failedBackupOnce && String(to).includes(`${path.sep}old${path.sep}`)) {
+        failedBackupOnce = true;
+        throw Object.assign(new Error('EBUSY: transient backup lock'), { code: 'EBUSY' });
+      }
+      if (!failedPlaceOnce && String(from).includes(`${path.sep}new${path.sep}`)) {
+        failedPlaceOnce = true;
+        throw Object.assign(new Error('EACCES: transient place lock'), { code: 'EACCES' });
+      }
+      return fs.renameSync(from, to);
+    };
+
+    const result = await applyDeltaFile(out, target, {}, {
+      fs: impl,
+      sleep: (ms) => sleepCalls.push(ms),
+      platform: 'win32',
+    });
+    assert.equal(result.ok, true);
+    assert.equal(failedBackupOnce, true);
+    assert.equal(failedPlaceOnce, true);
+    assert.equal(sleepCalls.length, 2);
+    assert.deepEqual(await treeHashes(target), await treeHashes(toDir));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('applyDeltaFile flushes journal with fsyncSync, preserves journal.json.prev, and retries transient Windows locks on committing and committed renames', async () => {
   for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
     const dir = tmpdir();
@@ -1132,4 +1261,3 @@ test('recoverPendingDeltas retains staging dir and throws apply-failed when jour
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-

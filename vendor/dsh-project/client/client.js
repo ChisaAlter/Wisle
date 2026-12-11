@@ -295,6 +295,67 @@ window.__ModuleLoader__.load({
       worktreeMergeTitle: '合并工作树到主分支？',
       worktreeMergeDesc: '将分支 {branch} 的改动合并回主工作区。若存在冲突或主工作区有冲突改动，操作会被安全中止。',
       worktreeMerged: '已合并到主分支。',
+      worktreeRecover: '由执行者变基修复',
+      worktreeRecoverCommit: '由执行者提交改动',
+      worktreeRecoverStarted: '已唤醒执行者处理工作树冲突或未提交改动。',
+      tabCoordinator: '协调者',
+      tabIntegration: '集成',
+      verifyCommand: '验证命令',
+      verifyCommandPlaceholder: '例如：npm test -- --runInBand',
+      verifyCommandHint: '在集成分支工作树中运行的校验命令，失败时默认阻止发布 PR。',
+      integrationBranch: '集成分支',
+      integrationBranchPlaceholder: '默认：dsh/project-<id>/integration',
+      prBaseBranch: 'PR 目标基础分支',
+      prBaseBranchPlaceholder: '例如：main',
+      integrationInto: '合并至',
+      integrationChecksPassed: '校验已通过',
+      integrationChecksFailed: '校验失败',
+      integrationChecksStale: '需重新校验',
+      integrationChecksPending: '未校验',
+      integrationRunChecks: '运行校验',
+      integrationRunningChecks: '校验中…',
+      integrationPublishPr: '发布 PR',
+      integrationPublishingPr: '发布中…',
+      integrationOpenPr: '打开 PR',
+      integrationMatrixTitle: '分支集成矩阵',
+      integrationBranchesCount: '{count} 个分支',
+      integrationColTaskBranch: '任务与分支',
+      integrationColState: '状态',
+      integrationColHealth: '健康度',
+      integrationColAction: '变更 / 操作',
+      integrationStateStaged: '已集成',
+      integrationStateReady: '就绪',
+      integrationStateConflict: '冲突',
+      integrationStateDirty: '未提交',
+      integrationStateBlocked: '阻塞',
+      integrationStateRunning: '运行中',
+      integrationHealthClean: '无冲突',
+      integrationHealthConflicts: '{count} 处冲突',
+      integrationHealthDirty: '工作树脏',
+      integrationHealthWaiting: '等待中',
+      integrationStageBtn: '集成',
+      integrationStageAllBtn: '集成全部就绪分支',
+      integrationStagedToast: '已将分支集成至集成分支。',
+      integrationConflictWith: '与 {other} 在 {files} 存在冲突',
+      integrationConflictBase: '与集成分支在 {files} 存在冲突',
+      integrationBlockedOn: '等待上游任务 {deps}',
+      integrationGateTitle: '验证门禁',
+      integrationNoVerifyCmd: '尚未配置验证命令（可在项目设置中配置）',
+      integrationViewLog: '查看日志',
+      integrationHideLog: '隐藏日志',
+      integrationPassedIn: '通过 · 用时 {sec}s',
+      integrationFailedExit: '失败（退出码 {code}）',
+      integrationTimedOut: '校验超时',
+      integrationNotRun: '尚未运行',
+      integrationEmpty: '当前没有活跃的工作树分支。开启独立 Git Worktree 后，任务分支会显示在此处。',
+      integrationPrCreated: 'Pull Request 已发布。',
+      integrationPrExisting: '已存在打开的 Pull Request。',
+      integrationOverrideTitle: '跳过验证门禁直接发布 PR？',
+      integrationOverrideDesc: '当前集成分支尚未通过最新验证校验。确认要忽略验证门禁并继续发布 Pull Request 吗？',
+      integrationOverrideConfirm: '忽略并发布 PR',
+      upstreamUnmergedTitle: '上游分支尚未集成',
+      upstreamUnmergedDesc: '分支 {branch} 尚未集成到集成分支，有 {count} 个下游任务正在等待。是否先集成分支再派发下游任务？',
+      upstreamStageAndResolve: '集成并派发下游',
       worktreeCleanup: '清理工作树',
       worktreeCleanupTitle: '清理此任务的工作树？',
       worktreeCleanupDesc: '将强制移除该任务的独立工作树目录与分支（包含未提交改动），任务记录与会话不受影响。',
@@ -343,6 +404,12 @@ window.__ModuleLoader__.load({
       errReferenceNotFound: '找不到该参考资料记录。',
       errBodyTooLarge: '提交内容超出大小限制。',
       errRequestFailed: '请求失败，请稍后重试。',
+      loadingProjects: '正在加载项目…',
+      loadProjectsFailed: '无法加载项目列表',
+      sseDisconnected: '实时更新已断开，正在重连…',
+      sseUnavailable: '当前环境不支持实时更新，请手动刷新。',
+      refreshNow: '手动刷新',
+      refreshStaleWarning: '后台刷新失败，当前显示上次已加载的数据：',
     }
 
     /** @type {Record<string, string>} */
@@ -581,6 +648,67 @@ window.__ModuleLoader__.load({
       worktreeMergeTitle: 'Merge worktree into main branch?',
       worktreeMergeDesc: 'Merges branch {branch} into the main workspace. Conflicts or dirty conflicting files abort safely.',
       worktreeMerged: 'Merged into main branch.',
+      worktreeRecover: 'Rebase with worker',
+      worktreeRecoverCommit: 'Commit with worker',
+      worktreeRecoverStarted: 'Resumed worker to recover worktree.',
+      tabCoordinator: 'Coordinator',
+      tabIntegration: 'Integration',
+      verifyCommand: 'Verification command',
+      verifyCommandPlaceholder: 'e.g. npm test -- --runInBand',
+      verifyCommandHint: 'Runs inside the integration worktree; failing checks block PR publishing unless overridden.',
+      integrationBranch: 'Integration branch',
+      integrationBranchPlaceholder: 'Default: dsh/project-<id>/integration',
+      prBaseBranch: 'PR base branch',
+      prBaseBranchPlaceholder: 'e.g. main',
+      integrationInto: 'into',
+      integrationChecksPassed: 'Checks passed',
+      integrationChecksFailed: 'Checks failed',
+      integrationChecksStale: 'Checks stale',
+      integrationChecksPending: 'Not verified',
+      integrationRunChecks: 'Run checks',
+      integrationRunningChecks: 'Running…',
+      integrationPublishPr: 'Publish PR',
+      integrationPublishingPr: 'Publishing…',
+      integrationOpenPr: 'Open PR',
+      integrationMatrixTitle: 'Branch integration matrix',
+      integrationBranchesCount: '{count} branches',
+      integrationColTaskBranch: 'Task & Branch',
+      integrationColState: 'State',
+      integrationColHealth: 'Health',
+      integrationColAction: 'Diff / Action',
+      integrationStateStaged: 'Staged',
+      integrationStateReady: 'Ready',
+      integrationStateConflict: 'Conflict',
+      integrationStateDirty: 'Dirty',
+      integrationStateBlocked: 'Blocked',
+      integrationStateRunning: 'Running',
+      integrationHealthClean: 'Clean',
+      integrationHealthConflicts: '{count} conflict',
+      integrationHealthDirty: 'Dirty tree',
+      integrationHealthWaiting: 'Waiting',
+      integrationStageBtn: 'Stage',
+      integrationStageAllBtn: 'Stage all clean',
+      integrationStagedToast: 'Staged branch into integration branch.',
+      integrationConflictWith: 'Conflict with {other} on {files}',
+      integrationConflictBase: 'Conflict with integration branch on {files}',
+      integrationBlockedOn: 'Blocked on {deps}',
+      integrationGateTitle: 'Verification gate',
+      integrationNoVerifyCmd: 'No verifyCommand configured (set in Project Settings)',
+      integrationViewLog: 'View log',
+      integrationHideLog: 'Hide log',
+      integrationPassedIn: 'Passed in {sec}s',
+      integrationFailedExit: 'Failed (exit {code})',
+      integrationTimedOut: 'Timed out',
+      integrationNotRun: 'Not run yet',
+      integrationEmpty: 'No active worktree branches yet. Enable Isolated Git Worktree to inspect and integrate task branches here.',
+      integrationPrCreated: 'Pull request published.',
+      integrationPrExisting: 'Reused existing open pull request.',
+      integrationOverrideTitle: 'Publish PR without passing checks?',
+      integrationOverrideDesc: 'The integration branch has not passed the latest verification checks. Override the verification gate and publish anyway?',
+      integrationOverrideConfirm: 'Override & Publish PR',
+      upstreamUnmergedTitle: 'Upstream branch not staged yet',
+      upstreamUnmergedDesc: 'Branch {branch} is not staged into the integration branch and {count} dependent task(s) are queued. Stage it now so dependents branch from the updated integration commit?',
+      upstreamStageAndResolve: 'Stage & dispatch dependents',
       worktreeCleanup: 'Remove worktree',
       worktreeCleanupTitle: 'Remove task worktree?',
       worktreeCleanupDesc: 'Force-removes this task’s worktree directory and branch (including uncommitted edits). Task record and chat remain.',
@@ -629,6 +757,12 @@ window.__ModuleLoader__.load({
       errReferenceNotFound: 'Reference entry not found.',
       errBodyTooLarge: 'Request payload exceeds size limit.',
       errRequestFailed: 'Request failed. Please try again.',
+      loadingProjects: 'Loading projects…',
+      loadProjectsFailed: 'Could not load projects',
+      sseDisconnected: 'Live updates disconnected. Reconnecting…',
+      sseUnavailable: 'Live updates are unavailable. Refresh manually.',
+      refreshNow: 'Refresh',
+      refreshStaleWarning: 'Background refresh failed. Showing last loaded data: ',
     }
 
     function formatCopy(template, params) {
@@ -691,6 +825,7 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 /* Overview Canvas (0 projects empty hero & >=1 projects 920px card grid) */
 .pj-overview-empty{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px 24px 72px;text-align:center;max-width:420px;margin:0 auto}
 .pj-empty-mark{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:var(--dsh-icon-tile-radius,var(--dsw-radius-md));border:0.5px solid var(--dsh-panel-card-border,var(--dsw-alias-border-l2));background:var(--dsh-panel-card-bg,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-secondary);margin-bottom:2px}
+.pj-empty-mark-error{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--dsw-alias-state-error-primary)}
 .pj-empty-heading{margin:0;font-size:18px;line-height:26px;font-weight:600;letter-spacing:-0.01em;color:var(--dsw-alias-label-primary);text-wrap:balance}
 .pj-empty-desc{margin:0 0 4px;max-width:340px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);text-wrap:balance;word-break:keep-all;overflow-wrap:break-word;line-break:strict}
 
@@ -718,6 +853,8 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-chat-host{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
 .pj-center-state{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;text-wrap:balance;max-width:440px;margin:0 auto;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px}
 .pj-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent);color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:18px;flex:none}
+.pj-banner-copy{display:inline-flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}
+.pj-banner-actions{display:inline-flex;align-items:center;gap:8px;flex:none}
 
 /* Wide Task Detail Drill-In (lives inside .pj-stage for 600px+ Chat & Diff) */
 .pj-detail-shell{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
@@ -923,6 +1060,52 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-seg-fallback-btn{height:28px;padding:0 12px;border:0;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-compact));background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;font-weight:500;cursor:pointer;transition:background-color var(--ds-duration-micro,140ms) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),color var(--ds-duration-micro,140ms) var(--ds-ease-spring-smooth,var(--ds-ease-in-out))}
 .pj-seg-fallback-btn[aria-checked='true']{background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary)}
 
+/* Integration view & topbar view switcher */
+.pj-topbar-divider{width:1px;height:16px;background:var(--dsw-alias-border-l2);margin:0 4px;flex-shrink:0}
+.pj-view-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-sm));background:var(--dsh-panel-subtle-bg,var(--dsw-alias-interactive-bg-hover));border:0.5px solid var(--dsw-alias-border-l2)}
+.pj-view-switch-btn{height:24px;padding:0 10px;border:0;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-compact));background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer;transition:background-color 140ms ease,color 140ms ease}
+@media (hover: hover){.pj-view-switch-btn:hover{color:var(--dsw-alias-label-primary)}}
+.pj-view-switch-btn[aria-pressed='true']{background:var(--dsh-panel-card-bg,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);box-shadow:0 0 0 0.5px var(--dsw-alias-border-l2)}
+.pj-int-stage{flex:1;min-height:0;overflow-y:auto;padding:24px}
+.pj-int-wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.pj-int-card{background:var(--dsh-panel-card-bg,var(--dsw-specific-input-major));border:0.5px solid var(--dsh-panel-card-border,var(--dsw-alias-border-l2));border-radius:var(--dsh-panel-card-radius,var(--dsw-radius-md));overflow:hidden}
+.pj-int-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+.pj-int-branch-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.pj-int-code{font-family:var(--ds-font-family-code);font-size:12px;line-height:18px;padding:2px 8px;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-xs));background:var(--dsw-alias-interactive-bg-hover);border:0.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.pj-int-code-sm{font-family:var(--ds-font-family-code);font-size:12px;line-height:18px;padding:1px 6px;border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
+.pj-int-into{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.pj-int-badge{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;line-height:18px}
+.pj-int-badge-dot{width:6px;height:6px;border-radius:999px;flex-shrink:0}
+.pj-int-badge-ok{background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);color:var(--dsw-alias-state-success-primary);border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 28%,transparent)}
+.pj-int-badge-ok .pj-int-badge-dot{background:var(--dsw-alias-state-success-primary)}
+.pj-int-badge-err{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--dsw-alias-state-error-primary);border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 25%,transparent)}
+.pj-int-badge-err .pj-int-badge-dot{background:var(--dsw-alias-state-error-primary)}
+.pj-int-badge-warn{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--dsw-alias-state-warn-label,var(--dsw-alias-state-warn-primary));border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 28%,transparent)}
+.pj-int-badge-warn .pj-int-badge-dot{background:var(--dsw-alias-state-warn-primary)}
+.pj-int-badge-neutral{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);border:0.5px solid var(--dsw-alias-border-l2)}
+.pj-int-matrix-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2)}
+.pj-int-matrix-title{font-size:15px;font-weight:600;margin:0;color:var(--dsw-alias-label-primary)}
+.pj-int-count-pill{font-size:12px;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.pj-int-table-wrap{overflow-x:auto}
+.pj-int-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+.pj-int-table th{padding:8px 16px;font-size:12px;font-weight:500;color:var(--dsw-alias-label-secondary);background:var(--dsh-panel-subtle-bg,color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent));border-bottom:0.5px solid var(--dsw-alias-border-l2)}
+.pj-int-table td{padding:10px 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);vertical-align:middle}
+.pj-int-table tbody tr:last-child td{border-bottom:0}
+@media (hover: hover){.pj-int-table tbody tr:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.pj-int-task-cell{display:flex;flex-direction:column;gap:3px}
+.pj-int-task-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pj-int-task-name{font-weight:500;color:var(--dsw-alias-label-primary)}
+.pj-int-sub{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.pj-int-state-conflict{color:var(--dsw-alias-state-error-primary);font-weight:500}
+.pj-int-stat{font-family:var(--ds-font-family-code);font-size:12px;font-variant-numeric:tabular-nums}
+.pj-int-stat-add{color:var(--dsw-alias-state-success-primary);margin-right:6px}
+.pj-int-stat-del{color:var(--dsw-alias-state-error-primary)}
+.pj-int-gate{padding:12px 16px;display:flex;flex-direction:column;gap:10px}
+.pj-int-gate-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.pj-int-log{margin:0;padding:10px 12px;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-sm));border:0.5px solid var(--dsh-codeblock-border,var(--dsw-alias-border-l2));background:var(--dsh-codeblock-bg,color-mix(in srgb,var(--dsw-alias-bg-layer-1) 56%,transparent));font-family:var(--ds-font-family-code);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.pj-int-link{color:var(--dsw-alias-state-business-primary);font-size:12px;font-weight:500;text-decoration:none;background:transparent;border:0;cursor:pointer;padding:0}
+@media (hover: hover){.pj-int-link:hover{text-decoration:underline}}
+
 @media (max-width: 640px){
   .pj-settings-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"head" "nav" "body"}
   .pj-settings-nav{flex-direction:row;border-right:0;border-bottom:0.5px solid var(--dsw-alias-border-l2);padding:8px 12px}
@@ -934,6 +1117,38 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 :root[data-dsh-minimal] .pj-page *,:root[data-dsh-minimal] .pj-page .pj-switcher-btn,:root[data-dsh-minimal] .pj-page .pj-icon-btn,:root[data-dsh-minimal] .pj-page .pj-card,:root[data-dsh-minimal] .pj-page .pj-lib-row,:root[data-dsh-minimal] .pj-page .pj-mem-card,:root[data-dsh-minimal] .pj-page .pj-task-card,:root[data-dsh-minimal] .pj-page .pj-task-card-wrap,:root[data-dsh-minimal] .pj-page .pj-menu-row,:root[data-dsh-minimal] .pj-page .pj-textarea,:root[data-dsh-minimal] .pj-page .pj-select,:root[data-dsh-minimal] .pj-page .pj-settings-nav-btn,:root[data-dsh-minimal] .pj-page .pj-budget-fill,:root[data-dsh-minimal] .pj-page .pj-memory-row,:root[data-dsh-minimal] .pj-page .pj-switch-fallback,:root[data-dsh-minimal] .pj-page .pj-switch-fallback-thumb,:root[data-dsh-minimal] .pj-page .pj-seg-fallback-btn,:root[data-dsh-minimal] .pj-dispatch-card{transition:none;animation:none}
 ${DISPATCH_SHARED_CSS}
 `
+
+    const PAGE_STYLE_ID = 'dsh-project-page-css'
+    let pageStyleRefCount = 0
+    /** @type {HTMLStyleElement | null} */
+    let pageStyleNode = null
+
+    function usePageStyles() {
+      useLayoutEffect(() => {
+        if (typeof document === 'undefined' || !document.head) return undefined
+        if (pageStyleRefCount === 0 || !pageStyleNode || !pageStyleNode.isConnected) {
+          const existing = document.getElementById(PAGE_STYLE_ID)
+          if (existing && existing.tagName === 'STYLE') {
+            pageStyleNode = /** @type {HTMLStyleElement} */ (existing)
+          } else {
+            const styleEl = document.createElement('style')
+            styleEl.id = PAGE_STYLE_ID
+            styleEl.setAttribute('data-dsh-project-style', 'true')
+            styleEl.textContent = PAGE_CSS
+            document.head.appendChild(styleEl)
+            pageStyleNode = styleEl
+          }
+        }
+        pageStyleRefCount += 1
+        return () => {
+          pageStyleRefCount = Math.max(0, pageStyleRefCount - 1)
+          if (pageStyleRefCount === 0 && pageStyleNode) {
+            if (pageStyleNode.parentNode) pageStyleNode.parentNode.removeChild(pageStyleNode)
+            pageStyleNode = null
+          }
+        }
+      }, [])
+    }
 
     // =========================================================================
     // Section 2: HTTP Client & SSE Real-Time Event Subscription
@@ -1870,9 +2085,27 @@ ${DISPATCH_SHARED_CSS}
     // Section 7: Overview, Topbar Switcher, Task Detail & Tasks Drawer
     // =========================================================================
 
+    /**
+     * @param {{
+     *   projects: any[],
+     *   loadState?: string,
+     *   loadError?: string,
+     *   busy?: boolean,
+     *   onRetry?: () => void,
+     *   onSelect: (entry: any) => void,
+     *   onNewProject: () => void,
+     *   onOpenSettings: (entry: any) => void,
+     *   onArchiveToggle: (entry: any, archived: boolean) => void,
+     *   onRequestDelete: (entry: any) => void,
+     *   t: (key: string) => string,
+     * }} props
+     */
     function ProjectsOverview({
       projects,
+      loadState,
+      loadError,
       busy,
+      onRetry,
       onSelect,
       onNewProject,
       onOpenSettings,
@@ -1886,6 +2119,45 @@ ${DISPATCH_SHARED_CSS}
       const visibleProjects = showArchived ? projects : activeProjects
 
       if (projects.length === 0) {
+        if (loadState === 'loading') {
+          return h(
+            Fragment,
+            null,
+            h('header', { className: 'pj-topbar pj-topbar-quiet', 'aria-hidden': 'true' }),
+            h(
+              'section',
+              { className: 'pj-center-state', role: 'status', 'data-projects-loading': 'true', 'aria-label': t('loadingProjects') },
+              h(UIStateDot, { state: 'ongoing', size: 16 }),
+              h('span', null, t('loadingProjects')),
+            ),
+          )
+        }
+        if (loadState === 'error') {
+          return h(
+            Fragment,
+            null,
+            h('header', { className: 'pj-topbar pj-topbar-quiet', 'aria-hidden': 'true' }),
+            h(
+              'section',
+              { className: 'pj-overview-empty', role: 'alert', 'data-projects-error': 'true', 'aria-label': t('loadProjectsFailed') },
+              h('div', { className: 'pj-empty-mark pj-empty-mark-error' }, h(Icon, { name: 'IconWarningOutlineRegular', size: 22 })),
+              h('h1', { className: 'pj-empty-heading' }, t('loadProjectsFailed')),
+              h('p', { className: 'pj-empty-desc' }, loadError || t('errRequestFailed')),
+              h(
+                UIButton,
+                {
+                  variant: 'primary',
+                  size: 'md',
+                  shape: 'pill',
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 14 }),
+                  disabled: busy,
+                  onClick: onRetry,
+                },
+                t('retryAction'),
+              ),
+            ),
+          )
+        }
         return h(
           Fragment,
           null,
@@ -2236,12 +2508,14 @@ ${DISPATCH_SHARED_CSS}
       project,
       taskList,
       threadsOpen,
+      workspaceTab = /** @type {any} */ (undefined),
       containerWidth,
       busy,
       onShowOverview,
       onSelectProject,
       onNewProject,
       onOpenWorkspace,
+      onChangeWorkspaceTab = /** @type {any} */ (undefined),
       onToggleAutonomy,
       onTogglePaused,
       onOpenSettings,
@@ -2296,6 +2570,38 @@ ${DISPATCH_SHARED_CSS}
                 },
                 h(Icon, { name: 'IconFolderOpenOutlineRegular', size: 13 }),
                 h('span', { className: 'pj-ws-pill-text' }, shortPath(project.workspace)),
+              ),
+            ),
+          typeof onChangeWorkspaceTab === 'function' &&
+            h(
+              Fragment,
+              null,
+              h('div', { className: 'pj-topbar-divider', 'aria-hidden': 'true' }),
+              h(
+                'nav',
+                { className: 'pj-view-switch', 'aria-label': 'Workspace views' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'pj-view-switch-btn',
+                    'aria-pressed': workspaceTab !== 'integration' ? 'true' : 'false',
+                    'data-workspace-tab': 'coordinator',
+                    onClick: () => onChangeWorkspaceTab('coordinator'),
+                  },
+                  t('tabCoordinator'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'pj-view-switch-btn',
+                    'aria-pressed': workspaceTab === 'integration' ? 'true' : 'false',
+                    'data-workspace-tab': 'integration',
+                    onClick: () => onChangeWorkspaceTab('integration'),
+                  },
+                  t('tabIntegration'),
+                ),
               ),
             ),
         ),
@@ -2372,7 +2678,28 @@ ${DISPATCH_SHARED_CSS}
       )
     }
 
-    function TaskDiffPanel({ projectId, task, refreshToken, onMerge, onCleanup, canSendFeedback, onSendFeedback, busy, t }) {
+    const TaskDiffCodeBlock = React.memo(
+      /** @param {{ diffText: string }} props */
+      function TaskDiffCodeBlock({ diffText }) {
+      const lines = useMemo(() => {
+        if (!diffText) return null
+        return diffText.split('\n').map((line, i) => {
+          const cls = line.startsWith('+') && !line.startsWith('+++')
+            ? 'pj-diff-line pj-diff-line-add'
+            : line.startsWith('-') && !line.startsWith('---')
+              ? 'pj-diff-line pj-diff-line-del'
+              : line.startsWith('@@')
+                ? 'pj-diff-line pj-diff-line-hunk'
+                : 'pj-diff-line'
+          return h('span', { key: i, className: cls }, `${line}\n`)
+        })
+      }, [diffText])
+
+      if (!lines) return null
+      return h('pre', { className: 'pj-diff-pre', 'data-diff-code-block': 'true' }, lines)
+    })
+
+    function TaskDiffPanel({ projectId, task, refreshToken, onMerge, onCleanup, onRecover = /** @type {any} */ (undefined), canSendFeedback, onSendFeedback, busy, t }) {
       const [loading, setLoading] = useState(true)
       const [data, setData] = useState(null)
       const [error, setError] = useState('')
@@ -2505,6 +2832,26 @@ ${DISPATCH_SHARED_CSS}
             'div',
             { className: 'pj-head-actions' },
             hasWorktree &&
+              mergeability &&
+              (mergeability.status === 'conflicts' || mergeability.status === 'dirty_worktree') &&
+              typeof onRecover === 'function' &&
+              h(
+                UIButton,
+                {
+                  variant: 'outline',
+                  size: 'sm',
+                  shape: 'pill',
+                  'data-action': 'recover-worktree',
+                  disabled: busy || loading,
+                  onClick: () =>
+                    onRecover(task, {
+                      mode: mergeability.status === 'dirty_worktree' ? 'commit' : 'rebase',
+                      conflictFiles: Array.isArray(mergeability.conflictFiles) ? mergeability.conflictFiles : [],
+                    }),
+                },
+                t('worktreeRecover'),
+              ),
+            hasWorktree &&
               h(UIButton, { variant: 'primary', size: 'sm', shape: 'pill', disabled: busy || loading, onClick: onMerge }, t('worktreeMerge')),
             hasWorktree &&
               h(UIButton, { variant: 'outline', size: 'sm', shape: 'pill', disabled: busy || loading, onClick: onCleanup }, t('worktreeCleanup')),
@@ -2572,21 +2919,7 @@ ${DISPATCH_SHARED_CSS}
                           ),
                         ),
                       data && data.truncated && h('p', { className: 'pj-hint' }, t('diffTruncated')),
-                      diffText &&
-                        h(
-                          'pre',
-                          { className: 'pj-diff-pre' },
-                          diffText.split('\n').map((line, i) => {
-                            const cls = line.startsWith('+') && !line.startsWith('+++')
-                              ? 'pj-diff-line pj-diff-line-add'
-                              : line.startsWith('-') && !line.startsWith('---')
-                                ? 'pj-diff-line pj-diff-line-del'
-                                : line.startsWith('@@')
-                                  ? 'pj-diff-line pj-diff-line-hunk'
-                                  : 'pj-diff-line'
-                            return h('span', { key: i, className: cls }, `${line}\n`)
-                          }),
-                        ),
+                      diffText && h(TaskDiffCodeBlock, { diffText }),
                     ),
         ),
         h(
@@ -2640,6 +2973,7 @@ ${DISPATCH_SHARED_CSS}
       onCopyBranch,
       onRequestMergeWorktree,
       onRequestCleanupWorktree,
+      onRecoverWorktree = /** @type {any} */ (undefined),
       onSendWorkerFeedback,
       SessionProvider,
       renderSlot,
@@ -2779,6 +3113,7 @@ ${DISPATCH_SHARED_CSS}
                     },
                     onMerge: () => onRequestMergeWorktree(execTask),
                     onCleanup: () => onRequestCleanupWorktree(execTask),
+                    onRecover: onRecoverWorktree,
                     t,
                   }),
                 )
@@ -2810,6 +3145,442 @@ ${DISPATCH_SHARED_CSS}
                         h('div', { className: 'pj-empty' }, t('noConversation')),
                       ),
                 ),
+        ),
+      )
+    }
+
+    /** @param {any} props */
+    function IntegrationView({
+      project,
+      refreshToken,
+      busy,
+      onRecoverWorktree,
+      onOpenSettings,
+      onSelectTask,
+      onRefreshProject,
+      onNotify,
+      onRequestConfirm,
+      t,
+    }) {
+      const [data, setData] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const [error, setError] = useState('')
+      const [stagingTaskId, setStagingTaskId] = useState('')
+      const [verifying, setVerifying] = useState(false)
+      const [publishing, setPublishing] = useState(false)
+      const [showLog, setShowLog] = useState(false)
+      const seqRef = useRef(0)
+
+      const fetchIntegration = useCallback(async () => {
+        if (!project || !project.id) return
+        const seq = ++seqRef.current
+        setLoading(true)
+        setError('')
+        try {
+          const result = await api(`/projects/${project.id}/integration`)
+          if (seq !== seqRef.current) return
+          setData(result)
+        } catch (err) {
+          if (seq !== seqRef.current) return
+          setError(messageOf(err))
+        } finally {
+          if (seq === seqRef.current) setLoading(false)
+        }
+      }, [project && project.id])
+
+      useEffect(() => {
+        void fetchIntegration()
+        return () => { seqRef.current += 1 }
+      }, [fetchIntegration, refreshToken, project && project.updatedAt])
+
+      const handleStage = async (/** @type {any} */ taskIds) => {
+        if (!project || !project.id || stagingTaskId) return
+        setStagingTaskId(taskIds && taskIds.length === 1 ? taskIds[0] : '__all__')
+        try {
+          const result = /** @type {any} */ (await api(`/projects/${project.id}/integration/stage`, {
+            method: 'POST',
+            body: JSON.stringify(taskIds && taskIds.length > 0 ? { taskIds } : {}),
+          }))
+          if (result && result.integration) setData(result.integration)
+          else await fetchIntegration()
+          if (typeof onRefreshProject === 'function') await onRefreshProject()
+          if (typeof onNotify === 'function') onNotify(t('integrationStagedToast'), 'success')
+        } catch (err) {
+          if (typeof onNotify === 'function') onNotify(formatProjectError(err, t), 'danger')
+          await fetchIntegration()
+        } finally {
+          setStagingTaskId('')
+        }
+      }
+
+      const handleVerify = async () => {
+        if (!project || !project.id || verifying) return
+        setVerifying(true)
+        try {
+          const result = /** @type {any} */ (await api(`/projects/${project.id}/integration/verify`, {
+            method: 'POST',
+            body: '{}',
+          }))
+          await fetchIntegration()
+          if (typeof onRefreshProject === 'function') await onRefreshProject()
+          if (typeof onNotify === 'function') {
+            onNotify(result && result.ok ? t('integrationChecksPassed') : t('integrationChecksFailed'), result && result.ok ? 'success' : 'danger')
+          }
+          if (result && !result.ok) setShowLog(true)
+        } catch (err) {
+          if (typeof onNotify === 'function') onNotify(formatProjectError(err, t), 'danger')
+        } finally {
+          setVerifying(false)
+        }
+      }
+
+      const doPublishPr = async (overrideVerification = false) => {
+        if (!project || !project.id || publishing) return
+        setPublishing(true)
+        try {
+          const result = /** @type {any} */ (await api(`/projects/${project.id}/integration/publish-pr`, {
+            method: 'POST',
+            body: JSON.stringify(overrideVerification ? { overrideVerification: true } : {}),
+          }))
+          await fetchIntegration()
+          if (typeof onRefreshProject === 'function') await onRefreshProject()
+          if (typeof onNotify === 'function') {
+            onNotify(result && result.status === 'opened_existing' ? t('integrationPrExisting') : t('integrationPrCreated'), 'success')
+          }
+        } catch (err) {
+          const e = /** @type {any} */ (err)
+          if (!overrideVerification && e && (e.code === 'verification_required' || e.status === 409) && typeof onRequestConfirm === 'function') {
+            onRequestConfirm({
+              title: t('integrationOverrideTitle'),
+              description: t('integrationOverrideDesc'),
+              tone: 'warning',
+              confirmLabel: t('integrationOverrideConfirm'),
+              onConfirm: () => {
+                onRequestConfirm(null)
+                void doPublishPr(true)
+              },
+            })
+            return
+          }
+          if (typeof onNotify === 'function') onNotify(formatProjectError(err, t), 'danger')
+        } finally {
+          setPublishing(false)
+        }
+      }
+
+      const branches = (data && Array.isArray(data.branches)) ? data.branches : []
+      const lastVerification = data && data.lastVerification ? data.lastVerification : (project && project.lastVerification) || null
+      const lastPr = data && data.lastPr ? data.lastPr : (project && project.lastPr) || null
+      const verifyCommand = (data && data.verifyCommand) || (project && project.verifyCommand) || ''
+      const integrationBranch = (data && data.integrationBranch) || (project && project.integrationBranch) || `dsh/project-${project ? project.id : ''}/integration`
+      const baseBranch = (data && data.baseBranch) || (project && project.prBaseBranch) || 'main'
+
+      const isVerificationFresh = Boolean(
+        lastVerification
+        && (!data || !data.integrationCommit || !lastVerification.integrationCommit || lastVerification.integrationCommit === data.integrationCommit),
+      )
+      const checkBadge = verifying
+        ? { cls: 'pj-int-badge pj-int-badge-neutral', text: t('integrationRunningChecks') }
+        : lastVerification && lastVerification.ok && isVerificationFresh
+          ? { cls: 'pj-int-badge pj-int-badge-ok', text: t('integrationChecksPassed') }
+          : lastVerification && !lastVerification.ok
+            ? { cls: 'pj-int-badge pj-int-badge-err', text: t('integrationChecksFailed') }
+            : lastVerification && !isVerificationFresh
+              ? { cls: 'pj-int-badge pj-int-badge-warn', text: t('integrationChecksStale') }
+              : { cls: 'pj-int-badge pj-int-badge-neutral', text: t('integrationChecksPending') }
+
+      const readyCleanIds = branches.filter((/** @type {any} */ b) => b.state === 'ready').map((/** @type {any} */ b) => b.taskId)
+
+      const renderStateLabel = (/** @type {any} */ entry) => {
+        if (entry.state === 'staged') return h('span', null, t('integrationStateStaged'))
+        if (entry.state === 'ready') return h('span', null, t('integrationStateReady'))
+        if (entry.state === 'conflict') return h('span', { className: 'pj-int-state-conflict' }, t('integrationStateConflict'))
+        if (entry.state === 'dirty') return h('span', { className: 'pj-int-state-conflict' }, t('integrationStateDirty'))
+        if (entry.state === 'blocked') return h('span', null, t('integrationStateBlocked'))
+        if (entry.state === 'running') return h('span', null, t('integrationStateRunning'))
+        return h('span', null, '—')
+      }
+
+      const renderHealthBadge = (/** @type {any} */ entry) => {
+        if (entry.state === 'staged' || entry.state === 'ready') {
+          return h('span', { className: 'pj-int-badge pj-int-badge-ok' }, h('span', { className: 'pj-int-badge-dot' }), t('integrationHealthClean'))
+        }
+        if (entry.state === 'conflict') {
+          const count = (entry.siblingConflicts || []).length + (entry.vsIntegration && entry.vsIntegration.status === 'conflicts' ? 1 : 0)
+          return h('span', { className: 'pj-int-badge pj-int-badge-err' }, h('span', { className: 'pj-int-badge-dot' }), formatCopy(t('integrationHealthConflicts'), { count: Math.max(1, count) }))
+        }
+        if (entry.state === 'dirty') {
+          return h('span', { className: 'pj-int-badge pj-int-badge-warn' }, h('span', { className: 'pj-int-badge-dot' }), t('integrationHealthDirty'))
+        }
+        return h('span', { className: 'pj-int-badge pj-int-badge-neutral' }, t('integrationHealthWaiting'))
+      }
+
+      const renderSubtitle = (/** @type {any} */ entry) => {
+        if (entry.siblingConflicts && entry.siblingConflicts.length > 0) {
+          const first = entry.siblingConflicts[0]
+          const files = (first.conflictFiles || []).slice(0, 3).join(', ') || 'shared files'
+          return h('span', { className: 'pj-int-sub' }, formatCopy(t('integrationConflictWith'), { other: first.title || first.taskId, files }))
+        }
+        if (entry.vsIntegration && entry.vsIntegration.status === 'conflicts') {
+          const files = (entry.vsIntegration.conflictFiles || []).slice(0, 3).join(', ') || 'shared files'
+          return h('span', { className: 'pj-int-sub' }, formatCopy(t('integrationConflictBase'), { files }))
+        }
+        if (entry.blockedBy && entry.blockedBy.length > 0) {
+          const deps = entry.blockedBy.map((/** @type {any} */ d) => d.title || d.taskId).join(', ')
+          return h('span', { className: 'pj-int-sub' }, formatCopy(t('integrationBlockedOn'), { deps }))
+        }
+        return null
+      }
+
+      const renderAction = (/** @type {any} */ entry) => {
+        if (entry.state === 'staged') {
+          return h(
+            'span',
+            { className: 'pj-int-stat' },
+            h('span', { className: 'pj-int-stat-add' }, `+${entry.additions || 0}`),
+            h('span', { className: 'pj-int-stat-del' }, `-${entry.deletions || 0}`),
+          )
+        }
+        if (entry.state === 'ready') {
+          return h(
+            UIButton,
+            {
+              variant: 'outline',
+              size: 'sm',
+              disabled: busy || Boolean(stagingTaskId),
+              onClick: () => void handleStage([entry.taskId]),
+            },
+            stagingTaskId === entry.taskId ? '…' : t('integrationStageBtn'),
+          )
+        }
+        if (entry.state === 'conflict' || entry.state === 'dirty') {
+          const allConflictFiles = [
+            ...(entry.vsIntegration && Array.isArray(entry.vsIntegration.conflictFiles) ? entry.vsIntegration.conflictFiles : []),
+            ...(entry.siblingConflicts || []).flatMap((/** @type {any} */ s) => s.conflictFiles || []),
+          ]
+          const taskObj = (project && Array.isArray(project.tasks) ? project.tasks : []).find((/** @type {any} */ x) => x.id === entry.taskId) || { id: entry.taskId, branch: entry.branch, title: entry.title }
+          return h(
+            UIButton,
+            {
+              variant: 'outline',
+              size: 'sm',
+              shape: 'pill',
+              disabled: busy,
+              onClick: () =>
+                onRecoverWorktree(taskObj, {
+                  mode: entry.state === 'dirty' ? 'commit' : 'rebase',
+                  targetRef: data && data.integrationExists ? integrationBranch : baseBranch,
+                  conflictFiles: allConflictFiles,
+                }),
+            },
+            t('worktreeRecover'),
+          )
+        }
+        return h('span', { className: 'pj-int-sub' }, '—')
+      }
+
+      const verificationSummary = !lastVerification
+        ? t('integrationNotRun')
+        : lastVerification.timedOut
+          ? t('integrationTimedOut')
+          : lastVerification.ok
+            ? formatCopy(t('integrationPassedIn'), { sec: Math.max(1, Math.round((lastVerification.durationMs || 0) / 1000)) })
+            : formatCopy(t('integrationFailedExit'), { code: lastVerification.exitCode ?? 'err' })
+
+      return h(
+        'div',
+        { className: 'pj-int-stage', 'data-integration-view': 'true' },
+        h(
+          'div',
+          { className: 'pj-int-wrap' },
+          // 1. Compact Header Bar
+          h(
+            'section',
+            { className: 'pj-int-card pj-int-header' },
+            h(
+              'div',
+              { className: 'pj-int-branch-row' },
+              h(Icon, { name: 'IconBranchOutlineRegular', size: 16 }),
+              h('code', { className: 'pj-int-code' }, integrationBranch),
+              h('span', { className: 'pj-int-into' }, '→ ', t('integrationInto'), ' ', h('code', { className: 'pj-int-code' }, baseBranch)),
+              h('span', { className: checkBadge.cls, 'data-verification-status': lastVerification ? (lastVerification.ok ? 'passed' : 'failed') : 'pending' }, h('span', { className: 'pj-int-badge-dot' }), checkBadge.text),
+              lastPr && lastPr.url &&
+                h('a', { className: 'pj-int-link', href: lastPr.url, target: '_blank', rel: 'noreferrer' }, `${t('integrationOpenPr')}${lastPr.number ? ` #${lastPr.number}` : ''}`),
+            ),
+            h(
+              'div',
+              { className: 'pj-head-actions' },
+              h(
+                UIButton,
+                {
+                  variant: 'outline',
+                  size: 'sm',
+                  disabled: busy || verifying || !verifyCommand || (data && data.available === false),
+                  onClick: () => void handleVerify(),
+                },
+                verifying ? t('integrationRunningChecks') : t('integrationRunChecks'),
+              ),
+              h(
+                UIButton,
+                {
+                  variant: 'primary',
+                  size: 'sm',
+                  shape: 'pill',
+                  disabled: busy || publishing || !(data && data.integrationExists),
+                  onClick: () => void doPublishPr(false),
+                },
+                publishing ? t('integrationPublishingPr') : t('integrationPublishPr'),
+              ),
+            ),
+          ),
+          // 2. Branch Integration Matrix Card
+          h(
+            'section',
+            { className: 'pj-int-card' },
+            h(
+              'div',
+              { className: 'pj-int-matrix-head' },
+              h(
+                'div',
+                { className: 'pj-head-actions' },
+                h('h1', { className: 'pj-int-matrix-title' }, t('integrationMatrixTitle')),
+                h('span', { className: 'pj-int-count-pill' }, formatCopy(t('integrationBranchesCount'), { count: branches.length })),
+              ),
+              h(
+                'div',
+                { className: 'pj-head-actions' },
+                readyCleanIds.length > 1 &&
+                  h(
+                    UIButton,
+                    {
+                      variant: 'outline',
+                      size: 'sm',
+                      disabled: busy || Boolean(stagingTaskId),
+                      onClick: () => void handleStage(readyCleanIds),
+                    },
+                    t('integrationStageAllBtn'),
+                  ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'pj-icon-btn',
+                    'aria-label': t('diffRefresh'),
+                    title: t('diffRefresh'),
+                    disabled: loading,
+                    onClick: () => void fetchIntegration(),
+                  },
+                  h(Icon, { name: 'IconRefreshOutlineRegular', size: 14 }),
+                ),
+              ),
+            ),
+            loading && !data
+              ? h('div', { className: 'pj-empty' }, t('diffLoading'))
+              : error
+                ? h('div', { className: 'pj-empty' }, error)
+                : data && data.available === false
+                  ? h('div', { className: 'pj-empty' }, data.reason || t('diffUnavailable'))
+                  : branches.length === 0
+                    ? h('div', { className: 'pj-empty' }, t('integrationEmpty'))
+                    : h(
+                        'div',
+                        { className: 'pj-int-table-wrap' },
+                        h(
+                          'table',
+                          { className: 'pj-int-table' },
+                          h(
+                            'thead',
+                            null,
+                            h(
+                              'tr',
+                              null,
+                              h('th', null, t('integrationColTaskBranch')),
+                              h('th', null, t('integrationColState')),
+                              h('th', null, t('integrationColHealth')),
+                              h('th', { style: { textAlign: 'right' } }, t('integrationColAction')),
+                            ),
+                          ),
+                          h(
+                            'tbody',
+                            null,
+                            branches.map((/** @type {any} */ entry) =>
+                              h(
+                                'tr',
+                                { key: entry.taskId, 'data-integration-task': entry.taskId, 'data-integration-state': entry.state },
+                                h(
+                                  'td',
+                                  null,
+                                  h(
+                                    'div',
+                                    { className: 'pj-int-task-cell' },
+                                    h(
+                                      'div',
+                                      { className: 'pj-int-task-row' },
+                                      h(
+                                        'button',
+                                        {
+                                          type: 'button',
+                                          className: 'pj-int-link pj-int-task-name',
+                                          style: { color: 'inherit' },
+                                          onClick: () => {
+                                            const found = (project && Array.isArray(project.tasks) ? project.tasks : []).find((/** @type {any} */ x) => x.id === entry.taskId)
+                                            if (found && typeof onSelectTask === 'function') onSelectTask(found)
+                                          },
+                                        },
+                                        entry.title || entry.taskId,
+                                      ),
+                                      h('code', { className: 'pj-int-code-sm' }, entry.branch),
+                                    ),
+                                    renderSubtitle(entry),
+                                  ),
+                                ),
+                                h('td', null, renderStateLabel(entry)),
+                                h('td', null, renderHealthBadge(entry)),
+                                h('td', { style: { textAlign: 'right' } }, renderAction(entry)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+          ),
+          // 3. Compact Verification Gate Card
+          h(
+            'section',
+            { className: 'pj-int-card pj-int-gate' },
+            h(
+              'div',
+              { className: 'pj-int-gate-row' },
+              h(
+                'div',
+                { className: 'pj-int-branch-row' },
+                h('span', { className: 'pj-int-matrix-title' }, t('integrationGateTitle')),
+                verifyCommand
+                  ? h('code', { className: 'pj-int-code' }, verifyCommand)
+                  : h(
+                      'button',
+                      { type: 'button', className: 'pj-int-link', onClick: onOpenSettings },
+                      t('integrationNoVerifyCmd'),
+                    ),
+              ),
+              h(
+                'div',
+                { className: 'pj-head-actions' },
+                h('span', { className: 'pj-int-sub' }, verificationSummary),
+                lastVerification && lastVerification.output &&
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'pj-int-link',
+                      onClick: () => setShowLog((/** @type {any} */ cur) => !cur),
+                    },
+                    showLog ? t('integrationHideLog') : t('integrationViewLog'),
+                  ),
+              ),
+            ),
+            showLog && lastVerification && lastVerification.output &&
+              h('pre', { className: 'pj-int-log' }, lastVerification.output),
+          ),
         ),
       )
     }
@@ -4424,6 +5195,62 @@ ${DISPATCH_SHARED_CSS}
                 onChange: (next) => onPatchProject({ worktreeIsolation: next }),
               }),
             ),
+            h(
+              'div',
+              { className: 'pj-field' },
+              h('span', { className: 'pj-label' }, t('verifyCommand')),
+              h(UIInput, {
+                variant: 'form',
+                key: `${project.id}:vc:${project.verifyCommand || ''}`,
+                defaultValue: project.verifyCommand || '',
+                placeholder: t('verifyCommandPlaceholder'),
+                'aria-label': t('verifyCommand'),
+                disabled: busy,
+                onBlur: (/** @type {any} */ e) => {
+                  const v = e.target.value.trim()
+                  if (v !== (project.verifyCommand || '')) onPatchProject({ verifyCommand: v })
+                },
+              }),
+              h('span', { className: 'pj-hint' }, t('verifyCommandHint')),
+            ),
+            h(
+              'div',
+              { className: 'pj-field-grid' },
+              h(
+                'div',
+                { className: 'pj-field' },
+                h('span', { className: 'pj-label' }, t('integrationBranch')),
+                h(UIInput, {
+                  variant: 'form',
+                  key: `${project.id}:ib:${project.integrationBranch || ''}`,
+                  defaultValue: project.integrationBranch || '',
+                  placeholder: t('integrationBranchPlaceholder'),
+                  'aria-label': t('integrationBranch'),
+                  disabled: busy,
+                  onBlur: (/** @type {any} */ e) => {
+                    const v = e.target.value.trim()
+                    if (v !== (project.integrationBranch || '')) onPatchProject({ integrationBranch: v })
+                  },
+                }),
+              ),
+              h(
+                'div',
+                { className: 'pj-field' },
+                h('span', { className: 'pj-label' }, t('prBaseBranch')),
+                h(UIInput, {
+                  variant: 'form',
+                  key: `${project.id}:pb:${project.prBaseBranch || ''}`,
+                  defaultValue: project.prBaseBranch || '',
+                  placeholder: t('prBaseBranchPlaceholder'),
+                  'aria-label': t('prBaseBranch'),
+                  disabled: busy,
+                  onBlur: (/** @type {any} */ e) => {
+                    const v = e.target.value.trim()
+                    if (v !== (project.prBaseBranch || '')) onPatchProject({ prBaseBranch: v })
+                  },
+                }),
+              ),
+            ),
           ),
           h(
             'div',
@@ -4903,6 +5730,7 @@ ${DISPATCH_SHARED_CSS}
       SessionProvider,
       useWorkspaces,
     }) {
+      usePageStyles()
       useStoreValue(localeStore)
       const t = translate
 
@@ -4911,7 +5739,12 @@ ${DISPATCH_SHARED_CSS}
       const [containerWidth, setContainerWidth] = useState(0)
 
       const [projects, setProjects] = useState([])
+      const [loadState, setLoadState] = useState('loading')
+      const [loadError, setLoadError] = useState('')
+      const [sseState, setSseState] = useState('connecting')
+      const [refreshError, setRefreshError] = useState('')
       const [viewMode, setViewMode] = useState('overview')
+      const [workspaceTab, setWorkspaceTab] = useState('coordinator')
       const [selectedId, setSelectedId] = useState(null)
       const [detail, setDetail] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -4946,6 +5779,7 @@ ${DISPATCH_SHARED_CSS}
       const [execWidth, setExecWidth] = useState(() => readStoredNumber('execWidth', EXEC_DEFAULT_WIDTH))
       const [resizing, setResizing] = useState(false)
 
+      const projectsRef = useRef([])
       const selectedRef = useRef(null)
       const viewModeRef = useRef('overview')
       const listReqSeq = useRef(0)
@@ -4953,6 +5787,7 @@ ${DISPATCH_SHARED_CSS}
       const pendingOpenRef = useRef(null)
       const prevTaskStatusRef = useRef(new Map())
       const notifiedEventsRef = useRef(new Set())
+      const resizeCleanupRef = useRef(null)
       const mountedRef = useRef(true)
 
       useEffect(() => {
@@ -4961,6 +5796,10 @@ ${DISPATCH_SHARED_CSS}
           mountedRef.current = false
           listReqSeq.current += 1
           detailReqSeq.current += 1
+          if (typeof resizeCleanupRef.current === 'function') {
+            resizeCleanupRef.current()
+            resizeCleanupRef.current = null
+          }
         }
       }, [])
 
@@ -5010,7 +5849,10 @@ ${DISPATCH_SHARED_CSS}
         const data = await api('/projects')
         if (!mountedRef.current || seq !== listReqSeq.current) return null
         const list = Array.isArray(data.projects) ? data.projects : []
+        projectsRef.current = list
         setProjects(list)
+        setLoadState('ready')
+        setLoadError('')
         return list
       }, [])
 
@@ -5028,6 +5870,7 @@ ${DISPATCH_SHARED_CSS}
         const list = await loadProjects()
         if (!list) return
         if (list.length === 0) {
+          setRefreshError('')
           selectedRef.current = null
           setSelectedId(null)
           setDetail(null)
@@ -5046,7 +5889,38 @@ ${DISPATCH_SHARED_CSS}
           }
           await loadDetail(target)
         }
+        if (mountedRef.current) setRefreshError('')
       }, [loadDetail, loadProjects])
+
+      const handleRetryLoad = useCallback(() => {
+        setLoadState('loading')
+        setLoadError('')
+        void refresh().catch((/** @type {unknown} */ err) => {
+          if (!mountedRef.current) return
+          const msg = formatProjectError(err, t)
+          if (projectsRef.current.length === 0) {
+            setLoadState('error')
+            setLoadError(msg)
+          } else {
+            setRefreshError(msg)
+          }
+          showToast(msg, { tone: 'error' })
+        })
+      }, [refresh, showToast, t])
+
+      const handleManualRefresh = useCallback(() => {
+        void refresh(selectedRef.current, { stayOverview: viewModeRef.current === 'overview' }).catch((/** @type {unknown} */ err) => {
+          if (!mountedRef.current) return
+          const msg = formatProjectError(err, t)
+          if (projectsRef.current.length === 0) {
+            setLoadState('error')
+            setLoadError(msg)
+          } else {
+            setRefreshError(msg)
+          }
+          showToast(msg, { tone: 'error' })
+        })
+      }, [refresh, showToast, t])
 
       useEffect(() => {
         let stopped = false
@@ -5054,8 +5928,21 @@ ${DISPATCH_SHARED_CSS}
         let pendingProjectIds = new Set()
         let pendingAll = false
 
-        void refresh().catch((err) => {
-          if (!stopped) showToast(formatProjectError(err, t), { tone: 'error' })
+        const recordRefreshError = (/** @type {unknown} */ err) => {
+          if (stopped || !mountedRef.current) return
+          setRefreshError(formatProjectError(err, t))
+        }
+
+        void refresh().catch((/** @type {unknown} */ err) => {
+          if (stopped || !mountedRef.current) return
+          const msg = formatProjectError(err, t)
+          if (projectsRef.current.length === 0) {
+            setLoadState('error')
+            setLoadError(msg)
+          } else {
+            setRefreshError(msg)
+          }
+          showToast(msg, { tone: 'error' })
         })
 
         const scheduleRefresh = (evt) => {
@@ -5072,6 +5959,7 @@ ${DISPATCH_SHARED_CSS}
             void loadProjects().then((list) => {
               if (stopped || !list) return
               if (list.length === 0) {
+                setRefreshError('')
                 selectedRef.current = null
                 setSelectedId(null)
                 setDetail(null)
@@ -5083,22 +5971,35 @@ ${DISPATCH_SHARED_CSS}
                 const fallback = (list.find((p) => !p.archived) || list[0])?.id || null
                 selectedRef.current = fallback
                 setSelectedId(fallback)
-                if (fallback) void loadDetail(fallback).catch(() => {})
-                else setDetail(null)
+                if (fallback) {
+                  void loadDetail(fallback)
+                    .then((/** @type {unknown} */ res) => { if (!stopped && mountedRef.current && res) setRefreshError('') })
+                    .catch(recordRefreshError)
+                } else {
+                  setDetail(null)
+                  setRefreshError('')
+                }
                 return
               }
               const activeId = selectedRef.current
               if (activeId && (refreshAll || hintedIds.size === 0 || hintedIds.has(activeId))) {
-                void loadDetail(activeId).catch(() => {})
+                void loadDetail(activeId)
+                  .then((/** @type {unknown} */ res) => { if (!stopped && mountedRef.current && res) setRefreshError('') })
+                  .catch(recordRefreshError)
                 setDiffRefreshToken((n) => n + 1)
+              } else {
+                setRefreshError('')
               }
-            }).catch(() => {})
+            }).catch(recordRefreshError)
           }, 80)
         }
 
         const unsubscribe = subscribeProjectEvents({
           onUpdate: scheduleRefresh,
           onReconnect: () => scheduleRefresh(null),
+          onStateChange: (/** @type {string} */ nextState) => {
+            if (!stopped && mountedRef.current) setSseState(nextState)
+          },
         })
 
         return () => {
@@ -5106,7 +6007,7 @@ ${DISPATCH_SHARED_CSS}
           if (flushTimer !== null) clearTimeout(flushTimer)
           unsubscribe()
         }
-      }, [loadDetail, loadProjects, refresh])
+      }, [loadDetail, loadProjects, refresh, showToast, t])
 
       useEffect(() => {
         let stopped = false
@@ -5542,6 +6443,29 @@ ${DISPATCH_SHARED_CSS}
           })
           if (data && data.task) applyTaskLocally(data.task)
           await refresh(projectId)
+          const stagingWarning = data && /** @type {any} */ (data).stagingWarning
+          if (stagingWarning && stagingWarning.code === 'upstream_unmerged') {
+            setConfirmState({
+              title: t('upstreamUnmergedTitle'),
+              description: formatCopy(t('upstreamUnmergedDesc'), {
+                branch: stagingWarning.branch || task.branch || task.id,
+                count: (stagingWarning.dependentTaskIds || []).length,
+              }),
+              confirmLabel: t('upstreamStageAndResolve'),
+              onConfirm: () => {
+                setConfirmState(null)
+                void run(async () => {
+                  await api(`/projects/${projectId}/tasks/${task.id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status: 'resolved', stage: true }),
+                  })
+                  setDiffRefreshToken((/** @type {any} */ n) => n + 1)
+                  await refresh(projectId)
+                  return t('integrationStagedToast')
+                })
+              },
+            })
+          }
           return ''
         })
 
@@ -5590,6 +6514,18 @@ ${DISPATCH_SHARED_CSS}
           },
         })
       }
+
+      const handleRecoverWorktree = (/** @type {any} */ task, /** @type {any} */ opts = {}) =>
+        void run(async () => {
+          const data = /** @type {any} */ (await api(`/projects/${projectId}/tasks/${task.id}/worktree/recover`, {
+            method: 'POST',
+            body: JSON.stringify(opts || {}),
+          }))
+          if (data && data.task) applyTaskLocally(data.task)
+          setDiffRefreshToken((/** @type {any} */ n) => n + 1)
+          await refresh(projectId)
+          return t('worktreeRecoverStarted')
+        })
 
       const handleRequestCleanupWorktree = (task) => {
         setConfirmState({
@@ -5777,23 +6713,64 @@ ${DISPATCH_SHARED_CSS}
         if (!event || (typeof event.button === 'number' && event.button !== 0)) return
         event.preventDefault?.()
         if (typeof window === 'undefined') return
+        if (typeof resizeCleanupRef.current === 'function') {
+          resizeCleanupRef.current()
+          resizeCleanupRef.current = null
+        }
         const startX = Number(event.clientX) || 0
         const from = tasksLayout.width
         const ceiling = containerWidth > 0 ? Math.min(EXEC_MAX_WIDTH, Math.max(EXEC_MIN_WIDTH, containerWidth - MAIN_MIN_WIDTH)) : EXEC_MAX_WIDTH
+        const raf = typeof window.requestAnimationFrame === 'function'
+          ? window.requestAnimationFrame.bind(window)
+          : (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null)
+        const caf = typeof window.cancelAnimationFrame === 'function'
+          ? window.cancelAnimationFrame.bind(window)
+          : (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null)
         let latest = from
+        /** @type {number | null} */
+        let rafId = null
+        /** @type {number | null} */
+        let pendingWidth = null
         setResizing(true)
+        const flushWidth = () => {
+          rafId = null
+          if (pendingWidth !== null) {
+            const next = pendingWidth
+            pendingWidth = null
+            if (mountedRef.current) setExecWidth(next)
+          }
+        }
         const onMove = (ev) => {
           const delta = (Number(ev.clientX) || 0) - startX
           latest = Math.round(clamp(from - delta, EXEC_MIN_WIDTH, ceiling))
-          setExecWidth(latest)
+          if (raf) {
+            pendingWidth = latest
+            if (rafId === null) rafId = raf(flushWidth)
+          } else {
+            setExecWidth(latest)
+          }
         }
-        const onEnd = () => {
+        const cleanupListeners = () => {
           window.removeEventListener('pointermove', onMove)
           window.removeEventListener('pointerup', onEnd)
           window.removeEventListener('pointercancel', onEnd)
-          setResizing(false)
+          if (rafId !== null && caf) {
+            caf(rafId)
+            rafId = null
+          }
+        }
+        const onEnd = () => {
+          cleanupListeners()
+          resizeCleanupRef.current = null
+          if (pendingWidth !== null) {
+            const finalWidth = pendingWidth
+            pendingWidth = null
+            if (mountedRef.current) setExecWidth(finalWidth)
+          }
+          if (mountedRef.current) setResizing(false)
           writeStored('execWidth', latest)
         }
+        resizeCleanupRef.current = cleanupListeners
         window.addEventListener('pointermove', onMove)
         window.addEventListener('pointerup', onEnd)
         window.addEventListener('pointercancel', onEnd)
@@ -5811,22 +6788,99 @@ ${DISPATCH_SHARED_CSS}
       }
 
       const showWorkspace = viewMode === 'workspace' && Boolean(project)
+      const showSseBanner = (sseState === 'disconnected' || sseState === 'unavailable') && !(loadState === 'error' && projects.length === 0)
+      const showRefreshErrorBanner = Boolean(refreshError) && !(loadState === 'error' && projects.length === 0)
+      const statusBanners = h(
+        Fragment,
+        null,
+        showSseBanner &&
+          h(
+            'div',
+            { className: 'pj-banner', role: 'status', 'data-projects-sse-status': sseState },
+            h(
+              'span',
+              { className: 'pj-banner-copy' },
+              h(Icon, { name: 'IconWarningOutlineRegular', size: 14 }),
+              h('span', null, sseState === 'unavailable' ? t('sseUnavailable') : t('sseDisconnected')),
+            ),
+            h(
+              'div',
+              { className: 'pj-banner-actions' },
+              h(
+                UIButton,
+                {
+                  variant: 'outline',
+                  size: 'sm',
+                  shape: 'pill',
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 12 }),
+                  disabled: busy,
+                  onClick: handleManualRefresh,
+                },
+                t('refreshNow'),
+              ),
+            ),
+          ),
+        showRefreshErrorBanner &&
+          h(
+            'div',
+            { className: 'pj-banner', role: 'status', 'data-projects-refresh-error': 'true' },
+            h(
+              'span',
+              { className: 'pj-banner-copy' },
+              h(Icon, { name: 'IconWarningOutlineRegular', size: 14 }),
+              h('span', null, `${t('refreshStaleWarning')}${refreshError}`),
+            ),
+            h(
+              'div',
+              { className: 'pj-banner-actions' },
+              h(
+                UIButton,
+                {
+                  variant: 'outline',
+                  size: 'sm',
+                  shape: 'pill',
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 12 }),
+                  disabled: busy,
+                  onClick: handleManualRefresh,
+                },
+                t('retryAction'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'pj-icon-btn',
+                  'aria-label': t('close'),
+                  onClick: () => setRefreshError(''),
+                },
+                h(Icon, { name: 'IconCloseOutlineRegular', size: 13 }),
+              ),
+            ),
+          ),
+      )
 
       return h(
         'div',
         { ref: pageRef, className: `pj-page${resizing ? ' pj-resizing' : ''}`, 'data-projects-page': 'true' },
-        h('style', { dangerouslySetInnerHTML: { __html: PAGE_CSS } }),
         !showWorkspace
-          ? h(ProjectsOverview, {
-              projects,
-              busy,
-              onSelect: (entry) => handleSelectProject(entry),
-              onNewProject: () => setShowNewProject(true),
-              onOpenSettings: (entry) => handleSelectProject(entry, { stayOverview: true, openSettings: true }),
-              onArchiveToggle: (entry, archived) => handlePatchProject({ archived }, entry.id),
-              onRequestDelete: (entry) => setDeleteTarget(entry),
-              t,
-            })
+          ? h(
+              Fragment,
+              null,
+              statusBanners,
+              h(ProjectsOverview, {
+                projects,
+                loadState,
+                loadError,
+                busy,
+                onRetry: handleRetryLoad,
+                onSelect: (entry) => handleSelectProject(entry),
+                onNewProject: () => setShowNewProject(true),
+                onOpenSettings: (entry) => handleSelectProject(entry, { stayOverview: true, openSettings: true }),
+                onArchiveToggle: (entry, archived) => handlePatchProject({ archived }, entry.id),
+                onRequestDelete: (entry) => setDeleteTarget(entry),
+                t,
+              }),
+            )
           : h(
               Fragment,
               null,
@@ -5835,12 +6889,17 @@ ${DISPATCH_SHARED_CSS}
                 project,
                 taskList,
                 threadsOpen: tasksLayout.open,
+                workspaceTab,
                 containerWidth,
                 busy,
-                onShowOverview: () => { setExecTarget(null); setViewMode('overview') },
+                onShowOverview: () => { setExecTarget(null); setWorkspaceTab('coordinator'); setViewMode('overview') },
                 onSelectProject: (entry) => handleSelectProject(entry),
                 onNewProject: () => setShowNewProject(true),
                 onOpenWorkspace: handleOpenWorkspace,
+                onChangeWorkspaceTab: (/** @type {any} */ nextTab) => {
+                  setExecTarget(null)
+                  setWorkspaceTab(nextTab)
+                },
                 onToggleAutonomy: () => handlePatchProject({ autonomy: project.autonomy === 'auto' ? 'manual' : 'auto' }),
                 onTogglePaused: () => handlePatchProject({ paused: !project.paused }),
                 onOpenSettings: () => setShowSettings(true),
@@ -5848,6 +6907,7 @@ ${DISPATCH_SHARED_CSS}
                 settingsBtnRef,
                 t,
               }),
+              statusBanners,
               h(
                 'div',
                 { className: 'pj-body' },
@@ -5870,11 +6930,25 @@ ${DISPATCH_SHARED_CSS}
                         onCopyBranch: handleCopyBranch,
                         onRequestMergeWorktree: handleRequestMergeWorktree,
                         onRequestCleanupWorktree: handleRequestCleanupWorktree,
+                        onRecoverWorktree: handleRecoverWorktree,
                         onSendWorkerFeedback: handleSendWorkerFeedback,
                         SessionProvider,
                         renderSlot,
                         t,
                       })
+                    : workspaceTab === 'integration'
+                      ? h(IntegrationView, {
+                          project,
+                          refreshToken: diffRefreshToken,
+                          busy,
+                          onRecoverWorktree: handleRecoverWorktree,
+                          onOpenSettings: () => setShowSettings(true),
+                          onSelectTask: (/** @type {any} */ task) => openTaskDetail(task),
+                          onRefreshProject: () => refresh(projectId),
+                          onNotify: (/** @type {any} */ text, /** @type {any} */ tone) => showToast(text, { tone }),
+                          onRequestConfirm: (/** @type {any} */ next) => setConfirmState(next),
+                          t,
+                        })
                     : h(
                         Fragment,
                         null,

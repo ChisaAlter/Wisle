@@ -9,6 +9,7 @@ const { spawnSync } = require('node:child_process');
 
 const { readPin, writePin } = require('./harness-upstream');
 const { parseSyncArgs, syncHarness, BACKUP_REF, STATE_RELATIVE } = require('./harness-sync');
+const { runSyncUpstream } = require('../../scripts/sync-upstream');
 
 // Keep git fixtures hermetic: no global insteadOf rewrites or system config.
 process.env.GIT_CONFIG_GLOBAL = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-isolation-')), 'gitconfig');
@@ -119,7 +120,10 @@ test('happy path updates only the vendor prefix and pin', (t) => {
   assert.equal(git(desktop, ['ls-files', '--', 'vendor/deepseek-harness/stale.txt']).stdout.trim(), '');
   assert.equal(fs.readFileSync(path.join(desktop, 'vendor', 'deepseek-harness', 'desktop-only.txt'), 'utf8'), 'local\n');
   assert.equal(fs.readFileSync(path.join(desktop, 'untouched.txt'), 'utf8'), 'root\n');
-  assert.equal(git(desktop, ['rev-parse', BACKUP_REF]).status, 0);
+  const gitDir = path.resolve(desktop, git(desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(gitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(gitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(desktop, ['rev-parse', BACKUP_REF]).status, 0);
 });
 
 test('conflict leaves the main tree and pin untouched', (t) => {
@@ -160,6 +164,10 @@ test('continue after resolving keep.txt updates the pin', (t) => {
   assert.equal(readPin(desktop).sha, shaB);
   assert.equal(fs.readFileSync(path.join(desktop, 'vendor', 'deepseek-harness', 'keep.txt'), 'utf8'), 'merged\n');
   assert.equal(fs.readFileSync(path.join(desktop, 'vendor', 'deepseek-harness', 'desktop-only.txt'), 'utf8'), 'local\n');
+  const gitDir = path.resolve(desktop, git(desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(gitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(gitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(desktop, ['rev-parse', BACKUP_REF]).status, 0);
 });
 
 test('abort after conflict restores the pre-sync main state', (t) => {
@@ -278,6 +286,106 @@ test('dirty main throws before creating a worktree', (t) => {
   }), /clean|uncommitted|dirty|porcelain/i);
   const gitDir = git(desktop, ['rev-parse', '--git-dir']).stdout.trim();
   assert.equal(fs.existsSync(path.join(path.resolve(desktop, gitDir), 'dsh-harness-sync-worktree')), false);
+});
+
+test('two consecutive syncs succeed without manual abort', (t) => {
+  const { upstream, shaA, shaB } = makeUpstream(t);
+  const desktop = makeDesktop(t, upstream, shaA, 'base\n');
+
+  const first = syncHarness({
+    root: desktop,
+    args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: false },
+    assertForks: () => {},
+  });
+  assert.equal(first.status, 'applied');
+  commitAll(desktop, 'apply sync B');
+
+  writeFile(upstream, 'keep.txt', 'theirs-c\n');
+  writeFile(upstream, 'third.txt', 'from C\n');
+  writeFile(upstream, 'apps/cli/package.json', `${JSON.stringify({ version: '0.1.0-rc.8' })}\n`);
+  const shaC = commitAll(upstream, 'C');
+
+  const second = syncHarness({
+    root: desktop,
+    args: { mode: 'sync', ref: shaC, sha: shaC, dryRun: false },
+    assertForks: () => {},
+  });
+  assert.equal(second.status, 'applied');
+  const pin = readPin(desktop);
+  assert.equal(pin.sha, shaC);
+  assert.equal(pin.npm, '0.1.0-rc.8');
+  assert.equal(fs.readFileSync(path.join(desktop, 'vendor', 'deepseek-harness', 'keep.txt'), 'utf8'), 'theirs-c\n');
+  assert.equal(fs.readFileSync(path.join(desktop, 'vendor', 'deepseek-harness', 'third.txt'), 'utf8'), 'from C\n');
+  const gitDir = path.resolve(desktop, git(desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(gitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(gitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(desktop, ['rev-parse', BACKUP_REF]).status, 0);
+});
+
+test('runSyncUpstream checks desktop forks on applied sync and preserves other exit codes', () => {
+  const sha = '99f6f02fecdb7dff40c3fbc9470f5907c29f74ca';
+  const root = path.join(os.tmpdir(), 'wisle-sync-cli-test');
+  const expectedVendorRoot = path.join(root, 'vendor', 'deepseek-harness');
+
+  const calls = [];
+  const appliedExit = runSyncUpstream({
+    argv: ['--ref', 'dsh-v0.1.0-rc.7', '--sha', sha],
+    root,
+    runSync: () => ({
+      status: 'applied',
+      pin: { repo: 'https://github.com/deepseek-ai/deepseek-harness.git', ref: 'dsh-v0.1.0-rc.7', sha, npm: '0.1.0-rc.7' },
+      worktree: undefined,
+    }),
+    checkDesktopForks: (vendorRoot, npmVersion) => {
+      calls.push({ vendorRoot, npmVersion });
+    },
+  });
+  assert.equal(appliedExit, 0);
+  assert.deepEqual(calls, [{ vendorRoot: expectedVendorRoot, npmVersion: '0.1.0-rc.7' }]);
+
+  const errors = [];
+  const failedForkExit = runSyncUpstream({
+    argv: ['--continue'],
+    root,
+    runSync: () => ({
+      status: 'applied',
+      pin: { repo: 'https://github.com/deepseek-ai/deepseek-harness.git', ref: 'dsh-v0.1.0-rc.7', sha, npm: '0.1.0-rc.7' },
+      worktree: undefined,
+    }),
+    checkDesktopForks: () => {
+      throw new Error('ui-layout is missing desktop marker');
+    },
+    onError: (message) => {
+      errors.push(message);
+    },
+  });
+  assert.equal(failedForkExit, 1);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /ui-layout is missing desktop marker/);
+
+  let nonAppliedChecks = 0;
+  const countCheck = () => {
+    nonAppliedChecks += 1;
+  };
+  assert.equal(runSyncUpstream({
+    argv: ['--ref', 'dsh-v0.1.0-rc.7', '--sha', sha],
+    root,
+    runSync: () => ({ status: 'conflict', conflicts: ['keep.txt'] }),
+    checkDesktopForks: countCheck,
+  }), 2);
+  assert.equal(runSyncUpstream({
+    argv: ['--abort'],
+    root,
+    runSync: () => ({ status: 'aborted', worktree: undefined }),
+    checkDesktopForks: countCheck,
+  }), 0);
+  assert.equal(runSyncUpstream({
+    argv: ['--dry-run', '--ref', 'dsh-v0.1.0-rc.7', '--sha', sha],
+    root,
+    runSync: () => ({ status: 'dry-run', worktree: undefined }),
+    checkDesktopForks: countCheck,
+  }), 0);
+  assert.equal(nonAppliedChecks, 0);
 });
 
 test('dry-run returns structured changedFiles, conflicts, and baseDivergence and cleans up refs/worktrees', (t) => {

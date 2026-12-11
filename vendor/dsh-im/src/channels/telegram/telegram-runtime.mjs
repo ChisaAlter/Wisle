@@ -889,10 +889,15 @@ export class TelegramRuntime {
       if (!this.#status.ready || !this.#api) {
         throw Object.assign(new Error('Telegram bot is not connected'), { code: 'channel_not_connected' });
       }
+      const replyMarkup = payload.card?.replyMarkup
+        ?? (Array.isArray(payload.card?.inlineKeyboard)
+          ? { inline_keyboard: payload.card.inlineKeyboard }
+          : undefined);
       const res = await this.#api.sendMessage({
         chatId: payload.targetId,
         text: payload.text,
         replyToMessageId: payload.replyTo,
+        ...(replyMarkup ? { replyMarkup } : {}),
         signal: payload.signal ?? this.#abortController?.signal,
       });
       return { messageId: Number.isSafeInteger(res?.message_id) ? String(res.message_id) : null };
