@@ -1,8 +1,7 @@
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
-const { withOwnedTempDir } = require('../shared/fs-safe');
+const { atomicWriteFileSync, withOwnedTempDir } = require('../shared/fs-safe');
 
 /**
  * @typedef {{
@@ -15,7 +14,7 @@ const { withOwnedTempDir } = require('../shared/fs-safe');
  *   run: (cmd: string, args: string[], cwd: string, opts?: any) => Promise<any>,
  *   selectProviderContext: (root: string) => Promise<any>,
  *   changeRequestTerms: (provider: any) => any,
- *   resolvePushRemoteName: (root: string, branch: string) => Promise<string>,
+ *   resolvePushRemoteName: (root: string, branch: string) => Promise<string | null>,
  *   invalidateReadContext: (root: string) => void,
  *   gitFailureMessage: (res: any, fallback: string) => string,
  *   lookupOpenPullRequest: (root: string, branch: string) => Promise<any>,
@@ -146,7 +145,7 @@ async function createAndRecordBranchPr(deps, ctx) {
   const headSelector = headContext.preferredHeadSelector;
   const created = await withOwnedTempDir('dshd-pr-body-', async (dir) => {
     const bodyFile = path.join(dir, 'pr-body.md');
-    fs.writeFileSync(bodyFile, body, 'utf8');
+    atomicWriteFileSync(bodyFile, body, { encoding: 'utf8' });
     const prArgs = ['pr', 'create', '--repo', targetRepository.url, '--title', title, '--body-file', bodyFile, '--head', headSelector];
     if (baseBranch) prArgs.push('--base', baseBranch);
     return deps.run('gh', prArgs, root, { timeoutMs: deps.COMMIT_TIMEOUT_MS });
