@@ -34,8 +34,6 @@ export const STANDALONE_THEME_CSS = `
   --dsw-alias-bg-layer-2: var(--dsw-static-neutral-bluish-00);
   --dsw-alias-bg-layer-3: var(--dsw-static-neutral-bluish-00);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
-  --dsh-panel-card-bg: var(--dsw-static-neutral-bluish-00);
-  --dsh-panel-elevated-surface-bg: var(--dsw-static-neutral-bluish-00);
   --dsw-alias-border-l1: rgba(17, 20, 26, 0.055);
   --dsw-alias-border-l2: rgba(17, 20, 26, 0.095);
   --dsw-alias-border-l3: rgba(17, 20, 26, 0.145);
@@ -57,10 +55,9 @@ export const STANDALONE_THEME_CSS = `
   --dsw-alias-label-tertiary: var(--dsw-static-neutral-bluish-600);
   --dsw-alias-label-caption: var(--dsw-static-neutral-bluish-400);
   --dsw-alias-markdown-code-block: var(--dsw-static-neutral-bluish-50);
-  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
   --dsw-alias-markdown-hr: var(--dsw-alias-border-l2);
   --dsw-alias-link: var(--dsw-alias-state-business-primary);
-  /* DSH 静态调色板供语义状态别名使用。 */
+  /* Whale UI 静态调色板供语义状态别名使用。 */
   --dsw-static-deepseek-100: rgb(228, 237, 253);
   --dsw-static-deepseek-400: rgb(94, 155, 255);
   --dsw-static-deepseek-500: rgb(47, 107, 255);
@@ -77,11 +74,9 @@ export const STANDALONE_THEME_CSS = `
   --dsw-static-red-400: rgb(242, 90, 90);
   --dsw-static-red-600: rgb(236, 19, 19);
 
-  /* DSH 浅色主题语义状态别名。 */
+  /* Whale UI 浅色主题语义状态别名。 */
   --dsw-alias-state-business-primary: var(--dsw-static-deepseek-500);
   --dsw-alias-state-business-tertiary: rgba(47, 107, 255, 0.1);
-  --dsh-accent-soft: rgba(47, 107, 255, 0.1);
-  --dsh-accent-ring: rgba(47, 107, 255, 0.22);
   --dsw-alias-state-success-primary: var(--dsw-static-green-500);
   --dsw-alias-state-success-secondary: var(--dsw-static-green-400);
   --dsw-alias-state-success-tertiary: var(--dsw-static-green-100);
@@ -102,8 +97,6 @@ body[data-ds-dark-theme] {
   --dsw-alias-bg-layer-2: var(--dsw-static-neutral-bluish-875);
   --dsw-alias-bg-layer-3: var(--dsw-static-neutral-bluish-850);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
-  --dsh-panel-card-bg: rgb(31, 34, 41);
-  --dsh-panel-elevated-surface-bg: rgb(37, 40, 49);
   --dsw-alias-border-l1: rgba(255, 255, 255, 0.055);
   --dsw-alias-border-l2: rgba(255, 255, 255, 0.095);
   --dsw-alias-border-l3: rgba(255, 255, 255, 0.145);
@@ -125,13 +118,10 @@ body[data-ds-dark-theme] {
   --dsw-alias-label-tertiary: var(--dsw-static-neutral-bluish-400);
   --dsw-alias-label-caption: rgb(93, 100, 115);
   --dsw-alias-markdown-code-block: rgb(19, 21, 26);
-  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
   --dsw-alias-markdown-hr: var(--dsw-alias-border-l2);
-  /* DSH 深色主题语义状态别名。 */
+  /* Whale UI 深色主题语义状态别名。 */
   --dsw-alias-state-business-primary: var(--dsw-static-deepseek-400);
   --dsw-alias-state-business-tertiary: rgba(94, 155, 255, 0.15);
-  --dsh-accent-soft: rgba(94, 155, 255, 0.15);
-  --dsh-accent-ring: rgba(94, 155, 255, 0.3);
   --dsw-alias-state-success-primary: var(--dsw-static-green-500);
   --dsw-alias-state-success-secondary: var(--dsw-static-green-400);
   --dsw-alias-state-success-tertiary: var(--dsw-static-green-900);

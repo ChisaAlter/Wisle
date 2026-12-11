@@ -18,19 +18,13 @@ function safeState(state: BlockInteractionState | undefined, secretIds: Set<stri
   }
 }
 
-/** 创建规范化 artifact，并清除密码默认值及对应的持久化字段。 */
-export function createGenuiArtifact(
-  spec: GenuiSpec,
+/** 从已规范化的 spec 构建 artifact，移除面板附加字段、密码默认值及对应的持久化字段。 */
+export function createArtifactFromCanonical(
+  canonicalSpec: GenuiSpec,
   state?: BlockInteractionState,
   options: CreateGenuiArtifactOptions = {},
 ): GenuiArtifactV1 {
-  // 导出内容必须是完整文档，不能包含尚未合并的面板追加项。
-  const processed = processGenuiSpec(spec)
-  // Unsupported components stay as opaque records in the artifact (data
-  // interchange); buildStandaloneHtml is the export gate that refuses them.
-  const supportErrors = new Set(processed.unsupportedComponents.map(diagnostic => diagnostic.message))
-  if (processed.spec === null || processed.errors.some(error => !supportErrors.has(error))) throw new GenuiExportError('artifact-invalid', 'invalid GenUI spec')
-  const { panel: _panel, append: _append, ...portableSpec } = processed.spec
+  const { panel: _panel, append: _append, ...portableSpec } = canonicalSpec
   const secretIds = new Set<string>()
   const sanitizedSpec = mapGenuiNodes(portableSpec, node => {
     if (node.type === 'input' && node.inputType === 'password') {
@@ -48,4 +42,19 @@ export function createGenuiArtifact(
     ...(sanitizedState === undefined ? {} : { state: sanitizedState }),
     presentation: { locale: options.locale ?? currentLocale(), theme },
   }
+}
+
+/** 创建规范化 artifact，并清除密码默认值及对应的持久化字段。 */
+export function createGenuiArtifact(
+  spec: GenuiSpec,
+  state?: BlockInteractionState,
+  options: CreateGenuiArtifactOptions = {},
+): GenuiArtifactV1 {
+  // 导出内容必须是完整文档，不能包含尚未合并的面板追加项。
+  const processed = processGenuiSpec(spec)
+  // Unsupported components stay as opaque records in the artifact (data
+  // interchange); buildStandaloneHtml is the export gate that refuses them.
+  const supportErrors = new Set(processed.unsupportedComponents.map(diagnostic => diagnostic.message))
+  if (processed.spec === null || processed.errors.some(error => !supportErrors.has(error))) throw new GenuiExportError('artifact-invalid', 'invalid GenUI spec')
+  return createArtifactFromCanonical(processed.spec, state, options)
 }

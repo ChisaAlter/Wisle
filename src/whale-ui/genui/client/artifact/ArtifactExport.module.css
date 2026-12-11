@@ -56,5 +56,6 @@
 .item:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .item:disabled { opacity: 0.4; cursor: not-allowed; }
 .menuNotice { max-width: 260px; padding: 4px 12px; color: var(--dsw-alias-state-error-primary); }
+.menuHint { max-width: 260px; padding: 4px 12px; color: var(--dsw-alias-label-tertiary); }
 .notice { color: var(--dsw-alias-label-tertiary); }
 .statusError { color: var(--dsw-alias-state-error-primary); }

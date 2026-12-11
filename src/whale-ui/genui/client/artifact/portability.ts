@@ -18,7 +18,7 @@ export function analyzeGenuiPortability(spec: GenuiSpec): GenuiPortabilityReport
     if (node.type === 'scene3d') assets.add('three')
     if (node.type === 'map') assets.add('maplibre')
     if (node.type === 'echart') assets.add(echartEngineFor(node))
-    if (node.type === 'icon' && !Object.hasOwn(ICONS, node.name)) assets.add('icons')
+    if (node.type === 'icon' && typeof node.name === 'string' && !Object.hasOwn(ICONS, node.name)) assets.add('icons')
     if ('action' in node && typeof node.action === 'string' || node.type === 'submit' && typeof node.resetAction === 'string') report.hasModelActions = true
     if (node.type === 'image' || node.type === 'audio' || node.type === 'video') {
       const src = safeMediaSrc(node.src)
@@ -28,8 +28,9 @@ export function analyzeGenuiPortability(spec: GenuiSpec): GenuiPortabilityReport
         if (poster !== undefined) report.externalMedia.push(poster)
       }
     }
-    if (node.type === 'image-group') {
-      for (const image of (node.items as { src: string }[]).slice(0, GENUI_LIMITS.maxImageGroupItems)) {
+    if (node.type === 'image-group' && Array.isArray(node.items)) {
+      for (const image of (node.items as Array<{ src?: unknown } | null>).slice(0, GENUI_LIMITS.maxImageGroupItems)) {
+        if (image === null || typeof image !== 'object') continue
         const src = safeMediaSrc(image.src)
         if (src !== undefined) report.externalMedia.push(src)
       }
