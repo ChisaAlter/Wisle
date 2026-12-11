@@ -22,7 +22,8 @@ type AssistantNodeViewProps = ChatNodeViewProps<'assistant-step'> & InjectFace<A
 export const AssistantNodeView = memo(function AssistantNodeView({
   node, groupPart, useDisclosure, useGroupAction, useTurnData, turnProcess, openFile, loadImage, fileMentions,
   usePresentation, renderSlot, t, sessionId, useSessions, useContextMenu, resolveFilePath,
-  useOpenUiTheme, useOpenUiLocale, sendOpenUiAction, readOpenUiState, saveOpenUiState, actions,
+  useOpenUiTheme, useOpenUiLocale, sendOpenUiAction, readOpenUiState, saveOpenUiState,
+  openWorkspaceFile, openWorkspaceDiff, saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi, actions,
 }: AssistantNodeViewProps) {
   const { getTriggerProps } = useContextMenu()
   const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
@@ -46,7 +47,15 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     readState: readOpenUiState,
     saveState: saveOpenUiState,
     publishPanel: actions.publish,
-  }), [sessionId, node.id, theme, locale, seq, sendOpenUiAction, readOpenUiState, saveOpenUiState, actions.publish])
+    openFile: openWorkspaceFile,
+    openDiff: openWorkspaceDiff,
+    saveFile: saveWorkspaceFile,
+    pinToPanel: pinWhaleUiToPanel,
+    popOut: popOutWhaleUi,
+  }), [
+    sessionId, node.id, theme, locale, seq, sendOpenUiAction, readOpenUiState, saveOpenUiState,
+    actions.publish, openWorkspaceFile, openWorkspaceDiff, saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi,
+  ])
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn
     : undefined
