@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconChevronRightOutline14,
@@ -16,6 +16,15 @@ import css from './FileTree.module.css'
 /** A workspace entry with its path relative to session cwd. */
 export interface TreeEntry extends DirEntry {
   path: string
+}
+
+/** Active inline create or rename prompt inside the file tree. */
+export interface FileTreeInlineEdit {
+  readonly kind: 'create-file' | 'create-dir' | 'rename'
+  readonly parentPath: string
+  readonly targetPath?: string | undefined
+  readonly initialValue: string
+  readonly error?: string | null | undefined
 }
 
 export interface FileTreeProps {
@@ -38,6 +47,20 @@ export interface FileTreeProps {
   editors?: readonly { id: string, label: string }[] | undefined
   showInFolderLabel?: string | undefined
   openWithSystemDefaultLabel?: string | undefined
+  onNewFile?: ((parentPath: string) => void) | undefined
+  onNewFolder?: ((parentPath: string) => void) | undefined
+  onRename?: ((entry: TreeEntry) => void) | undefined
+  onDeleteToTrash?: ((entry: TreeEntry) => void) | undefined
+  newFileLabel?: string | undefined
+  newFolderLabel?: string | undefined
+  renameLabel?: string | undefined
+  deleteToTrashLabel?: string | undefined
+  inlineEdit?: FileTreeInlineEdit | null | undefined
+  inlineNamePlaceholder?: string | undefined
+  onCommitInlineEdit?: ((name: string) => void | Promise<void>) | undefined
+  onCancelInlineEdit?: (() => void) | undefined
+  /** Current directory path for this list level (empty string for workspace root). */
+  parentPath?: string | undefined
   /** Case-insensitive name filter; empty shows every row. */
   query?: string | undefined
   /** False for nested directory lists so they keep indent. */
@@ -56,8 +79,105 @@ export function joinRel(parent: string, name: string): string {
   return parent === '' ? name : `${parent}/${name}`
 }
 
+function parentOf(relativePath: string): string {
+  const slash = relativePath.lastIndexOf('/')
+  return slash === -1 ? '' : relativePath.slice(0, slash)
+}
+
+function InlineNameRow({
+  kind,
+  initialValue,
+  placeholder,
+  error,
+  onCommit,
+  onCancel,
+}: {
+  kind: FileTreeInlineEdit['kind']
+  initialValue: string
+  placeholder?: string | undefined
+  error?: string | null | undefined
+  onCommit?: ((name: string) => void | Promise<void>) | undefined
+  onCancel?: (() => void) | undefined
+}): ReactNode {
+  const [draft, setDraft] = useState(initialValue)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const settledRef = useRef(false)
+
+  useEffect(() => {
+    const el = inputRef.current
+    if (el === null) return
+    el.focus()
+    if (kind === 'rename' && initialValue !== '') {
+      const dot = initialValue.lastIndexOf('.')
+      el.setSelectionRange(0, dot > 0 ? dot : initialValue.length)
+    } else {
+      el.select()
+    }
+  }, [kind, initialValue])
+
+  const commit = (): void => {
+    if (settledRef.current) return
+    settledRef.current = true
+    void onCommit?.(draft)
+  }
+
+  const cancel = (): void => {
+    if (settledRef.current) return
+    settledRef.current = true
+    onCancel?.()
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      settledRef.current = false
+      void onCommit?.(draft)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      cancel()
+    }
+  }
+
+  return (
+    <li className={css.inlineItem} data-file-tree-inline-edit={kind}>
+      <div className={css.inlineRow}>
+        <span className={css.twist} aria-hidden="true" />
+        {kind === 'create-dir'
+          ? <IconFolderClose16 size={14} className={css.icon} />
+          : <IconCodeOutline16 size={14} className={css.icon} />}
+        <input
+          ref={inputRef}
+          type="text"
+          className={css.inlineInput}
+          value={draft}
+          placeholder={placeholder}
+          aria-label={placeholder ?? kind}
+          onChange={(event) => {
+            settledRef.current = false
+            setDraft(event.target.value)
+          }}
+          onKeyDown={onKeyDown}
+          onBlur={() => {
+            if (draft.trim() === '' || (kind === 'rename' && draft === initialValue)) {
+              cancel()
+            } else {
+              commit()
+            }
+          }}
+        />
+      </div>
+      {error ? <p className={css.inlineError} role="alert">{error}</p> : null}
+    </li>
+  )
+}
+
 /**
- * Read-only workspace tree. Directories expand in place; files call onOpenFile.
+ * Workspace tree with inline CRUD and context menu actions. Directories expand in place; files call onOpenFile.
  * @param props - entries, expanded dirs, and callbacks.
  * @returns the tree.
  */
@@ -81,6 +201,19 @@ export function FileTree({
   editors = [],
   showInFolderLabel,
   openWithSystemDefaultLabel,
+  onNewFile,
+  onNewFolder,
+  onRename,
+  onDeleteToTrash,
+  newFileLabel,
+  newFolderLabel,
+  renameLabel,
+  deleteToTrashLabel,
+  inlineEdit,
+  inlineNamePlaceholder,
+  onCommitInlineEdit,
+  onCancelInlineEdit,
+  parentPath = '',
   query = '',
   root = true,
   dragMention: inherited,
@@ -91,8 +224,22 @@ export function FileTree({
   }
   const dragMention = inherited ?? owned.current!
   const visible = filterEntries(entries, query, childrenByPath)
+  const showCreateHere = inlineEdit != null
+    && (inlineEdit.kind === 'create-file' || inlineEdit.kind === 'create-dir')
+    && inlineEdit.parentPath === parentPath
   return (
     <ul className={css.list} {...(root ? { 'data-file-tree': true } : {})}>
+      {showCreateHere ? (
+        <InlineNameRow
+          key={`create:${inlineEdit.kind}:${inlineEdit.parentPath}`}
+          kind={inlineEdit.kind}
+          initialValue={inlineEdit.initialValue}
+          placeholder={inlineNamePlaceholder}
+          error={inlineEdit.error}
+          onCommit={onCommitInlineEdit}
+          onCancel={onCancelInlineEdit}
+        />
+      ) : null}
       {visible.map(entry => (
         <TreeNode
           key={entry.path}
@@ -115,6 +262,18 @@ export function FileTree({
           editors={editors}
           showInFolderLabel={showInFolderLabel}
           openWithSystemDefaultLabel={openWithSystemDefaultLabel}
+          onNewFile={onNewFile}
+          onNewFolder={onNewFolder}
+          onRename={onRename}
+          onDeleteToTrash={onDeleteToTrash}
+          newFileLabel={newFileLabel}
+          newFolderLabel={newFolderLabel}
+          renameLabel={renameLabel}
+          deleteToTrashLabel={deleteToTrashLabel}
+          inlineEdit={inlineEdit}
+          inlineNamePlaceholder={inlineNamePlaceholder}
+          onCommitInlineEdit={onCommitInlineEdit}
+          onCancelInlineEdit={onCancelInlineEdit}
           query={query}
           dragMention={dragMention}
         />
@@ -143,6 +302,18 @@ function TreeNode({
   editors,
   showInFolderLabel,
   openWithSystemDefaultLabel,
+  onNewFile,
+  onNewFolder,
+  onRename,
+  onDeleteToTrash,
+  newFileLabel,
+  newFolderLabel,
+  renameLabel,
+  deleteToTrashLabel,
+  inlineEdit,
+  inlineNamePlaceholder,
+  onCommitInlineEdit,
+  onCancelInlineEdit,
   query,
   dragMention,
 }: {
@@ -165,11 +336,35 @@ function TreeNode({
   editors: readonly { id: string, label: string }[]
   showInFolderLabel: FileTreeProps['showInFolderLabel']
   openWithSystemDefaultLabel: FileTreeProps['openWithSystemDefaultLabel']
+  onNewFile: FileTreeProps['onNewFile']
+  onNewFolder: FileTreeProps['onNewFolder']
+  onRename: FileTreeProps['onRename']
+  onDeleteToTrash: FileTreeProps['onDeleteToTrash']
+  newFileLabel: FileTreeProps['newFileLabel']
+  newFolderLabel: FileTreeProps['newFolderLabel']
+  renameLabel: FileTreeProps['renameLabel']
+  deleteToTrashLabel: FileTreeProps['deleteToTrashLabel']
+  inlineEdit: FileTreeProps['inlineEdit']
+  inlineNamePlaceholder: FileTreeProps['inlineNamePlaceholder']
+  onCommitInlineEdit: FileTreeProps['onCommitInlineEdit']
+  onCancelInlineEdit: FileTreeProps['onCancelInlineEdit']
   query: string
   dragMention: FileTreeDragMentionController
 }): ReactNode {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const items: MenuEntry[] = []
+  if (onNewFile !== undefined && newFileLabel !== undefined) {
+    items.push({ id: 'crud.newFile', label: newFileLabel })
+  }
+  if (onNewFolder !== undefined && newFolderLabel !== undefined) {
+    items.push({ id: 'crud.newFolder', label: newFolderLabel })
+  }
+  if (onRename !== undefined && renameLabel !== undefined) {
+    items.push({ id: 'crud.rename', label: renameLabel })
+  }
+  if (onDeleteToTrash !== undefined && deleteToTrashLabel !== undefined) {
+    items.push({ id: 'crud.deleteToTrash', label: deleteToTrashLabel })
+  }
   if (onCopyMention !== undefined && copyMentionLabel !== undefined) {
     items.push({ id: 'copy.mention', label: copyMentionLabel })
   }
@@ -195,6 +390,21 @@ function TreeNode({
     if (items.length === 0) return
     event.preventDefault()
     setMenu({ x: event.clientX, y: event.clientY })
+  }
+
+  const isRenaming = inlineEdit?.kind === 'rename' && inlineEdit.targetPath === entry.path
+  if (isRenaming) {
+    return (
+      <InlineNameRow
+        key={`rename:${entry.path}`}
+        kind="rename"
+        initialValue={inlineEdit.initialValue}
+        placeholder={inlineNamePlaceholder}
+        error={inlineEdit.error}
+        onCommit={onCommitInlineEdit}
+        onCancel={onCancelInlineEdit}
+      />
+    )
   }
 
   const row = (
@@ -254,6 +464,8 @@ function TreeNode({
     </button>
   ) : null
 
+  const createParent = entry.kind === 'directory' ? entry.path : parentOf(entry.path)
+
   const menuNode = menu !== null && items.length > 0 ? (
     <Menu
       open
@@ -263,6 +475,22 @@ function TreeNode({
       items={items}
       onSelect={(id) => {
         setMenu(null)
+        if (id === 'crud.newFile') {
+          onNewFile?.(createParent)
+          return
+        }
+        if (id === 'crud.newFolder') {
+          onNewFolder?.(createParent)
+          return
+        }
+        if (id === 'crud.rename') {
+          onRename?.(entry)
+          return
+        }
+        if (id === 'crud.deleteToTrash') {
+          onDeleteToTrash?.(entry)
+          return
+        }
         if (id === 'copy.mention') {
           onCopyMention?.(entry.path)
           return
@@ -328,6 +556,19 @@ function TreeNode({
           editors={editors}
           showInFolderLabel={showInFolderLabel}
           openWithSystemDefaultLabel={openWithSystemDefaultLabel}
+          onNewFile={onNewFile}
+          onNewFolder={onNewFolder}
+          onRename={onRename}
+          onDeleteToTrash={onDeleteToTrash}
+          newFileLabel={newFileLabel}
+          newFolderLabel={newFolderLabel}
+          renameLabel={renameLabel}
+          deleteToTrashLabel={deleteToTrashLabel}
+          inlineEdit={inlineEdit}
+          inlineNamePlaceholder={inlineNamePlaceholder}
+          onCommitInlineEdit={onCommitInlineEdit}
+          onCancelInlineEdit={onCancelInlineEdit}
+          parentPath={entry.path}
           query={query}
           root={false}
           dragMention={dragMention}

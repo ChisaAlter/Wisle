@@ -77,12 +77,22 @@ const NATIVE_PROMPT_BUILDERS = {
       confirmLabel: '确认授权',
     };
   },
-  'trust-reset': (prompt) => ({
-    title: '确认重置被锁定的设备信任配置',
-    message: '检测到本地信任密封异常，重置将重建受信任基线并保持 enforce 模式',
-    detail: `原因：${String(prompt.reason || 'seal-tamper')}`,
-    confirmLabel: '确认重置',
-  }),
+  'trust-reset': (prompt) => {
+    if (prompt.reason === 'macos-rebrand-key-mismatch') {
+      return {
+        title: '确认重置设备信任密封（macOS 钥匙串密钥不匹配）',
+        message: '升级到 Wisle 后 macOS 钥匙串条目已变更，无法使用旧密钥迁移 device-trust.json.seal',
+        detail: '由于未能读取旧版钥匙串，设备信任已进入安全锁定（enforce）状态。确认重置将使用当前 Wisle 钥匙串重建受信任基线并保持 enforce 模式（原有受信任工作区与长期授权需重新添加），无需手动删除文件。',
+        confirmLabel: '确认重置',
+      };
+    }
+    return {
+      title: '确认重置被锁定的设备信任配置',
+      message: '检测到本地信任密封异常，重置将重建受信任基线并保持 enforce 模式',
+      detail: `原因：${String(prompt.reason || 'seal-tamper')}`,
+      confirmLabel: '确认重置',
+    };
+  },
   'inbound-action': (prompt) => {
     const req = prompt.request || {};
     const cmdLine = req.command ? `\n命令：${String(req.command)}` : '';
