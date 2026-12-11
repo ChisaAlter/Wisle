@@ -6060,7 +6060,6 @@
         "Type '(previewIds: Set<string>, singletons: Set<string>, generation: number) => Promise<void>' is not assignable to type '() => Promise<void>'.": 1
       },
       "TS2339": {
-        "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'id' does not exist on type '{ ok: boolean; message: string; } | { ok: boolean; id: `${string}-${string}-${string}-${string}-${string}`; url: string; }'.": 2
       },
       "TS2554": {
@@ -6088,7 +6087,7 @@
         "Parameter 'sender' implicitly has an 'any' type.": 2,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1,
-        "Parameter 'work' implicitly has an 'any' type.": 2
+        "Parameter 'work' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'boundHost' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -6235,7 +6234,6 @@
       },
       "TS2339": {
         "Property 'authorize' does not exist on type '{}'.": 2,
-        "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'message' does not exist on type '{}'.": 4
       },
       "TS2345": {

@@ -1,5 +1,6 @@
 'use strict';
 
+const { ipcFailure } = require('../shared/ipc-validators');
 const { app, BrowserWindow, ipcMain, session, shell, nativeTheme, safeStorage, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
@@ -289,7 +290,7 @@ async function runAppReady({
         const win = showMain();
         const wc = getHarnessWebContents(win);
         if (!wc || !isHarnessLoaded(win)) {
-          return { ok: false, reason: 'harness-not-ready' };
+          return ipcFailure('harness-not-ready', 'harness-not-ready', { reason: 'harness-not-ready' });
         }
         // null = hook absent (plugin not mounted/not ready); false = hook
         // ran but failed; true = session opened.
@@ -299,10 +300,10 @@ async function runAppReady({
             + ' : Promise.resolve(null)',
         ).catch(() => null);
         if (opened === null) {
-          return { ok: false, reason: 'hook-missing' };
+          return ipcFailure('hook-missing', 'hook-missing', { reason: 'hook-missing' });
         }
         if (opened !== true) {
-          return { ok: false, reason: 'open-failed' };
+          return ipcFailure('open-failed', 'open-failed', { reason: 'open-failed' });
         }
         win.focus();
         return { ok: true };
@@ -387,17 +388,18 @@ async function runAppReady({
           }));
           return { ok: true, config: publicConfig(next) };
         } catch (error) {
-          return { ok: false, error: String(/** @type {any} */ (error)?.message ?? error) };
+          const message = String(/** @type {any} */ (error)?.message ?? error);
+          return ipcFailure('config-apply-failed', message, { error: message });
         }
       },
       petSettings: () => {
         const pet = getLive2dPet();
-        if (!pet) return { ok: false, error: 'whale settings are unavailable' };
+        if (!pet) return ipcFailure('unavailable', 'whale settings are unavailable', { error: 'whale settings are unavailable' });
         return { ok: true, settings: pet.getSettings(), enabled: Boolean(loadConfig().live2dPet?.enabled) };
       },
       applyPetSettings: (/** @type {any} */ patch) => {
         const pet = getLive2dPet();
-        if (!pet) return { ok: false, error: 'whale settings are unavailable' };
+        if (!pet) return ipcFailure('unavailable', 'whale settings are unavailable', { error: 'whale settings are unavailable' });
         const allowed = new Set([
           'scale', 'opacity', 'personality', 'activity', 'selfTalk', 'wander',
           'lockPosition', 'shiftToDrag', 'powerSave', 'clickSound', 'chatEnabled',
@@ -405,7 +407,7 @@ async function runAppReady({
         ]);
         if (!patch || typeof patch !== 'object' || Array.isArray(patch)
           || Object.keys(patch).some((key) => !allowed.has(key))) {
-          return { ok: false, error: 'unknown or invalid whale setting' };
+          return ipcFailure('invalid-setting', 'unknown or invalid whale setting', { error: 'unknown or invalid whale setting' });
         }
         return { ok: true, settings: pet.applySettings({ patch }) };
       },
@@ -419,7 +421,7 @@ async function runAppReady({
       removePlugin: async (/** @type {any} */ name) => {
         const guardError = pluginRemoveGuardError(name);
         if (guardError) {
-          return { ok: false, error: guardError };
+          return ipcFailure('plugin-remove-blocked', guardError, { error: guardError });
         }
         return recordMarketplaceOperation('uninstall', name, (/** @type {any} */ record) => (
           uninstallPlugin(name, { onProgress: record })

@@ -11,18 +11,25 @@
  * runs before the wrapped listener and still rejects unauthorized senders.
  */
 
+const { ipcFailure } = require('../shared/ipc-validators');
+
 const GIT_IPC_FALLBACK_MESSAGE = 'Git action failed unexpectedly.';
 
 /**
- * Failure payload for `{ ok, message }`-shaped git channels.
+ * Failure payload for `{ ok, code, message }`-shaped git channels.
  * @param {unknown} error
- * @returns {{ ok: false, message: string }}
+ * @returns {{ ok: false, code: string, message: string }}
  */
 function gitIpcFailure(error) {
+  const code = error && typeof error === 'object' && 'code' in error
+    && typeof /** @type {{ code?: unknown }} */ (error).code === 'string'
+    && /** @type {{ code: string }} */ (error).code.trim()
+    ? /** @type {{ code: string }} */ (error).code.trim()
+    : 'GIT_IPC_ERROR';
   const message = error instanceof Error && error.message.trim()
     ? error.message.trim()
     : GIT_IPC_FALLBACK_MESSAGE;
-  return { ok: false, message };
+  return ipcFailure(code, message);
 }
 
 /** Fallback for snapshot channels where the renderer treats `null` as unavailable. */

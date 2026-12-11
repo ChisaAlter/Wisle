@@ -810,7 +810,7 @@ test('floating-window IPC closes a delayed open when its sender was replaced', a
   );
   await handlers.get('shell:preview-state')({ sender: second }, 'preview-1');
   resolveOpen({ ok: true });
-  assert.deepEqual(await pending, { ok: false, message: 'Unauthorized IPC sender' });
+  await assert.rejects(pending, { code: 'ERR_DSH_IPC_SENDER' });
   assert.equal(closed, 1);
 });
 

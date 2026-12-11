@@ -20,6 +20,7 @@
  */
 
 const { IPC_CONTRACT } = require('../shared/ipc-contract');
+const { ipcFailure, normalizeResultFailure } = require('../shared/ipc-validators');
 
 /** Coded rejection shared by channel-owned sender checks. */
 function unauthorizedError() {
@@ -38,6 +39,19 @@ function contractEntry(channel, contractEntries) {
   return entries.find((candidate) => (
     candidate.channel === channel && candidate.kind !== 'event' && candidate.pending !== true
   ));
+}
+
+/**
+ * Normalize `{ ok: false, ... }` payloads returned by `result`-mode handlers
+ * (both sync and async) while leaving thrown errors and rejections untouched.
+ * @param {unknown} output
+ * @returns {unknown}
+ */
+function normalizeHandlerResult(output) {
+  if (output && typeof output === 'object' && 'then' in output && typeof output.then === 'function') {
+    return output.then(normalizeResultFailure);
+  }
+  return normalizeResultFailure(output);
 }
 
 /**
@@ -78,6 +92,7 @@ function mount(ipc, spec, contractEntries) {
     );
   }
   const kind = entry.kind === 'send' ? 'on' : 'handle';
+  const normalizeResult = kind === 'handle' && entry.errorMode === 'result';
   // Resolved at call time: tests swap './ipc-authorization' in require.cache
   // before loading a module that registers channels through here.
   const check = typeof authorize === 'function'
@@ -96,7 +111,8 @@ function mount(ipc, spec, contractEntries) {
     if (!Array.isArray(normalized)) {
       throw new TypeError(`registerIpc(${channel}) validate must return an argument array`);
     }
-    return handler(event, ...normalized);
+    const output = handler(event, ...normalized);
+    return normalizeResult ? normalizeHandlerResult(output) : output;
   };
   const listener = handler.constructor.name === 'AsyncFunction'
     ? /** @type {(event: unknown, ...args: unknown[]) => Promise<unknown>} */ (async (event, ...args) => dispatch(event, args))
@@ -141,4 +157,5 @@ module.exports = {
   registerIpc,
   createRegisterIpc,
   unauthorizedError,
+  ipcFailure,
 };
