@@ -2,8 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { webProfileDir } = require('./plugins');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { createAliasFilter, createOverlayInstaller } = require('./desktop-plugin-installer');
 
 /** npm package name (the desktop fork package under the vendored harness). */
 const DSH_MARKET_PACKAGE = '@deepseek-ai/dsh-client-ui-settings-market';
@@ -26,14 +25,35 @@ function resolveMarketSourceDir(root) {
     || null;
 }
 
-function defaultSourceDir() {
-  try {
-    const { harnessRoot } = require('./paths');
-    return resolveMarketSourceDir(harnessRoot());
-  } catch {
-    return null;
-  }
-}
+const dshMarketInstaller = createOverlayInstaller({
+  packageName: DSH_MARKET_PACKAGE,
+  overlayDirName: 'dsh-market',
+  overlayFilename: DSH_MARKET_OVERLAY_FILENAME,
+  allowEmptySourceDir: true,
+  resolveSourceDir: () => {
+    try {
+      const { harnessRoot } = require('./paths');
+      return resolveMarketSourceDir(harnessRoot());
+    } catch {
+      return null;
+    }
+  },
+  validateSource: (sourceDir) => {
+    if (sourceDir && !fs.existsSync(path.join(sourceDir, 'package.json'))) {
+      return { ok: false, sourceDir: null, error: 'missing-source:package.json' };
+    }
+    return { ok: true };
+  },
+  renderOverlay: () => [
+    '# Desktop-managed overlay passed to EVERY start (full and skip) via',
+    '# --patch: Settings > Market stays available during recovery.',
+    '# Regenerated; do not edit.',
+    '- insert:',
+    `    - id: ${DSH_MARKET_INSERT_ID}`,
+    `      name: ${JSON.stringify(DSH_MARKET_PACKAGE)}`,
+    '',
+  ].join('\n'),
+});
 
 /**
  * Mount the desktop Settings market on full and recovery starts through a
@@ -50,42 +70,10 @@ function defaultSourceDir() {
  * }}
  */
 function ensureDesktopMarket(options = {}) {
-  const sourceDir = options.sourceDir === undefined ? defaultSourceDir() : options.sourceDir;
-  if (sourceDir && !fs.existsSync(path.join(sourceDir, 'package.json'))) {
-    return { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' };
-  }
-  const profileDir = options.profileDir || webProfileDir();
-
-  const destDir = path.join(profileDir, 'desktop-plugins', 'dsh-market');
-  fs.mkdirSync(destDir, { recursive: true });
-  const overlayFile = path.join(destDir, DSH_MARKET_OVERLAY_FILENAME);
-  const overlayContents = [
-    '# Desktop-managed overlay passed to EVERY start (full and skip) via',
-    '# --patch: Settings > Market stays available during recovery.',
-    '# Regenerated; do not edit.',
-    '- insert:',
-    `    - id: ${DSH_MARKET_INSERT_ID}`,
-    `      name: ${JSON.stringify(DSH_MARKET_PACKAGE)}`,
-    '',
-  ].join('\n');
-  const existed = fs.existsSync(overlayFile);
-  const existing = existed ? fs.readFileSync(overlayFile, 'utf8') : '';
-  if (existing !== overlayContents) {
-    atomicWriteFileSync(overlayFile, overlayContents, { encoding: 'utf8' });
-  }
-  return {
-    ok: true,
-    added: !existed,
-    sourceDir,
-    overlayFile,
-  };
+  return /** @type {any} */ (dshMarketInstaller.ensure(options));
 }
 
-/** @param {unknown} list */
-function withoutMarketAliases(list) {
-  const blocked = new Set(DSH_MARKET_ALIASES);
-  return (Array.isArray(list) ? list : []).filter((name) => !blocked.has(String(name || '').trim()));
-}
+const withoutMarketAliases = createAliasFilter(DSH_MARKET_ALIASES);
 
 module.exports = {
   DSH_MARKET_PACKAGE,
