@@ -109,14 +109,26 @@ function renderExtraSkillDirs(busy = importBusy) {
     }, '移除'))));
 }
 
+function isSlimDesktopInstalled() {
+  return lastStatus?.installed?.registeredInstall !== false;
+}
+
 function syncImportSlimState() {
   const slim = isSlimImportBlocked();
+  const desktopInstalled = isSlimDesktopInstalled();
+  const panel = $('panel-import');
+  if (panel) {
+    panel.classList.toggle('is-slim-preview', slim);
+  }
+  const lede = $('import-lede');
+  if (lede) {
+    lede.textContent = slim
+      ? '只读扫描官方 home。预览可迁移内容后，可在完整桌面端勾选并写入。'
+      : '只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。';
+  }
   const note = $('import-slim-note');
   if (note) {
-    note.hidden = !slim;
-    note.textContent = slim
-      ? '精简启动器仅支持只读预览扫描结果；无法安全隔离并停止桌面端，请打开完整桌面端执行导入。'
-      : '';
+    note.hidden = !slim || !desktopInstalled;
   }
   const boardBody = $('import-board-body');
   if (boardBody) {
@@ -127,9 +139,13 @@ function syncImportSlimState() {
           node.dataset.slimDisabled = '1';
           node.disabled = true;
         }
-      } else if (node.dataset.slimDisabled === '1') {
-        delete node.dataset.slimDisabled;
-        node.disabled = false;
+        node.hidden = true;
+      } else {
+        if (node.dataset.slimDisabled === '1') {
+          delete node.dataset.slimDisabled;
+          node.disabled = false;
+        }
+        node.hidden = false;
       }
     });
   }
@@ -143,8 +159,15 @@ function syncImportSlimState() {
     attachmentsEl.checked = false;
   }
   const importRunBtn = /** @type {HTMLButtonElement | null} */ ($('btn-import'));
-  if (importRunBtn && !importBusy) {
-    importRunBtn.disabled = slim;
+  if (importRunBtn) {
+    importRunBtn.hidden = slim;
+    if (!importBusy) {
+      importRunBtn.disabled = slim;
+    }
+  }
+  const footerHandoffBtn = /** @type {HTMLButtonElement | null} */ ($('btn-import-footer-handoff'));
+  if (footerHandoffBtn) {
+    footerHandoffBtn.hidden = !slim;
   }
   if (boardBody && $('import-sessions')) {
     syncSessionClusters();
@@ -258,23 +281,32 @@ function showImportCat(name) {
 }
 
 function syncImportSummary() {
+  const slim = isSlimImportBlocked();
+  const sessionsTotal = countBoxes('session-rel');
+  const skillsTotal = countBoxes('skill-id');
+  const pluginsTotal = countBoxes('plugin-name');
+  const mcpTotal = countBoxes('mcp-id');
+  const settingsTotal = countBoxes('setting-id');
+  const presetsTotal = countBoxes('preset-id');
   const sessionsChecked = countChecked('session-rel');
   const skillsChecked = countChecked('skill-id');
   const pluginsChecked = countChecked('plugin-name');
   const mcpChecked = countChecked('mcp-id');
   const settingsChecked = countChecked('setting-id');
   const presetsChecked = countChecked('preset-id');
-  $('import-sessions-count').textContent = `${sessionsChecked}/${countBoxes('session-rel')}`;
-  $('import-skills-count').textContent = `${skillsChecked}/${countBoxes('skill-id')}`;
-  $('import-plugins-count').textContent = `${pluginsChecked}/${countBoxes('plugin-name')}`;
-  $('import-mcp-count').textContent = `${mcpChecked}/${countBoxes('mcp-id')}`;
-  $('import-settings-count').textContent = `${settingsChecked}/${countBoxes('setting-id')}`;
-  $('import-presets-count').textContent = `${presetsChecked}/${countBoxes('preset-id')}`;
+  $('import-sessions-count').textContent = slim ? String(sessionsTotal) : `${sessionsChecked}/${sessionsTotal}`;
+  $('import-skills-count').textContent = slim ? String(skillsTotal) : `${skillsChecked}/${skillsTotal}`;
+  $('import-plugins-count').textContent = slim ? String(pluginsTotal) : `${pluginsChecked}/${pluginsTotal}`;
+  $('import-mcp-count').textContent = slim ? String(mcpTotal) : `${mcpChecked}/${mcpTotal}`;
+  $('import-settings-count').textContent = slim ? String(settingsTotal) : `${settingsChecked}/${settingsTotal}`;
+  $('import-presets-count').textContent = slim ? String(presetsTotal) : `${presetsChecked}/${presetsTotal}`;
   // Selection counts live on their own line — they must never overwrite the
   // persistent terminal summary in #import-result.
   const selLine = $('import-selection-line');
   if (selLine) {
-    selLine.textContent = `已选 会话 ${sessionsChecked} · 技能 ${skillsChecked} · 插件 ${pluginsChecked} · MCP ${mcpChecked} · 设置 ${settingsChecked} · 预设 ${presetsChecked}`;
+    selLine.textContent = slim
+      ? `已扫描 会话 ${sessionsTotal} · 技能 ${skillsTotal} · 插件 ${pluginsTotal} · MCP ${mcpTotal} · 设置 ${settingsTotal} · 预设 ${presetsTotal} · 仅预览`
+      : `已选 会话 ${sessionsChecked} · 技能 ${skillsChecked} · 插件 ${pluginsChecked} · MCP ${mcpChecked} · 设置 ${settingsChecked} · 预设 ${presetsChecked}`;
   }
   const scope = $('import-scope');
   if (scope) {
@@ -363,6 +395,7 @@ function buildSessionClusterNode(key, items, expanded, slimPackage) {
           dataset: { importCluster: key, slimDisabled: slimPackage && items.some((row) => !row.unsupported) ? '1' : undefined },
           checked: enabled.length ? true : undefined,
           disabled: enabled.length ? undefined : true,
+          hidden: slimPackage || undefined,
         }),
         h('span', { class: 'row-main' },
           h('span', { class: 'row-title' }, label),
@@ -376,7 +409,7 @@ function buildSessionRowNode(key, row, expanded, slimPackage, selections) {
   const checked = !disabled && shouldCheckImportItem(selections, 'session-rel', row.rel, true);
   const rowBadge = unsupported
     ? badge('不兼容', true)
-    : (slimPackage ? h('span', { class: 'badge warn' }, '完整桌面端可用') : (row.conflict ? badge('已存在') : null));
+    : (row.conflict ? badge('已存在') : null);
   return h('li', { class: 'import-item', dataset: { importGroupItem: key }, hidden: expanded ? undefined : true },
     h('label', { class: 'check-row' },
       h('input', {
@@ -386,6 +419,7 @@ function buildSessionRowNode(key, row, expanded, slimPackage, selections) {
         dataset: { slimDisabled: slimPackage && !unsupported ? '1' : undefined },
         disabled: disabled || undefined,
         checked: checked || undefined,
+        hidden: slimPackage || undefined,
       }),
       h('span', { class: 'row-main' },
         h('span', { class: 'row-title' }, sessionRowTitle(row), rowBadge),
@@ -430,6 +464,7 @@ function renderSessionList(rows, options = {}) {
 function renderCheckList(targetId, rows, options) {
   const host = $(targetId);
   const selections = options.selections;
+  const slimPackage = Boolean(options.slimPackage);
   if (!rows.length) {
     mount(host, h('li', {}, h('span', { class: 'row-meta' }, '没有可列出的项。')));
     return;
@@ -439,6 +474,7 @@ function renderCheckList(targetId, rows, options) {
     const defaultChecked = !disabled;
     const checked = shouldCheckImportItem(selections, options.name, options.value(row), defaultChecked);
     const marks = typeof options.marks === 'function' ? options.marks(row) : null;
+    const skipText = disabled ? options.skipLabel(row) : '';
     return h('li', {},
       h('label', { class: 'check-row' },
         h('input', {
@@ -447,11 +483,12 @@ function renderCheckList(targetId, rows, options) {
           value: options.value(row),
           disabled: disabled || undefined,
           checked: checked || undefined,
+          hidden: slimPackage || undefined,
         }),
         h('span', { class: 'row-main' },
           h('span', { class: 'row-title' },
             options.title(row),
-            disabled ? badge(options.skipLabel(row), true) : null,
+            skipText ? badge(skipText, true) : null,
             marks,
             !disabled && row.conflict ? badge('已存在') : null),
           h('span', { class: 'row-meta' }, options.meta(row)))));
@@ -608,22 +645,24 @@ async function refreshImport(options = {}) {
         return base;
       },
       disabled: () => slimPackage,
-      skipLabel: () => (slimPackage ? '完整桌面端可用' : ''),
+      skipLabel: () => '',
       marks: (/** @type {any} */ row) => (Array.isArray(row.sourceCollision) && row.sourceCollision.length > 1
         ? badge('同名冲突', true)
         : null),
       selections: savedSelections,
+      slimPackage,
     });
     renderCheckList('import-plugins', plugins, {
       name: 'plugin-name',
       value: (/** @type {any} */ row) => row.name,
       title: (/** @type {any} */ row) => row.name,
       meta: (/** @type {any} */ row) => (row.skipped ? pluginSkipLabel(row.reason)
-        : (slimPackage ? '轻量启动器不含插件工具链' : (row.spec || ''))),
+        : (slimPackage ? '在完整桌面端中按名单重装' : (row.spec || ''))),
       disabled: (/** @type {any} */ row) => Boolean(row.skipped) || slimPackage,
-      skipLabel: (/** @type {any} */ row) => (slimPackage && !row.skipped ? '需在桌面端内重装' : pluginSkipLabel(row.reason)),
+      skipLabel: (/** @type {any} */ row) => (row.skipped ? pluginSkipLabel(row.reason) : ''),
       marks: (/** @type {any} */ row) => (!row.skipped && row.alreadyInstalled ? badge('已安装') : null),
       selections: savedSelections,
+      slimPackage,
     });
     renderCheckList('import-mcp', mcp, {
       name: 'mcp-id',
@@ -635,8 +674,9 @@ async function refreshImport(options = {}) {
         row.endpoint,
       ].filter(Boolean).join(' · '),
       disabled: () => slimPackage,
-      skipLabel: () => (slimPackage ? '完整桌面端可用' : ''),
+      skipLabel: () => '',
       selections: savedSelections,
+      slimPackage,
     });
     renderCheckList('import-settings', settings, {
       name: 'setting-id',
@@ -644,8 +684,9 @@ async function refreshImport(options = {}) {
       title: (/** @type {any} */ row) => SETTING_LABELS[row.id] || row.id,
       meta: (/** @type {any} */ row) => settingRowMeta(row),
       disabled: () => slimPackage,
-      skipLabel: () => (slimPackage ? '完整桌面端可用' : ''),
+      skipLabel: () => '',
       selections: savedSelections,
+      slimPackage,
     });
     renderCheckList('import-presets', presets, {
       name: 'preset-id',
@@ -653,8 +694,9 @@ async function refreshImport(options = {}) {
       title: (/** @type {any} */ row) => row.id,
       meta: (/** @type {any} */ row) => (row.broken ? 'agent.cordis.yml 缺失或无效' : 'agent.cordis.yml'),
       disabled: (/** @type {any} */ row) => Boolean(row.broken) || slimPackage,
-      skipLabel: (/** @type {any} */ row) => (row.broken ? '组合损坏' : '完整桌面端可用'),
+      skipLabel: (/** @type {any} */ row) => (row.broken ? '组合损坏' : ''),
       selections: savedSelections,
+      slimPackage,
     });
 
     syncDefaultAttachments(scan, sessions, slimPackage);

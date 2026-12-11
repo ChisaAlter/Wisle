@@ -1,0 +1,13 @@
+{
+  "name": "dsh-engineering-policy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./policy": "./lib/policy.js",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dependencies": {}
+}

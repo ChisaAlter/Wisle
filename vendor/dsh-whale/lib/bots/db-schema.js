@@ -422,3 +422,9 @@ CREATE INDEX IF NOT EXISTS idx_bot_items_waiting
 CREATE INDEX IF NOT EXISTS idx_bot_work_live_bot
   ON bot_work(bot_id, created_at DESC) WHERE closed_at IS NULL;
 `;
+
+export const SCHEMA_V4_SQL = `
+ALTER TABLE automation_claims ADD COLUMN trigger_context TEXT;
+ALTER TABLE automation_claims ADD COLUMN boot_epoch TEXT;
+CREATE INDEX IF NOT EXISTS idx_automation_claims_epoch ON automation_claims(status, boot_epoch);
+`;

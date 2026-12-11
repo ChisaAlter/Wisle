@@ -10,7 +10,7 @@ import path from 'node:path';
 import {
   beginDesktopAdmission,
   createSerialQueue,
-} from '../../dsh-shared/lib/managed-task-runtime.mjs';
+} from 'dsh-shared/managed-task-runtime';
 import { ensureSafeTaskDir, resolvedTaskRootDir, validateTaskCwd, within } from './task-paths.js';
 import {
   todoSchema,
