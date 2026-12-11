@@ -4,13 +4,12 @@
  * QA / smoke orchestration, extracted from src/main/index.js so the
  * production entry keeps only the qa-gate check and a lazy require of this
  * module. Nothing here runs unless `qaEnv('DSH_SMOKE')` passed the packaged
- * gate (see qa-gate.js); the QA driver modules themselves stay lazy inside
- * the paths that need them.
+ * gate (see qa-gate.js).
  *
- * The drivers remain in the packaged app on purpose: the qa:packaged /
- * smoke:packaged rehearsals run them inside the installed build behind
- * `DSHD_ALLOW_PACKAGED_QA=1`; excluding them from `build.files` would break
- * that gate.
+ * Packaged builds retain only minimal smoke, macOS chrome verification, and
+ * `packaged-p0.js` behind `qa-gate.js`. Source-only QA suites live under
+ * `tools/desktop-qa/` and are loaded dynamically by `source-qa.js` only when
+ * `!app.isPackaged`.
  */
 
 const path = require('path');
@@ -21,11 +20,9 @@ const {
   SMOKE_SURFACES,
   SMOKE_BRANCH,
   SMOKE_GIT,
-  SMOKE_TERMINAL,
   sleep,
   waitUntil,
   ensureDesktopOverflowMenu,
-  setShellLayoutMode,
   inspectSmokeTitlebar,
   buildSmokeTitlebarFields,
   titlebarButtonRect,
@@ -38,9 +35,85 @@ const {
 const { waitForHarnessContents } = require('./client-ready');
 const { readLastDesktopStart } = require('../launcher-gate');
 const { getLive2dPet } = require('../desktop-live2d');
+const { probePtyEcho } = require('./pty-probe');
+const { probeThemeBackgrounds } = require('./theme-probe');
+const {
+  resolveQaFlags,
+  prepareSourceQaWorkspace,
+  runSourceQaSuites,
+} = require('./source-qa');
 
 // 0.1.2-alpha.2 concession: sidebar 280 + surfaces min 360 + center min 640.
 const SMOKE_SURFACES_MIN_VIEWPORT = 1280;
+
+const SMOKE_FRAME_WIDTH_JS = `(() => {
+  const caption = document.querySelector('[data-dshd-caption="band"]');
+  const frame = caption && caption.parentElement;
+  const frameW = frame ? Math.round(frame.getBoundingClientRect().width) : 0;
+  const rightbar = document.querySelector('[data-rightbar-col]');
+  return {
+    inner: window.innerWidth,
+    frameW,
+    collapsed: frame ? frame.hasAttribute('data-rightbar-collapsed') : null,
+    surfacesCollapsed: frame ? frame.hasAttribute('data-surfaces-collapsed') : null,
+    rightbarWidth: rightbar ? Math.round(rightbar.getBoundingClientRect().width) : 0,
+  };
+})()`;
+
+const BOOT_SHELL_API_JS = `(() => {
+  const api = window.shell;
+  return {
+    hasBootShellApi: Boolean(
+      api
+      && typeof api.getState === 'function'
+      && typeof api.restart === 'function'
+      && typeof api.windowAction === 'function'
+    ),
+    bootShellApiIsScoped: Boolean(
+      api
+      && typeof api.writeFile === 'undefined'
+      && typeof api.saveConfig === 'undefined'
+      && typeof api.ptyCreate === 'undefined'
+    ),
+  };
+})()`;
+
+const HARNESS_SMOKE_JS = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 60 && !document.querySelector('[class*="frame"]'); i += 1) await sleep(250);
+  await sleep(2500);
+  const frame = document.querySelector('[class*="frame"]');
+  const api = window.shell;
+  for (let i = 0; i < 40 && !document.querySelector('.dshpad-root'); i += 1) await sleep(250);
+  const padResponse = await fetch('/api/dsh-pad.panels');
+  const padBody = await padResponse.json();
+  const padUpdate = await fetch('/api/dsh-pad.update').then(response => response.json());
+  return {
+    padReady: Boolean(document.querySelector('.dshpad-root')) && padResponse.ok && Array.isArray(padBody.panels)
+      && padUpdate.reason === 'disabled' && padUpdate.canApply === false,
+    hasFrame: Boolean(frame),
+    gridColumns: frame ? getComputedStyle(frame).gridTemplateColumns : null,
+    hasDragStrip: Boolean(document.getElementById('dshd-shell-drag-strip')),
+    hasDragMark: Boolean(document.querySelector('[data-dshd-shell-drag]')),
+    hasHitMark: Boolean(document.querySelector('[data-dshd-shell-hit]')),
+    captionRegion: (() => {
+      const caption = document.querySelector('[data-dshd-caption="band"]');
+      return caption ? getComputedStyle(caption).webkitAppRegion : null;
+    })(),
+    hasHarnessShellApi: Boolean(
+      api
+      && typeof api.getConfig === 'function'
+      && typeof api.listDir === 'function'
+      && typeof api.ptyCreate === 'function'
+      && typeof api.previewOpen === 'function'
+    ),
+    harnessShellApiIsScoped: Boolean(
+      api
+      && typeof api.restart === 'undefined'
+      && typeof api.cancelRestart === 'undefined'
+    ),
+  };
+})()`;
 
 async function clickClientCenter(wc, x, y) {
   const point = { x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 };
@@ -52,8 +125,6 @@ async function clickClientCenter(wc, x, y) {
 /**
  * Open a titlebar Menu with a single JS click (opening Scheme 2A's overflow
  * command menu first when active-session controls live inside it).
- * CDP mousePressed is document pointerdown: if the first click already opened
- * the menu, a second click toggles it closed (CI: "branch menu did not open").
  */
 async function openTitlebarMenu(wc, pattern, timeoutMs = 20_000) {
   await ensureDesktopOverflowMenu(wc, true);
@@ -101,20 +172,6 @@ function layoutSmokeHarnessViews(win) {
   }
   return { width, height };
 }
-
-const SMOKE_FRAME_WIDTH_JS = `(() => {
-  const caption = document.querySelector('[data-dshd-caption="band"]');
-  const frame = caption && caption.parentElement;
-  const frameW = frame ? Math.round(frame.getBoundingClientRect().width) : 0;
-  const rightbar = document.querySelector('[data-rightbar-col]');
-  return {
-    inner: window.innerWidth,
-    frameW,
-    collapsed: frame ? frame.hasAttribute('data-rightbar-collapsed') : null,
-    surfacesCollapsed: frame ? frame.hasAttribute('data-surfaces-collapsed') : null,
-    rightbarWidth: rightbar ? Math.round(rightbar.getBoundingClientRect().width) : 0,
-  };
-})()`;
 
 /** Packaged smoke often lands at ~1024px, where the pin auto-closes surfaces. */
 async function ensureSurfacesViewport(win, wc) {
@@ -191,28 +248,18 @@ async function probeTitlebarHits(wc) {
     }
 
     const branchOpen = await openTitlebarMenu(wc, SMOKE_BRANCH);
-    if (branchOpen.ok || branchOpen.snapshot?.found) {
-      hits.branch += 1;
-    }
+    if (branchOpen.ok || branchOpen.snapshot?.found) hits.branch += 1;
     if (!branchOpen.ok) {
-      return {
-        hits,
-        error: `branch menu did not open ${JSON.stringify(branchOpen.snapshot)}`,
-      };
+      return { hits, error: `branch menu did not open ${JSON.stringify(branchOpen.snapshot)}` };
     }
     await pressEscape(wc);
     await waitUntil(async () => !(await titlebarMenuOpen(wc, SMOKE_BRANCH)), 3_000);
     await sleep(200);
 
     const gitOpen = await openTitlebarMenu(wc, SMOKE_GIT, 10_000);
-    if (gitOpen.ok || gitOpen.snapshot?.found) {
-      hits.git += 1;
-    }
+    if (gitOpen.ok || gitOpen.snapshot?.found) hits.git += 1;
     if (!gitOpen.ok) {
-      return {
-        hits,
-        error: `git menu did not open ${JSON.stringify(gitOpen.snapshot)}`,
-      };
+      return { hits, error: `git menu did not open ${JSON.stringify(gitOpen.snapshot)}` };
     }
     await pressEscape(wc);
     await ensureDesktopOverflowMenu(wc, false);
@@ -233,11 +280,10 @@ async function probeTitlebarHits(wc) {
  * run real-coordinate `probeTitlebarHits`, and restore Desktop Tabs if switched.
  * @param {any} win
  * @param {any} wc
- * @param {(wc: any) => Promise<void>} pressEscape
+ * @param {(wc: any) => Promise<void>} pressEsc
  * @param {boolean} alreadySwitched
- * @returns {Promise<{ hits: { surfaces: number, branch: number, git: number }, error: string | null }>}
  */
-async function runTitlebarHitsCheck(win, wc, pressEscape, alreadySwitched) {
+async function runTitlebarHitsCheck(win, wc, pressEsc, alreadySwitched) {
   /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} */
   let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
   let switchedAfterWorkspace = false;
@@ -252,171 +298,209 @@ async function runTitlebarHitsCheck(win, wc, pressEscape, alreadySwitched) {
   return finalizeTitlebarHitsAfterProbe(
     wc,
     titlebarHits,
-    pressEscape,
+    pressEsc,
     alreadySwitched || switchedAfterWorkspace,
   );
 }
 
-/** Open both terminal owners and report the colors that actually reach the DOM and canvas. */
-async function probeThemeBackgrounds(wc) {
-  const wasAttached = wc.debugger.isAttached();
-  let switchedForTerminal = false;
-  if (!wasAttached) {
-    await wc.debugger.attach('1.3');
-  }
+/**
+ * Attach page-error listeners to the harness WebContents.
+ * @param {any} wc
+ * @param {string[]} pageErrors
+ */
+function attachSmokeErrorListeners(wc, pageErrors) {
+  wc.on('render-process-gone', (/** @type {any} */ _event, /** @type {any} */ details) => {
+    pageErrors.push(`render-process-gone: ${details.reason}`);
+  });
+  wc.on('console-message', (/** @type {any} */ details) => {
+    const message = String(details?.message || '');
+    if (message.includes('Uncaught') || /cannot get property ["']sessions["'] without inject/i.test(message)) {
+      pageErrors.push(message.slice(0, 500));
+    }
+  });
+  wc.on('did-fail-load', (/** @type {any} */ _event, /** @type {any} */ error) => {
+    pageErrors.push(String(error).slice(0, 500));
+  });
+}
+
+/**
+ * Run packaged P0 checks when `DSH_SMOKE_SIBLING` is provided.
+ * @param {string} siblingPath
+ * @param {{ loadConfig: Function, dsh: any, desktopResources: any }} deps
+ */
+async function runPackagedP0IfConfigured(siblingPath, deps) {
+  if (!siblingPath) return null;
+  let packagedP0;
   try {
-    await pressEscape(wc);
-    await ensureDesktopOverflowMenu(wc, false);
-    await waitUntil(() => wc.executeJavaScript(`(() => !document.querySelector('[role="menu"]'))()`), 3_000);
-    if (!await firstRunWorkspaceIsClear(wc)) return { ok: false, error: 'onboarding still open' };
-    await wc.executeJavaScript(`(() => {
-      window.dispatchEvent(new CustomEvent('dshd-open-surface', { detail: { kind: 'terminal' } }));
-      return true;
-    })()`);
-    const surface = await waitUntil(() => wc.executeJavaScript(`(() => {
-      const root = document.querySelector('[data-terminal-owner="surface"]');
-      return root && root.getBoundingClientRect().height > 0;
-    })()`), 10_000);
-    if (!surface) return { ok: false, error: 'surface terminal did not open' };
+    const { runPackagedP0 } = require('../packaged-p0');
+    const config = deps.loadConfig();
+    packagedP0 = await runPackagedP0({
+      siblingPath,
+      pty: deps.desktopResources && deps.desktopResources.pty,
+      fetch,
+      host: config.host || deps.dsh.host || '127.0.0.1',
+      port: deps.dsh.port || config.port,
+      userData: app.getPath('userData'),
+      appVersion: app.getVersion(),
+      resourcesPath: process.resourcesPath,
+      runtimeRoot: require('../paths').harnessRoot(),
+      bootLogs: deps.dsh.logs,
+    });
+  } catch (error) {
+    packagedP0 = { ok: false, error: String(error), steps: [] };
+  }
+  console.log('[DSH_SMOKE_PACKAGED_P0]', JSON.stringify({ ok: packagedP0.ok, steps: packagedP0.steps }));
+  return packagedP0;
+}
 
-    const overflowReady = await ensureDesktopOverflowMenu(wc, true);
-    if (!overflowReady) {
-      const switched = await setShellLayoutMode(wc, 'classic');
-      switchedForTerminal = switched.changed && switched.ok;
-    }
-    const terminalToggle = await waitUntil(() => titlebarButtonRect(wc, SMOKE_TERMINAL), 5_000);
-    if (terminalToggle) {
-      await clickClientCenter(wc, terminalToggle.x, terminalToggle.y);
-    } else if (!await clickTitlebarButton(wc, SMOKE_TERMINAL)) {
-      return { ok: false, error: 'terminal drawer toggle missing' };
-    }
-    const drawer = await waitUntil(() => wc.executeJavaScript(`(() => {
-      const root = document.querySelector('[data-terminal-owner="drawer"]');
-      return root && root.getBoundingClientRect().height > 0;
-    })()`), 10_000);
-    if (!drawer) return { ok: false, error: 'terminal drawer did not open' };
+/**
+ * @param {any} titlebarHits
+ * @param {ReturnType<typeof resolveQaFlags>} flags
+ * @returns {boolean}
+ */
+function isTitlebarSmokeOk(titlebarHits, flags) {
+  const requireFullTitlebar = flags.needsReleaseQa
+    || flags.needsComposerQa
+    || flags.needsAppendixQa
+    || flags.needsShellQa
+    || flags.needsPersistQa
+    || flags.needsRecoveryQa
+    || !flags.needsRemoteGateQa;
+  if (!requireFullTitlebar) return true;
+  const { surfaces, branch, git } = titlebarHits.hits;
+  return surfaces > 0 && branch > 0 && git > 0 && titlebarHits.error == null;
+}
 
-    await wc.executeJavaScript(`(() => {
-      for (const owner of ['surface', 'drawer']) {
-        const root = document.querySelector('[data-terminal-owner="' + owner + '"]');
-        const button = root && Array.from(root.querySelectorAll('button')).find((el) =>
-          /new terminal|\u65b0\u5efa\u7ec8\u7aef/i.test(el.getAttribute('aria-label') || el.textContent || ''));
-        if (button && !button.disabled) button.click();
+/**
+ * @param {any} result
+ * @param {string} ptyStatus
+ * @returns {boolean}
+ */
+function isBaseChromeSmokeOk(result, ptyStatus) {
+  const requiredTrue = [
+    result.hasFrame,
+    result.padReady === true,
+    result.hasTitlebar,
+    result.hasTerminalToggle,
+    result.hasSurfacesToggle,
+    result.hasDragStrip !== true,
+    result.hasDragMark !== true,
+    result.hasHitMark !== true,
+    result.captionRegion === 'drag',
+    result.hasBootShellApi,
+    result.bootShellApiIsScoped,
+    result.hasHarnessShellApi,
+    result.harnessShellApiIsScoped,
+    ptyStatus === 'echoed:ok',
+  ];
+  return requiredTrue.every(Boolean);
+}
+
+/**
+ * @param {any} result
+ * @param {ReturnType<typeof resolveQaFlags>} flags
+ * @returns {boolean}
+ */
+function isQaSuitesSmokeOk(result, flags) {
+  /** @type {Array<[boolean, unknown]>} */
+  const checks = [
+    [flags.needsThemeSmoke, result.themeSmoke?.ok],
+    [flags.needsReleaseQa, result.qa?.ok],
+    [flags.needsComposerQa, result.composerOfficialQa?.ok],
+    [flags.needsRemoteGateQa, result.remoteGateQa?.ok],
+    [flags.needsAppendixQa, result.appendixQa?.ok],
+    [flags.needsShellQa, result.shellP0Qa?.ok],
+    [flags.needsPersistQa, result.persistQa?.ok],
+    [flags.needsRecoveryQa, result.recoveryQa?.ok],
+  ];
+  return checks.every(([needed, ok]) => !needed || ok === true);
+}
+
+/**
+ * Evaluate the aggregate smoke verdict across base chrome, PTY, packaged P0, and optional QA suites.
+ * @param {any} result
+ * @param {any} titlebarHits
+ * @param {string} ptyStatus
+ * @param {ReturnType<typeof resolveQaFlags>} flags
+ * @param {string[]} pageErrors
+ * @param {string} siblingPath
+ * @param {any} packagedP0
+ * @returns {boolean}
+ */
+function evaluateSmokeVerdict(result, titlebarHits, ptyStatus, flags, pageErrors, siblingPath, packagedP0) {
+  const chromeOk = isBaseChromeSmokeOk(result, ptyStatus) && isTitlebarSmokeOk(titlebarHits, flags);
+  const qaOk = isQaSuitesSmokeOk(result, flags);
+  const macosOk = process.platform !== 'darwin' || !app.isPackaged || result.macosChrome?.ok === true;
+  const errorsOk = flags.needsRecoveryQa || pageErrors.length === 0;
+  const packagedP0Ok = !siblingPath || packagedP0?.ok === true;
+  return chromeOk && qaOk && macosOk && errorsOk && packagedP0Ok;
+}
+
+/**
+ * Extract the primary pairing URL from a remote snapshot.
+ * @param {any} snap
+ * @returns {string}
+ */
+function extractPrimaryPairingUrl(snap) {
+  const first = Array.isArray(snap?.urls) ? snap.urls[0] : null;
+  if (!first || typeof first !== 'object') return '';
+  return String(first.url || first.pairingUrl || '');
+}
+
+/**
+ * Poll until LAN remote mode exposes a live `#offer=` pairing URL.
+ * @param {Function} saveConfig
+ * @param {Function} probeRemoteSnapshot
+ * @returns {Promise<{ snap: any, pairingUrl: string }>}
+ */
+async function waitForRemotePhoneHostSnapshot(saveConfig, probeRemoteSnapshot) {
+  const deadline = Date.now() + 120_000;
+  let snap = null;
+  while (Date.now() < deadline) {
+    try {
+      saveConfig({ remoteEnabled: true, remoteMode: 'lan' });
+      snap = await probeRemoteSnapshot();
+      const pairing = extractPrimaryPairingUrl(snap);
+      if (snap?.listening === true && /#offer=/.test(pairing)) {
+        return { snap, pairingUrl: pairing };
       }
-      return true;
-    })()`);
-    const panesOpened = await waitUntil(() => wc.executeJavaScript(`(() => Boolean(
-      document.querySelector('[data-terminal-owner="surface"] [data-terminal-pane]')
-      && document.querySelector('[data-terminal-owner="drawer"] [data-terminal-pane]')
-    ))()`), 15_000);
-    if (!panesOpened) {
-      return wc.executeJavaScript(`(() => {
-        const read = (owner) => {
-          const root = document.querySelector('[data-terminal-owner="' + owner + '"]');
-          return {
-            height: root?.getBoundingClientRect().height || 0,
-            buttons: root ? Array.from(root.querySelectorAll('button')).map((el) => ({
-              label: el.getAttribute('aria-label') || el.textContent || '',
-              disabled: el.disabled,
-            })) : [],
-          };
-        };
-        return { ok: false, error: 'terminal panes did not open', debug: {
-          surface: read('surface'),
-          drawer: read('drawer'),
-          cwd: document.querySelector('[data-terminal-owner="drawer"]')?.textContent || '',
-        } };
-      })()`);
+    } catch (error) {
+      console.log('[DSH_REMOTE_PHONE_HOST] sync wait', String(error));
     }
+    await sleep(1_000);
+  }
+  return { snap, pairingUrl: extractPrimaryPairingUrl(snap) };
+}
 
-    return wc.executeJavaScript(`(() => {
-      const stylesFor = (element) => {
-        if (!element) return null;
-        const styles = getComputedStyle(element);
-        return {
-          backgroundColor: styles.backgroundColor,
-          backgroundImage: styles.backgroundImage,
-          color: styles.color,
-        };
-      };
-      const canvasPixel = (element) => {
-        const canvas = element?.querySelector('canvas');
-        if (!canvas || canvas.width < 1 || canvas.height < 1) return null;
-        try {
-          return Array.from(canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data || []);
-        } catch {
-          return null;
-        }
-      };
-      // Ghostty renders straight into a canvas inside [data-terminal-pane];
-      // there is no xterm DOM to probe.
-      const readOwner = (owner) => {
-        const root = document.querySelector('[data-terminal-owner="' + owner + '"]');
-        const pane = root?.querySelector('[data-terminal-pane]');
-        return {
-          root: stylesFor(root),
-          pane: stylesFor(pane),
-          canvasPixel: canvasPixel(pane),
-        };
-      };
-      const tokenStyles = getComputedStyle(document.body);
-      const rootTokenStyles = getComputedStyle(document.documentElement);
-      const frame = document.querySelector('[class*="frame"]');
-      const frameTokenStyles = frame ? getComputedStyle(frame) : null;
-      const tokenValue = (name) => tokenStyles.getPropertyValue(name).trim()
-        || rootTokenStyles.getPropertyValue(name).trim()
-        || frameTokenStyles?.getPropertyValue(name).trim()
-        || '';
-      const tokens = {
-        base: tokenValue('--dsw-alias-bg-base'),
-        layer2: tokenValue('--dsw-alias-bg-layer-2'),
-      };
-      const isBlack = (value) => {
-        const match = String(value || '').match(/rgba?\\(\\s*0[ ,]+0[ ,]+0(?:[ ,/]+(?:0|1(?:\\.0*)?))?\\s*\\)/i);
-        return Boolean(match);
-      };
-      const owners = { surface: readOwner('surface'), drawer: readOwner('drawer') };
-      const backgrounds = [
-        owners.surface?.root?.backgroundColor,
-        owners.surface?.pane?.backgroundColor,
-        owners.drawer?.root?.backgroundColor,
-        owners.drawer?.pane?.backgroundColor,
-      ];
-      return {
-        ok: Boolean(
-          owners.surface?.root
-          && owners.surface?.pane
-          && owners.drawer?.root
-          && owners.drawer?.pane
-          && tokens.base
-          && tokens.layer2
-          && backgrounds.every(value => !isBlack(value)),
-        ),
-        tokens,
-        owners,
-      };
-    })()`);
-  } finally {
-    if (switchedForTerminal) {
-      await setShellLayoutMode(wc, 'tabs').catch(() => { /* Best-effort restore after theme smoke. */ });
-    }
-    if (!wasAttached && wc.debugger.isAttached()) {
-      try {
-        wc.debugger.detach();
-      } catch {
-        // Detach is best-effort before process exit.
-      }
-    }
+/**
+ * Persist the smoke verdict JSON to `userData/dshd-smoke.json` (best-effort).
+ * @param {any} payload
+ */
+function writeSmokeReportFile(payload) {
+  try {
+    const logs = Array.isArray(payload.dsh.logs) ? payload.dsh.logs : [];
+    fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-smoke.json'), JSON.stringify({
+      ok: payload.ok,
+      result: payload.result,
+      ptyStatus: payload.ptyStatus,
+      pageErrors: payload.pageErrors,
+      desktopHome: tryGetDesktopDshHome(),
+      homeLog: logs.find((/** @type {unknown} */ line) => /Harness \u5bb6\u76ee\u5f55/.test(String(line))) || '',
+      electronEnv: {
+        DSH_HOME: process.env.DSH_HOME || '',
+        DSHD_HOME: process.env.DSHD_HOME || '',
+      },
+      bootLogs: logs.slice(-80),
+      packagedP0: payload.packagedP0,
+    }, null, 2));
+  } catch {
+    // Best-effort: the exit code still carries the verdict.
   }
 }
 
 /**
  * Bind the smoke / QA entry points to the live main-process resources.
- * @param {object} deps
- *   qaEnv, dsh, harness, loadConfig, saveConfig, getHarnessWebContents,
- *   showMain, invokeTrayAction, probeRemoteSnapshot, setRemoteFromQa,
- *   getDesktopResources, getQuitIntercepted, resetQuitIntercepted — all
- *   supplied by src/main/index.js inside the DSH_SMOKE gate.
+ * @param {any} deps
  */
 function createSmokeRunner(deps) {
   const {
@@ -445,27 +529,12 @@ function createSmokeRunner(deps) {
       return;
     }
     const { listLanAddresses } = require('../../shared/lan');
-    const deadline = Date.now() + 120_000;
-    let snap = null;
-    while (Date.now() < deadline) {
-      try {
-        saveConfig({ remoteEnabled: true, remoteMode: 'lan' });
-        snap = await probeRemoteSnapshot();
-        const pairing = snap?.urls?.[0]?.url || snap?.urls?.[0]?.pairingUrl || '';
-        if (snap && snap.listening === true && /#offer=/.test(pairing)) {
-          break;
-        }
-      } catch (error) {
-        console.log('[DSH_REMOTE_PHONE_HOST] sync wait', String(error));
-      }
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-    const productPairing = snap?.urls?.[0]?.url || snap?.urls?.[0]?.pairingUrl || '';
-    if (!snap || snap.listening !== true || !/#offer=/.test(productPairing)) {
+    const { snap, pairingUrl } = await waitForRemotePhoneHostSnapshot(saveConfig, probeRemoteSnapshot);
+    if (!snap || snap.listening !== true || !/#offer=/.test(pairingUrl)) {
       console.log('[DSH_REMOTE_PHONE_HOST]', JSON.stringify({
         ok: false,
         listening: snap?.listening,
-        hasOffer: /#offer=/.test(productPairing),
+        hasOffer: /#offer=/.test(pairingUrl),
       }));
       await app.exit(1);
       return;
@@ -476,28 +545,21 @@ function createSmokeRunner(deps) {
       || listLanAddresses()[0]
       || '127.0.0.1';
     const port = Number(snap.port) || 3180;
-    const url = productPairing;
     const out = path.join(app.getPath('userData'), 'pairing-url.txt');
-    fs.writeFileSync(out, `${url}\n`, 'utf8');
+    fs.writeFileSync(out, `${pairingUrl}\n`, 'utf8');
     fs.writeFileSync(path.join(app.getPath('userData'), 'pairing-meta.json'), JSON.stringify({
-      ok: true, url, lan, port, listening: true,
+      ok: true, url: pairingUrl, lan, port, listening: true,
     }, null, 2));
-    console.log(`[DSH_REMOTE_PHONE_HOST] ${JSON.stringify({ ok: true, url, file: out })}`);
-    console.log(`[PAIRING_URL] ${url}`);
+    console.log(`[DSH_REMOTE_PHONE_HOST] ${JSON.stringify({ ok: true, url: pairingUrl, file: out })}`);
+    console.log(`[PAIRING_URL] ${pairingUrl}`);
   }
 
   /** One-shot launch smoke: report the assembled chrome and exit with its status. */
   async function runSmoke(win) {
-    // QA drivers are loaded lazily: they never stay resident in a production
-    // main process that did not enter the smoke path.
-    const { runReleaseUiWalk, connectConfiguredWorkspace, makeRecorder } = require('../release-ui-walk');
-    const { runComposerOfficialQa } = require('../composer-official-qa');
-    const { runRemoteGateQa } = require('../remote-gate-qa');
-    const { runAppendixAQa } = require('../appendix-a-qa');
-    const { runShellP0Qa, runPersistQa, runRecoveryQa } = require('../shell-p0-qa');
     const desktopResources = getDesktopResources();
+    /** @type {string[]} */
     const pageErrors = [];
-    const exitSmoke = async (code) => {
+    const exitSmoke = async (/** @type {number} */ code) => {
       await Promise.allSettled([
         Promise.resolve(desktopResources?.pty?.killAll()),
         Promise.resolve(desktopResources?.preview?.closeAll()),
@@ -514,382 +576,60 @@ function createSmokeRunner(deps) {
       }));
     } catch (error) {
       fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-smoke.json'), JSON.stringify({
-        ok: false, error: error.message, startup: readLastDesktopStart(app.getPath('userData')),
+        ok: false, error: error instanceof Error ? error.message : String(error), startup: readLastDesktopStart(app.getPath('userData')),
       }, null, 2));
       await exitSmoke(1);
       return;
     }
-    const onError = (_event, error) => { pageErrors.push(String(error).slice(0, 500)); };
-    wc.on('render-process-gone', (_event, details) => {
-      pageErrors.push(`render-process-gone: ${details.reason}`);
-    });
-    wc.on('console-message', (details) => {
-      const message = String(details?.message || '');
-      if (message.includes('Uncaught') || /cannot get property ["']sessions["'] without inject/i.test(message)) {
-        pageErrors.push(message.slice(0, 500));
-      }
-    });
-    wc.on('did-fail-load', onError);
+    attachSmokeErrorListeners(wc, pageErrors);
     try {
-      const bootShellApi = await win.webContents.executeJavaScript(`(() => {
-        const api = window.shell;
-        return {
-          hasBootShellApi: Boolean(
-            api
-            && typeof api.getState === 'function'
-            && typeof api.restart === 'function'
-            && typeof api.windowAction === 'function'
-          ),
-          bootShellApiIsScoped: Boolean(
-            api
-            && typeof api.writeFile === 'undefined'
-            && typeof api.saveConfig === 'undefined'
-            && typeof api.ptyCreate === 'undefined'
-          ),
-        };
-      })()`);
-      const result = await wc.executeJavaScript(`(async () => {
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-        for (let i = 0; i < 60 && !document.querySelector('[class*="frame"]'); i += 1) await sleep(250);
-        await sleep(2500);
-        const frame = document.querySelector('[class*="frame"]');
-        const api = window.shell;
-        for (let i = 0; i < 40 && !document.querySelector('.dshpad-root'); i += 1) await sleep(250);
-        const padResponse = await fetch('/api/dsh-pad.panels');
-        const padBody = await padResponse.json();
-        const padUpdate = await fetch('/api/dsh-pad.update').then(response => response.json());
-        return {
-          padReady: Boolean(document.querySelector('.dshpad-root')) && padResponse.ok && Array.isArray(padBody.panels)
-            && padUpdate.reason === 'disabled' && padUpdate.canApply === false,
-          hasFrame: Boolean(frame),
-          gridColumns: frame ? getComputedStyle(frame).gridTemplateColumns : null,
-          hasDragStrip: Boolean(document.getElementById('dshd-shell-drag-strip')),
-          hasDragMark: Boolean(document.querySelector('[data-dshd-shell-drag]')),
-          hasHitMark: Boolean(document.querySelector('[data-dshd-shell-hit]')),
-          captionRegion: (() => {
-            const caption = document.querySelector('[data-dshd-caption="band"]');
-            return caption ? getComputedStyle(caption).webkitAppRegion : null;
-          })(),
-          hasHarnessShellApi: Boolean(
-            api
-            && typeof api.getConfig === 'function'
-            && typeof api.listDir === 'function'
-            && typeof api.ptyCreate === 'function'
-            && typeof api.previewOpen === 'function'
-          ),
-          harnessShellApiIsScoped: Boolean(
-            api
-            && typeof api.restart === 'undefined'
-            && typeof api.cancelRestart === 'undefined'
-          ),
-        };
-      })()`);
+      const bootShellApi = await win.webContents.executeJavaScript(BOOT_SHELL_API_JS);
+      const result = await wc.executeJavaScript(HARNESS_SMOKE_JS);
       const titlebarState = await inspectSmokeTitlebar(wc);
       Object.assign(result, bootShellApi, buildSmokeTitlebarFields(titlebarState));
       console.log('[DSH_SMOKE]', JSON.stringify({ ...result, pageErrors }));
-      // Real PTY probe: node-pty is the one native dependency; prove it can
-      // spawn a shell inside Electron (or report the exact failure) so the
-      // smoke distinguishes "UI renders" from "terminal backend actually works".
-      let ptyStatus = 'skipped';
-      let created = null;
-      let unsubscribePty = () => {};
-      let cancelPtyMarker = () => {};
-      try {
-        created = await Promise.race([
-          desktopResources.pty.create({ cwd: loadConfig().workspace, cols: 80, rows: 24 }),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('pty-create timed out')), 15000)),
-        ]);
-        ptyStatus = `created:${created.id}`;
-        const marker = `dshd-smoke-ok-${process.pid}-${Date.now()}`;
-        let output = '';
-        let markerSeen;
-        const markerOutput = new Promise((resolve, reject) => {
-          let settled = false;
-          const timer = setTimeout(() => {
-            settled = true;
-            reject(new Error('pty marker timed out'));
-          }, 10_000);
-          cancelPtyMarker = () => {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-            }
-          };
-          markerSeen = () => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            resolve();
-          };
-        });
-        unsubscribePty = desktopResources.pty.onEvent((channel, payload) => {
-          if (channel !== 'shell:pty-data' || payload.id !== created.id) {
-            return;
-          }
-          output = `${output}${String(payload.data || '')}`.slice(-8_192);
-          if (output.includes(marker)) {
-            markerSeen();
-          }
-        });
-        await desktopResources.pty.write(created.id, `echo ${marker}\r`);
-        await markerOutput;
-        ptyStatus = 'echoed:ok';
-      } catch (error) {
-        ptyStatus = `unavailable:${error.message}`;
-      } finally {
-        cancelPtyMarker();
-        unsubscribePty();
-        if (created) {
-          await desktopResources.pty.kill(created.id).catch(() => { /* The test outcome is already recorded; its PTY may already have exited. */ });
-        }
-      }
+
+      const ptyStatus = await probePtyEcho(desktopResources, loadConfig().workspace);
       console.log('[DSH_SMOKE_PTY]', ptyStatus);
-      let packagedP0 = null;
+
       const siblingPath = typeof process.env.DSH_SMOKE_SIBLING === 'string'
         ? process.env.DSH_SMOKE_SIBLING.trim()
         : '';
-      if (siblingPath) {
-        try {
-          const { runPackagedP0 } = require('../packaged-p0');
-          const config = loadConfig();
-          packagedP0 = await runPackagedP0({
-            siblingPath,
-            pty: desktopResources && desktopResources.pty,
-            fetch,
-            host: config.host || dsh.host || '127.0.0.1',
-            port: dsh.port || config.port,
-            userData: app.getPath('userData'),
-            appVersion: app.getVersion(),
-            resourcesPath: process.resourcesPath,
-            runtimeRoot: require('../paths').harnessRoot(),
-            bootLogs: dsh.logs,
-          });
-        } catch (error) {
-          packagedP0 = {
-            ok: false,
-            error: String(error),
-            steps: [],
-          };
-        }
-        console.log('[DSH_SMOKE_PACKAGED_P0]', JSON.stringify({
-          ok: packagedP0.ok,
-          steps: packagedP0.steps,
-        }));
-      }
-      let qaAttached = false;
-      const needsComposerQa = qaEnv('DSH_QA_COMPOSER');
-      const remoteGateMode = typeof qaRemoteMode === 'function' ? qaRemoteMode() : (qaEnv('DSH_QA_REMOTE') ? 'full' : null);
-      const needsRemoteGateQa = remoteGateMode != null;
-      const needsReleaseQa = qaEnv('DSH_QA');
-      const needsAppendixQa = qaEnv('DSH_QA_APPENDIX');
-      const needsShellQa = qaEnv('DSH_QA_SHELL');
-      const needsPersistQa = qaEnv('DSH_QA_PERSIST');
-      const needsRecoveryQa = qaEnv('DSH_QA_RECOVERY');
-      const needsThemeSmoke = qaEnv('DSH_THEME_SMOKE');
-      if (needsReleaseQa || needsComposerQa || needsRemoteGateQa || needsAppendixQa || needsShellQa || needsPersistQa) {
-        if (!wc.debugger.isAttached()) {
-          await wc.debugger.attach('1.3');
-          qaAttached = true;
-        }
-        if (!win.isDestroyed()) {
-          win.setSize(1680, 1000);
-          win.center();
-        }
-        const connectSteps = [];
-        try {
-          await connectConfiguredWorkspace(wc, {
-            pressEscape,
-            workspacePath: loadConfig().workspace,
-          }, makeRecorder(connectSteps));
-        } catch (error) {
-          connectSteps.push({
-            name: 'workspace.connected',
-            ok: false,
-            detail: String(error).slice(0, 400),
-          });
-        }
-        result.workspaceConnect = connectSteps;
-      }
+      const packagedP0 = await runPackagedP0IfConfigured(siblingPath, { loadConfig, dsh, desktopResources });
+
+      const flags = resolveQaFlags(qaEnv, qaRemoteMode);
+      const { qaAttached, workspaceConnect } = await prepareSourceQaWorkspace(win, wc, flags, {
+        isPackaged: app.isPackaged,
+        pressEscape,
+        loadConfig,
+      });
+      if (workspaceConnect) result.workspaceConnect = workspaceConnect;
+
       const titlebarHits = await runTitlebarHitsCheck(win, wc, pressEscape, titlebarState.switchedFromDesktopHero);
       result.titlebarHits = titlebarHits;
       console.log('[DSH_SMOKE_HITS]', JSON.stringify(titlebarHits));
-      if (needsComposerQa) {
-        try {
-          result.composerOfficialQa = await runComposerOfficialQa(wc, {
-            pressEscape,
-            clickTitlebarButton,
-            surfacesPattern: SMOKE_SURFACES,
-            terminalPattern: SMOKE_TERMINAL,
-            workspacePath: loadConfig().workspace,
-            workspaceConnected: Array.isArray(result.workspaceConnect)
-              && result.workspaceConnect.some((step) => step.name === 'workspace.connected' && step.ok),
-            pageErrors,
-            probeRemote: probeRemoteSnapshot,
-          });
-        } catch (error) {
-          result.composerOfficialQa = {
-            ok: false,
-            error: String(error),
-            steps: [],
-            failed: ['composer-official-threw'],
-          };
-        }
-        console.log('[DSH_QA_COMPOSER]', JSON.stringify(result.composerOfficialQa));
-        try {
-          const png = await wc.capturePage();
-          fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-composer-qa.png'), png.toPNG());
-        } catch {
-          // Screenshot is evidence, not the verdict.
-        }
+
+      const { trayQuitRequested } = await runSourceQaSuites(win, wc, result, flags, {
+        isPackaged: app.isPackaged,
+        userData: app.getPath('userData'),
+        pressEscape,
+        loadConfig,
+        saveConfig,
+        showMain,
+        invokeTrayAction,
+        getQuitIntercepted,
+        resetQuitIntercepted,
+        probeRemoteSnapshot,
+        setRemoteFromQa,
+        pageErrors,
+        dsh,
+        harness,
+      });
+      if (trayQuitRequested) {
+        await exitSmoke(0);
+        return;
       }
-      if (needsRemoteGateQa) {
-        try {
-          result.remoteGateQa = await runRemoteGateQa(wc, {
-            pressEscape,
-            probeRemote: probeRemoteSnapshot,
-            setRemote: setRemoteFromQa,
-          }, { mode: remoteGateMode });
-        } catch (error) {
-          result.remoteGateQa = {
-            ok: false,
-            error: String(error),
-            steps: [],
-            failed: ['remote-gate-threw'],
-          };
-        }
-        console.log('[DSH_QA_REMOTE]', JSON.stringify(result.remoteGateQa));
-        try {
-          const png = await wc.capturePage();
-          fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-remote-gate-qa.png'), png.toPNG());
-        } catch {
-          // Screenshot is evidence, not the verdict.
-        }
-      }
-      if (needsAppendixQa) {
-        try {
-          result.appendixQa = await runAppendixAQa(wc, {
-            workspacePath: loadConfig().workspace,
-            workspaceConnected: Array.isArray(result.workspaceConnect)
-              && result.workspaceConnect.some((step) => step.name === 'workspace.connected' && step.ok),
-          });
-        } catch (error) {
-          result.appendixQa = {
-            ok: false,
-            error: String(error),
-            steps: [],
-            failed: ['appendix-threw'],
-          };
-        }
-        console.log('[DSH_QA_APPENDIX]', JSON.stringify({
-          ok: result.appendixQa?.ok,
-          failed: result.appendixQa?.failed,
-          steps: (result.appendixQa?.steps || []).map((step) => ({
-            name: step.name,
-            ok: step.ok,
-            detail: String(step.detail || '').slice(0, 240),
-          })),
-        }));
-        try {
-          const png = await wc.capturePage();
-          fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-appendix-qa.png'), png.toPNG());
-        } catch {
-          // Screenshot is evidence, not the verdict.
-        }
-      }
-      if (needsReleaseQa) {
-        try {
-          result.qa = await runReleaseUiWalk(wc, {
-            pressEscape,
-            clickTitlebarButton,
-            surfacesPattern: SMOKE_SURFACES,
-            terminalPattern: SMOKE_TERMINAL,
-            workspacePath: loadConfig().workspace,
-            skipWorkspaceConnect: Array.isArray(result.workspaceConnect)
-              && result.workspaceConnect.some((step) => step.name === 'workspace.connected' && step.ok),
-            probeRemote: probeRemoteSnapshot,
-          });
-        } catch (error) {
-          result.qa = { ok: false, error: String(error), steps: [], failed: ['walk-threw'] };
-        }
-        console.log('[DSH_QA]', JSON.stringify(result.qa));
-        try {
-          const png = await wc.capturePage();
-          fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-qa.png'), png.toPNG());
-        } catch {
-          // Screenshot is evidence, not the verdict.
-        }
-      }
-      if (needsShellQa) {
-        try {
-          result.shellP0Qa = await runShellP0Qa(wc, {
-            win,
-            saveConfig,
-            loadConfig,
-            showMain,
-            invokeTrayAction,
-            getQuitIntercepted,
-            resetQuitIntercepted,
-            pressEscape,
-            dsh,
-            harness,
-          });
-        } catch (error) {
-          result.shellP0Qa = {
-            ok: false,
-            error: String(error),
-            steps: [],
-            failed: ['shell-p0-threw'],
-          };
-        }
-        console.log('[DSH_QA_SHELL]', JSON.stringify({
-          ok: result.shellP0Qa?.ok,
-          failed: result.shellP0Qa?.failed,
-          trayQuitRequested: result.shellP0Qa?.trayQuitRequested === true,
-          steps: (result.shellP0Qa?.steps || []).map((step) => ({
-            name: step.name,
-            ok: step.ok,
-            detail: String(step.detail || '').slice(0, 200),
-          })),
-        }));
-        if (result.shellP0Qa?.trayQuitRequested) {
-          await exitSmoke(0);
-          return;
-        }
-      }
-      if (needsPersistQa) {
-        try {
-          result.persistQa = await runPersistQa(wc, {
-            loadConfig,
-            workspacePath: loadConfig().workspace,
-          });
-        } catch (error) {
-          result.persistQa = {
-            ok: false,
-            error: String(error),
-            steps: [],
-            failed: ['persist-threw'],
-          };
-        }
-        console.log('[DSH_QA_PERSIST]', JSON.stringify(result.persistQa));
-      }
-      if (needsRecoveryQa) {
-        try {
-          result.recoveryQa = await runRecoveryQa({
-            win,
-            dsh,
-            harness,
-            saveConfig,
-          });
-        } catch (error) {
-          result.recoveryQa = {
-            ok: false,
-            error: String(error),
-            steps: [],
-            failed: ['recovery-threw'],
-          };
-        }
-        console.log('[DSH_QA_RECOVERY]', JSON.stringify(result.recoveryQa));
-      }
+
       if (qaAttached && wc.debugger.isAttached()) {
         try {
           wc.debugger.detach();
@@ -897,9 +637,9 @@ function createSmokeRunner(deps) {
           // Detach is best-effort before process exit.
         }
       }
-      if (needsThemeSmoke) {
+      if (flags.needsThemeSmoke) {
         try {
-          result.themeSmoke = await probeThemeBackgrounds(wc);
+          result.themeSmoke = await probeThemeBackgrounds(wc, { clickClientCenter, pressEscape, firstRunWorkspaceIsClear });
         } catch (error) {
           result.themeSmoke = { ok: false, error: String(error) };
         }
@@ -911,65 +651,9 @@ function createSmokeRunner(deps) {
         });
         console.log('[DSH_MACOS_CHROME]', JSON.stringify(result.macosChrome));
       }
-      const hitCount = titlebarHits.hits.surfaces + titlebarHits.hits.branch + titlebarHits.hits.git;
-      const requireFullTitlebar = needsReleaseQa
-        || needsComposerQa
-        || needsAppendixQa
-        || needsShellQa
-        || needsPersistQa
-        || needsRecoveryQa
-        || !needsRemoteGateQa;
-      const titlebarOk = !requireFullTitlebar || (
-        hitCount > 0
-        && titlebarHits.hits.surfaces > 0
-        && titlebarHits.hits.branch > 0
-        && titlebarHits.hits.git > 0
-        && titlebarHits.error == null
-      );
-      const ok = result.hasFrame
-        && result.padReady === true
-        && result.hasTitlebar
-        && result.hasTerminalToggle
-        && result.hasSurfacesToggle
-        && result.hasDragStrip !== true
-        && result.hasDragMark !== true
-        && result.hasHitMark !== true
-        && result.captionRegion === 'drag'
-        && result.hasBootShellApi
-        && result.bootShellApiIsScoped
-        && result.hasHarnessShellApi
-        && result.harnessShellApiIsScoped
-        && titlebarOk
-        && ptyStatus === 'echoed:ok'
-        && (!needsThemeSmoke || result.themeSmoke?.ok === true)
-        && (!needsReleaseQa || result.qa?.ok === true)
-        && (!needsComposerQa || result.composerOfficialQa?.ok === true)
-        && (!needsRemoteGateQa || result.remoteGateQa?.ok === true)
-        && (!needsAppendixQa || result.appendixQa?.ok === true)
-        && (!needsShellQa || result.shellP0Qa?.ok === true)
-        && (!needsPersistQa || result.persistQa?.ok === true)
-        && (!needsRecoveryQa || result.recoveryQa?.ok === true)
-        && (process.platform !== 'darwin' || !app.isPackaged || result.macosChrome?.ok === true)
-        && (needsRecoveryQa || pageErrors.length === 0)
-        && (!siblingPath || packagedP0?.ok === true);
-      try {
-        fs.writeFileSync(path.join(app.getPath('userData'), 'dshd-smoke.json'), JSON.stringify({
-          ok,
-          result,
-          ptyStatus,
-          pageErrors,
-          desktopHome: tryGetDesktopDshHome(),
-          homeLog: (Array.isArray(dsh.logs) ? dsh.logs : []).find((line) => /Harness \u5bb6\u76ee\u5f55/.test(String(line))) || '',
-          electronEnv: {
-            DSH_HOME: process.env.DSH_HOME || '',
-            DSHD_HOME: process.env.DSHD_HOME || '',
-          },
-          bootLogs: Array.isArray(dsh.logs) ? dsh.logs.slice(-80) : [],
-          packagedP0,
-        }, null, 2));
-      } catch {
-        // Best-effort: the exit code still carries the verdict.
-      }
+
+      const ok = evaluateSmokeVerdict(result, titlebarHits, ptyStatus, flags, pageErrors, siblingPath, packagedP0);
+      writeSmokeReportFile({ ok, result, ptyStatus, pageErrors, dsh, packagedP0 });
       await exitSmoke(ok ? 0 : 1);
     } catch (error) {
       console.log('[DSH_SMOKE] failed', String(error));

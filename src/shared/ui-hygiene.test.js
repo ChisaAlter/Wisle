@@ -327,7 +327,7 @@ test('AgentPresetLabel stays transparent static chrome without a pill fill', () 
 
 test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar local pills', () => {
   const src = fs.readFileSync(
-    path.join(ROOT, 'vendor/dsh-cloud/client-src/HybridExecutionUi.js'),
+    path.join(ROOT, 'vendor/dsh-cloud/client-src/hybrid-session-controller.js'),
     'utf8',
   );
   const badgeStart = src.indexOf('function resolveSessionBadgeKind');
