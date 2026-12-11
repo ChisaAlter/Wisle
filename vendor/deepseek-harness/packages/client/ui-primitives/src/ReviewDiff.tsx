@@ -467,6 +467,8 @@ export interface ReviewDiffProps {
   showMoreLabel?: string | ((remaining: number, nextCount: number) => string) | undefined
   /** Label or formatter for expanding all remaining kept lines at once. */
   expandRemainingLabel?: string | ((remaining: number) => string) | undefined
+  /** Zero-based index of the currently focused hunk, when keyboard navigation is active. */
+  activeHunkIndex?: number | null | undefined
 }
 
 function unifiedCommentTarget(row: DiffRow, hunk: ReviewHunk): ReviewLineCommentTarget | undefined {
@@ -535,6 +537,7 @@ function SplitColumns({
   renderHunkActions,
   onLineComment,
   commentLabel,
+  activeHunkIndex,
 }: {
   hunks: readonly ReviewHunk[]
   fullHunks: readonly ReviewHunk[]
@@ -542,6 +545,7 @@ function SplitColumns({
   renderHunkActions?: ((hunk: ReviewHunk, index: number) => ReactNode) | undefined
   onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
   commentLabel: string
+  activeHunkIndex?: number | null | undefined
 }): ReactNode {
   const paired = useMemo(() => hunks.map(hunk => ({ header: hunkHeader(hunk), rows: splitRows(hunk) })), [hunks])
   const columns = useRef<Record<'left' | 'right', HTMLDivElement | null>>({ left: null, right: null })
@@ -569,7 +573,12 @@ function SplitColumns({
             const fullHunk = fullHunks[position] ?? hunks[position]
             const targetSide = side === 'left' ? 'old' : 'new'
             return (
-              <section key={position} className={css.hunk} data-diff-hunk>
+              <section
+                key={position}
+                className={css.hunk}
+                data-diff-hunk
+                data-diff-hunk-active={activeHunkIndex === position ? 'true' : undefined}
+              >
                 <div className={css.hunkHeader} data-diff-hunk-header>
                   <span className={css.hunkHeaderText}>{hunk.header}</span>
                   {side === 'right' && renderHunkActions !== undefined && fullHunk !== undefined && (
@@ -624,6 +633,7 @@ export function ReviewDiff({
   progressiveChunkLines,
   showMoreLabel,
   expandRemainingLabel,
+  activeHunkIndex,
 }: ReviewDiffProps): ReactNode {
   const { hunks: kept, truncated } = useMemo(() => renderedHunks(hunks), [hunks])
   const chunkSize = progressiveChunkLines !== undefined && progressiveChunkLines > 0
@@ -666,11 +676,17 @@ export function ReviewDiff({
           renderHunkActions={renderHunkActions}
           onLineComment={onLineComment}
           commentLabel={commentLabel}
+          activeHunkIndex={activeHunkIndex}
         />
       ) : visibleHunks.map((hunk, position) => {
         const highlighted = highlights[position]
         const fullHunk = kept[position] ?? hunk
-        return <section key={position} className={css.hunk} data-diff-hunk>
+        return <section
+          key={position}
+          className={css.hunk}
+          data-diff-hunk
+          data-diff-hunk-active={activeHunkIndex === position ? 'true' : undefined}
+        >
           <div className={css.hunkHeader} data-diff-hunk-header>
             <span className={css.hunkHeaderText}>{hunkHeader(hunk)}</span>
             {renderHunkActions !== undefined && (
