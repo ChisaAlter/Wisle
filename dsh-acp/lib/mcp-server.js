@@ -13,18 +13,17 @@
  */
 import crypto from 'node:crypto';
 import {
-  resolveDelegationCwd,
   assertWorkspaceContainment,
   checkForbiddenDelegateRoot,
   isPathInsideRoot,
   isWindowsUncOrDevicePath,
 } from './delegate-cwd.js';
-import { executionProvider, listDirectChildren } from './host-contract.js';
+import { executionProvider, listDirectChildren, safeGetService } from './host-contract.js';
+import { executeDelegation } from './delegation-runner.js';
 import {
   AGENT_TOOLS,
   CONTROL_TOOLS,
   resultRequest,
-  buildDelegateConfirmRequest,
   formatConfirmPromptSection,
 } from './delegation.js';
 import { acpErrorMessage } from './errors.js';
@@ -233,20 +232,10 @@ export function createWhaleIsleMcp({
     }
   }
 
-  function safeGetService(name) {
-    try {
-      if (typeof ctx?.get === 'function') {
-        const val = ctx.get(name);
-        if (val !== undefined) return val;
-      }
-      return ctx?.[name];
-    } catch {
-      return undefined;
-    }
-  }
+  const service = (name) => safeGetService(ctx, name);
 
   async function childSnapshot(childId, signal) {
-    const observation = await safeGetService('sessionQuery').observeSession(childId, { signal });
+    const observation = await service('sessionQuery').observeSession(childId, { signal });
     try {
       const events = observation.events;
       const start = events.findLast((event) => event.type === 'turn/start');
@@ -336,7 +325,7 @@ export function createWhaleIsleMcp({
   }
 
   function checkOwnershipAndTurn(name, session) {
-    const current = safeGetService('agents')?.get?.(session.dshSession?.id);
+    const current = service('agents')?.get?.(session.dshSession?.id);
     const provider = executionProvider(current);
     if (session.providerId && provider && provider !== session.providerId) {
       return 'This MCP connection no longer owns the selected agent. Use the active agent connection.';
@@ -387,8 +376,8 @@ export function createWhaleIsleMcp({
   }
 
   async function handleAgentControl(name, args, session) {
-    const parent = safeGetService('agents')?.get?.(session.dshSession?.id);
-    const subagents = safeGetService('subagents');
+    const parent = service('agents')?.get?.(session.dshSession?.id);
+    const subagents = service('subagents');
     if (!parent || !session.signal || !subagents) return errorResult('Agent control requires an active host session.');
     if (name === 'list_agents') return handleListAgents(parent, subagents, session.signal);
     if (name === 'acp_cancel') return resultResponse(await tasks.cancel(parent, args.task_id));
@@ -407,12 +396,13 @@ export function createWhaleIsleMcp({
       return textResult(`Interrupted ${args.agent_id}.`);
     }
     if (typeof args.message !== 'string' || !args.message.trim()) return errorResult('message must be non-empty.');
-    const previousTask = tasks?.latest?.(parent.id, targetId);
-    if (previousTask) {
-      if (previousTask.endedAt) {
-        const rejection = await confirmEndedTaskFollowup(previousTask, targetId, args, session);
-        if (rejection) return errorResult(rejection);
-      }
+    const directTask = tasks?.latest?.(parent.id, targetId);
+    const anyTask = directTask || tasks?.latestByChild?.(targetId);
+    if (anyTask?.endedAt) {
+      const rejection = await confirmEndedTaskFollowup(anyTask, targetId, args, session);
+      if (rejection) return errorResult(rejection);
+    }
+    if (directTask) {
       const messageId = await tasks.followup(parent, targetId, args.message, session.signal);
       return textResult(JSON.stringify({ messageId }));
     }
@@ -424,7 +414,7 @@ export function createWhaleIsleMcp({
     const preRejection = checkOwnershipAndTurn(name, session);
     if (preRejection) return errorResult(preRejection);
     if (isTeamTool(name)) {
-      const caller = safeGetService('agents')?.get?.(session.dshSession?.id);
+      const caller = service('agents')?.get?.(session.dshSession?.id);
       if (!caller || !session.signal) return errorResult('Agent Teams requires an active host session.');
       const value = await executeTeamTool(ctx, name, args, caller, session.signal);
       return textResult(JSON.stringify(value), { structuredContent: value });
@@ -437,43 +427,28 @@ export function createWhaleIsleMcp({
       return textResult(JSON.stringify({ agents }), { structuredContent: { agents } });
     }
     if (name === 'acp_delegate') {
-      const parent = safeGetService('agents')?.get?.(session.dshSession?.id);
+      const parent = service('agents')?.get?.(session.dshSession?.id);
       if (!parent || !session.signal) return errorResult('Delegation requires an active parent conversation.');
-      let resolvedCwd = '';
-      let effectiveModel = String(args?.model || '');
-      let existingTask = null;
-      try {
-        if (typeof preflightDelegate === 'function') {
-          const preflight = await preflightDelegate(args, parent, safeGetService('subagents'));
-          resolvedCwd = preflight?.resolvedCwd ?? resolveDelegationCwd(args, parent);
-          effectiveModel = preflight?.effectiveModel ?? effectiveModel;
-          existingTask = preflight?.existingTask ?? null;
-        } else {
-          if (args.timeout_ms !== undefined && (!Number.isInteger(args.timeout_ms) || args.timeout_ms < 0 || args.timeout_ms > 20000)) {
-            throw new Error('timeout_ms must be an integer from 0 to 20000.');
-          }
-          resolvedCwd = resolveDelegationCwd(args, parent);
-        }
-      } catch (error) {
-        return errorResult(String(error instanceof Error ? error.message : error));
-      }
-      if (!existingTask) {
-        const confirmation = await confirmModelAction(
-          buildDelegateConfirmRequest(args, { resolvedCwd, effectiveModel }),
-          { signal: session.signal },
-        );
-        if (confirmation.ok !== true) return errorResult(DECLINED_TEXT);
-        const postRejection = checkOwnershipAndTurn('acp_delegate', session);
-        if (postRejection) return errorResult(postRejection);
-      }
-      const signal = session.signal;
-      const child = await delegate(args, parent, signal);
-      if (args.mode === 'wait') return resultResponse(await waitTask(parent, child.taskId, args.timeout_ms ?? 15000, signal));
-      if (child.recovered || tasks?.get(parent.id, child.taskId).endedAt) return resultResponse(await tasks.snapshot(parent, child.taskId, true));
+      const outcome = await executeDelegation({
+        args,
+        parent,
+        signal: session.signal,
+        subagents: service('subagents'),
+        preflightDelegate,
+        delegate,
+        tasks,
+        waitTask,
+        afterConfirm: () => {
+          const postRejection = checkOwnershipAndTurn('acp_delegate', session);
+          if (postRejection) throw new Error(postRejection);
+        },
+      });
+      if (outcome.settled) return resultResponse(outcome.value);
+      const { child } = outcome;
       return resultResponse({ subagentId: child.childId, ...(child.name ? { name: child.name } : {}), taskId: child.taskId, status: 'running', output: [] });
     }
     if (name === 'whaleisle_skill_list') {
-      const skills = safeGetService('skills');
+      const skills = service('skills');
       if (!skills || typeof skills.list !== 'function') {
         return errorResult('The Wisle skills service is not available in this host.');
       }
@@ -495,7 +470,7 @@ export function createWhaleIsleMcp({
       );
     }
     if (name === 'whaleisle_skill_get') {
-      const skills = safeGetService('skills');
+      const skills = service('skills');
       if (!skills || typeof skills.get !== 'function') {
         return errorResult('The Wisle skills service is not available in this host.');
       }
@@ -522,8 +497,8 @@ export function createWhaleIsleMcp({
       if (!dshSession || typeof dshSession.append !== 'function') {
         return errorResult('No live Wisle session is bound to this connection.');
       }
-      const fs = safeGetService('fs');
-      const projections = safeGetService('sessionProjections');
+      const fs = service('fs');
+      const projections = service('sessionProjections');
       if (!fs || typeof fs.resolve !== 'function' || !projections || typeof projections.stateOf !== 'function') {
         return errorResult('The Wisle filesystem services are not available in this host.');
       }
