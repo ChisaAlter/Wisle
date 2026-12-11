@@ -74,7 +74,7 @@ import { SubagentError } from './error.ts'
 import { assertSubagentMaxDepth } from './depth.ts'
 import { createLifecycleEmitter } from './lifecycle.ts'
 import type { LifecycleEmitter } from './lifecycle.ts'
-import SubagentManager from './manager.ts'
+import SubagentManager, { isSessionParked } from './manager.ts'
 import { listDescendants as listSubagentDescendants, resolveAgentPath } from './list-children.ts'
 import type { SubagentDescendantListEntry } from './list-children.ts'
 import { subagentIdentityProjectionDefinition, subagentTimingProjectionDefinition } from './projection.ts'
@@ -105,16 +105,23 @@ export type {
   SubagentSendMessageOptions,
   SubagentStartRequest,
   ResolvedSubagentStartRequest,
+  SubagentParkedEventData,
   SubagentStopReason,
   SubagentStopReasonMap,
+  SubagentWorktreeBaseMode,
   SubagentWorktreeOutcome,
+  SubagentWorktreeSeedEventData,
   SubagentWorktreeSpec,
 } from './types.ts'
+export { isSessionParked } from './manager.ts'
 export {
   createIsolatedSubagentWorktree,
+  DEFAULT_MAX_DIRTY_BYTES,
+  DEFAULT_MAX_DIRTY_FILES,
   finalizeIsolatedSubagentWorktree,
   formatWorktreeOutcomeNotice,
   rollbackIsolatedSubagentWorktree,
+  SUBAGENT_SEED_REF_PREFIX,
 } from './worktree.ts'
 export type { CreateSubagentWorktreeOptions } from './worktree.ts'
 export {
@@ -141,6 +148,7 @@ export {
   resolveChildAgentOptions,
   resolveChildDepth,
   SubagentDepthError,
+  WORKING_TREE_SEED_CONTEXT,
 } from './child-agent.ts'
 export type { ChildComposition, DelegatedPolicyOverrides } from './child-agent.ts'
 export type { AgentMessageSource, SubagentSettledMessageSource } from './continuation-messages.ts'
@@ -475,6 +483,45 @@ export class SubagentRuntime extends TypertRemoteService {
     options?: SubagentInterruptOptions,
   ): void {
     this.manager?.interrupt(targetSessionId, authority, options)
+  }
+
+  /** Whether a local or persisted subagent session is currently durably parked by an interrupt. */
+  async isParked(sessionId: SessionId, signal?: AbortSignal): Promise<boolean> {
+    if (this.manager !== undefined) {
+      return await this.manager.isParked(sessionId, signal)
+    }
+    signal?.throwIfAborted()
+    const liveAgent = this.ctx.get('agents')?.get(sessionId)
+    if (liveAgent !== undefined) {
+      return isSessionParked(liveAgent.session.snapshotEvents())
+    }
+    const openSession = this.ctx.get('sessions')?.get(sessionId)
+    if (openSession !== undefined) {
+      return isSessionParked(openSession.snapshotEvents())
+    }
+    const query = this.ctx.get('sessionQuery')
+    if (query !== undefined) {
+      try {
+        using source = await query.observeSession(sessionId, {
+          ...(signal === undefined ? {} : { signal }),
+          projectionMode: 'none',
+        })
+        return isSessionParked(source.events)
+      } catch (error: unknown) {
+        if (signal?.aborted) throw error
+        return false
+      }
+    }
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) return false
+    try {
+      await using handle = await persistence.open(sessionId, 'read', signal === undefined ? undefined : { signal })
+      const { events } = await handle.read(0, undefined, signal === undefined ? undefined : { signal })
+      return isSessionParked(events)
+    } catch (error: unknown) {
+      if (signal?.aborted) throw error
+      return false
+    }
   }
 
   /**

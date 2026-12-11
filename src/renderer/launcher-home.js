@@ -35,15 +35,11 @@ let updateCheckBusy = false;
 let lastUpdateCheck = null;
 let componentsMounted = false;
 
-/** @type {any} */
-let lastConfig = null;
-
+let lastConfig = /** @type {any} */ (null);
 /** @param {boolean} slim */
-function autoStartDesc(slim) {
-  return slim
-    ? lt('launcher.settings.autoStartDescSlim', '独立保存于启动器配置（不同步桌面端「通用设置」）。开启后启动器冷启动会自动启动已安装的桌面端；关闭则仅打开启动器。存在更新确认、待导入或上次启动失败时不自动启动。')
-    : lt('launcher.settings.autoStartDescFull', '与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。');
-}
+const autoStartDesc = (slim) => (slim
+  ? lt('launcher.settings.autoStartDescSlim', '独立保存于启动器配置（不同步桌面端「通用设置」）。开启后启动器冷启动会自动启动已安装的桌面端；关闭则仅打开启动器。存在更新确认、待导入或上次启动失败时不自动启动。')
+  : lt('launcher.settings.autoStartDescFull', '与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。'));
 
 /** @param {boolean} visible @param {any} [api] */
 function setVersionCancelVisible(visible, api = pageShell()) {
@@ -652,7 +648,9 @@ function syncLauncherState(status) {
   if (status) {
     lastStatus = status;
   }
-  document.body.dataset.launcherState = launcherState(lastStatus);
+  const state = launcherState(lastStatus);
+  document.body.dataset.launcherState = state;
+  syncNeedsRuntimeInert(state === 'notinstalled');
   syncDesktopControls();
 }
 

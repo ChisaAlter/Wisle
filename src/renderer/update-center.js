@@ -108,6 +108,89 @@
     return { percent, text: [prefix, ...parts].filter(Boolean).join(' · '), state: view.phase === 'paused' ? 'paused' : 'active' };
   }
 
+  /** @param {unknown} error */
+  function cleanErrorMessage(error) {
+    const raw = (error && typeof error === 'object' && 'message' in error)
+      ? /** @type {{ message?: unknown }} */ (error).message
+      : error;
+    return String(raw ?? '')
+      .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+      .replace(/^Error:\s*/, '')
+      .trim();
+  }
+
+  /**
+   * Maps a rejected Update Center command ID to its error operation, cleaned
+   * message, and retry action.
+   * @param {string} id
+   * @param {any} arg
+   * @param {unknown} error
+   */
+  function describeCommandError(id, arg, error) {
+    const commandId = String(id || 'check');
+    const operationMap = /** @type {Record<string, string>} */ ({
+      check: 'check',
+      download: 'download',
+      downloadFull: 'download',
+      resume: 'download',
+      install: 'install',
+      installVersion: 'install',
+      setRoute: 'setRoute',
+      setAutoDownload: 'setAutoDownload',
+      pause: 'pause',
+      cancel: 'cancel',
+    });
+    const operation = operationMap[commandId] || commandId;
+    /** @type {{ id: string, arg?: any }} */
+    const retry = arg !== undefined ? { id: commandId, arg } : { id: commandId };
+    return {
+      operation,
+      message: cleanErrorMessage(error) || '未知原因',
+      retry,
+    };
+  }
+
+  /**
+   * @param {string} id
+   * @param {string} label
+   * @param {any} retry
+   */
+  function buildRetryAction(id, label, retry) {
+    /** @type {any} */
+    const action = { id, label, kind: 'primary' };
+    if (retry?.arg !== undefined) action.arg = retry.arg;
+    return action;
+  }
+
+  /**
+   * @param {any} view
+   * @param {any} target
+   * @param {any} error
+   * @param {unknown} [locale]
+   */
+  function describeErrorActions(view, target, error, locale) {
+    if (error.operation === 'download') {
+      const retryId = error.retry?.id || 'resume';
+      const retryLabel = retryId === 'downloadFull'
+        ? tr('updateCenter.action.redownloadFull', '重新完整下载', undefined, locale)
+        : (error.canResume
+          ? tr('updateCenter.action.resume', '继续下载', undefined, locale)
+          : tr('updateCenter.action.redownload', '重新下载', undefined, locale));
+      const actions = [buildRetryAction(retryId, retryLabel, error.retry)];
+      if (view.plan?.method === 'delta' && retryId !== 'downloadFull') {
+        actions.push({ id: 'downloadFull', label: tr('updateCenter.action.downloadFull', '完整下载', undefined, locale), kind: 'link' });
+      }
+      return actions;
+    }
+    if (error.operation === 'install') {
+      if (error.retry?.id === 'install' || error.retry?.id === 'installVersion') {
+        return [buildRetryAction(error.retry.id, tr('updateCenter.action.retryInstall', '重试安装', undefined, locale), error.retry)];
+      }
+      return [{ id: target ? 'resume' : 'check', label: tr('updateCenter.action.redownloadAndInstall', '重新下载并安装', undefined, locale), kind: 'primary' }];
+    }
+    return [buildRetryAction(error.retry?.id || 'check', tr('updateCenter.action.retry', '重试', undefined, locale), error.retry)];
+  }
+
   /**
    * @param {any} view
    * @param {any} target
@@ -138,6 +221,10 @@
       check: ['updateCenter.error.check', '检查更新失败'],
       download: ['updateCenter.error.download', '下载未完成'],
       install: ['updateCenter.error.install', '安装没有启动'],
+      setRoute: ['updateCenter.error.setRoute', '切换线路失败'],
+      setAutoDownload: ['updateCenter.error.setAutoDownload', '更新自动下载设置失败'],
+      pause: ['updateCenter.error.pause', '暂停下载失败'],
+      cancel: ['updateCenter.error.cancel', '取消下载失败'],
     });
     const leadEntry = leadMap[String(error.operation || '')] || ['updateCenter.error.generic', '更新失败'];
     const lead = tr(leadEntry[0], leadEntry[1], undefined, locale);
@@ -150,26 +237,7 @@
       text: tr('updateCenter.error.format', '{lead}：{message}{networkHint}', { lead, message, networkHint }, locale),
       actions: problemActions,
     };
-    if (error.operation === 'download') {
-      out.actions = [{
-        id: 'resume',
-        label: error.canResume
-          ? tr('updateCenter.action.resume', '继续下载', undefined, locale)
-          : tr('updateCenter.action.redownload', '重新下载', undefined, locale),
-        kind: 'primary',
-      }];
-      if (view.plan?.method === 'delta') {
-        out.actions.push({ id: 'downloadFull', label: tr('updateCenter.action.downloadFull', '完整下载', undefined, locale), kind: 'link' });
-      }
-    } else if (error.operation === 'install') {
-      out.actions = [{
-        id: target ? 'resume' : 'check',
-        label: tr('updateCenter.action.redownloadAndInstall', '重新下载并安装', undefined, locale),
-        kind: 'primary',
-      }];
-    } else {
-      out.actions = [{ id: 'check', label: tr('updateCenter.action.retry', '重试', undefined, locale), kind: 'primary' }];
-    }
+    out.actions = describeErrorActions(view, target, error, locale);
   }
 
   /**
@@ -314,7 +382,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { describe, formatBytes, formatEta };
+    module.exports = { describe, describeCommandError, cleanErrorMessage, formatBytes, formatEta };
   }
   if (typeof window === 'undefined' || !window.whaleUpdateCenter) return;
 
@@ -413,25 +481,25 @@
   }
 
   // A rejected proxy is an input problem, not a failed check: mark the field
-  // invalid and surface it via the shared bottom-right Toast without shifting
-  // dialog layout, while keeping what the user typed.
+  // invalid and show a persistent inline validation message beneath it while
+  // keeping what the user typed.
   const proxyInput = /** @type {HTMLInputElement} */ (document.getElementById('proxy'));
-  /** @type {{ close: () => void } | null} */
-  let proxyToast = null;
+  const proxyError = /** @type {HTMLElement | null} */ (document.getElementById('proxy-error'));
   let proxyRejected = false;
   /** @param {string} message */
   function showProxyError(message) {
-    proxyRejected = Boolean(message);
+    const cleaned = String(message || '').trim();
+    proxyRejected = Boolean(cleaned);
     proxyInput.setAttribute('aria-invalid', String(proxyRejected));
-    if (proxyToast) {
-      proxyToast.close();
-      proxyToast = null;
-    }
-    if (message) {
-      const feedback = /** @type {any} */ (window).shellFeedback;
-      if (feedback && typeof feedback.notice === 'function') {
-        proxyToast = feedback.notice({ title: tr('updateCenter.proxyInvalidTitle', '代理设置无效'), body: message, tone: 'error' });
-      }
+    proxyInput.setAttribute('aria-describedby', proxyRejected ? 'proxy-error proxy-hint' : 'proxy-hint');
+    if (proxyError) {
+      const invalidPrefix = tr('updateCenter.proxyInvalidTitle', '代理设置无效');
+      proxyError.textContent = proxyRejected
+        ? (cleaned.startsWith(invalidPrefix)
+          ? cleaned
+          : tr('updateCenter.proxyInvalidFormat', '代理设置无效：{message}', { message: cleaned }))
+        : '';
+      proxyError.hidden = !proxyRejected;
     }
   }
 
@@ -439,28 +507,32 @@
   async function saveProxy(value) {
     if (pending) return;
     pending = true;
+    if (view) render(view);
     try {
-      render(await api.command('setProxy', value));
+      const next = await api.command('setProxy', value);
       showProxyError('');
+      render(next);
     } catch (error) {
-      // Same IPC prefix stripping as the launcher's error text.
-      showProxyError(String(error instanceof Error ? error.message : error)
-        .replace(/^Error invoking remote method '[^']*':\s*/i, '')
-        .replace(/^Error:\s*/, ''));
+      showProxyError(cleanErrorMessage(error) || '未知原因');
     } finally {
       pending = false;
       if (view) render(view);
     }
   }
 
+  /**
+   * @param {string} id
+   * @param {any} [arg]
+   */
   async function run(id, arg) {
     if (id === 'close') { void api.close(); return; }
     if (pending) return;
     pending = true;
+    if (view) render(view);
     try {
       render(await api.command(id, arg));
     } catch (error) {
-      if (view) render({ ...view, phase: 'error', error: { operation: 'check', message: error?.message || String(error) } });
+      if (view) render({ ...view, phase: 'error', error: describeCommandError(id, arg, error) });
     } finally {
       pending = false;
       if (view) render(view);
@@ -637,8 +709,8 @@
     const routeDisabled = pending || view.phase === 'verifying' || view.phase === 'installing' || view.phase === 'checking';
     syncRoutes(view.routes, view.route, routeDisabled);
     $('auto-download').checked = Boolean(view.autoDownload);
-    // Do not overwrite what the user is typing; the saved value is shown whenever the field is not focused.
-    if (document.activeElement !== proxyInput && !proxyRejected) proxyInput.value = view.proxy || '';
+    // Do not overwrite what the user is typing; the saved value is shown whenever the field is not focused, pending, or rejected.
+    if (document.activeElement !== proxyInput && !proxyRejected && !pending) proxyInput.value = view.proxy || '';
     proxyInput.disabled = pending;
     $('auto-download').disabled = pending;
     syncActionButtons($('actions'), model.actions);
@@ -649,7 +721,12 @@
     }
   }
 
-  proxyInput.addEventListener('change', (event) => {
+  proxyInput.addEventListener('input', () => {
+    if (!proxyRejected) return;
+    const value = proxyInput.value.trim();
+    if (!value || value === (view?.proxy || '')) showProxyError('');
+  });
+  proxyInput.addEventListener('change', () => {
     const value = proxyInput.value.trim();
     if (value !== (view?.proxy || '')) void saveProxy(value);
     else showProxyError('');
@@ -679,6 +756,6 @@
     event.preventDefault();
     candidates[next]?.focus();
   });
-  api.subscribe((/** @type {any} */ next) => { if (!pending) render(next); else view = next; });
+  api.subscribe((/** @type {any} */ next) => { render(next); });
   void api.state().then(render);
 })();

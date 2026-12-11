@@ -215,7 +215,22 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:install-runtime', kind: 'invoke', roles: LAUNCHER_ONLY, validate: optionalObject },
   { channel: 'shell:cancel-runtime-install', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:stop-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
-  { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
+  { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY,
+    validate(args) {
+      if (args.length > 1) {
+        throw new TypeError('start-desktop expects at most one argument');
+      }
+      const [options] = args;
+      if (options === undefined) return [];
+      if (!isPlainObject(options)) {
+        throw new TypeError('start-desktop options must be a plain object');
+      }
+      if (options.tab === undefined) return [{}];
+      if (options.tab !== 'import' && options.tab !== 'plugins') {
+        throw new TypeError('start-desktop tab must be import or plugins');
+      }
+      return [{ tab: options.tab }];
+    } },
   { channel: 'shell:start-desktop-skipped', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:plugin-forensics', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:disable-plugins', kind: 'invoke', roles: LAUNCHER_ONLY, validate: nameList },
@@ -594,6 +609,7 @@ const IPC_CONTRACT = Object.freeze([
   // --- Wisle Cloud runtime & handoff (harness) ----------------------------------------------
   { channel: 'shell:cloud-get-state', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:cloud-sync-profile', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:cloud-reconnect', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-set-server', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-sign-in-oauth', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-cancel-sign-in', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },

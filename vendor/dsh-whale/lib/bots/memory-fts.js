@@ -10,6 +10,8 @@ import { parseMemoryLine, splitLines } from './memory-helpers.js';
 const DAILY_FILE_DATE_RE = /^memory\/(\d{4}-\d{2}-\d{2})\.md$/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DECAY_HALF_LIFE_DAYS = 60;
+const MAX_QUERY_TOKENS = 16;
+const MAX_TOKEN_CHARS = 128;
 
 /** @param {string} content @param {{ scope: string, scopeId: string, sourceFile: string, defaultDate?: string | null }} opts */
 function extractIndexableEntries(content, { scope, scopeId, sourceFile, defaultDate = null }) {
@@ -77,8 +79,14 @@ function tokenizeQuery(query) {
   return String(query ?? '')
     .replace(/["*^():+-]/gu, ' ')
     .split(/\s+/u)
-    .map((t) => t.trim())
-    .filter(Boolean);
+    .map((t) => t.trim().slice(0, MAX_TOKEN_CHARS))
+    .filter(Boolean)
+    .slice(0, MAX_QUERY_TOKENS);
+}
+
+/** @param {string} value */
+function escapeLikePattern(value) {
+  return value.replace(/([%_\\])/gu, '\\$1');
 }
 
 /** @param {string} factDate @param {number} updatedAt @param {number} at */
@@ -92,8 +100,8 @@ function computeTimeDecay(factDate, updatedAt, at) {
   return Math.pow(0.5, ageDays / DECAY_HALF_LIFE_DAYS);
 }
 
-/** @param {{ botId?: string | null, scope?: string | null, groupId?: string | null, projectId?: string | null }} filters */
-function buildSearchScopeWhere({ botId = null, scope = null, groupId = null, projectId = null }) {
+/** @param {{ botId?: string | null, scope?: string | null, groupId?: string | null, projectId?: string | null, excludeProject?: boolean }} filters */
+function buildSearchScopeWhere({ botId = null, scope = null, groupId = null, projectId = null, excludeProject = false }) {
   const s = typeof scope === 'string' ? scope.trim().toLowerCase() : '';
   if (s === 'bot') {
     return botId ? { sql: "m.scope = 'bot' AND m.scope_id = ?", params: [String(botId)] } : { sql: "m.scope = 'bot'", params: [] };
@@ -108,8 +116,10 @@ function buildSearchScopeWhere({ botId = null, scope = null, groupId = null, pro
   const params = [];
   if (botId) { branches.push("(m.scope = 'bot' AND m.scope_id = ?)"); params.push(String(botId)); }
   if (groupId) { branches.push("(m.scope = 'team' AND m.scope_id = ?)"); params.push(String(groupId)); }
-  if (projectId) { branches.push("(m.scope = 'project' AND m.scope_id = ?)"); params.push(String(projectId)); }
-  if (branches.length === 0) return { sql: '1 = 1', params: [] };
+  if (projectId && !excludeProject) { branches.push("(m.scope = 'project' AND m.scope_id = ?)"); params.push(String(projectId)); }
+  if (branches.length === 0) {
+    return excludeProject ? { sql: "m.scope != 'project'", params: [] } : { sql: '1 = 1', params: [] };
+  }
   return { sql: `(${branches.join(' OR ')})`, params };
 }
 
@@ -125,11 +135,15 @@ function queryMemoryFtsRows(db, tokens, scopeWhere, safeLimit) {
   } catch {
     // Fall through to bounded LIKE search on syntax mismatch.
   }
-  const likeClauses = tokens.map(() => 'f.body LIKE ?').join(' AND ');
-  const likeParams = tokens.map((t) => `%${t}%`);
-  return db.prepare(
-    `SELECT ${selectCols}, -1.0 AS rank FROM memory_fts f JOIN memory_index_meta m ON m.entry_id = f.entry_id WHERE ${likeClauses} AND ${scopeWhere.sql} LIMIT ?`,
-  ).all(...likeParams, ...scopeWhere.params, safeLimit * 4);
+  const likeClauses = tokens.map(() => "f.body LIKE ? ESCAPE '\\'").join(' AND ');
+  const likeParams = tokens.map((t) => `%${escapeLikePattern(t)}%`);
+  try {
+    return db.prepare(
+      `SELECT ${selectCols}, -1.0 AS rank FROM memory_fts f JOIN memory_index_meta m ON m.entry_id = f.entry_id WHERE ${likeClauses} AND ${scopeWhere.sql} LIMIT ?`,
+    ).all(...likeParams, ...scopeWhere.params, safeLimit * 4);
+  } catch {
+    return [];
+  }
 }
 
 /** @param {{ db: any, metaRoot: string, readMemoryRaw: (homeDir: string) => string, readTeamMemoryFile: (metaRoot: string, groupId: string) => string, now: () => number }} deps */
@@ -166,24 +180,20 @@ export function createMemoryFtsAccess({ db, metaRoot, readMemoryRaw, readTeamMem
     });
   }
 
-  /** @param {{ projectId: string, projectDir?: string | null, content?: string | null, sourceFile?: string, at?: number }} args */
-  function indexProjectMemory({ projectId, projectDir = null, content = null, sourceFile = 'PROJECT_MEMORY.md', at = now() }) {
+  /** @param {{ projectId: string, content?: string | null, sourceFile?: string, at?: number }} args */
+  function indexProjectMemory({ projectId, content = null, sourceFile = 'memory.md', at = now() }) {
     if (!db || !projectId) return { inserted: 0, deleted: 0, total: 0 };
-    let text = typeof content === 'string' ? content : '';
-    if (!text && projectDir) {
-      const candidate = path.join(projectDir, sourceFile);
-      if (fs.existsSync(candidate)) text = fs.readFileSync(candidate, 'utf8');
-    }
+    const text = typeof content === 'string' ? content : '';
     return syncDocumentToFts(db, { scope: 'project', scopeId: String(projectId), botId: null, sourceFile, content: text, at });
   }
 
-  /** @param {{ botId?: string | null, query?: string, scope?: string | null, groupId?: string | null, projectId?: string | null, limit?: number, at?: number }} [args] */
-  function searchMemory({ botId = null, query = '', scope = null, groupId = null, projectId = null, limit = 20, at = now() } = {}) {
+  /** @param {{ botId?: string | null, query?: string, scope?: string | null, groupId?: string | null, projectId?: string | null, excludeProject?: boolean, limit?: number, at?: number }} [args] */
+  function searchMemory({ botId = null, query = '', scope = null, groupId = null, projectId = null, excludeProject = false, limit = 20, at = now() } = {}) {
     if (!db) return [];
     const tokens = tokenizeQuery(query);
     if (tokens.length === 0) return [];
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
-    const scopeWhere = buildSearchScopeWhere({ botId, scope, groupId, projectId });
+    const scopeWhere = buildSearchScopeWhere({ botId, scope, groupId, projectId, excludeProject });
     return queryMemoryFtsRows(db, tokens, scopeWhere, safeLimit)
       .map((/** @type {any} */ r) => {
         const bm25 = Math.max(0.1, -Number(r.rank || 0));

@@ -190,12 +190,21 @@
           </header>
           <div class="need-install notice warn">
             <span data-i18n="launcher.versions.needInstallTitle">需要先安装桌面端</span>
-            <span class="n-desc" data-i18n="launcher.import.needInstallDesc">导入写入桌面端 dsh-home；安装完成后本页全部功能可用。</span>
+            <span class="n-desc" data-i18n="launcher.import.needInstallDesc">导入写入桌面端 dsh-home；精简启动器仅预览扫描结果，安装完成后可前往完整桌面端执行导入。</span>
             <button type="button" class="linklike" data-goto="home" data-i18n="launcher.versions.goHomeInstall">回到首页安装</button>
           </div>
           <header class="import-head">
-            <p class="lede" data-i18n="launcher.import.lede">只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。</p>
-            <p id="import-slim-note" class="import-scope-note" hidden></p>
+            <p class="lede" id="import-lede" data-i18n="launcher.import.lede">只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。</p>
+            <section id="import-slim-note" class="notice warn import-slim-banner" hidden>
+              <span class="import-slim-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25v3.5M8 4.75h.01" /></svg>
+              </span>
+              <div class="import-slim-copy">
+                <strong class="import-slim-title" data-i18n="launcher.import.slimBannerTitle">精简启动器仅支持只读预览</strong>
+                <p class="import-slim-desc" id="import-slim-desc" data-i18n="launcher.import.slimBannerDesc">桌面端已安装。前往完整桌面端可直接勾选项目并安全执行导入。</p>
+              </div>
+              <button type="button" class="primary small" id="btn-import-handoff" data-i18n="launcher.import.openDesktopImport">打开完整桌面端执行导入</button>
+            </section>
             <div class="import-scope-note"><span data-i18n="launcher.import.scopeSummary">将迁移：会话、附件、技能、插件、MCP 与个性化设置；工作区文件不迁移。</span>
               <details class="import-scope-detail">
                 <summary data-i18n="launcher.import.viewScopeDetail">查看完整迁移清单</summary>
@@ -273,6 +282,7 @@
             <div class="import-foot-run">
               <span class="import-selection-line" id="import-selection-line" data-i18n="launcher.import.noneSelected">未选择</span>
               <button type="button" class="primary" id="btn-import" aria-describedby="import-scope import-selection-line" data-i18n="launcher.import.startImport">开始导入</button>
+              <button type="button" class="primary" id="btn-import-footer-handoff" hidden data-i18n="launcher.import.openDesktopImport">打开完整桌面端执行导入</button>
             </div>
           </footer>
         </section>
@@ -282,7 +292,7 @@
           </header>
           <div class="need-install notice warn">
             <span data-i18n="launcher.versions.needInstallTitle">需要先安装桌面端</span>
-            <span class="n-desc" data-i18n="launcher.plugins.needInstallDesc">插件名单来自桌面端运行时；安装完成后可查看与禁用。</span>
+            <span class="n-desc" data-i18n="launcher.plugins.needInstallDesc">插件名单来自桌面端运行时；安装完成后可查看与禁用，并在完整桌面端移除插件。</span>
             <button type="button" class="linklike" data-goto="home" data-i18n="launcher.versions.goHomeInstall">回到首页安装</button>
           </div>
           <p class="lede lede-block" id="forensics-summary" data-i18n="launcher.plugins.lede">查看已安装插件，并根据启动日志识别可疑冲突。禁用或移除后可重新启动桌面端。</p>
