@@ -196,7 +196,7 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
       assert.equal(signedIn.signedIn, true);
       assert.equal(signedIn.activeSpaceId, 'sp_1');
       assert.equal(signedIn.deviceState.state, DEVICE_STATES.ACTIVE);
-      assert.match(String(signedIn.proxyBaseUrl), /^http:\/\/127\.0\.0\.1:\d+\/cloud-proxy$/);
+      assert.match(String(signedIn.proxyBaseUrl), /^http:\/\/127\.0\.0\.1:\d+\/cloud-proxy\/[0-9a-f]{64}$/);
 
       // Native dialog defaults to Cancel (`defaultId: 0`, `cancelId: 0`); declining refuses downgrade & grant.
       allowNative = false;
