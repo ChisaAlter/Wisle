@@ -55,14 +55,23 @@ function formatVersionSubtext(installed, current, running) {
   return `${running && !installed.registeredInstall ? '运行位置' : '安装位置'} ${installed.installPath}`;
 }
 
+/** @type {any} */
+let lastReleasesPayload = null;
+
 /** @param {any} installed @param {any} current @param {boolean} [running] */
 function renderVersionLead(installed, current, running = Boolean(current)) {
   const version = current || installed?.version || '';
-  $('ver-label').textContent = running ? '当前运行' : '本机版本';
+  $('ver-label').textContent = running
+    ? lt('launcher.versions.runningVersion', '当前运行')
+    : lt('launcher.versions.localVersion', '本机版本');
   const runningFromSource = Boolean(installed?.runningFromSource);
   const label = version
-    ? `v${normalizeRelVer(version)}${runningFromSource ? ' · 源码运行' : ''}`
-    : (runningFromSource ? '源码运行' : (installed?.registeredInstall === false ? '未安装' : '版本未知'));
+    ? `v${normalizeRelVer(version)}${runningFromSource ? ` · ${lt('launcher.versions.sourceRun', '源码运行')}` : ''}`
+    : (runningFromSource
+      ? lt('launcher.versions.sourceRun', '源码运行')
+      : (installed?.registeredInstall === false
+        ? lt('launcher.versions.notInstalled', '未安装')
+        : lt('launcher.versions.unknownVersion', '版本未知')));
   $('ver-num').textContent = label;
   const sub = $('ver-now-sub');
   if (sub) {
@@ -81,7 +90,9 @@ function renderVersionLead(installed, current, running = Boolean(current)) {
     noteNode.hidden = true;
   }
   const btn = $('btn-uninstall-app');
-  btn.textContent = installed?.uninstallUsesSettings ? '打开应用设置' : '卸载本机应用';
+  btn.textContent = installed?.uninstallUsesSettings
+    ? lt('launcher.versions.openAppSettings', '打开应用设置')
+    : lt('launcher.versions.uninstallApp', '卸载本机应用');
   const canUninstall = Boolean(installed?.uninstallAvailable);
   btn.hidden = !canUninstall;
   btn.disabled = !canUninstall;
@@ -105,9 +116,11 @@ function releaseActionLabel(row, current = Boolean(row?.current)) {
     return null;
   }
   if (row.newer) {
-    return updateCenterApi() ? '更新到此版本' : '完全下载';
+    return updateCenterApi()
+      ? lt('launcher.versions.updateToVersion', '更新到此版本')
+      : lt('launcher.versions.fullDownload', '完全下载');
   }
-  return '切换至此版本';
+  return lt('launcher.versions.switchToVersion', '切换至此版本');
 }
 
 function releaseActionButtons(row, rowDelta, current = Boolean(row?.current)) {
@@ -116,7 +129,7 @@ function releaseActionButtons(row, rowDelta, current = Boolean(row?.current)) {
   // The update center picks the cheapest transfer itself; no per-row choice.
   const delta = updateCenterApi() ? null : rowDelta;
   if (delta && label) {
-    parts.push(h('button', { type: 'button', class: 'primary small', dataset: { deltaTag: row.tag || '' } }, '增量更新'));
+    parts.push(h('button', { type: 'button', class: 'primary small', dataset: { deltaTag: row.tag || '' } }, lt('launcher.versions.deltaUpdate', '增量更新')));
   }
   if (label) {
     const kind = row.newer ? 'update' : 'switch';
@@ -126,7 +139,9 @@ function releaseActionButtons(row, rowDelta, current = Boolean(row?.current)) {
       dataset: { installTag: row.tag || '', installKind: kind },
     }, label));
   } else if (!current) {
-    const reason = row?.installable ? '不可用' : '无安装包';
+    const reason = row?.installable
+      ? lt('launcher.versions.unavailable', '不可用')
+      : lt('launcher.versions.noInstaller', '无安装包');
     parts.push(h('button', { type: 'button', class: 'ghost small', disabled: true }, reason));
   }
   return parts;
@@ -153,14 +168,19 @@ function releaseDetailNode(row, delta, running, current = Boolean(row?.current))
   const actions = releaseActionButtons(row, delta, current);
   return h('div', { class: 'rel-detail', hidden: true },
     h('div', { class: 'rel-detail-meta row-meta' }, meta.join(' · ')),
-    h('p', { class: 'rel-notes' }, notes || '该版本未提供更新说明。'),
+    h('p', { class: 'rel-notes' }, notes || lt('main.update.noNotes', '该版本未提供更新说明。')),
     actions.length
       ? h('div', { class: 'rel-detail-actions' }, ...actions)
-      : (current ? h('div', { class: 'row-meta' }, `当前${running ? '正在运行' : '已安装'}此版本`) : null));
+      : (current
+        ? h('div', { class: 'row-meta' }, running
+          ? lt('launcher.versions.currentlyRunningThis', '当前正在运行此版本')
+          : lt('launcher.versions.currentlyInstalledThis', '当前已安装此版本'))
+        : null));
 }
 
 /** @param {any} payload */
 function renderReleases(payload) {
+  lastReleasesPayload = payload;
   const running = releaseIsRunning(payload);
   renderVersionLead(payload?.installed, payload?.current, running);
   const list = $('release-list');
@@ -181,7 +201,7 @@ function renderReleases(payload) {
     || rows.find((/** @type {any} */ row) => row && !isRowCurrent(row, payload) && row.newer);
   if (updateRow) {
     const delta = updateRow.delta || deltaFor(updateRow.tag);
-    badgeEl.textContent = `发现新版本 ${updateRow.tag || updateRow.version || ''}`;
+    badgeEl.textContent = lt('launcher.versions.foundNew', '发现新版本 {version}', { version: updateRow.tag || updateRow.version || '' });
     badgeEl.className = 'badge blue';
     badgeEl.hidden = false;
     if (cta) {
@@ -191,7 +211,7 @@ function renderReleases(payload) {
   } else {
     const installed = payload && payload.installed;
     const known = Boolean(payload?.current || installed?.version) && rows.length > 0;
-    badgeEl.textContent = known ? '已是最新' : '';
+    badgeEl.textContent = known ? lt('launcher.versions.upToDate', '已是最新') : '';
     badgeEl.className = 'badge green';
     badgeEl.hidden = !known;
     if (cta) {
@@ -199,7 +219,7 @@ function renderReleases(payload) {
     }
   }
   if (!rows.length) {
-    mount(list, h('li', {}, h('span', { class: 'row-meta' }, payload?.message || '暂无可列出的正式版。')));
+    mount(list, h('li', {}, h('span', { class: 'row-meta' }, payload?.message || lt('launcher.versions.noReleases', '暂无可列出的正式版。'))));
     return;
   }
   const latestIdx = rows.findIndex((/** @type {any} */ row) => row && !row.prerelease);
@@ -207,11 +227,11 @@ function renderReleases(payload) {
     const current = isRowCurrent(row, payload);
     const delta = row && !current && row.newer ? (row.delta || deltaFor(row.tag)) : null;
     const marks = [
-      index === latestIdx ? h('span', { class: 'badge green' }, '最新') : null,
-      current ? badge('当前') : null,
-      row.prerelease ? badge('预发布') : null,
-      delta ? h('span', { class: 'badge blue' }, `增量${formatBytes(delta.size) ? ` ${formatBytes(delta.size)}` : ''}`) : null,
-      row.installable ? null : badge('无安装包', true),
+      index === latestIdx ? h('span', { class: 'badge green' }, lt('launcher.versions.latest', '最新')) : null,
+      current ? badge(lt('launcher.versions.current', '当前')) : null,
+      row.prerelease ? badge(lt('launcher.versions.prerelease', '预发布')) : null,
+      delta ? h('span', { class: 'badge blue' }, `${lt('launcher.home.deltaBadge', '增量')}${formatBytes(delta.size) ? ` ${formatBytes(delta.size)}` : ''}`) : null,
+      row.installable ? null : badge(lt('launcher.versions.noInstaller', '无安装包'), true),
     ];
     const metaBits = [];
     if (row.publishedAt) {
@@ -225,7 +245,7 @@ function renderReleases(payload) {
         h('span', { class: 'row-main' },
           h('span', { class: 'row-title' }, `${row.tag || row.version || ''} `, ...marks),
           h('span', { class: 'row-meta' }, metaBits.join(' · '))),
-        current ? h('span', { class: 'row-meta' }, running ? '运行中' : '已安装') : null,
+        current ? h('span', { class: 'row-meta' }, running ? lt('launcher.versions.running', '运行中') : lt('launcher.versions.installed', '已安装')) : null,
         h('svg', { class: 'rel-chev', viewBox: '0 0 16 16', 'aria-hidden': 'true' },
           h('path', { fill: 'currentColor', d: 'M8 10.6 3.7 6.3l1.1-1.1L8 8.4l3.2-3.2 1.1 1.1z' }))),
       releaseDetailNode(row, delta, running, current));
