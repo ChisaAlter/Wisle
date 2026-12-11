@@ -6,53 +6,23 @@
  * - Single-task stop (`AbortController` + subtree drain) and single-task retry
  * - `subagent/end` settlement serialized through the per-project write queue
  */
-import {
-  beginDesktopAdmission,
-  drainAgentAndJobs,
-} from 'dsh-shared/managed-task-runtime';
+import { beginDesktopAdmission, drainAgentAndJobs } from 'dsh-shared/managed-task-runtime';
 import { safeReadStoreFileSync } from './files.js';
 import {
-  COORDINATOR_CONTEXT_NAME,
-  COORDINATOR_CONTEXT_ORDER,
-  COORDINATOR_SECTION_NAME,
-  COORDINATOR_SECTION_ORDER,
-  buildActivationParams,
-  continuationPrompt,
-  coordinatorDynamicContextText,
-  coordinatorRules,
-  coordinatorSectionText,
-  formatDispatchSummary,
-  replyLanguage,
-  workerPrompt,
+  COORDINATOR_CONTEXT_NAME, COORDINATOR_CONTEXT_ORDER, COORDINATOR_SECTION_NAME, COORDINATOR_SECTION_ORDER,
+  buildActivationParams, continuationPrompt, coordinatorDynamicContextText, coordinatorRules,
+  coordinatorSectionText, formatDispatchSummary, replyLanguage, workerPrompt,
 } from './runner-prompts.js';
+import { createNonWorktreeRunTracker, loadWorkerHandoffContext } from './runner-handoff.js';
 import { createWorktreeRecovery } from './runner-recovery.js';
 import { createReportDispatcher } from './runner-reports.js';
-import {
-  applyUnifiedSettlement,
-  buildNotRequiredVerification,
-  runTaskVerification,
-} from './settlement.js';
-import {
-  dependencyGate,
-  effectiveTaskRoute,
-  httpError,
-  messageOf,
-  routeChanged,
-  workerIsLive,
-} from './schema.js';
+import { applyUnifiedSettlement, buildNotRequiredVerification, runTaskVerification } from './settlement.js';
+import { dependencyGate, effectiveTaskRoute, httpError, messageOf, routeChanged, workerIsLive } from './schema.js';
 import { isDirectory } from './store.js';
 
 export {
-  COORDINATOR_CONTEXT_NAME,
-  COORDINATOR_CONTEXT_ORDER,
-  COORDINATOR_SECTION_NAME,
-  COORDINATOR_SECTION_ORDER,
-  continuationPrompt,
-  coordinatorDynamicContextText,
-  coordinatorRules,
-  coordinatorSectionText,
-  replyLanguage,
-  workerPrompt,
+  COORDINATOR_CONTEXT_NAME, COORDINATOR_CONTEXT_ORDER, COORDINATOR_SECTION_NAME, COORDINATOR_SECTION_ORDER,
+  continuationPrompt, coordinatorDynamicContextText, coordinatorRules, coordinatorSectionText, replyLanguage, workerPrompt,
 };
 
 function continuationNotes(task, note) {
@@ -72,6 +42,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
   const earlySettlements = new Map();
 
   const taskKey = (projectId, taskId) => `${projectId}:${taskId}`;
+  const nonWorktreeRuns = createNonWorktreeRunTracker(taskKey);
   const getService = (name) => ctx?.get?.(name) ?? ctx?.[name];
 
   async function resolveCoordinatorAgent(project) {
@@ -193,6 +164,11 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     const candidateDir = task.worktreePath || project.workspace;
     const workdir = candidateDir && (await isDirectory(candidateDir)) ? candidateDir : '';
     const controller = new AbortController();
+    const isNonWorktree = !task.worktreePath && Boolean(project.workspace);
+    const baselinePaths = isNonWorktree && typeof worktree?.captureWorkspaceBaseline === 'function'
+      ? await worktree.captureWorkspaceBaseline(project.workspace).catch(() => null)
+      : null;
+    if (isNonWorktree) nonWorktreeRuns.register(project, task, baselinePaths);
     const prev = {
       status: task.status,
       finishedAt: task.finishedAt,
@@ -243,6 +219,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
         return { continued: false, reason: messageOf(error), permitConsumed: true };
       }
       activeRuns.delete(key);
+      if (isNonWorktree) nonWorktreeRuns.remove(key);
       await store.withProjectLock(project.id, async () => {
         const latest = await store.readProject(project.id);
         const row = latest.tasks.find((c) => c.id === task.id);
@@ -347,17 +324,35 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
 
   async function spawnFreshWorker({ subagents, exec, project, task, note, key, permit, continueFailure }) {
     const notes = note ? [note] : [];
-    const memoryFiles = await memory.readMemoryFiles(project.id);
+    const [memoryFiles, handoff, envInfo] = await Promise.all([
+      memory.readMemoryFiles(project.id),
+      loadWorkerHandoffContext(library, project, task),
+      prepareWorkdir(project, task),
+    ]);
     const controller = new AbortController();
-    const envInfo = await prepareWorkdir(project, task);
+    const isNonWorktree = !envInfo.preparedWorktree && Boolean(project.workspace);
+    const baselinePaths = isNonWorktree && typeof worktree?.captureWorkspaceBaseline === 'function'
+      ? await worktree.captureWorkspaceBaseline(project.workspace).catch(() => null)
+      : null;
+    if (isNonWorktree) nonWorktreeRuns.register(project, task, baselinePaths);
+
     const { route, agentPreset, effort, params } = buildActivationParams({
-      project, task, memoryFiles, envInfo, notes, exec, controller,
+      project,
+      task,
+      memoryFiles,
+      envInfo,
+      notes,
+      exec,
+      controller,
+      libraryIndexText: handoff.libraryIndexText,
+      upstreamDependencies: handoff.upstreamDependencies,
     });
 
     let started;
     try {
       started = await subagents.startActivation(params);
     } catch (error) {
+      if (isNonWorktree) nonWorktreeRuns.remove(key);
       await cleanupNewWorktreeOnFailure(project, task, envInfo.preparedWorktree, error);
       throw new Error(`Could not start the worker: ${messageOf(error)}`);
     }
@@ -404,10 +399,11 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       store.emitChange({ type: 'task.dispatched', projectId: project.id, taskId: task.id });
       await settleWorker(deferredEarlySettlement);
     } else if (settledImmediately) {
+      const settlementMeta = nonWorktreeRuns.consume(key);
       releaseRun(key, childSessionId);
       store.emitChange({ type: 'task.settled', projectId: project.id, taskId: task.id });
       if (settledSnapshot) {
-        void reports.enqueueCoordinatorReport(settledSnapshot.project, settledSnapshot.task).catch(() => {
+        void reports.enqueueCoordinatorReport(settledSnapshot.project, settledSnapshot.task, settlementMeta).catch(() => {
           // Best-effort coordinator report-back after immediate settlement.
         });
         void scheduleReadyTasks(project.id).catch(() => {
@@ -524,6 +520,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       }
 
       releaseRun(key, childSessionId);
+      nonWorktreeRuns.remove(key);
 
       const updatedTask = await store.withProjectLock(projectId, async () => {
         const latest = await store.readProject(projectId);
@@ -715,12 +712,14 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       };
     });
 
-    releaseRun(taskKey(matchProjectId, matchTaskId), childId);
+    const settledKey = taskKey(matchProjectId, matchTaskId);
+    const settlementMeta = nonWorktreeRuns.consume(settledKey);
+    releaseRun(settledKey, childId);
     if (eventType) {
       store.emitChange({ type: eventType, projectId: matchProjectId, taskId: matchTaskId });
     }
     if (settledSnapshot) {
-      await reports.enqueueCoordinatorReport(settledSnapshot.project, settledSnapshot.task).catch(() => {
+      await reports.enqueueCoordinatorReport(settledSnapshot.project, settledSnapshot.task, settlementMeta).catch(() => {
         // Best-effort coordinator report-back; task settlement is already persisted.
       });
       if (settledSnapshot.slotFreed && !settledSnapshot.project.archived && !settledSnapshot.project.paused) {
@@ -778,6 +777,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     inFlightDispatches.clear();
     stoppingTasks.clear();
     earlySettlements.clear();
+    nonWorktreeRuns.clear();
   }
 
   return {
