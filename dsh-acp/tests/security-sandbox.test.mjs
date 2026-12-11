@@ -14,7 +14,8 @@ import {
 } from '../lib/delegate-cwd.js';
 import { createTaskCheckout, removeTaskCheckout } from '../lib/isolation.js';
 import { providerRequestKind } from '../lib/acp-session-utils.js';
-import { AcpSessionConnection, AcpTurnExecution } from '../lib/acp-session.js';
+import { AcpSessionConnection } from '../lib/acp-session.js';
+import { AcpTurnExecution } from '../lib/acp-turn.js';
 import { createAcpAgentsManager } from '../lib/index.js';
 import {
   saveAgentsConfig,
@@ -226,16 +227,55 @@ test('requestAcpApproval honors child runtime_mode=approval-required under dange
     const conn = new AcpSessionConnection({ cwd: root, agentConfig: { id: 'worker', name: 'Worker' } });
     conn.hostAgent = childAgent;
     const turn = new AcpTurnExecution({ connection: conn, hostAgent: childAgent, signal: new AbortController().signal });
-    // Even though host is danger-full-access + never, child runtimeMode='approval-required' must NOT short-circuit to allow
-    // (because askOperation sees host danger-full-access+never or approvalPolicy='on-request' via runtimePolicy).
-    // Verify with approvalPolicy='ask' on humanOwner that requestApproval routes to humanOwner instead of short-circuiting.
+    // Even though host is danger-full-access + never, child runtimeMode='approval-required' MUST prompt humanOwner.
     const approved = await capturedRequestApproval(
       { entry: { kind: 'execute', name: 'acp_execute', title: 'Run shell', args: {} }, turn, connection: conn },
       { toolCall: { kind: 'execute', title: 'Run shell' } },
     );
-    // Under danger-full-access + never, askOperation allows only when host policy is never,
-    // wait — verify specifically when approval.policyOf returns 'ask' for root while child had 'never' or vice versa:
-    assert.equal(typeof approved, 'boolean');
+    assert.equal(askedOwnerId, 'human-root', 'danger-full-access + never + runtimeMode=approval-required must prompt humanOwner');
+    assert.equal(approved, false);
+
+    // workspace-write + never + runtimeMode='approval-required' must ALSO prompt humanOwner instead of silent false.
+    let wsAskedOwnerId = null;
+    const wsManager = createAcpAgentsManager({
+      agents: new Map([[rootParent.id, rootParent], [childAgent.id, childAgent]]),
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write' }) },
+      approval: { policyOf: () => 'never' },
+      userQuestions: {
+        ask: async ({ agent }) => {
+          wsAskedOwnerId = agent.id;
+          return { answers: [{ id: 'q', selected: ['Deny'] }] };
+        },
+      },
+    }, { storeFile });
+    try {
+      wsManager.tasks.begin(rootParent, {
+        childId: childAgent.id,
+        agentId: 'worker',
+        agentName: 'Worker',
+        model: 'default',
+        runtimeMode: 'approval-required',
+        interactionMode: 'default',
+      });
+      for await (const _chunk of wsManager.adapter.stream({
+        provider: 'acp:worker',
+        model: 'default',
+        sessionId: childAgent.id,
+        messages: [{ id: 'm-ws', role: 'user', content: [{ type: 'text', text: 'run' }] }],
+        signal: new AbortController().signal,
+      })) { /* drain */ }
+      const wsConn = new AcpSessionConnection({ cwd: root, agentConfig: { id: 'worker', name: 'Worker' } });
+      wsConn.hostAgent = childAgent;
+      const wsTurn = new AcpTurnExecution({ connection: wsConn, hostAgent: childAgent, signal: new AbortController().signal });
+      const wsApproved = await capturedRequestApproval(
+        { entry: { kind: 'execute', name: 'acp_execute', title: 'Run shell', args: {} }, turn: wsTurn, connection: wsConn },
+        { toolCall: { kind: 'execute', title: 'Run shell' } },
+      );
+      assert.equal(wsAskedOwnerId, 'human-root', 'workspace-write + never + runtimeMode=approval-required must prompt humanOwner');
+      assert.equal(wsApproved, false);
+    } finally {
+      await wsManager.dispose();
+    }
 
     // Now verify explicitly: when host is danger-full-access + policyOf(root)='never' AND child is NOT parentSession
     // (direct root or standalone with runtimeMode='approval-required'), approvalService.request is called instead of hostFullAccess short-circuit!
@@ -276,7 +316,6 @@ test('requestAcpApproval honors child runtime_mode=approval-required under dange
     } finally {
       await manager2.dispose();
     }
-    void askedOwnerId;
   } finally {
     await manager.dispose();
     fs.rmSync(root, { recursive: true, force: true });
@@ -541,5 +580,112 @@ test('env sanitization, secret classification, redactSecrets, symlink-safe logs,
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+test('relative terminal cwd resolves against conn.cwd, clientFileSystem honors baseCwd & rejects UNC pre-fs, recordApproval passes toolKind, and buildTerminalEnv scrubs host & win32-cased secrets', async (t) => {
+  await initAgentRuntime();
+  const { AcpClientPolicy } = runtimeBundle().providers;
+  const root = tempDir('acp-rel-cwd-bridge-');
+  const workspace = path.join(root, 'workspace');
+  const subdir = path.join(workspace, 'sub');
+  const outside = path.join(root, 'outside');
+  fs.mkdirSync(subdir, { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+
+  // 1) handleCreateTerminal resolves relative cwd against conn.cwd (both workspaceWrite and dangerFullAccess)
+  const createdRequests = [];
+  const conn = new AcpSessionConnection({
+    cwd: workspace,
+    agentConfig: { name: 'RelTerm', permissionPolicy: 'ask' },
+    requestApproval: async () => 'allowed-once',
+  });
+  conn.activeTurn = new AcpTurnExecution({ connection: conn });
+  conn._policyGrants = AcpClientPolicy.makeAcpClientPolicyGrants();
+  const fakeTerminals = {
+    create: (req) => {
+      createdRequests.push(req);
+      return runtimeBundle().effect.Effect.succeed({ terminalId: `t-${createdRequests.length}` });
+    },
+  };
+  const wsPolicy = { runtimeMode: 'approval-required', cwd: workspace, approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } };
+  const fullPolicy = { runtimeMode: 'full-access', cwd: workspace, approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } };
+  const toPromise = (eff) => runtimeBundle().effect.runCatch(eff);
+
+  try {
+    await conn._handleCreateTerminal({ sessionId: 's', command: 'echo', cwd: 'sub' }, fakeTerminals, wsPolicy, runtimeBundle().providers, toPromise);
+    assert.equal(createdRequests[0].cwd, fs.realpathSync.native(subdir), 'relative terminal cwd must resolve inside conn.cwd');
+
+    await assert.rejects(
+      conn._handleCreateTerminal({ sessionId: 's', command: 'echo', cwd: '../outside' }, fakeTerminals, wsPolicy, runtimeBundle().providers, toPromise),
+      /outside|workspace/i,
+    );
+
+    await conn._handleCreateTerminal({ sessionId: 's', command: 'echo', cwd: '../outside' }, fakeTerminals, fullPolicy, runtimeBundle().providers, toPromise);
+    assert.equal(createdRequests[1].cwd, path.resolve(workspace, '../outside'), 'dangerFullAccess relative cwd must resolve against conn.cwd, not process.cwd()');
+
+    // 2) recordApproval passes toolKind: toolCall.kind (non-execute cannot unlock terminal/create)
+    const grants = AcpClientPolicy.makeAcpClientPolicyGrants();
+    grants.recordApproval({ kind: 'command', toolKind: 'read', scope: 'turn', turnKey: 'tk' });
+    assert.equal(grants.allowsExecute('tk'), false, 'toolKind !== execute must not grant terminal execution');
+    grants.recordApproval({ kind: 'command', toolKind: 'execute', scope: 'turn', turnKey: 'tk' });
+    assert.equal(grants.allowsExecute('tk'), true);
+
+    // 3) AntigravityClientFiles baseCwd + handleReadTextFile/handleWriteTextFile relative paths & UNC pre-fs rejection
+    const cfs = await runtimeBundle().clientFileSystem([workspace], workspace);
+    await cfs.writeTextFile({ path: 'sub/rel.txt', content: 'via-base-cwd' });
+    assert.equal(fs.readFileSync(path.join(subdir, 'rel.txt'), 'utf8'), 'via-base-cwd');
+    assert.equal((await cfs.readTextFile({ path: 'sub/rel.txt' })).content, 'via-base-cwd');
+    await assert.rejects(cfs.readTextFile({ path: '../outside/secret.txt' }), /outside/i);
+
+    let handlers;
+    const bridgeConn = new AcpSessionConnection({
+      cwd: workspace,
+      agentConfig: { name: 'BridgeRel', permissionPolicy: 'auto-allow' },
+      getRuntimePolicy: () => ({ runtimeMode: 'full-access', cwd: workspace, approvalPolicy: 'never', sandboxPolicy: { type: 'workspaceWrite' } }),
+    });
+    bridgeConn.api = { assignHandlers: async (h) => { handlers = h; } };
+    await bridgeConn._wireHandlers();
+    try {
+      await handlers.handleWriteTextFile({ path: 'sub/wired.txt', content: 'wired-rel' });
+      assert.equal((await handlers.handleReadTextFile({ path: 'sub/wired.txt' })).content, 'wired-rel');
+      assert.ok(bridgeConn.writtenPaths.has(path.resolve(workspace, 'sub/wired.txt')));
+    } finally {
+      await bridgeConn.close();
+    }
+
+    if (process.platform === 'win32') {
+      const lstatSpy = t.mock.method(fs, 'lstatSync', () => { assert.fail('UNC path must be rejected before fs access'); });
+      await assert.rejects(cfs.readTextFile({ path: '\\\\127.0.0.1\\C$\\Windows\\System32\\drivers\\etc\\hosts' }), /outside/i);
+      await assert.rejects(cfs.readTextFile({ path: '\\\\?\\C:\\Windows\\win.ini' }), /outside/i);
+      assert.equal(lstatSpy.mock.callCount(), 0);
+      lstatSpy.mock.restore();
+    }
+
+    // 4) buildTerminalEnv scrubs host secrets & win32 case variants
+    const termEnv = buildTerminalEnv(
+      {
+        PATH: '/usr/bin',
+        OPENAI_API_KEY: 'host-openai-secret',
+        HTTPS_PROXY: 'http://alice:pw@proxy.local:8080',
+        CUSTOM_VAR: 'old-val',
+        SAFE_HOST: 'keep',
+      },
+      {
+        openai_api_key: 'agent-lower-secret',
+        custom_var: 'new-val',
+      },
+    );
+    assert.equal(termEnv.OPENAI_API_KEY, undefined);
+    assert.equal(termEnv.openai_api_key, undefined);
+    assert.equal(termEnv.HTTPS_PROXY, undefined);
+    assert.equal(termEnv.SAFE_HOST, 'keep');
+    if (process.platform === 'win32') {
+      assert.equal(termEnv.CUSTOM_VAR, undefined, 'win32 non-secret replacement must remove old case variant');
+      assert.equal(termEnv.custom_var, 'new-val');
+    }
+  } finally {
+    await conn.close();
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

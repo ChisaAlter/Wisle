@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const zlib = require('node:zlib');
 const { readBodyLimited } = require('../../shared/secret');
-const { createCloudProxyServer } = require('./cloud-proxy');
+const { createCloudProxyServer, bridgeUpgradedSockets } = require('./cloud-proxy');
 
 /**
  * Send a raw HTTP/1.1 WebSocket Upgrade probe via `node:http` to inspect exact status & headers.
@@ -326,7 +326,7 @@ test('cloud-proxy strips upstream Content-Encoding and Keep-Alive after fetch de
     assert.equal(rawResp.statusCode, 200);
     assert.equal(rawResp.headers['content-encoding'], undefined);
     assert.equal(rawResp.headers['keep-alive'], undefined);
-    assert.equal(Number(rawResp.headers['content-length']), rawResp.body.byteLength);
+    assert.equal(rawResp.headers['content-length'], undefined);
     assert.deepEqual(JSON.parse(rawResp.body.toString('utf8')), samplePayload);
   } finally {
     await proxy.stop();
@@ -511,4 +511,373 @@ test('cloud-proxy aborts with 409/401 when session switches during ensureFreshSe
       upstream.close(resolve);
     });
   }
+});
+
+test('cloud-proxy streams chunked downloads incrementally, preserves fixed Content-Length, and handles empty-body responses', async () => {
+  /** @type {() => void} */
+  let releaseSecondChunk = () => {};
+  const secondChunkGate = new Promise((resolve) => {
+    releaseSecondChunk = () => resolve(undefined);
+  });
+
+  const upstream = http.createServer(async (req, res) => {
+    if (req.url === '/chunked') {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Transfer-Encoding': 'chunked',
+      });
+      res.write('chunk-one:');
+      await secondChunkGate;
+      res.end('chunk-two');
+      return;
+    }
+    if (req.url === '/fixed') {
+      const payload = Buffer.from('fixed-length-body', 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': String(payload.byteLength),
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(payload);
+      return;
+    }
+    if (req.url === '/no-content') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: `http://127.0.0.1:${upAddr.port}`, accessToken: 'jwt-stream' }),
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+
+    // 1. Chunked response must deliver chunk 1 before upstream sends chunk 2.
+    const chunkedResult = await new Promise((resolve, reject) => {
+      const req = http.get(`${proxyBaseUrl}/sp_stream/chunked`, (res) => {
+        let sawFirstBeforeRelease = false;
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+          if (!sawFirstBeforeRelease && body.includes('chunk-one:')) {
+            sawFirstBeforeRelease = true;
+            releaseSecondChunk();
+          }
+        });
+        res.on('end', () => resolve({
+          statusCode: res.statusCode,
+          headers: res.headers,
+          body,
+          sawFirstBeforeRelease,
+        }));
+        res.on('error', reject);
+      });
+      req.once('error', reject);
+    });
+    assert.equal(chunkedResult.statusCode, 200);
+    assert.equal(chunkedResult.headers['content-length'], undefined);
+    assert.equal(chunkedResult.sawFirstBeforeRelease, true);
+    assert.equal(chunkedResult.body, 'chunk-one:chunk-two');
+
+    // 2. Uncompressed fixed-length response preserves Content-Length.
+    const fixedRes = await fetch(`${proxyBaseUrl}/sp_stream/fixed`);
+    assert.equal(fixedRes.status, 200);
+    assert.equal(fixedRes.headers.get('content-length'), String(Buffer.byteLength('fixed-length-body')));
+    assert.equal(await fixedRes.text(), 'fixed-length-body');
+
+    // 3. HEAD and 204 responses finish cleanly without hanging.
+    const headRes = await fetch(`${proxyBaseUrl}/sp_stream/fixed`, { method: 'HEAD' });
+    assert.equal(headRes.status, 200);
+    assert.equal(headRes.headers.get('content-length'), String(Buffer.byteLength('fixed-length-body')));
+    assert.equal(await headRes.text(), '');
+
+    const noContentRes = await fetch(`${proxyBaseUrl}/sp_stream/no-content`);
+    assert.equal(noContentRes.status, 204);
+    assert.equal(await noContentRes.text(), '');
+  } finally {
+    releaseSecondChunk();
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+  }
+});
+
+test('cloud-proxy flushes SSE headers and events immediately before upstream stream closes', async () => {
+  /** @type {() => void} */
+  let releaseSecondEvent = () => {};
+  const secondEventGate = new Promise((resolve) => {
+    releaseSecondEvent = () => resolve(undefined);
+  });
+
+  const upstream = http.createServer(async (_req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache',
+    });
+    res.flushHeaders();
+    res.write('data: first-event\n\n');
+    await secondEventGate;
+    res.write('data: second-event\n\n');
+    res.end();
+  });
+
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  const upAddr = /** @type {import('node:net').AddressInfo} */ (upstream.address());
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: `http://127.0.0.1:${upAddr.port}`, accessToken: 'jwt-sse' }),
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+    const sseResult = await new Promise((resolve, reject) => {
+      const req = http.get(`${proxyBaseUrl}/sp_sse/events`, (res) => {
+        let deliveredBeforeClose = false;
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          text += chunk;
+          if (!deliveredBeforeClose && text.includes('data: first-event\n\n')) {
+            deliveredBeforeClose = true;
+            releaseSecondEvent();
+          }
+        });
+        res.on('end', () => resolve({
+          statusCode: res.statusCode,
+          contentType: res.headers['content-type'],
+          contentLength: res.headers['content-length'],
+          deliveredBeforeClose,
+          text,
+        }));
+        res.on('error', reject);
+      });
+      req.once('error', reject);
+    });
+
+    assert.equal(sseResult.statusCode, 200);
+    assert.equal(sseResult.contentType, 'text/event-stream; charset=utf-8');
+    assert.equal(sseResult.contentLength, undefined);
+    assert.equal(sseResult.deliveredBeforeClose, true);
+    assert.equal(sseResult.text, 'data: first-event\n\ndata: second-event\n\n');
+  } finally {
+    releaseSecondEvent();
+    await proxy.stop();
+    await new Promise((resolve) => {
+      if (typeof upstream.closeAllConnections === 'function') upstream.closeAllConnections();
+      upstream.close(resolve);
+    });
+  }
+});
+
+test('cloud-proxy cancels discarded 401 response body before retry or 409, and streams 401 when refresh returns null', async () => {
+  /** @type {'retry_ok' | 'retry_conflict' | 'refresh_null'} */
+  let mode = 'retry_ok';
+  let firstBodyCancelled = false;
+  let fetchCalls = 0;
+
+  /** @type {typeof fetch} */
+  const fetchImpl = async (_input, init) => {
+    fetchCalls += 1;
+    const headers = /** @type {Record<string, string>} */ (init?.headers || {});
+    if (headers.authorization === 'Bearer jwt-stale') {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify({ ok: false, error: 'expired' })));
+          controller.close();
+        },
+        cancel() {
+          firstBodyCancelled = true;
+        },
+      });
+      return new Response(stream, {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    assert.equal(firstBodyCancelled, true, '401 body must be cancelled before issuing retry request');
+    return new Response(JSON.stringify({ ok: true, retried: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const activeSession = { serverOrigin: 'http://127.0.0.1:9999', accessToken: 'jwt-stale', sessionEpoch: 1, userId: 'u_1' };
+  const proxy = createCloudProxyServer({
+    getSession: () => activeSession,
+    fetchImpl,
+    refreshAfterUnauthorized: async () => {
+      if (mode === 'refresh_null') return null;
+      if (mode === 'retry_conflict') {
+        return { serverOrigin: 'http://127.0.0.1:9999', accessToken: 'jwt-other', sessionEpoch: 2, userId: 'u_2' };
+      }
+      return { serverOrigin: 'http://127.0.0.1:9999', accessToken: 'jwt-fresh', sessionEpoch: 1, userId: 'u_1' };
+    },
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+
+    // 1. Successful refresh cancels original 401 body before retrying.
+    mode = 'retry_ok';
+    firstBodyCancelled = false;
+    fetchCalls = 0;
+    const okRes = await fetch(`${proxyBaseUrl}/sp_401/api/data`);
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(await okRes.json(), { ok: true, retried: true });
+    assert.equal(firstBodyCancelled, true);
+    assert.equal(fetchCalls, 2);
+
+    // 2. Epoch conflict cancels original 401 body before returning 409.
+    mode = 'retry_conflict';
+    firstBodyCancelled = false;
+    fetchCalls = 0;
+    const conflictRes = await fetch(`${proxyBaseUrl}/sp_401/api/data`);
+    assert.equal(conflictRes.status, 409);
+    assert.equal(firstBodyCancelled, true);
+    assert.equal(fetchCalls, 1);
+
+    // 3. Refresh returning null preserves original 401 body without cancelling it.
+    mode = 'refresh_null';
+    firstBodyCancelled = false;
+    fetchCalls = 0;
+    const passthroughRes = await fetch(`${proxyBaseUrl}/sp_401/api/data`);
+    assert.equal(passthroughRes.status, 401);
+    assert.deepEqual(await passthroughRes.json(), { ok: false, error: 'expired' });
+    assert.equal(firstBodyCancelled, false);
+    assert.equal(fetchCalls, 1);
+  } finally {
+    await proxy.stop();
+  }
+});
+
+test('cloud-proxy propagates client disconnect via AbortSignal and destroys response on mid-stream upstream error', async () => {
+  /** @type {AbortSignal | null} */
+  let capturedSignal = null;
+  /** @type {() => void} */
+  let resolveAborted = () => {};
+  const abortedPromise = new Promise((resolve) => {
+    resolveAborted = () => resolve(undefined);
+  });
+
+  /** @type {'hang' | 'midstream_error'} */
+  let mode = 'hang';
+
+  /** @type {typeof fetch} */
+  const fetchImpl = async (_input, init) => {
+    capturedSignal = init?.signal || null;
+    if (mode === 'hang') {
+      if (capturedSignal) {
+        capturedSignal.addEventListener('abort', () => resolveAborted(), { once: true });
+      }
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: connected\n\n'));
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('partial-chunk'));
+        setTimeout(() => controller.error(new Error('upstream reset')), 15);
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/plain' },
+    });
+  };
+
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: 'http://127.0.0.1:9999', accessToken: 'jwt-abort' }),
+    fetchImpl,
+  });
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+
+    // 1. Client disconnect aborts upstream AbortController signal.
+    mode = 'hang';
+    await new Promise((resolve, reject) => {
+      const req = http.get(`${proxyBaseUrl}/sp_abort/stream`, (res) => {
+        res.once('data', () => {
+          req.destroy();
+          resolve(undefined);
+        });
+      });
+      req.once('error', (err) => {
+        if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ECONNRESET') reject(err);
+      });
+    });
+    await abortedPromise;
+    assert.equal(capturedSignal?.aborted, true);
+
+    // 2. Mid-stream upstream error after headersSent destroys client socket cleanly.
+    mode = 'midstream_error';
+    const midStreamOutcome = await new Promise((resolve) => {
+      let received = '';
+      let sawErrorOrPrematureClose = false;
+      const req = http.get(`${proxyBaseUrl}/sp_abort/fail`, (res) => {
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { received += chunk; });
+        res.on('error', () => {
+          sawErrorOrPrematureClose = true;
+          resolve({ received, sawErrorOrPrematureClose });
+        });
+        res.on('close', () => {
+          if (!res.complete) sawErrorOrPrematureClose = true;
+          resolve({ received, sawErrorOrPrematureClose });
+        });
+      });
+      req.on('error', () => {
+        sawErrorOrPrematureClose = true;
+        resolve({ received, sawErrorOrPrematureClose });
+      });
+    });
+    assert.equal(midStreamOutcome.received, 'partial-chunk');
+    assert.equal(midStreamOutcome.sawErrorOrPrematureClose, true);
+  } finally {
+    await proxy.stop();
+  }
+});
+
+test('bridgeUpgradedSockets enables setNoDelay and setKeepAlive(true, 30_000) on both client and upstream sockets', () => {
+  const { PassThrough } = require('node:stream');
+  const makeTrackedSocket = () => {
+    const s = new PassThrough();
+    /** @type {any[]} */
+    const noDelayCalls = [];
+    /** @type {any[]} */
+    const keepAliveCalls = [];
+    /** @type {any} */ (s).setNoDelay = (/** @type {boolean} */ flag) => { noDelayCalls.push(flag); };
+    /** @type {any} */ (s).setKeepAlive = (/** @type {boolean} */ enable, /** @type {number} */ delay) => { keepAliveCalls.push([enable, delay]); };
+    return { sock: s, noDelayCalls, keepAliveCalls };
+  };
+  const client = makeTrackedSocket();
+  const upstream = makeTrackedSocket();
+  const active = new Set();
+
+  bridgeUpgradedSockets(client.sock, upstream.sock, Buffer.alloc(0), Buffer.alloc(0), {}, active);
+  assert.deepEqual(client.noDelayCalls, [true]);
+  assert.deepEqual(upstream.noDelayCalls, [true]);
+  assert.deepEqual(client.keepAliveCalls, [[true, 30_000]]);
+  assert.deepEqual(upstream.keepAliveCalls, [[true, 30_000]]);
+
+  client.sock.destroy();
+  upstream.sock.destroy();
 });

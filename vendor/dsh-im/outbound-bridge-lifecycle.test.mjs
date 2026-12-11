@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { mkdtemp, readdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createBotOutboundBridge } from './src/channels/shared/bot-outbound-bridge.mjs';
+import {
+  buildFeishuNeedsYouCard,
+  buildNeedsYouCardPayload,
+  createBotOutboundBridge,
+} from './src/channels/shared/bot-outbound-bridge.mjs';
 import { SingleOwnerAccessGate } from './src/channels/shared/single-owner-gate.mjs';
 import { OutboundArtifactRegistry } from './src/channels/shared/semantic/artifact.mjs';
 import { FeishuHarnessBridge } from './src/channels/feishu/bridge.mjs';
@@ -170,10 +174,20 @@ test('FeishuHarnessBridge.onCardAction dispatches needs_you_approve / needs_you_
 
   assert.equal(dispatched.length, 2);
   assert.deepEqual(
-    dispatched.map((item) => [item.action, item.itemUid, item.channel, item.accountId, item.operatorId]),
+    dispatched.map((item) => [
+      item.action,
+      item.itemUid,
+      item.channel,
+      item.accountId,
+      item.operatorId,
+      item.canonicalSenderId,
+      item.chatType,
+      item.verifiedOwner,
+      item.role,
+    ]),
     [
-      ['needs_you_approve', 'item-100', 'feishu', 'bot-ny', 'ou_owner_1'],
-      ['needs_you_snooze', 'item-101', 'feishu', 'bot-ny', 'ou_owner_1'],
+      ['needs_you_approve', 'item-100', 'feishu', 'bot-ny', 'ou_owner_1', 'ou_owner_1', 'p2p', true, 'owner'],
+      ['needs_you_snooze', 'item-101', 'feishu', 'bot-ny', 'ou_owner_1', 'ou_owner_1', 'p2p', true, 'owner'],
     ],
   );
   assert.equal(sentTexts.some((body) => body.includes('这个菜单已过期')), false);
@@ -251,4 +265,188 @@ test('OutboundArtifactRegistry.stage reads current turn via Session.snapshotEven
   assert.equal(staged.origin.sessionId, 'sess-snap-1');
   assert.equal(staged.origin.turn, 4);
   registry.release(staged);
+});
+
+test('Needs You card payload embeds expectedVersion and dispatchNeedsYouAction preserves auth contract without fabricating defaults', async () => {
+  const cardJson = JSON.parse(buildFeishuNeedsYouCard({
+    botId: 'bot-v',
+    item: { uid: 'ny-v1', title: 'Approve deploy', version: 7 },
+  }));
+  const cols = cardJson.body.elements[1].columns;
+  assert.equal(cols[0].elements[0].behaviors[0].value.expectedVersion, 7);
+  assert.equal(cols[1].elements[0].behaviors[0].value.expectedVersion, 7);
+
+  const built = buildNeedsYouCardPayload({
+    botId: 'bot-v',
+    item: { uid: 'ny-v1', title: 'Approve deploy', version: 7 },
+    channel: 'feishu',
+  });
+  assert.equal(built.card.expectedVersion, 7);
+
+  const bridge = createBotOutboundBridge(null, { logger: { warn: () => {} } });
+  const received = [];
+  bridge.registerActionHandler(async (event) => {
+    received.push(event);
+    return { ok: true };
+  });
+
+  await bridge.dispatchNeedsYouAction({
+    action: 'needs_you_approve',
+    botId: 'bot-v',
+    itemUid: 'ny-v1',
+    channel: 'feishu',
+    accountId: 'acc-1',
+    operatorId: 'ou_1',
+    canonicalSenderId: 'ou_canonical',
+    chatType: 'P2P',
+    verifiedOwner: true,
+    role: 'OWNER',
+    senderRole: 'owner',
+    actor: { kind: 'OWNER', extra: 'ignored' },
+    expectedVersion: 7,
+  });
+  assert.equal(received.length, 1);
+  assert.equal(received[0].canonicalSenderId, 'ou_canonical');
+  assert.equal(received[0].chatType, 'p2p');
+  assert.equal(received[0].verifiedOwner, true);
+  assert.equal(received[0].role, 'owner');
+  assert.equal(received[0].senderRole, 'owner');
+  assert.deepEqual(received[0].actor, { kind: 'owner' });
+  assert.equal(received[0].expectedVersion, 7);
+
+  // Omitting chatType / verifiedOwner must NEVER fabricate 'private' or true; invalid expectedVersion passes through.
+  await bridge.dispatchNeedsYouAction({
+    action: 'needs_you_approve',
+    itemUid: 'ny-v2',
+    channel: 'feishu',
+    accountId: 'acc-1',
+    operatorId: 'ou_1',
+    verifiedOwner: 'true',
+    expectedVersion: 'not-a-number',
+  });
+  assert.equal(received[1].chatType, null);
+  assert.equal(received[1].verifiedOwner, undefined);
+  assert.equal(received[1].expectedVersion, 'not-a-number');
+});
+
+test('FeishuHarnessBridge.onCardAction enforces fail-closed chat_type with chat.get verification and forwards expectedVersion', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'feishu-ny-chatget-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+
+  const gate = new SingleOwnerAccessGate({ path: join(home, 'access.json'), home });
+  const botGate = gate.createBotGate({
+    channel: 'feishu',
+    botId: 'acc-feishu',
+    getBotConfig: () => ({ ownerOpenIds: ['ou_owner_1'] }),
+    getPreset: () => 'whale-girl',
+    home,
+  });
+
+  const dispatched = [];
+  const outboundBridge = createBotOutboundBridge(null, { logger: { warn: () => {} } });
+  outboundBridge.registerActionHandler(async (event) => {
+    dispatched.push(event);
+    return { ok: true };
+  });
+
+  const chatModes = new Map([
+    ['oc_real_p2p', { code: 0, data: { chat_mode: 'p2p' } }],
+    ['oc_real_group', { code: 0, data: { chat_mode: 'group' } }],
+  ]);
+
+  const seen = new Set();
+  const makeBridge = (withChatGet) => new FeishuHarnessBridge({
+    botId: 'acc-feishu',
+    outboundBridge,
+    client: {
+      im: {
+        v1: {
+          ...(withChatGet ? {
+            chat: {
+              get: async ({ path: p }) => {
+                if (p.chat_id === 'oc_err') throw new Error('network error');
+                return chatModes.get(p.chat_id) ?? { code: 999, msg: 'not found' };
+              },
+            },
+          } : {}),
+          message: { create: async () => ({ code: 0, data: { message_id: 'out-1' } }) },
+        },
+      },
+    },
+    harness: { accessGate: botGate, ensureRunning: async () => {}, ask: async () => ({ text: 'ok' }) },
+    state: {
+      hasSeen: (id) => seen.has(id),
+      markSeen: async (id) => { seen.add(id); },
+      sessionFor: () => 'sess-1',
+      setSession: async () => {},
+      clearSession: async () => {},
+    },
+    status: { messagesReceived: 0, messagesReplied: 0, messagesRejected: 0 },
+    allowedSenderOpenIds: new Set(['ou_owner_1']),
+    logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+  });
+
+  // Without chat.get and missing chat_type -> fail-closed.
+  const noLookupBridge = makeBridge(false);
+  await noLookupBridge.onCardAction({
+    event_id: 'evt-no-chat-type',
+    operator: { open_id: 'ou_owner_1' },
+    action: { value: { action: 'needs_you_approve', itemUid: 'item-1', expectedVersion: '3' } },
+    context: { open_message_id: 'om-1', open_chat_id: 'oc_real_p2p' },
+  });
+  await noLookupBridge.waitForIdle();
+  assert.equal(dispatched.length, 0);
+
+  // With chat.get: group or error -> fail-closed; verified p2p -> allowed with expectedVersion parsed & botId kept null when absent.
+  const lookupBridge = makeBridge(true);
+  await lookupBridge.onCardAction({
+    event_id: 'evt-group-chatget',
+    operator: { open_id: 'ou_owner_1' },
+    action: { value: { action: 'needs_you_approve', itemUid: 'item-2' } },
+    context: { open_message_id: 'om-2', open_chat_id: 'oc_real_group' },
+  });
+  await lookupBridge.onCardAction({
+    event_id: 'evt-err-chatget',
+    operator: { open_id: 'ou_owner_1' },
+    action: { value: { action: 'needs_you_approve', itemUid: 'item-3' } },
+    context: { open_message_id: 'om-3', open_chat_id: 'oc_err' },
+  });
+  await lookupBridge.onCardAction({
+    event_id: 'evt-p2p-chatget',
+    operator: { open_id: 'ou_owner_1' },
+    action: { value: { action: 'needs_you_approve', itemUid: 'item-4', expectedVersion: '5' } },
+    context: { open_message_id: 'om-4', open_chat_id: 'oc_real_p2p' },
+  });
+  await lookupBridge.waitForIdle();
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0].itemUid, 'item-4');
+  assert.equal(dispatched[0].botId, null);
+  assert.equal(dispatched[0].accountId, 'acc-feishu');
+  assert.equal(dispatched[0].chatType, 'p2p');
+  assert.equal(dispatched[0].verifiedOwner, true);
+  assert.equal(dispatched[0].expectedVersion, 5);
+});
+
+test('SingleOwnerAccessGate.isOwner enforces registered botConfig lookup, deletionPending, and migrated fail-closed', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'single-owner-isowner-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+
+  const gate = new SingleOwnerAccessGate({ path: join(home, 'access.json'), home });
+  await gate.setOwner({ channel: 'feishu', botId: 'bot-del', platformUserId: 'ou_1', source: 'paired' });
+  assert.equal(gate.isOwner({ channel: 'feishu', botId: 'bot-del', senderId: 'ou_1' }), true);
+  assert.equal(
+    gate.isOwner({ channel: 'feishu', botId: 'bot-del', botConfig: { id: 'bot-del', deletionPending: true }, senderId: 'ou_1' }),
+    false,
+  );
+
+  let registeredBots = [{ id: 'bot-mig', ownerOpenIds: ['ou_mig'] }];
+  gate.registerBotConfigSource('feishu', () => registeredBots);
+  await gate.setOwner({ channel: 'feishu', botId: 'bot-mig', platformUserId: 'ou_mig', source: 'migrated' });
+  assert.equal(gate.isOwner({ channel: 'feishu', botId: 'bot-mig', senderId: 'ou_mig' }), true);
+
+  // Expanding to multiple owners or removing config invalidates migrated record.
+  registeredBots = [{ id: 'bot-mig', ownerOpenIds: ['ou_mig', 'ou_second'] }];
+  assert.equal(gate.isOwner({ channel: 'feishu', botId: 'bot-mig', senderId: 'ou_mig' }), false);
+  registeredBots = [];
+  assert.equal(gate.isOwner({ channel: 'feishu', botId: 'bot-mig', senderId: 'ou_mig' }), false);
 });

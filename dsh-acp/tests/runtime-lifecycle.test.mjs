@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { apply, createAcpAgentsManager } from '../lib/index.js';
-import { AcpSessionConnection, AcpTurnExecution } from '../lib/acp-session.js';
+import { AcpSessionConnection } from '../lib/acp-session.js';
+import { AcpTurnExecution } from '../lib/acp-turn.js';
 import { configureRuntimeHost, initAgentRuntime, runtimeBundle } from '../lib/agent-runtime.js';
 import { prepareConversationPrompt } from '../lib/prompt-context.js';
 import { createTaskStore } from '../lib/tasks.js';
@@ -327,14 +329,114 @@ test('P1-8 & P1-9: null hostAgent does not crash requestAcpApproval/askHuman; co
   }
 
   // P1-9: interleaved release of two owners preserves surviving owner and serializes reload
+  const { effect } = runtimeBundle();
+  const assertRuntimeActive = async () => effect.run(effect.Effect.void);
   const releaseA = configureRuntimeHost({ tag: 'A' });
   const releaseB = configureRuntimeHost({ tag: 'B' });
   await releaseB();
   await initAgentRuntime();
+  await assertRuntimeActive();
   const releaseC = configureRuntimeHost({ tag: 'C' });
   await releaseA();
+  await assertRuntimeActive();
   await initAgentRuntime();
+  await assertRuntimeActive();
   await releaseC();
+  await assert.rejects(assertRuntimeActive, /initAgentRuntime\(\) has not been called/);
+});
+
+test('HIGH #4: async disposeAgentRuntime race preserves new owner B initPromise and transient init error allows retry', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { createRequire } from 'node:module';
+    import path from 'node:path';
+    const require = createRequire(import.meta.url);
+    const vendorPath = path.resolve('lib/vendor/agent-runtime.cjs');
+
+    let initCalls = 0;
+    let disposeCalls = 0;
+    let activeRuntime = false;
+    let failNextInit = false;
+    let disposeStartedResolve;
+    const disposeStarted = new Promise((r) => { disposeStartedResolve = r; });
+    let disposeGateResolve;
+    const disposeGate = new Promise((r) => { disposeGateResolve = r; });
+    let blockDispose = false;
+
+    require.cache[vendorPath] = {
+      id: vendorPath,
+      filename: vendorPath,
+      loaded: true,
+      exports: {
+        async initAgentRuntime() {
+          initCalls += 1;
+          if (failNextInit) {
+            failNextInit = false;
+            throw new Error('transient startup failure');
+          }
+          assert.equal(activeRuntime, false, 'initAgentRuntime must run only after disposal finishes');
+          activeRuntime = true;
+        },
+        async disposeAgentRuntime() {
+          disposeCalls += 1;
+          if (blockDispose) {
+            blockDispose = false;
+            disposeStartedResolve();
+            await disposeGate;
+          }
+          activeRuntime = false;
+        },
+      },
+    };
+
+    const { configureRuntimeHost, initAgentRuntime } = await import('./lib/agent-runtime.js');
+
+    // 1) Start runtime under owner A, then begin async disposal
+    const releaseA = configureRuntimeHost({ tag: 'A' });
+    await initAgentRuntime();
+    assert.equal(initCalls, 1);
+    assert.equal(activeRuntime, true);
+
+    blockDispose = true;
+    const releasingA = releaseA();
+    await disposeStarted;
+
+    // 2) While disposeAgentRuntime() is suspended, owner B mounts and calls initAgentRuntime()
+    const releaseB = configureRuntimeHost({ tag: 'B' });
+    const initB = initAgentRuntime();
+    disposeGateResolve();
+    await Promise.all([releasingA, initB]);
+
+    assert.equal(disposeCalls, 1);
+    assert.equal(initCalls, 2, 'owner B initAgentRuntime must run after async disposal');
+    assert.equal(activeRuntime, true, 'disposal completion must not clobber owner B initPromise');
+
+    // Re-calling initAgentRuntime under surviving owner B reuses its initPromise
+    await initAgentRuntime();
+    assert.equal(initCalls, 2);
+
+    await releaseB();
+    assert.equal(disposeCalls, 2);
+    assert.equal(activeRuntime, false);
+
+    // 3) Transient initAgentRuntime failure must NOT permanently lock initError
+    const releaseC = configureRuntimeHost({ tag: 'C' });
+    failNextInit = true;
+    await assert.rejects(initAgentRuntime(), /transient startup failure/);
+    assert.equal(activeRuntime, false);
+
+    await initAgentRuntime();
+    assert.equal(initCalls, 4);
+    assert.equal(activeRuntime, true, 'subsequent initAgentRuntime must recover after transient error');
+    await releaseC();
+    assert.equal(activeRuntime, false);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
+    stdio: 'pipe',
+    encoding: 'utf8',
+    windowsHide: true,
+  });
 });
 
 test('P1-10 & P1-11: tasks cancel/offer race, idle grandchild workState, diagnostic isolation, followup worktree metadata, and failed delegation cleanup', async (t) => {
@@ -442,7 +544,7 @@ test('P1-10 & P1-11: tasks cancel/offer race, idle grandchild workState, diagnos
     }, { storeFile });
     try {
       await assert.rejects(
-        wtManager.delegate({ agent: 'wt-agent', prompt: 'work', isolation: 'worktree' }, wtParent, new AbortController().signal, 'caller'),
+        wtManager.delegate({ agent: 'wt-agent', prompt: 'work', isolation: 'worktree' }, wtParent, new AbortController().signal),
         /max depth reached/,
       );
       assert.equal(events.filter((e) => e.type === 'acp-delegation/end').length, 1, 'task must settle even when conn.close() throws');

@@ -38,6 +38,14 @@ export const PURE_NODE_PLUGIN_SUITES = [
     globs: ['vendor/dsh-im/*.test.mjs'],
   },
   {
+    dir: 'vendor/dsh-shared',
+    globs: ['vendor/dsh-shared/lib/*.test.mjs'],
+  },
+  {
+    dir: 'vendor/dsh-engineering-policy',
+    globs: ['vendor/dsh-engineering-policy/tests/*.test.mjs'],
+  },
+  {
     dir: 'dsh-acp',
     globs: ['dsh-acp/tests/*.test.mjs'],
   },

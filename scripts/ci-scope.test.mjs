@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { parse as load } from 'yaml'
 import { applyEventScope, applyReleaseScope, parseTargetedHarnessArgs, selectChecks, selectHarnessTargets, versionChanged } from './ci-scope.mjs'
+import { modules as mutationModules } from './mutation/critical-boundaries.mjs'
 
 const EMPTY = {
   product: false,
@@ -360,6 +361,7 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   for (const file of [
     'knip.json',
     '.cursor/rules/example.mdc',
+    '.githooks/pre-commit',
     'AGENTS.md',
     'CLAUDE.md',
     'GEMINI.md',
@@ -387,6 +389,7 @@ test('bundled plugin path routing sets vendor_plugins while non-plugin edits sta
     'vendor/dsh-task-control/lib/index.js',
     'vendor/dsh-platform-session/lib/index.js',
     'vendor/dsh-shared/lib/index.js',
+    'vendor/dsh-engineering-policy/tests/policy.test.mjs',
     'vendor/dsh-pad/lib/index.js',
     'dsh-acp/lib/acp-session.js',
     'dsh-acp/tests/runtime-lifecycle.test.mjs',
@@ -409,4 +412,24 @@ test('bundled plugin path routing sets vendor_plugins while non-plugin edits sta
   }
   const macRuns = ci.jobs.macos.steps.map(s => String(s.run || '').trim())
   assert.ok(macRuns.indexOf('npm run test:plugins') < macRuns.indexOf('npm run dist:mac'))
+})
+
+test('mutation-gated test edits trigger tools and product while unrelated tests keep tools false', () => {
+  assert.ok(mutationModules.length > 0, 'expected at least one mutation-gated module')
+  for (const item of mutationModules) {
+    assert.deepEqual(
+      selectChecks([item.test]),
+      scope({ product: true, tools: true }),
+      `${item.test} must enable product and tools`,
+    )
+  }
+  for (const unrelatedTest of ['src/main/update.test.js', 'src/preload/file-preview.test.js']) {
+    assert.deepEqual(
+      selectChecks([unrelatedTest]),
+      scope({ product: true }),
+      `${unrelatedTest} should not trigger tools`,
+    )
+  }
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:mutation'))
 })
