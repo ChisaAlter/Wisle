@@ -17,6 +17,11 @@ test('qaRemoteMode accepts 1 and cold, never a raw truthy string', () => {
   assert.equal(qaRemoteMode({ isPackaged: false, env: { DSH_QA_REMOTE: '1' } }), 'full');
   assert.equal(qaRemoteMode({ isPackaged: false, env: { DSH_QA_REMOTE: 'cold' } }), 'cold');
   assert.equal(qaRemoteMode({ isPackaged: false, env: { DSH_QA_REMOTE: 'yes' } }), null);
+  assert.equal(qaRemoteMode({ isPackaged: true, env: { DSH_QA_REMOTE: '1' } }), null);
+  assert.equal(
+    qaRemoteMode({ isPackaged: true, env: { DSH_QA_REMOTE: '1', DSHD_ALLOW_PACKAGED_QA: '1' } }),
+    'full',
+  );
   assert.equal(qaRemoteMode({ isPackaged: true, env: { DSH_QA_REMOTE: 'cold' } }), null);
   assert.equal(
     qaRemoteMode({ isPackaged: true, env: { DSH_QA_REMOTE: 'cold', DSHD_ALLOW_PACKAGED_QA: '1' } }),
@@ -26,6 +31,21 @@ test('qaRemoteMode accepts 1 and cold, never a raw truthy string', () => {
 
 test('packaged runs ignore ambient QA flags unless DSHD_ALLOW_PACKAGED_QA=1', () => {
   assert.equal(qaDriversAllowed({ isPackaged: true, env: {} }), false);
+  for (const raw of ['', '0', 'true', 'yes']) {
+    assert.equal(
+      qaDriversAllowed({ isPackaged: true, env: { DSHD_ALLOW_PACKAGED_QA: raw } }),
+      false,
+      `expected DSHD_ALLOW_PACKAGED_QA=${JSON.stringify(raw)} to be rejected`,
+    );
+    assert.equal(
+      qaFlag('DSH_QA_SHELL', { isPackaged: true, env: { DSH_QA_SHELL: '1', DSHD_ALLOW_PACKAGED_QA: raw } }),
+      false,
+    );
+    assert.equal(
+      qaRemoteMode({ isPackaged: true, env: { DSH_QA_REMOTE: '1', DSHD_ALLOW_PACKAGED_QA: raw } }),
+      null,
+    );
+  }
   assert.equal(qaFlag('DSH_QA_SHELL', { isPackaged: true, env: { DSH_QA_SHELL: '1' } }), false);
   assert.equal(qaFlag('DSH_SMOKE', { isPackaged: true, env: { DSH_SMOKE: '1' } }), false);
   assert.equal(
@@ -35,6 +55,28 @@ test('packaged runs ignore ambient QA flags unless DSHD_ALLOW_PACKAGED_QA=1', ()
     }),
     true,
   );
+});
+
+test('qa gate helpers support default option arguments', () => {
+  const prevQa = process.env.DSH_QA_DEFAULT_TEST;
+  const prevRemote = process.env.DSH_QA_REMOTE;
+  try {
+    delete process.env.DSH_QA_DEFAULT_TEST;
+    delete process.env.DSH_QA_REMOTE;
+    assert.equal(qaDriversAllowed(), true);
+    assert.equal(qaFlag('DSH_QA_DEFAULT_TEST'), false);
+    assert.equal(qaRemoteMode(), null);
+
+    process.env.DSH_QA_DEFAULT_TEST = '1';
+    process.env.DSH_QA_REMOTE = '1';
+    assert.equal(qaFlag('DSH_QA_DEFAULT_TEST'), true);
+    assert.equal(qaRemoteMode(), 'full');
+  } finally {
+    if (prevQa === undefined) delete process.env.DSH_QA_DEFAULT_TEST;
+    else process.env.DSH_QA_DEFAULT_TEST = prevQa;
+    if (prevRemote === undefined) delete process.env.DSH_QA_REMOTE;
+    else process.env.DSH_QA_REMOTE = prevRemote;
+  }
 });
 
 test('index.js consumes QA env only through the gate and loads QA drivers lazily', () => {

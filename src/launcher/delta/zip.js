@@ -6,7 +6,7 @@
 // delta format needs: UTF-8 names, no zip64 (<4 GiB payloads), no comments.
 const fs = require('fs');
 const path = require('path');
-const { Transform } = require('stream');
+const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const zlib = require('zlib');
 
@@ -202,7 +202,7 @@ function entryDataRange(zipFile, entry, deps = {}) {
       || start > stat.size || entry.compressedSize > stat.size - start) {
       throw new Error(`entry range out of bounds for ${entry.name}`);
     }
-    return { start, end: start + entry.compressedSize - 1 };
+    return { start, end: entry.compressedSize === 0 ? null : start + entry.compressedSize - 1 };
   } finally {
     fsx.closeSync(fd);
   }
@@ -259,7 +259,9 @@ async function extractEntryTo(zipFile, entry, dest, deps = {}) {
   // failing on a read-only target), which must close the source itself —
   // destroy() alone still lets the pending open/read emit 'error', so a
   // listener is needed to keep it out of uncaughtException.
-  const source = fsx.createReadStream(zipFile, { start: range.start, end: range.end });
+  const source = range.end === null
+    ? Readable.from([])
+    : fsx.createReadStream(zipFile, { start: range.start, end: range.end });
   const decoded = entry.method === METHOD_DEFLATE ? zlib.createInflateRaw() : source;
   let out;
   try {

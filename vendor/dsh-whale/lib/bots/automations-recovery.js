@@ -340,13 +340,14 @@ async function processSingleRecoveryClaim(claim, ctx) {
 
   const recoverySlotAt = -(Math.abs(Math.trunc(claim.slotAt)) + 1);
   const preserveNextRunAt = auto.nextRunAt && auto.nextRunAt > now && !auto.once ? auto.nextRunAt : undefined;
+  const persistedCtx = claim.triggerContext && typeof claim.triggerContext === 'object' ? claim.triggerContext : {};
   const res = /** @type {any} */ (await runNow(auto.id, {
     now,
     triggerKind: claim.triggerKind || 'schedule',
     slotAt: recoverySlotAt,
     coalescedCount: claim.coalescedCount ?? 1,
     nextRunAtOverride: preserveNextRunAt,
-    triggerContext: { recovery: true, fromClaimId: claim.claimId, fromSlotAt: claim.slotAt },
+    triggerContext: { ...persistedCtx, recovery: true, fromClaimId: claim.claimId, fromSlotAt: claim.slotAt },
   }));
   const recoveredId = res && res.claimId ? res.claimId : `slot_${recoverySlotAt}`;
   updateRecoveryClaimError(workStore, claim, `recovered:${recoveredId}`, now);
@@ -359,9 +360,13 @@ async function processSingleRecoveryClaim(claim, ctx) {
  * @param {any} params
  */
 export async function recoverInterruptedClaims(params) {
-  const { now, windowMs, spacingMs, workStore, botsStore, runNow, eventBus, isClosed } = params;
+  const { now, windowMs, spacingMs, workStore, botsStore, runNow, eventBus, isClosed, bootEpoch = null, getActiveClaimIds = null } = params;
   if (typeof workStore.markInterruptedAutomationClaims === 'function') {
-    workStore.markInterruptedAutomationClaims(now);
+    const excludeClaimIds = typeof getActiveClaimIds === 'function' ? getActiveClaimIds() : [];
+    workStore.markInterruptedAutomationClaims(now, {
+      ...(bootEpoch ? { excludeBootEpoch: bootEpoch } : {}),
+      ...(excludeClaimIds.length > 0 ? { excludeClaimIds } : {}),
+    });
   }
   if (typeof workStore.listAutomationClaims !== 'function') {
     return { rerunCount: 0, settledCount: 0, deduplicatedCount: 0, results: [] };

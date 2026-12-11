@@ -2989,3 +2989,43 @@ test('untrackedAsDiff and gitDiff refuse symlink/junction escapes and .git targe
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+test('gitDiff with untracked files and gitCheckLargeFiles invoke workspace root authorization at most once per call', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-once-'));
+  try {
+    git(cwd, ['init', '-b', 'main']);
+    git(cwd, ['config', 'user.email', 'git-test@example.com']);
+    git(cwd, ['config', 'user.name', 'Git Test']);
+    fs.writeFileSync(path.join(cwd, 'tracked.txt'), 'v1\n', 'utf8');
+    git(cwd, ['add', 'tracked.txt']);
+    git(cwd, ['commit', '-m', 'init']);
+
+    fs.writeFileSync(path.join(cwd, 'tracked.txt'), 'v2\n', 'utf8');
+    for (let i = 0; i < 5; i += 1) {
+      fs.writeFileSync(path.join(cwd, `untracked-${i}.txt`), `line-${i}\n`, 'utf8');
+    }
+
+    let authCalls = 0;
+    setWorkspaceAuthority(createWorkspaceAuthority({
+      workspace: cwd,
+      listRegisteredWorkspaces: () => {
+        authCalls += 1;
+        return [];
+      },
+    }));
+
+    authCalls = 0;
+    const diff = await gitDiffDirect(cwd, { staged: false });
+    assert.ok(diff);
+    assert.equal(diff.files.filter((f) => f.path.startsWith('untracked-')).length, 5);
+    assert.equal(authCalls, 1, 'gitDiff with multiple untracked files should authorize workspace root at most once');
+
+    authCalls = 0;
+    const large = await gitCheckLargeFiles(cwd);
+    assert.equal(large.ok, true);
+    assert.equal(authCalls, 1, 'gitCheckLargeFiles across multiple status entries should authorize workspace root at most once');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
