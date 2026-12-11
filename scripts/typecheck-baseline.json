@@ -4594,15 +4594,6 @@
         "Variable 'dispatchRefusal' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "src/main/dsh-project-desktop.js": {
-      "TS2339": {
-        "Property 'projectEnabled' does not exist on type '{}'.": 1
-      },
-      "TS7006": {
-        "Parameter 'harnessRoot' implicitly has an 'any' type.": 1,
-        "Parameter 'manifest' implicitly has an 'any' type.": 1
-      }
-    },
     "src/main/dsh.js": {
       "TS18046": {
         "'error' is of type 'unknown'.": 4
