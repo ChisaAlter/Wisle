@@ -11,7 +11,7 @@ const { normalizeStats } = require('./pet-stats');
 const petSettings = require('./pet-settings');
 const { normalizeUpdateProxy } = require('./system-proxy');
 const { PRODUCT_NAME, LEGACY_PRODUCT_NAMES } = require('../shared/product-identity');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 const {
   PET_LEDGER_VERSION,
   petLedgerPath,
@@ -48,10 +48,7 @@ function normalizePetState(value) {
 
 /** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizePetStateInConfig(config) {
-  return {
-    ...config,
-    pet: normalizePetState(config?.pet),
-  };
+  return { ...config, pet: normalizePetState(config?.pet) };
 }
 
 /** @param {unknown} value @returns {Record<string, any>} */
@@ -248,6 +245,7 @@ function normalizeLauncherSettings(config) {
     askOnUpdate: config.askOnUpdate !== false,
     autoDownloadUpdates: config.autoDownloadUpdates !== false,
     updateProxy: validUpdateProxy(config.updateProxy),
+    updateChannel: ['stable', 'nightly'].includes(config.updateChannel) ? config.updateChannel : '',
     downloadRoute: config.downloadRoute === 'gitee' ? 'cnb' : ['github', 'cnb'].includes(config.downloadRoute) ? config.downloadRoute : '',
     disabledPlugins: normalizeDisabledPlugins(config.disabledPlugins),
   };
@@ -313,7 +311,7 @@ function readSettingsFile(file, readOnly = false) {
     return { stored: isPlainObject(parsed) ? parsed : {} };
   } catch {
     if (readOnly) return { stored: {}, skipCache: true };
-    try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch (error) { return { stored: {}, unreadable: error }; }
+    try { renameWithRetrySync(file, `${file}.corrupt-${Date.now()}`); } catch (error) { return { stored: {}, unreadable: error }; }
     return { stored: {} };
   }
 }

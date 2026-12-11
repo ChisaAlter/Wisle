@@ -181,6 +181,9 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:updates-status', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:updates-open', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:updates-changed', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:updates-channel-get', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:updates-channel-set', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredString },
+  { channel: 'shell:updates-channel-changed', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Update center (overlay window or shared surfaces) ---------------------
   { channel: 'shell:update-center-state', kind: 'invoke', roles: CENTER_CALLERS,

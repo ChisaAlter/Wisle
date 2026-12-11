@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 
 /**
  * One-time toast after the first hide-to-tray. Ported from upstream
@@ -34,7 +35,7 @@ class TrayHideNotice {
     this.acknowledged = true;
     try {
       fs.mkdirSync(path.dirname(this.markerPath), { recursive: true });
-      fs.writeFileSync(this.markerPath, '');
+      atomicWriteFileSync(this.markerPath, '');
     } catch (error) {
       console.warn('tray-hide: could not record acknowledgement', error);
     }
