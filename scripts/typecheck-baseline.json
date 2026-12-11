@@ -4071,8 +4071,7 @@
         "The return type of an async function or method must be the global Promise<T> type. Did you mean to write 'Promise<{ ok: boolean; code?: string | undefined; }>'?": 1
       },
       "TS2322": {
-        "Type 'number | null' is not assignable to type 'null'.": 1,
-        "Type '{ version: string; installPath: string; packaged: boolean; runningFromSource: boolean; registeredInstall: boolean; uninstallAvailable: boolean; uninstallUsesSettings: boolean; uninstallNote: string; searchedPaths: string[]; }' is not assignable to type 'null'.": 1
+        "Type 'number | null' is not assignable to type 'null'.": 1
       },
       "TS2339": {
         "Property 'confirmUnverified' does not exist on type '{}'.": 1,
