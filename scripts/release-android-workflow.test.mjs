@@ -79,7 +79,12 @@ test('release-android.yml isolates build-and-test, sign-and-verify, and publish 
   const publish = workflow.jobs.publish;
   assert.equal(publish.needs, 'sign-and-verify');
   assert.equal(publish.environment, 'android-release-publish');
-  assert.deepEqual(publish.permissions, { contents: 'write', actions: 'read' });
+  assert.deepEqual(publish.permissions, {
+    contents: 'write',
+    actions: 'read',
+    'id-token': 'write',
+    attestations: 'write',
+  });
   assert.equal(
     publish.if,
     "github.repository == 'ChisaAlter/Wisle' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'",
@@ -102,6 +107,10 @@ test('release-android.yml isolates build-and-test, sign-and-verify, and publish 
   assert.equal(publishEnv.ANDROID_SIGNING_CERT_SHA256, '${{ vars.ANDROID_SIGNING_CERT_SHA256 }}');
   assert.equal(publishEnv.ANDROID_SOURCE_SHA, '${{ github.sha }}');
   assert.equal(publishEnv.ANDROID_ASSET_DIR, 'dist/android/release');
+  const attestStepIdx = publish.steps.findIndex((step) =>
+    String(step.uses || '').startsWith('actions/attest-build-provenance@'),
+  );
+  assert.ok(attestStepIdx > publishStepIdx, 'publish must attest published Android release assets after publish-android.mjs');
 });
 
 test('release-android.yml pins every action to a 40-character commit SHA', () => {
