@@ -144,6 +144,60 @@ function useLauncherActions(slots, localeService) {
   return { entries: sorted, locale: snap.locale };
 }
 
+function resolveConnectionBadge({ cloudBlocking, localDisconnected, cloudReconnecting, cloudOffline }) {
+  if (cloudBlocking) return { badgeTone: 'error', badgePulse: false };
+  if (cloudReconnecting) return { badgeTone: 'warn', badgePulse: true };
+  if (localDisconnected || cloudOffline) return { badgeTone: 'warn', badgePulse: false };
+  return { badgeTone: 'none', badgePulse: false };
+}
+
+function resolveConnectionStatusText(flags, t) {
+  const { localDisconnected, localConnecting, signedIn, loaded, cloudBlocking, cloudOnline, cloudReconnecting, cloudOffline, devState } = flags;
+  if (localDisconnected) return t('launcher.statusLocalDisconnected');
+  if (localConnecting) return t('launcher.statusLocalConnecting');
+  if (!signedIn || !loaded) return '';
+  if (cloudBlocking) return t('launcher.statusCloudAlert', { state: t(`account.deviceState.${devState}`) });
+  if (cloudOnline) return t('launcher.statusCloudOnline');
+  if (cloudReconnecting) return t('launcher.statusCloudReconnecting');
+  if (cloudOffline) return t('launcher.statusCloudOffline');
+  return '';
+}
+
+function resolveConnectionAction({ localDisconnected, cloudBlocking, cloudOffline, cloudReconnecting, devState }, t) {
+  if (localDisconnected) return { kind: 'local', label: t('launcher.reconnectNow') };
+  if (cloudBlocking) {
+    if (REPAIRABLE_DEVICE_STATES.has(devState)) return { kind: 'cloud-repair', label: t('launcher.repairConnection') };
+    if (devState === 'foreign') return { kind: 'cloud-foreign', label: t('launcher.resolveAccountConflict') };
+    return { kind: 'cloud-details', label: t('launcher.checkConnectionDetails') };
+  }
+  if (cloudOffline || cloudReconnecting) return { kind: 'cloud-reconnect', label: t('launcher.reconnectNow') };
+  return null;
+}
+
+function resolveLauncherConnectionFlags(cloudState, connectionState) {
+  const signedIn = Boolean(cloudState?.signedIn);
+  const loaded = Boolean(cloudState?.loaded);
+  const tunnelConnected = Boolean(cloudState?.tunnelConnected);
+  const devState = deviceStateNameOf(cloudState);
+  const cloudBlocking = signedIn && BLOCKING_DEVICE_STATES.has(devState);
+  const tunnelState = typeof cloudState?.tunnelState === 'string'
+    ? cloudState.tunnelState
+    : (tunnelConnected ? 'connected' : 'disconnected');
+  const cloudReconnecting = signedIn && !cloudBlocking && !tunnelConnected
+    && (tunnelState === 'connecting' || tunnelState === 'reconnecting');
+  return {
+    localDisconnected: connectionState === 'disconnected',
+    localConnecting: connectionState === 'connecting',
+    signedIn,
+    loaded,
+    devState,
+    cloudBlocking,
+    cloudOnline: signedIn && !cloudBlocking && tunnelConnected,
+    cloudReconnecting,
+    cloudOffline: signedIn && loaded && !cloudBlocking && !tunnelConnected && !cloudReconnecting,
+  };
+}
+
 /**
  * Resolve unified avatar badge, menu status summary, and 1-click reconnect action
  * across local Harness connection state and Wisle Cloud tunnel/device state.
@@ -153,73 +207,14 @@ function useLauncherActions(slots, localeService) {
  * @param {Function} t
  */
 function resolveLauncherConnectionStatus(cloudState, connectionState, t) {
-  const localDisconnected = connectionState === 'disconnected';
-  const localConnecting = connectionState === 'connecting';
-  const signedIn = Boolean(cloudState?.signedIn);
-  const loaded = Boolean(cloudState?.loaded);
-  const devState = deviceStateNameOf(cloudState);
-  const cloudBlocking = signedIn && BLOCKING_DEVICE_STATES.has(devState);
-  const tunnelState = typeof cloudState?.tunnelState === 'string'
-    ? cloudState.tunnelState
-    : (cloudState?.tunnelConnected ? 'connected' : 'disconnected');
-  const cloudOnline = signedIn && !cloudBlocking && Boolean(cloudState?.tunnelConnected);
-  const cloudReconnecting = signedIn && !cloudBlocking && !cloudState?.tunnelConnected
-    && (tunnelState === 'connecting' || tunnelState === 'reconnecting');
-  const cloudOffline = signedIn && loaded && !cloudBlocking && !cloudState?.tunnelConnected && !cloudReconnecting;
-
-  /** @type {'none' | 'error' | 'warn'} */
-  let badgeTone = 'none';
-  let badgePulse = false;
-  if (cloudBlocking) {
-    badgeTone = 'error';
-  } else if (localDisconnected) {
-    badgeTone = 'warn';
-  } else if (cloudReconnecting) {
-    badgeTone = 'warn';
-    badgePulse = true;
-  } else if (cloudOffline) {
-    badgeTone = 'warn';
-  }
-
-  let statusText = '';
-  if (localDisconnected) {
-    statusText = t('launcher.statusLocalDisconnected');
-  } else if (localConnecting) {
-    statusText = t('launcher.statusLocalConnecting');
-  } else if (signedIn && loaded) {
-    if (cloudBlocking) {
-      statusText = t('launcher.statusCloudAlert', { state: t(`account.deviceState.${devState}`) });
-    } else if (cloudOnline) {
-      statusText = t('launcher.statusCloudOnline');
-    } else if (cloudReconnecting) {
-      statusText = t('launcher.statusCloudReconnecting');
-    } else if (cloudOffline) {
-      statusText = t('launcher.statusCloudOffline');
-    }
-  }
-
-  /** @type {{ kind: 'local' | 'cloud-reconnect' | 'cloud-repair' | 'cloud-foreign' | 'cloud-details', label: string } | null} */
-  let action = null;
-  if (localDisconnected) {
-    action = { kind: 'local', label: t('launcher.reconnectNow') };
-  } else if (cloudBlocking) {
-    if (REPAIRABLE_DEVICE_STATES.has(devState)) {
-      action = { kind: 'cloud-repair', label: t('launcher.repairConnection') };
-    } else if (devState === 'foreign') {
-      action = { kind: 'cloud-foreign', label: t('launcher.resolveAccountConflict') };
-    } else {
-      action = { kind: 'cloud-details', label: t('launcher.checkConnectionDetails') };
-    }
-  } else if (cloudOffline || cloudReconnecting) {
-    action = { kind: 'cloud-reconnect', label: t('launcher.reconnectNow') };
-  }
-
+  const flags = resolveLauncherConnectionFlags(cloudState, connectionState);
+  const { badgeTone, badgePulse } = resolveConnectionBadge(flags);
   return {
     badgeTone,
     badgePulse,
-    statusText,
-    action,
-    devState,
+    statusText: resolveConnectionStatusText(flags, t),
+    action: resolveConnectionAction(flags, t),
+    devState: flags.devState,
   };
 }
 
@@ -363,6 +358,75 @@ function LauncherAvatar({ identity, imgFailed, onImgError, onDeepSeekAvatarError
   return h('span', { className, 'aria-hidden': 'true' }, identity.avatarText);
 }
 
+function renderLauncherStatusBadge(connStatus) {
+  if (connStatus.badgeTone === 'none') return null;
+  return h('span', {
+    className: [
+      'dshc-avatarBadge',
+      connStatus.badgeTone === 'error' ? 'dshc-avatarBadgeError' : 'dshc-avatarBadgeWarn',
+      connStatus.badgePulse ? 'dshc-avatarBadgePulse' : '',
+    ].filter(Boolean).join(' '),
+    'data-avatar-badge': connStatus.badgeTone,
+    'data-avatar-badge-pulse': connStatus.badgePulse ? 'true' : 'false',
+    'aria-hidden': 'true',
+  });
+}
+
+function renderLauncherTriggerButton({ triggerRef, wide, identity, connStatus, menuOpen, imgFailed, setImgFailed, deepseekStore, t, onToggle }) {
+  const triggerGlyph = identity.signedIn
+    ? h(LauncherAvatar, {
+      identity,
+      imgFailed,
+      onImgError: () => setImgFailed(true),
+      onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.(),
+    })
+    : wide
+      ? h('span', { className: 'dshc-avatarSignedOut', 'aria-hidden': 'true' }, h(IconUserOutlineRegular, { size: 15 }))
+      : h(IconSettingsOutlineMedium, { size: 16 });
+  const baseLabel = identity.signedIn ? identity.label : t('launcher.settings');
+  const triggerTitle = connStatus.badgeTone !== 'none' && connStatus.statusText
+    ? `${baseLabel} · ${connStatus.statusText}`
+    : baseLabel;
+
+  return h(
+    'button',
+    {
+      ref: triggerRef,
+      type: 'button',
+      className: wide ? 'dshc-launcherTrigger dshc-launcherCompact' : 'dshc-launcherTrigger',
+      'data-collapsed': !wide,
+      'data-signed-out': !identity.signedIn,
+      'data-launcher-source': identity.source,
+      'aria-haspopup': 'menu',
+      'aria-expanded': menuOpen,
+      'aria-label': identity.signedIn ? `${identity.label} · ${t('launcher.menu')}` : t('launcher.menu'),
+      title: triggerTitle,
+      'data-cloud-launcher': identity.signedIn ? 'signed-in' : 'signed-out',
+      onClick: onToggle,
+    },
+    h('span', { className: 'dshc-avatarWrap' }, triggerGlyph, renderLauncherStatusBadge(connStatus)),
+  );
+}
+
+function runLauncherConnectionAction(kind, { reconnectConnection, cloudStore, cloudState, openSettings }) {
+  if (kind === 'local') {
+    reconnectConnection?.();
+    return;
+  }
+  if (kind === 'cloud-reconnect') {
+    void cloudStore?.reconnect?.();
+    return;
+  }
+  if (kind === 'cloud-repair') {
+    const spaceId = cloudState.activeSpaceId || '';
+    if (spaceId && typeof cloudStore?.repairDevice === 'function') {
+      void cloudStore.repairDevice({ spaceId, confirmed: true });
+      return;
+    }
+  }
+  openSettings('account');
+}
+
 /**
  * Create the `settings.launcher` component bound to Wisle + DeepSeek stores and local connection state.
  * @param {{
@@ -427,65 +491,24 @@ export function createCloudLauncher({
       triggerRef.current?.focus?.();
     }, []);
 
-    const hasCloudBridge = cloudStore.isAvailable();
-
-    const statusBadge = connStatus.badgeTone !== 'none'
-      ? h('span', {
-        className: [
-          'dshc-avatarBadge',
-          connStatus.badgeTone === 'error' ? 'dshc-avatarBadgeError' : 'dshc-avatarBadgeWarn',
-          connStatus.badgePulse ? 'dshc-avatarBadgePulse' : '',
-        ].filter(Boolean).join(' '),
-        'data-avatar-badge': connStatus.badgeTone,
-        'data-avatar-badge-pulse': connStatus.badgePulse ? 'true' : 'false',
-        'aria-hidden': 'true',
-      })
-      : null;
-
-    const triggerGlyph = identity.signedIn
-      ? h(LauncherAvatar, {
-        identity,
-        imgFailed,
-        onImgError: () => setImgFailed(true),
-        onDeepSeekAvatarError: () => deepseekStore?.avatarFailed?.(),
-      })
-      : wide
-        ? h('span', { className: 'dshc-avatarSignedOut', 'aria-hidden': 'true' }, h(IconUserOutlineRegular, { size: 15 }))
-        : h(IconSettingsOutlineMedium, { size: 16 });
-
-    const triggerTitle = connStatus.badgeTone !== 'none' && connStatus.statusText
-      ? `${identity.signedIn ? identity.label : t('launcher.settings')} · ${connStatus.statusText}`
-      : (identity.signedIn ? identity.label : t('launcher.settings'));
-
-    const triggerButton = h(
-      'button',
-      {
-        ref: triggerRef,
-        type: 'button',
-        className: wide ? 'dshc-launcherTrigger dshc-launcherCompact' : 'dshc-launcherTrigger',
-        'data-collapsed': !wide,
-        'data-signed-out': !identity.signedIn,
-        'data-launcher-source': identity.source,
-        'aria-haspopup': 'menu',
-        'aria-expanded': menuOpen,
-        'aria-label': identity.signedIn ? `${identity.label} · ${t('launcher.menu')}` : t('launcher.menu'),
-        title: triggerTitle,
-        'data-cloud-launcher': identity.signedIn ? 'signed-in' : 'signed-out',
-        onClick: () => setMenuOpen((prev) => !prev),
-      },
-      h(
-        'span',
-        { className: 'dshc-avatarWrap' },
-        triggerGlyph,
-        statusBadge,
-      ),
-    );
+    const triggerButton = renderLauncherTriggerButton({
+      triggerRef,
+      wide,
+      identity,
+      connStatus,
+      menuOpen,
+      imgFailed,
+      setImgFailed,
+      deepseekStore,
+      t,
+      onToggle: () => setMenuOpen((prev) => !prev),
+    });
 
     const menuItems = buildLauncherMenuItems({
       actions,
       locale,
       settingsShortcut,
-      hasCloudBridge,
+      hasCloudBridge: cloudStore.isAvailable(),
       cloudState,
       deepseekState,
       identity,
@@ -497,21 +520,7 @@ export function createCloudLauncher({
       setMenuOpen(false);
       if (id === 'connection-action' && connStatus.action) {
         triggerRef.current?.focus?.();
-        const kind = connStatus.action.kind;
-        if (kind === 'local') {
-          reconnectConnection?.();
-        } else if (kind === 'cloud-reconnect') {
-          void cloudStore?.reconnect?.();
-        } else if (kind === 'cloud-repair') {
-          const spaceId = cloudState.activeSpaceId || '';
-          if (spaceId && typeof cloudStore?.repairDevice === 'function') {
-            void cloudStore.repairDevice({ spaceId, confirmed: true });
-          } else {
-            openSettings('account');
-          }
-        } else {
-          openSettings('account');
-        }
+        runLauncherConnectionAction(connStatus.action.kind, { reconnectConnection, cloudStore, cloudState, openSettings });
       } else if (id === 'settings') {
         triggerRef.current?.focus?.();
         openSettings();
@@ -523,18 +532,16 @@ export function createCloudLauncher({
       }
     };
 
+    const layerClass = wide ? 'dshc-launcherLayer' : 'dshc-launcherLayer dshc-launcherRail';
     return h(
       'div',
-      {
-        className: wide ? 'dshc-launcherLayer' : 'dshc-launcherLayer dshc-launcherRail',
-        'data-inset': identity.signedIn && wide,
-      },
+      { className: layerClass, 'data-inset': identity.signedIn && wide },
       h(Menu, {
         open: menuOpen,
         side: 'top',
         portal: true,
         autoFocus: true,
-        className: wide ? 'dshc-launcherLayer' : 'dshc-launcherLayer dshc-launcherRail',
+        className: layerClass,
         anchor: triggerButton,
         items: menuItems,
         onClose: () => setMenuOpen(false),
@@ -570,6 +577,42 @@ function resolveNoticeReason(t, devStateName, deviceState) {
   return t('account.brokenDesc');
 }
 
+const NOTICE_TITLE_KEYS = Object.freeze({
+  foreign: 'account.foreignTitle',
+  tombstone: 'account.tombstoneTitle',
+  orphaned: 'account.orphanedTitle',
+  stopped: 'account.stoppedTitle',
+});
+
+function resolveNoticePrimaryAction({ devStateName, spaceId, cloudStore, openSettings, setActing, t }) {
+  if (REPAIRABLE_DEVICE_STATES.has(devStateName)) {
+    const primaryLabel = devStateName === 'orphaned'
+      ? t('launcher.noticeActionReregister')
+      : t('launcher.noticeActionRepair');
+    const onPrimary = () => {
+      if (spaceId && typeof cloudStore?.repairDevice === 'function') {
+        setActing(true);
+        void Promise.resolve(cloudStore.repairDevice({ spaceId, confirmed: true })).finally(() => setActing(false));
+      } else {
+        openSettings('account');
+      }
+    };
+    return { primaryLabel, onPrimary };
+  }
+  if (devStateName === 'foreign') {
+    const onPrimary = () => {
+      if (typeof cloudStore?.confirmForeignDevice === 'function') {
+        setActing(true);
+        void Promise.resolve(cloudStore.confirmForeignDevice({ spaceId, action: 'replace' })).finally(() => setActing(false));
+      } else {
+        openSettings('account');
+      }
+    };
+    return { primaryLabel: t('account.foreignReplace'), onPrimary };
+  }
+  return { primaryLabel: '', onPrimary: null };
+}
+
 /**
  * Create the `settings.notice` component surfacing critical cloud device conflicts/revocations.
  * Only appears for blocking states requiring user action (`foreign`/`tombstone`/`broken`/`orphaned`/`stopped`),
@@ -592,60 +635,22 @@ export function createCloudNotices({ cloudStore = null, useCloudState }) {
       : '';
 
     React.useEffect(() => {
-      if (!isBlocking && dismissedSig) {
-        setDismissedSig('');
-      }
+      if (!isBlocking && dismissedSig) setDismissedSig('');
     }, [isBlocking, dismissedSig]);
 
-    if (!isBlocking || (dismissedSig && dismissedSig === noticeSig)) {
-      return null;
-    }
+    if (!isBlocking || (dismissedSig && dismissedSig === noticeSig)) return null;
 
-    const titleKey = devStateName === 'foreign'
-      ? 'account.foreignTitle'
-      : devStateName === 'tombstone'
-        ? 'account.tombstoneTitle'
-        : devStateName === 'orphaned'
-          ? 'account.orphanedTitle'
-          : devStateName === 'stopped'
-            ? 'account.stoppedTitle'
-            : 'account.brokenTitle';
-
+    const titleKey = NOTICE_TITLE_KEYS[devStateName] || 'account.brokenTitle';
     const reasonText = resolveNoticeReason(t, devStateName, state.deviceState || {});
-    const spaceId = state.activeSpaceId || '';
     const busy = acting || Boolean(state.busy);
-    const tone = devStateName === 'foreign' ? 'warn' : 'error';
-
-    let primaryLabel = '';
-    /** @type {(() => void) | null} */
-    let onPrimary = null;
-    if (REPAIRABLE_DEVICE_STATES.has(devStateName)) {
-      primaryLabel = devStateName === 'orphaned'
-        ? t('launcher.noticeActionReregister')
-        : t('launcher.noticeActionRepair');
-      onPrimary = () => {
-        if (spaceId && typeof cloudStore?.repairDevice === 'function') {
-          setActing(true);
-          void Promise.resolve(cloudStore.repairDevice({ spaceId, confirmed: true })).finally(() => {
-            setActing(false);
-          });
-        } else {
-          openSettings('account');
-        }
-      };
-    } else if (devStateName === 'foreign') {
-      primaryLabel = t('account.foreignReplace');
-      onPrimary = () => {
-        if (typeof cloudStore?.confirmForeignDevice === 'function') {
-          setActing(true);
-          void Promise.resolve(cloudStore.confirmForeignDevice({ spaceId, action: 'replace' })).finally(() => {
-            setActing(false);
-          });
-        } else {
-          openSettings('account');
-        }
-      };
-    }
+    const { primaryLabel, onPrimary } = resolveNoticePrimaryAction({
+      devStateName,
+      spaceId: state.activeSpaceId || '',
+      cloudStore,
+      openSettings,
+      setActing,
+      t,
+    });
 
     return h(
       'div',
@@ -653,7 +658,7 @@ export function createCloudNotices({ cloudStore = null, useCloudState }) {
         className: 'dshc-noticeCard',
         role: 'status',
         'data-cloud-notice': devStateName,
-        'data-cloud-notice-tone': tone,
+        'data-cloud-notice-tone': devStateName === 'foreign' ? 'warn' : 'error',
       },
       h(
         'div',

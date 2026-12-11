@@ -15,6 +15,9 @@ import {
 import { isMonospaceFamily } from "./appearanceFonts.ts";
 import { symbolsFontUrl } from "./assets.ts";
 import { isMacPlatform } from "./platform.ts";
+import { isTerminalFocusEscapeShortcut } from "./terminalKeyShortcuts.ts";
+
+let nextFocusHintId = 0;
 
 export const DEFAULT_TERMINAL_FONT_SIZE = 12;
 const MIN_TERMINAL_FONT_SIZE = 6;
@@ -474,6 +477,9 @@ export interface GhosttyTerminalSurfaceOptions {
   readonly onCopy: (text: string) => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   readonly onLinkActivate: (text: string, event: MouseEvent) => void;
+  readonly inputLabel?: string;
+  readonly focusEscapeHint?: string;
+  readonly onFocusEscape?: () => void;
 }
 
 export class GhosttyTerminalSurface {
@@ -484,6 +490,7 @@ export class GhosttyTerminalSurface {
   rows = 1;
 
   private readonly mount: HTMLElement;
+  private readonly focusHint: HTMLSpanElement | null;
   private readonly context: CanvasRenderingContext2D;
   private readonly core: GhosttyTerminalCore;
   private readonly options: GhosttyTerminalSurfaceOptions;
@@ -551,6 +558,7 @@ export class GhosttyTerminalSurface {
     mount: HTMLElement,
     canvas: HTMLCanvasElement,
     input: HTMLTextAreaElement,
+    focusHint: HTMLSpanElement | null,
     scrollbar: HTMLDivElement,
     scrollbarThumb: HTMLDivElement,
     context: CanvasRenderingContext2D,
@@ -562,6 +570,7 @@ export class GhosttyTerminalSurface {
     this.mount = mount;
     this.canvas = canvas;
     this.input = input;
+    this.focusHint = focusHint;
     this.scrollbar = scrollbar;
     this.scrollbarThumb = scrollbarThumb;
     this.context = context;
@@ -591,12 +600,23 @@ export class GhosttyTerminalSurface {
 
     const input = document.createElement("textarea");
     input.className = "t3-ghostty-input";
-    input.setAttribute("aria-label", "Terminal input");
+    input.setAttribute("aria-label", options.inputLabel ?? "Terminal input");
     input.autocapitalize = "off";
     input.autocomplete = "off";
     input.spellcheck = false;
     input.style.cssText =
       "position:absolute;left:4px;top:4px;width:1px;height:1px;opacity:0;padding:0;border:0;resize:none;pointer-events:none;";
+
+    let focusHint: HTMLSpanElement | null = null;
+    if (options.focusEscapeHint) {
+      focusHint = document.createElement("span");
+      focusHint.className = "t3-ghostty-focus-hint";
+      focusHint.id = `t3-ghostty-focus-hint-${++nextFocusHintId}`;
+      focusHint.textContent = options.focusEscapeHint;
+      focusHint.style.cssText =
+        "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;";
+      input.setAttribute("aria-describedby", focusHint.id);
+    }
 
     const scrollbar = document.createElement("div");
     scrollbar.className = "t3-ghostty-scrollbar";
@@ -608,7 +628,11 @@ export class GhosttyTerminalSurface {
     const scrollbarThumb = document.createElement("div");
     scrollbarThumb.className = "t3-ghostty-scrollbar-thumb";
     scrollbar.append(scrollbarThumb);
-    mount.replaceChildren(canvas, input, scrollbar);
+    if (focusHint !== null) {
+      mount.replaceChildren(canvas, input, focusHint, scrollbar);
+    } else {
+      mount.replaceChildren(canvas, input, scrollbar);
+    }
 
     // The canvas is alpha-capable so a pane fill with glass alpha can show
     // through the cleared regions; it initializes transparent, so the pane's
@@ -638,6 +662,7 @@ export class GhosttyTerminalSurface {
       mount,
       canvas,
       input,
+      focusHint,
       scrollbar,
       scrollbarThumb,
       context,
@@ -888,16 +913,26 @@ export class GhosttyTerminalSurface {
     if (
       this.canvas.parentElement === this.mount ||
       this.input.parentElement === this.mount ||
+      this.focusHint?.parentElement === this.mount ||
       this.scrollbar.parentElement === this.mount
     ) {
       this.canvas.remove();
       this.input.remove();
+      this.focusHint?.remove();
       this.scrollbar.remove();
     }
   }
 
   private readonly onKeyDown = (event: KeyboardEvent) => {
     this.updateLinkModifier(event);
+    if (isTerminalFocusEscapeShortcut(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.suppressedKeyCodes.add(event.code);
+      this.input.blur();
+      this.options.onFocusEscape?.();
+      return;
+    }
     // Presses handled outside the terminal must also swallow their release:
     // beforeKey runs side effects (keybindings, navigation sends), so it cannot
     // be consulted again on keyup, and Kitty report-event-types sessions would

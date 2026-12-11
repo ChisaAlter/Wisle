@@ -37,6 +37,8 @@
     "src/host/**/*",
     "src/launcher/**/*",
     "scripts/**/*",
+    "tools/desktop-qa/**/*",
+    "vendor/dsh-cloud/**/*",
     "vendor/dsh-deepseek-tools/**/*",
     "vendor/dsh-engineering-policy/**/*",
     "vendor/dsh-platform-session/**/*",
@@ -52,6 +54,7 @@
     "src/main/test-fixtures/**",
     "src/renderer/**",
     "vendor/*/client/**",
+    "vendor/dsh-cloud/client-src/**",
     "vendor/dsh-whale/src/client/**"
   ]
 }

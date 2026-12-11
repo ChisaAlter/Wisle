@@ -82,6 +82,7 @@ test('qa gate helpers support default option arguments', () => {
 test('index.js consumes QA env only through the gate and loads QA drivers lazily', () => {
   const source = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
   const smokeSource = fs.readFileSync(path.join(__dirname, 'smoke', 'index.js'), 'utf8');
+  const sourceQaSource = fs.readFileSync(path.join(__dirname, 'smoke', 'source-qa.js'), 'utf8');
   // The production entry never requires the QA drivers; it only lazily loads
   // the smoke module inside the DSH_SMOKE gate.
   for (const mod of [
@@ -96,19 +97,19 @@ test('index.js consumes QA env only through the gate and loads QA drivers lazily
       new RegExp(`require\\('\\./${mod}'\\)`),
       `${mod} must not be required by index.js at all`,
     );
-    // Inside the smoke module the drivers stay lazy (no top-level requires):
-    // they must not ship resident even in a smoke-gated main process.
-    assert.doesNotMatch(
-      smokeSource,
-      new RegExp(`^const .*require\\('\\.\\./${mod}'\\)`, 'm'),
-      `${mod} must be required lazily inside the smoke path`,
-    );
-    assert.match(smokeSource, new RegExp(`require\\('\\.\\./${mod}'\\)`));
   }
+  assert.doesNotMatch(
+    smokeSource,
+    /^const .*require\('\.\.\/packaged-p0'\)/m,
+    'packaged-p0 must be required lazily inside the smoke path',
+  );
+  assert.match(smokeSource, /require\('\.\.\/packaged-p0'\)/);
+  assert.match(sourceQaSource, /tools', 'desktop-qa/);
+  assert.match(sourceQaSource, /if \(isPackaged\)/);
   assert.doesNotMatch(source, /^const .*require\('\.\/smoke'\)/m, 'smoke module must load lazily');
   assert.match(source, /require\('\.\/smoke'\)/);
   // Raw env reads of the QA flags would bypass the packaged gate.
-  for (const qaSource of [source, smokeSource]) {
+  for (const qaSource of [source, smokeSource, sourceQaSource]) {
     assert.doesNotMatch(qaSource, /process\.env\.DSH_QA[A-Z_]*\s*===\s*'1'/);
     assert.doesNotMatch(qaSource, /process\.env\.DSH_SMOKE\s*===\s*'1'/);
     assert.doesNotMatch(qaSource, /process\.env\.DSH_THEME_SMOKE\s*===\s*'1'/);

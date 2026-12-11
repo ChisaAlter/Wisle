@@ -1,0 +1,16 @@
+.separator {
+  touch-action: none;
+}
+
+.separator[aria-orientation='horizontal'] {
+  cursor: row-resize;
+}
+
+.separator[aria-orientation='vertical'] {
+  cursor: col-resize;
+}
+
+.separator:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}

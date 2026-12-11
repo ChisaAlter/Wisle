@@ -70,11 +70,6 @@ function normalizeDeepSeekBalance(raw) {
   return null;
 }
 
-/**
- * Create a lightweight store observing the host's DeepSeek account plugin.
- * Safe no-op when `accountUi` or `remote.account` is absent (e.g. unit harnesses).
- * @param {{ ctx?: any }} [options]
- */
 function safeRead(getter) {
   try {
     return getter();
@@ -83,6 +78,11 @@ function safeRead(getter) {
   }
 }
 
+/**
+ * Create a lightweight store observing the host's DeepSeek account plugin.
+ * Safe no-op when `accountUi` or `remote.account` is absent (e.g. unit harnesses).
+ * @param {{ ctx?: any }} [options]
+ */
 export function createDeepSeekAccountStore(options = {}) {
   const ctx = options.ctx || null;
   const listeners = new Set();
@@ -159,6 +159,22 @@ export function createDeepSeekAccountStore(options = {}) {
     img.src = clean;
   };
 
+  const parseAccountUiSnapshot = (snap) => {
+    const view = snap.view;
+    const attempt = view?.attempt || null;
+    const phase = typeof attempt?.phase === 'string' ? attempt.phase : null;
+    const signedIn = view?.status === 'credential-stored';
+    const signingIn = Boolean(phase && ACTIVE_ATTEMPT_PHASES.has(phase));
+    const profileReady = snap.details?.profile?.status === 'ready' ? snap.details.profile.value : null;
+    const balanceReady = normalizeDeepSeekBalance(snap.details?.balance);
+    const snapAvatar = snap.avatar && snap.avatar.url ? snap.avatar : null;
+    const links = {
+      usageUrl: typeof view?.links?.usageUrl === 'string' ? view.links.usageUrl : '',
+      topUpUrl: typeof view?.links?.topUpUrl === 'string' ? view.links.topUpUrl : '',
+    };
+    return { view, attempt, phase, signedIn, signingIn, profileReady, balanceReady, snapAvatar, links };
+  };
+
   const syncFromAccountUi = (incomingSnap) => {
     const remoteAccount = getRemoteAccount();
     const accountUi = getAccountUi();
@@ -168,14 +184,8 @@ export function createDeepSeekAccountStore(options = {}) {
       setState((prev) => ({ ...prev, available }));
       return null;
     }
-    const view = snap.view;
-    const attempt = view?.attempt || null;
-    const phase = typeof attempt?.phase === 'string' ? attempt.phase : null;
-    const signedIn = view?.status === 'credential-stored';
-    const signingIn = Boolean(phase && ACTIVE_ATTEMPT_PHASES.has(phase));
-    const profileReady = snap.details?.profile?.status === 'ready' ? snap.details.profile.value : null;
-    const balanceReady = normalizeDeepSeekBalance(snap.details?.balance);
-    const snapAvatar = snap.avatar && snap.avatar.url ? snap.avatar : null;
+    const parsed = parseAccountUiSnapshot(snap);
+    const { view, attempt, phase, signedIn, signingIn, profileReady, balanceReady, snapAvatar, links } = parsed;
 
     if (!signedIn) {
       lastLoadedUrl = '';
@@ -195,10 +205,7 @@ export function createDeepSeekAccountStore(options = {}) {
       phase,
       attemptId: attempt?.id || null,
       authorizeUrl: typeof attempt?.authorizeUrl === 'string' ? attempt.authorizeUrl : null,
-      links: {
-        usageUrl: typeof view?.links?.usageUrl === 'string' ? view.links.usageUrl : '',
-        topUpUrl: typeof view?.links?.topUpUrl === 'string' ? view.links.topUpUrl : '',
-      },
+      links,
       profile: signedIn ? (profileReady || prev.profile) : null,
       balance: signedIn ? (balanceReady || prev.balance) : null,
       avatar: signedIn ? (snapAvatar || prev.avatar) : null,
