@@ -232,12 +232,6 @@ test('main-process registrations equal the contract invoke/send rows', (t) => {
       getView: () => undefined,
       getOrigin: () => 'http://127.0.0.1:1',
     })],
-    ['../main/locale-cache', (m) => m.installLocaleBridgeIpc({
-      ipcMain: {},
-      app: { getPath: () => tempDir(), getPreferredSystemLanguages: () => ['en'] },
-      getView: () => undefined,
-      getOrigin: () => 'http://127.0.0.1:1',
-    })],
     ['../main/platform-ipc', (m) => m.registerPlatformIpc({
       ipcMain: {},
       platformView: { bootstrap() {}, async open() {}, setBounds() {}, close() {} },
@@ -246,6 +240,14 @@ test('main-process registrations equal the contract invoke/send rows', (t) => {
       getHarnessOrigin: () => 'http://127.0.0.1:1',
       getMainWindow: () => null,
       nativeTheme: {},
+    })],
+    ['../main/locale-ipc', (m) => m.registerLocaleIpc({
+      ipcMain: {},
+      getHarnessView: () => undefined,
+      getHarnessOrigin: () => 'http://127.0.0.1:1',
+      getSystemLanguages: () => ['en-US'],
+      readLocalePreference: async () => null,
+      onLocaleChanged() {},
     })],
     ['../main/desktop-pet', (m) => m.createDesktopPetManager({
       ipcMain: { handle() {} },

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, safeStorage, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
@@ -19,38 +19,20 @@ const {
 } = require('./window');
 const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
+const { migrateMacosKeychainSecrets } = require('./macos-keychain-migration');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
-const {
-  DESKTOP_PET_FEATURE,
-  configureDesktopPet,
-  getDesktopPet,
-} = require('./desktop-pet');
-const {
-  LIVE2D_PET_FEATURE,
-  configureLive2dPet,
-  getLive2dPet,
-} = require('./desktop-live2d');
+const { DESKTOP_PET_FEATURE, configureDesktopPet, getDesktopPet } = require('./desktop-pet');
+const { LIVE2D_PET_FEATURE, configureLive2dPet, getLive2dPet } = require('./desktop-live2d');
 const { watchSystemTheme, currentTheme, applyAppTheme } = require('./chrome');
 const {
-  applyRendererConfigPatch,
-  disablePlugins,
-  dshKernelState,
-  enablePlugin,
-  pluginRemoveGuardError,
-  configureProfileOps,
+  applyRendererConfigPatch, disablePlugins, dshKernelState, enablePlugin, pluginRemoveGuardError, configureProfileOps,
 } = require('./profile-ops');
 const { readImportJournal, journalIsBlocked } = require('./data-import');
 const {
-  setGithubTokenProvider,
-  setUpdateRouteProvider,
-  setUpdateStateSink,
-  checkUpdate,
-  currentVersion,
+  setGithubTokenProvider, setUpdateRouteProvider, setUpdateStateSink, checkUpdate, currentVersion,
 } = require('./update');
 const {
-  startDesktopInstallControl,
-  stopDesktopInstallControl,
-  desktopInstallReady,
+  startDesktopInstallControl, stopDesktopInstallControl, desktopInstallReady,
 } = require('./desktop-install-control');
 const { isLauncherPackage } = require('../launcher/product');
 const {
@@ -86,6 +68,38 @@ const uninstallPlugin = (name, options) => require('./marketplace-install').unin
 const listMarketplace = (options) => require('./marketplace-catalog').listMarketplace(options);
 /** @param {any} kind @param {any} target @param {any} run */
 const recordMarketplaceOperation = (kind, target, run) => require('./marketplace-state').recordMarketplaceOperation(kind, target, run);
+
+/**
+ * Run macOS legacy Keychain migration at startup and log non-trivial outcomes.
+ * @param {import('./dsh').DshManager} dsh
+ */
+function runStartupKeychainMigration(dsh) {
+  const result = migrateMacosKeychainSecrets({
+    userDataDir: app.getPath('userData'),
+    safeStorage,
+    log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+  });
+  if (['migrated', 'partial', 'denied', 'failed'].includes(result.status)) {
+    dsh.log(`[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`, 'app');
+  }
+  return result;
+}
+
+/**
+ * When `device-trust.json.seal` cannot be migrated on macOS, offer the native
+ * resetAfterTamper confirmation so the user can exit `lockedToEnforce`.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {import('./dsh').DshManager} dsh
+ * @param {{ trustSealMigrationFailed?: boolean }} migration
+ */
+function offerTrustSealRecovery(state, dsh, migration) {
+  if (!migration.trustSealMigrationFailed || !state.cloudRuntime?.deviceTrust?.load().lockedToEnforce) return;
+  void state.cloudRuntime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }).catch((/** @type {any} */ error) => {
+    if (error?.code !== 'NATIVE_CONFIRMATION_REQUIRED') {
+      dsh.log(`重置设备信任密封失败：${error?.message || String(error)}`, 'error');
+    }
+  });
+}
 
 /**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
@@ -128,8 +142,7 @@ const recordMarketplaceOperation = (kind, target, run) => require('./marketplace
  * @param {any} [deps.deepLinks]
  * @param {() => Record<string, any>} deps.welcomeClientMetadata
  * @param {() => string|undefined} deps.getWelcomeLocaleId
- * @param {() => Promise<string|null>} [deps.readLocalePreference]
- * @param {(locale: string) => void} [deps.setWelcomeLocale]
+ * @param {(origin?: string) => Promise<string|null>} [deps.readLocalePreference]
  */
 async function runAppReady({
   state,
@@ -164,8 +177,10 @@ async function runAppReady({
   welcomeClientMetadata,
   getWelcomeLocaleId,
   readLocalePreference,
-  setWelcomeLocale,
 }) {
+  const { getActiveDesktopLocale } = require('./desktop-locale-state');
+  const { initDesktopLocaleForApp, formatTrayUpdateLabel, installDesktopLocaleSync } = require('./locale-ipc');
+  initDesktopLocaleForApp(app);
   const shortcutMigration = await migrateLegacyNotificationShortcut(/** @type {Record<string, any>} */ ({
     isPackaged: app.isPackaged,
     launcher: require('../launcher/product').isLauncherPackage(),
@@ -189,6 +204,7 @@ async function runAppReady({
   fs.mkdirSync(desktopHome, { recursive: true });
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
+  const keychainMigration = runStartupKeychainMigration(dsh);
   const loginShellAbort = new AbortController();
   app.once('will-quit', () => { loginShellAbort.abort(); });
   void startLoginShellEnvironmentProbe({
@@ -398,7 +414,6 @@ async function runAppReady({
   const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
     app,
     state,
-    loadConfig,
     confirmDialog,
     firstVisibleWindow,
     presentNativeMessageBox,
@@ -415,6 +430,7 @@ async function runAppReady({
       log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
+    offerTrustSealRecovery(state, dsh, keychainMigration);
   }
   await yieldTurn();
   const openBgDesktopPanel = installBackgroundDesktop(state, dsh, taskProtection);
@@ -422,6 +438,7 @@ async function runAppReady({
   state.desktopResources = registerIpc(/** @type {any} */ ({
     updateCenter: state.updateCenter,
     cloudRuntime: state.cloudRuntime,
+    presentNativeMessageBox,
     openUpdateCenter,
     dsh,
     harness,
@@ -481,10 +498,7 @@ async function runAppReady({
     onBgDesktop: openBgDesktopPanel,
     ...trayCommandProps,
     ...(state.updateCenter ? {
-      updateLabel: () => {
-        const view = state.updateCenter.snapshot();
-        return view.phase === 'ready' && view.target ? `安装 v${view.target.version} 并重启…` : '检查更新…';
-      },
+      updateLabel: () => formatTrayUpdateLabel(state.updateCenter.snapshot()),
       onUpdate: () => openUpdateCenter(),
     } : {}),
     onRestart: () => ignoreFailure(restartWithCleanup()),
@@ -503,6 +517,7 @@ async function runAppReady({
       },
     } : {}),
   }));
+  state.startupUiReady = true;
 
   installApprovalMonitor(state, dsh);
   installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow });
@@ -564,7 +579,7 @@ async function runAppReady({
   });
   const { installDesktopProductBridges, subscribeBrowserGuests } = require('./desktop-product-bridges');
   subscribeBrowserGuests({ getBrowserGuests, getShortcutService, onHarnessViewEvent, getHarnessView, getMainWindow });
-  state.disposeFileDrag = installDesktopProductBridges({ ipcMain, app, session: session.defaultSession, getView: () => getHarnessView(), getOrigin: () => getHarnessOrigin(), getWindow: () => getMainWindow(), readLocalePreference, setWelcomeLocale });
+  state.disposeFileDrag = installDesktopProductBridges({ ipcMain, app, session: session.defaultSession, getView: () => getHarnessView(), getOrigin: () => getHarnessOrigin(), getWindow: () => getMainWindow() });
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
   // child with account-scoped partitions and main-owned credential header
@@ -574,10 +589,20 @@ async function runAppReady({
   const { registerPlatformIpc } = require('./platform-ipc');
   state.platformView = new DesktopPlatformView(
     require('node:path').join(__dirname, '..', 'preload', 'platform.js'),
-    () => getWelcomeLocaleId() === 'zh-CN' ? 'zh_CN' : 'en_US',
+    () => (getWelcomeLocaleId() || getActiveDesktopLocale().id) === 'zh-CN' ? 'zh_CN' : 'en_US',
     process.platform === 'win32' ? 'win32' : 'darwin',
     welcomeClientMetadata,
   );
+  installDesktopLocaleSync({
+    app,
+    ipcMain,
+    state,
+    getHarnessView,
+    getHarnessOrigin,
+    readLocalePreference,
+    rebuildMenu,
+    refreshTrayMenu,
+  });
   state.platformSessionRefresh = async () => {
     try {
       state.platformView?.setSession(await fetchPlatformSession(getHarnessOrigin()));

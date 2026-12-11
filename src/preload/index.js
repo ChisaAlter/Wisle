@@ -279,6 +279,7 @@ function harnessApi(renderer, remoteFeature) {
       listDevices: invoke(renderer, 'shell:cloud-list-devices'),
       revokeDevice: invoke(renderer, 'shell:cloud-revoke-device'),
       setTrustMode: invoke(renderer, 'shell:cloud-set-trust-mode'),
+      resetTrust: invoke(renderer, 'shell:cloud-reset-trust'),
       grantStanding: invoke(renderer, 'shell:cloud-grant-standing'),
       revokeStanding: invoke(renderer, 'shell:cloud-revoke-standing'),
       listSyncedCredentials: invoke(renderer, 'shell:cloud-credential-sync-list'),
@@ -617,13 +618,6 @@ if (role === 'harness' && isMainFrame) {
     })(),
   });
 
-  // Upstream locale bootstrap & sync bridge (globalThis.__DSH_LOCALE__):
-  // reads OS languages + persisted preference before mount and notifies main on change.
-  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
-    read: invoke(ipcRenderer, 'shell:locale-bootstrap'),
-    onChange: (/** @type {unknown} */ locale) => { ipcRenderer.send('shell:locale-changed', locale); },
-  });
-
   // Upstream PlatformBridge (globalThis.dshPlatform): non-secret commands to
   // the main-owned embedded document; credentials never cross this bridge.
   contextBridge.exposeInMainWorld('dshPlatform', {
@@ -638,6 +632,13 @@ if (role === 'harness' && isMainFrame) {
     pathFor: (/** @type {File} */ file) => {
       try { return webUtils.getPathForFile(file); } catch { return ''; }
     },
+  });
+  // Bidirectional locale bridge (upstream __DSH_LOCALE__ contract): lets the
+  // Web UI locale plugin bootstrap OS languages + saved preference and push
+  // live language switches back to native menus, tray, dialogs, and recovery.
+  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+    read: () => ipcRenderer.invoke('dsh-desktop:locale-bootstrap'),
+    onChange: (/** @type {string} */ locale) => { ipcRenderer.send('dsh-desktop:locale-changed', locale); },
   });
   // Unified documentElement attribute observer for native-theme + window-material bridges:
   // mirrors html[data-ds-theme-source] to nativeTheme and html[data-dsh-window-material] /

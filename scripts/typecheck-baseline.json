@@ -399,7 +399,7 @@
         "Property 'message' does not exist on type '{}'.": 1
       },
       "TS7006": {
-        "Parameter 'child' implicitly has an 'any' type.": 3,
+        "Parameter 'child' implicitly has an 'any' type.": 2,
         "Parameter 'className' implicitly has an 'any' type.": 1,
         "Parameter 'command' implicitly has an 'any' type.": 1,
         "Parameter 'diff' implicitly has an 'any' type.": 1,
@@ -463,7 +463,7 @@
         "Parameter 'error' implicitly has an 'any' type.": 5,
         "Parameter 'label' implicitly has an 'any' type.": 1,
         "Parameter 'onClick' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 5,
+        "Parameter 'row' implicitly has an 'any' type.": 3,
         "Parameter 'rows' implicitly has an 'any' type.": 1
       }
     },
@@ -483,13 +483,11 @@
       "TS7006": {
         "Parameter 'block' implicitly has an 'any' type.": 3,
         "Parameter 'index' implicitly has an 'any' type.": 3,
-        "Parameter 'nextNodes' implicitly has an 'any' type.": 1,
         "Parameter 'node' implicitly has an 'any' type.": 1,
-        "Parameter 'parent' implicitly has an 'any' type.": 1,
         "Parameter 'span' implicitly has an 'any' type.": 1,
         "Parameter 'spans' implicitly has an 'any' type.": 4,
         "Parameter 'tag' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 2
+        "Parameter 'text' implicitly has an 'any' type.": 1
       }
     },
     "mobile/web/app/native.js": {
@@ -768,11 +766,10 @@
       },
       "TS7005": {
         "Variable 'historyPullInflight' implicitly has an 'any' type.": 1,
-        "Variable 'muxUnsub' implicitly has an 'any' type.": 1,
         "Variable 'projectionsInflight' implicitly has an 'any' type.": 3
       },
       "TS7006": {
-        "Parameter 'entry' implicitly has an 'any' type.": 2,
+        "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'events' implicitly has an 'any' type.": 1,
         "Parameter 'extra' implicitly has an 'any' type.": 1,
         "Parameter 'frame' implicitly has an 'any' type.": 2,
@@ -789,7 +786,6 @@
       },
       "TS7034": {
         "Variable 'historyPullInflight' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'muxUnsub' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'projectionsInflight' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
@@ -941,7 +937,7 @@
       "TS7006": {
         "Parameter 'busyId' implicitly has an 'any' type.": 1,
         "Parameter 'disabled' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 2,
+        "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 3,
         "Parameter 'hunk' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 5,
@@ -1170,22 +1166,16 @@
     },
     "mobile/web/conversation/fold.js": {
       "TS2339": {
-        "Property 'call' does not exist on type '{ id: string; role: string; text: string; card: any; detail: null; call: { callId: string; name: string; argsRaw: any; result: null; interrupted: boolean; time: any; }; turn: any; } | { id: string; role: string; ... <n> more ...; turn: any; } | ... <n> more ... | { ...; }'.": 7,
-        "Property 'meta' does not exist on type '{ content: any; isError: boolean; }'.": 2,
-        "Property 'running' does not exist on type '{ id: string; role: string; text: string; card: any; detail: null; call: { callId: string; name: string; argsRaw: any; result: null; interrupted: boolean; time: any; }; turn: any; } | { id: string; role: string; ... <n> more ...; turn: any; } | ... <n> more ... | { ...; }'.": 2,
-        "Property 'whaleUi' does not exist on type '{ id: string; role: string; text: string; card: any; detail: null; call: { callId: string; name: string; argsRaw: any; result: null; interrupted: boolean; time: any; }; turn: any; } | { id: string; role: string; ... <n> more ...; turn: any; } | ... <n> more ... | { ...; }'.": 1,
+        "Property 'meta' does not exist on type '{ content: any; isError: boolean; }'.": 1,
         "Property 'whaleUi' does not exist on type '{ id: string; role: string; text: string; card: any; status: any; detail: { summary: any; body: any; bodyKind: string; childSessionId?: undefined; } | { summary: any; body: any; bodyKind: string; childSessionId: any; } | null; }'.": 1
       },
       "TS2551": {
         "Property 'error' does not exist on type '{ content: any; isError: boolean; }'. Did you mean 'isError'?": 1
       },
       "TS7005": {
-        "Variable 'partialSeq' implicitly has an 'any' type.": 2,
-        "Variable 'textId' implicitly has an 'any' type.": 2,
-        "Variable 'turn' implicitly has an 'any' type.": 2
+        "Variable 'textId' implicitly has an 'any' type.": 2
       },
       "TS7006": {
-        "Parameter 'block' implicitly has an 'any' type.": 1,
         "Parameter 'blocks' implicitly has an 'any' type.": 2,
         "Parameter 'call' implicitly has an 'any' type.": 1,
         "Parameter 'data' implicitly has an 'any' type.": 2,
@@ -1194,23 +1184,18 @@
         "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'fallbackId' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 1,
-        "Parameter 'index' implicitly has an 'any' type.": 2,
         "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'key' implicitly has an 'any' type.": 1,
-        "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'lang' implicitly has an 'any' type.": 1,
         "Parameter 'program' implicitly has an 'any' type.": 1,
         "Parameter 'r' implicitly has an 'any' type.": 4,
         "Parameter 'raw' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1,
-        "Parameter 'rows' implicitly has an 'any' type.": 1,
         "Parameter 'slice' implicitly has an 'any' type.": 1,
         "Parameter 'todo' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'partialSeq' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'textId' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'turn' implicitly has type 'any' in some locations where its type cannot be determined.": 1
+        "Variable 'textId' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ running: string; completed: string; failed: string; canceled: string; }'.": 1
@@ -1687,8 +1672,7 @@
     "mobile/web/ui/keyed-list.js": {
       "TS7006": {
         "Parameter 'nodes' implicitly has an 'any' type.": 1,
-        "Parameter 'parent' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 1
+        "Parameter 'parent' implicitly has an 'any' type.": 1
       }
     },
     "mobile/web/ui/navigation.js": {
@@ -5075,7 +5059,6 @@
         "Parameter 'cwd' implicitly has an 'any' type.": 5,
         "Parameter 'hasPrimaryRemote' implicitly has an 'any' type.": 1,
         "Parameter 'host' implicitly has an 'any' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'refName' implicitly has an 'any' type.": 2,
         "Parameter 'remoteUrl' implicitly has an 'any' type.": 1,
@@ -9089,8 +9072,7 @@
         "Property 'title' does not exist on type 'never'.": 2
       },
       "TS2345": {
-        "Argument of type 'any' is not assignable to parameter of type 'never'.": 1,
-        "Argument of type '{ onUpdate: (evt: any) => void; onReconnect: () => void; }' is not assignable to parameter of type '{ onUpdate: any; onReconnect: any; onStateChange: any; }'.": 1
+        "Argument of type 'any' is not assignable to parameter of type 'never'.": 1
       },
       "TS2532": {
         "Object is possibly 'undefined'.": 1
@@ -9116,7 +9098,7 @@
         "Parameter 'e' implicitly has an 'any' type.": 36,
         "Parameter 'ef' implicitly has an 'any' type.": 2,
         "Parameter 'entry' implicitly has an 'any' type.": 17,
-        "Parameter 'err' implicitly has an 'any' type.": 3,
+        "Parameter 'err' implicitly has an 'any' type.": 2,
         "Parameter 'error' implicitly has an 'any' type.": 2,
         "Parameter 'ev' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 5,
@@ -9126,7 +9108,6 @@
         "Parameter 'fallback' implicitly has an 'any' type.": 2,
         "Parameter 'file' implicitly has an 'any' type.": 8,
         "Parameter 'filePath' implicitly has an 'any' type.": 3,
-        "Parameter 'i' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 3,
         "Parameter 'idx' implicitly has an 'any' type.": 1,
         "Parameter 'init' implicitly has an 'any' type.": 1,
@@ -9134,7 +9115,6 @@
         "Parameter 'item' implicitly has an 'any' type.": 10,
         "Parameter 'k' implicitly has an 'any' type.": 1,
         "Parameter 'key' implicitly has an 'any' type.": 4,
-        "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'list' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'locale' implicitly has an 'any' type.": 1,
@@ -9153,7 +9133,7 @@
         "Parameter 'opt' implicitly has an 'any' type.": 1,
         "Parameter 'option' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'p' implicitly has an 'any' type.": 14,
+        "Parameter 'p' implicitly has an 'any' type.": 12,
         "Parameter 'params' implicitly has an 'any' type.": 1,
         "Parameter 'parentSessionId' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
@@ -9197,7 +9177,7 @@
         "Binding element 'activeLocale' implicitly has an 'any' type.": 1,
         "Binding element 'archiveSessions' implicitly has an 'any' type.": 1,
         "Binding element 'ariaLabel' implicitly has an 'any' type.": 1,
-        "Binding element 'busy' implicitly has an 'any' type.": 13,
+        "Binding element 'busy' implicitly has an 'any' type.": 12,
         "Binding element 'canSendFeedback' implicitly has an 'any' type.": 1,
         "Binding element 'catalog' implicitly has an 'any' type.": 2,
         "Binding element 'checked' implicitly has an 'any' type.": 1,
@@ -9237,7 +9217,7 @@
         "Binding element 'note' implicitly has an 'any' type.": 1,
         "Binding element 'onAddReference' implicitly has an 'any' type.": 1,
         "Binding element 'onApproveTask' implicitly has an 'any' type.": 2,
-        "Binding element 'onArchiveToggle' implicitly has an 'any' type.": 2,
+        "Binding element 'onArchiveToggle' implicitly has an 'any' type.": 1,
         "Binding element 'onChange' implicitly has an 'any' type.": 4,
         "Binding element 'onChooseWorkspace' implicitly has an 'any' type.": 1,
         "Binding element 'onCleanup' implicitly has an 'any' type.": 1,
@@ -9258,17 +9238,16 @@
         "Binding element 'onMerge' implicitly has an 'any' type.": 1,
         "Binding element 'onNameChange' implicitly has an 'any' type.": 1,
         "Binding element 'onNewMemoryTopic' implicitly has an 'any' type.": 2,
-        "Binding element 'onNewProject' implicitly has an 'any' type.": 3,
+        "Binding element 'onNewProject' implicitly has an 'any' type.": 2,
         "Binding element 'onNudgeWidth' implicitly has an 'any' type.": 1,
         "Binding element 'onOpenMemoryPreview' implicitly has an 'any' type.": 2,
-        "Binding element 'onOpenSettings' implicitly has an 'any' type.": 2,
+        "Binding element 'onOpenSettings' implicitly has an 'any' type.": 1,
         "Binding element 'onOpenWorkspace' implicitly has an 'any' type.": 1,
         "Binding element 'onPatchProject' implicitly has an 'any' type.": 1,
         "Binding element 'onPreviewFile' implicitly has an 'any' type.": 1,
         "Binding element 'onReconnect' implicitly has an 'any' type.": 1,
         "Binding element 'onRemoveReference' implicitly has an 'any' type.": 1,
         "Binding element 'onRequestCleanupWorktree' implicitly has an 'any' type.": 1,
-        "Binding element 'onRequestDelete' implicitly has an 'any' type.": 1,
         "Binding element 'onRequestDeleteProject' implicitly has an 'any' type.": 1,
         "Binding element 'onRequestMergeWorktree' implicitly has an 'any' type.": 1,
         "Binding element 'onResolve' implicitly has an 'any' type.": 1,
@@ -9278,7 +9257,7 @@
         "Binding element 'onSave' implicitly has an 'any' type.": 1,
         "Binding element 'onSaveBasics' implicitly has an 'any' type.": 1,
         "Binding element 'onSaveInstructions' implicitly has an 'any' type.": 1,
-        "Binding element 'onSelect' implicitly has an 'any' type.": 2,
+        "Binding element 'onSelect' implicitly has an 'any' type.": 1,
         "Binding element 'onSelectProject' implicitly has an 'any' type.": 1,
         "Binding element 'onSelectTask' implicitly has an 'any' type.": 1,
         "Binding element 'onSendFeedback' implicitly has an 'any' type.": 1,
@@ -9301,7 +9280,7 @@
         "Binding element 'previewFile' implicitly has an 'any' type.": 1,
         "Binding element 'project' implicitly has an 'any' type.": 4,
         "Binding element 'projectId' implicitly has an 'any' type.": 1,
-        "Binding element 'projects' implicitly has an 'any' type.": 3,
+        "Binding element 'projects' implicitly has an 'any' type.": 2,
         "Binding element 'refPathValue' implicitly has an 'any' type.": 1,
         "Binding element 'refreshToken' implicitly has an 'any' type.": 1,
         "Binding element 'renderSlot' implicitly has an 'any' type.": 2,
@@ -9311,7 +9290,7 @@
         "Binding element 'size' implicitly has an 'any' type.": 2,
         "Binding element 'state' implicitly has an 'any' type.": 2,
         "Binding element 'status' implicitly has an 'any' type.": 3,
-        "Binding element 't' implicitly has an 'any' type.": 14,
+        "Binding element 't' implicitly has an 'any' type.": 13,
         "Binding element 'target' implicitly has an 'any' type.": 1,
         "Binding element 'task' implicitly has an 'any' type.": 2,
         "Binding element 'taskList' implicitly has an 'any' type.": 1,
@@ -10500,24 +10479,22 @@
         "Variable 'unsubTodos' implicitly has an 'any' type.": 2
       },
       "TS7006": {
-        "Parameter 'card' implicitly has an 'any' type.": 4,
+        "Parameter 'card' implicitly has an 'any' type.": 3,
         "Parameter 'cards' implicitly has an 'any' type.": 1,
         "Parameter 'change' implicitly has an 'any' type.": 1,
-        "Parameter 'ctx' implicitly has an 'any' type.": 4,
+        "Parameter 'ctx' implicitly has an 'any' type.": 1,
         "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'eventName' implicitly has an 'any' type.": 3,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'pending' implicitly has an 'any' type.": 1,
         "Parameter 'req' implicitly has an 'any' type.": 1,
         "Parameter 'res' implicitly has an 'any' type.": 1,
         "Parameter 'resident' implicitly has an 'any' type.": 1,
         "Parameter 'residentSessionId' implicitly has an 'any' type.": 1,
         "Parameter 'serviceName' implicitly has an 'any' type.": 1,
-        "Parameter 'session' implicitly has an 'any' type.": 3,
-        "Parameter 'settings' implicitly has an 'any' type.": 1,
-        "Parameter 'sid' implicitly has an 'any' type.": 1
+        "Parameter 'session' implicitly has an 'any' type.": 2,
+        "Parameter 'settings' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'boundTodoService' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
