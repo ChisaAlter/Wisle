@@ -66,17 +66,77 @@ const URL_ATTRIBUTES = new Set([
 ]);
 const URL_NOISE = /[\s\p{Cc}\p{Cf}]/gu;
 const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:|(?:-webkit-)?image-set\(/;
-const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g;
-const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/g;
+const CSS_ESCAPE_AT = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/y;
+
+function decodeCssEscapeAt(raw, index) {
+  CSS_ESCAPE_AT.lastIndex = index;
+  const match = CSS_ESCAPE_AT.exec(raw);
+  if (match === null) return null;
+  if (match[1] !== undefined) {
+    const cp = Number.parseInt(match[1], 16);
+    const text = (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) ? '\uFFFD' : String.fromCodePoint(cp);
+    return { text, nextIndex: CSS_ESCAPE_AT.lastIndex };
+  }
+  return { text: match[2] ?? '', nextIndex: CSS_ESCAPE_AT.lastIndex };
+}
+
+function isUnquotedUrlStart(raw, openParenIndex, decodedPrefix) {
+  if (!/(?:^|[^a-z0-9_-])url$/i.test(decodedPrefix)) return false;
+  let j = openParenIndex + 1;
+  while (j < raw.length && ' \t\n\r\f'.includes(raw[j])) j++;
+  return j < raw.length && raw[j] !== '"' && raw[j] !== "'";
+}
+
+function stepCssString(raw, i, quote) {
+  const ch = raw[i];
+  if (ch === '\\') {
+    const next = raw[i + 1];
+    if (next === '\r' && raw[i + 2] === '\n') return { text: '', nextIndex: i + 3, quote };
+    if (next === '\n' || next === '\r' || next === '\f') return { text: '', nextIndex: i + 2, quote };
+    const esc = decodeCssEscapeAt(raw, i);
+    if (esc !== null) return { text: esc.text, nextIndex: esc.nextIndex, quote };
+  }
+  const nextQuote = (ch === quote || ch === '\n' || ch === '\r' || ch === '\f') ? '' : quote;
+  return { text: ch, nextIndex: i + 1, quote: nextQuote };
+}
 
 function decodeCss(raw) {
-  return raw.replace(CSS_COMMENT, ' ').replace(CSS_ESCAPE, (_m, hex, literal) => {
-    if (hex !== undefined) {
-      const cp = Number.parseInt(hex, 16);
-      return (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) ? '\uFFFD' : String.fromCodePoint(cp);
+  let out = '';
+  let quote = '';
+  let inUnquotedUrl = false;
+  let i = 0;
+  while (i < raw.length) {
+    if (quote !== '') {
+      const step = stepCssString(raw, i, quote);
+      out += step.text;
+      i = step.nextIndex;
+      quote = step.quote;
+      continue;
     }
-    return literal ?? '';
-  });
+    const ch = raw[i];
+    if (ch === '\\') {
+      const esc = decodeCssEscapeAt(raw, i);
+      if (esc !== null) { out += esc.text; i = esc.nextIndex; continue; }
+    }
+    if (inUnquotedUrl) {
+      out += ch;
+      i++;
+      if (ch === ')') inUnquotedUrl = false;
+      continue;
+    }
+    if (ch === '/' && raw[i + 1] === '*') {
+      out += ' ';
+      const end = raw.indexOf('*/', i + 2);
+      if (end === -1) break;
+      i = end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(' && isUnquotedUrlStart(raw, i, out)) inUnquotedUrl = true;
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 function* treeHazards(root) {
@@ -143,12 +203,14 @@ function* hazards(svg) {
 test('assertSafeSvg: accepted markup contains no scriptable construct', (t) => {
   if (!requirePrerequisite(t, DOM_CHECK)) return;
   fuzzAssert(fc.property(svgArb, (svg) => {
+    let out;
     try {
-      assertSafeSvg(svg);
+      out = assertSafeSvg(svg);
     } catch {
       return true;
     }
     assert.deepEqual([...hazards(svg)], [], svg);
+    assert.deepEqual([...hazards(out)], [], out);
     return true;
   }), 'assertSafeSvg: accepted markup contains no scriptable construct', { numRuns: NUM_RUNS });
 });
@@ -219,6 +281,7 @@ test('assertSafeSvg: known XSS payloads all throw', (t) => {
     `<svg ${NS}><foreignObject><style><!--</style><img src="x" onerror="alert(1)">--></style></foreignObject></svg>`,
     `<svg ${NS}><style><!-- comment -->rect{fill:#000}</style></svg>`,
     `<svg ${NS}><style>&lt;/style&gt;&lt;img src="x" onerror="alert(1)"&gt;</style></svg>`,
+    `<svg ${NS}><style>&lt;img src="x" onerror="alert(1)"&gt;</style></svg>`,
     // CSS Syntax Level 3 backslash hex escapes, comment splits, image-set()
     `<svg ${NS}><style>#r1{background-image:\\000075rl(https://example.invalid/ping)}</style><rect id="r1" width="10" height="10"/></svg>`,
     `<svg ${NS}><style id="imp">@\\000069mport "https://example.invalid/x.css";</style></svg>`,
@@ -233,6 +296,10 @@ test('assertSafeSvg: known XSS payloads all throw', (t) => {
     `<svg ${NS}><rect style="background-image:-webkit-image-set('https://example.invalid/x.png' 1x)"/></svg>`,
     `<svg ${NS}><style>rect{background-image:\\\\75 rl(https://example.invalid/dbl)}</style></svg>`,
     `<svg ${NS}><rect style="background-image:u\\\nrl(https://example.invalid/nl)"/></svg>`,
+    `<svg ${NS}><rect style="font-family:'/*';background-image:url(https://example.invalid/ping)" width="10" height="10"/></svg>`,
+    `<svg ${NS}><style>#r{content:"/*";background-image:url(https://example.invalid/ping)}</style></svg>`,
+    `<svg ${NS}><style>.a\\/*{background-image:url(https://example.invalid/ping)}</style></svg>`,
+    `<svg ${NS}><rect style="fill:url(#a/*);background-image:url(https://example.invalid/ping)/* */"/></svg>`,
   ];
   for (const payload of payloads) {
     assert.throws(() => assertSafeSvg(payload), /sanitization check/, payload);
@@ -286,8 +353,10 @@ test('assertSafeSvg: real mermaid output of every shipped diagram kind passes', 
     document.body.appendChild(container);
     try {
       const { svg } = await mermaid.render(`genui-mermaid-${seq++}`, code, container);
-      assert.doesNotThrow(() => assertSafeSvg(svg), `${kind} output was rejected`);
+      let out;
+      assert.doesNotThrow(() => { out = assertSafeSvg(svg); }, `${kind} output was rejected`);
       assert.deepEqual([...hazards(svg)], [], kind);
+      assert.deepEqual([...hazards(out)], [], `${kind} serialized`);
     } finally {
       container.remove();
     }

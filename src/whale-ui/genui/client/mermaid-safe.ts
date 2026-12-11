@@ -75,31 +75,112 @@ const URL_NOISE = /[\s\p{Cc}\p{Cf}]/gu
  * CSS-unescaped, noise-stripped, lowercased text. */
 const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:|(?:-webkit-)?image-set\(/
 const CSS_URL = /url\(['"]?/g
-const CSS_COMMENT = /\/\*[\s\S]*?(?:\*\/|$)/g
 /** CSS Syntax Level 3 §4.3.7 escape sequences: 1-6 hex digits with an optional
  * single trailing whitespace (CRLF counts as one), or a single non-hex,
- * non-newline character. */
-const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/g
+ * non-newline character. Sticky `/y` so the scanner decodes at the current
+ * offset without re-scanning. */
+const CSS_ESCAPE_AT = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/y
 
 const TEXT_NODE = 3
 const CDATA_SECTION_NODE = 4
 const COMMENT_NODE = 8
 
+function decodeCssEscapeAt(raw: string, index: number): { text: string; nextIndex: number } | null {
+  CSS_ESCAPE_AT.lastIndex = index
+  const match = CSS_ESCAPE_AT.exec(raw)
+  if (match === null) return null
+  const hex = match[1]
+  if (hex !== undefined) {
+    const cp = Number.parseInt(hex, 16)
+    const text = (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+      ? '\uFFFD'
+      : String.fromCodePoint(cp)
+    return { text, nextIndex: CSS_ESCAPE_AT.lastIndex }
+  }
+  return { text: match[2] ?? '', nextIndex: CSS_ESCAPE_AT.lastIndex }
+}
+
+function isUnquotedUrlStart(raw: string, openParenIndex: number, decodedPrefix: string): boolean {
+  if (!/(?:^|[^a-z0-9_-])url$/i.test(decodedPrefix)) return false
+  let j = openParenIndex + 1
+  while (j < raw.length && (raw[j] === ' ' || raw[j] === '\t' || raw[j] === '\n' || raw[j] === '\r' || raw[j] === '\f')) {
+    j++
+  }
+  return j < raw.length && raw[j] !== '"' && raw[j] !== "'"
+}
+
 function unescapeCssText(raw: string): string {
-  // Replace comments with a single space before decoding escapes so a comment
-  // boundary cannot merge trailing hex digits into a preceding hex escape,
-  // while URL_NOISE still collapses spaces afterwards.
-  const withoutComments = raw.replace(CSS_COMMENT, ' ')
-  return withoutComments.replace(CSS_ESCAPE, (_match, hex?: string, literal?: string) => {
-    if (hex !== undefined) {
-      const cp = Number.parseInt(hex, 16)
-      if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-        return '\uFFFD'
+  // Single-pass CSS Syntax Level 3 scanner: track '...'/"..." strings
+  // (including backslash-newline line continuations) and unquoted url(...)
+  // tokens, decode escapes at the current offset, and only strip /*...*/
+  // comments outside strings and unquoted url() tokens.
+  let out = ''
+  let quote = ''
+  let inUnquotedUrl = false
+  let i = 0
+  while (i < raw.length) {
+    const ch = raw[i]!
+    if (quote !== '') {
+      if (ch === '\\') {
+        const next = raw[i + 1]
+        if (next === '\r' && raw[i + 2] === '\n') { i += 3; continue }
+        if (next === '\n' || next === '\r' || next === '\f') { i += 2; continue }
+        const esc = decodeCssEscapeAt(raw, i)
+        if (esc !== null) { out += esc.text; i = esc.nextIndex; continue }
+        out += ch
+        i++
+        continue
       }
-      return String.fromCodePoint(cp)
+      out += ch
+      i++
+      if (ch === quote || ch === '\n' || ch === '\r' || ch === '\f') quote = ''
+      continue
     }
-    return literal ?? ''
-  })
+
+    if (inUnquotedUrl) {
+      if (ch === '\\') {
+        const esc = decodeCssEscapeAt(raw, i)
+        if (esc !== null) { out += esc.text; i = esc.nextIndex; continue }
+      }
+      out += ch
+      i++
+      if (ch === ')') inUnquotedUrl = false
+      continue
+    }
+
+    if (ch === '\\') {
+      const esc = decodeCssEscapeAt(raw, i)
+      if (esc !== null) { out += esc.text; i = esc.nextIndex; continue }
+      out += ch
+      i++
+      continue
+    }
+
+    if (ch === '/' && raw[i + 1] === '*') {
+      // Replace comments with a single space so a comment boundary cannot
+      // merge tokens while URL_NOISE still collapses spaces afterwards.
+      out += ' '
+      const end = raw.indexOf('*/', i + 2)
+      if (end === -1) break
+      i = end + 2
+      continue
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      out += ch
+      i++
+      continue
+    }
+
+    if (ch === '(' && isUnquotedUrlStart(raw, i, out)) {
+      inUnquotedUrl = true
+    }
+
+    out += ch
+    i++
+  }
+  return out
 }
 
 function assertSafeCssText(raw: string, where: string, rejectRemainingBackslash = false): void {
@@ -156,10 +237,35 @@ function validateElementTree(root: Element, fail: (reason: string) => never): vo
     }
     if (tag === 'style') {
       const cssText = el.textContent ?? ''
-      if (/<\/style/i.test(cssText)) fail('closing </style> inside <style>')
+      if (cssText.includes('<')) fail('raw `<` inside <style>')
       assertSafeCssText(cssText, '<style>', true)
     }
   }
+}
+
+function parseAndValidateHtml5Svg(
+  parser: DOMParser,
+  markup: string,
+  fail: (reason: string) => never,
+): Element {
+  const htmlDoc = parser.parseFromString(markup, 'text/html')
+  if (htmlDoc.head.children.length > 0) fail('unexpected <head> content under HTML5 parsing')
+  if (htmlDoc.body.children.length !== 1) fail('expected single root element under HTML5 parsing')
+  const htmlRoot = htmlDoc.body.firstElementChild
+  if (htmlRoot === null || htmlRoot.localName.toLowerCase() !== 'svg') {
+    fail('HTML5 root is not <svg>')
+  }
+  const bodyNodes = htmlDoc.body.childNodes
+  for (let i = 0; i < bodyNodes.length; i++) {
+    const node = bodyNodes[i]!
+    if (node === htmlRoot) continue
+    if (node.nodeType === CDATA_SECTION_NODE) fail('CDATA section')
+    if (node.nodeType === TEXT_NODE && (node.textContent ?? '').trim() !== '') {
+      fail('unexpected text outside <svg> under HTML5 parsing')
+    }
+  }
+  validateElementTree(htmlRoot, fail)
+  return htmlRoot
 }
 
 /** Throws when `svg` — validated under both XML (`image/svg+xml`) and HTML5
@@ -193,24 +299,14 @@ export function assertSafeSvg(svg: string): string {
 
   // Re-validate under the HTML5 parser to eliminate XML-to-HTML parser
   // differentials before injecting via dangerouslySetInnerHTML.
-  const htmlDoc = parser.parseFromString(svg, 'text/html')
-  if (htmlDoc.head.children.length > 0) fail('unexpected <head> content under HTML5 parsing')
-  if (htmlDoc.body.children.length !== 1) fail('expected single root element under HTML5 parsing')
-  const htmlRoot = htmlDoc.body.firstElementChild
-  if (htmlRoot === null || htmlRoot.localName.toLowerCase() !== 'svg') {
-    fail('HTML5 root is not <svg>')
-  }
-  const bodyNodes = htmlDoc.body.childNodes
-  for (let i = 0; i < bodyNodes.length; i++) {
-    const node = bodyNodes[i]!
-    if (node === htmlRoot) continue
-    if (node.nodeType === CDATA_SECTION_NODE) fail('CDATA section')
-    if (node.nodeType === TEXT_NODE && (node.textContent ?? '').trim() !== '') {
-      fail('unexpected text outside <svg> under HTML5 parsing')
-    }
-  }
-  validateElementTree(htmlRoot, fail)
-  return htmlRoot.outerHTML
+  const htmlRoot = parseAndValidateHtml5Svg(parser, svg, fail)
+  const serialized = htmlRoot.outerHTML
+  // Re-parse and re-validate the serialized markup under HTML5 so no
+  // serialization mutation (mXSS) can survive round-tripping.
+  if (serialized.includes('<?')) fail('processing instruction')
+  if (serialized.includes('<![CDATA[')) fail('CDATA section')
+  parseAndValidateHtml5Svg(parser, serialized, fail)
+  return serialized
 }
 
 /**
