@@ -606,7 +606,8 @@ export function FilePreview({
     const onFindKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing) return
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
-      if (event.key.toLowerCase() !== 'f') return
+      const key = event.key.toLowerCase()
+      if (key !== 'f' && key !== 'h') return
       const root = rootRef.current
       const target = event.target instanceof Element ? event.target : document.activeElement
       const inRoot = root !== null && target instanceof Node && root.contains(target)
@@ -615,7 +616,8 @@ export function FilePreview({
       if (inOtherEditable) return
       if (!inRoot && document.activeElement !== document.body && document.activeElement !== null) return
       event.preventDefault()
-      editorSurfaceRef.current?.openFind()
+      if (key === 'h') editorSurfaceRef.current?.openReplace()
+      else editorSurfaceRef.current?.openFind()
     }
     window.addEventListener('keydown', onFindKeyDown)
     return () => { window.removeEventListener('keydown', onFindKeyDown) }

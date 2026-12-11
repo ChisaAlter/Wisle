@@ -35,7 +35,18 @@ export const PURE_NODE_PLUGIN_SUITES = [
   },
   {
     dir: 'vendor/dsh-im',
-    globs: ['vendor/dsh-im/*.test.mjs'],
+    globs: [
+      'vendor/dsh-im/*.test.mjs',
+      'vendor/dsh-im/tests/*.test.mjs',
+    ],
+  },
+  {
+    dir: 'vendor/dsh-task-control',
+    globs: ['vendor/dsh-task-control/tests/*.test.mjs'],
+  },
+  {
+    dir: 'vendor/dsh-platform-session',
+    globs: ['vendor/dsh-platform-session/tests/*.test.mjs'],
   },
   {
     dir: 'vendor/dsh-shared',
