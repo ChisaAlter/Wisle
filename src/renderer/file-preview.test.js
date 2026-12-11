@@ -62,6 +62,15 @@ test('pdf preview iframe is sandboxed and theme syncs documentElement.style.colo
   assert.match(source, /document\.documentElement\.style\.colorScheme = dark \? 'dark' : 'light'/);
 });
 
+test('text preview container is keyboard-focusable with region semantics and focus-visible outline', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'file-preview.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, 'file-preview.css'), 'utf8');
+  assert.match(source, /wrap\.tabIndex = 0;/);
+  assert.match(source, /wrap\.setAttribute\('role', 'region'\);/);
+  assert.match(source, /wrap\.setAttribute\('aria-label',/);
+  assert.match(css, /\.textWrap:focus-visible\s*\{[^}]*--dsw-alias-state-business-primary/s);
+});
+
 test('detectCodeLanguage and isMarkdownFile classify source code and markdown files', () => {
   assert.equal(isMarkdownFile('docs/architecture.md'), true);
   assert.equal(isMarkdownFile('README.MARKDOWN'), true);

@@ -10,7 +10,7 @@ const PET_SIZE = 88;
 const EDGE_GAP = 16;
 const DEFAULT_POSITION = Object.freeze({ enabled: true, xRatio: 0.82, yRatio: 0.72 });
 
-// Feature switch: false hides the desktop pet entirely (no BrowserView mount,
+// Feature switch: false hides the desktop pet entirely (no WebContentsView mount,
 // no tray item) while keeping the code path for a later re-enable.
 const DESKTOP_PET_FEATURE = false;
 
@@ -81,7 +81,7 @@ function isPetFrameUrl(url, petUrl) {
 
 function createDesktopPetManager(options = {}) {
   const electron = options.electron || require('electron');
-  const BrowserView = options.BrowserView || electron.BrowserView;
+  const WebContentsView = options.WebContentsView || electron.WebContentsView;
   const Menu = options.Menu || electron.Menu;
   const ipcMain = options.ipcMain || electron.ipcMain;
   const rendererFile = options.rendererFile || require('./paths').rendererFile;
@@ -128,7 +128,6 @@ function createDesktopPetManager(options = {}) {
     const next = boundsForPosition(contentBoundsFor(targetWindow), state);
     lastBounds = next;
     view.setBounds(next);
-    view.setAutoResize?.({ width: false, height: false });
     return next;
   }
 
@@ -136,10 +135,7 @@ function createDesktopPetManager(options = {}) {
     if (!view || !targetWindow || targetWindow.isDestroyed?.()) {
       return;
     }
-    if (typeof targetWindow.getBrowserViews === 'function' && !targetWindow.getBrowserViews().includes(view)) {
-      targetWindow.addBrowserView(view);
-    }
-    targetWindow.setTopBrowserView?.(view);
+    targetWindow.contentView?.addChildView?.(view);
   }
 
   function removeView(targetWindow = hostWindow) {
@@ -149,7 +145,7 @@ function createDesktopPetManager(options = {}) {
       return;
     }
     try {
-      targetWindow?.removeBrowserView?.(view);
+      targetWindow?.contentView?.removeChildView?.(view);
     } catch {
       // The window may already be closing.
     }
@@ -162,8 +158,7 @@ function createDesktopPetManager(options = {}) {
   }
 
   function createView(targetWindow) {
-    view = new BrowserView({
-      backgroundColor: '#00000000',
+    view = new WebContentsView({
       webPreferences: {
         preload: preloadFile(),
         additionalArguments: ['--dshd-shell-role=pet'],
@@ -173,8 +168,9 @@ function createDesktopPetManager(options = {}) {
         spellcheck: false,
       },
     });
+    view.setBackgroundColor?.('#00000000');
     hostWindow = targetWindow;
-    targetWindow.addBrowserView(view);
+    targetWindow.contentView.addChildView(view);
     view.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
     view.webContents.on?.('will-navigate', (event, url) => {
       if (!isPetFrameUrl(url, petUrl)) {

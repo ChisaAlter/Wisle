@@ -5,13 +5,13 @@
 
 function desktopStateLabel(state) {
   const labels = {
-    ready: '已就绪',
-    starting: '启动中',
-    stopping: '关闭中',
-    error: '异常',
-    stopped: '未运行',
-    idle: '未运行',
-    'running-external': '运行中',
+    ready: lt('launcher.state.ready', '已就绪'),
+    starting: lt('launcher.state.starting', '启动中'),
+    stopping: lt('launcher.state.stopping', '关闭中'),
+    error: lt('launcher.state.error', '异常'),
+    stopped: lt('launcher.state.stopped', '未运行'),
+    idle: lt('launcher.state.stopped', '未运行'),
+    'running-external': lt('launcher.state.runningExternal', '运行中'),
   };
   return labels[state] || String(state || '');
 }
@@ -35,10 +35,11 @@ let updateCheckBusy = false;
 let lastUpdateCheck = null;
 let componentsMounted = false;
 
-const AUTO_START_DESC = {
-  slim: '独立保存于启动器配置（不同步桌面端「通用设置」）。开启后启动器冷启动会自动启动已安装的桌面端；关闭则仅打开启动器。存在更新确认、待导入或上次启动失败时不自动启动。',
-  full: '与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。',
-};
+let lastConfig = /** @type {any} */ (null);
+/** @param {boolean} slim */
+const autoStartDesc = (slim) => (slim
+  ? lt('launcher.settings.autoStartDescSlim', '独立保存于启动器配置（不同步桌面端「通用设置」）。开启后启动器冷启动会自动启动已安装的桌面端；关闭则仅打开启动器。存在更新确认、待导入或上次启动失败时不自动启动。')
+  : lt('launcher.settings.autoStartDescFull', '与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。'));
 
 /** @param {boolean} visible @param {any} [api] */
 function setVersionCancelVisible(visible, api = pageShell()) {
@@ -70,8 +71,8 @@ function renderInstallCard(status) {
   card.hidden = !missing;
   if (!missing) return;
   $('install-lede').textContent = launcherPackage
-    ? '未检测到本机安装的桌面端。选择下载线路后安装，安装完成后可在本窗口启动。'
-    : '未检测到本机安装的正式版。可先下载安装（不影响当前源码运行），或直接启动源码版。';
+    ? lt('launcher.home.installLedeSlim', '未检测到本机安装的桌面端。选择下载线路后安装，安装完成后可在本窗口启动。')
+    : lt('launcher.home.installLedeSource', '未检测到本机安装的正式版。可先下载安装（不影响当前源码运行），或直接启动源码版。');
   renderRouteControls(status);
 }
 
@@ -237,24 +238,24 @@ async function installRuntime() {
 function homeDiagnosticsBit(desktop, last) {
   if (desktopActionBusy()) return '';
   if (desktopActionError || (!desktopIsRunning(desktop) && last && last.ok === false)) {
-    return '启动或关闭未完成，详见启动诊断';
+    return lt('launcher.home.statusDiagFailed', '启动或关闭未完成，详见启动诊断');
   }
   const recoveryApi = /** @type {any} */ (window).launcherRecovery;
   if (typeof recoveryApi?.skippedBuiltins === 'function' && recoveryApi.skippedBuiltins(last)?.length) {
-    return '部分内置功能未加载，详见启动诊断';
+    return lt('launcher.home.statusDiagSkippedBuiltins', '部分内置功能未加载，详见启动诊断');
   }
   return '';
 }
 
 /** @param {any} status @param {any} desktop @param {boolean} missing */
 function homeStatusBits(status, desktop, missing) {
-  const bits = missing ? ['尚未安装桌面端'] : [];
-  if (!missing && desktop?.state) bits.push(`桌面端${desktopStateLabel(desktop.state)}`);
+  const bits = missing ? [lt('launcher.home.statusMissing', '尚未安装桌面端')] : [];
+  if (!missing && desktop?.state) bits.push(lt('launcher.home.statusDesktop', '桌面端{state}', { state: desktopStateLabel(desktop.state) }));
   const recovery = status?.recovery || status?.desktop?.pluginRecovery;
-  if (recovery?.skipUserPlugins) bits.push('当前跳过用户插件');
+  if (recovery?.skipUserPlugins) bits.push(lt('launcher.home.statusSkipPlugins', '当前跳过用户插件'));
   const diag = homeDiagnosticsBit(desktop, status?.lastStart);
   if (diag) bits.push(diag);
-  if (desktopOperation) bits.push(`已等待 ${Math.floor((Date.now() - desktopOperation.startedAt) / 1000)} 秒`);
+  if (desktopOperation) bits.push(lt('launcher.home.statusWaited', '已等待 {seconds} 秒', { seconds: Math.floor((Date.now() - desktopOperation.startedAt) / 1000) }));
   return bits;
 }
 
@@ -264,7 +265,7 @@ function renderHomeStatus(status) {
   const version = launcherPackage ? (status?.installed?.version || '') : (status?.version || status?.config?.appVersion || '');
   const desktop = desktopOperation ? { state: desktopOperation.kind } : status?.desktop;
   const missing = launcherPackage && status?.installed?.registeredInstall === false;
-  $('home-version').textContent = version ? `v${String(version).replace(/^v/i, '')}` : (missing ? '待安装' : '已安装');
+  $('home-version').textContent = version ? `v${String(version).replace(/^v/i, '')}` : (missing ? lt('launcher.home.versionPending', '待安装') : lt('launcher.home.versionInstalled', '已安装'));
   const statusText = homeStatusBits(status, desktop, missing).join(' · ');
   const statusEl = $('home-status');
   if (statusEl && (statusEl.textContent !== statusText || statusEl.title !== statusText)) {
@@ -277,13 +278,14 @@ function renderHomeStatus(status) {
 
 /** @param {any} status @param {any} config */
 function syncSettingsControls(status, config) {
+  lastConfig = config;
   const slim = status?.launcherPackage === true;
   const quitRow = /** @type {HTMLElement | null} */ ($('opt-quit')?.closest('.switch-row'));
   if (quitRow) quitRow.hidden = slim;
   const quitEl = /** @type {HTMLInputElement | null} */ ($('opt-quit'));
   if (quitEl) quitEl.checked = config.quitAfterStart !== false;
   const autoDesc = $('opt-auto')?.closest('.switch-row')?.querySelector('.switch-desc');
-  if (autoDesc) autoDesc.textContent = slim ? AUTO_START_DESC.slim : AUTO_START_DESC.full;
+  if (autoDesc) autoDesc.textContent = autoStartDesc(slim);
   const autoEl = /** @type {HTMLInputElement | null} */ ($('opt-auto'));
   if (autoEl) autoEl.checked = config.autoStartDesktop !== false;
   const askEl = /** @type {HTMLInputElement | null} */ ($('opt-ask'));
@@ -434,8 +436,8 @@ function syncUpdateNotice(check) {
     box.hidden = true;
     return;
   }
-  const current = check?.currentVersion ? `（当前 v${String(check.currentVersion).replace(/^v/i, '')}）` : '';
-  $('home-update-text').textContent = `可更新至 v${String(latest).replace(/^v/i, '')}${current}`;
+  const current = check?.currentVersion ? lt('launcher.home.updateCurrentSuffix', '（当前 v{current}）', { current: String(check.currentVersion).replace(/^v/i, '') }) : '';
+  $('home-update-text').textContent = lt('launcher.home.updateAvailableLine', '可更新至 v{latest}{current}', { latest: String(latest).replace(/^v/i, ''), current });
   const shouldReset = latest !== updateNoticeVersion;
   updateNoticeVersion = latest;
   if (shouldReset) {
@@ -482,16 +484,17 @@ function centerNotice(view) {
   const version = `v${view.target.version}`;
   const progress = view.progress;
   const percent = progress?.total ? ` · ${Math.floor((progress.received / progress.total) * 100)}%` : '';
-  switch (view.phase) {
-    case 'available': return { text: `可更新至 ${version}（当前 v${view.current}）`, action: '立即更新' };
-    case 'downloading': return { text: `正在下载 ${version}${percent}`, action: '查看进度' };
-    case 'paused': return { text: `${version} 下载已暂停${percent}`, action: '继续下载' };
-    case 'verifying': return { text: `正在校验 ${version}`, action: '查看' };
-    case 'ready': return { text: `${version} 已准备好，可以安装`, action: '安装并重启' };
-    case 'installing': return { text: `正在安装 ${version}`, action: '查看' };
-    case 'error': return { text: `${version} 更新未完成`, action: '查看原因' };
-    default: return null;
-  }
+  const map = /** @type {Record<string, [string, string, Record<string, unknown>, string, string]>} */ ({
+    available: ['launcher.center.available', '可更新至 {version}（当前 v{current}）', { version, current: view.current }, 'launcher.home.updateNow', '立即更新'],
+    downloading: ['launcher.center.downloading', '正在下载 {version}{percent}', { version, percent }, 'launcher.center.actionProgress', '查看进度'],
+    paused: ['launcher.center.paused', '{version} 下载已暂停{percent}', { version, percent }, 'updateCenter.action.resume', '继续下载'],
+    verifying: ['launcher.center.verifying', '正在校验 {version}', { version }, 'launcher.center.actionView', '查看'],
+    ready: ['launcher.center.ready', '{version} 已准备好，可以安装', { version }, 'updateCenter.action.installNow', '安装并重启'],
+    installing: ['launcher.center.installing', '正在安装 {version}', { version }, 'launcher.center.actionView', '查看'],
+    error: ['launcher.center.error', '{version} 更新未完成', { version }, 'launcher.center.actionReason', '查看原因'],
+  });
+  const entry = map[view.phase];
+  return entry ? { text: lt(entry[0], entry[1], entry[2]), action: lt(entry[3], entry[4]) } : null;
 }
 
 function renderCenterNotice(view) {
@@ -613,15 +616,18 @@ function syncDesktopControls() {
     // a stopped one only 启动 — reopening a dismissed window rides the tray.
     start.hidden = running || stopping;
     start.disabled = busy;
-    const caption = desktopActionError || lastStatus?.lastStart?.ok === false ? '重试启动' : '启动桌面端';
-    syncDesktopButton(start, caption, busy && !stopping ? '启动中…' : '');
-    start.setAttribute('aria-label', busy && !stopping ? '正在启动桌面端…' : caption);
+    const caption = desktopActionError || lastStatus?.lastStart?.ok === false
+      ? lt('launcher.home.retryStart', '重试启动')
+      : lt('launcher.home.startDesktop', '启动桌面端');
+    syncDesktopButton(start, caption, busy && !stopping ? lt('launcher.home.startingBusy', '启动中…') : '');
+    start.setAttribute('aria-label', busy && !stopping ? lt('launcher.home.startingAria', '正在启动桌面端…') : caption);
   }
   if (stop) {
     stop.hidden = !running && !stopping;
     stop.disabled = busy;
-    syncDesktopButton(stop, '关闭桌面端', stopping ? '关闭中…' : '');
-    stop.setAttribute('aria-label', stopping ? '正在关闭桌面端…' : '关闭桌面端');
+    const stopCaption = lt('launcher.home.stopDesktop', '关闭桌面端');
+    syncDesktopButton(stop, stopCaption, stopping ? lt('launcher.home.stoppingBusy', '关闭中…') : '');
+    stop.setAttribute('aria-label', stopping ? lt('launcher.home.stoppingAria', '正在关闭桌面端…') : stopCaption);
   }
   for (const id of ['btn-skip', 'btn-retry-full', 'btn-disable-suspects', 'btn-recover-plugins']) {
     const btn = /** @type {HTMLButtonElement | null} */ ($(id));
@@ -694,7 +700,7 @@ async function checkUpdateNow() {
   updateCheckBusy = true;
   showUpdateFailure('');
   const buttons = ['btn-check-update', 'btn-check-update-versions'].map((id) => $(id));
-  const restore = buttons.map((button) => launcherButtonBusy(button, '正在检查更新…'));
+  const restore = buttons.map((button) => launcherButtonBusy(button, lt('launcher.home.checkingUpdate', '正在检查更新…')));
   let notice;
   let result;
   try {
@@ -714,25 +720,19 @@ async function checkUpdateNow() {
   // hints need a notice.
   if (notice.title === '发现新版本') return;
   if (!result?.hint && (result?.status === 'current' || result?.status === 'none')) {
-    const label = result.status === 'current' ? '已是最新' : '暂无更新';
+    const label = result.status === 'current' ? lt('launcher.versions.upToDate', '已是最新') : lt('launcher.home.noUpdate', '暂无更新');
     buttons.forEach((button) => { if (button) window.shellFeedback.buttonDone(button, label); });
     return;
   }
   reportUpdateNotice(notice);
 }
-/** @param {string} kind @param {string} tag */
-function installTagTitle(kind, tag) {
-  return kind === 'update' ? `正在更新到 ${tag}` : `正在安装 ${tag}`;
-}
-
 /** @param {string} tag @param {string} kind @param {HTMLElement} [button] */
 async function installTag(tag, kind, button) {
   if (tag && await openUpdateCenter('installVersion', tag)) return;
   const api = pageShell();
   if (!api || !tag || updateBusy) return;
-  // The version button names its action; clicking it is the consent.
   updateBusy = true;
-  const titleText = installTagTitle(kind, tag);
+  const titleText = kind === 'update' ? `正在更新到 ${tag}` : `正在安装 ${tag}`;
   const restoreButton = launcherButtonBusy(button, `${titleText}…`);
   setVersionCancelVisible(true, api);
   startVersionProgress(titleText, { phase: 'resolve' }, '正在下载安装包…');

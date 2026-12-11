@@ -2,11 +2,11 @@
 
 // Real Electron + Win32 WM_NCHITTEST regression gate for the integrated 48px
 // caption band. Loads the production ui-web base.css directly from disk into
-// the same transparent BrowserWindow + BrowserView shell Wisle ships on Windows.
+// the same transparent BrowserWindow + WebContentsView shell Wisle ships on Windows.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserView, BrowserWindow, screen } = require('electron');
+const { app, WebContentsView, BrowserWindow, screen } = require('electron');
 const koffi = require('koffi');
 const { createSupervisedDir, startDirCleanupSupervisor } = require('./lib/owned-dir-supervisor.cjs');
 
@@ -94,17 +94,16 @@ app.whenReady().then(async () => {
     </style></head><body><div class="caption"></div></body></html>`;
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(bootHtml)}`);
 
-    const view = new BrowserView({
+    const view = new WebContentsView({
       webPreferences: {
         contextIsolation: true,
         sandbox: true,
       },
     });
     view.setBackgroundColor('#00000000');
-    win.addBrowserView(view);
+    win.contentView.addChildView(view);
     const cb = win.getContentBounds();
     view.setBounds({ x: 0, y: 0, width: cb.width, height: cb.height });
-    win.setTopBrowserView(view);
 
     const harnessHtml = `<!doctype html><html data-platform="win32"><head><style id="prod-base">${baseCss}</style><style>
       html, body { margin:0; height:100%; overflow:hidden; background:#15171c; color:#fff; }

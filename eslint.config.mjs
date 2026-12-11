@@ -308,6 +308,7 @@ export default [
       'src/shared/launcher-recovery.js',
       'src/shared/live-announcer.js',
       'src/shared/release-notes.js',
+      'src/shared/shell-i18n.js',
       'src/shared/status-indicator.js',
       'scripts/c-acceptance/*.mjs',
       'scripts/run-whale-big-fish-qa.mjs',
@@ -401,6 +402,7 @@ export default [
         lastStatus: 'writable',
         lastUpdateCheck: 'writable',
         launcherButtonBusy: 'readonly',
+        lt: 'readonly',
         module: 'readonly',
         mount: 'readonly',
         mountComponents: 'readonly',
@@ -414,7 +416,10 @@ export default [
         refreshPlugins: 'readonly',
         refreshReleases: 'readonly',
         refreshStatus: 'readonly',
+        renderCenterNotice: 'readonly',
         renderHomeRecovery: 'readonly',
+        renderHomeStatus: 'readonly',
+        renderInstallCard: 'readonly',
         renderRouteControls: 'readonly',
         renderRouteOptions: 'readonly',
         renderUpdateCheck: 'readonly',
@@ -438,7 +443,9 @@ export default [
         syncImportSlimState: 'readonly',
         syncImportSummary: 'readonly',
         syncLauncherDisabledSubtrees: 'readonly',
+        syncLauncherState: 'readonly',
         syncSessionClusters: 'readonly',
+        syncSettingsControls: 'readonly',
         syncUpdateNoticeVisibility: 'readonly',
         uninstallErrorHint: 'readonly',
         updateBusy: 'writable',
@@ -757,6 +764,25 @@ export default [
     ignores: ['**/*.test.{js,mjs,cjs}', 'src/shared/ipc-contract.js'],
     plugins: { whaleisle },
     rules: { 'whaleisle/ipc-channel-contract': 'error' },
+  },
+  // Unauthorized sender rejections must reuse unauthorizedError() from
+  // src/main/ipc-register.js instead of hand-rolling ERR_DSH_IPC_SENDER objects.
+  {
+    files: CHECKED_FILES,
+    ignores: [
+      'src/main/ipc-register.js',
+      'src/main/ipc-authorization.js',
+      '**/*.test.{js,mjs,cjs}',
+      'src/renderer/**/*.child.cjs',
+    ],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-manual-ipc-sender-error': 'error' },
+  },
+  // Contract invoke rows must declare errorMode and must not use pass-through validators.
+  {
+    files: ['src/shared/ipc-contract.js', 'src/shared/ipc-validators.js'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-passthrough-ipc-validator': 'error' },
   },
   {
     files: [

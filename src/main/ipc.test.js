@@ -743,7 +743,7 @@ test('shell:git-branch-list resolves the guard failure payload when the handler 
   });
   try {
     const result = await ipc.invoke('shell:git-branch-list', harnessEvent(), '/work');
-    assert.deepEqual(result, { ok: false, message: 'registry walk exploded' });
+    assert.deepEqual(result, { ok: false, code: 'GIT_IPC_ERROR', message: 'registry walk exploded' });
   } finally {
     ipc.restore();
   }
@@ -947,7 +947,7 @@ test('shell:live2d-pet-settings reports unavailable without a pet manager', asyn
   const ipc = loadIpc({ getLive2dPet: () => null });
   try {
     const res = await ipc.invoke('shell:live2d-pet-settings', harnessEvent(), { patch: { scale: 1.4 } });
-    assert.deepEqual(res, { ok: false, reason: 'unavailable' });
+    assert.deepEqual(res, { ok: false, code: 'unavailable', message: 'unavailable', reason: 'unavailable' });
   } finally {
     ipc.restore();
   }
@@ -2488,7 +2488,7 @@ test('shell:run-import rejects a concurrent request and releases the task after 
     const first = ipc.invoke('shell:run-import', launcherEvent(), {});
     await new Promise((resolve) => setImmediate(resolve));
     const second = await ipc.invoke('shell:run-import', launcherEvent(), {});
-    assert.deepEqual(second, { ok: false, error: 'import-in-progress' });
+    assert.deepEqual(second, { ok: false, code: 'import-in-progress', message: 'import-in-progress', error: 'import-in-progress' });
     assert.equal(entered, 1);
     release();
     await assert.rejects(first, /first import failed/);
@@ -2856,7 +2856,7 @@ test('launcher delta refuses unresolved import recovery before downloading', asy
   });
   try {
     const result = await ipc.invoke('shell:install-delta', launcherEvent(), 'v9.9.9');
-    assert.deepEqual(result, { ok: false, mode: 'delta', error: 'import-recovery-blocked', pendingTxns: ['delta-import'] });
+    assert.deepEqual(result, { ok: false, code: 'import-recovery-blocked', message: 'import-recovery-blocked', mode: 'delta', error: 'import-recovery-blocked', pendingTxns: ['delta-import'] });
     assert.equal(installs, 0);
     assert.equal(importGuard.isMaintenanceHeld(), false);
   } finally { ipc.restore(); }
@@ -2875,7 +2875,7 @@ test('launcher delta preserves a declined peer shutdown and releases maintenance
   });
   try {
     const result = await ipc.invoke('shell:install-delta', launcherEvent(), 'v9.9.9');
-    assert.deepEqual(result, { ...refusal, mode: 'delta' });
+    assert.deepEqual(result, { ...refusal, code: 'peer-cancelled', message: 'peer-cancelled', mode: 'delta' });
     assert.equal(stops, 1);
     assert.equal(importGuard.isMaintenanceHeld(), false);
   } finally { ipc.restore(); }
@@ -2915,11 +2915,11 @@ test('shell:git-stage-patch and shell:git-unstage-patch authorize harness, guard
 
     assert.deepEqual(
       await ipc.invoke('shell:git-stage-patch', harnessEvent(), '/repo', 'throw-stage'),
-      { ok: false, message: 'stage patch crashed' },
+      { ok: false, code: 'GIT_IPC_ERROR', message: 'stage patch crashed' },
     );
     assert.deepEqual(
       await ipc.invoke('shell:git-unstage-patch', harnessEvent(), '/repo', 'throw-unstage'),
-      { ok: false, message: 'unstage patch crashed' },
+      { ok: false, code: 'GIT_IPC_ERROR', message: 'unstage patch crashed' },
     );
 
     for (const channel of ['shell:git-stage-patch', 'shell:git-unstage-patch']) {

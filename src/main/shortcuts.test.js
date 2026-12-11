@@ -337,5 +337,5 @@ test('shortcuts IPC handles null getView/getWindow, empty getOrigin, and port-pr
   await assert.rejects(() => getHandler({ sender: contents, senderFrame: contents.mainFrame }, DEFINITIONS, null), /rejected sender/);
   contents.mainFrame.url = 'http://127.0.0.1:4180/chat';
   await getHandler({ sender: contents, senderFrame: contents.mainFrame }, DEFINITIONS, null);
-  await closeHandler({ sender: contents, senderFrame: contents.mainFrame }, 0);
+  await closeHandler({ sender: contents, senderFrame: contents.mainFrame }, '0');
 });

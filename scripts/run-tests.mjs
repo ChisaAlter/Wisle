@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import process from 'node:process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import fsSafe from '../src/shared/fs-safe.js';
 
 const { withOwnedTempDir } = fsSafe;
@@ -39,15 +39,21 @@ function forwardedChildSignal(signal) {
 
 /**
  * @param {string} dir 已规范化的专属 tmp 目录
+ * @param {NodeJS.ProcessEnv} [extraEnv]
  * @returns {NodeJS.ProcessEnv} 只属于子进程的环境；runner 自身 process.env 不被修改
  */
-function childTempEnv(dir) {
+function childTempEnv(dir, extraEnv = {}) {
   /** @type {NodeJS.ProcessEnv} */
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
     // NODE_TEST_CONTEXT 是 --test 进程内标记：runner 被另一个测试进程调用时
     // 不能让子进程以为自己还是测试子进程，否则 --test 不会真正跑套件。
     if (!TMP_ENV_NAMES.has(key.toUpperCase()) && key !== 'NODE_TEST_CONTEXT') env[key] = value;
+  }
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (!TMP_ENV_NAMES.has(key.toUpperCase()) && key !== 'NODE_TEST_CONTEXT' && value !== undefined) {
+      env[key] = value;
+    }
   }
   env.TMPDIR = dir;
   env.TEMP = dir;
@@ -123,9 +129,10 @@ function stillExists(target) {
 
 /**
  * @param {string[]} globs 传给 `node --test` 的位置参数（glob / 文件路径）
+ * @param {{ nodeArgs?: string[], env?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{code: number | null, signal: NodeJS.Signals | null, residue: string[], interrupted: NodeJS.Signals | null, leftover: boolean, ownedPath: string | null}>}
  */
-async function runSuite(globs) {
+export async function runSuite(globs, { nodeArgs = [], env: extraEnv = {} } = {}) {
   // 取消信号的转发处理器覆盖整个运行期——包括子进程退出后的收敛轮询和
   // 专属目录回收。期间收到信号只记录并转发（有监听就不会触发默认终止），
   // 等 withOwnedTempDir 完成回收后由调用方按原信号结束进程（#478）。
@@ -155,8 +162,8 @@ async function runSuite(globs) {
       // mkdtemp 已落在 os.tmpdir() 下；规范化为真实路径（macOS /var → /private/var），
       // 保证子进程写入的路径与残留检查看的是同一棵目录。
       const owned = fs.realpathSync.native(dir);
-      const child = spawn(process.execPath, ['--test', ...globs], {
-        env: childTempEnv(owned),
+      const child = spawn(process.execPath, [...nodeArgs, '--test', ...globs], {
+        env: childTempEnv(owned, extraEnv),
         stdio: 'inherit',
         shell: false,
       });
@@ -225,7 +232,9 @@ async function main() {
   if (process.exitCode === 0 && (residue.length > 0 || leftover)) process.exitCode = 1;
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.stack ?? error.message : String(error));
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.stack ?? error.message : String(error));
+    process.exitCode = 1;
+  });
+}

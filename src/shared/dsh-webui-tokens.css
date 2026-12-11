@@ -79,6 +79,9 @@
   --dsw-alias-toast-label: rgb(255, 255, 255);
   --dsw-static-deepseek-400: rgb(94, 155, 255);
   --dsw-alias-state-business-primary: rgb(29, 86, 224);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --dsw-alias-state-business-tertiary: rgba(47, 107, 255, 0.1);
   --dsh-accent-soft: rgba(47, 107, 255, 0.1);
   --dsh-accent-ring: rgba(47, 107, 255, 0.22);
@@ -165,6 +168,9 @@ body[data-ds-dark-theme] {
   --dsw-alias-toast-bg: rgb(39, 43, 52);
   --dsw-alias-tooltip-bg: rgb(39, 43, 52);
   --dsw-alias-state-business-primary: rgb(94, 155, 255);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --dsw-alias-state-business-tertiary: rgba(94, 155, 255, 0.15);
   --dsh-accent-soft: rgba(94, 155, 255, 0.15);
   --dsh-accent-ring: rgba(94, 155, 255, 0.3);
@@ -246,4 +252,15 @@ body {
 
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Shared focus-ring baseline mirroring vendor ui-theme focus.css. */
+:focus-visible {
+  outline-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-width: var(--dsw-focus-ring-width);
+}
+
+html[data-input-modality='pointer'] body :focus-visible:not(:read-write) {
+  --dsw-focus-ring-color: transparent;
+  outline-color: transparent;
 }

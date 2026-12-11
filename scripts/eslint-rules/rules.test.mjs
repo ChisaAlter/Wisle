@@ -324,7 +324,47 @@ describe('eslint.config.mjs webPreferences security & scope guards', () => {
 
     const bareErrMsgs = lintFile('assert.throws(() => run(), Error);\n', 'src/shared/example.test.js');
     assert.ok(bareErrMsgs.some((m) => m.ruleId === 'whaleisle/no-bare-error-assert'));
+
+    const manualSenderErrMsgs = lintFile("const e = new Error('x'); e.code = 'ERR_DSH_IPC_SENDER';\n", 'src/main/example.js');
+    assert.ok(manualSenderErrMsgs.some((m) => m.ruleId === 'whaleisle/no-manual-ipc-sender-error'));
+
+    const allowedSenderErrMsgs = lintFile("const e = new Error('x'); e.code = 'ERR_DSH_IPC_SENDER';\n", 'src/main/ipc-register.js');
+    assert.equal(allowedSenderErrMsgs.some((m) => m.ruleId === 'whaleisle/no-manual-ipc-sender-error'), false);
+
+    const contractMsgs = lintFile("const row = { channel: 'shell:x', kind: 'invoke', validate: firstArg };\n", 'src/shared/ipc-contract.js');
+    assert.ok(contractMsgs.some((m) => m.ruleId === 'whaleisle/no-passthrough-ipc-validator'));
   });
+});
+
+const manualSenderErrTester = new RuleTester({ languageOptions: cjs });
+manualSenderErrTester.run('whaleisle/no-manual-ipc-sender-error', plugin.rules['no-manual-ipc-sender-error'], {
+  valid: [
+    'throw unauthorizedError();',
+    "if (err.code === 'ERR_DSH_IPC_SENDER') return;",
+    "const e = Object.assign(new Error('x'), { code: 'OTHER_CODE' });",
+  ],
+  invalid: [
+    { code: "error.code = 'ERR_DSH_IPC_SENDER';", errors: [{ messageId: 'useUnauthorizedError' }] },
+    { code: "Object.assign(new Error('x'), { code: 'ERR_DSH_IPC_SENDER' });", errors: [{ messageId: 'useUnauthorizedError' }] },
+  ],
+});
+
+const passthroughValidatorTester = new RuleTester({ languageOptions: cjs });
+passthroughValidatorTester.run('whaleisle/no-passthrough-ipc-validator', plugin.rules['no-passthrough-ipc-validator'], {
+  valid: [
+    "const row = { channel: 'shell:x', kind: 'invoke', errorMode: 'result', validate: requiredString };",
+    "const row = { channel: 'shell:x', kind: 'send', validate: noArgs };",
+    "const row = { channel: 'shell:x', kind: 'event' };",
+    'const stringArg = (args) => [asString(args[0])];',
+  ],
+  invalid: [
+    { code: 'const firstArg = (args) => [args[0]];', errors: [{ messageId: 'passthroughValidator' }, { messageId: 'passthroughValidator' }] },
+    { code: 'const v = firstTwoArgs;', errors: [{ messageId: 'passthroughValidator' }] },
+    { code: 'const v = firstThreeArgs;', errors: [{ messageId: 'passthroughValidator' }] },
+    { code: 'const v = (args) => [args[0], args[1]];', errors: [{ messageId: 'passthroughValidator' }] },
+    { code: "const row = { channel: 'shell:x', kind: 'invoke', validate: noArgs };", errors: [{ messageId: 'missingErrorMode' }] },
+    { code: "const row = { channel: 'shell:x', kind: 'invoke', errorMode: 'invalid', validate: noArgs };", errors: [{ messageId: 'missingErrorMode' }] },
+  ],
 });
 
 const bareErrorTester = new RuleTester({ languageOptions: cjs });
