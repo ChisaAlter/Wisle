@@ -4,7 +4,7 @@
 // Ctrl+V image paste avatar with 8s undo bar, overview card with inline rename, core toggles,
 // all 12 drill-down subpages, and destructive delete.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import {
   DEFAULT_BOT_AVATAR_COLOR,
   TRANSPARENT_BOT_AVATAR_COLOR,
@@ -157,6 +157,42 @@ function renderSubpageBody(
   }
 }
 
+function resolvePasteTargetElement(target: EventTarget | null): HTMLElement | null {
+  if (!target || typeof target !== 'object') {
+    return null;
+  }
+  if ('tagName' in target && typeof (target as { tagName?: unknown }).tagName === 'string') {
+    return target as HTMLElement;
+  }
+  if ('parentElement' in target) {
+    const parent = (target as { parentElement?: unknown }).parentElement;
+    if (parent && typeof parent === 'object' && 'tagName' in parent && typeof (parent as { tagName?: unknown }).tagName === 'string') {
+      return parent as HTMLElement;
+    }
+  }
+  return null;
+}
+
+function isEditablePasteTarget(target: EventTarget | null): boolean {
+  const el = resolvePasteTargetElement(target);
+  if (!el) {
+    return false;
+  }
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  if (el.isContentEditable) {
+    return true;
+  }
+  const editableHost = typeof el.closest === 'function' ? el.closest('[contenteditable]') : null;
+  if (editableHost) {
+    const attr = editableHost.getAttribute('contenteditable');
+    return attr !== null && attr.toLowerCase() !== 'false';
+  }
+  return false;
+}
+
 export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSettingsViewProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
@@ -257,55 +293,48 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
     return () => window.removeEventListener('keydown', handleEsc);
   }, [host, navigateWithGuard, onClosePage, subpage]);
 
-  // Ctrl+V direct image paste to update avatar with 8-second undo bar
-  useEffect(() => {
-    if (!bot) {
-      return undefined;
+  // Ctrl+V direct image paste scoped to non-editable targets inside the root profile view
+  const handlePaste = useCallback((event: ClipboardEvent<HTMLDivElement>) => {
+    if (!bot || subpage !== null || event.defaultPrevented || isEditablePasteTarget(event.target)) {
+      return;
     }
-    const handlePaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented) {
-        return;
+    const items = event.clipboardData?.items;
+    if (!items) {
+      return;
+    }
+    for (const item of Array.from(items)) {
+      if (!item.type.startsWith('image/')) {
+        continue;
       }
-      const items = event.clipboardData?.items;
-      if (!items) {
-        return;
+      const file = item.getAsFile();
+      if (!file) {
+        continue;
       }
-      for (const item of Array.from(items)) {
-        if (!item.type.startsWith('image/')) {
-          continue;
-        }
-        const file = item.getAsFile();
-        if (!file) {
-          continue;
-        }
-        event.preventDefault();
-        const snapshot = { avatar: bot.avatar ?? null, avatarColor: bot.avatarColor ?? null };
-        void cropImageFileToPng512(file)
-          .then(async (cropped) => {
-            await callBotRpc(RPC_METHODS.AVATAR_UPLOAD, { botId: bot.id, base64Png: cropped.base64Png });
-            if (!normalizeBotAvatarColor(bot.avatarColor) && cropped.edgeColor === TRANSPARENT_BOT_AVATAR_COLOR) {
-              await botsStore.updateBot(bot.id, { avatarColor: TRANSPARENT_BOT_AVATAR_COLOR });
-            }
-            invalidateUploadedAvatarCache(bot.id);
-            await botsStore.refresh();
-            setUndoAvatar(snapshot);
-            if (undoTimerRef.current !== null) {
-              window.clearTimeout(undoTimerRef.current);
-            }
-            undoTimerRef.current = window.setTimeout(() => {
-              setUndoAvatar(null);
-              undoTimerRef.current = null;
-            }, 8000);
-          })
-          .catch((err) => {
-            botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-          });
-        break;
-      }
-    };
-    window.addEventListener('paste', handlePaste);
-    return () => window.removeEventListener('paste', handlePaste);
-  }, [bot]);
+      event.preventDefault();
+      const snapshot = { avatar: bot.avatar ?? null, avatarColor: bot.avatarColor ?? null };
+      void cropImageFileToPng512(file)
+        .then(async (cropped) => {
+          await callBotRpc(RPC_METHODS.AVATAR_UPLOAD, { botId: bot.id, base64Png: cropped.base64Png });
+          if (!normalizeBotAvatarColor(bot.avatarColor) && cropped.edgeColor === TRANSPARENT_BOT_AVATAR_COLOR) {
+            await botsStore.updateBot(bot.id, { avatarColor: TRANSPARENT_BOT_AVATAR_COLOR });
+          }
+          invalidateUploadedAvatarCache(bot.id);
+          await botsStore.refresh();
+          setUndoAvatar(snapshot);
+          if (undoTimerRef.current !== null) {
+            window.clearTimeout(undoTimerRef.current);
+          }
+          undoTimerRef.current = window.setTimeout(() => {
+            setUndoAvatar(null);
+            undoTimerRef.current = null;
+          }, 8000);
+        })
+        .catch((err) => {
+          botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+        });
+      break;
+    }
+  }, [bot, subpage]);
 
   if (!bot) {
     return (
@@ -632,6 +661,8 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
         ref={scrollContainerRef}
         className="dsh-bots-settings-page"
         data-dsh-bots-settings-host="page"
+        tabIndex={-1}
+        onPaste={handlePaste}
       >
         <div className="dsh-bots-settings-page-inner">
           {breadcrumb}
@@ -642,7 +673,12 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
   }
 
   return (
-    <div className="dsh-bots-settings-panel" data-dsh-bots-settings-host="panel">
+    <div
+      className="dsh-bots-settings-panel"
+      data-dsh-bots-settings-host="panel"
+      tabIndex={-1}
+      onPaste={handlePaste}
+    >
       {breadcrumb}
       <div ref={scrollContainerRef} className="dsh-bots-settings-body">{innerContent}</div>
     </div>

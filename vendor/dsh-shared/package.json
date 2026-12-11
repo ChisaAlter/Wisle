@@ -1,0 +1,21 @@
+{
+  "name": "dsh-shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./secret-redactor": {
+      "import": "./lib/secret-redactor.mjs",
+      "require": "./lib/secret-redactor.cjs"
+    },
+    "./git-snapshot-core": {
+      "import": "./lib/git-snapshot-core.mjs",
+      "require": "./lib/git-snapshot-core.cjs"
+    },
+    "./verify-command": "./lib/verify-command.mjs",
+    "./path-guard": "./lib/path-guard.mjs",
+    "./managed-task-runtime": "./lib/managed-task-runtime.mjs",
+    "./internal-secret": "./lib/internal-secret.mjs",
+    "./secret": "./lib/secret.mjs"
+  }
+}

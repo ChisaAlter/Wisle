@@ -77,7 +77,8 @@ if (args[0] === 'web' && process.env[INTERNAL_SECRETS_ENV] === '1') {
 }
 process.argv = [process.execPath, cli, ...args]
 const { runCli } = await import(pathToFileURL(cli).href)
-await runCli({ packageManager: { command: process.execPath, args: [pnpm], env: {} } })
+const packageManagerArgs = process.versions.electron ? ['--expose-internals', pnpm] : [pnpm]
+await runCli({ packageManager: { command: process.execPath, args: packageManagerArgs, env: {} } })
 if (isResidentServiceArgs(args) && typeof nodeModule.flushCompileCache === 'function') {
   setTimeout(() => {
     try { nodeModule.flushCompileCache() } catch { /* best-effort compile cache flush */ }

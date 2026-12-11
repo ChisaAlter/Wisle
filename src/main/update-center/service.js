@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync, safeRemoveSync } = require('../../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetry, safeRemoveSync } = require('../../shared/fs-safe');
 const { sanitizeDownloadFilename } = require('../download-path');
 
 const STATE_FILE = 'update-center.json';
@@ -108,6 +108,7 @@ function createUpdateCenter(deps) {
     compareVersions,
     platform = process.platform,
     fs: fsx = fs,
+    sleep,
     now = () => Date.now(),
     timers = { setTimeout, clearTimeout },
     log = () => {},
@@ -401,7 +402,11 @@ function createUpdateCenter(deps) {
     });
     set({ phase: 'verifying' });
     await verifyFile(partial, expected, { signal });
-    fsx.renameSync(partial, final);
+    await renameWithRetry(partial, final, {
+      rename: (from, to) => fsx.renameSync(from, to),
+      platform,
+      sleep,
+    });
     return { file: final, expected, installerArgs: [] };
   }
 

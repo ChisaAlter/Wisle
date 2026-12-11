@@ -1,5 +1,5 @@
 // app/navigation.js — split from app.js (#442).
-import { createNavigation, backTarget } from '../ui/navigation.js?v=20261115-subagents';
+import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/navigation.js?v=20261115-subagents';
 import { hasOfferFragment } from '../chisacode/session.js';
 import { accessChip, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
@@ -71,7 +71,10 @@ function dismissBasicSurface(target) {
     if (state.pickerSheet === 'model' && state.pickerPage) state.pickerPage = '';
     else state.pickerSheet = '';
   } else if (target === 'attachment') state.attachOpen = false;
-  else if (target === 'settingsPane') state.settingsPane = '';
+  else if (target === 'settingsSubPane' || target === 'settingsPane') {
+    state.settingsPane = stepBackSettingsPane(state);
+    state.settingsParentPane = '';
+  }
   else if (target === 'settings') state.settingsOpen = false;
   else if (target === 'drawer') setDrawerOpen(false);
   else if (target === 'sessionMenu' || target === 'workspaceMenu') state[target] = '';
@@ -137,7 +140,7 @@ export function scheduleNavigation() {
 
 function surfaceIdentity() {
   const botsKey = state.botsOpen ? (hasBotsSubView(state) ? 'bots:sub' : 'bots') : '';
-  return `${effectiveBackTarget(state)}:${state.gitDialog}:${state.settingsPane}:${state.pickerSheet}:${state.pickerPage}:${state.newSession?.step || ''}:${botsKey}`;
+  return `${effectiveBackTarget(state)}:${state.gitDialog}:${state.settingsPane}:${state.settingsParentPane}:${state.pickerSheet}:${state.pickerPage}:${state.newSession?.step || ''}:${botsKey}`;
 }
 
 export function preserveSurfaceInput(root) {

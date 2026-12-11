@@ -803,3 +803,104 @@ test('handoffToCloud and handoffToLocal abort with CLOUD_SESSION_CHANGED when se
     );
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('syncProfile automatically connects unpaired or disconnected-tunnel active devices without disturbing healthy tunnels', async () => {
+  await withOwnedTempDir('wisle-sync-auto-connect-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    fs.mkdirSync(userDataDir, { recursive: true });
+
+    let registerCalls = 0;
+    let failFirstRegister = true;
+    const server = http.createServer((req, res) => {
+      const ok = (/** @type {any} */ data, status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, data }));
+      };
+      if (req.url === '/api/v1/server-info') return ok({ serverId: 'srv_ac', serverMode: 'self-hosted' });
+      if (req.method === 'POST' && req.url === '/api/v1/auth/login') {
+        return ok({
+          accessToken: 'tok_ac',
+          refreshToken: 'ref_ac',
+          expiresInSec: 3600,
+          user: { id: 'u_ac', email: 'ac@example.com', username: 'ac', displayName: 'AC User', avatarUrl: null, updatedAtMs: 100 },
+          defaultSpace: { id: 'sp_ac', name: 'AC Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'GET' && req.url === '/api/v1/auth/me') {
+        return ok({
+          user: { id: 'u_ac', email: 'ac@example.com', username: 'ac', displayName: 'AC User', avatarUrl: null, updatedAtMs: 100 },
+          spaces: [{ id: 'sp_ac', name: 'AC Space', role: 'owner' }],
+          activeSpace: { id: 'sp_ac', name: 'AC Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && req.url === '/api/v1/devices/register') {
+        registerCalls += 1;
+        if (failFirstRegister) {
+          failFirstRegister = false;
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: 'BAD_GATEWAY', message: 'transient' } }));
+          return;
+        }
+        return ok({ deviceId: 'dev_ac_1', deviceSecret: 'sec_ac_1', serverId: 'srv_ac' }, 201);
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    let wsOpenCount = 0;
+    const runtime = createCloudRuntime({
+      userDataDir,
+      officialServerOrigin: origin,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: createWorkspaceAuthority({ workspace: tmpDir }),
+      startupRetryBaseMs: 60_000,
+      webSocketFactory: () => {
+        wsOpenCount += 1;
+        const ws = new EventEmitter();
+        /** @type {any} */ (ws).readyState = 1;
+        /** @type {any} */ (ws).send = () => {};
+        /** @type {any} */ (ws).close = () => ws.emit('close', 1000, 'closed');
+        setImmediate(() => {
+          ws.emit('open');
+          ws.emit('message', JSON.stringify({ type: 'device.hello_ack', userProfileUpdatedAtMs: 100 }));
+        });
+        return ws;
+      },
+    });
+
+    try {
+      await runtime.start();
+      const signedIn = await runtime.signInPassword({ email: 'ac@example.com', password: 'pw', serverOrigin: origin });
+      assert.equal(signedIn.deviceState.state, 'unpaired');
+      assert.equal(wsOpenCount, 0);
+
+      // syncProfile() sees unpaired device with valid activeSpaceId -> auto-calls ensureDeviceConnected().
+      const synced = await runtime.syncProfile();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(synced.ok, true);
+      assert.equal(runtime.getState().deviceState.state, 'active');
+      assert.equal(runtime.getState().tunnelConnected, true);
+      assert.equal(wsOpenCount, 1);
+      assert.equal(registerCalls, 2);
+
+      // Calling syncProfile() again while tunnel is healthy must NOT recreate the socket.
+      await runtime.syncProfile();
+      assert.equal(wsOpenCount, 1);
+
+      // If tunnel was stopped while device stays active, syncProfile() auto-restarts it.
+      await runtime.tunnelClient.stop({ keepDispatcher: true });
+      assert.equal(runtime.getState().tunnelState, 'disconnected');
+      await runtime.syncProfile();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(wsOpenCount, 2);
+      assert.equal(runtime.getState().tunnelConnected, true);
+    } finally {
+      await runtime.stop();
+      await new Promise((resolve) => {
+        if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        server.close(resolve);
+      });
+    }
+  });
+});

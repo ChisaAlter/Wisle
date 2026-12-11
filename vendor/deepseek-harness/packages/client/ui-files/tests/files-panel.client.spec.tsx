@@ -898,26 +898,62 @@ describe('FilePreview', () => {
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Rendered' }))
     expect(await screen.findByText('Hello')).toBeTruthy()
-    rerender(
-      <FilePreview
-        sessionId={SID}
-        relativePath="icon.png"
-        active
-        onDirtyChange={() => {}}
-        registerSave={() => {}}
-        readBuffer={() => undefined}
-        writeBuffer={() => {}}
-        useSessions={sel => sel(sessionList('/tmp/proj'))}
-        listDir={async () => ({ ok: false })}
-        readFile={async () => ({ ok: false })}
-        readFileMedia={async () => ({ ok: true, mime: 'image/png', base64: 'aaaa' })}
-        mentionFile={() => {}}
-        writeFile={async () => ({ ok: true })}
-        t={t}
-      />,
-    )
-    const image = await screen.findByRole('img', { name: 'icon.png' })
-    expect(image.getAttribute('src')).toBe('data:image/png;base64,aaaa')
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob | MediaSource) => (
+      `blob:preview-${blob instanceof Blob ? blob.type : 'unknown'}-${blob instanceof Blob ? blob.size : 0}`
+    ))
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      rerender(
+        <FilePreview
+          sessionId={SID}
+          relativePath="icon.png"
+          active
+          onDirtyChange={() => {}}
+          registerSave={() => {}}
+          readBuffer={() => undefined}
+          writeBuffer={() => {}}
+          useSessions={sel => sel(sessionList('/tmp/proj'))}
+          listDir={async () => ({ ok: false })}
+          readFile={async () => ({ ok: false })}
+          readFileMedia={async () => ({ ok: true, mime: 'image/png', base64: 'aaaa' })}
+          mentionFile={() => {}}
+          writeFile={async () => ({ ok: true })}
+          t={t}
+        />,
+      )
+      const image = await screen.findByRole('img', { name: 'icon.png' })
+      expect(image.getAttribute('src')).toBe('blob:preview-image/png-3')
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+
+      rerender(
+        <FilePreview
+          sessionId={SID}
+          relativePath="next.webp"
+          active
+          onDirtyChange={() => {}}
+          registerSave={() => {}}
+          readBuffer={() => undefined}
+          writeBuffer={() => {}}
+          useSessions={sel => sel(sessionList('/tmp/proj'))}
+          listDir={async () => ({ ok: false })}
+          readFile={async () => ({ ok: false })}
+          readFileMedia={async () => ({ ok: true, mime: 'image/webp', base64: 'bbbbbbbb' })}
+          mentionFile={() => {}}
+          writeFile={async () => ({ ok: true })}
+          t={t}
+        />,
+      )
+      const nextImage = await screen.findByRole('img', { name: 'next.webp' })
+      expect(nextImage.getAttribute('src')).toBe('blob:preview-image/webp-6')
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview-image/png-3')
+
+      cleanup()
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview-image/webp-6')
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
   })
 
   it('refreshes memoized markdown copy and footnote labels when the locale changes', async () => {
