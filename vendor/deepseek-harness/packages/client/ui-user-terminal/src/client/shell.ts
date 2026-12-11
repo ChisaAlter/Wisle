@@ -1,3 +1,6 @@
+import type { TerminalCommandDraft } from './selection.ts'
+import type { PtyCommandEvent } from './stores.ts'
+
 /** Desktop PTY methods the Electron preload exposes on `window.shell`. */
 export interface PtyShell {
   ptyCanCreate?: (cwd: string) => Promise<boolean>
@@ -8,6 +11,7 @@ export interface PtyShell {
   ptyResize?: (id: string, cols: number, rows: number) => Promise<void>
   ptyKill?: (id: string) => Promise<void>
   onPtyData?: (handler: (payload: { id: string; data: string; seq: number }) => void) => () => void
+  onPtyCommand?: (handler: (payload: PtyCommandEvent) => void) => () => void
   onPtyExit?: (handler: (payload: { id: string; code: number }) => void) => () => void
 }
 
@@ -21,10 +25,11 @@ export interface TerminalShellInjected {
   ptyResize: (id: string, cols: number, rows: number) => Promise<void>
   ptyKill: (id: string) => Promise<void>
   onPtyData: (handler: (payload: { id: string; data: string; seq: number }) => void) => () => void
+  onPtyCommand: (handler: (payload: PtyCommandEvent) => void) => () => void
   onPtyExit: (handler: (payload: { id: string; code: number }) => void) => () => void
   toggleTerminalDrawer: () => void
   setTerminalDrawer: (px: number) => void
-  mentionTerminal: (sessionId: string, text: string) => void
+  mentionTerminal: (sessionId: string, input: string | TerminalCommandDraft) => void
   writeClipboard: (text: string) => Promise<void>
   openWorkspacePath: (absolutePath: string, options?: { line?: number }) => void
   openLocalUrl: (url: string) => void
@@ -41,7 +46,7 @@ function unavailable(): Promise<{ id: string }> {
  */
 export function readPtyShell(): Pick<
   TerminalShellInjected,
-  'ptyCanCreate' | 'ptyCreate' | 'ptyWrite' | 'ptyAck' | 'ptyResize' | 'ptyKill' | 'onPtyData' | 'onPtyExit'
+  'ptyCanCreate' | 'ptyCreate' | 'ptyWrite' | 'ptyAck' | 'ptyResize' | 'ptyKill' | 'onPtyData' | 'onPtyCommand' | 'onPtyExit'
 > {
   /* v8 ignore next -- browser-only module; Node coverage never sees a missing window. */
   const shell = typeof window === 'undefined'
@@ -55,6 +60,7 @@ export function readPtyShell(): Pick<
     ptyResize: (id, cols, rows) => shell?.ptyResize?.(id, cols, rows) ?? Promise.resolve(),
     ptyKill: id => shell?.ptyKill?.(id) ?? Promise.resolve(),
     onPtyData: handler => shell?.onPtyData?.(handler) ?? (() => {}),
+    onPtyCommand: handler => shell?.onPtyCommand?.(handler) ?? (() => {}),
     onPtyExit: handler => shell?.onPtyExit?.(handler) ?? (() => {}),
   }
 }
