@@ -20,6 +20,8 @@
  *   and the cold-start gate
  * @property {boolean} pendingForegroundActivation — an activation request
  *   arrived before shellReady and must flush once startup settles
+ * @property {'import' | 'plugins' | null} pendingLauncherTab — a --launcher-tab
+ *   handoff arrived before shellReady and must flush once startup settles
  * @property {any} launcherWindowHandle — launcher window a parked update ask
  *   belongs to; a stale ask must never keep going on a hidden window
  * @property {any} updateCenter — desktop update-center service (full package)
@@ -51,6 +53,7 @@ function createShellState() {
     backgroundStartup: process.argv.includes('--background'),
     shellReady: false,
     pendingForegroundActivation: false,
+    pendingLauncherTab: null,
     // The launcher window a parked update ask belongs to. A stale ask (window
     // closed/recreated, app quitting, install already started) must never keep
     // going on a window the user can no longer see.

@@ -210,28 +210,22 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
   return process.platform === 'win32' ? () => manager.openPanel() : undefined;
 }
 
-/**
- * Clear initial background suppression when a user activation was already
- * queued before the cold-start gate begins.
- * @param {import('./app-shell-state').ShellState} state
- */
+/** @param {import('./app-shell-state').ShellState} state */
 function clearBackgroundIfPendingActivation(state) {
-  if (state.pendingForegroundActivation) {
-    state.backgroundStartup = false;
-  }
+  if (state.pendingForegroundActivation) state.backgroundStartup = false;
 }
 
 /**
- * Flush at most one queued foreground activation after the startup gate
- * settles, unless the app is already quitting.
  * @param {import('./app-shell-state').ShellState} state
  * @param {() => void} showForeground
  * @param {boolean} shouldActivate
+ * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [openLauncherTab]
+ * @param {'import' | 'plugins' | null} [pendingLauncherTab]
  */
-function flushPendingForegroundActivation(state, showForeground, shouldActivate) {
-  if (shouldActivate && !state.quitting) {
-    showForeground();
-  }
+function flushPendingForegroundActivation(state, showForeground, shouldActivate, openLauncherTab, pendingLauncherTab) {
+  if (state.quitting) return;
+  if (pendingLauncherTab && typeof openLauncherTab === 'function') { void openLauncherTab(pendingLauncherTab); return; }
+  if (shouldActivate) showForeground();
 }
 
 /**
@@ -327,7 +321,7 @@ async function runAppReady({
     userDataDir: app.getPath('userData'),
     readShortcutLink: (/** @type {string} */ path) => shell.readShortcutLink(path),
   }));
-  if (shortcutMigration.status === 'migrated' || shortcutMigration.status === 'failed') {
+  if (['migrated', 'failed'].includes(shortcutMigration.status)) {
     dsh.log(`[legacy-notification-shortcut] ${shortcutMigration.status}`, 'app');
   }
   lastYieldAt = Date.now();
@@ -734,15 +728,23 @@ async function runAppReady({
   clearBackgroundIfPendingActivation(state);
   const startupOptions = { activate: !state.backgroundStartup };
   let shouldActivate = false;
+  /** @type {'import' | 'plugins' | null} */
+  let pendingLauncherTab = null;
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
+      const handoffTab = ['import', 'plugins'].find((tab) => process.argv.includes(`--launcher-tab=${tab}`));
       // Spawned by the slim launcher package: its gate already decided — go
       // straight to the desktop start instead of opening a second gate.
       if (process.argv.includes('--skip-user-plugins')
         && harness && typeof harness.writePluginSkip === 'function') {
         harness.writePluginSkip(new Error('launcher-skip-user-plugins'));
       }
-      await startDesktopFromLauncher(startupOptions);
+      if (handoffTab) {
+        await openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab: handoffTab });
+      } else {
+        await startDesktopFromLauncher(startupOptions);
+      }
       // The external launcher's gate ran in another process. Seed this
       // desktop's single update status stream without opening another gate.
       if (!state.updateCenter) void checkUpdate();
@@ -753,9 +755,14 @@ async function runAppReady({
     state.backgroundStartup = false;
     state.shellReady = true;
     shouldActivate = state.pendingForegroundActivation;
+    pendingLauncherTab = state.pendingLauncherTab;
     state.pendingForegroundActivation = false;
+    state.pendingLauncherTab = null;
   }
-  flushPendingForegroundActivation(state, showForeground, shouldActivate);
+  flushPendingForegroundActivation(state, showForeground, shouldActivate, async (tab) => {
+    await openLauncher({ activate: true });
+    sendToLauncher('shell:show-tab', { tab });
+  }, pendingLauncherTab);
 }
 
 /**

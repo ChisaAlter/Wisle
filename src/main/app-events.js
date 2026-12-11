@@ -17,8 +17,9 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  * @param {(message: string) => void} deps.log
  * @param {(url: string) => void} [deps.onDeepLinkUrl]
  * @param {(argv: string[]) => void} [deps.onSecondInstanceArgv]
+ * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [deps.openLauncherTab]
  */
-function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv }) {
+function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv, openLauncherTab }) {
   function requestForeground() {
     if (state.quitting) return;
     if (!state.shellReady) {
@@ -33,6 +34,22 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
       onSecondInstanceArgv(commandLine);
     }
     if (Array.isArray(commandLine) && commandLine.includes('--background')) return;
+    if (typeof openLauncherTab === 'function') {
+      const tabEntry = Array.isArray(commandLine)
+        ? commandLine.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='))
+        : '';
+      const handoffTab = tabEntry ? tabEntry.slice('--launcher-tab='.length) : '';
+      if (handoffTab === 'import' || handoffTab === 'plugins') {
+        if (state.quitting) return;
+        if (!state.shellReady) {
+          state.pendingForegroundActivation = true;
+          state.pendingLauncherTab = handoffTab;
+          return;
+        }
+        void openLauncherTab(handoffTab);
+        return;
+      }
+    }
     requestForeground();
   });
 

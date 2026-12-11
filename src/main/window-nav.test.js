@@ -260,6 +260,43 @@ test('OpenUI frames retain their navigation veto across names and viewer updates
   }
 });
 
+test('dsh-pad sandbox frames allow about:srcdoc and block external navigation even after renaming', () => {
+  const opened = [];
+  const loaded = loadWindowWithOpenExternal(opened);
+  try {
+    const contents = createFakeContents('http://127.0.0.1:3080/');
+    loaded.attachPrivilegedNavigationGuards(contents, { allowUrl: isLoopbackHttpUrl, openDeniedExternal: true });
+    const navigate = (frame, url) => {
+      const event = { frame, url, isMainFrame: false, prevented: false, preventDefault() { this.prevented = true; } };
+      contents.emit('will-frame-navigate', event);
+      return event.prevented;
+    };
+    const panel = { name: 'dsh-pad:panel-1', frameTreeNodeId: 91 };
+    contents.emit('frame-created', {}, { frame: panel });
+    assert.equal(navigate(panel, 'about:srcdoc'), false);
+    assert.equal(navigate(panel, 'https://external.example/'), true);
+    panel.name = 'changed';
+
+    const lateNamed = { name: '', frameTreeNodeId: 92 };
+    contents.emit('frame-created', {}, { frame: lateNamed });
+    lateNamed.name = 'dsh-pad:panel-2';
+    assert.equal(navigate(lateNamed, 'about:srcdoc'), false);
+    lateNamed.name = 'changed-too';
+
+    for (const frame of [panel, lateNamed]) {
+      assert.equal(navigate(frame, 'about:srcdoc'), false);
+      for (const url of ['https://external.example/', 'http://127.0.0.1:3080/private',
+        'file:///C:/private', 'data:text/html,new-document', 'about:blank']) {
+        assert.equal(navigate(frame, url), true, `${frame.frameTreeNodeId}: ${url}`);
+      }
+    }
+    assert.equal(navigate({ name: 'ordinary', frameTreeNodeId: 93 }, 'https://external.example/'), false);
+    assert.deepEqual(opened, []);
+  } finally {
+    loaded.restore();
+  }
+});
+
 test('window launcher and boot helpers guard destroyed windows and webContents', async () => {
   const electronPath = require.resolve('electron');
   const prevElectron = require.cache[electronPath];

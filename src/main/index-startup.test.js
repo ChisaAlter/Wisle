@@ -746,6 +746,7 @@ test('启动期激活：createShellState 默认未就绪且无待冲刷激活', 
   const state = createShellState();
   assert.equal(state.shellReady, false);
   assert.equal(state.pendingForegroundActivation, false);
+  assert.equal(state.pendingLauncherTab, null);
 });
 
 test('启动期激活：早到 second-instance / open-url 覆盖 backgroundStartup 并在闸门结束后单次冲刷', async () => {

@@ -5,6 +5,7 @@ const { BrowserWindow } = require('electron');
 const { currentTheme } = require('../chrome');
 const { rendererFile } = require('../paths');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { isWindowMainFrameSender } = require('../ipc-authorization');
 
 const PANEL_WIDTH = 520;
 const PANEL_HEIGHT = 640;
@@ -139,12 +140,11 @@ function createBgDesktopPanelController(deps = {}) {
 
   /** @param {any} event @returns {boolean} */
   function ownsEvent(event) {
-    if (!win || win.isDestroyed() || !event || event.sender !== win.webContents) return false;
-    if (event.senderFrame && win.webContents.mainFrame && event.senderFrame !== win.webContents.mainFrame) {
-      return false;
-    }
-    const url = event.senderFrame?.url || (typeof event.sender.getURL === 'function' ? event.sender.getURL() : '');
-    return isPackagedRendererFileUrl(url, 'bg-desktop-panel.html', { resolvePath: () => htmlPath });
+    return isWindowMainFrameSender(
+      event,
+      win,
+      (url) => isPackagedRendererFileUrl(url, 'bg-desktop-panel.html', { resolvePath: () => htmlPath }),
+    );
   }
 
   function dispose() {

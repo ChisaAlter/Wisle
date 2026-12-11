@@ -34,11 +34,13 @@ function loadAppEventsHarness(overrides = {}) {
   const foregroundCalls = [];
   const deepLinks = [];
   const secondInstanceArgvs = [];
+  const openedTabs = [];
   const state = {
     quitting: false,
     backgroundStartup: false,
     shellReady: false,
     pendingForegroundActivation: false,
+    pendingLauncherTab: null,
     ...overrides.state,
   };
   const module = { exports: {} };
@@ -59,8 +61,9 @@ function loadAppEventsHarness(overrides = {}) {
     log: text => logs.push(text),
     onDeepLinkUrl: rawUrl => deepLinks.push(rawUrl),
     onSecondInstanceArgv: argv => secondInstanceArgvs.push(argv),
+    openLauncherTab: tab => openedTabs.push(tab),
   });
-  return { app, state, logs, foregroundCalls, deepLinks, secondInstanceArgvs };
+  return { app, state, logs, foregroundCalls, deepLinks, secondInstanceArgvs, openedTabs };
 }
 
 test('pre-ready second-instance and activate queue pendingForegroundActivation instead of calling showForeground', () => {
@@ -115,19 +118,46 @@ test('macOS open-url enqueues the deep link and surfaces foreground once shellRe
 });
 
 test('quitting suppresses foreground queuing and activation across second-instance, open-url, and activate', () => {
-  const { app, state, foregroundCalls } = loadAppEventsHarness({
+  const { app, state, foregroundCalls, openedTabs } = loadAppEventsHarness({
     state: { quitting: true, shellReady: false },
   });
 
   app.emit('second-instance', {}, ['wisle.exe']);
+  app.emit('second-instance', {}, ['wisle.exe', '--launcher-tab=import']);
   app.emit('open-url', { preventDefault() {} }, 'wisle://cloud/auth?code=3');
   app.emit('activate');
   assert.equal(state.pendingForegroundActivation, false);
+  assert.equal(state.pendingLauncherTab, null);
   assert.equal(foregroundCalls.length, 0);
+  assert.deepEqual(openedTabs, []);
 
   state.shellReady = true;
   app.emit('second-instance', {}, ['wisle.exe']);
+  app.emit('second-instance', {}, ['wisle.exe', '--launcher-tab=plugins']);
   app.emit('open-url', { preventDefault() {} }, 'wisle://cloud/auth?code=4');
   app.emit('activate');
   assert.equal(foregroundCalls.length, 0);
+  assert.deepEqual(openedTabs, []);
+});
+
+test('second-instance queues pre-ready --launcher-tab handoffs and routes them once shellReady', () => {
+  const { app, state, foregroundCalls, openedTabs } = loadAppEventsHarness();
+
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=import']);
+  assert.equal(state.pendingForegroundActivation, true);
+  assert.equal(state.pendingLauncherTab, 'import');
+  assert.deepEqual(openedTabs, []);
+  assert.equal(foregroundCalls.length, 0);
+
+  state.shellReady = true;
+  state.pendingForegroundActivation = false;
+  state.pendingLauncherTab = null;
+
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=import']);
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=plugins']);
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=settings']);
+  app.emit('second-instance', {}, ['Wisle.exe']);
+
+  assert.deepEqual(openedTabs, ['import', 'plugins']);
+  assert.equal(foregroundCalls.length, 2);
 });
