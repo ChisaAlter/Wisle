@@ -55,6 +55,12 @@
       "src/launcher/product.js",
       "src/launcher/runtime-install.js"
     ],
+    "src/main/cloud/cloud-linked-servers.js": [
+      "mobile/web/cloud/cloud-validation.js"
+    ],
+    "src/main/cloud/cloud-phase2-ops.js": [
+      "mobile/web/cloud/cloud-validation.js"
+    ],
     "src/main/index.js": [
       "src/launcher/product.js"
     ],
