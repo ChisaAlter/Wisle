@@ -42,8 +42,10 @@
   cursor: pointer;
 }
 
-.modeButton:hover {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .modeButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .modeButtonActive {
@@ -108,9 +110,11 @@
   cursor: pointer;
 }
 
-.flagButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .flagButton:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .flagButtonActive {
@@ -174,8 +178,10 @@
   cursor: pointer;
 }
 
-.searchGroupHeader:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .searchGroupHeader:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .searchGroupTitle {
@@ -227,9 +233,11 @@
   cursor: pointer;
 }
 
-.searchMatchRow:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .searchMatchRow:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .searchLineNumber {

@@ -143,5 +143,5 @@
   margin: 0 0 0 22px;
   font-size: 11px;
   line-height: 14px;
-  color: var(--dsw-alias-state-error-primary, #ffb4ab);
+  color: var(--dsw-alias-state-error-primary);
 }
