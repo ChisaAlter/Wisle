@@ -56,6 +56,11 @@ const {
   desktopInstallReady,
 } = require('./desktop-install-control');
 const { isLauncherPackage } = require('../launcher/product');
+const {
+  startDesktopCloudRuntime,
+  resolveDesktopCloudCredentials,
+  readDesktopCloudStatus,
+} = require('./cloud/desktop-cloud-control');
 
 const YIELD_BUDGET_MS = 8;
 let lastYieldAt = Date.now();
@@ -194,18 +199,6 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
       powerMonitor.removeListener('unlock-screen', onSystemResume);
     }
     return state.cloudRuntime?.stop();
-  });
-}
-
-/**
- * Start Wisle Cloud runtime asynchronously after the startup windows prepare.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- */
-function startDesktopCloudRuntime(state, dsh) {
-  if (!state.cloudRuntime || typeof state.cloudRuntime.start !== 'function') return;
-  void state.cloudRuntime.start().catch((/** @type {any} */ error) => {
-    dsh.log(`云账号运行时启动失败：${error?.message || String(error)}`, 'error');
   });
 }
 
@@ -788,31 +781,6 @@ async function runAppReady({
   } finally {
     state.backgroundStartup = false;
   }
-}
-
-/**
- * Lazily forward Mode A host credential resolution to `state.cloudRuntime`.
- * @param {any} state
- * @param {any} payload
- */
-async function resolveDesktopCloudCredentials(state, payload) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.handleDesktopCredentialRequest !== 'function') {
-    return { ok: true, hit: false };
-  }
-  return await runtime.handleDesktopCredentialRequest(payload);
-}
-
-/**
- * Lazily read current Wisle Cloud sign-in/space/device status from `state.cloudRuntime`.
- * @param {any} state
- */
-function readDesktopCloudStatus(state) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.getDesktopCloudStatus !== 'function') {
-    return { ok: true, signedIn: false, serverOrigin: null, activeSpaceId: null, deviceId: null };
-  }
-  return runtime.getDesktopCloudStatus();
 }
 
 module.exports = { runAppReady };
