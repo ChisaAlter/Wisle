@@ -8,6 +8,7 @@
   position: absolute;
   inset: calc(-1 * var(--dsh-composer-beam-halo-outset, 10px));
   z-index: 0;
+  contain: layout style;
   border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer-frame));
   pointer-events: none;
   opacity: 0;
@@ -39,8 +40,11 @@
 }
 
 .cardBeam[data-beam-breathing='on'] .beamBreathingEnvelope {
-  will-change: opacity;
   animation: dsh-composer-beam-breathe var(--dsh-composer-beam-breathing-period, 6s) ease-in-out infinite alternate;
+}
+
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true'])[data-beam-breathing='on'] .beamBreathingEnvelope {
+  will-change: opacity;
 }
 
 /* ============================================================================
@@ -53,6 +57,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
+  contain: layout style paint;
   border-radius: calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px));
   pointer-events: none;
   opacity: 0;
@@ -230,6 +235,7 @@
   position: absolute;
   inset: var(--dsh-composer-beam-halo-outset, 10px);
   overflow: hidden;
+  contain: layout style paint;
   border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));
   pointer-events: none;
   opacity: 0;
@@ -280,6 +286,7 @@
   position: absolute;
   inset: var(--dsh-composer-beam-halo-outset, 10px);
   overflow: hidden;
+  contain: layout style paint;
   padding: var(--dsh-composer-beam-track-width, 2px);
   border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));
   pointer-events: none;
@@ -322,11 +329,34 @@
   width: 145%;
   aspect-ratio: 1;
   transform: translate(-50%, -50%) rotate(0deg);
-  will-change: transform;
   animation-name: dsh-composer-beam-spin;
   animation-duration: var(--dsh-composer-beam-period, 1.96s);
   animation-timing-function: var(--dsh-composer-beam-easing, linear);
   animation-iteration-count: infinite;
+}
+
+/* Half-resolution backing store for soft diffused halo/inner rotors (1/4 pixel area);
+   translate(50%, 50%) + scale(2) preserve exact center and 145% extent without changing transform. */
+.beamHaloRotor,
+.beamHaloRotorMid,
+.beamHaloRotorAlt,
+.beamInnerRotor,
+.beamInnerRotorMid,
+.beamInnerRotorAlt {
+  width: 72.5%;
+  translate: 50% 50%;
+  scale: 2;
+}
+
+.beamRotor,
+.beamRotorMid,
+.beamRotorAlt {
+  will-change: transform;
+}
+
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamHaloRotor,
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamInnerRotor {
+  will-change: transform;
 }
 
 .beamHaloRotor {
@@ -485,11 +515,19 @@
 .beamInnerRotorAlt,
 .beamRotorAlt {
   opacity: 0;
-  will-change: transform, opacity;
   animation-duration: var(--dsh-composer-beam-period, 1.96s), var(--dsh-composer-beam-hue-cycle-period, 12s);
   animation-timing-function: var(--dsh-composer-beam-easing, linear), ease-in-out;
   animation-iteration-count: infinite, infinite;
   animation-direction: normal, normal;
+}
+
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamHaloRotorMid,
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamInnerRotorMid,
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamRotorMid,
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamHaloRotorAlt,
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamInnerRotorAlt,
+.cardBeam[data-beam-phase='active']:not([data-beam-paused='true']) .beamRotorAlt {
+  will-change: transform, opacity;
 }
 
 .beamHaloRotorMid {
@@ -627,6 +665,28 @@
   50% {
     opacity: 1;
   }
+}
+
+.beamLayer[data-beam-paused='true'] .beamBreathingEnvelope,
+.beamLayer[data-beam-paused='true'] .beamHalo > span,
+.beamLayer[data-beam-paused='true'] .beamInner > span,
+.beamLayer[data-beam-paused='true'] .beamStroke > span,
+:global(html[data-dshd-window-hidden]) .beamLayer .beamBreathingEnvelope,
+:global(html[data-dshd-window-hidden]) .beamLayer .beamHalo > span,
+:global(html[data-dshd-window-hidden]) .beamLayer .beamInner > span,
+:global(html[data-dshd-window-hidden]) .beamLayer .beamStroke > span {
+  animation-play-state: paused !important;
+  will-change: auto !important;
+}
+
+.beamLayer[data-beam-phase='exiting'] .beamBreathingEnvelope,
+.beamLayer[data-beam-phase='exiting'] .beamHalo > span,
+.beamLayer[data-beam-phase='exiting'] .beamInner > span,
+.beamLayer[data-beam-phase='exiting'] .beamStroke > span,
+:global(html[data-dsh-low-power-gpu]) .beamLayer .beamBreathingEnvelope,
+:global(html[data-dsh-low-power-gpu]) .beamLayer .beamHalo > span,
+:global(html[data-dsh-low-power-gpu]) .beamLayer .beamInner > span {
+  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
