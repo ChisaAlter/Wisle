@@ -20,6 +20,7 @@ const {
   openHarnessSession,
   setRenderHintsSource,
 } = require('./window');
+const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const {
@@ -339,6 +340,10 @@ async function runAppReady({
   });
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
+  onHarnessViewEvent('hide', (/** @type {any} */ win) => getDesktopPet()?.hide(win));
+  onHarnessViewEvent('layout', (/** @type {any} */ win) => getDesktopPet()?.layout(win));
+  onHarnessViewEvent('show', (/** @type {any} */ win) => getDesktopPet()?.show(win));
+  onThemeChange((/** @type {any} */ theme) => getDesktopPet()?.setTheme(theme));
   // Profile/config mutations must refuse BEFORE writing while a blocked
   // import journal persists — the same persistent verdict every other
   // write boundary honors, applied here because profile-ops owns no
@@ -504,8 +509,16 @@ async function runAppReady({
       },
       disablePlugins: (/** @type {any} */ names) => disablePlugins(names, /** @type {any} */ ({ dsh, startHarness: restartWithCleanup })),
       enablePlugin: (/** @type {any} */ name) => enablePlugin(name, /** @type {any} */ ({ dsh, startHarness: restartWithCleanup })),
-      cloudCredentials: (/** @type {any} */ payload) => resolveDesktopCloudCredentials(state, payload),
-      cloudStatus: () => readDesktopCloudStatus(state),
+      cloudCredentials: async (/** @type {any} */ payload) => (
+        typeof state?.cloudRuntime?.handleDesktopCredentialRequest === 'function'
+          ? state.cloudRuntime.handleDesktopCredentialRequest(payload)
+          : { ok: true, hit: false }
+      ),
+      cloudStatus: () => (
+        typeof state?.cloudRuntime?.getDesktopCloudStatus === 'function'
+          ? state.cloudRuntime.getDesktopCloudStatus()
+          : { ok: true, signedIn: false, serverOrigin: null, activeSpaceId: null, deviceId: null }
+      ),
     },
   });
   try {
@@ -596,6 +609,7 @@ async function runAppReady({
   });
   const existingView = getHarnessView();
   if (existingView) getShortcutService().attach(existingView);
+  onHarnessViewEvent('created', (/** @type {any} */ view) => getShortcutService()?.attach(view));
   const { buildMenu } = require('./menu');
   const rebuildMenu = () => buildMenu({
     onOpenWorkspace: () => ignoreFailure(pickWorkspace()),
@@ -690,14 +704,14 @@ async function runAppReady({
   // Sidebar browser guests (upstream webview model): lease-checked
   // will-attach-webview, per-workspace locked-down partitions, Host origin
   // unreachable from guests.
-  const { BrowserGuests, installBrowserGuests } = require('./browser-guests');
+  const { BrowserGuests, installBrowserGuests, getBrowserGuests } = require('./browser-guests');
   installBrowserGuests(new BrowserGuests(() => getHarnessOrigin()), {
     ipcMain,
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
   });
-
-  const { installDesktopProductBridges } = require('./desktop-product-bridges');
+  const { installDesktopProductBridges, subscribeBrowserGuests } = require('./desktop-product-bridges');
+  subscribeBrowserGuests({ getBrowserGuests, getShortcutService, onHarnessViewEvent, getHarnessView, getMainWindow });
   state.disposeFileDrag = installDesktopProductBridges({ ipcMain, app, session: session.defaultSession, getView: () => getHarnessView(), getOrigin: () => getHarnessOrigin(), getWindow: () => getMainWindow(), readLocalePreference, setWelcomeLocale });
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
@@ -770,31 +784,6 @@ async function runAppReady({
   } finally {
     state.backgroundStartup = false;
   }
-}
-
-/**
- * Lazily forward Mode A host credential resolution to `state.cloudRuntime`.
- * @param {any} state
- * @param {any} payload
- */
-async function resolveDesktopCloudCredentials(state, payload) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.handleDesktopCredentialRequest !== 'function') {
-    return { ok: true, hit: false };
-  }
-  return await runtime.handleDesktopCredentialRequest(payload);
-}
-
-/**
- * Lazily read current Wisle Cloud sign-in/space/device status from `state.cloudRuntime`.
- * @param {any} state
- */
-function readDesktopCloudStatus(state) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.getDesktopCloudStatus !== 'function') {
-    return { ok: true, signedIn: false, serverOrigin: null, activeSpaceId: null, deviceId: null };
-  }
-  return runtime.getDesktopCloudStatus();
 }
 
 module.exports = { runAppReady };

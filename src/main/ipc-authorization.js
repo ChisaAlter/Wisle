@@ -5,6 +5,12 @@ const {
 } = require('./local-url');
 
 const { IPC_ROLES } = require('../shared/ipc-roles');
+const {
+  getMainWindow,
+  getHarnessWebContents,
+  getHarnessOrigin,
+  getLauncherWindow,
+} = require('./window-registry');
 
 /**
  * ipcMain 事件的结构化最低形态：sender 为 WebContents，senderFrame 为顶层
@@ -24,12 +30,6 @@ const { IPC_ROLES } = require('../shared/ipc-roles');
  */
 
 function defaultSurfaces() {
-  const {
-    getMainWindow,
-    getHarnessWebContents,
-    getHarnessOrigin,
-    getLauncherWindow,
-  } = require('./window');
   const mainWindow = getMainWindow();
   const launcherWindow = getLauncherWindow();
   return {

@@ -36,15 +36,20 @@ function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
       },
     }),
     stubModule('./config', { loadConfig: () => ({}) }),
-    stubModule('./window', {
+    stubModule('./window-registry', {
       getMainWindow: () => mainWindow,
       getLauncherWindow: () => launcherWindow,
+      getHarnessView: () => null,
       getHarnessWebContents: (win) => win?.harnessWc || null,
       getHarnessOrigin: () => 'http://127.0.0.1:3080',
+      emitThemeChange: () => {},
     }),
   ];
+  const authPath = require.resolve('./ipc-authorization');
   const previousChrome = require.cache[chromePath];
+  const previousAuth = require.cache[authPath];
   delete require.cache[chromePath];
+  delete require.cache[authPath];
   const chrome = require('./chrome');
   return {
     chrome,
@@ -52,7 +57,9 @@ function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
     ipcHandlers,
     restore() {
       delete require.cache[chromePath];
+      delete require.cache[authPath];
       if (previousChrome) require.cache[chromePath] = previousChrome;
+      if (previousAuth) require.cache[authPath] = previousAuth;
       for (const { filename, previous } of restoreEntries) {
         if (previous) require.cache[filename] = previous;
         else delete require.cache[filename];
