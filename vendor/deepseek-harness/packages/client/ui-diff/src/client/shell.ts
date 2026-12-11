@@ -64,6 +64,9 @@ export interface GitDiffOptions {
   staged?: boolean | undefined
 }
 
+/** Keyboard command actions dispatched from global diff shortcuts to a mounted DiffPanel. */
+export type DiffCommandAction = 'next-hunk' | 'prev-hunk' | 'next-file' | 'prev-file' | 'toggle-stage-hunk' | 'toggle-split'
+
 /** Injected git probes. */
 export interface DiffShellInjected {
   gitStatus: (cwd: string) => Promise<unknown>
@@ -76,6 +79,7 @@ export interface DiffShellInjected {
   gitStagePatch?: ((cwd: string, patchText: string) => Promise<{ ok: boolean; message?: string }>) | undefined
   gitUnstagePatch?: ((cwd: string, patchText: string) => Promise<{ ok: boolean; message?: string }>) | undefined
   appendComposerText?: ((sessionId: string, text: string) => void) | undefined
+  registerDiffCommands?: ((element: HTMLElement, handler: (action: DiffCommandAction) => void) => () => void) | undefined
 }
 
 interface DiffShell {
