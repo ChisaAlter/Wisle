@@ -1,10 +1,6 @@
 const path = require('path');
 const { app } = require('electron');
-const {
-  resolveDshInstallAnchor,
-  resolveDshCliEntry,
-  resolveOfficialDesktopHostEntry,
-} = require('../shared/dsh-install-anchor');
+const { resolveDshInstallAnchor } = require('../shared/dsh-install-anchor');
 
 function projectRoot() {
   if (app.isPackaged) {
@@ -30,33 +26,6 @@ function harnessRoot() {
 }
 
 /**
- * Resolve the active `dsh` installation anchor (`package.json`).
- * @param {string} [root]
- * @returns {string | null}
- */
-function dshInstallAnchor(root = harnessRoot()) {
-  return resolveDshInstallAnchor(root);
-}
-
-/**
- * Resolve the active `dsh` CLI entry under `harnessRoot`.
- * @param {string} [root]
- * @returns {string | null}
- */
-function dshCliEntry(root = harnessRoot()) {
-  return resolveDshCliEntry(root);
-}
-
-/**
- * Resolve the official Desktop Host entry (`lib/index.js`) under `harnessRoot`.
- * @param {string} [root]
- * @returns {string | null}
- */
-function desktopHostEntry(root = harnessRoot()) {
-  return resolveOfficialDesktopHostEntry(root);
-}
-
-/**
  * @param {string} name
  * @returns {string}
  */
@@ -79,9 +48,6 @@ function preloadFile() {
 module.exports = {
   projectRoot,
   harnessRoot,
-  dshInstallAnchor,
-  dshCliEntry,
-  desktopHostEntry,
   rendererFile,
   assetFile,
   preloadFile,
