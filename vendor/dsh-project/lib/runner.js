@@ -6,50 +6,22 @@
  * - Single-task stop (`AbortController` + subtree drain) and single-task retry
  * - `subagent/end` settlement serialized through the per-project write queue
  */
-import {
-  beginDesktopAdmission,
-  drainAgentAndJobs,
-} from '../../dsh-shared/lib/managed-task-runtime.mjs';
+import { beginDesktopAdmission, drainAgentAndJobs } from 'dsh-shared/managed-task-runtime';
 import { safeReadStoreFileSync } from './files.js';
 import {
-  COORDINATOR_CONTEXT_NAME,
-  COORDINATOR_CONTEXT_ORDER,
-  COORDINATOR_SECTION_NAME,
-  COORDINATOR_SECTION_ORDER,
-  buildActivationParams,
-  continuationPrompt,
-  coordinatorDynamicContextText,
-  coordinatorRules,
-  coordinatorSectionText,
-  formatDispatchSummary,
-  replyLanguage,
-  workerPrompt,
+  COORDINATOR_CONTEXT_NAME, COORDINATOR_CONTEXT_ORDER, COORDINATOR_SECTION_NAME, COORDINATOR_SECTION_ORDER,
+  buildActivationParams, continuationPrompt, coordinatorDynamicContextText, coordinatorRules,
+  coordinatorSectionText, formatDispatchSummary, replyLanguage, workerPrompt,
 } from './runner-prompts.js';
 import { createNonWorktreeRunTracker, loadWorkerHandoffContext } from './runner-handoff.js';
 import { createReportDispatcher } from './runner-reports.js';
-import {
-  MAX_OUTPUT,
-  blocksToText,
-  dependencyGate,
-  effectiveTaskRoute,
-  httpError,
-  messageOf,
-  routeChanged,
-  workerIsLive,
-} from './schema.js';
+import { applyUnifiedSettlement, buildNotRequiredVerification, runTaskVerification } from './settlement.js';
+import { dependencyGate, effectiveTaskRoute, httpError, messageOf, routeChanged, workerIsLive } from './schema.js';
 import { isDirectory } from './store.js';
 
 export {
-  COORDINATOR_CONTEXT_NAME,
-  COORDINATOR_CONTEXT_ORDER,
-  COORDINATOR_SECTION_NAME,
-  COORDINATOR_SECTION_ORDER,
-  continuationPrompt,
-  coordinatorDynamicContextText,
-  coordinatorRules,
-  coordinatorSectionText,
-  replyLanguage,
-  workerPrompt,
+  COORDINATOR_CONTEXT_NAME, COORDINATOR_CONTEXT_ORDER, COORDINATOR_SECTION_NAME, COORDINATOR_SECTION_ORDER,
+  continuationPrompt, coordinatorDynamicContextText, coordinatorRules, coordinatorSectionText, replyLanguage, workerPrompt,
 };
 
 function continuationNotes(task, note) {
@@ -57,7 +29,8 @@ function continuationNotes(task, note) {
   return note ? [...pending, note] : pending;
 }
 
-export function createRunner({ ctx, store, memory, worktree, library = null, notifyBatchMs }) {
+/** @param {{ ctx: any, store: any, memory: any, worktree: any, library?: any, notifyBatchMs?: number, verifyExecutor?: any }} deps */
+export function createRunner({ ctx, store, memory, worktree, library = null, notifyBatchMs, verifyExecutor }) {
   /** @type {Map<string, { controller: AbortController, childSessionId: string, permit: any, projectId: string, taskId: string, parent: any }>} */
   const activeRuns = new Map();
   /** @type {Set<string>} taskKeys currently reserving a slot during async startActivation */
@@ -102,19 +75,6 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     }
   }
 
-  function applySettlementToRow(row, info) {
-    if (row.status === 'running') {
-      row.status = info.stopReason === 'completed' ? 'review' : 'failed';
-    }
-    if (typeof info.stopReason === 'string' && info.stopReason) {
-      row.stopReason = info.stopReason;
-    }
-    const rawOutput = blocksToText(info.lastAssistantMessage);
-    row.output = rawOutput.length > MAX_OUTPUT ? rawOutput.slice(-MAX_OUTPUT) : rawOutput;
-    row.finishedAt = Date.now();
-    row.updatedAt = Date.now();
-  }
-
   function coordinatorSectionFor(context) {
     const session = context && context.agent && context.agent.session;
     const sessionId = session && typeof session.id === 'string' ? session.id : '';
@@ -140,9 +100,10 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     return coordinatorDynamicContextText(project, { memoryIndexText, libraryIndexText });
   }
 
-  function releaseRun(key) {
+  function releaseRun(key, expectedChildSessionId = '') {
     const entry = activeRuns.get(key);
     if (!entry) return;
+    if (expectedChildSessionId && entry.childSessionId !== expectedChildSessionId) return;
     activeRuns.delete(key);
     try {
       entry.permit?.release?.();
@@ -213,6 +174,8 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       stopReason: task.stopReason,
       output: task.output,
       startedAt: task.startedAt,
+      verification: task.verification,
+      verificationReceipt: task.verificationReceipt,
     };
 
     await store.withProjectLock(project.id, async () => {
@@ -222,12 +185,24 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       row.status = 'running';
       delete row.finishedAt;
       delete row.stopReason;
+      delete row.verification;
+      delete row.verificationReceipt;
       row.output = '';
       row.startedAt = Date.now();
       row.updatedAt = Date.now();
       latest.updatedAt = Date.now();
       await store.writeProject(latest);
     });
+
+    const runEntry = {
+      controller,
+      childSessionId: task.childSessionId,
+      permit,
+      projectId: project.id,
+      taskId: task.id,
+      parent: exec.agent,
+    };
+    activeRuns.set(key, runEntry);
 
     let messageId;
     try {
@@ -238,30 +213,29 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
         { signal: controller.signal },
       );
     } catch (error) {
+      const stillOwned = activeRuns.get(key) === runEntry;
+      if (!stillOwned) {
+        return { continued: false, reason: messageOf(error), permitConsumed: true };
+      }
+      activeRuns.delete(key);
       if (isNonWorktree) nonWorktreeRuns.remove(key);
       await store.withProjectLock(project.id, async () => {
         const latest = await store.readProject(project.id);
         const row = latest.tasks.find((c) => c.id === task.id);
-        if (!row) return;
+        if (!row || row.status !== 'running' || row.finishedAt || row.childSessionId !== task.childSessionId) return;
         row.status = prev.status;
         if (prev.finishedAt) row.finishedAt = prev.finishedAt;
         if (prev.stopReason) row.stopReason = prev.stopReason;
+        if (prev.verification) row.verification = prev.verification;
+        if (prev.verificationReceipt) row.verificationReceipt = prev.verificationReceipt;
         row.output = prev.output;
         if (prev.startedAt) row.startedAt = prev.startedAt;
         row.updatedAt = Date.now();
         await store.writeProject(latest);
       });
-      return { continued: false, reason: messageOf(error) };
+      return { continued: false, reason: messageOf(error), permitConsumed: false };
     }
 
-    activeRuns.set(key, {
-      controller,
-      childSessionId: task.childSessionId,
-      permit,
-      projectId: project.id,
-      taskId: task.id,
-      parent: exec.agent,
-    });
     await store.withProjectLock(project.id, async () => {
       const latest = await store.readProject(project.id);
       const row = latest.tasks.find((c) => c.id === task.id);
@@ -311,6 +285,8 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     row.startedAt = Date.now();
     delete row.finishedAt;
     delete row.stopReason;
+    delete row.verification;
+    delete row.verificationReceipt;
     row.output = '';
     delete row.pendingNotes;
     row.childRoute = effectiveTaskRoute(project, row);
@@ -392,6 +368,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
 
     let settledImmediately = false;
     let settledSnapshot = null;
+    let deferredEarlySettlement = null;
     await store.withProjectLock(project.id, async () => {
       const latest = await store.readProject(project.id);
       const row = latest.tasks.find((c) => c.id === task.id);
@@ -400,8 +377,15 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       const early = earlySettlements.get(childSessionId);
       if (early) {
         earlySettlements.delete(childSessionId);
-        applySettlementToRow(row, early.info);
-        settledImmediately = true;
+        if (early.info?.stopReason === 'completed' && row.verifyCmd) {
+          deferredEarlySettlement = early.info;
+        } else {
+          const outcome = early.info?.stopReason === 'completed'
+            ? buildNotRequiredVerification()
+            : null;
+          applyUnifiedSettlement(row, early.info, outcome);
+          settledImmediately = true;
+        }
       }
       latest.updatedAt = Date.now();
       await store.writeProject(latest);
@@ -410,9 +394,12 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       }
     });
 
-    if (settledImmediately) {
+    if (deferredEarlySettlement) {
+      store.emitChange({ type: 'task.dispatched', projectId: project.id, taskId: task.id });
+      await settleWorker(deferredEarlySettlement);
+    } else if (settledImmediately) {
       const settlementMeta = nonWorktreeRuns.consume(key);
-      releaseRun(key);
+      releaseRun(key, childSessionId);
       store.emitChange({ type: 'task.settled', projectId: project.id, taskId: task.id });
       if (settledSnapshot) {
         void reports.enqueueCoordinatorReport(settledSnapshot.project, settledSnapshot.task, settlementMeta).catch(() => {
@@ -458,6 +445,10 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       if (cont.continued) {
         permit = null;
         return cont.message;
+      }
+      if (cont.permitConsumed) {
+        permit = null;
+        return `Task ${task.id} already settled during continuation (${cont.reason || 'settled'}).`;
       }
       const message = await spawnFreshWorker({
         subagents,
@@ -527,7 +518,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
         }
       }
 
-      releaseRun(key);
+      releaseRun(key, childSessionId);
       nonWorktreeRuns.remove(key);
 
       const updatedTask = await store.withProjectLock(projectId, async () => {
@@ -617,6 +608,8 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       task.status = 'queued';
       delete task.stopReason;
       delete task.finishedAt;
+      delete task.verification;
+      delete task.verificationReceipt;
       task.updatedAt = Date.now();
       project.updatedAt = Date.now();
       await store.writeProject(project);
@@ -638,41 +631,45 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     return { retried: true, dispatched, task: finalTask };
   }
 
+  /** @param {string} childId */
+  async function locateChildOwner(childId) {
+    for (const entry of activeRuns.values()) {
+      if (entry.childSessionId === childId) {
+        return { projectId: entry.projectId, taskId: entry.taskId, matchedFromActiveRun: true };
+      }
+    }
+    const indexed = store.getWorkerInfo?.(childId);
+    if (indexed) {
+      return { projectId: indexed.projectId, taskId: indexed.taskId, matchedFromActiveRun: false };
+    }
+    for (const project of await store.listProjects()) {
+      const found = project.tasks.find((/** @type {any} */ candidate) => candidate.childSessionId === childId);
+      if (found) return { projectId: project.id, taskId: found.id, matchedFromActiveRun: false };
+    }
+    return null;
+  }
+
+  /** @param {string} projectId @param {string} taskId @param {string} childId @param {any} info */
+  async function preLockVerifyIfCompleted(projectId, taskId, childId, info) {
+    if (info.stopReason !== 'completed') return null;
+    let snapshotProject = null;
+    try {
+      snapshotProject = await store.readProject(projectId);
+    } catch {
+      return null;
+    }
+    const snapshotTask = snapshotProject?.tasks?.find((/** @type {any} */ candidate) =>
+      candidate.id === taskId && candidate.childSessionId === childId,
+    );
+    if (!snapshotTask || snapshotTask.status !== 'running' || snapshotTask.finishedAt) return null;
+    return runTaskVerification(snapshotProject, snapshotTask, { verifyExecutor });
+  }
+
   async function settleWorker(info) {
     if (!info || typeof info.id !== 'string') return;
     const childId = info.id;
-
-    // Locate owning project (prefer activeRuns or index cache, fallback to disk scan).
-    let matchProjectId = '';
-    let matchTaskId = '';
-    let matchedFromActiveRun = false;
-    for (const entry of activeRuns.values()) {
-      if (entry.childSessionId === childId) {
-        matchProjectId = entry.projectId;
-        matchTaskId = entry.taskId;
-        matchedFromActiveRun = true;
-        break;
-      }
-    }
-    if (!matchProjectId) {
-      const indexed = store.getWorkerInfo?.(childId);
-      if (indexed) {
-        matchProjectId = indexed.projectId;
-        matchTaskId = indexed.taskId;
-      }
-    }
-    if (!matchProjectId) {
-      const projects = await store.listProjects();
-      for (const project of projects) {
-        const found = project.tasks.find((candidate) => candidate.childSessionId === childId);
-        if (found) {
-          matchProjectId = project.id;
-          matchTaskId = found.id;
-          break;
-        }
-      }
-    }
-    if (!matchProjectId) {
+    const owner = await locateChildOwner(childId);
+    if (!owner) {
       if (inFlightDispatches.size > 0) {
         pruneEarlySettlements();
         earlySettlements.set(childId, { info, at: Date.now() });
@@ -680,59 +677,40 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       return;
     }
 
+    const matchProjectId = owner.projectId;
+    const matchTaskId = owner.taskId;
     const key = taskKey(matchProjectId, matchTaskId);
     if (stoppingTasks.has(key)) {
-      // stopTask owns final blocked state and emits a single task.stopped event.
-      releaseRun(key);
+      releaseRun(key, childId);
       return;
     }
 
+    const verifyOutcome = await preLockVerifyIfCompleted(matchProjectId, matchTaskId, childId, info);
     let eventType = '';
     let settledSnapshot = null;
     await store.withProjectLock(matchProjectId, async () => {
       if (stoppingTasks.has(key)) return;
       const project = await store.readProject(matchProjectId);
       const task = project.tasks.find((candidate) =>
-        candidate.id === matchTaskId || candidate.childSessionId === childId,
+        candidate.id === matchTaskId && candidate.childSessionId === childId,
       );
-      if (!task) return;
-      matchTaskId = task.id;
-      if (task.finishedAt) {
-        // Already settled by dispatch, so a fresh subagent/end without an activeRun
-        // comes from a human follow-up directly inside the embedded Worker conversation.
-        if (matchedFromActiveRun) return;
-        const rawOutput = blocksToText(info.lastAssistantMessage);
-        // Ignore delayed abort callbacks arriving right after stopTask already finished.
-        if (!rawOutput && task.stopReason === 'stopped_by_user' && info.stopReason === 'aborted') {
-          return;
-        }
-        if (rawOutput) {
-          task.output = rawOutput.length > MAX_OUTPUT ? rawOutput.slice(-MAX_OUTPUT) : rawOutput;
-        }
-        if (typeof info.stopReason === 'string' && info.stopReason) {
-          task.stopReason = info.stopReason;
-        }
-        if ((task.status === 'failed' || task.status === 'blocked') && info.stopReason === 'completed') {
-          task.status = 'review';
-        }
-        task.finishedAt = Date.now();
-        task.updatedAt = Date.now();
-        project.updatedAt = Date.now();
-        await store.writeProject(project);
-        eventType = 'task.updated';
-        settledSnapshot = { project: structuredClone(project), task: structuredClone(task), slotFreed: false };
-        return;
-      }
-      applySettlementToRow(task, info);
+      if (!task || task.finishedAt) return;
+      if (task.status !== 'running' && task.status !== 'resolved') return;
+      const transition = applyUnifiedSettlement(task, info, verifyOutcome);
+      if (!transition.mutated) return;
       project.updatedAt = Date.now();
       await store.writeProject(project);
-      eventType = 'task.settled';
-      settledSnapshot = { project: structuredClone(project), task: structuredClone(task), slotFreed: true };
+      eventType = transition.eventType;
+      settledSnapshot = {
+        project: structuredClone(project),
+        task: structuredClone(task),
+        slotFreed: transition.slotFreed,
+      };
     });
 
     const settledKey = taskKey(matchProjectId, matchTaskId);
     const settlementMeta = nonWorktreeRuns.consume(settledKey);
-    releaseRun(settledKey);
+    releaseRun(settledKey, childId);
     if (eventType) {
       store.emitChange({ type: eventType, projectId: matchProjectId, taskId: matchTaskId });
     }
@@ -788,6 +766,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
   return {
     coordinatorSectionFor,
     coordinatorDynamicContextFor,
+    resolveCoordinatorAgent,
     dispatchTask,
     scheduleReadyTasks,
     stopTask,

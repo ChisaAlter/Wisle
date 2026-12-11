@@ -2,8 +2,7 @@ import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { saveSessionStore } from './presets.js';
-import { AcpTurnExecution } from './acp-session.js';
+import { AcpTurnExecution } from './acp-turn.js';
 import { runtimeBundle } from './agent-runtime.js';
 import { TEAM_GUIDANCE, teamEnabled } from './team.js';
 import { stageLog } from './store-file.js';
@@ -14,6 +13,25 @@ import { encodeConnKey } from './catalog-models.js';
 
 const execFileAsync = promisify(execFile);
 const MAX_GIT_REPO_CACHE = 256;
+
+export function normalizeAdapterEfforts(efforts) {
+  if (!Array.isArray(efforts) || efforts.length === 0) return [];
+  const seen = new Set();
+  const normalized = [];
+  for (const entry of efforts) {
+    if (!entry || typeof entry !== 'object') continue;
+    const id = String(entry.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = String(entry.name || entry.label || id).trim() || id;
+    normalized.push({
+      id,
+      name,
+      ...(typeof entry.description === 'string' ? { description: entry.description } : {}),
+    });
+  }
+  return normalized;
+}
 
 function readSessionEvents(session) {
   if (typeof session?.snapshotEvents === 'function') return session.snapshotEvents() || [];
@@ -72,22 +90,16 @@ export function resolveActiveDshAgent(ctx, options) {
 
 export function createLlmAdapter({
   ctx,
-  storeFile,
   autoDeliverWrites,
-  sessionConnections,
-  pendingToolExecutions,
+  registry,
+  agentStore,
   tasks,
   whaleisleMcp,
-  getSessionStore,
-  getAgentByProvider,
   getAllModelsForAgent,
   getEffectiveModels,
   createConnection,
-  ownConnection,
   assertCredentialsStable,
   markAcpAuthed,
-  purgePendingToolsForConn,
-  releaseConnMcpToken,
   humanOwner,
   planActive,
   askOperation,
@@ -193,8 +205,12 @@ export function createLlmAdapter({
     if (disposition === 'allow') return true;
     if (hostFullAccess && runtimePolicy?.sandboxPolicy.type !== 'readOnly' && runtimePolicy?.approvalPolicy === 'never') return true;
     if (!targetAgent?.session) return false;
-    if (targetAgent.session.header?.parentSession) return askOperation(targetAgent, turn.signal,
-      `${connection.agentConfig.name}: ${perm.toolCall?.title || entry.title || entry.name}\n${JSON.stringify(entry.args || {})}`);
+    if (targetAgent.session.header?.parentSession) return askOperation(
+      targetAgent,
+      turn.signal,
+      `${connection.agentConfig.name}: ${perm.toolCall?.title || entry.title || entry.name}\n${JSON.stringify(entry.args || {})}`,
+      { requirePrompt: runtimePolicy?.approvalPolicy === 'on-request' },
+    );
     const approvalService = safeGetService(ctx, 'approval');
     if (!approvalService?.request) return false;
     const decision = await approvalService.request({
@@ -207,7 +223,7 @@ export function createLlmAdapter({
   }
 
   function trackedExecution(exec) {
-    const tracked = pendingToolExecutions.get(exec?.callId);
+    const tracked = registry.pendingTools.get(exec?.callId);
     if (!tracked || (tracked.dshAgent && tracked.dshAgent.id !== exec?.agent?.id)) return undefined;
     if (exec?.name && exec.name !== tracked.entry.name) return undefined;
     return tracked;
@@ -262,13 +278,13 @@ export function createLlmAdapter({
       }
       return result;
     } finally {
-      if (pendingToolExecutions.get(exec.callId) === tracked) pendingToolExecutions.delete(exec.callId);
+      if (registry.pendingTools.get(exec.callId) === tracked) registry.pendingTools.delete(exec.callId);
     }
   }
 
   const adapter = {
     providerInfo(provider) {
-      const agent = getAgentByProvider(provider);
+      const agent = agentStore.getAgentByProvider(provider);
       return {
         id: provider,
         name: agent ? agent.name : provider,
@@ -298,23 +314,27 @@ export function createLlmAdapter({
       };
     },
     async listModels(provider) {
-      const agent = getAgentByProvider(provider);
+      const agent = agentStore.getAgentByProvider(provider);
       if (!agent || !agent.enabled) return [];
-      return getEffectiveModels(agent).map((m) => ({
-        provider,
-        id: m.id,
-        name: m.name || m.id,
-        // The composer picker renders `m.favorite`; without it the star
-        // state saved in favoriteModels never surfaces in the picker.
-        favorite: m.favorite === true,
-        ...(m.inputModalities ? { inputModalities: m.inputModalities } : {}),
-        ...(m.efforts?.length ? { reasoning: { efforts: m.efforts } } : {}),
-      }));
+      return getEffectiveModels(agent).map((m) => {
+        const efforts = normalizeAdapterEfforts(m.efforts);
+        return {
+          provider,
+          id: m.id,
+          name: m.name || m.id,
+          // The composer picker renders `m.favorite`; without it the star
+          // state saved in favoriteModels never surfaces in the picker.
+          favorite: m.favorite === true,
+          ...(m.inputModalities ? { inputModalities: m.inputModalities } : {}),
+          ...(efforts.length > 0 ? { reasoning: { efforts } } : {}),
+        };
+      });
     },
     async resolveModel(provider, model, _signal) {
-      const agent = getAgentByProvider(provider);
+      const agent = agentStore.getAgentByProvider(provider);
       const effective = agent ? getAllModelsForAgent(agent) : [];
       const matched = effective.find((m) => m.id === model);
+      const efforts = normalizeAdapterEfforts(matched?.efforts);
       return {
         provider,
         id: model,
@@ -324,9 +344,7 @@ export function createLlmAdapter({
         contextManagement: 'provider',
         ...(matched?.inputModalities ? { inputModalities: matched.inputModalities } : {}),
         ...(matched?.context ? { context: matched.context } : {}),
-        ...(matched?.efforts?.length ? { reasoning: {
-          efforts: matched.efforts,
-        } } : {}),
+        ...(efforts.length > 0 ? { reasoning: { efforts } } : {}),
       };
     },
     async prepareCall(provider, model, signal) {
@@ -367,7 +385,7 @@ export function createLlmAdapter({
         return;
       }
       const provider = callOptions.provider;
-      const agentConfig = getAgentByProvider(provider);
+      const agentConfig = agentStore.getAgentByProvider(provider);
       if (!agentConfig) {
         throw new Error(`External ACP agent for provider "${provider}" is not configured.`);
       }
@@ -387,19 +405,17 @@ export function createLlmAdapter({
       const cwd = dshAgent?.session?.header?.cwd || process.cwd();
       const connKey = encodeConnKey(dshSessionId, agentConfig.id);
 
-      let conn = sessionConnections.get(connKey);
+      let conn = registry.get(connKey);
       if (conn && conn.closed) {
-        sessionConnections.delete(connKey);
         // A conn that died without close() can still hold a live MCP token —
         // release it here instead of leaking the whaleisleMcp session
         // entry (AC-046).
-        releaseConnMcpToken(conn);
-        await conn.close();
+        await registry.closeConnection(connKey, conn);
         conn = null;
       }
       if (!conn) {
         conn = createConnection(agentConfig, cwd, dshSessionId, dshAgent);
-        sessionConnections.set(connKey, conn);
+        registry.set(connKey, conn);
       } else {
         conn.agentConfig = agentConfig;
       }
@@ -408,7 +424,7 @@ export function createLlmAdapter({
         conn.hostAgent = dshAgent;
         conn.preparingTask = undefined;
         await assertCredentialsStable(agentConfig);
-        ownConnection(dshAgent);
+        registry.ownForHostAgent(dshAgent);
         await conn.ensureReady(callOptions.signal);
         if (!conn.promptStarted && conn.restoredSession && conn.acpSessionId !== conn.resumeSessionId) {
           conn.restoredSession = false;
@@ -421,27 +437,25 @@ export function createLlmAdapter({
           whaleisleMcp.bindSession(conn.mcpToken, dshAgent.session, callOptions.signal, provider);
         }
         const persistSessionId = (id) => {
-          const sessionStore = getSessionStore();
-          if (id && sessionResolved && sessionStore[connKey]?.sessionId !== id) {
-            sessionStore[connKey] = { ...sessionStore[connKey], sessionId: id, cwd: conn.cwd, updatedAt: Date.now(), promptCursor: conn.promptCursor };
-            saveSessionStore(sessionStore, storeFile);
+          if (id && sessionResolved && agentStore.getSessions()[connKey]?.sessionId !== id) {
+            agentStore.updateSession(connKey, { sessionId: id, cwd: conn.cwd, updatedAt: Date.now(), promptCursor: conn.promptCursor });
           }
         };
         persistSessionId(conn.acpSessionId);
         await conn.syncModelAndEffort(callOptions.model, callOptions.reasoningEffort, callOptions.signal);
-        const currentTask = [...tasks.tasks.values()].findLast((item) => item.childId === dshSessionId);
-        for (const setting of currentTask?.options || getSessionStore()[connKey]?.modelOptions?.[callOptions.model] || []) await conn.syncOption(setting.id, setting.value);
+        const currentTask = tasks.latestByChild(dshSessionId);
+        for (const setting of currentTask?.options || agentStore.getSessions()[connKey]?.modelOptions?.[callOptions.model] || []) await conn.syncOption(setting.id, setting.value);
 
         let turn = conn.pendingBackgroundTurns.shift() || conn.activeTurn;
         // A stopped host turn can leave queued ACP text/errors behind while
         // tools/execute is being cancelled. A later user turn must not drain
         // that old queue and fail with the previous turn's AbortError.
         if (turn?.signal?.aborted) turn = null;
+        if (turn?.background) {
+          turn.attached = true;
+          conn.backgroundWakePending = false;
+        }
         if (turn && !turn.promptDone) {
-          if (turn.background) {
-            turn.attached = true;
-            conn.backgroundWakePending = false;
-          }
           turn.attachSignal(callOptions.signal);
         }
         const resolveOwnAssistantId = () => {
@@ -452,13 +466,24 @@ export function createLlmAdapter({
           const after = rows.slice(idx + 1);
           const assistants = after.filter((m) => m?.role === 'assistant');
           if (assistants.length !== 1) return undefined;
-          const switchedAway = dshAgent?.session?.snapshotEvents?.().some((ev) => {
-            if (ev?.type === 'user/message' && ev.data?.source?.kind === 'model-change') {
-              const evProvider = ev.data?.source?.provider || ev.data?.provider;
+          const events = readSessionEvents(dshAgent?.session);
+          const cursorEventIdx = events.findLastIndex(
+            (ev) => ev?.type === 'user/message' && (ev.data?.message?.id === conn.promptCursor || ev.data?.id === conn.promptCursor),
+          );
+          const isModelChange = (ev) => ev?.type === 'user/message' && ev.data?.source?.kind === 'model-change';
+          const changeProvider = (ev) => ev?.data?.source?.provider || ev?.data?.provider;
+          let switchedAway = false;
+          if (cursorEventIdx >= 0) {
+            switchedAway = events.slice(cursorEventIdx + 1).some((ev) => {
+              if (!isModelChange(ev)) return false;
+              const evProvider = changeProvider(ev);
               return Boolean(evProvider && evProvider !== agentConfig.providerId);
-            }
-            return false;
-          });
+            });
+          } else {
+            const lastChange = events.findLast(isModelChange);
+            const evProvider = changeProvider(lastChange);
+            switchedAway = Boolean(evProvider && evProvider !== agentConfig.providerId);
+          }
           return switchedAway ? undefined : assistants[0]?.id;
         };
         const startForegroundTurn = async () => {
@@ -467,7 +492,7 @@ export function createLlmAdapter({
             providerId: agentConfig.providerId,
           });
           let promptBlocks = await attachmentPrompt(prepared.prompt, conn, callOptions.signal);
-          const task = [...tasks.tasks.values()].findLast((item) => item.childId === dshSessionId);
+          const task = tasks.latestByChild(dshSessionId);
           const interactionMode = planActive(dshAgent) || planActive(humanOwner(dshAgent)) || task?.interactionMode === 'plan' ? 'plan' : 'default';
           await conn.syncRuntimeMode(interactionMode, callOptions.signal);
           const instructions = interactionMode === 'plan'
@@ -478,10 +503,8 @@ export function createLlmAdapter({
           // Commit cursor only after attachment reads & runtime mode sync succeed.
           conn.promptCursor = prepared.nextCursor;
           conn.promptStarted = true;
-          const sessionStore = getSessionStore();
-          if (sessionResolved && sessionStore[connKey]?.promptCursor !== conn.promptCursor) {
-            sessionStore[connKey] = { ...sessionStore[connKey], promptCursor: conn.promptCursor };
-            saveSessionStore(sessionStore, storeFile);
+          if (sessionResolved && agentStore.getSessions()[connKey]?.promptCursor !== conn.promptCursor) {
+            agentStore.updateSession(connKey, { promptCursor: conn.promptCursor });
           }
           const nextTurn = new AcpTurnExecution({
             connection: conn,
@@ -567,7 +590,7 @@ export function createLlmAdapter({
             });
             stageLog('yield-tool-call id=' + entry.toolCallId + ' name=' + entry.name);
             const hostCallId = entry.hostCallId ??= `acp-${turn.turnKey}-${crypto.randomUUID()}`;
-            pendingToolExecutions.set(hostCallId, {
+            registry.pendingTools.set(hostCallId, {
               entry,
               turn,
               dshAgent,
@@ -602,7 +625,13 @@ export function createLlmAdapter({
             yield* closeBlock();
             if (turn.background) {
               const next = conn.pendingBackgroundTurns.shift() || (conn.activeTurn !== turn && conn.activeTurn?.background ? conn.activeTurn : null);
-              if (next) { turn = next; turn.attached = true; turn.attachSignal(callOptions.signal); continue; }
+              if (next) {
+                turn = next;
+                turn.attached = true;
+                conn.backgroundWakePending = false;
+                turn.attachSignal(callOptions.signal);
+                continue;
+              }
             }
             const latestUser = (callOptions.messages || []).findLast((message) => message.role === 'user' && (message.source?.kind === undefined || ['user', 'agent-message', 'subagent-settled'].includes(message.source.kind)));
             if (turn.background && latestUser?.id && latestUser.id !== conn.promptCursor && item.stopReason !== 'cancelled') {
@@ -623,10 +652,7 @@ export function createLlmAdapter({
         // exit (finish, error, abort) so an unresolvable session can never
         // leak a live agent process or MCP token (AC-040/AC-046).
         if (!sessionResolved) {
-          sessionConnections.delete(connKey);
-          purgePendingToolsForConn(conn);
-          releaseConnMcpToken(conn);
-          void conn.close().catch(() => { /* The failed delegation reports its original error after releasing the unresolved session. */ });
+          void registry.closeConnection(connKey, conn);
         }
       }
     },

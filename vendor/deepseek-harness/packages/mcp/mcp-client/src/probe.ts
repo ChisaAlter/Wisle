@@ -79,45 +79,49 @@ export async function probeServer(ctx: Context, config: Config, options: McpProb
     if (failure !== undefined) { authorizationFailure = failure; abort() }
   }
   try {
-    const resolved = await generation.run(signal => binding.resolve(signal), remaining())
-    const oauthConfig = resolved.transport === 'streamable-http' ? resolved.oauth : undefined
-    const oauth = resolved.transport === 'streamable-http' && oauthConfig !== undefined
-      ? await generation.run(async (signal) => {
-        const credentials = new McpOAuthCredentials(ctx, oauthConfig)
-        const grant = await credentials.read(new URL(resolved.url).href, signal)
-        binding.remember(grant.tokens.access_token)
-        return credentials.transport(grant, signal, (url, init) => generation.run(() => globalThis.fetch(url, init)))
-      }, remaining()) : undefined
-    await generation.connect(resolved, remaining(), oauth?.fetch, oauth === undefined ? undefined : {
-      ...oauth.authProvider,
-      token: async () => binding.remember(await oauth.authProvider.token()),
-    })
-    const identity = client.getServerVersion()
-    const serverInfo = identity === undefined ? undefined : { name: identity.name, version: identity.version }
-    stage = 'list'
-    const toolNames: string[] = []
-    let truncated = false
-    let cursor: string | undefined
-    if (client.getServerCapabilities()?.tools !== undefined) {
-      for (let page = 0; page < spec.maxPages; page++) {
-        const response = await generation.run(signal => client.request(
-          { method: 'tools/list', ...cursor === undefined ? {} : { params: { cursor } } }, { signal },
-        ), remaining())
-        for (const tool of response.tools) {
-          if (toolNames.length >= spec.maxToolNames) { truncated = true; break }
-          toolNames.push(tool.name)
+    try {
+      const resolved = await generation.run(signal => binding.resolve(signal), remaining())
+      const oauthConfig = resolved.transport === 'streamable-http' ? resolved.oauth : undefined
+      const oauth = resolved.transport === 'streamable-http' && oauthConfig !== undefined
+        ? await generation.run(async (signal) => {
+          const credentials = new McpOAuthCredentials(ctx, oauthConfig)
+          const grant = await credentials.read(new URL(resolved.url).href, signal)
+          binding.remember(grant.tokens.access_token)
+          return credentials.transport(grant, signal, (url, init) => generation.run(() => globalThis.fetch(url, init)))
+        }, remaining()) : undefined
+      await generation.connect(resolved, remaining(), oauth?.fetch, oauth === undefined ? undefined : {
+        ...oauth.authProvider,
+        token: async () => binding.remember(await oauth.authProvider.token()),
+      })
+      const identity = client.getServerVersion()
+      const serverInfo = identity === undefined ? undefined : { name: identity.name, version: identity.version }
+      stage = 'list'
+      const toolNames: string[] = []
+      let truncated = false
+      let cursor: string | undefined
+      if (client.getServerCapabilities()?.tools !== undefined) {
+        for (let page = 0; page < spec.maxPages; page++) {
+          const response = await generation.run(signal => client.request(
+            { method: 'tools/list', ...cursor === undefined ? {} : { params: { cursor } } }, { signal },
+          ), remaining())
+          for (const tool of response.tools) {
+            if (toolNames.length >= spec.maxToolNames) { truncated = true; break }
+            toolNames.push(tool.name)
+          }
+          cursor = response.nextCursor
+          if (cursor === undefined || truncated) break
+          if (page === spec.maxPages - 1) truncated = true
         }
-        cursor = response.nextCursor
-        if (cursor === undefined || truncated) break
-        if (page === spec.maxPages - 1) truncated = true
       }
+      if (authorizationFailure !== undefined) throw authorizationFailure
+      result = { ok: true, ...serverInfo === undefined ? {} : { serverInfo }, toolNames, truncated, durationMs: Date.now() - startedAt }
+    } catch (error) {
+      result = { ok: false, stage, message: spec.signal?.aborted ? 'probe aborted' : binding.diagnostic(authorizationFailure ?? error, stage), durationMs: Date.now() - startedAt }
+    } finally {
+      spec.signal?.removeEventListener('abort', abort)
     }
-    if (authorizationFailure !== undefined) throw authorizationFailure
-    result = { ok: true, ...serverInfo === undefined ? {} : { serverInfo }, toolNames, truncated, durationMs: Date.now() - startedAt }
-  } catch (error) {
-    result = { ok: false, stage, message: spec.signal?.aborted ? 'probe aborted' : binding.diagnostic(authorizationFailure ?? error, stage), durationMs: Date.now() - startedAt }
+    return { ...result, ...await generation.close() }
   } finally {
-    spec.signal?.removeEventListener('abort', abort)
+    binding.dispose()
   }
-  return { ...result, ...await generation.close() }
 }

@@ -351,10 +351,11 @@ function createDomEnv(options = {}) {
       const idx = list.indexOf(fn);
       if (idx !== -1) list.splice(idx, 1);
     },
-    dispatchEvent(type) {
+    dispatchEvent(type, extra = {}) {
       const list = windowListeners.get(type) || [];
+      const evt = { type, ...extra };
       for (const fn of list) {
-        fn({ type });
+        fn(evt);
       }
     },
   };
@@ -457,10 +458,14 @@ test('repeated injection is idempotent and does not duplicate listeners or subsc
   await env.flushMicrotasks();
   assert.deepEqual({ ...first }, { ready: true, reinjected: false });
   assert.equal(env.window.__dshStarPromptBound, true);
-  assert.equal(env.listenerRecords.length, 4);
-  for (const rec of env.listenerRecords) {
+  assert.equal(env.listenerRecords.length, 5);
+  const activityRecords = env.listenerRecords.slice(0, 4);
+  for (const rec of activityRecords) {
     assert.deepEqual({ ...rec.opts }, { passive: true, capture: true });
   }
+  const escapeRecord = env.listenerRecords[4];
+  assert.equal(escapeRecord.type, 'keydown');
+  assert.deepEqual({ ...escapeRecord.opts }, { passive: true });
   assert.equal(env.changedSubscribers.length, 1);
   assert.equal(env.getGetStateCalls(), 1);
   assert.ok(env.document.getElementById('dshd-star-prompt-style'));
@@ -471,7 +476,7 @@ test('repeated injection is idempotent and does not duplicate listeners or subsc
   env.document.getElementById('dshd-star-prompt-card').remove();
   const second = env.runInject();
   assert.deepEqual({ ...second }, { ready: true, reinjected: true });
-  assert.equal(env.listenerRecords.length, 4);
+  assert.equal(env.listenerRecords.length, 5);
   assert.equal(env.changedSubscribers.length, 1);
   assert.equal(env.getGetStateCalls(), 1);
   assert.ok(env.document.getElementById('dshd-star-prompt-style'));
@@ -522,8 +527,8 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   const avatar = card.querySelector('.dshd-sp-avatar');
   assert.ok(avatar);
   assert.equal(avatar.getAttribute('src'), '/whale-isle-head.png');
-  assert.equal(card.querySelector('[data-star-action="dismiss-forever"]'), null);
-  assert.equal(card.textContent.includes('不再提醒'), false);
+  assert.ok(card.querySelector('[data-star-action="dismiss-forever"]'));
+  assert.ok(card.textContent.includes('不再提醒'));
 
   let primary = card.querySelector('.dshd-sp-primary');
   assert.equal(primary.textContent, '一键点 Star');
@@ -531,13 +536,18 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   await env.flushMicrotasks();
   assert.deepEqual(env.actionCalls.at(-1), { type: 'star' });
 
-  // Secondary actions & close (only snooze, no dismiss-forever)
+  // Secondary actions & close (snooze + dismiss-forever)
   const ghosts = card.querySelectorAll('.dshd-sp-ghost');
-  assert.equal(ghosts.length, 1);
+  assert.equal(ghosts.length, 2);
   assert.equal(ghosts[0].textContent, '稍后再说');
+  assert.equal(ghosts[1].textContent, '不再提醒');
   ghosts[0].click();
   await env.flushMicrotasks();
   assert.deepEqual(env.actionCalls.at(-1), { type: 'snooze' });
+
+  ghosts[1].click();
+  await env.flushMicrotasks();
+  assert.deepEqual(env.actionCalls.at(-1), { type: 'dismiss-forever' });
 
   const closeBtn = card.querySelector('.dshd-sp-close');
   assert.equal(closeBtn.getAttribute('aria-label'), '关闭');
@@ -574,9 +584,10 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
   assert.equal(card.querySelector('.dshd-sp-error').textContent, 'Request failed. Open GitHub to star.');
   assert.equal(card.querySelector('.dshd-sp-primary').textContent, 'Open GitHub to Star');
   const enGhosts = card.querySelectorAll('.dshd-sp-ghost');
-  assert.equal(enGhosts.length, 1);
+  assert.equal(enGhosts.length, 2);
   assert.equal(enGhosts[0].textContent, 'Later');
-  assert.equal(card.textContent.includes("Don't remind"), false);
+  assert.equal(enGhosts[1].textContent, "Don't ask again");
+  assert.equal(enGhosts[1].getAttribute('data-star-action'), 'dismiss-forever');
   assert.equal(card.querySelector('.dshd-sp-close').getAttribute('aria-label'), 'Close');
 
   // English direct + starring
@@ -758,4 +769,102 @@ test('late getStarPromptState resolution does not overwrite newer onStarPromptCh
   assert.ok(card);
   assert.equal(card.getAttribute('data-state'), 'open');
   assert.ok(card.textContent.includes('Star Wisle'));
+});
+
+test('Escape key dispatches snooze while visible or error, bypasses activity throttle, and respects guards', async () => {
+  let resolvePendingAction;
+  let holdAction = false;
+  const env = createDomEnv({
+    initialView: { visible: false, phase: 'hidden', mode: 'direct', locale: 'en', errorCode: '' },
+    onAction: () => {
+      if (holdAction) {
+        return new Promise((resolve) => {
+          resolvePendingAction = resolve;
+        });
+      }
+      return undefined;
+    },
+  });
+  env.runInject();
+  await env.flushMicrotasks();
+
+  // Hidden: Escape does nothing
+  env.window.dispatchEvent('keydown', { key: 'Escape' });
+  await env.flushMicrotasks();
+  assert.equal(env.actionCalls.length, 0);
+
+  // Visible: Escape dispatches snooze even inside the 500ms activity throttle window
+  env.pushView({ visible: true, phase: 'visible', mode: 'direct', locale: 'en', errorCode: '' });
+  env.window.dispatchEvent('pointerdown');
+  assert.equal(env.activityCalls.length, 1);
+  env.setNow(1100);
+  env.window.dispatchEvent('keydown', { key: 'Escape' });
+  await env.flushMicrotasks();
+  assert.equal(env.activityCalls.length, 1, 'activity remains throttled');
+  assert.deepEqual(env.actionCalls, [{ type: 'snooze' }]);
+
+  // Non-Escape, IME composing, and defaultPrevented are ignored
+  env.window.dispatchEvent('keydown', { key: 'Enter' });
+  env.window.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+  env.window.dispatchEvent('keydown', { key: 'Escape', defaultPrevented: true });
+  await env.flushMicrotasks();
+  assert.equal(env.actionCalls.length, 1);
+
+  // Starring phase ignores Escape
+  env.pushView({ visible: true, phase: 'starring', mode: 'direct', locale: 'en', errorCode: '' });
+  env.window.dispatchEvent('keydown', { key: 'Escape' });
+  await env.flushMicrotasks();
+  assert.equal(env.actionCalls.length, 1);
+
+  // Error phase dispatches snooze, and pendingAction suppresses duplicate Escape
+  env.pushView({ visible: true, phase: 'error', mode: 'browser', locale: 'en', errorCode: 'request-failed' });
+  holdAction = true;
+  env.window.dispatchEvent('keydown', { key: 'Escape' });
+  env.window.dispatchEvent('keydown', { key: 'Escape' });
+  assert.equal(env.actionCalls.length, 2);
+  assert.deepEqual(env.actionCalls.at(-1), { type: 'snooze' });
+  resolvePendingAction({ visible: false, phase: 'hidden', mode: 'browser', locale: 'en', errorCode: '' });
+  await env.flushMicrotasks();
+
+  // Success phase ignores Escape
+  env.pushView({ visible: true, phase: 'success', mode: 'direct', locale: 'en', errorCode: '' });
+  env.window.dispatchEvent('keydown', { key: 'Escape' });
+  await env.flushMicrotasks();
+  assert.equal(env.actionCalls.length, 2);
+});
+
+test('detaches global activity listeners immediately when initial or pushed state is retired', async () => {
+  const initiallyRetired = createDomEnv({
+    initialView: { visible: false, phase: 'hidden', mode: 'direct', locale: 'zh', errorCode: '', retired: true },
+  });
+  initiallyRetired.runInject();
+  await initiallyRetired.flushMicrotasks();
+
+  initiallyRetired.window.dispatchEvent('pointerdown');
+  initiallyRetired.setNow(2000);
+  initiallyRetired.window.dispatchEvent('keydown');
+  initiallyRetired.setNow(3000);
+  initiallyRetired.window.dispatchEvent('wheel');
+  initiallyRetired.setNow(4000);
+  initiallyRetired.window.dispatchEvent('touchstart');
+  assert.equal(initiallyRetired.activityCalls.length, 0, 'retired initial view must detach all activity listeners');
+
+  // Even when already hidden with style mounted, receiving retired: true must detach listeners.
+  const runtimeRetired = createDomEnv({
+    initialView: { visible: false, phase: 'hidden', mode: 'direct', locale: 'zh', errorCode: '', retired: false },
+  });
+  runtimeRetired.runInject();
+  await runtimeRetired.flushMicrotasks();
+
+  runtimeRetired.window.dispatchEvent('keydown');
+  assert.equal(runtimeRetired.activityCalls.length, 1);
+
+  runtimeRetired.pushView({ visible: false, phase: 'hidden', mode: 'direct', locale: 'zh', errorCode: '', retired: true });
+  runtimeRetired.setNow(3000);
+  runtimeRetired.window.dispatchEvent('pointerdown');
+  runtimeRetired.setNow(4000);
+  runtimeRetired.window.dispatchEvent('keydown');
+  runtimeRetired.setNow(5000);
+  runtimeRetired.window.dispatchEvent('wheel');
+  assert.equal(runtimeRetired.activityCalls.length, 1, 'pushing retired: true while hidden must detach listeners');
 });

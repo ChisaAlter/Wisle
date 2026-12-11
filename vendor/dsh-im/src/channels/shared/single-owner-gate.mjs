@@ -282,16 +282,20 @@ export class SingleOwnerAccessGate {
     const normalizedSender = cleanString(options.senderId);
     if (!normalizedSender || normalizedSender === '*') return false;
     const key = this.botKey(channel, options.botId);
+    const id = cleanString(options.botId);
+    const effectiveConfig = options.botConfig ?? this.#lookupRegisteredBotConfig(channel, id);
+    if (isObjectRecord(effectiveConfig) && effectiveConfig.deletionPending === true) return false;
     const record = this.#state.bots[key];
     if (record?.revoked) return false;
     if (record?.owner && record.owner.source !== 'migrated') {
       return matchesOwner(channel, record.owner, normalizedSender);
     }
-    if (isObjectRecord(options.botConfig)) {
-      const legacy = resolveLegacyOwnerCandidates(channel, options.botConfig);
+    if (isObjectRecord(effectiveConfig)) {
+      const legacy = resolveLegacyOwnerCandidates(channel, effectiveConfig);
       if (!legacy.singleCandidate) return false;
       return matchesOwner(channel, { platformUserId: legacy.singleCandidate }, normalizedSender);
     }
+    if (record?.owner?.source === 'migrated') return false;
     return matchesOwner(channel, record?.owner, normalizedSender);
   }
 

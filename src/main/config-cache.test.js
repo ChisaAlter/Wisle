@@ -14,10 +14,11 @@ require.cache[electronPath] = {
   loaded: true,
   exports: { app: { isPackaged: false, getPath: () => userData } },
 };
-const { loadConfig, publicConfig, saveConfig, configPath } = require('./config');
+const { loadConfig, publicConfig, saveConfig, configPath, petLedgerPath } = require('./config');
 const requestKey = 'a'.repeat(64);
 
-function writeSettings(patch = {}) {
+function writeSettings(patch = {}, { resetLedger = true } = {}) {
+  if (resetLedger) fs.rmSync(petLedgerPath(), { force: true });
   const settings = {
     workspace: userData,
     closeToTray: true,
@@ -38,10 +39,16 @@ test('unchanged settings reads reuse the validated pet ledger without reading it
   fs.readFileSync = (file, ...args) => { reads.push(String(file)); return originalRead(file, ...args); };
   try {
     const next = loadConfig();
+    const firstPublic = publicConfig(first);
+    const nextPublic = publicConfig(next);
     assert.notEqual(first, next);
     assert.equal(next.live2dPet, first.live2dPet);
-    assert.equal(publicConfig(next).live2dPet, first.live2dPet);
+    assert.equal(nextPublic.live2dPet, firstPublic.live2dPet);
+    assert.equal(Object.hasOwn(nextPublic.live2dPet.growth.food, 'seen'), false);
+    assert.equal(Object.hasOwn(nextPublic.live2dPet.dsh, 'files'), false);
+    assert.equal(nextPublic.live2dPet.growth.food.available, 3);
     assert.equal(reads.includes(configPath()), false);
+    assert.equal(reads.includes(petLedgerPath()), false);
     assert.ok(reads.some(file => file.endsWith('credentials.json')));
     assert.equal(first.live2dPet.growth.food.seen[requestKey], 8);
   } finally {
@@ -64,7 +71,9 @@ test('in-place edits of the same size and restored mtime invalidate the cached s
   loadConfig();
   const before = fs.statSync(configPath());
   const text = fs.readFileSync(configPath(), 'utf8');
-  fs.writeFileSync(configPath(), text.replace('"locale":"zh"', '"locale":"en"'));
+  const updated = text.replace(/"locale":(\s*)"zh"/, '"locale":$1"en"');
+  assert.notEqual(updated, text);
+  fs.writeFileSync(configPath(), updated);
   fs.utimesSync(configPath(), before.atime, before.mtime);
   assert.equal(loadConfig().locale, 'en');
 });

@@ -38,6 +38,7 @@ const { createRequire } = require('module');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 const { webProfileDir } = require('./plugins');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const OFFICE_DIR_NAME = 'office';
 const OFFICE_OVERLAY_FILENAME = 'desktop-office.patch.yml';
@@ -158,13 +159,19 @@ function readRuntimeManifest(source) {
  *   enginePackageDir?: string }}
  */
 function resolveOfficeKit(harnessRoot) {
-  const cliAnchor = path.join(harnessRoot, 'apps', 'cli', 'package.json');
-  const requireFromCli = createRequire(cliAnchor);
+  const anchors = resolveDshInstallAnchors(harnessRoot);
   let providerManifestFile;
-  try {
-    const webManifestFile = requireFromCli.resolve('@deepseek-ai/dsh-web-app/package.json');
-    providerManifestFile = createRequire(webManifestFile).resolve(`${OFFICE_KIT_PACKAGE}/package.json`);
-  } catch {
+  for (const cliAnchor of anchors) {
+    try {
+      const requireFromCli = createRequire(cliAnchor);
+      const webManifestFile = requireFromCli.resolve('@deepseek-ai/dsh-web-app/package.json');
+      providerManifestFile = createRequire(webManifestFile).resolve(`${OFFICE_KIT_PACKAGE}/package.json`);
+      break;
+    } catch {
+      // Try next install anchor candidate (official layout before source layout).
+    }
+  }
+  if (!providerManifestFile) {
     throw new Error(`Office 组件缺失：${OFFICE_KIT_PACKAGE} 在 Harness 运行时中不可解析`);
   }
   // Resolve from the rc.2 Office provider, which owns the Kit dependency.
@@ -331,7 +338,7 @@ function ensureDesktopOfficeRuntime(options = {}) {
   }
   const harnessRoot = options.harnessRoot || defaultHarnessRoot();
   let cli;
-  if (harnessRoot && fs.existsSync(path.join(harnessRoot, 'apps', 'cli', 'package.json'))) {
+  if (harnessRoot && resolveDshInstallAnchor(harnessRoot)) {
     try {
       ({ cli } = resolveOfficeKit(harnessRoot));
     } catch (error) {

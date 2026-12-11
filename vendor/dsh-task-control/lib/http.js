@@ -7,7 +7,7 @@
 
 import { acquireLock, lockStatus, releaseLock, renewLock } from './state.js';
 import { collectInspection } from './inspection.js';
-import { constantTimeEqual, readBodyLimited } from '../../dsh-shared/lib/secret.mjs';
+import { constantTimeEqual, readBodyLimited } from 'dsh-shared/secret';
 
 export const CONTROL_PREFIX = '/dshd-task-control';
 const MAX_BODY_BYTES = 64 * 1024;

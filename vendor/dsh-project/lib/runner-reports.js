@@ -242,6 +242,22 @@ export function createReportDispatcher({
     return { changedFiles, mergeability, artifactPaths };
   }
 
+  /** @param {string} projectId */
+  function getOrCreateReportBucket(projectId) {
+    let bucket = pendingReports.get(projectId);
+    if (bucket) return bucket;
+    const delay = Math.max(0, Number(notifyBatchMs) || 0);
+    const timer = setTimeout(() => {
+      void flushCoordinatorReports(projectId).catch(() => {
+        // Best-effort batched coordinator report-back.
+      });
+    }, delay);
+    timer.unref?.();
+    bucket = { timer, items: new Map() };
+    pendingReports.set(projectId, bucket);
+    return bucket;
+  }
+
   /** @param {any} project @param {any} task @param {{ baselinePaths?: Set<string> | null, concurrentConflict?: boolean } | null} [settlementMeta] */
   async function enqueueCoordinatorReport(project, task, settlementMeta = null) {
     if (disposed || !project || !task) return;
@@ -254,31 +270,19 @@ export function createReportDispatcher({
       task,
       settlementMeta,
     );
-    if (disposed) return;
-    if (project.archived || project.paused || !project.coordinatorSessionId) return;
+    if (disposed || project.archived || project.paused || !project.coordinatorSessionId) return;
 
     const settledAt = Number(task.finishedAt || task.updatedAt) || Date.now();
-    const revKey = `${project.id}:${task.id}:${settledAt}`;
-    if (!recordNotifiedRevision(revKey)) return;
+    if (!recordNotifiedRevision(`${project.id}:${task.id}:${settledAt}`)) return;
 
-    let bucket = pendingReports.get(project.id);
-    if (!bucket) {
-      const delay = Math.max(0, Number(notifyBatchMs) || 0);
-      const timer = setTimeout(() => {
-        void flushCoordinatorReports(project.id).catch(() => {
-          // Best-effort batched coordinator report-back.
-        });
-      }, delay);
-      timer.unref?.();
-      bucket = { timer, items: new Map() };
-      pendingReports.set(project.id, bucket);
-    }
-
+    const bucket = getOrCreateReportBucket(project.id);
     bucket.items.set(task.id, {
       taskId: task.id,
       title: task.title,
       status: task.status,
       stopReason: task.stopReason || '',
+      verification: task.verification || '',
+      verificationReceipt: task.verificationReceipt || null,
       summary: compactOutputSummary(task.output),
       changedFiles,
       mergeability,
