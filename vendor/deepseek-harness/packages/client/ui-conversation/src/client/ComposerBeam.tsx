@@ -393,15 +393,71 @@ function variables(style: ComposerBeamStyle, now: number): BeamVariables {
  * exiting -> unmounted) so idle sessions hold zero DOM/GPU layers while active
  * transitions smoothly ignite (320ms) and dissipate (420ms).
  */
+const isBeamHidden = (): boolean => {
+  if (typeof document === 'undefined') return false
+  if (document.visibilityState === 'hidden') return true
+  return document.documentElement?.hasAttribute('data-dshd-window-hidden') === true
+}
+
+const isBeamDormant = (): boolean => {
+  if (isBeamHidden()) return true
+  return typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus()
+}
+
 export function ComposerBeam({ active, appearance }: {
   active: boolean
   appearance: ComposerBeamStyle
 }) {
   const minimal = useMinimalMode()
-  const reduced = minimal || prefersReducedMotion()
+  const [mediaReduced, setMediaReduced] = useState(() => prefersReducedMotion())
+  const [hidden, setHidden] = useState(() => isBeamHidden())
+  const [dormant, setDormant] = useState(() => isBeamDormant())
+  const reduced = minimal || mediaReduced || prefersReducedMotion()
   const style = normalizeComposerBeamStyle(appearance)
   const [phase, setPhase] = useState<BeamPhase>(() => (active && !reduced ? 'entering' : 'unmounted'))
   const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => { setMediaReduced(Boolean(mql?.matches)) }
+    sync()
+    if (typeof mql?.addEventListener === 'function') {
+      mql.addEventListener('change', sync)
+      return () => { mql.removeEventListener('change', sync) }
+    }
+    if (typeof mql?.addListener === 'function') {
+      mql.addListener(sync)
+      return () => { mql.removeListener(sync) }
+    }
+    return undefined
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    const sync = () => {
+      setHidden(isBeamHidden())
+      setDormant(isBeamDormant())
+    }
+    sync()
+    window.addEventListener('focus', sync)
+    window.addEventListener('blur', sync)
+    document.addEventListener('visibilitychange', sync)
+    let observer: MutationObserver | null = null
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      observer = new MutationObserver(sync)
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-dshd-window-hidden'],
+      })
+    }
+    return () => {
+      window.removeEventListener('focus', sync)
+      window.removeEventListener('blur', sync)
+      document.removeEventListener('visibilitychange', sync)
+      observer?.disconnect()
+    }
+  }, [])
 
   useLayoutEffect(() => {
     if (reduced) {
@@ -410,6 +466,7 @@ export function ComposerBeam({ active, appearance }: {
     }
     if (active) {
       setPhase(prev => (prev === 'active' ? 'active' : 'entering'))
+      if (hidden) return undefined
       let inner = 0
       const outer = requestAnimationFrame(() => {
         inner = requestAnimationFrame(() => { setPhase('active') })
@@ -421,7 +478,7 @@ export function ComposerBeam({ active, appearance }: {
     }
     setPhase(prev => (prev === 'unmounted' ? 'unmounted' : 'exiting'))
     return undefined
-  }, [active, reduced])
+  }, [active, reduced, hidden])
 
   useEffect(() => {
     if (phase !== 'exiting') return
@@ -430,12 +487,12 @@ export function ComposerBeam({ active, appearance }: {
   }, [phase])
 
   useEffect(() => {
-    if (reduced || phase === 'unmounted' || !style.night.enabled) return
+    if (reduced || dormant || phase === 'unmounted' || !style.night.enabled) return
     const update = () => { setNow(Date.now()) }
     update()
     const timer = window.setInterval(update, 60_000)
     return () => { window.clearInterval(timer) }
-  }, [phase, style.night.enabled, reduced])
+  }, [phase, style.night.enabled, reduced, dormant])
 
   if (reduced || (phase === 'unmounted' && !active)) return null
   const renderedPhase: BeamPhase = phase === 'unmounted' ? 'entering' : phase
@@ -448,6 +505,7 @@ export function ComposerBeam({ active, appearance }: {
       className={clsx(css.beamLayer, css.cardBeam)}
       data-composer-beam=""
       data-beam-phase={renderedPhase}
+      data-beam-paused={dormant ? 'true' : undefined}
       data-beam-direction={style.direction}
       data-beam-mode={style.mode}
       data-beam-breathing={style.breathing.enabled ? 'on' : 'off'}

@@ -49,6 +49,7 @@ function PurposeCard({ purpose, checked, t, onToggle }: {
   }, [checked])
   const titleKey = purpose === 'office' ? 'onboardingOffice' : 'onboardingDevelopment'
   return <div className={`${css.card} ${checked ? css.selected : ''} ${purpose === 'office' ? css.officeCard : ''}`}>
+    <span className={css.cardBorderMask} aria-hidden="true"><span className={css.cardBorderRotor} /></span>
     <div className={css.cardTop}>
       {checked ? <span className={`${css.fileIcons} ${entering ? css.iconsEntering : ''}`} aria-hidden="true">
         {(purpose === 'office' ? ['word', 'ppt', 'excel', 'pdf', 'image'] as const : ['typescript', 'javascript', 'sql', 'python', 'cpp'] as const)

@@ -85,7 +85,6 @@
   padding: 4px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
-  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
 }
 
@@ -139,9 +138,9 @@
 }
 
 .recentCommandStatusFail {
-  border: 0.5px solid var(--dsw-alias-state-error-primary, #cf4a54);
-  background: rgba(207, 74, 84, 0.16);
-  color: var(--dsw-alias-state-error-primary, #ff989e);
+  border: 0.5px solid var(--dsw-alias-state-error-primary);
+  background-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 .recentCommandText {
@@ -384,11 +383,11 @@
   align-items: center;
   height: 20px;
   padding: 0 8px;
-  border: 0.5px solid var(--dsw-alias-state-error-primary, #cf4a54);
+  border: 0.5px solid var(--dsw-alias-state-error-primary);
   border-radius: 999px;
   corner-shape: round;
-  background: rgba(207, 74, 84, 0.2);
-  color: var(--dsw-alias-state-error-primary, #ff989e);
+  background-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 20%, transparent);
+  color: var(--dsw-alias-state-error-primary);
   font-size: 11px;
   line-height: 16px;
 }
@@ -414,8 +413,8 @@
   padding: 4px 10px;
   border: none;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
-  background: var(--dsw-alias-brand-primary, #7aa2f7);
-  color: var(--dsw-alias-brand-primary-invert, #001a43);
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary-invert);
   font-family: var(--ds-font-family-sans, inherit);
   font-size: 12px;
   font-weight: 500;
@@ -423,8 +422,10 @@
   cursor: pointer;
 }
 
-.failurePrimaryAction:hover:not(:disabled) {
-  opacity: 0.9;
+@media (hover: hover) {
+  .failurePrimaryAction:hover:not(:disabled) {
+    opacity: 0.9;
+  }
 }
 
 .failurePrimaryAction:disabled {
