@@ -1,4 +1,4 @@
-const { run, runGit, asCwd, GH_TIMEOUT_MS, withTruncationMarker, RANGE_DIFF_PATCH_MAX_OUTPUT_BYTES } = require('./git-exec');
+const { run, runGit, asCwd, safeRefName, GH_TIMEOUT_MS, withTruncationMarker, RANGE_DIFF_PATCH_MAX_OUTPUT_BYTES } = require('./git-exec');
 const {
   normalizeGitRemoteUrl,
   selectProviderContext,
@@ -64,20 +64,20 @@ async function resolveBranchHeadContext(cwd, refName, targetRepository, readRun 
     targetRepository = null;
   }
   const configuredRemote = await readRun(cwd, ['config', '--get', `branch.${refName}.remote`]);
-  const remoteName = configuredRemote.code === 0 && configuredRemote.stdout.trim()
-    ? configuredRemote.stdout.trim()
+  const remoteName = configuredRemote.code === 0
+    ? safeRefName(configuredRemote.stdout)
     : null;
   const upstream = await resolveCurrentUpstream(cwd, readRun);
   const upstreamRef = upstream?.upstreamRef || null;
   const headBranchFromUpstream = upstream?.branchName || '';
   const headBranch = headBranchFromUpstream || refName;
   const shouldProbeLocalBranchSelector = !headBranchFromUpstream || headBranch === refName;
-  const effectiveRemote = remoteName || upstream?.remoteName || null;
+  const effectiveRemote = safeRefName(remoteName || upstream?.remoteName || '');
 
   const headRemote = effectiveRemote
-    ? await readRun(cwd, ['remote', 'get-url', effectiveRemote])
+    ? await readRun(cwd, ['remote', 'get-url', '--end-of-options', effectiveRemote])
     : { code: 1, stdout: '' };
-  const originRemote = await readRun(cwd, ['remote', 'get-url', 'origin']);
+  const originRemote = await readRun(cwd, ['remote', 'get-url', '--end-of-options', 'origin']);
   const headRemoteUrl = headRemote.code === 0 ? headRemote.stdout.trim() : '';
   const originRemoteUrl = originRemote.code === 0 ? originRemote.stdout.trim() : '';
   const headRepo = parseGitHubRepositoryNameWithOwner(headRemoteUrl)
@@ -291,15 +291,54 @@ async function readPullRequest(cwd, refName, targetRepository, readRun = runGit)
 }
 
 /**
+ * Validate a single revision endpoint: a safe ref name with an optional
+ * ancestry suffix like `~N` or `^N` (e.g. `HEAD~20`).
+ * @param {unknown} endpoint
+ * @returns {string | null}
+ */
+function safeRevisionEndpoint(endpoint) {
+  const raw = String(endpoint || '').trim();
+  if (!raw) return null;
+  const match = /^([^~^]+)((?:~\d+|\^\d*)*)$/.exec(raw);
+  if (!match) return null;
+  const base = safeRefName(match[1]);
+  if (!base) return null;
+  return `${base}${match[2]}`;
+}
+
+/**
+ * Validate a git revision or two/three-dot revision range (`A`, `A..B`, `A...B`).
+ * Rejects leading-dash option-like inputs and unsafe endpoints.
+ * @param {unknown} range
+ * @returns {string | null}
+ */
+function safeRevisionRange(range) {
+  const raw = String(range || '').trim();
+  if (!raw || raw.startsWith('-')) return null;
+  const separator = raw.includes('...') ? '...' : (raw.includes('..') ? '..' : null);
+  if (!separator) return safeRevisionEndpoint(raw);
+  const parts = raw.split(separator);
+  if (parts.length !== 2) return null;
+  const left = safeRevisionEndpoint(parts[0]);
+  const right = safeRevisionEndpoint(parts[1]);
+  if (!left || !right) return null;
+  return `${left}${separator}${right}`;
+}
+
+/**
  * Collect commit summary, diff stat, and bounded patch for a git revision range.
  * @param {string} cwd
  * @param {string} range
  */
 async function collectRangeContext(cwd, range) {
+  const safeRange = safeRevisionRange(range);
+  if (!safeRange) {
+    return { commitSummary: '', diffSummary: '', diffPatch: '' };
+  }
   const [commitSummary, diffSummary, diffPatch] = await Promise.all([
-    runGit(cwd, ['log', '--oneline', range]),
-    runGit(cwd, ['diff', '--stat', range]),
-    runGit(cwd, ['diff', '--no-ext-diff', '--patch', '--minimal', range], {
+    runGit(cwd, ['log', '--oneline', '--end-of-options', safeRange]),
+    runGit(cwd, ['diff', '--stat', '--end-of-options', safeRange]),
+    runGit(cwd, ['diff', '--no-ext-diff', '--patch', '--minimal', '--end-of-options', safeRange], {
       maxBytes: RANGE_DIFF_PATCH_MAX_OUTPUT_BYTES,
     }),
   ]);
@@ -316,7 +355,9 @@ async function collectRangeContext(cwd, range) {
  * @returns {Promise<boolean>}
  */
 async function rangeHasCommits(cwd, range) {
-  const listed = await runGit(cwd, ['rev-list', '--count', range]);
+  const safeRange = safeRevisionRange(range);
+  if (!safeRange) return false;
+  const listed = await runGit(cwd, ['rev-list', '--count', '--end-of-options', safeRange]);
   if (listed.code !== 0) return false;
   const count = Number(listed.stdout.trim());
   return Number.isFinite(count) && count > 0;
@@ -330,7 +371,7 @@ async function readRangeContext(cwd) {
   const remote = await resolvePrimaryRemoteName(cwd);
   const candidates = [];
   if (remote) {
-    const symbolic = await runGit(cwd, ['rev-parse', '--verify', '--quiet', `${remote}/HEAD`]);
+    const symbolic = await runGit(cwd, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${remote}/HEAD`]);
     if (symbolic.code === 0) candidates.push(`${remote}/HEAD`);
     const defaultRef = await defaultRefName(cwd, true);
     if (defaultRef) candidates.push(`${remote}/${defaultRef}`);
