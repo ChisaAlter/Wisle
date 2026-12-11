@@ -88,6 +88,229 @@ function ExternalAuthSection({ providers, busy, onSelect, t }) {
   );
 }
 
+function resolveServerDialogState({ state, serverMode, serverOrigin, localProviders, verifiedInfo }) {
+  const trimmedOrigin = serverOrigin.trim();
+  const savedOrigin = String(state.serverOrigin || '').trim();
+  const serverOriginDirty = serverMode === 'self-hosted'
+    && Boolean(trimmedOrigin)
+    && (trimmedOrigin !== savedOrigin || state.serverMode !== 'self-hosted');
+  const stateProviders = Array.isArray(state.authProviders) ? state.authProviders : [];
+  const sameServerContext = (serverMode === (state.serverMode || 'self-hosted'))
+    || (Boolean(trimmedOrigin) && trimmedOrigin === savedOrigin);
+  const authProviders = sameServerContext && stateProviders.length > 0 ? stateProviders : localProviders;
+  const oauthSupported = serverMode === 'official' || Boolean(state.serverInfo?.oauth?.enabled);
+  const showReachable = Boolean(verifiedInfo && verifiedInfo.origin === trimmedOrigin);
+  const showAuthActions = serverMode === 'self-hosted' && !state.signedIn;
+  return { trimmedOrigin, serverOriginDirty, authProviders, oauthSupported, showReachable, showAuthActions };
+}
+
+function ServerOriginField({
+  serverMode,
+  serverOrigin,
+  stateServerOrigin,
+  showReachable,
+  verifiedInfo,
+  serverOriginDirty,
+  testingServer,
+  trimmedOrigin,
+  onOriginChange,
+  onApplyServer,
+  t,
+}) {
+  if (serverMode !== 'self-hosted') {
+    return stateServerOrigin ? h('div', { className: 'dshc-caption dshc-mono' }, stateServerOrigin) : null;
+  }
+  return h(
+    SafeFieldRow,
+    {
+      label: t('account.serverOrigin'),
+      hint: showReachable
+        ? h('div', { className: 'dshc-ok', 'data-cloud-server-status': 'reachable' }, t('account.serverReachable', { name: verifiedInfo.name }))
+        : null,
+    },
+    h(
+      'div',
+      { className: 'dshc-serverOriginRow' },
+      h(Input, {
+        variant: 'form',
+        className: 'dshc-grow',
+        value: serverOrigin,
+        onChange: (e) => onOriginChange(e?.target ? e.target.value : String(e || '')),
+        onBlur: () => {
+          if (serverOriginDirty && !testingServer) void onApplyServer();
+        },
+        onKeyDown: (e) => {
+          if (e?.key === 'Enter') {
+            e?.preventDefault?.();
+            if (serverOriginDirty && !testingServer) void onApplyServer();
+          }
+        },
+        placeholder: t('account.serverOriginPlaceholder'),
+        'aria-label': t('account.serverOrigin'),
+        autoComplete: 'url',
+      }),
+      serverOriginDirty
+        ? h(
+          Button,
+          {
+            type: 'button',
+            variant: 'outline',
+            size: 'sm',
+            'data-cloud-action': 'test-server',
+            loading: testingServer,
+            disabled: testingServer || !trimmedOrigin,
+            onClick: () => void onApplyServer(),
+          },
+          t('account.connectServer'),
+        )
+        : null,
+    ),
+  );
+}
+
+function ServerAuthSection({
+  register,
+  onToggleRegister,
+  email,
+  onEmailChange,
+  secretInput,
+  onSecretChange,
+  displayName,
+  onDisplayNameChange,
+  authProviders,
+  busy,
+  onExternalOAuth,
+  onPasswordSubmit,
+  t,
+}) {
+  return h(
+    'div',
+    { className: 'dshc-col' },
+    h('div', { className: 'dshc-divider' }),
+    h(
+      'form',
+      { id: 'dshc-server-auth-form', className: 'dshc-form', onSubmit: onPasswordSubmit },
+      h(
+        SafeFieldRow,
+        { label: t('account.serverFallbackTitle') },
+        h(SafeSegmentedControl, {
+          id: 'wisle-auth-mode',
+          label: t('account.authTabLabel'),
+          value: register ? 'register' : 'signin',
+          options: [
+            { value: 'signin', label: t('account.passwordTabSignIn') },
+            { value: 'register', label: t('account.passwordTabRegister') },
+          ],
+          onChange: onToggleRegister,
+        }),
+      ),
+      h(
+        SafeFieldRow,
+        { label: t('account.email') },
+        h(Input, {
+          variant: 'form',
+          className: 'dshc-fullInput',
+          type: 'email',
+          value: email,
+          onChange: (e) => onEmailChange(e?.target ? e.target.value : String(e || '')),
+          placeholder: t('account.emailPlaceholder'),
+          'aria-label': t('account.email'),
+          autoComplete: 'email',
+        }),
+      ),
+      h(
+        SafeFieldRow,
+        { label: t('account.password') },
+        h(Input, {
+          variant: 'form',
+          className: 'dshc-fullInput',
+          type: 'password',
+          value: secretInput,
+          onChange: (e) => onSecretChange(e?.target ? e.target.value : String(e || '')),
+          placeholder: t('account.passwordPlaceholder'),
+          'aria-label': t('account.password'),
+          autoComplete: register ? 'new-password' : 'current-password',
+        }),
+      ),
+      register
+        ? h(
+          SafeFieldRow,
+          { label: t('account.displayName') },
+          h(Input, {
+            variant: 'form',
+            className: 'dshc-fullInput',
+            value: displayName,
+            onChange: (e) => onDisplayNameChange(e?.target ? e.target.value : String(e || '')),
+            placeholder: t('account.displayNamePlaceholder'),
+            'aria-label': t('account.displayName'),
+            autoComplete: 'nickname',
+          }),
+        )
+        : null,
+    ),
+    h(ExternalAuthSection, {
+      providers: authProviders,
+      busy,
+      onSelect: onExternalOAuth,
+      t,
+    }),
+  );
+}
+
+function ServerDialogFooter({
+  onClose,
+  showAuthActions,
+  oauthSupported,
+  oauthDisabled,
+  onOAuth,
+  submittingPassword,
+  submitDisabled,
+  onPasswordSubmit,
+  register,
+  t,
+}) {
+  return h(
+    React.Fragment,
+    null,
+    h(
+      Button,
+      { type: 'button', variant: 'ghost', size: 'sm', onClick: onClose },
+      t('common.close'),
+    ),
+    showAuthActions && oauthSupported
+      ? h(
+        Button,
+        {
+          type: 'button',
+          variant: 'outline',
+          size: 'sm',
+          disabled: oauthDisabled,
+          onClick: onOAuth,
+        },
+        t('account.oauthSignIn'),
+      )
+      : null,
+    showAuthActions
+      ? h(
+        Button,
+        {
+          type: 'submit',
+          form: 'dshc-server-auth-form',
+          variant: 'primary',
+          size: 'sm',
+          className: 'dshc-btnPrimary',
+          loading: submittingPassword,
+          disabled: submitDisabled,
+          onClick: (e) => {
+            if (!e?.currentTarget?.form) void onPasswordSubmit(e);
+          },
+        },
+        register ? t('account.submitRegister') : t('account.submitSignIn'),
+      )
+      : null,
+  );
+}
+
 /**
  * Server configuration and fallback self-hosted authentication modal content + footer.
  * @param {{ open: boolean, onClose: () => void, state: Record<string, any>, cloudStore: any, t: Function }} props
@@ -229,18 +452,14 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
     }
   };
 
-  const trimmedOrigin = serverOrigin.trim();
-  const savedOrigin = String(state.serverOrigin || '').trim();
-  const serverOriginDirty = serverMode === 'self-hosted'
-    && Boolean(trimmedOrigin)
-    && (trimmedOrigin !== savedOrigin || state.serverMode !== 'self-hosted');
-  const stateProviders = Array.isArray(state.authProviders) ? state.authProviders : [];
-  const sameServerContext = (serverMode === (state.serverMode || 'self-hosted'))
-    || (Boolean(trimmedOrigin) && trimmedOrigin === savedOrigin);
-  const authProviders = sameServerContext && stateProviders.length > 0 ? stateProviders : localProviders;
-  const oauthSupported = serverMode === 'official' || Boolean(state.serverInfo?.oauth?.enabled);
-  const showReachable = verifiedInfo && verifiedInfo.origin === trimmedOrigin;
-  const showAuthActions = serverMode === 'self-hosted' && !state.signedIn;
+  const {
+    trimmedOrigin,
+    serverOriginDirty,
+    authProviders,
+    oauthSupported,
+    showReachable,
+    showAuthActions,
+  } = resolveServerDialogState({ state, serverMode, serverOrigin, localProviders, verifiedInfo });
 
   const body = h(
     'div',
@@ -262,179 +481,56 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
         }),
       )
       : null,
-    serverMode === 'self-hosted'
-      ? h(
-        SafeFieldRow,
-        {
-          label: t('account.serverOrigin'),
-          hint: showReachable
-            ? h('div', { className: 'dshc-ok', 'data-cloud-server-status': 'reachable' }, t('account.serverReachable', { name: verifiedInfo.name }))
-            : null,
-        },
-        h(
-          'div',
-          { className: 'dshc-serverOriginRow' },
-          h(Input, {
-            variant: 'form',
-            className: 'dshc-grow',
-            value: serverOrigin,
-            onChange: (e) => {
-              const nextVal = e?.target ? e.target.value : String(e || '');
-              setServerOrigin(nextVal);
-              if (verifiedInfo && verifiedInfo.origin !== nextVal.trim()) setVerifiedInfo(null);
-            },
-            onBlur: () => {
-              if (serverOriginDirty && !testingServer) void applyServer();
-            },
-            onKeyDown: (e) => {
-              if (e?.key === 'Enter') {
-                e?.preventDefault?.();
-                if (serverOriginDirty && !testingServer) void applyServer();
-              }
-            },
-            placeholder: t('account.serverOriginPlaceholder'),
-            'aria-label': t('account.serverOrigin'),
-            autoComplete: 'url',
-          }),
-          serverOriginDirty
-            ? h(
-              Button,
-              {
-                type: 'button',
-                variant: 'outline',
-                size: 'sm',
-                'data-cloud-action': 'test-server',
-                loading: testingServer,
-                disabled: testingServer || !trimmedOrigin,
-                onClick: () => void applyServer(),
-              },
-              t('account.connectServer'),
-            )
-            : null,
-        ),
-      )
-      : (state.serverOrigin
-        ? h('div', { className: 'dshc-caption dshc-mono' }, state.serverOrigin)
-        : null),
+    h(ServerOriginField, {
+      serverMode,
+      serverOrigin,
+      stateServerOrigin: state.serverOrigin,
+      showReachable,
+      verifiedInfo,
+      serverOriginDirty,
+      testingServer,
+      trimmedOrigin,
+      onOriginChange: (nextVal) => {
+        setServerOrigin(nextVal);
+        if (verifiedInfo && verifiedInfo.origin !== nextVal.trim()) setVerifiedInfo(null);
+      },
+      onApplyServer: applyServer,
+      t,
+    }),
     showAuthActions
-      ? h(
-        'div',
-        { className: 'dshc-col' },
-        h('div', { className: 'dshc-divider' }),
-        h(
-          'form',
-          { id: 'dshc-server-auth-form', className: 'dshc-form', onSubmit: handlePasswordSubmit },
-          h(
-            SafeFieldRow,
-            { label: t('account.serverFallbackTitle') },
-            h(SafeSegmentedControl, {
-              id: 'wisle-auth-mode',
-              label: t('account.authTabLabel'),
-              value: register ? 'register' : 'signin',
-              options: [
-                { value: 'signin', label: t('account.passwordTabSignIn') },
-                { value: 'register', label: t('account.passwordTabRegister') },
-              ],
-              onChange: (next) => {
-                setRegister(next === 'register');
-                cloudStore.clearFeedback?.();
-              },
-            }),
-          ),
-          h(
-            SafeFieldRow,
-            { label: t('account.email') },
-            h(Input, {
-              variant: 'form',
-              className: 'dshc-fullInput',
-              type: 'email',
-              value: email,
-              onChange: (e) => setEmail(e?.target ? e.target.value : String(e || '')),
-              placeholder: t('account.emailPlaceholder'),
-              'aria-label': t('account.email'),
-              autoComplete: 'email',
-            }),
-          ),
-          h(
-            SafeFieldRow,
-            { label: t('account.password') },
-            h(Input, {
-              variant: 'form',
-              className: 'dshc-fullInput',
-              type: 'password',
-              value: secretInput,
-              onChange: (e) => setSecretInput(e?.target ? e.target.value : String(e || '')),
-              placeholder: t('account.passwordPlaceholder'),
-              'aria-label': t('account.password'),
-              autoComplete: register ? 'new-password' : 'current-password',
-            }),
-          ),
-          register
-            ? h(
-              SafeFieldRow,
-              { label: t('account.displayName') },
-              h(Input, {
-                variant: 'form',
-                className: 'dshc-fullInput',
-                value: displayName,
-                onChange: (e) => setDisplayName(e?.target ? e.target.value : String(e || '')),
-                placeholder: t('account.displayNamePlaceholder'),
-                'aria-label': t('account.displayName'),
-                autoComplete: 'nickname',
-              }),
-            )
-            : null,
-        ),
-        h(ExternalAuthSection, {
-          providers: authProviders,
-          busy: Boolean(state.busy || state.signInPending),
-          onSelect: handleExternalOAuth,
-          t,
-        }),
-      )
+      ? h(ServerAuthSection, {
+        register,
+        onToggleRegister: (next) => {
+          setRegister(next === 'register');
+          cloudStore.clearFeedback?.();
+        },
+        email,
+        onEmailChange: setEmail,
+        secretInput,
+        onSecretChange: setSecretInput,
+        displayName,
+        onDisplayNameChange: setDisplayName,
+        authProviders,
+        busy: Boolean(state.busy || state.signInPending),
+        onExternalOAuth: handleExternalOAuth,
+        onPasswordSubmit: handlePasswordSubmit,
+        t,
+      })
       : null,
   );
 
-  const footer = h(
-    React.Fragment,
-    null,
-    h(
-      Button,
-      { type: 'button', variant: 'ghost', size: 'sm', onClick: onClose },
-      t('common.close'),
-    ),
-    showAuthActions && oauthSupported
-      ? h(
-        Button,
-        {
-          type: 'button',
-          variant: 'outline',
-          size: 'sm',
-          disabled: Boolean(state.busy || state.signInPending || !trimmedOrigin),
-          onClick: handleOAuth,
-        },
-        t('account.oauthSignIn'),
-      )
-      : null,
-    showAuthActions
-      ? h(
-        Button,
-        {
-          type: 'submit',
-          form: 'dshc-server-auth-form',
-          variant: 'primary',
-          size: 'sm',
-          className: 'dshc-btnPrimary',
-          loading: submittingPassword,
-          disabled: submittingPassword || !email.trim() || !secretInput || !trimmedOrigin,
-          onClick: (e) => {
-            if (!e?.currentTarget?.form) void handlePasswordSubmit(e);
-          },
-        },
-        register ? t('account.submitRegister') : t('account.submitSignIn'),
-      )
-      : null,
-  );
+  const footer = h(ServerDialogFooter, {
+    onClose,
+    showAuthActions,
+    oauthSupported,
+    oauthDisabled: Boolean(state.busy || state.signInPending || !trimmedOrigin),
+    onOAuth: handleOAuth,
+    submittingPassword,
+    submitDisabled: submittingPassword || !email.trim() || !secretInput || !trimmedOrigin,
+    onPasswordSubmit: handlePasswordSubmit,
+    register,
+    t,
+  });
 
   const Modal = Primitives.Modal;
   if (isComponentType(Modal)) {

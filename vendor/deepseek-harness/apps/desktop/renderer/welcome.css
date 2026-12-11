@@ -14,6 +14,10 @@ body {
   --dsw-alias-border-l2: #0000001a;
   --dsw-alias-border-l4: #00000029;
   --dsw-alias-label-caption: #adb2b8;
+  --dsw-alias-state-business-primary: rgb(47, 107, 255);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --welcome-tint: var(--dsw-desktop-window-tint);
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-slow: 0.3s;
@@ -34,6 +38,8 @@ body {
     --dsw-alias-border-l2: #ffffff1f;
     --dsw-alias-border-l4: #ffffff33;
     --dsw-alias-label-caption: #81858c;
+    --dsw-alias-state-business-primary: rgb(94, 155, 255);
+    --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   }
 }
 
@@ -170,8 +176,8 @@ body {
 }
 
 .actions button:focus-visible {
-  outline: 2px solid var(--dsw-alias-label-primary);
-  outline-offset: 3px;
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: var(--dsw-focus-ring-offset);
 }
 
 .primary {
@@ -267,7 +273,7 @@ body {
   width: 100%;
 }
 
-/* Text inputs match :focus-visible after pointer focus too; their border carries focus. */
+/* Text inputs match :focus-visible after pointer focus too; show shared focus ring. */
 .key-field input {
   display: block;
   width: 100%;
@@ -275,7 +281,6 @@ body {
   padding: 7px 14px;
   border: 1px solid var(--dsw-alias-border-l4);
   border-radius: 12px;
-  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
@@ -285,8 +290,14 @@ body {
   user-select: text;
 }
 
-.key-field input:focus {
-  border-color: var(--dsw-alias-brand-primary);
+.key-field input:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.key-field input:focus-visible {
+  border-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: var(--dsw-focus-ring-offset);
 }
 
 .key-field input::placeholder {
@@ -340,4 +351,9 @@ body {
 #auth-loading:disabled { opacity: 1; }
 .actions .welcome-loading { color: inherit; }
 
+.auth-waiting .copy-link:focus-visible {
+  border-radius: var(--dsw-radius-xs, 4px);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: var(--dsw-focus-ring-offset);
+}
 .auth-waiting .copy-link:disabled { cursor: default; }
