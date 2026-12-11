@@ -25,6 +25,7 @@ import { isResidentServiceArgs, watchParentLifeline, watchParentPid } from './pa
 const require = nodeModule.createRequire(import.meta.url)
 const { signalProcessTree } = require('../shared/process-tree.js')
 const { collectInternalSecrets, INTERNAL_SECRETS_ENV } = require('../shared/secret.js')
+const { scheduleCompileCacheFlush } = require('../shared/compile-cache-flush.js')
 
 const [cli, pnpm, ...args] = process.argv.slice(2)
 if (!cli || !pnpm) throw new Error('Desktop CLI requires the dsh and pnpm entry paths')
@@ -79,8 +80,6 @@ process.argv = [process.execPath, cli, ...args]
 const { runCli } = await import(pathToFileURL(cli).href)
 const packageManagerArgs = process.versions.electron ? ['--expose-internals', pnpm] : [pnpm]
 await runCli({ packageManager: { command: process.execPath, args: packageManagerArgs, env: {} } })
-if (isResidentServiceArgs(args) && typeof nodeModule.flushCompileCache === 'function') {
-  setTimeout(() => {
-    try { nodeModule.flushCompileCache() } catch { /* best-effort compile cache flush */ }
-  }, 1500).unref()
+if (isResidentServiceArgs(args)) {
+  scheduleCompileCacheFlush()
 }

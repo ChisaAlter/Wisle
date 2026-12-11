@@ -29,6 +29,8 @@ const BUNDLES = new Set(['mermaid.js', 'three.js', 'echarts-core.js', 'echarts-f
 export const OPENUI_STREAM_THROTTLE_MS = 64
 /** Generous viewport margin before idle, stateless Whale UI iframes hibernate. */
 export const OPENUI_HIBERNATE_ROOT_MARGIN = '1200px 0px'
+/** Timeout before a manual wake without a ready handshake resets and restores focus. */
+export const OPENUI_WAKE_TIMEOUT_MS = 10_000
 
 interface OpenUiShell {
   openuiViewer(): Promise<string>
@@ -190,8 +192,10 @@ export function OpenUiFrame({
 }: Props) {
   const rootRef = useRef<HTMLElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
+  const dismissButtonRef = useRef<HTMLButtonElement>(null)
   const alive = useRef(false)
   const ready = useRef(false)
+  const focusOnReadyRef = useRef(false)
   const [html, setHtml] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [source, setSource] = useState(false)
@@ -210,6 +214,9 @@ export function OpenUiFrame({
   const [hasActiveState, setHasActiveState] = useState(false)
   const [focused, setFocused] = useState(false)
   const [inViewportRange, setInViewportRange] = useState(true)
+  const [waking, setWaking] = useState(false)
+  const sourceRef = useRef(false)
+  sourceRef.current = source
   const state = useRef<Record<string, unknown>>({})
   const current = useRef({ program, language, streaming, panel, panelSource, openUi, t })
   current.current = { program, language, streaming, panel, panelSource, openUi, t }
@@ -233,7 +240,7 @@ export function OpenUiFrame({
     && !hasActiveState
     && pending === 0
     && !focused
-  const hibernated = canHibernate && !inViewportRange
+  const hibernated = canHibernate && !inViewportRange && !waking
 
   const cancelScheduledRender = (): void => {
     if (renderTimerRef.current !== null) {
@@ -350,7 +357,8 @@ export function OpenUiFrame({
       if (disposed) return
       const entry = entries.at(-1)
       if (entry === undefined) return
-      if (!entry.isIntersecting && target.contains(document.activeElement)) return
+      if (!entry.isIntersecting && frame.current !== null && document.activeElement === frame.current) return
+      if (entry.isIntersecting) setWaking(false)
       setInViewportRange(entry.isIntersecting)
     }, { root, rootMargin: OPENUI_HIBERNATE_ROOT_MARGIN })
     observer.observe(target)
@@ -365,8 +373,30 @@ export function OpenUiFrame({
     cancelScheduledRender()
     ready.current = false
     hasRenderedRef.current = false
+    focusOnReadyRef.current = false
     setLoaded(false)
   }, [hibernated])
+
+  const focusFallback = (): void => {
+    const target = dismissButtonRef.current ?? rootRef.current
+    target?.focus()
+  }
+
+  useEffect(() => {
+    if (!waking) return
+    if (error !== null) {
+      focusOnReadyRef.current = false
+      setWaking(false)
+      focusFallback()
+      return
+    }
+    const timer = window.setTimeout(() => {
+      focusOnReadyRef.current = false
+      setWaking(false)
+      focusFallback()
+    }, OPENUI_WAKE_TIMEOUT_MS)
+    return () => { window.clearTimeout(timer) }
+  }, [waking, error])
 
   useEffect(() => {
     let active = true
@@ -485,7 +515,15 @@ export function OpenUiFrame({
           ready.current = true
           hasRenderedRef.current = false
           setLoaded(true)
+          setWaking(false)
           renderNow()
+          if (focusOnReadyRef.current) {
+            focusOnReadyRef.current = false
+            if (!sourceRef.current) {
+              setFocused(true)
+              frame.current.focus()
+            }
+          }
           break
         case 'height':
           if (typeof data.height === 'number' && Number.isFinite(data.height)) {
@@ -597,9 +635,23 @@ export function OpenUiFrame({
   const visibleError = error ?? (actionError !== null && sameSource(actionError.source, { program, language, streaming })
     ? actionError.error : null) ?? viewerError
   const published = publishedProgram === program
-
   const sourceLabel = t(source ? 'openui.preview' : 'openui.source')
   const effectiveTitle = title || t('openui.title')
+  const wakeLabel = `${effectiveTitle}: ${t('openui.resume')}`
+  const showPlaceholder = (hibernated || (waking && !loaded && error === null)) && !source && !published
+
+  const handleWake = (): void => {
+    if (error !== null) {
+      focusFallback()
+      return
+    }
+    focusOnReadyRef.current = true
+    setWaking(true)
+    const root = rootRef.current
+    if (root !== null && typeof root.scrollIntoView === 'function') {
+      root.scrollIntoView({ block: 'nearest' })
+    }
+  }
 
   const cancelPendingSave = (): void => {
     const currentSave = pendingSaveRef.current
@@ -642,13 +694,19 @@ export function OpenUiFrame({
   return <section
     ref={rootRef}
     className={css.root}
+    tabIndex={-1}
+    aria-label={effectiveTitle}
     data-whale-ui-instance={instanceId}
     data-in-surface={inSurface || undefined}
     data-whale-ui-hibernated={hibernated ? 'true' : undefined}
     aria-busy={(!hibernated && !loaded && error === null) || pending > 0}
-    onFocusCapture={() => { setFocused(true) }}
+    onFocusCapture={(event) => {
+      if (frame.current !== null && event.target === frame.current) {
+        setFocused(true)
+      }
+    }}
     onBlurCapture={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      if (frame.current === null || event.relatedTarget !== frame.current) {
         setFocused(false)
       }
     }}
@@ -667,14 +725,25 @@ export function OpenUiFrame({
         hidden={source || published}
         style={{ '--openui-height': `${height}px` } as CSSProperties}
       />}
-      {hibernated && !source && !published && <div
+      {showPlaceholder && <div
         className={css.placeholder}
-        data-openui-hibernated="true"
+        data-openui-hibernated={hibernated ? 'true' : undefined}
         style={{ '--openui-height': `${height}px` } as CSSProperties}
-      />}
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          loading={waking}
+          feedback={waking ? t('openui.loading') : undefined}
+          aria-label={wakeLabel}
+          onClick={handleWake}
+        >
+          {t('openui.resume')}
+        </Button>
+      </div>}
       {source && <CodeBlock code={program} lang={language} streaming={streaming}
         copyLabel={t('copy')} copiedLabel={t('copied')} />}
-      {!hibernated && !source && !published && !loaded && error === null && <div className={css.loading} role="status">{t('openui.loading')}</div>}
+      {!hibernated && !waking && !source && !published && !loaded && error === null && <div className={css.loading} role="status">{t('openui.loading')}</div>}
       {pendingSave !== null && <div className={css.saveBar} role="region" aria-label={t('openui.saveConfirmTitle')} data-whale-ui-save-confirm>
         <label className={css.saveLabel} htmlFor={`whale-save-${instanceId}`}>
           {t('openui.saveDestination')}:
@@ -707,7 +776,7 @@ export function OpenUiFrame({
       </div>}
       {visibleError !== null && <div className={css.error} role="alert">
         <span>{visibleError}</span>
-        {loaded && <Button size="sm" onClick={() => { setError(null); setActionError(null); setViewerError(null) }}
+        {loaded && <Button ref={dismissButtonRef} size="sm" onClick={() => { setError(null); setActionError(null); setViewerError(null) }}
           aria-label={t('openui.dismiss')} icon={<IconCloseOutlineRegular />} />}
       </div>}
     </div>

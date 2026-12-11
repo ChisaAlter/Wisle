@@ -191,7 +191,7 @@ contractTester.run('whaleisle/ipc-channel-contract', plugin.rules['ipc-channel-c
     "win.webContents.send('shell:not-declared', payload);",
     "ipcRenderer.invoke('shell:get-config');",
     "ipcRenderer.send('shell:native-theme', value);",
-    "ipcRenderer.sendSync('dsh-welcome:locale');",
+    "ipcRenderer.sendSync('dsh-desktop:locale-changed');",
     "ipcRenderer.on('shell:theme', receive);",
     "ipcRenderer.invoke(CHANNELS.state);",
   ],

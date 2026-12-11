@@ -21,7 +21,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
-import { checkBundledPluginTestsMapped } from './lib/plugin-test-manifest.mjs';
+import { checkBundledPluginTestsMapped } from './lib/bundled-plugin-tests-guard.mjs';
 import { checkForkMarkers } from './lib/vendor-fork-guards.mjs';
 import {
   stripCssComments,
@@ -202,7 +202,6 @@ function isIgnoredDesignAsset(r) {
     || r.startsWith('src/renderer/whale-ui/')
     || r.startsWith('mobile/web/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
-    || r === 'src/renderer/welcome/welcome.js'
     || r === 'src/renderer/pet-live2d/anime4k.js';
 }
 

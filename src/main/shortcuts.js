@@ -66,6 +66,48 @@ function ariaToAccelerator(aria, platform) {
   return accelerator.length === 0 ? suffix : `${accelerator.join('+')}+${suffix}`;
 }
 
+const MENU_COMMAND_IDS = ['page.close', 'settings.open', 'workspace.add'];
+
+/**
+ * @param {any} binding
+ * @param {any} input
+ * @param {string[]} modifiers
+ * @param {string | undefined} accelerator
+ * @returns {boolean}
+ */
+function matchesMenuKey(binding, input, modifiers, accelerator) {
+  if (!binding || binding.secondCode !== undefined || modifiers.join('+') !== binding.modifiers.join('+')) {
+    return false;
+  }
+  const inputKey = typeof input.key === 'string' ? input.key : '';
+  if (binding.code.startsWith('Key')) return inputKey.toUpperCase() === binding.code.slice(3);
+  if (binding.code.startsWith('Digit')) return inputKey === binding.code.slice(5);
+  const acceleratorKey = typeof accelerator === 'string' ? accelerator.split('+').at(-1) : undefined;
+  return acceleratorKey !== undefined && acceleratorKey.length === 1
+    ? inputKey.toUpperCase() === acceleratorKey.toUpperCase()
+    : input.code === binding.code;
+}
+
+/**
+ * @param {Array<{ binding: any, accelerator: string | undefined }>} entries
+ * @param {any} input
+ * @param {string[]} modifiers
+ * @returns {boolean}
+ */
+function matchesMenuBinding(entries, input, modifiers) {
+  return entries.some((entry) => matchesMenuKey(entry.binding, input, modifiers, entry.accelerator));
+}
+
+/**
+ * @param {boolean} recording
+ * @param {boolean} match
+ * @param {boolean} menuMatch
+ * @returns {boolean}
+ */
+function shouldIgnoreMenuShortcuts(recording, match, menuMatch) {
+  return recording || match || menuMatch;
+}
+
 function writeFileAtomic(file, raw) {
   atomicWriteFileSync(file, raw, { encoding: 'utf8', mode: 0o600 });
 }
@@ -110,6 +152,8 @@ function createShortcutService(options) {
   let revision;
   let rows = [];
   let keys = new Set();
+  /** @type {Array<{ binding: any, accelerator: string | undefined }>} */
+  let menuBindings = [];
   const disposers = new Set();
 
   const keybindingsPath = path.join(userData, 'keybindings.json');
@@ -134,10 +178,18 @@ function createShortcutService(options) {
     rows = snapshot.status === 'loading' || definitions.length === 0
       ? []
       : protocol.effectiveShortcuts(definitions, snapshot.document, 'desktop', platform);
-    keys = new Set(rows.flatMap((row) =>
-      row.binding !== null && row.issue === null && row.conflicts.length === 0
-        ? [protocol.bindingKey(row.binding)] : []));
-    if (wasEnabled !== (revision !== undefined) || previous !== JSON.stringify(menuAccelerators())) {
+    const activeById = new Map();
+    keys = new Set(rows.flatMap((row) => {
+      if (row.binding === null || row.issue !== null || row.conflicts.length !== 0) return [];
+      activeById.set(row.id, row.binding);
+      return [protocol.bindingKey(row.binding)];
+    }));
+    const accelerators = /** @type {Record<string, string | undefined>} */ (menuAccelerators());
+    menuBindings = MENU_COMMAND_IDS.flatMap((id) => {
+      const binding = activeById.get(id);
+      return binding ? [{ binding, accelerator: accelerators[id] }] : [];
+    });
+    if (wasEnabled !== (revision !== undefined) || previous !== JSON.stringify(accelerators)) {
       onMenuChanged();
     }
     const contents = view()?.webContents;
@@ -260,6 +312,12 @@ function createShortcutService(options) {
     return true;
   };
 
+  const isInputBlocked = () => {
+    const win = /** @type {any} */ (getWindow());
+    return Boolean(win && !win.isDestroyed() && win.isFocused()
+      && (recording || !win.isEnabled() || overlayInput(win).blocked));
+  };
+
   const acceleratorFor = (commandId) => menuAccelerators()[commandId];
 
   // Upstream attachInput: native interception for accepted bindings with
@@ -294,6 +352,7 @@ function createShortcutService(options) {
       if (guestName !== undefined) return;
       definitions = [];
       keys.clear();
+      menuBindings = [];
       recording = false;
       rows = [];
       persistence?.setDefinitions(null);
@@ -335,7 +394,8 @@ function createShortcutService(options) {
       const modifiers = ['control', 'alt', 'shift', 'meta'].filter((modifier) => input[modifier]);
       const key = protocol.bindingKey({ code: input.code, modifiers });
       const match = keys.has(key);
-      contents.setIgnoreMenuShortcuts(recording || match);
+      const menuMatch = matchesMenuBinding(menuBindings, input, modifiers);
+      contents.setIgnoreMenuShortcuts(shouldIgnoreMenuShortcuts(recording, match, menuMatch));
       const frame = contents.focusedFrame;
       const composing = input.isComposing || input.key === 'Dead' || deadKey
         || (typeof input.modifiers?.includes === 'function' && input.modifiers.includes('altgr'));
@@ -496,6 +556,7 @@ function createShortcutService(options) {
     attachGuest,
     sendEditingKey,
     dispatchMenuCommand,
+    isInputBlocked,
     acceleratorFor,
     currentRevision: () => revision,
     dispose() {

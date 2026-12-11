@@ -739,6 +739,52 @@ test('readFile, readFileMedia, and writeFile invoke workspace root authorization
   }
 });
 
+test('listDir reuses validated canonical path for unwrapped authority and matches wrapped authority behavior', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-reuse-'));
+  try {
+    fs.mkdirSync(path.join(cwd, 'sub'));
+    fs.writeFileSync(path.join(cwd, 'sub', 'a.txt'), 'a\n', 'utf8');
+    const auth = createWorkspaceAuthority({ workspace: cwd });
+    setWorkspaceAuthority(auth);
+
+    const origRealpath = fs.realpathSync;
+    let realpathCalls = 0;
+    const countingRealpath = /** @type {typeof fs.realpathSync} */ (Object.assign(
+      (p, ...args) => { realpathCalls += 1; return origRealpath(p, ...args); },
+      { native: origRealpath.native },
+    ));
+    fs.realpathSync = countingRealpath;
+    let unwrappedRoot;
+    let unwrappedSub;
+    let wrappedSub;
+    let rootCalls;
+    let subCalls;
+    let wrappedSubCalls;
+    try {
+      realpathCalls = 0;
+      unwrappedRoot = await listDir(cwd, '');
+      rootCalls = realpathCalls;
+      realpathCalls = 0;
+      unwrappedSub = await listDir(cwd, 'sub');
+      subCalls = realpathCalls;
+      setWorkspaceAuthority({ ...auth, resolveInside: (b, rel) => auth.resolveInside(b, rel) });
+      realpathCalls = 0;
+      wrappedSub = await listDir(cwd, 'sub');
+      wrappedSubCalls = realpathCalls;
+    } finally {
+      fs.realpathSync = origRealpath;
+    }
+    assert.equal(unwrappedRoot.ok, true);
+    assert.equal(unwrappedSub.ok, true);
+    assert.deepEqual(wrappedSub, unwrappedSub);
+    assert.ok(rootCalls < subCalls, 'listing root should reuse base without re-canonicalizing target');
+    assert.ok(subCalls < wrappedSubCalls, 'unwrapped listDir should skip redundant canonicalInside realpathSync calls');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('searchFiles matches paths, respects .gitignore, enforces bounds, and blocks .git/symlink escapes', async () => {
   const cwd = makeTempDir();
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-search-outside-'));

@@ -300,8 +300,6 @@ if (gotLock) {
         loadConfig,
         saveConfig,
         getHarnessWebContents,
-        getWelcomeWebContents: () => require('electron').BrowserWindow.getAllWindows()
-          .find(window => !window.isDestroyed() && /\/welcome\.html(?:[?#]|$)/.test(window.webContents.getURL()))?.webContents,
         showMain,
         invokeTrayAction,
         probeRemoteSnapshot,

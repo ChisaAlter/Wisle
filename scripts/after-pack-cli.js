@@ -31,6 +31,10 @@ function stageCliCommandRuntime({ projectDir, resources, platform, arch }) {
     path.join(projectDir, 'src', 'main', 'cli', 'dsh-cli-shim.mjs'),
     path.join(cliRuntime, 'dsh-cli-shim.mjs'),
   );
+  fs.copyFileSync(
+    path.join(projectDir, 'src', 'shared', 'dsh-install-anchor.js'),
+    path.join(cliRuntime, 'dsh-install-anchor.js'),
+  );
   const appPkg = JSON.parse(fs.readFileSync(path.join(projectDir, 'package.json'), 'utf8'));
   fs.writeFileSync(path.join(cliRuntime, 'version.json'), `${JSON.stringify({ version: appPkg.version })}\n`);
   if (platform === 'darwin') {

@@ -190,6 +190,64 @@ const INTERNAL_SECRETS_KEY = Symbol.for('whaleisle.internalSecrets');
 const INTERNAL_SECRETS_END = 'internal-secrets-end';
 /** 父进程声明"本会经 stdin 下发密钥"的非密钥标志变量（runner 门控）。 */
 const INTERNAL_SECRETS_ENV = 'DSHD_INTERNAL_SECRETS_VIA_STDIN';
+/** 桌面主进程经 IPC/stdin 下发给 host 进程的内部控制令牌名。 */
+const INTERNAL_SECRET_KEYS = Object.freeze([
+  'DSH_DESKTOP_INSTALL_TOKEN',
+  'DSHD_TASK_CONTROL_TOKEN',
+  'DSHD_PLATFORM_TOKEN',
+]);
+/** 禁止通过子进程环境变量透传的敏感键集合（含内部令牌与门控标志）。 */
+const SENSITIVE_ENV_KEYS = new Set([
+  INTERNAL_SECRETS_ENV,
+  ...INTERNAL_SECRET_KEYS,
+]);
+
+/**
+ * 剥离敏感环境变量，返回仅含字符串值的浅拷贝对象。
+ *
+ * @param {Record<string, string | undefined> | undefined} sourceEnv
+ * @returns {Record<string, string>}
+ */
+function stripSensitiveEnvKeys(sourceEnv) {
+  /** @type {Record<string, string>} */
+  const env = {};
+  if (sourceEnv && typeof sourceEnv === 'object') {
+    for (const [key, value] of Object.entries(sourceEnv)) {
+      if (!SENSITIVE_ENV_KEYS.has(key) && typeof value === 'string') {
+        env[key] = value;
+      }
+    }
+  }
+  return env;
+}
+
+/**
+ * 原地删除环境变量对象中的敏感令牌键（子进程启动早期兜底清理）。
+ *
+ * @param {Record<string, string | undefined>} env
+ */
+function deleteSensitiveEnvKeys(env) {
+  if (!env || typeof env !== 'object') return;
+  for (const key of SENSITIVE_ENV_KEYS) {
+    delete env[key];
+  }
+}
+
+/**
+ * 过滤内部密钥字典，只保留非空字符串值。
+ *
+ * @param {unknown} secrets
+ * @returns {Record<string, string>}
+ */
+function sanitizeInternalSecrets(secrets) {
+  /** @type {Record<string, string>} */
+  const clean = {};
+  if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) return clean;
+  for (const [key, value] of Object.entries(secrets)) {
+    if (typeof value === 'string' && value.length > 0) clean[key] = value;
+  }
+  return clean;
+}
 
 /**
  * 读取一枚进程内密钥。没有存储或没有该名时返回空串——读方按"无凭据"
@@ -300,6 +358,10 @@ module.exports = {
   INTERNAL_SECRETS_KEY,
   INTERNAL_SECRETS_END,
   INTERNAL_SECRETS_ENV,
+  INTERNAL_SECRET_KEYS,
+  stripSensitiveEnvKeys,
+  deleteSensitiveEnvKeys,
+  sanitizeInternalSecrets,
   internalSecret,
   storeInternalSecrets,
   collectInternalSecrets,

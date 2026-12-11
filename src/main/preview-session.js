@@ -698,7 +698,6 @@ module.exports = {
   captureAnnotationScreenshot,
   sendAnnotationCaptured,
   createPreviewLifecycleManager,
-  getPreviewSession: (scope = 'shared') => sharedPreviewSessions.getSession(scope),
   previewSessionForPartition: (/** @type {string} */ partition) => sharedPreviewSessions.getByPartition(partition),
   listPreviewSessions: () => sharedPreviewSessions.listSessions(),
   clearPreviewCookies: () => sharedPreviewSessions.clearCookies(),

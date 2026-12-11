@@ -255,3 +255,312 @@ test('syncTree refuses to traverse or write through a local symlink or junction'
   assert.equal(stats.files, 1)
   assert.equal(readFileSync(path.join(local, 'safe.txt'), 'utf8'), 'safe')
 })
+
+function makeCountingSftp(remoteTree, opts = {}) {
+  const counts = { readdir: 0, lstat: 0, stat: 0, mkdir: 0, readFile: 0, writeFile: 0 }
+  const calls = { readdir: [], lstat: [], stat: [], mkdir: [] }
+  const dirs = new Set(opts.dirs || [])
+  const files = new Map()
+  for (const entry of remoteTree) {
+    files.set(entry.path, { ...entry })
+    let cur = path.posix.dirname(entry.path)
+    while (cur && cur !== '/' && cur !== '.') {
+      dirs.add(cur)
+      cur = path.posix.dirname(cur)
+    }
+  }
+  const dirEntries = opts.dirEntries || null
+  return {
+    counts,
+    calls,
+    dirs,
+    files,
+    async readdir(dir) {
+      counts.readdir++
+      calls.readdir.push(dir)
+      if (opts.readdirError && opts.readdirError(dir)) {
+        throw opts.readdirError(dir)
+      }
+      if (dirEntries && dirEntries.has(dir)) return dirEntries.get(dir)
+      if (!dirs.has(dir)) {
+        const err = new Error(`ENOENT: ${dir}`)
+        err.code = 2
+        throw err
+      }
+      const prefix = dir.endsWith('/') ? dir : `${dir}/`
+      const rows = []
+      const seen = new Set()
+      for (const d of dirs) {
+        if (!d.startsWith(prefix)) continue
+        const rest = d.slice(prefix.length)
+        if (!rest || rest.includes('/')) continue
+        if (seen.has(rest)) continue
+        seen.add(rest)
+        rows.push({
+          filename: rest,
+          attrs: {
+            mode: 0o040755,
+            size: 0,
+            mtime: 100,
+            isDirectory: () => true,
+            isSymbolicLink: () => false,
+          },
+        })
+      }
+      for (const entry of files.values()) {
+        if (!entry.path.startsWith(prefix)) continue
+        const rest = entry.path.slice(prefix.length)
+        if (rest.includes('/') || seen.has(rest)) continue
+        seen.add(rest)
+        rows.push({
+          filename: rest,
+          attrs: {
+            mode: entry.mode !== undefined ? entry.mode : 0o100644,
+            size: entry.size,
+            mtime: entry.mtime,
+            isDirectory: () => false,
+            isSymbolicLink: () => entry.symlink === true,
+          },
+        })
+      }
+      return rows
+    },
+    async lstat(target) {
+      counts.lstat++
+      calls.lstat.push(target)
+      if (opts.lstatOverride) return opts.lstatOverride(target)
+      const entry = files.get(target)
+      if (entry) {
+        return {
+          mode: entry.lstatMode ?? (entry.symlink ? 0o120777 : 0o100644),
+          size: entry.size,
+          mtime: entry.mtime,
+          isDirectory: () => false,
+          isSymbolicLink: () => entry.symlink === true,
+        }
+      }
+      if (dirs.has(target)) {
+        return { mode: 0o040755, size: 0, mtime: 100, isDirectory: () => true, isSymbolicLink: () => false }
+      }
+      throw new Error(`ENOENT: ${target}`)
+    },
+    async stat(target) {
+      counts.stat++
+      calls.stat.push(target)
+      if (opts.statOverride) return opts.statOverride(target)
+      const entry = files.get(target)
+      if (!entry) throw new Error(`ENOENT: ${target}`)
+      return {
+        mode: 0o100644,
+        size: entry.targetSize ?? entry.size,
+        mtime: entry.targetMtime ?? entry.mtime,
+        isDirectory: () => false,
+        isSymbolicLink: () => false,
+      }
+    },
+    async readFile(target) {
+      counts.readFile++
+      const entry = files.get(target)
+      if (!entry) throw new Error(`ENOENT: ${target}`)
+      return Buffer.from(entry.body)
+    },
+    async writeFile(target, body) {
+      counts.writeFile++
+      const mtime = 500
+      files.set(target, { path: target, body: Buffer.from(body), size: Buffer.byteLength(body), mtime, mode: 0o100644 })
+    },
+    async mkdir(dir) {
+      counts.mkdir++
+      calls.mkdir.push(dir)
+      if (dirs.has(dir)) throw new Error(`EEXIST: ${dir}`)
+      dirs.add(dir)
+    },
+  }
+}
+
+test('syncTree reuses readdir attrs and skips lstat/stat on unchanged tree and ignored dirs', async (t) => {
+  const { local, remote } = tempDir(t)
+  fsMkdir(path.join(local, 'src', 'nested'))
+  const f1 = path.join(local, 'root.txt')
+  const f2 = path.join(local, 'src', 'a.js')
+  const f3 = path.join(local, 'src', 'nested', 'b.js')
+  writeFileSync(f1, 'hello')
+  writeFileSync(f2, 'const a = 1')
+  writeFileSync(f3, 'const b = 2')
+  setMtime(f1, 100)
+  setMtime(f2, 200)
+  setMtime(f3, 300)
+
+  const dirEntries = new Map([
+    [remote, [
+      { filename: 'root.txt', attrs: { mode: 0o100644, size: 5, mtime: 100, isDirectory: () => false, isSymbolicLink: () => false } },
+      { filename: 'src', attrs: { mode: 0o040755, size: 0, mtime: 100, isDirectory: () => true, isSymbolicLink: () => false } },
+      // Ignored dirs intentionally omit mode to verify isIgnored runs before checkRemoteSymlink.
+      { filename: 'node_modules', attrs: { isDirectory: () => true, isSymbolicLink: () => false } },
+      { filename: '.git', attrs: { isDirectory: () => true, isSymbolicLink: () => false } },
+    ]],
+    [`${remote}/src`, [
+      { filename: 'a.js', attrs: { mode: 0o100644, size: 11, mtime: 200, isDirectory: () => false, isSymbolicLink: () => false } },
+      { filename: 'nested', attrs: { mode: 0o040755, size: 0, mtime: 100, isDirectory: () => true, isSymbolicLink: () => false } },
+    ]],
+    [`${remote}/src/nested`, [
+      { filename: 'b.js', attrs: { mode: 0o100644, size: 11, mtime: 300, isDirectory: () => false, isSymbolicLink: () => false } },
+    ]],
+  ])
+  const sftp = makeCountingSftp([], { dirEntries })
+  const state = {
+    'root.txt': { size: 5, mtime: 100 },
+    'src/a.js': { size: 11, mtime: 200 },
+    'src/nested/b.js': { size: 11, mtime: 300 },
+  }
+  const ignored = new Set(['node_modules', '.git'])
+  const { stats } = await syncTree(sftp, remote, local, {
+    state,
+    isIgnored: (rel, isDir) => isDir && ignored.has(rel),
+  })
+
+  assert.equal(stats.files, 0)
+  assert.equal(stats.skippedUnchanged, 3)
+  assert.equal(stats.conflicts.length, 0)
+  assert.equal(sftp.counts.readdir, 3)
+  assert.equal(sftp.counts.lstat, 0)
+  assert.equal(sftp.counts.stat, 0)
+})
+
+test('syncTree falls back to lstat when mode is missing or untrusted and to stat when size/mtime is missing', async (t) => {
+  const { local, remote } = tempDir(t)
+  const dirEntries = new Map([
+    [remote, [
+      { filename: 'zero-type-sym.txt', attrs: { mode: 0o000644, size: 4, mtime: 100, isDirectory: () => false, isSymbolicLink: () => false } },
+      { filename: 'lstat-error.txt', attrs: { size: 4, mtime: 100, isDirectory: () => false, isSymbolicLink: () => false } },
+      { filename: 'missing-size.txt', attrs: { mode: 0o100644, mtime: 100, isDirectory: () => false, isSymbolicLink: () => false } },
+      { filename: 'missing-mtime.txt', attrs: { mode: 0o100644, size: 4, isDirectory: () => false, isSymbolicLink: () => false } },
+    ]],
+  ])
+  const sftp = makeCountingSftp([
+    { path: `${remote}/missing-size.txt`, body: 'size', size: 4, mtime: 100 },
+    { path: `${remote}/missing-mtime.txt`, body: 'time', size: 4, mtime: 100 },
+  ], {
+    dirEntries,
+    lstatOverride(target) {
+      if (target.endsWith('/zero-type-sym.txt')) {
+        return { mode: 0o120777, size: 4, mtime: 100, isDirectory: () => false, isSymbolicLink: () => true }
+      }
+      throw new Error('EACCES')
+    },
+  })
+
+  const { stats } = await syncTree(sftp, remote, local)
+  assert.equal(stats.files, 2)
+  assert.deepEqual(stats.touched.sort(), [`${remote}/missing-mtime.txt`, `${remote}/missing-size.txt`])
+  assert.equal(existsSync(path.join(local, 'zero-type-sym.txt')), false)
+  assert.equal(existsSync(path.join(local, 'lstat-error.txt')), false)
+  // Only the two untrusted-mode files triggered lstat; trusted-mode files skipped lstat.
+  assert.deepEqual(sftp.calls.lstat.sort(), [`${remote}/lstat-error.txt`, `${remote}/zero-type-sym.txt`])
+  // Only the two files missing size/mtime triggered stat.
+  assert.deepEqual(sftp.calls.stat.sort(), [`${remote}/missing-mtime.txt`, `${remote}/missing-size.txt`])
+})
+
+test('pushTree caches existing remote dirs and reuses readdir attrs with zero mkdir/stat on unchanged tree', async (t) => {
+  const { local, remote } = tempDir(t)
+  fsMkdir(path.join(local, 'src', 'nested'))
+  const f1 = path.join(local, 'root.txt')
+  const f2 = path.join(local, 'src', 'a.js')
+  const f3 = path.join(local, 'src', 'nested', 'b.js')
+  writeFileSync(f1, 'hello')
+  writeFileSync(f2, 'const a = 1')
+  writeFileSync(f3, 'const b = 2')
+  setMtime(f1, 100)
+  setMtime(f2, 200)
+  setMtime(f3, 300)
+
+  const sftp = makeCountingSftp([
+    { path: `${remote}/root.txt`, body: 'hello', size: 5, mtime: 100 },
+    { path: `${remote}/src/a.js`, body: 'const a = 1', size: 11, mtime: 200 },
+    { path: `${remote}/src/nested/b.js`, body: 'const b = 2', size: 11, mtime: 300 },
+  ])
+  const state = {
+    'root.txt': { size: 5, mtime: 100 },
+    'src/a.js': { size: 11, mtime: 200 },
+    'src/nested/b.js': { size: 11, mtime: 300 },
+  }
+
+  const { stats } = await pushTree(sftp, local, remote, { state })
+  assert.equal(stats.files, 0)
+  assert.equal(stats.skippedUnchanged, 3)
+  assert.equal(stats.conflicts.length, 0)
+  assert.equal(sftp.counts.readdir, 3)
+  assert.equal(sftp.counts.mkdir, 0)
+  assert.equal(sftp.counts.stat, 0)
+})
+
+test('pushTree skips redundant readdir on newly created dirs and falls back to stat for remote symlinks', async (t) => {
+  const { local, remote } = tempDir(t)
+  fsMkdir(path.join(local, 'brand-new'))
+  const newFile = path.join(local, 'brand-new', 'new.txt')
+  writeFileSync(newFile, 'fresh')
+  const linkFile = path.join(local, 'link.txt')
+  writeFileSync(linkFile, 'synced')
+  setMtime(linkFile, 100)
+
+  const sftp = makeCountingSftp([
+    // Symlink attrs have link's own size/mtime (1/50), while target stat has 6/100 matching state.
+    { path: `${remote}/link.txt`, body: 'synced', size: 1, mtime: 50, targetSize: 6, targetMtime: 100, mode: 0o120777, symlink: true },
+  ], { dirs: [remote] })
+
+  const { stats } = await pushTree(sftp, local, remote, {
+    state: { 'link.txt': { size: 6, mtime: 100 } },
+  })
+  assert.equal(stats.files, 1)
+  assert.deepEqual(stats.pushed, [`${remote}/brand-new/new.txt`])
+  assert.equal(stats.skippedUnchanged, 1)
+  // Only root dir needed readdir; newly created brand-new dir skipped readdir.
+  assert.deepEqual(sftp.calls.readdir, [remote])
+  assert.deepEqual(sftp.calls.mkdir, [`${remote}/brand-new`])
+  // One stat for link.txt (symlink fallback) + one post-write stat in uploadAndAlignMtime for new.txt.
+  assert.deepEqual(sftp.calls.stat.sort(), [`${remote}/brand-new/new.txt`, `${remote}/link.txt`])
+})
+
+test('pushTree dryRun on absent remote subdir plans files without calling mkdir or stat', async (t) => {
+  const { local, remote } = tempDir(t)
+  fsMkdir(path.join(local, 'newdir', 'deep'))
+  writeFileSync(path.join(local, 'newdir', 'deep', 'file.txt'), 'abc')
+
+  const sftp = makeCountingSftp([], { dirs: [] })
+  const { stats } = await pushTree(sftp, local, remote, { dryRun: true })
+  assert.equal(stats.files, 1)
+  assert.deepEqual(stats.pushed, [`${remote}/newdir/deep/file.txt`])
+  assert.equal(sftp.counts.mkdir, 0)
+  assert.equal(sftp.counts.stat, 0)
+  // Only root remoteDir triggered ENOENT readdir; absent subdirs inherited empty state.
+  assert.deepEqual(sftp.calls.readdir, [remote])
+})
+
+test('pushTree falls back to stat when readdir fails with non-ENOENT error or omits size/mtime', async (t) => {
+  const { local, remote } = tempDir(t)
+  const file = path.join(local, 'a.txt')
+  writeFileSync(file, 'synced')
+  setMtime(file, 100)
+
+  const sftpErr = makeCountingSftp([
+    { path: `${remote}/a.txt`, body: 'synced', size: 6, mtime: 100 },
+  ], {
+    readdirError: () => Object.assign(new Error('EACCES: denied'), { code: 'EACCES' }),
+  })
+  const resErr = await pushTree(sftpErr, local, remote, {
+    state: { 'a.txt': { size: 6, mtime: 100 } },
+  })
+  assert.equal(resErr.stats.skippedUnchanged, 1)
+  assert.deepEqual(sftpErr.calls.stat, [`${remote}/a.txt`])
+
+  const sftpIncomplete = makeCountingSftp([
+    { path: `${remote}/a.txt`, body: 'synced', size: 6, mtime: 100 },
+  ], {
+    dirEntries: new Map([[remote, [{ filename: 'a.txt', attrs: { mode: 0o100644 } }]]]),
+  })
+  const resInc = await pushTree(sftpIncomplete, local, remote, {
+    state: { 'a.txt': { size: 6, mtime: 100 } },
+  })
+  assert.equal(resInc.stats.skippedUnchanged, 1)
+  assert.deepEqual(sftpIncomplete.calls.stat, [`${remote}/a.txt`])
+})

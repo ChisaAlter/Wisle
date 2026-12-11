@@ -647,11 +647,11 @@ test('更新：冷启动闸门 installUpdate 与 parked drainer 接线固定', (
   const coldGate = sliceEntry('function runColdStartGate(', 'const drainParkedUpdateCheck =');
   for (const marker of [
     'isLauncherPackage()',
-    'runtimeInstall.checkDesktopUpdate()',
+    'checkDesktopUpdate()',
     "async () => ({ status: 'none' })",
     'installUpdate: gateInstallUpdate',
     'check.downloadMode = result.downloadMode',
-    'runtimeInstall.startExternalDesktop()',
+    'startExternalDesktop()',
     'startDesktopFromLauncher(options)',
     'recoverInterruptedImport',
     'readImportJournal',
@@ -782,6 +782,7 @@ test('控制通道：令牌与环境经 dsh.js 注入 Harness 子进程', () => 
   const dsh = fs.readFileSync(path.join(__dirname, 'dsh.js'), 'utf8');
   const hostProc = fs.readFileSync(path.join(__dirname, 'desktop-host-process.js'), 'utf8');
   const hostEntry = fs.readFileSync(path.join(__dirname, 'wisle-desktop-host.mjs'), 'utf8');
+  const { INTERNAL_SECRET_KEYS } = require('../shared/secret');
   assert.match(dsh, /desktopInstallEnv\(\)/, 'DSH_DESKTOP_INSTALL_URL 注入子进程环境');
   assert.match(dsh, /\bdesktopInstallToken\b/, 'dsh.js 依赖注入默认绑定 desktopInstallToken');
   assert.match(
@@ -789,15 +790,14 @@ test('控制通道：令牌与环境经 dsh.js 注入 Harness 子进程', () => 
     /internalSecrets:\s*\{[^}]*DSH_DESKTOP_INSTALL_TOKEN:\s*(?:this\._deps\.)?desktopInstallToken\(\)/,
     'Desktop Host 路径经 IPC internalSecrets 下发 Bearer 令牌',
   );
-  assert.match(
-    dsh,
-    /passSecretToChild\(\s*child\s*,\s*'DSH_DESKTOP_INSTALL_TOKEN'\s*,\s*(?:this\._deps\.)?desktopInstallToken\(\)\s*\)/,
-    '源码子进程路径经 stdin 秘密通道下发 Bearer 令牌',
+  assert.ok(
+    INTERNAL_SECRET_KEYS.includes('DSH_DESKTOP_INSTALL_TOKEN'),
+    'src/shared/secret.js 统一声明 DSH_DESKTOP_INSTALL_TOKEN',
   );
-  assert.match(hostProc, /SENSITIVE_ENV_KEYS[\s\S]*'DSH_DESKTOP_INSTALL_TOKEN'/,
-    'DesktopHostProcess 禁止从子进程 env 泄露 DSH_DESKTOP_INSTALL_TOKEN');
-  assert.match(hostEntry, /SECRET_ENV_KEYS[\s\S]*'DSH_DESKTOP_INSTALL_TOKEN'/,
-    'wisle-desktop-host.mjs 启动时剥离 env 令牌并写入 internalSecrets');
+  assert.match(hostProc, /\bstripSensitiveEnvKeys\b/,
+    'DesktopHostProcess 经共享 stripSensitiveEnvKeys 禁止从子进程 env 泄露令牌');
+  assert.match(hostEntry, /\bdeleteSensitiveEnvKeys\b/,
+    'wisle-desktop-host.mjs 启动时经共享 deleteSensitiveEnvKeys 剥离 env 令牌并写入 internalSecrets');
 });
 
 test('控制通道：/desktop/state 形状固定', () => {

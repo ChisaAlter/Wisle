@@ -59,35 +59,6 @@
         ]
       }
     },
-    "src/renderer/welcome": {
-      "kind": "hashed",
-      "origin": "Mirror of the vendored apps/desktop welcome page: renderer statics plus the tsdown lib/welcome build (docs/decisions/implemented/bug-fix/2026-09-29-welcome-resource-closure.md). Must stay in sync on upstream sync",
-      "rebuildCommand": "build vendor/deepseek-harness apps/desktop (tsdown emits lib/welcome) and mirror lib/welcome plus renderer/{welcome.css,assets} into src/renderer",
-      "hashed": {
-        "sources": [
-          "vendor/deepseek-harness/apps/desktop/renderer",
-          "vendor/deepseek-harness/apps/desktop/src",
-          "vendor/deepseek-harness/apps/desktop/package.json",
-          "vendor/deepseek-harness/apps/desktop/tsdown.config.ts",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/gradient-shadow-text.css",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/brand-font.css",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/montserrat-regular.woff2",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/montserrat-light.woff2",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/montserrat-medium.woff2",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/Montserrat-OFL.txt",
-          "vendor/deepseek-harness/pnpm-lock.yaml"
-        ],
-        "artifacts": [
-          "src/renderer/welcome",
-          "src/renderer/welcome-layout.css",
-          "src/renderer/assets/welcome-brand.svg",
-          "src/renderer/assets/window-material.css"
-        ],
-        "sourceHash": "73047b15a5b0f595d618fb83c0645033cd00aa488ef18b71ff62da7a7c1de6a0",
-        "artifactHash": "3a65ad3bf46149f58cecd34b7fd59ba67fbd8f144f83b6c26e0b6b1fbe388c8a"
-      }
-    },
     "dsh-acp/lib/vendor": {
       "kind": "hashed",
       "origin": "esbuild bundles of the pinned t3tools ACP server snapshot plus a desktop tar-selection patch (dsh-acp/tools/runtime-build). Rebuild needs that directory's installed node_modules",

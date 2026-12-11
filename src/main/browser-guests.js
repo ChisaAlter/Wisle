@@ -242,4 +242,4 @@ function getBrowserGuests() {
   return browserGuests;
 }
 
-module.exports = { BrowserGuests, installBrowserGuests, getBrowserGuests, installBrowserGuestIpc, BROWSER_IPC: CHANNELS };
+module.exports = { BrowserGuests, installBrowserGuests, getBrowserGuests };
