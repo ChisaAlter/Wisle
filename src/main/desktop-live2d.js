@@ -43,7 +43,7 @@ const MIME_TYPES = {
 };
 
 const LIVE2D_IPC_CHANNELS = Object.freeze([
-  'shell:live2d-interactive', 'shell:live2d-drag-start', 'shell:live2d-drag-move',
+  'shell:live2d-interactive',
   'shell:live2d-drag-commit', 'shell:live2d-relocate', 'shell:live2d-hide',
   'shell:live2d-growth', 'shell:live2d-feed', 'shell:live2d-care',
   'shell:live2d-settings-get', 'shell:live2d-open-settings', 'shell:live2d-roam',
@@ -1068,16 +1068,6 @@ function createLive2dPetManager(options = {}) {
       care(payload?.kind);
       return null;
       },
-    });
-    register({
-      channel: 'shell:live2d-drag-start',
-      authorize: assertAuthorized,
-      handler: () => petPosition(),
-    });
-    register({
-      channel: 'shell:live2d-drag-move',
-      authorize: assertAuthorized,
-      handler: (_event, payload) => moveTo(payload?.x, payload?.y),
     });
     register({
       channel: 'shell:live2d-drag-commit',

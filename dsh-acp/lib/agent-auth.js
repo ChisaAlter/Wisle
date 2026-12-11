@@ -10,7 +10,7 @@ import {
   agentEnvironment,
   agentRuntimeIdentity,
 } from './agent-runtime.js';
-import { agentWiring, antigravityAuthConfigFor } from './acp-session.js';
+import { agentWiring, antigravityAuthConfigFor } from './acp-session-utils.js';
 import { acpErrorMessage } from './errors.js';
 import { ensureDir } from './store-file.js';
 import {
@@ -412,12 +412,26 @@ export class AgentAuthManager {
     }
   }
 
+  async _makeAuthState(base, agent, commandPath, environment) {
+    const { makeAuthState } = runtimeBundle();
+    return makeAuthState({
+      cacheDir: path.join(base, 'provider-status-cache'),
+      instanceId: `dsh:${agent.id}`,
+      settings: registrySettingsFor(agent, commandPath),
+      environment: Object.entries(environment).map(([name, value]) => ({
+        name,
+        value: String(value),
+      })),
+      processEnvironment: process.env,
+    });
+  }
+
   async _createEntry(agent, isCurrent = () => true) {
     const commandPath = agent.command ? resolveCommandBinary(agent.command, agent.env) : '';
     const fingerprint = settingsFingerprint(agent, commandPath);
     if (!commandPath && agent.registrySource !== 'registry') return null;
 
-    const { createAuthFlow, authFlowApi, makeAuthState } = runtimeBundle();
+    const { createAuthFlow, authFlowApi } = runtimeBundle();
     await initAgentRuntime();
     const wiring = agentWiring(agent, commandPath);
     const environment = authEnvironmentFor(agent, commandPath);
@@ -429,16 +443,7 @@ export class AgentAuthManager {
       const { createAntigravityAuth, antigravityAuthApi, antigravityManagedExecutable } =
         runtimeBundle();
       const base = runtimeHomeDir();
-      const authState = await makeAuthState({
-        cacheDir: `${base}/provider-status-cache`,
-        instanceId: `dsh:${agent.id}`,
-        settings: registrySettingsFor(agent, commandPath),
-        environment: Object.entries(environment).map(([name, value]) => ({
-          name,
-          value: String(value),
-        })),
-        processEnvironment: process.env,
-      });
+      const authState = await this._makeAuthState(base, agent, commandPath, environment);
       const entry = {
         fingerprint,
         authState,
@@ -485,16 +490,7 @@ export class AgentAuthManager {
     const settings = registrySettingsFor(agent, commandPath);
     const base = runtimeHomeDir();
 
-    const authState = await makeAuthState({
-      cacheDir: `${base}/provider-status-cache`,
-      instanceId: `dsh:${agent.id}`,
-      settings,
-      environment: Object.entries(environment).map(([name, value]) => ({
-        name,
-        value: String(value),
-      })),
-      processEnvironment: process.env,
-    });
+    const authState = await this._makeAuthState(base, agent, commandPath, environment);
 
     const entry = {
       fingerprint,
@@ -554,19 +550,9 @@ export class AgentAuthManager {
     // persisted binding, so the marker this writes must match what the
     // flow's authState reads back.
     const environment = authEnvironmentFor(agent, commandPath);
-    const { makeAuthState } = runtimeBundle();
     const base = runtimeHomeDir();
     return {
-      authState: await makeAuthState({
-        cacheDir: `${base}/provider-status-cache`,
-        instanceId: `dsh:${agent.id}`,
-        settings: registrySettingsFor(agent, commandPath),
-        environment: Object.entries(environment).map(([name, value]) => ({
-          name,
-          value: String(value),
-        })),
-        processEnvironment: process.env,
-      }),
+      authState: await this._makeAuthState(base, agent, commandPath, environment),
     };
   }
 
@@ -695,7 +681,6 @@ export class AgentAuthManager {
     if (!entry?.api) {
       throw new Error(`ACP agent "${agent.name}" command "${agent.command}" was not found on PATH.`);
     }
-    await entry.api.refreshMethods();
     const state = await entry.api.start({
       selectedMethodId: methodId || undefined,
       forceReauthentication: forceNewToken,

@@ -8,6 +8,7 @@ const { harnessRoot } = require('./paths');
 const { resolveDshBinEntry } = require('../shared/dsh-install-anchor');
 const { resolvePnpmEntry, desktopCliArgs, resolvePluginNodeRunner, desktopPluginNodeEnv, withProfilePackageLock } = require('./pnpm-runtime');
 const { childSpawnEnv } = require('../shared/child-spawn-env');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync, safeRemove, safeRemoveSync } = require('../shared/fs-safe');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { ensureDirectoryLink } = require('./desktop-plugin-link');
@@ -45,14 +46,14 @@ function isBuildApprovalFailure(code, allowBuilds) {
   return code !== 0 && Array.isArray(allowBuilds) && allowBuilds.length > 0;
 }
 
-function pluginEnv(nodeBin) {
+function pluginEnv(nodeBin, baseEnv = getCachedLoginShellEnvironment()) {
   const runner = typeof nodeBin === 'string'
     ? { nodeBin, envExtra: {}, isElectron: false, nodeBinDir: null }
     : (nodeBin || {});
   const extras = [];
   if (runner.nodeBin) extras.push(path.dirname(runner.nodeBin));
-  if (process.env.APPDATA) extras.push(path.join(process.env.APPDATA, 'npm'));
-  const base = childSpawnEnv(loadConfig(), { extras });
+  if (baseEnv.APPDATA) extras.push(path.join(baseEnv.APPDATA, 'npm'));
+  const base = childSpawnEnv(loadConfig(), { extras, baseEnv });
   const env = desktopPluginNodeEnv(base, {
     executable: runner.nodeBin,
     nodeBinDir: runner.nodeBinDir,
@@ -112,10 +113,11 @@ function resolveCli(options = {}) {
   };
 }
 
-function runPlugin(args, onProgress, resolveOptions = {}) {
+async function runPlugin(args, onProgress, resolveOptions = {}) {
+  await awaitLoginShellEnvironment();
   const resolved = resolveCli(resolveOptions);
   if (!resolved.ok) {
-    return Promise.resolve({ ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] });
+    return { ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] };
   }
   const env = pluginEnv(resolved);
   const cliArgs = [
@@ -944,6 +946,7 @@ module.exports = {
   installMarketplacePlugin,
   updateMarketplacePlugin,
   updateMarketplacePlugins,
+  pluginEnv,
   runPlugin,
   resolveCli,
   registerHostQuiesceHandler,
