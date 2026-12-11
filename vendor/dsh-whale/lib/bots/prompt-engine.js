@@ -488,12 +488,7 @@ export function maybeNotifyPetOutbox(runtime, bot, finalText, reasonKind) {
   return true;
 }
 
-const HANDLED_SESSION_EVENT_TYPES = new Set([
-  'turn/start',
-  'user/message',
-  'assistant/message',
-  'turn/end',
-]);
+const HANDLED_SESSION_EVENT_TYPES = new Set(['turn/start', 'user/message', 'assistant/message', 'turn/end']);
 
 /** @param {any} event */
 function extractToolNameFromEvent(event) {
@@ -773,11 +768,8 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
       const turn = activeTurns.get(sid);
       const txt = eventText(event).trim();
       if (turn && txt) turn.assistantTexts.push(txt);
-    } else if (eventType === 'turn/end') {
-      handleTurnEnd(runtime, sid, resolved, event);
-    } else if (toolName) {
-      activeTurns.get(sid)?.toolsUsed.add(toolName);
-    }
+    } else if (eventType === 'turn/end') handleTurnEnd(runtime, sid, resolved, event);
+    else if (toolName) activeTurns.get(sid)?.toolsUsed.add(toolName);
   };
 
   const off = typeof ctx.on === 'function'
