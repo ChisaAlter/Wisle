@@ -3,6 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
+import { modules as mutationModules } from './mutation/critical-boundaries.mjs'
+
+const MUTATION_GATED_TESTS = new Set(mutationModules.map((item) => item.test))
 
 /** @returns {string[]} */
 function collectGeneratedArtifactWatchPaths() {
@@ -272,6 +275,7 @@ function markHarnessTrigger(path, scope, leafHarnessPackages, getHarnessConsumer
  */
 function classifyTestPath(path, scope, leafHarnessPackages, getHarnessConsumers) {
   if (!path.startsWith('scripts/')) scope.product = true
+  if (MUTATION_GATED_TESTS.has(path)) scope.tools = true
   if (isDeepseekHarnessPath(path)) {
     markHarnessTrigger(path, scope, leafHarnessPackages, getHarnessConsumers)
     scope.whale_web = true
