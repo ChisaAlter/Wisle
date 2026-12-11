@@ -12,6 +12,7 @@
 // renderer-owned blobs, not for main-process lifecycle bookkeeping.
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteFileSync } = require('../../shared/fs-safe');
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const RECORD_STATES = new Set(['installed', 'stopped', 'running', 'error']);
@@ -110,6 +111,7 @@ function normalizeRecord(id, raw) {
     previous: typeof raw.previous === 'string' && raw.previous ? raw.previous : null,
     state: RECORD_STATES.has(raw.state) ? raw.state : 'installed',
     pid: Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null,
+    startTime: typeof raw.startTime === 'string' ? raw.startTime.slice(0, 80) : '',
     url: typeof raw.url === 'string' ? raw.url.slice(0, 200) : '',
     source: typeof raw.source === 'string' ? raw.source.slice(0, 40) : '',
     installedAt: typeof raw.installedAt === 'string' ? raw.installedAt.slice(0, 40) : '',
@@ -166,29 +168,19 @@ function loadRegistry(root, deps = {}) {
   }
 }
 
-// Atomic-ish write: same-directory tmp + rename so a crash mid-write never
-// leaves a half JSON; Windows rename replaces existing targets on modern Node.
+// Atomic write: unique sibling temp file + fsync + rename via fs-safe so a
+// crash or rename failure never leaves a half-written registry.json.
 /**
  * @param {string} root
  * @param {any} registry
- * @param {{ fs?: typeof fs }} [deps]
+ * @param {{ fs?: typeof fs, atomicWriteFileSync?: typeof atomicWriteFileSync }} [deps]
  */
 function saveRegistry(root, registry, deps = {}) {
   const fsp = deps.fs || fs;
+  const writeAtomic = deps.atomicWriteFileSync || atomicWriteFileSync;
   const file = registryFile(root);
-  const tmp = `${file}.tmp`;
   fsp.mkdirSync(root, { recursive: true });
-  fsp.writeFileSync(tmp, `${JSON.stringify({ components: registry.components || {} }, null, 2)}\n`);
-  try {
-    fsp.renameSync(tmp, file);
-  } catch {
-    fsp.writeFileSync(file, fsp.readFileSync(tmp, 'utf8'));
-    try {
-      fsp.unlinkSync(tmp);
-    } catch {
-      // tmp cleanup best effort
-    }
-  }
+  writeAtomic(file, `${JSON.stringify({ components: registry.components || {} }, null, 2)}\n`, { encoding: 'utf8' });
 }
 
 module.exports = {

@@ -121,7 +121,8 @@ export function fieldInput(value, placeholder, onInput, options = {}) {
   input.value = value;
   input.placeholder = placeholder;
   if (opts.disabled) input.disabled = true;
-  if (opts.label) input.setAttribute('aria-label', opts.label);
+  const accessibleLabel = String(opts.label || (opts.id ? '' : placeholder) || '').trim();
+  if (accessibleLabel) input.setAttribute('aria-label', accessibleLabel);
   input.addEventListener('input', () => onInput(input.value));
   return input;
 }
