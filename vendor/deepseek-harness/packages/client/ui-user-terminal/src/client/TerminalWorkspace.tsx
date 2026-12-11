@@ -8,6 +8,7 @@ import {
   IconPlusOutline16,
   IconSplitOutline16,
   IconTrashOutline16,
+  MenuSurface,
   Tooltip,
   Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -403,7 +404,7 @@ export function TerminalWorkspace({
                   <span className={css.recentCommandsChevron} aria-hidden="true">▾</span>
                 </button>
                 {commandsMenuOpen ? (
-                  <div className={css.recentCommandsMenu} role="menu" aria-label={t('action.recentCommands')}>
+                  <MenuSurface compact className={css.recentCommandsMenu} role="menu" aria-label={t('action.recentCommands')}>
                     {recentCommands.length > 0 ? (
                       recentCommands.map((cmd) => {
                         const failed = cmd.phase === 'end' && typeof cmd.exitCode === 'number' && cmd.exitCode !== 0
@@ -460,7 +461,7 @@ export function TerminalWorkspace({
                         {t('action.sendLatestOutput')}
                       </button>
                     </div>
-                  </div>
+                  </MenuSurface>
                 ) : null}
               </>
             ) : null}

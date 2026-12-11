@@ -10,6 +10,7 @@ import {
   BotWorkspaceStore,
   createBotWorkspaceScope,
   createWorkspaceAwareController,
+  observeBotConfigSaves,
   observeBotWorkspaceRemovals,
 } from '../../../../src/channels/shared/bot-workspace-store.mjs';
 import { listAgentPresetCatalog } from '../../../../src/channels/shared/agent-preset.mjs';
@@ -50,9 +51,11 @@ export async function createProductionController(ctx, config = {}, internals = {
   await Promise.all(configuredBots.map((bot) => workspaces.ensure(bot.botId, {
     defaultAgentPreset: config.agentPreset,
   })));
+  let supervisor = null;
+  const wakeSupervisor = () => supervisor?.wake?.();
   const observedConfigStore = typeof configStore.remove === 'function'
-    ? observeBotWorkspaceRemovals(configStore, { workspaces })
-    : configStore;
+    ? observeBotWorkspaceRemovals(configStore, { workspaces, onSave: wakeSupervisor })
+    : observeBotConfigSaves(configStore, { onSave: wakeSupervisor });
   const stateStores = new Map();
   const statePath = (botId) => resolve(paths.bots, botId, 'state.json');
   const stateFor = async (botId) => {
@@ -142,8 +145,9 @@ export async function createProductionController(ctx, config = {}, internals = {
     singleOwnerGate,
     channel: 'slack',
     listBotConfigs: () => (typeof configStore.list === 'function' ? configStore.list() : []),
+    onReconnect: wakeSupervisor,
   });
-  const supervisor = createSupervisor({
+  supervisor = createSupervisor({
     channel: 'slack',
     controller,
     harness,

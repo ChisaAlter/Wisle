@@ -10,6 +10,7 @@ const {
   captureProcessSnapshotEntry,
   summarizeProcessSnapshot,
   capturePeakProcessSnapshot,
+  ensureBootSurfaceForRestart,
   waitForMaintenanceIdle,
   performMeasuredRestart,
 } = require('./lib/desktop-runtime-perf.cjs');
@@ -326,4 +327,37 @@ test('waitForMaintenanceIdle waits until maintenance clears and fails on timeout
     ),
     /Startup maintenance remained held/,
   );
+});
+
+test('ensureBootSurfaceForRestart reloads boot.html when the parent window was covered by blank HTML', async () => {
+  /** @type {string[]} */
+  const loaded = [];
+  let throttled = true;
+  let currentUrl = 'data:text/html;charset=utf-8,blank';
+  const reloaded = await ensureBootSurfaceForRestart({
+    loadFile: async (filePath) => {
+      loaded.push(filePath);
+      currentUrl = 'file:///app/src/renderer/boot.html';
+    },
+    webContents: {
+      getURL: () => currentUrl,
+      setBackgroundThrottling: (enabled) => { throttled = enabled; },
+    },
+  }, {
+    bootPath: 'C:/app/src/renderer/boot.html',
+    isBootUrl: (url) => url === 'file:///app/src/renderer/boot.html',
+  });
+  assert.equal(reloaded, true);
+  assert.equal(throttled, false);
+  assert.deepEqual(loaded, ['C:/app/src/renderer/boot.html']);
+
+  const skipped = await ensureBootSurfaceForRestart({
+    loadFile: async (filePath) => { loaded.push(filePath); },
+    webContents: { getURL: () => currentUrl },
+  }, {
+    bootPath: 'C:/app/src/renderer/boot.html',
+    isBootUrl: (url) => url === 'file:///app/src/renderer/boot.html',
+  });
+  assert.equal(skipped, false);
+  assert.equal(loaded.length, 1);
 });
