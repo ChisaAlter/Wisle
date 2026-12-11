@@ -521,6 +521,7 @@ if (role === 'harness' && isMainFrame) {
   contextBridge.exposeInMainWorld('dshDesktop', {
     protocolVersion: 1,
     onboarding: false,
+    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     // Integrated or software GPU: ui-theme starts with heavy effects off.
     renderHints: { lowPowerGpu: isLowPowerGpu },
     rendering: {
