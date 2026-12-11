@@ -2010,3 +2010,99 @@
   color: var(--dsw-alias-label-secondary);
   pointer-events: none;
 }
+
+/* ---- Accessible Primitives: SplitRow, Focus-Visible, Manual Reorder, TabPanel & Live Region ---- */
+.dsh-bots-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dsh-bots-split-row-primary {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: inherit;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-bots-split-row-primary:disabled {
+  cursor: default;
+}
+
+.dsh-bots-split-row-primary:focus-visible {
+  outline: none;
+}
+
+.dsh-bots-card:focus-visible,
+.dsh-bots-card:has(> .dsh-bots-split-row-primary:focus-visible),
+.dsh-bots-subrow:focus-visible,
+.dsh-bots-subrow:has(> .dsh-bots-split-row-primary:focus-visible),
+.dsh-bots-worker-row:focus-visible,
+.dsh-bots-worker-row:has(> .dsh-bots-split-row-primary:focus-visible),
+.dsh-bots-item-row:has(> .dsh-bots-split-row-primary:focus-visible),
+.dsh-bots-menu-item:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.dsh-bots-menu-item:focus-visible:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-bots-menu-item[data-danger='true']:focus-visible:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+
+.dsh-bots-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.dsh-bots-card-more-btn,
+.dsh-bots-card-reorder-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+}
+
+.dsh-bots-card:focus-within .dsh-bots-card-more-btn,
+.dsh-bots-card[data-menu-open='true'] .dsh-bots-card-more-btn,
+.dsh-bots-card:focus-within .dsh-bots-card-reorder-group,
+.dsh-bots-card[data-menu-open='true'] .dsh-bots-card-reorder-group {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .dsh-bots-card:hover .dsh-bots-card-more-btn,
+  .dsh-bots-card:hover .dsh-bots-card-reorder-group {
+    opacity: 1;
+  }
+}
+
+.dsh-bots-tabpanel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}

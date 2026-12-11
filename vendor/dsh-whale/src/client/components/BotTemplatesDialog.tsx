@@ -1,7 +1,6 @@
 // Two-pane Orca bot template browser dialog (6 categories, search, live detail preview).
 
-import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useMemo, useState } from 'react';
 import { mascotAvatar } from '../../shared/bot-avatar.js';
 import {
   BOT_CONNECTOR_NAMES,
@@ -22,6 +21,7 @@ import {
   IconX,
   IconZap,
 } from './Icons';
+import { ModalDialog } from './Primitives';
 
 export interface BotTemplatesDialogProps {
   open: boolean;
@@ -52,19 +52,6 @@ export function BotTemplatesDialog({ open, onClose }: BotTemplatesDialogProps) {
   const [selectedId, setSelectedId] = useState<string>(() => (BOT_TEMPLATES[0] as TemplateEntry | undefined)?.id ?? '');
   const [narrowDetail, setNarrowDetail] = useState(false);
 
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handleEsc = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose, open]);
-
   const filtered = useMemo<TemplateEntry[]>(
     () => (searchTemplates(query, category) as TemplateEntry[]).map(
       (entry) => (localizeTemplate(entry, locale) as TemplateEntry | null) ?? entry,
@@ -94,32 +81,25 @@ export function BotTemplatesDialog({ open, onClose }: BotTemplatesDialogProps) {
     botsStore.openModal({ kind: 'new-bot', draft: { templateId: tpl.id } });
   };
 
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      dialogClassName="dsh-bots-modal-templates"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={tr('bots.templates.title', 'Bot templates')}
-        className="dsh-bots-modal dsh-bots-modal-templates"
-      >
-        <div className="dsh-bots-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <IconSparkles size={16} />
-            <span className="dsh-bots-modal-title">
-              {tr('bots.templates.title', 'Bot templates')}
-            </span>
+      {({ titleId }) => (
+        <>
+          <div className="dsh-bots-modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <IconSparkles size={16} />
+              <span id={titleId} className="dsh-bots-modal-title">
+                {tr('bots.templates.title', 'Bot templates')}
+              </span>
+            </div>
+            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+              <IconX size={16} />
+            </button>
           </div>
-          <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
-            <IconX size={16} />
-          </button>
-        </div>
 
         <div style={{ padding: '12px 24px', borderBottom: '0.5px solid var(--dsw-alias-border-l1)', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
           <div className="dsh-bots-search-box" style={{ margin: 0, width: 240, flexShrink: 0 }}>
@@ -369,8 +349,8 @@ export function BotTemplatesDialog({ open, onClose }: BotTemplatesDialogProps) {
             </button>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </ModalDialog>
   );
 }
