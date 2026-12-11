@@ -461,6 +461,7 @@ button { cursor: pointer; }
   display: flex; flex-direction: column; gap: 16px;
   padding: 16px 16px 8px;
 }
+.log-spacer { flex: none; pointer-events: none; }
 .user {
   align-self: flex-end; max-width: 86%;
   display: flex; flex-direction: column; align-items: flex-end; gap: 8px;

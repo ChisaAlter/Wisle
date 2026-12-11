@@ -4,24 +4,26 @@
 // Tooltips anchor at the pointer because a circle's bbox spans the whole donut.
 // The list carries a per-model cache hit rate (new): same formula as the KPI
 // card, computed per model row from its four disjoint buckets.
+import { useState } from 'react'
 import type { ModelItem } from '../../shared/contract.ts'
 import { fmtTokens, pctFull, pctOf } from '../../shared/format.ts'
 import { hitRate } from '../../shared/usage.ts'
 import type { I18n } from '../locales.ts'
 import type { Tip } from '../hooks.ts'
 import { modelRows } from '../hooks.ts'
+import { Tooltip } from './Tooltip.tsx'
 import * as React from 'react'
 
 interface ModelDonutProps {
   byModel: ModelItem[]
   total: number
   i18n: I18n
-  onTip: (tip: Tip | null) => void
 }
 
-export function ModelDonut({ byModel, total, i18n, onTip }: ModelDonutProps): JSX.Element {
+export const ModelDonut = React.memo(function ModelDonut({ byModel, total, i18n }: ModelDonutProps): JSX.Element {
   const t = i18n.t
   const locale = i18n.locale
+  const [tip, setTip] = useState<Tip | null>(null)
   const rows = modelRows(byModel, t('donut.other'))
   const R = 70
   const C = 2 * Math.PI * R
@@ -32,6 +34,13 @@ export function ModelDonut({ byModel, total, i18n, onTip }: ModelDonutProps): JS
     if (frac <= 0) continue
     const len = frac * C
     const rate = hitRate(r.buckets)
+    const share = pctOf(r.total, total)
+    const tipLines: Tip['lines'] = [
+      { label: t('unit.tokens', { n: '' }).trim() || 'Tokens', value: fmtTokens(r.total, locale) },
+      { label: t('donut.share'), value: share + '%', color: r.rest ? 'var(--dsw-alias-label-secondary)' : r.color },
+      { label: t('donut.hitRate'), value: rate === null ? '—' : pctFull(rate) + '%' },
+    ]
+    const sliceLabel = `${r.model}: ${t('unit.tokens', { n: fmtTokens(r.total, locale) })} (${share}%)`
     segs.push(
       <circle
         key={r.model}
@@ -40,24 +49,34 @@ export function ModelDonut({ byModel, total, i18n, onTip }: ModelDonutProps): JS
         r={R}
         fill="none"
         className="dsw-ust-donut-seg"
+        tabIndex={0}
+        role="img"
+        aria-label={sliceLabel}
         stroke={r.rest ? 'var(--dsw-alias-label-secondary)' : r.color!}
         strokeOpacity={r.rest ? 0.45 : 1}
         strokeWidth={24}
         strokeDasharray={len + ' ' + (C - len)}
         strokeDashoffset={-acc}
         onMouseEnter={(e) => {
-          onTip({
+          setTip({
             left: e.clientX,
             top: e.clientY - 6,
             title: r.model,
-            lines: [
-              { label: t('unit.tokens', { n: '' }).trim() || 'Tokens', value: fmtTokens(r.total, locale) },
-              { label: t('donut.share'), value: pctOf(r.total, total) + '%', color: r.rest ? 'var(--dsw-alias-label-secondary)' : r.color },
-              { label: t('donut.hitRate'), value: rate === null ? '—' : pctFull(rate) + '%' },
-            ],
+            lines: tipLines,
           })
         }}
-        onMouseLeave={() => onTip(null)}
+        onMouseLeave={() => setTip(null)}
+        onFocus={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect()
+          setTip({
+            left: rect.left + rect.width / 2,
+            top: rect.top - 6,
+            title: r.model,
+            lines: tipLines,
+          })
+        }}
+        onBlur={() => setTip(null)}
+        onKeyDown={(e) => { if (e.key === 'Escape') setTip(null) }}
       />,
     )
     acc += len
@@ -80,6 +99,7 @@ export function ModelDonut({ byModel, total, i18n, onTip }: ModelDonutProps): JS
 
   return (
     <div className="dsw-ust-card">
+      <Tooltip tip={tip} />
       <h3>{t('donut.title')}</h3>
       <div className="dsw-ust-models">
         <div className="dsw-ust-donut">
@@ -107,4 +127,4 @@ export function ModelDonut({ byModel, total, i18n, onTip }: ModelDonutProps): JS
       </div>
     </div>
   )
-}
+})
