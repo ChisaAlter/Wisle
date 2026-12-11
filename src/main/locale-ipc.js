@@ -7,6 +7,13 @@
  */
 
 const { createRegisterIpc } = require('./ipc-register');
+const { formatDesktopMessage } = require('./desktop-locale');
+const {
+  initActiveDesktopLocale,
+  getActiveDesktopLocale,
+  setActiveDesktopLocale,
+  readSystemLanguages,
+} = require('./desktop-locale-state');
 
 const LOCALE_IPC = Object.freeze({
   bootstrap: 'dsh-desktop:locale-bootstrap',
@@ -97,4 +104,69 @@ function registerLocaleIpc({
   });
 }
 
-module.exports = { LOCALE_IPC, registerLocaleIpc };
+/** @param {any} app */
+function initDesktopLocaleForApp(app) {
+  return initActiveDesktopLocale({
+    userData: app.getPath('userData'),
+    languages: readSystemLanguages(app),
+  });
+}
+
+/** @param {{ phase?: string, target?: { version?: string } } | null | undefined} view */
+function formatTrayUpdateLabel(view) {
+  const messages = getActiveDesktopLocale().messages;
+  return view && view.phase === 'ready' && view.target
+    ? formatDesktopMessage(messages.trayInstallAndRestart, { version: String(view.target.version || '') })
+    : messages.checkUpdatesMenu;
+}
+
+/**
+ * @param {{
+ *   app: any,
+ *   ipcMain: any,
+ *   state: import('./app-shell-state').ShellState,
+ *   getHarnessView: () => any,
+ *   getHarnessOrigin: () => string,
+ *   readLocalePreference?: (origin?: string) => Promise<string | null>,
+ *   rebuildMenu: () => void,
+ *   refreshTrayMenu: () => void,
+ * }} deps
+ */
+function installDesktopLocaleSync({
+  app,
+  ipcMain,
+  state,
+  getHarnessView,
+  getHarnessOrigin,
+  readLocalePreference,
+  rebuildMenu,
+  refreshTrayMenu,
+}) {
+  const refreshNativeShellLocale = () => {
+    rebuildMenu();
+    refreshTrayMenu();
+    state.platformView?.notifyLocaleChanged();
+  };
+  state.onLocaleChanged = refreshNativeShellLocale;
+  registerLocaleIpc({
+    ipcMain,
+    getHarnessView,
+    getHarnessOrigin,
+    getSystemLanguages: () => readSystemLanguages(app),
+    readLocalePreference: () => (readLocalePreference ? readLocalePreference(getHarnessOrigin()) : Promise.resolve(null)),
+    onLocaleChanged: (nextLocale) => {
+      const { changed } = setActiveDesktopLocale(nextLocale, { userData: app.getPath('userData') });
+      if (changed) {
+        refreshNativeShellLocale();
+      }
+    },
+  });
+}
+
+module.exports = {
+  LOCALE_IPC,
+  registerLocaleIpc,
+  initDesktopLocaleForApp,
+  formatTrayUpdateLabel,
+  installDesktopLocaleSync,
+};

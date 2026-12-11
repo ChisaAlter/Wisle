@@ -26,6 +26,8 @@
  * @property {any} starPrompt — idle GitHub star prompt coordinator
  * @property {any} cloudRuntime — Wisle Cloud runtime orchestrator (main package)
  * @property {any} bgDesktop — Windows background desktop manager
+ * @property {any} commandManager — CLI command manager (macOS/Windows)
+ * @property {boolean} updateInstalling — legacy/launcher update installer is actively running
  */
 
 /**
@@ -58,6 +60,8 @@ function createShellState() {
     starPrompt: null,
     cloudRuntime: null,
     bgDesktop: null,
+    commandManager: null,
+    updateInstalling: false,
   };
 }
 

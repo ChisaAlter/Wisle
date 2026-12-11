@@ -10,6 +10,8 @@ function buildMenu({
   onRestart,
   onReload,
   onOpenBgDesktop = /** @type {(() => void) | undefined} */ (undefined),
+  onManageCommand = /** @type {(() => void) | undefined} */ (undefined),
+  manageCommandLabel = /** @type {string | undefined} */ (undefined),
   shortcuts,
   locale = /** @type {import('./desktop-locale').DesktopLocale | undefined} */ (undefined),
 }) {
@@ -32,11 +34,16 @@ function buildMenu({
     };
   };
   const isMac = process.platform === 'darwin';
+  const isWindows = process.platform === 'win32';
   const settingsItem = {
     label: messages.settingsMenu,
     ...commandItem('settings.open', 'CmdOrCtrl+,', () => { openHarnessSettings(); }),
   };
+  const manageCommandItems = (isMac || isWindows) && typeof onManageCommand === 'function'
+    ? [{ label: manageCommandLabel || messages.cliCommandMenu, click: () => onManageCommand() }]
+    : [];
 
+  /** @type {any[]} */
   const template = [
     ...(isMac
       ? [{
@@ -45,6 +52,7 @@ function buildMenu({
           { role: 'about', label: t(messages.menuAboutApp, { app: app.name }) },
           { type: 'separator' },
           settingsItem,
+          ...manageCommandItems,
           { type: 'separator' },
           { role: 'services', label: messages.menuServices },
           { type: 'separator' },
@@ -81,7 +89,7 @@ function buildMenu({
           },
         },
         { type: 'separator' },
-        ...(!isMac ? [settingsItem] : []),
+        ...(!isMac ? [settingsItem, ...manageCommandItems] : []),
         {
           label: messages.menuMarketplace,
           accelerator: 'CmdOrCtrl+Shift+M',

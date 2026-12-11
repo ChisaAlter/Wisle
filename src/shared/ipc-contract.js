@@ -211,7 +211,22 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:install-runtime', kind: 'invoke', roles: LAUNCHER_ONLY, validate: optionalObject },
   { channel: 'shell:cancel-runtime-install', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:stop-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
-  { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
+  { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY,
+    validate(args) {
+      if (args.length > 1) {
+        throw new TypeError('start-desktop expects at most one argument');
+      }
+      const [options] = args;
+      if (options === undefined) return [];
+      if (!isPlainObject(options)) {
+        throw new TypeError('start-desktop options must be a plain object');
+      }
+      if (options.tab === undefined) return [{}];
+      if (options.tab !== 'import' && options.tab !== 'plugins') {
+        throw new TypeError('start-desktop tab must be import or plugins');
+      }
+      return [{ tab: options.tab }];
+    } },
   { channel: 'shell:start-desktop-skipped', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:plugin-forensics', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:disable-plugins', kind: 'invoke', roles: LAUNCHER_ONLY, validate: nameList },
@@ -550,11 +565,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:live2d-settings', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-dsh', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-power', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
-  // Preload already exposes these; the main-side tailer/respond handler lands in a
-  // follow-up, so they are declared but `pending` (not yet registered).
-  { channel: 'shell:live2d-respond', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: objectArg, pending: true },
-  { channel: 'shell:live2d-alert', kind: 'event', roles: [SURFACES.PET_LIVE2D], pending: true },
 
   // --- Preview guest protocol (webview contents.ipc / webContents transport) -----------------
   // Main pushes pick/annotation/PiP frames into the preview guest contents;

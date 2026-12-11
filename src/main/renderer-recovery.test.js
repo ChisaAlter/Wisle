@@ -6,10 +6,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const {
-  UNRESPONSIVE, unresponsiveReason, isUnresponsiveReason, RETRY_URL, createReloadBudget, failurePageHtml, reasonDetail, attachRecovery,
+  UNRESPONSIVE,
+  unresponsiveReason,
+  isUnresponsiveReason,
+  RETRY_URL,
+  REVEAL_REPORT_URL,
+  DISABLE_PLUGINS_URL,
+  RESTART_URL,
+  createReloadBudget,
+  failurePageHtml,
+  reasonDetail,
+  attachRecovery,
 } = require('./renderer-recovery');
 const { SUPPORTED_LOCALES, resolveDesktopLocale } = require('./desktop-locale');
 const { setActiveDesktopLocale } = require('./desktop-locale-state');
+const { createRendererRecoveryHandlers } = require('./window-renderer-recovery');
 
 function fakeContents(url = 'http://127.0.0.1:3081/') {
   const contents = new EventEmitter();
@@ -217,4 +228,221 @@ test('crash recovery never raises a dialog', () => {
     const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
     assert.doesNotMatch(source, /showMessageBox|showErrorBox|confirmDialog|recoveryConfirm/u, file);
   }
+});
+
+test('window-renderer-recovery also never raises a dialog', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'window-renderer-recovery.js'), 'utf8');
+  assert.doesNotMatch(source, /showMessageBox|showErrorBox|confirmDialog|recoveryConfirm/u);
+});
+
+test('desktop-locale supplies all five diagnostic report keys in en and zh', () => {
+  const requiredKeys = [
+    'getDiagnosticReport',
+    'reportPending',
+    'reportUnavailable',
+    'reportShareHint',
+    'reportRevealFailed',
+  ];
+  for (const code of ['en', 'zh-CN']) {
+    const { messages } = resolveDesktopLocale(code);
+    for (const key of requiredKeys) {
+      assert.equal(typeof messages[key], 'string', `${code}.${key} should be a string`);
+      assert.ok(messages[key].length > 0, `${code}.${key} should be non-empty`);
+    }
+  }
+});
+
+test('failurePageHtml renders localized copy, CSP, and all four actions in en and zh-CN', () => {
+  const enLocale = resolveDesktopLocale('en');
+  const enHtml = failurePageHtml({
+    label: '桌面端主',
+    why: 'oom',
+    reportPath: '/tmp/crash.log',
+    locale: enLocale,
+  });
+  assert.match(enHtml, /<html lang="en">/u);
+  assert.ok(enHtml.includes(`content="default-src 'none'; style-src 'unsafe-inline'"`));
+  assert.doesNotMatch(enHtml, /<script/iu);
+  assert.match(enHtml, /Main window did not recover/u);
+  assert.ok(enHtml.includes(enLocale.messages.getDiagnosticReport));
+  assert.ok(enHtml.includes(enLocale.messages.restartApplication));
+  assert.ok(enHtml.includes(enLocale.messages.disableThirdPartyPlugins));
+  assert.ok(enHtml.includes(`href="${RETRY_URL}"`));
+  assert.ok(enHtml.includes(`href="${REVEAL_REPORT_URL}"`));
+  assert.ok(enHtml.includes(`href="${DISABLE_PLUGINS_URL}"`));
+  assert.ok(enHtml.includes(`href="${RESTART_URL}"`));
+  assert.ok(enHtml.includes('/tmp/crash.log'));
+
+  const zhLocale = resolveDesktopLocale('zh-CN');
+  const zhHtml = failurePageHtml({
+    label: '启动器',
+    why: 'crashed',
+    reportPath: 'C:\\logs\\crash.log',
+    locale: zhLocale,
+  });
+  assert.match(zhHtml, /<html lang="zh-CN">/u);
+  assert.match(zhHtml, /启动器界面没有恢复/u);
+  assert.ok(zhHtml.includes(zhLocale.messages.getDiagnosticReport));
+  assert.ok(zhHtml.includes(zhLocale.messages.restartApplication));
+  assert.ok(zhHtml.includes(zhLocale.messages.disableThirdPartyPlugins));
+});
+
+test('failurePageHtml detects listen EADDRINUSE and omits plugin-disable action', () => {
+  const enLocale = resolveDesktopLocale('en');
+  const html = failurePageHtml({
+    label: '桌面端',
+    why: 'Error: listen EADDRINUSE: address already in use 127.0.0.1:3080',
+    reportPath: '/tmp/eaddrinuse.log',
+    locale: enLocale,
+  });
+  assert.ok(html.includes(enLocale.messages.startupAddressInUse));
+  assert.ok(!html.includes(`href="${DISABLE_PLUGINS_URL}"`));
+  assert.ok(html.includes(`href="${RETRY_URL}"`));
+  assert.ok(html.includes(`href="${REVEAL_REPORT_URL}"`));
+  assert.ok(html.includes(`href="${RESTART_URL}"`));
+});
+
+test('failurePageHtml shows reportUnavailable and hides reveal button when reportPath is missing', () => {
+  const enLocale = resolveDesktopLocale('en');
+  const html = failurePageHtml({
+    label: '桌面端主',
+    why: 'crashed',
+    reportPath: undefined,
+    locale: enLocale,
+  });
+  assert.ok(html.includes(enLocale.messages.reportUnavailable));
+  assert.ok(!html.includes(`href="${REVEAL_REPORT_URL}"`));
+  assert.ok(html.includes(`href="${RETRY_URL}"`));
+  assert.ok(html.includes(`href="${RESTART_URL}"`));
+});
+
+test('failurePageHtml escapes statusMessage and dynamic fields', () => {
+  const html = failurePageHtml({
+    label: '<img src=x>',
+    why: 'err & <tag>',
+    reportPath: '/tmp/a"b\'c.log',
+    statusMessage: '<svg onload=alert(1)>',
+    locale: resolveDesktopLocale('en'),
+  });
+  assert.doesNotMatch(html, /<img|<svg/u);
+  assert.ok(html.includes('&lt;img src=x&gt;'));
+  assert.ok(html.includes('&lt;svg onload=alert(1)&gt;'));
+  assert.ok(html.includes('/tmp/a&quot;b&#39;c.log'));
+});
+
+test('dshd-recovery://reveal-report reveals the report and updates status on success and failure', async () => {
+  const revealed = [];
+  let shouldFail = false;
+  const enLocale = resolveDesktopLocale('en');
+  const contents = fakeContents();
+  const { recover } = attach(contents, {
+    budget: createReloadBudget({ delaysMs: [] }),
+    getLocale: () => enLocale,
+    revealReport: async (reportPath) => {
+      revealed.push(reportPath);
+      if (shouldFail) throw new Error('explorer failed');
+    },
+  });
+  await recover('oom');
+
+  let prevented = false;
+  contents.emit('will-navigate', { preventDefault: () => { prevented = true; } }, REVEAL_REPORT_URL);
+  assert.equal(prevented, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(revealed, ['C:\\logs\\crash\\one.log']);
+  const successHtml = decodeURIComponent(contents.loaded.at(-1).split(',')[1]);
+  assert.ok(successHtml.includes(enLocale.messages.reportShareHint));
+  assert.ok(successHtml.includes('C:\\logs\\crash\\one.log'));
+
+  shouldFail = true;
+  prevented = false;
+  contents.emit('will-navigate', { preventDefault: () => { prevented = true; } }, REVEAL_REPORT_URL);
+  assert.equal(prevented, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  const failureHtml = decodeURIComponent(contents.loaded.at(-1).split(',')[1]);
+  assert.ok(failureHtml.includes(enLocale.messages.reportRevealFailed));
+  assert.ok(failureHtml.includes('C:\\logs\\crash\\one.log'));
+});
+
+test('dshd-recovery://disable-plugins and dshd-recovery://restart invoke their callbacks only on the failure page', async () => {
+  const disabledContexts = [];
+  let restarts = 0;
+  const contents = fakeContents();
+  const { recover } = attach(contents, {
+    budget: createReloadBudget({ delaysMs: [] }),
+    disablePluginsAndRestart: async (ctx) => { disabledContexts.push(ctx); },
+    restartApp: async () => { restarts += 1; },
+  });
+
+  // Before the failure page is showing, dshd-recovery:// links must not trigger actions.
+  let preventedBefore = false;
+  contents.emit('will-navigate', { preventDefault: () => { preventedBefore = true; } }, DISABLE_PLUGINS_URL);
+  contents.emit('will-navigate', { preventDefault: () => { preventedBefore = true; } }, RESTART_URL);
+  assert.equal(preventedBefore, false);
+  assert.deepEqual(disabledContexts, []);
+  assert.equal(restarts, 0);
+
+  await recover('crashed');
+
+  let preventedDisable = false;
+  contents.emit('will-navigate', { preventDefault: () => { preventedDisable = true; } }, DISABLE_PLUGINS_URL);
+  assert.equal(preventedDisable, true);
+
+  let preventedRestart = false;
+  contents.emit('will-navigate', { preventDefault: () => { preventedRestart = true; } }, RESTART_URL);
+  assert.equal(preventedRestart, true);
+
+  // Unknown dshd-recovery:// paths remain unintercepted for navigation guards.
+  let preventedUnknown = false;
+  contents.emit('will-navigate', { preventDefault: () => { preventedUnknown = true; } }, 'dshd-recovery://unknown');
+  assert.equal(preventedUnknown, false);
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(disabledContexts, [{
+    label: '桌面端主',
+    why: 'crashed',
+    reportPath: 'C:\\logs\\crash\\one.log',
+  }]);
+  assert.equal(restarts, 1);
+});
+
+test('createRendererRecoveryHandlers wires locale, revealReport, disablePluginsAndRestart, and restartApp', () => {
+  const events = [];
+  const saved = [];
+  const handlers = createRendererRecoveryHandlers({
+    loadConfig: () => ({ locale: 'en' }),
+    saveConfig: (patch) => { saved.push(patch); events.push('saveConfig'); },
+    showItemInFolder: (target) => { events.push(`show:${target}`); },
+    existsSync: (target) => target === '/tmp/exists.log',
+    relaunch: () => { events.push('relaunch'); },
+    quit: () => { events.push('quit'); },
+    getAppVersion: () => '0.3.17',
+    now: () => Date.UTC(2026, 11, 9, 10, 0, 0),
+  });
+
+  assert.equal(handlers.getLocale().id, 'en');
+  handlers.revealReport('/tmp/exists.log');
+  assert.throws(() => handlers.revealReport('/tmp/missing.log'));
+
+  handlers.disablePluginsAndRestart({ label: '桌面端主', why: 'oom' });
+  assert.deepEqual(saved, [{
+    pluginRecovery: {
+      skipUserPlugins: true,
+      reason: 'oom',
+      at: '2026-12-09T10:00:00.000Z',
+      appVersion: '0.3.17',
+    },
+  }]);
+
+  handlers.restartApp();
+  assert.deepEqual(events, [
+    'show:/tmp/exists.log',
+    'saveConfig',
+    'relaunch',
+    'quit',
+    'relaunch',
+    'quit',
+  ]);
 });

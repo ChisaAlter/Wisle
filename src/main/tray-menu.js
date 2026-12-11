@@ -17,6 +17,8 @@ const SEPARATOR = { type: 'separator' };
  *   onPetToggle?: (enabled: boolean) => void,
  *   petEnabled?: () => boolean,
  *   onBgDesktop?: () => void,
+ *   onManageCommand?: () => void,
+ *   manageCommandLabel?: string | (() => string),
  *   updateLabel?: () => string,
  *   onUpdate?: () => void,
  *   locale?: import('./desktop-locale').DesktopLocale,
@@ -24,12 +26,34 @@ const SEPARATOR = { type: 'separator' };
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
 function trayMenuTemplate({
-  onShow, onOpenLauncher, onSettings, onMarketplace, onRestart, onQuit, onPetToggle, petEnabled, onBgDesktop, updateLabel, onUpdate, locale,
+  onShow,
+  onOpenLauncher,
+  onSettings,
+  onMarketplace,
+  onRestart,
+  onQuit,
+  onPetToggle,
+  petEnabled,
+  onBgDesktop,
+  onManageCommand,
+  manageCommandLabel,
+  updateLabel,
+  onUpdate,
+  locale,
 }) {
   const messages = (locale || getActiveDesktopLocale()).messages;
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const bgDesktopItem = typeof onBgDesktop === 'function'
     ? [{ label: messages.menuBgDesktop, click: () => onBgDesktop() }]
+    : [];
+  /** @type {Electron.MenuItemConstructorOptions[]} */
+  const manageCommandItem = typeof onManageCommand === 'function'
+    ? [{
+        label: typeof manageCommandLabel === 'function'
+          ? manageCommandLabel()
+          : (manageCommandLabel || messages.cliCommandMenu),
+        click: () => onManageCommand(),
+      }]
     : [];
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const petItem = typeof onPetToggle === 'function' && typeof petEnabled === 'function'
@@ -46,6 +70,7 @@ function trayMenuTemplate({
     { label: messages.settingsMenu, click: () => onSettings() },
     { label: messages.trayMarketplace, click: () => onMarketplace() },
     { label: messages.menuRestartHarness, click: () => onRestart() },
+    ...manageCommandItem,
     ...bgDesktopItem,
     ...petItem,
     ...(typeof updateLabel === 'function' && typeof onUpdate === 'function'
