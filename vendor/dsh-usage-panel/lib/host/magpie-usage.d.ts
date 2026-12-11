@@ -56,10 +56,11 @@ export interface MagpieFolder {
 export declare function createMagpieFolder(file?: string): MagpieFolder;
 /** Fold raw JSONL lines (pure; unparseable / foreign-agent lines are skipped). */
 export declare function foldMagpieLines(lines: Iterable<string>, file?: string): MagpieSource;
-/** Drop the mtime+size cache (tests switch files in the same process). */
+/** Drop the incremental file-offset + mtime cache (tests switch files in the same process). */
 export declare function resetMagpieCache(): void;
 /**
- * Load and fold the ledger, or return null when it cannot be used.
+ * Load and fold the ledger incrementally using committed byte offsets +
+ * mtime/size/prefix validation, or return null when unusable.
  * Never throws: every failure degrades to the log-derived path.
  */
 export declare function loadMagpieSource(file?: string, warn?: (message: string) => void): Promise<MagpieSource | null>;

@@ -1,8 +1,9 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
 const { detectGpuTier } = require('./gpu-tier');
 const {
   getMainWindow,
@@ -17,9 +18,9 @@ const {
   showMain,
   openHarnessSettings,
   openHarnessSession,
-  prepareLauncher,
   setRenderHintsSource,
 } = require('./window');
+const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const {
@@ -66,6 +67,24 @@ const yieldTurn = () => {
 /** @param {string} workspace */
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
+}
+
+/**
+ * Bind browser guests to the current and future harness views.
+ * @param {() => any} getBrowserGuests
+ * @param {() => any} getShortcutService
+ */
+function subscribeBrowserGuests(getBrowserGuests, getShortcutService) {
+  const bind = (/** @type {any} */ view, /** @type {any} */ win) => {
+    getBrowserGuests()?.bind(
+      view.webContents,
+      win,
+      (/** @type {any} */ guest, /** @type {any} */ name) => getShortcutService()?.attachGuest(guest, name),
+    );
+  };
+  onHarnessViewEvent('created', bind);
+  const existingView = getHarnessView();
+  if (existingView) bind(existingView, getMainWindow());
 }
 const listInstalledPlugins = () => require('./plugins').listInstalledPlugins();
 /** @param {any} spec @param {any} options */
@@ -160,7 +179,22 @@ function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeM
     deepLinkCoordinator: deepLinks,
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
-  taskProtection.onCommitCleanup(() => state.cloudRuntime?.stop());
+  const onSystemResume = () => {
+    void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
+      dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
+    });
+  };
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', onSystemResume);
+    powerMonitor.on('unlock-screen', onSystemResume);
+  }
+  taskProtection.onCommitCleanup(() => {
+    if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
+      powerMonitor.removeListener('resume', onSystemResume);
+      powerMonitor.removeListener('unlock-screen', onSystemResume);
+    }
+    return state.cloudRuntime?.stop();
+  });
 }
 
 /**
@@ -197,6 +231,21 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
 }
 
 /**
+ * Bind Windows file-handle quiesce callback so plugin uninstall/rollback retries
+ * can gracefully stop the running Harness Host before renaming locked modules.
+ * @param {import('./dsh').DshManager} dsh
+ * @param {any} taskProtection
+ */
+function installPluginQuiesceHandler(dsh, taskProtection) {
+  const { registerHostQuiesceHandler } = require('./marketplace-install');
+  registerHostQuiesceHandler(async ({ reason }) => {
+    dsh.log(`释放插件文件句柄，准备${reason === 'uninstall-lock' ? '卸载' : '回滚'}前停机…`, 'app');
+    await dsh.stop();
+  });
+  taskProtection?.onCommitCleanup?.(() => registerHostQuiesceHandler(null));
+}
+
+/**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
  * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
  * desktop install control channel, task-control peer, update center, IPC +
@@ -215,7 +264,6 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
  * @param {() => void} deps.quitApp
  * @param {any} deps.projectEnvironment
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
- * @param {(win: any) => any} deps.bindLauncherClose
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
  * @param {(delegatedToken?: any, options?: Record<string, any>) => any} deps.restartWithCleanup
@@ -230,6 +278,8 @@ function installBackgroundDesktop(state, dsh, taskProtection) {
  * @param {any} deps.updateCenterWindow
  * @param {any} deps.updateReadyAttention
  * @param {any} [deps.shellOverlays]
+ * @param {(parentWindow: any, options: Record<string, any>) => Promise<any>} [deps.confirmDialog]
+ * @param {() => any} [deps.firstVisibleWindow]
  * @param {(request: Record<string, any>) => Promise<any>} deps.confirmModelAction
  * @param {(request: Record<string, any>) => Promise<{ ok: boolean }>} deps.showDesktopSecret
  * @param {(options: Record<string, any>) => Promise<any>} [deps.presentNativeMessageBox]
@@ -247,7 +297,6 @@ async function runAppReady({
   quitApp,
   projectEnvironment,
   openLauncher,
-  bindLauncherClose,
   showForeground,
   startDesktopFromLauncher,
   restartWithCleanup,
@@ -262,6 +311,8 @@ async function runAppReady({
   updateCenterWindow,
   updateReadyAttention,
   shellOverlays,
+  confirmDialog,
+  firstVisibleWindow,
   confirmModelAction,
   showDesktopSecret,
   presentNativeMessageBox,
@@ -276,7 +327,7 @@ async function runAppReady({
     userDataDir: app.getPath('userData'),
     readShortcutLink: (/** @type {string} */ path) => shell.readShortcutLink(path),
   }));
-  if (shortcutMigration.status === 'migrated' || shortcutMigration.status === 'failed') {
+  if (['migrated', 'failed'].includes(shortcutMigration.status)) {
     dsh.log(`[legacy-notification-shortcut] ${shortcutMigration.status}`, 'app');
   }
   lastYieldAt = Date.now();
@@ -292,8 +343,21 @@ async function runAppReady({
   fs.mkdirSync(desktopHome, { recursive: true });
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
+  const loginShellAbort = new AbortController();
+  app.once('will-quit', () => { loginShellAbort.abort(); });
+  void startLoginShellEnvironmentProbe({
+    baseEnv: process.env,
+    options: { signal: loginShellAbort.signal },
+    onFailure: (failure) => {
+      dsh.log(`desktop login shell: ${failure.shell} failed (${failure.reason})`, 'app');
+    },
+  });
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
+  onHarnessViewEvent('hide', (/** @type {any} */ win) => getDesktopPet()?.hide(win));
+  onHarnessViewEvent('layout', (/** @type {any} */ win) => getDesktopPet()?.layout(win));
+  onHarnessViewEvent('show', (/** @type {any} */ win) => getDesktopPet()?.show(win));
+  onThemeChange((/** @type {any} */ theme) => getDesktopPet()?.setTheme(theme));
   // Profile/config mutations must refuse BEFORE writing while a blocked
   // import journal persists — the same persistent verdict every other
   // write boundary honors, applied here because profile-ops owns no
@@ -359,6 +423,7 @@ async function runAppReady({
   app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
+  installPluginQuiesceHandler(dsh, taskProtection);
 
   startDesktopInstallControl({
     installPlugin: (/** @type {any} */ spec, /** @type {Record<string, any>} */ options) => installPlugin(spec, {
@@ -483,10 +548,25 @@ async function runAppReady({
     });
 
   await yieldTurn();
+  const { installDesktopCommandManager } = require('./command-management');
+  const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
+    app,
+    state,
+    loadConfig,
+    confirmDialog,
+    firstVisibleWindow,
+    presentNativeMessageBox,
+    ignoreFailure,
+  });
   if (!isLauncherPackage()) {
     const { createDesktopUpdateCenter } = require('./update-center');
     state.updateCenter = createDesktopUpdateCenter(/** @type {any} */ ({
-      app, loadConfig, saveConfig, taskProtection, log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+      app,
+      loadConfig,
+      saveConfig,
+      taskProtection,
+      beforeInstall: () => commandManager.idle(),
+      log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
   }
@@ -535,6 +615,7 @@ async function runAppReady({
   });
   const existingView = getHarnessView();
   if (existingView) getShortcutService().attach(existingView);
+  onHarnessViewEvent('created', (/** @type {any} */ view) => getShortcutService()?.attach(view));
   const { buildMenu } = require('./menu');
   const rebuildMenu = () => buildMenu({
     onOpenWorkspace: () => ignoreFailure(pickWorkspace()),
@@ -542,6 +623,7 @@ async function runAppReady({
     onRestart: () => ignoreFailure(restartWithCleanup()),
     onReload: () => ignoreFailure(reloadWithCleanup()),
     onOpenBgDesktop: openBgDesktopPanel,
+    ...menuCommandProps(),
     shortcuts: getShortcutService(),
   });
   rebuildMenu();
@@ -551,6 +633,7 @@ async function runAppReady({
     onShow: showForeground,
     onOpenLauncher: () => ignoreFailure(openLauncher()),
     onBgDesktop: openBgDesktopPanel,
+    ...trayCommandProps,
     ...(state.updateCenter ? {
       updateLabel: () => {
         const view = state.updateCenter.snapshot();
@@ -627,12 +710,13 @@ async function runAppReady({
   // Sidebar browser guests (upstream webview model): lease-checked
   // will-attach-webview, per-workspace locked-down partitions, Host origin
   // unreachable from guests.
-  const { BrowserGuests, installBrowserGuests } = require('./browser-guests');
+  const { BrowserGuests, installBrowserGuests, getBrowserGuests } = require('./browser-guests');
   installBrowserGuests(new BrowserGuests(() => getHarnessOrigin()), {
     ipcMain,
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
   });
+  subscribeBrowserGuests(getBrowserGuests, getShortcutService);
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
   // child with account-scoped partitions and main-owned credential header
@@ -678,19 +762,23 @@ async function runAppReady({
   session.defaultSession.on('will-download', createDownloadCollisionHandler(app));
 
   await yieldTurn();
-  const launcherWin = await prepareLauncher();
-  bindLauncherClose(launcherWin);
   startDesktopCloudRuntime(state, dsh);
   const startupOptions = { activate: !state.backgroundStartup };
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
+      const handoffTab = ['import', 'plugins'].find((tab) => process.argv.includes(`--launcher-tab=${tab}`));
       // Spawned by the slim launcher package: its gate already decided — go
       // straight to the desktop start instead of opening a second gate.
       if (process.argv.includes('--skip-user-plugins')
         && harness && typeof harness.writePluginSkip === 'function') {
         harness.writePluginSkip(new Error('launcher-skip-user-plugins'));
       }
-      await startDesktopFromLauncher(startupOptions);
+      if (handoffTab) {
+        await openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab: handoffTab });
+      } else {
+        await startDesktopFromLauncher(startupOptions);
+      }
       // The external launcher's gate ran in another process. Seed this
       // desktop's single update status stream without opening another gate.
       if (!state.updateCenter) void checkUpdate();

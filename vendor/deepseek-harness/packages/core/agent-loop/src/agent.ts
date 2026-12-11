@@ -43,7 +43,7 @@ import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnE
 import { canonicalHeader, headerEquals, ToolCallRecovery } from '@deepseek-ai/dsh-session'
 import { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
-import { ToolActivationError, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
+import { REDACTION_FAILURE_TEXT, safeOutputPublish, ToolActivationError, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
 import type { ResolvedToolSet } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox } from './inbox.ts'
@@ -521,7 +521,26 @@ export class ReactLoopAgent implements Agent {
           } catch (error: unknown) {
             try {
               for (const event of toolRecovery.results()) {
-                this.session.append('tool/result', event.data, {
+                const safePublished = safeOutputPublish('session-log', event.data)
+                const safeData = safePublished.ok
+                  ? safePublished.value
+                  : {
+                    turn: event.data.turn,
+                    step: event.data.step,
+                    message: {
+                      role: 'tool' as const,
+                      id: event.data.message.id,
+                      source: event.data.message.source,
+                      toolCallId: event.data.message.toolCallId,
+                      content: [{ type: 'text' as const, text: REDACTION_FAILURE_TEXT }],
+                      isError: true,
+                    },
+                    error: {
+                      name: 'RedactionError',
+                      code: 'REDACTION_ENGINE_FAILURE',
+                    },
+                  }
+                this.session.append('tool/result', safeData, {
                   surfaceOp: 'append',
                   ...event.sourceEventSeqs === undefined ? {} : { sourceEventSeqs: event.sourceEventSeqs },
                 })

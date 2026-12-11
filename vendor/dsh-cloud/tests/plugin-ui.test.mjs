@@ -141,9 +141,27 @@ function createUiHarness(initialState) {
     async repairDevice(payload) {
       apiCalls.push(['repairDevice', payload]);
       if (payload?.confirmed === true) {
-        state = { ...state, tunnelConnected: true, deviceState: { ...(state.deviceState || {}), state: 'active', canConnect: true, reason: null } };
+        state = {
+          ...state,
+          tunnelConnected: true,
+          tunnelState: 'connected',
+          tunnelError: '',
+          tunnelReconnectAttempt: 0,
+          deviceState: { ...(state.deviceState || {}), state: 'active', canConnect: true, reason: null },
+        };
       }
       return { ok: true };
+    },
+    async reconnect(payload) {
+      apiCalls.push(['reconnect', payload]);
+      state = {
+        ...state,
+        tunnelConnected: true,
+        tunnelState: 'connected',
+        tunnelError: '',
+        tunnelReconnectAttempt: 0,
+      };
+      return { ok: true, state: { ...state } };
     },
     async listDevices(opts) {
       apiCalls.push(['listDevices', opts]);
@@ -633,8 +651,14 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   const dsMenuIds = findAll(dualTree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
   assert.deepEqual(dsMenuIds, ['settings', 'action:remote', 'account-open']);
 
-  // Signing into Wisle prefers Wisle displayName while preserving single account-open entry in menu
-  h.setState({ signedIn: true, user: { id: 'w_1', displayName: '鲸屿用户' } });
+  // Signing into Wisle (healthy online) prefers Wisle displayName, renders ZERO avatar badge, and preserves single account-open entry in menu
+  h.setState({
+    signedIn: true,
+    user: { id: 'w_1', displayName: '鲸屿用户' },
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+    tunnelConnected: true,
+    tunnelState: 'connected',
+  });
   await store.refreshDetails();
   dualTree = h.renderTree(DualLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
   dualBtn = findAll(dualTree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
@@ -642,9 +666,13 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   assert.equal(dualBtn.props.title, '鲸屿用户');
   assert.ok(dualBtn.props['aria-label'].includes('鲸屿用户'));
   assert.equal(findAll(dualTree, (n) => n.props?.className === 'dshc-avatarDot').length, 0);
+  assert.equal(findAll(dualTree, (n) => n.props?.['data-avatar-badge'] !== undefined).length, 0);
 
   const dualIds = findAll(dualTree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
   assert.deepEqual(dualIds, ['settings', 'action:remote', 'account-open']);
+  const statusLabel = findAll(dualTree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0];
+  assert.ok(statusLabel);
+  assert.equal(textOf(statusLabel), '鲸屿云端 · 在线');
   findAll(dualTree, (n) => n.props['data-menu-id'] === 'account-open')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(deepseekSignOutCalls, 0);
@@ -2624,12 +2652,15 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
   const AccountSection = loaded.createCloudAccountSection({ cloudStore: store, useCloudState });
   const t = (key, vars) => translateCloud('zh', key, vars);
 
-  // Notice card renders broken warning and opens account settings
+  // Notice card renders broken warning with specific reason and details button opens account settings
   let openedSection = null;
   const noticeNode = h.renderTree(Notices, { openSettings: (sec) => { openedSection = sec; }, t });
   assert.equal(noticeNode.props['data-cloud-notice'], 'broken');
   assert.match(textOf(noticeNode), /本机连接凭据异常/);
-  noticeNode.props.onClick();
+  assert.match(textOf(noticeNode), /服务端已拒绝本机旧设备凭据/);
+  const detailsBtn = findAll(noticeNode, (n) => n.props?.['data-cloud-notice-action'] === 'details')[0];
+  assert.ok(detailsBtn, 'expected details button on CloudNotices');
+  detailsBtn.props.onClick();
   assert.equal(openedSection, 'account');
 
   // Account page immediately surfaces broken diagnosis + repair button without expanding advanced row
@@ -3009,6 +3040,303 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   assert.ok(bareFailToast);
   assert.equal(textOf(bareFailToast), tEn('handoff.failed'));
   assert.notEqual(textOf(bareFailToast), tEn('handoff.success'));
+
+  store.dispose();
+});
+
+test('CloudLauncher avatar micro-badge stays absent when healthy, surfaces warn/error badges on anomalies, and offers 1-click menu reconnect/repair', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    user: { id: 'usr_ux', displayName: 'WisleDev' },
+    activeSpaceId: 'sp-ux',
+    spaces: [{ spaceId: 'sp-ux', name: 'Main' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-ux', reason: null },
+    tunnelConnected: true,
+    tunnelState: 'connected',
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+
+  let localConnState = 'connected';
+  let localReconnectCalls = 0;
+  let openedSection = null;
+  const slots = {
+    entries: () => [{ options: { id: 'remote', order: 50, label: () => '远程' } }],
+    subscribe: () => () => {},
+  };
+  const locale = { current: 'zh-CN', subscribe: () => () => {} };
+  const Launcher = loaded.createCloudLauncher({
+    slots,
+    locale,
+    cloudStore: store,
+    useCloudState: () => store.getSnapshot(),
+    useConnectionState: () => localConnState,
+    reconnectConnection: () => { localReconnectCalls += 1; },
+  });
+  const t = (k, v) => translateCloud('zh', k, v);
+
+  // 1) Healthy state -> ZERO badge in both expanded Dock and collapsed Rail
+  let tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  assert.equal(findAll(tree, (n) => n.props?.['data-avatar-badge'] !== undefined).length, 0);
+  h.resetHooks();
+  tree = h.renderTree(Launcher, { wide: false, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  assert.equal(findAll(tree, (n) => n.props?.['data-avatar-badge'] !== undefined).length, 0);
+
+  // 2) Cloud reconnecting -> warn pulsing badge + menu 1-click reconnect calls cloudStore.reconnect()
+  h.setState({ tunnelConnected: false, tunnelState: 'reconnecting', tunnelReconnectAttempt: 2 });
+  await store.refreshDetails();
+  h.resetHooks();
+  tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  let badge = findAll(tree, (n) => n.props?.['data-avatar-badge'] !== undefined)[0];
+  assert.ok(badge);
+  assert.equal(badge.props['data-avatar-badge'], 'warn');
+  assert.equal(badge.props['data-avatar-badge-pulse'], 'true');
+
+  // Open menu and trigger 1-click reconnect
+  let trigger = findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
+  let focusCalls = 0;
+  trigger.props.ref.current = { focus: () => { focusCalls += 1; } };
+  trigger.props.onClick();
+  tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), '鲸屿云端 · 重连中…');
+  let menuIds = findAll(tree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
+  assert.deepEqual(menuIds, ['connection-action', 'settings', 'action:remote', 'account-open']);
+  findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0].props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(focusCalls, 1);
+  assert.equal(h.apiCalls.some((c) => c[0] === 'reconnect'), true);
+
+  // 3) Cloud broken -> error badge (no pulse) + menu 1-click repair calls repairDevice({ spaceId, confirmed: true })
+  h.setState({
+    deviceState: { state: 'broken', canConnect: false, deviceId: 'dev-ux', reason: 'unauthorized' },
+    tunnelConnected: false,
+    tunnelState: 'disconnected',
+  });
+  await store.refreshDetails();
+  h.resetHooks();
+  tree = h.renderTree(Launcher, { wide: false, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  badge = findAll(tree, (n) => n.props?.['data-avatar-badge'] !== undefined)[0];
+  assert.equal(badge.props['data-avatar-badge'], 'error');
+  assert.equal(badge.props['data-avatar-badge-pulse'], 'false');
+  trigger = findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0];
+  trigger.props.onClick();
+  tree = h.renderTree(Launcher, { wide: false, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  const repairItem = findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0];
+  assert.equal(textOf(repairItem), '修复本机连接');
+  repairItem.props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.apiCalls.some((c) => c[0] === 'repairDevice' && c[1].spaceId === 'sp-ux' && c[1].confirmed === true), true);
+
+  // 4) Cloud foreign -> opens settings('account') for explicit switch confirmation
+  h.setState({
+    deviceState: { state: 'foreign', canConnect: false, deviceId: 'dev-ux', reason: 'user-mismatch' },
+    tunnelConnected: false,
+  });
+  await store.refreshDetails();
+  h.resetHooks();
+  tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0].props.onClick();
+  tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0].props.onClick();
+  assert.equal(openedSection, 'account');
+
+  // 5) Local connection disconnected -> warn badge + menu 1-click calls connection.reconnect()
+  h.setState({
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-ux', reason: null },
+    tunnelConnected: true,
+    tunnelState: 'connected',
+  });
+  await store.refreshDetails();
+  localConnState = 'disconnected';
+  h.resetHooks();
+  tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  badge = findAll(tree, (n) => n.props?.['data-avatar-badge'] !== undefined)[0];
+  assert.equal(badge.props['data-avatar-badge'], 'warn');
+  findAll(tree, (n) => n.type === 'button' && n.props['aria-haspopup'] === 'menu')[0].props.onClick();
+  tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
+  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), '本地服务 · 未连接');
+  findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0].props.onClick();
+  assert.equal(localReconnectCalls, 1);
+
+  store.dispose();
+});
+
+test('CloudNotices stays silent on transient offline, executes in-place repair/switch, supports signature dismiss, and CloudAccountSection exposes offline reconnect', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    user: { id: 'usr_n', displayName: 'NoticeUser', email: 'n@wisle.test' },
+    activeSpaceId: 'sp-n',
+    spaces: [{ spaceId: 'sp-n', name: 'Main' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-n', reason: null },
+    tunnelConnected: false,
+    tunnelState: 'disconnected',
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  const useCloudState = () => store.getSnapshot();
+  const Notices = loaded.createCloudNotices({ cloudStore: store, useCloudState });
+  const AccountSection = loaded.createCloudAccountSection({ cloudStore: store, useCloudState });
+  const t = (k, v) => translateCloud('zh', k, v);
+
+  // 1) Transient offline (active && !tunnelConnected) MUST NOT pop up CloudNotices
+  assert.equal(h.renderTree(Notices, { openSettings: () => {}, t }), null);
+
+  // 2) WisleAccountCard distinguishes offline & reconnecting and provides inline reconnect button
+  h.resetHooks();
+  let accTree = h.renderTree(AccountSection, { t });
+  assert.match(textOf(accTree), /设备隧道未连接/);
+  const reconnectBtn = findAll(accTree, (n) => n.props?.['data-wisle-action'] === 'reconnect')[0];
+  assert.ok(reconnectBtn, 'expected inline reconnect button on WisleAccountCard when offline');
+  reconnectBtn.props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.apiCalls.some((c) => c[0] === 'reconnect'), true);
+
+  // Reconnecting state shows warning tag with reconnecting label
+  h.setState({ tunnelConnected: false, tunnelState: 'reconnecting' });
+  await store.refreshDetails();
+  h.resetHooks();
+  accTree = h.renderTree(AccountSection, { t });
+  assert.match(textOf(accTree), /正在重连…/);
+
+  // 3) Blocking broken state pops up frosted-glass card with in-place repair + dismiss by state signature
+  h.setState({
+    deviceState: { state: 'broken', canConnect: false, deviceId: 'dev-n', reason: 'decrypt-failed' },
+    tunnelConnected: false,
+  });
+  await store.refreshDetails();
+  h.resetHooks();
+  let noticeTree = h.renderTree(Notices, { openSettings: () => {}, t });
+  assert.equal(noticeTree.props['data-cloud-notice'], 'broken');
+  assert.match(textOf(noticeTree), /无法通过系统密钥链解密/);
+
+  // Dismiss hides card for current state signature
+  const dismissBtn = findAll(noticeTree, (n) => n.props?.['data-cloud-notice-action'] === 'dismiss')[0];
+  assert.ok(dismissBtn);
+  dismissBtn.props.onClick();
+  assert.equal(h.renderTree(Notices, { openSettings: () => {}, t }), null);
+
+  // New blocking state signature (orphaned) re-surfaces card and primary button invokes repairDevice directly
+  h.setState({
+    deviceState: { state: 'orphaned', canConnect: false, deviceId: 'dev-n', reason: 'device-not-found' },
+  });
+  await store.refreshDetails();
+  noticeTree = h.renderTree(Notices, { openSettings: () => {}, t });
+  assert.equal(noticeTree.props['data-cloud-notice'], 'orphaned');
+  const repairPrimary = findAll(noticeTree, (n) => n.props?.['data-cloud-notice-action'] === 'primary')[0];
+  assert.ok(repairPrimary);
+  repairPrimary.props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.apiCalls.some((c) => c[0] === 'repairDevice' && c[1].spaceId === 'sp-n' && c[1].confirmed === true), true);
+
+  // 4) Foreign state primary button directly invokes confirmForeignDevice({ action: 'replace' })
+  h.setState({
+    deviceState: { state: 'foreign', canConnect: false, deviceId: 'dev-n', reason: 'user-mismatch' },
+  });
+  await store.refreshDetails();
+  h.resetHooks();
+  noticeTree = h.renderTree(Notices, { openSettings: () => {}, t });
+  assert.equal(noticeTree.props['data-cloud-notice'], 'foreign');
+  assert.equal(noticeTree.props['data-cloud-notice-tone'], 'warn');
+  findAll(noticeTree, (n) => n.props?.['data-cloud-notice-action'] === 'primary')[0].props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(h.apiCalls.some((c) => c[0] === 'confirmForeignDevice' && c[1].action === 'replace'), true);
+
+  // 5) Stopped state surfaces card with details button and no broken repair button
+  h.setState({
+    deviceState: { state: 'stopped', canConnect: false, deviceId: 'dev-n', reason: 'update-required', minClientVersion: '2.0.0' },
+  });
+  await store.refreshDetails();
+  h.resetHooks();
+  noticeTree = h.renderTree(Notices, { openSettings: () => {}, t });
+  assert.equal(noticeTree.props['data-cloud-notice'], 'stopped');
+  assert.match(textOf(noticeTree), /2\.0\.0/);
+  assert.equal(findAll(noticeTree, (n) => n.props?.['data-cloud-notice-action'] === 'primary').length, 0);
+
+  // 6) Verify bilingual zh/en parity for all new launcher & account keys
+  for (const key of [
+    'launcher.statusCloudOnline',
+    'launcher.statusCloudReconnecting',
+    'launcher.statusCloudOffline',
+    'launcher.statusCloudAlert',
+    'launcher.statusLocalDisconnected',
+    'launcher.statusLocalConnecting',
+    'launcher.reconnectNow',
+    'launcher.repairConnection',
+    'launcher.resolveAccountConflict',
+    'launcher.checkConnectionDetails',
+    'launcher.noticeStopped',
+    'launcher.noticeActionRepair',
+    'launcher.noticeActionReregister',
+    'launcher.noticeDetails',
+    'launcher.noticeDismiss',
+    'account.tunnelReconnecting',
+    'account.tunnelReconnect',
+  ]) {
+    const zhVal = translateCloud('zh', key, { state: '异常' });
+    const enVal = translateCloud('en', key, { state: 'Issue' });
+    assert.notEqual(zhVal, key, `missing zh translation for ${key}`);
+    assert.notEqual(enVal, key, `missing en translation for ${key}`);
+    assert.notEqual(zhVal, enVal, `expected distinct zh/en copy for ${key}`);
+  }
+
+  store.dispose();
+});
+
+test('CloudAccountSection DevicesPanel maps remote revoked and offline devices via decodeDevicePresence without falling back to active', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    officialAvailable: true,
+    serverMode: 'official',
+    serverOrigin: 'https://cloud.wisle.dev',
+    user: { id: 'u_dev', displayName: 'Dev Tester', email: 'dev@wisle.test' },
+    activeSpaceId: 'sp_1',
+    spaces: [{ spaceId: 'sp_1', name: 'Main Space' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev_local', reason: null },
+    trustMode: { mode: 'enforce', effectiveMode: 'enforce', sealIntact: true },
+    tunnelConnected: true,
+    tunnelState: 'connected',
+    devicesPayload: {
+      localDevices: [{ deviceId: 'dev_local', name: 'Local PC', state: 'active', isCurrent: true }],
+      serverDevices: [
+        { deviceId: 'dev_revoked', name: 'Old Laptop', status: 'revoked' },
+        { deviceId: 'dev_offline', name: 'Home Box', status: 'paired_offline', online: false },
+        { deviceId: 'dev_online', name: 'Work Mac', status: 'online_idle', online: true },
+      ],
+    },
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  await store.refreshDetails();
+  const AccountSection = loaded.createCloudAccountSection({
+    cloudStore: store,
+    useCloudState: () => store.getSnapshot(),
+  });
+  const t = (k, v) => translateCloud('zh', k, v);
+
+  let tree = h.renderTree(AccountSection, { t });
+  const advToggle = findAll(tree, (n) => n.props?.['data-cloud-advanced-toggle'] !== undefined)[0];
+  findAll(advToggle, (n) => n.type === 'button')[0].props.onClick();
+  tree = h.renderTree(AccountSection, { t });
+
+  const devicesSection = findAll(tree, (n) => n.props?.['data-cloud-section'] === 'devices')[0];
+  const rows = findAll(devicesSection, (n) => n.props?.className === 'dshc-listItem');
+  const revokedRow = rows.find((r) => textOf(r).includes('dev_revoked'));
+  const offlineRow = rows.find((r) => textOf(r).includes('dev_offline'));
+  const onlineRow = rows.find((r) => textOf(r).includes('dev_online'));
+
+  assert.ok(revokedRow);
+  assert.ok(textOf(revokedRow).includes(t('account.deviceState.tombstone')));
+  assert.equal(findAll(revokedRow, (n) => n.type === 'button')[0].props.disabled, true);
+
+  assert.ok(offlineRow);
+  assert.ok(textOf(offlineRow).includes(t('account.deviceState.signed-out')));
+  assert.equal(textOf(offlineRow).includes(t('account.deviceState.active')), false);
+
+  assert.ok(onlineRow);
+  assert.ok(textOf(onlineRow).includes(t('account.deviceState.active')));
 
   store.dispose();
 });
