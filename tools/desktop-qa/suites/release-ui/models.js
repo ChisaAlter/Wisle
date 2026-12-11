@@ -1,9 +1,14 @@
 'use strict';
 
+/** @import { QaWebContents } from '../../core/page-globals' */
+
 /**
  * Open the Settings -> Models custom provider form and switch to the Custom tab when present.
- * @param {any} wc
- * @param {{ waitUntil: (probe: () => Promise<any>, timeoutMs: number) => Promise<any>, pageScript: (wc: any, body: string, args?: any) => Promise<any> }} helpers
+ * @param {QaWebContents} wc
+ * @param {{
+ *   waitUntil: (probe: () => Promise<any>, timeoutMs: number) => Promise<any>,
+ *   pageScript: (wc: QaWebContents, body: string, args?: Record<string, unknown>) => Promise<any>,
+ * }} helpers
  * @returns {Promise<{ clickedAdd: any, customMode: any, form: any, detail: string }>}
  */
 async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
@@ -43,13 +48,13 @@ async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
 /**
  * Select a newly added custom model (such as `grok-4.6`) via the real composer model
  * picker so `session.selectModel` persists both session state and `agent-default-model`.
- * @param {any} wc
+ * @param {QaWebContents} wc
  * @param {{
  *   dismiss: () => Promise<void>,
  *   waitUntil: (probe: () => Promise<any>, timeoutMs: number) => Promise<any>,
- *   pageScript: (wc: any, body: string, args?: any) => Promise<any>,
- *   openComposerModelMenu: (wc: any) => Promise<boolean>,
- *   closeComposerModelMenu: (wc: any, pressEscape?: Function) => Promise<void>,
+ *   pageScript: (wc: QaWebContents, body: string, args?: Record<string, unknown>) => Promise<any>,
+ *   openComposerModelMenu: (wc: QaWebContents) => Promise<boolean>,
+ *   closeComposerModelMenu: (wc: QaWebContents, pressEscape?: Function) => Promise<void>,
  *   pressEscape?: Function,
  * }} helpers
  * @param {string} [modelId]
@@ -91,7 +96,7 @@ async function selectCustomModelInComposer(wc, helpers, modelId = 'grok-4.6') {
       return label.toLowerCase().includes(String(args.modelId || '').toLowerCase()) ? label.slice(0, 120) : null;
     `, { modelId }), 8_000);
     return settled
-      ? { ok: true, detail: settled }
+      ? { ok: true, detail: String(settled) }
       : { ok: false, detail: `composer model trigger did not settle on ${modelId}` };
   } finally {
     await helpers.closeComposerModelMenu(wc, helpers.pressEscape);

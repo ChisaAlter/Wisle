@@ -32,6 +32,7 @@ const NODE_CJS_FILES = [
   'src/main-launcher/**/*.{js,cjs}',
   'src/renderer/**/*.cjs',
   'scripts/**/*.{js,cjs}',
+  'tools/desktop-qa/**/*.js',
   'tools/**/*.cjs',
   'vendor/dsh-remote/**/*.cjs',
   'dsh-acp/**/*.cjs',
@@ -297,9 +298,6 @@ export default [
       'src/preload/**/*.js',
       'src/main/preview-guest-preload.js',
       'src/main/preview-pip-preload.js',
-      'src/main/*-qa.js',
-      'src/main/release-ui-walk.js',
-      'src/main/release-ui-workspace-connect.js',
       'src/main/desktop-tabs-geometry-guard.js',
       'src/main/preview-pick-helpers.js',
       'src/main/smoke/welcome-presentation.js',
@@ -313,6 +311,7 @@ export default [
       'scripts/c-acceptance/*.mjs',
       'scripts/run-whale-big-fish-qa.mjs',
       'scripts/whale-ui-contrast/audit-page.cjs',
+      'tools/desktop-qa/**/*.js',
       'tools/**/*.mjs',
     ],
     languageOptions: {
@@ -321,7 +320,7 @@ export default [
   },
   // Browser-evaluated QA helpers injected into Electron webContents.
   {
-    files: ['src/main/*-qa.js'],
+    files: ['tools/desktop-qa/**/*.js'],
     languageOptions: {
       globals: {
         composerModelTrigger: 'readonly',
@@ -342,8 +341,10 @@ export default [
       'src/renderer/boot-recovery.js',
       'src/renderer/feedback.js',
       'src/renderer/file-preview.js',
+      'src/renderer/ipc-resilience.js',
       'src/renderer/pet-dialogue.js',
       'src/renderer/pet-wander.js',
+      'src/renderer/update-center-model.js',
       'src/renderer/update-center.js',
       'src/renderer/window-controls.js',
     ],
@@ -926,6 +927,7 @@ export default [
       'src/**/*.test.{js,mjs,cjs}',
       'scripts/**/*.test.{js,mjs,cjs}',
       'mobile/web/**/*.test.{js,mjs,cjs}',
+      'tools/desktop-qa/**/*.test.{js,mjs,cjs}',
     ],
     plugins: { whaleisle },
     rules: { 'whaleisle/no-bare-error-assert': 'error' },
