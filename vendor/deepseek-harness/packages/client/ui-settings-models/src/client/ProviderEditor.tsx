@@ -573,6 +573,13 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     }
     const testBlockedReason = keyRemoval !== undefined ? 'keyRemovePending' : shownKeyFailure
     const showConnectionTest = props.credentialOnly !== true && family === 'pi-ai'
+    const credentialHintId = `${props.provider}-credential-hint`
+    const credentialErrorId = `${props.provider}-credential-error`
+    const hasCredentialError = shownKeyFailure !== undefined && !protocolKeyMissing
+    const credentialDescribedBy = [
+      credentialHint === undefined ? undefined : credentialHintId,
+      shownKeyFailure === undefined ? undefined : credentialErrorId,
+    ].filter((id): id is string => id !== undefined).join(' ') || undefined
     const keyInputElement = keylessNativeAuth
       ? null
       : (
@@ -588,8 +595,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           } : {}}
           placeholder={keyPlaceholder}
           aria-label={t('keyInput')}
-          aria-invalid={shownKeyFailure !== undefined && !protocolKeyMissing}
-          aria-describedby={credentialHint === undefined ? undefined : `${props.provider}-credential-hint`}
+          aria-invalid={hasCredentialError}
+          aria-describedby={credentialDescribedBy}
+          aria-errormessage={hasCredentialError ? credentialErrorId : undefined}
           required={props.credentialRequired === true || protocolNeedsKeyHere}
           autoFocus={props.autoFocusCredential === true}
           disabled={disabled || keyRemoval?.removed === true}
@@ -701,11 +709,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 />
               )
               : keyInputElement}
-            {credentialHint === undefined ? null : <p id={`${props.provider}-credential-hint`} className={styles[keyRemoval !== undefined || missingRefs ? 'notice' : keyText.length > 0 || detectedRef === undefined ? 'advancedHint' : 'savedNotice']}>{credentialHint}</p>}
+            {credentialHint === undefined ? null : <p id={credentialHintId} className={styles[keyRemoval !== undefined || missingRefs ? 'notice' : keyText.length > 0 || detectedRef === undefined ? 'advancedHint' : 'savedNotice']}>{credentialHint}</p>}
             {/* A key the protocol requires is a requirement still to meet, not a fault. */}
             {shownKeyFailure === undefined
               ? null
-              : <p className={styles[protocolKeyMissing ? 'advancedHint' : 'error']}>{t(shownKeyFailure)}</p>}
+              : <p id={credentialErrorId} role={protocolKeyMissing ? undefined : 'alert'} className={styles[protocolKeyMissing ? 'advancedHint' : 'error']}>{t(shownKeyFailure)}</p>}
           </div>
           : showConnectionTest
             ? (

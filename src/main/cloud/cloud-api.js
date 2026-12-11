@@ -200,9 +200,7 @@ function createCloudApiClient(options = {}) {
     const timeoutMs = Number.isFinite(reqOpts.timeoutMs) && Number(reqOpts.timeoutMs) > 0
       ? Number(reqOpts.timeoutMs)
       : 15_000;
-    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-      ? AbortSignal.timeout(timeoutMs)
-      : undefined;
+    const signal = AbortSignal.timeout(timeoutMs);
     /** @type {Response} */
     let response;
     try {
@@ -210,7 +208,7 @@ function createCloudApiClient(options = {}) {
         method: reqOpts.method || 'GET',
         headers,
         body: bodyText,
-        ...(signal ? { signal } : {}),
+        signal,
       });
     } catch (error) {
       const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
