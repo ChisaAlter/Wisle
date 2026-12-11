@@ -2,16 +2,28 @@
 // fallbacks when unit tests stub ui-primitives as {}.
 import {
   forwardRef,
+  useCallback,
+  useEffect,
+  useId,
   useMemo,
+  useRef,
   type ButtonHTMLAttributes,
   type ComponentType,
+  type CSSProperties,
   type ForwardRefExoticComponent,
+  type HTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type Ref,
   type RefAttributes,
+  type RefObject,
   type TextareaHTMLAttributes,
 } from 'react';
+import { createPortal } from 'react-dom';
 import * as UiPrimitives from '@deepseek-ai/dsh-client-ui-primitives';
+import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
 
 function resolvePrimitive<P>(name: string): ComponentType<P> | null {
   const candidate = (UiPrimitives as Record<string, unknown>)[name];
@@ -460,4 +472,604 @@ export interface ToastPrimitiveProps {
 
 export function resolveUiToast(): ComponentType<ToastPrimitiveProps> | null {
   return resolvePrimitive<ToastPrimitiveProps>('Toast');
+}
+
+// ---- Shared Accessible Primitives (SplitRow, AccessibleMenu, ModalDialog, TabList/TabPanel) ----
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+const MENU_ITEM_SELECTOR = [
+  '[role="menuitem"]:not([disabled]):not([aria-disabled="true"])',
+  '[role="menuitemradio"]:not([disabled]):not([aria-disabled="true"])',
+  '[role="menuitemcheckbox"]:not([disabled]):not([aria-disabled="true"])',
+].join(', ');
+
+function isHtmlElement(node: unknown): node is HTMLElement {
+  return Boolean(node && typeof node === 'object' && (node as Node).nodeType === 1 && typeof (node as HTMLElement).focus === 'function');
+}
+
+function isElementFocusable(el: HTMLElement): boolean {
+  if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
+    return false;
+  }
+  if (el.getAttribute('aria-hidden') === 'true' || el.hidden) {
+    return false;
+  }
+  if (el.style?.display === 'none' || el.style?.visibility === 'hidden') {
+    return false;
+  }
+  if (el.closest('[hidden], [inert], [aria-hidden="true"]')) {
+    return false;
+  }
+  return typeof el.focus === 'function';
+}
+
+function getFocusableDescendants(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isElementFocusable);
+}
+
+function getEnabledMenuItems(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR)).filter(isElementFocusable);
+}
+
+function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
+  if (!ref) return;
+  if (typeof ref === 'function') {
+    ref(value);
+  } else {
+    (ref as { current: T | null }).current = value;
+  }
+}
+
+export interface SplitRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  leading?: ReactNode;
+  trailing?: ReactNode;
+  children: ReactNode;
+  onPrimaryClick?: (event: ReactMouseEvent<HTMLElement>) => void;
+  onPrimaryKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  primaryRef?: Ref<HTMLButtonElement>;
+  primaryClassName?: string;
+  primaryAriaLabel?: string;
+  primaryAriaCurrent?: ButtonHTMLAttributes<HTMLButtonElement>['aria-current'];
+  primaryTitle?: string;
+  primaryDisabled?: boolean;
+  /** Set false when rendering an inline <input> (e.g. rename) so no interactive control nests inside a <button>. */
+  primaryInteractive?: boolean;
+}
+
+export const SplitRow = forwardRef<HTMLDivElement, SplitRowProps>(function SplitRow(
+  {
+    leading,
+    trailing,
+    children,
+    onPrimaryClick,
+    onPrimaryKeyDown,
+    primaryRef,
+    primaryClassName,
+    primaryAriaLabel,
+    primaryAriaCurrent,
+    primaryTitle,
+    primaryDisabled = false,
+    primaryInteractive = true,
+    className,
+    onClick,
+    ...rest
+  },
+  ref,
+) {
+  const handleContainerClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    onClick?.(event);
+    if (event.defaultPrevented) return;
+    if (event.target === event.currentTarget && primaryInteractive && !primaryDisabled && onPrimaryClick) {
+      onPrimaryClick(event);
+    }
+  };
+
+  const primaryCls = ['dsh-bots-split-row-primary', primaryClassName ?? ''].filter(Boolean).join(' ');
+
+  return (
+    <div
+      ref={ref}
+      className={className}
+      onClick={handleContainerClick}
+      {...rest}
+    >
+      {leading}
+      {primaryInteractive ? (
+        <button
+          ref={primaryRef}
+          type="button"
+          className={primaryCls}
+          aria-label={primaryAriaLabel}
+          aria-current={primaryAriaCurrent}
+          title={primaryTitle}
+          disabled={primaryDisabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            onPrimaryClick?.(event);
+          }}
+          onKeyDown={onPrimaryKeyDown}
+        >
+          {children}
+        </button>
+      ) : (
+        <div className={primaryCls}>
+          {children}
+        </div>
+      )}
+      {trailing}
+    </div>
+  );
+});
+
+export interface AccessibleMenuProps {
+  open: boolean;
+  onClose: () => void;
+  ariaLabel: string;
+  triggerRef?: RefObject<HTMLElement | null>;
+  triggerEl?: HTMLElement | null;
+  contextTriggerRef?: RefObject<HTMLElement | null>;
+  contextTriggerEl?: HTMLElement | null;
+  closeOnScroll?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+  'data-dsh-bots-popover'?: string;
+  'data-motion'?: string;
+  'data-state'?: string;
+  onClick?: (event: ReactMouseEvent<HTMLDivElement>) => void;
+}
+
+export function AccessibleMenu({
+  open,
+  onClose,
+  ariaLabel,
+  triggerRef,
+  triggerEl,
+  contextTriggerRef,
+  contextTriggerEl,
+  closeOnScroll = false,
+  className,
+  style,
+  children,
+  'data-dsh-bots-popover': dataPopover,
+  'data-motion': dataMotion,
+  'data-state': dataState,
+  onClick,
+}: AccessibleMenuProps) {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+
+  useAnchoredPopoverDismiss({
+    open,
+    popoverRef: menuRef,
+    triggerRef,
+    triggerEl,
+    contextTriggerRef,
+    contextTriggerEl,
+    returnFocusRef,
+    onClose,
+    closeOnScroll,
+  });
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') {
+      return undefined;
+    }
+    const active = isHtmlElement(document.activeElement) ? document.activeElement : null;
+    const explicitTrigger = triggerEl ?? triggerRef?.current ?? null;
+    if (explicitTrigger) {
+      returnFocusRef.current = explicitTrigger;
+    } else if (active && !menuRef.current?.contains(active)) {
+      returnFocusRef.current = active;
+    }
+
+    const items = getEnabledMenuItems(menuRef.current);
+    if (items.length > 0) {
+      items[0].focus();
+    } else if (menuRef.current) {
+      menuRef.current.focus();
+    }
+    return undefined;
+  }, [open, triggerEl, triggerRef]);
+
+  const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
+    if (event.key === 'Tab') {
+      onClose();
+      return;
+    }
+    const items = getEnabledMenuItems(menuRef.current);
+    if (items.length === 0) return;
+
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0;
+      items[next]?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      const prev = currentIndex >= 0 ? (currentIndex - 1 + items.length) % items.length : items.length - 1;
+      items[prev]?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      items[items.length - 1]?.focus();
+    }
+  }, [onClose, open]);
+
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label={ariaLabel}
+      aria-hidden={open ? undefined : true}
+      tabIndex={-1}
+      className={className ? `dsh-bots-popover ${className}` : 'dsh-bots-popover'}
+      style={style}
+      data-dsh-bots-popover={dataPopover}
+      data-motion={dataMotion}
+      data-state={dataState}
+      onKeyDown={handleKeyDown}
+      onClick={onClick}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+interface BackgroundHideRecord {
+  el: HTMLElement;
+  prevAriaHidden: string | null;
+  prevInert: boolean;
+}
+
+const activeModalBackdrops = new Set<HTMLElement>();
+let hiddenBackgroundRecords: BackgroundHideRecord[] = [];
+
+function syncModalBackgroundInert(): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (activeModalBackdrops.size === 0) {
+    for (const rec of hiddenBackgroundRecords) {
+      if (rec.prevAriaHidden === null) {
+        rec.el.removeAttribute('aria-hidden');
+      } else {
+        rec.el.setAttribute('aria-hidden', rec.prevAriaHidden);
+      }
+      if ('inert' in rec.el) {
+        rec.el.inert = rec.prevInert;
+      }
+    }
+    hiddenBackgroundRecords = [];
+    return;
+  }
+  const tracked = new Set(hiddenBackgroundRecords.map((r) => r.el));
+  for (const child of Array.from(document.body.children)) {
+    if (!isHtmlElement(child)) continue;
+    if (activeModalBackdrops.has(child)) continue;
+    if (child.classList.contains('dsh-bots-backdrop') || child.classList.contains('dsh-bots-toasts')) continue;
+    if (child.getAttribute('role') === 'menu' || child.classList.contains('dsh-bots-popover')) continue;
+    if (tracked.has(child)) continue;
+    hiddenBackgroundRecords.push({
+      el: child,
+      prevAriaHidden: child.getAttribute('aria-hidden'),
+      prevInert: 'inert' in child ? Boolean(child.inert) : false,
+    });
+    child.setAttribute('aria-hidden', 'true');
+    if ('inert' in child) {
+      child.inert = true;
+    }
+  }
+}
+
+export interface ModalDialogRenderIds {
+  titleId: string;
+  descriptionId: string;
+}
+
+export interface ModalDialogProps {
+  open: boolean;
+  onClose: () => void;
+  role?: 'dialog' | 'alertdialog';
+  ariaLabel?: string;
+  hasDescription?: boolean;
+  dialogClassName?: string;
+  closeDisabled?: boolean;
+  closeOnBackdropClick?: boolean;
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  dialogRef?: Ref<HTMLDivElement>;
+  dialogProps?: HTMLAttributes<HTMLDivElement>;
+  children: ReactNode | ((ids: ModalDialogRenderIds) => ReactNode);
+}
+
+export function ModalDialog({
+  open,
+  onClose,
+  role = 'dialog',
+  ariaLabel,
+  hasDescription = false,
+  dialogClassName,
+  closeDisabled = false,
+  closeOnBackdropClick = true,
+  initialFocusRef,
+  dialogRef,
+  dialogProps,
+  children,
+}: ModalDialogProps) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const internalDialogRef = useRef<HTMLDivElement | null>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const closeDisabledRef = useRef(closeDisabled);
+  closeDisabledRef.current = closeDisabled;
+
+  const setDialogElement = useCallback((el: HTMLDivElement | null) => {
+    internalDialogRef.current = el;
+    assignRef(dialogRef, el);
+  }, [dialogRef]);
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') {
+      return undefined;
+    }
+    const prev = isHtmlElement(document.activeElement) ? document.activeElement : null;
+    previousActiveRef.current = prev;
+
+    const backdrop = backdropRef.current;
+    if (backdrop) {
+      activeModalBackdrops.add(backdrop);
+      syncModalBackgroundInert();
+    }
+
+    const dialog = internalDialogRef.current;
+    if (dialog) {
+      const currentActive = document.activeElement;
+      if (!currentActive || !dialog.contains(currentActive)) {
+        const preferred = initialFocusRef?.current;
+        if (preferred && dialog.contains(preferred) && isElementFocusable(preferred)) {
+          preferred.focus();
+        } else {
+          const autoFocusEl = dialog.querySelector<HTMLElement>('[autofocus]');
+          if (autoFocusEl && isElementFocusable(autoFocusEl)) {
+            autoFocusEl.focus();
+          } else {
+            const focusables = getFocusableDescendants(dialog);
+            if (focusables.length > 0) {
+              focusables[0].focus();
+            } else {
+              dialog.focus();
+            }
+          }
+        }
+      }
+    }
+
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        if (!closeDisabledRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          onCloseRef.current();
+        }
+        return;
+      }
+      if (event.key === 'Tab') {
+        const currentDialog = internalDialogRef.current;
+        if (!currentDialog) return;
+        const focusables = getFocusableDescendants(currentDialog);
+        if (focusables.length === 0) {
+          event.preventDefault();
+          currentDialog.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (event.shiftKey) {
+          if (!active || active === first || !currentDialog.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !currentDialog.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      if (backdrop) {
+        activeModalBackdrops.delete(backdrop);
+      }
+      syncModalBackgroundInert();
+
+      const anotherModalOpen = Boolean(document.querySelector('[aria-modal="true"]'));
+      if (!anotherModalOpen) {
+        const target = previousActiveRef.current;
+        if (target && target.isConnected && isElementFocusable(target)) {
+          target.focus();
+        } else {
+          const fallback = document.querySelector<HTMLElement>('.dsh-bots-header-toggle, button:not([disabled])');
+          if (fallback && isElementFocusable(fallback)) {
+            fallback.focus();
+          }
+        }
+      }
+    };
+  }, [initialFocusRef, open]);
+
+  if (!open || typeof document === 'undefined') {
+    return null;
+  }
+
+  const content = typeof children === 'function' ? children({ titleId, descriptionId }) : children;
+  const mergedClassName = [
+    'dsh-bots-modal',
+    dialogClassName ?? '',
+    dialogProps?.className ?? '',
+  ].filter(Boolean).join(' ');
+
+  return createPortal(
+    <div
+      ref={backdropRef}
+      className="dsh-bots-backdrop"
+      onMouseDown={(event) => {
+        if (closeOnBackdropClick && !closeDisabled && event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        {...dialogProps}
+        ref={setDialogElement}
+        role={role}
+        aria-modal="true"
+        aria-labelledby={ariaLabel ? undefined : titleId}
+        aria-label={ariaLabel}
+        aria-describedby={hasDescription ? descriptionId : dialogProps?.['aria-describedby']}
+        tabIndex={-1}
+        className={mergedClassName}
+      >
+        {content}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export interface TabListItem<T extends string = string> {
+  readonly id: T;
+  readonly label: ReactNode;
+  readonly icon?: ReactNode;
+  readonly badge?: ReactNode;
+  readonly disabled?: boolean;
+}
+
+export interface TabListProps<T extends string = string> {
+  idPrefix: string;
+  ariaLabel: string;
+  tabs: readonly TabListItem<T>[];
+  activeId: T;
+  onSelect: (id: T) => void;
+  className?: string;
+  tabClassName?: string;
+}
+
+export function TabList<T extends string>({
+  idPrefix,
+  ariaLabel,
+  tabs,
+  activeId,
+  onSelect,
+  className = 'dsh-bots-panel-tabs',
+  tabClassName = 'dsh-bots-panel-tab',
+}: TabListProps<T>) {
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, currentId: T) => {
+    const enabled = tabs.filter((tab) => !tab.disabled);
+    if (enabled.length === 0) return;
+    const currentIndex = enabled.findIndex((tab) => tab.id === currentId);
+    if (currentIndex < 0) return;
+
+    let nextTab: TabListItem<T> | undefined;
+    if (event.key === 'ArrowRight') {
+      nextTab = enabled[(currentIndex + 1) % enabled.length];
+    } else if (event.key === 'ArrowLeft') {
+      nextTab = enabled[(currentIndex - 1 + enabled.length) % enabled.length];
+    } else if (event.key === 'Home') {
+      nextTab = enabled[0];
+    } else if (event.key === 'End') {
+      nextTab = enabled[enabled.length - 1];
+    }
+
+    if (nextTab) {
+      event.preventDefault();
+      onSelect(nextTab.id);
+      tabRefs.current[nextTab.id]?.focus();
+    }
+  };
+
+  return (
+    <div className={className} role="tablist" aria-label={ariaLabel}>
+      {tabs.map((tab) => {
+        const selected = tab.id === activeId;
+        return (
+          <button
+            key={tab.id}
+            ref={(el) => { tabRefs.current[tab.id] = el; }}
+            type="button"
+            role="tab"
+            id={`${idPrefix}-tab-${tab.id}`}
+            aria-selected={selected}
+            aria-controls={`${idPrefix}-panel-${tab.id}`}
+            tabIndex={selected ? 0 : -1}
+            disabled={tab.disabled}
+            className={tabClassName}
+            onClick={() => onSelect(tab.id)}
+            onKeyDown={(event) => handleKeyDown(event, tab.id)}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+            {tab.badge}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface TabPanelProps {
+  idPrefix: string;
+  tabId: string;
+  active: boolean;
+  className?: string;
+  children: ReactNode;
+}
+
+export function TabPanel({
+  idPrefix,
+  tabId,
+  active,
+  className,
+  children,
+}: TabPanelProps) {
+  if (!active) return null;
+  return (
+    <div
+      role="tabpanel"
+      id={`${idPrefix}-panel-${tabId}`}
+      aria-labelledby={`${idPrefix}-tab-${tabId}`}
+      className={className ? `dsh-bots-tabpanel ${className}` : 'dsh-bots-tabpanel'}
+    >
+      {children}
+    </div>
+  );
 }

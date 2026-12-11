@@ -20,6 +20,7 @@ import {
   BotWorkspaceStore,
   createBotWorkspaceScope,
   createWorkspaceAwareController,
+  observeBotConfigSaves,
   observeBotWorkspaceRemovals,
 } from '../../../../src/channels/shared/bot-workspace-store.mjs';
 import { listAgentPresetCatalog } from '../../../../src/channels/shared/agent-preset.mjs';
@@ -112,13 +113,16 @@ export async function createProductionController(ctx, config = {}, internals = {
   await Promise.all(configuredBots.map((bot) => workspaces.ensure(bot.id, {
     defaultAgentPreset: config.agentPreset,
   })));
+  let supervisor = null;
+  const wakeSupervisor = () => supervisor?.wake?.();
   const observedConfigStore = typeof configStore.removeBot === 'function'
     ? observeBotWorkspaceRemovals(configStore, {
         workspaces,
         method: 'removeBot',
         botIdFromRemoved: (removed) => removed.id,
+        onSave: wakeSupervisor,
       })
-    : configStore;
+    : observeBotConfigSaves(configStore, { onSave: wakeSupervisor });
   // State is lazy per bot. A corrupt legacy file can therefore fail only the
   // migrated bot and cannot prevent healthy v2 bots from starting.
   const stateStores = new Map();
@@ -229,9 +233,10 @@ export async function createProductionController(ctx, config = {}, internals = {
     singleOwnerGate,
     channel: 'feishu',
     listBotConfigs: listConfiguredBots,
+    onReconnect: wakeSupervisor,
   });
 
-  const supervisor = createSupervisor({
+  supervisor = createSupervisor({
     controller,
     harness,
     logger,
