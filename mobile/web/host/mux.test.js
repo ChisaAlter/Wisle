@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalFromMux, approvalResolvedId, muxEventShouldApply, runningFromMux } from './mux.js';
+import { approvalFromMux, approvalResolvedId, muxEventShouldApply, questionFromMux, questionResolvedId, runningFromMux } from './mux.js';
 
 test('approvalFromMux reads rpcId and tool name from a mux envelope', () => {
   const pending = approvalFromMux({
@@ -58,4 +58,41 @@ test('muxEventShouldApply skips assistant/chunk live events', () => {
     sessionId: 's1',
     event: { type: 'tool/call', seq: 10 },
   }), true);
+});
+
+test('questionFromMux parses question/requested frames across sessions', () => {
+  const q = questionFromMux({
+    rpcId: 'q-rpc-1',
+    envelope: {
+      type: 'server-request',
+      rpcId: 'q-rpc-1',
+      payload: {
+        type: 'question/requested',
+        sessionId: 'bg-session',
+        requestId: 'req-42',
+        callId: 'call-9',
+        questions: [{ id: 'q1', header: '选择部署环境', question: '部署到哪一个环境？' }],
+      },
+    },
+  });
+  assert.equal(q.rpcId, 'q-rpc-1');
+  assert.equal(q.sessionId, 'bg-session');
+  assert.equal(q.requestId, 'req-42');
+  assert.equal(q.callId, 'call-9');
+  assert.equal(q.title, '选择部署环境');
+  assert.equal(q.questions.length, 1);
+});
+
+test('questionResolvedId reads requestId or id from question/resolved frames', () => {
+  assert.equal(questionResolvedId({
+    rpcId: 'q-rpc-2',
+    envelope: {
+      type: 'server-request',
+      payload: { type: 'question/resolved', sessionId: 'bg-session', requestId: 'req-42' },
+    },
+  }), 'req-42');
+  assert.equal(questionResolvedId({
+    rpcId: 'q-rpc-3',
+    envelope: { type: 'question/resolved', id: 'req-43' },
+  }), 'req-43');
 });

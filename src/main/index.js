@@ -240,6 +240,8 @@ if (gotLock) {
       updateCenterWindow: updates.updateCenterWindow,
       updateReadyAttention: updates.updateReadyAttention,
       shellOverlays: dialogs.shellOverlays,
+      confirmDialog: dialogs.confirmDialog,
+      firstVisibleWindow: dialogs.firstVisibleWindow,
       confirmModelAction: dialogs.confirmModelAction,
       showDesktopSecret: dialogs.showDesktopSecret,
       presentNativeMessageBox: (options) => dialogs.presentNativeMessageBox(dialogs.firstVisibleWindow(), options),
