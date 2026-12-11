@@ -4471,8 +4471,7 @@
         "Variable 'activeManager' implicitly has an 'any' type.": 2,
         "Variable 'hitRects' implicitly has an 'any[]' type.": 1,
         "Variable 'pendingPersonality' implicitly has an 'any' type.": 5,
-        "Variable 'roamRect' implicitly has an 'any' type.": 1,
-        "Variable 'surfaceWatch' implicitly has an 'any[]' type.": 2
+        "Variable 'roamRect' implicitly has an 'any' type.": 1
       },
       "TS7006": {
         "Parameter '_e' implicitly has an 'any' type.": 3,
@@ -4486,29 +4485,23 @@
         "Parameter 'e' implicitly has an 'any' type.": 1,
         "Parameter 'enabled' implicitly has an 'any' type.": 1,
         "Parameter 'endpoint' implicitly has an 'any' type.": 1,
-        "Parameter 'ev' implicitly has an 'any' type.": 2,
+        "Parameter 'ev' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 2,
-        "Parameter 'eventName' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'level' implicitly has an 'any' type.": 1,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'msg' implicitly has an 'any' type.": 1,
         "Parameter 'names' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 3,
-        "Parameter 'onPause' implicitly has an 'any' type.": 1,
-        "Parameter 'onWake' implicitly has an 'any' type.": 1,
         "Parameter 'pad' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 11,
         "Parameter 'point' implicitly has an 'any' type.": 2,
-        "Parameter 'powerMonitor' implicitly has an 'any' type.": 1,
         "Parameter 'r' implicitly has an 'any' type.": 1,
         "Parameter 'regions' implicitly has an 'any' type.": 2,
         "Parameter 'rendererFile' implicitly has an 'any' type.": 1,
         "Parameter 'request' implicitly has an 'any' type.": 2,
         "Parameter 's' implicitly has an 'any' type.": 2,
         "Parameter 'snap' implicitly has an 'any' type.": 1,
-        "Parameter 'surfaceWatch' implicitly has an 'any' type.": 1,
-        "Parameter 'target' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 3,
         "Parameter 'workArea' implicitly has an 'any' type.": 1,
@@ -4519,8 +4512,7 @@
         "Variable 'activeManager' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'hitRects' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'pendingPersonality' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'roamRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'surfaceWatch' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
+        "Variable 'roamRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ feedToken: { satiety: number; mood: number; affection: number; }; play: { satiety: number; mood: number; affection: number; }; pat: { mood: number; affection: number; }; tease: { mood: number; affection: number; }; ... <n> more ...; fileEat: { ...; }; }'.": 1,
@@ -7955,7 +7947,6 @@
         "Property '_nextChat' does not exist on type '(now: any) => void'.": 4,
         "Property '_nextFlourish' does not exist on type '(now: any) => void'.": 4,
         "Property '_nextZzz' does not exist on type '(now: any) => void'.": 3,
-        "Property '_rigName' does not exist on type '(now: any) => void'.": 2,
         "Property 'box' does not exist on type 'never'.": 1,
         "Property 'char_bbox' does not exist on type 'never'.": 2,
         "Property 'until' does not exist on type '() => void'.": 2
@@ -7973,7 +7964,6 @@
       "TS7005": {
         "Variable 'action' implicitly has an 'any' type.": 5,
         "Variable 'bubble' implicitly has an 'any' type.": 3,
-        "Variable 'charRect' implicitly has an 'any' type.": 4,
         "Variable 'come' implicitly has an 'any' type.": 8,
         "Variable 'feed' implicitly has an 'any' type.": 8,
         "Variable 'homeRect' implicitly has an 'any' type.": 2,
@@ -8107,7 +8097,6 @@
         "Variable 'chatFlatModels' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'chatGroups' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'chatLog' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'chatPickerRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'chatTypingEl' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
       "TS7053": {
@@ -8139,8 +8128,6 @@
         "Variable 'action' implicitly has an 'any' type.": 2,
         "Variable 'bubble' implicitly has an 'any' type.": 3,
         "Variable 'bubbleCloseRect' implicitly has an 'any' type.": 1,
-        "Variable 'charRect' implicitly has an 'any' type.": 9,
-        "Variable 'chatPickerRect' implicitly has an 'any' type.": 3,
         "Variable 'come' implicitly has an 'any' type.": 2,
         "Variable 'downClient' implicitly has an 'any' type.": 1,
         "Variable 'dragTrail' implicitly has an 'any[]' type.": 3,
@@ -8150,7 +8137,6 @@
         "Variable 'homeRect' implicitly has an 'any' type.": 1,
         "Variable 'lastBubbleRect' implicitly has an 'any' type.": 3,
         "Variable 'lastFeedRect' implicitly has an 'any' type.": 1,
-        "Variable 'lastPaintRect' implicitly has an 'any' type.": 1,
         "Variable 'lastPanelRect' implicitly has an 'any' type.": 1,
         "Variable 'lastParticleRect' implicitly has an 'any' type.": 1,
         "Variable 'panel' implicitly has an 'any' type.": 5,
@@ -8280,7 +8266,6 @@
         "Variable 'inferCeilingOverride' implicitly has an 'any' type.": 3,
         "Variable 'lastBubbleRect' implicitly has an 'any' type.": 2,
         "Variable 'lastFeedRect' implicitly has an 'any' type.": 2,
-        "Variable 'lastPaintRect' implicitly has an 'any' type.": 2,
         "Variable 'lastPanelRect' implicitly has an 'any' type.": 2,
         "Variable 'lastParticleRect' implicitly has an 'any' type.": 2,
         "Variable 'lastRigRect' implicitly has an 'any' type.": 1,
@@ -8297,7 +8282,6 @@
         "Variable 'inferCeilingOverride' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastBubbleRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastFeedRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'lastPaintRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastPanelRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastParticleRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastRigRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -8377,7 +8361,7 @@
       },
       "TS2304": {
         "Cannot find name 'Anime4KJS'.": 4,
-        "Cannot find name 'GPUBufferUsage'.": 6,
+        "Cannot find name 'GPUBufferUsage'.": 2,
         "Cannot find name 'GPUMapMode'.": 1,
         "Cannot find name 'ort'.": 13
       },
@@ -8392,18 +8376,14 @@
         "The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1
       },
       "TS7005": {
-        "Variable 'charRect' implicitly has an 'any' type.": 2,
-        "Variable 'gpuPixels' implicitly has an 'any' type.": 1,
         "Variable 'imageTensor' implicitly has an 'any' type.": 2,
         "Variable 'outCanvas' implicitly has an 'any' type.": 2,
         "Variable 'outCtx' implicitly has an 'any' type.": 1,
-        "Variable 'outImage' implicitly has an 'any' type.": 5,
+        "Variable 'outImage' implicitly has an 'any' type.": 4,
         "Variable 'poseCpuTensor' implicitly has an 'any' type.": 1,
         "Variable 'poseGpuBuffer' implicitly has an 'any' type.": 1,
         "Variable 'poseTensor' implicitly has an 'any' type.": 1,
         "Variable 'session' implicitly has an 'any' type.": 1,
-        "Variable 'srBlur' implicitly has an 'any' type.": 2,
-        "Variable 'srCrop' implicitly has an 'any' type.": 2,
         "Variable 'srEnabledOverride' implicitly has an 'any' type.": 1,
         "Variable 'srGL' implicitly has an 'any' type.": 1,
         "Variable 'srOut' implicitly has an 'any' type.": 5,
@@ -8414,13 +8394,10 @@
         "Parameter 'out' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'gpuPixels' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'outCanvas' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'outCtx' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'outImage' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'poseCpuTensor' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'srBlur' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'srCrop' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'srGL' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'srOut' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'srUp' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -8447,7 +8424,6 @@
       "TS7005": {
         "Variable 'bubble' implicitly has an 'any' type.": 4,
         "Variable 'bubbleQueue' implicitly has an 'any[]' type.": 1,
-        "Variable 'charRect' implicitly has an 'any' type.": 1,
         "Variable 'come' implicitly has an 'any' type.": 1,
         "Variable 'feed' implicitly has an 'any' type.": 1,
         "Variable 'panel' implicitly has an 'any' type.": 3
@@ -8478,7 +8454,6 @@
         "Parameter 'values' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'charRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'downClient' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'grabOffset' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'homeRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -8499,7 +8474,6 @@
       },
       "TS2339": {
         "Property '__dshdPetDiag' does not exist on type 'Window & typeof globalThis'.": 1,
-        "Property '_bk' does not exist on type '(now: any) => void'.": 2,
         "Property 'image' does not exist on type '{ text: string; until: number; priority: number; pinned: boolean; }'.": 1
       },
       "TS2554": {
@@ -8508,7 +8482,6 @@
       },
       "TS7005": {
         "Variable 'action' implicitly has an 'any' type.": 4,
-        "Variable 'charRect' implicitly has an 'any' type.": 1,
         "Variable 'come' implicitly has an 'any' type.": 5,
         "Variable 'feed' implicitly has an 'any' type.": 6,
         "Variable 'growth' implicitly has an 'any' type.": 1,
@@ -8707,34 +8680,54 @@
         "Parameter 'state' implicitly has an 'any' type.": 1
       }
     },
-    "vendor/dsh-cloud/client-src/CloudAccountSection.js": {
+    "vendor/dsh-cloud/client-src/CloudAccountCards.js": {
       "TS2307": {
         "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 2,
+        "Cannot find module 'react' or its corresponding type declarations.": 1
+      },
+      "TS7006": {
+        "Parameter 'balance' implicitly has an 'any' type.": 1,
+        "Parameter 'comp' implicitly has an 'any' type.": 1,
+        "Parameter 'currentDevState' implicitly has an 'any' type.": 1,
+        "Parameter 'e' implicitly has an 'any' type.": 2,
+        "Parameter 'event' implicitly has an 'any' type.": 1,
+        "Parameter 'fallback' implicitly has an 'any' type.": 1,
+        "Parameter 'fallbackUrl' implicitly has an 'any' type.": 1,
+        "Parameter 'hasDeviceAlert' implicitly has an 'any' type.": 1,
+        "Parameter 'isCustomSelfHosted' implicitly has an 'any' type.": 1,
+        "Parameter 'kind' implicitly has an 'any' type.": 1,
+        "Parameter 'prev' implicitly has an 'any' type.": 1,
+        "Parameter 'serverHost' implicitly has an 'any' type.": 1,
+        "Parameter 'serverOrigin' implicitly has an 'any' type.": 1,
+        "Parameter 'state' implicitly has an 'any' type.": 4,
+        "Parameter 't' implicitly has an 'any' type.": 4,
+        "Parameter 'user' implicitly has an 'any' type.": 2,
+        "Parameter 'w' implicitly has an 'any' type.": 1
+      },
+      "TS7031": {
+        "Binding element 'accountCenterUrl' implicitly has an 'any' type.": 1,
+        "Binding element 'bonusWallets' implicitly has an 'any' type.": 1,
+        "Binding element 'cloudStore' implicitly has an 'any' type.": 1,
+        "Binding element 'deepseekStore' implicitly has an 'any' type.": 1,
+        "Binding element 'oauthDisabled' implicitly has an 'any' type.": 1,
+        "Binding element 'onError' implicitly has an 'any' type.": 1,
+        "Binding element 'onOpenExternal' implicitly has an 'any' type.": 1,
+        "Binding element 'onPrimarySignIn' implicitly has an 'any' type.": 1,
+        "Binding element 'primaryWallets' implicitly has an 'any' type.": 1,
+        "Binding element 'state' implicitly has an 'any' type.": 3,
+        "Binding element 't' implicitly has an 'any' type.": 3
+      }
+    },
+    "vendor/dsh-cloud/client-src/CloudAccountSection.js": {
+      "TS2307": {
+        "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 1,
         "Cannot find module 'react' or its corresponding type declarations.": 1
       },
       "TS2322": {
         "Type 'null' is not assignable to type '() => Record<string, any>'.": 1
       },
-      "TS2339": {
-        "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 3
-      },
       "TS7006": {
-        "Parameter 'comp' implicitly has an 'any' type.": 1,
-        "Parameter 'cur' implicitly has an 'any' type.": 2,
-        "Parameter 'e' implicitly has an 'any' type.": 7,
-        "Parameter 'event' implicitly has an 'any' type.": 1,
-        "Parameter 'fallbackUrl' implicitly has an 'any' type.": 1,
-        "Parameter 'kind' implicitly has an 'any' type.": 1,
-        "Parameter 'machineSize' implicitly has an 'any' type.": 1,
-        "Parameter 'next' implicitly has an 'any' type.": 1,
-        "Parameter 'prev' implicitly has an 'any' type.": 1,
-        "Parameter 'w' implicitly has an 'any' type.": 1
-      },
-      "TS7031": {
-        "Binding element 'onError' implicitly has an 'any' type.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ active: Readonly<{ key: \"account.walletStatusActive\"; tone: \"outline\"; }>; frozen: Readonly<{ key: \"account.walletStatusFrozen\"; tone: \"danger\"; }>; exhausted: Readonly<...>; suspended: Readonly<...>; }>'.": 1
+        "Parameter 'comp' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/CloudAccountSignedOut.js": {
@@ -8751,7 +8744,125 @@
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 1,
         "Parameter 'nextMode' implicitly has an 'any' type.": 1,
+        "Parameter 'nextVal' implicitly has an 'any' type.": 1,
         "Parameter 'provider' implicitly has an 'any' type.": 1
+      },
+      "TS7031": {
+        "Binding element 'authProviders' implicitly has an 'any' type.": 1,
+        "Binding element 'busy' implicitly has an 'any' type.": 1,
+        "Binding element 'displayName' implicitly has an 'any' type.": 1,
+        "Binding element 'email' implicitly has an 'any' type.": 1,
+        "Binding element 'localProviders' implicitly has an 'any' type.": 1,
+        "Binding element 'oauthDisabled' implicitly has an 'any' type.": 1,
+        "Binding element 'oauthSupported' implicitly has an 'any' type.": 1,
+        "Binding element 'onApplyServer' implicitly has an 'any' type.": 1,
+        "Binding element 'onClose' implicitly has an 'any' type.": 1,
+        "Binding element 'onDisplayNameChange' implicitly has an 'any' type.": 1,
+        "Binding element 'onEmailChange' implicitly has an 'any' type.": 1,
+        "Binding element 'onExternalOAuth' implicitly has an 'any' type.": 1,
+        "Binding element 'onOAuth' implicitly has an 'any' type.": 1,
+        "Binding element 'onOriginChange' implicitly has an 'any' type.": 1,
+        "Binding element 'onPasswordSubmit' implicitly has an 'any' type.": 2,
+        "Binding element 'onSecretChange' implicitly has an 'any' type.": 1,
+        "Binding element 'onToggleRegister' implicitly has an 'any' type.": 1,
+        "Binding element 'register' implicitly has an 'any' type.": 2,
+        "Binding element 'secretInput' implicitly has an 'any' type.": 1,
+        "Binding element 'serverMode' implicitly has an 'any' type.": 2,
+        "Binding element 'serverOrigin' implicitly has an 'any' type.": 2,
+        "Binding element 'serverOriginDirty' implicitly has an 'any' type.": 1,
+        "Binding element 'showAuthActions' implicitly has an 'any' type.": 1,
+        "Binding element 'showReachable' implicitly has an 'any' type.": 1,
+        "Binding element 'state' implicitly has an 'any' type.": 1,
+        "Binding element 'stateServerOrigin' implicitly has an 'any' type.": 1,
+        "Binding element 'submitDisabled' implicitly has an 'any' type.": 1,
+        "Binding element 'submittingPassword' implicitly has an 'any' type.": 1,
+        "Binding element 't' implicitly has an 'any' type.": 3,
+        "Binding element 'testingServer' implicitly has an 'any' type.": 1,
+        "Binding element 'trimmedOrigin' implicitly has an 'any' type.": 1,
+        "Binding element 'verifiedInfo' implicitly has an 'any' type.": 2
+      }
+    },
+    "vendor/dsh-cloud/client-src/CloudBillingPanel.js": {
+      "TS2307": {
+        "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 1,
+        "Cannot find module 'react' or its corresponding type declarations.": 1
+      },
+      "TS2339": {
+        "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 3
+      },
+      "TS7006": {
+        "Parameter 'activeSpace' implicitly has an 'any' type.": 1,
+        "Parameter 'activeSpaceId' implicitly has an 'any' type.": 1,
+        "Parameter 'capturedKey' implicitly has an 'any' type.": 2,
+        "Parameter 'cloudStore' implicitly has an 'any' type.": 3,
+        "Parameter 'cur' implicitly has an 'any' type.": 2,
+        "Parameter 'currency' implicitly has an 'any' type.": 1,
+        "Parameter 'currentUserId' implicitly has an 'any' type.": 1,
+        "Parameter 'e' implicitly has an 'any' type.": 1,
+        "Parameter 'localBillingState' implicitly has an 'any' type.": 1,
+        "Parameter 'machineFeedbackState' implicitly has an 'any' type.": 1,
+        "Parameter 'machineSize' implicitly has an 'any' type.": 1,
+        "Parameter 'payload' implicitly has an 'any' type.": 2,
+        "Parameter 'queryOpts' implicitly has an 'any' type.": 1,
+        "Parameter 'redeemFeedbackState' implicitly has an 'any' type.": 1,
+        "Parameter 'reqId' implicitly has an 'any' type.": 1,
+        "Parameter 'reqRef' implicitly has an 'any' type.": 1,
+        "Parameter 'res' implicitly has an 'any' type.": 1,
+        "Parameter 'seq' implicitly has an 'any' type.": 2,
+        "Parameter 'setter' implicitly has an 'any' type.": 1,
+        "Parameter 'size' implicitly has an 'any' type.": 1,
+        "Parameter 'sp' implicitly has an 'any' type.": 1,
+        "Parameter 'state' implicitly has an 'any' type.": 2,
+        "Parameter 'sub' implicitly has an 'any' type.": 2,
+        "Parameter 'summary' implicitly has an 'any' type.": 1,
+        "Parameter 't' implicitly has an 'any' type.": 5,
+        "Parameter 'text' implicitly has an 'any' type.": 1,
+        "Parameter 'tone' implicitly has an 'any' type.": 1
+      },
+      "TS7031": {
+        "Binding element 'activeSpaceName' implicitly has an 'any' type.": 1,
+        "Binding element 'busy' implicitly has an 'any' type.": 3,
+        "Binding element 'currentMachineSize' implicitly has an 'any' type.": 1,
+        "Binding element 'display' implicitly has an 'any' type.": 1,
+        "Binding element 'isNonOwnerSpace' implicitly has an 'any' type.": 1,
+        "Binding element 'machineDisabledReason' implicitly has an 'any' type.": 1,
+        "Binding element 'machineFeedback' implicitly has an 'any' type.": 2,
+        "Binding element 'onClearMachineFeedback' implicitly has an 'any' type.": 2,
+        "Binding element 'onClearRedeemFeedback' implicitly has an 'any' type.": 2,
+        "Binding element 'onMachineSizeChange' implicitly has an 'any' type.": 2,
+        "Binding element 'onRedeem' implicitly has an 'any' type.": 2,
+        "Binding element 'onRedeemCodeChange' implicitly has an 'any' type.": 2,
+        "Binding element 'redeemCode' implicitly has an 'any' type.": 2,
+        "Binding element 'redeemFeedback' implicitly has an 'any' type.": 2,
+        "Binding element 'redeeming' implicitly has an 'any' type.": 2,
+        "Binding element 'sub' implicitly has an 'any' type.": 2,
+        "Binding element 't' implicitly has an 'any' type.": 3,
+        "Binding element 'updatingMachine' implicitly has an 'any' type.": 2
+      },
+      "TS7053": {
+        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ active: Readonly<{ key: \"account.walletStatusActive\"; tone: \"outline\"; }>; frozen: Readonly<{ key: \"account.walletStatusFrozen\"; tone: \"danger\"; }>; exhausted: Readonly<...>; suspended: Readonly<...>; }>'.": 1
+      }
+    },
+    "vendor/dsh-cloud/client-src/CloudDevicePanels.js": {
+      "TS2307": {
+        "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 2,
+        "Cannot find module 'react' or its corresponding type declarations.": 1
+      },
+      "TS7006": {
+        "Parameter 'comp' implicitly has an 'any' type.": 1,
+        "Parameter 'e' implicitly has an 'any' type.": 4,
+        "Parameter 'next' implicitly has an 'any' type.": 1
+      },
+      "TS7031": {
+        "Binding element 'busy' implicitly has an 'any' type.": 1,
+        "Binding element 'cloudStore' implicitly has an 'any' type.": 1,
+        "Binding element 'minClientVersion' implicitly has an 'any' type.": 1,
+        "Binding element 'reasonText' implicitly has an 'any' type.": 1,
+        "Binding element 'spaceId' implicitly has an 'any' type.": 1,
+        "Binding element 't' implicitly has an 'any' type.": 2
+      },
+      "TS7053": {
+        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ tombstone: Readonly<{ title: \"account.tombstoneTitle\"; desc: \"account.tombstoneDesc\"; action: \"account.tombstoneAction\"; }>; orphaned: Readonly<{ title: \"account.orphanedTitle\"; desc: \"account.orphanedDesc\"; action: \"account.orphanedAction\"; }>; broken: Readonly<...>; }>'.": 1
       }
     },
     "vendor/dsh-cloud/client-src/CloudLauncher.js": {
@@ -8768,13 +8879,46 @@
         "Variable 'unsubs' implicitly has an 'any[]' type.": 1
       },
       "TS7006": {
+        "Parameter 'cloudState' implicitly has an 'any' type.": 1,
         "Parameter 'comp' implicitly has an 'any' type.": 1,
+        "Parameter 'connStatus' implicitly has an 'any' type.": 1,
+        "Parameter 'connectionState' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
+        "Parameter 'flags' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'prev' implicitly has an 'any' type.": 1
+        "Parameter 'kind' implicitly has an 'any' type.": 1,
+        "Parameter 'prev' implicitly has an 'any' type.": 1,
+        "Parameter 't' implicitly has an 'any' type.": 2
+      },
+      "TS7031": {
+        "Binding element 'cloudBlocking' implicitly has an 'any' type.": 2,
+        "Binding element 'cloudOffline' implicitly has an 'any' type.": 2,
+        "Binding element 'cloudReconnecting' implicitly has an 'any' type.": 2,
+        "Binding element 'cloudState' implicitly has an 'any' type.": 1,
+        "Binding element 'cloudStore' implicitly has an 'any' type.": 2,
+        "Binding element 'connStatus' implicitly has an 'any' type.": 1,
+        "Binding element 'deepseekStore' implicitly has an 'any' type.": 1,
+        "Binding element 'devState' implicitly has an 'any' type.": 1,
+        "Binding element 'devStateName' implicitly has an 'any' type.": 1,
+        "Binding element 'identity' implicitly has an 'any' type.": 1,
+        "Binding element 'imgFailed' implicitly has an 'any' type.": 1,
+        "Binding element 'localDisconnected' implicitly has an 'any' type.": 2,
+        "Binding element 'menuOpen' implicitly has an 'any' type.": 1,
+        "Binding element 'onToggle' implicitly has an 'any' type.": 1,
+        "Binding element 'openSettings' implicitly has an 'any' type.": 2,
+        "Binding element 'reconnectConnection' implicitly has an 'any' type.": 1,
+        "Binding element 'setActing' implicitly has an 'any' type.": 1,
+        "Binding element 'setImgFailed' implicitly has an 'any' type.": 1,
+        "Binding element 'spaceId' implicitly has an 'any' type.": 1,
+        "Binding element 't' implicitly has an 'any' type.": 2,
+        "Binding element 'triggerRef' implicitly has an 'any' type.": 1,
+        "Binding element 'wide' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'unsubs' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
+      },
+      "TS7053": {
+        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ foreign: \"account.foreignTitle\"; tombstone: \"account.tombstoneTitle\"; orphaned: \"account.orphanedTitle\"; stopped: \"account.stoppedTitle\"; }>'.": 1
       }
     },
     "vendor/dsh-cloud/client-src/CloudLinkedServersPanel.js": {
@@ -8792,107 +8936,122 @@
         "Parameter 'v' implicitly has an 'any' type.": 3
       }
     },
-    "vendor/dsh-cloud/client-src/HybridExecutionUi.js": {
-      "TS18047": {
-        "'heroEnv' is possibly 'null'.": 3
+    "vendor/dsh-cloud/client-src/HeroTargetSelector.js": {
+      "TS2307": {
+        "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 1,
+        "Cannot find module 'react' or its corresponding type declarations.": 1
       },
+      "TS7006": {
+        "Parameter 'activeSshMachine' implicitly has an 'any' type.": 1,
+        "Parameter 'activeTarget' implicitly has an 'any' type.": 1,
+        "Parameter 'dev' implicitly has an 'any' type.": 2,
+        "Parameter 'e' implicitly has an 'any' type.": 1,
+        "Parameter 'err' implicitly has an 'any' type.": 1,
+        "Parameter 'event' implicitly has an 'any' type.": 1,
+        "Parameter 'fallback' implicitly has an 'any' type.": 1,
+        "Parameter 'id' implicitly has an 'any' type.": 1,
+        "Parameter 'itemId' implicitly has an 'any' type.": 2,
+        "Parameter 'listener' implicitly has an 'any' type.": 1,
+        "Parameter 'machine' implicitly has an 'any' type.": 1,
+        "Parameter 'prev' implicitly has an 'any' type.": 3,
+        "Parameter 'remoteStatus' implicitly has an 'any' type.": 1,
+        "Parameter 'seq' implicitly has an 'any' type.": 1,
+        "Parameter 'state' implicitly has an 'any' type.": 1,
+        "Parameter 't' implicitly has an 'any' type.": 1,
+        "Parameter 'targetDeviceId' implicitly has an 'any' type.": 1,
+        "Parameter 'uiWorkspaceSvc' implicitly has an 'any' type.": 1,
+        "Parameter 'workspacesSvc' implicitly has an 'any' type.": 1
+      },
+      "TS7031": {
+        "Binding element 'activeSessionDecoded' implicitly has an 'any' type.": 1,
+        "Binding element 'activeSshMachine' implicitly has an 'any' type.": 1,
+        "Binding element 'activeTarget' implicitly has an 'any' type.": 1,
+        "Binding element 'canFetch' implicitly has an 'any' type.": 2,
+        "Binding element 'clearActiveSsh' implicitly has an 'any' type.": 1,
+        "Binding element 'cloudStore' implicitly has an 'any' type.": 3,
+        "Binding element 'isActiveConversation' implicitly has an 'any' type.": 1,
+        "Binding element 'localHostname' implicitly has an 'any' type.": 2,
+        "Binding element 'machineId' implicitly has an 'any' type.": 1,
+        "Binding element 'nextDeviceId' implicitly has an 'any' type.": 2,
+        "Binding element 'nextSpaceId' implicitly has an 'any' type.": 1,
+        "Binding element 'nextTarget' implicitly has an 'any' type.": 2,
+        "Binding element 'onOpenWorkspacePicker' implicitly has an 'any' type.": 2,
+        "Binding element 'open' implicitly has an 'any' type.": 1,
+        "Binding element 'openWithDraft' implicitly has an 'any' type.": 1,
+        "Binding element 'otherCloudDevices' implicitly has an 'any' type.": 1,
+        "Binding element 'outcome' implicitly has an 'any' type.": 1,
+        "Binding element 'prevDeviceId' implicitly has an 'any' type.": 2,
+        "Binding element 'prevTarget' implicitly has an 'any' type.": 2,
+        "Binding element 'refreshRemoteMachines' implicitly has an 'any' type.": 1,
+        "Binding element 'remoteCurrentId' implicitly has an 'any' type.": 1,
+        "Binding element 'remoteMachines' implicitly has an 'any' type.": 2,
+        "Binding element 'remoteStatus' implicitly has an 'any' type.": 2,
+        "Binding element 'selectionSeqRef' implicitly has an 'any' type.": 2,
+        "Binding element 'seq' implicitly has an 'any' type.": 3,
+        "Binding element 'sessionController' implicitly has an 'any' type.": 1,
+        "Binding element 'sessionCwd' implicitly has an 'any' type.": 1,
+        "Binding element 'sessionId' implicitly has an 'any' type.": 2,
+        "Binding element 'sessionsSnap' implicitly has an 'any' type.": 1,
+        "Binding element 'sessionsSvc' implicitly has an 'any' type.": 1,
+        "Binding element 'setRemoteCurrentId' implicitly has an 'any' type.": 1,
+        "Binding element 'setRemoteStatus' implicitly has an 'any' type.": 1,
+        "Binding element 'setSshError' implicitly has an 'any' type.": 3,
+        "Binding element 'shouldFetchRemote' implicitly has an 'any' type.": 1,
+        "Binding element 'state' implicitly has an 'any' type.": 3,
+        "Binding element 't' implicitly has an 'any' type.": 5,
+        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 2,
+        "Binding element 'workspacesSvc' implicitly has an 'any' type.": 1
+      }
+    },
+    "vendor/dsh-cloud/client-src/HybridIcons.js": {
+      "TS2307": {
+        "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 1,
+        "Cannot find module 'react' or its corresponding type declarations.": 1
+      },
+      "TS7006": {
+        "Parameter 'comp' implicitly has an 'any' type.": 1
+      }
+    },
+    "vendor/dsh-cloud/client-src/HybridModals.js": {
       "TS2307": {
         "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 2,
         "Cannot find module 'react' or its corresponding type declarations.": 1
       },
-      "TS2322": {
-        "Type 'Function' is not assignable to type '(key: string, vars?: Record<string, any> | undefined) => string'.": 1
-      },
       "TS2339": {
-        "Property 'bundleIdInput' does not exist on type '{}'.": 1,
-        "Property 'click' does not exist on type 'Element'.": 8,
-        "Property 'cloudSessionInput' does not exist on type '{}'.": 1,
-        "Property 'cwd' does not exist on type '{}'.": 2,
-        "Property 'message' does not exist on type 'object'.": 11,
-        "Property 'sessionId' does not exist on type '{}'.": 4,
-        "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 2,
-        "Property 'workspaceInput' does not exist on type '{}'.": 1,
-        "Property 'workspacePath' does not exist on type '{}'.": 1
+        "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 1
       },
       "TS7006": {
-        "Parameter 'cloudState' implicitly has an 'any' type.": 1,
         "Parameter 'comp' implicitly has an 'any' type.": 1,
-        "Parameter 'createdId' implicitly has an 'any' type.": 2,
-        "Parameter 'decoded' implicitly has an 'any' type.": 1,
-        "Parameter 'dev' implicitly has an 'any' type.": 1,
-        "Parameter 'e' implicitly has an 'any' type.": 7,
-        "Parameter 'event' implicitly has an 'any' type.": 1,
-        "Parameter 'execKind' implicitly has an 'any' type.": 1,
-        "Parameter 'fallbackError' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 1,
-        "Parameter 'itemId' implicitly has an 'any' type.": 2,
-        "Parameter 'k' implicitly has an 'any' type.": 2,
-        "Parameter 'listener' implicitly has an 'any' type.": 2,
-        "Parameter 'm' implicitly has an 'any' type.": 1,
-        "Parameter 'machineId' implicitly has an 'any' type.": 1,
-        "Parameter 'next' implicitly has an 'any' type.": 1,
-        "Parameter 'nextMode' implicitly has an 'any' type.": 1,
-        "Parameter 'onOpenWorkspacePicker' implicitly has an 'any' type.": 1,
-        "Parameter 'openedSessionId' implicitly has an 'any' type.": 1,
-        "Parameter 'patch' implicitly has an 'any' type.": 3,
-        "Parameter 'prev' implicitly has an 'any' type.": 5,
-        "Parameter 'raw' implicitly has an 'any' type.": 2,
-        "Parameter 'rawMode' implicitly has an 'any' type.": 1,
-        "Parameter 'res' implicitly has an 'any' type.": 2,
-        "Parameter 's' implicitly has an 'any' type.": 3,
-        "Parameter 'sectionId' implicitly has an 'any' type.": 1,
-        "Parameter 'seq' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionId' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionsSvc' implicitly has an 'any' type.": 3,
-        "Parameter 'state' implicitly has an 'any' type.": 1,
-        "Parameter 'uiWorkspaceSvc' implicitly has an 'any' type.": 1,
-        "Parameter 'v' implicitly has an 'any' type.": 5,
-        "Parameter 'workspacesSvc' implicitly has an 'any' type.": 1
-      },
-      "TS7017": {
-        "Element implicitly has an 'any' type because type 'typeof globalThis' has no index signature.": 2
+        "Parameter 'e' implicitly has an 'any' type.": 3
       },
       "TS7031": {
-        "Binding element 'activeSessionDecoded' implicitly has an 'any' type.": 2,
         "Binding element 'activeSpaceId' implicitly has an 'any' type.": 1,
-        "Binding element 'actualMeta' implicitly has an 'any' type.": 1,
-        "Binding element 'bundleIdInput' implicitly has an 'any' type.": 1,
+        "Binding element 'buildCmd' implicitly has an 'any' type.": 1,
+        "Binding element 'bundleIdInput' implicitly has an 'any' type.": 2,
+        "Binding element 'busy' implicitly has an 'any' type.": 1,
         "Binding element 'children' implicitly has an 'any' type.": 1,
-        "Binding element 'chosenPath' implicitly has an 'any' type.": 1,
-        "Binding element 'cloudSessionInput' implicitly has an 'any' type.": 1,
-        "Binding element 'cloudStore' implicitly has an 'any' type.": 1,
-        "Binding element 'connectionSvc' implicitly has an 'any' type.": 1,
-        "Binding element 'createdId' implicitly has an 'any' type.": 1,
-        "Binding element 'cwd' implicitly has an 'any' type.": 4,
+        "Binding element 'cloudSessionInput' implicitly has an 'any' type.": 2,
+        "Binding element 'cwd' implicitly has an 'any' type.": 1,
         "Binding element 'decoded' implicitly has an 'any' type.": 1,
-        "Binding element 'direction' implicitly has an 'any' type.": 1,
-        "Binding element 'envSubtitle' implicitly has an 'any' type.": 1,
-        "Binding element 'localHostname' implicitly has an 'any' type.": 2,
+        "Binding element 'desc' implicitly has an 'any' type.": 1,
+        "Binding element 'isToLocal' implicitly has an 'any' type.": 1,
+        "Binding element 'label' implicitly has an 'any' type.": 1,
         "Binding element 'mode' implicitly has an 'any' type.": 1,
-        "Binding element 'nextDeviceId' implicitly has an 'any' type.": 3,
-        "Binding element 'nextSpaceId' implicitly has an 'any' type.": 2,
-        "Binding element 'nextTarget' implicitly has an 'any' type.": 4,
+        "Binding element 'onChange' implicitly has an 'any' type.": 1,
+        "Binding element 'onSelect' implicitly has an 'any' type.": 1,
         "Binding element 'onToggle' implicitly has an 'any' type.": 1,
         "Binding element 'open' implicitly has an 'any' type.": 1,
-        "Binding element 'otherCloudDevices' implicitly has an 'any' type.": 1,
-        "Binding element 'prevDeviceId' implicitly has an 'any' type.": 2,
-        "Binding element 'prevTarget' implicitly has an 'any' type.": 2,
-        "Binding element 'remoteCurrentId' implicitly has an 'any' type.": 2,
-        "Binding element 'remoteMachines' implicitly has an 'any' type.": 2,
-        "Binding element 'remoteStatus' implicitly has an 'any' type.": 2,
-        "Binding element 'seq' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionId' implicitly has an 'any' type.": 6,
-        "Binding element 'sessionMeta' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionsSvc' implicitly has an 'any' type.": 1,
-        "Binding element 'state' implicitly has an 'any' type.": 4,
-        "Binding element 't' implicitly has an 'any' type.": 3,
-        "Binding element 'title' implicitly has an 'any' type.": 1,
-        "Binding element 'triggerDotClass' implicitly has an 'any' type.": 1,
-        "Binding element 'triggerLabel' implicitly has an 'any' type.": 1,
-        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 2,
-        "Binding element 'workspaceInput' implicitly has an 'any' type.": 1,
-        "Binding element 'workspacesSvc' implicitly has an 'any' type.": 2
+        "Binding element 'placeholder' implicitly has an 'any' type.": 1,
+        "Binding element 'selected' implicitly has an 'any' type.": 1,
+        "Binding element 'setBuildCmd' implicitly has an 'any' type.": 1,
+        "Binding element 'setBundleIdInput' implicitly has an 'any' type.": 1,
+        "Binding element 'setCloudSessionInput' implicitly has an 'any' type.": 1,
+        "Binding element 'setSnapshotId' implicitly has an 'any' type.": 1,
+        "Binding element 'snapshotId' implicitly has an 'any' type.": 1,
+        "Binding element 't' implicitly has an 'any' type.": 1,
+        "Binding element 'title' implicitly has an 'any' type.": 2,
+        "Binding element 'value' implicitly has an 'any' type.": 2,
+        "Binding element 'workspaceInput' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/ModelSyncExtras.js": {
@@ -8904,12 +9063,17 @@
         "Parameter 'comp' implicitly has an 'any' type.": 1,
         "Parameter 'cur' implicitly has an 'any' type.": 1,
         "Parameter 'e' implicitly has an 'any' type.": 4,
+        "Parameter 'item' implicitly has an 'any' type.": 4,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 2,
         "Parameter 'nextEnabled' implicitly has an 'any' type.": 1,
         "Parameter 'preset' implicitly has an 'any' type.": 1,
+        "Parameter 'providerId' implicitly has an 'any' type.": 1,
         "Parameter 'secret' implicitly has an 'any' type.": 2,
-        "Parameter 'text' implicitly has an 'any' type.": 1
+        "Parameter 'selectedScope' implicitly has an 'any' type.": 1,
+        "Parameter 'state' implicitly has an 'any' type.": 1,
+        "Parameter 'text' implicitly has an 'any' type.": 1,
+        "Parameter 'uploadTarget' implicitly has an 'any' type.": 1
       },
       "TS7031": {
         "Binding element 'label' implicitly has an 'any' type.": 1
@@ -8937,44 +9101,77 @@
         "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'loc' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 3,
-        "Parameter 'prev' implicitly has an 'any' type.": 3,
+        "Parameter 'planId' implicitly has an 'any' type.": 1,
+        "Parameter 'prev' implicitly has an 'any' type.": 5,
+        "Parameter 'rec' implicitly has an 'any' type.": 1,
         "Parameter 'root' implicitly has an 'any' type.": 1,
-        "Parameter 'signedIn' implicitly has an 'any' type.": 2,
-        "Parameter 'src' implicitly has an 'any' type.": 2,
+        "Parameter 's' implicitly has an 'any' type.": 1,
+        "Parameter 'signedIn' implicitly has an 'any' type.": 4,
+        "Parameter 'src' implicitly has an 'any' type.": 4,
         "Parameter 'v' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 2,
         "Parameter 'values' implicitly has an 'any' type.": 1
       }
     },
+    "vendor/dsh-cloud/client-src/cloud-store-oauth.js": {
+      "TS7006": {
+        "Parameter 'err' implicitly has an 'any' type.": 1,
+        "Parameter 'message' implicitly has an 'any' type.": 1,
+        "Parameter 'method' implicitly has an 'any' type.": 2,
+        "Parameter 'opts' implicitly has an 'any' type.": 1,
+        "Parameter 'rawResult' implicitly has an 'any' type.": 1,
+        "Parameter 'res' implicitly has an 'any' type.": 1,
+        "Parameter 'result' implicitly has an 'any' type.": 2
+      }
+    },
+    "vendor/dsh-cloud/client-src/cloud-store-sync.js": {
+      "TS2339": {
+        "Property 'signedIn' does not exist on type 'Record<string, any> | { busy: boolean; }'.": 1
+      },
+      "TS7006": {
+        "Parameter 'activeSpaceId' implicitly has an 'any' type.": 1,
+        "Parameter 'args' implicitly has an 'any' type.": 1,
+        "Parameter 'base' implicitly has an 'any' type.": 1,
+        "Parameter 'billRes' implicitly has an 'any' type.": 1,
+        "Parameter 'callOpts' implicitly has an 'any' type.": 1,
+        "Parameter 'credRes' implicitly has an 'any' type.": 1,
+        "Parameter 'detailCtx' implicitly has an 'any' type.": 3,
+        "Parameter 'devRes' implicitly has an 'any' type.": 1,
+        "Parameter 'fn' implicitly has an 'any' type.": 2,
+        "Parameter 'gen' implicitly has an 'any' type.": 2,
+        "Parameter 'immediateState' implicitly has an 'any' type.": 2,
+        "Parameter 'isStaleCall' implicitly has an 'any' type.": 1,
+        "Parameter 'lGen' implicitly has an 'any' type.": 1,
+        "Parameter 'linkedPromise' implicitly has an 'any' type.": 1,
+        "Parameter 'linkedRes' implicitly has an 'any' type.": 2,
+        "Parameter 'method' implicitly has an 'any' type.": 1,
+        "Parameter 'onSuccess' implicitly has an 'any' type.": 1,
+        "Parameter 'opts' implicitly has an 'any' type.": 2,
+        "Parameter 'raw' implicitly has an 'any' type.": 1,
+        "Parameter 'res' implicitly has an 'any' type.": 2,
+        "Parameter 's' implicitly has an 'any' type.": 1,
+        "Parameter 'startCtx' implicitly has an 'any' type.": 1
+      }
+    },
     "vendor/dsh-cloud/client-src/cloud-store.js": {
       "TS2339": {
-        "Property 'activeSpaceId' does not exist on type 'Record<string, any> | { busy: boolean; }'.": 2,
         "Property 'id' does not exist on type '{}'.": 1,
         "Property 'sandboxMachineSize' does not exist on type '{}'.": 1,
-        "Property 'serverOrigin' does not exist on type 'Record<string, any> | { busy: boolean; }'.": 2,
-        "Property 'signedIn' does not exist on type 'Record<string, any> | { busy: boolean; }'.": 2,
+        "Property 'signedIn' does not exist on type 'Record<string, any> | { busy: boolean; }'.": 1,
         "Property 'spaceId' does not exist on type '{}'.": 1
       },
       "TS7006": {
-        "Parameter 'base' implicitly has an 'any' type.": 1,
-        "Parameter 'billRes' implicitly has an 'any' type.": 1,
-        "Parameter 'credRes' implicitly has an 'any' type.": 1,
-        "Parameter 'devRes' implicitly has an 'any' type.": 1,
-        "Parameter 'err' implicitly has an 'any' type.": 1,
-        "Parameter 'fn' implicitly has an 'any' type.": 2,
-        "Parameter 'linkedRes' implicitly has an 'any' type.": 2,
-        "Parameter 'message' implicitly has an 'any' type.": 1,
-        "Parameter 'method' implicitly has an 'any' type.": 2,
+        "Parameter 'nextPhase' implicitly has an 'any' type.": 1,
         "Parameter 'nextRaw' implicitly has an 'any' type.": 1,
-        "Parameter 'opts' implicitly has an 'any' type.": 5,
+        "Parameter 'normalized' implicitly has an 'any' type.": 1,
+        "Parameter 'opts' implicitly has an 'any' type.": 3,
         "Parameter 'payload' implicitly has an 'any' type.": 22,
-        "Parameter 'raw' implicitly has an 'any' type.": 1,
-        "Parameter 'rawResult' implicitly has an 'any' type.": 1,
+        "Parameter 'prev' implicitly has an 'any' type.": 1,
         "Parameter 'rawUrl' implicitly has an 'any' type.": 1,
-        "Parameter 'res' implicitly has an 'any' type.": 2,
-        "Parameter 'result' implicitly has an 'any' type.": 2,
-        "Parameter 's' implicitly has an 'any' type.": 3,
-        "Parameter 'sp' implicitly has an 'any' type.": 2
+        "Parameter 'reqId' implicitly has an 'any' type.": 1,
+        "Parameter 's' implicitly has an 'any' type.": 2,
+        "Parameter 'sp' implicitly has an 'any' type.": 2,
+        "Parameter 'sub' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/deepseek-account-store.js": {
@@ -8995,7 +9192,7 @@
         "Parameter 'locale' implicitly has an 'any' type.": 1,
         "Parameter 'prev' implicitly has an 'any' type.": 22,
         "Parameter 'raw' implicitly has an 'any' type.": 1,
-        "Parameter 'snap' implicitly has an 'any' type.": 1,
+        "Parameter 'snap' implicitly has an 'any' type.": 2,
         "Parameter 'svc' implicitly has an 'any' type.": 3,
         "Parameter 'updater' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1
@@ -9036,6 +9233,127 @@
         "Parameter 'uplink' implicitly has an 'any' type.": 3,
         "Parameter 'url' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 1
+      }
+    },
+    "vendor/dsh-cloud/client-src/hybrid-environment.js": {
+      "TS2307": {
+        "Cannot find module 'react' or its corresponding type declarations.": 1
+      },
+      "TS2339": {
+        "Property 'click' does not exist on type 'Element'.": 8,
+        "Property 'message' does not exist on type 'object'.": 3,
+        "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 1
+      },
+      "TS7006": {
+        "Parameter 'activeTarget' implicitly has an 'any' type.": 1,
+        "Parameter 'cloudState' implicitly has an 'any' type.": 1,
+        "Parameter 'createdId' implicitly has an 'any' type.": 2,
+        "Parameter 'dev' implicitly has an 'any' type.": 1,
+        "Parameter 'execKind' implicitly has an 'any' type.": 1,
+        "Parameter 'fallbackError' implicitly has an 'any' type.": 1,
+        "Parameter 'inStoreMode' implicitly has an 'any' type.": 1,
+        "Parameter 'item' implicitly has an 'any' type.": 1,
+        "Parameter 'listed' implicitly has an 'any' type.": 2,
+        "Parameter 'm' implicitly has an 'any' type.": 1,
+        "Parameter 'machineId' implicitly has an 'any' type.": 1,
+        "Parameter 'onOpenWorkspacePicker' implicitly has an 'any' type.": 1,
+        "Parameter 'openedSessionId' implicitly has an 'any' type.": 1,
+        "Parameter 'parsed' implicitly has an 'any' type.": 1,
+        "Parameter 'raw' implicitly has an 'any' type.": 2,
+        "Parameter 'rawMode' implicitly has an 'any' type.": 1,
+        "Parameter 'remoteCurrentId' implicitly has an 'any' type.": 1,
+        "Parameter 'remoteMachines' implicitly has an 'any' type.": 2,
+        "Parameter 'remoteStatus' implicitly has an 'any' type.": 2,
+        "Parameter 'res' implicitly has an 'any' type.": 2,
+        "Parameter 'resObj' implicitly has an 'any' type.": 2,
+        "Parameter 'sectionId' implicitly has an 'any' type.": 1,
+        "Parameter 'sessionId' implicitly has an 'any' type.": 1,
+        "Parameter 'sessionsSvc' implicitly has an 'any' type.": 3,
+        "Parameter 'sshConnectedId' implicitly has an 'any' type.": 1,
+        "Parameter 'state' implicitly has an 'any' type.": 2,
+        "Parameter 'storeMeta' implicitly has an 'any' type.": 2,
+        "Parameter 'uiWorkspaceSvc' implicitly has an 'any' type.": 1,
+        "Parameter 'values' implicitly has an 'any' type.": 2,
+        "Parameter 'workspacesSvc' implicitly has an 'any' type.": 1
+      },
+      "TS7017": {
+        "Element implicitly has an 'any' type because type 'typeof globalThis' has no index signature.": 2
+      },
+      "TS7031": {
+        "Binding element 'activeSessionDecoded' implicitly has an 'any' type.": 2,
+        "Binding element 'actualMeta' implicitly has an 'any' type.": 2,
+        "Binding element 'badgeKind' implicitly has an 'any' type.": 1,
+        "Binding element 'chosenPath' implicitly has an 'any' type.": 1,
+        "Binding element 'cloudStore' implicitly has an 'any' type.": 1,
+        "Binding element 'connectionSvc' implicitly has an 'any' type.": 1,
+        "Binding element 'createdId' implicitly has an 'any' type.": 1,
+        "Binding element 'envSubtitle' implicitly has an 'any' type.": 1,
+        "Binding element 'localHostname' implicitly has an 'any' type.": 3,
+        "Binding element 'nextDeviceId' implicitly has an 'any' type.": 4,
+        "Binding element 'nextSpaceId' implicitly has an 'any' type.": 3,
+        "Binding element 'nextTarget' implicitly has an 'any' type.": 4,
+        "Binding element 'otherCloudDevices' implicitly has an 'any' type.": 1,
+        "Binding element 'parsed' implicitly has an 'any' type.": 1,
+        "Binding element 'prevDeviceId' implicitly has an 'any' type.": 2,
+        "Binding element 'prevTarget' implicitly has an 'any' type.": 1,
+        "Binding element 'remoteCurrentId' implicitly has an 'any' type.": 2,
+        "Binding element 'remoteMachines' implicitly has an 'any' type.": 2,
+        "Binding element 'remoteStatus' implicitly has an 'any' type.": 2,
+        "Binding element 'sessionId' implicitly has an 'any' type.": 4,
+        "Binding element 'sessionMeta' implicitly has an 'any' type.": 2,
+        "Binding element 'sessionsSvc' implicitly has an 'any' type.": 1,
+        "Binding element 'state' implicitly has an 'any' type.": 6,
+        "Binding element 't' implicitly has an 'any' type.": 4,
+        "Binding element 'triggerDotClass' implicitly has an 'any' type.": 1,
+        "Binding element 'triggerLabel' implicitly has an 'any' type.": 1,
+        "Binding element 'uiWorkspaceSvc' implicitly has an 'any' type.": 2,
+        "Binding element 'workspacesSvc' implicitly has an 'any' type.": 2
+      }
+    },
+    "vendor/dsh-cloud/client-src/hybrid-session-controller.js": {
+      "TS2307": {
+        "Cannot find module '@deepseek-ai/dsh-client-ui-primitives' or its corresponding type declarations.": 1,
+        "Cannot find module 'react' or its corresponding type declarations.": 1
+      },
+      "TS7006": {
+        "Parameter 'activeSpaceId' implicitly has an 'any' type.": 1,
+        "Parameter 'cloudStore' implicitly has an 'any' type.": 5,
+        "Parameter 'decoded' implicitly has an 'any' type.": 1,
+        "Parameter 'e' implicitly has an 'any' type.": 1,
+        "Parameter 'getUiWorkspace' implicitly has an 'any' type.": 1,
+        "Parameter 'itemId' implicitly has an 'any' type.": 2,
+        "Parameter 'k' implicitly has an 'any' type.": 2,
+        "Parameter 'listener' implicitly has an 'any' type.": 1,
+        "Parameter 'localHostRef' implicitly has an 'any' type.": 1,
+        "Parameter 'modal' implicitly has an 'any' type.": 1,
+        "Parameter 'next' implicitly has an 'any' type.": 1,
+        "Parameter 'nextMode' implicitly has an 'any' type.": 1,
+        "Parameter 'opts' implicitly has an 'any' type.": 2,
+        "Parameter 'patch' implicitly has an 'any' type.": 3,
+        "Parameter 'prev' implicitly has an 'any' type.": 2,
+        "Parameter 'res' implicitly has an 'any' type.": 1,
+        "Parameter 's' implicitly has an 'any' type.": 2,
+        "Parameter 'sessionController' implicitly has an 'any' type.": 1,
+        "Parameter 'snapshot' implicitly has an 'any' type.": 2,
+        "Parameter 't' implicitly has an 'any' type.": 1,
+        "Parameter 'trimmedPath' implicitly has an 'any' type.": 1,
+        "Parameter 'useCloudState' implicitly has an 'any' type.": 1,
+        "Parameter 'v' implicitly has an 'any' type.": 5
+      },
+      "TS7031": {
+        "Binding element 'activeSpaceId' implicitly has an 'any' type.": 1,
+        "Binding element 'controller' implicitly has an 'any' type.": 2,
+        "Binding element 'cwd' implicitly has an 'any' type.": 5,
+        "Binding element 'decoded' implicitly has an 'any' type.": 1,
+        "Binding element 'direction' implicitly has an 'any' type.": 1,
+        "Binding element 'isBusy' implicitly has an 'any' type.": 1,
+        "Binding element 'mode' implicitly has an 'any' type.": 1,
+        "Binding element 'onBrowseFolder' implicitly has an 'any' type.": 1,
+        "Binding element 'sessionController' implicitly has an 'any' type.": 1,
+        "Binding element 'sessionId' implicitly has an 'any' type.": 6,
+        "Binding element 't' implicitly has an 'any' type.": 1,
+        "Binding element 'transfer' implicitly has an 'any' type.": 1,
+        "Binding element 'translate' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/index.js": {

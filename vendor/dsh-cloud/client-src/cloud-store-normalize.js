@@ -281,6 +281,19 @@ export function sameAuthContext(a, b, { checkSpace = true } = {}) {
   return true;
 }
 
+function resolveSubscriptionDefaults(rec, planId) {
+  const defaultPlanName = planId === 'max' ? 'Max' : (planId === 'pro' ? 'Pro' : 'Free');
+  const allowedMachineSizes = Array.isArray(rec.allowedMachineSizes)
+    ? rec.allowedMachineSizes.filter((s) => typeof s === 'string' && VALID_MACHINE_SIZES.has(s))
+    : (planId === 'free' ? [] : ['s_1c2g', 'm_2c4g']);
+  const rawDefaultSize = typeof rec.defaultMachineSize === 'string' ? rec.defaultMachineSize.trim() : '';
+  const defaultMachineSize = VALID_MACHINE_SIZES.has(rawDefaultSize)
+    ? rawDefaultSize
+    : (allowedMachineSizes[0] || null);
+  const defaultMaxCreds = planId === 'max' ? 500 : (planId === 'pro' ? 100 : 10);
+  return { defaultPlanName, allowedMachineSizes, defaultMachineSize, defaultMaxCreds };
+}
+
 /**
  * Normalize optional subscription summary payload returned on billing account / redeem calls.
  * Returns `null` when absent so older servers remain fully backward compatible.
@@ -292,20 +305,13 @@ export function normalizeSubscriptionSummary(raw) {
   const rec = /** @type {Record<string, any>} */ (raw);
   const rawPlan = typeof rec.planId === 'string' ? rec.planId.trim().toLowerCase() : 'free';
   const planId = VALID_PLAN_IDS.has(rawPlan) ? rawPlan : 'free';
-  const defaultPlanName = planId === 'max' ? 'Max' : (planId === 'pro' ? 'Pro' : 'Free');
   const includedComputeMinutes = nonNegNum(rec.includedComputeMinutes, 0);
   const usedComputeMinutes = nonNegNum(rec.usedComputeMinutes, 0);
   const remainingComputeMinutes = rec.remainingComputeMinutes !== undefined && rec.remainingComputeMinutes !== null
     ? nonNegNum(rec.remainingComputeMinutes, 0)
     : Math.max(0, includedComputeMinutes - usedComputeMinutes);
-  const allowedMachineSizes = Array.isArray(rec.allowedMachineSizes)
-    ? rec.allowedMachineSizes.filter((s) => typeof s === 'string' && VALID_MACHINE_SIZES.has(s))
-    : (planId === 'free' ? [] : ['s_1c2g', 'm_2c4g']);
-  const rawDefaultSize = typeof rec.defaultMachineSize === 'string' ? rec.defaultMachineSize.trim() : '';
-  const defaultMachineSize = VALID_MACHINE_SIZES.has(rawDefaultSize)
-    ? rawDefaultSize
-    : (allowedMachineSizes[0] || null);
-  const defaultMaxCreds = planId === 'max' ? 500 : (planId === 'pro' ? 100 : 10);
+  const { defaultPlanName, allowedMachineSizes, defaultMachineSize, defaultMaxCreds } = resolveSubscriptionDefaults(rec, planId);
+  const paidFallback = planId !== 'free';
 
   return {
     subscriptionId: typeof rec.subscriptionId === 'string' ? rec.subscriptionId : null,
@@ -326,9 +332,9 @@ export function normalizeSubscriptionSummary(raw) {
     defaultMachineSize,
     sandboxDiskGb: nonNegNum(rec.sandboxDiskGb, 0),
     bundleStorageGb: nonNegNum(rec.bundleStorageGb, 0),
-    allowCloudSandbox: typeof rec.allowCloudSandbox === 'boolean' ? rec.allowCloudSandbox : planId !== 'free',
-    allowHandoff: typeof rec.allowHandoff === 'boolean' ? rec.allowHandoff : planId !== 'free',
-    allowBundleSync: typeof rec.allowBundleSync === 'boolean' ? rec.allowBundleSync : planId !== 'free',
+    allowCloudSandbox: typeof rec.allowCloudSandbox === 'boolean' ? rec.allowCloudSandbox : paidFallback,
+    allowHandoff: typeof rec.allowHandoff === 'boolean' ? rec.allowHandoff : paidFallback,
+    allowBundleSync: typeof rec.allowBundleSync === 'boolean' ? rec.allowBundleSync : paidFallback,
     maxSyncedCredentials: nonNegNum(rec.maxSyncedCredentials, defaultMaxCreds),
     enforcementEnabled: Boolean(rec.enforcementEnabled),
   };
@@ -651,6 +657,28 @@ function resolvePendingAuthPatch(prev, src, signedIn) {
   return { signInPending, authorizeUrl };
 }
 
+function resolveTunnelPatch(prev, src, signedIn) {
+  const tunnelConnected = typeof src.tunnelConnected === 'boolean'
+    ? src.tunnelConnected
+    : (signedIn ? Boolean(prev.tunnelConnected) : false);
+  if (!signedIn) {
+    return { tunnelConnected: false, tunnelState: 'disconnected', tunnelError: '', tunnelReconnectAttempt: 0 };
+  }
+  const tunnelState = src.tunnelState !== undefined
+    ? normalizeTunnelState(src.tunnelState, tunnelConnected, prev.tunnelState)
+    : (typeof src.tunnelConnected === 'boolean'
+      ? (src.tunnelConnected ? 'connected' : 'disconnected')
+      : normalizeTunnelState(prev.tunnelState, tunnelConnected, 'disconnected'));
+  const tunnelError = typeof src.tunnelError === 'string'
+    ? src.tunnelError.trim()
+    : (src.tunnelError === null || tunnelState === 'connected' ? '' : String(prev.tunnelError || ''));
+  const prevAttempt = Number.isFinite(prev.tunnelReconnectAttempt) ? Math.max(0, Math.floor(prev.tunnelReconnectAttempt)) : 0;
+  const tunnelReconnectAttempt = typeof src.tunnelReconnectAttempt === 'number' && Number.isFinite(src.tunnelReconnectAttempt)
+    ? Math.max(0, Math.floor(src.tunnelReconnectAttempt))
+    : (tunnelState === 'connected' ? 0 : prevAttempt);
+  return { tunnelConnected, tunnelState, tunnelError, tunnelReconnectAttempt };
+}
+
 function resolveIdentityPatch(prev, src, signedIn) {
   const spaces = Array.isArray(src.spaces)
     ? src.spaces.map(normalizeSpaceEntry)
@@ -659,37 +687,12 @@ function resolveIdentityPatch(prev, src, signedIn) {
   const deviceState = src.deviceState !== undefined
     ? normalizeDeviceState(src.deviceState, prev.deviceState)
     : (signedIn ? prev.deviceState : normalizeDeviceState('signed-out'));
-  const tunnelConnected = typeof src.tunnelConnected === 'boolean'
-    ? src.tunnelConnected
-    : (signedIn ? Boolean(prev.tunnelConnected) : false);
-  const tunnelState = !signedIn
-    ? 'disconnected'
-    : (src.tunnelState !== undefined
-      ? normalizeTunnelState(src.tunnelState, tunnelConnected, prev.tunnelState)
-      : (typeof src.tunnelConnected === 'boolean'
-        ? (src.tunnelConnected ? 'connected' : 'disconnected')
-        : normalizeTunnelState(prev.tunnelState, tunnelConnected, 'disconnected')));
-  const tunnelError = !signedIn
-    ? ''
-    : (typeof src.tunnelError === 'string'
-      ? src.tunnelError.trim()
-      : (src.tunnelError === null || tunnelState === 'connected' ? '' : String(prev.tunnelError || '')));
-  const tunnelReconnectAttempt = !signedIn
-    ? 0
-    : (typeof src.tunnelReconnectAttempt === 'number' && Number.isFinite(src.tunnelReconnectAttempt)
-      ? Math.max(0, Math.floor(src.tunnelReconnectAttempt))
-      : (tunnelState === 'connected'
-        ? 0
-        : (Number.isFinite(prev.tunnelReconnectAttempt) ? Math.max(0, Math.floor(prev.tunnelReconnectAttempt)) : 0)));
   return {
     user: src.user !== undefined ? src.user : (signedIn ? prev.user : null),
     activeSpaceId,
     spaces,
     deviceState,
-    tunnelConnected,
-    tunnelState,
-    tunnelError,
-    tunnelReconnectAttempt,
+    ...resolveTunnelPatch(prev, src, signedIn),
     activeTunnelTasks: Array.isArray(src.activeTunnelTasks) ? src.activeTunnelTasks : (signedIn ? prev.activeTunnelTasks : []),
   };
 }
@@ -723,6 +726,19 @@ function resetSignedOutFields(next) {
   next.targetDeviceId = '';
 }
 
+function resolveSessionExpiryPatch(prev, src, signedIn) {
+  const sessionExpired = typeof src.sessionExpired === 'boolean'
+    ? src.sessionExpired
+    : (signedIn ? false : Boolean(prev.sessionExpired));
+  const sessionExpiredReason = typeof src.sessionExpiredReason === 'string'
+    ? src.sessionExpiredReason
+    : (signedIn ? '' : (src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || '')));
+  const subscriptionSyncVersion = typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
+    ? src.subscriptionSyncVersion
+    : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0);
+  return { sessionExpired, sessionExpiredReason, subscriptionSyncVersion };
+}
+
 /**
  * Normalize partial state patches returned by `window.shell.cloud`.
  * @param {Record<string, any>} prev
@@ -749,15 +765,7 @@ export function mergeCloudState(prev, raw) {
     trustMode: src.trustMode !== undefined ? normalizeTrustMode(src.trustMode, prev.trustMode) : prev.trustMode,
     standingGrants: Array.isArray(src.standingGrants) ? src.standingGrants : prev.standingGrants,
     proxyBaseUrl: proxyRaw || null,
-    sessionExpired: typeof src.sessionExpired === 'boolean'
-      ? src.sessionExpired
-      : (signedIn ? false : Boolean(prev.sessionExpired)),
-    sessionExpiredReason: typeof src.sessionExpiredReason === 'string'
-      ? src.sessionExpiredReason
-      : (signedIn ? '' : (src.sessionExpired === false ? '' : String(prev.sessionExpiredReason || ''))),
-    subscriptionSyncVersion: typeof src.subscriptionSyncVersion === 'number' && Number.isFinite(src.subscriptionSyncVersion)
-      ? src.subscriptionSyncVersion
-      : (Number.isFinite(prev.subscriptionSyncVersion) ? prev.subscriptionSyncVersion : 0),
+    ...resolveSessionExpiryPatch(prev, src, signedIn),
   };
   if (!next.signedIn) {
     resetSignedOutFields(next);
