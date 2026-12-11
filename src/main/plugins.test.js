@@ -117,6 +117,7 @@ function sourceDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-host-'));
   fs.writeFileSync(path.join(dir, 'install-dsh-plugin.mjs'), 'export const name = "dshd-desktop-plugin-install"\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'install-dsh-plugin-client.js'), 'module.exports = {}\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'desktop-terminal-client.js'), 'module.exports = {}\n', 'utf8');
   return dir;
 }
 
@@ -366,6 +367,10 @@ function copyRealPlugin(dir) {
     path.join(hostDir, 'install-dsh-plugin-client.js'),
     path.join(dir, 'install-dsh-plugin-client.js'),
   );
+  fs.copyFileSync(
+    path.join(hostDir, 'desktop-terminal-client.js'),
+    path.join(dir, 'desktop-terminal-client.js'),
+  );
   return pathToFileURL(path.join(dir, 'install-dsh-plugin.mjs')).href;
 }
 
@@ -448,8 +453,10 @@ describe('desktop install plugin module', { concurrency: false }, () => {
     const mod = await import(copyRealPlugin(dir));
     const tools = [];
     await mod.apply({ tools: { register(tool) { tools.push(tool); } } });
-    assert.equal(tools.length, 1);
-    assert.equal(tools[0].name, 'install_dsh_plugin');
+    assert.deepEqual(
+      tools.map((tool) => tool.name),
+      ['install_dsh_plugin', 'desktop_terminal_list', 'desktop_terminal_read'],
+    );
   });
 });
 

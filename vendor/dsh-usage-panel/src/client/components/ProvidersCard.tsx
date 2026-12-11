@@ -12,7 +12,7 @@ interface ProvidersCardProps {
   i18n: I18n
 }
 
-export function ProvidersCard({ providers, i18n }: ProvidersCardProps): JSX.Element | null {
+export const ProvidersCard = React.memo(function ProvidersCard({ providers, i18n }: ProvidersCardProps): JSX.Element | null {
   const locale = i18n.locale
   if (!providers.length) return null
   // Only meaningful with more than one provider route.
@@ -35,4 +35,4 @@ export function ProvidersCard({ providers, i18n }: ProvidersCardProps): JSX.Elem
       ))}
     </div>
   )
-}
+})
