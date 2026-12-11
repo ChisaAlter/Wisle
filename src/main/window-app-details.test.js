@@ -117,6 +117,9 @@ function shellFactoryFixture({ platform, launcher, isPackaged }) {
     paintBackground() {},
     currentTheme: () => ({ bg: '#151517' }),
     presentWindow,
+    getMinimalMode: () => false,
+    setMainWindow() {},
+    setLauncherWindow() {},
   });
   return { api, events, showCalls };
 }

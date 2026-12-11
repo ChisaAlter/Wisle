@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { isHttpOrHttpsUrl, isLoopbackHttpUrl, isPackagedRendererFileUrl } = require('./local-url');
 const { clampWindowToDisplays, presentWindow, watchDisplayChanges } = require('./window-geometry-guard');
+const { onThemeChange } = require('./window-registry');
 
 const TOPBAR_HEIGHT = 38;
 const MAGPIE_PARTITION = 'persist:magpie';
@@ -19,6 +20,20 @@ let activeMeta = {};
 let activeOnClose = null;
 /** @type {(() => void) | null} */
 let activeUnwatchDisplay = null;
+/** @type {(() => void) | null} */
+let unsubscribeTheme = null;
+
+function clearThemeSubscription() {
+  if (unsubscribeTheme) {
+    unsubscribeTheme();
+    unsubscribeTheme = null;
+  }
+}
+
+function bindThemeSubscription() {
+  clearThemeSubscription();
+  unsubscribeTheme = onThemeChange(syncMagpieTheme);
+}
 
 /**
  * Normalize Magpie target URL ignoring `?theme=` so theme toggles preserve the mounted view.
@@ -274,6 +289,7 @@ function openMagpieWindow(options) {
 
   const win = new BrowserWindow(chromeOptions);
   activeWindow = win;
+  bindThemeSubscription();
   if (process.platform !== 'win32') {
     chrome.markWindowTransparent?.(win);
     nativeMotion.enableNativeWindowMotion(win);
@@ -314,6 +330,7 @@ function openMagpieWindow(options) {
     unwatchDisplay();
     const onClose = activeOnClose;
     if (activeWindow === win) {
+      clearThemeSubscription();
       activeWindow = null;
       activeView = null;
       activeTargetUrl = '';
@@ -429,6 +446,7 @@ function syncMagpieTheme(theme) {
 function closeMagpieWindow() {
   const win = activeWindow;
   const unwatch = activeUnwatchDisplay;
+  clearThemeSubscription();
   activeWindow = null;
   activeView = null;
   activeTargetUrl = '';
