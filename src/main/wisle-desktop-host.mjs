@@ -7,19 +7,23 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
 
 const require = nodeModule.createRequire(import.meta.url);
-const { constantTimeEqual, storeInternalSecrets } = require('../shared/secret.js');
+const {
+  constantTimeEqual,
+  storeInternalSecrets,
+  stripSensitiveEnvKeys,
+  deleteSensitiveEnvKeys,
+  sanitizeInternalSecrets,
+} = require('../shared/secret.js');
 const { resolveDshInstallAnchor } = require('../shared/dsh-install-anchor.js');
+const { pathKeys, prependPath } = require('../shared/env-path.js');
+const { formatConnectHost } = require('../shared/host-url.js');
+const { flushCompileCacheSafe, scheduleCompileCacheFlush } = require('../shared/compile-cache-flush.js');
 
-const SECRET_ENV_KEYS = new Set([
-  'DSH_DESKTOP_INSTALL_TOKEN',
-  'DSHD_TASK_CONTROL_TOKEN',
-  'DSHD_PLATFORM_TOKEN',
-]);
 const DSH_HOME_KEY = ['DSH', 'HOME'].join('_');
 const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
 const MAX_FATAL_DIAGNOSTIC_CHARS = 64 * 1024;
@@ -38,14 +42,6 @@ function sendIpc(payload) {
       resolve();
     });
   }));
-}
-
-function flushCacheSafe() {
-  try {
-    nodeModule.flushCompileCache?.();
-  } catch {
-    /* best-effort V8 compile cache flush */
-  }
 }
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -102,39 +98,17 @@ async function importOfficialHostPackages(harnessRoot) {
   return { installAnchor, appBoot, profileBoot, DesktopAuthentication };
 }
 
-/** @param {Record<string, string | undefined>} env */
-function pathEnvKey(env) {
-  if (process.platform !== 'win32') return 'PATH';
-  return Object.keys(env).find((key) => key.toLowerCase() === 'path') || 'PATH';
-}
-
-/** @param {string | undefined} binDir @param {string | undefined} existingPath */
-function prependPath(binDir, existingPath) {
-  if (!binDir) return existingPath || '';
-  return existingPath ? `${binDir}${delimiter}${existingPath}` : binDir;
-}
-
 /** @param {unknown} rawSecrets */
 function applyInternalSecrets(rawSecrets) {
-  for (const key of SECRET_ENV_KEYS) delete process.env[key];
-  /** @type {Array<[string, string]>} */
-  const entries = [];
-  if (!isPlainObject(rawSecrets)) {
-    storeInternalSecrets(entries);
-    return;
-  }
-  for (const [key, value] of Object.entries(rawSecrets)) {
-    if (typeof value === 'string' && value.length > 0) entries.push([key, value]);
-  }
-  storeInternalSecrets(entries);
+  deleteSensitiveEnvKeys(process.env);
+  const clean = sanitizeInternalSecrets(rawSecrets);
+  storeInternalSecrets(Object.entries(clean));
 }
 
 /** @param {unknown} rawEnv */
 function applyPublicEnv(rawEnv) {
   if (!isPlainObject(rawEnv)) return;
-  for (const [key, value] of Object.entries(rawEnv)) {
-    if (!SECRET_ENV_KEYS.has(key) && typeof value === 'string') process.env[key] = value;
-  }
+  Object.assign(process.env, stripSensitiveEnvKeys(/** @type {Record<string, string | undefined>} */ (rawEnv)));
 }
 
 /** @param {any} bootConfig */
@@ -146,8 +120,7 @@ function applyBootEnvironment(bootConfig) {
     process.env.DSH_HARNESS_ROOT = bootConfig.harnessRoot;
   }
   if (typeof bootConfig.nodeBinDir === 'string' && bootConfig.nodeBinDir.length > 0) {
-    const key = pathEnvKey(process.env);
-    process.env[key] = prependPath(bootConfig.nodeBinDir, process.env[key]);
+    prependPath(process.env, [bootConfig.nodeBinDir]);
   }
   if (bootConfig.primaryRuntime !== undefined) process.env.DSH_PRIMARY_RUNTIME = String(bootConfig.primaryRuntime);
   if (typeof bootConfig.workspace === 'string' && bootConfig.workspace.length > 0 && existsSync(bootConfig.workspace)) {
@@ -171,78 +144,6 @@ function loadTargetProfile(appBoot, installAnchor, bootConfig) {
     : appBoot.loadProfile('dsh', profileName, installAnchor, effectiveHome, options);
   appBoot.reportSkippedBundles?.('dsh', loadedProfile);
   return { profileName, loadedProfile };
-}
-
-/** @param {any} ctx */
-function hasActiveDesktopTasks(ctx) {
-  const agents = ctx.get?.('agents');
-  const jobs = ctx.get?.('jobs');
-  if (!agents || !jobs) return null;
-  const liveAgents = agents.list();
-  const active = liveAgents.some((/** @type {any} */ agent) => agent.status === 'running'
-    || agent.inbox?.nextTurn?.length > 0
-    || agent.inbox?.nextStep?.length > 0)
-    || [undefined, ...liveAgents].some((/** @type {any} */ agent) => jobs.list(agent?.id)
-      .some((/** @type {any} */ job) => job.status === 'running' || job.status === 'stopping'));
-  return { active, liveAgents };
-}
-
-/** @param {any} ctx */
-function installHostControls(ctx) {
-  let locked = false;
-  let lockGeneration = 0;
-  let stopped = false;
-  const pendingRequests = new Set();
-  ctx.effect?.(() => () => { stopped = true; });
-  ctx.on?.('connection/request', async (/** @type {any} */ _request, /** @type {any} */ response, /** @type {() => Promise<void>} */ next) => {
-    if (locked) {
-      response.writeHead(503);
-      response.end();
-      return;
-    }
-    /** @type {() => void} */
-    let resolveDone = () => {};
-    const done = /** @type {Promise<void>} */ (new Promise((resolve) => {
-      resolveDone = () => resolve();
-    }));
-    pendingRequests.add(done);
-    try { await next(); } finally {
-      pendingRequests.delete(done);
-      resolveDone();
-    }
-  });
-  return {
-    /** @param {'inspect' | 'lock' | 'unlock'} action */
-    async updateTasks(action) {
-      if (stopped) throw new Error('desktop update: Host is stopping');
-      if (action === 'unlock') { locked = false; lockGeneration += 1; }
-      const state = hasActiveDesktopTasks(ctx);
-      if (!state) return false;
-      if (action === 'lock') {
-        locked = true;
-        const generation = ++lockGeneration;
-        await Promise.all(pendingRequests);
-        if (stopped) throw new Error('desktop update: Host is stopping');
-        if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded');
-        return Boolean(hasActiveDesktopTasks(ctx)?.active);
-      }
-      return state.active;
-    },
-    async quitInspection() {
-      if (stopped) throw new Error('desktop quit: Host is stopping');
-      const state = hasActiveDesktopTasks(ctx);
-      if (!state) return { activeTasks: false, scheduledTasks: false };
-      let scheduledTasks = false;
-      for (const agent of state.liveAgents) {
-        const activity = await ctx.waterfall?.('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]));
-        if (Array.isArray(activity) && activity.some((/** @type {any} */ entry) => entry.kind === 'schedule')) {
-          scheduledTasks = true;
-          break;
-        }
-      }
-      return { activeTasks: state.active, scheduledTasks };
-    },
-  };
 }
 
 /** @param {string} text @param {number} limit @param {string} label */
@@ -287,71 +188,18 @@ function formatFatalDiagnostic(error, StartupError) {
   return truncateText(sections.join('\n'), MAX_FATAL_DIAGNOSTIC_CHARS, 'Host diagnostic');
 }
 
-/** @param {string | undefined} host */
-function formatConnectHost(host) {
-  if (!host || host === '0.0.0.0' || host === '::' || host === '::0') return '127.0.0.1';
-  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-}
-
-/** @param {unknown} message @param {any} state @param {() => Promise<void>} stopFn */
-function handleControlIpc(message, state, stopFn) {
-  if (!isPlainObject(message) || typeof message.type !== 'string') return;
-  if (message.type === 'shutdown') {
-    void stopFn();
-    return;
-  }
-  if (message.type === 'quit-inspection' && typeof message.requestId === 'number' && Number.isSafeInteger(message.requestId)) {
-    const requestId = message.requestId;
-    void (async () => {
-      try {
-        if (state.stopping || !state.controls?.quitInspection) throw new Error('desktop quit: Host is unavailable');
-        const inspection = await state.controls.quitInspection();
-        await sendIpc({ type: 'quit-inspection', requestId, ...inspection });
-      } catch (error) {
-        await sendIpc({
-          type: 'quit-inspection',
-          requestId,
-          activeTasks: true,
-          scheduledTasks: false,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    })().catch((error) => { console.error(error); });
-    return;
-  }
-  if (message.type === 'update-tasks' && typeof message.requestId === 'number' && Number.isSafeInteger(message.requestId)
-    && ['inspect', 'lock', 'unlock'].includes(String(message.action))) {
-    const requestId = message.requestId;
-    const action = message.action;
-    void (async () => {
-      try {
-        if (state.stopping || !state.controls?.updateTasks) throw new Error('desktop update: Host is unavailable');
-        const active = await state.controls.updateTasks(action);
-        await sendIpc({ type: 'update-tasks', requestId, active });
-      } catch (error) {
-        await sendIpc({
-          type: 'update-tasks',
-          requestId,
-          active: true,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    })().catch((error) => { console.error(error); });
-  }
-}
-
 /**
- * @param {any} state
  * @param {() => Promise<void>} stopFn
  * @param {{ onReadyHandshake: (v: { authSecret: string, bootConfig: any }) => void, onFatalHandshake: (e: Error) => void }} callbacks
  */
-function installMessageRouter(state, stopFn, callbacks) {
+function installMessageRouter(stopFn, callbacks) {
   /** @type {string | null} */
   let authSecret = null;
   /** @type {any} */
   let bootConfig = null;
   process.on('message', (/** @type {unknown} */ message) => {
-    if (isPlainObject(message) && message.type === 'desktop-auth') {
+    if (!isPlainObject(message) || typeof message.type !== 'string') return;
+    if (message.type === 'desktop-auth') {
       if (authSecret !== null) {
         void stopFn();
         return;
@@ -364,14 +212,37 @@ function installMessageRouter(state, stopFn, callbacks) {
       if (bootConfig) callbacks.onReadyHandshake({ authSecret, bootConfig });
       return;
     }
-    if (isPlainObject(message) && message.type === 'wisle-boot-config') {
+    if (message.type === 'wisle-boot-config') {
       if (bootConfig !== null) return;
       bootConfig = message;
       if (authSecret !== null) callbacks.onReadyHandshake({ authSecret, bootConfig });
       return;
     }
-    handleControlIpc(message, state, stopFn);
+    if (message.type === 'shutdown') {
+      void stopFn();
+    }
   });
+}
+
+/** @param {any} bootConfig */
+function buildPackageManagerOption(bootConfig) {
+  if (!bootConfig.pnpmEntry) return {};
+  const currentPathKey = pathKeys(process.env)[0] || 'PATH';
+  const packageManagerEnv = prependPath(
+    {
+      ELECTRON_RUN_AS_NODE: '1',
+      DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+      PATH: process.env[currentPathKey] || '',
+    },
+    bootConfig.nodeBinDir ? [bootConfig.nodeBinDir] : [],
+  );
+  return {
+    packageManager: {
+      command: process.execPath,
+      args: ['--expose-internals', bootConfig.pnpmEntry],
+      env: packageManagerEnv,
+    },
+  };
 }
 
 /** @param {any} bootConfig @param {string} authSecret @param {any} state */
@@ -392,7 +263,6 @@ async function bootHost(bootConfig, authSecret, state) {
   const { profileName, loadedProfile } = loadTargetProfile(appBoot, installAnchor, bootConfig);
   const host = typeof bootConfig.host === 'string' && bootConfig.host ? bootConfig.host : '127.0.0.1';
   const port = String(bootConfig.port || 0);
-  const pathKey = pathEnvKey(process.env);
 
   state.runningPromise = profileBoot.runProfile({
     environment,
@@ -401,22 +271,11 @@ async function bootHost(bootConfig, authSecret, state) {
     patchFiles: Array.isArray(bootConfig.patchFiles) ? bootConfig.patchFiles : [],
     skipUserPlugins: Boolean(bootConfig.skipUserPlugins),
     args: ['--no-open', '--host', host, '--port', port],
-    ...(bootConfig.pnpmEntry ? {
-      packageManager: {
-        command: process.execPath,
-        args: ['--expose-internals', bootConfig.pnpmEntry],
-        env: {
-          ELECTRON_RUN_AS_NODE: '1',
-          DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
-          PATH: prependPath(bootConfig.nodeBinDir, process.env[pathKey]),
-        },
-      },
-    } : {}),
+    ...buildPackageManagerOption(bootConfig),
   });
 
   const running = await state.runningPromise;
   if (state.stopping || !process.connected) return;
-  state.controls = installHostControls(running.ctx);
   await running.ctx.plugin(DesktopAuthentication, { readSecret: () => authSecret }).await();
   if (state.stopping || !process.connected) return;
 
@@ -431,13 +290,13 @@ async function bootHost(bootConfig, authSecret, state) {
   if (state.stopping || !process.connected) return;
 
   await sendIpc({ type: 'ready', url, injections });
-  setTimeout(flushCacheSafe, 1500).unref();
+  scheduleCompileCacheFlush();
 }
 
 async function main() {
   const runId = randomUUID();
-  /** @type {{ stopping: boolean, stopPromise: Promise<void> | null, runningPromise: Promise<any> | null, controls: any, startupErrorClass: any }} */
-  const state = { stopping: false, stopPromise: null, runningPromise: null, controls: null, startupErrorClass: null };
+  /** @type {{ stopping: boolean, stopPromise: Promise<void> | null, runningPromise: Promise<any> | null, startupErrorClass: any }} */
+  const state = { stopping: false, stopPromise: null, runningPromise: null, startupErrorClass: null };
   /** @type {(v: { authSecret: string, bootConfig: any }) => void} */
   let resolveHandshake = () => {};
   /** @type {(e: Error) => void} */
@@ -458,7 +317,7 @@ async function main() {
         running = state.runningPromise ? await state.runningPromise.catch(() => undefined) : undefined;
         if (running?.shutdown) await running.shutdown.shutdown(0);
       } finally {
-        flushCacheSafe();
+        flushCompileCacheSafe();
         await sendIpc({ type: 'shutdown-complete' });
         if (process.connected) process.disconnect();
         if (!process.exitCode) process.exit(0);
@@ -467,7 +326,7 @@ async function main() {
     return state.stopPromise;
   };
 
-  installMessageRouter(state, stopFn, {
+  installMessageRouter(stopFn, {
     onReadyHandshake: resolveHandshake,
     onFatalHandshake: rejectHandshake,
   });

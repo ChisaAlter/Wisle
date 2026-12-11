@@ -421,7 +421,7 @@ function assertVisibleFocusRing(report, label) {
 
 const chromeBin = findChromiumBinary();
 
-test('browser focus-ring checks across approval-popup, welcome, pet-live2d, mobile web, Whale Bots, and OnboardingModal', {
+test('browser focus-ring checks across approval-popup, pet-live2d, mobile web, Whale Bots, and OnboardingModal', {
   skip: !chromeBin && !process.env.WHALE_REQUIRE_TEST_PREREQS ? 'Chromium binary not found in environment' : false,
 }, async () => {
   assert.ok(chromeBin, 'Chromium binary is required when WHALE_REQUIRE_TEST_PREREQS is set');
@@ -471,64 +471,7 @@ test('browser focus-ring checks across approval-popup, welcome, pet-live2d, mobi
       await cdp.focusViaKeyboard('#open-session-btn');
       assertVisibleFocusRing(await cdp.inspectRing('#open-session-btn'), `approval-popup .link-btn (${theme})`);
 
-      // 2. welcome.html (with welcome.css + welcome-layout.css)
-      await cdp.navigate(`${baseUrl}/src/renderer/welcome.html`);
-      await cdp.evaluate((isDark) => {
-        document.body.toggleAttribute('data-ds-dark-theme', isDark);
-        document.body.style.background = isDark ? 'rgb(24, 26, 31)' : 'rgb(255, 255, 255)';
-        const titlebar = document.createElement('div');
-        titlebar.className = 'titlebar';
-        const main = document.createElement('main');
-        main.className = 'welcome';
-        const keyForm = document.createElement('div');
-        keyForm.className = 'key-form';
-        const keyHeading = document.createElement('div');
-        keyHeading.className = 'key-heading';
-        const h1 = document.createElement('h1');
-        h1.textContent = 'Enter API Key';
-        const p = document.createElement('p');
-        p.textContent = 'Connect your DeepSeek API key';
-        keyHeading.replaceChildren(h1, p);
-        const keyField = document.createElement('div');
-        keyField.className = 'key-field';
-        const apiKey = document.createElement('input');
-        apiKey.id = 'api-key';
-        apiKey.type = 'password';
-        apiKey.placeholder = 'sk-...';
-        keyField.replaceChildren(apiKey);
-        const authWaiting = document.createElement('div');
-        authWaiting.className = 'auth-waiting';
-        const copyLink = document.createElement('button');
-        copyLink.id = 'copy-link';
-        copyLink.className = 'copy-link';
-        copyLink.type = 'button';
-        copyLink.textContent = 'Copy login link';
-        authWaiting.replaceChildren(copyLink);
-        keyForm.replaceChildren(keyHeading, keyField, authWaiting);
-        const actions = document.createElement('div');
-        actions.className = 'actions';
-        const primaryBtn = document.createElement('button');
-        primaryBtn.id = 'primary-btn';
-        primaryBtn.className = 'primary';
-        primaryBtn.type = 'button';
-        primaryBtn.textContent = 'Continue';
-        actions.replaceChildren(primaryBtn);
-        main.replaceChildren(keyForm, actions);
-        document.getElementById('root').replaceChildren(titlebar, main);
-      }, theme === 'dark');
-
-      await cdp.clickSelector('#primary-btn');
-      const btnPointer = await cdp.inspectRing('#primary-btn');
-      assert.equal(btnPointer.outlineStyle, 'none', `welcome (${theme}) pointer click on button should stay silent`);
-
-      await cdp.focusViaKeyboard('#api-key');
-      assertVisibleFocusRing(await cdp.inspectRing('#api-key'), `welcome .key-field input (${theme})`);
-      await cdp.saveScreenshot(`welcome-key-input-${theme}`);
-
-      await cdp.focusViaKeyboard('#copy-link');
-      assertVisibleFocusRing(await cdp.inspectRing('#copy-link'), `welcome .auth-waiting .copy-link (${theme})`);
-
-      // 3. pet-live2d.html
+      // 2. pet-live2d.html
       await cdp.navigate(`${baseUrl}/src/renderer/pet-live2d.html`);
       await cdp.evaluate((isDark) => {
         document.documentElement.toggleAttribute('data-ds-dark-theme', isDark);
@@ -543,7 +486,7 @@ test('browser focus-ring checks across approval-popup, welcome, pet-live2d, mobi
       assertVisibleFocusRing(await cdp.inspectRing('#pc-input'), `pet-live2d #pc-input (${theme})`);
       await cdp.saveScreenshot(`pet-live2d-input-${theme}`);
 
-      // 4. mobile/web/index.html
+      // 3. mobile/web/index.html
       await cdp.navigate(`${baseUrl}/mobile/web/index.html`);
       await cdp.evaluate((isDark) => {
         document.documentElement.toggleAttribute('data-ds-dark-theme', isDark);

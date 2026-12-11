@@ -8,15 +8,20 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 const {
+  DEFAULT_BUNDLE_WORKER_RESOURCE_LIMITS,
   computeBundleSha256,
+  createPortableBundleWorker,
   decodeSessionLogBytes,
   encodeSegment,
   encodeSessionLogZstd,
   packLocalSessionToBundle,
+  packLocalSessionToBundleAsync,
   projectKey,
   restoreBundleToLocalSession,
+  restoreBundleToLocalSessionAsync,
   sha256Hex,
 } = require('./portable-bundle');
+const { decodeStrictBase64 } = require('./portable-bundle-jsonl');
 
 test('portable-bundle packs local .jsonl.zstd session with verified attachments and restores an independent local session without copying SQLite', async () => {
   await withOwnedTempDir('wisle-bundle-test-', async (tmpDir) => {
@@ -413,4 +418,218 @@ test('portable-bundle blocks zstd bomb, unknown codec, attachment caps, prototyp
     const att1Path = path.join(rbHome, 'attachments', 'v1', 'objects', sha1.slice(0, 2), sha1);
     assert.equal(fs.existsSync(att1Path), false, 'First attachment must be rolled back when second attachment fails');
   });
+});
+
+test('decodeStrictBase64 enforces strict alphabet, whitespace, padding, and size limits without regex copies', () => {
+  assert.deepEqual(decodeStrictBase64('', 'empty'), Buffer.alloc(0));
+  assert.deepEqual(decodeStrictBase64('   \r\n\t  ', 'ws-only'), Buffer.alloc(0));
+
+  const samples = [
+    Buffer.from('a'),
+    Buffer.from('ab'),
+    Buffer.from('abc'),
+    Buffer.from('hello world! 0123456789+/='),
+    crypto.randomBytes(4099),
+  ];
+  for (const buf of samples) {
+    const b64 = buf.toString('base64');
+    assert.deepEqual(decodeStrictBase64(b64, 'clean'), buf);
+    const wrapped = b64.replace(/(.{17})/g, '$1\r\n \t');
+    assert.deepEqual(decodeStrictBase64(wrapped, 'wrapped'), buf);
+  }
+
+  for (const bad of ['abc', 'ab=c', 'a===', '====', 'ab==cd', 'ab=cd', '!!!!', 'YWJj$', 'YWJj\u00ff']) {
+    assert.throws(() => decodeStrictBase64(bad, 'bad'), { code: 'VALIDATION_ERROR' });
+  }
+  assert.throws(() => decodeStrictBase64(/** @type {any} */ (123), 'num'), { code: 'VALIDATION_ERROR' });
+  assert.throws(
+    () => decodeStrictBase64(Buffer.alloc(32, 7).toString('base64'), 'big', 16, 'BUNDLE_TOO_LARGE'),
+    { code: 'BUNDLE_TOO_LARGE' },
+  );
+  // Invalid base64 still fails with VALIDATION_ERROR even if longer than maxBytes
+  assert.throws(
+    () => decodeStrictBase64('!'.repeat(100), 'bad-big', 8, 'BUNDLE_TOO_LARGE'),
+    { code: 'VALIDATION_ERROR' },
+  );
+});
+
+test('portable-bundle worker executes pack/restore off-thread, transfers upload JSON bytes, preserves error codes, and rolls back on failure', async () => {
+  await withOwnedTempDir('wisle-bundle-worker-', async (tmpDir) => {
+    const dshHome = path.join(tmpDir, 'dsh-home');
+    const sourceCwd = path.join(tmpDir, 'repo');
+    const sourceSessionId = 'worker_ses_1';
+    const sessionDir = path.join(dshHome, 'sessions', projectKey(sourceCwd), encodeSegment(sourceSessionId));
+    fs.mkdirSync(sessionDir, { recursive: true });
+
+    const imgBytes = Buffer.from('worker-png-bytes-123456');
+    const imgSha = sha256Hex(imgBytes);
+    const objDir = path.join(dshHome, 'attachments', 'v1', 'objects', imgSha.slice(0, 2));
+    fs.mkdirSync(objDir, { recursive: true });
+    fs.writeFileSync(path.join(objDir, imgSha), imgBytes);
+
+    const headerLine = JSON.stringify({
+      type: 'session',
+      version: 4,
+      id: sourceSessionId,
+      createdAt: 1700001000000,
+      cwd: sourceCwd,
+      isSeeded: false,
+      delegationDepth: 0,
+    });
+    const eventsText = [
+      JSON.stringify({
+        type: 'subagent/catalog',
+        seq: 0,
+        time: 1700001001000,
+        data: { entries: [{ sessionId: 'child_orig', name: 'WorkerChild', status: 'done' }] },
+      }),
+      JSON.stringify({
+        type: 'user/message',
+        seq: 1,
+        time: 1700001002000,
+        data: {
+          text: 'Check worker',
+          apiKey: 'secret-token-value',
+          attachments: [{ attachmentId: `sha256:${imgSha}`, kind: 'image', mediaType: 'image/png' }],
+        },
+      }),
+    ].join('\n') + '\n';
+    fs.writeFileSync(path.join(sessionDir, 'session.v4.jsonl.zstd'), encodeSessionLogZstd(headerLine, eventsText));
+
+    // 1) serializeUploadPayload: true returns zero-copy Uint8Array without raw blobs/eventsGzipBase64
+    const packedUpload = await packLocalSessionToBundleAsync({
+      dshHome,
+      sessionId: sourceSessionId,
+      spaceId: 'spc_w',
+      now: () => 1700001010000,
+      serializeUploadPayload: true,
+    });
+    assert.equal(packedUpload.uploadBodyBytes instanceof Uint8Array, true);
+    assert.equal(packedUpload.eventsGzipBase64, undefined);
+    assert.equal(packedUpload.blobs, undefined);
+    const parsedUpload = JSON.parse(Buffer.from(packedUpload.uploadBodyBytes).toString('utf8'));
+    assert.equal(parsedUpload.bundleSha256, packedUpload.bundleSha256);
+    assert.equal(parsedUpload.manifest.sessionId, sourceSessionId);
+    assert.equal(parsedUpload.blobs[imgSha], imgBytes.toString('base64'));
+    assert.equal(zlib.gunzipSync(Buffer.from(parsedUpload.eventsGzipBase64, 'base64')).toString('utf8').includes('secret-token-value'), false);
+
+    // 2) Full async pack + restore with subagentCatalog remap (single-pass, no redundant JSON.parse)
+    const packedFull = await packLocalSessionToBundleAsync({
+      dshHome,
+      sessionId: sourceSessionId,
+      spaceId: 'spc_w',
+      now: () => 1700001010000,
+    });
+    const targetHome = path.join(tmpDir, 'target-home');
+    const restored = await restoreBundleToLocalSessionAsync(packedFull, {
+      dshHome: targetHome,
+      localSessionId: 'restored_worker_ses',
+      sessionIdMap: { child_orig: 'child_remapped' },
+      now: () => 1700001020000,
+    });
+    assert.equal(restored.ok, true);
+    assert.equal(restored.eventCount, 2);
+    assert.equal(restored.attachmentCount, 1);
+    assert.deepEqual(restored.lineage.subagentCatalog, [{ sessionId: 'child_remapped', name: 'WorkerChild', status: 'done' }]);
+
+    // 3) Error codes preserved across worker boundary
+    await assert.rejects(
+      restoreBundleToLocalSessionAsync({ ...packedFull, bundleSha256: '0'.repeat(64) }, { dshHome: path.join(tmpDir, 'err-1') }),
+      { code: 'BUNDLE_INTEGRITY_ERROR' },
+    );
+    await assert.rejects(
+      restoreBundleToLocalSessionAsync(packedFull, { dshHome: path.join(tmpDir, 'err-2'), targetCwd: '/tmp/../escape' }),
+      { code: 'BUNDLE_PATH_TRAVERSAL' },
+    );
+    const tooManyManifest = {
+      ...packedFull.manifest,
+      attachments: Array.from({ length: 129 }, (_, idx) => ({
+        attachmentId: `att_${idx}`, sha256: sha256Hex(`x_${idx}`), kind: 'image', bytes: 1,
+      })),
+    };
+    await assert.rejects(
+      restoreBundleToLocalSessionAsync(
+        { ...packedFull, manifest: tooManyManifest, bundleSha256: computeBundleSha256(tooManyManifest), blobs: {} },
+        { dshHome: path.join(tmpDir, 'err-3') },
+      ),
+      { code: 'BUNDLE_TOO_LARGE' },
+    );
+    await assert.rejects(
+      restoreBundleToLocalSessionAsync(packedFull, { dshHome: targetHome, localSessionId: 'restored_worker_ses' }),
+      { code: 'SESSION_ALREADY_EXISTS' },
+    );
+
+    // 4) Rollback on attachment write failure via worker
+    const rbHome = path.join(tmpDir, 'err-rb');
+    const badLeaf = path.join(rbHome, 'attachments', 'v1', 'objects', imgSha.slice(0, 2), imgSha);
+    fs.mkdirSync(badLeaf, { recursive: true });
+    await assert.rejects(
+      restoreBundleToLocalSessionAsync(packedFull, { dshHome: rbHome, localSessionId: 'rb_ses' }),
+      { code: 'BUNDLE_PATH_TRAVERSAL' },
+    );
+    assert.equal(fs.existsSync(path.join(rbHome, 'sessions')), false);
+  });
+});
+
+test('portable-bundle worker enforces resourceLimits, idle auto-recycle, pause/resume, and close', async (t) => {
+  const worker = createPortableBundleWorker({ idleTimeoutMs: 50 });
+  t.after(() => worker.close());
+  assert.equal(worker.resourceLimits.maxOldGenerationSizeMb, DEFAULT_BUNDLE_WORKER_RESOURCE_LIMITS.maxOldGenerationSizeMb);
+  assert.equal(worker.isActive(), false);
+
+  await assert.rejects(
+    worker.pack({ dshHome: path.join(__dirname, '__nonexistent_dsh_home__'), sessionId: 'missing' }),
+    { code: 'SESSION_NOT_FOUND' },
+  );
+  assert.equal(worker.isActive(), true);
+
+  // Idle auto-recycle terminates worker
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(worker.isActive(), false);
+
+  // Respawns lazily after idle recycle
+  await assert.rejects(
+    worker.pack({ dshHome: path.join(__dirname, '__nonexistent_dsh_home__'), sessionId: 'missing2' }),
+    { code: 'SESSION_NOT_FOUND' },
+  );
+  assert.equal(worker.isActive(), true);
+
+  // Explicit pause is non-terminal
+  await worker.pause();
+  assert.equal(worker.isActive(), false);
+  await assert.rejects(
+    worker.pack({ dshHome: path.join(__dirname, '__nonexistent_dsh_home__'), sessionId: 'missing3' }),
+    { code: 'SESSION_NOT_FOUND' },
+  );
+  assert.equal(worker.isActive(), true);
+
+  // close() is terminal
+  await worker.close();
+  assert.equal(worker.isActive(), false);
+  await assert.rejects(worker.pack({ sessionId: 'x' }), /closed/);
+});
+
+test('asarUnpack ships the whole portable-bundle worker import chain', () => {
+  const root = path.join(__dirname, '..', '..', '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const unpacked = new Set(pkg.build.asarUnpack);
+  const seen = new Set();
+  const queue = [path.join(__dirname, 'portable-bundle-worker.js')];
+  while (queue.length) {
+    let file = queue.pop();
+    if (!fs.existsSync(file) && fs.existsSync(`${file}.js`)) {
+      file = `${file}.js`;
+    }
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    if (seen.has(rel) || !fs.existsSync(file)) continue;
+    seen.add(rel);
+    for (const match of fs.readFileSync(file, 'utf8').matchAll(/require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
+      queue.push(path.resolve(path.dirname(file), match[1]));
+    }
+  }
+  assert.ok(seen.has('src/main/cloud/portable-bundle-worker.js'));
+  assert.ok(seen.has('src/main/cloud/portable-bundle.js'));
+  for (const rel of seen) {
+    assert.ok(unpacked.has(rel), `${rel} is imported by portable-bundle-worker but missing from build.asarUnpack`);
+  }
 });
