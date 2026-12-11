@@ -19,15 +19,16 @@ export interface MoreRankModalProps {
   rpc: RpcLike
   open: boolean
   onClose: () => void
+  initialSort?: 'tokens' | 'cost'
 }
 
 const PAGE = 10
 
-export function MoreRankModal({ kind, i18n, rpc, open, onClose }: MoreRankModalProps): JSX.Element | null {
+export function MoreRankModal({ kind, i18n, rpc, open, onClose, initialSort }: MoreRankModalProps): JSX.Element | null {
   const t = i18n.t
   const locale = i18n.locale
   const billing = useBillingSettings(rpc)
-  const [sort, setSort] = useState<'tokens' | 'cost'>('tokens')
+  const [sort, setSort] = useState<'tokens' | 'cost'>(initialSort ?? 'tokens')
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [projects, setProjects] = useState<ProjectRow[]>([])
   const [loading, setLoading] = useState(false)
@@ -77,7 +78,7 @@ export function MoreRankModal({ kind, i18n, rpc, open, onClose }: MoreRankModalP
 
   React.useEffect(() => {
     if (!open) return
-    resetAndFetch(sort)
+    resetAndFetch(initialSort ?? 'tokens')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 

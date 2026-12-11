@@ -19,7 +19,7 @@
     "lint": "eslint .",
     "typecheck": "node scripts/typecheck.mjs",
     "health": "node scripts/health.mjs",
-    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\"",
+    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\"",
     "test:deepseek-tools": "node --test vendor/dsh-deepseek-tools/tests/*.test.mjs",
     "test:project-composition": "node --test vendor/dsh-project/tests/*.test.mjs",
     "setup": "node scripts/setup.mjs",
@@ -84,7 +84,7 @@
     "fast-check": "4.10.2",
     "globals": "^17.14.0",
     "knip": "6.44.2",
-    "pnpm": "12.17.0",
+    "pnpm": "12.19.0",
     "semver": "^7.8.6",
     "typescript": "6.0.3",
     "undici-types": "8.12.3"
@@ -170,13 +170,16 @@
           "!dsh-usage-panel/scripts/**",
           "!dsh-usage-panel/.tmp/**",
           "dsh-im/**",
+          "!dsh-im/tests/**",
           "dsh-engineering-policy/**",
           "!dsh-engineering-policy/tests/**",
           "!dsh-engineering-policy/**/*.test.*",
           "dsh-project/**",
           "!dsh-project/tests/**",
           "dsh-task-control/**",
+          "!dsh-task-control/tests/**",
           "dsh-platform-session/**",
+          "!dsh-platform-session/tests/**",
           "dsh-whale/**",
           "dsh-whale/assets/**",
           "!dsh-whale/src/client/**",
@@ -305,7 +308,7 @@
   },
   "dependencies": {
     "electron-updater": "6.8.11",
-    "koffi": "3.3.3",
+    "koffi": "3.3.7",
     "ws": "8.23.0",
     "yaml": "2.9.1"
   }

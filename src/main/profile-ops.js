@@ -331,8 +331,9 @@ function applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAp
  *   startHarness?: (...args: any[]) => Promise<any>,
  *   log?: (line: string) => void,
  *   waitForRestart?: boolean,
- *   configIO?: { load: () => Record<string, any>, save: (next: Record<string, any>) => Record<string, any> },
+ *   configIO?: { load: () => Record<string, any>, save: (next: Record<string, any>, options?: Record<string, any>) => Record<string, any> },
  *   onConfigChanged?: (next: Record<string, any>, patch: Record<string, any>) => void,
+ *   confirmOverwriteUnreadableCredentials?: () => Promise<boolean> | boolean,
  * }} [options]
  */
 function applyRendererConfigPatch(
@@ -347,6 +348,7 @@ function applyRendererConfigPatch(
     waitForRestart = false,
     configIO,
     onConfigChanged,
+    confirmOverwriteUnreadableCredentials,
   } = {},
 ) {
   // A config write mutates the destination the import journal protects.
@@ -358,47 +360,87 @@ function applyRendererConfigPatch(
     throw Object.assign(new Error(reason), { code: reason, owner: importGuard.maintenanceOwner()?.kind });
   }
   let transferred = false;
-  try {
-  const io = configIO || { load: loadConfig, save: saveConfig };
-  const safePatch = normalizeRendererConfigPatch(patch || {});
-  const toggles = BUILT_IN_PLUGIN_TOGGLES.filter((key) => Object.prototype.hasOwnProperty.call(safePatch, key));
-  const before = toggles.length ? io.load() : {};
-  const previous = Object.fromEntries(toggles.map((key) => [key, before[key]]));
-  const next = io.save(safePatch);
-  applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAppLocale });
-  notifyLiveConfigChanged(onConfigChanged, next, safePatch);
-  if (harness && [
-    'harnessAutoRestart',
-    'harnessRestartMaxAttempts',
-    'harnessRestartBaseDelayMs',
-  ].some((key) => Object.prototype.hasOwnProperty.call(safePatch, key))) {
-    harness.refreshPolicy();
-  }
-  if (harness && typeof startHarness === 'function' && toggles.length) {
-    // Built-in feature toggles change
-    // which overlays the next start composes, so Harness restarts. The revert
-    // stays inside the maintenance slot the write acquired.
-    const restart = () => holdThrough(token, enqueueProfileAlign(async () => {
-      const result = await alignHarnessAfterProfileChange(startHarness, 'built-in plugin toggle restart failed', token);
-      if (result.refused) return { ...result, config: io.save(previous) };
-      return result;
-    })).then((result) => {
-      if (result.harnessRestarted !== true && typeof log === 'function') {
-        log(`切换内置插件后重启 Harness 失败：${result.error || 'unknown'}`);
-      }
-      return result.config ? { ...result.config, restartCancelled: true } : next;
-    });
-    // Ownership transfers to the align; do not release it here.
-    transferred = true;
-    // The Settings window waits, keeping its switch busy through a
-    // confirmation. Other callers (the desktop-control channel, whose own
-    // request is in flight) get the saved config first and restart off-thread.
-    if (waitForRestart) return restart();
-    setImmediate(() => { void restart().catch((error) => { if (typeof log === 'function') log(`切换内置插件后重启失败；请从启动器重试启动：${error instanceof Error ? error.message : String(error)}`); }); });
+  /**
+   * Apply post-save side effects and release (or transfer) the maintenance token.
+   * @param {Record<string, any>} next
+   * @param {Record<string, any>} safePatch
+   * @param {string[]} toggles
+   * @param {Record<string, any>} previous
+   * @param {{ load: () => Record<string, any>, save: (next: Record<string, any>, options?: Record<string, any>) => Record<string, any> }} io
+   */
+  const finishSave = (next, safePatch, toggles, previous, io) => {
+    applyConfigUiSideEffects(safePatch, next, { app, applyAppTheme, applyAppLocale });
+    notifyLiveConfigChanged(onConfigChanged, next, safePatch);
+    if (harness && [
+      'harnessAutoRestart',
+      'harnessRestartMaxAttempts',
+      'harnessRestartBaseDelayMs',
+    ].some((key) => Object.prototype.hasOwnProperty.call(safePatch, key))) {
+      harness.refreshPolicy();
+    }
+    if (harness && typeof startHarness === 'function' && toggles.length) {
+      // Built-in feature toggles change
+      // which overlays the next start composes, so Harness restarts. The revert
+      // stays inside the maintenance slot the write acquired.
+      const restart = () => holdThrough(token, enqueueProfileAlign(async () => {
+        const result = await alignHarnessAfterProfileChange(startHarness, 'built-in plugin toggle restart failed', token);
+        if (result.refused) return { ...result, config: io.save(previous) };
+        return result;
+      })).then((result) => {
+        if (result.harnessRestarted !== true && typeof log === 'function') {
+          log(`切换内置插件后重启 Harness 失败：${result.error || 'unknown'}`);
+        }
+        return result.config ? { ...result.config, restartCancelled: true } : next;
+      });
+      // Ownership transfers to the align; do not release it here.
+      transferred = true;
+      // The Settings window waits, keeping its switch busy through a
+      // confirmation. Other callers (the desktop-control channel, whose own
+      // request is in flight) get the saved config first and restart off-thread.
+      if (waitForRestart) return restart();
+      setImmediate(() => { void restart().catch((error) => { if (typeof log === 'function') log(`切换内置插件后重启失败；请从启动器重试启动：${error instanceof Error ? error.message : String(error)}`); }); });
+      return next;
+    }
+    releaseMaintenance(token);
     return next;
-  }
-  releaseMaintenance(token);
-  return next;
+  };
+
+  try {
+    const io = configIO || { load: loadConfig, save: saveConfig };
+    const safePatch = normalizeRendererConfigPatch(patch || {});
+    const toggles = BUILT_IN_PLUGIN_TOGGLES.filter((key) => Object.prototype.hasOwnProperty.call(safePatch, key));
+    const before = toggles.length ? io.load() : {};
+    const previous = Object.fromEntries(toggles.map((key) => [key, before[key]]));
+    /** @type {Record<string, any>} */
+    let next;
+    try {
+      next = io.save(safePatch);
+    } catch (saveError) {
+      if (
+        /** @type {any} */ (saveError)?.code === 'CREDENTIALS_DECRYPT_MISMATCH'
+        && typeof confirmOverwriteUnreadableCredentials === 'function'
+      ) {
+        transferred = true;
+        return Promise.resolve(confirmOverwriteUnreadableCredentials()).then((approved) => {
+          if (approved !== true) {
+            releaseMaintenance(token);
+            throw saveError;
+          }
+          try {
+            const saved = io.save(safePatch, { overwriteUnreadableCredentials: true });
+            return finishSave(saved, safePatch, toggles, previous, io);
+          } catch (retryError) {
+            releaseMaintenance(token);
+            throw retryError;
+          }
+        }, (confirmError) => {
+          releaseMaintenance(token);
+          throw confirmError;
+        });
+      }
+      throw saveError;
+    }
+    return finishSave(next, safePatch, toggles, previous, io);
   } catch (error) {
     if (!transferred) {
       releaseMaintenance(token);
