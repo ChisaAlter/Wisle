@@ -7,39 +7,17 @@
 const update = require('../main/update');
 const { systemFetch } = require('../main/system-proxy');
 const deltaManifest = require('./delta/manifest');
-
-/** @type {Record<string, { id: string, label: string, detail: string, verified: boolean, apiBase: string, page: string }>} */
-const ROUTES = {
-  github: {
-    id: 'github',
-    label: 'GitHub',
-    detail: '国外线路 · GitHub Releases 直连',
-    verified: true,
-    apiBase: 'https://api.github.com/repos/ChisaAlter/Wisle',
-    page: update.RELEASES_PAGE,
-  },
-  cnb: {
-    id: 'cnb',
-    label: 'CNB',
-    detail: '国内线路 · CNB 镜像',
-    // Public metadata uses cnb.cool; api.cnb.cool requires a token.
-    // v0.3.3 original attachments passed anonymous size and SHA512 parity.
-    verified: true,
-    apiBase: 'https://cnb.cool/ayasealter/WhaleIsle/-',
-    page: 'https://cnb.cool/ayasealter/WhaleIsle/-/releases',
-  },
-};
-
-/** @param {any} value */
-function normalizeRoute(value) {
-  const saved = String(value || '').trim().toLowerCase();
-  const key = saved === 'gitee' ? 'cnb' : saved;
-  return ROUTES[key] ? key : '';
-}
-
-// GitHub release hosts are often unreachable without a proxy in mainland China.
-const CHINA_TIME_ZONES = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Chungking', 'Asia/Harbin',
-  'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
+const {
+  ROUTES,
+  CNB_PAGE_SIZE,
+  CNB_MAX_PAGES,
+  normalizeRoute,
+  defaultRouteForRegion,
+  listRoutes,
+  routeSnapshot,
+  normalizeAssets,
+  isCnbDesktopRelease,
+} = require('../shared/release-routes');
 
 /** @type {string | null} */
 let cachedTimeZone = null;
@@ -71,18 +49,7 @@ function systemRegion() {
  */
 /** @param {{ locale?: string, timeZone?: string } | null} [region] */
 function defaultRoute(region = systemRegion()) {
-  if (!region) return 'github';
-  return /^zh-(cn|hans)\b/i.test(region.locale || '') || CHINA_TIME_ZONES.has(region.timeZone || '') ? 'cnb' : 'github';
-}
-
-function listRoutes() {
-  return Object.values(ROUTES).map(({ id, label, detail, verified, page }) => ({
-    id,
-    label,
-    detail,
-    verified,
-    page,
-  }));
+  return defaultRouteForRegion(region);
 }
 
 /**
@@ -123,21 +90,6 @@ async function cnbJson(url, timeoutMs = update.CHECK_TIMEOUT_MS, { signal } = {}
  */
 function fetchJson(route, url, timeoutMs, options) {
   return route === 'cnb' ? cnbJson(url, timeoutMs, options) : update.githubJson(url, timeoutMs, options);
-}
-
-// Both providers expose GitHub-shaped release fields.
-/** @param {any} release */
-function normalizeAssets(release) {
-  if (!release || !Array.isArray(release.assets)) {
-    return release;
-  }
-  return {
-    ...release,
-    assets: release.assets.map((/** @type {any} */ asset) => ({
-      ...asset,
-      browser_download_url: asset?.browser_download_url || asset?.download_url || '',
-    })),
-  };
 }
 
 // A release row is delta-eligible when it ships
@@ -195,37 +147,6 @@ function summarizeForRoute(route, release, installedVersion) {
     htmlUrl: release.html_url || desc.page,
     route,
   };
-}
-
-/**
- * @template {object} T
- * @param {string} route
- * @param {T} [extra]
- */
-function routeSnapshot(route, extra = /** @type {T} */ ({})) {
-  const desc = ROUTES[route];
-  return {
-    route,
-    repoUrl: desc.page.replace(/(?:\/-)?\/releases$/, ''),
-    releasesUrl: desc.page,
-    ...extra,
-  };
-}
-
-// Raw release payload with assets intact (releaseFor's summary drops them).
-// Mirror uploads are staged as prereleases. Select stable versions by version
-// number so a later backfill of an older release does not become the update.
-const DESKTOP_TAG_RE = /^(?:v)?\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i;
-const CNB_PAGE_SIZE = 100;
-const CNB_MAX_PAGES = 5;
-
-/** @param {any} row */
-function isCnbDesktopRelease(row) {
-  if (!row || row.draft || row.prerelease) {
-    return false;
-  }
-  const tag = String(row.tag_name || row.name || '').trim();
-  return DESKTOP_TAG_RE.test(tag);
 }
 
 /**
