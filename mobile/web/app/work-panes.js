@@ -5,12 +5,13 @@ import { diffView, mcpRows, skillRows, skillScope, pluginView, diffStatusLabel, 
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { composerOffline, operationError, setToast, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
-import { startConfirmAction } from './dialogs.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { mentionButton } from './files.js?v=20261117-app-split';
 import { renderMarkdownInto } from './markdown.js?v=20261117-app-split';
-import { descNode, errorNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, statusNode, switchNode } from './nodes.js?v=20261117-app-split';
-import { drillChevron } from './pickers.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
+import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, statusNode, switchNode } from './nodes.js?v=20261117-app-split';
+
+const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 function ensureDiffPane() {
   if (!state.diffPane) {
@@ -214,8 +215,7 @@ export function renderDiffInto(target) {
   if (!pane.loaded && !pane.loading && !pane.error) void loadDiff();
   const refRow = document.createElement('div');
   refRow.className = 'diff-ref';
-  const input = fieldInput(pane.baseRef, '对比引用，留空查看未提交更改', (value) => { pane.baseRef = value.trim(); });
-  input.setAttribute('aria-label', '对比引用');
+  const input = fieldInput(pane.baseRef, '对比引用，留空查看未提交更改', (value) => { pane.baseRef = value.trim(); }, { label: '对比引用' });
   input.setAttribute('enterkeyhint', 'go');
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.isComposing) {
@@ -317,10 +317,8 @@ function filteredExtList(pane, rows, { text, render, empty }) {
     const input = fieldInput(pane.filter, '筛选', (value) => {
       pane.filter = value;
       paint();
-    });
-    input.type = 'search';
+    }, { label: '筛选', type: 'search' });
     input.classList.add('ext-filter');
-    input.setAttribute('aria-label', '筛选');
     wrap.append(input);
   }
   paint();

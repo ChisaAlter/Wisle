@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { applyOfficialDeepSeekSpawnEnv } = require('../shared/official-deepseek-env');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const {
   DEFAULT_PUBLIC_APP_BASE_URL,
   DEFAULT_RELAY_ENDPOINT,
@@ -18,7 +19,21 @@ const {
   preferredLanIp,
   publicUrl,
 } = require('../shared/lan');
-const { MOBILE_WEB_PORT } = require('./mobile-web-server');
+// Canonical port shared with ./mobile-web-server so URL/endpoint helpers stay pure without loading ws/http upfront.
+const MOBILE_WEB_PORT = 3180;
+/** @type {typeof import('./mobile-web-server') | null} */
+let mobileWebServerModule = null;
+
+/**
+ * Lazily require `./mobile-web-server` only when LAN mobile web serving is needed.
+ * @returns {typeof import('./mobile-web-server')}
+ */
+function loadMobileWebServer() {
+  if (!mobileWebServerModule) {
+    mobileWebServerModule = require('./mobile-web-server');
+  }
+  return mobileWebServerModule;
+}
 const { normalizeRemoteIceServers } = require('./remote-patch');
 
 function resolveVendorRoot() {
@@ -458,14 +473,14 @@ function ensureDshAcpShim({ home, harnessRoot = defaultHarnessRoot(), execPath =
     `exec "${execPath}" "${entry}" "$@"`,
     '',
   ].join('\n');
-  fs.writeFileSync(path.join(binDir, 'dsh-acp-demo'), sh, { encoding: 'utf8', mode: 0o755 });
+  atomicWriteFileSync(path.join(binDir, 'dsh-acp-demo'), sh, { encoding: 'utf8', mode: 0o755 });
   const cmd = [
     '@echo off',
     'set ELECTRON_RUN_AS_NODE=1',
     `"${execPath}" "${entry}" %*`,
     '',
   ].join('\r\n');
-  fs.writeFileSync(path.join(binDir, 'dsh-acp-demo.cmd'), cmd, { encoding: 'utf8' });
+  atomicWriteFileSync(path.join(binDir, 'dsh-acp-demo.cmd'), cmd, { encoding: 'utf8' });
   return binDir;
 }
 
@@ -509,6 +524,8 @@ module.exports = {
   VENDOR_ROOT,
   SERVER_EXPORT,
   RUNNER_PATH,
+  MOBILE_WEB_PORT,
+  loadMobileWebServer,
   DAEMON_READY_TIMEOUT_MS,
   DAEMON_STOP_TIMEOUT_MS,
   DAEMON_STDERR_TAIL_LIMIT,

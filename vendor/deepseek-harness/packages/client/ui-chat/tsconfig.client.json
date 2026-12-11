@@ -109,6 +109,9 @@
       "path": "../ui-slots"
     },
     {
+      "path": "../ui-surfaces"
+    },
+    {
       "path": "../ui-workspace/tsconfig.client.json"
     },
     {

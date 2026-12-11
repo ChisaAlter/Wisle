@@ -24,13 +24,20 @@ function documentOf(metadata: unknown): Document | undefined {
 
 /** Settled render_ui results share the original Session, viewer, store and action acknowledgement path. */
 export function WhaleUiToolView({ sessionId, callId, seq, metadata, actions, useOpenUiTheme, useOpenUiLocale,
-  sendOpenUiAction, readOpenUiState, saveOpenUiState, t }: Props) {
+  sendOpenUiAction, readOpenUiState, saveOpenUiState, openWorkspaceFile, openWorkspaceDiff,
+  saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi, t }: Props) {
   const theme = useOpenUiTheme(value => value)
   const locale = useOpenUiLocale(value => value)
   const identity = `${encodeURIComponent(sessionId)}:tool:${encodeURIComponent(callId)}`
-  const openUi = useMemo<AssistantOpenUi>(() => ({ identity, theme, locale, seq,
+  const openUi = useMemo<AssistantOpenUi>(() => ({
+    identity, theme, locale, seq,
     send: sendOpenUiAction, readState: readOpenUiState, saveState: saveOpenUiState, publishPanel: actions.publish,
-  }), [identity, theme, locale, seq, sendOpenUiAction, readOpenUiState, saveOpenUiState, actions.publish])
+    openFile: openWorkspaceFile, openDiff: openWorkspaceDiff, saveFile: saveWorkspaceFile,
+    pinToPanel: pinWhaleUiToPanel, popOut: popOutWhaleUi,
+  }), [
+    identity, theme, locale, seq, sendOpenUiAction, readOpenUiState, saveOpenUiState, actions.publish,
+    openWorkspaceFile, openWorkspaceDiff, saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi,
+  ])
   const document = documentOf(metadata)
   if (document === undefined || !Number.isSafeInteger(seq) || seq < 0) return <div role="alert">{t('openui.invalidResult')}</div>
   return <OpenUiFrame key={identity} instanceId={identity} language={document.language} program={document.program}

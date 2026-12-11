@@ -11,13 +11,14 @@ const { randomUUID } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { listLanCandidates, preferredLanIp } = require('../shared/lan');
-const { createMobileWebServer, listenMobileWebServer, MOBILE_WEB_PORT } = require('./mobile-web-server');
 const { startGitTunnelServer } = require('./dshd-git-tunnel');
 const { spawnTreeOptions, killProcessTree } = require('../shared/process-tree');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { passSecretToChild } = require('../shared/secret');
 const {
-  VENDOR_ROOT, SERVER_EXPORT, RUNNER_PATH, DAEMON_READY_TIMEOUT_MS, DAEMON_STOP_TIMEOUT_MS,
-  DAEMON_STDERR_TAIL_LIMIT, desktopDshVendorDir, readDefaults, DSH_VENDOR_PACKAGES, loadServerApi,
+  VENDOR_ROOT, SERVER_EXPORT, RUNNER_PATH, MOBILE_WEB_PORT, loadMobileWebServer,
+  DAEMON_READY_TIMEOUT_MS, DAEMON_STOP_TIMEOUT_MS, DAEMON_STDERR_TAIL_LIMIT,
+  desktopDshVendorDir, readDefaults, DSH_VENDOR_PACKAGES, loadServerApi,
   modeIsAway, resolvedAppBaseUrl, mobileBindAddress, TRANSPORT_MODE_RANK, lanPairingEndpoints,
   iceServersFromConfig, bestActiveTransportMode, daemonListen, relayUseTls, publicDevicesFromStore,
   relayStatusFromLogRecord, wireLineReader, waitForExit, daemonStartCancelled,
@@ -161,6 +162,7 @@ class DshdRemote extends EventEmitter {
       return;
     }
     const bind = mobileBindAddress(config);
+    const { createMobileWebServer, listenMobileWebServer } = loadMobileWebServer();
     const server = createMobileWebServer({
       bindAddress: bind,
       port: MOBILE_WEB_PORT,
@@ -485,7 +487,7 @@ class DshdRemote extends EventEmitter {
   async spawnDaemonProcess({ api, home, config, daemonConfig, assertCurrent = () => {} }) {
     const launchFile = path.join(home, 'daemon-launch.json');
     // No credentials in the launch file — DEEPSEEK_* rides the child env only.
-    fs.writeFileSync(
+    atomicWriteFileSync(
       launchFile,
       JSON.stringify({ serverExport: SERVER_EXPORT, daemonConfig }),
       { encoding: 'utf8', mode: 0o600 },

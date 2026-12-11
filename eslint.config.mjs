@@ -130,8 +130,25 @@ const RESTRICTED_FS_WRITE = [
     message: '写入改用 src/shared/fs-safe.js 的 atomicWriteFile（同目录临时文件 + rename）；不得直接调用 fs.promises.writeFile。',
   },
   {
-    selector: 'CallExpression[callee.object.name="fsPromises"][callee.property.name="writeFile"]',
-    message: '写入改用 src/shared/fs-safe.js 的 atomicWriteFile（同目录临时文件 + rename）；不得直接调用 fsPromises.writeFile。',
+    selector: 'CallExpression[callee.object.name=/^(fsPromises|fsp)$/][callee.property.name=/^(writeFile|writeFileSync)$/]',
+    message: '写入改用 src/shared/fs-safe.js 的 atomicWriteFile/atomicWriteFileSync（同目录临时文件 + rename）；不得直接调用 fsPromises/fsp.writeFile。',
+  },
+];
+
+// Direct renames that must go through src/shared/fs-safe.js renameWithRetry/
+// renameWithRetrySync (bounded Windows EPERM/EACCES/EBUSY sharing-violation retry).
+const RESTRICTED_FS_RENAME = [
+  {
+    selector: 'CallExpression[callee.object.name="fs"][callee.property.name=/^(rename|renameSync)$/]',
+    message: '重命名改用 src/shared/fs-safe.js 的 renameWithRetry/renameWithRetrySync（Windows 共享冲突退避重试）；不得直接调用 fs.rename/fs.renameSync。',
+  },
+  {
+    selector: 'CallExpression[callee.object.object.name="fs"][callee.object.property.name="promises"][callee.property.name="rename"]',
+    message: '重命名改用 src/shared/fs-safe.js 的 renameWithRetry（Windows 共享冲突退避重试）；不得直接调用 fs.promises.rename。',
+  },
+  {
+    selector: 'CallExpression[callee.object.name=/^(fsPromises|fsp)$/][callee.property.name=/^(rename|renameSync)$/]',
+    message: '重命名改用 src/shared/fs-safe.js 的 renameWithRetry/renameWithRetrySync（Windows 共享冲突退避重试）；不得直接调用 fsPromises/fsp.rename。',
   },
 ];
 
@@ -373,21 +390,69 @@ export default [
     ignores: ['**/*.test.{js,mjs,cjs}', '**/*.child.cjs', '**/*.fixture.*', '**/*-test-kit.cjs'],
     rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP] },
   },
-  // fs-safe (#432): deletion in update-center, workspace-fs, and usage-panel-preset
-  // must not throw or bypass safeRemoveSync; every call goes through fs-safe.js.
+  // Runtime fs-safe write + rename gate: all non-test src/main, src/launcher,
+  // and src/shared files must route direct writes and renames through
+  // src/shared/fs-safe.js (atomicWriteFile*/renameWithRetry*), except the
+  // audited primitives themselves and smoke harnesses.
+  {
+    files: [
+      'src/main/**/*.{js,mjs,cjs}',
+      'src/launcher/**/*.{js,mjs,cjs}',
+    ],
+    ignores: [
+      '**/*.test.{js,mjs,cjs}',
+      '**/*.child.cjs',
+      '**/*.fixture.*',
+      '**/*-test-kit.cjs',
+      'src/main/smoke/**',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        ...RESTRICTED_MKDTEMP,
+        ...RESTRICTED_FS_WRITE,
+        ...RESTRICTED_FS_RENAME,
+      ],
+    },
+  },
+  {
+    files: ['src/shared/**/*.{js,mjs,cjs}'],
+    ignores: [
+      '**/*.test.{js,mjs,cjs}',
+      'src/shared/fs-safe.js',
+      'src/shared/file-lock.js',
+      'src/shared/process-tree.js',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        ...RESTRICTED_FS_WRITE,
+        ...RESTRICTED_FS_RENAME,
+      ],
+    },
+  },
+  // fs-safe (#432): deletion in update-center, workspace-fs, usage-panel-preset,
+  // and config must not throw or bypass safeRemoveSync; every call goes through fs-safe.js.
   {
     files: [
       'src/main/update-center/**/*.{js,cjs}',
       'src/main/workspace-fs.js',
       'src/main/usage-panel-preset.js',
+      'src/main/config.js',
     ],
     ignores: ['**/*.test.{js,mjs,cjs}'],
-    rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP, ...RESTRICTED_FS_REMOVE] },
-  },
-  {
-    files: ['src/main/workspace-fs.js', 'src/main/config.js'],
-    ignores: ['**/*.test.{js,mjs,cjs}'],
-    rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP, ...RESTRICTED_FS_REMOVE, ...RESTRICTED_FS_WRITE] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        ...RESTRICTED_MKDTEMP,
+        ...RESTRICTED_FS_REMOVE,
+        ...RESTRICTED_FS_WRITE,
+        ...RESTRICTED_FS_RENAME,
+      ],
+    },
   },
   // #443: production ownership only. Existing over-budget files/functions
   // retain explicit ceilings in structure-baseline.json; new ones get 800/20.
@@ -431,12 +496,53 @@ export default [
       ],
     },
   },
-  // Shared layer boundary: src/shared/** must not depend on src/main/**, src/preload/**, or src/renderer/**.
+  // Full-layer boundary policy with checked-in ratchet baseline
+  // (scripts/layer-boundary-baseline.json). Isolates test/fixture/child scripts
+  // (including renderer smoke child scripts) from production layer scope.
   {
-    files: ['src/shared/**/*.{js,mjs,cjs}'],
+    files: [
+      'src/shared/**/*.{js,mjs,cjs}',
+      'src/launcher/**/*.{js,mjs,cjs}',
+      'src/main/**/*.{js,mjs,cjs}',
+      'src/main-launcher/**/*.{js,mjs,cjs}',
+      'src/preload/**/*.{js,mjs,cjs}',
+      'src/renderer/**/*.{js,mjs,cjs}',
+      'src/host/**/*.{js,mjs,cjs}',
+      'mobile/web/**/*.{js,mjs,cjs}',
+    ],
+    ignores: [
+      '**/*.test.{js,mjs,cjs}',
+      '**/*.spec.{js,mjs,cjs}',
+      '**/*.child.cjs',
+      '**/*.fixture.*',
+      '**/*-test-kit.cjs',
+    ],
+    plugins: { whaleisle },
+    rules: {
+      'whaleisle/layer-boundary': [
+        'error',
+        {
+          layers: {
+            'src/shared': ['src/shared'],
+            'src/launcher': ['src/launcher', 'src/shared'],
+            'src/main': ['src/main', 'src/shared', 'src/host'],
+            'src/main-launcher': ['src/main-launcher', 'src/shared', 'src/launcher', 'src/main'],
+            'src/preload': ['src/preload', 'src/shared'],
+            'src/renderer': ['src/renderer', 'src/shared'],
+            'src/host': ['src/host', 'src/shared'],
+            'mobile/web': ['mobile/web', 'src/shared'],
+          },
+        },
+      ],
+    },
+  },
+  // Mobile web layer boundary & zero-cycle gate: enforce 4-layer hierarchy in
+  // mobile/web/app/ and disallow circular ES module imports across mobile/web/.
+  {
+    files: ['mobile/web/**/*.{js,mjs}'],
     ignores: ['**/*.test.{js,mjs,cjs}'],
     plugins: { whaleisle },
-    rules: { 'whaleisle/shared-layer-boundary': 'error' },
+    rules: { 'whaleisle/mobile-web-boundary': 'error' },
   },
   // Main-process circular-dependency guardrail: prevent new static require/import
   // cycles in src/main/**. Pre-existing out-of-scope cycles stay allowlisted.
