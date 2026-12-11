@@ -11,11 +11,12 @@
     <link rel="stylesheet" href="approval-popup.css" />
     <script src="theme.js"></script>
     <script src="../shared/live-announcer.js" defer></script>
+    <script src="../shared/focus.js" defer></script>
     <script src="approval-popup.js" defer></script>
   </head>
   <body>
     <main class="stage">
-      <section class="card" id="card" data-state="closed" role="dialog" aria-modal="false" aria-labelledby="card-title">
+      <section class="card" id="card" data-state="closed" role="dialog" aria-modal="false" aria-labelledby="card-title" tabindex="-1">
         <header class="strip">
           <div class="strip-status">
             <span class="status-dot" aria-hidden="true"></span>

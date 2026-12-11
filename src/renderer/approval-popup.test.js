@@ -20,6 +20,8 @@ test('approval-popup.html narrows img-src and adds base-uri, form-action, and ob
   assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
   assert.match(html, /id="toast"[^>]*role="alert"[^>]*hidden/);
   assert.doesNotMatch(html, /id="toast"[^>]*aria-live="polite"/);
+  assert.match(html, /id="card"[^>]*tabindex="-1"/);
+  assert.match(html, /src="\.\.\/shared\/focus\.js"/);
 });
 
 test('approval-popup.js validates subject.icon against harnessOrigin/bitmap data URI and syncs colorScheme', () => {
@@ -71,8 +73,10 @@ test('approval-popup reuses action buttons across state updates, clears stale to
     'card-title', 'card-description', 'card-preview', 'open-session-btn', 'actions', 'toast']) {
     byId.set(id, new Node('div', id));
   }
+  const bodyNode = new Node('body');
   const doc = {
-    activeElement: null,
+    activeElement: bodyNode,
+    body: bodyNode,
     documentElement: new Node('html'),
     getElementById: (id) => byId.get(id) || null,
     createElement: (tag) => new Node(tag),
@@ -125,14 +129,18 @@ test('approval-popup reuses action buttons across state updates, clears stale to
     addEventListener: () => {},
     getComputedStyle: () => ({}),
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'approval-popup.js'), 'utf8'), {
+  const sandbox = {
     document: doc,
     window: win,
     requestAnimationFrame: (fn) => fn(),
     setTimeout: (fn, ms) => { const id = ++tid; timers.set(id, { fn, ms }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
-  });
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shared/focus.js'), 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'approval-popup.js'), 'utf8'), sandbox);
   await new Promise((r) => setImmediate(r));
+
+  assert.equal(doc.activeElement, byId.get('card'), 'opening popup moves initial focus into #card');
 
   const firstAllow = byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-1:allow-once');
   firstAllow.focus();
@@ -154,16 +162,22 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   assert.equal(announced[0].msg, '等待工具审批 · Run command');
   assert.equal(announced[0].opts.politeness, 'assertive');
 
+  // Queue item transition replaces action buttons; focus moves to matching action on next item instead of body.
+  firstAllow.focus();
   onStateCb({
     ...viewBase,
     total: 2,
     selectedIndex: 1,
     items: [{ eventId: 'evt-1', kind: 'tool-approval' }, { eventId: 'evt-2', kind: 'permission-approval' }],
-    activeItem: { ...viewBase.activeItem, eventId: 'evt-2', kind: 'permission-approval', title: 'Write file' },
+    activeItem: { ...viewBase.activeItem, eventId: 'evt-2', kind: 'permission-approval', title: 'Write file', busyAction: null },
+    error: null,
   });
   assert.equal(announced.length, 2);
   assert.equal(announced[1].msg, '等待权限审批 · Write file · 2 / 2');
   assert.equal(announced[1].opts.politeness, 'assertive');
+  const secondAllow = byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-2:allow-once');
+  assert.ok(secondAllow && secondAllow !== firstAllow, 'renders new buttons for next queue item');
+  assert.equal(doc.activeElement, secondAllow, 'preserves focus on matching action across queue transition');
 });
 
 test('approval-popup handles keyboard shortcuts, guards, busy blocking, and renders <kbd> hints', async () => {

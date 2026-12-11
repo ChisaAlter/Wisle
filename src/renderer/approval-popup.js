@@ -308,6 +308,7 @@
     }
     btn.disabled = isBusy;
     btn.setAttribute('aria-label', spec.label);
+    btn.dataset.action = spec.action;
     btn.dataset.actionKey = key;
     btn._actionCtx = { eventId: item.eventId, action: spec.action };
     btn._copy = copy;
@@ -337,19 +338,30 @@
       specs.forEach((spec, idx) => updateActionButton(existing[idx], item, spec, copy, isBusy));
       return;
     }
-    const fragment = document.createDocumentFragment();
-    for (const spec of specs) {
-      const btn = /** @type {ActionButton} */ (document.createElement('button'));
-      btn.type = 'button';
-      updateActionButton(btn, item, spec, copy, isBusy);
-      btn.addEventListener('click', () => {
-        const ctx = btn._actionCtx;
-        if (!ctx) return;
-        triggerAction(ctx.action, btn);
+    const replace = () => {
+      const fragment = document.createDocumentFragment();
+      for (const spec of specs) {
+        const btn = /** @type {ActionButton} */ (document.createElement('button'));
+        btn.type = 'button';
+        updateActionButton(btn, item, spec, copy, isBusy);
+        btn.addEventListener('click', () => {
+          const ctx = btn._actionCtx;
+          if (!ctx) return;
+          triggerAction(ctx.action, btn);
+        });
+        fragment.appendChild(btn);
+      }
+      container.replaceChildren(fragment);
+    };
+    const preserveFocus = (/** @type {any} */ (window)).whaleFocus?.preserveFocus;
+    if (typeof preserveFocus === 'function') {
+      preserveFocus(container, replace, {
+        getKey: (/** @type {Element} */ el) => /** @type {any} */ (el).dataset?.action || el.getAttribute?.('data-action') || null,
+        fallback: () => els.card,
       });
-      fragment.appendChild(btn);
+    } else {
+      replace();
     }
-    container.replaceChildren(fragment);
   }
 
   const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -463,17 +475,10 @@
     lastAnnouncedPager = pagerText;
   }
 
-  /** @param {PopupSnapshot} view */
-  function render(view) {
-    currentView = view;
-    applyTheme(view.theme);
-    const locale = view.locale === 'en' ? 'en' : 'zh';
-    document.documentElement.lang = locale;
-    const copy = COPY[locale];
-
-    if (els.card) {
-      els.card.setAttribute('data-state', view.visible && view.activeItem ? 'open' : 'closed');
-    }
+  /**
+   * @param {typeof COPY.zh} copy
+   */
+  function syncChromeLabels(copy) {
     if (els.dismissBtn) {
       els.dismissBtn.title = `${copy.dismiss} (Esc)`;
       els.dismissBtn.setAttribute('aria-label', copy.dismiss);
@@ -489,7 +494,32 @@
     if (els.openSessionBtn) {
       els.openSessionBtn.textContent = copy.viewSession;
     }
+  }
 
+  /** @param {PopupSnapshot} view */
+  function syncPager(view) {
+    if (!els.pager || !els.pagerCount || !els.prevBtn || !els.nextBtn) return;
+    const multi = view.total > 1;
+    els.pager.hidden = !multi;
+    if (multi) {
+      els.pagerCount.textContent = `${view.selectedIndex + 1} / ${view.total}`;
+      els.prevBtn.disabled = view.selectedIndex <= 0;
+      els.nextBtn.disabled = view.selectedIndex >= view.total - 1;
+    }
+  }
+
+  /** @param {PopupSnapshot} view */
+  function render(view) {
+    currentView = view;
+    applyTheme(view.theme);
+    const locale = view.locale === 'en' ? 'en' : 'zh';
+    document.documentElement.lang = locale;
+    const copy = COPY[locale];
+
+    const prevState = els.card?.getAttribute('data-state') || 'closed';
+    const nextState = view.visible && view.activeItem ? 'open' : 'closed';
+    if (els.card) els.card.setAttribute('data-state', nextState);
+    syncChromeLabels(copy);
     pruneLockedWidths(view.items);
 
     const item = view.activeItem;
@@ -501,19 +531,14 @@
     const kindText = copy[item.kind] || copy['tool-approval'];
     if (els.kindLabel) els.kindLabel.textContent = kindText;
     const pagerText = view.total > 1 ? `${view.selectedIndex + 1} / ${view.total}` : '';
-    if (els.pager && els.pagerCount && els.prevBtn && els.nextBtn) {
-      const multi = view.total > 1;
-      els.pager.hidden = !multi;
-      if (multi) {
-        els.pagerCount.textContent = pagerText;
-        els.prevBtn.disabled = view.selectedIndex <= 0;
-        els.nextBtn.disabled = view.selectedIndex >= view.total - 1;
-      }
-    }
-
+    syncPager(view);
     renderItemBody(item, copy, /** @type {any} */ (view).harnessOrigin);
     renderActions(item, copy);
     announceActiveItem(view, item, kindText, pagerText);
+
+    if (prevState !== 'open' && nextState === 'open' && els.card) {
+      els.card.focus({ preventScroll: true });
+    }
 
     if (view.error && view.error.at > lastErrorAt) {
       lastErrorAt = view.error.at;
