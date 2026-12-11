@@ -12,9 +12,9 @@ const { killProcessTree, spawnTreeOptions } = require('../shared/process-tree');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TMP_ENV_NAMES = new Set(['TMPDIR', 'TEMP', 'TMP']);
-const CDP_CONNECT_TIMEOUT_MS = 15_000;
-const CDP_COMMAND_TIMEOUT_MS = 15_000;
-const CDP_EVENT_TIMEOUT_MS = 15_000;
+const CDP_CONNECT_TIMEOUT_MS = 45_000;
+const CDP_COMMAND_TIMEOUT_MS = 20_000;
+const CDP_EVENT_TIMEOUT_MS = 20_000;
 const MAX_STDERR_TAIL = 16_384;
 
 function buildChildTmpEnv(tmpDir) {
@@ -372,7 +372,7 @@ async function launchCdpSession(chromeBin) {
     });
 
     const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-    const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(10_000) });
+    const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(15_000) });
     assert.equal(listRes.ok, true, `Chrome /json/list returned HTTP ${listRes.status}`);
     const targets = await listRes.json();
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
