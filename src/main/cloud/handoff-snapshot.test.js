@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { createWorkspaceAuthority } = require('../workspace-authority');
-const { getHandoffPackStagingDir } = require('./handoff-git');
+const { assertSafePackFilePath, getHandoffPackStagingDir } = require('./handoff-git');
 const {
   HANDOFF_REF_PREFIX,
   captureSnapshot,
@@ -510,6 +510,32 @@ test('hardens packPath against directory deletion, leaf symlink escape, arbitrar
         workspaceAuthority: authority,
       }),
       (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+    );
+  });
+});
+
+test('assertSafePackFilePath rejects directory and leaf symlink pack paths', async () => {
+  await withOwnedTempDir('wisle-handoff-pack-leaf-', async (dir) => {
+    const authDir = path.join(dir, 'auth');
+    const outsideFile = path.join(dir, 'secret.txt');
+    const subDir = path.join(authDir, 'subdir');
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.writeFileSync(outsideFile, 'secret', 'utf8');
+
+    assert.throws(
+      () => assertSafePackFilePath(subDir, [authDir]),
+      (err) => err?.code === 'WORKSPACE_UNAUTHORIZED',
+    );
+
+    const leafLink = path.join(authDir, 'evil.pack');
+    try {
+      fs.symlinkSync(outsideFile, leafLink, 'file');
+    } catch {
+      return;
+    }
+    assert.throws(
+      () => assertSafePackFilePath(leafLink, [authDir]),
+      (err) => err?.code === 'WORKSPACE_UNAUTHORIZED',
     );
   });
 });

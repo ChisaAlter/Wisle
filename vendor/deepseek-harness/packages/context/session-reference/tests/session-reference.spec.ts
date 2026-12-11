@@ -381,6 +381,27 @@ describe('session reference spill outcomes', () => {
     } finally { await ctx.fiber.dispose() }
   })
 
+  it('P0-4: redacts secrets spanning the 64-code-point transcript fragment boundary before spilling', async () => {
+    const ctx = await harness({ maxReferenceBytes: 180 })
+    try {
+      await ctx.plugin(RecordingSpill)
+      const target = ctx.sessions.create(brandString<SessionId>('target'))
+      const source = ctx.sessions.create(brandString<SessionId>('source'))
+      const token = 'ghp_1234567890abcdefghijklmnop'
+      // Position the token right across char 64 so naive post-fragmentation redaction would miss it.
+      const msg = `${'x'.repeat(54)} ${token} ${'y'.repeat(400)}`
+      appendText(source, msg)
+      await ctx.sessionReferenceResolver.prepare(fakeAgent(target), [], [{ sessionId: source.id }], { provider: 'seed', model: 'seed' })
+      const store = ctx.spillStore as RecordingSpill
+      expect(store.saves).toHaveLength(1)
+      const saved = store.saves[0]!
+      const messages = saved.content.split(/### Message \d+: user\n\n/u).slice(1)
+      const decoded = messages[0]!.trim().split('\n').map(line => JSON.parse(line) as string).join('')
+      expect(decoded).not.toContain(token)
+      expect(decoded).toContain('[REDACTED]')
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('keeps per-reference locators distinct and durable beside an intact reference', async () => {
     const ctx = await harness({ maxReferenceBytes: 180 })
     try {

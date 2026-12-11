@@ -14,12 +14,11 @@
  */
 
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
 const { constantTimeEqual } = require('../../shared/secret');
-const { hasGitDirSegment, hasGitMetadataTarget, isPathInside, loadWorkspaceAuthority } = require('../workspace-authority');
-const { isInsideHandoffStagingDir } = require('./handoff-git');
+const { loadWorkspaceAuthority } = require('../workspace-authority');
+const { verifyRequestPackPaths } = require('./handoff-git');
 const {
   DEFAULT_ENVELOPE_SCHEME,
   assertRegularWriteTarget,
@@ -156,58 +155,6 @@ function trimmedString(value) {
 }
 
 /**
- * Validate optional `packPath` / `packOutPath` against the dedicated handoff
- * staging directory and workspace boundaries, returning workspace-relative
- * paths for standing-grant `pathPrefixes` enforcement.
- * @param {ReturnType<typeof loadWorkspaceAuthority>} authority
- * @param {string} authorizedCwd
- * @param {string[]} packCandidates
- * @returns {{ ok: true, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
- */
-function verifyRequestPackPaths(authority, authorizedCwd, packCandidates) {
-  /** @type {string[]} */
-  const packRelativePaths = [];
-  let packPathOutsideCwd = false;
-  const authorizedRoots = authority.authorizedRoots();
-  for (const candidate of packCandidates) {
-    if (/[\0\r\n]/.test(candidate)) {
-      return { ok: false, reason: 'pack-path-unauthorized' };
-    }
-    const resolved = path.resolve(candidate);
-    if (hasGitDirSegment(resolved) || hasGitMetadataTarget(path.dirname(resolved))) {
-      return { ok: false, reason: 'pack-path-unauthorized' };
-    }
-    let realParent;
-    try {
-      realParent = fs.realpathSync.native(path.dirname(resolved));
-    } catch {
-      return { ok: false, reason: 'pack-path-unauthorized' };
-    }
-    if (hasGitDirSegment(realParent)) {
-      return { ok: false, reason: 'pack-path-unauthorized' };
-    }
-    const safeCandidate = path.join(realParent, path.basename(resolved));
-    if (hasGitDirSegment(safeCandidate)) {
-      return { ok: false, reason: 'pack-path-unauthorized' };
-    }
-    if (isInsideHandoffStagingDir(realParent)) {
-      continue;
-    }
-    if (isPathInside(authorizedCwd, realParent)) {
-      const packRel = path.relative(authorizedCwd, safeCandidate).replaceAll('\\', '/') || '.';
-      packRelativePaths.push(packRel);
-      continue;
-    }
-    if (authorizedRoots.some((root) => isPathInside(root, realParent))) {
-      packPathOutsideCwd = true;
-      continue;
-    }
-    return { ok: false, reason: 'pack-path-unauthorized' };
-  }
-  return { ok: true, packRelativePaths, packPathOutsideCwd };
-}
-
-/**
  * Verify workspace/path requirements for an inbound tunnel request.
  * @param {ReturnType<typeof loadWorkspaceAuthority>} authority
  * @param {Record<string, unknown>} request
@@ -247,13 +194,55 @@ function verifyRequestWorkspacePath(authority, request, tier) {
   if (packCandidates.length === 0) {
     return { ok: true, relativePath: rel, packRelativePaths: [], packPathOutsideCwd: false };
   }
-  const packCheck = verifyRequestPackPaths(authority, authorizedCwd, packCandidates);
+  const packCheck = verifyRequestPackPaths(authority.authorizedRoots(), authorizedCwd, packCandidates);
   if (!packCheck.ok) return packCheck;
   return {
     ok: true,
     relativePath: rel,
     packRelativePaths: packCheck.packRelativePaths,
     packPathOutsideCwd: packCheck.packPathOutsideCwd,
+  };
+}
+
+/**
+ * High-risk `computer-use` gate evaluated BEFORE `off`/`observe` mode branches:
+ * NEVER allowed silently under `off` or `observe`, NEVER eligible for standing grants,
+ * and ALWAYS fails closed on trust tamper or unavailable keychain.
+ * @param {LoadedTrustState} state
+ * @param {Record<string, unknown>} request
+ * @param {{ confirmAction?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} evalOpts
+ */
+async function evaluateComputerUseAction(state, request, evalOpts) {
+  if (state.tamperDetected || state.keychainUnavailable) {
+    return {
+      allowed: false,
+      decision: 'deny',
+      tier: /** @type {PermissionTier} */ ('computer-use'),
+      mode: state.effectiveMode,
+      code: 'DEVICE_TRUST_DENIED',
+      reason: state.tamperDetected ? `trust-tampered:${state.reason}` : 'keychain-unavailable',
+    };
+  }
+  if (typeof evalOpts.confirmAction === 'function') {
+    const approved = isNativeApprovalGranted(
+      await evalOpts.confirmAction({ kind: 'inbound-action', tier: 'computer-use', request }),
+    );
+    if (approved) {
+      return {
+        allowed: true,
+        decision: 'allow-once',
+        tier: /** @type {PermissionTier} */ ('computer-use'),
+        mode: state.effectiveMode,
+      };
+    }
+  }
+  return {
+    allowed: false,
+    decision: 'deny',
+    tier: /** @type {PermissionTier} */ ('computer-use'),
+    mode: state.effectiveMode,
+    code: 'DEVICE_TRUST_DENIED',
+    reason: 'computer-use-confirmation-required',
   };
 }
 
@@ -685,10 +674,15 @@ function createDeviceTrustManager(options) {
         reason: pathCheck.reason,
       };
     }
+    // High-risk `computer-use` ALWAYS precedes mode branches: NEVER allowed silently
+    // under `off` or `observe`, and NEVER eligible for standing grants.
+    if (tier === 'computer-use') {
+      return evaluateComputerUseAction(state, request, evalOpts);
+    }
     if (state.effectiveMode === 'off') {
       return { allowed: true, decision: 'allow-off', tier, mode: 'off' };
     }
-    if (state.effectiveMode === 'observe' && tier !== 'computer-use') {
+    if (state.effectiveMode === 'observe') {
       return {
         allowed: true,
         decision: 'allow-observed',
@@ -743,9 +737,7 @@ function createDeviceTrustManager(options) {
       code: 'DEVICE_TRUST_DENIED',
       reason: state.tamperDetected
         ? `trust-tampered:${state.reason}`
-        : tier === 'computer-use'
-          ? 'computer-use-confirmation-required'
-          : 'confirmation-required',
+        : 'confirmation-required',
     };
   }
 
