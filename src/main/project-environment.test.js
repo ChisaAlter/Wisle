@@ -716,7 +716,7 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     openPath: async target => { opened.push(target); return ''; },
   });
 
-  // Blocked regular files (including case variations and .js)
+  // Blocked regular files (including case variations, .js, and non-allowlisted extensions)
   const blockedFiles = [
     'benign-marker.bat',
     'RUN.BAT',
@@ -729,6 +729,15 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     'target.lnk',
     'app.js',
     'fake.app',
+    'inert.tool',
+    'inert.jar',
+    'inert.chm',
+    'inert.msc',
+    'inert.msix',
+    'inert.webloc',
+    'inert.sh',
+    'vector.svg',
+    'page.html',
   ];
   for (const name of blockedFiles) {
     const filePath = path.join(source, name);
@@ -740,8 +749,8 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     );
   }
 
-  // Blocked macOS executable bundle directories (.app, .action, .workflow)
-  for (const bundleName of ['Evil.app', 'Automator.action', 'Runner.workflow']) {
+  // Blocked macOS executable bundle directories (.app, .action, .workflow, .scptd, .osax, .pkg, Contents/Info.plist)
+  for (const bundleName of ['Evil.app', 'Automator.action', 'Runner.workflow', 'Inert.scptd', 'Ext.osax', 'Installer.pkg']) {
     const bundleDir = path.join(source, bundleName);
     fs.mkdirSync(bundleDir);
     await assert.rejects(
@@ -751,22 +760,40 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     );
   }
 
-  // Symlink edge cases: safe link -> blocked target, blocked link -> safe target, safe link -> .app bundle
+  const plistBundle = path.join(source, 'DisguisedBundle');
+  fs.mkdirSync(path.join(plistBundle, 'Contents'), { recursive: true });
+  fs.writeFileSync(path.join(plistBundle, 'Contents', 'Info.plist'), '<plist/>');
+  await assert.rejects(
+    environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: plistBundle }),
+    /拒绝直接打开可执行文件/,
+    'open-path must reject directory containing Contents/Info.plist',
+  );
+
+  // Symlink edge cases: safe link -> .app bundle, safe link -> blocked target, blocked link -> safe target
   const safeTxt = path.join(source, 'notes.txt');
   fs.writeFileSync(safeTxt, 'hello\n');
   const blockedBat = path.join(source, 'benign-marker.bat');
   const safeLinkToBlocked = path.join(source, 'innocent.txt');
   const blockedLinkToSafe = path.join(source, 'disguised.bat');
   const safeLinkToBundle = path.join(source, 'innocent-folder');
-  fs.symlinkSync(blockedBat, safeLinkToBlocked);
-  fs.symlinkSync(safeTxt, blockedLinkToSafe);
   fs.symlinkSync(path.join(source, 'Evil.app'), safeLinkToBundle, process.platform === 'win32' ? 'junction' : 'dir');
-  for (const linkPath of [safeLinkToBlocked, blockedLinkToSafe, safeLinkToBundle]) {
-    await assert.rejects(
-      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: linkPath }),
-      /拒绝直接打开可执行文件/,
-      `open-path must reject symlink ${path.basename(linkPath)}`,
-    );
+  await assert.rejects(
+    environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: safeLinkToBundle }),
+    /拒绝直接打开可执行文件/,
+    'open-path must reject symlink innocent-folder',
+  );
+  try {
+    fs.symlinkSync(blockedBat, safeLinkToBlocked);
+    fs.symlinkSync(safeTxt, blockedLinkToSafe);
+    for (const linkPath of [safeLinkToBlocked, blockedLinkToSafe]) {
+      await assert.rejects(
+        environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: linkPath }),
+        /拒绝直接打开可执行文件/,
+        `open-path must reject symlink ${path.basename(linkPath)}`,
+      );
+    }
+  } catch (error) {
+    if (error.code !== 'EPERM' && error.code !== 'ENOTSUP') throw error;
   }
 
   assert.deepEqual(opened, [], 'openPath spy must never be invoked for blocked targets');
@@ -787,12 +814,17 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
   assert.equal(openedDir.ok, true);
   const openedDottedDir = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: dottedDir });
   assert.equal(openedDottedDir.ok, true);
+  const safeYaml = path.join(source, 'config.yaml');
+  fs.writeFileSync(safeYaml, 'mode: safe\n');
   const openedTxt = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: safeTxt });
   assert.equal(openedTxt.ok, true);
+  const openedYaml = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: safeYaml });
+  assert.equal(openedYaml.ok, true);
   assert.deepEqual(opened, [
     fs.realpathSync.native(normalDir),
     fs.realpathSync.native(dottedDir),
     fs.realpathSync.native(safeTxt),
+    fs.realpathSync.native(safeYaml),
   ]);
 });
 

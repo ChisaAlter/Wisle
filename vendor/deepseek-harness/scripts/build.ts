@@ -270,8 +270,15 @@ export function cleanStaleHostBundleChunks(root: string): void {
 /** Keep aggregate checks, skipping only artifact stages whose inputs and outputs still match. */
 export function reusableBuildGates(gates: readonly Gate[], stages: readonly BuildStage[]): Gate[] {
   const stageByGate: Readonly<Record<string, BuildStage>> = {
-    native: 'native-system', 'host-src': 'host', 'host-bundle': 'host', 'desktop-bundle': 'host',
-    'client-src': 'client', 'client-bundle': 'client', 'terminal-assets': 'client', web: 'web',
+    native: 'native-system',
+    'host-typert': 'host',
+    'host-src': 'host',
+    'host-bundle': 'host',
+    'desktop-bundle': 'host',
+    'client-src': 'client',
+    'client-bundle': 'client',
+    'terminal-assets': 'client',
+    web: 'web',
   }
   const selected = gates.filter(gate => stageByGate[gate.id] === undefined || stages.includes(stageByGate[gate.id]!))
   const ids = new Set(selected.map(gate => gate.id))

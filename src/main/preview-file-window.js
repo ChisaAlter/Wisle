@@ -9,6 +9,7 @@ const { readFile } = require('./workspace-fs');
 const { isPackagedRendererFileUrl } = require('./local-url');
 const { normalizePreviewFileTarget } = require('./preview-file-target');
 const { createRegisterIpc, unauthorizedError } = require('./ipc-register');
+const { attachNativeContextMenu } = require('./native-context-menu');
 
 const FILE_PREVIEW_STATE_CHANNEL = 'shell:file-preview-state';
 const FILE_PREVIEW_UPDATE_CHANNEL = 'shell:file-preview-update';
@@ -449,6 +450,7 @@ function createFilePreviewWindowController(options = {}) {
           event.preventDefault();
         }
       });
+      attachNativeContextMenu(contents, { window: win, getLocale, platform });
     }
     if (typeof win.once === 'function') {
       win.once('closed', () => {
