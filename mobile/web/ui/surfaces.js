@@ -1,4 +1,4 @@
-const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex="0"]';
+const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href],[tabindex="0"],details > summary:first-of-type';
 
 export function createSurface(document, {
   title = '', task = false, variant, anchor = 'viewport', onClose, onBack, family = 'sheet',
@@ -120,7 +120,23 @@ export function createFocusScope(document) {
   let origin = null;
   let openedByKeyboard = false;
   let lastModality = 'pointer';
-  const visible = (node) => !node.closest('[inert],.hidden') && node.getClientRects().length > 0;
+  /** @param {Element} node */
+  const inClosedDetails = (node) => {
+    /** @type {Element | null} */
+    let el = node;
+    while (el) {
+      /** @type {HTMLElement | null} */
+      const parent = el.parentElement;
+      if (!parent) break;
+      if (parent.tagName === 'DETAILS' && !/** @type {HTMLDetailsElement} */ (parent).open) {
+        const firstSummary = [...parent.children].find((child) => child.tagName === 'SUMMARY');
+        if (el !== firstSummary) return true;
+      }
+      el = parent;
+    }
+    return false;
+  };
+  const visible = (node) => !node.closest('[inert],.hidden,[hidden]') && !inClosedDetails(node) && node.getClientRects().length > 0;
   const markPointer = () => { lastModality = 'pointer'; };
   document.addEventListener('pointerdown', markPointer, true);
   document.addEventListener('mousedown', markPointer, true);
