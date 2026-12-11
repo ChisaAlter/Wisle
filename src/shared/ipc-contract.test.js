@@ -85,7 +85,7 @@ test('all 11 former pass-through channels reject invalid argument types at the i
   t.mock.method(console, 'warn', (...args) => warned.push(args));
 
   const cases = [
-    { channel: 'shell:update-center-command', kind: 'invoke', badArgs: [[123], ['check', {}]] },
+    { channel: 'shell:update-center-command', kind: 'invoke', badArgs: [[123], [''], ['check', 42], ['check', null], ['check', []]] },
     { channel: 'shell:shortcuts-edit', kind: 'invoke', badArgs: [['not-an-obj', 'rev-1'], [{}, 123]] },
     { channel: 'shell:shortcuts-close-window', kind: 'invoke', badArgs: [[123], [null]] },
     { channel: 'dsh-platform:bounds', kind: 'invoke', badArgs: [['bad'], [null], [[]]] },
