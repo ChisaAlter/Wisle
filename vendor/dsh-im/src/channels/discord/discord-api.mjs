@@ -150,13 +150,14 @@ export class DiscordApi {
     );
   }
 
-  createMessage({ channelId, content, replyToMessageId, signal }) {
+  createMessage({ channelId, content, replyToMessageId, components, signal }) {
     return this.#request(`channels/${snowflake(channelId, 'channel id')}/messages`, {
       method: 'POST',
       signal,
       body: {
         content,
         allowed_mentions: { parse: [], replied_user: false },
+        ...(Array.isArray(components) && components.length > 0 ? { components } : {}),
         ...(replyToMessageId ? {
           message_reference: {
             message_id: snowflake(replyToMessageId, 'message id'),

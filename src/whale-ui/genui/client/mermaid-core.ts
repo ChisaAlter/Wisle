@@ -114,8 +114,7 @@ async function renderInto(m: typeof import('mermaid'), id: string, code: string,
   document.body?.appendChild(container)
   try {
     const { svg } = await m.default.render(id, code, container)
-    assertSafeSvg(svg)
-    return svg
+    return assertSafeSvg(svg)
   } finally {
     container.remove()
   }

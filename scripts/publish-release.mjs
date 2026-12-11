@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { lstat, readFile, readdir, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import semver from 'semver'
@@ -28,6 +28,17 @@ function requireWindowsArtifacts(artifacts) {
   if (checksums.length !== 1) throw new Error('Expected one Windows build checksum artifact')
   if (checksums[0].expired) throw new Error('Windows build checksum artifact expired; a new development build is needed')
   return null
+}
+
+/**
+ * @param {string} stageDir
+ * @param {string[]} files
+ */
+async function stagePublishedFiles(stageDir, files) {
+  await mkdir(stageDir, { recursive: true })
+  for (const file of files) {
+    await copyFile(file, join(stageDir, basename(file)))
+  }
 }
 
 export function releaseDecision({ run, repo, sha, version, latest, existing, artifacts, windowsOnlyTag = '' }) {
@@ -155,7 +166,17 @@ async function scanReleases(request, prefix, tag) {
     if (releases.length < 100) return { existing, latest }
   }
 }
-export async function publish({ repo, runId, request, gh, sha, windowsOnlyTag = '', root = process.cwd(), output = console.log }) {
+export async function publish({
+  repo,
+  runId,
+  request,
+  gh,
+  sha,
+  windowsOnlyTag = '',
+  stageDir = '',
+  root = process.cwd(),
+  output = console.log,
+}) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(String(runId))) throw new Error('Repository and numeric CI run ID are required')
   const prefix = 'repos/' + repo
   const run = await request(prefix + '/actions/runs/' + runId)
@@ -209,10 +230,22 @@ export async function publish({ repo, runId, request, gh, sha, windowsOnlyTag = 
     const published = await request(prefix + '/releases/' + release.id, {
       method: 'PATCH', body: { body, draft: false, make_latest: 'true' },
     })
+    if (stageDir) {
+      await stagePublishedFiles(stageDir, files)
+    }
     output(published.html_url)
-    return { url: published.html_url, sha256: verified.sha256 }
+    return { url: published.html_url, sha256: verified.sha256, tag }
   })
 }
+
+/** @param {Record<string, string | undefined>} entries */
+async function writeGithubOutputs(entries) {
+  const outputPath = process.env.GITHUB_OUTPUT
+  if (!outputPath) return
+  const lines = Object.entries(entries).map(([key, value]) => key + '=' + String(value ?? ''))
+  await appendFile(outputPath, lines.join('\n') + '\n')
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const token = process.env.GH_TOKEN
@@ -226,11 +259,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       if (!response.ok) throw new Error('GitHub ' + method + ' ' + path + ': HTTP ' + response.status)
       return response.json()
     }
-    await publish({
-      repo: process.env.GITHUB_REPOSITORY, runId: process.env.RUN_ID, request,
-      sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    const result = await publish({
+      repo: process.env.GITHUB_REPOSITORY || '',
+      runId: process.env.RUN_ID || '',
+      request,
+      sha,
       windowsOnlyTag: process.env.WINDOWS_ONLY_TAG || '',
+      stageDir: process.env.RELEASE_STAGE_DIR || '',
       gh: args => execFileSync(process.env.GH_PATH || 'gh', args, { stdio: 'inherit' }),
+    })
+    const published = !('skipped' in result && result.skipped)
+    await writeGithubOutputs({
+      published: published ? 'true' : 'false',
+      tag: 'tag' in result ? result.tag : '',
     })
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }
