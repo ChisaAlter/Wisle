@@ -5,6 +5,7 @@ const path = require('node:path');
 const { DESKTOP_DSH_HOME_DIRNAME, applyDesktopDshHome, tryGetDesktopDshHome } = require('./dsh-home');
 const { applyOfficialDeepSeekSpawnEnv } = require('./official-deepseek-env');
 const { prependPath } = require('./env-path');
+const { resolveMarketplaceCatalogUrl } = require('./marketplace-catalog-config');
 const { getCachedLoginShellEnvironment } = require('./login-shell-environment');
 const { safeRemove } = require('./fs-safe');
 const { SECRET_KEY_NAME_RE } = require('./secret-redactor');
@@ -243,7 +244,7 @@ function childSpawnEnv(config, {
   delete env.ELECTRON_NO_ASAR;
   applyOfficialDeepSeekSpawnEnv(env, config);
   env.npm_config_update_notifier = 'false';
-  env.DSHD_PLUGIN_MARKET_INDEX = 'https://realguan.github.io/dsh-plugin-market/dsh-index.json';
+  env.DSHD_PLUGIN_MARKET_INDEX = resolveMarketplaceCatalogUrl(env);
   const cache = resolveCompileCacheConfig({
     baseEnv,
     dshHome: env.DSH_HOME,

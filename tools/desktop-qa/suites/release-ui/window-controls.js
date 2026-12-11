@@ -1,3 +1,5 @@
+'use strict';
+
 // The walkthrough must inspect the controls supplied by each desktop platform.
 /** @param {Electron.WebContents} wc */
 async function probeWindowControls(wc) {
@@ -20,11 +22,14 @@ async function probeWindowControls(wc) {
     return { present: true, hidden, hasAnyAct, hasAllAct };
   })()`);
   if (process.platform === 'darwin') {
-    const win = require('./window').getMainWindow();
-    const native = require('./smoke/macos-chrome').cocoaButtons().snapshot(win);
+    const win = require('../../../../src/main/window').getMainWindow();
+    const native = require('../../../../src/main/smoke/macos-chrome').cocoaButtons().snapshot(win);
     const webOk = !web.hasAnyAct && (!web.present || web.hidden);
     const nativeOk = native.buttons.length === 3
-      && native.buttons.every(button => button.present && !button.hidden && button.enabled);
+      && native.buttons.every(
+        (/** @type {{ present: boolean, hidden: boolean, enabled: boolean }} */ button) =>
+          button.present && !button.hidden && button.enabled,
+      );
     return {
       ok: webOk && nativeOk,
       detail: webOk

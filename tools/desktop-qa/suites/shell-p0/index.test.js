@@ -2,6 +2,10 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
 const {
   SHELL_P0_STEPS,
   PERSIST_STEPS,
@@ -12,7 +16,7 @@ const {
   assertShellP0QaResult,
   assertPersistQaResult,
   assertRecoveryQaResult,
-} = require('./shell-p0-qa');
+} = require('.');
 
 test('shell P0 steps cover shortcuts, tray, close, and persist write', () => {
   assert.ok(SHELL_P0_STEPS.includes('shell.shortcut.settings'));
@@ -42,9 +46,6 @@ test('assertShellP0QaResult rejects omitted steps', () => {
 });
 
 test('countSessionJsonl counts session.jsonl and session.jsonl.zstd', () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-sess-'));
   try {
     const dir = path.join(root, 'sessions', 'ws', 'session-1');
@@ -83,20 +84,26 @@ test('assertPersistQaResult and assertRecoveryQaResult require their rows', () =
 });
 
 test('shell P0 QA is wired into the main-process smoke path', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const smoke = fs.readFileSync(path.join(__dirname, 'smoke', 'index.js'), 'utf8');
+  const repoRoot = path.join(__dirname, '..', '..', '..', '..');
+  const smokeDir = path.join(repoRoot, 'src', 'main', 'smoke');
+  const smoke = ['index.js', 'source-qa.js']
+    .map((name) => path.join(smokeDir, name))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
   assert.match(smoke, /runShellP0Qa/);
   assert.match(smoke, /DSH_QA_SHELL/);
   assert.match(smoke, /DSH_QA_PERSIST/);
   assert.match(smoke, /DSH_QA_RECOVERY/);
   const installedFull = fs.readFileSync(
-    path.join(__dirname, '../../tests/installed-qa/run-installed-full.mjs'),
+    path.join(repoRoot, 'tests', 'installed-qa', 'run-installed-full.mjs'),
     'utf8',
   );
   assert.match(installedFull, /DSH_QA_PERSIST/);
   assert.match(installedFull, /assertPersistQaResult/);
-  const shell = fs.readFileSync(path.join(__dirname, 'shell-p0-qa.js'), 'utf8');
+  const shell = ['shortcuts.js', 'window-tray.js', 'persist.js', 'recovery.js', 'index.js']
+    .map((name) => fs.readFileSync(path.join(__dirname, name), 'utf8'))
+    .join('\n');
   assert.match(shell, /persist\.sessions/);
   assert.match(shell, /persist\.model/);
   assert.match(shell, /persist\.wallpaper/);
@@ -106,13 +113,12 @@ test('shell P0 QA is wired into the main-process smoke path', () => {
   assert.match(installedFull, /countSessionJsonl/);
   assert.match(installedFull, /packedWalkerMissedZstd/);
   // The quit interception itself stays in the production entry (quitApp).
-  const index = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
+  const index = fs.readFileSync(path.join(repoRoot, 'src', 'main', 'index.js'), 'utf8');
   assert.match(index, /DSH_QA_SHELL/);
   assert.match(index, /quit intercepted/);
 });
 
 test('surfacesCollapsed requires data-rightbar-collapsed and [data-rightbar-col] width to agree (contradiction or missing col returns null)', async () => {
-  const vm = require('node:vm');
   let rightbarCollapsed = true;
   let rightbarWidth = 0;
   let includeRightbar = true;
@@ -197,14 +203,14 @@ test('probeShortcutToggle gates sendInputEvent on focus/dialog preconditions and
 });
 
 test('run-shell-p0-qa seeds sessions, model, and wallpaper via DSH_QA before persist verification', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const runner = fs.readFileSync(path.join(__dirname, '../../scripts/run-shell-p0-qa.mjs'), 'utf8');
+  const runner = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'run-shell-p0-qa.mjs'), 'utf8');
   const qaIndex = runner.indexOf("DSH_QA: '1'");
   const shellIndex = runner.indexOf("DSH_QA_SHELL: '1'");
   const persistIndex = runner.indexOf("DSH_QA_PERSIST: '1'");
-  assert.ok(qaIndex >= 0 && shellIndex > qaIndex && persistIndex > shellIndex,
-    'run-shell-p0-qa must execute DSH_QA=1 before DSH_QA_SHELL=1 and DSH_QA_PERSIST=1');
+  assert.ok(
+    qaIndex >= 0 && shellIndex > qaIndex && persistIndex > shellIndex,
+    'run-shell-p0-qa must execute DSH_QA=1 before DSH_QA_SHELL=1 and DSH_QA_PERSIST=1',
+  );
   assert.match(runner, /assertReleaseQaResult/);
   assert.match(runner, /rmSync\(qaDirs\.resultPath, \{ force: true \}\)/);
 });

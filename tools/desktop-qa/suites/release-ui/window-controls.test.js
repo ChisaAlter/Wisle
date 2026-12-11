@@ -1,10 +1,12 @@
+'use strict';
+
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SOURCE = fs.readFileSync(path.join(__dirname, 'release-ui-window-controls.js'), 'utf8');
+const SOURCE = fs.readFileSync(path.join(__dirname, 'window-controls.js'), 'utf8');
 
 async function probe(platform, options, buttons) {
   const {
@@ -22,33 +24,33 @@ async function probe(platform, options, buttons) {
   vm.runInNewContext(SOURCE, {
     module,
     process: { platform },
-    require: name => name === './window'
+    require: (name) => (name.endsWith('/window')
       ? { getMainWindow: () => ({}) }
-      : { cocoaButtons: () => ({ snapshot: () => ({ buttons }) }) },
+      : { cocoaButtons: () => ({ snapshot: () => ({ buttons }) }) }),
   });
 
   const host = actions === null ? null : {
     hidden,
-    hasAttribute: attr => attr === 'hidden' && hiddenAttr,
+    hasAttribute: (attr) => attr === 'hidden' && hiddenAttr,
     ...(styleDisplay !== undefined ? { style: { display: styleDisplay } } : {}),
     querySelector: (selector) => {
       if (selector === '[data-act]') {
         return actions.length > 0 ? {} : null;
       }
-      return actions.some(action => selector === `[data-act="${action}"]`) ? {} : null;
+      return actions.some((action) => selector === `[data-act="${action}"]`) ? {} : null;
     },
   };
-  const document = { getElementById: id => id === 'dshd-shell-controls' ? host : null };
+  const document = { getElementById: (id) => (id === 'dshd-shell-controls' ? host : null) };
   const pageContext = withComputedStyle
     ? { document, getComputedStyle: () => ({ display: computedDisplay }) }
     : { document };
 
   return module.exports.probeWindowControls({
-    executeJavaScript: async code => vm.runInNewContext(code, pageContext),
+    executeJavaScript: async (code) => vm.runInNewContext(code, pageContext),
   });
 }
 
-const HEALTHY_NATIVE = ['close', 'minimize', 'zoom'].map(name => ({
+const HEALTHY_NATIVE = ['close', 'minimize', 'zoom'].map((name) => ({
   name,
   present: true,
   hidden: false,

@@ -24,10 +24,10 @@ import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
 import { getPluginTestManifestMap } from './lib/plugin-test-manifest.mjs';
 import {
-  checkDesignInvariants,
+  stripCssComments,
   findBareOutlineSuppressions,
-  isIgnoredDesignAsset,
-} from './lib/design-invariants.mjs';
+  extractHtmlStyleBlocks,
+} from './lib/css-outline-guard.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 export { findBareOutlineSuppressions };
@@ -52,6 +52,19 @@ const GENERIC_USER_NAMES = new Set([
   'default', 'public',
 ]);
 const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
+const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
+const FOCUS_OUTLINE_EXTRA_PATHS = [
+  'vendor/dsh-whale/src/client/styles/bots.css',
+  'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
+];
+const BOOT_VAR_ALLOWED = new Set([
+  'src/renderer/boot.css',
+  'src/renderer/boot-tokens.css',
+  'src/renderer/boot.html',
+  'prototypes/boot-page/boot-prototype.css',
+  'prototypes/boot-page/boot-prototype.html',
+]);
+const SCROLLBAR_ALLOWED = new Set(['src/shared/dsh-webui-tokens.css']);
 const RETIRED_HTTP_REMOTE_FILES = [
   'src/main/remote.js',
   'src/main/remote.test.js',
@@ -344,6 +357,77 @@ function checkForkMarkers(root, violations) {
   if (hasInvalidExport) return null;
   validateForkMarkerEntries(mod.FORK_FILE_MARKERS, violations);
   return verifyVendorForks(root, mod, violations);
+}
+
+/** @param {string} r */
+function isIgnoredDesignAsset(r) {
+  return r.includes('/node_modules/')
+    || r.startsWith('src/renderer/openui/')
+    || r.startsWith('src/renderer/whale-ui/')
+    || r.startsWith('mobile/web/whale-ui/')
+    || r.startsWith('src/renderer/pet-live2d/ort/')
+    || r === 'src/renderer/welcome/welcome.js'
+    || r === 'src/renderer/pet-live2d/anime4k.js';
+}
+
+/**
+ * Report bare outline suppressions found in a CSS snippet.
+ * @param {string} relPath
+ * @param {string} cssText
+ * @param {string[]} violations
+ */
+function reportBareOutlineSuppressions(relPath, cssText, violations) {
+  if (!cssText) return;
+  for (const sel of findBareOutlineSuppressions(cssText)) {
+    fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
+  }
+}
+
+/**
+ * Check CSS-only design invariants on a comment-stripped stylesheet.
+ * @param {string} relPath
+ * @param {string} text
+ * @param {string[]} violations
+ */
+function checkCssDesignInvariants(relPath, text, violations) {
+  if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
+    fail(violations, relPath, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
+  }
+  if (/font-weight\s*:\s*650\b/.test(text)) {
+    fail(violations, relPath, 'forbidden font-weight: 650; use 400/500/600/700');
+  }
+  if (/(?:transition|animation)[^;{}]*backdrop-filter/i.test(text)) {
+    fail(violations, relPath, 'forbidden transition/animation on backdrop-filter; animate opacity/transform only');
+  }
+  if (!SCROLLBAR_ALLOWED.has(relPath) && /::-webkit-scrollbar/.test(text)) {
+    fail(violations, relPath, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
+  }
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkDesignInvariants(root, violations) {
+  for (const dir of DESIGN_SCAN_DIRS) {
+    for (const p of walk(join(root, dir))) {
+      const r = rel(root, p);
+      if (isIgnoredDesignAsset(r)) continue;
+      if (!r.endsWith('.css') && !r.endsWith('.html')) continue;
+      const raw = read(p);
+      const isCss = r.endsWith('.css');
+      const text = isCss ? stripCssComments(raw) : raw.replace(/<!--[\s\S]*?-->/g, '');
+      if (!BOOT_VAR_ALLOWED.has(r) && /--boot-/.test(text)) {
+        fail(violations, r, 'forbidden --boot-* token outside boot canvas');
+      }
+      reportBareOutlineSuppressions(r, isCss ? raw : extractHtmlStyleBlocks(text), violations);
+      if (isCss) checkCssDesignInvariants(r, text, violations);
+    }
+  }
+  for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
+    const abs = join(root, relPath);
+    if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);
+  }
 }
 
 /**

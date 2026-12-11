@@ -181,6 +181,11 @@ function harnessApi(renderer, remoteFeature) {
     listWallpaperCatalog: invoke(renderer, 'shell:list-wallpaper-catalog'),
     downloadWallpaper: invoke(renderer, 'shell:download-wallpaper'),
     listInstalledPlugins: invoke(renderer, 'shell:list-installed-plugins'),
+    inspectWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-inspect'),
+    applyWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-apply'),
+    exportWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-export'),
+    scanIdeImport: invoke(renderer, 'shell:ide-import-scan'),
+    applyIdeImport: invoke(renderer, 'shell:ide-import-apply'),
     checkMarketplaceUpdates: invoke(renderer, 'shell:check-marketplace-updates'),
     getMarketplaceState: invoke(renderer, 'shell:marketplace-state'),
     getMarketplaceDetails: invoke(renderer, 'shell:marketplace-details'),
@@ -767,14 +772,8 @@ if (role === 'harness' && isMainFrame) {
   }
 }
 
-if (api) {
-  contextBridge.exposeInMainWorld('shell', api);
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
-}
-
+if (api) contextBridge.exposeInMainWorld('shell', api);
+if (typeof module !== 'undefined') module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
 
 if (isMainFrame && typeof document !== 'undefined' && role !== null && ['boot', 'harness', 'launcher'].includes(role)) {
   const applyRendering = (/** @type {boolean} */ minimal) => {

@@ -3915,7 +3915,7 @@
         "Property 'confirmUnverified' does not exist on type '{}'.": 3,
         "Property 'downloadMode' does not exist on type '{}'.": 2,
         "Property 'expectedCheck' does not exist on type '{}'.": 8,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 6,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
         "Property 'importAttachments' does not exist on type '{}'.": 2,
         "Property 'opId' does not exist on type '{}'.": 9,
         "Property 'overwrite' does not exist on type '{}'.": 1,
@@ -3925,7 +3925,7 @@
         "Property 'selectedRels' does not exist on type '{}'.": 2,
         "Property 'selectedSettingIds' does not exist on type '{}'.": 2,
         "Property 'selectedSkillIds' does not exist on type '{}'.": 2,
-        "Property 'sourceHome' does not exist on type '{}'.": 6
+        "Property 'sourceHome' does not exist on type '{}'.": 2
       },
       "TS2698": {
         "Spread types may only be created from object types.": 1
@@ -3947,7 +3947,7 @@
         "Parameter 'owner' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 3,
+        "Parameter 'row' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 2
@@ -4036,53 +4036,6 @@
       "TS7034": {
         "Variable 'retry' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'socket' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "src/main/appendix-a-qa.js": {
-      "TS2304": {
-        "Cannot find name 'dshComposerInput'.": 1,
-        "Cannot find name 'dshComposerSend'.": 2,
-        "Cannot find name 'dshComposerText'.": 1,
-        "Cannot find name 'dshFind'.": 15,
-        "Cannot find name 'dshLabel'.": 8,
-        "Cannot find name 'dshShown'.": 6
-      },
-      "TS2339": {
-        "Property 'click' does not exist on type 'Element'.": 1,
-        "Property 'disabled' does not exist on type 'Element'.": 1,
-        "Property 'innerText' does not exist on type 'Element'.": 9,
-        "Property 'writeImage' does not exist on type 'Clipboard'.": 1
-      },
-      "TS7005": {
-        "Variable 'extras' implicitly has an 'any[]' type.": 2,
-        "Variable 'steps' implicitly has an 'any[]' type.": 5
-      },
-      "TS7006": {
-        "Parameter 'access' implicitly has an 'any' type.": 1,
-        "Parameter 'args' implicitly has an 'any' type.": 1,
-        "Parameter 'body' implicitly has an 'any' type.": 1,
-        "Parameter 'ctx' implicitly has an 'any' type.": 3,
-        "Parameter 'detail' implicitly has an 'any' type.": 1,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'helpers' implicitly has an 'any' type.": 2,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'ok' implicitly has an 'any' type.": 1,
-        "Parameter 'prefix' implicitly has an 'any' type.": 1,
-        "Parameter 'probe' implicitly has an 'any' type.": 1,
-        "Parameter 'prompt' implicitly has an 'any' type.": 2,
-        "Parameter 'qa' implicitly has an 'any' type.": 1,
-        "Parameter 'snap' implicitly has an 'any' type.": 1,
-        "Parameter 'step' implicitly has an 'any' type.": 3,
-        "Parameter 'steps' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 6,
-        "Parameter 'timeoutMs' implicitly has an 'any' type.": 1,
-        "Parameter 'turn' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 15
-      },
-      "TS7034": {
-        "Variable 'extras' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'steps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
     },
     "src/main/boot-log-dump.js": {
@@ -4188,46 +4141,6 @@
         "Variable 'lastMaximized' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "src/main/composer-official-qa.js": {
-      "TS2304": {
-        "Cannot find name 'dshComposerReady'.": 1,
-        "Cannot find name 'dshComposerText'.": 6,
-        "Cannot find name 'dshFind'.": 8,
-        "Cannot find name 'dshLabel'.": 8,
-        "Cannot find name 'dshShown'.": 11
-      },
-      "TS2339": {
-        "Property 'click' does not exist on type 'Element'.": 1,
-        "Property 'innerText' does not exist on type 'Element'.": 2,
-        "Property 'optional' does not exist on type '{ name: any; ok: boolean; detail: string; }'.": 1
-      },
-      "TS2531": {
-        "Object is possibly 'null'.": 1
-      },
-      "TS7005": {
-        "Variable 'steps' implicitly has an 'any[]' type.": 5
-      },
-      "TS7006": {
-        "Parameter 'args' implicitly has an 'any' type.": 1,
-        "Parameter 'body' implicitly has an 'any' type.": 1,
-        "Parameter 'detail' implicitly has an 'any' type.": 1,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'helpers' implicitly has an 'any' type.": 2,
-        "Parameter 'line' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'ok' implicitly has an 'any' type.": 1,
-        "Parameter 'pageErrors' implicitly has an 'any' type.": 1,
-        "Parameter 'probe' implicitly has an 'any' type.": 1,
-        "Parameter 'snap' implicitly has an 'any' type.": 1,
-        "Parameter 'steps' implicitly has an 'any' type.": 1,
-        "Parameter 'timeoutMs' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 7
-      },
-      "TS7034": {
-        "Variable 'steps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
     "src/main/crash-report.js": {
       "TS2339": {
         "Property 'code' does not exist on type '{}'.": 1
@@ -4267,15 +4180,15 @@
       "TS2339": {
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 2,
+        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'destHome' does not exist on type '{}'.": 2,
+        "Property 'destHome' does not exist on type '{}'.": 1,
         "Property 'dir' does not exist on type '{ dir: any; rel: string; } | undefined'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 1,
         "Property 'importAttachments' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'importAttachments' does not exist on type '{}'.": 1,
         "Property 'installPlugin' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
@@ -4309,7 +4222,7 @@
         "Property 'signal' does not exist on type '{}'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'sourceHome' does not exist on type '{}'.": 2,
+        "Property 'sourceHome' does not exist on type '{}'.": 1,
         "Property 'userDataDir' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'userDataDir' does not exist on type '{}'.": 1
       },
@@ -6265,44 +6178,6 @@
         "Variable 'resolveExit' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "src/main/remote-gate-qa.js": {
-      "TS2304": {
-        "Cannot find name 'dshFind'.": 1,
-        "Cannot find name 'dshShown'.": 3
-      },
-      "TS2339": {
-        "Property 'available' does not exist on type 'object'.": 2,
-        "Property 'enabled' does not exist on type 'object'.": 3,
-        "Property 'listening' does not exist on type 'object'.": 6,
-        "Property 'optional' does not exist on type '{ name: any; ok: boolean; detail: string; }'.": 1,
-        "Property 'port' does not exist on type 'object'.": 1,
-        "Property 'required' does not exist on type '{}'.": 1
-      },
-      "TS7005": {
-        "Variable 'steps' implicitly has an 'any[]' type.": 5
-      },
-      "TS7006": {
-        "Parameter 'c' implicitly has an 'any' type.": 1,
-        "Parameter 'detail' implicitly has an 'any' type.": 1,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'ok' implicitly has an 'any' type.": 1,
-        "Parameter 'port' implicitly has an 'any' type.": 1,
-        "Parameter 'probe' implicitly has an 'any' type.": 1,
-        "Parameter 'qa' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 1,
-        "Parameter 's' implicitly has an 'any' type.": 3,
-        "Parameter 'snap' implicitly has an 'any' type.": 2,
-        "Parameter 'steps' implicitly has an 'any' type.": 1,
-        "Parameter 'timeoutMs' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'steps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
     "src/main/remote-tls.js": {
       "TS2322": {
         "Type 'string | NonSharedBuffer' is not assignable to type 'string'.": 1
@@ -6326,50 +6201,6 @@
       },
       "TS7019": {
         "Rest parameter 'parts' implicitly has an 'any[]' type.": 2
-      }
-    },
-    "src/main/shell-p0-qa.js": {
-      "TS18047": {
-        "'menu' is possibly 'null'.": 1
-      },
-      "TS2304": {
-        "Cannot find name 'composerModelTrigger'.": 1,
-        "Cannot find name 'dshComposerReady'.": 1,
-        "Cannot find name 'dshDialog'.": 1,
-        "Cannot find name 'dshLabel'.": 1,
-        "Cannot find name 'dshShown'.": 3
-      },
-      "TS2339": {
-        "Property 'optional' does not exist on type '{ name: any; ok: boolean; detail: string; }'.": 1
-      },
-      "TS7005": {
-        "Variable 'steps' implicitly has an 'any[]' type.": 12
-      },
-      "TS7006": {
-        "Parameter 'detail' implicitly has an 'any' type.": 1,
-        "Parameter 'error' implicitly has an 'any' type.": 1,
-        "Parameter 'fn' implicitly has an 'any' type.": 1,
-        "Parameter 'helpers' implicitly has an 'any' type.": 2,
-        "Parameter 'left' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'ok' implicitly has an 'any' type.": 1,
-        "Parameter 'open' implicitly has an 'any' type.": 3,
-        "Parameter 'pathLabels' implicitly has an 'any' type.": 1,
-        "Parameter 'probe' implicitly has an 'any' type.": 1,
-        "Parameter 'qa' implicitly has an 'any' type.": 3,
-        "Parameter 'right' implicitly has an 'any' type.": 1,
-        "Parameter 'root' implicitly has an 'any' type.": 1,
-        "Parameter 'step' implicitly has an 'any' type.": 3,
-        "Parameter 'steps' implicitly has an 'any' type.": 1,
-        "Parameter 'timeoutMs' implicitly has an 'any' type.": 1,
-        "Parameter 'wc' implicitly has an 'any' type.": 6
-      },
-      "TS7022": {
-        "'item' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.": 1
-      },
-      "TS7034": {
-        "Variable 'steps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 3
       }
     },
     "src/main/shortcuts-protocol.mjs": {
@@ -6495,54 +6326,12 @@
       }
     },
     "src/main/smoke/index.js": {
-      "TS18046": {
-        "'error' is of type 'unknown'.": 2
-      },
-      "TS2339": {
-        "Property 'dsh' does not exist on type '{}'.": 1,
-        "Property 'getDesktopResources' does not exist on type '{}'.": 1,
-        "Property 'getHarnessWebContents' does not exist on type '{}'.": 1,
-        "Property 'getQuitIntercepted' does not exist on type '{}'.": 1,
-        "Property 'getWelcomeWebContents' does not exist on type '{}'.": 1,
-        "Property 'harness' does not exist on type '{}'.": 1,
-        "Property 'invokeTrayAction' does not exist on type '{}'.": 1,
-        "Property 'loadConfig' does not exist on type '{}'.": 1,
-        "Property 'probeRemoteSnapshot' does not exist on type '{}'.": 1,
-        "Property 'qaEnv' does not exist on type '{}'.": 1,
-        "Property 'qaRemoteMode' does not exist on type '{}'.": 1,
-        "Property 'resetQuitIntercepted' does not exist on type '{}'.": 1,
-        "Property 'saveConfig' does not exist on type '{}'.": 1,
-        "Property 'setRemoteFromQa' does not exist on type '{}'.": 1,
-        "Property 'showMain' does not exist on type '{}'.": 1
-      },
-      "TS2810": {
-        "Expected 1 argument, but got 0. 'new Promise()' needs a JSDoc hint to produce a 'resolve' that can be called without arguments.": 1
-      },
-      "TS7005": {
-        "Variable 'connectSteps' implicitly has an 'any[]' type.": 1,
-        "Variable 'created' implicitly has an 'any' type.": 1,
-        "Variable 'markerSeen' implicitly has an 'any' type.": 1,
-        "Variable 'pageErrors' implicitly has an 'any[]' type.": 3
-      },
       "TS7006": {
-        "Parameter '_event' implicitly has an 'any' type.": 1,
-        "Parameter 'channel' implicitly has an 'any' type.": 1,
-        "Parameter 'code' implicitly has an 'any' type.": 1,
-        "Parameter 'error' implicitly has an 'any' type.": 1,
-        "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'pattern' implicitly has an 'any' type.": 1,
-        "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'step' implicitly has an 'any' type.": 5,
-        "Parameter 'wc' implicitly has an 'any' type.": 7,
+        "Parameter 'wc' implicitly has an 'any' type.": 6,
         "Parameter 'win' implicitly has an 'any' type.": 3,
         "Parameter 'x' implicitly has an 'any' type.": 1,
         "Parameter 'y' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'connectSteps' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'created' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'markerSeen' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'pageErrors' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
     },
     "src/main/smoke/macos-chrome.js": {
