@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
 const { registerCloudIpc } = require('./cloud-ipc');
 
-test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards state-changed events', async () => {
+test('registerCloudIpc mounts all 33 shell:cloud-* invoke channels and forwards state-changed events', async () => {
   /** @type {Map<string, Function>} */
   const handlers = new Map();
   const emitter = new EventEmitter();
@@ -17,6 +17,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
   const mockRuntime = {
     getState: async () => ({ signedIn: true }),
     syncProfile: async (/** @type {any} */ arg) => { calls.push({ name: 'syncProfile', arg }); return { ok: true, changed: false }; },
+    reconnect: async (/** @type {any} */ arg) => { calls.push({ name: 'reconnect', arg }); return { signedIn: true, tunnelState: 'connecting' }; },
     setServer: async (/** @type {any} */ arg) => { calls.push({ name: 'setServer', arg }); return { ok: 1 }; },
     signInOAuth: async (/** @type {any} */ arg) => { calls.push({ name: 'signInOAuth', arg }); return { ok: 2 }; },
     cancelSignIn: async () => { calls.push({ name: 'cancelSignIn', arg: null }); return { ok: true }; },
@@ -65,6 +66,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
   const expectedChannels = [
     'shell:cloud-get-state',
     'shell:cloud-sync-profile',
+    'shell:cloud-reconnect',
     'shell:cloud-set-server',
     'shell:cloud-sign-in-oauth',
     'shell:cloud-cancel-sign-in',
@@ -100,6 +102,7 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
 
   assert.deepEqual(await handlers.get('shell:cloud-get-state')?.({}), { signedIn: true });
   await handlers.get('shell:cloud-sync-profile')?.({}, { force: true });
+  await handlers.get('shell:cloud-reconnect')?.({}, undefined);
   await handlers.get('shell:cloud-set-server')?.({}, { mode: 'official' });
   await handlers.get('shell:cloud-sign-in-oauth')?.({}, undefined);
   await handlers.get('shell:cloud-cancel-sign-in')?.({});
@@ -118,7 +121,8 @@ test('registerCloudIpc mounts all 32 shell:cloud-* invoke channels and forwards 
   await handlers.get('shell:cloud-linked-server-rotate-secret')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-delete')?.({}, { id: 'ls_1' });
   await handlers.get('shell:cloud-linked-server-switch')?.({}, { mode: 'official' });
-  assert.equal(calls.length, 19);
+  assert.equal(calls.length, 20);
+  assert.deepEqual(calls.find((c) => c.name === 'reconnect'), { name: 'reconnect', arg: {} });
 
   emitter.emit('state', { signedIn: false });
   assert.deepEqual(sentEvents, [{ channel: 'shell:cloud-state-changed', payload: { signedIn: false } }]);

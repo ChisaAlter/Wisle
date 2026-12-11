@@ -5,9 +5,11 @@ const { spawn } = require('child_process');
 const { loadConfig } = require('./config');
 const { resolveNodeBin, sourceHarnessStatus } = require('./dsh');
 const { harnessRoot } = require('./paths');
-const { resolvePnpmEntry, desktopCliArgs } = require('./pnpm-runtime');
+const { resolveDshBinEntry } = require('../shared/dsh-install-anchor');
+const { resolvePnpmEntry, desktopCliArgs, resolvePluginNodeRunner, desktopPluginNodeEnv, withProfilePackageLock } = require('./pnpm-runtime');
 const { childSpawnEnv } = require('../shared/child-spawn-env');
-const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync } = require('../shared/fs-safe');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
+const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync, safeRemove, safeRemoveSync } = require('../shared/fs-safe');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { ensureDirectoryLink } = require('./desktop-plugin-link');
 const { DROPPED, isDroppedPluginName, webProfileDir, PROFILE, listInstalledPlugins } = require('./plugins');
@@ -44,17 +46,21 @@ function isBuildApprovalFailure(code, allowBuilds) {
   return code !== 0 && Array.isArray(allowBuilds) && allowBuilds.length > 0;
 }
 
-function pluginEnv(nodeBin) {
+function pluginEnv(nodeBin, baseEnv = getCachedLoginShellEnvironment()) {
+  const runner = typeof nodeBin === 'string'
+    ? { nodeBin, envExtra: {}, isElectron: false, nodeBinDir: null }
+    : (nodeBin || {});
   const extras = [];
-  if (nodeBin) {
-    extras.push(path.dirname(nodeBin));
-  }
-  if (process.env.APPDATA) {
-    extras.push(path.join(process.env.APPDATA, 'npm'));
-  }
-  const env = childSpawnEnv(loadConfig(), { extras });
-  env.CI = env.CI || '1';
-  return env;
+  if (runner.nodeBin) extras.push(path.dirname(runner.nodeBin));
+  if (baseEnv.APPDATA) extras.push(path.join(baseEnv.APPDATA, 'npm'));
+  const base = childSpawnEnv(loadConfig(), { extras, baseEnv });
+  const env = desktopPluginNodeEnv(base, {
+    executable: runner.nodeBin,
+    nodeBinDir: runner.nodeBinDir,
+    useElectronNodeMode: Boolean(runner.isElectron),
+    ci: true,
+  });
+  return Object.assign(env, runner.envExtra || {});
 }
 
 function workspaceYamlPath() {
@@ -84,42 +90,49 @@ function allowBuildsInWorkspace(keys) {
   return file;
 }
 
-function resolveCli() {
+/**
+ * @param {Record<string, any>} [options]
+ * @returns {{ ok: false, error: string } | { ok: true, nodeBin: string, execArgs: string[], cli: string, envExtra: Record<string, string>, isElectron: boolean, nodeBinDir: string | null }}
+ */
+function resolveCli(options = {}) {
   const config = loadConfig();
-  const nodeBin = resolveNodeBin(config);
+  const runner = resolvePluginNodeRunner(config, { ...options, fallbackResolveNodeBin: resolveNodeBin });
+  if (!runner || !runner.command) return { ok: false, error: '未找到 Node.js 或桌面 Electron 运行时。' };
   const source = sourceHarnessStatus();
-  const binJs = path.join(harnessRoot(), 'apps', 'cli', 'lib', 'bin.js');
-  if (!nodeBin) {
-    return { ok: false, error: '未找到 Node.js。请安装 Node.js 24.22.3+。' };
-  }
-  if (!fs.existsSync(binJs) && !source.bin) {
-    return { ok: false, error: '未找到 dsh CLI。请先运行 npm run setup:harness。' };
-  }
-  const cli = fs.existsSync(binJs) ? binJs : source.bin;
-  if (!cli || !fs.existsSync(cli)) {
-    return { ok: false, error: 'dsh CLI 未构建。请先运行 npm run setup:harness。' };
-  }
-  if (!resolvePnpmEntry()) {
-    return { ok: false, error: '未找到桌面内置 pnpm。源码运行请安装项目依赖；安装包请重新安装当前版本。' };
-  }
-  return { ok: true, nodeBin, cli };
+  const cli = resolveDshBinEntry(harnessRoot()) || source.bin;
+  if (!cli || !fs.existsSync(cli)) return { ok: false, error: 'dsh CLI 未构建。请先运行 npm run setup:harness。' };
+  if (!resolvePnpmEntry()) return { ok: false, error: '未找到桌面内置 pnpm。源码运行请安装项目依赖；安装包请重新安装当前版本。' };
+  return {
+    ok: true,
+    nodeBin: runner.command,
+    execArgs: runner.execArgs,
+    cli,
+    envExtra: runner.env,
+    isElectron: runner.isElectron,
+    nodeBinDir: runner.nodeBinDir,
+  };
 }
 
-function runPlugin(args, onProgress) {
-  const resolved = resolveCli();
+async function runPlugin(args, onProgress, resolveOptions = {}) {
+  await awaitLoginShellEnvironment();
+  const resolved = resolveCli(resolveOptions);
   if (!resolved.ok) {
-    return Promise.resolve({ ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] });
+    return { ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] };
   }
-  const env = pluginEnv(resolved.nodeBin);
+  const env = pluginEnv(resolved);
+  const cliArgs = [
+    ...(resolved.execArgs || []),
+    ...desktopCliArgs(resolved.cli, ['plugin', '--profile', PROFILE, ...args]),
+  ];
   return new Promise((resolve) => {
-    const child = spawn(resolved.nodeBin, desktopCliArgs(/** @type {string} */ (resolved.cli), ['plugin', '--profile', PROFILE, ...args]), {
+    const child = spawn(resolved.nodeBin, cliArgs, {
       cwd: os.homedir(),
       env,
       windowsHide: true,
       // The CLI runner watches stdin as its parent lifeline; ignore would
       // read as an immediately-dead parent. Held open, never written or
       // ended. Group leader so the runner's own tree stop reaches pnpm.
-      stdio: ['pipe', 'pipe', 'pipe'],
+      stdio: /** @type {['pipe', 'pipe', 'pipe']} */ (['pipe', 'pipe', 'pipe']),
       ...spawnTreeOptions(),
     });
     child.stdin?.on('error', () => {});
@@ -163,6 +176,50 @@ function runPlugin(args, onProgress) {
 const BUSY_ERROR = '已有插件正在安装或卸载，请稍后再试';
 
 let pluginLock = false;
+/** @type {((context: { reason: string }) => unknown) | null} */
+let hostQuiesceHandler = null;
+const HOST_LOCK_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+/** @param {((context: { reason: string }) => unknown) | null} handler */
+function registerHostQuiesceHandler(handler) {
+  hostQuiesceHandler = typeof handler === 'function' ? handler : null;
+}
+
+/** @param {Record<string, any> | undefined} options */
+function resolveQuiesceHandler(options) {
+  if (options?.stopHostIfRunning === false) return null;
+  if (typeof options?.stopHostIfRunning === 'function') return options.stopHostIfRunning;
+  return typeof hostQuiesceHandler === 'function' ? hostQuiesceHandler : null;
+}
+
+/** @template T @param {Record<string, any> | undefined} options @param {() => Promise<T>} work */
+function withWebProfileLock(options, work) {
+  return withProfilePackageLock(webProfileDir(), work, options?.packageLockOptions);
+}
+
+/** @param {Record<string, any> | undefined} options @param {string} reason */
+async function maybeQuiesceHost(options, reason) {
+  if (!options?.stopHostIfRunning) return false;
+  const quiesce = resolveQuiesceHandler(options);
+  if (!quiesce) return false;
+  await quiesce({ reason });
+  return true;
+}
+
+/** @param {string} from @param {string} to @param {Record<string, any> | undefined} options @param {{ quiesced: boolean }} state */
+async function moveRollbackEntry(from, to, options, state) {
+  const quiesce = resolveQuiesceHandler(options);
+  const initialBudget = options?.renameBudgetMs ?? (quiesce && !state.quiesced ? 150 : undefined);
+  try {
+    renameWithRetrySync(from, to, initialBudget !== undefined ? { budgetMs: initialBudget } : undefined);
+  } catch (error) {
+    const code = /** @type {{ code?: string }} */ (error)?.code;
+    if (!code || !HOST_LOCK_CODES.has(code) || !quiesce || state.quiesced) throw error;
+    await quiesce({ reason: 'rollback-lock' });
+    state.quiesced = true;
+    renameWithRetrySync(from, to, options?.renameBudgetMs !== undefined ? { budgetMs: options.renameBudgetMs } : undefined);
+  }
+}
 
 function pluginCommand(options) {
   return typeof options.runPlugin === 'function' ? options.runPlugin : runPlugin;
@@ -207,7 +264,7 @@ function pruneOrphanRollbackSnapshots(profileDir) {
   try {
     for (const entry of fs.readdirSync(profileDir, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name.startsWith('.install-rollback-')) {
-        fs.rmSync(path.join(profileDir, entry.name), { recursive: true, force: true });
+        safeRemoveSync(path.join(profileDir, entry.name));
       }
     }
   } catch { /* Missing profile dir or locked orphan snapshot is skipped safely. */ }
@@ -223,16 +280,10 @@ function pruneOrphanRollbackSnapshots(profileDir) {
  */
 function isDroppedInstallSpec(spec) {
   const value = String(spec || '').trim();
-  if (!value) {
-    return false;
-  }
-  if (isValidPackageName(value) && isDroppedPluginName(value)) {
-    return true;
-  }
+  if (!value) return false;
+  if (isValidPackageName(value) && isDroppedPluginName(value)) return true;
   const identity = githubIdentity(value);
-  if (!identity) {
-    return false;
-  }
+  if (!identity) return false;
   const [repoPart, pathPart] = identity.split('#path:/');
   const repo = repoPart.split('/')[1] || '';
   const tail = pathPart ? pathPart.split('/').filter(Boolean).pop() || '' : '';
@@ -262,16 +313,10 @@ function readJsonFile(file) {
 
 function resolveExportFile(pkg, dir, key) {
   const exp = pkg.exports;
-  if (typeof exp === 'string') {
-    return key === '.' ? path.resolve(dir, exp) : null;
-  }
-  if (!exp || typeof exp !== 'object') {
-    return null;
-  }
+  if (typeof exp === 'string') return key === '.' ? path.resolve(dir, exp) : null;
+  if (!exp || typeof exp !== 'object') return null;
   const entry = exp[key];
-  if (typeof entry === 'string') {
-    return path.resolve(dir, entry);
-  }
+  if (typeof entry === 'string') return path.resolve(dir, entry);
   if (entry && typeof entry === 'object') {
     const rel = entry.default || entry.import || entry.require;
     return typeof rel === 'string' ? path.resolve(dir, rel) : null;
@@ -291,23 +336,13 @@ function isExistingFile(file) {
 function hasLoadableEntry(packageName) {
   const dir = packageInstallDir(packageName);
   const pkg = readJsonFile(path.join(dir, 'package.json'));
-  if (!pkg || typeof pkg !== 'object') {
-    return false;
-  }
+  if (!pkg || typeof pkg !== 'object') return false;
   const patch = pkg.dsh?.bundle?.patch;
-  if (typeof patch === 'string' && patch && isExistingFile(path.resolve(dir, patch))) {
-    return true;
-  }
+  if (typeof patch === 'string' && patch && isExistingFile(path.resolve(dir, patch))) return true;
   const client = pkg.dsh?.client;
-  if (typeof client === 'string' && isExistingFile(path.resolve(dir, client))) {
-    return true;
-  }
-  if (client && typeof client === 'object' && isExistingFile(resolveExportFile(pkg, dir, './client'))) {
-    return true;
-  }
-  if (typeof pkg.main === 'string' && isExistingFile(path.resolve(dir, pkg.main))) {
-    return true;
-  }
+  if (typeof client === 'string' && isExistingFile(path.resolve(dir, client))) return true;
+  if (client && typeof client === 'object' && isExistingFile(resolveExportFile(pkg, dir, './client'))) return true;
+  if (typeof pkg.main === 'string' && isExistingFile(path.resolve(dir, pkg.main))) return true;
   return isExistingFile(resolveExportFile(pkg, dir, '.'));
 }
 
@@ -418,13 +453,9 @@ function bundlePatchInsertedIds(packageName) {
   const dir = packageInstallDir(packageName);
   const pkg = readJsonFile(path.join(dir, 'package.json'));
   const declared = pkg?.dsh?.bundle?.patch;
-  if (typeof declared !== 'string' || !declared) {
-    return [];
-  }
+  if (typeof declared !== 'string' || !declared) return [];
   const file = path.resolve(dir, declared);
-  if (!isExistingFile(file)) {
-    return [];
-  }
+  if (!isExistingFile(file)) return [];
   try {
     return parsePatchInsertedIds(fs.readFileSync(file, 'utf8'));
   } catch {
@@ -435,19 +466,13 @@ function bundlePatchInsertedIds(packageName) {
 
 function conflictingEntryIds(packageName, installedNames) {
   const mine = bundlePatchInsertedIds(packageName);
-  if (mine.length === 0) {
-    return [];
-  }
+  if (mine.length === 0) return [];
   const hits = [];
   for (const owner of installedNames) {
-    if (owner === packageName) {
-      continue;
-    }
+    if (owner === packageName) continue;
     const theirs = new Set(bundlePatchInsertedIds(owner));
     for (const id of mine) {
-      if (theirs.has(id) && !hits.some((hit) => hit.id === id)) {
-        hits.push({ id, owner });
-      }
+      if (theirs.has(id) && !hits.some((hit) => hit.id === id)) hits.push({ id, owner });
     }
   }
   return hits;
@@ -455,26 +480,17 @@ function conflictingEntryIds(packageName, installedNames) {
 
 function gitAllowBuildsKey(name, spec) {
   const pathMatch = GITHUB_PATH_SPEC.exec(spec);
-  if (pathMatch) {
-    return `${name}@git+https://github.com/${pathMatch[1]}/${pathMatch[2]}.git`;
-  }
+  if (pathMatch) return `${name}@git+https://github.com/${pathMatch[1]}/${pathMatch[2]}.git`;
   const parsed = parseGithubSpec(spec);
-  if (!parsed) {
-    return null;
-  }
-  return `${name}@git+https://github.com/${parsed.owner}/${parsed.repo}.git`;
+  return parsed ? `${name}@git+https://github.com/${parsed.owner}/${parsed.repo}.git` : null;
 }
 
 function withGitAllowBuilds(result, spec) {
-  if (!result?.needsAllowBuilds) {
-    return result;
-  }
+  if (!result?.needsAllowBuilds) return result;
   const allowBuilds = [...(result.allowBuilds || [])];
   for (const name of allowBuilds.slice()) {
     const key = gitAllowBuildsKey(name, spec);
-    if (key && isValidAllowBuild(key) && !allowBuilds.includes(key)) {
-      allowBuilds.push(key);
-    }
+    if (key && isValidAllowBuild(key) && !allowBuilds.includes(key)) allowBuilds.push(key);
   }
   return { ...result, allowBuilds };
 }
@@ -568,14 +584,15 @@ async function captureInstallSnapshot() {
     }
     return { dir, entries };
   } catch (error) {
-    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => { /* Preserve the original installation failure if temporary cleanup also fails. */ });
+    await safeRemove(dir);
     throw error;
   }
 }
 
 async function discardInstallSnapshot(snapshot, result) {
   try {
-    await fs.promises.rm(snapshot.dir, { recursive: true, force: true });
+    const removed = await safeRemove(snapshot.dir);
+    if (!removed.ok) throw removed.error;
   } catch (error) {
     // Cleanup failure must not turn a committed install into another rollback.
     result.log = [result.log, `安装快照清理失败，保留于 ${snapshot.dir}：${error.message}`].filter(Boolean).join('\n');
@@ -583,16 +600,17 @@ async function discardInstallSnapshot(snapshot, result) {
   return result;
 }
 
-async function rollbackInstall(snapshot, failure, restoredSuffix = '；已恢复安装前状态') {
+async function rollbackInstall(snapshot, failure, restoredSuffix = '；已恢复安装前状态', options = {}) {
   const errors = [];
+  const quiesceState = { quiesced: false };
   for (const entry of snapshot.entries) {
     try {
       // Quarantine the replacement before publishing the saved installation.
       // Never run `remove <name>`: that name may have been installed before add.
       if (installPathStat(entry.file)) {
-        renameWithRetrySync(entry.file, path.join(snapshot.dir, `failed-${entry.name}`));
+        await moveRollbackEntry(entry.file, path.join(snapshot.dir, `failed-${entry.name}`), options, quiesceState);
       }
-      if (entry.existed) renameWithRetrySync(path.join(snapshot.dir, entry.name), entry.file);
+      if (entry.existed) await moveRollbackEntry(path.join(snapshot.dir, entry.name), entry.file, options, quiesceState);
     } catch (error) {
       errors.push(`${entry.name}: ${error.message}`);
     }
@@ -613,14 +631,20 @@ async function rollbackInstall(snapshot, failure, restoredSuffix = '；已恢复
 
 /** Snapshot before any CLI/workspace mutation; commit only after validation. */
 async function addAndValidate(spec, options, checkConflicts = false) {
-  const before = listInstalledPlugins();
-  const beforeModules = listNodeModuleNames();
+  let before;
+  let beforeModules;
   let snapshot;
   try {
-    snapshot = await captureInstallSnapshot();
+    ({ before, beforeModules, snapshot } = await withWebProfileLock(options, async () => ({
+      before: listInstalledPlugins(),
+      beforeModules: listNodeModuleNames(),
+      snapshot: await captureInstallSnapshot(),
+    })));
   } catch (error) {
     return { failure: { ok: false, spec, error: `无法创建安装回滚点，未执行安装：${error.message}` } };
   }
+  await maybeQuiesceHost(options, 'install');
+  /** @type {any} */
   let added;
   let failure;
   try {
@@ -628,18 +652,21 @@ async function addAndValidate(spec, options, checkConflicts = false) {
     if (!added.ok) {
       failure = added;
     } else {
-      const checked = validateAddedPlugins(added, before, beforeModules);
-      failure = checked.failure;
-      if (!failure && checkConflicts) {
-        const clashes = checked.names.flatMap(name => conflictingEntryIds(name, pluginNames(before)));
-        if (clashes.length) failure = loadableInstallFailure(added, `插件会与已装包冲突（loader id: ${clashes[0].id}）`);
-      }
+      return await withWebProfileLock(options, async () => {
+        const checked = validateAddedPlugins(added, before, beforeModules);
+        let postFailure = checked.failure;
+        if (!postFailure && checkConflicts) {
+          const clashes = checked.names.flatMap(name => conflictingEntryIds(name, pluginNames(before)));
+          if (clashes.length) postFailure = loadableInstallFailure(added, `插件会与已装包冲突（loader id: ${clashes[0].id}）`);
+        }
+        if (postFailure) return { failure: await rollbackInstall(snapshot, postFailure, undefined, options) };
+        return { added: await discardInstallSnapshot(snapshot, added), failure: null };
+      });
     }
   } catch (error) {
     failure = { ok: false, spec, error: `安装异常：${error.message}`, log: added?.log || '' };
   }
-  if (failure) return { failure: await rollbackInstall(snapshot, failure) };
-  return { added: await discardInstallSnapshot(snapshot, added), failure: null };
+  return { failure: await withWebProfileLock(options, () => rollbackInstall(snapshot, failure, undefined, options)) };
 }
 
 async function pinInstallSpec(spec, token) {
@@ -684,7 +711,7 @@ async function addPluginSpec(spec, options) {
   }
   const pinned = await pinInstallSpec(spec, options.token);
   if (allowBuilds.length) {
-    allowBuildsInWorkspace(allowBuilds);
+    await withWebProfileLock(options, async () => allowBuildsInWorkspace(allowBuilds));
   }
   const result = await pluginCommand(options)(['add', pinned], options.onProgress);
   if (result.ok) {
@@ -722,14 +749,10 @@ const IMPORT_REGISTRY_VERSION = /^[\^~]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0
 function parseImportRegistrySpec(spec) {
   const value = String(spec || '').trim();
   const at = value.lastIndexOf('@');
-  if (at <= 0) {
-    return null;
-  }
+  if (at <= 0) return null;
   const name = value.slice(0, at);
   const version = value.slice(at + 1);
-  if (!isValidPackageName(name) || !IMPORT_REGISTRY_VERSION.test(version)) {
-    return null;
-  }
+  if (!isValidPackageName(name) || !IMPORT_REGISTRY_VERSION.test(version)) return null;
   return { name, version };
 }
 
@@ -765,20 +788,26 @@ async function installImportPlugin(spec, options = {}) {
 
 async function uninstallPlugin(packageName, options = {}) {
   const name = String(packageName || '').trim();
-  if (!name) {
-    return { ok: false, error: '缺少包名' };
-  }
+  if (!name) return { ok: false, error: '缺少包名' };
   return withPluginLock(async () => {
-    if (!isValidPackageName(name)) {
-      return { ok: false, error: '包名格式非法' };
-    }
+    if (!isValidPackageName(name)) return { ok: false, error: '包名格式非法' };
     if (typeof options.onProgress === 'function') {
       options.onProgress({ phase: 'start', line: `正在卸载 ${name}` });
     }
-    const result = await pluginCommand(options)(['remove', name], options.onProgress);
+    await withWebProfileLock(options, async () => {});
+    const quiesced = await maybeQuiesceHost(options, 'uninstall');
+    const remove = () => pluginCommand(options)(['remove', name], options.onProgress);
+    let result = await remove();
+    const lockQuiesce = !result.ok && !quiesced && /EBUSY|EPERM|EACCES/i.test(String(result.log || ''))
+      ? resolveQuiesceHandler(options) : null;
+    if (lockQuiesce) {
+      await lockQuiesce({ reason: 'uninstall-lock' });
+      result = await remove();
+    }
     if (result.ok) {
       invalidateMarketplaceUpdates();
-      return { ...result, installed: listInstalledPlugins() };
+      const installed = await withWebProfileLock(options, async () => listInstalledPlugins());
+      return { ...result, installed };
     }
     return { ...result, error: '卸载失败' };
   }, options);
@@ -792,38 +821,52 @@ async function uninstallPlugin(packageName, options = {}) {
  * @returns {Promise<{ ok: boolean, error?: string, spec?: string, needsAllowBuilds?: boolean, allowBuilds?: string[], log?: string, installed?: object }>}
  */
 async function installMarketplacePlugin(id, options = {}) {
-  if (typeof id !== 'string' || !id.trim()) {
-    return { ok: false, error: '缺少插件 id' };
-  }
+  if (typeof id !== 'string' || !id.trim()) return { ok: false, error: '缺少插件 id' };
   return withPluginLock(async () => {
     const plugin = getMarketplacePlugin(id.trim());
-    if (!plugin) {
-      return { ok: false, error: '未收录该插件' };
-    }
-    if (plugin.deprecated === true) {
-      return { ok: false, error: '该插件已弃用，不再提供安装' };
-    }
+    if (!plugin) return { ok: false, error: '未收录该插件' };
+    if (plugin.deprecated === true) return { ok: false, error: '该插件已弃用，不再提供安装' };
     const spec = plugin.installSpec;
-    if (typeof spec !== 'string' || !spec || !isAllowedMarketplaceSpec(spec, plugin)) {
-      return { ok: false, error: '安装规格不受支持' };
-    }
-    if (isDroppedInstall(plugin, spec)) {
-      return { ok: false, error: '该插件已退役，不再提供安装' };
-    }
+    if (typeof spec !== 'string' || !spec || !isAllowedMarketplaceSpec(spec, plugin)) return { ok: false, error: '安装规格不受支持' };
+    if (isDroppedInstall(plugin, spec)) return { ok: false, error: '该插件已退役，不再提供安装' };
     const { added, failure } = await addAndValidate(spec, options, true);
-    if (failure !== null) {
-      return failure;
-    }
+    if (failure !== null) return failure;
     invalidateMarketplaceUpdates();
     return added;
   }, options);
 }
 
-async function failedMarketplaceUpdate(result, snapshot, options, error) {
+/** @param {any} result @param {any} snapshot @param {any} options @param {any} error */
+async function rollbackUpdateLocked(result, snapshot, options, error) {
   if (typeof options.onProgress === 'function') {
     options.onProgress({ phase: 'rollback', line: '更新失败，正在恢复原版本' });
   }
-  return rollbackInstall(snapshot, { ...result, error }, '；已恢复原版本');
+  return rollbackInstall(snapshot, { ...result, error }, '；已恢复原版本', options);
+}
+
+async function failedMarketplaceUpdate(result, snapshot, options, error) {
+  return withWebProfileLock(options, () => rollbackUpdateLocked(result, snapshot, options, error));
+}
+
+/** @param {any} added @param {any} snapshot @param {any} plugin @param {any} status @param {any} before @param {Record<string, any>} options */
+async function finishMarketplaceUpdate(added, snapshot, plugin, status, before, options) {
+  return withWebProfileLock(options, async () => {
+    const current = readMarketplaceCurrent(plugin, status);
+    if (!current || String(current).toLowerCase() !== String(status.latest || '').toLowerCase()) {
+      return rollbackUpdateLocked(added, snapshot, options, '更新命令完成，但版本或提交没有变化');
+    }
+    if (!hasLoadableEntry(status.packageName)) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件缺少可加载入口');
+    if (!hasInventoryIdentity(status.packageName)) return rollbackUpdateLocked(added, snapshot, options, '更新后的插件缺少 name 或 version 声明');
+    const clashes = conflictingEntryIds(status.packageName, pluginNames(before));
+    if (clashes.length > 0) return rollbackUpdateLocked(added, snapshot, options, `更新后的插件会与已装包冲突（loader id: ${clashes[0].id}）`);
+    invalidateMarketplaceUpdates();
+    return discardInstallSnapshot(snapshot, {
+      ...added,
+      updated: true,
+      update: { ...status, current, updateAvailable: false },
+      installed: listInstalledPlugins(),
+    });
+  });
 }
 
 /** Update one installed curated plugin to the checked version or commit. */
@@ -832,70 +875,38 @@ async function updateMarketplacePlugin(id, options = {}) {
 }
 
 async function updateMarketplacePluginLocked(id, options = {}) {
-  if (typeof id !== 'string' || !id.trim()) {
-    return { ok: false, error: '缺少插件 id' };
+  if (typeof id !== 'string' || !id.trim()) return { ok: false, error: '缺少插件 id' };
+  const resolved = await resolveMarketplaceUpdate(id.trim(), { token: options.token, fetchImpl: options.fetchImpl });
+  const { plugin, status } = resolved;
+  if (!plugin) return { ok: false, error: '未收录该插件' };
+  if (plugin.deprecated === true) return { ok: false, error: '该插件已弃用，不再提供更新' };
+  if (isDroppedInstall(plugin, plugin.installSpec)) return { ok: false, error: '该插件已退役，不再提供更新' };
+  if (!status) return { ok: false, error: '该插件尚未安装或安装来源无法匹配' };
+  if (status.checkFailed) return { ok: false, error: '无法检查远端版本，请稍后重试' };
+  if (!status.updateAvailable) return { ok: false, error: '未发现可用更新' };
+  if (!isValidPackageName(status.packageName)) return { ok: false, error: '已安装包名格式非法' };
+  const target = marketplaceUpdateTarget(plugin, status);
+  if (!target) return { ok: false, error: '无法解析更新目标' };
+  let snapshot;
+  let before;
+  try {
+    ({ snapshot, before } = await withWebProfileLock(options, async () => ({
+      snapshot: await captureInstallSnapshot(),
+      before: listInstalledPlugins(),
+    })));
+  } catch (error) {
+    return { ok: false, error: `无法创建更新回滚点：${error.message}` };
   }
-  {
-    const resolved = await resolveMarketplaceUpdate(id.trim(), {
-      token: options.token,
-      fetchImpl: options.fetchImpl,
-    });
-    const plugin = resolved.plugin;
-    const status = resolved.status;
-    if (!plugin) return { ok: false, error: '未收录该插件' };
-    if (plugin.deprecated === true) return { ok: false, error: '该插件已弃用，不再提供更新' };
-    if (isDroppedInstall(plugin, plugin.installSpec)) return { ok: false, error: '该插件已退役，不再提供更新' };
-    if (!status) return { ok: false, error: '该插件尚未安装或安装来源无法匹配' };
-    if (status.checkFailed) return { ok: false, error: '无法检查远端版本，请稍后重试' };
-    if (!status.updateAvailable) return { ok: false, error: '未发现可用更新' };
-    if (!isValidPackageName(status.packageName)) return { ok: false, error: '已安装包名格式非法' };
-    const target = marketplaceUpdateTarget(plugin, status);
-    if (!target) return { ok: false, error: '无法解析更新目标' };
-
-    let snapshot;
-    try {
-      snapshot = await captureInstallSnapshot();
-    } catch (error) {
-      return { ok: false, error: `无法创建更新回滚点：${error.message}` };
-    }
-    const before = listInstalledPlugins();
-    let added;
-    try {
-      added = await addPluginSpec(target, { ...options, progressVerb: '正在更新' });
-    } catch (error) {
-      return failedMarketplaceUpdate({ log: error.message }, snapshot, options, '更新异常');
-    }
-    if (!added.ok) {
-      return failedMarketplaceUpdate(added, snapshot, options, added.error || '更新失败');
-    }
-    const current = readMarketplaceCurrent(plugin, status);
-    const expected = String(status.latest || '').toLowerCase();
-    if (!current || String(current).toLowerCase() !== expected) {
-      return failedMarketplaceUpdate(added, snapshot, options, '更新命令完成，但版本或提交没有变化');
-    }
-    if (!hasLoadableEntry(status.packageName)) {
-      return failedMarketplaceUpdate(added, snapshot, options, '更新后的插件缺少可加载入口');
-    }
-    if (!hasInventoryIdentity(status.packageName)) {
-      return failedMarketplaceUpdate(added, snapshot, options, '更新后的插件缺少 name 或 version 声明');
-    }
-    const clashes = conflictingEntryIds(status.packageName, pluginNames(before));
-    if (clashes.length > 0) {
-      return failedMarketplaceUpdate(
-        added,
-        snapshot,
-        options,
-        `更新后的插件会与已装包冲突（loader id: ${clashes[0].id}）`,
-      );
-    }
-    invalidateMarketplaceUpdates();
-    return discardInstallSnapshot(snapshot, {
-      ...added,
-      updated: true,
-      update: { ...status, current, updateAvailable: false },
-      installed: listInstalledPlugins(),
-    });
+  await maybeQuiesceHost(options, 'update');
+  /** @type {any} */
+  let added;
+  try {
+    added = await addPluginSpec(target, { ...options, progressVerb: '正在更新' });
+  } catch (error) {
+    return failedMarketplaceUpdate({ log: error.message }, snapshot, options, '更新异常');
   }
+  if (!added.ok) return failedMarketplaceUpdate(added, snapshot, options, added.error || '更新失败');
+  return finishMarketplaceUpdate(added, snapshot, plugin, status, before, options);
 }
 
 /** Hold the shared mutation lock across the whole batch, without intermediate restarts. */
@@ -935,6 +946,9 @@ module.exports = {
   installMarketplacePlugin,
   updateMarketplacePlugin,
   updateMarketplacePlugins,
+  pluginEnv,
   runPlugin,
+  resolveCli,
+  registerHostQuiesceHandler,
   isBuildApprovalFailure,
 };

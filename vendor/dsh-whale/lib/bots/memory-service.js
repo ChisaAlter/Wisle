@@ -30,6 +30,7 @@ import {
   writeTeamMemory as writeTeamMemoryFile,
 } from './fs-home.js';
 import { createMemoryFtsAccess, syncDocumentToFts } from './memory-fts.js';
+import { hasProjectMemorySearchBridge, searchProjectMemoryViaBridge } from './prompt-project-context.js';
 import {
   BotMemoryError,
   MEMORY_MAX_LOADED_LINES,
@@ -221,9 +222,9 @@ function tagAddedFacts(workingLines, beforeKeySet, safeSource, at) {
 
 /**
  * Create a memory service bound to `_meta` root and optional SQLite `db` for FTS5.
- * @param {{ metaRoot: string, db?: any, now?: () => number }} options
+ * @param {{ metaRoot: string, db?: any, ctx?: any, now?: () => number }} options
  */
-export function createMemoryService({ metaRoot, db = null, now = () => Date.now() }) {
+export function createMemoryService({ metaRoot, db = null, ctx = null, now = () => Date.now() }) {
   if (!metaRoot) throw new BotMemoryError('invalid_argument', 'metaRoot is required');
 
   /** @param {string} botId */
@@ -284,9 +285,40 @@ export function createMemoryService({ metaRoot, db = null, now = () => Date.now(
     return entry;
   }
 
-  const { indexBotMemory, indexTeamMemory, indexProjectMemory, searchMemory } = createMemoryFtsAccess({
+  const { indexBotMemory, indexTeamMemory, indexProjectMemory, searchMemory: searchFtsMemory } = createMemoryFtsAccess({
     db, metaRoot, readMemoryRaw, readTeamMemoryFile, now,
   });
+
+  /**
+   * Unified memory search bridging `scope = 'project'` (and `scope = 'all'` when `projectId`
+   * is present) to `ProjectService.searchMemory(projectId, query, { limit })` via `ctx.projects`.
+   * @param {{ botId?: string | null, query?: string, scope?: string | null, groupId?: string | null, projectId?: string | null, limit?: number, at?: number }} [args]
+   */
+  function searchMemory(args = {}) {
+    const scopeNorm = typeof args?.scope === 'string' ? args.scope.trim().toLowerCase() : '';
+    const projectId = typeof args?.projectId === 'string' ? args.projectId.trim() : '';
+    const limit = Math.min(100, Math.max(1, Number(args?.limit) || 20));
+    const bridgeAvailable = hasProjectMemorySearchBridge(ctx);
+
+    if (scopeNorm === 'project') {
+      if (bridgeAvailable) {
+        return projectId
+          ? searchProjectMemoryViaBridge(ctx, projectId, args?.query ?? '', { limit })
+          : [];
+      }
+      return searchFtsMemory(args);
+    }
+
+    if ((!scopeNorm || scopeNorm === 'all') && projectId && bridgeAvailable) {
+      const ftsHits = searchFtsMemory({ ...args, scope: null, excludeProject: true, limit });
+      const projectHits = searchProjectMemoryViaBridge(ctx, projectId, args?.query ?? '', { limit });
+      return [...ftsHits, ...projectHits]
+        .sort((a, b) => Number(b?.score ?? 0) - Number(a?.score ?? 0))
+        .slice(0, limit);
+    }
+
+    return searchFtsMemory(args);
+  }
 
   /** @param {{ botId?: string, homeDir: string, text: string, date?: string | null, sourceLabel?: string | null, at?: number }} args */
   function appendDailyLog({ botId, homeDir, text, date = null, sourceLabel = null, at = now() }) {

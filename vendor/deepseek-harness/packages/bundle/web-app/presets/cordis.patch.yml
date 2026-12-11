@@ -91,7 +91,7 @@
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
                 config:
-                  interrupt: false
+                  interrupt: true
               - id: tool-subagent
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:

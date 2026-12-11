@@ -348,7 +348,7 @@ describe('SettingsRoot trigger', () => {
     expect(screen.getByRole('button', { name, expanded: true })).toBeTruthy()
   })
 
-  it('shows outage, retry progress, and a two-second recovery confirmation', () => {
+  it('shows outage, retry progress, and a 1.2s recovery confirmation', () => {
     vi.useFakeTimers()
     const mounted = mount()
     expect(screen.queryByRole('button', { name: 'Disconnected, reconnect now' })).toBeNull()
@@ -371,15 +371,15 @@ describe('SettingsRoot trigger', () => {
     act(() => { vi.advanceTimersByTime(800) })
     expect(screen.getByRole('status', { name: 'Connected' })).toBeTruthy()
     // The confirmation window is measured from visibility, not the transition.
-    act(() => { vi.advanceTimersByTime(1_999) })
+    act(() => { vi.advanceTimersByTime(1_199) })
     expect(screen.getByRole('status', { name: 'Connected' })).toBeTruthy()
-    // The confirmation vacates the shared status position after two seconds.
+    // The confirmation vacates the shared status position after 1.2 seconds.
     act(() => { vi.advanceTimersByTime(1) })
     act(() => { vi.advanceTimersByTime(150) })
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('keeps the attempt label steady through the hold and confirms for the full window', () => {
+  it('keeps the attempt label steady through the hold and confirms for the full window after manual reconnect', () => {
     vi.useFakeTimers()
     const mounted = mount({ dictionary: zh })
     mounted.setConnectionState('connecting')
@@ -394,8 +394,8 @@ describe('SettingsRoot trigger', () => {
     expect(screen.getByRole('button', { name: '连接中断，正在重试，点击立即重连' })).toBeTruthy()
     act(() => { vi.advanceTimersByTime(700) })
     expect(screen.getByRole('status', { name: '连接成功' })).toBeTruthy()
-    // The full two-second confirmation follows the delayed appearance.
-    act(() => { vi.advanceTimersByTime(1_999) })
+    // The full 1.2s confirmation follows the delayed appearance.
+    act(() => { vi.advanceTimersByTime(1_199) })
     expect(screen.getByRole('status', { name: '连接成功' })).toBeTruthy()
     act(() => { vi.advanceTimersByTime(1) })
     act(() => { vi.advanceTimersByTime(150) })
@@ -409,8 +409,39 @@ describe('SettingsRoot trigger', () => {
     act(() => { vi.advanceTimersByTime(800) })
     mounted.setConnectionState('connected')
     expect(screen.getByRole('status', { name: 'Connected' })).toBeTruthy()
-    act(() => { vi.advanceTimersByTime(2_000) })
+    act(() => { vi.advanceTimersByTime(1_200) })
     act(() => { vi.advanceTimersByTime(150) })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('recovers quietly without flashing a checkmark for brief automatic reconnects or initial connect', () => {
+    vi.useFakeTimers()
+    const mounted = mount()
+    mounted.setConnectionState('connecting')
+    act(() => { vi.advanceTimersByTime(150) })
+    mounted.setConnectionState('connected')
+    expect(screen.queryByRole('button', { name: 'Reconnecting, reconnect now' })).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(screen.queryByRole('status')).toBeNull()
+
+    cleanup()
+    const initial = mount({ connectionState: 'connecting' })
+    act(() => { vi.advanceTimersByTime(150) })
+    initial.setConnectionState('connected')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('shows recovery confirmation after an automatic reconnect lingers past the silent grace threshold', () => {
+    vi.useFakeTimers()
+    const mounted = mount()
+    mounted.setConnectionState('connecting')
+    act(() => { vi.advanceTimersByTime(450) })
+    mounted.setConnectionState('connected')
+    expect(screen.getByRole('button', { name: 'Reconnecting, reconnect now' })).toBeTruthy()
+    act(() => { vi.advanceTimersByTime(350) })
+    expect(screen.getByRole('status', { name: 'Connected' })).toBeTruthy()
+    act(() => { vi.advanceTimersByTime(1_200) })
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -422,7 +453,7 @@ describe('SettingsRoot trigger', () => {
     expect(mounted.reconnect).toHaveBeenCalledOnce()
     expect(screen.queryByRole('button', { name: 'Update' })).toBeNull()
     mounted.setConnectionState('connected')
-    act(() => { vi.advanceTimersByTime(2_000) })
+    act(() => { vi.advanceTimersByTime(1_200) })
     expect(screen.queryByRole('status')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Update' }))
     expect(mounted.openDesktopUpdate).toHaveBeenCalledOnce()

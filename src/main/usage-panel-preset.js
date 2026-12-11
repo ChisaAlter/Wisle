@@ -342,11 +342,6 @@ async function ensureDesktopUsagePanel(options = {}) {
   }
 }
 
-/** @deprecated Use ensureDesktopUsagePanel — kept as alias for harness wiring. */
-function ensureUsagePanelPlugin(options) {
-  return ensureDesktopUsagePanel(options);
-}
-
 module.exports = {
   USAGE_PANEL_PACKAGE,
   USAGE_PANEL_BEGIN,
@@ -354,5 +349,4 @@ module.exports = {
   USAGE_PANEL_ALIASES,
   withoutUsagePanelAliases,
   ensureDesktopUsagePanel,
-  ensureUsagePanelPlugin,
 };

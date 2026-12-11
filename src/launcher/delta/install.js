@@ -12,6 +12,7 @@ const { sanitizeDownloadFilename } = require('../../main/download-path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const releaseSource = require('../release-source');
 const runtimeInstall = require('../runtime-install');
+const installDetect = require('../install-detect');
 const { isLauncherPackage } = require('../product');
 const apply = require('./apply');
 const manifest = require('./manifest');
@@ -62,6 +63,29 @@ function defaultDeltaDir() {
     return path.join(app.getPath('userData'), 'deltas');
   } catch {
     return '';
+  }
+}
+
+/**
+ * @param {{ registryKey?: string }} installed
+ * @param {string} toVersion
+ * @param {Record<string, any>} [deps]
+ */
+function syncPostDeltaState(installed, toVersion, deps = {}) {
+  const invalidateCache = typeof deps.invalidateInstalledCache === 'function'
+    ? deps.invalidateInstalledCache
+    : runtimeInstall.invalidateInstalledCache;
+  invalidateCache();
+  if (!installed.registryKey) {
+    return;
+  }
+  const syncDisplayVersion = typeof deps.updateRegistryDisplayVersion === 'function'
+    ? deps.updateRegistryDisplayVersion
+    : installDetect.updateRegistryDisplayVersion;
+  try {
+    syncDisplayVersion(installed.registryKey, toVersion, deps);
+  } catch {
+    // Best-effort registry sync: never fail a completed delta update.
   }
 }
 
@@ -146,6 +170,7 @@ async function installDelta(tag, onProgress, deps = {}) {
     if (applied?.ok === false) {
       return { ...applied, mode: 'delta' };
     }
+    syncPostDeltaState(installed, toVersion, deps);
     // A consumed artifact must not re-list as 'available' in status.
     try { fs.unlinkSync(dest); } catch { /* already gone */ }
     try { fs.unlinkSync(`${dest}.json`); } catch { /* none written */ }

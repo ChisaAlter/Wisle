@@ -9,7 +9,8 @@ import { resolveActiveDshAgent } from '../lib/llm-adapter.js';
 import { saveAgentsConfig } from '../lib/presets.js';
 import { runtimeBundle } from '../lib/agent-runtime.js';
 import { registerDelegation, DELEGATION_PROVIDER } from '../lib/delegation.js';
-import { AcpTurnExecution, AcpSessionConnection } from '../lib/acp-session.js';
+import { AcpTurnExecution } from '../lib/acp-turn.js';
+import { AcpSessionConnection } from '../lib/acp-session.js';
 import { ADD_PROVIDER_CARDS } from '../client-src/utils.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
 import { defineToolStub } from './define-tool-stub.mjs';
@@ -145,7 +146,7 @@ test('activation rejection writes a durable failed delegation rather than a perm
   const subagents = { getProvider: () => ({}), resolveMaxDepth: () => 2, startActivation: async () => ({ childId: 'rejected-child', result: Promise.reject(new Error('Connection lost')) }) };
   const manager = createAcpAgentsManager({ subagents }, { storeFile });
   try {
-    const child = await manager.delegate({ agent: 'reviewer', prompt: 'review' }, { id: 'parent', status: 'idle', followup: () => {}, session: { header: { cwd: dir }, snapshotEvents: () => events, append: (type, data) => events.push({ type, data }) } }, new AbortController().signal, 'caller');
+    const child = await manager.delegate({ agent: 'reviewer', prompt: 'review' }, { id: 'parent', status: 'idle', followup: () => {}, session: { header: { cwd: dir }, snapshotEvents: () => events, append: (type, data) => events.push({ type, data }) } }, new AbortController().signal);
     assert.equal((await child.result).stopReason, 'error');
     assert.equal(events.at(-1).type, 'acp-delegation/end');
     assert.equal(events.at(-1).data.diagnostic, 'Connection lost');
@@ -163,7 +164,7 @@ test('abort during host activation settles the accepted receipt without deliveri
   const subagents = { getProvider: () => ({}), resolveMaxDepth: () => 2, startActivation: async () => { abort.abort(); throw abort.signal.reason; } };
   const manager = createAcpAgentsManager({ subagents }, { storeFile });
   try {
-    await assert.rejects(manager.delegate({ agent: 'reviewer', prompt: 'review' }, parent, abort.signal, 'caller'), { name: 'AbortError' });
+    await assert.rejects(manager.delegate({ agent: 'reviewer', prompt: 'review' }, parent, abort.signal), { name: 'AbortError' });
     assert.equal(events.filter(event => event.type === 'acp-delegation/start').length, 1);
     const ends = events.filter(event => event.type === 'acp-delegation/end');
     assert.equal(ends.length, 1);
@@ -286,6 +287,18 @@ test('model settings use the newly selected live catalog and cannot override rou
   conn.currentEffort = 'high'; // a previous model's cached value must not skip validation/application
   await conn.syncModelAndEffort('new', 'high', undefined, true);
   assert.deepEqual(applied, [['model', 'new'], ['effort', 'high']]);
+  const { modelsFromConfigOptions } = await import('../lib/acp-config-options.js');
+  const discovered = modelsFromConfigOptions([
+    { type: 'select', id: 'model', category: 'model', options: [{ value: 'new', name: 'New' }] },
+    { type: 'select', id: 'format', options: [{ value: 'json', name: 'JSON' }] },
+    { type: 'select', id: 'permissions', category: 'permission', options: [{ value: 'full' }] },
+    { type: 'boolean', id: 'trust_workspace' },
+    { type: 'boolean', id: 'yolo' },
+    { type: 'boolean', id: 'auto_approve' },
+    { type: 'boolean', id: 'bypass' },
+    { type: 'boolean', id: 'danger' },
+  ]);
+  assert.deepEqual(discovered[0].options.map((o) => o.id), ['format']);
   await conn.syncOption('format', 'json');
   await assert.rejects(conn.syncOption('format', 'text'), /not available/);
   await assert.rejects(conn.syncOption('model', 'old'), /Select models with model/);
@@ -326,9 +339,9 @@ test('configured agents share one discovery/delegation catalog and preserve pare
     assert.equal(calls[0].agentOptions, calls[0].request.agentOptions);
     assert.equal(calls[0].maxDepth, 2);
     assert.deepEqual(parent.options, { provider: 'native', model: 'main' });
-    await assert.rejects(manager.delegate({ agent: 'missing', prompt: 'x' }, parent, signal, 'caller'), /not enabled/);
-    await assert.rejects(manager.delegate({ agent: 'reviewer', prompt: '' }, parent, signal, 'caller'), /non-empty/);
-    await assert.rejects(manager.delegate({ agent: 'reviewer', model: 'invented', prompt: 'review' }, parent, signal, 'caller'), /Available model ids: review-model/);
+    await assert.rejects(manager.delegate({ agent: 'missing', prompt: 'x' }, parent, signal), /not enabled/);
+    await assert.rejects(manager.delegate({ agent: 'reviewer', prompt: '' }, parent, signal), /non-empty/);
+    await assert.rejects(manager.delegate({ agent: 'reviewer', model: 'invented', prompt: 'review' }, parent, signal), /Available model ids: review-model/);
     assert.equal(calls.length, 1, 'invalid model must not start a child');
   } finally {
     await manager.closeAllConnections();
@@ -394,5 +407,250 @@ test('enabled agents default to allowAsSubagent=false, stay usable for direct ch
   } finally {
     await manager.dispose();
     fs.rmSync(dir, { recursive: true });
+  }
+});
+
+test('ACP v2 rapid background Cycle 1 clears backgroundWakePending so Cycle 2 wakes and streams BG_2 (HIGH #3)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-v2-bg-wake-'));
+  const storeFile = path.join(dir, 'agents.json');
+  saveAgentsConfig([{ id: 'v2-agent', name: 'V2', enabled: true, command: process.execPath, models: [{ id: 'default' }] }], storeFile);
+
+  let wakes = 0;
+  const hostAgent = {
+    id: 'v2-host',
+    options: { provider: 'acp:v2-agent' },
+    followup: () => { wakes += 1; },
+    session: { id: 'v2-host', header: { cwd: dir }, snapshotEvents: () => [], append() {} },
+  };
+  const manager = createAcpAgentsManager({ agents: new Map([[hostAgent.id, hostAgent]]) }, { storeFile });
+  let liveConn = null;
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    liveConn = this;
+    this.protocolVersion = 2;
+    this.acpSessionId = 'v2-sess';
+    this.api = { getConfigOptions: async () => [], setSessionModel: async () => {} };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    this.complete({ stopReason: 'end_turn' });
+  });
+
+  try {
+    // Initial foreground turn to establish connection
+    for await (const _c of manager.adapter.stream({
+      provider: 'acp:v2-agent', model: 'default', sessionId: hostAgent.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'start' }] }],
+      signal: new AbortController().signal,
+    })) { /* drain */ }
+    assert.ok(liveConn);
+
+    const emitState = (update) => liveConn._onRuntimeEvent({
+      _tag: 'UnknownUpdate',
+      updateType: 'state_update',
+      rawPayload: { sessionId: 'v2-sess', update: { sessionUpdate: 'state_update', ...update } },
+    });
+
+    // Cycle 1 completes rapidly (promptDone = true) BEFORE host drains stream()
+    emitState({ state: 'running' });
+    liveConn._onRuntimeEvent({ _tag: 'ContentDelta', text: 'BG_1', rawPayload: { sessionId: 'v2-sess' } });
+    emitState({ state: 'idle', stopReason: 'end_turn' });
+    assert.equal(wakes, 1);
+    assert.equal(liveConn.activeTurn.promptDone, true);
+    assert.equal(liveConn.backgroundWakePending, true);
+
+    const cycle1Text = [];
+    for await (const chunk of manager.adapter.stream({
+      provider: 'acp:v2-agent', model: 'default', sessionId: hostAgent.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'start' }] }],
+      signal: new AbortController().signal,
+    })) {
+      if (chunk.type === 'text-delta') cycle1Text.push(chunk.text);
+    }
+    assert.equal(cycle1Text.join(''), 'BG_1');
+    assert.equal(liveConn.backgroundWakePending, false, 'draining completed background Cycle 1 must clear backgroundWakePending');
+
+    // Cycle 2 arrives after Cycle 1 drained -> must wake a 2nd time and stream BG_2
+    emitState({ state: 'running' });
+    liveConn._onRuntimeEvent({ _tag: 'ContentDelta', text: 'BG_2', rawPayload: { sessionId: 'v2-sess' } });
+    emitState({ state: 'idle', stopReason: 'end_turn' });
+    assert.equal(wakes, 2, 'Cycle 2 must trigger a second wakeup');
+
+    const cycle2Text = [];
+    for await (const chunk of manager.adapter.stream({
+      provider: 'acp:v2-agent', model: 'default', sessionId: hostAgent.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'start' }] }],
+      signal: new AbortController().signal,
+    })) {
+      if (chunk.type === 'text-delta') cycle2Text.push(chunk.text);
+    }
+    assert.equal(cycle2Text.join(''), 'BG_2');
+  } finally {
+    await manager.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('onTurnFailed preserves projected tools for executeTrackedToolCall while purging unprojected entries (MEDIUM #12)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-projected-tool-'));
+  const storeFile = path.join(dir, 'agents.json');
+  saveAgentsConfig([{ id: 'tool-agent', name: 'ToolAgent', enabled: true, command: process.execPath, models: [{ id: 'default' }] }], storeFile);
+  const hostAgent = {
+    id: 'tool-host',
+    options: { provider: 'acp:tool-agent' },
+    session: { id: 'tool-host', header: { cwd: dir }, snapshotEvents: () => [], append() {} },
+  };
+  const manager = createAcpAgentsManager({ agents: new Map([[hostAgent.id, hostAgent]]) }, { storeFile });
+  let liveTurn = null;
+  let liveConn = null;
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    liveConn = this;
+    this.api = { getConfigOptions: async () => [], setSessionModel: async () => {} };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    liveTurn = this;
+    this.registerToolCall({ toolCallId: 'tc-proj', kind: 'read', status: 'completed', outputText: 'PROJECTED_OK' });
+  });
+
+  try {
+    let toolBlock = null;
+    for await (const chunk of manager.adapter.stream({
+      provider: 'acp:tool-agent', model: 'default', sessionId: hostAgent.id,
+      messages: [{ id: 'u1', role: 'user', content: [{ type: 'text', text: 'read file' }] }],
+      signal: new AbortController().signal,
+    })) {
+      if (chunk.type === 'block-end' && chunk.block?.type === 'tool-call') toolBlock = chunk.block;
+    }
+    assert.ok(toolBlock);
+    assert.equal(manager.pendingToolExecutions.has(toolBlock.id), true);
+
+    // Add an unprojected entry on the same turn, then fail the turn (invoking conn.onTurnFailed)
+    manager.pendingToolExecutions.set('unprojected-call', {
+      entry: { projected: false, name: 'acp_read' },
+      turn: liveTurn,
+      dshAgent: hostAgent,
+      conn: liveConn,
+    });
+    liveTurn.fail(new Error('turn failed while host executes projected tool'));
+    assert.equal(manager.pendingToolExecutions.has('unprojected-call'), false, 'unprojected tool must be purged on turn failure');
+    assert.equal(manager.pendingToolExecutions.has(toolBlock.id), true, 'projected tool must remain until executeTrackedToolCall finishes');
+
+    const result = await manager.executeTrackedToolCall({ callId: toolBlock.id, name: toolBlock.name, agent: hostAgent });
+    assert.equal(result?.value?.text, 'PROJECTED_OK');
+    assert.equal(manager.pendingToolExecutions.has(toolBlock.id), false, 'executeTrackedToolCall finally must release projected entry');
+  } finally {
+    await manager.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolveOwnAssistantId checks only events after promptCursor across Alpha -> Beta -> Alpha switch (MEDIUM #13)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-history-switch-'));
+  const storeFile = path.join(dir, 'agents.json');
+  saveAgentsConfig([{ id: 'alpha', name: 'Alpha', enabled: true, command: process.execPath, models: [{ id: 'default' }] }], storeFile);
+
+  const sessionEvents = [
+    { type: 'user/message', data: { message: { id: 'u1' } } },
+    { type: 'user/message', data: { source: { kind: 'model-change', provider: 'acp:beta' } } },
+    { type: 'user/message', data: { message: { id: 'u2' } } },
+    { type: 'user/message', data: { source: { kind: 'model-change', provider: 'acp:alpha' } } },
+    { type: 'user/message', data: { message: { id: 'u3' } } },
+  ];
+  const hostAgent = {
+    id: 'switch-host',
+    options: { provider: 'acp:alpha' },
+    session: { id: 'switch-host', header: { cwd: dir }, snapshotEvents: () => sessionEvents, append() {} },
+  };
+  const manager = createAcpAgentsManager({ agents: new Map([[hostAgent.id, hostAgent]]) }, { storeFile });
+  const prompts = [];
+  t.mock.method(AcpSessionConnection.prototype, 'ensureReady', async function () {
+    this.api = { getConfigOptions: async () => [], setSessionModel: async () => {} };
+  });
+  t.mock.method(AcpTurnExecution.prototype, 'beginPrompt', function () {
+    prompts.push(this.promptBlocks.map((b) => b.text || '').join('\n'));
+    this.complete({ stopReason: 'end_turn' });
+  });
+
+  try {
+    // Turn on Alpha after switching Alpha -> Beta -> Alpha (u3 is after the historical Beta change)
+    for await (const _c of manager.adapter.stream({
+      provider: 'acp:alpha', model: 'default', sessionId: hostAgent.id,
+      messages: [
+        { id: 'u1', role: 'user', content: [{ type: 'text', text: 'first' }] },
+        { id: 'u2', role: 'user', content: [{ type: 'text', text: 'on beta' }] },
+        { id: 'u3', role: 'user', content: [{ type: 'text', text: 'back on alpha' }] },
+      ],
+      signal: new AbortController().signal,
+    })) { /* drain */ }
+
+    // Next consecutive turn on Alpha: a3 has NO provider property; resolveOwnAssistantId must skip a3
+    // rather than scanning the earlier acp:beta model-change before u3.
+    sessionEvents.push({ type: 'user/message', data: { message: { id: 'u4' } } });
+    for await (const _c of manager.adapter.stream({
+      provider: 'acp:alpha', model: 'default', sessionId: hostAgent.id,
+      messages: [
+        { id: 'u1', role: 'user', content: [{ type: 'text', text: 'first' }] },
+        { id: 'u2', role: 'user', content: [{ type: 'text', text: 'on beta' }] },
+        { id: 'u3', role: 'user', content: [{ type: 'text', text: 'back on alpha' }] },
+        { id: 'a3', role: 'assistant', content: [{ type: 'text', text: 'ALPHA_OWN_REPLY' }] },
+        { id: 'u4', role: 'user', content: [{ type: 'text', text: 'follow up on alpha' }] },
+      ],
+      signal: new AbortController().signal,
+    })) { /* drain */ }
+
+    assert.equal(prompts.length, 2);
+    assert.doesNotMatch(prompts[1], /ALPHA_OWN_REPLY/, 'consecutive Alpha turn must skip its own preceding reply after earlier Beta switch');
+    assert.doesNotMatch(prompts[1], /Conversation context/, 'consecutive Alpha turn must not re-inject conversation wrapper');
+    assert.match(prompts[1], /follow up on alpha/);
+  } finally {
+    await manager.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('adapter listModels and resolveModel normalize reasoning efforts into host-compatible shape', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-effort-norm-'));
+  const storeFile = path.join(dir, 'agents.json');
+  saveAgentsConfig([
+    {
+      id: 'effort-agent',
+      name: 'Effort Agent',
+      enabled: true,
+      command: 'node',
+      models: [
+        {
+          id: 'adjustable',
+          name: 'Adjustable',
+          efforts: [
+            null,
+            { id: '  ', label: 'Blank' },
+            { id: 'low', label: 'Low', description: 123 },
+            { id: 'high', label: 'High', description: 'Deep' },
+            { id: 'high', name: 'Duplicate High' },
+          ],
+        },
+        {
+          id: 'empty-efforts',
+          name: 'Empty Efforts',
+          efforts: [{ id: '' }, 'bad'],
+        },
+      ],
+    },
+  ], storeFile);
+  const manager = createAcpAgentsManager({}, { storeFile });
+  try {
+    const listed = await manager.adapter.listModels('acp:effort-agent');
+    const adj = listed.find((m) => m.id === 'adjustable');
+    const emp = listed.find((m) => m.id === 'empty-efforts');
+    assert.deepEqual(adj.reasoning, {
+      efforts: [
+        { id: 'low', name: 'Low' },
+        { id: 'high', name: 'High', description: 'Deep' },
+      ],
+    });
+    assert.equal(emp.reasoning, undefined);
+    const resolved = await manager.adapter.resolveModel('acp:effort-agent', 'adjustable');
+    assert.deepEqual(resolved.reasoning, adj.reasoning);
+  } finally {
+    await manager.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

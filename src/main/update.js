@@ -9,7 +9,8 @@ const { UpdateJournal } = require('./update-journal');
 const { agentFor, systemFetch, hasUpdateProxy, explainUpdateProxyFailure } = require('./system-proxy');
 const { checkInstallSpace } = require('./install-space');
 const { openExternalHttp } = require('./open-external');
-const { sanitizeDownloadFilename } = require('./download-path'), { renameWithRetrySync } = require('../shared/fs-safe');
+const { sanitizeDownloadFilename } = require('./download-path');
+const { renameWithRetry } = require('../shared/fs-safe');
 const { setTimeout: delay } = require('node:timers/promises');
 const installDetect = require('../launcher/install-detect');
 const { currentVersion, getInstalledAppInfo } = installDetect;
@@ -284,8 +285,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
   if (info.checksumUrl) {
     const checksumProgress = (retry = {}) => onProgress?.({ phase: 'resolve', stage: 'checksum', ...retry });
     checksumProgress();
-    // Resolve before transferring the large asset. A successful operation does
-    // not depend on a second network request after all bytes have arrived.
+    // Resolve before transferring so success never needs a post-download network fetch.
     expected = await readAssetChecksum(info.assetName, info.checksumUrl, { signal, onRetry: checksumProgress });
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -302,7 +302,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
         if (!fs.existsSync(candidate)) continue;
         try {
           await verify(candidate, true);
-          if (candidate === partial) renameWithRetrySync(partial, dest);
+          if (candidate === partial) await renameWithRetry(partial, dest, /** @type {any} */ (options).renameOptions);
           return dest;
         } catch (error) {
           if (error.code !== 'ERR_UPDATER_CHECKSUM_MISMATCH') throw error;
@@ -315,7 +315,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
     complete = true;
     if (expected) await verify(partial, false);
     if (signal?.aborted) throw cancelledError();
-    renameWithRetrySync(partial, dest);
+    await renameWithRetry(partial, dest, /** @type {any} */ (options).renameOptions);
     return dest;
   } catch (error) {
     // Never append across operations. Retain completed bytes only for a fresh
