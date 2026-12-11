@@ -47,6 +47,8 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
   const title = cleanStr(item?.title) || '需要你拍板';
   const summary = cleanStr(item?.summary ?? item?.description ?? item?.comment) || '有待你确认的事项。';
   const itemUid = cleanStr(item?.uid ?? item?.id);
+  const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
+  const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
   const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle Bot';
   const lines = [
     `**来源 Bot**：${botLabel}`,
@@ -68,7 +70,7 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
             text: { tag: 'plain_text', content: '批准 / 处理' },
             type: 'primary',
             width: 'fill',
-            behaviors: [{ type: 'callback', value: { action: 'needs_you_approve', botId, itemUid } }],
+            behaviors: [{ type: 'callback', value: { action: 'needs_you_approve', botId, itemUid, ...versionFields } }],
           }],
         },
         {
@@ -80,7 +82,7 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
             text: { tag: 'plain_text', content: '稍后提醒' },
             type: 'default',
             width: 'fill',
-            behaviors: [{ type: 'callback', value: { action: 'needs_you_snooze', botId, itemUid } }],
+            behaviors: [{ type: 'callback', value: { action: 'needs_you_snooze', botId, itemUid, ...versionFields } }],
           }],
         },
       ],
@@ -104,6 +106,8 @@ export function buildNeedsYouCardPayload({ botId, item, channel }) {
   const title = cleanStr(item?.title) || '需要你拍板';
   const summary = cleanStr(item?.summary ?? item?.description ?? item?.comment) || '有待你确认的事项。';
   const itemUid = cleanStr(item?.uid ?? item?.id);
+  const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
+  const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
   const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle Bot';
   const text = [`[需要你拍板] ${title}`, `来源：${botLabel}`, summary, item?.link ? `链接：${item.link}` : '']
     .filter(Boolean)
@@ -118,6 +122,7 @@ export function buildNeedsYouCardPayload({ botId, item, channel }) {
         msgType: 'interactive',
         content: buildFeishuNeedsYouCard({ botId, item }),
         itemUid,
+        ...versionFields,
       },
     };
   }
@@ -130,6 +135,7 @@ export function buildNeedsYouCardPayload({ botId, item, channel }) {
         title: `需要你拍板 · ${title}`,
         markdown: `### 需要你拍板 · ${title}\n\n- 来源：${botLabel}\n- 说明：${summary}`,
         itemUid,
+        ...versionFields,
       },
     };
   }
@@ -140,6 +146,7 @@ export function buildNeedsYouCardPayload({ botId, item, channel }) {
         kind: 'needs_you',
         format: 'telegram-inline',
         itemUid,
+        ...versionFields,
         inlineKeyboard: [[
           { text: '批准 / 处理', callback_data: `needs_you:approve:${itemUid}` },
           { text: '稍后提醒', callback_data: `needs_you:snooze:${itemUid}` },
@@ -156,6 +163,7 @@ export function buildNeedsYouCardPayload({ botId, item, channel }) {
       summary,
       botId,
       itemUid,
+      ...versionFields,
     },
   };
 }
@@ -346,8 +354,17 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     channel = null,
     accountId = null,
     operatorId = null,
+    canonicalSenderId = null,
     chatId = null,
+    chatType = null,
     messageId = null,
+    verifiedOwner = undefined,
+    role = null,
+    senderRole = null,
+    actor = null,
+    expectedVersion = undefined,
+    expectedRevision = undefined,
+    version = undefined,
   } = {}) {
     const normAction = normalizeNeedsYouAction(action);
     if (!normAction) {
@@ -368,6 +385,14 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
         error: 'itemUid is required for Needs You callback action',
       };
     }
+    const normOperatorId = cleanStr(operatorId) || null;
+    const normCanonicalSenderId = cleanStr(canonicalSenderId) || normOperatorId;
+    const rawExpectedVersion = expectedVersion !== undefined
+      ? expectedVersion
+      : (expectedRevision !== undefined ? expectedRevision : version);
+    const normActor = actor && typeof actor === 'object'
+      ? { kind: cleanStr(actor.kind).toLowerCase() || null }
+      : null;
     const event = {
       action: normAction,
       kind: normAction === 'needs_you_approve' ? 'approve' : 'snooze',
@@ -375,9 +400,16 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       itemUid: normItemUid,
       channel: normalizeChannel(channel) || cleanStr(channel) || null,
       accountId: cleanStr(accountId) || null,
-      operatorId: cleanStr(operatorId) || null,
+      operatorId: normOperatorId,
+      canonicalSenderId: normCanonicalSenderId,
       chatId: cleanStr(chatId) || null,
+      chatType: cleanStr(chatType).toLowerCase() || null,
       messageId: cleanStr(messageId) || null,
+      verifiedOwner: typeof verifiedOwner === 'boolean' ? verifiedOwner : undefined,
+      role: cleanStr(role).toLowerCase() || null,
+      senderRole: cleanStr(senderRole).toLowerCase() || null,
+      actor: normActor,
+      ...(rawExpectedVersion !== undefined ? { expectedVersion: rawExpectedVersion } : {}),
     };
     const handlers = [...actionHandlers].reverse();
     for (const handler of handlers) {
