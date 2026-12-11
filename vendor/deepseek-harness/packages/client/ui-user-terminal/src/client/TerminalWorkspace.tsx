@@ -241,7 +241,6 @@ export function TerminalWorkspace({
   }, [actions, activeSession, cwd, mentionTerminal, sessionId])
 
   const activeGroup = groups.find(group => group.terminalIds.includes(activeId)) ?? groups[0]
-  const activeSession = sessions.find(item => item.id === activeId) ?? sessions[0]
   const visibleIds = activeGroup?.terminalIds ?? (activeId ? [activeId] : [])
   const splitDirection: TerminalSplitDirection = activeGroup?.splitDirection ?? 'horizontal'
   const atLimit = visibleIds.length >= MAX_TERMINALS_PER_GROUP
