@@ -296,9 +296,11 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
 test('cloud-runtime Phase 2 supports listAuthProviders, external OAuth PKCE, billing summary, and bundle export/import', async () => {
   await withOwnedTempDir('wisle-cloud-p2-', async (tmpDir) => {
     const userDataDir = path.join(tmpDir, 'userdata');
+    const importUserDataDir = path.join(tmpDir, 'import-userdata');
     const dshHome = path.join(tmpDir, 'dsh-home');
     const importHome = path.join(tmpDir, 'import-dsh-home');
     fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(importUserDataDir, { recursive: true });
     fs.mkdirSync(dshHome, { recursive: true });
     fs.mkdirSync(importHome, { recursive: true });
 
@@ -379,34 +381,47 @@ test('cloud-runtime Phase 2 supports listAuthProviders, external OAuth PKCE, bil
     const port = /** @type {import('node:net').AddressInfo} */ (cloudServer.address()).port;
     const serverOrigin = `http://127.0.0.1:${port}`;
 
+    const createTestSocket = () => {
+      const sock = new (require('node:events'))();
+      /** @type {any} */ (sock).send = () => {};
+      /** @type {any} */ (sock).close = () => {};
+      setTimeout(() => sock.emit('open'), 1);
+      return sock;
+    };
+    const openExternal = async (/** @type {string} */ url) => {
+      openedUrls.push(url);
+      const parsed = new URL(url);
+      const redirectUri = parsed.searchParams.get('redirect_uri');
+      const state = parsed.searchParams.get('state');
+      assert.ok(parsed.pathname.endsWith('/api/v1/auth/external/github/start'));
+      assert.equal(parsed.searchParams.get('redirect'), 'true');
+      const cb = await fetch(`${redirectUri}?code=gh-one-time-code&state=${encodeURIComponent(state || '')}`);
+      assert.equal(cb.status, 200);
+      return true;
+    };
+
     const runtime = createCloudRuntime({
       userDataDir,
       dshHome,
       officialServerOrigin: serverOrigin,
       safeStorage: createFakeSafeStorage(),
       workspaceAuthority: createWorkspaceAuthority({ userDataDir }),
-      openExternal: async (url) => {
-        openedUrls.push(url);
-        const parsed = new URL(url);
-        const redirectUri = parsed.searchParams.get('redirect_uri');
-        const state = parsed.searchParams.get('state');
-        assert.ok(parsed.pathname.endsWith('/api/v1/auth/external/github/start'));
-        assert.equal(parsed.searchParams.get('redirect'), 'true');
-        const cb = await fetch(`${redirectUri}?code=gh-one-time-code&state=${encodeURIComponent(state || '')}`);
-        assert.equal(cb.status, 200);
-        return true;
-      },
-      socketFactory: () => {
-        const sock = new (require('node:events'))();
-        /** @type {any} */ (sock).send = () => {};
-        /** @type {any} */ (sock).close = () => {};
-        setTimeout(() => sock.emit('open'), 1);
-        return sock;
-      },
+      openExternal,
+      socketFactory: createTestSocket,
+    });
+    const importRuntime = createCloudRuntime({
+      userDataDir: importUserDataDir,
+      dshHome: importHome,
+      officialServerOrigin: serverOrigin,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: importUserDataDir }),
+      openExternal,
+      socketFactory: createTestSocket,
     });
 
     try {
       await runtime.start();
+      await importRuntime.start();
 
       const providers = await runtime.listAuthProviders({ serverOrigin });
       assert.equal(providers.providers.length, 1);
@@ -428,15 +443,19 @@ test('cloud-runtime Phase 2 supports listAuthProviders, external OAuth PKCE, bil
       assert.equal(exported.sessionId, 'ses_cloud_p2');
       assert.ok(uploadedBundle);
 
-      const imported = await runtime.importSessionFromCloud({
+      const importSignedIn = await importRuntime.signInExternalOAuth({ provider: 'github', serverOrigin });
+      assert.equal(importSignedIn.signedIn, true);
+
+      const imported = await importRuntime.importSessionFromCloud({
         spaceId: 'sp_p2',
         sessionId: 'ses_cloud_p2',
-        dshHome: importHome,
       });
       assert.equal(imported.ok, true);
       assert.equal(imported.eventCount, 1);
       assert.ok(fs.existsSync(imported.sessionPath));
+      assert.ok(path.resolve(imported.sessionPath).startsWith(path.resolve(importHome) + path.sep));
     } finally {
+      await importRuntime.stop();
       await runtime.stop();
       await new Promise((resolve) => cloudServer.close(resolve));
     }
@@ -1837,6 +1856,126 @@ test('cloudRuntime reconnect() and handleSystemResume() recover active/unpaired 
         if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
         server.close(resolve);
       });
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('cloud-runtime and cloud IPC reject payload.dshHome overrides on export/import and never read or write outside configured dshHome', async () => {
+  await withOwnedTempDir('wisle-cloud-dshhome-guard-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const allowedDshHome = path.join(tmpDir, 'allowed-dsh-home');
+    const outsideImportDir = path.join(tmpDir, 'outside-import');
+    const outsideExportDir = path.join(tmpDir, 'outside-export');
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync(allowedDshHome, { recursive: true });
+    fs.mkdirSync(outsideImportDir, { recursive: true });
+    fs.mkdirSync(outsideExportDir, { recursive: true });
+
+    const { encodeSegment, encodeSessionLogZstd, packLocalSessionToBundle } = require('./portable-bundle');
+    const { registerCloudIpc } = require('./cloud-ipc');
+    const { IPC_CONTRACT } = require('../../shared/ipc-contract');
+
+    // Create a session outside allowedDshHome to construct a valid inline bundle and test export isolation.
+    const outsideSesDir = path.join(outsideExportDir, 'sessions', '_no-cwd', encodeSegment('ses_outside'));
+    fs.mkdirSync(outsideSesDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(outsideSesDir, 'session.v4.jsonl.zstd'),
+      encodeSessionLogZstd(
+        JSON.stringify({ type: 'session', version: 4, id: 'ses_outside', createdAt: 1700000100000, isSeeded: false, delegationDepth: 0 }),
+        `${JSON.stringify({ type: 'session/title', seq: 0, time: 1700000101000, data: { title: 'Outside Session' } })}\n`,
+      ),
+    );
+    const validBundle = packLocalSessionToBundle({
+      dshHome: outsideExportDir,
+      sessionId: 'ses_outside',
+      spaceId: 'sp_guard',
+    });
+
+    const runtime = createCloudRuntime({
+      userDataDir,
+      dshHome: allowedDshHome,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir }),
+      openExternal: async () => true,
+    });
+
+    /** @type {Map<string, Function>} */
+    const handlers = new Map();
+    const unsubscribe = registerCloudIpc({
+      cloudRuntime: runtime,
+      registerChannel: ({ channel, handler }) => handlers.set(channel, handler),
+    });
+
+    const importContract = IPC_CONTRACT.find((row) => row.channel === 'shell:cloud-session-import' && row.kind === 'invoke');
+    const exportContract = IPC_CONTRACT.find((row) => row.channel === 'shell:cloud-session-export' && row.kind === 'invoke');
+    assert.ok(importContract?.validate, 'shell:cloud-session-import validator must exist');
+    assert.ok(exportContract?.validate, 'shell:cloud-session-export validator must exist');
+
+    const importHandler = handlers.get('shell:cloud-session-import');
+    const exportHandler = handlers.get('shell:cloud-session-export');
+    assert.ok(importHandler && exportHandler);
+
+    try {
+      await runtime.start();
+      assert.equal(runtime.getState().signedIn, false);
+
+      // 1) IPC contract validator rejects dshHome (string and non-string) and inline bundle.
+      for (const badDshHome of [outsideImportDir, '', null, 123, [outsideImportDir], { path: outsideImportDir }]) {
+        assert.throws(
+          () => importContract.validate?.([{ bundle: validBundle, dshHome: badDshHome, localSessionId: 'inert_traversal_test', compression: 'none' }]),
+          (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+        );
+        assert.throws(
+          () => exportContract.validate?.([{ sessionId: 'ses_outside', spaceId: 'sp_guard', dshHome: badDshHome }]),
+          (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+        );
+      }
+      assert.throws(
+        () => importContract.validate?.([{ bundle: validBundle }]),
+        (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+      );
+
+      // 2) IPC handler rejects dshHome and inline bundle even if called directly without ipc-register.
+      await assert.rejects(
+        () => importHandler({}, { bundle: validBundle, dshHome: outsideImportDir, localSessionId: 'inert_traversal_test', compression: 'none' }),
+        (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+      );
+      await assert.rejects(
+        () => importHandler({}, { bundle: validBundle }),
+        (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+      );
+      await assert.rejects(
+        () => exportHandler({}, { sessionId: 'ses_outside', spaceId: 'sp_guard', dshHome: outsideExportDir }),
+        (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+      );
+
+      // 3) Direct runtime calls reject payload.dshHome (string and non-string) even when signed out with inline bundle.
+      for (const badDshHome of [outsideImportDir, '', null, [outsideImportDir], { path: outsideImportDir }]) {
+        await assert.rejects(
+          () => runtime.importSessionFromCloud({
+            bundle: validBundle,
+            dshHome: badDshHome,
+            localSessionId: 'inert_traversal_test',
+            compression: 'none',
+          }),
+          (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+        );
+        await assert.rejects(
+          () => runtime.exportSessionToCloud({
+            sessionId: 'ses_outside',
+            spaceId: 'sp_guard',
+            dshHome: badDshHome,
+          }),
+          (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+        );
+      }
+
+      // Verify neither outsideImportDir nor allowedDshHome received any written files.
+      assert.deepEqual(fs.readdirSync(outsideImportDir), []);
+      assert.deepEqual(fs.readdirSync(allowedDshHome), []);
+    } finally {
+      unsubscribe();
+      await runtime.stop();
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
