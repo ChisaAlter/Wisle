@@ -87,16 +87,46 @@ function installStdioGuard(options = {}) {
 }
 
 /**
+ * @param {(() => boolean) | undefined} predicate
+ * @returns {boolean}
+ */
+function isStartupPhaseActive(predicate) {
+  if (typeof predicate !== 'function') {
+    return false;
+  }
+  try {
+    return Boolean(predicate());
+  } catch {
+    // A failing predicate falls back to non-fatal reporting so the guard never throws.
+    return false;
+  }
+}
+
+/**
  * Decide + act on one uncaught exception. Split from the listener for tests.
  * @param {Error} err
- * @param {{ log?: (message: string) => void, report?: (err: Error) => unknown }} deps
- * @returns {'swallowed' | 'reported'}
+ * @param {{
+ *   log?: (message: string) => void,
+ *   report?: (err: Error) => unknown,
+ *   isStartupPhase?: () => boolean,
+ *   onFatalStartup?: (err: Error) => unknown,
+ * }} deps
+ * @returns {'swallowed' | 'reported' | 'fatal-startup'}
  */
 function handleUncaughtException(err, deps = {}) {
   const log = deps.log || (() => {});
   if (shouldSwallowUncaught(err)) {
     log(`忽略断管写入异常：${(err && err.message) || err}`);
     return 'swallowed';
+  }
+  if (typeof deps.onFatalStartup === 'function' && isStartupPhaseActive(deps.isStartupPhase)) {
+    log(`主进程启动阶段未捕获异常：${(err && err.stack) || err}`);
+    try {
+      void Promise.resolve(deps.onFatalStartup(err)).catch(() => { /* Fatal startup teardown failure must not recursively trigger another uncaught exception. */ });
+    } catch {
+      // Fatal startup teardown threw synchronously; the error is already in the log.
+    }
+    return 'fatal-startup';
   }
   log(`主进程未捕获异常：${(err && err.stack) || err}`);
   // The report is a diagnostic aid: it may fail, but never into a second uncaught error.
@@ -109,7 +139,12 @@ function handleUncaughtException(err, deps = {}) {
 }
 
 /**
- * @param {{ log?: (message: string) => void, report?: (err: Error) => unknown }} [options]
+ * @param {{
+ *   log?: (message: string) => void,
+ *   report?: (err: Error) => unknown,
+ *   isStartupPhase?: () => boolean,
+ *   onFatalStartup?: (err: Error) => unknown,
+ * }} [options]
  */
 function installUncaughtBrokenPipeGuard(options = {}) {
   const proc = /** @type {NodeJS.Process & { __dshUncaughtBrokenPipeGuard?: boolean }} */ (process);

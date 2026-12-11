@@ -87,6 +87,7 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
     {
       label: '电脑',
       rows: [
+        { pane: '自动化', desc: '定时任务 · 自主循环 · 运行日志' },
         { pane: 'MCP', desc: '服务器状态 · 启用 · 测试' },
         { pane: '技能', desc: '查看 · 调用开关' },
         { pane: '插件', desc: '插件包与插件启停' },

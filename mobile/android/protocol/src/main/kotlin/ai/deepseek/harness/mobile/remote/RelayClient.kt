@@ -99,6 +99,8 @@ open class RelayClient(
     private val ready = CompletableDeferred<Unit>()
     private val ended = CompletableDeferred<Throwable>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
+    private val terminalFrameListeners = ConcurrentHashMap.newKeySet<(TerminalStreamFrame) -> Unit>()
+    private val sessionEventListeners = ConcurrentHashMap.newKeySet<(JsonObject) -> Unit>()
     private val _status = MutableStateFlow("未连接")
     override val status: StateFlow<String> = _status.asStateFlow()
     private val _transportMode = MutableStateFlow<TransportMode?>(null)
@@ -301,9 +303,22 @@ open class RelayClient(
             if (controller != null) {
                 controller.onRelayEncryptedFrame(text)
             } else {
-                handleDecryptedPlaintext(crypto.decrypt(text))
+                handleDecryptedBytes(crypto.decryptRaw(text))
             }
         } catch (error: Throwable) { fail(error); webSocket.close(4001, "Protocol error") }
+    }
+
+    private fun handleDecryptedBytes(rawBytes: ByteArray) {
+        if (disposed || ended.isCompleted) return
+        val binaryFrame = decodeTerminalStreamFrame(rawBytes)
+        if (binaryFrame != null) {
+            upgradeController?.onInboundActivity()
+            for (listener in terminalFrameListeners) {
+                runCatching { listener(binaryFrame) }
+            }
+            return
+        }
+        handleDecryptedPlaintext(rawBytes.toString(Charsets.UTF_8))
     }
 
     private fun handleDecryptedPlaintext(plaintext: String) {
@@ -344,6 +359,34 @@ open class RelayClient(
                 }
             }
             "dshd.host.mux.frame" -> onMux(payload)
+            "list_terminals_response",
+            "create_terminal_response",
+            "subscribe_terminal_response",
+            "kill_terminal_response",
+            "capture_terminal_response",
+            "terminal.rename.response",
+            "schedule/list/response",
+            "schedule/inspect/response",
+            "schedule/logs/response",
+            "schedule/pause/response",
+            "schedule/resume/response",
+            "schedule/run-once/response",
+            "schedule/delete/response",
+            "schedule/create/response",
+            "schedule/update/response",
+            "loop/list/response",
+            "loop/inspect/response",
+            "loop/logs/response",
+            "loop/stop/response",
+            "loop/run/response" -> {
+                val request = pending.remove(payload.string("requestId")) ?: return
+                request.complete(payload)
+            }
+            "terminals_changed", "terminal_stream_exit" -> {
+                for (listener in sessionEventListeners) {
+                    runCatching { listener(frame) }
+                }
+            }
             "rtc_upgrade_answer", "rtc_upgrade_ice", "rtc_upgrade_activated", "rtc_upgrade_abort" -> {
                 if (!authenticated) return
                 upgradeController?.onSignalingFrame(frame)
@@ -436,6 +479,26 @@ open class RelayClient(
             if (method == "pluginManager.installBundle" || method == "pluginManager.removeBundle" || method == "pluginManager.waitForInstall") 720_000 else 30_000)
     override suspend fun git(action: String, cwd: String, payload: JsonObject): JsonElement =
         rpc("dshd.git.rpc.request", obj("action" to action, "cwd" to cwd, "payload" to payload), 120_000)
+    override suspend fun sessionRpc(type: String, payload: JsonObject, timeoutMs: Long): JsonElement =
+        rpc(type, payload, timeoutMs)
+    override fun sendSessionMessage(message: JsonObject) {
+        check(connected) { "连接已断开，草稿已保留" }
+        sendSession(message)
+    }
+    override fun sendBinaryFrame(frame: ByteArray) {
+        check(connected) { "连接已断开，草稿已保留" }
+        synchronized(sendLock) {
+            check(socket?.send(crypto.encryptBytes(frame)) == true) { "连接已断开" }
+        }
+    }
+    override fun addTerminalFrameListener(listener: (TerminalStreamFrame) -> Unit): () -> Unit {
+        terminalFrameListeners.add(listener)
+        return { terminalFrameListeners.remove(listener) }
+    }
+    override fun addSessionEventListener(listener: (JsonObject) -> Unit): () -> Unit {
+        sessionEventListeners.add(listener)
+        return { sessionEventListeners.remove(listener) }
+    }
     override fun subscribe() = sendSession(obj("type" to "dshd.host.mux.subscribe", "requestId" to UUID.randomUUID().toString()))
     override suspend fun awaitDisconnect(): Throwable = ended.await()
     private fun isRetiredOrUpgradedRelaySocket(webSocket: WebSocket): Boolean =
