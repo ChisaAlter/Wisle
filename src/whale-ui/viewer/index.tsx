@@ -18,22 +18,29 @@ import type { HostMessage, Diagnostic } from './protocol.ts';
 declare const __WHALE_MAP_WORKER_SOURCE__: string;
 declare global { var __WHALE_OPENUI_MAP_WORKER_URL__: string | undefined; }
 globalThis.__WHALE_OPENUI_MAP_WORKER_URL__ = `data:text/javascript;charset=utf-8,${encodeURIComponent(__WHALE_MAP_WORKER_SOURCE__)}`;
-// Trusted host basemap for the genui `map` node — never model JSON. Raster
-// tiles match the standalone map component's Carto basemap.
-setGenuiMapConfig({
-  style: {
-    version: 8,
-    sources: {
-      carto: {
-        type: 'raster',
-        tiles: ['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
-        tileSize: 256,
-        attribution: '© OpenStreetMap contributors © CARTO',
+// Trusted host basemaps for the genui `map` node — never model JSON. Raster
+// tiles match the standalone map component's Carto basemaps.
+type CartoMapConfig = NonNullable<Parameters<typeof setGenuiMapConfig>[0]>;
+function cartoRasterConfig(variant: 'light_all' | 'dark_all'): CartoMapConfig {
+  return {
+    style: {
+      version: 8,
+      sources: {
+        carto: {
+          type: 'raster',
+          tiles: [`https://basemaps.cartocdn.com/${variant}/{z}/{x}/{y}.png`],
+          tileSize: 256,
+          attribution: '© OpenStreetMap contributors © CARTO',
+        },
       },
+      layers: [{ id: 'carto', type: 'raster', source: 'carto' }],
     },
-    layers: [{ id: 'carto', type: 'raster', source: 'carto' }],
-  },
-});
+  };
+}
+const CARTO_MAP_CONFIGS: Record<'light' | 'dark', CartoMapConfig> = {
+  light: cartoRasterConfig('light_all'),
+  dark: cartoRasterConfig('dark_all'),
+};
 const library = createWhaleLibrary(genuiComponents);
 type RenderMessage = Extract<HostMessage, { type: 'render' }>;
 
@@ -56,6 +63,7 @@ function Viewer() {
   const initialState = useRef<{ values: Record<string, unknown>; error?: Diagnostic } | null>(null);
   const root = useRef<HTMLElement>(null);
   const variables = useRef<string[]>([]);
+  const mapAppearance = useRef<'light' | 'dark' | null>(null);
   const reported = useRef('');
   const panelSource = useRef('');
   const compiled = useMemo(() => message ? compileDocument(message.program, message.language, message.streaming) : null, [message?.program, message?.language, message?.streaming]);
@@ -142,6 +150,11 @@ function Viewer() {
   useEffect(() => {
     if (!message) return;
     variables.current = applyTheme(message.theme, variables.current);
+    const appearance = message.theme.appearance === 'dark' ? 'dark' : 'light';
+    if (mapAppearance.current !== appearance) {
+      mapAppearance.current = appearance;
+      setGenuiMapConfig(CARTO_MAP_CONFIGS[appearance]);
+    }
     document.documentElement.lang = message.locale === 'zh' ? 'zh-CN' : 'en';
     document.documentElement.toggleAttribute('data-density-coarse', message.density === 'coarse');
     setGenuiLocale(message.locale);
