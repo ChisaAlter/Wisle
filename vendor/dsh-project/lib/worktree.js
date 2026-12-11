@@ -19,6 +19,7 @@ import {
   createIntegrationWorktreeHelpers,
   probeMergeTreeWith,
 } from './worktree-integration.js';
+import { captureWorkspaceBaselineWith } from './worktree-baseline.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -566,6 +567,7 @@ export function createWorktreeManager(store) {
       available: true,
       branch: curBranchRes.ok ? curBranchRes.stdout : '',
       worktreePath: '',
+      repoPrefix: pathspec,
       baseRef: head.stdout,
       files,
       diff,
@@ -580,6 +582,13 @@ export function createWorktreeManager(store) {
       note: 'Task has no isolated worktree; showing uncommitted changes in the shared workspace.',
     };
   }
+
+  /** @param {any} workspace */
+  const captureWorkspaceBaseline = (workspace) => captureWorkspaceBaselineWith(workspace, {
+    isDirectory,
+    gitRepositoryRoot,
+    runGit,
+  });
 
   async function getTaskDiff(project, task) {
     const wtPath = typeof task?.worktreePath === 'string' ? task.worktreePath.trim() : '';
@@ -773,6 +782,7 @@ export function createWorktreeManager(store) {
     integrationBranchOf,
     integrationWorktreePlan,
     createTaskWorktree,
+    captureWorkspaceBaseline,
     getTaskDiff,
     mergeTaskWorktree,
     cleanupTaskWorktree,
