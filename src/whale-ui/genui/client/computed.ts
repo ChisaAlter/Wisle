@@ -1,8 +1,9 @@
 import { GENUI_CHECKBOX_VALUE, GENUI_COMPUTED_CELL } from './spec.ts'
 import type { GenuiComputed, GenuiComputedCell, GenuiComputedFormat, GenuiNode, GenuiSpec } from './spec.ts'
-import { compileMathExprProgram, parseDecimalNumber } from './safe-math.ts'
+import { compileMathExprProgram, parseDecimalNumber, type SafeMathProgram } from './safe-math.ts'
 import { GENUI_LIMITS } from './genui-runtime/index.ts'
 import { walkGenuiNodes } from './walk-spec.ts'
+import { getLocaleRevision, t } from './i18n/index.ts'
 
 const COMPUTED_ID = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const COMPUTED_REFERENCE_PATTERN = /\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g
@@ -92,6 +93,7 @@ export interface ComputedEvaluation {
 export interface ComputedGraph {
   order: GenuiComputed[]
   errors: Record<string, string>
+  programs: ReadonlyMap<string, SafeMathProgram>
 }
 
 /**
@@ -139,33 +141,35 @@ export function buildComputedGraph(
   const formulas = new Map<string, GenuiComputed>()
   if (definitions.length > GENUI_LIMITS.maxComputedFields) {
     const firstExcess = definitions[GENUI_LIMITS.maxComputedFields]!
-    errors[firstExcess.id] = `计算字段数量超过 ${GENUI_LIMITS.maxComputedFields} 个`
+    errors[firstExcess.id] = t('computed.evalError')
   }
   const declaredFormulaIds = new Set<string>()
   for (const definition of definitions.slice(0, GENUI_LIMITS.maxComputedFields)) {
     if (!COMPUTED_ID.test(definition.id)) {
-      errors[definition.id] = '计算字段 ID 格式无效'
+      errors[definition.id] = t('computed.invalidExpr')
       continue
     }
     declaredFormulaIds.add(definition.id)
     if (inputIds.has(definition.id) || formulas.has(definition.id)) {
-      errors[definition.id] = '计算字段 ID 重复'
+      errors[definition.id] = t('computed.invalidExpr')
       continue
     }
     formulas.set(definition.id, definition)
   }
 
   const symbols = Object.fromEntries([...inputIds, ...formulas.keys()].map(id => [id, 0]))
-  const programs = new Map<string, string[]>()
+  const deps = new Map<string, string[]>()
+  const compiledPrograms = new Map<string, SafeMathProgram>()
   for (const [id, definition] of formulas) {
     const program = compileMathExprProgram(definition.expr, { vars: symbols, allowImplicitVariables: false, allowUnboundVariables: allowExternalReferences })
     if (program === null) {
-      errors[id] = '表达式无效或引用了未声明字段'
+      errors[id] = t('computed.invalidExpr')
       continue
     }
     const duplicateInput = program.variables.find(name => duplicateInputIds.has(name))
-    if (duplicateInput !== undefined) errors[id] = `输入字段 ${duplicateInput} ID 重复，无法计算`
-    programs.set(id, program.variables.filter(name => declaredFormulaIds.has(name)))
+    if (duplicateInput !== undefined) errors[id] = t('computed.evalError')
+    compiledPrograms.set(id, program)
+    deps.set(id, program.variables.filter(name => declaredFormulaIds.has(name)))
   }
 
   const order: GenuiComputed[] = []
@@ -175,14 +179,16 @@ export function buildComputedGraph(
     if (state.get(id) === 'visited' || errors[id] !== undefined) return
     if (state.get(id) === 'visiting') {
       const start = path.indexOf(id)
-      for (const cycleId of path.slice(start)) errors[cycleId] = '存在循环依赖'
+      for (const cycleId of path.slice(start)) errors[cycleId] = t('computed.cyclicDependency')
       return
     }
     state.set(id, 'visiting')
     path.push(id)
-    for (const dependency of programs.get(id) ?? []) {
+    for (const dependency of deps.get(id) ?? []) {
       visit(dependency)
-      if (errors[dependency] !== undefined && errors[id] === undefined) errors[id] = `依赖字段 ${dependency} 无效`
+      if (errors[dependency] !== undefined && errors[id] === undefined) {
+        errors[id] = t('computed.unknownField', { field: dependency, id: dependency, name: dependency })
+      }
     }
     path.pop()
     state.set(id, 'visited')
@@ -190,7 +196,7 @@ export function buildComputedGraph(
     if (definition !== undefined && errors[id] === undefined) order.push(definition)
   }
   for (const id of formulas.keys()) visit(id)
-  return { order, errors }
+  return { order, errors, programs: compiledPrograms }
 }
 
 /** 收集表单规格中的初始值，供首次渲染的计算读取。 */
@@ -207,48 +213,70 @@ function collectInputDefaults(spec: GenuiSpec): Record<string, string> {
   return defaults
 }
 
-/** 按字段指定的 Intl.NumberFormat 选项生成显示文本。 */
+/** 按字段指定的 Intl.NumberFormat 选项生成显示文本，非法参数时安全回退。 */
 function formatComputedValue(value: number, format: GenuiComputedFormat | undefined): string {
   if (format === undefined) return String(value)
-  const options: Intl.NumberFormatOptions = {
-    style: format.style ?? 'decimal',
-    ...(format.currency === undefined ? {} : { currency: format.currency }),
-    ...(format.minimumFractionDigits === undefined ? {} : { minimumFractionDigits: format.minimumFractionDigits }),
-    ...(format.maximumFractionDigits === undefined ? {} : { maximumFractionDigits: format.maximumFractionDigits }),
+  try {
+    const options: Intl.NumberFormatOptions = {
+      style: format.style ?? 'decimal',
+      ...(format.currency === undefined ? {} : { currency: format.currency }),
+      ...(format.minimumFractionDigits === undefined ? {} : { minimumFractionDigits: format.minimumFractionDigits }),
+      ...(format.maximumFractionDigits === undefined ? {} : { maximumFractionDigits: format.maximumFractionDigits }),
+    }
+    return new Intl.NumberFormat(format.locale, options).format(value)
+  } catch {
+    return String(value)
   }
-  return new Intl.NumberFormat(format.locale, options).format(value)
+}
+
+interface CompiledComputedPlan {
+  readonly inputIds: ReadonlySet<string>
+  readonly defaults: Readonly<Record<string, string>>
+  readonly graph: ComputedGraph
+  readonly localeRevision: number
+}
+
+const compiledPlanCache = new WeakMap<GenuiSpec, CompiledComputedPlan>()
+
+function getCompiledComputedPlan(spec: GenuiSpec): CompiledComputedPlan {
+  const localeRevision = getLocaleRevision()
+  const cached = compiledPlanCache.get(spec)
+  if (cached !== undefined && cached.localeRevision === localeRevision) return cached
+  const inputIds = getComputedInputIds(spec)
+  const duplicateInputIds = new Set(getDuplicateComputedInputIds(spec))
+  const defaults = collectInputDefaults(spec)
+  const graph = buildComputedGraph(spec.computed ?? [], inputIds, duplicateInputIds)
+  const plan: CompiledComputedPlan = { inputIds, defaults, graph, localeRevision }
+  compiledPlanCache.set(spec, plan)
+  return plan
 }
 
 /**
  * 读取输入字段并计算所有可用的 Computed 值。
+ *
+ * 静态依赖图与 SafeMath 编译结果按 spec 引用缓存在 WeakMap 中，用户输入变化时
+ * 直接复用已编译程序并传入运行时变量映射，零次重新解析。
  *
  * @param spec - 已修复的 GenUI 规格。
  * @param fields - 当前交互状态中的字段值。
  * @returns 数值结果、格式化结果和计算错误。
  */
 export function evaluateComputed(spec: GenuiSpec, fields: Readonly<Record<string, string>>): ComputedEvaluation {
-  const inputIds = getComputedInputIds(spec)
-  const definitions = spec.computed ?? []
-  const duplicateInputIds = new Set(getDuplicateComputedInputIds(spec))
-  const graph = buildComputedGraph(definitions, inputIds, duplicateInputIds)
+  const { inputIds, defaults, graph } = getCompiledComputedPlan(spec)
   const errors = Object.assign(Object.create(null) as Record<string, string>, graph.errors)
-  const computedIds = definitions.slice(0, GENUI_LIMITS.maxComputedFields).map(item => item.id)
-  const fieldValues = { ...collectInputDefaults(spec), ...fields }
+  const fieldValues = { ...defaults, ...fields }
   const numericValues = Object.create(null) as Record<string, number>
   const formatted = Object.create(null) as Record<string, string>
 
   for (const definition of graph.order) {
-    const programVariables = Object.create(null) as Record<string, number>
-    const programReferences = compileMathExprProgram(definition.expr, {
-      vars: Object.fromEntries([...inputIds, ...computedIds].map(id => [id, 0])),
-      allowImplicitVariables: false,
-    })
-    if (programReferences === null) {
-      errors[definition.id] = '表达式无效或引用了未声明字段'
+    const program = graph.programs.get(definition.id)
+    if (program === undefined) {
+      errors[definition.id] = t('computed.invalidExpr')
       continue
     }
+    const programVariables = Object.create(null) as Record<string, number>
     let invalidInput: string | undefined
-    for (const name of programReferences.variables) {
+    for (const name of program.variables) {
       if (Object.hasOwn(numericValues, name)) {
         programVariables[name] = numericValues[name]!
         continue
@@ -267,17 +295,12 @@ export function evaluateComputed(spec: GenuiSpec, fields: Readonly<Record<string
       programVariables[name] = value
     }
     if (invalidInput !== undefined) {
-      errors[definition.id] = `字段 ${invalidInput} 需要有效数值`
+      errors[definition.id] = t('computed.invalidInput')
       continue
     }
-    const program = compileMathExprProgram(definition.expr, { vars: programVariables, allowImplicitVariables: false })
-    if (program === null) {
-      errors[definition.id] = '表达式无效或引用了未声明字段'
-      continue
-    }
-    const value = program.evaluate(0)
+    const value = program.evaluate(0, programVariables)
     if (!Number.isFinite(value)) {
-      errors[definition.id] = '计算结果超出有效数值范围'
+      errors[definition.id] = t('computed.evalError')
       continue
     }
     numericValues[definition.id] = value
@@ -300,7 +323,7 @@ function resolveComputedValue(
 ): unknown {
   if (typeof value === 'string') {
     if (!templateAllowed || key === 'id' || key === 'type' || key === 'expr' || key === 'action' || key === 'href' || key === 'src' || key === 'poster') return value
-    return value.replace(COMPUTED_REFERENCE_PATTERN, (_match, id: string) => result.formatted[id] ?? '无效输入')
+    return value.replace(COMPUTED_REFERENCE_PATTERN, (_match, id: string) => result.formatted[id] ?? t('computed.invalidInput'))
   }
   if (nodeScope === false && !referenceAllowed && !templateAllowed) return value
   if (Array.isArray(value)) return value.map(item => resolveComputedValue(item, undefined, result, referenceAllowed, chartReference, tableCellReference, templateAllowed, nodeScope))
@@ -308,7 +331,7 @@ function resolveComputedValue(
   const record = value as Record<string, unknown>
   const nodeType = nodeScope === true ? record.type : undefined
   if (referenceAllowed && Object.keys(record).length === 1 && typeof record.$computed === 'string') {
-    if (!Object.hasOwn(result.values, record.$computed)) return chartReference ? null : '无效输入'
+    if (!Object.hasOwn(result.values, record.$computed)) return chartReference ? null : t('computed.invalidInput')
     const computedValue = result.values[record.$computed]!
     if (tableCellReference) {
       const cell: GenuiComputedCell = {

@@ -1,9 +1,8 @@
 /**
  * GenUI spec language: the declarative component tree a model emits inside a
- * ```dsh-ui fence in its reply, which GenuiBlock renders as real interactive
- * UI inline in the conversation. The vocabulary is a white list — the renderer
- * maps each node to DOM directly, with no arbitrary-HTML path (same
- * untrusted-output stance as MarkdownText).
+ * Whale UI spec, which GenuiBlock renders as real interactive UI inline in the
+ * conversation. The vocabulary is a white list — the renderer maps each node to
+ * DOM directly, with no arbitrary-HTML path.
  *
  * v1 interactivity is client-side only: buttons, tabs, checkboxes, and inputs
  * are operable, but events do NOT flow back to the model.
@@ -143,7 +142,7 @@ export interface GenuiComputedRef {
 }
 
 /** 仅用于渲染阶段的表格值，排序读取原始数值，显示读取格式化文字。 */
-export const GENUI_COMPUTED_CELL = Symbol('dsh-genui-computed-cell')
+export const GENUI_COMPUTED_CELL = Symbol('whale-ui-computed-cell')
 
 export interface GenuiComputedCell {
   [GENUI_COMPUTED_CELL]: true
@@ -213,7 +212,7 @@ export interface GenuiSelect {
 }
 
 /** 保存计算后复选框显示文案对应的运行时身份。 */
-export const GENUI_CHECKBOX_VALUE = Symbol('dsh-genui-checkbox-value')
+export const GENUI_CHECKBOX_VALUE = Symbol('whale-ui-checkbox-value')
 
 export interface GenuiCheckbox {
   [GENUI_CHECKBOX_VALUE]?: string

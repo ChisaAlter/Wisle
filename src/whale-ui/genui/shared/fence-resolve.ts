@@ -17,13 +17,11 @@ export interface FenceResolution {
   readonly errors: readonly string[]
 }
 function resolveParsedFence(value: unknown, whole: boolean, repaired: boolean, repairs: number, settled: boolean): FenceResolution {
-  const processed = processGenuiSpec(value, { deferPanelReferences: true })
-  const spec = partialRepairGenuiSpec(processed)
-  // A bounded preview may be safe to display even when policy caps removed
-  // component nodes. Keep that preview, but completion must report the loss.
-  const truncationErrors = processed.warnings.filter(warning => warning.kind === 'truncated')
-    .map(warning => `${warning.path}: component nodes were truncated by policy limits; ${warning.message}`)
-  const errors = [...new Set([...processed.errors, ...truncationErrors, ...(!whole && settled ? ['The completed fence contains an incomplete JSON tail.'] : [])])]
+  const options = { deferPanelReferences: true }
+  const processed = processGenuiSpec(value, options)
+  const spec = partialRepairGenuiSpec(processed, options)
+  // processGenuiSpec already includes policy-truncation errors in processed.errors.
+  const errors = [...new Set([...processed.errors, ...(!whole && settled ? ['The completed fence contains an incomplete JSON tail.'] : [])])]
   const complete = whole && spec !== null && errors.length === 0
   return { value, processed, spec, status: complete ? 'complete' : !settled ? 'streaming-partial' : spec !== null ? 'partial' : 'failed', complete, repaired, repairs, errors }
 }

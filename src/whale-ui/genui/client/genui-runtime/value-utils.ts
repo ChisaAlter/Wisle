@@ -15,7 +15,7 @@ export function str(value: unknown, cap: number): string | undefined {
  * THREE.Color. Arbitrary CSS values are an exfiltration channel, so only
  * literal color formats and host design tokens are accepted.
  */
-const SAFE_COLOR_RE = /^(?:#[\da-fA-F]{3,8}|rgba?\([^)]{0,64}\)|hsla?\([^)]{0,64}\)|var\(--dsw-[\w-]+(?:,\s*#[0-9a-fA-F]{3,8})?\))$/
+const SAFE_COLOR_RE = /^(?:#[\da-fA-F]{3,8}|rgba?\(\s*[\d.,%+\-/\s]{1,60}\)|hsla?\(\s*(?:[\d.,%+\-/\s]|deg|rad|grad|turn|none){1,60}\)|var\(--dsw-[\w-]+(?:,\s*#[0-9a-fA-F]{3,8})?\))$/
 
 export function color(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined

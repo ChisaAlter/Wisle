@@ -23,8 +23,8 @@ export interface SafeMathOptions {
 }
 
 export interface SafeMathProgram {
-  /** 计算编译后的表达式；plot 模式使用传入的 x 作为采样值。 */
-  evaluate: (x: number) => number
+  /** 计算编译后的表达式；plot 模式使用传入的 x 作为采样值，strict 模式可传 runtimeVars 避免重编译。 */
+  evaluate: (x: number, runtimeVars?: Readonly<Record<string, number>>) => number
   /** 表达式引用的已声明字段名称；strict 模式下同名字段可以覆盖内置常量。 */
   variables: string[]
 }
@@ -64,6 +64,8 @@ class ParseError extends Error {
   }
 }
 
+type EvalNode = number | ((x: number, runtimeVars?: Readonly<Record<string, number>>) => number)
+
 class SafeMathParser {
   private i = 0
   private depth = 0
@@ -82,12 +84,12 @@ class SafeMathParser {
     return { evaluate: this.evalNode(node), variables: [...this.variables] }
   }
 
-  private evalNode(node: number | ((x: number) => number)): (x: number) => number {
+  private evalNode(node: EvalNode): (x: number, runtimeVars?: Readonly<Record<string, number>>) => number {
     if (typeof node === 'number') return () => node
     return node
   }
 
-  private parseExpr(): number | ((x: number) => number) {
+  private parseExpr(): EvalNode {
     let left = this.parseTerm()
     for (;;) {
       this.skipWs()
@@ -98,13 +100,13 @@ class SafeMathParser {
         const op = c
         const prev = left
         left = op === '+'
-          ? (x) => this.asNum(prev, x) + this.asNum(right, x)
-          : (x) => this.asNum(prev, x) - this.asNum(right, x)
+          ? (x, runtimeVars) => this.asNum(prev, x, runtimeVars) + this.asNum(right, x, runtimeVars)
+          : (x, runtimeVars) => this.asNum(prev, x, runtimeVars) - this.asNum(right, x, runtimeVars)
       } else return left
     }
   }
 
-  private parseTerm(): number | ((x: number) => number) {
+  private parseTerm(): EvalNode {
     let left = this.parseUnary()
     for (;;) {
       this.skipWs()
@@ -115,38 +117,40 @@ class SafeMathParser {
         const op = c
         const prev = left
         left = op === '*'
-          ? (x) => this.asNum(prev, x) * this.asNum(right, x)
+          ? (x, runtimeVars) => this.asNum(prev, x, runtimeVars) * this.asNum(right, x, runtimeVars)
           : op === '/'
-            ? (x) => this.asNum(prev, x) / this.asNum(right, x)
-            : (x) => this.asNum(prev, x) % this.asNum(right, x)
+            ? (x, runtimeVars) => this.asNum(prev, x, runtimeVars) / this.asNum(right, x, runtimeVars)
+            : (x, runtimeVars) => this.asNum(prev, x, runtimeVars) % this.asNum(right, x, runtimeVars)
       } else return left
     }
   }
 
-  private parseUnary(): number | ((x: number) => number) {
+  private parseUnary(): EvalNode {
     this.skipWs()
     const c = this.char()
     if (c === '-' || c === '+') {
       this.i++
       const operand = this.withDepth(() => this.parseUnary())
-      return c === '-' ? (x) => -this.asNum(operand, x) : (x) => this.asNum(operand, x)
+      return c === '-'
+        ? (x, runtimeVars) => -this.asNum(operand, x, runtimeVars)
+        : (x, runtimeVars) => this.asNum(operand, x, runtimeVars)
     }
     return this.parsePower()
   }
 
-  private parsePower(): number | ((x: number) => number) {
+  private parsePower(): EvalNode {
     const base = this.parseAtom()
     this.skipWs()
     if (this.peek() === '^') {
       this.i++
       const exp = this.withDepth(() => this.parseUnary())
       const prev = base
-      return (x) => Math.pow(this.asNum(prev, x), this.asNum(exp, x))
+      return (x, runtimeVars) => Math.pow(this.asNum(prev, x, runtimeVars), this.asNum(exp, x, runtimeVars))
     }
     return base
   }
 
-  private parseAtom(): number | ((x: number) => number) {
+  private parseAtom(): EvalNode {
     this.skipWs()
     const c = this.char()
     if (c === '(') {
@@ -199,7 +203,7 @@ class SafeMathParser {
     return value
   }
 
-  private parseIdent(): number | ((x: number) => number) {
+  private parseIdent(): EvalNode {
     const start = this.i
     while (this.i < this.src.length && this.isIdentChar(this.src[this.i]!)) this.i++
     const name = this.src.slice(start, this.i)
@@ -209,7 +213,7 @@ class SafeMathParser {
       const fn = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined
       if (fn === undefined) throw new ParseError(`unknown function '${name}'`, start)
       this.i++
-      const args: Array<number | ((x: number) => number)> = []
+      const args: EvalNode[] = []
       this.skipWs()
       if (this.peek() === ')') {
         this.i++
@@ -223,13 +227,15 @@ class SafeMathParser {
           throw new ParseError('expected , or ) in call', this.i)
         }
       }
-      return (x) => fn(...args.map(a => this.asNum(a, x)))
+      return (x, runtimeVars) => fn(...args.map(a => this.asNum(a, x, runtimeVars)))
     }
     // 使用自有属性检查，避免 `constructor` 和 `toString` 等原型名称被当作字段。
     if (!this.allowImplicitVariables && Object.hasOwn(this.vars, name)) {
       this.variables.add(name)
       const captured = this.vars[name]!
-      return () => captured
+      return (_x, runtimeVars) => (runtimeVars !== undefined
+        ? (Object.hasOwn(runtimeVars, name) ? runtimeVars[name]! : NaN)
+        : captured)
     }
     if (Object.hasOwn(CONSTANTS, name) && this.allowImplicitVariables) return CONSTANTS[name]!
     if (this.allowImplicitVariables && name === 'x') {
@@ -238,22 +244,21 @@ class SafeMathParser {
     }
     if (Object.hasOwn(this.vars, name)) {
       this.variables.add(name)
-      // 声明参数使用编译时的值；更新参数时会以新值重新编译。
       const captured = this.vars[name]!
-      return () => captured
+      return (_x, runtimeVars) => (runtimeVars !== undefined && Object.hasOwn(runtimeVars, name) ? runtimeVars[name]! : captured)
     }
     // plot 中未声明的单个小写字母参数默认取 1；该规则不接受全局对象名称。
     if (Object.hasOwn(CONSTANTS, name)) return CONSTANTS[name]!
     if (this.allowImplicitVariables && /^[a-z]$/.test(name)) return () => 1
     if (this.allowUnboundVariables) {
       this.variables.add(name)
-      return () => NaN
+      return (_x, runtimeVars) => (runtimeVars !== undefined && Object.hasOwn(runtimeVars, name) ? runtimeVars[name]! : NaN)
     }
     throw new ParseError(`unknown identifier '${name}'`, start)
   }
 
-  private asNum(node: number | ((x: number) => number), x: number): number {
-    return typeof node === 'number' ? node : node(x)
+  private asNum(node: EvalNode, x: number, runtimeVars?: Readonly<Record<string, number>>): number {
+    return typeof node === 'number' ? node : node(x, runtimeVars)
   }
 
   /** 在递归解析前限制表达式层数。 */
@@ -299,7 +304,7 @@ class SafeMathParser {
  * @param options - 字段值和变量解析规则。
  * @returns 可执行的计算函数；表达式无效时返回 null。
  */
-export function compileMathExpr(expr: string, options: SafeMathOptions = {}): ((x: number) => number) | null {
+export function compileMathExpr(expr: string, options: SafeMathOptions = {}): ((x: number, runtimeVars?: Readonly<Record<string, number>>) => number) | null {
   return compileMathExprProgram(expr, options)?.evaluate ?? null
 }
 

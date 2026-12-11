@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { loadGenui } from './genui-helpers.mjs'
 const api = await loadGenui(`
  export * from './genui/shared/fence-resolve.ts'
+ export * from './genui/shared/fence-repair.ts'
+ export * from './genui/shared/fence-language.ts'
  export * from './genui/client/guard.ts'
  export * from './genui/client/walk-spec.ts'
  export * from './genui/client/safe-math.ts'
+ export * from './genui/client/computed.ts'
+ export * from './genui/client/genui-runtime/value-utils.ts'
+ export * from './genui/client/i18n/runtime.ts'
  export * from './genui/client/mermaid-safe.ts'
  export * from './genui/client/artifact/create.ts'
  export * from './genui/client/artifact/portability.ts'
@@ -15,6 +21,7 @@ const api = await loadGenui(`
  export * from './genui/client/source-fence.ts'
  export * from './genui/client/asset-loader.ts'
  export * from './genui/client/genui-runtime/support.ts'
+ export * from './runtime/validate-genui.ts'
 `)
 
 test('G6 completed whole-body repair retains the recoverable tail', () => {
@@ -148,11 +155,13 @@ test('SafeMath own function lookup and signed right-associative exponents', () =
   assert.equal(api.compileMathExpr('pow(2,-3)')(0), .125)
 })
 test('G8 host code-block mapping skips directly rendered math and nested fence examples', () => {
-  const markdown = '```math\nx^2\n```\n```dsh-ui\n{"items":[]}\n```\n````markdown\n```dsh-ui\nexample\n```\n````'
+  const markdown = '```math\nx^2\n```\n```whale-ui>\n{"items":[]}\n```\n````markdown\n```whale-ui\nexample\n```\n````'
   assert.equal(api.sourceFencesOf(markdown).length, 3)
   assert.equal(api.sourceCodeBlocksOf(markdown).length, 2)
-  assert.equal(api.sourceLanguageAt(markdown, 0), 'dsh-ui')
+  assert.equal(api.sourceLanguageAt(markdown, 0), 'whale-ui')
   assert.equal(api.sourceLanguageAt(markdown, 1), 'markdown')
+  assert.equal(api.isGenuiFenceLanguage('whale-ui>'), true)
+  assert.equal(api.isGenuiFenceLanguage('dsh-ui'), false)
 })
 test('opaque-viewer artifact bridge awaits download failures and uses host bundle bytes', async () => {
   const artifact = api.createGenuiArtifact({items:[{type:'text',content:'export me'}]}, undefined, {locale:'en',theme:'light'})
@@ -160,7 +169,7 @@ test('opaque-viewer artifact bridge awaits download failures and uses host bundl
   api.setGenuiDownloadHandler(async (blob, filename) => { calls.push({text:await blob.text(), filename, type:blob.type}) })
   await api.downloadGenuiArtifactJson(artifact)
   assert.equal(calls.length,1)
-  assert.equal(JSON.parse(calls[0].text).format, 'dsh-genui')
+  assert.equal(JSON.parse(calls[0].text).format, 'whale-ui')
   api.setGenuiBundleLoader(async name => { assert.equal(name,'standalone-runtime.js'); return new TextEncoder().encode('// trusted runtime bytes') })
   globalThis.document = {baseURI:'https://whale.invalid/'}
   try {
@@ -194,4 +203,112 @@ test('sanitizeEChartOption rejects __proto__, constructor, and prototype keys', 
   const onlyProto = JSON.parse('{"__proto__":{"polluted":true}}')
   const dropped = api.processGenuiSpec({ items: [{ type: 'echart', option: onlyProto }] })
   assert.equal(dropped.spec.items.length, 0)
+})
+
+test('sanitizeEChartOption enforces richText renderMode on array tooltips and strips dangerous formatters', () => {
+  const cleaned = api.sanitizeEChartOption({
+    tooltip: [
+      { trigger: 'axis', renderMode: 'html', formatter: '{b}: {c}' },
+      { trigger: 'item', formatter: '<img src=x onerror=alert(1)>' },
+    ],
+    series: [{ type: 'bar', data: [1, 2] }],
+  })
+  assert.ok(cleaned !== null)
+  assert.equal(Array.isArray(cleaned.tooltip), true)
+  assert.equal(cleaned.tooltip[0].renderMode, 'richText')
+  assert.equal(cleaned.tooltip[0].formatter, '{b}: {c}')
+  assert.equal(cleaned.tooltip[1].renderMode, 'richText')
+  assert.equal(cleaned.tooltip[1].formatter, undefined)
+})
+
+test('carousel consumes node budget once without double-repairing children', () => {
+  const cards = Array.from({ length: 20 }, (_, i) => ({
+    type: 'card',
+    items: [
+      { type: 'text', content: `title ${i}` },
+      { type: 'text', content: `body ${i}` },
+      { type: 'text', content: `foot ${i}` },
+    ],
+  }))
+  // 1 carousel + 20 cards + 60 texts = 81 nodes, plus 100 trailing texts = 181 <= 200.
+  const trailing = Array.from({ length: 100 }, (_, i) => ({ type: 'text', content: `tail ${i}` }))
+  const processed = api.processGenuiSpec({ items: [{ type: 'carousel', items: cards }, ...trailing] })
+  assert.deepEqual(processed.errors, [])
+  assert.equal(processed.renderedTotalCount, 181)
+  assert.equal(api.countGenuiNodes(processed.spec), 181)
+})
+
+test('partialRepairGenuiSpec preserves deferPanelReferences on retry for panel append specs', () => {
+  const appendSpec = {
+    panel: true,
+    append: true,
+    items: [
+      { type: 'text', content: 'External total: {{baseTotal}}' },
+      { type: 'submit', label: 'Send', action: 'send', groups: ['externalGroup'] },
+      { type: 'stat', label: 'broken-missing-value' },
+    ],
+  }
+  const resolved = api.resolveFence(JSON.stringify(appendSpec), { settled: true })
+  assert.equal(resolved.status, 'partial')
+  assert.ok(resolved.spec !== null)
+  assert.deepEqual(resolved.spec.items.map(node => node.type), ['text', 'submit'])
+})
+
+test('SafeMath runtime variable binding and computed WeakMap caching evaluate without recompiling', () => {
+  const program = api.compileMathExprProgram('a * 2 + b', { vars: { a: 0, b: 0 }, allowImplicitVariables: false })
+  assert.ok(program !== null)
+  assert.equal(program.evaluate(0, { a: 3, b: 4 }), 10)
+  assert.equal(program.evaluate(0, { a: 5, b: -1 }), 9)
+  assert.equal(Number.isNaN(program.evaluate(0, {})), true)
+
+  const spec = {
+    computed: [
+      { id: 'sum', expr: 'x + y' },
+      { id: 'badFmt', expr: 'sum * 2', format: { style: 'currency', currency: 'INVALID' } },
+    ],
+    items: [
+      { type: 'input', id: 'x', value: '2' },
+      { type: 'input', id: 'y', value: '3' },
+      { type: 'text', content: '{{sum}} / {{badFmt}}' },
+    ],
+  }
+  const first = api.evaluateComputed(spec, { x: '4', y: '6' })
+  assert.equal(first.values.sum, 10)
+  assert.equal(first.formatted.badFmt, '20')
+  const second = api.evaluateComputed(spec, { x: '10', y: '5' })
+  assert.equal(second.values.sum, 15)
+  assert.equal(second.formatted.badFmt, '30')
+
+  const invalid = api.evaluateComputed(spec, { x: 'abc', y: '5' })
+  assert.equal(invalid.errors.sum, api.t('computed.invalidInput'))
+  const resolvedSpec = api.resolveComputedSpec(spec, invalid)
+  assert.equal(resolvedSpec.items[2].content, `${api.t('computed.invalidInput')} / ${api.t('computed.invalidInput')}`)
+})
+
+test('color sanitizer rejects CSS delimiter injection while allowing standard rgb/hsl/tokens', () => {
+  for (const safe of ['#fff', '#1a2b3c4d', 'rgb(10, 20, 30)', 'rgba(10, 20, 30, 0.5)', 'rgb(10 20 30 / 50%)', 'hsl(120deg 50% 50% / 0.5)', 'var(--dsw-accent, #000)']) {
+    assert.equal(api.color(safe), safe, safe)
+  }
+  for (const unsafe of ['rgb(1;background:red)', 'rgba(0,0,0,0);url(x)', 'hsl(0, 0%, 0%: bad)', 'rgb(var(--x))']) {
+    assert.equal(api.color(unsafe), undefined, unsafe)
+  }
+})
+
+test('describeJsonFailure reports location and GenuiBlock source has no raw NUL byte', () => {
+  const err = api.describeJsonFailure('{"items": [}')
+  assert.ok(typeof err === 'string' && err.length > 0)
+  const source = readFileSync(new URL('../genui/client/GenuiBlock.tsx', import.meta.url))
+  assert.equal(source.includes(0), false, 'GenuiBlock.tsx must not contain raw NUL bytes')
+  assert.match(source.toString('utf8'), /`\$\{action\}\\0\$\{/)
+})
+
+test('compileGenuiDocument accepts only whale-ui JSON specs and strips panel flags', () => {
+  const json = JSON.stringify({ panel: true, append: true, items: [{ type: 'text', content: 'hi' }] })
+  const compiled = api.compileGenuiDocument(json, 'whale-ui')
+  assert.deepEqual(compiled.errors, [])
+  assert.match(compiled.program, /^root = Col\(\[Genui\(/)
+  assert.equal(compiled.program.includes('"panel"'), false)
+  assert.equal(compiled.program.includes('"append"'), false)
+  const legacy = api.compileGenuiDocument(json, 'dsh-ui')
+  assert.equal(legacy.program, json)
 })
