@@ -200,6 +200,8 @@ export function createReportDispatcher({
       title: task.title,
       status: task.status,
       stopReason: task.stopReason || '',
+      verification: task.verification || '',
+      verificationReceipt: task.verificationReceipt || null,
       summary: compactOutputSummary(task.output),
       changedFiles,
       mergeability,

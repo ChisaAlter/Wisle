@@ -646,7 +646,9 @@ function syncLauncherState(status) {
   if (status) {
     lastStatus = status;
   }
-  document.body.dataset.launcherState = launcherState(lastStatus);
+  const state = launcherState(lastStatus);
+  document.body.dataset.launcherState = state;
+  syncNeedsRuntimeInert(state === 'notinstalled');
   syncDesktopControls();
 }
 
