@@ -72,7 +72,7 @@ test('magpie-shell preload exposes expected IPC methods and cleans up listeners'
   assert.equal(exposed?.name, 'shell');
   assert.deepEqual(
     Object.keys(exposed.api).sort(),
-    ['getMeta', 'getWindowState', 'onMeta', 'onWindowState', 'platform', 'reloadPage', 'windowAction'],
+    ['getMeta', 'getWindowState', 'onLocale', 'onMeta', 'onWindowState', 'platform', 'reloadPage', 'windowAction'],
   );
   assert.equal(exposed.api.platform, process.platform);
 
@@ -107,6 +107,15 @@ test('magpie-shell preload exposes expected IPC methods and cleans up listeners'
   assert.equal(listeners.has('magpie:shell-meta'), false);
   ipcRenderer.emit('magpie:shell-meta', { title: 'Updated' });
   assert.deepEqual(metas, [{ title: 'Magpie' }]);
+
+  const locales = [];
+  const disposeLocale = exposed.api.onLocale((locale) => locales.push(locale));
+  ipcRenderer.emit('shell:locale', 'en');
+  assert.deepEqual(locales, ['en']);
+  disposeLocale();
+  assert.equal(listeners.has('shell:locale'), false);
+  ipcRenderer.emit('shell:locale', 'zh');
+  assert.deepEqual(locales, ['en']);
 });
 
 test('magpie-shell preload refuses subframes and non-matching URLs', () => {
