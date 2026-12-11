@@ -12,6 +12,7 @@ const { markWindowTransparent } = require('../chrome');
 const { rendererFile } = require('../paths');
 const { isPackagedRendererFileUrl } = require('../local-url');
 const { watchDisplayChanges } = require('../window-geometry-guard');
+const { isWindowMainFrameSender } = require('../ipc-authorization');
 
 const CARD_WIDTH = 380;
 const CARD_HEIGHT = 300;
@@ -318,12 +319,11 @@ function createApprovalPopupController(deps = {}) {
 
   /** @param {any} event @returns {boolean} */
   function ownsEvent(event) {
-    if (!win || win.isDestroyed() || !event || event.sender !== win.webContents) return false;
-    if (event.senderFrame && win.webContents.mainFrame && event.senderFrame !== win.webContents.mainFrame) {
-      return false;
-    }
-    const url = event.senderFrame?.url || (typeof event.sender.getURL === 'function' ? event.sender.getURL() : '');
-    return isPackagedRendererFileUrl(url, 'approval-popup.html', { resolvePath: () => htmlPath });
+    return isWindowMainFrameSender(
+      event,
+      win,
+      (url) => isPackagedRendererFileUrl(url, 'approval-popup.html', { resolvePath: () => htmlPath }),
+    );
   }
 
   function dispose() {

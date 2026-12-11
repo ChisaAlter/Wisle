@@ -11,7 +11,9 @@
  */
 import z from '@deepseek-ai/schemastery';
 import { internalSecret } from './internal-secret.mjs';
+import { settleIdleHandoffGrantsForTurn } from './bridge.js';
 import { registerProjectsHttp } from './http.js';
+import { COORDINATOR_PRESET_ID, registerProjectPresets } from './presets.js';
 import {
   COORDINATOR_CONTEXT_NAME,
   COORDINATOR_CONTEXT_ORDER,
@@ -26,15 +28,6 @@ import { registerProjectTools } from './tools.js';
 export const name = 'dsh-project';
 export const inject = ['tools'];
 export const Config = z.object({});
-
-const LEGACY_PRESET_ALIASES = Object.freeze([
-  'project-coordinator',
-  'project-worker',
-  'project-worker-readonly',
-  'project-worker-research',
-  'project-worker-docs',
-  'project-worker-development',
-]);
 
 function createDesktopBridge() {
   return async (action, payload = {}) => {
@@ -63,36 +56,58 @@ function createDesktopBridge() {
   };
 }
 
-function registerLegacyPresetAliases(ctx) {
-  ctx.inject(['agentPresets'], async (presetCtx) => {
-    const registry = presetCtx.agentPresets;
-    if (!registry || typeof registry.register !== 'function') return;
-    let existing = new Set();
-    try {
-      if (typeof registry.list === 'function') {
-        const rows = await registry.list();
-        existing = new Set((Array.isArray(rows) ? rows : []).map((row) => row?.id).filter(Boolean));
-      }
-    } catch {
-      existing = new Set();
+/** @param {any} project @param {any} session */
+function resolveFinishedTurnHandoffId(project, session) {
+  const events = session?.snapshotEvents?.();
+  if (!Array.isArray(events) || events.length === 0) return { foundUserMsg: false, handoffId: '' };
+  const grants = Array.isArray(project?.handoffGrants) ? project.handoffGrants : [];
+  const grantIds = new Set(grants.map((/** @type {any} */ g) => g?.handoffId).filter(Boolean));
+  let endIdx = events.length - 1;
+  if (events[endIdx]?.type === 'turn/end') endIdx -= 1;
+  for (let i = endIdx; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (ev?.type === 'turn/start' || ev?.type === 'turn/end') break;
+    if (ev?.type !== 'user/message') continue;
+    const source = ev.data?.source ?? {};
+    const candidates = [source.handoffId, source.rpcId, ev.data?.id]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .map((v) => v.trim());
+    const matched = candidates.find((cid) => grantIds.has(cid)) || '';
+    return { foundUserMsg: true, handoffId: matched };
+  }
+  return { foundUserMsg: false, handoffId: '' };
+}
+
+/** @param {any} ctx @param {any} service */
+function registerLifecycleListeners(ctx, service) {
+  if (typeof ctx.on !== 'function') return;
+  try {
+    const disposeSubagent = ctx.on('subagent/end', (/** @type {any} */ info) => {
+      void service.settleWorker(info).catch((/** @type {unknown} */ error) => {
+        console.warn(`dsh-project: could not settle worker ${info?.id}: ${messageOf(error)}`);
+      });
+    });
+    if (typeof disposeSubagent === 'function') {
+      ctx.effect(() => disposeSubagent, 'dsh-project: subagent/end listener');
     }
-    for (const id of LEGACY_PRESET_ALIASES) {
-      if (existing.has(id)) continue;
-      try {
-        const dispose = await registry.register({
-          id,
-          name: `Legacy ${id}`,
-          hidden: true,
-          plugins: [],
-        });
-        if (typeof dispose === 'function') {
-          presetCtx.effect(() => dispose, `dsh-project: legacy preset alias ${id}`);
-        }
-      } catch (error) {
-        console.warn(`dsh-project: could not register legacy preset alias ${id}: ${messageOf(error)}`);
-      }
+    const disposeSession = ctx.on('session/event', (/** @type {any} */ session, /** @type {any} */ event) => {
+      if (event?.type !== 'turn/end') return;
+      const sid = typeof session?.id === 'string' ? session.id.trim() : '';
+      if (!sid) return;
+      const project = service.store.getCoordinatorInfo(sid);
+      if (!project) return;
+      const turnInfo = resolveFinishedTurnHandoffId(project, session);
+      const targetHandoffId = turnInfo.handoffId;
+      void settleIdleHandoffGrantsForTurn(service, sid, targetHandoffId).catch(() => {
+        /* Best-effort cleanup of task-less handoff grants when coordinator turn ends. */
+      });
+    }, { global: true });
+    if (typeof disposeSession === 'function') {
+      ctx.effect(() => disposeSession, 'dsh-project: coordinator session/event turn/end listener');
     }
-  });
+  } catch (error) {
+    console.warn(`dsh-project: lifecycle listener unavailable: ${messageOf(error)}`);
+  }
 }
 
 export function apply(ctx) {
@@ -159,21 +174,10 @@ export function apply(ctx) {
     }
   }
 
-  registerLegacyPresetAliases(ctx);
+  registerProjectPresets(ctx);
   registerProjectsHttp(ctx, service);
   registerProjectTools(ctx, service);
-
-  if (typeof ctx.on === 'function') {
-    try {
-      ctx.on('subagent/end', (info) => {
-        void service.settleWorker(info).catch((error) => {
-          console.warn(`dsh-project: could not settle worker ${info?.id}: ${messageOf(error)}`);
-        });
-      });
-    } catch (error) {
-      console.warn(`dsh-project: subagent/end listener unavailable: ${messageOf(error)}`);
-    }
-  }
+  registerLifecycleListeners(ctx, service);
 }
 
-export { ProjectService };
+export { COORDINATOR_PRESET_ID, ProjectService };
