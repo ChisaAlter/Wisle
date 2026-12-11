@@ -9,27 +9,35 @@ import { hostCall } from '../host/backend.js';
 import { flattenModels, modelChipLabel, effortsFor, isRoutable } from '../host/models.js';
 import { sessionUsage, formatTokens } from '../host/projections.js?v=20261028-mobile';
 import { applyAppearance, applyComposerPreferences, connectionLabel, operationError, setToast, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { renderComposer } from './composer.js?v=20261117-app-split';
-import { forceLogout, logoutCloudAccount, onCloudBundleImported, shell, switchCloudSpace } from './connect.js?v=20261117-app-split';
 import { getCloudConnectionSummary, renderAdvancedNetworkPane, renderCloudBillingPane, renderCloudSpacesPane, renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
 import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
-import { currentModeState, currentRow, renderHeader } from './header.js?v=20261117-app-split';
-import { renderLog } from './log.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './new-session.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
-import { openPicker, renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, currentRow } from './selectors.js?v=20261117-app-split';
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
-import { runHostCommand } from './session-actions.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
 // @ts-expect-error -- browser cache-busting query string
 import { openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
+
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
+const forceLogout = (/** @type {any} */ msg = undefined, /** @type {any} */ opts = undefined) => emit(AppEvents.CONNECT_FORCE_LOGOUT, { msg, opts });
+const logoutCloudAccount = (/** @type {any} */ opts = undefined) => invoke(AppCommands.CONNECT_LOGOUT_CLOUD, opts);
+const onCloudBundleImported = (/** @type {any} */ res = undefined) => invoke(AppCommands.CONNECT_CLOUD_BUNDLE_IMPORTED, res);
+const shell = (/** @type {any} */ name = undefined, /** @type {any} */ payload = undefined) => invoke(AppCommands.CONNECT_SHELL, name, payload);
+const switchCloudSpace = (/** @type {any} */ spaceId = undefined) => invoke(AppCommands.CONNECT_SWITCH_CLOUD_SPACE, spaceId);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderHeader = () => emit(AppEvents.RENDER_HEADER);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
+const openPicker = (/** @type {any} */ sheet = undefined) => emit(AppEvents.PICKER_OPEN, sheet);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const runHostCommand = (/** @type {any} */ cmd = undefined) => invoke(AppCommands.SESSION_RUN_HOST_COMMAND, cmd);
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
@@ -296,8 +304,7 @@ function renderPhoneAppearance() {
     store.uiFont = value;
     persistPhoneStore('uiFont', value);
     applyAppearance();
-  });
-  fontInput.setAttribute('aria-label', '界面字体');
+  }, { label: '界面字体' });
   options.append(sectionNode(
     '字体',
     '留空则用系统默认。只作用于这台手机。',
@@ -516,38 +523,51 @@ function renderWorkspacePane() {
   gitBlock.className = 'git-block';
   gitBlock.append(gitCapsuleNode(), descNode(gitStatusLine(state.gitStatus), 'row-desc git-status-line'));
   options.append(gitBlock);
-  const tabs = document.createElement('div');
-  tabs.className = 'ws-tabs';
-  for (const [id, label] of [['changes', '更改'], ['files', '文件'], ['terminal', '终端'], ['automation', '自动化']]) {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.className = 'ws-tab';
-    tab.setAttribute('aria-selected', String(state.wsTab === id));
-    tab.textContent = label;
-    tab.addEventListener('click', () => {
+  const tabs = tabListNode({
+    tabs: [
+      { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel' },
+      { id: 'files', label: '文件', idAttr: 'ws-tab-files', controls: 'ws-tabpanel' },
+      { id: 'terminal', label: '终端', idAttr: 'ws-tab-terminal', controls: 'ws-tabpanel' },
+      { id: 'automation', label: '自动化', idAttr: 'ws-tab-automation', controls: 'ws-tabpanel' },
+    ],
+    activeId: state.wsTab,
+    label: '工作区视图',
+    className: 'ws-tabs',
+    tabClassName: 'ws-tab',
+    onSelect: (/** @type {string} */ id) => {
       state.wsTab = id;
       if (id === 'files') openFilesPane();
       if (id === 'changes') openChangesTab();
       if (id === 'terminal') openTerminalTab();
       if (id === 'automation') openAutomationPane();
       renderSettings();
-    });
-    tabs.append(tab);
-  }
+    },
+  });
   options.append(tabs);
+  const panel = document.createElement('div');
+  panel.id = 'ws-tabpanel';
+  panel.setAttribute('role', 'tabpanel');
+  const activeWsTabId = state.wsTab === 'files' || state.wsTab === 'terminal' || state.wsTab === 'automation'
+    ? `ws-tab-${state.wsTab}`
+    : 'ws-tab-changes';
+  panel.setAttribute('aria-labelledby', activeWsTabId);
+  panel.style.display = 'flex';
+  panel.style.flexDirection = 'column';
+  panel.style.gap = '24px';
   if (state.wsTab === 'files') {
-    renderFilesInto(options);
+    renderFilesInto(panel);
   } else if (state.wsTab === 'terminal') {
-    renderTerminalInto(options);
+    renderTerminalInto(panel);
   } else if (state.wsTab === 'automation') {
-    renderAutomationInto(options);
+    renderAutomationInto(panel);
   } else if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    renderDiffInto(options);
+    renderDiffInto(panel);
   } else {
-    options.append(descNode(state.gitStatus.hasWorkingTreeChanges
+    panel.append(descNode(state.gitStatus.hasWorkingTreeChanges
       ? '有未提交更改。用顶部胶囊提交，或到文件 Tab 插入路径。'
       : '工作区是干净的。'));
   }
+  options.append(panel);
 }
 
 function renderHostRequestPane(pane) {

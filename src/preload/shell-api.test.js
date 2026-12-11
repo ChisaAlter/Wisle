@@ -506,6 +506,9 @@ test('harness preload exposes upstream dshDesktop.updates/browser and dshPlatfor
   assert.equal(typeof updates?.status, 'function');
   assert.equal(typeof updates?.open, 'function');
   assert.equal(typeof updates?.subscribe, 'function');
+  assert.equal(typeof updates?.channels?.get, 'function');
+  assert.equal(typeof updates?.channels?.set, 'function');
+  assert.equal(typeof updates?.channels?.subscribe, 'function');
   const browser = exposures.dshDesktop?.browser;
   assert.equal(typeof browser?.acquire, 'function');
   assert.equal(typeof browser?.release, 'function');
@@ -1342,6 +1345,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
   // Verify createLauncherWindow preserves transparent shellWindowChrome (20px alpha corners),
   // passes --dshd-minimal=1, deduplicates desktop-stopped, and showLauncher passes dark/light query hints.
   const winSrc = require('node:fs').readFileSync(path.join(__dirname, '..', 'main', 'window.js'), 'utf8');
+  const { presentWindow } = require('../main/window-geometry-guard');
   const EventEmitter = require('node:events');
   const vm = require('node:vm');
   class FakeWin extends EventEmitter {
@@ -1375,6 +1379,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
     isLauncherLoaded: () => false,
     currentTheme: () => ({ scheme, bg }),
     getMinimalMode: () => true,
+    presentWindow,
     setLauncherWindow() {},
   });
   const darkWin = api.createLauncherWindow();

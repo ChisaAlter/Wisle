@@ -526,6 +526,57 @@
       "handleGitRpc": 21,
       "handleHostRpc": 116
     },
+    "vendor/dsh-cloud/client-src/CloudAccountSection.js": {
+      "BillingSummaryPanel": 73,
+      "BillingSummaryPanel/handleMachineSizeChange": 27,
+      "BillingSummaryPanel/handleRedeem": 33,
+      "BillingSummaryPanel/loadBilling": 21,
+      "DeepSeekAccountCard": 38,
+      "DeviceStatusBanner": 26,
+      "WisleAccountCard": 70
+    },
+    "vendor/dsh-cloud/client-src/CloudAccountSignedOut.js": {
+      "CloudServerDialog": 41
+    },
+    "vendor/dsh-cloud/client-src/CloudLauncher.js": {
+      "createCloudLauncher/CloudLauncher": 23,
+      "createCloudLauncher/CloudLauncher/handleSelect": 23,
+      "createCloudNotices/CloudNotices": 26,
+      "resolveLauncherConnectionStatus": 39
+    },
+    "vendor/dsh-cloud/client-src/HybridExecutionUi.js": {
+      "SessionTransferModal": 23,
+      "createCloudSessionController/runExportBundle": 25,
+      "createCloudSessionController/runImportBundle": 29,
+      "createCloudSessionOverlayHost/CloudSessionOverlayHost": 25,
+      "createHeroTargetSelector/HeroTargetSelector": 29,
+      "createHeroTargetSelector/HeroTargetSelector/buildHeroMenuItems": 32,
+      "createHeroTargetSelector/HeroTargetSelector/handleOpenFolder": 33,
+      "createHeroTargetSelector/HeroTargetSelector/handleSelect": 31,
+      "createHeroTargetSelector/HeroTargetSelector/rebindTargetSession": 24,
+      "createSessionHandoffActions/CloudSessionHeaderActions": 22,
+      "extractActualSessionMeta": 46,
+      "matchesTargetSession": 22,
+      "needsTargetSessionRebind": 27,
+      "resolveConversationEnvironment": 41,
+      "resolveHeroEnvironment": 25
+    },
+    "vendor/dsh-cloud/client-src/ModelSyncExtras.js": {
+      "createModelSyncExtras/ModelSyncExtras": 22
+    },
+    "vendor/dsh-cloud/client-src/cloud-store-normalize.js": {
+      "mergeCloudState": 25,
+      "normalizeSubscriptionSummary": 21,
+      "resolveIdentityPatch": 28
+    },
+    "vendor/dsh-cloud/client-src/cloud-store.js": {
+      "createCloudStore/getBillingSummary": 21,
+      "createCloudStore/refreshDetails": 24,
+      "createCloudStore/runBridgeCall": 24
+    },
+    "vendor/dsh-cloud/client-src/deepseek-account-store.js": {
+      "createDeepSeekAccountStore/syncFromAccountUi": 24
+    },
     "vendor/dsh-deepseek-tools/lib/api.js": {
       "wavChunks": 29
     },
@@ -596,6 +647,9 @@
     "src/main/wallpaper-catalog.js": 816,
     "src/main/window.js": 964,
     "tools/mobile-web-qa/fake-daemon-client.mjs": 1365,
+    "vendor/dsh-cloud/client-src/CloudAccountSection.js": 1607,
+    "vendor/dsh-cloud/client-src/HybridExecutionUi.js": 1831,
+    "vendor/dsh-cloud/client-src/cloud-store.js": 968,
     "vendor/dsh-project/lib/service.js": 980,
     "vendor/dsh-remote/lib/index.js": 2377,
     "vendor/dsh-whale/lib/index.js": 928

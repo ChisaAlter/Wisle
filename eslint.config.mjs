@@ -16,6 +16,7 @@ const CHECKED_FILES = [
   'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-remote/**/*.{js,mjs,cjs}',
   'vendor/dsh-shared/**/*.{js,mjs,cjs}',
+  'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
   'dsh-acp/**/*.{js,mjs,cjs}',
 ];
 
@@ -48,6 +49,9 @@ const NODE_ESM_FILES = [
   'vendor/dsh-remote/lib/**/*.{js,mjs}',
   'vendor/dsh-remote/plugin-src/**/*.mjs',
   'vendor/dsh-shared/lib/**/*.{js,mjs}',
+  'vendor/dsh-cloud/lib/**/*.{js,mjs}',
+  'vendor/dsh-cloud/scripts/**/*.mjs',
+  'vendor/dsh-cloud/tests/**/*.{js,mjs}',
   'dsh-acp/lib/**/*.{js,mjs}',
   'dsh-acp/tests/**/*.{js,mjs}',
   'dsh-acp/tools/**/*.{js,mjs}',
@@ -64,6 +68,7 @@ const BROWSER_SCRIPT_FILES = [
 const BROWSER_MODULE_FILES = [
   'mobile/web/**/*.{js,mjs}',
   'vendor/dsh-remote/plugin-src/client/**/*.js',
+  'vendor/dsh-cloud/client-src/**/*.js',
   'dsh-acp/client-src/**/*.js',
 ];
 
@@ -130,8 +135,25 @@ const RESTRICTED_FS_WRITE = [
     message: '写入改用 src/shared/fs-safe.js 的 atomicWriteFile（同目录临时文件 + rename）；不得直接调用 fs.promises.writeFile。',
   },
   {
-    selector: 'CallExpression[callee.object.name="fsPromises"][callee.property.name="writeFile"]',
-    message: '写入改用 src/shared/fs-safe.js 的 atomicWriteFile（同目录临时文件 + rename）；不得直接调用 fsPromises.writeFile。',
+    selector: 'CallExpression[callee.object.name=/^(fsPromises|fsp)$/][callee.property.name=/^(writeFile|writeFileSync)$/]',
+    message: '写入改用 src/shared/fs-safe.js 的 atomicWriteFile/atomicWriteFileSync（同目录临时文件 + rename）；不得直接调用 fsPromises/fsp.writeFile。',
+  },
+];
+
+// Direct renames that must go through src/shared/fs-safe.js renameWithRetry/
+// renameWithRetrySync (bounded Windows EPERM/EACCES/EBUSY sharing-violation retry).
+const RESTRICTED_FS_RENAME = [
+  {
+    selector: 'CallExpression[callee.object.name="fs"][callee.property.name=/^(rename|renameSync)$/]',
+    message: '重命名改用 src/shared/fs-safe.js 的 renameWithRetry/renameWithRetrySync（Windows 共享冲突退避重试）；不得直接调用 fs.rename/fs.renameSync。',
+  },
+  {
+    selector: 'CallExpression[callee.object.object.name="fs"][callee.object.property.name="promises"][callee.property.name="rename"]',
+    message: '重命名改用 src/shared/fs-safe.js 的 renameWithRetry（Windows 共享冲突退避重试）；不得直接调用 fs.promises.rename。',
+  },
+  {
+    selector: 'CallExpression[callee.object.name=/^(fsPromises|fsp)$/][callee.property.name=/^(rename|renameSync)$/]',
+    message: '重命名改用 src/shared/fs-safe.js 的 renameWithRetry/renameWithRetrySync（Windows 共享冲突退避重试）；不得直接调用 fsPromises/fsp.rename。',
   },
 ];
 
@@ -180,6 +202,7 @@ export default [
       'vendor/dsh-deepseek-tools/client/**', // 页面侧注入脚本（本期范围外）
       'vendor/dsh-deepseek-tools/tests/**', // 插件测试（本期范围外）
       'vendor/dsh-remote/lib/client.js', // 打包产物（esbuild，源码在 plugin-src/client）
+      'vendor/dsh-cloud/client/client.js', // 打包产物（esbuild，源码在 vendor/dsh-cloud/client-src）
       'dsh-acp/client/client.js', // 打包产物（esbuild，源码在 dsh-acp/client-src）
       'dsh-acp/lib/vendor/**', // 打包产物（tools/runtime-build 输出）
       // 范围内的打包 / 第三方产物
@@ -262,6 +285,7 @@ export default [
       'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-shared/**/*.{js,mjs,cjs}',
       'vendor/dsh-remote/**/*.{js,mjs,cjs}',
+      'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
       'dsh-acp/**/*.{js,mjs,cjs}',
     ],
     rules: {
@@ -341,6 +365,7 @@ export default [
       'src/launcher/**/*.{js,mjs,cjs}',
       'mobile/web/**/*.{js,mjs}',
       'vendor/dsh-remote/plugin-src/client/**/*.{js,mjs}',
+      'vendor/dsh-cloud/client-src/**/*.{js,mjs}',
       'dsh-acp/client-src/**/*.{js,mjs}',
     ],
     ignores: ['**/*.test.{js,mjs,cjs}', '**/*.child.cjs', '**/*.fixture.*', '**/*-test-kit.cjs'],
@@ -373,21 +398,69 @@ export default [
     ignores: ['**/*.test.{js,mjs,cjs}', '**/*.child.cjs', '**/*.fixture.*', '**/*-test-kit.cjs'],
     rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP] },
   },
-  // fs-safe (#432): deletion in update-center, workspace-fs, and usage-panel-preset
-  // must not throw or bypass safeRemoveSync; every call goes through fs-safe.js.
+  // Runtime fs-safe write + rename gate: all non-test src/main, src/launcher,
+  // and src/shared files must route direct writes and renames through
+  // src/shared/fs-safe.js (atomicWriteFile*/renameWithRetry*), except the
+  // audited primitives themselves and smoke harnesses.
+  {
+    files: [
+      'src/main/**/*.{js,mjs,cjs}',
+      'src/launcher/**/*.{js,mjs,cjs}',
+    ],
+    ignores: [
+      '**/*.test.{js,mjs,cjs}',
+      '**/*.child.cjs',
+      '**/*.fixture.*',
+      '**/*-test-kit.cjs',
+      'src/main/smoke/**',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        ...RESTRICTED_MKDTEMP,
+        ...RESTRICTED_FS_WRITE,
+        ...RESTRICTED_FS_RENAME,
+      ],
+    },
+  },
+  {
+    files: ['src/shared/**/*.{js,mjs,cjs}'],
+    ignores: [
+      '**/*.test.{js,mjs,cjs}',
+      'src/shared/fs-safe.js',
+      'src/shared/file-lock.js',
+      'src/shared/process-tree.js',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        ...RESTRICTED_FS_WRITE,
+        ...RESTRICTED_FS_RENAME,
+      ],
+    },
+  },
+  // fs-safe (#432): deletion in update-center, workspace-fs, usage-panel-preset,
+  // and config must not throw or bypass safeRemoveSync; every call goes through fs-safe.js.
   {
     files: [
       'src/main/update-center/**/*.{js,cjs}',
       'src/main/workspace-fs.js',
       'src/main/usage-panel-preset.js',
+      'src/main/config.js',
     ],
     ignores: ['**/*.test.{js,mjs,cjs}'],
-    rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP, ...RESTRICTED_FS_REMOVE] },
-  },
-  {
-    files: ['src/main/workspace-fs.js', 'src/main/config.js'],
-    ignores: ['**/*.test.{js,mjs,cjs}'],
-    rules: { 'no-restricted-syntax': ['error', ...RESTRICTED_SYNTAX_BASE, ...RESTRICTED_MKDTEMP, ...RESTRICTED_FS_REMOVE, ...RESTRICTED_FS_WRITE] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...RESTRICTED_SYNTAX_BASE,
+        ...RESTRICTED_MKDTEMP,
+        ...RESTRICTED_FS_REMOVE,
+        ...RESTRICTED_FS_WRITE,
+        ...RESTRICTED_FS_RENAME,
+      ],
+    },
   },
   // #443: production ownership only. Existing over-budget files/functions
   // retain explicit ceilings in structure-baseline.json; new ones get 800/20.
@@ -470,6 +543,14 @@ export default [
         },
       ],
     },
+  },
+  // Mobile web layer boundary & zero-cycle gate: enforce 4-layer hierarchy in
+  // mobile/web/app/ and disallow circular ES module imports across mobile/web/.
+  {
+    files: ['mobile/web/**/*.{js,mjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/mobile-web-boundary': 'error' },
   },
   // Main-process circular-dependency guardrail: prevent new static require/import
   // cycles in src/main/**. Pre-existing out-of-scope cycles stay allowlisted.

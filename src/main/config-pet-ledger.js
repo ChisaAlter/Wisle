@@ -6,7 +6,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { app } = require('electron');
 const { ACCOUNTING_VERSION, normalizeGrowthState } = require('./pet-growth');
 const petSettings = require('./pet-settings');
-const { atomicWriteFile, atomicWriteFileSync } = require('../shared/fs-safe');
+const { atomicWriteFile, atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 
 const PET_LEDGER_VERSION = 2;
 const DEFAULT_PET_LEDGER_DEBOUNCE_MS = 250;
@@ -139,7 +139,7 @@ function readPetLedgerFile(file, readOnly = false) {
     }
   } catch { /* corrupt JSON falls through to quarantine */ }
   if (readOnly) return { exists: true, ledger: null, skipCache: true };
-  try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch (error) { return { exists: true, ledger: null, unreadable: error }; }
+  try { renameWithRetrySync(file, `${file}.corrupt-${Date.now()}`); } catch (error) { return { exists: true, ledger: null, unreadable: error }; }
   return { exists: false, ledger: null };
 }
 
