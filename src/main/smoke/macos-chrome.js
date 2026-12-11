@@ -371,22 +371,22 @@ async function runMacosChromeQa(win, wc, helpers) {
     await record('boot.native-buttons-layout', async () => {
       const { getHarnessView, setBootHarnessCovered } = require('../window');
       const view = getHarnessView();
-      assert.ok(view && view.webContents === wc && win.getBrowserViews().includes(view));
+      assert.ok(view && view.webContents === wc && win.contentView.children.includes(view));
       const bounds = view.getBounds();
       try {
         const deadline = Date.now() + 12_000;
-        win.removeBrowserView(view);
+        win.contentView.removeChildView(view);
         setBootHarnessCovered(win, false);
         await waitFor(() => win.webContents.executeJavaScript(`Boolean(document.body && !document.body.hasAttribute('data-harness-covered') && getComputedStyle(document.body).visibility === 'visible')`), 'real boot visibility', deadline);
         // The underlying boot WebContents can be throttled while covered by the
-        // Harness BrowserView; wait for Chromium to commit a real non-flat frame
+        // Harness WebContentsView; wait for Chromium to commit a real non-flat frame
         // before macOS `screencapture` reads the NSWindow backing store.
         await waitForPaintSurface(win.webContents, 'boot paint surface', deadline);
         await sleep(250);
         result.screenshots.push(await captureWindow(win, native, dir, 'boot'));
         return 'existing boot document uncovered; live Harness view retained';
       } finally {
-        win.addBrowserView(view);
+        win.contentView.addChildView(view);
         view.setBounds(bounds);
         setBootHarnessCovered(win, true);
         await waitFor(() => win.webContents.executeJavaScript(`Boolean(document.body?.hasAttribute('data-harness-covered'))`), 'Harness coverage restored');

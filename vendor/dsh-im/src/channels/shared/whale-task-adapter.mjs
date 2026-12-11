@@ -402,8 +402,10 @@ export function createSharedWhaleTaskAdapter(ctx, options) {
       );
       return { taskReplySent: receipt.outcome === 'sent' };
     } catch (error) {
-      if (sendingStatus) return { taskReplySent: true };
-      return `任务控制未执行：${error.message}`;
+      if (sendingStatus && error?.knownUnsent !== true) {
+        return '任务查询发送结果未确认，请先检查原会话或在桌面查看。';
+      }
+      return '后台任务授权或原会话不可用，请在桌面查看；未返回任务内容。';
     }
   }
 

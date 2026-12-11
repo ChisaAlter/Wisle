@@ -221,4 +221,144 @@ describe('SessionTabBar', () => {
     fireEvent.click(menuItems[0]!)
     expect(h.openSession).toHaveBeenCalledWith(sid('s1'))
   })
+
+  it('supports roving tabIndex and ArrowLeft/ArrowRight/Home/End navigation with wrap-around', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+    expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+
+    const tab1 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s1"]')!
+    const tab2 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s2"]')!
+    const tab3 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s3"]')!
+    const close1 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s1"]')!
+    const close2 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s2"]')!
+    const close3 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s3"]')!
+
+    // Only the active tab and its close button start in the sequential Tab order.
+    expect(tab1.tabIndex).toBe(0)
+    expect(tab2.tabIndex).toBe(-1)
+    expect(tab3.tabIndex).toBe(-1)
+    expect(close1.tabIndex).toBe(0)
+    expect(close2.tabIndex).toBe(-1)
+    expect(close3.tabIndex).toBe(-1)
+
+    tab1.focus()
+    expect(document.activeElement).toBe(tab1)
+
+    fireEvent.keyDown(tab1, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab2)
+    expect(tab2.tabIndex).toBe(0)
+    expect(close2.tabIndex).toBe(0)
+    expect(tab1.tabIndex).toBe(-1)
+    expect(close1.tabIndex).toBe(-1)
+
+    fireEvent.keyDown(tab2, { key: 'End' })
+    expect(document.activeElement).toBe(tab3)
+    expect(tab3.tabIndex).toBe(0)
+
+    // ArrowRight wraps from last tab to first tab.
+    fireEvent.keyDown(tab3, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab1)
+
+    // ArrowLeft wraps from first tab to last tab.
+    fireEvent.keyDown(tab1, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(tab3)
+
+    // Home jumps back to the first tab.
+    fireEvent.keyDown(tab3, { key: 'Home' })
+    expect(document.activeElement).toBe(tab1)
+
+    // Pressing Enter or Space on an inactive focused tab selects it.
+    fireEvent.keyDown(tab1, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab2)
+    fireEvent.keyDown(tab2, { key: 'Enter' })
+    expect(h.openSession).toHaveBeenCalledWith(sid('s2'))
+  })
+
+  it('does not intercept Enter or Space on closeBtn and closes without selecting the tab', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+    ])
+
+    const tab1 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s1"]')!
+    const tab2 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s2"]')!
+    const close2 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s2"]')!
+
+    // Move roving focus to inactive tab2, then focus its close button.
+    tab1.focus()
+    fireEvent.keyDown(tab1, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab2)
+    expect(close2.tabIndex).toBe(0)
+
+    close2.focus()
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    close2.dispatchEvent(enterEvent)
+    expect(enterEvent.defaultPrevented).toBe(false)
+    expect(h.openSession).not.toHaveBeenCalled()
+
+    const spaceEvent = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    close2.dispatchEvent(spaceEvent)
+    expect(spaceEvent.defaultPrevented).toBe(false)
+    expect(h.openSession).not.toHaveBeenCalled()
+
+    // Native button activation triggers click -> onClose without calling onSelect.
+    fireEvent.click(close2)
+    expect(h.tabIds()).toEqual(['s1'])
+    expect(h.openSession).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(tab1)
+  })
+
+  it('closes the focused tab on Delete or Backspace and moves focus to an adjacent tab', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+
+    const tab1 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s1"]')!
+    const tab2 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s2"]')!
+    const tab3 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s3"]')!
+
+    // Focus tab2 and press Delete -> closes s2 and moves focus to previous tab s1.
+    tab2.focus()
+    fireEvent.keyDown(tab2, { key: 'Delete' })
+    expect(h.tabIds()).toEqual(['s1', 's3'])
+    expect(document.activeElement).toBe(tab1)
+
+    // Focus first tab s1 and press Backspace -> closes s1 and moves focus to next tab s3.
+    fireEvent.keyDown(tab1, { key: 'Backspace' })
+    expect(h.tabIds()).toEqual(['s3'])
+    expect(document.activeElement).toBe(tab3)
+  })
+
+  it('keeps one focusable tab stop on the last active tab while a global panel is open', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2']))
+    const sessions = [
+      makeSession('s1', '会话一', false),
+      makeSession('s2', '会话二', true),
+    ]
+    const h = makeHarness(sessions)
+    expect(h.tabIds()).toEqual(['s1', 's2'])
+
+    // Open a global panel: no tab is aria-selected, but last active tab s2 stays focusable.
+    h.updateSessions(sessions, 'plugins')
+    const tab1 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s1"]')!
+    const tab2 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s2"]')!
+    expect(tab1.getAttribute('aria-selected')).toBe('false')
+    expect(tab2.getAttribute('aria-selected')).toBe('false')
+    expect(tab1.tabIndex).toBe(-1)
+    expect(tab2.tabIndex).toBe(0)
+
+    // Pressing Enter on the focusable tab closes the panel and returns to the session.
+    tab2.focus()
+    fireEvent.keyDown(tab2, { key: 'Enter' })
+    expect(h.focusConversation).toHaveBeenCalledOnce()
+  })
 })

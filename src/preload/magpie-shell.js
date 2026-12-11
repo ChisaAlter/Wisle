@@ -18,6 +18,11 @@ if (process.isMainFrame && /^file:.*magpie-shell\.html(?:[?#].*)?$/u.test(locati
       ipcRenderer.on('magpie:shell-meta', receive);
       return () => ipcRenderer.removeListener('magpie:shell-meta', receive);
     },
+    onLocale: (/** @type {(locale: unknown) => void} */ listener) => {
+      const receive = (/** @type {Electron.IpcRendererEvent} */ _event, /** @type {unknown} */ locale) => listener(locale);
+      ipcRenderer.on('shell:locale', receive);
+      return () => ipcRenderer.removeListener('shell:locale', receive);
+    },
     reloadPage: () => ipcRenderer.send('magpie:reload'),
   });
 }

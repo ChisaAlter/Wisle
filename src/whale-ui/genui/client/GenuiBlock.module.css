@@ -251,7 +251,6 @@
   font-size: var(--dsl-g-font-body);
   font-family: inherit;
   line-height: var(--dsl-g-line-body);
-  outline: none;
   width: 100%;
 }
 
@@ -262,7 +261,11 @@
   color: var(--dsw-alias-label-primary, CanvasText);
 }
 
-.input:focus, .select:focus {
+.input:focus:not(:focus-visible), .select:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.input:focus-visible, .select:focus-visible {
   border-color: var(--dsl-g-accent);
   outline: 2px solid var(--dsl-g-accent);
   outline-offset: 1px;
@@ -1449,10 +1452,12 @@ img.mediaPlayer { aspect-ratio: 16 / 9; object-fit: cover; background: var(--dsl
   font-size: var(--dsl-g-font-title);
   font-family: inherit;
   line-height: var(--dsl-g-line-body);
-  outline: none;
   resize: vertical;
 }
-.textarea:focus {
+.textarea:focus:not(:focus-visible) {
+  outline: none;
+}
+.textarea:focus-visible {
   border-color: var(--dsl-g-accent);
   outline: 2px solid var(--dsl-g-accent);
   outline-offset: 1px;

@@ -4,6 +4,7 @@ let chatOpen = false;
 let chatBusy = false;
 /** @type {{ x: number, y: number, w: number, h: number } | null} */
 let chatRect = null; // { x, y, w, h } — joins petBounds so the card takes clicks
+/** @type {{ x: number, y: number, w: number, h: number } | null} */
 let chatPickerRect = null; // floating menu joins the interactive area only while open
 /** @type {{ x: number, y: number, w: number, h: number } | null} */
 let chatFeedbackRect = null;
@@ -40,19 +41,38 @@ function showChatFeedback(text) {
   requestFrame();
 }
 
+/**
+ * @param {any} host
+ * @param {{ x: number, y: number, w: number, h: number } | null} anchorRect
+ * @param {number} w
+ * @param {number} h
+ */
+function computeChatFeedbackPos(host, anchorRect, w, h) {
+  const anchor = anchorRect || chatAnchor(petBodyBounds(), host, w, h);
+  const x = Math.min(Math.max(anchor.x, host.x + 4), host.x + host.width - w - 4);
+  const hostY = host.y || 0;
+  let y = anchor.y - h - 8;
+  if (y < hostY + 4) y = anchor.y + anchor.h + 8;
+  y = Math.min(Math.max(y, hostY + 4), hostY + host.height - h - 4);
+  return { x, y, w, h };
+}
+
+/** @param {{ x: number, y: number, w: number, h: number }} next */
+function applyChatFeedbackPos(next) {
+  const changed = !chatFeedbackRect || chatFeedbackRect.x !== next.x || chatFeedbackRect.y !== next.y;
+  chatFeedbackRect = next;
+  if (changed && chatFeedbackEl) {
+    chatFeedbackEl.style.left = `${next.x}px`;
+    chatFeedbackEl.style.top = `${next.y}px`;
+  }
+}
+
 function syncChatFeedbackPos() {
   if (!chatFeedbackEl || chatFeedbackEl.hidden) return;
   const host = homeRect || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   const w = chatFeedbackEl.offsetWidth;
   const h = chatFeedbackEl.offsetHeight;
-  const anchor = chatRect || chatAnchor(petBodyBounds(), host, w, h);
-  const x = Math.min(Math.max(anchor.x, host.x + 4), host.x + host.width - w - 4);
-  let y = anchor.y - h - 8;
-  if (y < (host.y || 0) + 4) y = anchor.y + anchor.h + 8;
-  y = Math.min(Math.max(y, (host.y || 0) + 4), (host.y || 0) + host.height - h - 4);
-  chatFeedbackRect = { x, y, w, h };
-  chatFeedbackEl.style.left = x + 'px';
-  chatFeedbackEl.style.top = y + 'px';
+  applyChatFeedbackPos(computeChatFeedbackPos(host, chatRect, w, h));
 }
 const chatLog = []; // { role: 'user'|'her'|'err', text }
 let chatTypingEl = null;
@@ -93,24 +113,116 @@ function chatAnchor(b, host, w, h) {
   return { x: Math.round(x), y: Math.round(y), w, h };
 }
 
-// Card size comes from layout each call — the thread grows as they talk.
-function syncChatPos() {
+function readCardGeometry() {
   if (!chatOpen || !chatEl || typeof chatEl.offsetWidth !== 'number') {
+    return null;
+  }
+  const prevCardPos = !chatRect && typeof chatEl.getBoundingClientRect === 'function'
+    ? chatEl.getBoundingClientRect()
+    : null;
+  return {
+    w: chatEl.offsetWidth || 248,
+    h: chatEl.offsetHeight || 120,
+    prevCardPos,
+  };
+}
+
+function readPickerGeometry() {
+  if (!chatPickerOpen || !chatPickerEl || chatPickerEl.hidden) {
+    return null;
+  }
+  const trigger = chatPart('#pc-model-trigger');
+  const triggerRect = trigger ? trigger.getBoundingClientRect() : null;
+  if (!triggerRect) {
+    return { triggerRect: null, w: 0, h: 0 };
+  }
+  return {
+    triggerRect,
+    w: chatPickerEl.offsetWidth,
+    h: chatPickerEl.offsetHeight,
+  };
+}
+
+function readFeedbackGeometry() {
+  if (!chatFeedbackEl || chatFeedbackEl.hidden) {
+    return null;
+  }
+  return {
+    w: chatFeedbackEl.offsetWidth,
+    h: chatFeedbackEl.offsetHeight,
+  };
+}
+
+function readChatLayout() {
+  const card = readCardGeometry();
+  const picker = readPickerGeometry();
+  const feedback = readFeedbackGeometry();
+  if (!card && !picker && !feedback) {
+    return null;
+  }
+  return { card, picker, feedback };
+}
+
+/**
+ * @param {any} nextChat
+ * @param {any} prevChatRect
+ * @param {boolean} pickerVisible
+ * @param {any} nextPicker
+ * @param {any} nextFeedback
+ */
+function applyChatLayout(nextChat, prevChatRect, pickerVisible, nextPicker, nextFeedback) {
+  if (nextChat && chatEl) {
+    const posChanged = !prevChatRect || prevChatRect.x !== nextChat.x || prevChatRect.y !== nextChat.y;
+    if (posChanged || prevChatRect.w !== nextChat.w || prevChatRect.h !== nextChat.h) {
+      chatRect = nextChat;
+    }
+    if (posChanged) {
+      chatEl.style.left = `${nextChat.x}px`;
+      chatEl.style.top = `${nextChat.y}px`;
+    }
+  }
+  if (!pickerVisible) {
+    chatPickerRect = null;
+  } else if (nextPicker) {
+    applyChatPickerPos(nextPicker);
+  }
+  if (nextFeedback) {
+    applyChatFeedbackPos(nextFeedback);
+  }
+}
+
+// Read all chat card, picker, and feedback geometry before any style writes so
+// positioning never interleaves layout reads and writes into forced reflows.
+function syncChatPos() {
+  const layout = readChatLayout();
+  if (!layout) {
     return;
   }
   const host = homeRect || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  const w = chatEl.offsetWidth || 248;
-  const h = chatEl.offsetHeight || 120;
-  const next = chatAnchor(petBodyBounds(), host, w, h);
-  const nx = next.x;
-  const ny = next.y;
-  if (!chatRect || chatRect.x !== nx || chatRect.y !== ny || chatRect.h !== h) {
-    chatRect = { x: nx, y: ny, w, h };
-    chatEl.style.left = `${nx}px`;
-    chatEl.style.top = `${ny}px`;
+  const prevChatRect = chatRect;
+  let nextChat = null;
+  let cardDx = 0;
+  let cardDy = 0;
+  if (layout.card) {
+    nextChat = chatAnchor(petBodyBounds(), host, layout.card.w, layout.card.h);
+    if (prevChatRect) {
+      cardDx = nextChat.x - prevChatRect.x;
+      cardDy = nextChat.y - prevChatRect.y;
+    } else if (layout.card.prevCardPos && (layout.card.prevCardPos.left || layout.card.prevCardPos.top)) {
+      cardDx = nextChat.x - layout.card.prevCardPos.left;
+      cardDy = nextChat.y - layout.card.prevCardPos.top;
+    }
   }
-  syncChatPickerPos();
-  syncChatFeedbackPos();
+  const nextPicker = layout.picker?.triggerRect
+    ? computeChatPickerPos(host, {
+      right: layout.picker.triggerRect.right + cardDx,
+      top: layout.picker.triggerRect.top + cardDy,
+    }, layout.picker.w, layout.picker.h)
+    : null;
+  const nextFeedback = layout.feedback
+    ? computeChatFeedbackPos(host, nextChat || chatRect, layout.feedback.w, layout.feedback.h)
+    : null;
+  applyChatLayout(nextChat, prevChatRect, Boolean(layout.picker), nextPicker, nextFeedback);
 }
 
 function chatScrollDown() {
@@ -252,6 +364,29 @@ function chatSyncPickTitle(sel) {
   }
 }
 
+/**
+ * @param {any} host
+ * @param {{ right: number, top: number }} anchor
+ * @param {number} width
+ * @param {number} height
+ */
+function computeChatPickerPos(host, anchor, width, height) {
+  const left = Math.round(Math.min(Math.max(anchor.right - width, host.x + 4), host.x + host.width - width - 4));
+  const above = anchor.top - height - 8;
+  const top = Math.round(Math.min(Math.max(above, host.y + 4), host.y + host.height - height - 4));
+  return { x: left, y: top, w: width, h: height };
+}
+
+/** @param {{ x: number, y: number, w: number, h: number }} next */
+function applyChatPickerPos(next) {
+  const changed = !chatPickerRect || chatPickerRect.x !== next.x || chatPickerRect.y !== next.y;
+  chatPickerRect = next;
+  if (changed && chatPickerEl) {
+    chatPickerEl.style.left = `${next.x}px`;
+    chatPickerEl.style.top = `${next.y}px`;
+  }
+}
+
 function syncChatPickerPos() {
   if (!chatPickerOpen || !chatPickerEl || chatPickerEl.hidden) { chatPickerRect = null; return; }
   const trigger = chatPart('#pc-model-trigger');
@@ -260,12 +395,7 @@ function syncChatPickerPos() {
   const host = homeRect || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   const width = chatPickerEl.offsetWidth;
   const height = chatPickerEl.offsetHeight;
-  const left = Math.round(Math.min(Math.max(anchor.right - width, host.x + 4), host.x + host.width - width - 4));
-  const above = anchor.top - height - 8;
-  const top = Math.round(Math.min(Math.max(above, host.y + 4), host.y + host.height - height - 4));
-  chatPickerEl.style.left = `${left}px`;
-  chatPickerEl.style.top = `${top}px`;
-  chatPickerRect = { x: left, y: top, w: width, h: height };
+  applyChatPickerPos(computeChatPickerPos(host, anchor, width, height));
 }
 
 // Effort options follow the picked model; the whole side cell hides when
