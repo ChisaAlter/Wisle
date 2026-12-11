@@ -51,6 +51,7 @@ class DshViewModel(
     private val store: DeviceStore,
     private val savedStateHandle: SavedStateHandle? = null,
     private val deferInitialStoreLoad: Boolean = false,
+    private val attentionNotifier: AttentionNotifier = NoOpAttentionNotifier,
     private val createClient: (Offer, SavedComputer?, String, (SavedComputer) -> Unit, (JsonObject) -> Unit, (String) -> Unit) -> RelayClient =
         { offer, saved, device, persist, mux, name ->
             RelayClient(offer, saved, device, persist, mux, name, extraIceServers = parseExtraIceServers(store))
@@ -61,6 +62,7 @@ class DshViewModel(
         webRtcPeerFactory: WebRtcPeerFactory?,
         savedStateHandle: SavedStateHandle? = null,
         deferInitialStoreLoad: Boolean = false,
+        attentionNotifier: AttentionNotifier = NoOpAttentionNotifier,
     ) : this(
         store = deviceStore,
         savedStateHandle = savedStateHandle,
@@ -77,6 +79,7 @@ class DshViewModel(
                 extraIceServers = parseExtraIceServers(deviceStore),
             )
         },
+        attentionNotifier = attentionNotifier,
     )
     private var routeState by mutableStateOf(Route.Connect)
     var route: Route
@@ -447,6 +450,7 @@ class DshViewModel(
     private var pendingRestoredPanel = savedStateHandle?.get<String>(KEY_PANEL).orEmpty()
     private var pendingRestoredSessionId = savedStateHandle?.get<String>(KEY_SESSION_ID).orEmpty()
     private var pendingRestoredServer = savedStateHandle?.get<String>(KEY_SELECTED_SERVER).orEmpty()
+    private var pendingNotificationSessionId = ""
     private var draftSaveJob: Job? = null
     private val imageDrafts = LinkedHashMap<String, List<NativeImage>>(MAX_IMAGE_DRAFTS, 0.75f, true)
     private val fileDrafts = LinkedHashMap<String, List<NativeFileAttachment>>(MAX_IMAGE_DRAFTS, 0.75f, true)
@@ -787,6 +791,7 @@ class DshViewModel(
         history = emptyList(); beforeSeq = null
         liveApprovals.clear(); resolvedApprovals.clear()
         liveQuestions.clear(); resolvedQuestions.clear()
+        attentionNotifier.cancelAll()
         unreadSessions.clear(); completedTurns.clear()
         dynamicPermissionsServer = ""; dynamicPermissions = emptyList()
         mentionFiles = emptyList(); mentionFilesSessionId = ""
@@ -1600,6 +1605,8 @@ class DshViewModel(
                         updateSelectedServer(nextKey)
                         lastCloudSpaceId = target
                         history = emptyList(); beforeSeq = null; liveApprovals.clear(); resolvedApprovals.clear()
+                        liveQuestions.clear(); resolvedQuestions.clear()
+                        attentionNotifier.cancelAll()
                         refreshingHistory = false; historyDirty = false
                         panel = ""; panelData = obj(); panelBusy = false
                         update {
@@ -1611,6 +1618,9 @@ class DshViewModel(
                                 queue = emptyList(),
                                 usage = null,
                                 approval = null,
+                                question = null,
+                                pendingApprovals = emptyList(),
+                                pendingQuestions = emptyList(),
                                 sessions = emptyList(),
                                 hostName = nextName,
                                 draft = "",
@@ -1808,6 +1818,7 @@ class DshViewModel(
         history = emptyList(); beforeSeq = null
         liveApprovals.clear(); resolvedApprovals.clear()
         liveQuestions.clear(); resolvedQuestions.clear()
+        attentionNotifier.cancelAll()
         historyImages.clear(); historyImageReads.values.forEach { it.cancel() }; historyImageReads.clear()
         val shouldRetainRestoredPanel = pendingRestoredRoute == Route.Chat.name && pendingRestoredPanel.isNotBlank() &&
             (pendingRestoredServer.isBlank() || pendingRestoredServer == serverKey)
@@ -1990,12 +2001,13 @@ class DshViewModel(
                 val recoveryEpoch = generation
                 liveApprovals.clear(); resolvedApprovals.clear()
                 liveQuestions.clear(); resolvedQuestions.clear()
+                attentionNotifier.cancelAll()
                 dynamicPermissionsServer = ""
                 history = emptyList(); beforeSeq = null; refreshingHistory = false; historyDirty = false; catalogDirty = false
                 historyImageReads.values.forEach { it.cancel() }; historyImageReads.clear(); historyImages.clear()
                 if (panel !in RETAINED_TASK_PANELS) { panel = ""; panelData = obj() }
                 panelBusy = false; cancelGitReview(); restoringTasks = true; catalogReady = false
-                update { copy(epoch = recoveryEpoch.toString(), approval = null, question = null, busy = false, olderLoading = false, loading = true, connLabel = reconnectStatusText) }
+                update { copy(epoch = recoveryEpoch.toString(), approval = null, question = null, pendingApprovals = emptyList(), pendingQuestions = emptyList(), busy = false, olderLoading = false, loading = true, connLabel = reconnectStatusText) }
                 if (!foregroundFlow.value) {
                     update { copy(connLabel = "已暂停自动重连，回到前台后继续") }
                     foregroundFlow.first { it }
@@ -2023,8 +2035,12 @@ class DshViewModel(
             catalogReady = true
             pendingRestoredSessionId = ""
             if (chat.sessionId != restoredSession) return
-            val session = restoredSession.takeIf { id -> chat.sessions.any { it.id == id } }
-                ?: chat.sessions.firstOrNull()?.id.orEmpty()
+            val targetFromNotification = pendingNotificationSessionId.takeIf { id -> id.isNotBlank() && chat.sessions.any { it.id == id } }.orEmpty()
+            if (targetFromNotification.isNotBlank()) pendingNotificationSessionId = ""
+            val session = targetFromNotification.ifBlank {
+                restoredSession.takeIf { id -> chat.sessions.any { it.id == id } }
+                    ?: chat.sessions.firstOrNull()?.id.orEmpty()
+            }
             if (session.isBlank()) update { copy(sessionId = "", loading = false) }
             else {
                 if (connecting) connectionStatus = "正在载入会话与控制项…"
@@ -2296,6 +2312,7 @@ class DshViewModel(
         val cachedGit = sessionGitCache[id]
         update { copy(sessionId = id, title = session?.title ?: "新会话", rows = emptyList(), queue = emptyList(), usage = null,
             approval = pendingApproval(id), question = pendingQuestion(id, null),
+            pendingApprovals = allPendingApprovals(), pendingQuestions = allPendingQuestions(),
             hasOlder = false, loading = true, readOnly = if (session?.readOnly == true) "只读会话" else "",
             running = session?.running == true, draft = draftData.string(draftKey(id)),
             attachments = imageDrafts[draftKey(id)].orEmpty(), fileAttachments = fileDrafts[draftKey(id)].orEmpty(), error = "",
@@ -2494,6 +2511,7 @@ class DshViewModel(
             running = isRunningNow,
             hasOlder = if (older || beforeSeq == minSeq) result["hasMore"].flag() && minSeq != null else hasOlder,
             approval = pendingApproval(id), question = pendingQuestion(id, projectedQuestion),
+            pendingApprovals = allPendingApprovals(), pendingQuestions = allPendingQuestions(),
             permission = permCatalog.find { it.id == permissions }?.label ?: permissions.ifBlank { permission },
             permissionCurrent = permissions.ifBlank { permissionCurrent }, permissionOptions = permCatalog,
             planOn = if (plan.isNotEmpty()) if (plan["pending"].flag()) !plan["active"].flag() else plan["active"].flag() else planOn,
@@ -2565,6 +2583,27 @@ class DshViewModel(
         val live = liveQuestions.entries.firstOrNull { it.key.first == id && it.key !in resolvedQuestions }?.value
         if (live != null) return live
         return projected?.takeIf { (id to it.requestId) !in resolvedQuestions }
+    }
+    private fun allPendingApprovals(): List<NativeApproval> =
+        liveApprovals.entries
+            .filter { it.key !in resolvedApprovals }
+            .map { (_, item) -> if (item.rpcId.isBlank()) item.copy(error = "正在同步审批连接，稍后重试") else item }
+    private fun allPendingQuestions(): List<NativeUserQuestion> =
+        liveQuestions.entries
+            .filter { it.key !in resolvedQuestions }
+            .map { it.value }
+    private fun sessionTitleFor(sessionId: String): String =
+        (allSessions + subagentList + chat.sessions).find { it.id == sessionId }?.title?.takeIf { it.isNotBlank() }
+            ?: if (chat.sessionId == sessionId && chat.title.isNotBlank()) chat.title else sessionId
+    internal fun openSessionFromNotification(sessionId: String) {
+        if (sessionId.isBlank()) return
+        if (catalogReady && !connecting && !chat.offline && (allSessions + chat.sessions).any { it.id == sessionId }) {
+            pendingNotificationSessionId = ""
+            panel = ""
+            openSession(sessionId)
+        } else {
+            pendingNotificationSessionId = sessionId
+        }
     }
     private fun effectivePermissions(): List<NativePermissionOption> = dynamicPermissions.ifEmpty { PERMISSIONS }
     private suspend fun ensurePermissionCatalog(connection: MobileSessionTransport, epoch: Long) {
@@ -2721,16 +2760,35 @@ class DshViewModel(
             val rpcId = payload.string("rpcId").ifBlank { envelope.string("rpcId") }
             if (id.isNotBlank() && owner.isNotBlank() && rpcId.isNotBlank()) {
                 resolvedApprovals.remove(owner to id)
-                liveApprovals[owner to id] = NativeApproval(id, event.string("toolName"), event.string("reason"), "",
+                val approvalItem = NativeApproval(id, event.string("toolName"), event.string("reason"), "",
                     listOf(NativeApprovalAction("rejected", "拒绝"), NativeApprovalAction("allowed-once", "允许一次")), rpcId, owner)
-                if (owner == chat.sessionId) update { copy(approval = pendingApproval(owner)) }
+                liveApprovals[owner to id] = approvalItem
+                update {
+                    copy(
+                        approval = if (owner == sessionId) pendingApproval(owner) else approval,
+                        pendingApprovals = allPendingApprovals(),
+                    )
+                }
+                if (owner != chat.sessionId || !foreground) {
+                    attentionNotifier.notifyApproval(owner, id, sessionTitleFor(owner), approvalItem.title, approvalItem.command)
+                }
             }
             return
         }
         if (type == "approval/resolved") {
-            val key = owner to event.string("approvalId")
+            val approvalId = event.string("approvalId")
+            val key = owner to approvalId
             liveApprovals.remove(key); resolvedApprovals.add(key)
-            if (owner == chat.sessionId) { update { copy(approval = pendingApproval(owner)) }; refreshHistory() }
+            if (owner.isNotBlank() && approvalId.isNotBlank()) {
+                attentionNotifier.cancel(owner, "approval:$approvalId")
+            }
+            update {
+                copy(
+                    approval = if (owner == sessionId) pendingApproval(owner) else approval,
+                    pendingApprovals = allPendingApprovals(),
+                )
+            }
+            if (owner == chat.sessionId) refreshHistory()
             return
         }
         if (type == "question/requested") {
@@ -2740,7 +2798,7 @@ class DshViewModel(
             val items = parseUserQuestionItems(event["questions"].arrayValue())
             if (requestId.isNotBlank() && owner.isNotBlank() && rpcId.isNotBlank() && items.isNotEmpty()) {
                 resolvedQuestions.remove(owner to requestId)
-                liveQuestions[owner to requestId] = NativeUserQuestion(
+                val questionItem = NativeUserQuestion(
                     requestId = requestId,
                     callId = callId,
                     rpcId = rpcId,
@@ -2748,14 +2806,34 @@ class DshViewModel(
                     continued = false,
                     questions = items,
                 )
-                if (owner == chat.sessionId) update { copy(question = pendingQuestion(owner)) }
+                liveQuestions[owner to requestId] = questionItem
+                update {
+                    copy(
+                        question = if (owner == sessionId) pendingQuestion(owner) else question,
+                        pendingQuestions = allPendingQuestions(),
+                    )
+                }
+                if (owner != chat.sessionId || !foreground) {
+                    val promptText = items.firstOrNull()?.let { it.header.ifBlank { it.question } }.orEmpty()
+                    attentionNotifier.notifyQuestion(owner, requestId, sessionTitleFor(owner), promptText)
+                }
             }
             return
         }
         if (type == "question/resolved") {
-            val key = owner to event.string("requestId").ifBlank { event.string("id") }
+            val requestId = event.string("requestId").ifBlank { event.string("id") }
+            val key = owner to requestId
             liveQuestions.remove(key); resolvedQuestions.add(key)
-            if (owner == chat.sessionId) { update { copy(question = pendingQuestion(owner, null)) }; refreshHistory() }
+            if (owner.isNotBlank() && requestId.isNotBlank()) {
+                attentionNotifier.cancel(owner, "question:$requestId")
+            }
+            update {
+                copy(
+                    question = if (owner == sessionId) pendingQuestion(owner, null) else question,
+                    pendingQuestions = allPendingQuestions(),
+                )
+            }
+            if (owner == chat.sessionId) refreshHistory()
             return
         }
         if (owner != chat.sessionId) return
@@ -3014,9 +3092,10 @@ class DshViewModel(
         if (request.type == "refreshModels") { refreshModelCatalogAsync(request.sessionId.ifBlank { chat.sessionId }); return }
         if (request.type == "new") { panel = "new"; return }
         if (request.type == "open") { openSession(request.sessionId); return }
-        if (request.sessionId != chat.sessionId) return
+        val isCrossSessionApproval = request.type == "approve" && request.sessionId.isNotBlank() && request.sessionId != chat.sessionId
+        if (!isCrossSessionApproval && request.sessionId != chat.sessionId) return
         if (request.type == "retry") { if (chat.offline || !catalogReady) onForeground() else openSession(request.sessionId); return }
-        if (connecting || chat.offline || !catalogReady || chat.busy || chat.loading || chat.readOnly.isNotBlank() && request.type != "older") return
+        if (connecting || chat.offline || !catalogReady || chat.busy || chat.loading || (!isCrossSessionApproval && chat.readOnly.isNotBlank() && request.type != "older")) return
         val id = request.sessionId
         val submitted = request.text
         update { copy(busy = true, banner = "") }
@@ -3117,14 +3196,22 @@ class DshViewModel(
                     "planOff" -> command(connection, id, "/plan off")
                     "slash" -> command(connection, id, request.line)
                     "approve" -> {
-                        val approval = chat.approval ?: return@action
+                        val approval = liveApprovals[id to request.approvalId]
+                            ?: chat.approval?.takeIf { it.sessionId == id && it.id == request.approvalId }
+                            ?: return@action
                         require(approval.id == request.approvalId && approval.actions.any { it.id == request.actionId })
                         require(approval.sessionId == id && approval.rpcId.isNotBlank()) { "审批连接尚未同步，请稍后重试" }
                         connection.host("respond", obj("rpcId" to approval.rpcId, "value" to
                             obj("sessionId" to id, "approvalId" to approval.id, "outcome" to request.actionId)))
-                        if (epoch == generation && chat.sessionId == id) {
+                        if (epoch == generation) {
                             liveApprovals.remove(id to approval.id); resolvedApprovals.add(id to approval.id)
-                            update { copy(approval = pendingApproval(id)) }
+                            attentionNotifier.cancel(id, "approval:${approval.id}")
+                            update {
+                                copy(
+                                    approval = if (sessionId == id) pendingApproval(id) else this.approval,
+                                    pendingApprovals = allPendingApprovals(),
+                                )
+                            }
                         }
                     }
                 }
@@ -3204,7 +3291,8 @@ class DshViewModel(
                 if (epoch == generation && chat.sessionId == id) {
                     liveQuestions.remove(id to q.requestId)
                     resolvedQuestions.add(id to q.requestId)
-                    update { copy(question = pendingQuestion(id, null)) }
+                    attentionNotifier.cancel(id, "question:${q.requestId}")
+                    update { copy(question = pendingQuestion(id, null), pendingQuestions = allPendingQuestions()) }
                     loadHistory(connection, epoch, id)
                 }
             } finally {
