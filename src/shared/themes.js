@@ -328,6 +328,20 @@ function tokensFromSeeds(id, name, scheme, seeds) {
 }
 
 /**
+ * @param {object} [options]
+ * @param {Record<string, unknown>} [options.harness]
+ * @returns {'light' | 'dark' | 'system'}
+ */
+function resolveNativeThemeSource(options = {}) {
+  const harness = options.harness || readHarnessThemeSettingsLive();
+  const preference = harness.preference;
+  if (preference === 'light' || preference === 'dark' || preference === 'system') {
+    return preference;
+  }
+  return 'system';
+}
+
+/**
  * @param {unknown} preference
  * @param {boolean} systemDark
  * @returns {'dark' | 'light'}
@@ -441,6 +455,7 @@ module.exports = {
   THEMES,
   FAMILY_SEEDS,
   listThemes,
+  resolveNativeThemeSource,
   resolveTheme,
   officialShellBackground,
   usesOfficialShellChrome,
