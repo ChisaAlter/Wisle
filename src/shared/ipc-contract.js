@@ -86,6 +86,33 @@ const stringPair = (args) => [asString(args[0]), asString(args[1])];
 const stringTriple = (args) => [asString(args[0]), asString(args[1]), asString(args[2])];
 /** @type {(args: unknown[]) => unknown[]} */
 const objectArg = (args) => [asObject(args[0])];
+/**
+ * Validate cloud session export payload, rejecting any `dshHome` override.
+ * @type {(args: unknown[]) => unknown[]}
+ */
+const cloudSessionExportPayload = (args) => {
+  const payload = asObject(args[0]);
+  if (payload && Object.prototype.hasOwnProperty.call(payload, 'dshHome') && payload.dshHome !== undefined) {
+    throw Object.assign(new Error('dshHome override is not allowed'), { code: 'VALIDATION_ERROR' });
+  }
+  return [payload];
+};
+/**
+ * Validate cloud session import payload, rejecting `dshHome` overrides and inline `bundle` payloads over IPC.
+ * @type {(args: unknown[]) => unknown[]}
+ */
+const cloudSessionImportPayload = (args) => {
+  const payload = asObject(args[0]);
+  if (payload) {
+    if (Object.prototype.hasOwnProperty.call(payload, 'dshHome') && payload.dshHome !== undefined) {
+      throw Object.assign(new Error('dshHome override is not allowed'), { code: 'VALIDATION_ERROR' });
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, 'bundle') && payload.bundle !== undefined) {
+      throw Object.assign(new Error('inline bundle import is not allowed over IPC'), { code: 'VALIDATION_ERROR' });
+    }
+  }
+  return [payload];
+};
 /** @type {(args: unknown[]) => unknown[]} */
 const stringObjectPair = (args) => [asString(args[0]), asObject(args[1])];
 /** @type {(args: unknown[]) => unknown[]} */
@@ -182,6 +209,9 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:updates-status', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:updates-open', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:updates-changed', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:updates-channel-get', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:updates-channel-set', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredString },
+  { channel: 'shell:updates-channel-changed', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Update center (overlay window or shared surfaces) ---------------------
   { channel: 'shell:update-center-state', kind: 'invoke', roles: CENTER_CALLERS,
@@ -649,8 +679,8 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-billing-summary', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-subscription-redeem', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-space-sandbox-config', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-session-export', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
-  { channel: 'shell:cloud-session-import', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-session-export', kind: 'invoke', roles: HARNESS_ONLY, validate: cloudSessionExportPayload },
+  { channel: 'shell:cloud-session-import', kind: 'invoke', roles: HARNESS_ONLY, validate: cloudSessionImportPayload },
   { channel: 'shell:cloud-linked-servers-list', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-linked-server-create', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-linked-server-update', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },

@@ -1736,7 +1736,7 @@ export function createCloudSessionMenuContribution({ target, cloudStore, control
  * Create `conversation.session.header.actions` cloud control:
  * - Local sessions return `null` (zero header chrome clutter; actions live in context menus).
  * - Cloud sessions render a single 28px ghost `Menu` trigger with handoff/migration actions.
- * @param {{ cloudStore: any, useCloudState: () => Record<string, any>, sessionController?: ReturnType<typeof createCloudSessionController> }} deps
+ * @param {{ cloudStore: any, useCloudState: () => Record<string, any>, sessionController?: ReturnType<typeof createCloudSessionController>, getUiWorkspace?: () => any }} deps
  */
 export function createSessionHandoffActions({ cloudStore, useCloudState, sessionController, getUiWorkspace }) {
   /** @param {{ sessionId?: string, useSessions?: Function, t: Function }} props */
