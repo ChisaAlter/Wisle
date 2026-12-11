@@ -336,6 +336,43 @@
     return tone === 'error' || actions.length ? 6000 : 3000;
   }
 
+  /** @type {Array<{ node: HTMLElement, close: () => void }>} */
+  const activeToasts = [];
+  let escapeListenerBound = false;
+
+  function pruneDisconnectedToasts() {
+    for (let i = activeToasts.length - 1; i >= 0; i -= 1) {
+      if (activeToasts[i].node.isConnected === false) {
+        activeToasts.splice(i, 1);
+      }
+    }
+  }
+
+  /** @param {KeyboardEvent} event */
+  function onDocumentToastEscape(event) {
+    if (event.key !== 'Escape') return;
+    pruneDisconnectedToasts();
+    if (!activeToasts.length) {
+      syncToastEscapeListener();
+      return;
+    }
+    const newest = activeToasts[activeToasts.length - 1];
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    newest.close();
+  }
+
+  function syncToastEscapeListener() {
+    if (activeToasts.length > 0 && !escapeListenerBound) {
+      document.addEventListener('keydown', onDocumentToastEscape, true);
+      escapeListenerBound = true;
+    } else if (activeToasts.length === 0 && escapeListenerBound) {
+      document.removeEventListener('keydown', onDocumentToastEscape, true);
+      escapeListenerBound = false;
+    }
+  }
+
   // Every notice fades on its own unless the caller explicitly requests a
   function fbI18n() {
     return typeof window !== 'undefined'
@@ -382,7 +419,7 @@
 
   // One bottom-right notice. Pass `holdMs: null` or `holdMs: 0` for a
   // persistent notice (`holdMs: null` or `holdMs: 0`); failures and notices
-  // with actions hold longer.
+  // with actions hold longer and always expose a focusable close button.
   /**
    * @param {{ title?: string, body: string, tone?: string, holdMs?: number | null, actions?: Array<{ label: string, onClick: () => void }> }} options
    */
@@ -390,6 +427,7 @@
     if (!body) return { close() {} };
     const hold = resolveNoticeHold(holdMs, tone, actions);
     const persistent = hold === 0;
+    const showClose = persistent || tone === 'error' || actions.length > 0;
     const node = document.createElement('div');
     node.className = 'shell-feedback-toast';
     node.dataset.tone = tone;
@@ -403,10 +441,59 @@
     text.textContent = !isDefaultTitle ? title + sep + body : body;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
-    const close = () => { clearTimeout(timer); node.remove(); };
+    let closed = false;
+    let remainingMs = hold + 1000;
+    let timerStartedAt = 0;
+    let hovered = false;
+    let focused = false;
+    let paused = false;
+    const entry = { node, close: () => {} };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      const idx = activeToasts.indexOf(entry);
+      if (idx >= 0) activeToasts.splice(idx, 1);
+      pruneDisconnectedToasts();
+      syncToastEscapeListener();
+      node.remove();
+    };
+    entry.close = close;
+    const pauseTimer = () => {
+      if (persistent || closed || paused) return;
+      paused = true;
+      clearTimeout(timer);
+      timer = undefined;
+      if (timerStartedAt > 0) {
+        remainingMs = Math.max(0, remainingMs - (Date.now() - timerStartedAt));
+      }
+      node.classList.add('shell-feedback-paused');
+    };
+    const resumeTimer = () => {
+      if (persistent || closed || !paused || hovered || focused) return;
+      paused = false;
+      node.classList.remove('shell-feedback-paused');
+      timerStartedAt = Date.now();
+      timer = setTimeout(close, Math.max(1000, remainingMs));
+    };
     node.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') { event.stopPropagation(); close(); }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
     });
+    if (!persistent) {
+      node.addEventListener('mouseenter', () => { hovered = true; pauseTimer(); });
+      node.addEventListener('mouseleave', () => { hovered = false; resumeTimer(); });
+      node.addEventListener('focusin', () => { focused = true; pauseTimer(); });
+      node.addEventListener('focusout', (event) => {
+        const next = /** @type {Node | null} */ (event.relatedTarget);
+        if (next && node.contains(next)) return;
+        focused = false;
+        resumeTimer();
+      });
+    }
     node.append(text);
     if (actions.length) {
       const actionGroup = document.createElement('span');
@@ -421,12 +508,15 @@
       }
       node.append(actionGroup);
     }
-    if (persistent) node.append(closeButton(fbText('closeNotice'), close));
+    if (showClose) node.append(closeButton(fbText('closeNotice'), close));
     host().append(node);
+    activeToasts.push(entry);
+    syncToastEscapeListener();
     if (!persistent) {
       node.style.setProperty('--dsh-toast-hold', hold + 'ms');
       node.classList.add('shell-feedback-transient');
-      timer = setTimeout(close, hold + 1000);
+      timerStartedAt = Date.now();
+      timer = setTimeout(close, remainingMs);
     }
     schedulePlacement();
     return { close };

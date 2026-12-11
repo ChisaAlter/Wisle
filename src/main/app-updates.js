@@ -139,12 +139,18 @@ function createUpdateFlow({
    * @param {any} onProgress
    * @param {Record<string, any>} check
    */
-  function gateInstallUpdate(onProgress, check) {
-    return state.desktopResources.launcher.installUpdate(onProgress, {
-      confirmUnverified: confirmUnverifiedColdStart,
-      expectedCheck: check,
-      downloadMode: check?.downloadMode,
-    });
+  async function gateInstallUpdate(onProgress, check) {
+    await state.commandManager?.idle?.();
+    state.updateInstalling = true;
+    try {
+      return await state.desktopResources.launcher.installUpdate(onProgress, {
+        confirmUnverified: confirmUnverifiedColdStart,
+        expectedCheck: check,
+        downloadMode: check?.downloadMode,
+      });
+    } finally {
+      state.updateInstalling = false;
+    }
   }
 
   /**
@@ -267,11 +273,18 @@ function createUpdateFlow({
     if (info.status === 'available') {
       const ask = await confirmDialog(win, await updateAskOptions(info));
       if (ask.response !== 0) return;
-      const result = await state.desktopResources.launcher.installUpdate(() => {}, {
-        confirmUnverified: (/** @type {any} */ unverified) => confirmUnverifiedColdStart(unverified, win),
-        expectedCheck: info,
-        downloadMode: ask.downloadMode,
-      });
+      await state.commandManager?.idle?.();
+      state.updateInstalling = true;
+      let result;
+      try {
+        result = await state.desktopResources.launcher.installUpdate(() => {}, {
+          confirmUnverified: (/** @type {any} */ unverified) => confirmUnverifiedColdStart(unverified, win),
+          expectedCheck: info,
+          downloadMode: ask.downloadMode,
+        });
+      } finally {
+        state.updateInstalling = false;
+      }
       if (result.launched || result.declined || (result.cancelled && result.code === 'cancelled')) return;
       await confirmDialog(win, {
         type: result.manualInstall || result.openedPage ? 'info' : 'error',

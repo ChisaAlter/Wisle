@@ -7,6 +7,13 @@ const { resolveTheme, officialShellBackground, windowBackgroundForShell } = requ
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { createRegisterIpc } = require('./ipc-register');
+const { isLoopbackHttpUrl } = require('./local-url');
+const {
+  getMainWindow,
+  getHarnessView,
+  getHarnessWebContents,
+  emitThemeChange,
+} = require('./window-registry');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
   windowsAcrylicSupported,
@@ -158,22 +165,16 @@ function hideNativeMenu(win) {
 }
 
 function isHarnessUrl(url) {
-  const { isLoopbackHttpUrl } = require('./local-url');
   return isLoopbackHttpUrl(url);
 }
 
 /** @param {any} win */
 function getOwnedHarnessView(win) {
-  try {
-    const windowMod = require('./window');
-    const owner = typeof windowMod.getMainWindow === 'function' ? windowMod.getMainWindow() : null;
-    if (win && owner && win !== owner) return null;
-    const view = typeof windowMod.getHarnessView === 'function' ? windowMod.getHarnessView() : null;
-    if (!view || view.webContents?.isDestroyed?.()) return null;
-    return view;
-  } catch {
-    return null;
-  }
+  const owner = getMainWindow();
+  if (win && owner && win !== owner) return null;
+  const view = getHarnessView();
+  if (!view || view.webContents?.isDestroyed?.()) return null;
+  return view;
 }
 
 function paintBackground(win, color) {
@@ -203,7 +204,6 @@ function authorizedRole(event, roles) {
 
 function windowFromEvent(event, role) {
   if (role === IPC_ROLES.HARNESS) {
-    const { getMainWindow } = require('./window');
     return getMainWindow();
   }
   return BrowserWindow.fromWebContents(event.sender);
@@ -278,14 +278,9 @@ function sendWindowState(win) {
   if (!win.webContents.isDestroyed()) {
     win.webContents.send('shell:window-state', payload);
   }
-  try {
-    const { getHarnessWebContents } = require('./window');
-    const harnessWc = getHarnessWebContents(win);
-    if (harnessWc && !harnessWc.isDestroyed()) {
-      harnessWc.send('shell:window-state', payload);
-    }
-  } catch {
-    // window module is still loading
+  const harnessWc = getHarnessWebContents(win);
+  if (harnessWc && !harnessWc.isDestroyed()) {
+    harnessWc.send('shell:window-state', payload);
   }
 }
 
@@ -474,9 +469,7 @@ function prepareHarnessChrome(win) {
 
 function applyAppTheme() {
   const theme = currentTheme();
-  const { getHarnessWebContents } = require('./window');
-  require('./desktop-pet').getDesktopPet()?.setTheme(theme);
-  require('./magpie-window').syncMagpieTheme?.(theme);
+  emitThemeChange(theme);
   for (const win of BrowserWindow.getAllWindows()) {
     const harnessWc = getHarnessWebContents(win);
     if (harnessWc && isHarnessUrl(harnessWc.getURL())) {
