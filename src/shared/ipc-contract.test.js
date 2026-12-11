@@ -401,15 +401,15 @@ function indexViolations(contract, exposure, surfaces = INDEX_SURFACES) {
     for (const [kind, roles] of kinds) {
       for (const role of roles) {
         const found = contract.some((row) => row.channel === channel
-          && row.kind === kind && row.roles.includes(role));
+          && row.kind === kind && row.roles.includes(role) && row.pending !== true);
         if (!found) {
-          violations.push(`${channel}: the preload exposes ${kind} to ${role} but no contract row authorizes it`);
+          violations.push(`${channel}: the preload exposes ${kind} to ${role} but no non-pending contract row authorizes it`);
         }
       }
     }
   }
   for (const row of contract) {
-    if (row.transport === 'webContents') continue;
+    if (row.transport === 'webContents' || row.pending === true) continue;
     for (const role of surfaces) {
       if (!row.roles.includes(role)) continue;
       if (!exposure.get(row.channel)?.get(row.kind)?.has(role)) {
@@ -470,16 +470,21 @@ test('surface checks reject fixture over-exposure and unbound contract rows', ()
     { channel: 'shell:demo', kind: 'invoke', roles: [IPC_ROLES.HARNESS], validate: () => [] },
     { channel: 'shell:wants-boot', kind: 'invoke', roles: [IPC_ROLES.BOOT], validate: () => [] },
     { channel: 'shell:evt', kind: 'event', roles: [IPC_ROLES.BOOT] },
+    { channel: 'shell:pending-demo', kind: 'invoke', roles: [IPC_SURFACES.PET_LIVE2D], validate: () => [], pending: true },
   ];
   const exposure = new Map([
     // Over-exposed: bound on boot although the contract only authorizes harness.
     ['shell:demo', new Map([['invoke', new Set([IPC_ROLES.BOOT, IPC_ROLES.HARNESS])]])],
+    // Pending channel must never be exposed unconditionally by preload.
+    ['shell:pending-demo', new Map([['invoke', new Set([IPC_SURFACES.PET_LIVE2D])]])],
     // shell:wants-boot has no binding at all; shell:evt is never subscribed.
     ['shell:evt', new Map()],
   ]);
   const violations = indexViolations(contract, exposure);
   assert.ok(violations.some((v) => v.includes('shell:demo') && v.includes(IPC_ROLES.BOOT)),
     `over-exposure not reported: ${violations}`);
+  assert.ok(violations.some((v) => v.includes('shell:pending-demo') && v.includes(IPC_SURFACES.PET_LIVE2D)),
+    `pending channel exposure not reported: ${violations}`);
   assert.ok(violations.some((v) => v.includes('shell:wants-boot')),
     `unbound contract row not reported: ${violations}`);
   assert.ok(violations.some((v) => v.includes('shell:evt')),
@@ -607,3 +612,27 @@ test('every literal push channel in main/launcher code is a contract event', () 
     assert.ok(events.has(channel), `${channel}: pushed to renderers but not a contract event`);
   }
 });
+
+test('shell:start-desktop validator allows omitted options or allowlisted launcher tabs only', () => {
+  const row = IPC_CONTRACT.find((entry) => entry.channel === 'shell:start-desktop' && entry.kind === 'invoke');
+  assert.ok(row, 'shell:start-desktop row must exist');
+  assert.doesNotThrow(() => row.validate([]));
+  assert.doesNotThrow(() => row.validate([undefined]));
+  assert.doesNotThrow(() => row.validate([{}]));
+  assert.doesNotThrow(() => row.validate([{ tab: 'import' }]));
+  assert.doesNotThrow(() => row.validate([{ tab: 'plugins' }]));
+
+  for (const bad of [
+    ['import'],
+    [null],
+    [['import']],
+    [{ tab: 'home' }],
+    [{ tab: 'settings' }],
+    [{ tab: '../import' }],
+    [{ tab: 42 }],
+    [{ tab: 'import' }, 'extra'],
+  ]) {
+    assert.throws(() => row.validate(bad), TypeError, `expected rejection for ${JSON.stringify(bad)}`);
+  }
+});
+

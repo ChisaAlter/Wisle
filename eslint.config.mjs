@@ -289,8 +289,10 @@ export default [
   },
   // The shared request-body primitive is the one place allowed to accumulate
   // req 'data' chunks; every caller goes through readBodyLimited.
+  // Standalone bundled plugin dsh-acp ships independently and implements its own
+  // bounded request-body reader with oversize drain in lib/http-transport.js.
   {
-    files: ['src/shared/secret.js'],
+    files: ['src/shared/secret.js', 'dsh-acp/lib/http-transport.js'],
     rules: { 'whaleisle/no-request-body-accumulate': 'off' },
   },
   {

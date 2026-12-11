@@ -826,7 +826,6 @@
       },
       "TS7006": {
         "Parameter 'after' implicitly has an 'any' type.": 1,
-        "Parameter 'child' implicitly has an 'any' type.": 1,
         "Parameter 'choices' implicitly has an 'any' type.": 1,
         "Parameter 'count' implicitly has an 'any' type.": 1,
         "Parameter 'current' implicitly has an 'any' type.": 1,
@@ -841,9 +840,6 @@
         "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'reasoningEffort' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 3
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ 阅读与输入: Element[]; 会话用量: Element[]; 权限: Element[]; 模型: Element[]; 文件: Element[]; 外观: Element[]; 电脑外观: Element[]; 界面设置: Element[]; ... <n> more ...; 关于: Element[]; }'.": 1
       }
     },
     "mobile/web/app/sheets.js": {
@@ -1728,13 +1724,6 @@
       }
     },
     "mobile/web/ui/settings-hub.js": {
-      "TS2339": {
-        "Property 'accessMode' does not exist on type '{}'.": 1,
-        "Property 'channel' does not exist on type '{}'.": 1,
-        "Property 'gitLine' does not exist on type '{}'.": 1,
-        "Property 'scheme' does not exist on type '{}'.": 1,
-        "Property 'usage' does not exist on type '{}'.": 1
-      },
       "TS7006": {
         "Parameter 'origin' implicitly has an 'any' type.": 1,
         "Parameter 'pane' implicitly has an 'any' type.": 1,
@@ -2238,7 +2227,7 @@
     },
     "scripts/lib/desktop-perf-worker.cjs": {
       "TS2322": {
-        "Type '(args_0: string, args_1: readonly string[] | SpawnOptionsWithoutStdio | SpawnOptions | SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> | ... <n> more ... | undefined, args_2: unknown) => ChildProcess' is not assignable to type '{ (command: string, options?: SpawnOptionsWithoutStdio | undefined): ChildProcessWithoutNullStreams; (command: string, options: SpawnOptionsWithStdioTuple<...>): ChildProcessByStdio<...>; (command: string, options: SpawnOptionsWithStdioTuple<...>): ChildProcessByStdio<...>; (command: string, options: SpawnOptionsWit...'.": 1,
+        "Type '(args_0: string, args_1: readonly string[] | SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> | SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioNull> | ... <n> more ... | undefined, args_2: unknown) => ChildProcess' is not assignable to type '{ (command: string, options?: SpawnOptionsWithoutStdio | undefined): ChildProcessWithoutNullStreams; (command: string, options: SpawnOptionsWithStdioTuple<...>): ChildProcessByStdio<...>; (command: string, options: SpawnOptionsWithStdioTuple<...>): ChildProcessByStdio<...>; (command: string, options: SpawnOptionsWit...'.": 1,
         "Type 'Signals | null' is not assignable to type 'null'.": 1,
         "Type 'number | null' is not assignable to type 'null'.": 2
       },
@@ -2253,7 +2242,7 @@
         "Property 'sleep' does not exist on type '{}'.": 4
       },
       "TS2345": {
-        "Argument of type '[string, readonly string[] | SpawnOptionsWithoutStdio | SpawnOptions | SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> | ... <n> more ... | undefined, unknown]' is not assignable to parameter of type '[command: string, args: readonly string[], options: SpawnOptions]'.": 1
+        "Argument of type '[string, readonly string[] | SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> | SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioNull> | ... <n> more ... | undefined, unknown]' is not assignable to parameter of type '[command: string, args: readonly string[], options: SpawnOptions]'.": 1
       },
       "TS7005": {
         "Variable 'entries' implicitly has an 'any[]' type.": 1,
@@ -2493,7 +2482,7 @@
     },
     "scripts/lib/test-prerequisites.cjs": {
       "TS2339": {
-        "Property 'productName' does not exist on type '{ root?: string | undefined; platform?: Platform | undefined; existsSync?: ((path: PathLike) => boolean) | undefined; readFileSync?: { (path: PathOrFileDescriptor, options?: { ...; } | ... <n> more ... | undefined): NonSharedBuffer; (path: PathOrFileDescriptor, options: BufferEncoding | { ...; }): string; (path: PathO...'.": 1
+        "Property 'productName' does not exist on type '{ root?: string | undefined; platform?: Platform | undefined; existsSync?: ((path: PathLike) => boolean) | undefined; readFileSync?: { (path: PathOrFileDescriptor, options?: { ...; } | ... <n> more ... | undefined): NonSharedBuffer; (path: PathOrFileDescriptor, options: { ...; } | BufferEncoding): string; (path: PathO...'.": 1
       },
       "TS7006": {
         "Parameter 'check' implicitly has an 'any' type.": 3,
@@ -5660,9 +5649,6 @@
       "TS18048": {
         "'app.dock' is possibly 'undefined'.": 1
       },
-      "TS2345": {
-        "Argument of type '({ label: string; submenu: ({ click: () => void; accelerator?: any; label: string; } | { role: string; label: string; type?: undefined; } | { type: string; role?: undefined; label?: undefined; })[]; role?: undefined; } | { ...; } | { ...; })[]' is not assignable to parameter of type '(MenuItem | MenuItemConstructorOptions)[]'.": 1
-      },
       "TS7006": {
         "Parameter 'fallbackAccelerator' implicitly has an 'any' type.": 1,
         "Parameter 'fallbackClick' implicitly has an 'any' type.": 1,
@@ -6536,30 +6522,6 @@
         "Rest parameter 'parts' implicitly has an 'any[]' type.": 2
       }
     },
-    "src/main/renderer-recovery.js": {
-      "TS2769": {
-        "No overload matches this call.": 1
-      },
-      "TS7005": {
-        "Variable 'hangTimer' implicitly has an 'any' type.": 3,
-        "Variable 'taken' implicitly has an 'any[]' type.": 1
-      },
-      "TS7006": {
-        "Parameter 'details' implicitly has an 'any' type.": 1,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1,
-        "Parameter 'why' implicitly has an 'any' type.": 2
-      },
-      "TS7031": {
-        "Binding element 'label' implicitly has an 'any' type.": 1,
-        "Binding element 'reportPath' implicitly has an 'any' type.": 1,
-        "Binding element 'why' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'hangTimer' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'taken' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
     "src/main/shell-p0-qa.js": {
       "TS18047": {
         "'menu' is possibly 'null'.": 1
@@ -7411,22 +7373,9 @@
       "TS7006": {
         "Parameter 'candidate' implicitly has an 'any' type.": 1,
         "Parameter 'candidates' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 1,
         "Parameter 'fromBase' implicitly has an 'any' type.": 1,
-        "Parameter 'homeDir' implicitly has an 'any' type.": 1,
         "Parameter 'listRegisteredWorkspaces' implicitly has an 'any' type.": 1,
-        "Parameter 'projectId' implicitly has an 'any' type.": 2,
-        "Parameter 'projects' implicitly has an 'any' type.": 1,
-        "Parameter 'pushUnique' implicitly has an 'any' type.": 1,
-        "Parameter 'realHome' implicitly has an 'any' type.": 1,
-        "Parameter 'record' implicitly has an 'any' type.": 1,
-        "Parameter 'resolved' implicitly has an 'any' type.": 1,
-        "Parameter 'safePath' implicitly has an 'any' type.": 1,
-        "Parameter 'target' implicitly has an 'any' type.": 1,
-        "Parameter 'workstreamId' implicitly has an 'any' type.": 1
-      },
-      "TS7019": {
-        "Rest parameter 'parts' implicitly has an 'any[]' type.": 1
+        "Parameter 'target' implicitly has an 'any' type.": 1
       }
     },
     "src/main/workspace-fs.js": {
@@ -8922,16 +8871,14 @@
         "Property 'checked' does not exist on type 'EventTarget'.": 1,
         "Property 'checked' does not exist on type 'HTMLElement'.": 1,
         "Property 'disabled' does not exist on type 'HTMLElement'.": 1,
-        "Property 'message' does not exist on type '{}'.": 1,
         "Property 'whaleUpdateCenter' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2531": {
         "Object is possibly 'null'.": 18
       },
       "TS7006": {
-        "Parameter 'arg' implicitly has an 'any' type.": 1,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 3,
+        "Parameter 'id' implicitly has an 'any' type.": 2,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'route' implicitly has an 'any' type.": 1,
         "Parameter 'seconds' implicitly has an 'any' type.": 1,
