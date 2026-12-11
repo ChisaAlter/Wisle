@@ -163,10 +163,9 @@ function layoutSmokeHarnessViews(win) {
   const bounds = win.getContentBounds();
   const width = Math.max(bounds.width || 0, 1680);
   const height = Math.max(bounds.height || 0, 1000);
-  for (const view of win.getBrowserViews()) {
+  for (const view of win.contentView.children) {
     try {
       view.setBounds({ x: 0, y: 0, width, height });
-      view.setAutoResize({ width: true, height: true });
     } catch {
       // View may already be gone.
     }
