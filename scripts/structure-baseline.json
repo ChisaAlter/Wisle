@@ -387,9 +387,6 @@
     "src/main/shortcuts.js": {
       "createShortcutService/attachInput/beforeInput": 59
     },
-    "src/main/smoke/welcome-presentation.js": {
-      "assertWelcomePresentation": 23
-    },
     "src/main/update-dialog.js": {
       "show": 22
     },

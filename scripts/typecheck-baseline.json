@@ -6044,20 +6044,6 @@
         "Variable 'timer' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "src/main/smoke/welcome-presentation.js": {
-      "TS18047": {
-        "'root' is possibly 'null'.": 1
-      },
-      "TS2339": {
-        "Property 'complete' does not exist on type 'Element'.": 1,
-        "Property 'naturalWidth' does not exist on type 'Element'.": 1,
-        "Property 'sheet' does not exist on type 'Element'.": 1
-      },
-      "TS2345": {
-        "Argument of type 'Element | null' is not assignable to parameter of type 'Element'.": 1,
-        "Argument of type 'HTMLElement | null' is not assignable to parameter of type 'Element'.": 1
-      }
-    },
     "src/main/system-proxy.js": {
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 1,
@@ -6537,24 +6523,6 @@
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{}'.": 3
-      }
-    },
-    "src/main/welcome-window.js": {
-      "TS2339": {
-        "Property 'cancelSignIn' does not exist on type 'object'.": 1,
-        "Property 'copySignInLink' does not exist on type 'object'.": 1,
-        "Property 'id' does not exist on type 'object'.": 1,
-        "Property 'messages' does not exist on type 'object'.": 1,
-        "Property 'saveApiKey' does not exist on type 'object'.": 1,
-        "Property 'skip' does not exist on type 'object'.": 1,
-        "Property 'startSignIn' does not exist on type 'object'.": 1,
-        "Property 'takeNotice' does not exist on type 'object'.": 1
-      },
-      "TS7006": {
-        "Parameter '_event' implicitly has an 'any' type.": 3,
-        "Parameter 'event' implicitly has an 'any' type.": 2,
-        "Parameter 'id' implicitly has an 'any' type.": 2,
-        "Parameter 'value' implicitly has an 'any' type.": 1
       }
     },
     "src/main/window.js": {
@@ -8101,11 +8069,6 @@
       },
       "TS7034": {
         "Variable 'view' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "src/renderer/welcome-renderer.child.cjs": {
-      "TS2322": {
-        "Type 'string' is not assignable to type '\"dark\" | \"light\" | \"system\"'.": 1
       }
     },
     "src/renderer/window-controls.js": {
