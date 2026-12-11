@@ -219,7 +219,7 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
       assert.equal(nativePrompts.at(-1).defaultId, 0);
       assert.equal(nativePrompts.at(-1).cancelId, 0);
 
-      // Full handoffToCloud -> handoffToLocal with build verification command (`node -e ...`).
+      // Full handoffToCloud -> handoffToLocal with allowlisted build command (`npm --version`) requiring native confirmation.
       const toCloud = await runtime.handoffToCloud({
         spaceId: 'sp_1',
         sessionId: 'sess_1',
@@ -228,19 +228,24 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
       assert.equal(toCloud.ok, true);
       assert.equal(toCloud.handoffId, 'hoff_1');
 
+      const promptCountBeforeHandoff = nativePrompts.length;
       const toLocal = await runtime.handoffToLocal({
         spaceId: 'sp_1',
         sessionId: 'sess_1',
         snapshotId: 'hoff_1',
         targetRepoPath: targetRepo,
-        runBuildCommand: `"${process.execPath}" -e "console.log('build-verified')"`,
+        runBuildCommand: 'npm --version',
       });
+      assert.equal(nativePrompts.length, promptCountBeforeHandoff + 1);
+      assert.equal(nativePrompts.at(-1).defaultId, 0);
+      assert.equal(nativePrompts.at(-1).cancelId, 0);
+      assert.match(String(nativePrompts.at(-1).detail || ''), /npm --version/);
       assert.equal(toLocal.applied, true);
       assert.equal(git(targetRepo, ['rev-parse', 'HEAD']), baseSha);
       assert.equal(fs.readFileSync(path.join(targetRepo, 'app.js'), 'utf8'), 'console.log("handoff-ok");\n');
       assert.equal(fs.readFileSync(path.join(targetRepo, 'new-file.txt'), 'utf8'), 'untracked-ok');
       assert.equal(toLocal.buildResult?.exitCode, 0);
-      assert.match(toLocal.buildResult?.stdout || '', /build-verified/);
+      assert.match(toLocal.buildResult?.stdout || '', /\d+\.\d+/);
 
       // Inbound rpc.request with actorUserId='u_alice' (no botId) must hit default grantStanding('space-actor')
       // even when native fallback is declined; explicit wrong botId must remain denied.
@@ -1833,5 +1838,222 @@ test('cloudRuntime reconnect() and handleSystemResume() recover active/unpaired 
         server.close(resolve);
       });
     }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('handoff build commands enforce strict allowlist and native confirmation', async () => {
+  const { parseSafeBuildCommand, runLocalBuildCommand } = require('./cloud-api');
+  const { performHandoffToLocal, runNativeTrustDialog } = require('./cloud-handoff');
+  const handoffSnapshot = require('./handoff-snapshot');
+
+  await withOwnedTempDir('wisle-handoff-build-allowlist-', async (tmpDir) => {
+    const sourceRepo = path.join(tmpDir, 'source');
+    const targetRepo = path.join(tmpDir, 'target');
+    fs.mkdirSync(sourceRepo, { recursive: true });
+    fs.mkdirSync(targetRepo, { recursive: true });
+
+    git(sourceRepo, ['init']);
+    git(sourceRepo, ['config', 'core.autocrlf', 'false']);
+    git(sourceRepo, ['config', 'user.email', 'test@example.com']);
+    git(sourceRepo, ['config', 'user.name', 'Test User']);
+    fs.writeFileSync(path.join(sourceRepo, 'index.js'), 'module.exports = 1;\n', 'utf8');
+    git(sourceRepo, ['add', '.']);
+    git(sourceRepo, ['commit', '-m', 'init']);
+    execFileSync('git', ['clone', '--quiet', '-c', 'core.autocrlf=false', sourceRepo, targetRepo]);
+    git(targetRepo, ['config', 'core.autocrlf', 'false']);
+    fs.writeFileSync(path.join(sourceRepo, 'index.js'), 'module.exports = 2;\n', 'utf8');
+
+    const authority = createWorkspaceAuthority({ workspace: sourceRepo, extraWorkspaces: [targetRepo] });
+    const captured = await handoffSnapshot.captureSnapshot({
+      repoPath: sourceRepo,
+      snapshotId: 'snap-verify-1',
+      workspaceAuthority: authority,
+    });
+    const envelope = JSON.stringify({
+      format: 'wisle-git-pack-v1',
+      snapshotId: captured.snapshotId,
+      refName: captured.refName,
+      baseSha: captured.baseSha,
+      snapshotCommitSha: captured.snapshotCommitSha,
+      bundleSha256: captured.bundleSha256,
+      fingerprint: captured.fingerprint,
+      packBase64: captured.packBuffer.toString('base64'),
+    });
+    const baseCommitSha = captured.baseSha || 'unborn';
+    const stageBundleSha256 = crypto.createHash('sha256').update(
+      JSON.stringify({
+        baseCommitSha,
+        patchPayload: envelope,
+        untrackedFiles: [],
+      }),
+      'utf8',
+    ).digest('hex');
+    const remoteSnapshot = {
+      baseCommitSha,
+      patchPayload: envelope,
+      bundleSha256: stageBundleSha256,
+      untrackedFiles: [],
+    };
+
+    const disallowedCommands = [
+      'sh -c "echo INERT_CONTROL"',
+      '/bin/dash -c "echo INERT_DASH_BYPASS"',
+      '/usr/bin/env sh -c "echo INERT_HANDOFF_BYPASS"',
+      'zsh -c "echo bypass"',
+      'fish -c "echo bypass"',
+      'ksh -c "echo bypass"',
+      'pwsh -Command "echo bypass"',
+      'wsl.exe echo bypass',
+      'sudo npm test',
+      'xargs echo',
+      'node -e "console.log(1)"',
+      `"${process.execPath}" -e "console.log(1)"`,
+      '/usr/bin/npm --version',
+      'npm.cmd --version',
+      'gradle.bat --version',
+      'npm exec -- sh',
+      'pnpm dlx cowsay',
+      'yarn explore pkg',
+      'npm --script-shell=/bin/sh test',
+      'make --eval="$(shell id)"',
+      'go test -exec=/bin/sh ./...',
+      'cmake -P evil.cmake',
+      'npm "unterminated',
+    ];
+    for (const cmd of disallowedCommands) {
+      assert.throws(
+        () => parseSafeBuildCommand(cmd),
+        (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+        `expected parseSafeBuildCommand to reject: ${cmd}`,
+      );
+      await assert.rejects(
+        () => runLocalBuildCommand(targetRepo, cmd),
+        (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+        `expected runLocalBuildCommand to reject: ${cmd}`,
+      );
+    }
+
+    for (const allowed of [
+      'npm --version',
+      'pnpm test',
+      'yarn build',
+      'cargo.exe test',
+      'go test ./...',
+      'dotnet build',
+      'mvn test',
+      'gradle test',
+      'make test',
+      'cmake --build .',
+      'pytest -q',
+    ]) {
+      const parsed = parseSafeBuildCommand(allowed);
+      assert.ok(parsed.command.length > 0);
+    }
+
+    let fetchCount = 0;
+    const baseCtx = {
+      session: { serverOrigin: 'https://cloud.example', accessToken: 'tok-verify', userId: 'u_verify', sessionEpoch: 1 },
+      sessionEpoch: 1,
+      authority,
+      apiClient: {
+        fetchHandoff: async () => {
+          fetchCount += 1;
+          return remoteSnapshot;
+        },
+      },
+      trackTask: () => () => {},
+    };
+
+    // Bypass 1: unconfirmed performHandoffToLocal with /usr/bin/env sh must be rejected before fetch.
+    await assert.rejects(
+      () => performHandoffToLocal(baseCtx, {
+        spaceId: 'sp_verify',
+        sessionId: 'sess_verify',
+        snapshotId: 'snap-verify-1',
+        targetRepoPath: targetRepo,
+        runBuildCommand: '/usr/bin/env sh -c "echo INERT_HANDOFF_BYPASS"',
+      }),
+      (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+    );
+    assert.equal(fetchCount, 0);
+
+    // Allowlisted command without confirmNative must fail closed with CLOUD_ACTION_DENIED.
+    await assert.rejects(
+      () => performHandoffToLocal(baseCtx, {
+        spaceId: 'sp_verify',
+        sessionId: 'sess_verify',
+        snapshotId: 'snap-verify-1',
+        targetRepoPath: targetRepo,
+        runBuildCommand: 'npm --version',
+      }),
+      (/** @type {any} */ err) => err?.code === 'CLOUD_ACTION_DENIED',
+    );
+    assert.equal(fetchCount, 0);
+
+    // Allowlisted command declined by native confirmation must fail closed with CLOUD_ACTION_DENIED.
+    /** @type {any[]} */
+    const dialogCalls = [];
+    await assert.rejects(
+      () => performHandoffToLocal({
+        ...baseCtx,
+        confirmNative: (prompt) => runNativeTrustDialog(async (opts) => {
+          dialogCalls.push(opts);
+          return { response: 0 };
+        }, prompt),
+      }, {
+        spaceId: 'sp_verify',
+        sessionId: 'sess_verify',
+        snapshotId: 'snap-verify-1',
+        targetRepoPath: targetRepo,
+        runBuildCommand: 'npm --version',
+      }),
+      (/** @type {any} */ err) => err?.code === 'CLOUD_ACTION_DENIED',
+    );
+    assert.equal(dialogCalls.length, 1);
+    assert.equal(dialogCalls[0].defaultId, 0);
+    assert.equal(dialogCalls[0].cancelId, 0);
+    assert.ok(String(dialogCalls[0].detail).includes(targetRepo));
+    assert.ok(String(dialogCalls[0].detail).includes('npm --version'));
+
+    // Reset targetRepo clean, then confirm handoff without runBuildCommand does not prompt.
+    git(targetRepo, ['checkout', '--', '.']);
+    let unexpectedPrompt = 0;
+    const noBuild = await performHandoffToLocal({
+      ...baseCtx,
+      confirmNative: async () => {
+        unexpectedPrompt += 1;
+        return true;
+      },
+    }, {
+      spaceId: 'sp_verify',
+      sessionId: 'sess_verify',
+      snapshotId: 'snap-verify-1',
+      targetRepoPath: targetRepo,
+    });
+    assert.equal(noBuild.applied, true);
+    assert.equal(noBuild.buildResult, null);
+    assert.equal(unexpectedPrompt, 0);
+
+    // Reset targetRepo clean, then allowlisted command succeeds after native confirmation is granted.
+    git(targetRepo, ['checkout', '--', '.']);
+    /** @type {any[]} */
+    const approvedPrompts = [];
+    const withBuild = await performHandoffToLocal({
+      ...baseCtx,
+      confirmNative: (prompt) => runNativeTrustDialog(async (opts) => {
+        approvedPrompts.push(opts);
+        return { response: 1 };
+      }, prompt),
+    }, {
+      spaceId: 'sp_verify',
+      sessionId: 'sess_verify',
+      snapshotId: 'snap-verify-1',
+      targetRepoPath: targetRepo,
+      runBuildCommand: 'npm --version',
+    });
+    assert.equal(approvedPrompts.length, 1);
+    assert.equal(withBuild.applied, true);
+    assert.equal(withBuild.buildResult?.exitCode, 0);
+    assert.match(withBuild.buildResult?.stdout || '', /\d+\.\d+/);
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
