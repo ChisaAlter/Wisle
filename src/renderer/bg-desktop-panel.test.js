@@ -28,8 +28,17 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
       this.hidden = false;
       this.disabled = false;
       this.className = '';
-      this.textContent = '';
+      this._textContent = '';
       this.replaceChildrenCalls = 0;
+    }
+    get textContent() {
+      if (this.children.length > 0) return this.children.map((c) => c.textContent).join('');
+      return this._textContent;
+    }
+    set textContent(v) {
+      this._textContent = String(v ?? '');
+      for (const c of this.children) c.parentNode = null;
+      this.children = [];
     }
     setAttribute(k, v) { this.attrs.set(k, String(v)); }
     getAttribute(k) { return this.attrs.get(k) ?? null; }
@@ -83,6 +92,11 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
     body: new FakeNode('body'),
     getElementById: (id) => byId.get(id) || null,
     createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => {
+      const node = new FakeNode('#text');
+      node.textContent = text;
+      return node;
+    },
   };
 
   let onStateCb = null;

@@ -128,8 +128,22 @@
     const li = document.createElement('li');
     li.className = 'event-item';
     li.dataset.level = entry.level;
+    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
+    if (entry.level === 'error' || entry.level === 'warn') {
+      const badge = document.createElement('span');
+      badge.className = 'event-badge';
+      badge.dataset.level = entry.level;
+      if (typeof createGlyph === 'function') {
+        badge.append(createGlyph(entry.level, { className: 'event-badge-icon', size: 12 }));
+      }
+      badge.append(document.createTextNode(entry.level === 'error' ? '错误' : '警告'));
+      li.append(badge);
+    }
     const timeText = entry.at.length >= 19 ? entry.at.slice(11, 19) : entry.at;
-    li.textContent = `[${timeText}] ${entry.message}`;
+    const msg = document.createElement('span');
+    msg.className = 'event-message';
+    msg.textContent = `[${timeText}] ${entry.message}`;
+    li.append(msg);
     return li;
   }
 
@@ -151,7 +165,6 @@
       }
       return;
     }
-
     const nextKeys = entries.map(eventEntryKey);
     const hasEmptyPlaceholder = eventList.children.length === 1
       && (/** @type {HTMLElement} */ (eventList.children[0])).dataset?.empty === 'true';

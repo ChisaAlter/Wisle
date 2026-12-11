@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const {
   attachRendererConsoleTail,
   RendererConsoleTail,
@@ -9,6 +10,7 @@ const {
   writeCrashReport,
   desktopErrorState,
 } = require('./crash-report');
+const { resolveDesktopLocale } = require('./desktop-locale');
 const { attachRecovery, UNRESPONSIVE } = require('./renderer-recovery');
 
 // One hour of five-minute readings shows whether memory climbed before an OOM.
@@ -75,6 +77,80 @@ function allowHangCallStacks(session) {
 }
 
 /**
+ * Build main-process recovery callbacks for the static renderer failure page.
+ * Dependencies default to lazy Electron/config lookups so unit tests can inject
+ * fakes without booting Electron.
+ * @param {{
+ *   loadConfig?: () => { locale?: string },
+ *   saveConfig?: (patch: Record<string, unknown>) => unknown,
+ *   showItemInFolder?: (fullPath: string) => void,
+ *   existsSync?: (fullPath: string) => boolean,
+ *   relaunch?: () => void,
+ *   quit?: () => void,
+ *   getAppVersion?: () => string,
+ *   now?: () => number,
+ * }} [deps]
+ */
+function createRendererRecoveryHandlers(deps = {}) {
+  const loadConfigFn = deps.loadConfig || (() => require('./config').loadConfig());
+  const saveConfigFn = deps.saveConfig || ((patch) => require('./config').saveConfig(patch));
+  const showItemInFolder = deps.showItemInFolder || ((fullPath) => require('electron').shell.showItemInFolder(fullPath));
+  const existsSync = deps.existsSync || fs.existsSync;
+  const relaunch = deps.relaunch || (() => require('electron').app.relaunch());
+  const quit = deps.quit || (() => require('electron').app.quit());
+  const getAppVersion = deps.getAppVersion || (() => {
+    try {
+      return require('electron').app.getVersion();
+    } catch {
+      return '';
+    }
+  });
+  const now = deps.now || Date.now;
+
+  const getLocale = () => {
+    try {
+      return resolveDesktopLocale(loadConfigFn()?.locale === 'en' ? 'en' : 'zh');
+    } catch {
+      return resolveDesktopLocale('zh');
+    }
+  };
+
+  /** @param {string} reportPath */
+  const revealReport = (reportPath) => {
+    if (!reportPath || typeof reportPath !== 'string' || !existsSync(reportPath)) {
+      throw new Error('Diagnostic report is unavailable');
+    }
+    showItemInFolder(reportPath);
+  };
+
+  const restartApp = () => {
+    relaunch();
+    quit();
+  };
+
+  /** @param {{ label?: string, why?: string }} [context] */
+  const disablePluginsAndRestart = (context = {}) => {
+    const reason = String(context?.why || 'renderer-recovery');
+    saveConfigFn({
+      pluginRecovery: {
+        skipUserPlugins: true,
+        reason,
+        at: new Date(now()).toISOString(),
+        appVersion: getAppVersion(),
+      },
+    });
+    restartApp();
+  };
+
+  return {
+    getLocale,
+    revealReport,
+    disablePluginsAndRestart,
+    restartApp,
+  };
+}
+
+/**
  * Attach crash/hang/load-failure recovery and periodic memory sampling to a WebContents.
  * @param {(Electron.WebContents & { __dshdRecoveryAttached?: boolean }) | null | undefined} contents
  * @param {string} label
@@ -94,6 +170,7 @@ function attachRendererRecovery(contents, label) {
   const memoryTimer = setInterval(sampleMemory, RENDERER_MEMORY_INTERVAL_MS);
   memoryTimer.unref?.();
   contents.once('destroyed', () => { clearInterval(memoryTimer); });
+  const handlers = createRendererRecoveryHandlers();
   // Crash, hang and load failure recover without a dialog: reload, then a
   // failure page inside the surface (renderer-recovery.js).
   attachRecovery(contents, {
@@ -103,7 +180,8 @@ function attachRendererRecovery(contents, label) {
       const stack = why === UNRESPONSIVE ? await collectHangStack(contents.mainFrame) : undefined;
       return writeRendererReport(why, contents, { stack, memory: memory.snapshot() });
     },
+    ...handlers,
   });
 }
 
-module.exports = { allowHangCallStacks, attachRendererRecovery };
+module.exports = { allowHangCallStacks, attachRendererRecovery, createRendererRecoveryHandlers };

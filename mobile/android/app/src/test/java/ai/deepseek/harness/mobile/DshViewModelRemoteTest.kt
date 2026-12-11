@@ -1523,6 +1523,91 @@ class DshViewModelRemoteTest {
         assertEquals(1, vm.chat.modelOptions.size)
     }
 
+    private class RecordingNotifier : AttentionNotifier {
+        val approvals = mutableListOf<Triple<String, String, String>>()
+        val questions = mutableListOf<Triple<String, String, String>>()
+        val cancelled = mutableListOf<Pair<String, String>>()
+        var cancelAllCount = 0
+        override fun notifyApproval(sessionId: String, approvalId: String, sessionTitle: String, toolName: String, reason: String) {
+            approvals += Triple(sessionId, approvalId, toolName)
+        }
+        override fun notifyQuestion(sessionId: String, requestId: String, sessionTitle: String, prompt: String) {
+            questions += Triple(sessionId, requestId, prompt)
+        }
+        override fun cancel(sessionId: String, itemId: String) {
+            cancelled += sessionId to itemId
+        }
+        override fun cancelAll() {
+            cancelAllCount++
+        }
+    }
+
+    @Test fun backgroundApprovalAndQuestionProjectCrossSessionAndNotify() = remoteTest {
+        val notifier = RecordingNotifier()
+        val clients = mutableListOf<FakeRelay>()
+        val vm = DshViewModel(
+            store = FakeStore(),
+            createClient = { offer, saved, _, persist, mux, _ ->
+                FakeRelay(offer, saved, persist, mux).also { clients += it }
+            },
+            attentionNotifier = notifier,
+        )
+        models += vm
+        vm.start(); runCurrent()
+        assertEquals("s1", vm.chat.sessionId)
+        val relay = clients.single()
+
+        // Background approval on s2 while viewing s1
+        relay.emitApproval("s2", "ap-bg", "rpc-bg-1")
+        runCurrent()
+        assertNull(vm.chat.approval)
+        assertEquals(1, vm.chat.pendingApprovals.size)
+        assertEquals("s2", vm.chat.pendingApprovals.single().sessionId)
+        assertEquals("ap-bg", vm.chat.pendingApprovals.single().id)
+        assertEquals(1, notifier.approvals.size)
+        assertEquals("s2", notifier.approvals.single().first)
+
+        // Background question on s2 while viewing s1
+        relay.emitQuestion("s2", "q-bg", "rpc-q-1")
+        runCurrent()
+        assertNull(vm.chat.question)
+        assertEquals(1, vm.chat.pendingQuestions.size)
+        assertEquals("s2", vm.chat.pendingQuestions.single().sessionId)
+        assertEquals(1, notifier.questions.size)
+
+        // Resolve background approval directly from inbox without switching away from s1
+        vm.onChatAction(NativeChatAction(type = "approve", sessionId = "s2", approvalId = "ap-bg", actionId = "allowed-once"))
+        runCurrent()
+        assertEquals("s1", vm.chat.sessionId)
+        assertTrue(vm.chat.pendingApprovals.isEmpty())
+        val respondCall = relay.hostCalls.last { it.first == "respond" }.second
+        assertEquals("rpc-bg-1", respondCall.string("rpcId"))
+        assertEquals("s2", respondCall["value"].objectValue().string("sessionId"))
+        assertEquals("ap-bg", respondCall["value"].objectValue().string("approvalId"))
+        assertEquals("allowed-once", respondCall["value"].objectValue().string("outcome"))
+        assertTrue(notifier.cancelled.contains("s2" to "approval:ap-bg"))
+
+        // Resolve background question via mux
+        relay.emitMuxEvent(obj("type" to "question/resolved", "sessionId" to "s2", "requestId" to "q-bg"))
+        runCurrent()
+        assertTrue(vm.chat.pendingQuestions.isEmpty())
+        assertTrue(notifier.cancelled.contains("s2" to "question:q-bg"))
+    }
+
+    @Test fun openSessionFromNotificationSwitchesImmediatelyAndWhenDeferred() = remoteTest {
+        val (vm, _) = model()
+        // Deferred before catalogReady
+        vm.openSessionFromNotification("s2")
+        vm.start(); runCurrent()
+        assertEquals(Route.Chat, vm.route)
+        assertEquals("s2", vm.chat.sessionId)
+
+        // Immediate when already connected
+        vm.openSessionFromNotification("s1")
+        runCurrent()
+        assertEquals("s1", vm.chat.sessionId)
+    }
+
     private class FakeRelay(
         val usedOffer: Offer,
         credential: SavedComputer?,
@@ -1619,6 +1704,10 @@ class DshViewModelRemoteTest {
         }
         fun emitApproval(session: String, id: String, rpc: String) = mux(obj("rpcId" to rpc, "envelope" to obj("payload" to
             obj("type" to "approval/requested", "sessionId" to session, "approvalId" to id, "toolName" to "pwsh", "reason" to "test request"))))
+        fun emitQuestion(session: String, id: String, rpc: String) = mux(obj("rpcId" to rpc, "envelope" to obj("payload" to
+            obj("type" to "question/requested", "sessionId" to session, "requestId" to id, "questions" to listOf(
+                obj("header" to "Choose env", "question" to "Deploy to staging?", "options" to listOf(obj("label" to "Yes"))),
+            )))))
         fun emitResolved(session: String, id: String) = mux(obj("envelope" to obj("payload" to obj("type" to "approval/resolved", "sessionId" to session, "approvalId" to id))))
         fun emitProjection(session: String) = mux(obj("envelope" to obj("payload" to obj("type" to "session/projection", "sessionId" to session, "key" to "modelSelection"))))
         fun emitSessionEvent(session: String, event: JsonObject) = mux(obj("envelope" to obj("payload" to obj("type" to "session/event", "sessionId" to session, "event" to event))))

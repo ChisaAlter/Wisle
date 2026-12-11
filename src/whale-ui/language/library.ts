@@ -4,7 +4,7 @@ import { extendDefinition } from "./extend";
 import type { DefinedAction, DefinedFunction } from "./functions";
 import { ACTION_DEFS, isBuiltin, isReservedCall } from "./parser/builtins";
 import type { ComponentPromptSpec, LibrarySpec, PromptSpec, ToolSpec } from "./parser/prompt";
-import { generatePrompt } from "./parser/prompt";
+import { generateSystemPrompt } from "./parser/prompt";
 import type {
   ActionEvent,
   BuiltinActionType,
@@ -310,7 +310,7 @@ export function createLibrary<C = unknown, A extends AnyAction = never>(
         ...callSpecs(),
         ...options,
       };
-      return generatePrompt(spec);
+      return generateSystemPrompt(spec);
     },
 
     toSpec(): LibrarySpec {
