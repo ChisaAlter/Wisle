@@ -47,17 +47,24 @@ function loadFilePreviewPreload({ isMainFrame = true, href = 'file:///app/src/re
   }
 }
 
-test('file preview preload exposes only state and theme methods', async () => {
+test('file preview preload exposes state, update, workbench jump, and theme methods', async () => {
   const { exposed, ipcRenderer, listeners } = loadFilePreviewPreload();
   assert.equal(exposed?.name, 'filePreview');
-  assert.deepEqual(Object.keys(exposed.api).sort(), ['getState', 'onTheme']);
+  assert.deepEqual(Object.keys(exposed.api).sort(), ['getState', 'onTheme', 'onUpdate', 'openInWorkbench']);
   assert.deepEqual(await exposed.api.getState(), { channel: 'shell:file-preview-state' });
+  assert.deepEqual(await exposed.api.openInWorkbench(), { channel: 'shell:file-preview-open-in-workbench' });
   const themes = [];
-  const dispose = exposed.api.onTheme(theme => themes.push(theme));
+  const disposeTheme = exposed.api.onTheme(theme => themes.push(theme));
   ipcRenderer.emit('shell:theme', { scheme: 'dark' });
   assert.deepEqual(themes, [{ scheme: 'dark' }]);
-  dispose();
+  disposeTheme();
   assert.equal(listeners.has('shell:theme'), false);
+  const updates = [];
+  const disposeUpdate = exposed.api.onUpdate(state => updates.push(state));
+  ipcRenderer.emit('shell:file-preview-update', { kind: 'text', text: 'updated' });
+  assert.deepEqual(updates, [{ kind: 'text', text: 'updated' }]);
+  disposeUpdate();
+  assert.equal(listeners.has('shell:file-preview-update'), false);
 });
 
 test('file preview preload refuses subframes and non-file-preview URLs', () => {

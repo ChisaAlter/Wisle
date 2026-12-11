@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { encodeSegmentSafe, poolKey, requestSessionHint, resolveMirror } from './binding.js'
+import zlib from 'node:zlib'
+import {
+  encodeSegmentSafe,
+  lookupSessionCwd,
+  poolKey,
+  readSessionHeaderCwd,
+  requestSessionHint,
+  resolveMirror,
+} from './binding.js'
 
 function makeRoot(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-remote-binding-'))
@@ -122,4 +130,62 @@ test('session hints prefer query values, then body values', () => {
 test('encodeSegmentSafe never returns an empty path segment', () => {
   assert.equal(encodeSegmentSafe(''), 'session')
   assert.equal(encodeSegmentSafe('a/b c'), 'a_b_c')
+})
+
+test('readSessionHeaderCwd reads plain JSONL, .gz, and .zstd session headers and rejects invalid input', (t) => {
+  const dir = makeRoot(t)
+  const payload = Buffer.from(JSON.stringify({ cwd: '/mirrors/host/proj', version: 1 }) + '\n{"event":"msg"}\n', 'utf8')
+
+  const plain = path.join(dir, 'session.jsonl')
+  writeFileSync(plain, payload)
+  assert.equal(readSessionHeaderCwd(plain), '/mirrors/host/proj')
+
+  const gz = path.join(dir, 'session.jsonl.gz')
+  writeFileSync(gz, zlib.gzipSync(payload))
+  assert.equal(readSessionHeaderCwd(gz), '/mirrors/host/proj')
+
+  const zstd = path.join(dir, 'session.jsonl.zstd')
+  writeFileSync(zstd, zlib.zstdCompressSync(payload))
+  assert.equal(readSessionHeaderCwd(zstd), '/mirrors/host/proj')
+
+  // Missing newline, invalid JSON, non-string cwd, or missing file all return ''
+  const noNewline = path.join(dir, 'nonl.jsonl')
+  writeFileSync(noNewline, '{"cwd":"/a"}')
+  assert.equal(readSessionHeaderCwd(noNewline), '')
+
+  const badJson = path.join(dir, 'bad.jsonl')
+  writeFileSync(badJson, '{broken\n')
+  assert.equal(readSessionHeaderCwd(badJson), '')
+
+  const nonString = path.join(dir, 'num.jsonl')
+  writeFileSync(nonString, '{"cwd":123}\n')
+  assert.equal(readSessionHeaderCwd(nonString), '')
+
+  assert.equal(readSessionHeaderCwd(path.join(dir, 'missing.jsonl')), '')
+})
+
+test('lookupSessionCwd prefers live sessions service and falls back to durable disk logs', (t) => {
+  const dshHome = makeRoot(t)
+  const sessDir = path.join(dshHome, 'sessions', 'proj-a', encodeSegmentSafe('sess/1'))
+  mkdirSync(sessDir, { recursive: true })
+  const diskLog = Buffer.from(JSON.stringify({ cwd: '/mirrors/from-disk' }) + '\n', 'utf8')
+  writeFileSync(path.join(sessDir, 'session.jsonl.zstd'), zlib.zstdCompressSync(diskLog))
+
+  // Live sessions service wins over disk log
+  const liveSessions = {
+    get(id) {
+      return id === 'sess/1' ? { header: { cwd: '/mirrors/from-live' } } : null
+    },
+  }
+  assert.equal(lookupSessionCwd('sess/1', { sessions: liveSessions, dshHome }), '/mirrors/from-live')
+
+  // Falls back to disk log when sessions service throws or returns null
+  const throwingSessions = { get() { throw new Error('service down') } }
+  assert.equal(lookupSessionCwd('sess/1', { sessions: throwingSessions, dshHome }), '/mirrors/from-disk')
+  assert.equal(lookupSessionCwd('sess/1', { dshHome }), '/mirrors/from-disk')
+
+  // Empty sessionId or missing dshHome returns ''
+  assert.equal(lookupSessionCwd('', { sessions: liveSessions, dshHome }), '')
+  assert.equal(lookupSessionCwd('unknown', { dshHome }), '')
+  assert.equal(lookupSessionCwd('sess/1', {}), '')
 })
