@@ -9,6 +9,14 @@ import {
   formatPlanTierLabel,
 } from './cloud-subscription-panel.js';
 
+let cloudFieldSeq = 0;
+
+/** @param {string} prefix */
+function nextCloudFieldId(prefix) {
+  cloudFieldSeq += 1;
+  return `${prefix}-${cloudFieldSeq}`;
+}
+
 /**
  * @typedef {{
  *   sectionNode: (title: string | null, desc: string | null, ...children: Node[]) => HTMLElement,
@@ -607,7 +615,13 @@ export function renderCloudServerSelector({
   if (serverKind === 'self-hosted') {
     const serverRow = document.createElement('div');
     serverRow.className = 'cloud-actions';
+    const urlId = nextCloudFieldId('cloud-server-url');
+    const urlLabel = document.createElement('label');
+    urlLabel.className = 'sr-only';
+    urlLabel.htmlFor = urlId;
+    urlLabel.textContent = '服务器地址';
     const urlInput = document.createElement('input');
+    urlInput.id = urlId;
     urlInput.className = 'cloud-input';
     urlInput.style.flex = '1';
     urlInput.type = 'url';
@@ -623,7 +637,7 @@ export function renderCloudServerSelector({
     probeBtn.disabled = busy || probing;
     probeBtn.textContent = probing ? '探测中…' : '探测';
     probeBtn.addEventListener('click', onProbe);
-    serverRow.append(urlInput, probeBtn);
+    serverRow.append(urlLabel, urlInput, probeBtn);
     formWrap.append(serverRow);
   } else {
     const officialInfo = document.createElement('p');
@@ -682,7 +696,13 @@ export function renderCloudCredentialInputs({
   formWrap.append(authTabs);
 
   if (authKind === 'password') {
+    const userId = nextCloudFieldId('cloud-username');
+    const userLabel = document.createElement('label');
+    userLabel.className = 'sr-only';
+    userLabel.htmlFor = userId;
+    userLabel.textContent = '用户名或邮箱';
     const userInput = document.createElement('input');
+    userInput.id = userId;
     userInput.className = 'cloud-input';
     userInput.type = 'text';
     userInput.autocomplete = 'username';
@@ -692,7 +712,13 @@ export function renderCloudCredentialInputs({
     userInput.disabled = busy;
     userInput.addEventListener('input', () => onUsernameInput(userInput.value));
 
+    const passId = nextCloudFieldId('cloud-password');
+    const passLabel = document.createElement('label');
+    passLabel.className = 'sr-only';
+    passLabel.htmlFor = passId;
+    passLabel.textContent = '密码';
     const passInput = document.createElement('input');
+    passInput.id = passId;
     passInput.className = 'cloud-input';
     passInput.type = 'password';
     passInput.autocomplete = 'current-password';
@@ -702,9 +728,15 @@ export function renderCloudCredentialInputs({
     passInput.disabled = busy;
     passInput.addEventListener('input', () => onPasswordInput(passInput.value));
 
-    formWrap.append(userInput, passInput);
+    formWrap.append(userLabel, userInput, passLabel, passInput);
   } else {
+    const tokenId = nextCloudFieldId('cloud-token');
+    const tokenLabel = document.createElement('label');
+    tokenLabel.className = 'sr-only';
+    tokenLabel.htmlFor = tokenId;
+    tokenLabel.textContent = 'Wisle Bearer JWT Token';
     const tokenInput = document.createElement('input');
+    tokenInput.id = tokenId;
     tokenInput.className = 'cloud-input';
     tokenInput.type = 'password';
     tokenInput.autocomplete = 'off';
@@ -713,6 +745,6 @@ export function renderCloudCredentialInputs({
     tokenInput.value = token;
     tokenInput.disabled = busy;
     tokenInput.addEventListener('input', () => onTokenInput(tokenInput.value));
-    formWrap.append(tokenInput);
+    formWrap.append(tokenLabel, tokenInput);
   }
 }

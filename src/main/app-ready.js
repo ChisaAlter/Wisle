@@ -1,7 +1,7 @@
 'use strict';
 
 const { ipcFailure } = require('../shared/ipc-validators');
-const { app, ipcMain, session, shell, nativeTheme, safeStorage, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, nativeTheme, safeStorage, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { resolveNativeThemeSource } = require('../shared/themes');
@@ -31,7 +31,7 @@ const {
 } = require('./profile-ops');
 const { readImportJournal, journalIsBlocked } = require('./data-import');
 const {
-  setGithubTokenProvider, setUpdateRouteProvider, setUpdateStateSink, checkUpdate, currentVersion,
+  setGithubTokenProvider, setUpdateRouteProvider, setUpdateChannelProvider, setUpdateStateSink, checkUpdate, currentVersion,
 } = require('./update');
 const {
   startDesktopInstallControl, stopDesktopInstallControl, desktopInstallReady,
@@ -70,6 +70,26 @@ const uninstallPlugin = (name, options) => require('./marketplace-install').unin
 const listMarketplace = (options) => require('./marketplace-catalog').listMarketplace(options);
 /** @param {any} kind @param {any} target @param {any} run */
 const recordMarketplaceOperation = (kind, target, run) => require('./marketplace-state').recordMarketplaceOperation(kind, target, run);
+
+function harnessWebContentsList() {
+  const targets = new Set();
+  const primary = getHarnessWebContents(getMainWindow());
+  if (primary) targets.add(primary);
+  for (const win of BrowserWindow.getAllWindows()) {
+    const wc = getHarnessWebContents(win);
+    if (wc) targets.add(wc);
+  }
+  return targets;
+}
+
+/** @param {any} updateCenter */
+function channelWiringFor(updateCenter) {
+  if (!updateCenter) return {};
+  return {
+    initialChannelState: updateCenter.channelState(),
+    onSetChannel: (/** @type {'stable' | 'nightly'} */ channel) => updateCenter.setChannel(channel),
+  };
+}
 
 /** @param {import('./app-shell-state').ShellState} state */
 function clearBackgroundIfPendingActivation(state) {
@@ -306,6 +326,7 @@ async function runAppReady({
   app.setLoginItemSettings({ openAtLogin: Boolean(config.openAtLogin) });
   setGithubTokenProvider(() => loadConfig().githubToken);
   setUpdateRouteProvider(() => loadConfig().downloadRoute);
+  setUpdateChannelProvider(() => loadConfig().updateChannel);
   installPluginQuiesceHandler(dsh, taskProtection);
 
   startDesktopInstallControl({
@@ -560,8 +581,15 @@ async function runAppReady({
   // chip reads status() and open() joins the shell-owned check→confirm→
   // install flow — identical gates to the launcher ask.
   const { createUpdatesState } = require('./updates-state');
-  const updatesState = createUpdatesState({ onOpen: openDesktopUpdate });
+  const updatesState = createUpdatesState({
+    onOpen: openDesktopUpdate,
+    ...channelWiringFor(state.updateCenter),
+  });
   if (state.updateCenter) {
+    state.updateCenter.subscribeChannel((/** @type {any} */ nextChannelState) => {
+      updatesState.presentChannel(nextChannelState);
+      updatesState.broadcastChannel(harnessWebContentsList());
+    });
     let lastPhase = '';
     const { registerUpdateCenterIpc } = require('./update-center/ipc');
     const { ipcSenderRole } = require('./ipc-authorization');

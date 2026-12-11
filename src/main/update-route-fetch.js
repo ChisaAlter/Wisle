@@ -6,6 +6,7 @@ const { systemFetch } = require('./system-proxy');
 const { CHECK_TIMEOUT_MS, isTimeoutError } = require('./update-checksum');
 const {
   ROUTES,
+  DESKTOP_TAG_RE,
   CNB_PAGE_SIZE,
   CNB_MAX_PAGES,
   isCnbDesktopRelease,
@@ -45,9 +46,9 @@ async function cnbJson(url, userAgentVersion, timeoutMs = CHECK_TIMEOUT_MS, { si
 /**
  * @param {string} apiBase
  * @param {string} userAgentVersion
- * @param {{ timeoutMs?: number, signal?: AbortSignal, minDesktopCount?: number }} [options]
+ * @param {{ timeoutMs?: number, signal?: AbortSignal, minDesktopCount?: number, channel?: 'stable' | 'nightly' }} [options]
  */
-async function fetchCnbDesktopReleases(apiBase, userAgentVersion, { timeoutMs, signal, minDesktopCount = Infinity } = {}) {
+async function fetchCnbDesktopReleases(apiBase, userAgentVersion, { timeoutMs, signal, minDesktopCount = Infinity, channel = 'stable' } = {}) {
   /** @type {any[]} */
   const desktop = [];
   const seen = new Set();
@@ -61,7 +62,7 @@ async function fetchCnbDesktopReleases(apiBase, userAgentVersion, { timeoutMs, s
     const rows = Array.isArray(list) ? list : [];
     if (rows.length === 0) break;
     for (const row of rows) {
-      if (!isCnbDesktopRelease(row)) continue;
+      if (!isCnbDesktopRelease(row, { channel })) continue;
       const key = String(row.tag_name || row.id || '');
       if (key && seen.has(key)) continue;
       if (key) seen.add(key);
@@ -74,21 +75,31 @@ async function fetchCnbDesktopReleases(apiBase, userAgentVersion, { timeoutMs, s
 }
 
 /**
- * @param {{ route: string, tag: string | null | undefined, userAgentVersion: string, githubJson: (url: string, timeoutMs?: number, options?: { signal?: AbortSignal }) => Promise<any>, compareVersions: (a: string, b: string) => number, timeoutMs?: number, signal?: AbortSignal }} params
+ * @param {{ route: string, tag: string | null | undefined, userAgentVersion: string, githubJson: (url: string, timeoutMs?: number, options?: { signal?: AbortSignal }) => Promise<any>, compareVersions: (a: string, b: string) => number, timeoutMs?: number, signal?: AbortSignal, channel?: 'stable' | 'nightly' }} params
  */
-async function fetchRouteReleaseRaw({ route, tag, userAgentVersion, githubJson, compareVersions, timeoutMs, signal }) {
+async function fetchRouteReleaseRaw({ route, tag, userAgentVersion, githubJson, compareVersions, timeoutMs, signal, channel = 'stable' }) {
   const desc = ROUTES[route];
   if (!desc) return null;
+  const activeChannel = channel === 'nightly' ? 'nightly' : 'stable';
   const fetchJson = (/** @type {string} */ url) => (
     route === 'cnb' ? cnbJson(url, userAgentVersion, timeoutMs, { signal }) : githubJson(url, timeoutMs, { signal })
   );
   if (tag) {
     const release = await fetchJson(`${desc.apiBase}/releases/tags/${encodeURIComponent(String(tag).trim())}`);
-    return route === 'cnb' && !isCnbDesktopRelease(release) ? null : release;
+    return route === 'cnb' && !isCnbDesktopRelease(release, { channel: activeChannel }) ? null : release;
   }
   if (route === 'cnb') {
-    const list = await fetchCnbDesktopReleases(desc.apiBase, userAgentVersion, { timeoutMs, signal });
-    return list.sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0] || null;
+    const list = await fetchCnbDesktopReleases(desc.apiBase, userAgentVersion, { timeoutMs, signal, channel: activeChannel });
+    return list.sort((a, b) => compareVersions(b.tag_name || b.name, a.tag_name || a.name))[0] || null;
+  }
+  if (activeChannel === 'nightly') {
+    const list = await fetchJson(`${desc.apiBase}/releases?per_page=30`);
+    const published = (Array.isArray(list) ? list : []).filter((/** @type {any} */ row) => {
+      if (!row || row.draft) return false;
+      const versionTag = String(row.tag_name || row.name || '').trim();
+      return DESKTOP_TAG_RE.test(versionTag);
+    });
+    return published.sort((a, b) => compareVersions(b.tag_name || b.name, a.tag_name || a.name))[0] || null;
   }
   return fetchJson(`${desc.apiBase}/releases/latest`);
 }

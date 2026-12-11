@@ -150,6 +150,8 @@ test('createDesktopUpdateCenter rolls back setUpdateProxy on saveConfig failure 
     },
     '../update': {
       currentVersion: () => '0.3.16',
+      packagedChannelFromVersion: (version) => (String(version || '').includes('-') ? 'nightly' : 'stable'),
+      normalizeUpdateChannel: (channel) => (channel === 'stable' || channel === 'nightly' ? channel : ''),
       DOWNLOAD_TIMEOUT_MS: 30_000,
       readAssetChecksum: async () => 'a'.repeat(128),
       downloadFile: async () => {},
