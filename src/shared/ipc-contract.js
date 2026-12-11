@@ -465,6 +465,12 @@ const IPC_CONTRACT = Object.freeze([
     validate: noArgs },
   { channel: 'dsh-platform:locale-changed', kind: 'event', roles: [SURFACES.PLATFORM] },
 
+  // --- Desktop locale sync (harness-owned main frame) ---------------------------------
+  { channel: 'dsh-desktop:locale-bootstrap', kind: 'invoke', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: noArgs },
+  { channel: 'dsh-desktop:locale-changed', kind: 'send', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: prependAuth(stringArg) },
+
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },

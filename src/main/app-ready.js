@@ -21,37 +21,18 @@ const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
 const { migrateMacosKeychainSecrets } = require('./macos-keychain-migration');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
-const {
-  DESKTOP_PET_FEATURE,
-  configureDesktopPet,
-  getDesktopPet,
-} = require('./desktop-pet');
-const {
-  LIVE2D_PET_FEATURE,
-  configureLive2dPet,
-  getLive2dPet,
-} = require('./desktop-live2d');
+const { DESKTOP_PET_FEATURE, configureDesktopPet, getDesktopPet } = require('./desktop-pet');
+const { LIVE2D_PET_FEATURE, configureLive2dPet, getLive2dPet } = require('./desktop-live2d');
 const { watchSystemTheme, currentTheme, applyAppTheme } = require('./chrome');
 const {
-  applyRendererConfigPatch,
-  disablePlugins,
-  dshKernelState,
-  enablePlugin,
-  pluginRemoveGuardError,
-  configureProfileOps,
+  applyRendererConfigPatch, disablePlugins, dshKernelState, enablePlugin, pluginRemoveGuardError, configureProfileOps,
 } = require('./profile-ops');
 const { readImportJournal, journalIsBlocked } = require('./data-import');
 const {
-  setGithubTokenProvider,
-  setUpdateRouteProvider,
-  setUpdateStateSink,
-  checkUpdate,
-  currentVersion,
+  setGithubTokenProvider, setUpdateRouteProvider, setUpdateStateSink, checkUpdate, currentVersion,
 } = require('./update');
 const {
-  startDesktopInstallControl,
-  stopDesktopInstallControl,
-  desktopInstallReady,
+  startDesktopInstallControl, stopDesktopInstallControl, desktopInstallReady,
 } = require('./desktop-install-control');
 const { isLauncherPackage } = require('../launcher/product');
 const {
@@ -179,6 +160,7 @@ function offerTrustSealRecovery(state, dsh, migration) {
  * @param {any} [deps.deepLinks]
  * @param {() => Record<string, any>} deps.welcomeClientMetadata
  * @param {() => string|undefined} deps.getWelcomeLocaleId
+ * @param {(origin?: string) => Promise<string|null>} [deps.readLocalePreference]
  */
 async function runAppReady({
   state,
@@ -212,7 +194,11 @@ async function runAppReady({
   deepLinks,
   welcomeClientMetadata,
   getWelcomeLocaleId,
+  readLocalePreference,
 }) {
+  const { getActiveDesktopLocale } = require('./desktop-locale-state');
+  const { initDesktopLocaleForApp, formatTrayUpdateLabel, installDesktopLocaleSync } = require('./locale-ipc');
+  initDesktopLocaleForApp(app);
   const shortcutMigration = await migrateLegacyNotificationShortcut(/** @type {Record<string, any>} */ ({
     isPackaged: app.isPackaged,
     launcher: require('../launcher/product').isLauncherPackage(),
@@ -446,7 +432,6 @@ async function runAppReady({
   const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
     app,
     state,
-    loadConfig,
     confirmDialog,
     firstVisibleWindow,
     presentNativeMessageBox,
@@ -531,10 +516,7 @@ async function runAppReady({
     onBgDesktop: openBgDesktopPanel,
     ...trayCommandProps,
     ...(state.updateCenter ? {
-      updateLabel: () => {
-        const view = state.updateCenter.snapshot();
-        return view.phase === 'ready' && view.target ? `安装 v${view.target.version} 并重启…` : '检查更新…';
-      },
+      updateLabel: () => formatTrayUpdateLabel(state.updateCenter.snapshot()),
       onUpdate: () => openUpdateCenter(),
     } : {}),
     onRestart: () => ignoreFailure(restartWithCleanup()),
@@ -623,10 +605,20 @@ async function runAppReady({
   const { registerPlatformIpc } = require('./platform-ipc');
   state.platformView = new DesktopPlatformView(
     require('node:path').join(__dirname, '..', 'preload', 'platform.js'),
-    () => getWelcomeLocaleId() === 'zh-CN' ? 'zh_CN' : 'en_US',
+    () => (getWelcomeLocaleId() || getActiveDesktopLocale().id) === 'zh-CN' ? 'zh_CN' : 'en_US',
     process.platform === 'win32' ? 'win32' : 'darwin',
     welcomeClientMetadata,
   );
+  installDesktopLocaleSync({
+    app,
+    ipcMain,
+    state,
+    getHarnessView,
+    getHarnessOrigin,
+    readLocalePreference,
+    rebuildMenu,
+    refreshTrayMenu,
+  });
   state.platformSessionRefresh = async () => {
     try {
       state.platformView?.setSession(await fetchPlatformSession(getHarnessOrigin()));

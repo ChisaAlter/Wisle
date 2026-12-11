@@ -589,6 +589,13 @@ if (role === 'harness' && isMainFrame) {
       try { return webUtils.getPathForFile(file); } catch { return ''; }
     },
   });
+  // Bidirectional locale bridge (upstream __DSH_LOCALE__ contract): lets the
+  // Web UI locale plugin bootstrap OS languages + saved preference and push
+  // live language switches back to native menus, tray, dialogs, and recovery.
+  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+    read: () => ipcRenderer.invoke('dsh-desktop:locale-bootstrap'),
+    onChange: (/** @type {string} */ locale) => { ipcRenderer.send('dsh-desktop:locale-changed', locale); },
+  });
   // Unified documentElement attribute observer for native-theme + window-material bridges:
   // mirrors html[data-ds-theme-source] to nativeTheme and html[data-dsh-window-material] /
   // html[data-dsh-backdrop] back to the main process with a single MutationObserver.
