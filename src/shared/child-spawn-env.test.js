@@ -15,6 +15,10 @@ const {
   pruneStaleCompileCaches,
 } = require('./child-spawn-env');
 const { setDesktopDshHome, clearDesktopDshHome } = require('./dsh-home');
+const {
+  setCachedLoginShellEnvironment,
+  resetLoginShellEnvironmentCache,
+} = require('./login-shell-environment');
 const pkg = require('../../package.json');
 
 const HOME = path.resolve(path.sep, 'desktop', 'user-data', 'dsh-home');
@@ -22,10 +26,12 @@ const HOME = path.resolve(path.sep, 'desktop', 'user-data', 'dsh-home');
 test.beforeEach(() => {
   delete process.env.DSHD_HOME;
   setDesktopDshHome(HOME);
+  resetLoginShellEnvironmentCache();
 });
 
 test.afterEach(() => {
   clearDesktopDshHome();
+  resetLoginShellEnvironmentCache();
 });
 
 test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () => {
@@ -75,6 +81,20 @@ test('childSpawnEnv 不改动 baseEnv 本体', () => {
   const baseEnv = { DSH_HOME: '/home/user/.dsh', PATH: '/usr/bin' };
   childSpawnEnv({}, { baseEnv, extras: ['/x'] });
   assert.deepEqual(baseEnv, { DSH_HOME: '/home/user/.dsh', PATH: '/usr/bin' });
+});
+
+test('childSpawnEnv 默认继承缓存的登录 shell 环境并保持桌面 DSH_HOME', () => {
+  setCachedLoginShellEnvironment({
+    PATH: ['/login/bin', '/usr/bin'].join(path.delimiter),
+    HTTP_PROXY: 'http://corp-proxy:8080',
+    DSH_HOME: '/home/user/.dsh',
+    ELECTRON_RUN_AS_NODE: '1',
+  });
+  const env = childSpawnEnv({}, { extras: ['/extra/bin'] });
+  assert.equal(env.HTTP_PROXY, 'http://corp-proxy:8080');
+  assert.equal(env.PATH, ['/extra/bin', '/login/bin', '/usr/bin'].join(path.delimiter));
+  assert.equal(env.DSH_HOME, HOME);
+  assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
 });
 
 test('childSpawnEnv 注入版本化 NODE_COMPILE_CACHE 目录并支持 userDataDir/appVersion', () => {

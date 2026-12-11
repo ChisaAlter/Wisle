@@ -17,7 +17,7 @@ const BRIDGE_FIRST_FRAME_TIMEOUT_MS = 10_000;
 const BRIDGE_IDLE_TIMEOUT_MS = 120_000;
 const BRIDGE_HIGH_WATERMARK_BYTES = 4 * 1024 * 1024;
 const MAX_TOTAL_BRIDGE_BUFFERED_BYTES = 64 * 1024 * 1024;
-const VALID_HOST_HEADER_RE = /^(?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?$/;
+const VALID_HOST_HEADER_RE = /^(?:\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?$/;
 
 /** @param {import('ws').RawData} data */
 function rawDataByteLength(data) {
@@ -35,7 +35,17 @@ function normalizeAddressToken(raw) {
   }
   const zoneIdx = addr.indexOf('%');
   if (zoneIdx >= 0) addr = addr.slice(0, zoneIdx);
-  if (addr.startsWith('::ffff:')) addr = addr.slice(7);
+  if (addr.startsWith('::ffff:')) {
+    const mapped = addr.slice(7);
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+    if (hexMatch) {
+      const hi = parseInt(hexMatch[1], 16);
+      const lo = parseInt(hexMatch[2], 16);
+      addr = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+    } else {
+      addr = mapped;
+    }
+  }
   return addr;
 }
 
@@ -53,49 +63,157 @@ function defaultListLocalAddresses() {
   return [...addresses];
 }
 
-/** @param {string} rawHost */
-function extractHostPort(rawHost) {
-  if (!rawHost) return '';
-  if (rawHost.startsWith('[')) {
-    const close = rawHost.indexOf(']');
-    if (close >= 0 && rawHost[close + 1] === ':') return rawHost.slice(close + 2);
-    return '';
+/**
+ * Parse an HTTP Host header into a normalized address token and port metadata.
+ * @param {unknown} rawHost
+ * @returns {{ hostname: string, port: string, hasExplicitPort: boolean } | null}
+ */
+function parseHostHeader(rawHost) {
+  if (typeof rawHost !== 'string') return null;
+  const trimmed = rawHost.trim();
+  if (!trimmed || !VALID_HOST_HEADER_RE.test(trimmed)) return null;
+  let parsed;
+  try {
+    parsed = new URL(`http://${trimmed}`);
+  } catch {
+    return null;
   }
-  const colon = rawHost.lastIndexOf(':');
-  return colon >= 0 ? rawHost.slice(colon + 1) : '';
+  const hostname = normalizeAddressToken(parsed.hostname);
+  if (!hostname) return null;
+  const hasExplicitPort = trimmed.startsWith('[')
+    ? trimmed.indexOf(']:') >= 0
+    : trimmed.lastIndexOf(':') >= 0;
+  const port = parsed.port || (hasExplicitPort ? '80' : '');
+  return { hostname, port, hasExplicitPort };
 }
 
 /**
- * Validate WebSocket upgrade Origin against same-host OR same-port local interface addresses.
+ * Build a normalized set of allowed local addresses.
+ * Falls back to `defaultListLocalAddresses()` when `localAddresses` is omitted.
+ * @param {Iterable<string> | null | undefined} localAddresses
+ * @returns {Set<string>}
+ */
+function buildLocalAddressSet(localAddresses) {
+  const source = localAddresses === undefined ? defaultListLocalAddresses() : (localAddresses || []);
+  const localSet = new Set();
+  for (const addr of source) {
+    const normalized = normalizeAddressToken(addr);
+    if (normalized) localSet.add(normalized);
+  }
+  return localSet;
+}
+
+/**
+ * Validate a parsed Host header against the expected listening port and local address allowlist.
+ * @param {{ hostname: string, port: string, hasExplicitPort: boolean } | null} hostInfo
+ * @param {string} expectedPort
+ * @param {Set<string>} localSet
+ * @param {string} [defaultPort]
+ * @returns {boolean}
+ */
+function isAllowedParsedHost(hostInfo, expectedPort, localSet, defaultPort = '80') {
+  if (!hostInfo || !expectedPort || expectedPort === '0') return false;
+  const effectivePort = hostInfo.hasExplicitPort ? hostInfo.port : defaultPort;
+  if (effectivePort !== expectedPort) return false;
+  return localSet.has(hostInfo.hostname);
+}
+
+/**
+ * Parse an Origin header for HTTP/HTTPS upgrades.
+ * Returns `null` when absent, `false` when malformed or unsupported scheme.
+ * @param {string | undefined} rawOrigin
+ * @returns {URL | null | false}
+ */
+function parseUpgradeOrigin(rawOrigin) {
+  const trimmed = typeof rawOrigin === 'string' ? rawOrigin.trim() : '';
+  if (!trimmed) return null;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  return parsed;
+}
+
+/**
+ * Resolve expected listening port and default Host port when the Host header omits a port.
+ * @param {number | undefined} contextPort
+ * @param {{ hostname: string, port: string, hasExplicitPort: boolean }} hostInfo
+ * @param {URL | null} parsedOrigin
+ * @returns {{ expectedPort: string, hostDefaultPort: string }}
+ */
+function resolveUpgradePorts(contextPort, hostInfo, parsedOrigin) {
+  const originDefaultPort = parsedOrigin?.protocol === 'https:' ? '443' : '80';
+  const expectedPort = contextPort != null
+    ? String(contextPort)
+    : (hostInfo.hasExplicitPort ? hostInfo.port : originDefaultPort);
+  const allowHttpsDefault = !hostInfo.hasExplicitPort
+    && expectedPort === '443'
+    && (!parsedOrigin || parsedOrigin.protocol === 'https:');
+  return { expectedPort, hostDefaultPort: allowHttpsDefault ? '443' : '80' };
+}
+
+/**
+ * Validate WebSocket upgrade Host and Origin against allowed local interface addresses on the listening port.
  * @param {string | undefined} rawOrigin
  * @param {string} rawHost
  * @param {{ port?: number, localAddresses?: Iterable<string> }} [context]
  * @returns {boolean}
  */
 function isAllowedUpgradeOrigin(rawOrigin, rawHost, context = {}) {
-  if (!rawOrigin) return true;
-  let parsed;
-  try {
-    parsed = new URL(rawOrigin);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-  if (parsed.host.toLowerCase() === rawHost.toLowerCase()) return true;
+  const hostInfo = parseHostHeader(rawHost);
+  if (!hostInfo) return false;
 
-  const expectedPort = String(context.port || extractHostPort(rawHost) || '');
-  if (!expectedPort) return false;
-  const originPort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  const parsedOrigin = parseUpgradeOrigin(rawOrigin);
+  if (parsedOrigin === false) return false;
+
+  const { expectedPort, hostDefaultPort } = resolveUpgradePorts(context.port, hostInfo, parsedOrigin);
+  const localSet = buildLocalAddressSet(context.localAddresses);
+  if (!isAllowedParsedHost(hostInfo, expectedPort, localSet, hostDefaultPort)) return false;
+
+  if (!parsedOrigin) return true;
+
+  const originPort = parsedOrigin.port || (parsedOrigin.protocol === 'https:' ? '443' : '80');
   if (originPort !== expectedPort) return false;
 
-  const originHost = normalizeAddressToken(parsed.hostname);
-  if (!originHost) return false;
-  const localSet = new Set();
-  for (const addr of context.localAddresses || []) {
-    const normalized = normalizeAddressToken(addr);
-    if (normalized) localSet.add(normalized);
+  const originHost = normalizeAddressToken(parsedOrigin.hostname);
+  return Boolean(originHost) && localSet.has(originHost);
+}
+
+/**
+ * Validate a `/ws` upgrade request's Host, URL, path, and Origin headers.
+ * @param {import('http').IncomingMessage} req
+ * @param {number | undefined} listenPort
+ * @param {Iterable<string>} localAddresses
+ * @returns {{ ok: true, requestUrl: URL } | { ok: false, statusCode: number, reason: string }}
+ */
+function validateUpgradeRequest(req, listenPort, localAddresses) {
+  const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (!rawHost || !VALID_HOST_HEADER_RE.test(rawHost)) {
+    return { ok: false, statusCode: 400, reason: 'Invalid Host header' };
   }
-  return localSet.has(originHost);
+  let requestUrl;
+  try {
+    requestUrl = new URL(req.url || '/', `http://${rawHost}`);
+  } catch {
+    return { ok: false, statusCode: 400, reason: 'Bad request' };
+  }
+  if (requestUrl.pathname !== LAN_BRIDGE_WS_PATH) {
+    return { ok: false, statusCode: 404, reason: 'Not found' };
+  }
+  const hostInfo = parseHostHeader(rawHost);
+  const localSet = buildLocalAddressSet(localAddresses);
+  const expectedPort = listenPort != null ? String(listenPort) : '';
+  if (!isAllowedParsedHost(hostInfo, expectedPort, localSet)) {
+    return { ok: false, statusCode: 403, reason: 'Host not allowed' };
+  }
+  const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (!isAllowedUpgradeOrigin(rawOrigin, rawHost, { port: listenPort, localAddresses })) {
+    return { ok: false, statusCode: 403, reason: 'Origin not allowed' };
+  }
+  return { ok: true, requestUrl };
 }
 
 /**
@@ -445,29 +563,14 @@ function createMobileWebServer(options = {}) {
   };
 
   server.on('upgrade', (req, socket, head) => {
-    const rawHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
-    if (!rawHost || !VALID_HOST_HEADER_RE.test(rawHost)) {
-      rejectUpgrade(socket, 400, 'Invalid Host header');
-      return;
-    }
-    let requestUrl;
-    try {
-      requestUrl = new URL(req.url || '/', `http://${rawHost}`);
-    } catch {
-      rejectUpgrade(socket, 400, 'Bad request');
-      return;
-    }
-    if (requestUrl.pathname !== LAN_BRIDGE_WS_PATH) {
-      rejectUpgrade(socket, 404, 'Not found');
-      return;
-    }
     const addr = server.address();
     const listenPort = addr && typeof addr === 'object' ? addr.port : options.port;
-    const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-    if (!isAllowedUpgradeOrigin(rawOrigin, rawHost, { port: listenPort, localAddresses: listLocalAddresses() })) {
-      rejectUpgrade(socket, 403, 'Origin not allowed');
+    const validation = validateUpgradeRequest(req, listenPort, listLocalAddresses());
+    if (!validation.ok) {
+      rejectUpgrade(socket, validation.statusCode, validation.reason);
       return;
     }
+    const { requestUrl } = validation;
     const remoteKey = normalizeAddressToken(resolveRemoteAddress(req)) || 'unknown';
     if (pool.bridges.size >= MAX_BRIDGE_CONNECTIONS || (pool.bridgesPerRemote.get(remoteKey) || 0) >= maxBridgesPerRemote) {
       rejectUpgrade(socket, 503, 'Too many bridge connections');
