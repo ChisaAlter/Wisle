@@ -1,23 +1,28 @@
 /**
  * Filesystem manager for Bot Homes (`$DSH_HOME/data/bots/<folder>/`) and
- * isolated host metadata (`$DSH_HOME/data/bots/_meta/`).
- *
- * Enforces:
- * - Windows reserved device names & slug normalization
- * - `bot.json` ownership lock (`bot_folder_not_owned`)
- * - Atomic temp-file + rename writes
- * - `SOUL.md` optimistic concurrency via SHA-256 signature (`changed-on-disk`)
- * - PNG IHDR validation for avatars (square, 512..2000px, <= 2 MiB)
- * - Strict path traversal & symlink escape prevention
- * - Linked project skills via Windows junctions / POSIX dir symlinks
- * - Per-bot MCP tools credential stripping into `_meta/bot-credentials/`
+ * isolated host metadata (`$DSH_HOME/data/bots/_meta/`), with v1/v2 hard
+ * isolation (`$DSH_HOME/data/whale/`), atomic fsync writes, and fence-aware
+ * `SOUL.md` `## Never` preservation.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { inspectSoulNeverSection, rewriteSoulWithPreservedNever } from '../../src/shared/bot-soul.js';
+import {
+  MANAGED_BOT_HOME_FILES,
+  MANAGED_BOT_HOME_PREFIXES,
+  isManagedBotHomeRelPath,
+} from './bot-managed-files.js';
 import { computeBotToolsVersion, createBotToolsConfigOps } from './fs-tools-config.js';
 
-export { computeBotToolsVersion };
+export {
+  MANAGED_BOT_HOME_FILES,
+  MANAGED_BOT_HOME_PREFIXES,
+  computeBotToolsVersion,
+  inspectSoulNeverSection,
+  isManagedBotHomeRelPath,
+  rewriteSoulWithPreservedNever,
+};
 
 export const AVATAR_MIN_PX = 512;
 export const AVATAR_MAX_PX = 2000;
@@ -30,11 +35,7 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const SKILL_NAME_RE = /^[A-Za-z0-9._-]{1,80}$/u;
 
 export class BotFsError extends Error {
-  /**
-   * @param {string} code
-   * @param {string} message
-   * @param {Record<string, any>} [data]
-   */
+  /** @param {string} code @param {string} message @param {Record<string, any>} [data] */
   constructor(code, message, data = undefined) {
     super(message);
     this.name = 'BotFsError';
@@ -44,19 +45,48 @@ export class BotFsError extends Error {
 }
 
 /** @param {string} dshHome */
-export function botsRootDir(dshHome) {
+export const botsRootDir = (dshHome) => {
   if (!dshHome) throw new BotFsError('invalid_argument', 'dshHome is required');
   return path.join(dshHome, 'data', 'bots');
-}
-
+};
 /** @param {string} dshHome */
-export function botMetaDir(dshHome) {
-  return path.join(botsRootDir(dshHome), '_meta');
+export const whaleV1RootDir = (dshHome) => {
+  if (!dshHome) throw new BotFsError('invalid_argument', 'dshHome is required');
+  return path.join(dshHome, 'data', 'whale');
+};
+/** @param {string} dshHome */
+export const botMetaDir = (dshHome) => path.join(botsRootDir(dshHome), '_meta');
+/** @param {string | Buffer} content */
+export const sha256Hex = (content) => crypto.createHash('sha256').update(content).digest('hex');
+
+/** @param {string | null | undefined} dshHome @param {string | null | undefined} targetPath */
+export function isWhaleV1Path(dshHome, targetPath) {
+  if (!targetPath || typeof targetPath !== 'string') return false;
+  const resolvedTarget = path.resolve(targetPath);
+  const candidates = [resolvedTarget];
+  let probe = resolvedTarget;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  if (fs.existsSync(probe)) {
+    try { candidates.push(path.join(fs.realpathSync(probe), path.relative(probe, resolvedTarget))); } catch { /* Ignore. */ }
+  }
+  if (dshHome && typeof dshHome === 'string') {
+    const whaleRoot = path.resolve(whaleV1RootDir(dshHome));
+    const roots = [whaleRoot];
+    if (fs.existsSync(whaleRoot)) { try { roots.push(fs.realpathSync(whaleRoot)); } catch { /* Ignore. */ } }
+    return roots.some((root) => candidates.some((cand) => isWithinBoundary(root, cand)));
+  }
+  return candidates.some((cand) => /(?:^|[\\/])data[\\/]whale(?:$|[\\/])/iu.test(cand));
 }
 
-/** @param {string | Buffer} content */
-export function sha256Hex(content) {
-  return crypto.createHash('sha256').update(content).digest('hex');
+/** @param {string} targetPath @param {string | null | undefined} [dshHome] */
+export function assertNotWhaleV1Path(targetPath, dshHome = null) {
+  if (isWhaleV1Path(dshHome, targetPath)) {
+    throw new BotFsError('whale_v1_isolated', `Access to v1 whale directory is prohibited for v2 bots: ${targetPath}`);
+  }
 }
 
 /** @param {string} botId */
@@ -116,45 +146,50 @@ export function reserveBotFolder(botsRoot, name, existingFolders = []) {
   throw new BotFsError('invalid_argument', `Unable to reserve folder for bot name: ${name}`);
 }
 
-/**
- * Atomic temp-file write + rename inside the same directory.
- * @param {string} filePath
- * @param {string | Buffer} content
- */
-export function writeAtomicFile(filePath, content) {
+/** @param {string} filePath @param {string | Buffer} content @param {{ fsync?: boolean }} [options] */
+export function writeAtomicFile(filePath, content, options = {}) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  let fd = null;
   try {
-    if (Buffer.isBuffer(content)) {
-      fs.writeFileSync(tmp, content);
-    } else {
-      fs.writeFileSync(tmp, content, 'utf8');
-    }
+    const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    fd = fs.openSync(tmp, 'w');
+    fs.writeFileSync(fd, buf);
+    if (options.fsync !== false) fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
     fs.renameSync(tmp, filePath);
   } finally {
-    if (fs.existsSync(tmp)) {
-      try {
-        fs.unlinkSync(tmp);
-      } catch {
-        // Ignore best-effort cleanup failure if rename already moved or locked temp file.
-      }
-    }
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* Ignore. */ } }
+    if (fs.existsSync(tmp)) { try { fs.unlinkSync(tmp); } catch { /* Ignore. */ } }
   }
 }
 
 /**
- * Verify that `homeDir` is either uninitialized or owned by `botId` via `bot.json`.
- * @param {string} homeDir
- * @param {string} botId
+ * Create a brand-new file exclusively (`wx` / `O_CREAT|O_EXCL`) + `fsync`. Throws `EEXIST` if target already exists.
+ * @param {string} filePath
+ * @param {string | Buffer} content
  */
+export function writeExclusiveFile(filePath, content) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'wx');
+    fs.writeFileSync(fd, buf);
+    fs.fsyncSync(fd);
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch { /* Ignore. */ } }
+  }
+}
+
+/** @param {string} homeDir @param {string} botId */
 export function assertFolderOwnedByBot(homeDir, botId) {
   if (!botId) throw new BotFsError('invalid_argument', 'botId is required for ownership check');
   const metaPath = path.join(homeDir, 'bot.json');
   if (!fs.existsSync(metaPath)) return;
   let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-  } catch {
+  try { parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {
     throw new BotFsError('bot_folder_not_owned', `Unreadable bot.json in ${homeDir}`, { homeDir, botId });
   }
   if (!parsed || typeof parsed !== 'object' || (parsed.id && parsed.id !== botId)) {
@@ -190,10 +225,11 @@ export function renderAgentsMd(bot) {
     '',
     'This folder is your home directory managed by Wisle.',
     '',
-    '- `SOUL.md` — Your persona and standing instructions. Only update it when the owner asks.',
-    '- `MEMORY.md` — Long-term memory (one dated fact per bullet line). Never delete lines directly; always use `bot_memory_forget` or the system will restore removed facts after your turn.',
-    '- `memory/` — Detailed topic notes (`memory/<topic>.md`) and `memory/archive.md`.',
-    '- `AGENTS.md`, `CLAUDE.md`, and `bot.json` are managed by Wisle and overwritten when settings change.',
+    '- `SOUL.md` — Your persona and standing instructions. Preserve `## Never` / `## 禁止事项` byte-for-byte when updating.',
+    '- `NOTES.md` — Durable notes, owner preferences, decisions, and lessons. Read and edit on demand; re-read after compaction.',
+    '- `memory/journal/YYYY-MM.md` — Append-only monthly work journal (zero-LLM projection from closed Work Items).',
+    '- `reports/` & `decisions/` — Research reports and append-only decision TSV logs (`decisions/<itemUid>.tsv`).',
+    '- `AGENTS.md`, `CLAUDE.md`, `bot.json`, and `.whale/*` are managed by Wisle and must not be edited directly.',
     '',
   ].join('\n');
 }
@@ -222,25 +258,28 @@ export function writeManagedFiles(homeDir, bot) {
 }
 
 /**
- * Initialize a bot's home directory without overwriting existing `SOUL.md` or `MEMORY.md`.
+ * Initialize a bot's home directory without overwriting existing `SOUL.md` or `NOTES.md`.
  * @param {string} homeDir
  * @param {any} bot
- * @param {{ starterSoul?: string, starterMemory?: string }} [options]
+ * @param {{ starterSoul?: string, starterNotes?: string, starterMemory?: string }} [options]
  */
 export function initBotHome(homeDir, bot, options = {}) {
+  assertNotWhaleV1Path(homeDir);
   fs.mkdirSync(path.join(homeDir, 'memory'), { recursive: true });
   const { changed } = writeManagedFiles(homeDir, bot);
   const soulPath = path.join(homeDir, 'SOUL.md');
   if (!fs.existsSync(soulPath)) {
-    const defaultSoul = options.starterSoul ?? `# ${bot.name}\n\nYou are ${bot.name}, a helpful assistant.\n`;
+    const defaultSoul = options.starterSoul
+      ?? `# ${bot.name}\n\nYou are ${bot.name}, a helpful assistant.\n\n## Never\n\n- Never modify external systems without explicit owner permission.\n`;
     writeAtomicFile(soulPath, defaultSoul);
     changed.push('SOUL.md');
   }
-  const memoryPath = path.join(homeDir, 'MEMORY.md');
-  if (!fs.existsSync(memoryPath)) {
-    const defaultMemory = options.starterMemory ?? '# Memory\n\n';
-    writeAtomicFile(memoryPath, defaultMemory);
-    changed.push('MEMORY.md');
+  const notesPath = path.join(homeDir, 'NOTES.md');
+  const legacyMemoryPath = path.join(homeDir, 'MEMORY.md');
+  if (!fs.existsSync(notesPath) && !fs.existsSync(legacyMemoryPath)) {
+    const defaultNotes = options.starterNotes ?? options.starterMemory ?? '# Notes\n\n';
+    writeAtomicFile(notesPath, defaultNotes);
+    changed.push('NOTES.md');
   }
   return { homeDir, changed };
 }
@@ -249,19 +288,28 @@ export function initBotHome(homeDir, bot, options = {}) {
 export function readSoul(homeDir) {
   const soulPath = path.join(homeDir, 'SOUL.md');
   const text = fs.existsSync(soulPath) ? fs.readFileSync(soulPath, 'utf8') : '';
-  return { text, signature: sha256Hex(text) };
+  const neverInfo = inspectSoulNeverSection(text);
+  return {
+    text,
+    signature: sha256Hex(text),
+    needsRepair: text.trim().length > 0 ? neverInfo.needsRepair : false,
+    neverSectionStatus: neverInfo.status,
+    neverSectionCount: neverInfo.count,
+  };
 }
 
 /**
- * Write `SOUL.md` with optional optimistic signature check (`changed-on-disk`).
+ * Write `SOUL.md` with optional optimistic signature check (`changed-on-disk`) and
+ * fence-aware `## Never` / `## 禁止事项` preservation (`preserveNever: true`).
  * @param {string} homeDir
  * @param {string} text
- * @param {{ expectedSignature?: string, botId?: string }} [options]
+ * @param {{ expectedSignature?: string, botId?: string, preserveNever?: boolean }} [options]
  */
 export function writeSoul(homeDir, text, options = {}) {
   if (typeof text !== 'string') {
     throw new BotFsError('invalid_argument', 'SOUL.md content must be a string');
   }
+  assertNotWhaleV1Path(homeDir);
   if (options.botId) assertFolderOwnedByBot(homeDir, options.botId);
   const current = readSoul(homeDir);
   if (options.expectedSignature !== undefined && options.expectedSignature !== null) {
@@ -272,61 +320,62 @@ export function writeSoul(homeDir, text, options = {}) {
       });
     }
   }
-  const soulPath = path.join(homeDir, 'SOUL.md');
-  writeAtomicFile(soulPath, text);
-  return { text, signature: sha256Hex(text) };
+  let finalText = text;
+  if (options.preserveNever === true) {
+    const rewritten = rewriteSoulWithPreservedNever(current.text, text);
+    if (!rewritten.ok) {
+      throw new BotFsError('soul_needs_repair', `SOUL.md requires repair before overwrite (${rewritten.reason})`, {
+        needsRepair: true,
+        reason: rewritten.reason,
+        count: rewritten.count,
+      });
+    }
+    finalText = rewritten.text;
+  }
+  writeAtomicFile(path.join(homeDir, 'SOUL.md'), finalText);
+  const nextInfo = inspectSoulNeverSection(finalText);
+  return {
+    text: finalText,
+    signature: sha256Hex(finalText),
+    needsRepair: nextInfo.needsRepair,
+    neverSectionStatus: nextInfo.status,
+    neverSectionCount: nextInfo.count,
+  };
 }
 
 /**
- * Parse width and height from a PNG IHDR chunk.
- * @param {Buffer} buffer
+ * In-place `SOUL.md` rewrite that strictly preserves the unique `## Never` / `## 禁止事项`
+ * section byte-for-byte via fence-aware Markdown parsing, refusing to guess on missing or
+ * duplicate sections (`needsRepair: true`).
+ * @param {string} homeDir
+ * @param {string} text
+ * @param {{ expectedSignature?: string, botId?: string }} [options]
  */
+export function rewriteSoulInPlace(homeDir, text, options = {}) {
+  return writeSoul(homeDir, text, { ...options, preserveNever: true });
+}
+
+/** @param {Buffer} buffer */
 export function parsePngDimensions(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 24) return null;
-  if (!buffer.subarray(0, 8).equals(PNG_MAGIC)) return null;
-  if (buffer.subarray(12, 16).toString('ascii') !== 'IHDR') return null;
-  const width = buffer.readUInt32BE(16);
-  const height = buffer.readUInt32BE(20);
-  return { width, height };
+  if (!buffer.subarray(0, 8).equals(PNG_MAGIC) || buffer.subarray(12, 16).toString('ascii') !== 'IHDR') return null;
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-/**
- * Validate and save `avatar.png` inside `homeDir`.
- * @param {string} homeDir
- * @param {Buffer} buffer
- * @param {{ botId?: string }} [options]
- */
+/** @param {string} homeDir @param {Buffer} buffer @param {{ botId?: string }} [options] */
 export function saveAvatar(homeDir, buffer, options = {}) {
-  if (!Buffer.isBuffer(buffer)) {
-    throw new BotFsError('invalid_avatar', 'Avatar must be a PNG Buffer');
-  }
-  if (buffer.length > AVATAR_MAX_BYTES) {
-    throw new BotFsError('invalid_avatar', `Avatar exceeds ${AVATAR_MAX_BYTES} bytes`);
-  }
+  if (!Buffer.isBuffer(buffer)) throw new BotFsError('invalid_avatar', 'Avatar must be a PNG Buffer');
+  if (buffer.length > AVATAR_MAX_BYTES) throw new BotFsError('invalid_avatar', `Avatar exceeds ${AVATAR_MAX_BYTES} bytes`);
   const dims = parsePngDimensions(buffer);
-  if (!dims) {
-    throw new BotFsError('invalid_avatar', 'Avatar must be a valid PNG image');
-  }
-  if (dims.width !== dims.height) {
-    throw new BotFsError('invalid_avatar', `Avatar must be square (got ${dims.width}x${dims.height})`);
-  }
+  if (!dims) throw new BotFsError('invalid_avatar', 'Avatar must be a valid PNG image');
+  if (dims.width !== dims.height) throw new BotFsError('invalid_avatar', `Avatar must be square (got ${dims.width}x${dims.height})`);
   if (dims.width < AVATAR_MIN_PX || dims.width > AVATAR_MAX_PX) {
-    throw new BotFsError(
-      'invalid_avatar',
-      `Avatar dimensions must be between ${AVATAR_MIN_PX} and ${AVATAR_MAX_PX}px (got ${dims.width}px)`,
-    );
+    throw new BotFsError('invalid_avatar', `Avatar dimensions must be between ${AVATAR_MIN_PX} and ${AVATAR_MAX_PX}px (got ${dims.width}px)`);
   }
   if (options.botId) assertFolderOwnedByBot(homeDir, options.botId);
-  const target = path.join(homeDir, 'avatar.png');
-  writeAtomicFile(target, buffer);
+  writeAtomicFile(path.join(homeDir, 'avatar.png'), buffer);
   const digest = sha256Hex(buffer);
-  return {
-    avatar: `upload:${digest.slice(0, 16)}`,
-    sha256: digest,
-    width: dims.width,
-    height: dims.height,
-    bytes: buffer.length,
-  };
+  return { avatar: `upload:${digest.slice(0, 16)}`, sha256: digest, width: dims.width, height: dims.height, bytes: buffer.length };
 }
 
 /** @param {string} homeDir */
@@ -334,11 +383,7 @@ export function readAvatar(homeDir) {
   const target = path.join(homeDir, 'avatar.png');
   if (!fs.existsSync(target)) return null;
   const buffer = fs.readFileSync(target);
-  return {
-    buffer,
-    sha256: sha256Hex(buffer),
-    dataUrl: `data:image/png;base64,${buffer.toString('base64')}`,
-  };
+  return { buffer, sha256: sha256Hex(buffer), dataUrl: `data:image/png;base64,${buffer.toString('base64')}` };
 }
 
 /** @param {string} root @param {string} target */
@@ -354,7 +399,7 @@ function isWithinBoundary(root, target) {
  * Resolve a relative path inside `homeDir`, rejecting path traversal and symlink escapes.
  * @param {string} homeDir
  * @param {string} relPath
- * @param {{ allowRoot?: boolean }} [options]
+ * @param {{ allowRoot?: boolean, dshHome?: string | null }} [options]
  */
 export function resolveSafeHomePath(homeDir, relPath, options = {}) {
   if (typeof relPath !== 'string') {
@@ -363,12 +408,14 @@ export function resolveSafeHomePath(homeDir, relPath, options = {}) {
   if (relPath.includes('\0') || path.isAbsolute(relPath)) {
     throw new BotFsError('path_traversal', `Path is not allowed: ${relPath}`);
   }
+  assertNotWhaleV1Path(homeDir, options.dshHome ?? null);
   const normalizedRel = relPath.trim();
   if (!normalizedRel && !options.allowRoot) {
     throw new BotFsError('path_traversal', 'Relative path cannot be empty');
   }
 
   const realHome = fs.realpathSync(homeDir);
+  assertNotWhaleV1Path(realHome, options.dshHome ?? null);
   const candidate = path.resolve(realHome, normalizedRel);
   if (!isWithinBoundary(realHome, candidate)) {
     throw new BotFsError('path_traversal', `Path escapes bot home: ${relPath}`);
@@ -383,6 +430,7 @@ export function resolveSafeHomePath(homeDir, relPath, options = {}) {
   }
   if (fs.existsSync(probe)) {
     const realProbe = fs.realpathSync(probe);
+    assertNotWhaleV1Path(realProbe, options.dshHome ?? null);
     if (!isWithinBoundary(realHome, realProbe)) {
       throw new BotFsError('path_traversal', `Symlink target escapes bot home: ${relPath}`);
     }
@@ -413,25 +461,17 @@ export function listHomeFiles(homeDir, subDir = '') {
 /** @param {string} homeDir @param {string} relPath @param {{ maxBytes?: number }} [options] */
 export function readHomeFile(homeDir, relPath, options = {}) {
   const full = resolveSafeHomePath(homeDir, relPath);
-  if (!fs.existsSync(full)) {
-    throw new BotFsError('not_found', `File not found: ${relPath}`);
-  }
+  if (!fs.existsSync(full)) throw new BotFsError('not_found', `File not found: ${relPath}`);
   const stat = fs.statSync(full);
   const maxBytes = options.maxBytes ?? DEFAULT_READ_MAX_BYTES;
-  if (!stat.isFile()) {
-    throw new BotFsError('invalid_argument', `Not a file: ${relPath}`);
-  }
-  if (stat.size > maxBytes) {
-    throw new BotFsError('invalid_argument', `File exceeds ${maxBytes} bytes: ${relPath}`);
-  }
+  if (!stat.isFile()) throw new BotFsError('invalid_argument', `Not a file: ${relPath}`);
+  if (stat.size > maxBytes) throw new BotFsError('invalid_argument', `File exceeds ${maxBytes} bytes: ${relPath}`);
   return fs.readFileSync(full, 'utf8');
 }
 
 /** @param {string} homeDir @param {string} relPath @param {string} content @param {{ botId?: string }} [options] */
 export function writeHomeFile(homeDir, relPath, content, options = {}) {
-  if (typeof content !== 'string') {
-    throw new BotFsError('invalid_argument', 'File content must be a string');
-  }
+  if (typeof content !== 'string') throw new BotFsError('invalid_argument', 'File content must be a string');
   if (options.botId) assertFolderOwnedByBot(homeDir, options.botId);
   const full = resolveSafeHomePath(homeDir, relPath);
   writeAtomicFile(full, content);
@@ -464,62 +504,37 @@ function collectLinkedSkillTargets(skillSources) {
 /** @param {string} linkPath */
 function removeLinkOnly(linkPath) {
   const stat = fs.lstatSync(linkPath);
-  if (stat.isSymbolicLink()) {
-    fs.unlinkSync(linkPath);
-  } else if (stat.isDirectory()) {
-    fs.rmSync(linkPath, { recursive: true, force: true });
-  } else {
-    fs.unlinkSync(linkPath);
-  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) fs.unlinkSync(linkPath);
+  else fs.rmSync(linkPath, { recursive: true, force: true });
 }
 
 /** @param {string} root @param {Map<string, string>} desired */
 function reconcileLinkRoot(root, desired) {
   fs.mkdirSync(root, { recursive: true });
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-
   for (const entry of fs.readdirSync(root)) {
     const full = path.join(root, entry);
     const wantedTarget = desired.get(entry);
-    if (!wantedTarget) {
-      removeLinkOnly(full);
-      continue;
-    }
+    if (!wantedTarget) { removeLinkOnly(full); continue; }
     try {
       const resolved = fs.realpathSync(full);
-      if (isWithinBoundary(wantedTarget, resolved) && isWithinBoundary(resolved, wantedTarget)) {
-        continue;
-      }
-    } catch {
-      // Broken link will be recreated below.
-    }
+      if (isWithinBoundary(wantedTarget, resolved) && isWithinBoundary(resolved, wantedTarget)) continue;
+    } catch { /* Broken link will be recreated below. */ }
     removeLinkOnly(full);
   }
-
   for (const [name, target] of desired.entries()) {
     const linkPath = path.join(root, name);
-    if (fs.existsSync(linkPath)) continue;
-    fs.symlinkSync(target, linkPath, linkType);
+    if (!fs.existsSync(linkPath)) fs.symlinkSync(target, linkPath, linkType);
   }
 }
 
-/**
- * Sync linked project skills into `_meta/bot-linked-skills/<botId>/{skills,.claude/skills}`.
- * @param {string} metaRoot
- * @param {string} botId
- * @param {Array<string | { name: string, dir: string }>} skillSources
- */
+/** @param {string} metaRoot @param {string} botId @param {Array<string | { name: string, dir: string }>} [skillSources] */
 export function syncLinkedSkills(metaRoot, botId, skillSources = []) {
   const base = path.join(metaRoot, 'bot-linked-skills', safeIdSegment(botId));
   const roots = [path.join(base, 'skills'), path.join(base, '.claude', 'skills')];
   const desired = collectLinkedSkillTargets(skillSources);
-  for (const root of roots) {
-    reconcileLinkRoot(root, desired);
-  }
-  return {
-    roots,
-    linked: [...desired.entries()].map(([name, target]) => ({ name, target })),
-  };
+  for (const root of roots) reconcileLinkRoot(root, desired);
+  return { roots, linked: [...desired.entries()].map(([name, target]) => ({ name, target })) };
 }
 
 const botToolsConfigOps = createBotToolsConfigOps({
@@ -534,22 +549,12 @@ export const {
   writeBotToolsConfig,
 } = botToolsConfigOps;
 
-/**
- * Delete a bot home directory ONLY when `deleteFolder: true` AND ownership matches `botId`.
- * By default (`deleteFolder: false`), preserves the directory untouched.
- * @param {string} homeDir
- * @param {string} botId
- * @param {{ deleteFolder?: boolean }} [options]
- */
+/** @param {string} homeDir @param {string} botId @param {{ deleteFolder?: boolean }} [options] */
 export function deleteBotHome(homeDir, botId, options = {}) {
-  if (options.deleteFolder !== true) {
-    return { deleted: false, preserved: true };
-  }
-  if (!fs.existsSync(homeDir)) {
-    return { deleted: false, preserved: false };
-  }
-  const stat = fs.lstatSync(homeDir);
-  if (stat.isSymbolicLink()) {
+  if (options.deleteFolder !== true) return { deleted: false, preserved: true };
+  if (!fs.existsSync(homeDir)) return { deleted: false, preserved: false };
+  assertNotWhaleV1Path(homeDir);
+  if (fs.lstatSync(homeDir).isSymbolicLink()) {
     throw new BotFsError('path_traversal', 'Refusing to recursively delete a symlinked bot home');
   }
   assertFolderOwnedByBot(homeDir, botId);
@@ -629,6 +634,10 @@ function readOptionalHomeFile(homeDir, relPath) {
   return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '';
 }
 
+/** @param {string} homeDir */
+export const readNotesMd = (homeDir) => readOptionalHomeFile(homeDir, 'NOTES.md');
+/** @param {string} homeDir @param {string} content @param {{ botId?: string }} [options] */
+export const writeNotesMd = (homeDir, content, options = {}) => writeHomeFile(homeDir, 'NOTES.md', content, options);
 /** @param {string} homeDir */
 export const readCrewMd = (homeDir) => readOptionalHomeFile(homeDir, 'CREW.md');
 /** @param {string} homeDir @param {string} content @param {{ botId?: string }} [options] */

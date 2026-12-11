@@ -5,10 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { stripSafeLocalExtendedPrefix } from './path-guard.mjs';
 import {
+  assertNoGitAncestor,
   authorizeWorkspaceAccess,
+  checkNoGitAncestor,
   clampTaskScope,
   extractPatchTargets,
   extractWriteTargets,
+  isV1WhaleHomeOverlap,
+  openAuthorizedPathHandle,
   overlapsSubtree,
   validateWorkspaceBoundary,
 } from './workspace-access.mjs';
@@ -282,4 +286,236 @@ test('extractPatchTargets and extractWriteTargets parse patch headers, path keys
   );
   assert.equal(extractWriteTargets('write_file', { content: 'no path here' }), null);
   assert.equal(extractPatchTargets('not a patch'), null);
+});
+
+test('openAuthorizedPathHandle blocks pre-fold attacks, 8.3 aliases, junctions, multi-hardlinks, descendant bypasses, and v1 whale home', (t) => {
+  const container = makeTempDir(t, 'dsh-ws-handle-');
+  const dshHome = path.join(container, 'dsh-home');
+  const v1Whale = path.join(dshHome, 'data', 'whale');
+  const root = path.join(dshHome, 'data', 'bots', 'alpha');
+  const outside = path.join(container, 'outside');
+  fs.mkdirSync(path.join(root, '.whale'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'sub', 'nested'), { recursive: true });
+  fs.mkdirSync(v1Whale, { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+
+  const botJson = path.join(root, 'bot.json');
+  const agentsMd = path.join(root, 'AGENTS.md');
+  const notesMd = path.join(root, 'NOTES.md');
+  const outsideSecret = path.join(outside, 'secret.txt');
+  fs.writeFileSync(botJson, '{"id":"b1"}\n', 'utf8');
+  fs.writeFileSync(agentsMd, '# Agents\n', 'utf8');
+  fs.writeFileSync(notesMd, '# Notes\n', 'utf8');
+  fs.writeFileSync(outsideSecret, 'top-secret\n', 'utf8');
+  fs.writeFileSync(path.join(root, '.whale', 'bot-tools.json'), '{"servers":[]}\n', 'utf8');
+  fs.writeFileSync(path.join(root, 'sub', 'nested', 'bot.json'), '{}', 'utf8');
+
+  const isManaged = (rel) => {
+    const low = rel.toLowerCase();
+    return low === 'bot.json' || low === 'agents.md' || low === '.whale' || low.startsWith('.whale/') || low.endsWith('/bot.json');
+  };
+
+  // 1. Pre-fold syntax attacks denied
+  for (const [bad, code] of [
+    ['NOTES.md:Zone.Identifier', 'ntfs_ads_denied'],
+    ['\\\\?\\C:\\Windows\\win.ini', 'extended_or_device_path_denied'],
+    ['\\??\\C:\\Windows\\win.ini', 'extended_or_device_path_denied'],
+    ['C:relative.md', 'drive_relative_path_denied'],
+    ['C:', 'drive_relative_path_denied'],
+    ['\\\\server\\share\\file.md', 'unauthorized_unc_denied'],
+    ['bot.json.', 'trailing_dot_or_space_denied'],
+    ['bot.json ', 'trailing_dot_or_space_denied'],
+    ['CON.txt', 'windows_reserved_device_name_denied'],
+  ]) {
+    const res = openAuthorizedPathHandle(root, bad, { mode: 'write', isManagedRelPath: isManaged });
+    assert.equal(res.ok, false, `expected denial for ${bad}`);
+    assert.equal(res.code, code, `unexpected code for ${bad}: ${res.code}`);
+  }
+
+  // 2. Windows 8.3 short-name expansion via realpathSync.native resolves BOT~1.JSO / AGENTS~1.MD -> managed_path_denied
+  const realRoot = fs.realpathSync.native(root);
+  const shortAliasMap = new Map([
+    [path.join(realRoot, 'BOT~1.JSO').toLowerCase(), fs.realpathSync.native(botJson)],
+    [path.join(realRoot, 'AGENTS~1.MD').toLowerCase(), fs.realpathSync.native(agentsMd)],
+  ]);
+  const fsOverrides = {
+    lstatSync(p) {
+      const mapped = shortAliasMap.get(path.resolve(p).toLowerCase());
+      return fs.lstatSync(mapped || p);
+    },
+    realpathNative(p) {
+      const mapped = shortAliasMap.get(path.resolve(p).toLowerCase());
+      return fs.realpathSync.native(mapped || p);
+    },
+  };
+  for (const alias of ['BOT~1.JSO', 'AGENTS~1.MD']) {
+    const denied = openAuthorizedPathHandle(root, alias, { mode: 'write', isManagedRelPath: isManaged, fsOverrides });
+    assert.equal(denied.ok, false);
+    assert.equal(denied.code, 'managed_path_denied');
+  }
+
+  // 3. Real Windows junction (or POSIX dir symlink) rejected at segment boundary
+  const junctionPath = path.join(root, 'escape-junc');
+  fs.symlinkSync(outside, junctionPath, process.platform === 'win32' ? 'junction' : 'dir');
+  const juncWrite = openAuthorizedPathHandle(root, 'escape-junc/secret.txt', { mode: 'write' });
+  assert.equal(juncWrite.ok, false);
+  assert.equal(juncWrite.code, 'symlink_or_junction_denied');
+
+  // 4. Real multi-hardlink (`fs.linkSync`) rejected on write/delete/move, allowed on read
+  const hardlinkToManaged = path.join(root, 'harmless-alias.md');
+  fs.linkSync(botJson, hardlinkToManaged);
+  const hlWrite = openAuthorizedPathHandle(root, 'harmless-alias.md', { mode: 'write', isManagedRelPath: isManaged });
+  assert.equal(hlWrite.ok, false);
+  assert.equal(hlWrite.code, 'multiple_hardlinks_denied');
+  const hlRead = openAuthorizedPathHandle(root, 'harmless-alias.md', { mode: 'read', isManagedRelPath: isManaged });
+  assert.equal(hlRead.ok, true);
+  hlRead.close();
+
+  // 5. Directory delete/move inspects all descendants (catches nested managed file and junction)
+  const delManagedDir = openAuthorizedPathHandle(root, 'sub', { mode: 'delete', isManagedRelPath: isManaged });
+  assert.equal(delManagedDir.ok, false);
+  assert.equal(delManagedDir.code, 'managed_path_denied');
+  const moveJuncParent = openAuthorizedPathHandle(root, 'escape-junc', { mode: 'move' });
+  assert.equal(moveJuncParent.ok, false);
+  assert.equal(moveJuncParent.code, 'symlink_or_junction_denied');
+
+  // 6. Explicit $DSH_HOME/data/whale/ v1 exclusion
+  assert.equal(isV1WhaleHomeOverlap(path.join(v1Whale, 'MEMORY.md'), dshHome), true);
+  const v1RootDenied = openAuthorizedPathHandle(v1Whale, 'MEMORY.md', { mode: 'write', dshHome });
+  assert.equal(v1RootDenied.ok, false);
+  assert.equal(v1RootDenied.code, 'v1_whale_home_denied');
+  const v1AuthDenied = authorizeWorkspaceAccess(
+    { trustedRoots: [{ rootId: 'v1', canonicalPath: v1Whale }], dshHome },
+    { kind: 'write', rawTargets: ['MEMORY.md'] },
+  );
+  assert.equal(v1AuthDenied.ok, false);
+  assert.equal(v1AuthDenied.code, 'v1_whale_home_denied');
+
+  // 7. Legitimate single-link file write + atomic verified commit succeeds & detects TOCTOU inode swap
+  const okHandle = openAuthorizedPathHandle(root, 'NOTES.md', { mode: 'write', isManagedRelPath: isManaged, dshHome });
+  assert.equal(okHandle.ok, true);
+  assert.equal(typeof okHandle.fd, 'number');
+  const committed = okHandle.writeAtomicSync('# Updated Notes\n');
+  assert.equal(committed.ok, true);
+  assert.equal(fs.readFileSync(notesMd, 'utf8'), '# Updated Notes\n');
+
+  const toctouHandle = openAuthorizedPathHandle(root, 'NOTES.md', { mode: 'write', isManagedRelPath: isManaged, dshHome });
+  assert.equal(toctouHandle.ok, true);
+  toctouHandle.close();
+  // Swap NOTES.md with a brand-new file (different inode) before commit
+  fs.unlinkSync(notesMd);
+  fs.writeFileSync(notesMd, 'swapped\n', 'utf8');
+  assert.throws(
+    () => toctouHandle.writeAtomicSync('race\n'),
+    (err) => err?.code === 'toctou_identity_mismatch',
+  );
+});
+
+test('assertNoGitAncestor detects .git dirs, worktree .git files, and bare repos up to volume root', (t) => {
+  const base = makeTempDir(t, 'dsh-ws-nogit-');
+
+  // 1. Clean non-Git directory passes
+  const cleanDir = path.join(base, 'clean', 'deep', 'nested');
+  fs.mkdirSync(cleanDir, { recursive: true });
+  const cleanRes = assertNoGitAncestor(cleanDir);
+  assert.equal(cleanRes.ok, true);
+
+  // 2. Ancestor with .git directory fails
+  const repoDir = path.join(base, 'repo-dir');
+  const repoDeep = path.join(repoDir, 'a', 'b', 'c');
+  fs.mkdirSync(path.join(repoDir, '.git'), { recursive: true });
+  fs.mkdirSync(repoDeep, { recursive: true });
+  assert.throws(() => assertNoGitAncestor(repoDeep), (err) => err?.code === 'git_ancestor_denied');
+  assert.equal(checkNoGitAncestor(repoDeep).ok, false);
+
+  // 3. Ancestor with worktree .git FILE fails
+  const wtDir = path.join(base, 'worktree-dir');
+  const wtDeep = path.join(wtDir, 'pkg', 'src');
+  fs.mkdirSync(wtDeep, { recursive: true });
+  fs.writeFileSync(path.join(wtDir, '.git'), 'gitdir: ../repo-dir/.git/worktrees/wt1\n', 'utf8');
+  assert.throws(() => assertNoGitAncestor(wtDeep), (err) => err?.code === 'git_ancestor_denied');
+
+  // 4. Ancestor that is a bare Git repository (HEAD + objects/ + refs/) fails
+  const bareDir = path.join(base, 'bare.git');
+  const bareChild = path.join(bareDir, 'hooks');
+  fs.mkdirSync(path.join(bareDir, 'objects'), { recursive: true });
+  fs.mkdirSync(path.join(bareDir, 'refs'), { recursive: true });
+  fs.mkdirSync(bareChild, { recursive: true });
+  fs.writeFileSync(path.join(bareDir, 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
+  assert.throws(() => assertNoGitAncestor(bareChild), (err) => err?.code === 'git_bare_repo_denied');
+});
+
+test('writeAtomicSync holds parentPinFd across beforeTmpCreate and beforeRename, blocking concurrent parent/ancestor rename on Windows with zero leftover pin/tmp files', (t) => {
+  const base = makeTempDir(t, 'dsh-ws-pin-');
+
+  const scenarios = [
+    {
+      name: 'sibling-pin',
+      setup: (dir) => {
+        fs.writeFileSync(path.join(dir, 'sibling.txt'), 'anchor\n', 'utf8');
+        fs.writeFileSync(path.join(dir, 'target.md'), 'old\n', 'utf8');
+      },
+      relTarget: 'ancestor/child/target.md',
+    },
+    {
+      name: 'solo-existing-file-pin',
+      setup: (dir) => {
+        fs.writeFileSync(path.join(dir, 'solo.md'), 'old-solo\n', 'utf8');
+      },
+      relTarget: 'ancestor/child/solo.md',
+    },
+    {
+      name: 'empty-dir-new-file-pin',
+      setup: () => {},
+      relTarget: 'ancestor/child/newfile.md',
+    },
+  ];
+
+  for (const sc of scenarios) {
+    const root = path.join(base, sc.name);
+    const ancestorDir = path.join(root, 'ancestor');
+    const childDir = path.join(ancestorDir, 'child');
+    fs.mkdirSync(childDir, { recursive: true });
+    sc.setup(childDir);
+
+    const observed = [];
+    const attemptDirRename = (phase, dirToMove) => {
+      const moved = `${dirToMove}-hijacked-${phase}`;
+      if (process.platform === 'win32') {
+        assert.throws(
+          () => fs.renameSync(dirToMove, moved),
+          (err) => err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES',
+          `[${sc.name}/${phase}] expected Windows NTFS pin to block rename of ${dirToMove}`,
+        );
+        observed.push(`${phase}:blocked`);
+      } else {
+        observed.push(`${phase}:checked`);
+      }
+    };
+
+    const handle = openAuthorizedPathHandle(root, sc.relTarget, {
+      mode: 'write',
+      openFile: true,
+      createParents: true,
+      _testHooks: {
+        beforeTmpCreate: ({ parentDir }) => {
+          attemptDirRename('beforeTmpCreate-parent', parentDir);
+          attemptDirRename('beforeTmpCreate-ancestor', ancestorDir);
+        },
+        beforeRename: ({ parentDir }) => {
+          attemptDirRename('beforeRename-parent', parentDir);
+          attemptDirRename('beforeRename-ancestor', ancestorDir);
+        },
+      },
+    });
+    assert.equal(handle.ok, true, `[${sc.name}] expected handle open ok`);
+    const committed = handle.writeAtomicSync(`committed-${sc.name}\n`);
+    assert.equal(committed.ok, true);
+    assert.equal(fs.readFileSync(path.join(root, sc.relTarget), 'utf8'), `committed-${sc.name}\n`);
+    assert.equal(observed.length, 4, `[${sc.name}] expected all 4 hook assertions to fire`);
+
+    // Zero .dsh-pin-* or .dsh-atomic-* files left behind in childDir
+    const leftover = fs.readdirSync(childDir).filter((f) => f.startsWith('.dsh-pin-') || f.startsWith('.dsh-atomic-'));
+    assert.deepEqual(leftover, [], `[${sc.name}] unexpected leftover pin/tmp files: ${leftover.join(', ')}`);
+  }
 });

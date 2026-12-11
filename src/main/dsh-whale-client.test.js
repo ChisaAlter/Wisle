@@ -973,9 +973,8 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
       };
     }
     if (method === 'bots.memory.list') {
-      return { facts: [], loadedLimit: 200, totalLines: 0, truncatedCount: 0, topicFiles: [], archiveExists: false };
+      return { content: '', facts: [], totalLines: 0, topicFiles: [], journalFiles: [] };
     }
-    if (method === 'bots.memory.history') return { entries: [] };
     if (method === 'bots.memory.search') {
       return { hits: [{ entryId: 'mem-1', scope: 'team', body: '命中团队记忆条目', sourceFile: 'team-memory/grp-1.md' }] };
     }

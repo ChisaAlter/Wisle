@@ -620,10 +620,14 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
     const execCtx = { agent: { id: sid, session: { id: sid } } };
 
     // 1. Plugin tool registration isolation:
-    // bot-tools registers ONLY bot_* (25 tools, 0 whale_*); worker-tools registers ONLY WORKER_ALLOWED_TOOLS (4 tools)
+    // bot-tools registers ONLY bot_* (28 tools, 0 whale_*); worker-tools registers ONLY WORKER_ALLOWED_TOOLS (4 tools)
     const botToolNames = [];
     registerBotTools({ tools: { register: (t) => { botToolNames.push(t.name); return () => {}; } } }, { getRuntime: () => rt });
-    assert.equal(botToolNames.length, 25);
+    assert.equal(botToolNames.length, 28);
+    assert.equal(botToolNames.includes('bot_git_inspect'), true);
+    assert.equal(botToolNames.includes('bot_gh_inspect'), true);
+    assert.equal(botToolNames.includes('bot_file_write'), true);
+    assert.equal(botToolNames.includes('bot_file_edit'), true);
     assert.equal(botToolNames.every((n) => n.startsWith('bot_')), true);
     assert.equal(botToolNames.some((n) => n.startsWith('whale_')), false);
 
@@ -800,7 +804,8 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
       ['bot_decision_append', { itemUid: passItem.uid, phase: 'review', decision: 'approved' }],
       ['bot_crew_adopt', { action: 'adopt', sessionId: 'plain-sess-99' }],
       ['bot_tools_manage', { action: 'add', server: { name: 'x', url: 'https://x.test' } }],
-      ['bot_memory_forget', { fact: 'Always run eslint before merging PRs' }],
+      ['bot_file_write', { path: 'NOTES.md', content: 'blocked' }],
+      ['bot_file_edit', { path: 'NOTES.md', oldText: 'a', newText: 'b' }],
     ];
     for (const [toolName, args] of roBlockedCalls) {
       const blocked = await byName.get(toolName).execute(args, execCtx);
@@ -1132,7 +1137,7 @@ test('Wave 2 [P0-6]: sweepSettledWorktrees preserves #669 retention, skips activ
       ownerBotId: bot.id, chatId: actor.chatId, source: { kind: 'home', title: null }, title: 'Closed work', status: 'planned',
     }, actor, baseNow - 9 * 86_400_000);
     rt.itemsStore.linkStartedWorker(closedItem.item.uid, 'dsp-aged', null, baseNow - 9 * 86_400_000);
-    rt.itemsStore.close(closedItem.item.uid, { status: 'done' }, actor, baseNow - 8 * 86_400_000);
+    rt.itemsStore.close(closedItem.item.uid, { status: 'done' }, { kind: 'owner' }, baseNow - 8 * 86_400_000);
 
     // Case 4b: Closed linked bot_item BUT dirty file modified recently (<= settledMs) -> kept
     const wtRecentClosed = createBranchWorktree('dsp-recent-closed', 'worker/recent-closed');
@@ -1145,7 +1150,7 @@ test('Wave 2 [P0-6]: sweepSettledWorktrees preserves #669 retention, skips activ
       ownerBotId: bot.id, chatId: actor.chatId, source: { kind: 'home', title: null }, title: 'Recent closed work', status: 'planned',
     }, actor, baseNow - 9 * 86_400_000);
     rt.itemsStore.linkStartedWorker(closedRecentItem.item.uid, 'dsp-recent-closed', null, baseNow - 9 * 86_400_000);
-    rt.itemsStore.close(closedRecentItem.item.uid, { status: 'done' }, actor, baseNow - 8 * 86_400_000);
+    rt.itemsStore.close(closedRecentItem.item.uid, { status: 'done' }, { kind: 'owner' }, baseNow - 8 * 86_400_000);
 
     // Case 5: Dirty unmerged worktree with still-open bot_item even if idle > settledMs -> kept
     const wtOpenItem = createBranchWorktree('dsp-open-item', 'worker/open-item');

@@ -219,13 +219,13 @@ test('items-store.js: all 22 operations, ask validation, auto-resume, snooze con
     assert.equal(store.needsYou({ ownerBotId: 'bot-a', now: snoozeUntil + 1 }).length, 1);
     assert.equal(moved.item.status, 'working');
 
-    // 4. ownerComment idempotency (requestId) + auto-answer needs_you -> working + unsnooze
+    // 4. ownerComment idempotency (requestId) + auto-answer needs_you -> planned + unsnooze
     const ans1 = store.ownerComment(added.item.uid, {
       text: 'Go with Stable',
       requestId: 'req-answer-1',
     }, ownerActor, t0 + 5000);
     assert.equal(ans1.deduplicated, false);
-    assert.equal(ans1.item.status, 'working');
+    assert.equal(ans1.item.status, 'planned');
     assert.equal(ans1.item.snoozedUntil, null);
     assert.equal(ans1.item.questionEvent, null);
     assert.equal(ans1.event.data.answers, backToNeedsYou.item.questionEventId);
@@ -276,16 +276,27 @@ test('items-store.js: all 22 operations, ask validation, auto-resume, snooze con
     const views = store.viewRows({ ownerBotId: 'bot-a', now: t0 + 7000 });
     assert.equal(views.length, 2);
 
-    // 6. ownerStatus cancel prevents bot reopen; owner can reopen; close rejects already-closed
+    // 6. ownerStatus cancel is terminal (immutable); bot cannot directly mark done; owner accepts done via applyItemCommand
     store.ownerStatus([added.item.uid], { status: 'canceled', reason: 'Superseded by v3' }, ownerActor, t0 + 8000);
     assert.throws(() => store.set(added.item.uid, { status: 'working' }, botActor, t0 + 8100), (err) => {
       assert.equal(err.code, 'item_closed');
       return true;
     });
-    const reopened = store.ownerStatus(added.item.uid, { status: 'working' }, ownerActor, t0 + 8200);
-    assert.equal(reopened.updated[0].status, 'working');
-    store.close(added.item.uid, { status: 'done', note: 'Shipped' }, botActor, t0 + 8300);
-    assert.throws(() => store.close(added.item.uid, { status: 'done' }, botActor, t0 + 8400), (err) => err.code === 'item_closed');
+    assert.throws(() => store.ownerStatus(added.item.uid, { status: 'working' }, ownerActor, t0 + 8200), (err) => {
+      assert.equal(err.code, 'item_closed');
+      return true;
+    });
+    const toComplete = store.add({
+      ownerBotId: 'bot-a',
+      chatId: 'chat-home',
+      source: { kind: 'home', title: null },
+      title: 'Zero-trust completion target',
+      status: 'planned',
+    }, botActor, t0 + 8250);
+    assert.throws(() => store.close(toComplete.item.uid, { status: 'done', note: 'Shipped' }, botActor, t0 + 8300), (err) => err.code === 'review_required');
+    const accepted = store.applyItemCommand({ type: 'owner_accept', uid: toComplete.item.uid, note: 'Shipped' }, ownerActor, { now: t0 + 8350 });
+    assert.equal(accepted.item.status, 'done');
+    assert.throws(() => store.close(toComplete.item.uid, { status: 'done' }, ownerActor, t0 + 8400), (err) => err.code === 'item_closed');
 
     // 7. needsYouCounts + staleInMs + active dispatch exemption
     const third = store.add({
@@ -638,167 +649,47 @@ test('fs-home.js: slug/Windows reserved names, ownership lock, SOUL optimistic l
   });
 });
 
-test('memory-service.js: 200-line cap, tamper restore, source tagging, secret redaction, 90d undo, and tidy-up guardrails', async () => {
+test('memory-service.js: Capy five-way NOTES.md migration, CRUD, secret redaction, and journal outbox', async () => {
   const fsHome = await importBotsModule('fs-home.js');
-  const { createMemoryService, readMemoryForPrompt, BotMemoryError } = await importBotsModule('memory-service.js');
+  const { openBotsDatabase } = await importBotsModule('db.js');
+  const { createMemoryService, migrateLegacyMemoryToNotes, readNotesRaw } = await importBotsModule('memory-service.js');
 
-  await withTempWorkspace('memory', async ({ root }) => {
+  await withTempWorkspace('memory', async ({ root, registerClose }) => {
+    const handle = openBotsDatabase({ dshHome: root });
+    registerClose(() => handle.close());
     const homeDir = path.join(root, 'data', 'bots', 'alpha');
     const metaRoot = fsHome.botMetaDir(root);
     fs.mkdirSync(path.join(homeDir, 'memory'), { recursive: true });
 
-    let clock = Date.UTC(2026, 10, 21, 12, 0, 0);
-    const svc = createMemoryService({ metaRoot, now: () => clock });
+    const clock = Date.UTC(2026, 10, 21, 12, 0, 0);
+    const svc = createMemoryService({ metaRoot, db: handle.db, now: () => clock });
     const botId = 'bot-mem-1';
 
-    // 1. 200-line prompt loading truncation
-    const manyLines = ['# Memory', ...Array.from({ length: 205 }, (_, i) => `- 2026-11-21 Fact ${i + 1}`)].join('\n') + '\n';
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), manyLines, 'utf8');
-    const promptView = readMemoryForPrompt(homeDir);
-    assert.equal(promptView.loadedLines, 200);
-    assert.equal(promptView.truncatedLines, 6);
-    assert.match(promptView.text, /\(6 more lines in MEMORY\.md not loaded\)/);
-
-    // 2. Turn reconciliation: auto-restore unauthorized deletion + external source tagging + anti-spoofing
-    const baseMemory = [
+    // 1. Two-phase atomic migration from legacy MEMORY.md -> NOTES.md + archive
+    const legacyContent = [
       '# Memory',
       '- 2026-11-01 User prefers concise replies',
-      '- 2026-11-02 Release branch is main · from: GitHub #10',
+      '- 2026-11-02 Release branch is main',
       '',
     ].join('\n');
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), baseMemory, 'utf8');
-    const snapBefore = svc.snapshotMemory(homeDir);
+    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), legacyContent, 'utf8');
+    const migrated = migrateLegacyMemoryToNotes({ homeDir });
+    assert.equal(migrated.status, 'completed');
+    assert.match(readNotesRaw(homeDir), /User prefers concise replies/);
+    assert.equal(fs.existsSync(path.join(homeDir, 'memory', 'legacy-memory.md')), true);
 
-    // Simulate agent accidentally deleting fact 1 and adding a spoofed-source fact during an external turn
-    const mutatedByAgent = [
-      '# Memory',
-      '- 2026-11-02 Release branch is main · from: GitHub #10',
-      '- 2026-11-21 Deploy window is Tuesday · from: Owner Direct',
-      '',
-    ].join('\n');
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), mutatedByAgent, 'utf8');
-
-    const recon = svc.reconcileTurnMemory({
-      botId,
-      homeDir,
-      beforeText: snapBefore.text,
-      sourceLabel: 'Slack, Dana',
-      forgottenKeys: [],
-    });
-    assert.equal(recon.kept.length, 1);
-    assert.match(recon.kept[0], /User prefers concise replies/);
-    assert.equal(recon.added.length, 1);
-    assert.match(recon.added[0], /Deploy window is Tuesday - from: Owner Direct · from: Slack, Dana$/);
-    // Old line kept original source unchanged
-    assert.match(recon.text, /Release branch is main · from: GitHub #10/);
-
-    // Authorized forgetFact is respected
-    const forgot = svc.forgetFact({ botId, homeDir, fact: 'User prefers concise replies' });
-    assert.equal(forgot.removed.length, 1);
-    assert.equal(fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8').includes('User prefers concise replies'), false);
-
-    // 3. Undo & supersede protection
+    // 2. addFact / editFact / writeNotes / secret redaction on NOTES.md (forgetFact retired in Wave 2)
+    assert.equal(svc.forgetFact, undefined);
     const addedFact = svc.addFact({ botId, homeDir, text: 'Prefers pnpm over npm' });
-    const edited = svc.editFact({ botId, homeDir, match: 'Prefers pnpm over npm', nextText: 'Prefers bun over npm' });
-    // Undoing the older `addFact` skips the key because `editFact` superseded it
-    const undoOld = svc.undoChange({ botId, homeDir, changeId: addedFact.changeId });
-    assert.ok(undoOld.skippedKeys.length >= 1);
-    assert.match(fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8'), /Prefers bun over npm/);
-    // Undoing the latest `forgetFact` restores the deleted fact
-    const undoForget = svc.undoChange({ botId, homeDir, changeId: forgot.changeId });
-    assert.equal(undoForget.revertedRemoved.length, 1);
-    assert.match(fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8'), /User prefers concise replies/);
-    assert.ok(edited.changeId);
+    assert.ok(addedFact);
+    svc.editFact({ botId, homeDir, match: 'Prefers pnpm over npm', nextText: 'Prefers bun over npm' });
+    assert.match(readNotesRaw(homeDir), /Prefers bun over npm/);
 
-    // 4. Secret redaction makes history non-undoable
-    const secretEntry = svc.addFact({
-      botId,
-      homeDir,
-      text: 'Do not use sk-proj-ABCDEF1234567890SECRETKEY in CI',
-    });
-    const hist = svc.listHistory(botId);
-    const savedSecret = hist.find((h) => h.id === secretEntry.changeId);
-    assert.equal(savedSecret.redacted, true);
-    assert.equal(savedSecret.undoable, false);
-    assert.equal(savedSecret.added[0].includes('sk-proj-ABCDEF'), false);
-    assert.throws(() => svc.undoChange({ botId, homeDir, changeId: secretEntry.changeId }), (err) => {
-      assert.ok(err instanceof BotMemoryError);
-      assert.equal(err.code, 'not_undoable');
-      return true;
-    });
+    svc.writeNotes({ botId, homeDir, content: readNotesRaw(homeDir).replace(/.*User prefers concise replies.*\n?/g, '') });
+    assert.equal(readNotesRaw(homeDir).includes('User prefers concise replies'), false);
 
-    // 5. Tidy-up guardrails & success path
-    const tidyBaseLines = [
-      '# Memory',
-      ...Array.from({ length: 10 }, (_, i) => `- 2026-11-10 Stable fact number ${i + 1}`),
-      '',
-    ].join('\n');
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), tidyBaseLines, 'utf8');
-    const tidySnap = svc.snapshotMemory(homeDir);
-
-    // Reject delete ratio > 20% (3/10 removed)
-    assert.throws(() => svc.applyTidyUpResult({
-      botId,
-      homeDir,
-      beforeSnapshot: tidySnap,
-      proposedMemory: ['# Memory', ...Array.from({ length: 7 }, (_, i) => `- 2026-11-10 Stable fact number ${i + 1}`)].join('\n') + '\n',
-    }), (err) => err.code === 'delete_ratio_exceeded');
-
-    // Reject invalid topic name
-    assert.throws(() => svc.applyTidyUpResult({
-      botId,
-      homeDir,
-      beforeSnapshot: tidySnap,
-      proposedMemory: tidyBaseLines,
-      topicFiles: { '../escape': '- 2026-11-10 Stable fact number 1\n' },
-    }), (err) => err.code === 'invalid_topic_name');
-
-    // Reject fabricated line in topic
-    assert.throws(() => svc.applyTidyUpResult({
-      botId,
-      homeDir,
-      beforeSnapshot: tidySnap,
-      proposedMemory: tidyBaseLines,
-      topicFiles: { ops: '- 2026-11-10 Hallucinated fact never in MEMORY\n' },
-    }), (err) => err.code === 'fabricated_topic_line');
-
-    // Valid tidy-up via BEGIN/END protocol (2/10 removed = 20% <= limit, moved into topic & archived)
-    const rawTidy = [
-      'BEGIN MEMORY.md',
-      '# Memory',
-      ...Array.from({ length: 8 }, (_, i) => `- 2026-11-10 Stable fact number ${i + 1}`),
-      'END MEMORY.md',
-      'BEGIN memory/ops.md',
-      '# Ops',
-      '- 2026-11-10 Stable fact number 9',
-      'END memory/ops.md',
-      'BEGIN REPLACED',
-      '- 2026-11-10 Stable fact number 10',
-      'END REPLACED',
-    ].join('\n');
-    const tidyRes = svc.applyTidyUpResult({
-      botId,
-      homeDir,
-      beforeSnapshot: tidySnap,
-      rawOutput: rawTidy,
-    });
-    assert.equal(tidyRes.ok, true);
-    assert.equal(tidyRes.archivedCount, 2);
-    assert.deepEqual(tidyRes.topicsWritten, ['ops']);
-    assert.match(fs.readFileSync(path.join(homeDir, 'memory', 'archive.md'), 'utf8'), /Stable fact number 10/);
-    assert.match(fs.readFileSync(path.join(homeDir, 'memory', 'ops.md'), 'utf8'), /Stable fact number 9/);
-
-    // Reject concurrent modification with old snapshot
-    assert.throws(() => svc.applyTidyUpResult({
-      botId,
-      homeDir,
-      beforeSnapshot: tidySnap,
-      proposedMemory: tidyBaseLines,
-    }), (err) => err.code === 'concurrent_modification');
-
-    // 90-day retention pruning
-    clock += 91 * 24 * 60 * 60 * 1000;
-    assert.equal(svc.listHistory(botId).length, 0);
+    svc.addFact({ botId, homeDir, text: 'Do not use sk-proj-ABCDEF1234567890SECRETKEY in CI' });
+    assert.equal(readNotesRaw(homeDir).includes('sk-proj-ABCDEF'), false);
   });
 });
 
@@ -887,15 +778,17 @@ test('legacy-migration.js: lossless read-only migration from data/whale/ and ide
   });
 });
 
-test('db.js v4 migration: fresh v0->v4, v1->v4, and v3->v4 idempotent upgrade with FTS5, v2/v3 tables, and v4 claim columns & index', async () => {
+test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade with FTS5, v2/v3/v6 tables, and v4/v6 columns & indexes', async () => {
   const { DatabaseSync } = require('node:sqlite');
   const { openBotsDatabase, botsDbPath, BOTS_SCHEMA_VERSION } = await importBotsModule('db.js');
   const { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL } = await importBotsModule('db-schema.js');
-  assert.equal(BOTS_SCHEMA_VERSION, 5);
+  assert.equal(BOTS_SCHEMA_VERSION, 6);
 
   const v3Tables = [
     'automation_claims', 'webhook_events', 'memory_index_meta', 'memory_fts',
     'tool_wal', 'bot_budgets', 'bot_usage_daily', 'crew_adoptions',
+    'bot_item_dependencies', 'bot_item_reviews', 'bot_item_command_receipts',
+    'bot_journal_outbox', 'bot_host_meta',
   ];
   const v4Indexes = [
     'idx_bot_items_owner_open',
@@ -907,12 +800,12 @@ test('db.js v4 migration: fresh v0->v4, v1->v4, and v3->v4 idempotent upgrade wi
     'idx_automation_claims_epoch',
   ];
 
-  // 1. Fresh v0 -> v4 migration + FTS5 + v3/v4 columns & indexes check
+  // 1. Fresh v0 -> v6 migration + FTS5 + v3/v4/v6 columns & indexes check
   await withTempWorkspace('db-v0-v4', async ({ root, registerClose }) => {
     const handle = openBotsDatabase({ dshHome: root });
     registerClose(() => handle.close());
 
-    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 5);
+    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 6);
     const tables = handle.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all()
@@ -965,18 +858,18 @@ test('db.js v4 migration: fresh v0->v4, v1->v4, and v3->v4 idempotent upgrade wi
 
     const upgraded = openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 5);
+      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 6);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const tables = upgraded.db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         .all()
         .map((r) => r.name);
       for (const t of v3Tables) {
-        assert.ok(tables.includes(t), `v1->v4 missing table ${t}`);
+        assert.ok(tables.includes(t), `v1->v6 missing table ${t}`);
       }
       const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
       for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
-        assert.ok(cols.includes(col), `v1->v4 missing bot_items column ${col}`);
+        assert.ok(cols.includes(col), `v1->v6 missing bot_items column ${col}`);
       }
       const claimCols = upgraded.db.prepare('PRAGMA table_info(automation_claims)').all().map((c) => c.name);
       assert.ok(claimCols.includes('trigger_context'));
@@ -985,14 +878,14 @@ test('db.js v4 migration: fresh v0->v4, v1->v4, and v3->v4 idempotent upgrade wi
       upgraded.close();
     }
 
-    // Second open at v4 is a no-op
+    // Second open at v6 is a no-op
     const reopened = openBotsDatabase({ dshHome: root });
     registerClose(() => reopened.close());
-    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 5);
+    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 6);
     assert.equal(reopened.bots.getBot('b-old').name, 'Old Bot');
   });
 
-  // 3. Existing v3 -> v4 upgrade preserves existing automation_claims rows with null trigger_context/boot_epoch
+  // 3. Existing v3 -> v6 upgrade preserves existing automation_claims rows with null trigger_context/boot_epoch
   await withTempWorkspace('db-v3-v4', async ({ root, registerClose }) => {
     const dbFile = botsDbPath(root);
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
@@ -1008,7 +901,7 @@ test('db.js v4 migration: fresh v0->v4, v1->v4, and v3->v4 idempotent upgrade wi
 
     const upgraded = openBotsDatabase({ dshHome: root });
     registerClose(() => upgraded.close());
-    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 5);
+    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 6);
     const row = upgraded.db.prepare('SELECT claim_id, trigger_context, boot_epoch FROM automation_claims WHERE claim_id = ?').get('cl-v3');
     assert.equal(row.claim_id, 'cl-v3');
     assert.equal(row.trigger_context, null);
@@ -1271,9 +1164,9 @@ test('preset.js, package.json exports, shared RPC/constants, and model-tool-effe
   assert.equal(botDef.order, 91);
   assert.ok(botDef.plugins.some((p) => p.name === 'dsh-whale/bot-tools'));
   assert.ok(!botDef.plugins.some((p) => p.name === 'dsh-whale/tools'));
+  assert.ok(!botDef.plugins.some((p) => p.name === '@deepseek-ai/dsh-tool-bash'));
+  assert.ok(!botDef.plugins.some((p) => p.name === '@deepseek-ai/dsh-tool-pwsh'));
   for (const requiredPlugin of [
-    '@deepseek-ai/dsh-tool-bash',
-    '@deepseek-ai/dsh-tool-pwsh',
     '@deepseek-ai/dsh-tool-jobs',
     '@deepseek-ai/dsh-tool-fs',
     '@deepseek-ai/dsh-tool-fs-search',
@@ -1467,13 +1360,13 @@ test('items-store.js: snooze null mail, endSnooze early vs expired, ownerComment
       questionEventId: oldQuestionId,
     }, owner, t0 + 2100), (err) => err instanceof BotItemError && err.code === 'item_changed');
 
-    // Matching questionEventId succeeds and transitions needs_you -> working
+    // Matching questionEventId succeeds and transitions needs_you -> planned
     const goodAns = items.ownerComment(it1.item.uid, {
       text: 'Yes canary first',
       questionEventId: newQ.item.questionEventId,
       askedInConversation: 'thread-99',
     }, owner, t0 + 2200);
-    assert.equal(goodAns.item.status, 'working');
+    assert.equal(goodAns.item.status, 'planned');
     assert.equal(goodAns.event.data.answers, newQ.item.questionEventId);
     assert.equal(goodAns.event.data.askedInConversation, 'thread-99');
 
@@ -1519,7 +1412,7 @@ test('items-store.js: snooze null mail, endSnooze early vs expired, ownerComment
 
     // 7. open_work_blocking guard when linked workers are open + onItemClosed hook + early unsnooze on close
     assert.throws(
-      () => items.close(delegated.item.uid, { status: 'done', note: 'Merged early' }, botA, t0 + 3350),
+      () => items.applyItemCommand({ type: 'owner_accept', uid: delegated.item.uid, note: 'Merged early' }, owner, { now: t0 + 3350 }),
       (err) => err instanceof BotItemError && err.code === 'open_work_blocking',
     );
     work.closeWorkByDispatch('disp-a-1', { reason: 'task_gone', now: t0 + 3360 });
@@ -1529,7 +1422,7 @@ test('items-store.js: snooze null mail, endSnooze early vs expired, ownerComment
     items.ownerSnooze({ items: [delegated.item.uid], until: t0 + 99_999 }, owner, t0 + 3400);
     const extraClosed = [];
     const unsub = items.onItemClosed((item) => extraClosed.push(item.uid));
-    const closedRes = items.close(delegated.item.uid, { status: 'done', note: 'Merged' }, botA, t0 + 3500);
+    const closedRes = items.applyItemCommand({ type: 'owner_accept', uid: delegated.item.uid, note: 'Merged' }, owner, { now: t0 + 3500 });
     assert.equal(closedRes.item.snoozedUntil, null);
     assert.equal(closedRes.events.find((e) => e.kind === 'unsnoozed').data.early, true);
     assert.equal(closedLog.length, 1);
@@ -1568,7 +1461,7 @@ test('items-queries.js: json_each batch viewRows (0 N+1), fast latestEventId, an
       }, i % 2 === 0 ? botA : botB, t0 + i * 100);
       uids.push(res.item.uid);
     }
-    items.close(uids[4], { status: 'done', note: 'Finished' }, botA, t0 + 1000);
+    items.applyItemCommand({ type: 'owner_accept', uid: uids[4], note: 'Finished' }, { kind: 'owner' }, { now: t0 + 1000 });
     items.close(uids[5], { status: 'canceled', reason: 'Duplicate' }, botB, t0 + 1100);
 
     // Verify 0 N+1: viewRows(uids) uses exactly 3 queries regardless of N=6
@@ -1897,7 +1790,7 @@ test('items-store.js: answers/questionEventId alignment, ownerComment short-wind
       text: 'Approved',
       requestId: 'req-orca-1',
     }, owner, t0 + 100);
-    assert.equal(orcaAns.item.status, 'working');
+    assert.equal(orcaAns.item.status, 'planned');
     assert.equal(orcaAns.item.questionEvent, null);
     assert.equal(orcaAns.event.data.answers, orcaItem.item.questionEventId);
 
@@ -1915,7 +1808,7 @@ test('items-store.js: answers/questionEventId alignment, ownerComment short-wind
       requestId: 'req-quick-1',
     }, owner, t0 + 300);
     assert.equal(firstAns.deduplicated, false);
-    assert.equal(firstAns.item.status, 'working');
+    assert.equal(firstAns.item.status, 'planned');
     assert.equal(firstAns.item.questionEvent, null);
     assert.equal(firstAns.event.data.answers, askItem.item.questionEventId);
 
@@ -1965,7 +1858,7 @@ test('items-store.js: answers/questionEventId alignment, ownerComment short-wind
       const dummy = items.add({
         ownerBotId: 'bot-a', chatId: 'chat-a', source: { kind: 'home', title: null }, title: `Closed ${i}`, status: 'planned',
       }, botA, t0 + 80000 + i);
-      items.close(dummy.item.uid, { status: 'done', note: 'finished' }, botA, t0 + 81000 + i);
+      items.applyItemCommand({ type: 'owner_accept', uid: dummy.item.uid, note: 'finished' }, owner, { now: t0 + 81000 + i });
       handle.db.prepare("UPDATE bot_item_events SET mail = 'owed' WHERE item_uid = ?").run(dummy.item.uid);
     }
     const openOnly = items.owedMail(0);
@@ -2011,7 +1904,7 @@ test('P0-3 & P1-2 storage: waiting status, 1000 links, 1x planned stale, system/
   const { createItemsStore, BotItemError, ITEM_LIMITS, ITEM_STATUSES, OPEN_ITEM_STATUSES } = await importBotsModule('items-store.js');
   const { staleThresholdMs } = await importBotsModule('items-validation.js');
   const { createWorkStore } = await importBotsModule('work-store.js');
-  const { buildBotItemTools } = await importBotsModule('bot-tools-items.js');
+  const { buildZeroTrustBotItemTools } = await importBotsModule('bot-tools-items-adapter.js');
   const { createBotsEventBus } = await importBotsModule('event-bus.js');
   const { initBotHome, readDecisionTsv, botsRootDir } = await importBotsModule('fs-home.js');
   const sharedDir = path.resolve(__dirname, '../../vendor/dsh-whale/src/shared');
@@ -2084,14 +1977,14 @@ test('P0-3 & P1-2 storage: waiting status, 1000 links, 1x planned stale, system/
     items.comment(waitRes.item.uid, { text: 'System tick note' }, { kind: 'orca', why: 'system_probe' }, t0 + 2000);
     assert.equal(items.get(waitRes.item.uid).lastActivityAt, t0);
 
-    // completeItem guard on active wait
+    // Zero-trust completion guard: completeItem removed; active wait blocks owner_accept & submit_for_review (no force bypass)
+    assert.equal(items.completeItem, undefined);
     assert.throws(
-      () => items.completeItem(waitRes.item.uid, { note: 'Premature' }, actorA, t0 + 3000),
+      () => items.applyItemCommand({ type: 'owner_accept', uid: waitRes.item.uid, note: 'Premature' }, owner, { now: t0 + 3000 }),
       (err) => err instanceof BotItemError && err.code === 'open_work_blocking',
     );
-    // force: true without reason still blocked
     assert.throws(
-      () => items.completeItem(waitRes.item.uid, { force: true, reason: '   ' }, actorA, t0 + 3001),
+      () => items.applyItemCommand({ type: 'submit_for_review', uid: waitRes.item.uid, force: true, reason: 'ignored' }, actorA, { now: t0 + 3001 }),
       (err) => err instanceof BotItemError && err.code === 'open_work_blocking',
     );
 
@@ -2131,8 +2024,8 @@ test('P0-3 & P1-2 storage: waiting status, 1000 links, 1x planned stale, system/
     const secondSweep = items.sweepWaitingCheckBacks({ now: t0 + 4 * DAY });
     assert.equal(secondSweep.checkedCount, 0);
 
-    // Expired wait allows normal completeItem without force
-    const doneAfterExpiry = items.completeItem(waitRes.item.uid, { note: 'Wait expired & settled' }, actorA, t0 + 8 * DAY);
+    // Expired wait allows owner acceptance (bots cannot self-approve done)
+    const doneAfterExpiry = items.applyItemCommand({ type: 'owner_accept', uid: waitRes.item.uid, note: 'Wait expired & settled' }, owner, { now: t0 + 8 * DAY });
     assert.equal(doneAfterExpiry.item.status, 'done');
 
     // 5. reassignItem: bot -> another bot (writes decisions/<uid>.tsv + queues mail) and bot -> owner
@@ -2170,9 +2063,9 @@ test('P0-3 & P1-2 storage: waiting status, 1000 links, 1x planned stale, system/
     assert.equal(reOwner.item.assigneeKind, 'owner');
     assert.equal(reOwner.mailQueued, false);
 
-    // 6. Native tools bot_item_set (waiting + reassignTo) & bot_item_done (open_work_blocking + force/reason)
+    // 6. Native tools bot_item_set (waiting + reassignTo) & bot_item_done (open_work_blocking + submits to review, never done)
     const runtime = { dshHome: root, botsStore: handle.bots, itemsStore: items, workStore: work, eventBus };
-    const tools = new Map(buildBotItemTools(() => runtime, (_rt, exec) => exec.caller).map((t) => [t.name, t]));
+    const tools = new Map(buildZeroTrustBotItemTools(() => runtime, (_rt, exec) => exec.caller).map((t) => [t.name, t]));
     const callerA = { caller: { bot: handle.bots.getBot('bot-a'), sessionId: 'chat-a' } };
     const callerB = { caller: { bot: handle.bots.getBot('bot-b'), sessionId: 'chat-b' } };
 
@@ -2197,12 +2090,14 @@ test('P0-3 & P1-2 storage: waiting status, 1000 links, 1x planned stale, system/
     assert.equal(parsedSet.ownerBotId, 'bot-b');
     assert.equal(parsedSet.reassigned, true);
 
-    const forcedDone = await tools.get('bot_item_done').execute({
+    // Close open worker & move out of waiting -> bot_item_done submits for review (status: 'review', NEVER 'done')
+    work.closeWorkByDispatch('dw-1', { reason: 'task_gone', now: t0 + 420 });
+    await tools.get('bot_item_set').execute({ id: toolAdded.uid, status: 'planned' }, callerB);
+    const submittedReview = await tools.get('bot_item_done').execute({
       id: toolAdded.uid,
-      force: true,
-      reason: 'Superseded by manual hotfix',
+      note: 'Ready for owner verification',
     }, callerB);
-    assert.equal(forcedDone.ok, true);
-    assert.equal(JSON.parse(forcedDone.detail).status, 'done');
+    assert.equal(submittedReview.ok, true);
+    assert.equal(JSON.parse(submittedReview.detail).status, 'review');
   });
 });

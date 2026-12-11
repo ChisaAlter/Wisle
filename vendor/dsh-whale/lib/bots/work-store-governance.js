@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { BOT_WEBHOOK_MAX_SKEW_SEC } from '../../src/shared/index.js';
 import { assertDatabaseWritable, withTransaction } from './db.js';
 import { BotWorkError, trimStr } from './work-store-helpers.js';
+export { createBudgetAccess } from './work-store-budget.js';
 
 export const CLAIM_TRIGGER_KINDS = Object.freeze(['schedule', 'manual', 'webhook', 'folder']);
 export const CLAIM_STATUSES = Object.freeze([
@@ -117,39 +118,11 @@ const mapToolWalRow = (row) => (row ? {
 } : null);
 
 /** @param {any} row */
-const mapBudgetRow = (row) => (row ? {
-  botId: row.bot_id, dailyLimitUsd: row.daily_limit_usd ?? null,
-  dailyLimitTokens: row.daily_limit_tokens ?? null, offPeakOnly: Boolean(row.off_peak_only),
-  pauseOnExceed: Boolean(row.pause_on_exceed), alertThresholdPct: row.alert_threshold_pct,
-  updatedAt: row.updated_at,
-} : null);
-
-/** @param {any} row */
-const mapUsageDailyRow = (row) => (row ? {
-  dayUtc: row.day_utc, botId: row.bot_id, sourceKind: row.source_kind,
-  inputTokens: row.input_tokens, cacheReadTokens: row.cache_read_tokens,
-  cacheWriteTokens: row.cache_write_tokens, outputTokens: row.output_tokens,
-  costUsd: row.cost_usd, peakCostUsd: row.peak_cost_usd,
-  offPeakCostUsd: row.off_peak_cost_usd,
-  unknownCostEvents: Number(row.unknown_cost_events ?? 0),
-  updatedAt: row.updated_at,
-} : null);
-
-/** @param {any} row */
-const mapUsageEventRow = (row) => (row ? {
-  usageEventId: row.usage_event_id, dayUtc: row.day_utc, botId: row.bot_id, sourceKind: row.source_kind,
-  modelId: row.model_id ?? null, matchedModel: row.matched_model ?? null, occurredAt: row.occurred_at,
-  inputTokens: row.input_tokens, cacheReadTokens: row.cache_read_tokens,
-  cacheWriteTokens: row.cache_write_tokens, outputTokens: row.output_tokens,
-  costUsd: row.cost_usd ?? null, costKnown: Boolean(row.cost_known), isPeak: Boolean(row.is_peak),
-  createdAt: row.created_at,
-} : null);
-
-/** @param {any} row */
 const mapCrewAdoptionRow = (row) => (row ? {
   sessionId: row.session_id, botId: row.bot_id, workspaceId: row.workspace_id ?? null,
   cwd: row.cwd ?? null, title: row.title ?? null, role: row.role,
-  status: row.status, adoptedAt: row.adopted_at, releasedAt: row.released_at ?? null,
+  status: row.status, membershipEpoch: Number(row.membership_epoch ?? 1),
+  adoptedAt: row.adopted_at, releasedAt: row.released_at ?? null,
 } : null);
 
 /** @param {any} input @param {number} now */
@@ -318,25 +291,12 @@ export function createWebhookEventsAccess(db) {
     const existingEvent = mapWebhookEventRow(existing);
     if (existingEvent && existingEvent.payloadSha256 !== payloadSha256) {
       return {
-        ok: false,
-        status: 409,
-        duplicate: false,
-        conflict: true,
-        code: 'payload_conflict',
-        expectedPayloadSha256: existingEvent.payloadSha256,
-        receivedPayloadSha256: payloadSha256,
-        event: existingEvent,
-        claims: [],
+        ok: false, status: 409, duplicate: false, conflict: true, code: 'payload_conflict',
+        expectedPayloadSha256: existingEvent.payloadSha256, receivedPayloadSha256: payloadSha256,
+        event: existingEvent, claims: [],
       };
     }
-    return {
-      ok: true,
-      status: 200,
-      duplicate: true,
-      conflict: false,
-      event: existingEvent,
-      claims: [],
-    };
+    return { ok: true, status: 200, duplicate: true, conflict: false, event: existingEvent, claims: [] };
   }
 
   /** @param {any} spec */
@@ -348,15 +308,10 @@ export function createWebhookEventsAccess(db) {
       throw new BotWorkError('invalid_argument', 'Webhook claim requires automationId, botId, and finite slotAt');
     }
     return {
-      automationId,
-      claimBotId,
-      requestedSlot: Math.trunc(requestedSlot),
-      autoSlot: spec?.autoSlot === true,
-      claimId: trimStr(spec?.claimId) || crypto.randomUUID(),
-      runId: trimStr(spec?.runId) || null,
-      coalesced: Math.max(1, Math.floor(numOr(spec?.coalescedCount, 1))),
-      triggerContextJson: serializeClaimTriggerContext(spec?.triggerContext),
-      bootEpoch: trimStr(spec?.bootEpoch) || null,
+      automationId, claimBotId, requestedSlot: Math.trunc(requestedSlot),
+      autoSlot: spec?.autoSlot === true, claimId: trimStr(spec?.claimId) || crypto.randomUUID(),
+      runId: trimStr(spec?.runId) || null, coalesced: Math.max(1, Math.floor(numOr(spec?.coalescedCount, 1))),
+      triggerContextJson: serializeClaimTriggerContext(spec?.triggerContext), bootEpoch: trimStr(spec?.bootEpoch) || null,
     };
   }
 
@@ -548,178 +503,23 @@ export function createToolWalAccess(db) {
   };
 }
 
-/** @param {import('node:sqlite').DatabaseSync} db */
-export function createBudgetAccess(db) {
-  const selectBudget = db.prepare('SELECT * FROM bot_budgets WHERE bot_id = ?');
-  const selectUsage = db.prepare('SELECT * FROM bot_usage_daily WHERE day_utc = ? AND bot_id = ? AND source_kind = ?');
-  const selectUsageEvent = db.prepare('SELECT * FROM bot_usage_events WHERE usage_event_id = ?');
-  const insertUsageEventIgnore = db.prepare(`
-    INSERT OR IGNORE INTO bot_usage_events (
-      usage_event_id, day_utc, bot_id, source_kind, model_id, matched_model, occurred_at,
-      input_tokens, cache_read_tokens, cache_write_tokens, output_tokens,
-      cost_usd, cost_known, is_peak, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  function setBotBudget(/** @type {any} */ botId, patch = /** @type {any} */ ({}), now = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const id = trimStr(botId);
-    if (!id) throw new BotWorkError('invalid_argument', 'botId is required');
-    const cur = mapBudgetRow(selectBudget.get(id));
-    const usd = patch.dailyLimitUsd !== undefined ? nullableNum(patch.dailyLimitUsd) : (cur?.dailyLimitUsd ?? null);
-    const tokRaw = patch.dailyLimitTokens !== undefined ? nullableNum(patch.dailyLimitTokens) : (cur?.dailyLimitTokens ?? null);
-    const tokens = tokRaw === null ? null : Math.max(0, Math.trunc(tokRaw));
-    const offPeakOnly = (patch.offPeakOnly !== undefined ? Boolean(patch.offPeakOnly) : Boolean(cur?.offPeakOnly)) ? 1 : 0;
-    const pauseOnExceed = (patch.pauseOnExceed !== undefined ? Boolean(patch.pauseOnExceed) : (cur?.pauseOnExceed !== false)) ? 1 : 0;
-    const alertPct = Math.min(100, Math.max(1, Math.trunc(numOr(patch.alertThresholdPct, cur?.alertThresholdPct ?? 80))));
-    db.prepare(
-      `INSERT INTO bot_budgets (bot_id, daily_limit_usd, daily_limit_tokens, off_peak_only, pause_on_exceed, alert_threshold_pct, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(bot_id) DO UPDATE SET daily_limit_usd = excluded.daily_limit_usd, daily_limit_tokens = excluded.daily_limit_tokens,
-         off_peak_only = excluded.off_peak_only, pause_on_exceed = excluded.pause_on_exceed, alert_threshold_pct = excluded.alert_threshold_pct, updated_at = excluded.updated_at`,
-    ).run(id, usd, tokens, offPeakOnly, pauseOnExceed, alertPct, now);
-    return mapBudgetRow(selectBudget.get(id));
+/** @param {any} input */
+function parseAdoptCrewInput(input) {
+  const sessionId = trimStr(input?.sessionId);
+  const botId = trimStr(input?.botId);
+  if (!sessionId || !botId) throw new BotWorkError('invalid_argument', 'sessionId and botId are required');
+  const hasExpectedEpoch = input?.expectedEpoch !== undefined && input?.expectedEpoch !== null;
+  const expectedEpoch = hasExpectedEpoch ? Number(input.expectedEpoch) : null;
+  if (hasExpectedEpoch && (!Number.isInteger(expectedEpoch) || /** @type {number} */ (expectedEpoch) <= 0)) {
+    throw new BotWorkError('invalid_argument', 'expectedEpoch must be a positive integer');
   }
-
-  function upsertBotUsageDaily(/** @type {any} */ input, now = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const dayUtc = trimStr(input?.dayUtc);
-    const botId = trimStr(input?.botId);
-    const sourceKind = trimStr(input?.sourceKind || 'bot_chats');
-    if (!dayUtc || !botId || !sourceKind) throw new BotWorkError('invalid_argument', 'dayUtc, botId, and sourceKind are required');
-    const add = input?.mode === 'add';
-    const cols = ['input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'cost_usd', 'peak_cost_usd', 'off_peak_cost_usd', 'unknown_cost_events'];
-    const setSql = `${cols.map((c) => `${c} = ${add ? `${c} + ` : ''}excluded.${c}`).join(', ')}, updated_at = excluded.updated_at`;
-    const unknownDelta = Math.max(0, Math.trunc(numOr(input.unknownCostEvents, input.costKnown === false ? 1 : 0)));
-    db.prepare(
-      `INSERT INTO bot_usage_daily (day_utc, bot_id, source_kind, ${cols.join(', ')}, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day_utc, bot_id, source_kind) DO UPDATE SET ${setSql}`,
-    ).run(
-      dayUtc, botId, sourceKind,
-      Math.max(0, Math.trunc(numOr(input.inputTokens))), Math.max(0, Math.trunc(numOr(input.cacheReadTokens))),
-      Math.max(0, Math.trunc(numOr(input.cacheWriteTokens))), Math.max(0, Math.trunc(numOr(input.outputTokens))),
-      Math.max(0, numOr(input.costUsd)), Math.max(0, numOr(input.peakCostUsd)), Math.max(0, numOr(input.offPeakCostUsd)),
-      unknownDelta, now,
-    );
-    return mapUsageDailyRow(selectUsage.get(dayUtc, botId, sourceKind));
-  }
-
-  /** @param {any} src */
-  function parseUsageEventCost(src) {
-    const costKnown = src.costKnown !== false && src.costUsd !== null && Number.isFinite(Number(src.costUsd));
-    const costUsd = costKnown ? Math.max(0, Number(src.costUsd)) : null;
-    const isPeak = Boolean(src.isPeak);
-    const peakCostUsd = costKnown ? Math.max(0, Number(src.peakCostUsd ?? (isPeak ? costUsd : 0)) || 0) : 0;
-    const offPeakCostUsd = costKnown ? Math.max(0, Number(src.offPeakCostUsd ?? (isPeak ? 0 : costUsd)) || 0) : 0;
-    return { costKnown, costUsd, isPeak, peakCostUsd, offPeakCostUsd };
-  }
-
-  /** @param {any} input @param {number} now */
-  function parseUsageEventInput(input, now) {
-    const src = input && typeof input === 'object' ? input : {};
-    const dayUtc = trimStr(src.dayUtc);
-    const botId = trimStr(src.botId);
-    const sourceKind = trimStr(src.sourceKind) || 'bot_chats';
-    if (!dayUtc || !botId || !sourceKind) {
-      throw new BotWorkError('invalid_argument', 'dayUtc, botId, and sourceKind are required');
-    }
-    return {
-      usageEventId: trimStr(src.usageEventId),
-      dayUtc, botId, sourceKind,
-      modelId: trimStr(src.modelId) || null,
-      matchedModel: trimStr(src.matchedModel) || null,
-      occurredAt: Number.isFinite(src.occurredAt) ? Math.trunc(src.occurredAt) : now,
-      ...parseUsageEventCost(src),
-      inputTokens: Math.max(0, Math.trunc(numOr(src.inputTokens))),
-      cacheReadTokens: Math.max(0, Math.trunc(numOr(src.cacheReadTokens))),
-      cacheWriteTokens: Math.max(0, Math.trunc(numOr(src.cacheWriteTokens))),
-      outputTokens: Math.max(0, Math.trunc(numOr(src.outputTokens))),
-      mode: src.mode || 'add',
-    };
-  }
-
-  /**
-   * Deduplicate by `usageEventId` and aggregate into `bot_usage_daily` inside ONE SQLite transaction.
-   * Unknown pricing (`costKnown === false`) stores `cost_usd = NULL` and increments `unknown_cost_events`.
-   * @param {any} input
-   * @param {number} [now]
-   */
-  function recordBotUsageEventAtomic(input, now = Date.now()) {
-    const p = parseUsageEventInput(input, now);
-    return withTransaction(db, () => {
-      if (p.usageEventId) {
-        const info = insertUsageEventIgnore.run(
-          p.usageEventId, p.dayUtc, p.botId, p.sourceKind, p.modelId, p.matchedModel, p.occurredAt,
-          p.inputTokens, p.cacheReadTokens, p.cacheWriteTokens, p.outputTokens,
-          p.costUsd, p.costKnown ? 1 : 0, p.isPeak ? 1 : 0, now,
-        );
-        if (Number(info.changes ?? 0) === 0) {
-          return {
-            deduplicated: true,
-            event: mapUsageEventRow(selectUsageEvent.get(p.usageEventId)),
-            daily: mapUsageDailyRow(selectUsage.get(p.dayUtc, p.botId, p.sourceKind)),
-          };
-        }
-      }
-      const daily = upsertBotUsageDaily({
-        dayUtc: p.dayUtc, botId: p.botId, sourceKind: p.sourceKind,
-        inputTokens: p.inputTokens, cacheReadTokens: p.cacheReadTokens,
-        cacheWriteTokens: p.cacheWriteTokens, outputTokens: p.outputTokens,
-        costUsd: p.costKnown ? p.costUsd : 0, peakCostUsd: p.peakCostUsd, offPeakCostUsd: p.offPeakCostUsd,
-        unknownCostEvents: p.costKnown ? 0 : 1, mode: p.mode,
-      }, now);
-      return {
-        deduplicated: false,
-        event: p.usageEventId ? mapUsageEventRow(selectUsageEvent.get(p.usageEventId)) : null,
-        daily,
-      };
-    });
-  }
-
-  function listBotUsageDaily({ botId = null, dayUtc = null, fromDayUtc = null, toDayUtc = null } = {}) {
-    const { whereSql, params } = buildWhere([
-      ['bot_id = ?', botId ? String(botId) : null],
-      ['day_utc = ?', dayUtc ? String(dayUtc) : null],
-      ['day_utc >= ?', fromDayUtc ? String(fromDayUtc) : null],
-      ['day_utc <= ?', toDayUtc ? String(toDayUtc) : null],
-    ]);
-    return db.prepare(`SELECT * FROM bot_usage_daily ${whereSql} ORDER BY day_utc DESC, bot_id ASC`).all(...params).map(mapUsageDailyRow);
-  }
-
-  function sumBotUsageForDay(/** @type {any} */ botId, /** @type {any} */ dayUtc) {
-    const row = db.prepare(
-      `SELECT coalesce(sum(input_tokens), 0) AS in_tok, coalesce(sum(cache_read_tokens), 0) AS c_read,
-              coalesce(sum(cache_write_tokens), 0) AS c_write, coalesce(sum(output_tokens), 0) AS out_tok,
-              coalesce(sum(cost_usd), 0) AS cost, coalesce(sum(peak_cost_usd), 0) AS peak,
-              coalesce(sum(off_peak_cost_usd), 0) AS off_peak,
-              coalesce(sum(unknown_cost_events), 0) AS unk_cnt
-       FROM bot_usage_daily WHERE bot_id = ? AND day_utc = ?`,
-    ).get(String(botId), String(dayUtc));
-    const inputTokens = Number(row?.in_tok ?? 0);
-    const cacheReadTokens = Number(row?.c_read ?? 0);
-    const cacheWriteTokens = Number(row?.c_write ?? 0);
-    const outputTokens = Number(row?.out_tok ?? 0);
-    const unknownCostEvents = Number(row?.unk_cnt ?? 0);
-    return {
-      dayUtc: String(dayUtc), botId: String(botId), inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens,
-      totalTokens: inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens,
-      costUsd: Number(row?.cost ?? 0), peakCostUsd: Number(row?.peak ?? 0), offPeakCostUsd: Number(row?.off_peak ?? 0),
-      unknownCostEvents,
-      costKnown: unknownCostEvents === 0,
-    };
-  }
-
   return {
-    getBotBudget: (/** @type {any} */ botId) => mapBudgetRow(selectBudget.get(String(botId))),
-    setBotBudget,
-    deleteBotBudget: (/** @type {any} */ botId) => {
-      assertDatabaseWritable(db, 'db_read_only');
-      return Number(db.prepare('DELETE FROM bot_budgets WHERE bot_id = ?').run(String(botId)).changes ?? 0) > 0;
-    },
-    listBotBudgets: () => db.prepare('SELECT * FROM bot_budgets ORDER BY bot_id ASC').all().map(mapBudgetRow),
-    upsertBotUsageDaily, recordBotUsageEventAtomic,
-    getBotUsageEvent: (/** @type {any} */ usageEventId) => mapUsageEventRow(selectUsageEvent.get(trimStr(usageEventId))),
-    listBotUsageDaily, sumBotUsageForDay,
+    sessionId, botId,
+    workspaceId: trimStr(input?.workspaceId) || null,
+    cwd: trimStr(input?.cwd) || null,
+    title: trimStr(input?.title) || null,
+    role: trimStr(input?.role) || 'crew',
+    hasExpectedEpoch, expectedEpoch,
   };
 }
 
@@ -727,25 +527,99 @@ export function createBudgetAccess(db) {
 export function createCrewAdoptionAccess(db) {
   const bySession = db.prepare('SELECT * FROM crew_adoptions WHERE session_id = ?');
 
-  function adoptCrewSession(/** @type {any} */ input, now = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const sessionId = trimStr(input?.sessionId);
-    const botId = trimStr(input?.botId);
-    if (!sessionId || !botId) throw new BotWorkError('invalid_argument', 'sessionId and botId are required');
+  /** @param {ReturnType<typeof parseAdoptCrewInput>} parsed @param {number} now */
+  function insertFreshAdoption(parsed, now) {
+    if (parsed.hasExpectedEpoch) {
+      throw new BotWorkError('membership_epoch_mismatch', `Session ${parsed.sessionId} has no prior adoption epoch`, {
+        sessionId: parsed.sessionId, expectedEpoch: parsed.expectedEpoch,
+      });
+    }
     db.prepare(
-      `INSERT INTO crew_adoptions (session_id, bot_id, workspace_id, cwd, title, role, status, adopted_at, released_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, NULL)
-       ON CONFLICT(session_id) DO UPDATE SET bot_id = excluded.bot_id, workspace_id = excluded.workspace_id,
-         cwd = excluded.cwd, title = excluded.title, role = excluded.role, status = 'active', adopted_at = excluded.adopted_at, released_at = NULL`,
-    ).run(sessionId, botId, trimStr(input?.workspaceId) || null, trimStr(input?.cwd) || null,
-      trimStr(input?.title) || null, trimStr(input?.role) || 'crew', now);
-    return mapCrewAdoptionRow(bySession.get(sessionId));
+      `INSERT INTO crew_adoptions (session_id, bot_id, workspace_id, cwd, title, role, status, membership_epoch, adopted_at, released_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, NULL)`,
+    ).run(parsed.sessionId, parsed.botId, parsed.workspaceId, parsed.cwd, parsed.title, parsed.role, now);
+    return mapCrewAdoptionRow(bySession.get(parsed.sessionId));
   }
 
-  function releaseCrewSession(/** @type {any} */ sessionId, now = Date.now()) {
+  /**
+   * Adopt a session with strict ownership & `membership_epoch` governance:
+   * - Active adoption owned by another bot is REJECTED (prevents cross-bot hijacking).
+   * - Re-adoption after explicit release increments `membership_epoch` atomically.
+   * @param {any} input
+   * @param {number} [now]
+   */
+  function adoptCrewSession(input, now = Date.now()) {
     assertDatabaseWritable(db, 'db_read_only');
-    const info = db.prepare("UPDATE crew_adoptions SET status = 'released', released_at = ? WHERE session_id = ?").run(now, String(sessionId));
-    return Number(info.changes ?? 0) === 0 ? null : mapCrewAdoptionRow(bySession.get(String(sessionId)));
+    const parsed = parseAdoptCrewInput(input);
+    const { sessionId, botId, workspaceId, cwd, title, role, hasExpectedEpoch, expectedEpoch } = parsed;
+
+    return withTransaction(db, () => {
+      const existing = bySession.get(sessionId);
+      if (!existing) return insertFreshAdoption(parsed, now);
+
+      const currentEpoch = Number(existing.membership_epoch ?? 1);
+      if (hasExpectedEpoch && currentEpoch !== expectedEpoch) {
+        throw new BotWorkError('membership_epoch_mismatch', `Crew session ${sessionId} epoch mismatch`, {
+          sessionId, expectedEpoch, currentEpoch,
+        });
+      }
+
+      if (existing.status === 'active') {
+        if (existing.bot_id !== botId) {
+          throw new BotWorkError('crew_session_owned', `Crew session ${sessionId} is actively owned by another bot (${existing.bot_id})`, {
+            sessionId, ownerBotId: existing.bot_id, requestedBotId: botId, membershipEpoch: currentEpoch,
+          });
+        }
+        db.prepare(
+          `UPDATE crew_adoptions
+           SET workspace_id = ?, cwd = ?, title = ?, role = ?, adopted_at = ?
+           WHERE session_id = ? AND bot_id = ? AND status = 'active' AND membership_epoch = ?`,
+        ).run(workspaceId, cwd, title, role, now, sessionId, botId, currentEpoch);
+        return mapCrewAdoptionRow(bySession.get(sessionId));
+      }
+
+      const info = db.prepare(
+        `UPDATE crew_adoptions
+         SET bot_id = ?, workspace_id = ?, cwd = ?, title = ?, role = ?, status = 'active',
+             membership_epoch = membership_epoch + 1, adopted_at = ?, released_at = NULL
+         WHERE session_id = ? AND status = 'released' AND membership_epoch = ?`,
+      ).run(botId, workspaceId, cwd, title, role, now, sessionId, currentEpoch);
+      if (Number(info.changes ?? 0) === 0) {
+        throw new BotWorkError('membership_epoch_mismatch', `Concurrent crew adoption update on ${sessionId}`, { sessionId, currentEpoch });
+      }
+      return mapCrewAdoptionRow(bySession.get(sessionId));
+    });
+  }
+
+  /**
+   * Release an active crew adoption conditionally by `(sessionId, botId?, membershipEpoch?)`
+   * to prevent lease ABA across re-adoptions.
+   * @param {any} sessionId
+   * @param {number | { botId?: string, membershipEpoch?: number, expectedEpoch?: number, now?: number }} [nowOrOptions]
+   * @param {{ botId?: string, membershipEpoch?: number, expectedEpoch?: number, now?: number }} [extraOptions]
+   */
+  function releaseCrewSession(sessionId, nowOrOptions = Date.now(), extraOptions = undefined) {
+    assertDatabaseWritable(db, 'db_read_only');
+    const opts = (nowOrOptions && typeof nowOrOptions === 'object')
+      ? nowOrOptions
+      : { now: typeof nowOrOptions === 'number' ? nowOrOptions : Date.now(), ...(extraOptions ?? {}) };
+    const now = Number.isFinite(opts.now) ? Number(opts.now) : Date.now();
+    const sid = String(sessionId);
+    const botId = opts.botId !== undefined && opts.botId !== null ? trimStr(opts.botId) : null;
+    const rawEpoch = opts.membershipEpoch ?? opts.expectedEpoch;
+    const hasEpoch = rawEpoch !== undefined && rawEpoch !== null;
+    const epoch = hasEpoch ? Number(rawEpoch) : null;
+    if (hasEpoch && (!Number.isInteger(epoch) || /** @type {number} */ (epoch) <= 0)) {
+      throw new BotWorkError('invalid_argument', 'membershipEpoch must be a positive integer');
+    }
+
+    const clauses = ["session_id = ?", "status = 'active'"];
+    const params = [now, sid];
+    if (botId) { clauses.push('bot_id = ?'); params.push(botId); }
+    if (hasEpoch) { clauses.push('membership_epoch = ?'); params.push(/** @type {number} */ (epoch)); }
+
+    const info = db.prepare(`UPDATE crew_adoptions SET status = 'released', released_at = ? WHERE ${clauses.join(' AND ')}`).run(...params);
+    return Number(info.changes ?? 0) === 0 ? null : mapCrewAdoptionRow(bySession.get(sid));
   }
 
   function listCrewAdoptions({ botId = null, status = 'active' } = {}) {

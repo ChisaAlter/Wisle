@@ -14,22 +14,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL } from './db-schema.js';
+import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL, SCHEMA_V6_SQL } from './db-schema.js';
+import { buildBotsStore } from './db-bots-store.js';
+import { initHostBootMetaInTx, readHostBootMeta, reconcilePublishingReviews } from './db-startup.js';
 
-export const BOTS_SCHEMA_VERSION = 5;
+export const BOTS_SCHEMA_VERSION = 6;
 export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
-const DEFAULT_GLOBAL_CONFIG = Object.freeze({
-  botsEnabled: true,
-  hideBotCreatedWorkspaces: true,
-  botSidebarView: null,
-  petBotId: null,
-});
+export { readHostBootMeta as getHostBootMeta, reconcilePublishingReviews };
 
 const txDepthMap = new WeakMap();
 /** @type {WeakMap<DatabaseSync, Set<() => void>>} */
 const txRollbackListenersMap = new WeakMap();
 const readOnlyDbMap = new WeakMap();
+const reconcilingDbMap = new WeakMap();
+const bootMetaMap = new WeakMap();
 const shrinkSchedulerMap = new WeakMap();
 
 /**
@@ -90,12 +89,30 @@ export function isDatabaseReadOnly(db) {
   return false;
 }
 
+/** @param {DatabaseSync} db */
+export function isDatabaseReconciling(db) {
+  return Boolean(db && reconcilingDbMap.get(db) === true);
+}
+
+/** @param {DatabaseSync} db */
+export function getDatabaseBootMeta(db) {
+  if (!db) return { localNodeId: null, bootEpoch: null };
+  return bootMetaMap.get(db) ?? readHostBootMeta(db);
+}
+
 /**
- * Guard write operations when a database was opened read-only due to a newer schema version.
+ * Guard write operations when a database is read-only or awaiting startup publish reconciliation.
  * @param {DatabaseSync} db
  * @param {string} [code]
  */
 export function assertDatabaseWritable(db, code = 'db_read_only') {
+  if (isDatabaseReconciling(db)) {
+    throw new BotsDbReadOnlyError(
+      'db_reconciling',
+      'Database writes are blocked until hanging publishing reviews finish startup reconciliation.',
+      { reconciling: true },
+    );
+  }
   if (!isDatabaseReadOnly(db)) return;
   const meta = readOnlyDbMap.get(db);
   throw new BotsDbReadOnlyError(
@@ -117,6 +134,7 @@ const MIGRATIONS = [
   { version: 3, sql: SCHEMA_V3_SQL },
   { version: 4, sql: SCHEMA_V4_SQL },
   { version: 5, sql: SCHEMA_V5_SQL },
+  { version: 6, sql: SCHEMA_V6_SQL },
 ];
 
 /**
@@ -246,31 +264,63 @@ function readUserVersion(db) {
   return Number(row?.user_version ?? 0);
 }
 
-/** @param {DatabaseSync} db */
-function runMigrations(db) {
-  const current = readUserVersion(db);
-  if (current > BOTS_SCHEMA_VERSION) {
-    readOnlyDbMap.set(db, { readOnly: true, schemaVersion: current });
+/**
+ * Acquire `BEGIN IMMEDIATE` BEFORE reading `PRAGMA user_version` and computing `pending`
+ * so concurrent startups serialize cleanly without colliding on DDL.
+ * @param {DatabaseSync} db
+ * @param {{ bootEpoch?: string }} [options]
+ */
+function runMigrations(db, options = {}) {
+  const preVersion = readUserVersion(db);
+  if (preVersion > BOTS_SCHEMA_VERSION) {
+    readOnlyDbMap.set(db, { readOnly: true, schemaVersion: preVersion });
     db.exec('PRAGMA query_only = ON');
-    return { isReadOnly: true, schemaVersion: current };
+    return { isReadOnly: true, schemaVersion: preVersion, localNodeId: null, bootEpoch: null };
   }
-  const pending = MIGRATIONS.filter((migration) => migration.version > current);
-  if (pending.length > 0) {
-    withTransaction(db, () => {
-      for (const migration of pending) {
-        db.exec(migration.sql);
-        db.exec(`PRAGMA user_version = ${migration.version}`);
-      }
-    });
+
+  db.exec('BEGIN IMMEDIATE');
+  let committed = false;
+  try {
+    const current = readUserVersion(db);
+    if (current > BOTS_SCHEMA_VERSION) {
+      db.exec('ROLLBACK');
+      readOnlyDbMap.set(db, { readOnly: true, schemaVersion: current });
+      db.exec('PRAGMA query_only = ON');
+      return { isReadOnly: true, schemaVersion: current, localNodeId: null, bootEpoch: null };
+    }
+    const pending = MIGRATIONS.filter((migration) => migration.version > current);
+    for (const migration of pending) {
+      db.exec(migration.sql);
+      db.exec(`PRAGMA user_version = ${migration.version}`);
+    }
+    const finalVersion = readUserVersion(db);
+    const bootMeta = finalVersion >= 6
+      ? initHostBootMetaInTx(db, options.bootEpoch)
+      : { localNodeId: null, bootEpoch: null };
+    db.exec('COMMIT');
+    committed = true;
+    readOnlyDbMap.set(db, { readOnly: false, schemaVersion: finalVersion });
+    bootMetaMap.set(db, bootMeta);
+    return { isReadOnly: false, schemaVersion: finalVersion, ...bootMeta };
+  } catch (error) {
+    if (!committed) {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    }
+    throw error;
   }
-  const finalVersion = readUserVersion(db);
-  readOnlyDbMap.set(db, { readOnly: false, schemaVersion: finalVersion });
-  return { isReadOnly: false, schemaVersion: finalVersion };
 }
 
 /**
  * Parse `openBotsDatabase` path and options safely.
- * @param {string | { dbPath?: string, dshHome?: string, shrinkIdleMs?: number, onShrinkMemory?: () => void }} pathOrOptions
+ * @param {string | {
+ *   dbPath?: string,
+ *   dshHome?: string,
+ *   shrinkIdleMs?: number,
+ *   onShrinkMemory?: () => void,
+ *   bootEpoch?: string,
+ *   deferReconcile?: boolean,
+ *   resolveTargetOid?: (review: any) => any,
+ * }} pathOrOptions
  */
 function resolveOpenOptions(pathOrOptions) {
   const opts = typeof pathOrOptions === 'object' && pathOrOptions !== null ? pathOrOptions : {};
@@ -284,8 +334,14 @@ function resolveOpenOptions(pathOrOptions) {
   const shrinkIdleMs = typeof rawIdleMs === 'number' && Number.isFinite(rawIdleMs) && rawIdleMs > 0
     ? rawIdleMs
     : BOTS_SHRINK_MEMORY_IDLE_MS;
-  const onShrinkMemory = typeof opts.onShrinkMemory === 'function' ? opts.onShrinkMemory : undefined;
-  return { targetPath, shrinkIdleMs, onShrinkMemory };
+  return {
+    targetPath,
+    shrinkIdleMs,
+    onShrinkMemory: typeof opts.onShrinkMemory === 'function' ? opts.onShrinkMemory : undefined,
+    bootEpoch: typeof opts.bootEpoch === 'string' ? opts.bootEpoch : undefined,
+    deferReconcile: opts.deferReconcile === true,
+    resolveTargetOid: typeof opts.resolveTargetOid === 'function' ? opts.resolveTargetOid : undefined,
+  };
 }
 
 /** @param {DatabaseSync | undefined} db */
@@ -296,47 +352,75 @@ function cleanupDatabaseHandle(db) {
   txDepthMap.delete(db);
   txRollbackListenersMap.delete(db);
   readOnlyDbMap.delete(db);
-  try {
-    db.close();
-  } catch {
-    /* Best-effort close on failed open. */
-  }
+  reconcilingDbMap.delete(db);
+  bootMetaMap.delete(db);
+  try { db.close(); } catch { /* Best-effort close on failed open. */ }
 }
 
 /**
- * Open a read-only probe when an existing file has a newer schema, or open read-write and migrate.
+ * Open a read-only probe when an existing file has a newer schema, or open read-write,
+ * configure PRAGMAs, run lock-serialized migrations, and reconcile hanging publishes.
  * @param {string} targetPath
- * @returns {{ db: DatabaseSync, isReadOnly: boolean, schemaVersion: number }}
+ * @param {{ bootEpoch?: string, deferReconcile?: boolean, resolveTargetOid?: (review: any) => any }} opts
  */
-function openDatabaseConnection(targetPath) {
+function openDatabaseConnection(targetPath, opts) {
   if (targetPath !== ':memory:' && fs.existsSync(targetPath)) {
     const probe = new DatabaseSync(targetPath, { readOnly: true });
     let existingVersion = 0;
     try {
+      probe.exec('PRAGMA busy_timeout = 5000');
       existingVersion = readUserVersion(probe);
     } catch (err) {
       try { probe.close(); } catch { /* Best-effort close on probe failure. */ }
       throw err;
     }
     if (existingVersion > BOTS_SCHEMA_VERSION) {
-      probe.exec('PRAGMA busy_timeout = 5000');
       probe.exec('PRAGMA query_only = ON');
       readOnlyDbMap.set(probe, { readOnly: true, schemaVersion: existingVersion });
-      return { db: probe, isReadOnly: true, schemaVersion: existingVersion };
+      return {
+        db: probe,
+        isReadOnly: true,
+        schemaVersion: existingVersion,
+        localNodeId: null,
+        bootEpoch: null,
+        reconciliation: { complete: true, reconciled: [], unresolved: [] },
+      };
     }
     probe.close();
   }
 
   const db = new DatabaseSync(targetPath);
   try {
+    db.exec('PRAGMA busy_timeout = 5000');
     if (targetPath !== ':memory:') {
       db.exec('PRAGMA journal_mode = WAL');
-      db.exec('PRAGMA synchronous = NORMAL');
+      db.exec('PRAGMA synchronous = FULL');
     }
-    db.exec('PRAGMA busy_timeout = 5000');
     db.exec('PRAGMA foreign_keys = ON');
-    const migrated = runMigrations(db);
-    return { db, isReadOnly: migrated.isReadOnly, schemaVersion: migrated.schemaVersion };
+    const migrated = runMigrations(db, { bootEpoch: opts.bootEpoch });
+    let reconciliation = { complete: true, reconciled: /** @type {any[]} */ ([]), unresolved: /** @type {any[]} */ ([]) };
+    if (!migrated.isReadOnly && migrated.schemaVersion >= 6) {
+      const pendingCount = Number(
+        db.prepare("SELECT count(*) AS cnt FROM bot_item_reviews WHERE phase = 'publishing'").get()?.cnt ?? 0,
+      );
+      if (pendingCount > 0) {
+        reconcilingDbMap.set(db, true);
+        if (!opts.deferReconcile) {
+          reconciliation = reconcilePublishingReviews(db, { resolveTargetOid: opts.resolveTargetOid });
+          if (reconciliation.complete) reconcilingDbMap.delete(db);
+        } else {
+          reconciliation = { complete: false, reconciled: [], unresolved: [{ reason: 'deferred' }] };
+        }
+      }
+    }
+    return {
+      db,
+      isReadOnly: migrated.isReadOnly,
+      schemaVersion: migrated.schemaVersion,
+      localNodeId: migrated.localNodeId,
+      bootEpoch: migrated.bootEpoch,
+      reconciliation,
+    };
   } catch (error) {
     cleanupDatabaseHandle(db);
     throw error;
@@ -345,25 +429,27 @@ function openDatabaseConnection(targetPath) {
 
 /**
  * Open and migrate the bots SQLite database.
- * If the on-disk database has `user_version > BOTS_SCHEMA_VERSION`, degrades
- * cleanly to read-only mode (`isReadOnly: true`) without running migrations or
- * mutating the database file.
- * @param {string | { dbPath?: string, dshHome?: string, shrinkIdleMs?: number, onShrinkMemory?: () => void }} pathOrOptions
- * @returns {{ db: DatabaseSync, dbPath: string, bots: ReturnType<typeof createBotsStore>, isReadOnly: boolean, schemaVersion: number, touchActivity: () => boolean, transaction: <T>(fn: () => T) => T, close: () => void }}
+ * @param {string | {
+ *   dbPath?: string,
+ *   dshHome?: string,
+ *   shrinkIdleMs?: number,
+ *   onShrinkMemory?: () => void,
+ *   bootEpoch?: string,
+ *   deferReconcile?: boolean,
+ *   resolveTargetOid?: (review: any) => any,
+ * }} pathOrOptions
  */
 export function openBotsDatabase(pathOrOptions) {
-  const { targetPath, shrinkIdleMs, onShrinkMemory } = resolveOpenOptions(pathOrOptions);
+  const openOpts = resolveOpenOptions(pathOrOptions);
+  const { targetPath, shrinkIdleMs, onShrinkMemory } = openOpts;
   if (targetPath !== ':memory:') {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
   }
 
-  const { db, isReadOnly, schemaVersion } = openDatabaseConnection(targetPath);
+  const conn = openDatabaseConnection(targetPath, openOpts);
+  const { db, isReadOnly, schemaVersion, localNodeId, bootEpoch, reconciliation } = conn;
   try {
-    const scheduler = createShrinkMemoryScheduler(db, {
-      isReadOnly,
-      idleMs: shrinkIdleMs,
-      onShrinkMemory,
-    });
+    const scheduler = createShrinkMemoryScheduler(db, { isReadOnly, idleMs: shrinkIdleMs, onShrinkMemory });
     shrinkSchedulerMap.set(db, scheduler);
     const bots = createBotsStore(db);
     return {
@@ -372,18 +458,27 @@ export function openBotsDatabase(pathOrOptions) {
       bots,
       isReadOnly,
       schemaVersion,
-      touchActivity() {
-        return scheduler.touchActivity();
+      localNodeId,
+      bootEpoch,
+      reconciliation,
+      reconcilePublishing(reconcileOpts = {}) {
+        if (isReadOnly) return { complete: true, reconciled: [], unresolved: [] };
+        const res = reconcilePublishingReviews(db, reconcileOpts);
+        if (res.complete) reconcilingDbMap.delete(db);
+        else reconcilingDbMap.set(db, true);
+        return res;
       },
-      transaction(fn) {
-        return withTransaction(db, fn);
-      },
+      touchActivity() { return scheduler.touchActivity(); },
+      /** @template T @param {() => T} fn */
+      transaction(fn) { return withTransaction(db, fn); },
       close() {
         scheduler.close();
         shrinkSchedulerMap.delete(db);
         txDepthMap.delete(db);
         txRollbackListenersMap.delete(db);
         readOnlyDbMap.delete(db);
+        reconcilingDbMap.delete(db);
+        bootMetaMap.delete(db);
         db.close();
       },
     };
@@ -394,399 +489,15 @@ export function openBotsDatabase(pathOrOptions) {
 }
 
 /**
- * Parse a JSON column safely.
- * @param {string | null | undefined} raw
- * @param {any} fallback
- */
-function parseJson(raw, fallback) {
-  if (raw === null || raw === undefined) return fallback;
-  return JSON.parse(raw);
-}
-
-/**
- * Sort bots following Orca's sidebar ordering:
- * bots without explicit `sidebarOrder` sit at top (newest `createdAt` first),
- * followed by ordered bots in ascending `sidebarOrder`.
- * @param {any} a
- * @param {any} b
- */
-function compareBots(a, b) {
-  const hasA = typeof a.sidebarOrder === 'number';
-  const hasB = typeof b.sidebarOrder === 'number';
-  if (hasA && hasB && a.sidebarOrder !== b.sidebarOrder) {
-    return a.sidebarOrder - b.sidebarOrder;
-  }
-  if (hasA !== hasB) return hasA ? 1 : -1;
-  return (b.createdAt ?? 0) - (a.createdAt ?? 0);
-}
-
-/** @param {any} chat @param {any} existing @param {string} key @param {any} fallback */
-function pickChatField(chat, existing, key, fallback = null) {
-  if (chat[key] !== undefined) return chat[key];
-  if (existing && existing[key] !== undefined) return existing[key];
-  return fallback;
-}
-
-/** @param {any} chat @param {any} existing @param {number} now */
-function normalizeChatInput(chat, existing, now) {
-  if (!chat?.sessionId || !chat?.botId) {
-    throw new Error('Chat record requires sessionId and botId');
-  }
-  const kind = pickChatField(chat, existing, 'kind', 'side');
-  const rest = { ...chat };
-  for (const key of [
-    'sessionId', 'botId', 'kind', 'title', 'origin',
-    'externalSource', 'externalId', 'closedAt', 'seenAt', 'createdAt', 'updatedAt',
-  ]) {
-    delete rest[key];
-  }
-  return {
-    sessionId: chat.sessionId,
-    botId: chat.botId,
-    kind,
-    title: pickChatField(chat, existing, 'title'),
-    origin: pickChatField(chat, existing, 'origin', kind),
-    externalSource: pickChatField(chat, existing, 'externalSource'),
-    externalId: pickChatField(chat, existing, 'externalId'),
-    closedAt: pickChatField(chat, existing, 'closedAt'),
-    seenAt: pickChatField(chat, existing, 'seenAt'),
-    createdAt: existing?.createdAt ?? (Number.isFinite(chat.createdAt) ? chat.createdAt : now),
-    updatedAt: Number.isFinite(chat.updatedAt) ? chat.updatedAt : now,
-    rest,
-  };
-}
-
-/** @param {any} row */
-function mapChatRow(row) {
-  if (!row) return null;
-  const extra = parseJson(row.record, {});
-  return {
-    ...extra,
-    sessionId: row.session_id,
-    botId: row.bot_id,
-    kind: row.kind,
-    title: row.title ?? null,
-    origin: row.origin,
-    externalSource: row.external_source ?? null,
-    externalId: row.external_id ?? null,
-    closedAt: row.closed_at ?? null,
-    seenAt: row.seen_at ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-/**
  * Core CRUD store for `bots`, `bot_global_settings`, and `bot_chats`.
  * @param {DatabaseSync} db
  */
 export function createBotsStore(db) {
-  const selectBotById = db.prepare('SELECT record FROM bots WHERE id = ?');
-  const selectBotByFolder = db.prepare('SELECT record FROM bots WHERE folder = ?');
-  const selectBotByName = db.prepare('SELECT record FROM bots WHERE lower(name) = lower(?)');
-  const selectAllBots = db.prepare('SELECT record FROM bots');
-  const insertBotStmt = db.prepare(
-    'INSERT INTO bots (id, folder, name, record, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-  );
-  const updateBotStmt = db.prepare(
-    'UPDATE bots SET folder = ?, name = ?, record = ?, updated_at = ? WHERE id = ?',
-  );
-  const deleteBotStmt = db.prepare('DELETE FROM bots WHERE id = ?');
-
-  const selectSettingStmt = db.prepare('SELECT value FROM bot_global_settings WHERE key = ?');
-  const selectAllSettingsStmt = db.prepare('SELECT key, value FROM bot_global_settings');
-  const upsertSettingStmt = db.prepare(`
-    INSERT INTO bot_global_settings (key, value, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-  `);
-  const deleteSettingStmt = db.prepare('DELETE FROM bot_global_settings WHERE key = ?');
-
-  const selectChatStmt = db.prepare('SELECT * FROM bot_chats WHERE session_id = ?');
-  const selectChatsByBotStmt = db.prepare(
-    'SELECT * FROM bot_chats WHERE bot_id = ? ORDER BY updated_at DESC, created_at DESC',
-  );
-  const selectOpenChatsByBotStmt = db.prepare(
-    'SELECT * FROM bot_chats WHERE bot_id = ? AND closed_at IS NULL ORDER BY updated_at DESC, created_at DESC',
-  );
-  const selectExternalChatStmt = db.prepare(
-    'SELECT * FROM bot_chats WHERE external_source = ? AND external_id = ? LIMIT 1',
-  );
-  const upsertChatStmt = db.prepare(`
-    INSERT INTO bot_chats (
-      session_id, bot_id, kind, title, origin, external_source, external_id,
-      record, closed_at, seen_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(session_id) DO UPDATE SET
-      bot_id = excluded.bot_id,
-      kind = excluded.kind,
-      title = excluded.title,
-      origin = excluded.origin,
-      external_source = excluded.external_source,
-      external_id = excluded.external_id,
-      record = excluded.record,
-      closed_at = excluded.closed_at,
-      seen_at = excluded.seen_at,
-      updated_at = excluded.updated_at
-  `);
-  const markChatSeenStmt = db.prepare(
-    'UPDATE bot_chats SET seen_at = ?, updated_at = max(updated_at, ?) WHERE session_id = ?',
-  );
-  const closeChatStmt = db.prepare(
-    'UPDATE bot_chats SET closed_at = ?, updated_at = ? WHERE session_id = ?',
-  );
-  const deleteChatStmt = db.prepare('DELETE FROM bot_chats WHERE session_id = ?');
-
-  /** @type {Map<string, string> | null} */
-  let chatSessionIndex = null;
-
-  registerTransactionRollbackListener(db, () => {
-    chatSessionIndex = null;
+  return buildBotsStore(db, {
+    assertDatabaseWritable,
+    isDatabaseReadOnly,
+    withTransaction,
+    touchDatabaseActivity,
+    registerTransactionRollbackListener,
   });
-
-  /**
-   * @param {unknown} value
-   * @returns {string | null}
-   */
-  function normalizeChatSessionKey(value) {
-    return typeof value === 'string' && value.length > 0 ? value : null;
-  }
-
-  function ensureChatSessionIndex() {
-    if (chatSessionIndex !== null) return chatSessionIndex;
-    /** @type {Map<string, string>} */
-    const index = new Map();
-    for (const row of selectAllBots.all()) {
-      const bot = typeof row.record === 'string' ? parseJson(row.record, null) : null;
-      const key = normalizeChatSessionKey(bot?.chatSessionId);
-      if (bot?.id && key) {
-        index.set(key, String(bot.id));
-      }
-    }
-    chatSessionIndex = index;
-    return index;
-  }
-
-  function getBot(id) {
-    const row = selectBotById.get(String(id));
-    return row ? parseJson(row.record, null) : null;
-  }
-
-  function getBotByFolder(folder) {
-    const row = selectBotByFolder.get(String(folder));
-    return row ? parseJson(row.record, null) : null;
-  }
-
-  function getBotByName(name) {
-    const row = selectBotByName.get(String(name));
-    return row ? parseJson(row.record, null) : null;
-  }
-
-  /** @param {string | null | undefined} sessionId */
-  function getBotByChatSessionId(sessionId) {
-    const key = normalizeChatSessionKey(sessionId);
-    if (!key) return null;
-    const index = ensureChatSessionIndex();
-    const botId = index.get(key);
-    if (!botId) return null;
-    const bot = getBot(botId);
-    if (!bot || bot.chatSessionId !== key) {
-      index.delete(key);
-      return null;
-    }
-    return bot;
-  }
-
-  function listBots() {
-    const rows = selectAllBots.all();
-    return rows.map((row) => parseJson(row.record, null)).filter(Boolean).sort(compareBots);
-  }
-
-  function insertBot(bot, now = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    if (!bot?.id || !bot?.folder || !bot?.name) {
-      throw new Error('Bot record requires id, folder, and name');
-    }
-    const createdAt = Number.isFinite(bot.createdAt) ? bot.createdAt : now;
-    const updatedAt = Number.isFinite(bot.updatedAt) ? bot.updatedAt : createdAt;
-    const normalized = { ...bot, createdAt, updatedAt };
-    insertBotStmt.run(
-      normalized.id,
-      normalized.folder,
-      normalized.name,
-      JSON.stringify(normalized),
-      createdAt,
-      updatedAt,
-    );
-    if (chatSessionIndex !== null) {
-      const key = normalizeChatSessionKey(normalized.chatSessionId);
-      if (key) chatSessionIndex.set(key, String(normalized.id));
-    }
-    touchDatabaseActivity(db);
-    return normalized;
-  }
-
-  function updateBot(id, patchOrUpdater, now = Date.now()) {
-    /** @type {string | null} */
-    let prevChatSessionKey = null;
-    const next = withTransaction(db, () => {
-      const current = getBot(id);
-      if (!current) return null;
-      prevChatSessionKey = normalizeChatSessionKey(current.chatSessionId);
-      const nextRaw = typeof patchOrUpdater === 'function'
-        ? patchOrUpdater(structuredClone(current))
-        : { ...current, ...patchOrUpdater };
-      const updatedAt = Number.isFinite(nextRaw?.updatedAt) && nextRaw.updatedAt !== current.updatedAt
-        ? nextRaw.updatedAt
-        : now;
-      const updated = { ...nextRaw, id: current.id, createdAt: current.createdAt, updatedAt };
-      updateBotStmt.run(updated.folder, updated.name, JSON.stringify(updated), updatedAt, current.id);
-      return updated;
-    });
-    if (next && chatSessionIndex !== null) {
-      const nextKey = normalizeChatSessionKey(next.chatSessionId);
-      const botId = String(next.id);
-      if (prevChatSessionKey && prevChatSessionKey !== nextKey && chatSessionIndex.get(prevChatSessionKey) === botId) {
-        chatSessionIndex.delete(prevChatSessionKey);
-      }
-      if (nextKey) {
-        chatSessionIndex.set(nextKey, botId);
-      }
-    }
-    return next;
-  }
-
-  function deleteBot(id) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const targetId = String(id);
-    const info = deleteBotStmt.run(targetId);
-    const deleted = Number(info.changes ?? 0) > 0;
-    if (deleted && chatSessionIndex !== null) {
-      for (const [sid, botId] of chatSessionIndex) {
-        if (botId === targetId) chatSessionIndex.delete(sid);
-      }
-    }
-    touchDatabaseActivity(db);
-    return deleted;
-  }
-
-  function getSetting(key, fallback = undefined) {
-    const row = selectSettingStmt.get(String(key));
-    return row ? parseJson(row.value, fallback) : fallback;
-  }
-
-  function setSetting(key, value, now = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    upsertSettingStmt.run(String(key), JSON.stringify(value), now);
-    touchDatabaseActivity(db);
-    return value;
-  }
-
-  function deleteSetting(key) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const info = deleteSettingStmt.run(String(key));
-    touchDatabaseActivity(db);
-    return Number(info.changes ?? 0) > 0;
-  }
-
-  function getAllSettings() {
-    /** @type {Record<string, any>} */
-    const out = {};
-    for (const row of selectAllSettingsStmt.all()) {
-      out[row.key] = parseJson(row.value, null);
-    }
-    return out;
-  }
-
-  function getGlobalConfig() {
-    const all = getAllSettings();
-    return {
-      botsEnabled: all.botsEnabled !== false,
-      hideBotCreatedWorkspaces: all.hideBotCreatedWorkspaces !== false,
-      botSidebarView: all.botSidebarView ?? DEFAULT_GLOBAL_CONFIG.botSidebarView,
-      petBotId: all.petBotId ?? DEFAULT_GLOBAL_CONFIG.petBotId,
-    };
-  }
-
-  function updateGlobalConfig(patch, now = Date.now()) {
-    return withTransaction(db, () => {
-      for (const key of Object.keys(DEFAULT_GLOBAL_CONFIG)) {
-        if (Object.prototype.hasOwnProperty.call(patch ?? {}, key)) {
-          setSetting(key, patch[key], now);
-        }
-      }
-      return getGlobalConfig();
-    });
-  }
-
-  function upsertChat(chat, now = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const existing = chat?.sessionId ? mapChatRow(selectChatStmt.get(chat.sessionId)) : null;
-    const norm = normalizeChatInput(chat, existing, now);
-    upsertChatStmt.run(
-      norm.sessionId, norm.botId, norm.kind, norm.title, norm.origin,
-      norm.externalSource, norm.externalId, JSON.stringify(norm.rest),
-      norm.closedAt, norm.seenAt, norm.createdAt, norm.updatedAt,
-    );
-    touchDatabaseActivity(db);
-    return mapChatRow(selectChatStmt.get(norm.sessionId));
-  }
-
-  function getChat(sessionId) {
-    return mapChatRow(selectChatStmt.get(String(sessionId)));
-  }
-
-  function listChats(botId, { includeClosed = true } = {}) {
-    const stmt = includeClosed ? selectChatsByBotStmt : selectOpenChatsByBotStmt;
-    return stmt.all(String(botId)).map(mapChatRow);
-  }
-
-  function findExternalChat(source, externalId) {
-    return mapChatRow(selectExternalChatStmt.get(String(source), String(externalId)));
-  }
-
-  function markChatSeen(sessionId, seenAt = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const info = markChatSeenStmt.run(seenAt, seenAt, String(sessionId));
-    touchDatabaseActivity(db);
-    return Number(info.changes ?? 0) > 0;
-  }
-
-  function closeChat(sessionId, closedAt = Date.now()) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const info = closeChatStmt.run(closedAt, closedAt, String(sessionId));
-    touchDatabaseActivity(db);
-    return Number(info.changes ?? 0) > 0;
-  }
-
-  function deleteChat(sessionId) {
-    assertDatabaseWritable(db, 'db_read_only');
-    const info = deleteChatStmt.run(String(sessionId));
-    touchDatabaseActivity(db);
-    return Number(info.changes ?? 0) > 0;
-  }
-
-  return {
-    get isReadOnly() { return isDatabaseReadOnly(db); },
-    getBot,
-    getBotByFolder,
-    getBotByName,
-    getBotByChatSessionId,
-    listBots,
-    insertBot,
-    updateBot,
-    deleteBot,
-    getSetting,
-    setSetting,
-    deleteSetting,
-    getAllSettings,
-    getGlobalConfig,
-    updateGlobalConfig,
-    upsertChat,
-    getChat,
-    listChats,
-    findExternalChat,
-    markChatSeen,
-    closeChat,
-    deleteChat,
-  };
 }

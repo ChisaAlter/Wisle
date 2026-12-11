@@ -3,7 +3,7 @@
  *
  * Accepts both the flat UI shape (`{ provider, model, reasoningEffort }`) and
  * the legacy nested shape (`{ model: 'provider/model', options: { provider, reasoningEffort, effort } }`).
- * Shared by `session-runtime.js`, `tidy-up-service.js`, and `legacy-compat.js`.
+ * Shared by `session-runtime.js` and `legacy-compat.js`.
  */
 
 /** @param {unknown} value */

@@ -257,7 +257,9 @@ test('[P0 #10] startSideChat/openHomeChat returning { ok: false, sessionId: null
     const worktreesDir = path.join(fx.runtime.dshHome, 'data', 'bots', '_meta', 'worktrees');
     const leftoverEntries = fs.existsSync(worktreesDir) ? fs.readdirSync(worktreesDir) : [];
     assert.equal(leftoverEntries.length, 0, 'No leaked worktree directory on disk after rollback');
-    assert.equal(fx.runtime.workStore.listWork({ botId: fx.caller.bot.id }).length, 0, 'No bogus work row created');
+    assert.equal(fx.runtime.workStore.listWork({ botId: fx.caller.bot.id, openOnly: true }).length, 0, 'No open work row after launch failure rollback');
+    const recordedWork = fx.runtime.workStore.listWork({ botId: fx.caller.bot.id });
+    assert.equal(recordedWork.every((w) => w.closedAt !== null && w.closeReason === 'start_failed'), true, 'Failed execution work row must be settled as start_failed');
     assert.equal(fx.turns.length, 0, 'runSingleTurn must not be invoked with null sessionId');
 
     // 2. groups-service.js: ensureMemberSession rejects and never writes null into memberSessionIds
@@ -850,7 +852,13 @@ test('[P0 #13] P0-1/P0-2/P0-3 runtime invariants: strict NO_REPLY pet delivery, 
       () => call('bots.items.done', { uid: item.item.uid }),
       (err) => err.code === 'open_work_blocking',
     );
-    await call('bots.items.done', { uid: item.item.uid, force: true, reason: 'Owner manual override' });
+    // Zero-trust v6 removed force=true bypass: blocking work must be closed before owner acceptance succeeds.
+    await assert.rejects(
+      () => call('bots.items.done', { uid: item.item.uid, force: true, reason: 'Owner manual override' }),
+      (err) => err.code === 'open_work_blocking',
+    );
+    runtime.workStore.closeWorkByDispatch('d-p013', { reason: 'owner_reset' });
+    await call('bots.items.done', { uid: item.item.uid, note: 'Owner accepted after worker stopped' });
     assert.equal(runtime.itemsStore.get(item.item.uid).status, 'done');
 
     // 2. Waiting 3-day check-back wake mail delivered by runPeriodicSweeps

@@ -89,11 +89,6 @@ export const DEFAULT_LOOK_AROUND = Object.freeze({
   focus: '',
 });
 
-export const DEFAULT_TIDY_UP = Object.freeze({
-  on: true,
-  every: 'night',
-});
-
 export const BOT_ITEMS_STALE_CHOICES = Object.freeze([3, 5, 7, 14, 'never']);
 
 export const BOT_PERMISSION_MODES = Object.freeze([
@@ -258,7 +253,6 @@ const CONTROL_CHAR_RE = /\p{Cc}/u;
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 const FOLDER_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LOOK_AROUND_EVERY_SET = new Set(['every-4h', 'every-2h', 'twice-daily', 'mornings']);
-const TIDY_UP_EVERY_SET = new Set(['night', 'week']);
 
 export function validateBotName(name, options = {}) {
   if (typeof name !== 'string') {
@@ -469,18 +463,6 @@ function normalizeLookAroundField(raw) {
   };
 }
 
-function normalizeTidyUpField(raw) {
-  if (!raw || typeof raw !== 'object' || typeof raw.on !== 'boolean') {
-    return undefined;
-  }
-  const every = TIDY_UP_EVERY_SET.has(raw.every) ? raw.every : DEFAULT_TIDY_UP.every;
-  return {
-    on: raw.on,
-    every,
-    ...(typeof raw.since === 'number' && Number.isFinite(raw.since) ? { since: raw.since } : {}),
-  };
-}
-
 function normalizeMembersField(raw) {
   if (!Array.isArray(raw)) {
     return [];
@@ -551,10 +533,6 @@ function normalizeRuntimeOptionals(raw) {
   const lookAround = normalizeLookAroundField(raw.lookAround);
   if (lookAround) {
     out.lookAround = lookAround;
-  }
-  const tidyUp = normalizeTidyUpField(raw.tidyUp);
-  if (tidyUp) {
-    out.tidyUp = tidyUp;
   }
   if (Array.isArray(raw.skillProjects)) {
     out.skillProjects = raw.skillProjects

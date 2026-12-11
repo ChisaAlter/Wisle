@@ -21,10 +21,13 @@ import {
   stripSafeLocalExtendedPrefix,
   withinPath,
 } from './path-guard.mjs';
+import { openAuthorizedPathHandleInternal } from './workspace-access-handle.mjs';
 import {
   checkHighRiskBoundary,
+  checkNoGitAncestorInternal,
   collectBoundaryAnchors,
   inspectRawTargetSyntax,
+  isV1WhaleHomeOverlapInternal,
   matchesRelPathRules,
   normalizeRelativeRulePath,
   overlapsSubtreeInternal,
@@ -51,14 +54,34 @@ const TARGET_PATH_KEYS = Object.freeze([
   'destination', 'dest', 'new_path', 'newPath', 'to',
 ]);
 
+/** @param {string} a @param {string} b */
+export function overlapsSubtree(a, b) { return overlapsSubtreeInternal(a, b); }
+
+/** @param {string} candidatePath @param {unknown} dshHome */
+export function isV1WhaleHomeOverlap(candidatePath, dshHome) { return isV1WhaleHomeOverlapInternal(candidatePath, dshHome); }
+
 /**
- * Bidirectional subtree overlap check: true when `a` is inside `b` OR `b` is inside `a`.
- * @param {string} a
- * @param {string} b
- * @returns {boolean}
+ * Non-throwing check verifying `dirPath` and every ancestor up to volume root contain no `.git` or bare Git repo.
+ * @param {unknown} dirPath
+ * @param {{ lstatSync?: typeof fs.lstatSync }} [fsOverrides]
  */
-export function overlapsSubtree(a, b) {
-  return overlapsSubtreeInternal(a, b);
+export function checkNoGitAncestor(dirPath, fsOverrides = {}) { return checkNoGitAncestorInternal(dirPath, fsOverrides); }
+
+/**
+ * Assert `dirPath` has no `.git` ancestor or bare Git repo up to volume root. Throws Error with `.code` on violation.
+ * @param {unknown} dirPath
+ * @param {{ lstatSync?: typeof fs.lstatSync }} [fsOverrides]
+ */
+export function assertNoGitAncestor(dirPath, fsOverrides = {}) {
+  const verdict = checkNoGitAncestorInternal(dirPath, fsOverrides);
+  if (!verdict.ok) {
+    throw Object.assign(new Error(verdict.reason), {
+      code: verdict.code,
+      ...(verdict.ancestor ? { ancestor: verdict.ancestor } : {}),
+      ...(verdict.marker ? { marker: verdict.marker } : {}),
+    });
+  }
+  return verdict;
 }
 
 /**
@@ -233,7 +256,7 @@ function collectObjectTargets(obj) {
   const found = [];
   for (const key of TARGET_PATH_KEYS) {
     const val = obj[key];
-    if (typeof val === 'string' && val.trim()) found.push(val.trim());
+    if (typeof val === 'string' && val.trim()) found.push(val.trimStart());
   }
   return found;
 }
@@ -271,9 +294,10 @@ export function extractWriteTargets(toolName, args) {
 
 /**
  * @param {Array<{ rootId: string, canonicalPath: string, allowGitRepo?: boolean }>} rawRoots
+ * @param {string} [dshHome]
  * @returns {{ ok: true, roots: Array<{ rootId: string, canonicalPath: string, allowGitRepo: boolean }> } | { ok: false, code: string, reason: string }}
  */
-function normalizeTrustedRoots(rawRoots) {
+function normalizeTrustedRoots(rawRoots, dshHome = '') {
   if (!Array.isArray(rawRoots) || rawRoots.length === 0) {
     return { ok: false, code: 'missing_trusted_roots', reason: 'At least one trustedRoot is required.' };
   }
@@ -292,6 +316,13 @@ function normalizeTrustedRoots(rawRoots) {
     const syntax = inspectRawTargetSyntax(resolvedRoot);
     if (!syntax.ok) {
       return { ok: false, code: 'invalid_trusted_root', reason: `Trusted root "${item.rootId}" failed syntax validation.` };
+    }
+    if (dshHome && isV1WhaleHomeOverlapInternal(resolvedRoot, dshHome)) {
+      return {
+        ok: false,
+        code: 'v1_whale_home_denied',
+        reason: `Trusted root "${item.rootId}" overlaps isolated v1 whale home ($DSH_HOME/data/whale/).`,
+      };
     }
     roots.push({ rootId: item.rootId.trim(), canonicalPath: resolvedRoot, allowGitRepo: item.allowGitRepo === true });
   }
@@ -364,60 +395,33 @@ function authorizeSingleTarget(rawTarget, roots, kind, policy) {
   return { ok: true, target: { rootId: matchedRoot.rootId, relPath, canonicalPath: canonicalTarget } };
 }
 
-/**
- * @param {string} trimmed
- * @param {string} relPath
- * @param {{ scopeCeiling: string, writePaths: string[], protectedPaths: string[] }} policy
- * @returns {{ ok: true } | { ok: false, code: string, reason: string }}
- */
+/** @param {string} trimmed @param {string} relPath @param {{ scopeCeiling: string, writePaths: string[], protectedPaths: string[] }} policy @returns {{ ok: true } | { ok: false, code: string, reason: string }} */
 function authorizeMutationTarget(trimmed, relPath, policy) {
-  if (!relPath) {
-    return { ok: false, code: 'root_modification_denied', reason: `Cannot mutate workspace root directly: ${trimmed}` };
-  }
+  if (!relPath) return deny('root_modification_denied', `Cannot mutate workspace root directly: ${trimmed}`);
   if (policy.protectedPaths.length > 0 && matchesRelPathRules(relPath, policy.protectedPaths)) {
-    return { ok: false, code: 'protected_path_denied', reason: `Target "${relPath}" is protected from modification.` };
+    return deny('protected_path_denied', `Target "${relPath}" is protected from modification.`);
   }
   if (policy.scopeCeiling === 'docs' && !DOC_EXT_RE.test(relPath)) {
-    return {
-      ok: false,
-      code: 'docs_only_denied',
-      reason: `scopeCeiling="docs" only permits .md/.mdx/.txt/.rst/.adoc targets, got "${relPath}".`,
-    };
+    return deny('docs_only_denied', `scopeCeiling="docs" only permits .md/.mdx/.txt/.rst/.adoc targets, got "${relPath}".`);
   }
   if (policy.writePaths.length > 0 && !matchesRelPathRules(relPath, policy.writePaths)) {
-    return {
-      ok: false,
-      code: 'write_path_denied',
-      reason: `Target "${relPath}" is outside allowed writePaths.`,
-    };
+    return deny('write_path_denied', `Target "${relPath}" is outside allowed writePaths.`);
   }
   return { ok: true };
 }
 
-/**
- * Normalize optional `protectedRelPaths` (Set or Array of strings).
- * @param {Set<string> | string[] | undefined} raw
- * @returns {string[]}
- */
+/** @param {Set<string> | string[] | undefined} raw @returns {string[]} */
 function normalizeProtectedPaths(raw) {
   if (!raw) return [];
   const entries = raw instanceof Set ? [...raw] : (Array.isArray(raw) ? raw : []);
   return entries.map((item) => normalizeRelativeRulePath(item)).filter(Boolean);
 }
 
-/**
- * Validate `context.scopeCeiling`, `context.writePaths`, `context.writeDenied`,
- * and `context.protectedRelPaths` for a workspace operation.
- * @param {any} context
- * @param {'read'|'write'|'delete'|'move'} kind
- * @returns {{ ok: true, policy: { scopeCeiling: string, writePaths: string[], protectedPaths: string[] } } | { ok: false, code: string, reason: string }}
- */
+/** @param {any} context @param {'read'|'write'|'delete'|'move'} kind @returns {{ ok: true, policy: { scopeCeiling: string, writePaths: string[], protectedPaths: string[] } } | { ok: false, code: string, reason: string }} */
 function resolveAccessPolicy(context, kind) {
   const rawCeiling = context.scopeCeiling;
   const scopeCeiling = rawCeiling === undefined ? '' : normalizeCeiling(rawCeiling);
-  if (rawCeiling !== undefined && !scopeCeiling) {
-    return { ok: false, code: 'invalid_scope_ceiling', reason: `Invalid scopeCeiling: ${String(rawCeiling)}` };
-  }
+  if (rawCeiling !== undefined && !scopeCeiling) return deny('invalid_scope_ceiling', `Invalid scopeCeiling: ${String(rawCeiling)}`);
   const hasRawWritePaths = Array.isArray(context.writePaths) && context.writePaths.length > 0;
   const cleanedWritePaths = hasRawWritePaths
     ? context.writePaths.map((/** @type {unknown} */ entry) => normalizeRelativeRulePath(entry)).filter(Boolean)
@@ -426,20 +430,11 @@ function resolveAccessPolicy(context, kind) {
 
   if (kind !== 'read') {
     if (scopeCeiling === 'readonly' || scopeCeiling === 'research') {
-      return { ok: false, code: 'scope_denied', reason: `Operation "${kind}" is denied under scopeCeiling="${scopeCeiling}".` };
+      return deny('scope_denied', `Operation "${kind}" is denied under scopeCeiling="${scopeCeiling}".`);
     }
-    if (writeDenied) {
-      return { ok: false, code: 'write_denied', reason: `Operation "${kind}" is denied because writeDenied is active.` };
-    }
+    if (writeDenied) return deny('write_denied', `Operation "${kind}" is denied because writeDenied is active.`);
   }
-  return {
-    ok: true,
-    policy: {
-      scopeCeiling,
-      writePaths: cleanedWritePaths,
-      protectedPaths: normalizeProtectedPaths(context.protectedRelPaths),
-    },
-  };
+  return { ok: true, policy: { scopeCeiling, writePaths: cleanedWritePaths, protectedPaths: normalizeProtectedPaths(context.protectedRelPaths) } };
 }
 
 /**
@@ -451,6 +446,7 @@ function resolveAccessPolicy(context, kind) {
  *   writePaths?: string[],
  *   writeDenied?: boolean,
  *   protectedRelPaths?: Set<string> | string[],
+ *   dshHome?: string,
  * }} context
  * @param {{
  *   tool?: string,
@@ -471,7 +467,8 @@ export function authorizeWorkspaceAccess(context, operation) {
     return { ok: false, code: 'missing_targets', reason: 'At least one target path is required.' };
   }
 
-  const rootCheck = normalizeTrustedRoots(context.trustedRoots);
+  const dshHome = typeof context.dshHome === 'string' ? context.dshHome.trim() : '';
+  const rootCheck = normalizeTrustedRoots(context.trustedRoots, dshHome);
   if (!rootCheck.ok) return rootCheck;
 
   const policyCheck = resolveAccessPolicy(context, /** @type {'read'|'write'|'delete'|'move'} */ (kind));
@@ -482,7 +479,27 @@ export function authorizeWorkspaceAccess(context, operation) {
   for (const rawTarget of operation.rawTargets) {
     const verdict = authorizeSingleTarget(rawTarget, rootCheck.roots, /** @type {'read'|'write'|'delete'|'move'} */ (kind), policyCheck.policy);
     if (!verdict.ok) return verdict;
+    if (dshHome && isV1WhaleHomeOverlapInternal(verdict.target.canonicalPath, dshHome)) {
+      return { ok: false, code: 'v1_whale_home_denied', reason: `Target "${rawTarget}" overlaps isolated v1 whale home ($DSH_HOME/data/whale/).` };
+    }
     resolvedTargets.push(verdict.target);
   }
   return { ok: true, resolvedTargets };
+}
+
+/** @param {string} code @param {string} reason @returns {{ ok: false, code: string, reason: string }} */
+const deny = (code, reason) => ({ ok: false, code, reason });
+
+/**
+ * Handle-bound segment-by-segment path authorization & opener (Windows 8.3 expansion,
+ * pre-fold syntax rejection, symlink/junction/mount-point & multi-hardlink denial, descendant scan
+ * for move/delete, v1 whale home exclusion, optional `noGitAncestor`, NTFS parent-directory
+ * `parentPinFd` locking, and TOCTOU-safe commit).
+ * @param {string} rootCanonical
+ * @param {string} rawTarget
+ * @param {Record<string, any>} [options]
+ * @returns {{ ok: true, fd: number | null, canonicalPath: string, relPath: string, rootCanonical: string, existed: boolean, stat: fs.Stats | null, close: () => void, writeAtomicSync: (content: string | Buffer) => { ok: true, canonicalPath: string, relPath: string, bytes: number } } | { ok: false, code: string, reason: string }}
+ */
+export function openAuthorizedPathHandle(rootCanonical, rawTarget, options = {}) {
+  return openAuthorizedPathHandleInternal(rootCanonical, rawTarget, options);
 }

@@ -513,3 +513,5 @@ CREATE INDEX IF NOT EXISTS idx_bot_usage_events_bot_day ON bot_usage_events(bot_
 
 ALTER TABLE bot_usage_daily ADD COLUMN unknown_cost_events INTEGER NOT NULL DEFAULT 0;
 `;
+
+export { SCHEMA_V6_SQL } from './db-schema-v6.js';

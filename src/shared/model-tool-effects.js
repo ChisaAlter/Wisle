@@ -363,6 +363,38 @@ const BOT_TOOLS = Object.freeze({
       release: { level: 'local', reason: '解除普通会话的船员映射，保留原会话数据。' },
     },
   },
+  bot_git_inspect: {
+    level: 'read',
+    confirm: false,
+    reason: '通过固定只读 argv 白名单探测本地 Git 仓库状态、日志、差异、提交与分支，禁止写参数与配置注入。',
+    actions: {
+      inspect: { level: 'read', reason: '只读探测本地 Git 仓库状态、日志、差异、提交与分支。' },
+    },
+  },
+  bot_gh_inspect: {
+    level: 'read',
+    confirm: false,
+    reason: '通过固定只读 argv 白名单查询 GitHub PR 与 Issue 状态及检查结果，禁止写操作。',
+    actions: {
+      inspect: { level: 'read', reason: '只读查询 GitHub PR 与 Issue 元数据及检查结果。' },
+    },
+  },
+  bot_file_write: {
+    level: 'local',
+    confirm: false,
+    reason: '经句柄绑定硬写围栏原子写入 <botHome> 可写文件、非 Git 白名单目录或一次性导出目录，保护托管文件与 SOUL.md Never 段。',
+    actions: {
+      write: { level: 'local', reason: '经句柄绑定硬写围栏原子写入允许目录内的单个文件。' },
+    },
+  },
+  bot_file_edit: {
+    level: 'local',
+    confirm: false,
+    reason: '经句柄绑定硬写围栏基于已验句柄原子编辑 <botHome> 可写文件或非 Git 白名单目录文件，防 TOCTOU 并保护 SOUL.md Never 段。',
+    actions: {
+      edit: { level: 'local', reason: '经句柄绑定硬写围栏原子编辑允许目录内的单个文件。' },
+    },
+  },
 });
 
 // Ordering used when an action the registry does not know has to fall back

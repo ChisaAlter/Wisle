@@ -23,6 +23,12 @@ function makeTempHome(t, prefix = 'whale-bots-w2b-') {
 
 async function createTestHarness(t) {
   const dshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-bots-w2b-'));
+  let dbHandle = null;
+  t.after(() => {
+    try { dbHandle?.close(); } finally {
+      fs.rmSync(dshHome, { recursive: true, force: true });
+    }
+  });
   const [
     dbMod,
     fsHome,
@@ -31,7 +37,6 @@ async function createTestHarness(t) {
     memMod,
     budgetMod,
     mcpMod,
-    tidyMod,
     promptMod,
     sessionMod,
     mailMod,
@@ -46,7 +51,6 @@ async function createTestHarness(t) {
     importEsm(path.join(BOTS_LIB, 'memory-service.js')),
     importEsm(path.join(BOTS_LIB, 'budget-service.js')),
     importEsm(path.join(BOTS_LIB, 'mcp-manager.js')),
-    importEsm(path.join(BOTS_LIB, 'tidy-up-service.js')),
     importEsm(path.join(BOTS_LIB, 'prompt-engine.js')),
     importEsm(path.join(BOTS_LIB, 'session-runtime.js')),
     importEsm(path.join(BOTS_LIB, 'mail-reconciler.js')),
@@ -55,12 +59,7 @@ async function createTestHarness(t) {
     importEsm(SHARED_INDEX),
   ]);
 
-  const dbHandle = dbMod.openBotsDatabase({ dshHome });
-  t.after(() => {
-    try { dbHandle.close(); } finally {
-      fs.rmSync(dshHome, { recursive: true, force: true });
-    }
-  });
+  dbHandle = dbMod.openBotsDatabase({ dshHome });
 
   const { db, bots: botsStore } = dbHandle;
   const itemsStore = itemsMod.createItemsStore(db);
@@ -91,7 +90,6 @@ async function createTestHarness(t) {
       skillProjects: [],
       chatSessionId: overrides.chatSessionId ?? `bot-home-${id}`,
       lookAround: { on: true, every: 'every-4h', weekdaysOnly: true, focus: '' },
-      tidyUp: { on: true, every: 'night' },
       itemsStale: 5,
       firstRun: false,
       createdAt: Date.now(),
@@ -119,7 +117,6 @@ async function createTestHarness(t) {
       memMod,
       budgetMod,
       mcpMod,
-      tidyMod,
       promptMod,
       sessionMod,
       mailMod,
@@ -185,7 +182,7 @@ test('memory-service: FTS5 incremental search across bot/team/project scopes, BM
   const scopes = new Set(allHits.map((r) => r.scope));
   assert.deepEqual([...scopes].sort(), ['bot', 'project', 'team']);
 
-  // Daily log & pre-compaction flush preserve MEMORY.md sovereignty and redact secrets
+  // Daily log & pre-compaction flush preserve NOTES.md sovereignty and redact secrets
   const daily = h.memoryService.appendDailyLog({
     botId: bot.id,
     homeDir,
@@ -196,7 +193,7 @@ test('memory-service: FTS5 incremental search across bot/team/project scopes, BM
   assert.equal(daily.relPath, 'memory/2026-11-20.md');
   assert.ok(h.memoryService.readDailyLog({ homeDir, date: '2026-11-20' }).content.includes('Checked release pipeline latency'));
 
-  const beforeMem = fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8');
+  const beforeNotes = fs.readFileSync(path.join(homeDir, 'NOTES.md'), 'utf8');
   const flushed = h.memoryService.flushBeforeCompaction({
     botId: bot.id,
     homeDir,
@@ -209,7 +206,7 @@ test('memory-service: FTS5 incremental search across bot/team/project scopes, BM
     at: now,
   });
   assert.equal(flushed.flushedCount, 2);
-  assert.equal(fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8'), beforeMem);
+  assert.equal(fs.readFileSync(path.join(homeDir, 'NOTES.md'), 'utf8'), beforeNotes);
   const dailyText = h.memoryService.readDailyLog({ homeDir, date: '2026-11-20' }).content;
   assert.ok(dailyText.includes('[REDACTED]'));
   assert.ok(!dailyText.includes('sk-proj-secret1234567890abcdef'));
@@ -219,91 +216,11 @@ test('memory-service: FTS5 incremental search across bot/team/project scopes, BM
   assert.equal(dailyHits.length, 1);
   assert.equal(dailyHits[0].sourceFile, 'memory/2026-11-20.md');
 
-  // Forget removes from MEMORY.md AND updates FTS5 incrementally
-  h.memoryService.forgetFact({ botId: bot.id, homeDir, fact: 'Production deployment uses canary rollout on Tuesdays', at: now });
-  const afterForget = h.memoryService.searchMemory({ botId: bot.id, query: 'Tuesdays', scope: 'bot', at: now });
-  assert.equal(afterForget.length, 0);
-});
-
-test('tidy-up-service: unified launch route, reflection proposals (>=2 -> needs_you, SOUL untouched), off-peak scheduler', async (t) => {
-  const h = await createTestHarness(t);
-  const { bot, homeDir } = h.seedBot({
-    launch: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
-  });
-  const soulBefore = h.mods.fsHome.readSoul(homeDir).text;
-  h.memoryService.addFact({ botId: bot.id, homeDir, text: 'Always run npm test before PR', date: '2026-11-18' });
-
-  let capturedRoute = null;
-  let capturedPrompt = '';
-  const budgetService = h.mods.budgetMod.createBudgetService({ workStore: h.workStore, botsStore: h.botsStore, itemsStore: h.itemsStore });
-
-  const tidy = h.mods.tidyMod.createTidyUpService({
-    ctx: null,
-    dshHome: h.dshHome,
-    botsStore: h.botsStore,
-    memoryService: h.memoryService,
-    sessionRuntime: { listModels: async () => ({ default: { provider: 'fallback', model: 'm-default' } }) },
-    eventBus: h.eventBus,
-    itemsStore: h.itemsStore,
-    budgetService,
-    runModel: async (_b, prompt, route) => {
-      capturedPrompt = prompt;
-      capturedRoute = route;
-      return [
-        'BEGIN MEMORY.md',
-        '# Memory',
-        '',
-        '- 2026-11-18 Always run npm test before PR',
-        'END MEMORY.md',
-        'BEGIN PROPOSAL',
-        'Title: 汇报前必须附带测试命令输出',
-        'Occurrences: 3',
-        'Suggested Rule: 每次声称完成前必须附带真实测试命令与退出码。',
-        '- 2026-11-15 用户纠错：缺少测试输出',
-        '- 2026-11-17 用户纠错：仅口头说已完成',
-        '- 2026-11-18 用户纠错：要求贴命令结果',
-        'END PROPOSAL',
-        'BEGIN PROPOSAL',
-        'Title: 单次偶发偏好不应触发',
-        'Occurrences: 1',
-        'Suggested Rule: 仅一次出现不应生成提案。',
-        'END PROPOSAL',
-      ].join('\n');
-    },
-  });
-  t.after(() => tidy.close());
-
-  // 1. Unified flat launch route resolved properly
-  const res = await tidy.runNow(bot.id, Date.parse('2026-11-20T14:00:00Z'));
-  assert.equal(res.ok, true);
-  assert.deepEqual(capturedRoute, { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' });
-  assert.ok(capturedPrompt.includes('BEGIN PROPOSAL'));
-  assert.equal(res.proposals.length, 2);
-  assert.equal(res.proposalItems.length, 1);
-  assert.equal(res.proposalItems[0].status, 'needs_you');
-  assert.ok(res.proposalItems[0].title.includes('汇报前必须附带测试命令输出'));
-
-  // SOUL.md MUST NEVER be silently rewritten
-  assert.equal(h.mods.fsHome.readSoul(homeDir).text, soulBefore);
-
-  // 2. Scheduler prefers Beijing off-peak window
-  // Mon 2026-11-23 10:00 Beijing = 02:00 UTC (PEAK)
-  const peakMon = Date.parse('2026-11-23T02:00:00Z');
-  const peakTick = await tidy.tickScheduler(peakMon);
-  assert.equal(peakTick.skipped, true);
-  assert.equal(peakTick.reason, 'peak_window');
-
-  // Mon 2026-11-23 21:00 Beijing = 13:00 UTC (OFF-PEAK)
-  const offPeakMon = Date.parse('2026-11-23T13:00:00Z');
-  const offPeakTick = await tidy.tickScheduler(offPeakMon);
-  assert.equal(offPeakTick.skipped, false);
-  assert.equal(offPeakTick.ran.length, 1);
-  assert.equal(offPeakTick.ran[0].ok, true);
-
-  // startScheduler / stopScheduler lifecycle
-  assert.equal(tidy.startScheduler(60_000).running, true);
-  assert.equal(tidy.getStatus(bot.id).schedulerRunning, true);
-  assert.equal(tidy.stopScheduler().running, false);
+  // Updating NOTES.md refreshes FTS5 incrementally
+  const filteredNotes = beforeNotes.split('\n').filter((line) => !line.includes('Tuesdays')).join('\n');
+  h.memoryService.writeNotes({ botId: bot.id, homeDir, content: filteredNotes, at: now });
+  const afterRemove = h.memoryService.searchMemory({ botId: bot.id, query: 'Tuesdays', scope: 'bot', at: now });
+  assert.equal(afterRemove.length, 0);
 });
 
 test('mcp-manager: per-bot config validation, missing credential detection, inline secret detection, and probe health', async (t) => {
@@ -870,116 +787,12 @@ test('Audit regression [P1 #26]: mcpManager avoids error<->ready parity flip acr
   }
 });
 
-test('Wave 2 [P0-5 & P1-3]: tidy-up PrioritySemaphore(2) with timeout slot release and host vs per-bot MCP conflict guard', async (t) => {
+test('Wave 2 [P1-3]: host vs per-bot MCP conflict guard', async (t) => {
   const dbMod = await importEsm(path.join(BOTS_LIB, 'db.js'));
   const fsHome = await importEsm(path.join(BOTS_LIB, 'fs-home.js'));
-  const memMod = await importEsm(path.join(BOTS_LIB, 'memory-service.js'));
-  const tidyMod = await importEsm(path.join(BOTS_LIB, 'tidy-up-service.js'));
   const mcpMod = await importEsm(path.join(BOTS_LIB, 'mcp-manager.js'));
 
-  // 1. Tidy-up PrioritySemaphore(2): concurrency <= 2, manual tidyNow jumps queue, stuck timeout frees slot
-  const tidyHome = makeTempHome(t, 'tidy-sem-');
-  const tidyDb = dbMod.openBotsDatabase({ dshHome: tidyHome });
-  let tidySvc;
-  try {
-    const memSvc = memMod.createMemoryService({ metaRoot: fsHome.botMetaDir(tidyHome), db: tidyDb.db });
-
-    const makeBot = (id, name, folder) => {
-      const bot = tidyDb.bots.insertBot({
-        id,
-        name,
-        folder,
-        tidyUp: { on: true, every: 'night' },
-      });
-      const homeDir = path.join(fsHome.botsRootDir(tidyHome), folder);
-      fs.mkdirSync(path.join(homeDir, 'memory'), { recursive: true });
-      fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), '# Memory\n- fact one\n', 'utf8');
-      return bot;
-    };
-    const b1 = makeBot('b1', 'Batch1', 'batch1');
-    const b2 = makeBot('b2', 'Batch2', 'batch2');
-    const b3 = makeBot('b3', 'Batch3', 'batch3');
-    const b5 = makeBot('b5', 'Batch5', 'batch5');
-    const b4 = makeBot('b4', 'UrgentBot', 'urgent');
-    assert.ok(b1 && b2 && b3 && b5 && b4);
-
-    const execOrder = [];
-    let inFlight = 0;
-    let maxInFlight = 0;
-    /** @type {string | null} */
-    let stuckBotId = null;
-    /** @type {Record<string, () => void>} */
-    const gates = {};
-    let notifyTwoStarted;
-    const twoStarted = new Promise((r) => { notifyTwoStarted = r; });
-
-    tidySvc = tidyMod.createTidyUpService({
-      dshHome: tidyHome,
-      botsStore: tidyDb.bots,
-      memoryService: memSvc,
-      concurrency: 2,
-      botTimeoutMs: 45,
-      runModel: async (bot, prompt) => {
-        inFlight += 1;
-        maxInFlight = Math.max(maxInFlight, inFlight);
-        if (execOrder.length === 0) stuckBotId = bot.id;
-        execOrder.push(bot.id);
-        if (execOrder.length === 2) notifyTwoStarted?.();
-        try {
-          if (bot.id === stuckBotId) {
-            // Hang forever so botTimeoutMs triggers and releases semaphore slot immediately
-            await new Promise(() => {});
-          }
-          if (bot.id !== 'b4') {
-            await new Promise((r) => { gates[bot.id] = r; });
-          }
-          const m = /L(\d+#[0-9a-f]{4})/.exec(prompt);
-          return m ? JSON.stringify([]) : 'BEGIN MEMORY.md\n# Memory\n- fact one\nEND MEMORY.md';
-        } finally {
-          inFlight -= 1;
-        }
-      },
-      now: () => Date.UTC(2026, 10, 22, 4, 0, 0),
-    });
-
-    // Make b4 NOT due for scheduled batch so we can enqueue it as manual high-priority tidyNow while slots are busy
-    tidyDb.bots.updateBot('b4', { tidyUp: { on: false, every: 'night' } });
-    const batchPromise = tidySvc.runDueNow(Date.UTC(2026, 10, 22, 4, 0, 0));
-    await twoStarted;
-    // Two slots active (execOrder[0]=stuck, execOrder[1]), 2 batch bots waiting at low priority -> enqueue b4 at high priority
-    const urgentPromise = tidySvc.tidyNow('b4');
-    await new Promise((r) => setTimeout(r, 5));
-    assert.equal(tidySvc.getSemaphoreStats().active, 2);
-    assert.equal(tidySvc.getSemaphoreStats().highQueued, 1);
-    assert.equal(tidySvc.getSemaphoreStats().lowQueued, 2);
-
-    // Release active second bot -> freed slot goes straight to high-priority b4 before queued low-priority batch bots
-    const releaser = setInterval(() => {
-      for (const [id, fn] of Object.entries(gates)) {
-        delete gates[id];
-        fn?.();
-      }
-    }, 5);
-    releaser.unref?.();
-    const [batchRes, urgentRes] = await Promise.all([batchPromise, urgentPromise]);
-    clearInterval(releaser);
-
-    assert.equal(maxInFlight, 2, `concurrency must be capped at 2, saw ${maxInFlight}`);
-    assert.equal(urgentRes.ok, true);
-    assert.equal(execOrder[2], 'b4', `expected high-priority b4 right after initial 2 active bots in ${execOrder.join(',')}`);
-    const stuckRes = batchRes.ran.find((r) => r.botId === stuckBotId);
-    const completedLow = batchRes.ran.filter((r) => r.botId !== stuckBotId);
-    assert.equal(stuckRes.ok, false);
-    assert.equal(stuckRes.timedOut, true);
-    assert.equal(completedLow.length, 3);
-    assert.ok(completedLow.every((r) => r.ok === true), 'freed slots after timeout allow all queued bots to finish');
-    assert.equal(tidySvc.getSemaphoreStats().active, 0);
-  } finally {
-    tidySvc?.close();
-    tidyDb.close();
-  }
-
-  // 2. Host vs Per-Bot MCP conflict protection
+  // Host vs Per-Bot MCP conflict protection
   const mcpHome = makeTempHome(t, 'mcp-conflict-');
   const mcpDb = dbMod.openBotsDatabase({ dshHome: mcpHome });
   let mcp;

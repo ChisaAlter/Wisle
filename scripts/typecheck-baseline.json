@@ -8972,31 +8972,6 @@
         "Parameter 'value' implicitly has an 'any' type.": 1
       }
     },
-    "vendor/dsh-whale/lib/bots/db.js": {
-      "TS2345": {
-        "Argument of type 'SQLOutputValue' is not assignable to parameter of type 'string | null | undefined'.": 6
-      },
-      "TS2538": {
-        "Type 'NonSharedUint8Array' cannot be used as an index type.": 1,
-        "Type 'bigint' cannot be used as an index type.": 1,
-        "Type 'null' cannot be used as an index type.": 1
-      },
-      "TS7006": {
-        "Parameter 'bot' implicitly has an 'any' type.": 1,
-        "Parameter 'botId' implicitly has an 'any' type.": 1,
-        "Parameter 'chat' implicitly has an 'any' type.": 1,
-        "Parameter 'externalId' implicitly has an 'any' type.": 1,
-        "Parameter 'folder' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 3,
-        "Parameter 'key' implicitly has an 'any' type.": 3,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'patch' implicitly has an 'any' type.": 1,
-        "Parameter 'patchOrUpdater' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionId' implicitly has an 'any' type.": 4,
-        "Parameter 'source' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
-      }
-    },
     "vendor/dsh-whale/lib/bots/fs-home.js": {
       "TS2339": {
         "Property 'code' does not exist on type '{}'.": 1
@@ -9067,10 +9042,6 @@
     "vendor/dsh-whale/lib/bots/items-store.js": {
       "TS7006": {
         "Parameter 'eventIds' implicitly has an 'any' type.": 1
-      },
-      "TS7031": {
-        "Binding element 'targets' implicitly has an 'any' type.": 1,
-        "Binding element 'until' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-whale/lib/bots/items-validation.js": {
@@ -9085,9 +9056,6 @@
       }
     },
     "vendor/dsh-whale/lib/bots/legacy-migration.js": {
-      "TS2345": {
-        "Argument of type 'null' is not assignable to parameter of type 'undefined'.": 1
-      },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ natural: \"软萌温和，自然亲切，爱用「啦」「呀」「呢」，关心用户但不过分黏人。\"; genki: \"元气满满，语速快、感叹号多、自称「本鲸」，爱给用户打气。\"; tsundere: \"傲娇：嘴上傲娇但行动靠谱，被夸会害羞地岔开话题。\"; poison: \"毒舌但不下作：会吐槽熬夜/拖延，损里带关心，结尾把事办好。\"; }>'.": 1
       }
@@ -9107,9 +9075,7 @@
       "TS7006": {
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'hint' implicitly has an 'any' type.": 1,
-        "Parameter 'keys' implicitly has an 'any' type.": 1,
         "Parameter 'session' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionId' implicitly has an 'any' type.": 1,
         "Parameter 'sessionOrCtx' implicitly has an 'any' type.": 1
       }
     },
@@ -9141,7 +9107,7 @@
         "Parameter 'b' implicitly has an 'any' type.": 1,
         "Parameter 'base64Png' implicitly has an 'any' type.": 1,
         "Parameter 'bot' implicitly has an 'any' type.": 2,
-        "Parameter 'botId' implicitly has an 'any' type.": 13,
+        "Parameter 'botId' implicitly has an 'any' type.": 10,
         "Parameter 'content' implicitly has an 'any' type.": 1,
         "Parameter 'createdBotId' implicitly has an 'any' type.": 1,
         "Parameter 'fromOffer' implicitly has an 'any' type.": 2,
@@ -9153,9 +9119,7 @@
         "Parameter 'workspaceDirs' implicitly has an 'any[]' type.": 1
       },
       "TS7031": {
-        "Binding element 'changeId' implicitly has an 'any' type.": 1,
         "Binding element 'content' implicitly has an 'any' type.": 1,
-        "Binding element 'fact' implicitly has an 'any' type.": 1,
         "Binding element 'match' implicitly has an 'any' type.": 1,
         "Binding element 'nextText' implicitly has an 'any' type.": 1,
         "Binding element 'text' implicitly has an 'any' type.": 1
@@ -9199,12 +9163,6 @@
         "Parameter 'rawInput' implicitly has an 'any' type.": 1,
         "Parameter 's' implicitly has an 'any' type.": 2,
         "Parameter 'srcPath' implicitly has an 'any' type.": 1
-      }
-    },
-    "vendor/dsh-whale/lib/bots/tidy-up-service.js": {
-      "TS7006": {
-        "Parameter 'botId' implicitly has an 'any' type.": 4,
-        "Parameter 'next' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-whale/lib/bots/work-store.js": {
@@ -10123,32 +10081,6 @@
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type 'Readonly<{ 'every-4h': readonly number[]; 'every-2h': readonly number[]; 'twice-daily': readonly number[]; mornings: readonly number[]; }>'.": 3
       }
     },
-    "vendor/dsh-whale/src/shared/bot-memory-lines.js": {
-      "TS7006": {
-        "Parameter 'a' implicitly has an 'any' type.": 1,
-        "Parameter 'after' implicitly has an 'any' type.": 4,
-        "Parameter 'b' implicitly has an 'any' type.": 1,
-        "Parameter 'before' implicitly has an 'any' type.": 4,
-        "Parameter 'by' implicitly has an 'any' type.": 1,
-        "Parameter 'change' implicitly has an 'any' type.": 3,
-        "Parameter 'date' implicitly has an 'any' type.": 1,
-        "Parameter 'entry' implicitly has an 'any' type.": 2,
-        "Parameter 'fact' implicitly has an 'any' type.": 6,
-        "Parameter 'from' implicitly has an 'any' type.": 1,
-        "Parameter 'line' implicitly has an 'any' type.": 1,
-        "Parameter 'lines' implicitly has an 'any' type.": 2,
-        "Parameter 'nextText' implicitly has an 'any' type.": 1,
-        "Parameter 'other' implicitly has an 'any' type.": 1,
-        "Parameter 'prefix' implicitly has an 'any' type.": 1,
-        "Parameter 'source' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 15,
-        "Parameter 'value' implicitly has an 'any' type.": 3
-      },
-      "TS7031": {
-        "Binding element 'after' implicitly has an 'any' type.": 1,
-        "Binding element 'line' implicitly has an 'any' type.": 2
-      }
-    },
     "vendor/dsh-whale/src/shared/bot-package.js": {
       "TS2339": {
         "Property 'name' does not exist on type '{ [x: number]: any; }'.": 1,
@@ -10367,35 +10299,6 @@
         "Parameter 'zhValue' implicitly has an 'any' type.": 1
       }
     },
-    "vendor/dsh-whale/src/shared/bot-tidy-up.js": {
-      "TS2345": {
-        "Argument of type 'string' is not assignable to parameter of type 'never'.": 1
-      },
-      "TS7006": {
-        "Parameter 'body' implicitly has an 'any' type.": 1,
-        "Parameter 'bot' implicitly has an 'any' type.": 1,
-        "Parameter 'current' implicitly has an 'any' type.": 1,
-        "Parameter 'currentMemory' implicitly has an 'any' type.": 2,
-        "Parameter 'entry' implicitly has an 'any' type.": 1,
-        "Parameter 'latestMemory' implicitly has an 'any' type.": 2,
-        "Parameter 'line' implicitly has an 'any' type.": 5,
-        "Parameter 'lines' implicitly has an 'any' type.": 2,
-        "Parameter 'note' implicitly has an 'any' type.": 2,
-        "Parameter 'parsed' implicitly has an 'any' type.": 1,
-        "Parameter 'patch' implicitly has an 'any' type.": 1,
-        "Parameter 'plan' implicitly has an 'any' type.": 3,
-        "Parameter 'reply' implicitly has an 'any' type.": 1,
-        "Parameter 'run' implicitly has an 'any' type.": 1,
-        "Parameter 'state' implicitly has an 'any' type.": 1,
-        "Parameter 'sum' implicitly has an 'any' type.": 1,
-        "Parameter 'summary' implicitly has an 'any' type.": 1,
-        "Parameter 'today' implicitly has an 'any' type.": 2,
-        "Parameter 'topics' implicitly has an 'any' type.": 1
-      },
-      "TS7031": {
-        "Binding element 'line' implicitly has an 'any' type.": 3
-      }
-    },
     "vendor/dsh-whale/src/shared/bot-tools-schema.js": {
       "TS7006": {
         "Parameter 'arg' implicitly has an 'any' type.": 1,
@@ -10435,7 +10338,7 @@
         "Parameter 'news' implicitly has an 'any' type.": 2,
         "Parameter 'options' implicitly has an 'any' type.": 1,
         "Parameter 'prompt' implicitly has an 'any' type.": 1,
-        "Parameter 'raw' implicitly has an 'any' type.": 8,
+        "Parameter 'raw' implicitly has an 'any' type.": 7,
         "Parameter 'requested' implicitly has an 'any' type.": 1,
         "Parameter 'settings' implicitly has an 'any' type.": 1,
         "Parameter 'source' implicitly has an 'any' type.": 1,

@@ -239,7 +239,7 @@ test('B1-5 Prompt KV Cache stability + bot memory search end-to-end (prompt/RPC/
     const homeDir = path.join(botsRootDir(root), bot.folder);
     fs.mkdirSync(homeDir, { recursive: true });
     fs.writeFileSync(path.join(homeDir, 'SOUL.md'), 'You are AtlasBot.\n', 'utf8');
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), '- 2026-04-01 Local bot note about canary metrics and sqlite WAL checkpoints\n', 'utf8');
+    fs.writeFileSync(path.join(homeDir, 'NOTES.md'), '- 2026-04-01 Local bot note about canary metrics and sqlite WAL checkpoints\n', 'utf8');
 
     /** @type {Array<any>} */
     const sections = [];
@@ -293,7 +293,7 @@ test('B1-5 Prompt KV Cache stability + bot memory search end-to-end (prompt/RPC/
     onClose(unmountTools);
 
     // 1. Verify section vs context placement for KV Cache stability.
-    assert.deepEqual(sections.map((s) => s.name), ['dsh-bots:identity', 'dsh-bots:memory']);
+    assert.deepEqual(sections.map((s) => s.name), ['dsh-bots:identity']);
     const activeWorkCtx = contexts.find((c) => c.name === 'dsh-bots:active-work');
     assert.ok(activeWorkCtx);
     for (const c of contexts) {

@@ -179,7 +179,6 @@ export interface BotRecord {
   notifications?: BotNotifications;
   lookAroundEnabled?: boolean;
   lookAroundInterval?: string;
-  tidyUpEnabled?: boolean;
   kickoff?: BotKickoffState | null;
   waits?: BotWaitEntry[];
   workers?: { permission?: number; working?: number; failed?: number };

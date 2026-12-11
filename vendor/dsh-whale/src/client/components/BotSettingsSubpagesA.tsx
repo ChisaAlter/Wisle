@@ -1,10 +1,9 @@
-// Bot Settings Drill-down Subpages A (6 of 12):
+// Bot Settings Drill-down Subpages A (5 of 11):
 // 1. agent (model & reasoning effort)
 // 2. permissions (starting permission mode)
 // 3. computer (host & Home folder path + copy)
 // 4. look-around (toggle, cadence, weekdaysOnly, focus, look now)
-// 5. tidy-up (toggle, cadence, status, tidy now, undo)
-// 6. soul (SOUL.md read/edit dual mode, auto-save on blur & close, changed-on-disk leave guard)
+// 5. soul (SOUL.md read/edit dual mode, auto-save on blur & close, changed-on-disk leave guard)
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -14,7 +13,6 @@ import {
   botLookAround,
   nextLookAroundAt,
 } from '../../shared/bot-look-around.js';
-import { TIDY_UP_HOURS, botTidyUp } from '../../shared/bot-tidy-up.js';
 import { botsStore, useBotsLocale, useBotsState } from '../store/bots-store';
 import {
   BotRpcError,
@@ -34,7 +32,6 @@ import {
   IconEdit,
   IconEye,
   IconRefresh,
-  IconUndo,
 } from './Icons';
 import { Button, SettingsDirtyBar, SettingsGroup, SettingsRow, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
 
@@ -677,168 +674,6 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
             <IconRefresh size={11} />
             <span>{running ? tr('settings.bots.lookAround.looking', 'Looking…') : tr('bots.upNext.lookNow', 'Look now')}</span>
           </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-interface TidyUpStatus {
-  config?: { on: boolean; every: 'night' | 'week' };
-  nextRunAt?: number | null;
-  lastRunAt?: number | null;
-  lastStatus?: string | null;
-  lastError?: string | null;
-  lastChangeId?: string | null;
-  lastChangesCount?: number;
-}
-
-export function BotTidyUpSubpage({ bot }: SubpageProps) {
-  const { locale, tr } = useBotsLocale();
-  const zh = locale === 'zh-CN';
-  const cfg = botTidyUp(bot);
-  const [status, setStatus] = useState<TidyUpStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const res = await callBotRpc<TidyUpStatus>(RPC_METHODS.TIDY_UP_GET, { botId: bot.id });
-      setStatus(res);
-    } catch (err) {
-      console.warn('[dsh-bots] tidyUp.get failed', err);
-    }
-  }, [bot.id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const updateTidy = async (patch: Partial<{ on: boolean; every: 'night' | 'week' }>) => {
-    await botsStore.updateBot(bot.id, {
-      tidyUp: { ...cfg, ...patch },
-    } as Partial<BotRecord>);
-    void load();
-  };
-
-  const computeNextTidy = (every: 'night' | 'week', on: boolean): number | null => {
-    if (!on) {
-      return null;
-    }
-    const d = new Date();
-    d.setHours(TIDY_UP_HOURS.from, 0, 0, 0);
-    if (d.getTime() <= Date.now()) {
-      d.setDate(d.getDate() + 1);
-    }
-    if (every === 'week') {
-      while (d.getDay() !== 0) {
-        d.setDate(d.getDate() + 1);
-      }
-    }
-    return d.getTime();
-  };
-
-  const nextTs = status?.nextRunAt ?? (bot.paused ? null : computeNextTidy(cfg.every, cfg.on));
-
-  return (
-    <div className="dsh-bots-psection">
-      <SettingsGroup>
-        <SettingsRow
-          title={zh ? '自动记忆维护' : 'Automatic memory maintenance'}
-          description={zh ? '定期整理并精简长期记忆，将过时内容归档保存，绝不编造新条目。' : 'Periodically condense saved memory and archive outdated facts.'}
-          control={(
-            <Switch
-              checked={cfg.on}
-              label={zh ? '自动记忆维护' : 'Automatic memory maintenance'}
-              onChange={(next) => void updateTidy({ on: next })}
-            />
-          )}
-        />
-        <SettingsRow
-          title={zh ? '整理频率' : 'Frequency'}
-          control={(
-            <SettingsSelect
-              aria-label={zh ? '整理频率' : 'Frequency'}
-              variant="inline"
-              size="sm"
-              align="end"
-              fallbackClassName="dsh-bots-pselect"
-              disabled={!cfg.on}
-              value={cfg.every}
-              options={[
-                { id: 'night', label: zh ? '每晚（凌晨 3:00）' : 'Nightly (3:00 AM)' },
-                { id: 'week', label: zh ? '每周（周日凌晨 3:00）' : 'Weekly (Sunday 3:00 AM)' },
-              ]}
-              onChange={(next) => void updateTidy({ every: next as 'night' | 'week' })}
-            />
-          )}
-        />
-      </SettingsGroup>
-
-      <div className="dsh-bots-pcard" style={{ gap: 8 }}>
-        <div className="dsh-bots-muted">
-          {zh ? '下次计划整理：' : 'Next tidy: '}
-          {nextTs ? new Date(nextTs).toLocaleString(locale) : '—'}
-        </div>
-        {status?.lastRunAt && (
-          <div className="dsh-bots-muted">
-            {zh ? '上次整理：' : 'Last run: '}
-            {new Date(status.lastRunAt).toLocaleString(locale)} · {status.lastStatus || 'ok'}
-            {status.lastChangesCount ? ` (${status.lastChangesCount})` : ''}
-          </div>
-        )}
-        {status?.lastError && (
-          <div className="dsh-bots-error-text">{status.lastError}</div>
-        )}
-
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <Button
-            variant="primary"
-            size="sm"
-            shape="pill"
-            disabled={busy || bot.paused}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await callBotRpc(RPC_METHODS.TIDY_UP_NOW, { botId: bot.id });
-                botsStore.pushToast({ message: zh ? '记忆整理已完成' : 'Memory tidied', tone: 'success' });
-                await load();
-              } catch (err) {
-                botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <IconRefresh size={11} />
-            <span>{tr('settings.bots.tidyUp.now', 'Tidy now')}</span>
-          </Button>
-
-          {status?.lastChangeId && (
-            <Button
-              variant="outline"
-              size="sm"
-              shape="pill"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await callBotRpc(RPC_METHODS.TIDY_UP_UNDO, {
-                    botId: bot.id,
-                    changeId: status.lastChangeId,
-                  });
-                  botsStore.pushToast({ message: zh ? '已撤销上次整理' : 'Reverted last tidy-up', tone: 'success' });
-                  await load();
-                } catch (err) {
-                  botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <IconUndo size={11} />
-              <span>{zh ? '撤销上次整理' : 'Undo last tidy'}</span>
-            </Button>
-          )}
         </div>
       </div>
     </div>

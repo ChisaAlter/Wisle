@@ -2,7 +2,7 @@
 // URL authority credential parsing, and 5-category bot text security scanner (`scanBotText`).
 
 import { BOT_AVATAR_FILE, BOT_MASCOT_IDS, isBotMascotId, mascotAvatar } from './bot-avatar.js';
-import { redactSecretLike } from './bot-memory-lines.js';
+import { redactSecretLike } from './bot-secret-filter.js';
 import { BOT_TOOL_HEADER_NAME_PATTERN, BOT_TOOL_LIMITS, BOT_TOOL_NAME_PATTERN } from './bot-tools-schema.js';
 import { BOT_AGENTS, isBotAgent, validateBotName } from './bot-types.js';
 

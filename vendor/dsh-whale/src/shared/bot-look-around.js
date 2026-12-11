@@ -1,7 +1,7 @@
 // Look around: scheduled read-only sweep presets, weekday checks, next-run calculation,
 // suggestion normalization, 3/14/30-day deduplication windows, and credential link checks.
 
-import { containsSecretLike } from './bot-memory-lines.js';
+import { containsSecretLike } from './bot-secret-filter.js';
 
 export const LOOK_AROUND_AGENTS = Object.freeze(['claude', 'codex', 'deepseek-harness']);
 

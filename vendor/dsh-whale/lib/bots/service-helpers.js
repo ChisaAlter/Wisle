@@ -12,14 +12,12 @@ import {
   BOT_SHARED_SETUP_FILE,
   DEFAULT_BOT_NOTIFICATIONS,
   DEFAULT_LOOK_AROUND,
-  DEFAULT_TIDY_UP,
   botTemplate,
   localizeTemplate,
   mascotAvatar,
   newBotName,
   normalizeBotAvatarColor,
   patchLookAround,
-  patchTidyUp,
   planBotFromPackage,
   proposalSoul,
   randomMascotAvatar,
@@ -480,7 +478,6 @@ export function buildNewBotRecord({ params, name, folder, template, existing, no
       : [],
     chatSessionId: null,
     lookAround: { ...DEFAULT_LOOK_AROUND },
-    tidyUp: { ...DEFAULT_TIDY_UP },
     itemsStale: 5,
     firstRun: true,
     ...(template ? { templateId: template.id } : {}),
@@ -528,9 +525,6 @@ function applyStructuredBotPatchFields(existing, patch, next, now) {
   }
   if (patch.lookAround && typeof patch.lookAround === 'object') {
     next.lookAround = patchLookAround(existing.lookAround ?? DEFAULT_LOOK_AROUND, patch.lookAround, now);
-  }
-  if (patch.tidyUp && typeof patch.tidyUp === 'object') {
-    next.tidyUp = patchTidyUp(existing.tidyUp ?? DEFAULT_TIDY_UP, patch.tidyUp, now);
   }
   if (patch.members || patch.addMembers || patch.removeMember || patch.removeMembers) {
     next.members = mergeMembersPatch(existing.members, patch);

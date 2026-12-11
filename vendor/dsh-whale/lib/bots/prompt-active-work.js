@@ -4,8 +4,8 @@
  * Priority order:
  * 1. `needs_you` items (oldest first, excluding snoozed)
  * 2. Running workers (deduplicated against workers already linked to open items)
- * 3. `working` items (excluding snoozed)
- * 4. Done items whose linked PR is still open
+ * 3. `working` and `review` items (excluding snoozed)
+ * 4. Done items whose linked PR has `meta.state === 'open'`
  *
  * Caps: <= 12 lines and <= 1500 bytes (UTF-8), wrapped in `fenceQuotedText`.
  */
@@ -14,10 +14,7 @@ import { fenceQuotedText } from '../../src/shared/index.js';
 export const ACTIVE_WORK_MAX_LINES = 12;
 export const ACTIVE_WORK_MAX_BYTES = 1500;
 
-/**
- * @param {unknown} text
- * @param {number} [maxLen]
- */
+/** @param {unknown} text @param {number} [maxLen] */
 function sanitizeInline(text, maxLen = 100) {
   return String(text ?? '')
     .replace(/[\r\n\t]+/gu, ' ')
@@ -26,11 +23,7 @@ function sanitizeInline(text, maxLen = 100) {
     .slice(0, maxLen);
 }
 
-/**
- * @param {any} item
- * @param {any} itemsStore
- * @returns {any[]}
- */
+/** @param {any} item @param {any} itemsStore @returns {any[]} */
 function getLinksForItem(item, itemsStore) {
   if (Array.isArray(item?.links)) return item.links;
   if (typeof itemsStore?.links === 'function' && item?.uid) {
@@ -43,32 +36,45 @@ function getLinksForItem(item, itemsStore) {
   return [];
 }
 
-/**
- * @param {any} item
- * @param {number} now
- */
+/** @param {any} item @param {number} now */
 function isItemSnoozed(item, now) {
   return item?.snoozedUntil !== null && item?.snoozedUntil !== undefined && Number(item.snoozedUntil) > now;
 }
 
+/** @param {unknown} rawMeta */
+function parseLinkMeta(rawMeta) {
+  if (!rawMeta) return null;
+  if (typeof rawMeta === 'object') return /** @type {Record<string, any>} */ (rawMeta);
+  if (typeof rawMeta === 'string') {
+    try {
+      const parsed = JSON.parse(rawMeta);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
+ * Determine whether a PR link is open, reading `bot_item_links.meta` (`meta.state === 'open'`).
  * @param {any} link
  * @param {Set<string> | null} openPrSet
  * @param {((ref: string, link?: any) => boolean) | undefined} isPrOpenFn
  */
 function isPrLinkOpen(link, openPrSet, isPrOpenFn) {
   if (!link || link.kind !== 'pr' || !link.ref) return false;
+  const meta = parseLinkMeta(link.meta);
+  if (meta && typeof meta.state === 'string') {
+    return meta.state === 'open';
+  }
   if (link.state === 'open' || link.prState === 'open' || link.open === true) return true;
   if (openPrSet && openPrSet.has(String(link.ref))) return true;
   if (typeof isPrOpenFn === 'function') return Boolean(isPrOpenFn(link.ref, link));
   return false;
 }
 
-/**
- * @param {string} prefix
- * @param {any} item
- * @param {any[]} links
- */
+/** @param {string} prefix @param {any} item @param {any[]} links */
 function formatItemWorkLine(prefix, item, links) {
   const num = item.number !== undefined && item.number !== null ? `#${item.number}` : item.uid;
   const title = sanitizeInline(item.title, 80) || '(untitled)';
@@ -86,11 +92,7 @@ function formatWorkerLine(worker) {
   return `worker ${id}: ${label} (running)`;
 }
 
-/**
- * @param {string[]} lines
- * @param {number} [maxLines]
- * @param {number} [maxBytes]
- */
+/** @param {string[]} lines @param {number} [maxLines] @param {number} [maxBytes] */
 function fitLinesWithinBudget(lines, maxLines = ACTIVE_WORK_MAX_LINES, maxBytes = ACTIVE_WORK_MAX_BYTES) {
   /** @type {string[]} */
   const kept = [];
@@ -120,20 +122,14 @@ function fitLinesWithinBudget(lines, maxLines = ACTIVE_WORK_MAX_LINES, maxBytes 
   return { lines: kept, bytes };
 }
 
-/**
- * @param {{ item: any }} a
- * @param {{ item: any }} b
- */
+/** @param {{ item: any }} a @param {{ item: any }} b */
 function compareItemsByActivity(a, b) {
   const aTime = Number(a.item.lastActivityAt ?? a.item.createdAt ?? 0);
   const bTime = Number(b.item.lastActivityAt ?? b.item.createdAt ?? 0);
   return (aTime - bTime) || (Number(a.item.number ?? 0) - Number(b.item.number ?? 0));
 }
 
-/**
- * @param {any} itemsStore
- * @param {string} botId
- */
+/** @param {any} itemsStore @param {string} botId */
 function collectOpenItemsWithLinks(itemsStore, botId) {
   const openListRes = itemsStore?.list?.({ ownerBotId: botId, openOnly: true, limit: 100 });
   /** @type {any[]} */
@@ -152,11 +148,7 @@ function collectOpenItemsWithLinks(itemsStore, botId) {
   return { openItemsWithLinks, linkedDispatchRefs };
 }
 
-/**
- * @param {any} workStore
- * @param {string} botId
- * @param {Set<string>} linkedDispatchRefs
- */
+/** @param {any} workStore @param {string} botId @param {Set<string>} linkedDispatchRefs */
 function selectRunningWorkers(workStore, botId, linkedDispatchRefs) {
   /** @type {any[]} */
   const rawWorkers = workStore?.listWork?.({ botId, openOnly: true, limit: 50 }) ?? [];
@@ -200,10 +192,11 @@ function selectDoneItemsWithOpenPrs(itemsStore, botId, openPrSet, isPrOpenFn) {
  *   needsYou: Array<{ item: any, links: any[] }>,
  *   runningWorkers: any[],
  *   workingItems: Array<{ item: any, links: any[] }>,
+ *   reviewItems: Array<{ item: any, links: any[] }>,
  *   openPrItems: Array<{ item: any, links: any[] }>,
  * }} tiered
  */
-function assembleWorkLinesAndDelta({ needsYou, runningWorkers, workingItems, openPrItems }) {
+function assembleWorkLinesAndDelta({ needsYou, runningWorkers, workingItems, reviewItems, openPrItems }) {
   /** @type {string[]} */
   const allLines = [];
   /** @type {string[]} */
@@ -221,6 +214,10 @@ function assembleWorkLinesAndDelta({ needsYou, runningWorkers, workingItems, ope
     allLines.push(formatItemWorkLine('[working]', item, links));
     deltaParts.push(`wi:${item.uid ?? item.number}:${sanitizeInline(item.title, 80)}`);
   }
+  for (const { item, links } of reviewItems) {
+    allLines.push(formatItemWorkLine('[review]', item, links));
+    deltaParts.push(`rv:${item.uid ?? item.number}:${sanitizeInline(item.title, 80)}`);
+  }
   for (const { item, links } of openPrItems) {
     allLines.push(formatItemWorkLine('[open_pr]', item, links));
     const prKey = links.map((/** @type {any} */ l) => l.ref).sort().join(',');
@@ -234,32 +231,6 @@ function assembleWorkLinesAndDelta({ needsYou, runningWorkers, workingItems, ope
 }
 
 /**
- * @param {Map<string, string> | null} memo
- * @param {string | null} sid
- * @param {string | undefined} prevKey
- */
-function buildEmptyActiveWorkResult(memo, sid, prevKey) {
-  if (memo && sid) {
-    memo.set(sid, 'empty');
-    if (prevKey && prevKey !== 'empty') {
-      const clearedText = [
-        '## Active Work',
-        '[Wisle: live work update — you currently have no active items or running workers.]',
-      ].join('\n');
-      return {
-        text: clearedText,
-        deltaKey: 'empty',
-        changed: true,
-        empty: true,
-        lineCount: 0,
-        byteLength: Buffer.byteLength(clearedText, 'utf8'),
-      };
-    }
-  }
-  return { text: '', deltaKey: 'empty', changed: false, empty: true, lineCount: 0, byteLength: 0 };
-}
-
-/**
  * Build Live Work State snapshot for a Bot's owner turn.
  *
  * @param {any} bot
@@ -269,9 +240,6 @@ function buildEmptyActiveWorkResult(memo, sid, prevKey) {
  *   openPrRefs?: Iterable<string>,
  *   isPrOpen?: (ref: string, link?: any) => boolean,
  *   now?: number,
- *   memo?: Map<string, string>,
- *   sessionId?: string,
- *   alwaysEmitNonEmpty?: boolean,
  * }} [deps]
  */
 export function buildActiveWorkSection(bot, deps = {}) {
@@ -291,29 +259,21 @@ export function buildActiveWorkSection(bot, deps = {}) {
   const workingItems = openItemsWithLinks
     .filter(({ item }) => item.status === 'working' && !isItemSnoozed(item, now))
     .sort(compareItemsByActivity);
+  const reviewItems = openItemsWithLinks
+    .filter(({ item }) => item.status === 'review' && !isItemSnoozed(item, now))
+    .sort(compareItemsByActivity);
   const openPrItems = selectDoneItemsWithOpenPrs(itemsStore, botId, openPrSet, deps.isPrOpen);
 
   const { allLines, deltaKey } = assembleWorkLinesAndDelta({
     needsYou,
     runningWorkers,
     workingItems,
+    reviewItems,
     openPrItems,
   });
 
-  const memo = deps.memo instanceof Map ? deps.memo : null;
-  const sid = deps.sessionId ? String(deps.sessionId) : null;
-  const prevKey = memo && sid ? memo.get(sid) : undefined;
-
   if (allLines.length === 0) {
-    return buildEmptyActiveWorkResult(memo, sid, prevKey);
-  }
-
-  const changed = prevKey !== deltaKey;
-  if (memo && sid) {
-    memo.set(sid, deltaKey);
-  }
-  if (!changed && memo && sid && !deps.alwaysEmitNonEmpty) {
-    return { text: '', deltaKey, changed: false, empty: false, lineCount: 0, byteLength: 0 };
+    return { text: '', deltaKey: 'empty', changed: false, empty: true, lineCount: 0, byteLength: 0 };
   }
 
   const { lines: fittedLines, bytes } = fitLinesWithinBudget(allLines, ACTIVE_WORK_MAX_LINES, ACTIVE_WORK_MAX_BYTES);
@@ -326,7 +286,7 @@ export function buildActiveWorkSection(bot, deps = {}) {
   return {
     text,
     deltaKey,
-    changed,
+    changed: true,
     empty: false,
     lineCount: fittedLines.length,
     byteLength: bytes,
