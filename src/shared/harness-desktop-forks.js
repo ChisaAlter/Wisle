@@ -1,17 +1,22 @@
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
 const { WAVE1_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave1');
 const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
 const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
 const { WAVE5_FORK_FILE_MARKERS, HOST_COMPILED_RUNTIME_MARKERS } = require('./harness-desktop-forks-wave5');
 const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
+const { runDesktopForkAssertions } = require('./harness-desktop-forks-assert');
+const {
+  NON_BEHAVIORAL_UPSTREAM_DIFFS,
+  runUpstreamDiffCoverage,
+} = require('./harness-upstream-diff-coverage');
 
+/** @type {Array<{ dir: string, name: string, version?: string, skipTsconfig?: boolean }>} */
 const DESKTOP_PACKAGES = [
   { dir: 'packages/experimental/agent-team-profile', name: '@deepseek-ai/dsh-experimental-agent-team-profile' },
   { dir: 'packages/client/ui-agents-panel', name: '@deepseek-ai/dsh-client-ui-agents-panel' },
+  { dir: 'packages/client/ui-codex-sidebar', name: 'dsh-plugin-codex-ui', version: '0.2.0', skipTsconfig: true },
   { dir: 'packages/client/ui-diff', name: '@deepseek-ai/dsh-client-ui-diff' },
   { dir: 'packages/client/ui-files', name: '@deepseek-ai/dsh-client-ui-files' },
   { dir: 'packages/client/ui-git', name: '@deepseek-ai/dsh-client-ui-git' },
@@ -24,6 +29,7 @@ const DESKTOP_PACKAGES = [
   { dir: 'packages/client/ui-surfaces', name: '@deepseek-ai/dsh-client-ui-surfaces' },
   { dir: 'packages/client/ui-titlebar', name: '@deepseek-ai/dsh-client-ui-titlebar' },
   { dir: 'packages/client/ui-user-terminal', name: '@deepseek-ai/dsh-client-ui-user-terminal' },
+  { dir: 'packages/client/ui-visual-replies', name: '@deepseek-ai/dsh-client-ui-visual-replies', version: '0.2.1-alpha.1' },
   { dir: 'packages/host/mcp-servers', name: '@deepseek-ai/dsh-host-mcp-servers' },
   { dir: 'packages/host/skill-inventory', name: '@deepseek-ai/dsh-host-skill-inventory' },
   { dir: 'packages/llm/llm-vision-fallback', name: '@deepseek-ai/dsh-llm-vision-fallback' },
@@ -37,9 +43,11 @@ const COMPOSITION_ROWS = [
   { file: 'packages/bundle/base/cordis.patch.yml', id: 'llm-vision-fallback', name: '@deepseek-ai/dsh-llm-vision-fallback', configIncludes: ['maxOutputTokens: 2048', 'timeoutMs: 120000'] },
   { file: 'packages/bundle/base/cordis.patch.yml', id: 'mcp-servers-file', name: '@deepseek-ai/dsh-mcp-servers-file' },
   { file: 'packages/bundle/base/cordis.patch.yml', id: 'session-query-sqlite', name: '@deepseek-ai/dsh-session-query-sqlite', configIncludes: ['preparedSessionCacheSize: 1'] },
+  { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'visual-replies', name: '@deepseek-ai/dsh-client-ui-visual-replies' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'directory-picker', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'mcp-servers', name: '@deepseek-ai/dsh-host-mcp-servers' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'skill-inventory', name: '@deepseek-ai/dsh-host-skill-inventory' },
+  { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'ui-codex-sidebar', name: 'dsh-plugin-codex-ui' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'ui-titlebar', name: '@deepseek-ai/dsh-client-ui-titlebar' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'ui-git', name: '@deepseek-ai/dsh-client-ui-git' },
   { file: 'packages/bundle/web-app/cordis.patch.yml', id: 'ui-user-terminal', name: '@deepseek-ai/dsh-client-ui-user-terminal' },
@@ -145,6 +153,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-primitives/src/index.ts', includes: ['export { SettingsSelect }', 'ReviewDiff', 'ResizeSeparator'] },
   // Shared keyboard primitives: ResizeSeparator and interactive DisclosureRow titles.
   { file: 'packages/client/ui-primitives/src/ResizeSeparator.tsx', includes: ['export function ResizeSeparator', 'role="separator"', 'aria-valuenow'] },
+  { file: 'packages/client/ui-primitives/src/ResizeSeparator.module.css', includes: ['.separator:focus-visible', '--dsw-focus-ring-width'] },
   { file: 'packages/client/ui-primitives/src/DisclosureRow.tsx', includes: ['onTitleActivate', 'css.titleButton'] },
   { file: 'packages/client/ui-settings-mcp/src/client/McpSection.tsx', includes: ['SettingsSelect', 'joinValidationErrors', 'cleanErrorText', 'dangerAction', 'editorModal'] },
   { file: 'packages/client/ui-settings-skills/src/client/SkillsSection.tsx', includes: ['SettingsSelect', 'actionSpacer', 'missingRequired'] },
@@ -679,122 +688,43 @@ const FORK_FILE_MARKERS = [
 
 /**
  * @param {string} vendorRoot
- * @param {string} rel
- * @returns {string}
- */
-function readRel(vendorRoot, rel) {
-  return fs.readFileSync(path.join(vendorRoot, ...rel.split('/')), 'utf8');
-}
-
-/**
- * @param {string} text
- * @param {string} id
- * @returns {string | null}
- */
-function rowBlock(text, id) {
-  const pattern = new RegExp(`^\\s*- id: ${id}\\s*$`, 'm');
-  const match = pattern.exec(text);
-  if (!match) {
-    return null;
-  }
-  const start = match.index;
-  const after = text.slice(start + match[0].length);
-  const next = after.search(/^\s*- id:/m);
-  return text.slice(start, start + match[0].length + (next === -1 ? after.length : next));
-}
-
-/**
- * @param {string} vendorRoot
  * @param {string} npmVersion
  */
 function assertDesktopForks(vendorRoot, npmVersion) {
-  const missing = [];
-  const webApp = JSON.parse(readRel(vendorRoot, 'packages/bundle/web-app/package.json'));
-  const baseApp = JSON.parse(readRel(vendorRoot, 'packages/bundle/base/package.json'));
-  const deps = {
-    ...baseApp.dependencies,
-    ...baseApp.devDependencies,
-    ...webApp.dependencies,
-    ...webApp.devDependencies,
-  };
-  const clientTsconfig = readRel(vendorRoot, 'tsconfig.client.json');
-  const layout = readRel(vendorRoot, 'packages/client/ui-layout/src/client/index.ts');
-  const scoped = readRel(vendorRoot, 'packages/client/ui-renderer/src/client/scoped-slots.tsx');
-
-  for (const pkg of DESKTOP_PACKAGES) {
-    const manifestPath = path.join(vendorRoot, ...pkg.dir.split('/'), 'package.json');
-    if (!fs.existsSync(manifestPath)) {
-      missing.push(pkg.dir);
-      continue;
-    }
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    if (manifest.name !== pkg.name) {
-      throw new Error(`${pkg.dir} name is ${manifest.name}, expected ${pkg.name}`);
-    }
-    if (manifest.version !== npmVersion) {
-      throw new Error(`${pkg.dir} version is ${manifest.version}, expected ${npmVersion}`);
-    }
-    if (!deps[pkg.name]) {
-      throw new Error(`bundle package.json is missing ${pkg.name}`);
-    }
-    if (pkg.dir.startsWith('packages/client/') && !clientTsconfig.includes(`./${pkg.dir}`)) {
-      throw new Error(`tsconfig.client.json is missing ${pkg.dir}`);
-    }
-  }
-  if (missing.length > 0) {
-    throw new Error(`missing desktop packages: ${missing.join(', ')}`);
-  }
-
-  const files = new Map();
-  for (const row of COMPOSITION_ROWS) {
-    if (!files.has(row.file)) {
-      files.set(row.file, readRel(vendorRoot, row.file));
-    }
-    const block = rowBlock(files.get(row.file), row.id);
-    if (!block) {
-      throw new Error(`${row.file} is missing composition id ${row.id}`);
-    }
-    if (!block.includes(row.name)) {
-      throw new Error(`${row.file} id ${row.id} does not name ${row.name}`);
-    }
-    for (const snippet of row.configIncludes || []) {
-      if (!block.includes(snippet)) {
-        throw new Error(`${row.file} id ${row.id} is missing ${snippet}`);
-      }
-    }
-  }
-
-  for (const marker of LAYOUT_MARKERS) {
-    if (!layout.includes(marker)) {
-      throw new Error(`ui-layout is missing ${marker}`);
-    }
-  }
-  if (!scoped.includes('session-maybe') || !scoped.includes("{ key: '' }")) {
-    throw new Error('scoped-slots.tsx no longer binds session-maybe to an empty string');
-  }
-
-  for (const marker of FORK_FILE_MARKERS) {
-    const text = readRel(vendorRoot, marker.file);
-    assertMarkerTokens(marker.file, text, marker.includes, true, 'includes');
-    assertMarkerTokens(marker.file, text, marker.excludes, false, 'excludes');
-  }
+  runDesktopForkAssertions(vendorRoot, npmVersion, {
+    desktopPackages: DESKTOP_PACKAGES,
+    compositionRows: COMPOSITION_ROWS,
+    layoutMarkers: LAYOUT_MARKERS,
+    forkFileMarkers: FORK_FILE_MARKERS,
+  });
 }
 
-/** @param {string} file @param {string} text @param {string[] | undefined} tokens @param {boolean} mustContain @param {string} field */
-function assertMarkerTokens(file, text, tokens, mustContain, field) {
-  if (tokens === undefined) return;
-  if (!Array.isArray(tokens)) throw new Error(`${file} ${field} must be an array`);
-  for (const snippet of tokens) {
-    if (mustContain ? !text.includes(snippet) : text.includes(snippet)) {
-      throw new Error(`${file} ${mustContain ? 'no longer contains' : 'must not contain'} ${JSON.stringify(snippet)}`);
-    }
-  }
+/**
+ * @param {string} repoRoot
+ * @param {{
+ *   baselineCommit?: string,
+ *   desktopPackages?: typeof DESKTOP_PACKAGES,
+ *   forkMarkers?: typeof FORK_FILE_MARKERS,
+ *   nonBehavioralDiffs?: typeof NON_BEHAVIORAL_UPSTREAM_DIFFS,
+ *   git?: (cwd: string, args: string[]) => { status: number, stdout: string, stderr: string },
+ * }} [options]
+ * @returns {{ skipped: boolean, reason?: string, baseline?: string, checked?: number }}
+ */
+function assertUpstreamDiffCoverage(repoRoot, options = {}) {
+  return runUpstreamDiffCoverage(repoRoot, {
+    ...options,
+    desktopPackages: options.desktopPackages || DESKTOP_PACKAGES,
+    forkMarkers: options.forkMarkers || FORK_FILE_MARKERS,
+    nonBehavioralDiffs: options.nonBehavioralDiffs || NON_BEHAVIORAL_UPSTREAM_DIFFS,
+  });
 }
 
 module.exports = {
   DESKTOP_PACKAGES,
   COMPOSITION_ROWS,
   FORK_FILE_MARKERS,
+  NON_BEHAVIORAL_UPSTREAM_DIFFS,
   HOST_COMPILED_RUNTIME_MARKERS,
   assertDesktopForks,
+  assertUpstreamDiffCoverage,
 };

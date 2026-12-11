@@ -69,6 +69,28 @@ function wallpaperCatalogQuery(query = {}) {
   };
 }
 
+/**
+ * @param {any} event
+ * @param {any} result
+ * @param {Record<string, any>} options
+ * @param {any} startHarness
+ * @param {string} downError
+ * @param {any} [harness]
+ * @param {boolean} [clearPluginSkip]
+ */
+async function finalizeProfileWrite(event, result, options, startHarness, downError, harness, clearPluginSkip = false) {
+  if (result.ok !== true) {
+    return result;
+  }
+  try {
+    require('./plugin-capabilities').syncAllPluginToolEffects();
+  } catch { /* Isolated tests without full profile skip tool-effects sync. */ }
+  if (options?.restart === true) {
+    return restartAfterProfileWrite(event, result, startHarness, downError, harness, clearPluginSkip);
+  }
+  return { ...result, restartPending: true };
+}
+
 async function restartAfterProfileWrite(event, result, startHarness, downError, harness, clearPluginSkip = false) {
   if (result.ok !== true || typeof startHarness !== 'function') {
     return result;
@@ -432,7 +454,7 @@ function registerIpc({
     });
   });
 
-  handle('shell:install-marketplace-plugin', async (event, id, options = {}) => {
+  handle('shell:install-marketplace-plugin', async (/** @type {any} */ event, /** @type {any} */ id, /** @type {Record<string, any>} */ options = {}) => {
     const config = loadConfig();
     const { recordMarketplaceOperation } = require('./marketplace-state');
     const { installMarketplacePlugin } = require('./marketplace-install');
@@ -440,9 +462,18 @@ function registerIpc({
       const result = await installMarketplacePlugin(id, {
         token: config.githubToken,
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
-        onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
+        onProgress: (/** @type {any} */ payload) => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_ADD);
+      if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
+        const pkgName = typeof options.packageName === 'string' && options.packageName.trim()
+          ? options.packageName.trim()
+          : '';
+        if (pkgName) {
+          const { setPluginCapabilities } = require('./plugin-capabilities');
+          setPluginCapabilities(pkgName, options.grantedCapabilities);
+        }
+      }
+      return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
     });
   });
 
@@ -456,7 +487,7 @@ function registerIpc({
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_UPDATE);
+      return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_UPDATE);
     });
   });
 
@@ -470,13 +501,10 @@ function registerIpc({
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
       if (!result.changed || result.rollbackFailed) return result;
-      const restarted = await restartAfterProfileWrite(event, { ok: true }, startHarness, HARNESS_DOWN_AFTER_UPDATE);
-      return {
-        ...result,
-        harnessStarted: restarted.harnessStarted,
-        ...(restarted.proceeded === false ? { proceeded: false, code: restarted.code } : {}),
-        error: restarted.harnessStarted === false ? (restarted.error ?? result.error) : result.error,
-      };
+      try {
+        require('./plugin-capabilities').syncAllPluginToolEffects();
+      } catch { /* Isolated tests without full profile skip tool-effects sync. */ }
+      return { ...result, restartPending: true };
     });
   });
 
@@ -487,10 +515,30 @@ function registerIpc({
       const result = await uninstallPlugin(name, {
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
+      if (result?.ok === true && typeof name === 'string' && name.trim()) {
+        try {
+          require('./plugin-capabilities').clearPluginCapabilities(name.trim());
+          require('./desktop-install-control').revokePluginToken(name.trim());
+        } catch { /* Ignore cleanup failure in isolated tests. */ }
+      }
+      return finalizeProfileWrite(event, result, {}, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
     });
   });
 
+  const { registerPluginCapabilityIpc } = require('./plugin-capabilities');
+  registerPluginCapabilityIpc({
+    handle,
+    loadConfig,
+    getMainWindow,
+    dialog,
+    sendPluginProgress,
+    finalizeProfileWrite,
+    restartAfterProfileWrite,
+    startHarness,
+    harness,
+    harnessDownAfterAdd: HARNESS_DOWN_AFTER_ADD,
+    harnessDownAfterUpdate: HARNESS_DOWN_AFTER_UPDATE,
+  });
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
   // which would strand the titlebar progress toast in the loading state.
