@@ -1,4 +1,15 @@
 const CONNECTION_SUB_PANES = new Set(['云端空间', '账号与账单', '高级网络与迁移']);
+const MODAL_TARGET_KEYS = ['sessionConfirm', 'confirmAction', 'workspaceRename', 'folderCreate', 'sessionRename', 'queueEdit'];
+const SURFACE_TARGETS = [
+  ['history', 'history'],
+  ['sessionMenu', 'sessionMenu'],
+  ['workspaceMenu', 'workspaceMenu'],
+  ['approvalInboxOpen', 'approvalInbox'],
+  ['subagentSheet', 'subagents'],
+  ['pickerSheet', 'picker'],
+  ['attachOpen', 'attachment'],
+  ['sessionsOpen', 'sessions'],
+];
 
 /**
  * Resolve the parent settings pane when stepping back from a settings sub-pane.
@@ -16,19 +27,14 @@ export function stepBackSettingsPane(state) {
 /** Navigation is projected from owned UI state, never from host payloads. */
 export function backTarget(state) {
   if (state.lightbox) return 'lightbox';
-  for (const key of ['sessionConfirm', 'confirmAction', 'workspaceRename', 'folderCreate', 'sessionRename', 'queueEdit']) {
+  for (const key of MODAL_TARGET_KEYS) {
     if (state[key]) return key;
   }
   if (state.gitDialog) return 'git';
   if (state.newSession) return state.newSession.step === 'browse' ? 'directory' : 'newSession';
-  if (state.history) return 'history';
-  if (state.sessionMenu) return 'sessionMenu';
-  if (state.workspaceMenu) return 'workspaceMenu';
-  if (state.approvalInboxOpen) return 'approvalInbox';
-  if (state.subagentSheet) return 'subagents';
-  if (state.pickerSheet) return 'picker';
-  if (state.attachOpen) return 'attachment';
-  if (state.sessionsOpen) return 'sessions';
+  for (const [key, target] of SURFACE_TARGETS) {
+    if (state[key]) return target;
+  }
   if (state.settingsOpen) {
     if (!state.settingsPane) return 'settings';
     return stepBackSettingsPane(state) ? 'settingsSubPane' : 'settingsPane';
