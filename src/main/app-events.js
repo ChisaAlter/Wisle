@@ -20,6 +20,15 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [deps.openLauncherTab]
  */
 function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv, openLauncherTab }) {
+  function requestForeground() {
+    if (state.quitting) return;
+    if (!state.shellReady) {
+      state.pendingForegroundActivation = true;
+      return;
+    }
+    showForeground();
+  }
+
   app.on('second-instance', (/** @type {any} */ _event, /** @type {string[]} */ commandLine) => {
     const argv = Array.isArray(commandLine) ? commandLine : [];
     if (typeof onSecondInstanceArgv === 'function') {
@@ -30,11 +39,17 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
       const tabEntry = argv.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='));
       const handoffTab = tabEntry ? tabEntry.slice('--launcher-tab='.length) : '';
       if (handoffTab === 'import' || handoffTab === 'plugins') {
+        if (state.quitting) return;
+        if (!state.shellReady) {
+          state.pendingForegroundActivation = true;
+          state.pendingLauncherTab = handoffTab;
+          return;
+        }
         void openLauncherTab(handoffTab);
         return;
       }
     }
-    showForeground();
+    requestForeground();
   });
 
   app.on('open-url', (/** @type {any} */ event, /** @type {string} */ rawUrl) => {
@@ -42,6 +57,7 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
     if (typeof onDeepLinkUrl === 'function') {
       onDeepLinkUrl(rawUrl);
     }
+    requestForeground();
   });
 
   // The pet overlay is a fullscreen transparent always-on-top window; a GPU
@@ -76,7 +92,7 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
 
   app.on('activate', () => {
     if (state.backgroundStartup) return;
-    showForeground();
+    requestForeground();
   });
 }
 
