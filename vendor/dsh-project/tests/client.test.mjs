@@ -1896,6 +1896,17 @@ test('ProjectsOverview cards use article + native sibling buttons with zero nest
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     assert.equal(b.container.querySelector('[data-projects-overview="true"]'), null)
     assert.ok(b.container.querySelector('[data-projects-topbar="true"]'))
+
+    // Return to overview and verify clicking the <article class="pj-card"> surface also opens the workspace
+    const allBtnAgain = b.container.querySelector('button[aria-label="全部项目"]')
+    assert.ok(allBtnAgain)
+    await act(async () => { allBtnAgain.click() })
+    const cardAgain = b.container.querySelector('.pj-card')
+    assert.ok(cardAgain)
+    await act(async () => { cardAgain.click() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    assert.equal(b.container.querySelector('[data-projects-overview="true"]'), null)
+    assert.ok(b.container.querySelector('[data-projects-topbar="true"]'))
   } finally {
     await b.cleanup()
   }

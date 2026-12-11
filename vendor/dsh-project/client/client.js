@@ -2364,6 +2364,11 @@ ${DISPATCH_SHARED_CSS}
                       {
                         key: entry.id,
                         className: 'pj-card',
+                        onClick: /** @param {any} e */ (e) => {
+                          const target = e && e.target
+                          if (target && typeof target.closest === 'function' && target.closest('button, a, input, [role="button"]')) return
+                          onSelect(entry)
+                        },
                       },
                       h(
                         'div',
