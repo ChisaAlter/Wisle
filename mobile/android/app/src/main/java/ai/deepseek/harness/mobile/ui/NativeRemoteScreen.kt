@@ -674,6 +674,24 @@ internal fun NativeRemoteScreen(
                 )
                 NativeGroupDivider(startIndent = 52.dp)
                 NativeChoiceRow(
+                    "终端 · 交互式命令行",
+                    glyph = NativeGlyph.Terminal,
+                    iconBadge = true,
+                    enabled = remoteAvailable && hasRepoCwd,
+                    showChevron = true,
+                    onClick = { vm.openDesktop("terminal") },
+                )
+                NativeGroupDivider(startIndent = 52.dp)
+                NativeChoiceRow(
+                    "自动化 · 定时任务与自主循环",
+                    glyph = NativeGlyph.Spark,
+                    iconBadge = true,
+                    enabled = remoteAvailable,
+                    showChevron = true,
+                    onClick = { vm.openDesktop("automation") },
+                )
+                NativeGroupDivider(startIndent = 52.dp)
+                NativeChoiceRow(
                     if (vm.chat.offline) "重新连接${targetNoun}" else "重新同步目录与会话",
                     glyph = NativeGlyph.Refresh,
                     iconBadge = true,

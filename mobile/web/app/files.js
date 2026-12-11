@@ -7,6 +7,10 @@ import { copyText, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, fieldInput, folderIcon, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { resetAutomationPane } from './automation.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
+import { resetTerminalPane } from './terminal.js?v=20261209-terminal-auto';
 
 const insertMention = (/** @type {any} */ path = undefined) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
@@ -18,6 +22,8 @@ const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 export function resetWorkPanes() {
   state.filesPane = null;
   state.diffPane = null;
+  resetTerminalPane();
+  resetAutomationPane();
 }
 
 function ensureFilesPane() {

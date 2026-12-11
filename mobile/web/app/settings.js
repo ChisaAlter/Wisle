@@ -18,6 +18,10 @@ import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-a
 import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, valueNode } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentModeState, currentRow } from './selectors.js?v=20261117-app-split';
 import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
+import { openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
@@ -136,9 +140,12 @@ function openSettingsRow(pane, parentPane = '') {
   if (pane === '工作区') {
     refreshGit();
     if (state.wsTab === 'files') openFilesPane();
+    else if (state.wsTab === 'terminal') openTerminalTab();
+    else if (state.wsTab === 'automation') openAutomationPane();
     else openChangesTab();
   }
   if (pane === '文件') openFilesPane();
+  if (pane === '自动化') openAutomationPane();
   if (pane === '模型') state.modelPane = null;
   if (pane === '会话用量') void refreshProjections();
   for (const [kind, name] of Object.entries(EXT_PANES)) {
@@ -519,7 +526,7 @@ function renderWorkspacePane() {
   options.append(gitBlock);
   const tabs = document.createElement('div');
   tabs.className = 'ws-tabs';
-  for (const [id, label] of [['changes', '更改'], ['files', '文件']]) {
+  for (const [id, label] of [['changes', '更改'], ['files', '文件'], ['terminal', '终端'], ['automation', '自动化']]) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.className = 'ws-tab';
@@ -529,6 +536,8 @@ function renderWorkspacePane() {
       state.wsTab = id;
       if (id === 'files') openFilesPane();
       if (id === 'changes') openChangesTab();
+      if (id === 'terminal') openTerminalTab();
+      if (id === 'automation') openAutomationPane();
       renderSettings();
     });
     tabs.append(tab);
@@ -536,6 +545,10 @@ function renderWorkspacePane() {
   options.append(tabs);
   if (state.wsTab === 'files') {
     renderFilesInto(options);
+  } else if (state.wsTab === 'terminal') {
+    renderTerminalInto(options);
+  } else if (state.wsTab === 'automation') {
+    renderAutomationInto(options);
   } else if (state.transport === 'chisacode' || state.transport === 'cloud') {
     renderDiffInto(options);
   } else {
@@ -680,7 +693,43 @@ function renderAboutPane() {
   ));
 }
 
-const TASK_PANES = new Set(['工作区', '文件', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
+const TASK_PANES = new Set(['工作区', '文件', '自动化', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
+
+/** @type {Record<string, () => void>} */
+const PANE_RENDERERS = {
+  '': renderSettingsHub,
+  '外观': renderPhoneAppearance,
+  '阅读与输入': renderReadingPane,
+  '工作区': renderWorkspacePane,
+  '文件': () => renderFilesInto(options),
+  '自动化': () => renderAutomationInto(options),
+  '连接详情': () => renderConnectionDetailsPane({
+    onLogout: logoutDevice,
+    onRefresh: renderSettings,
+    onOpenSubPane: (/** @type {string} */ subPane) => openSettingsRow(subPane, '连接详情'),
+    onLogoutCloudAccount: logoutCloudAccount,
+  }),
+  '云端空间': () => renderCloudSpacesPane({
+    options,
+    state,
+    onSwitchSpace: switchCloudSpace,
+    onRefresh: renderSettings,
+  }),
+  '账号与账单': () => renderCloudBillingPane({
+    options,
+    state,
+    onRefresh: renderSettings,
+  }),
+  '高级网络与迁移': () => renderAdvancedNetworkPane({
+    onDisconnect: logoutDevice,
+    onRefresh: renderSettings,
+    onSessionImported: onCloudBundleImported,
+  }),
+  '权限': renderModePane,
+  '模型': renderModelPane,
+  '会话用量': renderUsagePane,
+  '关于': renderAboutPane,
+};
 
 export function renderSettings() {
   scheduleNavigation();
@@ -695,74 +744,9 @@ export function renderSettings() {
   clearButtonBusy(options);
   options.replaceChildren();
   surfaceBusy(options, false);
-  if (!pane) {
-    renderSettingsHub();
-    return;
-  }
-  if (pane === '外观') {
-    renderPhoneAppearance();
-    return;
-  }
-  if (pane === '阅读与输入') {
-    renderReadingPane();
-    return;
-  }
-  if (pane === '工作区') {
-    renderWorkspacePane();
-    return;
-  }
-  if (pane === '文件') {
-    renderFilesInto(options);
-    return;
-  }
-  if (pane === '连接详情') {
-    renderConnectionDetailsPane({
-      onLogout: logoutDevice,
-      onRefresh: renderSettings,
-      onOpenSubPane: (/** @type {string} */ subPane) => openSettingsRow(subPane, '连接详情'),
-      onLogoutCloudAccount: logoutCloudAccount,
-    });
-    return;
-  }
-  if (pane === '云端空间') {
-    renderCloudSpacesPane({
-      options,
-      state,
-      onSwitchSpace: switchCloudSpace,
-      onRefresh: renderSettings,
-    });
-    return;
-  }
-  if (pane === '账号与账单') {
-    renderCloudBillingPane({
-      options,
-      state,
-      onRefresh: renderSettings,
-    });
-    return;
-  }
-  if (pane === '高级网络与迁移') {
-    renderAdvancedNetworkPane({
-      onDisconnect: logoutDevice,
-      onRefresh: renderSettings,
-      onSessionImported: onCloudBundleImported,
-    });
-    return;
-  }
-  if (pane === '权限') {
-    renderModePane();
-    return;
-  }
-  if (pane === '模型') {
-    renderModelPane();
-    return;
-  }
-  if (pane === '会话用量') {
-    renderUsagePane();
-    return;
-  }
-  if (pane === '关于') {
-    renderAboutPane();
+  const renderPane = Object.hasOwn(PANE_RENDERERS, pane) ? PANE_RENDERERS[pane] : null;
+  if (renderPane) {
+    renderPane();
     return;
   }
   const extKind = Object.keys(EXT_PANES).find((kind) => EXT_PANES[kind] === pane);
