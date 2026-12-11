@@ -14,6 +14,12 @@ const MAX_SEARCH_FILE_BYTES = 1024 * 1024;
 const MAX_SEARCH_MATCHES = 500;
 const MAX_SEARCH_LINE_CHARS = 240;
 const SEARCH_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_SEARCH_DIRS = 500;
+const MAX_SEARCH_DIRS_LIMIT = 5_000;
+const DEFAULT_MAX_SEARCH_FILES = 500;
+const MAX_SEARCH_FILES_LIMIT = 5_000;
+const DEFAULT_MAX_SEARCH_ENTRIES = 20_000;
+const MAX_SEARCH_ENTRIES_LIMIT = 100_000;
 const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** @type {Map<string, { cancel: () => void }>} */
@@ -372,7 +378,59 @@ function normalizeSearchOptions(options) {
 }
 
 /**
- * Build the `searchContent` function wired to `workspace-fs` confinement helpers.
+ * Normalize a file-name search query to match client picker semantics.
+ * @param {unknown} raw
+ */
+function normalizeFileSearchQuery(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/^[@./]+/, '').toLowerCase().replace(/\s+/g, '');
+}
+
+/** @typedef {{ cwd: string, auth: any, base: string, realBase: string, query: string, maxFiles: number, maxVisitedEntries: number, entriesVisited: number, files: string[], visitedDirs: Set<string>, queue: Array<{ relDir: string, absDir: string }> }} FileSearchContext */
+
+/** @param {string} value @param {string} needle */
+function matchesSubsequence(value, needle) {
+  if (!needle) return true;
+  const lower = value.toLowerCase();
+  let qi = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    if (lower[i] !== needle[qi]) continue;
+    qi += 1;
+    if (qi === needle.length) return true;
+  }
+  return false;
+}
+
+/** @param {string} query @param {string} name @param {string} rel */
+function matchesFileSearchQuery(query, name, rel) {
+  return !query || matchesSubsequence(name, query) || matchesSubsequence(rel, query);
+}
+
+/** @param {unknown} raw @param {number} fallback @param {number} limit */
+function clampSearchLimit(raw, fallback, limit) {
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : fallback;
+  return Math.max(1, Math.min(value, limit));
+}
+
+/**
+ * Parse and normalize bounded file-walk search options.
+ * @param {Record<string, unknown>} options
+ */
+function normalizeFileSearchOptions(options) {
+  return {
+    query: normalizeFileSearchQuery(options?.query),
+    maxDirs: clampSearchLimit(options?.maxDirs, DEFAULT_MAX_SEARCH_DIRS, MAX_SEARCH_DIRS_LIMIT),
+    maxFiles: clampSearchLimit(options?.maxFiles, DEFAULT_MAX_SEARCH_FILES, MAX_SEARCH_FILES_LIMIT),
+    maxVisitedEntries: clampSearchLimit(options?.maxVisitedEntries, DEFAULT_MAX_SEARCH_ENTRIES, MAX_SEARCH_ENTRIES_LIMIT),
+    timeoutMs: clampSearchLimit(options?.timeoutMs, SEARCH_TIMEOUT_MS, SEARCH_TIMEOUT_MS),
+    searchId: typeof options?.searchId === 'string' ? options.searchId.trim() : '',
+  };
+}
+
+/**
+ * Build the `searchContent` and `searchFiles` functions wired to `workspace-fs` confinement helpers.
  * @param {{
  *   asCwd: (cwd: string) => string | null,
  *   authority: () => any,
@@ -380,10 +438,19 @@ function normalizeSearchOptions(options) {
  *   entryRelativePath: (dir: string, name: string) => string,
  *   looksBinary: (buf: Buffer) => boolean,
  *   matchGitIgnoredInProcess: (input: any) => Promise<{ handled: boolean, ignored?: Set<string> }>,
+ *   gitIgnoredSet?: (cwd: string, relPaths: string[], options?: { signal?: AbortSignal }) => Promise<{ ignored: Set<string>, gitMissing: boolean }>,
  * }} deps
  */
 function createWorkspaceSearcher(deps) {
-  const { asCwd, authority, canonicalInside, entryRelativePath, looksBinary, matchGitIgnoredInProcess } = deps;
+  const {
+    asCwd,
+    authority,
+    canonicalInside,
+    entryRelativePath,
+    looksBinary,
+    matchGitIgnoredInProcess,
+    gitIgnoredSet,
+  } = deps;
 
   /**
    * Bounded Node.js directory walk fallback when outside Git or when git grep is unavailable.
@@ -522,7 +589,179 @@ function createWorkspaceSearcher(deps) {
     }
   }
 
-  return { searchContent, cancelSearch };
+  /**
+   * Read a directory, filter `.git`/`.gitignore`, and sort dirs before files.
+   * @param {string} cwd @param {string} realCwd @param {string} relDir @param {string} absDir
+   * @param {{ cancelled: boolean }} token @param {AbortSignal} signal
+   * @returns {Promise<Array<{ entry: fs.Dirent, rel: string }>>}
+   */
+  async function listVisibleDirEntries(cwd, realCwd, relDir, absDir, token, signal) {
+    if (token.cancelled || signal.aborted) return [];
+    let entries;
+    try {
+      entries = await fs.promises.readdir(absDir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    if (token.cancelled || signal.aborted) return [];
+
+    const candidates = entries.filter((entry) => entry.name.toLowerCase() !== '.git');
+    if (candidates.length === 0) return [];
+
+    const relPaths = candidates.map((entry) => entryRelativePath(relDir, entry.name));
+    const fast = await matchGitIgnoredInProcess({
+      cwd,
+      realCwd,
+      relativePath: relDir,
+      target: absDir,
+      realTarget: absDir,
+      candidates,
+      relPaths,
+    });
+    if (token.cancelled || signal.aborted) return [];
+    let ignored;
+    if (fast.handled && fast.ignored) {
+      ignored = fast.ignored;
+    } else if (typeof gitIgnoredSet === 'function') {
+      const fallback = await gitIgnoredSet(cwd, relPaths, { signal });
+      ignored = fallback.gitMissing ? new Set() : fallback.ignored;
+    } else {
+      ignored = new Set();
+    }
+    if (token.cancelled || signal.aborted) return [];
+
+    return candidates
+      .map((entry, idx) => ({ entry, rel: relPaths[idx] }))
+      .filter(({ rel }) => !ignored.has(rel))
+      .sort((a, b) => {
+        const aDir = a.entry.isDirectory();
+        const bDir = b.entry.isDirectory();
+        if (aDir !== bDir) return aDir ? -1 : 1;
+        return NAME_COLLATOR.compare(a.entry.name, b.entry.name);
+      });
+  }
+
+  /**
+   * Process one entry during `searchFiles`: pre-filter plain files by query before
+   * canonicalization/stat, enqueue subdirectories with cycle protection, and collect matches.
+   * @param {FileSearchContext} ctx @param {string} absDir @param {fs.Dirent} entry @param {string} rel
+   * @returns {Promise<boolean>}
+   */
+  async function visitFileSearchEntry(ctx, absDir, entry, rel) {
+    if (hasGitDirSegment(rel)) return false;
+    const isPlainFile = entry.isFile() && !entry.isSymbolicLink();
+    if (isPlainFile && !matchesFileSearchQuery(ctx.query, entry.name, rel)) return false;
+    const real = await canonicalInside(ctx.cwd, path.join(absDir, entry.name), ctx.auth, ctx.base);
+    if (!real) return false;
+    let stat;
+    try {
+      stat = await fs.promises.stat(real);
+    } catch {
+      return false;
+    }
+    if (stat.isDirectory()) {
+      if (!ctx.visitedDirs.has(real)) {
+        ctx.visitedDirs.add(real);
+        ctx.queue.push({ relDir: rel, absDir: real });
+      }
+      return false;
+    }
+    if (!stat.isFile()) return false;
+    if (!isPlainFile && !matchesFileSearchQuery(ctx.query, entry.name, rel)) return false;
+    if (ctx.files.length >= ctx.maxFiles) return true;
+    ctx.files.push(rel);
+    return false;
+  }
+
+  /**
+   * Scan one directory's visible entries while enforcing timeout and visited-entry caps.
+   * @param {FileSearchContext} ctx @param {{ relDir: string, absDir: string }} current
+   * @param {{ cancelled: boolean }} token @param {AbortSignal} signal @param {() => boolean} isTimedOut
+   * @returns {Promise<boolean>}
+   */
+  async function scanFileSearchDir(ctx, current, token, signal, isTimedOut) {
+    const visible = await listVisibleDirEntries(ctx.cwd, ctx.realBase, current.relDir, current.absDir, token, signal);
+    if (isTimedOut()) return true;
+    for (const { entry, rel } of visible) {
+      if (token.cancelled) return false;
+      if (isTimedOut() || ctx.entriesVisited >= ctx.maxVisitedEntries) return true;
+      ctx.entriesVisited += 1;
+      if (await visitFileSearchEntry(ctx, current.absDir, entry, rel)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Bounded BFS file-name walk honoring `.gitignore`, workspace authority,
+   * `.git` confinement, visited-entry cap, and total timeout (`SEARCH_TIMEOUT_MS`).
+   * @param {string} cwd
+   * @param {Record<string, unknown>} [options]
+   */
+  async function searchFiles(cwd, options = {}) {
+    const auth = authority();
+    const base = asCwd(cwd);
+    if (!base) return fail('Path is outside the workspace.', 'workspace/outside');
+    const realBase = await canonicalInside(cwd, base, auth, base);
+    if (!realBase) return fail('Path is outside the workspace.', 'workspace/outside');
+
+    const opts = normalizeFileSearchOptions(options);
+    const { token, cancel } = createSearchToken(opts.searchId);
+    const abortController = new AbortController();
+    token.onCancel(() => { abortController.abort(); });
+    let timedOut = false;
+    const deadline = Date.now() + opts.timeoutMs;
+    const isTimedOut = () => timedOut || Date.now() >= deadline;
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+    }, opts.timeoutMs);
+
+    /** @type {FileSearchContext} */
+    const ctx = {
+      cwd,
+      auth,
+      base,
+      realBase,
+      query: opts.query,
+      maxFiles: opts.maxFiles,
+      maxVisitedEntries: opts.maxVisitedEntries,
+      entriesVisited: 0,
+      files: [],
+      visitedDirs: new Set([realBase]),
+      queue: [{ relDir: '', absDir: realBase }],
+    };
+    let truncated = false;
+    let dirsVisited = 0;
+
+    try {
+      while (ctx.queue.length > 0 && !token.cancelled && !truncated) {
+        if (isTimedOut() || dirsVisited >= opts.maxDirs || ctx.entriesVisited >= opts.maxVisitedEntries) {
+          truncated = true;
+          break;
+        }
+        const current = ctx.queue.shift();
+        if (!current) break;
+        dirsVisited += 1;
+        if (await scanFileSearchDir(ctx, current, token, abortController.signal, isTimedOut)) {
+          truncated = true;
+        }
+      }
+
+      return {
+        ok: true,
+        files: ctx.files,
+        truncated,
+        ...(token.cancelled ? { cancelled: true } : {}),
+      };
+    } finally {
+      clearTimeout(timeoutTimer);
+      if (opts.searchId && activeSearches.get(opts.searchId)?.cancel === cancel) {
+        activeSearches.delete(opts.searchId);
+      }
+    }
+  }
+
+  return { searchFiles, searchContent, cancelSearch };
 }
 
 module.exports = {

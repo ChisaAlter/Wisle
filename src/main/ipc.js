@@ -587,6 +587,9 @@ function registerIpc({
   handle('shell:delete-to-trash', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath) => (
     require('./workspace-fs').deleteToTrash(cwd, relativePath)
   ));
+  handle('shell:search-files', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {Record<string, unknown> | undefined} */ options) => (
+    require('./workspace-fs').searchFiles(cwd, options)
+  ));
   handle('shell:search-content', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {Record<string, unknown> | undefined} */ options) => (
     require('./workspace-fs').searchContent(cwd, options)
   ));

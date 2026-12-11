@@ -14,9 +14,9 @@ import { FileTree, joinRel } from '../src/client/FileTree.tsx'
 import { FilePreview, type FilePreviewProps } from '../src/client/FilePreview.tsx'
 import { resolveCenteredFileLineScrollTop } from '../src/client/fileLineReveal.ts'
 import type { FilesPanelProps } from '../src/client/FilesPanel.tsx'
-import { FilesPanel } from '../src/client/FilesPanel.tsx'
-import { en } from '../src/client/locales.ts'
-import type { DirEntry, ListDirResult } from '../src/client/shell.ts'
+import { FILE_SEARCH_DEBOUNCE_MS, FilesPanel } from '../src/client/FilesPanel.tsx'
+import { en, zh } from '../src/client/locales.ts'
+import type { DirEntry, ListDirResult, SearchFilesOptions, SearchFilesResult } from '../src/client/shell.ts'
 
 
 const t: FilesPanelProps['t'] = key => (en as Record<string, string>)[key] ?? key
@@ -2643,5 +2643,248 @@ describe('FilePreview', () => {
     expect(payload).toContain('one\ntwo')
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+  })
+})
+
+describe('FilesPanel bounded file search and FileTree virtualization', () => {
+  it('uses searchFiles IPC with cancellation, renders search.truncated and localized search.empty', async () => {
+    const cancelSearch = vi.fn(async () => ({ ok: true as const }))
+    let resolveFirst!: (value: SearchFilesResult) => void
+    const searchFiles = vi.fn((_cwd: string, options?: SearchFilesOptions) => {
+      if (options?.query === 'first') {
+        return new Promise<SearchFilesResult>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      if (options?.query === 'trunc') {
+        return Promise.resolve<SearchFilesResult>({
+          ok: true,
+          files: ['src/truncated.ts'],
+          truncated: true,
+        })
+      }
+      return Promise.resolve<SearchFilesResult>({ ok: true, files: [], truncated: false })
+    })
+
+    const { container, rerender } = render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
+        searchFiles={searchFiles}
+        cancelSearch={cancelSearch}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={t}
+      />,
+    )
+    await screen.findByText('README.md')
+
+    const input = screen.getByPlaceholderText(en['search'])
+    fireEvent.change(input, { target: { value: 'first' } })
+    await waitFor(() => expect(searchFiles).toHaveBeenCalledTimes(1))
+    const firstSearchId = searchFiles.mock.calls[0]?.[1]?.searchId
+    expect(firstSearchId).toBeTruthy()
+
+    // Changing query cancels the in-flight search and renders truncated results
+    fireEvent.change(input, { target: { value: 'trunc' } })
+    await waitFor(() => {
+      expect(cancelSearch).toHaveBeenCalledWith(firstSearchId)
+    })
+    expect(await screen.findByText('src/truncated.ts')).toBeTruthy()
+    expect(container.querySelector('[data-files-search-truncated]')?.textContent).toBe(en['search.truncated'])
+
+    // Stale first response resolving later must be ignored
+    act(() => {
+      resolveFirst({ ok: true, files: ['stale.ts'], truncated: false })
+    })
+    expect(screen.queryByText('stale.ts')).toBeNull()
+
+    // Zero-match query shows localized search.empty in en and zh
+    fireEvent.change(input, { target: { value: 'zzzz-no-match' } })
+    await waitFor(() => {
+      expect(container.querySelector('[data-files-search-empty]')?.textContent).toBe(en['search.empty'])
+    })
+
+    const tZh: FilesPanelProps['t'] = key => (zh as Record<string, string>)[key] ?? key
+    rerender(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
+        searchFiles={searchFiles}
+        cancelSearch={cancelSearch}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={tZh}
+      />,
+    )
+    await waitFor(() => {
+      expect(container.querySelector('[data-files-search-empty]')?.textContent).toBe(zh['search.empty'])
+    })
+  })
+
+  it('fallback client BFS search does not mutate expanded folder state after clearing search', async () => {
+    const { container } = render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={t}
+      />,
+    )
+    await screen.findByText('src')
+    // Initially `src` is collapsed so `index.ts` is not visible
+    expect(screen.queryByText('index.ts')).toBeNull()
+
+    const input = screen.getByPlaceholderText(en['search'])
+    fireEvent.change(input, { target: { value: 'index' } })
+    expect(await screen.findByText('src/index.ts')).toBeTruthy()
+
+    // Clearing search restores the tree with `src` still collapsed
+    fireEvent.change(input, { target: { value: '' } })
+    await screen.findByText('README.md')
+    const srcNode = container.querySelector('[data-item-path="src"]')
+    expect(srcNode?.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('index.ts')).toBeNull()
+  })
+
+  it('debounces rapid searchFiles keystrokes, clears immediately on empty query, and retains prior results while pending without flicker', async () => {
+    const cancelSearch = vi.fn(async () => ({ ok: true as const }))
+    let resolveApp!: (value: SearchFilesResult) => void
+    let resolveNarrow!: (value: SearchFilesResult) => void
+    let resolveDisjoint!: (value: SearchFilesResult) => void
+    const searchFiles = vi.fn((_cwd: string, options?: SearchFilesOptions) => {
+      if (options?.query === 'app') {
+        return new Promise<SearchFilesResult>((resolve) => { resolveApp = resolve })
+      }
+      if (options?.query === 'app-u') {
+        return new Promise<SearchFilesResult>((resolve) => { resolveNarrow = resolve })
+      }
+      if (options?.query === 'readme') {
+        return new Promise<SearchFilesResult>((resolve) => { resolveDisjoint = resolve })
+      }
+      return Promise.resolve<SearchFilesResult>({ ok: true, files: [], truncated: false })
+    })
+
+    const { container } = render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
+        searchFiles={searchFiles}
+        cancelSearch={cancelSearch}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={t}
+      />,
+    )
+    await screen.findByText('README.md')
+
+    vi.useFakeTimers()
+    const input = screen.getByPlaceholderText(en['search'])
+
+    // Rapid typing collapses into a single debounced IPC call.
+    fireEvent.change(input, { target: { value: 'a' } })
+    act(() => { vi.advanceTimersByTime(60) })
+    fireEvent.change(input, { target: { value: 'ap' } })
+    act(() => { vi.advanceTimersByTime(60) })
+    fireEvent.change(input, { target: { value: 'app' } })
+    act(() => { vi.advanceTimersByTime(FILE_SEARCH_DEBOUNCE_MS - 1) })
+    expect(searchFiles).not.toHaveBeenCalled()
+    expect(cancelSearch).not.toHaveBeenCalled()
+    // First search with no prior results shows pending status, never empty-results flicker.
+    expect(screen.getByRole('status').textContent).toBe(en['search.pending'])
+    expect(container.querySelector('[data-files-search-empty]')).toBeNull()
+
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(searchFiles).toHaveBeenCalledTimes(1)
+    expect(searchFiles).toHaveBeenLastCalledWith('/tmp/proj', expect.objectContaining({ query: 'app' }))
+
+    await act(async () => {
+      resolveApp({ ok: true, files: ['src/app.ts', 'src/app-utils.ts'], truncated: false })
+      await Promise.resolve()
+    })
+    expect(screen.getByText('src/app.ts')).toBeTruthy()
+    expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
+
+    // Narrowing query keeps matching prior results mounted while pending (no blank screen or empty state).
+    fireEvent.change(input, { target: { value: 'app-u' } })
+    expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(container.querySelector('[data-files-search-empty]')).toBeNull()
+    expect(container.querySelector('[data-files-search-pending="true"]')).toBeTruthy()
+
+    act(() => { vi.advanceTimersByTime(FILE_SEARCH_DEBOUNCE_MS) })
+    expect(searchFiles).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
+
+    await act(async () => {
+      resolveNarrow({ ok: true, files: ['src/app-utils.ts'], truncated: false })
+      await Promise.resolve()
+    })
+    expect(container.querySelector('[data-files-search-pending]')).toBeNull()
+
+    // Switching to a disjoint query keeps prior results visible while pending instead of flashing blank/empty.
+    fireEvent.change(input, { target: { value: 'readme' } })
+    expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
+    expect(container.querySelector('[data-files-search-empty]')).toBeNull()
+    expect(container.querySelector('[data-files-search-pending="true"]')).toBeTruthy()
+
+    act(() => { vi.advanceTimersByTime(FILE_SEARCH_DEBOUNCE_MS) })
+    expect(searchFiles).toHaveBeenCalledTimes(3)
+    const inflightId = searchFiles.mock.calls[2]?.[1]?.searchId
+    expect(inflightId).toBeTruthy()
+
+    // Clearing the query cancels the in-flight search and restores the FileTree immediately.
+    fireEvent.change(input, { target: { value: '' } })
+    expect(cancelSearch).toHaveBeenCalledWith(inflightId)
+    expect(screen.getByText('README.md')).toBeTruthy()
+    expect(screen.getByText('src')).toBeTruthy()
+    expect(screen.queryByText('src/app-utils.ts')).toBeNull()
+
+    // Late resolution from the cancelled request is ignored.
+    await act(async () => {
+      resolveDisjoint({ ok: true, files: ['README.md'], truncated: false })
+      await Promise.resolve()
+    })
+    expect(container.querySelector('[data-files-search-pending]')).toBeNull()
+    expect(screen.getByText('src')).toBeTruthy()
+  })
+
+  it('virtualizes large FileTree lists so mounted DOM rows stay bounded', () => {
+    const largeRoot = Array.from({ length: 1_000 }, (_, i) => {
+      const name = `file-${String(i).padStart(4, '0')}.ts`
+      return { name, path: name, kind: 'file' as const }
+    })
+    const { container } = render(
+      <FileTree
+        entries={largeRoot}
+        expanded={new Set()}
+        childrenByPath={{}}
+        onToggle={() => {}}
+        onOpenFile={() => {}}
+        onMention={() => {}}
+      />,
+    )
+    const mountedItems = container.querySelectorAll('[data-item-path]')
+    expect(mountedItems.length).toBeGreaterThan(0)
+    expect(mountedItems.length).toBeLessThan(100)
+    expect(screen.getByText('file-0000.ts')).toBeTruthy()
+    expect(screen.queryByText('file-0999.ts')).toBeNull()
   })
 })

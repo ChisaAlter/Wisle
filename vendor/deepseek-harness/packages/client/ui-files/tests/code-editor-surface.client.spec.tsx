@@ -10,7 +10,8 @@ import {
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { CodeEditorSurface, HIGHLIGHT_DEBOUNCE_MS } from '../src/client/CodeEditorSurface.tsx'
+import { CodeEditorSurface, HIGHLIGHT_DEBOUNCE_MS, WRAP_MAX_SYNC_PROBES } from '../src/client/CodeEditorSurface.tsx'
+import * as editorFind from '../src/client/codeEditorHelpers.ts'
 import { FilePreview } from '../src/client/FilePreview.tsx'
 import { resolveCenteredFileLineScrollTop } from '../src/client/fileLineReveal.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -171,7 +172,9 @@ describe('CodeEditorSurface syntax highlighting tiers', () => {
     const tooManyLines = Array.from({ length: HIGHLIGHT_MAX_LINES + 1 }, () => 'const x = 1').join('\n')
     const lineBudgetView = render(<StatefulEditor initialValue={tooManyLines} relativePath="src/huge.ts" />)
     expect(lineBudgetView.container.querySelector('[data-code-editor]')?.getAttribute('data-highlight-tier')).toBe('plain')
-    expect(lineBudgetView.container.querySelectorAll('[data-code-gutter] [data-line-number]').length).toBe(HIGHLIGHT_MAX_LINES + 1)
+    const gutterRows = lineBudgetView.container.querySelectorAll('[data-code-gutter] [data-line-number]').length
+    expect(gutterRows).toBeGreaterThan(0)
+    expect(gutterRows).toBeLessThan(200)
     expect(lineBudgetView.container.querySelectorAll('[data-code-highlight] span[style]').length).toBe(0)
     cleanup()
 
@@ -499,5 +502,247 @@ describe('CodeEditorSurface Ctrl/Cmd+F find bar', () => {
     fireEvent.change(replaceInput, { target: { value: 'baz' } })
     fireEvent.click(screen.getByRole('button', { name: en['replace.all'] }))
     expect(textarea.value).toBe('baz bar qux baz')
+  })
+
+  it('calls findAllMatches at most once per Find query change and Match case toggle', () => {
+    const spy = vi.spyOn(editorFind, 'findAllMatches')
+    try {
+      render(<StatefulEditor initialValue="alpha beta alpha\ngamma alpha" />)
+      const textarea = screen.getByLabelText('src/app.ts') as HTMLTextAreaElement
+      textarea.focus()
+      fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+
+      const findInput = screen.getByLabelText(en['find.placeholder']) as HTMLInputElement
+      spy.mockClear()
+
+      fireEvent.change(findInput, { target: { value: 'alpha' } })
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      spy.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: en['find.matchCase'] }))
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe('CodeEditorSurface viewport virtualization and wrapped-line jumps', () => {
+  it('virtualizes gutter and highlight rows for ~1 MiB files and updates active line in place', () => {
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', { configurable: true, get: () => 400 })
+    try {
+      // ~1 MiB payload across 10,000 lines (~105 bytes per line)
+      const pad = 'x'.repeat(90)
+      const largeContent = Array.from({ length: 10_000 }, (_, i) => `line_${i + 1}_${pad}`).join('\n')
+      expect(largeContent.length).toBeGreaterThan(950_000)
+
+      const { container } = render(<StatefulEditor initialValue={largeContent} relativePath="src/huge.txt" />)
+      const textarea = screen.getByLabelText('src/huge.txt') as HTMLTextAreaElement
+
+      const gutterNodes = container.querySelectorAll('[data-code-gutter] [data-line-number]')
+      const highlightNodes = container.querySelectorAll('[data-code-highlight] [data-code-line]')
+      expect(gutterNodes.length).toBeGreaterThan(0)
+      expect(gutterNodes.length).toBeLessThan(120)
+      expect(highlightNodes.length).toBe(gutterNodes.length)
+
+      // Capture existing DOM references for lines 1, 2, and 3
+      const line1El = container.querySelector('[data-code-gutter] [data-line-number="1"]')
+      const line2El = container.querySelector('[data-code-gutter] [data-line-number="2"]')
+      const line3El = container.querySelector('[data-code-gutter] [data-line-number="3"]')
+      expect(line1El?.getAttribute('data-active')).toBe('true')
+      expect(line2El?.getAttribute('data-active')).toBeNull()
+
+      // Move caret to line 2; targeted update preserves exact DOM nodes without recreating gutter rows
+      const line2Offset = largeContent.indexOf('\n') + 1
+      textarea.setSelectionRange(line2Offset, line2Offset)
+      fireEvent.keyUp(textarea, { key: 'ArrowDown' })
+
+      expect(container.querySelector('[data-code-gutter] [data-line-number="1"]')).toBe(line1El)
+      expect(container.querySelector('[data-code-gutter] [data-line-number="2"]')).toBe(line2El)
+      expect(container.querySelector('[data-code-gutter] [data-line-number="3"]')).toBe(line3El)
+      expect(line1El?.getAttribute('data-active')).toBeNull()
+      expect(line2El?.getAttribute('data-active')).toBe('true')
+      expect(line3El?.getAttribute('data-active')).toBeNull()
+    } finally {
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight')
+    }
+  })
+
+  it('aligns Find scroll jumps and gutter scrollTop across variable wrapped-line heights', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this instanceof HTMLTextAreaElement) {
+        return { x: 0, y: 0, width: 300, height: 100, top: 0, right: 300, bottom: 100, left: 0, toJSON: () => ({}) }
+      }
+      const lineAttr = this.getAttribute('data-code-line')
+      if (lineAttr !== null) {
+        const lineNum = Number(lineAttr)
+        // Lines 1..150 wrap to 60px (3 visual lines); lines 151+ are single-height 20px.
+        const h = lineNum <= 150 ? 60 : 20
+        return { x: 0, y: 0, width: 300, height: h, top: 0, right: 300, bottom: h, left: 0, toJSON: () => ({}) }
+      }
+      // Hidden wrapMeasure mirror used to measure skipped lines before scroll jump.
+      const text = this.textContent ?? ''
+      const h = text.includes('WRAPPED_LONG_LINE') ? 60 : 20
+      return { x: 0, y: 0, width: 300, height: h, top: 0, right: 300, bottom: h, left: 0, toJSON: () => ({}) }
+    })
+
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientWidth', { configurable: true, get: () => 300 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', { configurable: true, get: () => 100 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => 12_000 })
+    const originalGetComputedStyle = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      const style = originalGetComputedStyle(element)
+      if (!(element instanceof HTMLTextAreaElement)) return style
+      return new Proxy(style, {
+        get(target, prop): string | ((property: string) => string) {
+          if (prop === 'lineHeight') return '20px'
+          if (prop === 'paddingTop') return '0px'
+          if (prop === 'paddingLeft') return '0px'
+          if (prop === 'paddingRight') return '0px'
+          if (prop === 'getPropertyValue') {
+            return (property: string): string => target.getPropertyValue(property)
+          }
+          if (typeof prop === 'string') {
+            return target.getPropertyValue(prop.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`))
+          }
+          return ''
+        },
+      })
+    })
+
+    try {
+      // 200 lines: first 150 lines wrap to 60px each (= 9000px), target sits at line 180 (index 179).
+      // True top offset of line 180 = 150 * 60 + 29 * 20 = 9580px (whereas naive 179 * 20 = 3580px).
+      const lines = Array.from({ length: 200 }, (_, idx) => {
+        if (idx < 150) return `WRAPPED_LONG_LINE_${idx + 1}`
+        if (idx === 179) return 'NEEDLE_TARGET_LINE'
+        return `short_${idx + 1}`
+      }).join('\n')
+
+      const { container } = render(<StatefulEditor initialValue={lines} relativePath="src/wrap-jump.ts" wordWrap />)
+      const textarea = screen.getByLabelText('src/wrap-jump.ts') as HTMLTextAreaElement
+      const gutter = container.querySelector('[data-code-gutter]') as HTMLElement
+      const highlight = container.querySelector('[data-code-highlight]') as HTMLElement
+
+      textarea.focus()
+      fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+      const findInput = screen.getByLabelText(en['find.placeholder']) as HTMLInputElement
+      fireEvent.change(findInput, { target: { value: 'NEEDLE_TARGET_LINE' } })
+
+      const expectedTop = 150 * 60 + 29 * 20
+      const expectedScroll = resolveCenteredFileLineScrollTop({
+        scrollTop: 0,
+        scrollHeight: 12_000,
+        viewportTop: 0,
+        viewportHeight: 100,
+        fileTop: 0,
+        estimatedLine: { top: expectedTop, height: 20 },
+      })
+
+      expect(textarea.scrollTop).toBe(expectedScroll)
+      expect(gutter.scrollTop).toBe(expectedScroll)
+      expect(highlight.scrollTop).toBe(expectedScroll)
+
+      // Flush scheduled rAF callbacks (including wrap measurement) and verify gutter stays synced.
+      act(() => {
+        while (rafQueue.length > 0) {
+          const cb = rafQueue.shift()
+          cb?.(16)
+        }
+      })
+      expect(gutter.scrollTop).toBe(textarea.scrollTop)
+      expect(highlight.scrollTop).toBe(textarea.scrollTop)
+    } finally {
+      rafSpy.mockRestore()
+      cafSpy.mockRestore()
+      rectSpy.mockRestore()
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientWidth')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight')
+    }
+  })
+
+  it('caps synchronous off-screen wrap probes when jumping to line 10,000 with wordWrap enabled', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    let offscreenProbeCount = 0
+    const measuredProbeLines: number[] = []
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this instanceof HTMLTextAreaElement) {
+        return { x: 0, y: 0, width: 300, height: 200, top: 0, right: 300, bottom: 200, left: 0, toJSON: () => ({}) }
+      }
+      const lineAttr = this.getAttribute('data-code-line')
+      if (lineAttr !== null && this.closest('[data-code-highlight]') === null) {
+        offscreenProbeCount += 1
+        measuredProbeLines.push(Number(lineAttr))
+      }
+      const h = lineAttr === '10000' ? 40 : 20
+      return { x: 0, y: 0, width: 300, height: h, top: 0, right: 300, bottom: h, left: 0, toJSON: () => ({}) }
+    })
+
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientWidth', { configurable: true, get: () => 300 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', { configurable: true, get: () => 200 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => 220_000 })
+
+    try {
+      const content = Array.from({ length: 10_000 }, (_, idx) => (
+        idx === 9_999 ? 'FAR_JUMP_TARGET_10000' : `line_${idx + 1}_payload`
+      )).join('\n')
+
+      const { container } = render(<StatefulEditor initialValue={content} relativePath="src/ten-thousand.ts" wordWrap />)
+      const textarea = screen.getByLabelText('src/ten-thousand.ts') as HTMLTextAreaElement
+      const gutter = container.querySelector('[data-code-gutter]') as HTMLElement
+      const highlight = container.querySelector('[data-code-highlight]') as HTMLElement
+
+      offscreenProbeCount = 0
+      measuredProbeLines.length = 0
+
+      // Ctrl+F jump straight to line 10,000
+      textarea.focus()
+      fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+      const findInput = screen.getByLabelText(en['find.placeholder']) as HTMLInputElement
+      fireEvent.change(findInput, { target: { value: 'FAR_JUMP_TARGET_10000' } })
+
+      // Must measure around target line 10,000 without synchronously probing 0..9,999
+      expect(offscreenProbeCount).toBeGreaterThan(0)
+      expect(offscreenProbeCount).toBeLessThanOrEqual(WRAP_MAX_SYNC_PROBES)
+      expect(measuredProbeLines).toContain(10_000)
+      expect(measuredProbeLines).not.toContain(5_000)
+      expect(textarea.scrollTop).toBeGreaterThan(150_000)
+      expect(gutter.scrollTop).toBe(textarea.scrollTop)
+      expect(highlight.scrollTop).toBe(textarea.scrollTop)
+
+      // Flushing scroll rAF measurement also stays strictly bounded
+      const probesBeforeRaf = offscreenProbeCount
+      act(() => {
+        while (rafQueue.length > 0) {
+          const cb = rafQueue.shift()
+          cb?.(16)
+        }
+      })
+      expect(offscreenProbeCount - probesBeforeRaf).toBeLessThanOrEqual(WRAP_MAX_SYNC_PROBES)
+      expect(container.querySelectorAll('[data-code-gutter] [data-line-number]').length).toBeLessThan(120)
+      expect(gutter.scrollTop).toBe(textarea.scrollTop)
+      expect(highlight.scrollTop).toBe(textarea.scrollTop)
+    } finally {
+      rafSpy.mockRestore()
+      cafSpy.mockRestore()
+      rectSpy.mockRestore()
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientWidth')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight')
+    }
   })
 })

@@ -247,6 +247,7 @@ function harnessApi(renderer, remoteFeature) {
     createDir: invoke(renderer, 'shell:create-dir'),
     renamePath: invoke(renderer, 'shell:rename-path'),
     deleteToTrash: invoke(renderer, 'shell:delete-to-trash'),
+    searchFiles: invoke(renderer, 'shell:search-files'),
     searchContent: invoke(renderer, 'shell:search-content'),
     cancelSearch: invoke(renderer, 'shell:cancel-search'),
     listEditors: invoke(renderer, 'shell:list-editors'),

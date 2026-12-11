@@ -9,6 +9,7 @@ const {
 } = require('./workspace-authority');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
 const { execFileSync } = require('node:child_process');
+const { createWorkspaceSearcher } = require('./workspace-search.js');
 const {
   listDir,
   readFile,
@@ -19,6 +20,7 @@ const {
   renamePath,
   deleteToTrash,
   searchContent,
+  searchFiles,
   cancelSearch,
   setWorkspaceAuthority,
   setTrashItem,
@@ -784,3 +786,213 @@ test('listDir reuses validated canonical path for unwrapped authority and matche
   }
 });
 
+test('searchFiles matches paths, respects .gitignore, enforces bounds, and blocks .git/symlink escapes', async () => {
+  const cwd = makeTempDir();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-search-outside-'));
+  try {
+    fs.mkdirSync(path.join(cwd, 'src', 'utils'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, '.git', 'hooks'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, 'node_modules', 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'src', 'app.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(cwd, 'src', 'utils', 'format.ts'), 'export const f = 1;\n');
+    fs.writeFileSync(path.join(cwd, 'README.md'), '# docs\n');
+    fs.writeFileSync(path.join(cwd, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n');
+    fs.writeFileSync(path.join(cwd, 'node_modules', 'pkg', 'index.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(cwd, '.gitignore'), 'ignored-dir/\nnode_modules/\n*.log\n');
+    fs.mkdirSync(path.join(cwd, 'ignored-dir'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'ignored-dir', 'secret.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(cwd, 'debug.log'), 'log\n');
+    fs.writeFileSync(path.join(outside, 'escape.ts'), 'export {};\n');
+
+    try {
+      execFileSync('git', ['init', '-q'], { cwd });
+    } catch {
+      // git unavailable on host
+    }
+
+    try {
+      fs.symlinkSync(outside, path.join(cwd, 'outside-link'), process.platform === 'win32' ? 'junction' : 'dir');
+      fs.symlinkSync(path.join(cwd, '.git'), path.join(cwd, 'git-link'), process.platform === 'win32' ? 'junction' : 'dir');
+    } catch {
+      // symlinks unavailable on host
+    }
+
+    // Subsequence match on path/filename, excluding .git, node_modules, .gitignore, and symlink escapes
+    const basic = await searchFiles(cwd, { query: 'fmt' });
+    assert.equal(basic.ok, true);
+    assert.equal(basic.truncated, false);
+    assert.deepEqual(basic.files, ['src/utils/format.ts']);
+
+    const allTs = await searchFiles(cwd, { query: '.ts' });
+    assert.equal(allTs.ok, true);
+    const paths = allTs.files;
+    assert.equal(paths.includes('src/app.ts'), true);
+    assert.equal(paths.includes('src/utils/format.ts'), true);
+    assert.equal(paths.some((p) => p.includes('ignored-dir')), false);
+    assert.equal(paths.some((p) => p.includes('node_modules')), false);
+    assert.equal(paths.some((p) => p.includes('outside-link')), false);
+    assert.equal(paths.some((p) => p.includes('git-link')), false);
+
+    const gitHook = await searchFiles(cwd, { query: 'pre-commit' });
+    assert.equal(gitHook.ok, true);
+    assert.equal(gitHook.files.length, 0);
+
+    // maxFiles cap sets truncated = true
+    const cappedFiles = await searchFiles(cwd, { query: '.ts', maxFiles: 1 });
+    assert.equal(cappedFiles.ok, true);
+    assert.equal(cappedFiles.files.length, 1);
+    assert.equal(cappedFiles.truncated, true);
+
+    // maxDirs cap sets truncated = true when remaining subdirectories cannot be visited
+    const cappedDirs = await searchFiles(cwd, { query: '.ts', maxDirs: 1 });
+    assert.equal(cappedDirs.ok, true);
+    assert.equal(cappedDirs.truncated, true);
+
+    // Empty query returns all visible non-ignored files up to bounds
+    const empty = await searchFiles(cwd, { query: '   ' });
+    assert.equal(empty.ok, true);
+    assert.equal(empty.files.includes('src/app.ts'), true);
+    assert.equal(empty.files.includes('README.md'), true);
+    assert.equal(empty.files.some((p) => p.includes('ignored-dir')), false);
+    assert.equal(empty.truncated, false);
+
+    // Unauthorized workspace is rejected
+    const denied = await searchFiles(outside, { query: 'escape' });
+    assert.equal(denied.ok, false);
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('searchFiles pre-filters plain files before realpath/stat and enforces maxVisitedEntries on wide directories', async () => {
+  const cwd = makeTempDir();
+  try {
+    for (let i = 0; i < 80; i += 1) {
+      fs.writeFileSync(path.join(cwd, `noise-${String(i).padStart(2, '0')}.txt`), 'x\n');
+    }
+    fs.writeFileSync(path.join(cwd, 'target-needle.ts'), 'export const hit = true;\n');
+
+    const origRealpath = fs.realpathSync;
+    const origStat = fs.promises.stat;
+    let realpathCalls = 0;
+    let statCalls = 0;
+    fs.realpathSync = /** @type {typeof fs.realpathSync} */ (Object.assign(
+      (p, ...args) => { realpathCalls += 1; return origRealpath(p, ...args); },
+      { native: origRealpath.native },
+    ));
+    fs.promises.stat = async (p, ...args) => {
+      statCalls += 1;
+      return origStat.call(fs.promises, p, ...args);
+    };
+    let matchRes;
+    try {
+      matchRes = await searchFiles(cwd, { query: 'target-needle' });
+    } finally {
+      fs.realpathSync = origRealpath;
+      fs.promises.stat = origStat;
+    }
+
+    assert.equal(matchRes.ok, true);
+    assert.equal(matchRes.truncated, false);
+    assert.deepEqual(matchRes.files, ['target-needle.ts']);
+    assert.ok(realpathCalls < 15, `expected unmatched plain files to skip realpathSync, got ${realpathCalls}`);
+    assert.ok(statCalls < 15, `expected unmatched plain files to skip fs.promises.stat, got ${statCalls}`);
+
+    // maxVisitedEntries truncates wide directory walks safely without scanning every entry
+    const capped = await searchFiles(cwd, { query: 'zzz-never-matches', maxVisitedEntries: 10 });
+    assert.equal(capped.ok, true);
+    assert.deepEqual(capped.files, []);
+    assert.equal(capped.truncated, true);
+    assert.notEqual(capped.cancelled, true);
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('searchFiles enforces timeoutMs and aborts fallback gitIgnoredSet with truncated: true', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-search-timeout-'));
+  try {
+    fs.writeFileSync(path.join(cwd, 'alpha.ts'), 'a\n');
+    let receivedSignal = null;
+    let aborted = false;
+    const searcher = createWorkspaceSearcher({
+      asCwd: () => cwd,
+      authority: () => ({}),
+      canonicalInside: async (_c, lexical) => lexical,
+      entryRelativePath: (dir, name) => (dir ? `${dir}/${name}` : name),
+      looksBinary: () => false,
+      matchGitIgnoredInProcess: async () => ({ handled: false }),
+      gitIgnoredSet: (_c, _relPaths, options) => new Promise((resolve) => {
+        receivedSignal = options?.signal ?? null;
+        if (options?.signal?.aborted) {
+          aborted = true;
+          resolve({ ignored: new Set(), gitMissing: true });
+          return;
+        }
+        options?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          resolve({ ignored: new Set(), gitMissing: true });
+        }, { once: true });
+      }),
+    });
+
+    const started = Date.now();
+    const res = await searcher.searchFiles(cwd, { query: 'alpha', timeoutMs: 40 });
+    const elapsed = Date.now() - started;
+
+    assert.equal(res.ok, true);
+    assert.equal(res.truncated, true);
+    assert.notEqual(res.cancelled, true);
+    assert.ok(receivedSignal !== null, 'fallback gitIgnoredSet must receive AbortSignal');
+    assert.equal(aborted, true, 'timeout must abort in-flight gitIgnoredSet');
+    assert.ok(elapsed < 2_000, `timed-out search should settle promptly, took ${elapsed}ms`);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('cancelSearch aborts in-flight fallback gitIgnoredSet during searchFiles', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-search-cancel-'));
+  try {
+    fs.writeFileSync(path.join(cwd, 'beta.ts'), 'b\n');
+    let aborted = false;
+    let notifyEntered = () => {};
+    const entered = new Promise((resolve) => { notifyEntered = resolve; });
+
+    const searcher = createWorkspaceSearcher({
+      asCwd: () => cwd,
+      authority: () => ({}),
+      canonicalInside: async (_c, lexical) => lexical,
+      entryRelativePath: (dir, name) => (dir ? `${dir}/${name}` : name),
+      looksBinary: () => false,
+      matchGitIgnoredInProcess: async () => ({ handled: false }),
+      gitIgnoredSet: (_c, _relPaths, options) => new Promise((resolve) => {
+        notifyEntered();
+        if (options?.signal?.aborted) {
+          aborted = true;
+          resolve({ ignored: new Set(), gitMissing: true });
+          return;
+        }
+        options?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          resolve({ ignored: new Set(), gitMissing: true });
+        }, { once: true });
+      }),
+    });
+
+    const pending = searcher.searchFiles(cwd, { query: 'beta', searchId: 'cancel-fallback-1' });
+    await entered;
+    searcher.cancelSearch('cancel-fallback-1');
+    const res = await pending;
+
+    assert.equal(aborted, true, 'cancelSearch must abort fallback gitIgnoredSet signal');
+    assert.equal(res.ok, true);
+    assert.equal(res.cancelled, true);
+    assert.equal(res.truncated, false);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});

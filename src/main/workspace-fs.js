@@ -150,9 +150,13 @@ const CHECK_IGNORE_TIMEOUT_MS = 10_000;
  * @param {string} command
  * @param {string} cwd
  * @param {string[]} relPaths
+ * @param {AbortSignal} [signal]
  * @returns {Promise<{ ignored: Set<string>, gitMissing: boolean, enoent: boolean }>}
  */
-function runCheckIgnore(command, cwd, relPaths) {
+function runCheckIgnore(command, cwd, relPaths, signal) {
+  if (signal?.aborted) {
+    return Promise.resolve({ ignored: new Set(), gitMissing: true, enoent: false });
+  }
   return new Promise((resolve) => {
     const child = spawn(command, ['-C', cwd, 'check-ignore', '--no-index', '--stdin', '-z'], {
       windowsHide: true,
@@ -164,13 +168,20 @@ function runCheckIgnore(command, cwd, relPaths) {
     let bytes = 0;
     let overflow = false;
     let settled = false;
+    let onAbort = () => {};
     /** @param {{ ignored: Set<string>, gitMissing: boolean, enoent: boolean }} result */
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       resolve(result);
     };
+    onAbort = () => {
+      killProcessTree(child);
+      finish({ ignored: new Set(), gitMissing: true, enoent: false });
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
       killProcessTree(child);
       finish({ ignored: new Set(), gitMissing: true, enoent: false });
@@ -207,13 +218,15 @@ function runCheckIgnore(command, cwd, relPaths) {
 /**
  * @param {string} cwd
  * @param {string[]} relPaths
+ * @param {{ signal?: AbortSignal }} [options]
  */
-async function gitIgnoredSet(cwd, relPaths) {
-  if (relPaths.length === 0) return { ignored: new Set(), gitMissing: false };
-  let res = await runCheckIgnore('git', cwd, relPaths);
-  if (res.enoent) {
+async function gitIgnoredSet(cwd, relPaths, options) {
+  const signal = options?.signal;
+  if (relPaths.length === 0 || signal?.aborted) return { ignored: new Set(), gitMissing: false };
+  let res = await runCheckIgnore('git', cwd, relPaths, signal);
+  if (res.enoent && !signal?.aborted) {
     const fallback = probeGitExecutable();
-    if (fallback) res = await runCheckIgnore(fallback, cwd, relPaths);
+    if (fallback) res = await runCheckIgnore(fallback, cwd, relPaths, signal);
   }
   return { ignored: res.ignored, gitMissing: res.gitMissing };
 }
@@ -664,13 +677,14 @@ async function deleteToTrash(cwd, relativePath) {
 }
 
 const { createWorkspaceSearcher } = require('./workspace-search');
-const { searchContent, cancelSearch } = createWorkspaceSearcher({
+const { searchFiles, searchContent, cancelSearch } = createWorkspaceSearcher({
   asCwd: (cwd) => authority().resolveAuthorizedCwd(cwd),
   authority,
   canonicalInside,
   entryRelativePath,
   looksBinary,
   matchGitIgnoredInProcess,
+  gitIgnoredSet,
 });
 
 module.exports = {
@@ -683,6 +697,7 @@ module.exports = {
   createDir,
   renamePath,
   deleteToTrash,
+  searchFiles,
   searchContent,
   cancelSearch,
   setWorkspaceAuthority,
