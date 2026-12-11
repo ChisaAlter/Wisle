@@ -13,6 +13,17 @@ export function stepBackSettingsPane(state) {
   return '';
 }
 
+const SHEET_BACK_TARGETS = [
+  ['history', 'history'],
+  ['sessionMenu', 'sessionMenu'],
+  ['workspaceMenu', 'workspaceMenu'],
+  ['approvalInboxOpen', 'approvalInbox'],
+  ['subagentSheet', 'subagents'],
+  ['pickerSheet', 'picker'],
+  ['attachOpen', 'attachment'],
+  ['sessionsOpen', 'sessions'],
+];
+
 /** Navigation is projected from owned UI state, never from host payloads. */
 export function backTarget(state) {
   if (state.lightbox) return 'lightbox';
@@ -21,14 +32,9 @@ export function backTarget(state) {
   }
   if (state.gitDialog) return 'git';
   if (state.newSession) return state.newSession.step === 'browse' ? 'directory' : 'newSession';
-  if (state.history) return 'history';
-  if (state.sessionMenu) return 'sessionMenu';
-  if (state.workspaceMenu) return 'workspaceMenu';
-  if (state.approvalInboxOpen) return 'approvalInbox';
-  if (state.subagentSheet) return 'subagents';
-  if (state.pickerSheet) return 'picker';
-  if (state.attachOpen) return 'attachment';
-  if (state.sessionsOpen) return 'sessions';
+  for (const [key, target] of SHEET_BACK_TARGETS) {
+    if (state[key]) return target;
+  }
   if (state.settingsOpen) {
     if (!state.settingsPane) return 'settings';
     return stepBackSettingsPane(state) ? 'settingsSubPane' : 'settingsPane';
