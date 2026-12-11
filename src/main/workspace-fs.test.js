@@ -567,3 +567,38 @@ test('writeFile replaces utf8 text and rejects traversal, directories, and overs
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test('readFile, readFileMedia, and writeFile invoke workspace root authorization at most once per call', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-once-'));
+  try {
+    fs.writeFileSync(path.join(cwd, 'note.txt'), 'hello\n', 'utf8');
+    // Minimal 1x1 PNG header bytes
+    fs.writeFileSync(path.join(cwd, 'pixel.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    let authCalls = 0;
+    setWorkspaceAuthority(createWorkspaceAuthority({
+      workspace: cwd,
+      listRegisteredWorkspaces: () => {
+        authCalls += 1;
+        return [];
+      },
+    }));
+
+    authCalls = 0;
+    const readRes = await readFile(cwd, 'note.txt');
+    assert.equal(readRes.ok, true);
+    assert.equal(authCalls, 1, 'readFile should authorize workspace root at most once');
+
+    authCalls = 0;
+    const mediaRes = await readFileMedia(cwd, 'pixel.png');
+    assert.equal(mediaRes.ok, true);
+    assert.equal(authCalls, 1, 'readFileMedia should authorize workspace root at most once');
+
+    authCalls = 0;
+    const writeRes = await writeFile(cwd, 'note.txt', 'updated\n');
+    assert.equal(writeRes.ok, true);
+    assert.equal(authCalls, 1, 'writeFile should authorize workspace root at most once');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});

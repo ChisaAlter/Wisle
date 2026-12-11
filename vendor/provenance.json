@@ -20,6 +20,10 @@
       "kind": "source",
       "origin": "desktop-owned"
     },
+    "dsh-engineering-policy": {
+      "kind": "source",
+      "origin": "desktop-owned"
+    },
     "dsh-im": {
       "kind": "rebuild",
       "origin": "npm @xmanrui/dsh-im@3.0.1 (MIT) + desktop patches (DESKTOP-FORK.md)",
@@ -45,7 +49,9 @@
         ],
         "outputs": [
           "lib/client.js",
-          "lib/index.js"
+          "lib/index.js",
+          "lib/channels",
+          "lib/chunks"
         ]
       }
     },
@@ -65,7 +71,7 @@
           "README.md",
           "LICENSE"
         ],
-        "artifactHash": "59c82286fdf384bd936a8fe6b31b7561765f5644b20eca9555572b7293ff5007"
+        "artifactHash": "dc224d603cbe1d70eea16bca6fd01a0fe03cd1ab9b1c4265123f82f3de735019"
       }
     },
     "dsh-platform-session": {
@@ -86,8 +92,8 @@
         "artifacts": [
           "lib/client.js"
         ],
-        "sourceHash": "0eb12e2314edaf0d0003b8d625ca551e07dc6ebc1b317ba4f634c455ba311cc6",
-        "artifactHash": "c532a337b63472c1efd937432dff0dc5f8454fd96ef03280dcef1cd88828585d"
+        "sourceHash": "028dc99994d5de6bec6e845bf3698f90fef06321606d979263146a12cc4aecbf",
+        "artifactHash": "c7c3ac284769489d0c5f146f65488a79c70008a8c99b3850847cc9a3a51a3ebb"
       },
       "recordCommands": [
         [
@@ -141,8 +147,8 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "469fa5cef5960c4bf7c27d817c395915a7f29adb207ead1c1e9c5dadc17df371",
-        "artifactHash": "527a3733b2ff9cf91d9600070fb4afd1cad1b8e6c2d4ccb104b193b0dbe2b16f"
+        "sourceHash": "3d0f59361fcaab201bb16ac51974e0d90cda8f3e890d514556db432e9e8f0b93",
+        "artifactHash": "0adc58baf5d1f71b15caaa0a1db5e5d29bb759886691f53890392f40670aee36"
       }
     },
     "dsh-whale": {

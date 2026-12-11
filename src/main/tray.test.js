@@ -60,3 +60,21 @@ test('tray menu inserts background desktop entry only when onBgDesktop is provid
   entry.click();
   assert.deepEqual(clicks, ['bg-desktop']);
 });
+
+test('tray menu inserts Manage dsh Command entry when onManageCommand is provided', () => {
+  const clicks = [];
+  const items = trayMenuTemplate({
+    onShow: () => {},
+    onOpenLauncher: () => {},
+    onSettings: () => {},
+    onMarketplace: () => {},
+    onRestart: () => {},
+    onQuit: () => {},
+    onManageCommand: () => clicks.push('manage-command'),
+    manageCommandLabel: () => 'Manage dsh Command…',
+  });
+  const entry = items.find((item) => item.label === 'Manage dsh Command…');
+  assert.ok(entry);
+  entry.click();
+  assert.deepEqual(clicks, ['manage-command']);
+});

@@ -60,10 +60,15 @@
 
   /** @param {{ scheme?: string } | null | undefined} theme */
   function applyTheme(theme) {
-    const dark = !(theme && theme.scheme === 'light');
+    const scheme = theme && theme.scheme === 'light' ? 'light' : 'dark';
+    const dark = scheme === 'dark';
     document.documentElement.toggleAttribute('data-ds-dark-theme', dark);
-    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = scheme;
     document.body?.toggleAttribute('data-ds-dark-theme', dark);
+    const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+    if (typeof applyShellTheme === 'function') {
+      applyShellTheme(theme && typeof theme === 'object' ? { ...theme, scheme } : { scheme });
+    }
   }
 
   /** @param {HTMLElement} list @param {string} term @param {string} value */
@@ -118,12 +123,26 @@
       eventList.append(li);
       return;
     }
+    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
     for (const entry of entries) {
       const li = document.createElement('li');
       li.className = 'event-item';
       li.dataset.level = entry.level;
+      if (entry.level === 'error' || entry.level === 'warn') {
+        const badge = document.createElement('span');
+        badge.className = 'event-badge';
+        badge.dataset.level = entry.level;
+        if (typeof createGlyph === 'function') {
+          badge.append(createGlyph(entry.level, { className: 'event-badge-icon', size: 12 }));
+        }
+        badge.append(document.createTextNode(entry.level === 'error' ? '错误' : '警告'));
+        li.append(badge);
+      }
       const timeText = entry.at.length >= 19 ? entry.at.slice(11, 19) : entry.at;
-      li.textContent = `[${timeText}] ${entry.message}`;
+      const msg = document.createElement('span');
+      msg.className = 'event-message';
+      msg.textContent = `[${timeText}] ${entry.message}`;
+      li.append(msg);
       eventList.append(li);
     }
   }

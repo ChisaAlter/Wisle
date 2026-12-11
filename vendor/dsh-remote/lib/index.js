@@ -24,7 +24,6 @@ import { execFile } from 'node:child_process'
 import { readFileSync, mkdirSync, writeFileSync, existsSync, readdirSync, statSync, renameSync, copyFileSync, watch } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import iconv from 'iconv-lite'
 
 import {
   shq, normalizeRemotePath, joinRemotePath, remoteDirname, mkdirRemoteDirs,
@@ -34,10 +33,7 @@ import { createAuditLog } from './audit.js'
 import { createHostKeyGuard, isHostKeyKnown as _isHostKeyKnown } from './hostkey.js'
 import { compileIgnore, DEFAULT_IGNORE } from './ignore.js'
 import { friendlyMessage } from './errors.js'
-import { importableEntries, sshConfigPath, readSshConfigText } from './sshconfig.js'
 import { getSecret, deleteSecret, platformBackend, persistPassword } from './credential.js'
-import { syncTree, pushTree, loadSyncState, saveSyncState, pushOneFile } from './sync.js'
-import { searchRemote } from './search.js'
 import { resolveMirror, poolKey, lookupSessionCwd, encodeSegmentSafe, readSessionHeaderCwd, requestSessionHint } from './binding.js'
 import { TaskManager } from './tasks.js'
 import { ForwardManager } from './forwards.js'
@@ -45,7 +41,7 @@ import { loadMachines as _loadMachines, saveMachines as _saveMachines, sanitizeM
 import { registerHttpTransports } from './http-transport.js'
 import { SshPool } from './pool.js'
 import { createFsRoutes } from './routes-fs.js'
-import { removeRemoteTree } from './remote-fs.js'
+import { decodeBuf, encodeText } from './encoding.js'
 import { readBodyLimited } from '../../dsh-shared/lib/secret.mjs'
 
 export const name = 'dsh-remote'
@@ -215,15 +211,12 @@ const KNOWN_HOSTS_FILE = 'known_hosts.json'
 const knownHostsFile = () => path.join(remoteWorkspacesRoot(), KNOWN_HOSTS_FILE)
 const isHostKeyKnown = (host, port) => _isHostKeyKnown(knownHostsFile(), host, port)
 
-// ── encoding helpers ───────────────────────────────────────────────────────
+// ── lazy feature module loader ────────────────────────────────────────────
 
-function decodeBuf(buf, enc) {
-  const e = enc && !/^utf-?8$/i.test(String(enc)) ? String(enc).toLowerCase() : null
-  return e ? iconv.decode(buf, e) : buf.toString('utf8')
-}
-function encodeText(s, enc) {
-  const e = enc && !/^utf-?8$/i.test(String(enc)) ? String(enc).toLowerCase() : null
-  return e ? iconv.encode(String(s), e) : Buffer.from(String(s), 'utf8')
+let syncModPromise = null
+async function loadSyncMod() {
+  if (!syncModPromise) syncModPromise = import('./sync.js')
+  return syncModPromise
 }
 
 // ── apply ─────────────────────────────────────────────────────────────────
@@ -544,6 +537,7 @@ export async function apply(ctx, config, deps) {
     let sftp
     try { sftp = await target.sftp() } catch { return }
     const matcher = ignoreMatcher()
+    const { pushTree, loadSyncState, saveSyncState, pushOneFile } = await loadSyncMod()
     const state = loadSyncState(localDir)
     const next = { ...state }
     if (rels.includes('*')) {
@@ -1042,6 +1036,7 @@ export async function apply(ctx, config, deps) {
           } catch (err) {
             throw new Error('sftp unavailable: ' + ((err && err.message) || err))
           }
+          const { syncTree, loadSyncState, saveSyncState } = await loadSyncMod()
           const state = loadSyncState(local)
           const { stats, nextState } = await syncTree(sftp, p, local, { ...body, state, maxFileBytes: config.maxFileBytes })
           if (!args.dryRun) saveSyncState(local, nextState)
@@ -1092,6 +1087,7 @@ export async function apply(ctx, config, deps) {
           } catch (err) {
             throw new Error('sftp unavailable: ' + ((err && err.message) || err))
           }
+          const { pushTree, loadSyncState, saveSyncState } = await loadSyncMod()
           const state = loadSyncState(local)
           const { stats, nextState } = await pushTree(sftp, local, p, { ...body, state, maxFileBytes: config.maxFileBytes })
           if (!args.dryRun) saveSyncState(local, nextState)
@@ -1216,7 +1212,7 @@ export async function apply(ctx, config, deps) {
         } catch (err) {
           throw new Error('rw_read_file: ' + ((err && err.message) || err))
         }
-        const content = decodeBuf(buf, args.encoding || config.encoding).replace(/\r\n/g, '\n')
+        const content = (await decodeBuf(buf, args.encoding || config.encoding)).replace(/\r\n/g, '\n')
         const allLines = content.split('\n')
         const page = allLines.slice(from - 1, to)
         const numbered = page.map((l, i) => `${String(from + i).padStart(6)}\t${l}`).join('\n').replace(/\s+$/, '')
@@ -1244,7 +1240,7 @@ export async function apply(ctx, config, deps) {
         const content = String(args.content == null ? '' : args.content)
         const sftp = await b.pool.sftp()
         if (args.mkdir !== false) await mkdirRemoteDirs(sftp, remoteDirname(p))
-        const buf = encodeText(content, args.encoding || config.encoding)
+        const buf = await encodeText(content, args.encoding || config.encoding)
         await sftp.writeFile(p, buf)
         const bytes = buf.byteLength
         audit('write_file', `write ${p} (${bytes}B)`, 0, b)
@@ -1274,7 +1270,7 @@ export async function apply(ctx, config, deps) {
         const sftp = await b.pool.sftp()
         const st0 = await sftp.stat(p)
         const buf = await sftp.readFile(p)
-        const content = decodeBuf(buf, args.encoding || config.encoding)
+        const content = await decodeBuf(buf, args.encoding || config.encoding)
         const count = args.count == null ? 0 : Math.max(Number(args.count) || 1, 1)
         const idxs = []
         let from = 0
@@ -1294,7 +1290,7 @@ export async function apply(ctx, config, deps) {
         if (st1.size !== st0.size || st1.mtime !== st0.mtime) {
           throw new Error(`rw_edit: ${p} changed on the remote while editing (conflict) — re-read and retry`)
         }
-        await sftp.writeFile(p, encodeText(out, args.encoding || config.encoding))
+        await sftp.writeFile(p, await encodeText(out, args.encoding || config.encoding))
         audit('edit', `edit ${p} (${n} occurrence(s))`, 0, b)
         return { ok: true, bytes: Buffer.byteLength(out), text: `edited ${p}: replaced ${n} occurrence(s)` }
       },
@@ -1316,9 +1312,9 @@ export async function apply(ctx, config, deps) {
         if (!p || p === '/') throw new Error('rw_append: a file path is required')
         const sftp = await b.pool.sftp()
         let existing = ''
-        try { existing = decodeBuf(await sftp.readFile(p), args.encoding || config.encoding) } catch { /* new file */ }
+        try { existing = await decodeBuf(await sftp.readFile(p), args.encoding || config.encoding) } catch { /* new file */ }
         const content = existing + String(args.content ?? '')
-        await sftp.writeFile(p, encodeText(content, args.encoding || config.encoding))
+        await sftp.writeFile(p, await encodeText(content, args.encoding || config.encoding))
         const bytes = Buffer.byteLength(content)
         audit('append', `append ${p}`, 0, b)
         return { ok: true, bytes, text: `appended to ${p} (now ${bytes} bytes)` }
@@ -1362,6 +1358,7 @@ export async function apply(ctx, config, deps) {
         if (!st) return { ok: false, text: `not found: ${p}` }
         if (st.isDirectory && st.isDirectory()) {
           if (!args.recursive) throw new Error(`rw_remove: ${p} is a directory — pass recursive=true to delete its tree`)
+          const { removeRemoteTree } = await import('./remote-fs.js')
           const removed = await removeRemoteTree(sftp, p)
           audit('remove', `remove -r ${p}`, 0, b)
           return { ok: true, text: `removed ${removed} entries under ${p}` }
@@ -1470,6 +1467,7 @@ export async function apply(ctx, config, deps) {
         }
         const maxMatches = Math.min(Math.max(Number(args.maxMatches) || 500, 1), 2000)
         const matcher = ignoreMatcher()
+        const { searchRemote } = await import('./search.js')
         const { matches, scanned, truncated } = await searchRemote(b.pool, dir, {
           pattern,
           regex,
@@ -2341,6 +2339,7 @@ export async function apply(ctx, config, deps) {
       handler: async (req, res) => {
         if (req.method !== 'GET') return sendJson(res, 405, { ok: false, error: 'method not allowed' })
         try {
+          const { importableEntries, sshConfigPath, readSshConfigText } = await import('./sshconfig.js')
           const text = readSshConfigText()
           return sendJson(res, 200, { ok: true, file: sshConfigPath(), present: !!text, entries: importableEntries(text) })
         } catch (err) {

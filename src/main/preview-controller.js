@@ -7,6 +7,11 @@ const {
   clearPreviewCookies,
   clearPreviewCache,
   PREVIEW_COOKIE_STORAGES,
+  applyPreviewColorScheme,
+  createPreviewSessionRecord,
+  captureAnnotationScreenshot,
+  sendAnnotationCaptured,
+  createPreviewLifecycleManager,
 } = require('./preview-session');
 const path = require('node:path');
 const {
@@ -41,7 +46,7 @@ const { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, 
 /**
  * In-process preview table. Tests inject `attach`; production uses BrowserView
  * on an isolated partition so the user API key never rides the guest session.
- * @param {{ attach?: Function, onState?: (state: object) => void, onRecordingFrame?: (frame: object) => void, sessionCache?: { listSessions?: Function, clearCookies?: Function, clearCache?: Function }, createPipWindow?: Function, userDataPath?: string, showItemInFolder?: Function, clipboard?: { writeImage?: Function }, nativeImage?: { createFromPath?: Function }, blockedOrigins?: string[], getHarnessOrigin?: () => string }} [options]
+ * @param {{ attach?: Function, onState?: (state: object) => void, onRecordingFrame?: (frame: object) => void, sessionCache?: { listSessions?: Function, clearCookies?: Function, clearCache?: Function }, createPipWindow?: Function, userDataPath?: string, showItemInFolder?: Function, clipboard?: { writeImage?: Function }, nativeImage?: { createFromPath?: Function }, blockedOrigins?: string[], getHarnessOrigin?: () => string, maxActive?: number, lowPowerGpu?: boolean, hibernateAfterMs?: number, now?: () => number }} [options]
  */
 function createPreviewController(options = {}) {
   const attach = options.attach ?? defaultAttach;
@@ -103,33 +108,42 @@ function createPreviewController(options = {}) {
     if (session) publishState(session);
   }
 
+  /** @param {string} previewId @param {any} current */
+  function clearFrameCaptureSession(previewId, current) {
+    if (current.timer) clearInterval(current.timer);
+    frameCaptureSessions.delete(previewId);
+    const session = sessions.get(previewId);
+    if (session) {
+      lifecycle.syncThrottling(session);
+      lifecycle.scheduleSweep();
+    }
+  }
+
   function stopFrameCapture(previewId, consumer) {
     const current = frameCaptureSessions.get(previewId);
     if (!current || !current.consumers.has(consumer)) return;
     current.consumers.delete(consumer);
-    if (current.consumers.size > 0) return;
-    if (current.timer) {
-      clearInterval(current.timer);
-      current.timer = null;
-    }
-    frameCaptureSessions.delete(previewId);
+    if (current.consumers.size === 0) clearFrameCaptureSession(previewId, current);
   }
 
+  /** @param {string} previewId */
   function stopAllFrameCapture(previewId) {
     const current = frameCaptureSessions.get(previewId);
-    if (!current) return;
-    if (current.timer) clearInterval(current.timer);
-    frameCaptureSessions.delete(previewId);
+    if (current) clearFrameCaptureSession(previewId, current);
   }
 
   async function startFrameCapture(previewId, consumer) {
     let current = frameCaptureSessions.get(previewId);
     if (current) {
       current.consumers.add(consumer);
+      const session = sessions.get(previewId);
+      if (session) lifecycle.syncThrottling(session);
       return;
     }
     current = { timer: null, consumers: new Set([consumer]) };
     frameCaptureSessions.set(previewId, current);
+    const session = sessions.get(previewId);
+    if (session) lifecycle.syncThrottling(session);
     const prior = frameCapturesInFlight.get(previewId);
     if (prior) await prior.catch(() => { /* The previous frame consumer owns its failure; serialize the next capture after it settles. */ });
     if (frameCaptureSessions.get(previewId) !== current) return;
@@ -220,46 +234,6 @@ function createPreviewController(options = {}) {
     }
   }
 
-  async function captureAnnotationScreenshot(wc, cropRect) {
-    if (typeof wc.capturePage !== 'function') return null;
-    const image = await Promise.resolve(
-      wc.capturePage(cropRect ? {
-        x: cropRect.x,
-        y: cropRect.y,
-        width: cropRect.width,
-        height: cropRect.height,
-      } : undefined),
-    );
-    if (!image) return null;
-    let dataUrl = null;
-    if (typeof image.toDataURL === 'function') {
-      dataUrl = image.toDataURL();
-    } else if (typeof image.toPNG === 'function') {
-      const png = image.toPNG();
-      if (!png) return null;
-      dataUrl = `data:image/png;base64,${Buffer.isBuffer(png) ? png.toString('base64') : Buffer.from(png).toString('base64')}`;
-    }
-    if (!dataUrl) return null;
-    const size = typeof image.getSize === 'function'
-      ? image.getSize()
-      : { width: cropRect ? cropRect.width : 0, height: cropRect ? cropRect.height : 0 };
-    return {
-      dataUrl,
-      width: size.width,
-      height: size.height,
-      cropRect: cropRect ?? { x: 0, y: 0, width: size.width, height: size.height },
-    };
-  }
-
-  function sendCaptured(wc) {
-    try {
-      if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
-      if (typeof wc.send === 'function') wc.send(ANNOTATION_CAPTURED_CHANNEL);
-    } catch {
-      // Guest already gone after capture.
-    }
-  }
-
   function requireSession(id) {
     const session = sessions.get(id);
     if (!session) {
@@ -302,32 +276,30 @@ function createPreviewController(options = {}) {
     });
   }
 
+  const lifecycle = createPreviewLifecycleManager({
+    sessions, attach, guardView, bindGuest, urlPolicyOptions, ensureDebugger, readZoomFactor, sessionState,
+    isProtected: (id) => frameCaptureSessions.has(id) || pickSessions.has(id) || (pipSession !== null && pipSession.previewId === id),
+    maxActive: options.maxActive, lowPowerGpu: options.lowPowerGpu, hibernateAfterMs: options.hibernateAfterMs, now: options.now,
+  });
+
   return {
+    /** @param {{ url?: string, scope?: string, bounds?: any }} [input] */
     async open(input = {}) {
       const loadUrl = resolvePreviewLoadUrl(input.url, urlPolicyOptions);
       if (!loadUrl) return rejectRemote();
       const id = randomUUID();
-      const view = attach({
-        id,
-        url: loadUrl,
-        bounds: input.bounds,
-        partition: previewPartitionForScope(previewScope(input.scope)),
-        extraHeaders: null,
-      });
+      const partition = previewPartitionForScope(previewScope(input.scope));
+      const view = attach({ id, url: loadUrl, bounds: input.bounds, partition, extraHeaders: null });
       guardView(view, urlPolicyOptions);
-      const session = {
-        id,
-        url: loadUrl,
-        view,
-        loading: false,
-        title: '',
-        unreachable: false,
-        zoomFactor: DEFAULT_ZOOM_FACTOR,
-        annotationTheme: { ...DEFAULT_ANNOTATION_THEME },
-      };
+      const session = createPreviewSessionRecord({
+        id, url: loadUrl, partition, bounds: input.bounds, view,
+        now: (options.now || Date.now)(), zoomFactor: DEFAULT_ZOOM_FACTOR, annotationTheme: { ...DEFAULT_ANNOTATION_THEME },
+      });
       sessions.set(id, session);
       bindGuest(session);
+      lifecycle.syncThrottling(session);
       view.webContents.loadURL(loadUrl);
+      void lifecycle.sweep();
       return { ok: true, id, url: loadUrl };
     },
 
@@ -335,80 +307,112 @@ function createPreviewController(options = {}) {
       const loadUrl = resolvePreviewLoadUrl(url, urlPolicyOptions);
       if (!loadUrl) return rejectRemote();
       const session = requireSession(id);
-      session.view.webContents.loadURL(loadUrl);
-      session.url = loadUrl;
+      if (session.hibernated) {
+        await lifecycle.ensureAwake(session, { reloadUrl: loadUrl });
+      } else {
+        lifecycle.touch(session);
+        session.view.webContents.loadURL(loadUrl);
+        session.url = loadUrl;
+      }
       return { ok: true, id, url: loadUrl };
     },
 
     async resize(id, bounds) {
       const session = sessions.get(id);
       if (!session || !bounds) return;
-      session.view.setBounds(bounds);
+      session.bounds = bounds;
+      if (session.view) session.view.setBounds(bounds);
     },
 
     async hide(id) {
       const session = sessions.get(id);
       if (!session) return;
-      session.view.setVisible(false);
+      session.hidden = true;
+      if (typeof session.hiddenAt !== 'number') session.hiddenAt = (options.now || Date.now)();
+      if (session.view) {
+        session.view.setVisible(false);
+        lifecycle.syncThrottling(session);
+      }
+      void lifecycle.sweep();
     },
 
     async show(id, bounds) {
       const session = requireSession(id);
-      session.view.setVisible(true);
-      if (bounds) session.view.setBounds(bounds);
+      if (session.hibernated || !session.view) {
+        await lifecycle.ensureAwake(session, { show: true, bounds });
+      } else {
+        lifecycle.activateLiveView(session, { show: true, bounds });
+      }
+      lifecycle.scheduleSweep();
     },
 
     async back(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       const contents = session.view.webContents;
       if (typeof contents.canGoBack === 'function' && contents.canGoBack() && typeof contents.goBack === 'function') {
         contents.goBack();
       }
-      return sessionState(session);
+      return lifecycle.safeState(session);
     },
 
     async forward(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       const contents = session.view.webContents;
       if (typeof contents.canGoForward === 'function' && contents.canGoForward() && typeof contents.goForward === 'function') {
         contents.goForward();
       }
-      return sessionState(session);
+      return lifecycle.safeState(session);
     },
 
     async reload(id) {
       const session = requireSession(id);
+      const wasHibernated = session.hibernated;
+      if (wasHibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       const contents = session.view.webContents;
-      if (typeof contents.reload === 'function') contents.reload();
-      return sessionState(session);
+      if (!wasHibernated && typeof contents.reload === 'function') contents.reload();
+      return lifecycle.safeState(session);
     },
 
     async hardReload(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       const contents = session.view.webContents;
       if (typeof contents.reloadIgnoringCache === 'function') contents.reloadIgnoringCache();
-      return sessionState(session);
+      return lifecycle.safeState(session);
     },
 
     async stop(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) return lifecycle.safeState(session);
       const contents = session.view.webContents;
       if (typeof contents.stop === 'function') contents.stop();
-      return sessionState(session);
+      return lifecycle.safeState(session);
     },
 
     async zoomIn(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       return applyZoom(session, nextZoomLevel(readZoomFactor(session), 'in'));
     },
 
     async zoomOut(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       return applyZoom(session, nextZoomLevel(readZoomFactor(session), 'out'));
     },
 
     async resetZoom(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       return applyZoom(session, DEFAULT_ZOOM_FACTOR);
     },
 
@@ -417,17 +421,11 @@ function createPreviewController(options = {}) {
         return { ok: false, message: 'invalid color scheme' };
       }
       const session = requireSession(id);
-      const contents = session.view.webContents;
-      const dbg = ensureDebugger(contents);
-      if (dbg && typeof dbg.sendCommand === 'function') {
-        await dbg.sendCommand('Emulation.setEmulatedMedia', {
-          features: [{
-            name: 'prefers-color-scheme',
-            value: scheme === 'system' ? '' : scheme,
-          }],
-        });
-      }
-      return sessionState(session);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
+      session.colorScheme = scheme;
+      await applyPreviewColorScheme(session.view.webContents, ensureDebugger, scheme);
+      return lifecycle.safeState(session);
     },
 
     async clearCookies() {
@@ -459,6 +457,8 @@ function createPreviewController(options = {}) {
     async captureScreenshot(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
+      else lifecycle.touch(session);
       const contents = session.view.webContents;
       try {
         if (typeof contents.capturePage !== 'function') {
@@ -494,7 +494,7 @@ function createPreviewController(options = {}) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
       session.annotationTheme = { ...DEFAULT_ANNOTATION_THEME, ...theme };
-      const wc = session.view.webContents;
+      const wc = session.view?.webContents;
       if (wc && typeof wc.send === 'function' && (typeof wc.isDestroyed !== 'function' || !wc.isDestroyed())) {
         wc.send(ANNOTATION_THEME_CHANNEL, theme);
       }
@@ -505,11 +505,13 @@ function createPreviewController(options = {}) {
       const pending = pickSessions.get(id);
       if (pending) pending.cancel();
       const session = sessions.get(id);
-      if (session) {
+      if (session?.view) {
         const wc = session.view.webContents;
         if (wc && typeof wc.send === 'function' && (typeof wc.isDestroyed !== 'function' || !wc.isDestroyed())) {
           wc.send(CANCEL_PICK_CHANNEL);
         }
+        lifecycle.syncThrottling(session);
+        lifecycle.scheduleSweep();
       }
       return { ok: true };
     },
@@ -517,6 +519,8 @@ function createPreviewController(options = {}) {
     async pickElement(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
+      else lifecycle.touch(session);
       const previous = pickSessions.get(id);
       if (previous) previous.cancel();
       const wc = session.view.webContents;
@@ -527,6 +531,8 @@ function createPreviewController(options = {}) {
           settled = true;
           pickSessions.delete(id);
           cleanup();
+          lifecycle.syncThrottling(session);
+          lifecycle.scheduleSweep();
           resolve(result);
         };
         const onMessage = (_event, payload, crop) => {
@@ -536,7 +542,7 @@ function createPreviewController(options = {}) {
           }
           const cropRect = normalizeCaptureRect(crop);
           Promise.resolve(captureAnnotationScreenshot(wc, cropRect)).then((screenshot) => {
-            sendCaptured(wc);
+            sendAnnotationCaptured(wc, ANNOTATION_CAPTURED_CHANNEL);
             const annotation = screenshot ? { ...payload, screenshot } : payload;
             finish({
               ok: true,
@@ -544,7 +550,7 @@ function createPreviewController(options = {}) {
               screenshot: screenshot || undefined,
             });
           }, () => {
-            sendCaptured(wc);
+            sendAnnotationCaptured(wc, ANNOTATION_CAPTURED_CHANNEL);
             finish({ ok: true, annotation: payload });
           });
         };
@@ -566,6 +572,7 @@ function createPreviewController(options = {}) {
             finish({ ok: false, message: 'cancelled' });
           },
         });
+        lifecycle.syncThrottling(session);
         if (wc.ipc && typeof wc.ipc.on === 'function') wc.ipc.on(ELEMENT_PICKED_CHANNEL, onMessage);
         if (typeof wc.once === 'function') wc.once('destroyed', onDestroyed);
         if (typeof wc.on === 'function') wc.on('did-start-navigation', onNavigated);
@@ -580,11 +587,13 @@ function createPreviewController(options = {}) {
     },
 
     async state(id) {
-      return sessionState(requireSession(id));
+      return lifecycle.safeState(requireSession(id));
     },
 
     async openDevTools(id) {
       const session = requireSession(id);
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
+      else lifecycle.touch(session);
       const contents = session.view.webContents;
       if (typeof contents.openDevTools === 'function') contents.openDevTools({ mode: 'detach' });
       return { ok: true, id };
@@ -599,19 +608,22 @@ function createPreviewController(options = {}) {
       stopAllFrameCapture(id);
       const pending = pickSessions.get(id);
       if (pending) pending.cancel();
-      session.view.destroy();
+      session.view?.destroy?.();
+      session.view = null;
       sessions.delete(id);
+      lifecycle.scheduleSweep();
     },
 
     /** Destroy every live view (app quit, harness restart, renderer teardown). */
     async closeAll() {
+      lifecycle.clearTimer();
       releasePictureInPicture(true);
       for (const previewId of [...frameCaptureSessions.keys()]) stopAllFrameCapture(previewId);
       for (const pending of [...pickSessions.values()]) pending.cancel();
       pickSessions.clear();
       for (const session of sessions.values()) {
         try {
-          session.view.destroy();
+          session.view?.destroy?.();
         } catch {
           // A view that already closed must not block the sweep.
         }
@@ -622,10 +634,14 @@ function createPreviewController(options = {}) {
     async openPictureInPicture(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
+      else lifecycle.touch(session);
       if (pipSession && !pipSession.window.isDestroyed?.()) {
         if (pipSession.previewId === id) { pipSession.window.showInactive(); return { ok: true }; }
         releasePictureInPicture(true);
       } else if (pipSession) releasePictureInPicture(false);
+      session.hidden = true;
+      if (typeof session.hiddenAt !== 'number') session.hiddenAt = (options.now || Date.now)();
       session.view.setVisible(false);
       const win = createPipWindow({
         width: PICTURE_IN_PICTURE_INITIAL_WIDTH, height: PICTURE_IN_PICTURE_INITIAL_HEIGHT,
@@ -661,6 +677,8 @@ function createPreviewController(options = {}) {
     async startRecording(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
+      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
+      else lifecycle.touch(session);
       await startFrameCapture(id, 'recording');
       return { ok: true };
     },

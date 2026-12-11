@@ -343,6 +343,12 @@ window.__ModuleLoader__.load({
       errReferenceNotFound: '找不到该参考资料记录。',
       errBodyTooLarge: '提交内容超出大小限制。',
       errRequestFailed: '请求失败，请稍后重试。',
+      loadingProjects: '正在加载项目…',
+      loadProjectsFailed: '无法加载项目列表',
+      sseDisconnected: '实时更新已断开，正在重连…',
+      sseUnavailable: '当前环境不支持实时更新，请手动刷新。',
+      refreshNow: '手动刷新',
+      refreshStaleWarning: '后台刷新失败，当前显示上次已加载的数据：',
     }
 
     /** @type {Record<string, string>} */
@@ -629,6 +635,12 @@ window.__ModuleLoader__.load({
       errReferenceNotFound: 'Reference entry not found.',
       errBodyTooLarge: 'Request payload exceeds size limit.',
       errRequestFailed: 'Request failed. Please try again.',
+      loadingProjects: 'Loading projects…',
+      loadProjectsFailed: 'Could not load projects',
+      sseDisconnected: 'Live updates disconnected. Reconnecting…',
+      sseUnavailable: 'Live updates are unavailable. Refresh manually.',
+      refreshNow: 'Refresh',
+      refreshStaleWarning: 'Background refresh failed. Showing last loaded data: ',
     }
 
     function formatCopy(template, params) {
@@ -691,6 +703,7 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 /* Overview Canvas (0 projects empty hero & >=1 projects 920px card grid) */
 .pj-overview-empty{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px 24px 72px;text-align:center;max-width:420px;margin:0 auto}
 .pj-empty-mark{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:var(--dsh-icon-tile-radius,var(--dsw-radius-md));border:0.5px solid var(--dsh-panel-card-border,var(--dsw-alias-border-l2));background:var(--dsh-panel-card-bg,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-secondary);margin-bottom:2px}
+.pj-empty-mark-error{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);color:var(--dsw-alias-state-error-primary)}
 .pj-empty-heading{margin:0;font-size:18px;line-height:26px;font-weight:600;letter-spacing:-0.01em;color:var(--dsw-alias-label-primary);text-wrap:balance}
 .pj-empty-desc{margin:0 0 4px;max-width:340px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);text-wrap:balance;word-break:keep-all;overflow-wrap:break-word;line-break:strict}
 
@@ -718,6 +731,8 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-chat-host{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
 .pj-center-state{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;text-wrap:balance;max-width:440px;margin:0 auto;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px}
 .pj-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:0.5px solid var(--dsw-alias-border-l2);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent);color:var(--dsw-alias-state-warn-label);font-size:12px;line-height:18px;flex:none}
+.pj-banner-copy{display:inline-flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}
+.pj-banner-actions{display:inline-flex;align-items:center;gap:8px;flex:none}
 
 /* Wide Task Detail Drill-In (lives inside .pj-stage for 600px+ Chat & Diff) */
 .pj-detail-shell{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
@@ -736,7 +751,7 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 /* Right Context Drawer (transparent single-ground docked, elevated surface overlay on narrow) */
 .pj-overlay-host{position:absolute;inset:0;pointer-events:none;z-index:30}
 .pj-exec{position:relative;display:flex;flex-direction:column;flex:0 0 auto;min-width:0;min-height:0;background:transparent;border-left:0.5px solid var(--dsh-panel-header-border,var(--dsw-alias-border-l2))}
-.pj-exec.pj-exec-overlay{position:absolute;top:0;right:0;bottom:0;z-index:30;pointer-events:auto;max-width:min(360px,calc(100% - 24px));border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);background:var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-layer-2));box-shadow:var(--dsw-elevation-stroke),var(--dsh-popover-shadow,var(--dsw-elevation-prominent))}
+.pj-exec.pj-exec-overlay{position:absolute;top:0;right:0;bottom:0;z-index:30;pointer-events:auto;max-width:min(360px,calc(100% - 24px));border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);background:var(--dsh-panel-elevated-surface-bg,var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-layer-2)));box-shadow:var(--dsw-elevation-stroke),var(--dsh-popover-shadow,var(--dsw-elevation-prominent))}
 .pj-resizer{position:absolute;top:0;bottom:0;left:-3px;width:6px;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none;z-index:6}
 .pj-resizer:focus-visible{background:color-mix(in srgb,var(--dsw-alias-border-l3) 70%,transparent)}
 @media (hover: hover){.pj-resizer:hover{background:color-mix(in srgb,var(--dsw-alias-border-l3) 70%,transparent)}}
@@ -894,7 +909,7 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-section:last-child{border-bottom:0;padding-bottom:0}
 .pj-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .pj-section-title{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary)}
-.pj-dirty-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:10px 14px;border:0;border-radius:var(--dsh-panel-card-radius,var(--dsw-radius-md));background:var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-layer-3));box-shadow:0 0 0 0.5px var(--dsh-panel-card-border,var(--dsw-alias-border-l2)),var(--dsw-shadow-lv2)}
+.pj-dirty-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:10px 14px;border:0;border-radius:var(--dsh-panel-card-radius,var(--dsw-radius-md));background:var(--dsh-panel-elevated-surface-bg,var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-layer-3)));box-shadow:0 0 0 0.5px var(--dsh-panel-card-border,var(--dsw-alias-border-l2)),var(--dsw-shadow-lv2)}
 .pj-dirty-status{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .pj-dirty-msg{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}
 
@@ -934,6 +949,38 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 :root[data-dsh-minimal] .pj-page *,:root[data-dsh-minimal] .pj-page .pj-switcher-btn,:root[data-dsh-minimal] .pj-page .pj-icon-btn,:root[data-dsh-minimal] .pj-page .pj-card,:root[data-dsh-minimal] .pj-page .pj-lib-row,:root[data-dsh-minimal] .pj-page .pj-mem-card,:root[data-dsh-minimal] .pj-page .pj-task-card,:root[data-dsh-minimal] .pj-page .pj-task-card-wrap,:root[data-dsh-minimal] .pj-page .pj-menu-row,:root[data-dsh-minimal] .pj-page .pj-textarea,:root[data-dsh-minimal] .pj-page .pj-select,:root[data-dsh-minimal] .pj-page .pj-settings-nav-btn,:root[data-dsh-minimal] .pj-page .pj-budget-fill,:root[data-dsh-minimal] .pj-page .pj-memory-row,:root[data-dsh-minimal] .pj-page .pj-switch-fallback,:root[data-dsh-minimal] .pj-page .pj-switch-fallback-thumb,:root[data-dsh-minimal] .pj-page .pj-seg-fallback-btn,:root[data-dsh-minimal] .pj-dispatch-card{transition:none;animation:none}
 ${DISPATCH_SHARED_CSS}
 `
+
+    const PAGE_STYLE_ID = 'dsh-project-page-css'
+    let pageStyleRefCount = 0
+    /** @type {HTMLStyleElement | null} */
+    let pageStyleNode = null
+
+    function usePageStyles() {
+      useLayoutEffect(() => {
+        if (typeof document === 'undefined' || !document.head) return undefined
+        if (pageStyleRefCount === 0 || !pageStyleNode || !pageStyleNode.isConnected) {
+          const existing = document.getElementById(PAGE_STYLE_ID)
+          if (existing && existing.tagName === 'STYLE') {
+            pageStyleNode = /** @type {HTMLStyleElement} */ (existing)
+          } else {
+            const styleEl = document.createElement('style')
+            styleEl.id = PAGE_STYLE_ID
+            styleEl.setAttribute('data-dsh-project-style', 'true')
+            styleEl.textContent = PAGE_CSS
+            document.head.appendChild(styleEl)
+            pageStyleNode = styleEl
+          }
+        }
+        pageStyleRefCount += 1
+        return () => {
+          pageStyleRefCount = Math.max(0, pageStyleRefCount - 1)
+          if (pageStyleRefCount === 0 && pageStyleNode) {
+            if (pageStyleNode.parentNode) pageStyleNode.parentNode.removeChild(pageStyleNode)
+            pageStyleNode = null
+          }
+        }
+      }, [])
+    }
 
     // =========================================================================
     // Section 2: HTTP Client & SSE Real-Time Event Subscription
@@ -1870,9 +1917,27 @@ ${DISPATCH_SHARED_CSS}
     // Section 7: Overview, Topbar Switcher, Task Detail & Tasks Drawer
     // =========================================================================
 
+    /**
+     * @param {{
+     *   projects: any[],
+     *   loadState?: string,
+     *   loadError?: string,
+     *   busy?: boolean,
+     *   onRetry?: () => void,
+     *   onSelect: (entry: any) => void,
+     *   onNewProject: () => void,
+     *   onOpenSettings: (entry: any) => void,
+     *   onArchiveToggle: (entry: any, archived: boolean) => void,
+     *   onRequestDelete: (entry: any) => void,
+     *   t: (key: string) => string,
+     * }} props
+     */
     function ProjectsOverview({
       projects,
+      loadState,
+      loadError,
       busy,
+      onRetry,
       onSelect,
       onNewProject,
       onOpenSettings,
@@ -1886,6 +1951,45 @@ ${DISPATCH_SHARED_CSS}
       const visibleProjects = showArchived ? projects : activeProjects
 
       if (projects.length === 0) {
+        if (loadState === 'loading') {
+          return h(
+            Fragment,
+            null,
+            h('header', { className: 'pj-topbar pj-topbar-quiet', 'aria-hidden': 'true' }),
+            h(
+              'section',
+              { className: 'pj-center-state', role: 'status', 'data-projects-loading': 'true', 'aria-label': t('loadingProjects') },
+              h(UIStateDot, { state: 'ongoing', size: 16 }),
+              h('span', null, t('loadingProjects')),
+            ),
+          )
+        }
+        if (loadState === 'error') {
+          return h(
+            Fragment,
+            null,
+            h('header', { className: 'pj-topbar pj-topbar-quiet', 'aria-hidden': 'true' }),
+            h(
+              'section',
+              { className: 'pj-overview-empty', role: 'alert', 'data-projects-error': 'true', 'aria-label': t('loadProjectsFailed') },
+              h('div', { className: 'pj-empty-mark pj-empty-mark-error' }, h(Icon, { name: 'IconWarningOutlineRegular', size: 22 })),
+              h('h1', { className: 'pj-empty-heading' }, t('loadProjectsFailed')),
+              h('p', { className: 'pj-empty-desc' }, loadError || t('errRequestFailed')),
+              h(
+                UIButton,
+                {
+                  variant: 'primary',
+                  size: 'md',
+                  shape: 'pill',
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 14 }),
+                  disabled: busy,
+                  onClick: onRetry,
+                },
+                t('retryAction'),
+              ),
+            ),
+          )
+        }
         return h(
           Fragment,
           null,
@@ -2372,6 +2476,27 @@ ${DISPATCH_SHARED_CSS}
       )
     }
 
+    const TaskDiffCodeBlock = React.memo(
+      /** @param {{ diffText: string }} props */
+      function TaskDiffCodeBlock({ diffText }) {
+      const lines = useMemo(() => {
+        if (!diffText) return null
+        return diffText.split('\n').map((line, i) => {
+          const cls = line.startsWith('+') && !line.startsWith('+++')
+            ? 'pj-diff-line pj-diff-line-add'
+            : line.startsWith('-') && !line.startsWith('---')
+              ? 'pj-diff-line pj-diff-line-del'
+              : line.startsWith('@@')
+                ? 'pj-diff-line pj-diff-line-hunk'
+                : 'pj-diff-line'
+          return h('span', { key: i, className: cls }, `${line}\n`)
+        })
+      }, [diffText])
+
+      if (!lines) return null
+      return h('pre', { className: 'pj-diff-pre', 'data-diff-code-block': 'true' }, lines)
+    })
+
     function TaskDiffPanel({ projectId, task, refreshToken, onMerge, onCleanup, canSendFeedback, onSendFeedback, busy, t }) {
       const [loading, setLoading] = useState(true)
       const [data, setData] = useState(null)
@@ -2572,21 +2697,7 @@ ${DISPATCH_SHARED_CSS}
                           ),
                         ),
                       data && data.truncated && h('p', { className: 'pj-hint' }, t('diffTruncated')),
-                      diffText &&
-                        h(
-                          'pre',
-                          { className: 'pj-diff-pre' },
-                          diffText.split('\n').map((line, i) => {
-                            const cls = line.startsWith('+') && !line.startsWith('+++')
-                              ? 'pj-diff-line pj-diff-line-add'
-                              : line.startsWith('-') && !line.startsWith('---')
-                                ? 'pj-diff-line pj-diff-line-del'
-                                : line.startsWith('@@')
-                                  ? 'pj-diff-line pj-diff-line-hunk'
-                                  : 'pj-diff-line'
-                            return h('span', { key: i, className: cls }, `${line}\n`)
-                          }),
-                        ),
+                      diffText && h(TaskDiffCodeBlock, { diffText }),
                     ),
         ),
         h(
@@ -4903,6 +5014,7 @@ ${DISPATCH_SHARED_CSS}
       SessionProvider,
       useWorkspaces,
     }) {
+      usePageStyles()
       useStoreValue(localeStore)
       const t = translate
 
@@ -4911,6 +5023,10 @@ ${DISPATCH_SHARED_CSS}
       const [containerWidth, setContainerWidth] = useState(0)
 
       const [projects, setProjects] = useState([])
+      const [loadState, setLoadState] = useState('loading')
+      const [loadError, setLoadError] = useState('')
+      const [sseState, setSseState] = useState('connecting')
+      const [refreshError, setRefreshError] = useState('')
       const [viewMode, setViewMode] = useState('overview')
       const [selectedId, setSelectedId] = useState(null)
       const [detail, setDetail] = useState(null)
@@ -4946,6 +5062,7 @@ ${DISPATCH_SHARED_CSS}
       const [execWidth, setExecWidth] = useState(() => readStoredNumber('execWidth', EXEC_DEFAULT_WIDTH))
       const [resizing, setResizing] = useState(false)
 
+      const projectsRef = useRef([])
       const selectedRef = useRef(null)
       const viewModeRef = useRef('overview')
       const listReqSeq = useRef(0)
@@ -4953,6 +5070,7 @@ ${DISPATCH_SHARED_CSS}
       const pendingOpenRef = useRef(null)
       const prevTaskStatusRef = useRef(new Map())
       const notifiedEventsRef = useRef(new Set())
+      const resizeCleanupRef = useRef(null)
       const mountedRef = useRef(true)
 
       useEffect(() => {
@@ -4961,6 +5079,10 @@ ${DISPATCH_SHARED_CSS}
           mountedRef.current = false
           listReqSeq.current += 1
           detailReqSeq.current += 1
+          if (typeof resizeCleanupRef.current === 'function') {
+            resizeCleanupRef.current()
+            resizeCleanupRef.current = null
+          }
         }
       }, [])
 
@@ -5010,7 +5132,10 @@ ${DISPATCH_SHARED_CSS}
         const data = await api('/projects')
         if (!mountedRef.current || seq !== listReqSeq.current) return null
         const list = Array.isArray(data.projects) ? data.projects : []
+        projectsRef.current = list
         setProjects(list)
+        setLoadState('ready')
+        setLoadError('')
         return list
       }, [])
 
@@ -5028,6 +5153,7 @@ ${DISPATCH_SHARED_CSS}
         const list = await loadProjects()
         if (!list) return
         if (list.length === 0) {
+          setRefreshError('')
           selectedRef.current = null
           setSelectedId(null)
           setDetail(null)
@@ -5046,7 +5172,38 @@ ${DISPATCH_SHARED_CSS}
           }
           await loadDetail(target)
         }
+        if (mountedRef.current) setRefreshError('')
       }, [loadDetail, loadProjects])
+
+      const handleRetryLoad = useCallback(() => {
+        setLoadState('loading')
+        setLoadError('')
+        void refresh().catch((/** @type {unknown} */ err) => {
+          if (!mountedRef.current) return
+          const msg = formatProjectError(err, t)
+          if (projectsRef.current.length === 0) {
+            setLoadState('error')
+            setLoadError(msg)
+          } else {
+            setRefreshError(msg)
+          }
+          showToast(msg, { tone: 'error' })
+        })
+      }, [refresh, showToast, t])
+
+      const handleManualRefresh = useCallback(() => {
+        void refresh(selectedRef.current, { stayOverview: viewModeRef.current === 'overview' }).catch((/** @type {unknown} */ err) => {
+          if (!mountedRef.current) return
+          const msg = formatProjectError(err, t)
+          if (projectsRef.current.length === 0) {
+            setLoadState('error')
+            setLoadError(msg)
+          } else {
+            setRefreshError(msg)
+          }
+          showToast(msg, { tone: 'error' })
+        })
+      }, [refresh, showToast, t])
 
       useEffect(() => {
         let stopped = false
@@ -5054,8 +5211,21 @@ ${DISPATCH_SHARED_CSS}
         let pendingProjectIds = new Set()
         let pendingAll = false
 
-        void refresh().catch((err) => {
-          if (!stopped) showToast(formatProjectError(err, t), { tone: 'error' })
+        const recordRefreshError = (/** @type {unknown} */ err) => {
+          if (stopped || !mountedRef.current) return
+          setRefreshError(formatProjectError(err, t))
+        }
+
+        void refresh().catch((/** @type {unknown} */ err) => {
+          if (stopped || !mountedRef.current) return
+          const msg = formatProjectError(err, t)
+          if (projectsRef.current.length === 0) {
+            setLoadState('error')
+            setLoadError(msg)
+          } else {
+            setRefreshError(msg)
+          }
+          showToast(msg, { tone: 'error' })
         })
 
         const scheduleRefresh = (evt) => {
@@ -5072,6 +5242,7 @@ ${DISPATCH_SHARED_CSS}
             void loadProjects().then((list) => {
               if (stopped || !list) return
               if (list.length === 0) {
+                setRefreshError('')
                 selectedRef.current = null
                 setSelectedId(null)
                 setDetail(null)
@@ -5083,22 +5254,35 @@ ${DISPATCH_SHARED_CSS}
                 const fallback = (list.find((p) => !p.archived) || list[0])?.id || null
                 selectedRef.current = fallback
                 setSelectedId(fallback)
-                if (fallback) void loadDetail(fallback).catch(() => {})
-                else setDetail(null)
+                if (fallback) {
+                  void loadDetail(fallback)
+                    .then((/** @type {unknown} */ res) => { if (!stopped && mountedRef.current && res) setRefreshError('') })
+                    .catch(recordRefreshError)
+                } else {
+                  setDetail(null)
+                  setRefreshError('')
+                }
                 return
               }
               const activeId = selectedRef.current
               if (activeId && (refreshAll || hintedIds.size === 0 || hintedIds.has(activeId))) {
-                void loadDetail(activeId).catch(() => {})
+                void loadDetail(activeId)
+                  .then((/** @type {unknown} */ res) => { if (!stopped && mountedRef.current && res) setRefreshError('') })
+                  .catch(recordRefreshError)
                 setDiffRefreshToken((n) => n + 1)
+              } else {
+                setRefreshError('')
               }
-            }).catch(() => {})
+            }).catch(recordRefreshError)
           }, 80)
         }
 
         const unsubscribe = subscribeProjectEvents({
           onUpdate: scheduleRefresh,
           onReconnect: () => scheduleRefresh(null),
+          onStateChange: (/** @type {string} */ nextState) => {
+            if (!stopped && mountedRef.current) setSseState(nextState)
+          },
         })
 
         return () => {
@@ -5106,7 +5290,7 @@ ${DISPATCH_SHARED_CSS}
           if (flushTimer !== null) clearTimeout(flushTimer)
           unsubscribe()
         }
-      }, [loadDetail, loadProjects, refresh])
+      }, [loadDetail, loadProjects, refresh, showToast, t])
 
       useEffect(() => {
         let stopped = false
@@ -5777,23 +5961,64 @@ ${DISPATCH_SHARED_CSS}
         if (!event || (typeof event.button === 'number' && event.button !== 0)) return
         event.preventDefault?.()
         if (typeof window === 'undefined') return
+        if (typeof resizeCleanupRef.current === 'function') {
+          resizeCleanupRef.current()
+          resizeCleanupRef.current = null
+        }
         const startX = Number(event.clientX) || 0
         const from = tasksLayout.width
         const ceiling = containerWidth > 0 ? Math.min(EXEC_MAX_WIDTH, Math.max(EXEC_MIN_WIDTH, containerWidth - MAIN_MIN_WIDTH)) : EXEC_MAX_WIDTH
+        const raf = typeof window.requestAnimationFrame === 'function'
+          ? window.requestAnimationFrame.bind(window)
+          : (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null)
+        const caf = typeof window.cancelAnimationFrame === 'function'
+          ? window.cancelAnimationFrame.bind(window)
+          : (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : null)
         let latest = from
+        /** @type {number | null} */
+        let rafId = null
+        /** @type {number | null} */
+        let pendingWidth = null
         setResizing(true)
+        const flushWidth = () => {
+          rafId = null
+          if (pendingWidth !== null) {
+            const next = pendingWidth
+            pendingWidth = null
+            if (mountedRef.current) setExecWidth(next)
+          }
+        }
         const onMove = (ev) => {
           const delta = (Number(ev.clientX) || 0) - startX
           latest = Math.round(clamp(from - delta, EXEC_MIN_WIDTH, ceiling))
-          setExecWidth(latest)
+          if (raf) {
+            pendingWidth = latest
+            if (rafId === null) rafId = raf(flushWidth)
+          } else {
+            setExecWidth(latest)
+          }
         }
-        const onEnd = () => {
+        const cleanupListeners = () => {
           window.removeEventListener('pointermove', onMove)
           window.removeEventListener('pointerup', onEnd)
           window.removeEventListener('pointercancel', onEnd)
-          setResizing(false)
+          if (rafId !== null && caf) {
+            caf(rafId)
+            rafId = null
+          }
+        }
+        const onEnd = () => {
+          cleanupListeners()
+          resizeCleanupRef.current = null
+          if (pendingWidth !== null) {
+            const finalWidth = pendingWidth
+            pendingWidth = null
+            if (mountedRef.current) setExecWidth(finalWidth)
+          }
+          if (mountedRef.current) setResizing(false)
           writeStored('execWidth', latest)
         }
+        resizeCleanupRef.current = cleanupListeners
         window.addEventListener('pointermove', onMove)
         window.addEventListener('pointerup', onEnd)
         window.addEventListener('pointercancel', onEnd)
@@ -5811,22 +6036,99 @@ ${DISPATCH_SHARED_CSS}
       }
 
       const showWorkspace = viewMode === 'workspace' && Boolean(project)
+      const showSseBanner = (sseState === 'disconnected' || sseState === 'unavailable') && !(loadState === 'error' && projects.length === 0)
+      const showRefreshErrorBanner = Boolean(refreshError) && !(loadState === 'error' && projects.length === 0)
+      const statusBanners = h(
+        Fragment,
+        null,
+        showSseBanner &&
+          h(
+            'div',
+            { className: 'pj-banner', role: 'status', 'data-projects-sse-status': sseState },
+            h(
+              'span',
+              { className: 'pj-banner-copy' },
+              h(Icon, { name: 'IconWarningOutlineRegular', size: 14 }),
+              h('span', null, sseState === 'unavailable' ? t('sseUnavailable') : t('sseDisconnected')),
+            ),
+            h(
+              'div',
+              { className: 'pj-banner-actions' },
+              h(
+                UIButton,
+                {
+                  variant: 'outline',
+                  size: 'sm',
+                  shape: 'pill',
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 12 }),
+                  disabled: busy,
+                  onClick: handleManualRefresh,
+                },
+                t('refreshNow'),
+              ),
+            ),
+          ),
+        showRefreshErrorBanner &&
+          h(
+            'div',
+            { className: 'pj-banner', role: 'status', 'data-projects-refresh-error': 'true' },
+            h(
+              'span',
+              { className: 'pj-banner-copy' },
+              h(Icon, { name: 'IconWarningOutlineRegular', size: 14 }),
+              h('span', null, `${t('refreshStaleWarning')}${refreshError}`),
+            ),
+            h(
+              'div',
+              { className: 'pj-banner-actions' },
+              h(
+                UIButton,
+                {
+                  variant: 'outline',
+                  size: 'sm',
+                  shape: 'pill',
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 12 }),
+                  disabled: busy,
+                  onClick: handleManualRefresh,
+                },
+                t('retryAction'),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'pj-icon-btn',
+                  'aria-label': t('close'),
+                  onClick: () => setRefreshError(''),
+                },
+                h(Icon, { name: 'IconCloseOutlineRegular', size: 13 }),
+              ),
+            ),
+          ),
+      )
 
       return h(
         'div',
         { ref: pageRef, className: `pj-page${resizing ? ' pj-resizing' : ''}`, 'data-projects-page': 'true' },
-        h('style', { dangerouslySetInnerHTML: { __html: PAGE_CSS } }),
         !showWorkspace
-          ? h(ProjectsOverview, {
-              projects,
-              busy,
-              onSelect: (entry) => handleSelectProject(entry),
-              onNewProject: () => setShowNewProject(true),
-              onOpenSettings: (entry) => handleSelectProject(entry, { stayOverview: true, openSettings: true }),
-              onArchiveToggle: (entry, archived) => handlePatchProject({ archived }, entry.id),
-              onRequestDelete: (entry) => setDeleteTarget(entry),
-              t,
-            })
+          ? h(
+              Fragment,
+              null,
+              statusBanners,
+              h(ProjectsOverview, {
+                projects,
+                loadState,
+                loadError,
+                busy,
+                onRetry: handleRetryLoad,
+                onSelect: (entry) => handleSelectProject(entry),
+                onNewProject: () => setShowNewProject(true),
+                onOpenSettings: (entry) => handleSelectProject(entry, { stayOverview: true, openSettings: true }),
+                onArchiveToggle: (entry, archived) => handlePatchProject({ archived }, entry.id),
+                onRequestDelete: (entry) => setDeleteTarget(entry),
+                t,
+              }),
+            )
           : h(
               Fragment,
               null,
@@ -5848,6 +6150,7 @@ ${DISPATCH_SHARED_CSS}
                 settingsBtnRef,
                 t,
               }),
+              statusBanners,
               h(
                 'div',
                 { className: 'pj-body' },

@@ -79,7 +79,11 @@ test('manifest keeps the packaging contract after-pack depends on', () => {
   assert.equal(build.electronDist, 'node_modules/electron/dist');
   assert.equal(build.extraMetadata?.main, 'src/main/index.js');
   assert.equal(Array.isArray(build.files), true);
+  assert.equal(pkg.devDependencies?.electron, '44.11.5');
   for (const unpack of [
+    'src/main/wisle-desktop-host.mjs',
+    'src/shared/dsh-install-anchor.js',
+    'node_modules/node-pty/prebuilds/${platform}-${arch}/**/*',
     'src/main/dshd-daemon-runner.mjs',
     'src/main/dshd-daemon-hooks.mjs',
     'src/shared/dshd-host-rpc-spec.js',
@@ -114,24 +118,35 @@ test('rounded-window motion bridge is a production dependency unpacked in both p
   }
 });
 
-test('pet package excludes dormant assets without removing active fallbacks', () => {
-  const files = pkg.build.files;
-  for (const excluded of [
-    '!src/renderer/pet-live2d/avatar/model_hd.onnx',
-    '!src/renderer/pet-live2d/avatar/character_hd.png',
-    '!src/renderer/pet-live2d/rig/backup-v1/**',
-    '!src/renderer/pet-live2d/rig/master-v1.png',
-    '!src/renderer/pet-live2d/rig/shell-*.png',
+test('pet assets omit dormant backups and keep active fallbacks', () => {
+  for (const removed of [
+    'src/renderer/pet-live2d/avatar/model_hd.onnx',
+    'src/renderer/pet-live2d/avatar/character_hd.png',
+    'src/renderer/pet-live2d/rig/backup-v1',
+    'src/renderer/pet-live2d/rig/master-v1.png',
   ]) {
-    assert.ok(files.includes(excluded), `dormant pet asset reached the package: ${excluded}`);
+    assert.equal(
+      fs.existsSync(path.join(ROOT, removed)),
+      false,
+      `dormant pet asset must stay removed: ${removed}`,
+    );
   }
-  const rig = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/renderer/pet-live2d/rig/manifest.json'), 'utf8'));
-  assert.equal(rig.master, undefined, 'the packaged rig manifest must not point to the excluded source master');
+  const rigDir = path.join(ROOT, 'src/renderer/pet-live2d/rig');
+  const shellVariants = fs.readdirSync(rigDir).filter((name) => /^shell-.*\.png$/.test(name));
+  assert.deepEqual(shellVariants, [], 'dormant shell-*.png variants must stay removed');
+  for (const activeAvatar of [
+    'src/renderer/pet-live2d/avatar/model.onnx',
+    'src/renderer/pet-live2d/avatar/character.png',
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT, activeAvatar)), `missing active pet avatar asset: ${activeAvatar}`);
+  }
+  const rig = JSON.parse(fs.readFileSync(path.join(rigDir, 'manifest.json'), 'utf8'));
+  assert.equal(rig.master, undefined, 'the packaged rig manifest must not point to a removed source master');
   const activeRigFiles = [rig.body.file, rig.tail.file,
     ...Object.values(rig.shells).map((entry) => entry.file)];
   assert.deepEqual([...new Set(activeRigFiles)].sort(), ['shell.png', 'tail.png']);
   for (const file of activeRigFiles) {
-    assert.ok(fs.existsSync(path.join(ROOT, 'src/renderer/pet-live2d/rig', file)));
+    assert.ok(fs.existsSync(path.join(rigDir, file)));
   }
 });
 
@@ -143,9 +158,27 @@ test('manifest packages the built-in dsh-remote vendor tree', () => {
     ?.find((entry) => entry.from === 'vendor' && entry.to === 'vendor')
     ?.filter;
   assert.equal(Array.isArray(vendorFilter), true, 'vendor extraResources entry is missing');
-  for (const pattern of ['dsh-usage-panel/**', 'dsh-im/**', 'dsh-whale/**', 'dsh-whale/assets/**', '!dsh-whale/src/client/**', '!dsh-whale/**/*.test.*', 'dsh-remote/**', 'dsh-task-control/**', 'dsh-platform-session/**', 'dsh-project/**']) {
+  for (const pattern of [
+    'dsh-usage-panel/**',
+    'dsh-im/**',
+    'dsh-engineering-policy/**',
+    '!dsh-engineering-policy/tests/**',
+    '!dsh-engineering-policy/**/*.test.*',
+    'dsh-whale/**',
+    'dsh-whale/assets/**',
+    '!dsh-whale/src/client/**',
+    '!dsh-whale/**/*.test.*',
+    'dsh-remote/**',
+    'dsh-task-control/**',
+    'dsh-platform-session/**',
+    'dsh-project/**',
+    'dsh-shared/**',
+    '!dsh-shared/**/*.test.*',
+  ]) {
     assert.equal(vendorFilter.includes(pattern), true, `vendor filter lost ${pattern}`);
   }
+  assert.equal(pkg.dependencies?.['dsh-shared'], undefined, 'dsh-shared must not be in production dependencies (already shipped via extraResources)');
+  assert.equal(pkg.devDependencies?.['dsh-shared'], 'file:vendor/dsh-shared', 'dsh-shared should stay in devDependencies for local tests');
   assert.equal(vendorFilter.includes('dshbot/**'), false, 'retired bots runtime must not be packaged');
   const remoteRuntime = pkg.build.extraResources.find((entry) => entry.to === 'vendor/dshd-remote/node_modules');
   assert.equal(remoteRuntime?.from, 'vendor/chisacode-remote/.tmp/desktop-runtime/node_modules');
@@ -189,8 +222,10 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
     '!src/renderer/pet-live2d/**',
     '!src/renderer/pet/**',
     '!node_modules/node-pty/**',
+    '!node_modules/dsh-shared/**',
   ]) {
     assert.equal(launcherFiles.includes(pattern), true, `launcher config missing exclusion: ${pattern}`);
   }
   assert.equal(pkg.build?.files?.includes('!src/renderer/openui/**'), true, 'main manifest missing !src/renderer/openui/**');
+  assert.equal(pkg.build?.files?.includes('!node_modules/dsh-shared/**'), true, 'main manifest missing !node_modules/dsh-shared/**');
 });

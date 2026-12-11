@@ -86,7 +86,7 @@ button.danger > .shell-button-overlay { color: var(--dsw-alias-state-error-prima
   pointer-events: auto;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-panel-solid)) 92%, transparent);
+  background: var(--dsh-panel-elevated-surface-bg, color-mix(in srgb, var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-panel-solid)) 92%, transparent));
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   border: 0;
   border-radius: var(--dsw-radius-md);
@@ -110,22 +110,26 @@ button.danger > .shell-button-overlay { color: var(--dsw-alias-state-error-prima
 
 .shell-feedback-toast[data-tone='error'] {
   --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-panel-solid)));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3)));
 }
 
 .shell-feedback-toast[data-tone='warning'] {
   --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 11%, var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-panel-solid)));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 11%, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3)));
 }
 
 .shell-feedback-toast[data-tone='success'] {
   --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 38%, var(--dsw-alias-border-l2));
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, var(--dsw-alias-bg-layer-3, var(--dsw-alias-bg-panel-solid)));
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 9%, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3)));
 }
 
 .shell-feedback-transient {
   animation: shell-feedback-in 160ms ease-out,
     shell-feedback-fade 1000ms ease var(--dsh-toast-hold, 3000ms) forwards;
+}
+
+.shell-feedback-transient.shell-feedback-paused {
+  animation-play-state: paused;
 }
 
 .shell-feedback-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

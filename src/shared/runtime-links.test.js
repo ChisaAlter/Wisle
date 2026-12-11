@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { RUNTIME_LINKS, materializeRuntimeLinksAsync, removeRuntimeLinksAsync } = require('./runtime-links');
+const { RUNTIME_LINKS, removeRuntimeLinks, materializeRuntimeLinksAsync, removeRuntimeLinksAsync } = require('./runtime-links');
 
 function fixture(t) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-links-'));
@@ -71,7 +71,38 @@ test('async links reject targets and parent junctions escaping the runtime', asy
   manifest([{ path: 'escape/proof', target: 'physical' }]);
   await assert.rejects(materializeRuntimeLinksAsync(root), /parent escapes root/);
   await assert.rejects(removeRuntimeLinksAsync(root), /parent escapes root/);
+  assert.throws(() => removeRuntimeLinks(root), /parent escapes root/);
   assert.equal(fs.lstatSync(path.join(outside, 'proof')).isSymbolicLink(), true);
+});
+
+test('sync removeRuntimeLinks handles empty/missing manifests, skips absent entries, and blocks escaping parents', (t) => {
+  const { temp, root, manifest } = fixture(t);
+  // Missing manifest (even under a non-existent root) and empty manifest return early without realpathSync(root).
+  removeRuntimeLinks(path.join(temp, 'does-not-exist'));
+  removeRuntimeLinks(root);
+  manifest([]);
+  removeRuntimeLinks(root);
+
+  // Valid link inside root is removed; already-absent link entry is skipped.
+  const validLink = path.join(root, 'node_modules', 'valid');
+  fs.mkdirSync(path.dirname(validLink), { recursive: true });
+  fs.symlinkSync(path.join(root, 'physical'), validLink, 'junction');
+  manifest([
+    { path: 'node_modules/valid', target: 'physical' },
+    { path: 'node_modules/absent', target: 'physical' },
+  ]);
+  removeRuntimeLinks(root);
+  assert.equal(fs.existsSync(validLink), false);
+  assert.equal(fs.existsSync(path.join(root, 'physical')), true);
+
+  // Parent symlink escaping root must throw and preserve the external symlink.
+  const outside = path.join(temp, 'outside');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(root, 'escape'), 'junction');
+  fs.symlinkSync(path.join(root, 'physical'), path.join(outside, 'canary-link'), 'junction');
+  manifest([{ path: 'escape/canary-link', target: 'physical' }]);
+  assert.throws(() => removeRuntimeLinks(root), /parent escapes root/);
+  assert.equal(fs.lstatSync(path.join(outside, 'canary-link')).isSymbolicLink(), true);
 });
 
 test('async link cancellation stops between entries and allows repair on the next attempt', async (t) => {

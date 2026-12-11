@@ -286,4 +286,10 @@ export interface ClientConnectionRpc {
     signal: AbortSignal,
     uplink?: AsyncIterable<unknown>,
   ) => AsyncIterable<unknown>
+
+  /**
+   * Reset any physical stream carrier backing `open` when Connection requests a
+   * fresh attempt (for example, replacing a half-open socket in a multiplexed carrier).
+   */
+  readonly resetStreams?: () => void
 }

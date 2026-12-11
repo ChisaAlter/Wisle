@@ -233,6 +233,7 @@ test('Windows PTY spawn matches NodePtyAdapter (name, no useConpty, no TERM over
     TERM: 'from-host',
     PORT: '3080',
     ELECTRON_RUN_AS_NODE: '1',
+    DSH_DESKTOP_NODE_EXECUTABLE: 'C:\\Program Files\\Wisle\\Wisle.exe',
     VITE_FOO: 'x',
     [leftoverEnvKey]: 'y',
     Path: 'C:\\Windows',
@@ -245,6 +246,7 @@ test('Windows PTY spawn matches NodePtyAdapter (name, no useConpty, no TERM over
   assert.equal(options.env.TERM, 'from-host');
   assert.equal('PORT' in options.env, false);
   assert.equal('ELECTRON_RUN_AS_NODE' in options.env, false);
+  assert.equal('DSH_DESKTOP_NODE_EXECUTABLE' in options.env, false);
   assert.equal('VITE_FOO' in options.env, false);
   assert.equal(leftoverEnvKey in options.env, false);
   assert.equal(options.env.Path, 'C:\\Windows');
@@ -1012,3 +1014,69 @@ test('output arriving after kill is dropped without recreating state', async () 
   assert.equal(frames.length, beforeLate);
   await pty.killAll();
 });
+
+test('ptySpawnOptions inherits cached login-shell environment while preserving AppImage scrub and blocklist', (t) => {
+  const {
+    setCachedLoginShellEnvironment,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+  });
+
+  setCachedLoginShellEnvironment({
+    PATH: '/tmp/.mount_Wisle/usr/bin:/user/local/bin:/usr/bin',
+    APPIMAGE: '/opt/Wisle.AppImage',
+    APPDIR: '/tmp/.mount_Wisle',
+    ELECTRON_RUN_AS_NODE: '1',
+    PORT: '9999',
+    CUSTOM_SHELL_VAR: 'from-login-shell',
+  });
+
+  const options = ptySpawnOptions({ cwd: ws, cols: 80, rows: 24 }, 'linux');
+  assert.equal(options.env.CUSTOM_SHELL_VAR, 'from-login-shell');
+  assert.equal(options.env.PATH, '/user/local/bin:/usr/bin');
+  assert.equal(options.env.APPIMAGE, undefined);
+  assert.equal(options.env.APPDIR, undefined);
+  assert.equal(options.env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(options.env.PORT, undefined);
+});
+
+test('createPtyController().create awaits an in-flight login-shell probe before spawning', { skip: process.platform === 'win32' }, async (t) => {
+  const {
+    startLoginShellEnvironmentProbe,
+    getCachedLoginShellEnvironment,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pty-probe-await-'));
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const shellPath = path.join(dir, 'slow-pty-shell');
+  fs.writeFileSync(
+    shellPath,
+    '#!/bin/sh\nsleep 0.05\nexport PTY_PROBE_READY=1\nexec /bin/sh -c "$2"\n',
+  );
+  fs.chmodSync(shellPath, 0o755);
+
+  startLoginShellEnvironmentProbe({
+    baseEnv: { PATH: '/usr/bin:/bin' },
+    config: { timeoutMs: 5_000 },
+    options: { platform: 'linux', shells: [shellPath] },
+  });
+
+  let seenAtSpawn = '';
+  const pty = createPtyController({
+    emit() {},
+    spawn() {
+      seenAtSpawn = getCachedLoginShellEnvironment().PTY_PROBE_READY || '';
+      return { write() {}, resize() {}, kill() {} };
+    },
+  });
+  await pty.create({ cwd: ws });
+  assert.equal(seenAtSpawn, '1');
+  await pty.killAll();
+});
+
