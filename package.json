@@ -46,7 +46,7 @@
     "qa:packaged": "node scripts/run-packaged-p0.mjs",
     "smoke:packaged": "node scripts/run-packaged-smoke.mjs",
     "check:release-version": "node scripts/check-release-version.mjs",
-    "check:unused": "knip --no-progress",
+    "check:unused": "knip --no-progress && knip --production --include files --no-progress",
     "check:vendor": "node scripts/check-vendor-provenance.mjs",
     "check:generated": "node scripts/check-generated.mjs",
     "release:download": "node scripts/release-download.mjs",
