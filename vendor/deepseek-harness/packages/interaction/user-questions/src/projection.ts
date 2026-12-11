@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
-import type { AskUserQuestionAnswerItem, AskUserQuestionItem, AskUserQuestionOption, PendingUserQuestion, SettledUserQuestion, UserQuestionProjectionView } from './types.ts'
+import type { AskUserQuestionAnswerItem, AskUserQuestionIntent, AskUserQuestionItem, AskUserQuestionOption, PendingUserQuestion, SettledUserQuestion, UserQuestionProjectionView } from './types.ts'
 
 /**
  * The pure fold state: whether the request header in effect declares the
@@ -36,6 +36,56 @@ export const ASK_USER_QUESTION_TOOL = 'ask_user_question'
  */
 export const TIMED_WAIT_PARAMETER = 'timeout'
 
+const localizedTextSchema = z.record(z.string(), z.string()).refine(
+  (value): value is { en: string; [locale: string]: string } => typeof value['en'] === 'string',
+  { message: 'localized text must contain an "en" entry' },
+)
+
+const planReviewIntentSchema = z.object({
+  kind: z.literal('plan-review'),
+  approve: z.string(),
+  callId: z.string().min(1).transform(brandString<ToolCallId>).optional(),
+}).strict().transform((intent): Extract<AskUserQuestionIntent, { kind: 'plan-review' }> => ({
+  kind: intent.kind,
+  approve: intent.approve,
+  ...(intent.callId === undefined ? {} : { callId: intent.callId }),
+}))
+
+const approvalIntentSchema = z.object({
+  kind: z.literal('approval'),
+  approve: z.string(),
+  reject: z.string(),
+  always: z.string().optional(),
+  subject: z.object({
+    name: z.string(),
+    icon: z.string().optional(),
+  }).strict().transform(subject => ({
+    name: subject.name,
+    ...(subject.icon === undefined ? {} : { icon: subject.icon }),
+  })).optional(),
+  display: z.object({
+    question: localizedTextSchema,
+    detail: localizedTextSchema.optional(),
+    approve: localizedTextSchema.optional(),
+  }).strict().transform(display => ({
+    question: display.question,
+    ...(display.detail === undefined ? {} : { detail: display.detail }),
+    ...(display.approve === undefined ? {} : { approve: display.approve }),
+  })).optional(),
+}).strict().transform((intent): Extract<AskUserQuestionIntent, { kind: 'approval' }> => ({
+  kind: intent.kind,
+  approve: intent.approve,
+  reject: intent.reject,
+  ...(intent.always === undefined ? {} : { always: intent.always }),
+  ...(intent.subject === undefined ? {} : { subject: intent.subject }),
+  ...(intent.display === undefined ? {} : { display: intent.display }),
+}))
+
+const questionIntentSchema: z.ZodType<AskUserQuestionIntent> = z.discriminatedUnion('kind', [
+  planReviewIntentSchema,
+  approvalIntentSchema,
+])
+
 const toolOptionSchema = z.object({
   label: z.string(),
   description: z.string().optional(),
@@ -44,9 +94,11 @@ const toolOptionSchema = z.object({
 const toolQuestionSchema = z.object({
   id: z.string(),
   question: z.string(),
+  detail: z.string().optional(),
   header: z.string().optional(),
   options: z.array(toolOptionSchema).optional(),
   multi_select: z.boolean().optional(),
+  intent: questionIntentSchema.optional(),
 }).loose()
 
 const toolArgumentsSchema = z.object({
@@ -68,6 +120,7 @@ const questionSchema = z.object({
   header: z.string().optional(),
   options: z.array(optionSchema).optional(),
   multiSelect: z.boolean().optional(),
+  intent: questionIntentSchema.optional(),
 }).strict().transform((question): AskUserQuestionItem => ({
   id: question.id,
   question: question.question,
@@ -75,6 +128,7 @@ const questionSchema = z.object({
   ...(question.header === undefined ? {} : { header: question.header }),
   ...(question.options === undefined ? {} : { options: question.options }),
   ...(question.multiSelect === undefined ? {} : { multiSelect: question.multiSelect }),
+  ...(question.intent === undefined ? {} : { intent: question.intent }),
 }))
 
 const pendingQuestionsSchema: z.ZodType<readonly PendingUserQuestion[]> = z.array(z.object({
@@ -149,6 +203,7 @@ export function questionsOf(argumentsText: string): readonly AskUserQuestionItem
   return result.data.questions.map(question => ({
     id: question.id,
     question: question.question,
+    ...(question.detail === undefined ? {} : { detail: question.detail }),
     ...(question.header === undefined ? {} : { header: question.header }),
     ...(question.options === undefined
       ? {}
@@ -159,6 +214,7 @@ export function questionsOf(argumentsText: string): readonly AskUserQuestionItem
         })),
       }),
     ...(question.multi_select === undefined ? {} : { multiSelect: question.multi_select }),
+    ...(question.intent === undefined ? {} : { intent: question.intent }),
   }))
 }
 

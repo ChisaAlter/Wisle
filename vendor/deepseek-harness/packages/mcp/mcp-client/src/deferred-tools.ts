@@ -16,7 +16,8 @@
 
 import { isDeepStrictEqual } from 'node:util'
 import type { Client } from '@modelcontextprotocol/client'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
 import { McpLocalError } from './diagnostic.ts'
 import type { McpListedTool } from './schema-cache.ts'
@@ -38,6 +39,9 @@ export const DEFAULT_TOOL_DISCOVERY_MODE: ToolDiscoveryMode = 'auto'
 
 /** Default maximum number of remote tools registered directly in `'auto'` mode. */
 export const DEFAULT_INLINE_TOOL_THRESHOLD = 16
+
+/** Default cross-server global cap on inline MCP tools before additional servers auto-fold to deferred meta-tools. */
+export const DEFAULT_GLOBAL_INLINE_TOOL_CAP = 20
 
 /** Default maximum matches returned by `mcp__<serverName>__search_tools`. */
 export const DEFAULT_TOOL_SEARCH_LIMIT = 10
@@ -67,21 +71,167 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** Optional cross-server inline MCP tool budget check for `'auto'` discovery. */
+export interface GlobalInlineBudgetOptions {
+  /** Number of inline MCP tools already registered by other servers in the same scope. */
+  readonly existingInlineCount: number
+  /** Global cap on total inline MCP tools across all servers (default {@link DEFAULT_GLOBAL_INLINE_TOOL_CAP}). */
+  readonly globalInlineCap?: number
+}
+
+/** Scope-isolated inline MCP tool budgets keyed by `scopeOf(ctx) ?? ctx[Context.root]`. */
+const scopeInlineBudgets = new WeakMap<object, GlobalInlineToolBudget>()
+
+/** Return the scope-local inline budget tracker for `ctx`, creating it on first use. */
+export function getScopeInlineBudget(ctx: Context): GlobalInlineToolBudget {
+  const key = scopeOf(ctx) ?? ctx[Context.root]
+  let budget = scopeInlineBudgets.get(key)
+  if (budget === undefined) {
+    budget = createGlobalInlineToolBudget(DEFAULT_GLOBAL_INLINE_TOOL_CAP)
+    scopeInlineBudgets.set(key, budget)
+  }
+  return budget
+}
+
+/** Release any tracked inline tool count for `serverName` in `ctx`'s registration scope. */
+export function releaseServerInlineBudget(ctx: Context, serverName: string): void {
+  const key = scopeOf(ctx) ?? ctx[Context.root]
+  scopeInlineBudgets.get(key)?.deleteServer(serverName)
+}
+
+/**
+ * Count currently registered inline MCP tools visible in `ctx`'s scope
+ * (root scope plus agent child scope when scoped), excluding any tools owned
+ * by `excludeServerName` so reconnecting an existing server does not
+ * double-count itself.
+ */
+export function countInlineMcpTools(ctx: Context, excludeServerName?: string): number {
+  const rootKey = ctx[Context.root]
+  const scopeKey = scopeOf(ctx)
+  const rootCount = scopeInlineBudgets.get(rootKey)?.countExcluding(excludeServerName) ?? 0
+  if (scopeKey !== undefined && scopeKey !== rootKey) {
+    return rootCount + (scopeInlineBudgets.get(scopeKey)?.countExcluding(excludeServerName) ?? 0)
+  }
+  return rootCount
+}
+
+/**
+ * Stateful cross-server inline budget coordinator for callers that evaluate
+ * multiple MCP servers sequentially or in tests.
+ */
+export interface GlobalInlineToolBudget {
+  readonly cap: number
+  readonly used: number
+  /** Remaining inline tool capacity under `cap`. */
+  remaining(): number
+  /** Decide strategy for `serverName` and record its inline count if `'eager'`. */
+  allocate(
+    serverName: string,
+    toolCount: number,
+    mode?: ToolDiscoveryMode,
+    threshold?: number,
+  ): 'eager' | 'deferred'
+  /** Release any inline slots previously held by `serverName`. */
+  release(serverName: string): void
+  /** Explicitly record `serverName`'s active inline tool count (`0` removes the entry). */
+  setServerCount(serverName: string, count: number): void
+  /** Remove `serverName` from the inline budget map. */
+  deleteServer(serverName: string): void
+  /** Sum active inline tools across all tracked servers except `excludeServerName`. */
+  countExcluding(excludeServerName?: string): number
+  /** Whether `serverName` currently holds positive inline slots in this budget. */
+  hasServer(serverName: string): boolean
+}
+
+function assertNonNegativeIntegerToolCount(toolCount: number): void {
+  if (!Number.isInteger(toolCount) || toolCount < 0) {
+    throw new RangeError(`mcp-client: toolCount must be a non-negative integer (received ${String(toolCount)})`)
+  }
+}
+
+/** Create a cross-server inline MCP tool budget tracker (default global cap: 20). */
+export function createGlobalInlineToolBudget(
+  cap: number = DEFAULT_GLOBAL_INLINE_TOOL_CAP,
+): GlobalInlineToolBudget {
+  if (!Number.isInteger(cap) || cap < 0) {
+    throw new McpLocalError(`mcp-client: globalInlineCap must be a non-negative integer (received ${String(cap)})`, 'MCP_TOOL_REGISTRATION_FAILED')
+  }
+  const perServer = new Map<string, number>()
+  const countExcluding = (excludeServerName?: string): number => {
+    let sum = 0
+    for (const [name, count] of perServer) {
+      if (name !== excludeServerName) sum += count
+    }
+    return sum
+  }
+  const deleteServer = (serverName: string): void => {
+    perServer.delete(serverName)
+  }
+  const setServerCount = (serverName: string, count: number): void => {
+    assertNonNegativeIntegerToolCount(count)
+    if (count === 0) perServer.delete(serverName)
+    else perServer.set(serverName, count)
+  }
+  return {
+    get cap() { return cap },
+    get used() { return countExcluding() },
+    remaining() { return Math.max(0, cap - countExcluding()) },
+    allocate(serverName, toolCount, mode = DEFAULT_TOOL_DISCOVERY_MODE, threshold = DEFAULT_INLINE_TOOL_THRESHOLD) {
+      assertNonNegativeIntegerToolCount(toolCount)
+      const existingInlineCount = countExcluding(serverName)
+      const strategy = resolveToolDiscoveryStrategy(toolCount, mode, threshold, {
+        existingInlineCount,
+        globalInlineCap: cap,
+      })
+      if (strategy === 'eager' && toolCount > 0) perServer.set(serverName, toolCount)
+      else perServer.delete(serverName)
+      return strategy
+    },
+    release: deleteServer,
+    setServerCount,
+    deleteServer,
+    countExcluding,
+    hasServer(serverName) { return (perServer.get(serverName) ?? 0) > 0 },
+  }
+}
+
 /**
  * Resolve whether a tool list of `toolCount` items should register eagerly or
  * behind deferred `search_tools`/`call_tool` meta-tools.
+ *
+ * Zero-tool servers always resolve to `'eager'` (registering nothing rather than
+ * empty meta-tools). Under `'auto'` mode, folds to `'deferred'` whenever
+ * `toolCount > threshold` OR when `budget.existingInlineCount + toolCount > globalInlineCap`
+ * (default 20).
  */
 export function resolveToolDiscoveryStrategy(
   toolCount: number,
   mode: ToolDiscoveryMode = DEFAULT_TOOL_DISCOVERY_MODE,
   threshold: number = DEFAULT_INLINE_TOOL_THRESHOLD,
+  budget?: GlobalInlineBudgetOptions,
 ): 'eager' | 'deferred' {
+  assertNonNegativeIntegerToolCount(toolCount)
   if (!Number.isInteger(threshold) || threshold < 0) {
     throw new McpLocalError(`mcp-client: inlineToolThreshold must be a non-negative integer (received ${String(threshold)})`, 'MCP_TOOL_REGISTRATION_FAILED')
   }
+  if (budget !== undefined) {
+    const cap = budget.globalInlineCap ?? DEFAULT_GLOBAL_INLINE_TOOL_CAP
+    if (!Number.isInteger(cap) || cap < 0) {
+      throw new McpLocalError(`mcp-client: globalInlineCap must be a non-negative integer (received ${String(cap)})`, 'MCP_TOOL_REGISTRATION_FAILED')
+    }
+    if (!Number.isInteger(budget.existingInlineCount) || budget.existingInlineCount < 0) {
+      throw new McpLocalError(`mcp-client: existingInlineCount must be a non-negative integer (received ${String(budget.existingInlineCount)})`, 'MCP_TOOL_REGISTRATION_FAILED')
+    }
+  }
+  if (toolCount === 0) return 'eager'
   if (mode === 'eager') return 'eager'
   if (mode === 'deferred') return 'deferred'
-  return toolCount > threshold ? 'deferred' : 'eager'
+  if (toolCount > threshold) return 'deferred'
+  if (budget !== undefined) {
+    const cap = budget.globalInlineCap ?? DEFAULT_GLOBAL_INLINE_TOOL_CAP
+    if (budget.existingInlineCount + toolCount > cap) return 'deferred'
+  }
+  return 'eager'
 }
 
 /**

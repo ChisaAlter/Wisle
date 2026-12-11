@@ -846,14 +846,14 @@ test('3-tab context drawer: action-first threads order, Library add/preview/remo
 
   // Seed tasks across statuses to verify action-first group ordering: waiting -> running -> review -> idle -> resolved.
   const { task: runTask } = await b.service.addTask(project.id, { title: 'Running stream', brief: 'Active work' });
-  await b.service.updateTask(project.id, runTask.id, { status: 'running' });
+  await b.service.updateTask(project.id, runTask.id, { status: 'running' }, { actor: 'internal' });
   const { task: waitTask } = await b.service.addTask(project.id, { title: 'Blocked API decision', brief: 'Need user input' });
-  await b.service.updateTask(project.id, waitTask.id, { status: 'blocked' });
+  await b.service.updateTask(project.id, waitTask.id, { status: 'blocked' }, { actor: 'internal' });
   const { task: revTask } = await b.service.addTask(project.id, { title: 'Deliver architecture report', brief: 'Produce doc' });
   await b.service.updateTask(project.id, revTask.id, {
     status: 'review',
     artifacts: [{ path: artifactFile, title: 'Architecture Report', kind: 'doc' }],
-  });
+  }, { actor: 'internal' });
 
   // Seed two shared memory topics via real HTTP API (one with sourceTaskId for task jump testing).
   await fetch(`/projects-api/projects/${project.id}/memory`, {
@@ -1035,7 +1035,7 @@ test('wide Diff view shows mergeability badge, prefills file feedback without au
   });
   const project = b.seeded[0];
   const { task } = await b.service.addTask(project.id, { title: 'Refactor router', brief: 'Clean up router.js' });
-  await b.service.updateTask(project.id, task.id, { status: 'review' });
+  await b.service.updateTask(project.id, task.id, { status: 'review' }, { actor: 'internal' });
   const storedProj = await b.service.store.readProject(project.id);
   const storedTask = storedProj.tasks.find((item) => item.id === task.id);
   storedTask.childSessionId = 'sess-worker-diff';
@@ -1135,7 +1135,7 @@ test('3-color status dot priority (yellow > blue > green > grey), default auto N
   let tReview;
   await act(async () => {
     ({ task: tReview } = await b.service.addTask(project.id, { title: 'Review task', brief: 'Done' }));
-    await b.service.updateTask(project.id, tReview.id, { status: 'review' });
+    await b.service.updateTask(project.id, tReview.id, { status: 'review' }, { actor: 'internal' });
   });
   await waitFor(() => readTopbarDot() === 'review');
   await flushUi();
@@ -1144,7 +1144,7 @@ test('3-color status dot priority (yellow > blue > green > grey), default auto N
   let tRun;
   await act(async () => {
     ({ task: tRun } = await b.service.addTask(project.id, { title: 'Running worker', brief: 'Working' }));
-    await b.service.updateTask(project.id, tRun.id, { status: 'running' });
+    await b.service.updateTask(project.id, tRun.id, { status: 'running' }, { actor: 'internal' });
   });
   await waitFor(() => readTopbarDot() === 'running');
   await flushUi();
@@ -1153,7 +1153,7 @@ test('3-color status dot priority (yellow > blue > green > grey), default auto N
   let tBlocked;
   await act(async () => {
     ({ task: tBlocked } = await b.service.addTask(project.id, { title: 'Needs input', brief: 'Blocked' }));
-    await b.service.updateTask(project.id, tBlocked.id, { status: 'blocked' });
+    await b.service.updateTask(project.id, tBlocked.id, { status: 'blocked' }, { actor: 'internal' });
   });
   await waitFor(() => readTopbarDot() === 'waiting');
   await flushUi();
@@ -1172,7 +1172,7 @@ test('3-color status dot priority (yellow > blue > green > grey), default auto N
   await flushUi();
 
   await act(async () => {
-    await b.service.updateTask(project.id, tRun.id, { status: 'review', output: 'Ready to inspect.' });
+    await b.service.updateTask(project.id, tRun.id, { status: 'review', output: 'Ready to inspect.' }, { actor: 'internal' });
   });
   await waitFor(() => notifications.length === 1);
   await flushUi();
