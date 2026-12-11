@@ -1,5 +1,6 @@
 import { SETTINGS_CSS } from './styles-settings.js';
-import { PICKER_CSS, DELEGATION_CSS } from './styles-picker.js';
+import { PICKER_CSS } from './styles-picker.js';
+import { DELEGATION_CSS } from './styles-delegation.js';
 
 const STYLE_ELEMENT_ID = 'dsh-acp-agents-styles';
 let styleRefCount = 0;

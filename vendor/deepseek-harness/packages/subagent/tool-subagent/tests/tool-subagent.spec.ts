@@ -1278,6 +1278,57 @@ describe('worktree isolation', () => {
     const branches = await runGit(['branch', '--list', 'subagent-doomed-*'], repoDir)
     expect(branches).toBe('')
   })
+
+  it('runs subagent/delegate before provisioning a worktree and fails closed if delegate does not adopt worktree isolation', { timeout: 20_000 }, async () => {
+    const { repoDir } = await initTempGitRepo()
+    const ctx = await setupContinuableTool([])
+    const parent = await createParentInDir(ctx, 'wt-delegate-parent', repoDir)
+    let seenOptions: Record<string, unknown> | undefined
+    const offReject = ctx.on('subagent/delegate', async (req) => {
+      seenOptions = req.options
+      return { kind: 'queued' as const, name: 'queued-worker' }
+    })
+
+    const rejected = await callSubagent(ctx, {
+      description: 'delegate without adoption',
+      prompt: 'test delegate fail closed',
+      name: 'unadopted',
+      isolation: 'worktree',
+      worktree_base: 'working-tree',
+    }, { agent: parent })
+    offReject()
+
+    expect(rejected.isError).toBe(true)
+    expect(rejected.error?.info?.code).toBe('UNSUPPORTED_CAPABILITY')
+    expect(seenOptions).toMatchObject({ isolation: 'worktree', worktreeBase: 'working-tree' })
+    expect(existsSync(path.join(repoDir, '.agents', 'worktrees'))).toBe(false)
+    expect(await runGit(['branch', '--list', 'subagent-unadopted-*'], repoDir)).toBe('')
+
+    const offAdopt = ctx.on('subagent/delegate', async () => ({
+      kind: 'queued' as const,
+      name: 'adopted-worker',
+      worktreeAdopted: true,
+      worktreePath: '/adopted/wt',
+      branch: 'subagent-adopted-1',
+    }))
+    const accepted = await callSubagent(ctx, {
+      description: 'delegate with adoption',
+      prompt: 'test delegate adopt',
+      name: 'adopted',
+      isolation: 'worktree',
+      worktree_base: 'head',
+    }, { agent: parent })
+    offAdopt()
+
+    expect(accepted.isError).toBe(false)
+    expect(accepted.value).toEqual({
+      kind: 'queued',
+      name: 'adopted-worker',
+      worktreePath: '/adopted/wt',
+      branch: 'subagent-adopted-1',
+      worktreeBase: 'head',
+    })
+  })
 })
 
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {

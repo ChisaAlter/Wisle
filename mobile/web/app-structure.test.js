@@ -73,3 +73,26 @@ test('split modules only import resolvable files and keep ?v= stamps on sibling 
     }
   }
 });
+
+test('mobile/web/index.html exposes a non-empty <title>, <main> landmark, and single visible <h1> on load', () => {
+  const titleMatch = indexHtml.match(/<title>([^<]*)<\/title>/i);
+  assert.ok(titleMatch && titleMatch[1].trim().length > 0, 'index.html must have a non-empty <title>');
+  assert.match(indexHtml, /<main\b[^>]*>[\s\S]*?<\/main>/i, 'index.html must wrap primary screens in <main>');
+  assert.match(indexHtml, /<h1\b[^>]*id="chat-title"/i, '#chat-title must be an <h1> heading');
+
+  // Every inactive screen in initial markup must carry `hidden` so hidden
+  // screens do not expose duplicate <h1> headings to assistive tech.
+  const screenMatches = [...indexHtml.matchAll(/<section\b([^>]*\bclass="[^"]*\bscreen\b[^"]*"[^>]*)>([\s\S]*?)<\/section>/gi)];
+  assert.ok(screenMatches.length >= 4, 'expected connect, scan, permission, and chat screens');
+  const visibleH1Screens = screenMatches.filter(([, attrs, body]) => !/\bhidden\b/i.test(attrs) && /<h1\b/i.test(body));
+  assert.equal(visibleH1Screens.length, 1, 'exactly one visible screen should expose an <h1> on initial load');
+});
+
+test('mobile/web/ui/status-indicator.js exists and exports canonical status states', async () => {
+  const statusPath = join(webDir, 'ui', 'status-indicator.js');
+  assert.ok(existsSync(statusPath), 'mobile/web/ui/status-indicator.js must exist');
+  const mod = await import(new URL('./ui/status-indicator.js', import.meta.url));
+  assert.deepEqual([...mod.STATUS_STATES], ['done', 'active', 'pending', 'ok', 'error', 'warn', 'run', 'wait']);
+  assert.equal(typeof mod.createStatusGlyph, 'function');
+  assert.equal(typeof mod.getStatusMeta, 'function');
+});
