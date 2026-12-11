@@ -1,0 +1,22 @@
+{
+  "name": "@wisle/desktop-sdk",
+  "version": "1.0.0",
+  "description": "Typed capability-scoped SDK for third-party Wisle Desktop plugins",
+  "license": "MIT",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "package.json"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,19 +1,14 @@
-const { spawn } = require('node:child_process');
-const fs = require('node:fs');
 const path = require('node:path');
-const { spawnTreeOptions } = require('../shared/process-tree');
 const { invalidateReadContext } = require('./git-read-context');
 const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   runGit,
+  runGitStdin,
   asCwd,
   safeRefName,
   fail,
   ok,
-  gitChildEnv,
   gitFailureMessage,
-  killProcessTree,
-  GIT_TIMEOUT_MS,
   GIT_MAX_OUTPUT_BYTES,
 } = require('./git-exec');
 const {
@@ -169,6 +164,10 @@ function parseUnifiedDiff(text) {
   return files;
 }
 
+/**
+ * @param {string} root
+ * @param {string} rel
+ */
 function untrackedAsDiff(root, rel) {
   return untrackedAsDiffWithRoot(root, rel);
 }
@@ -439,119 +438,6 @@ function validatePatchText(root, patchText) {
   return { ok: true, payload: patchText.endsWith('\n') ? patchText : `${patchText}\n` };
 }
 
-/** @returns {string | null} */
-function probeGitFallback() {
-  const dirs = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
-    .filter((dir) => typeof dir === 'string' && dir.length > 0)
-    .map((dir) => [String(dir)]);
-  if (process.env.LOCALAPPDATA) dirs.push([process.env.LOCALAPPDATA, 'Programs']);
-  for (const parts of dirs) {
-    const candidate = path.join(...parts, 'Git', 'cmd', 'git.exe');
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-/**
- * @param {string} command
- * @param {string} cwd
- * @param {string[]} args
- * @param {string} inputText
- * @returns {Promise<{ code: number, stdout: string, stderr: string, missing: boolean, timedOut: boolean, truncated: boolean }>}
- */
-function runGitStdin(command, cwd, args, inputText) {
-  return new Promise((resolve) => {
-    let settled = false;
-    /** @type {ReturnType<typeof setTimeout>} */
-    let timer;
-    /** @param {{ code: number, stdout: string, stderr: string, missing: boolean, timedOut: boolean, truncated: boolean }} result */
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-    const child = spawn(command, args, {
-      cwd,
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: gitChildEnv(),
-      ...spawnTreeOptions(),
-    });
-    /** @type {Buffer[]} */
-    const stdoutChunks = [];
-    /** @type {Buffer[]} */
-    const stderrChunks = [];
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
-    let truncated = false;
-    const decode = () => ({
-      stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-      stderr: Buffer.concat(stderrChunks).toString('utf8'),
-    });
-    timer = setTimeout(() => {
-      killProcessTree(child);
-      finish({
-        code: -1,
-        stdout: decode().stdout,
-        stderr: 'git command timed out',
-        missing: false,
-        timedOut: true,
-        truncated,
-      });
-    }, GIT_TIMEOUT_MS);
-    /**
-     * @param {Buffer[]} chunks
-     * @param {() => number} getBytes
-     * @param {(next: number) => void} setBytes
-     */
-    const collect = (chunks, getBytes, setBytes) => (/** @type {Buffer} */ chunk) => {
-      const next = getBytes() + chunk.length;
-      if (next > GIT_MAX_OUTPUT_BYTES) {
-        const remain = Math.max(0, GIT_MAX_OUTPUT_BYTES - getBytes());
-        if (remain > 0) chunks.push(chunk.subarray(0, remain));
-        setBytes(GIT_MAX_OUTPUT_BYTES);
-        if (!truncated) {
-          truncated = true;
-          killProcessTree(child);
-        }
-        return;
-      }
-      setBytes(next);
-      chunks.push(chunk);
-    };
-    child.stdout.on('data', collect(stdoutChunks, () => stdoutBytes, (n) => { stdoutBytes = n; }));
-    child.stderr.on('data', collect(stderrChunks, () => stderrBytes, (n) => { stderrBytes = n; }));
-    child.stdin.on('error', () => {
-      // Child exited before consuming all stdin; error/close listeners settle the outcome.
-    });
-    child.stdin.end(Buffer.from(inputText, 'utf8'));
-    child.on('error', (error) => {
-      const decoded = decode();
-      const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
-      finish({
-        code: -1,
-        stdout: decoded.stdout,
-        stderr: error.message,
-        missing: code === 'ENOENT',
-        timedOut: false,
-        truncated,
-      });
-    });
-    child.on('close', (code) => {
-      const decoded = decode();
-      finish({
-        code: code ?? 1,
-        stdout: decoded.stdout,
-        stderr: decoded.stderr,
-        missing: false,
-        timedOut: false,
-        truncated,
-      });
-    });
-  });
-}
-
 /**
  * @param {unknown} cwd
  * @param {unknown} patchText
@@ -568,11 +454,7 @@ async function applyIndexPatch(cwd, patchText, reverse) {
     : ['apply', '--cached', '--unidiff-zero', '-'];
   // Index writes can mutate staging before exiting non-zero; drop memoized reads up front.
   invalidateReadContext(root);
-  let result = await runGitStdin('git', root, args, validated.payload);
-  if (result.missing) {
-    const fallback = probeGitFallback();
-    if (fallback) result = await runGitStdin(fallback, root, args, validated.payload);
-  }
+  const result = await runGitStdin(root, args, validated.payload);
   if (result.missing) return fail(GIT_UNAVAILABLE);
   if (result.timedOut) return fail('Git command timed out.');
   if (result.code !== 0) return fail(gitFailureMessage(result, 'git apply failed.'));
