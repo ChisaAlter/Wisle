@@ -543,7 +543,7 @@ function applyStructuredBotPatchFields(existing, patch, next, now) {
 /** @param {any} existing @param {any} patch @param {number} now */
 export function applyBotFieldPatch(existing, patch, now) {
   const next = { ...existing };
-  for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
+  for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'defaultWorkerAgent', 'defaultWorkerModel', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
   }
   applyStructuredBotPatchFields(existing, patch, next, now);
