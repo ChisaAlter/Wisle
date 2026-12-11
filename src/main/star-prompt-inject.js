@@ -4,7 +4,7 @@
    * @typedef {'direct' | 'browser'} StarPromptMode
    * @typedef {'zh' | 'en'} StarPromptLocale
    * @typedef {'' | 'auth-failed' | 'request-failed'} StarPromptErrorCode
-   * @typedef {'star' | 'open-browser' | 'snooze'} StarPromptActionType
+   * @typedef {'star' | 'open-browser' | 'snooze' | 'dismiss-forever'} StarPromptActionType
    * @typedef {{
    *   visible: boolean,
    *   phase: StarPromptPhase,
@@ -58,6 +58,7 @@
       starringBtn: '点亮中…',
       browserBtn: '前往 GitHub 点 Star',
       laterBtn: '稍后再说',
+      dismissForeverBtn: '不再提醒',
       closeLabel: '关闭',
       successText: '已感谢支持，Star 成功！',
       errors: {
@@ -72,6 +73,7 @@
       starringBtn: 'Starring…',
       browserBtn: 'Open GitHub to Star',
       laterBtn: 'Later',
+      dismissForeverBtn: "Don't ask again",
       closeLabel: 'Close',
       successText: 'Thank you for starring!',
       errors: {
@@ -439,6 +441,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
+        gap: 8px;
       }
       #${CARD_ID} .dshd-sp-ghost {
         height: 26px;
@@ -499,7 +502,7 @@
       return;
     }
     const action = /** @type {StarPromptActionType | null} */ (button.getAttribute('data-star-action'));
-    if (action === 'star' || action === 'open-browser' || action === 'snooze') {
+    if (action === 'star' || action === 'open-browser' || action === 'snooze' || action === 'dismiss-forever') {
       dispatchAction(action);
     }
   }
@@ -588,7 +591,12 @@
             type: 'button',
             class: 'dshd-sp-ghost',
             'data-star-action': 'snooze',
-          }, copy.laterBtn))
+          }, copy.laterBtn),
+          h('button', {
+            type: 'button',
+            class: 'dshd-sp-ghost',
+            'data-star-action': 'dismiss-forever',
+          }, copy.dismissForeverBtn))
         : null,
     ];
   }
@@ -681,7 +689,25 @@
     api.reportStarPromptActivity();
   }
 
+  /** @param {KeyboardEvent} event */
+  function handleEscapeKeydown(event) {
+    if (!event || event.key !== 'Escape') {
+      return;
+    }
+    if (event.defaultPrevented || event.isComposing) {
+      return;
+    }
+    if (!currentView.visible || (currentView.phase !== 'visible' && currentView.phase !== 'error')) {
+      return;
+    }
+    if (pendingAction) {
+      return;
+    }
+    dispatchAction('snooze');
+  }
+
   const listenerOpts = { passive: true, capture: true };
+  const escapeListenerOpts = { passive: true };
   let activityListenersAttached = false;
   function attachActivityListeners() {
     if (activityListenersAttached) return;
@@ -689,6 +715,7 @@
     for (const eventName of ACTIVITY_EVENTS) {
       win.addEventListener(eventName, reportActivity, listenerOpts);
     }
+    win.addEventListener('keydown', handleEscapeKeydown, escapeListenerOpts);
   }
   function detachActivityListeners() {
     if (!activityListenersAttached) return;
@@ -697,6 +724,7 @@
     for (const eventName of ACTIVITY_EVENTS) {
       win.removeEventListener(eventName, reportActivity, listenerOpts);
     }
+    win.removeEventListener('keydown', handleEscapeKeydown);
   }
   attachActivityListeners();
 
