@@ -25,9 +25,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayInputStream
+import java.net.URLDecoder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -72,6 +74,12 @@ internal class WhaleUiBridgeController(
         val encoded = Json.encodeToString(JsonObject.serializer(), message)
         val jsLiteral = Json.encodeToString(encoded)
         webView.evaluateJavascript("window.__dshReceiveFromHost && window.__dshReceiveFromHost($jsLiteral);", null)
+    }
+
+    fun postStatePatch(instanceId: String, patch: JsonObject): Boolean {
+        if (destroyed.get() || !isReady || !isValidWhaleUiStatePatch(patch)) return false
+        postToViewer(buildWhaleUiStatePatchMessage(instanceId, patch))
+        return true
     }
 
     fun destroy() {
@@ -482,3 +490,346 @@ private fun blockedResponse(): WebResourceResponse =
         mapOf("Cache-Control" to "no-store"),
         ByteArrayInputStream(ByteArray(0)),
     )
+
+private val STATE_PATCH_KEY_REGEX = Regex("""^\$[\p{L}_][\p{L}\p{Nd}_]*$""")
+private const val MAX_STATE_PATCH_KEYS = 64
+private const val MAX_TARGET_ID_LENGTH = 256
+private val WHALE_CARD_KEY_PREFIXES = setOf("tool", "fence", "gen", "md")
+
+internal fun isValidWhaleUiStatePatch(patch: JsonObject): Boolean {
+    if (patch.isEmpty() || patch.size > MAX_STATE_PATCH_KEYS) return false
+    return patch.keys.all { STATE_PATCH_KEY_REGEX.matches(it) }
+}
+
+internal fun mergeWhaleUiStatePatch(current: JsonObject, patch: JsonObject): JsonObject {
+    val existingValues = if (current.string("format") == "whale-ui-state" && current["values"] is JsonObject) {
+        current["values"] as JsonObject
+    } else {
+        current
+    }
+    val merged = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(existingValues.size + patch.size)
+    merged.putAll(existingValues)
+    merged.putAll(patch)
+    return JsonObject(
+        mapOf(
+            "format" to JsonPrimitive("whale-ui-state"),
+            "version" to JsonPrimitive(1),
+            "values" to JsonObject(merged),
+        ),
+    )
+}
+
+internal fun buildWhaleUiStatePatchMessage(instanceId: String, patch: JsonObject): JsonObject = obj(
+    "channel" to "whale-ui",
+    "version" to 2,
+    "instanceId" to instanceId,
+    "type" to "state-patch",
+    "patch" to patch,
+)
+
+internal data class WhaleUiStatePatchResult(
+    val applied: Boolean,
+    val deduplicated: Boolean,
+    val targetId: String?,
+    val patchedKeys: List<String>,
+)
+
+internal interface WhaleUiStatePatchStore {
+    fun readState(scopeKey: String, instanceId: String): JsonObject?
+    fun saveState(scopeKey: String, instanceId: String, state: JsonObject)
+    fun getAppliedCallTarget(callKey: String): String?
+    fun recordAppliedCall(callKey: String, targetId: String)
+    fun clearScopePrefix(prefix: String)
+}
+
+internal class InMemoryWhaleUiStatePatchStore(
+    private val maxAppliedCalls: Int = 256,
+) : WhaleUiStatePatchStore {
+    private val states = LinkedHashMap<String, JsonObject>()
+    private val appliedCalls = LinkedHashMap<String, String>()
+
+    private fun stateKey(scopeKey: String, instanceId: String): String =
+        if (scopeKey.isBlank()) instanceId else "$scopeKey/$instanceId"
+
+    @Synchronized
+    override fun readState(scopeKey: String, instanceId: String): JsonObject? =
+        states[stateKey(scopeKey, instanceId)]
+
+    @Synchronized
+    override fun saveState(scopeKey: String, instanceId: String, state: JsonObject) {
+        states[stateKey(scopeKey, instanceId)] = state
+    }
+
+    @Synchronized
+    override fun getAppliedCallTarget(callKey: String): String? = appliedCalls[callKey]
+
+    @Synchronized
+    override fun recordAppliedCall(callKey: String, targetId: String) {
+        if (callKey.isBlank() || targetId.isBlank()) return
+        appliedCalls.remove(callKey)
+        appliedCalls[callKey] = targetId
+        while (appliedCalls.size > maxAppliedCalls) {
+            val eldest = appliedCalls.keys.firstOrNull() ?: break
+            appliedCalls.remove(eldest)
+        }
+    }
+
+    @Synchronized
+    override fun clearScopePrefix(prefix: String) {
+        if (prefix.isBlank()) return
+        val it = states.keys.iterator()
+        while (it.hasNext()) {
+            if (it.next().startsWith(prefix)) it.remove()
+        }
+    }
+}
+
+private object DefaultWhaleUiStatePatchStore : WhaleUiStatePatchStore {
+    override fun readState(scopeKey: String, instanceId: String): JsonObject? =
+        WhaleUiStateMemory.getFormState(scopeKey, instanceId)
+
+    override fun saveState(scopeKey: String, instanceId: String, state: JsonObject) {
+        WhaleUiStateMemory.putFormState(scopeKey, instanceId, state)
+    }
+
+    override fun getAppliedCallTarget(callKey: String): String? =
+        WhaleUiStateMemory.getAppliedPatchTarget(callKey)
+
+    override fun recordAppliedCall(callKey: String, targetId: String) {
+        WhaleUiStateMemory.recordAppliedPatchCall(callKey, targetId)
+    }
+
+    override fun clearScopePrefix(prefix: String) {
+        WhaleUiStateMemory.clearForScopePrefix(prefix)
+    }
+}
+
+private sealed interface TargetResolution {
+    data object Invalid : TargetResolution
+    data object CrossSession : TargetResolution
+    data object Latest : TargetResolution
+    data class Candidates(val ids: List<String>) : TargetResolution
+}
+
+private fun safeUrlDecodeSegment(segment: String): String =
+    runCatching { URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
+
+private fun extractSessionIdFromScope(scopeKey: String): String =
+    scopeKey.substringAfterLast(':').ifBlank { scopeKey }
+
+private fun resolveTargetCandidates(scopeKey: String, rawTargetId: String): TargetResolution {
+    val owner = scopeKey.trim()
+    val target = rawTargetId.trim()
+    if (owner.isEmpty() || target.isEmpty() || target.length > MAX_TARGET_ID_LENGTH) {
+        return TargetResolution.Invalid
+    }
+    if (target == "latest") return TargetResolution.Latest
+
+    val colon = target.indexOf(':')
+    if (colon <= 0) {
+        return TargetResolution.Candidates(listOf(target, "tool:$target"))
+    }
+    val rawPrefix = target.substring(0, colon)
+    val decodedPrefix = safeUrlDecodeSegment(rawPrefix)
+    if (rawPrefix in WHALE_CARD_KEY_PREFIXES) {
+        return TargetResolution.Candidates(listOf(target))
+    }
+    val sessionId = extractSessionIdFromScope(owner)
+    val matchesOwner = rawPrefix == owner || decodedPrefix == owner ||
+        rawPrefix == sessionId || decodedPrefix == sessionId
+    if (!matchesOwner) {
+        return TargetResolution.CrossSession
+    }
+    val rest = target.substring(colon + 1)
+    val decodedRest = rest.split(':').joinToString(":") { safeUrlDecodeSegment(it) }
+    return TargetResolution.Candidates(listOf(decodedRest, rest, target).filter { it.isNotBlank() }.distinct())
+}
+
+/**
+ * Pure, testable session-scoped router for `render_ui` `mode == "state-patch"`.
+ * Guarantees session isolation, target existence checks, and persisted `callId` deduplication.
+ */
+internal class WhaleUiStatePatchRouter(
+    private val store: WhaleUiStatePatchStore = InMemoryWhaleUiStatePatchStore(),
+) {
+    private class SurfaceEntry(
+        val instanceId: String,
+        var state: JsonObject,
+        val handles: LinkedHashMap<Any, (JsonObject) -> Unit> = LinkedHashMap(),
+    )
+
+    private class SessionSurfaces {
+        val surfaces = LinkedHashMap<String, SurfaceEntry>()
+        var latestInstanceId: String? = null
+    }
+
+    private val sessions = LinkedHashMap<String, SessionSurfaces>()
+
+    @Synchronized
+    fun register(
+        scopeKey: String,
+        instanceId: String,
+        initialState: JsonObject? = null,
+        onDispatch: (JsonObject) -> Unit,
+    ): () -> Unit {
+        val owner = scopeKey.trim()
+        val id = instanceId.trim()
+        if (owner.isEmpty() || id.isEmpty()) return {}
+        val session = sessions.getOrPut(owner) { SessionSurfaces() }
+        val token = Any()
+        val existing = session.surfaces.remove(id)
+        val effectiveState = initialState ?: existing?.state ?: store.readState(owner, id) ?: obj()
+        val surface = existing?.apply { state = effectiveState } ?: SurfaceEntry(id, effectiveState)
+        surface.handles[token] = onDispatch
+        session.surfaces[id] = surface
+        session.latestInstanceId = id
+        return {
+            unregister(owner, id, token)
+        }
+    }
+
+    @Synchronized
+    private fun unregister(owner: String, id: String, token: Any) {
+        val session = sessions[owner] ?: return
+        val surface = session.surfaces[id] ?: return
+        surface.handles.remove(token)
+        if (surface.handles.isNotEmpty()) return
+        session.surfaces.remove(id)
+        if (session.latestInstanceId == id) {
+            session.latestInstanceId = session.surfaces.keys.lastOrNull()
+        }
+        if (session.surfaces.isEmpty()) {
+            sessions.remove(owner)
+        }
+    }
+
+    @Synchronized
+    fun updateState(scopeKey: String, instanceId: String, state: JsonObject) {
+        val owner = scopeKey.trim()
+        val id = instanceId.trim()
+        if (owner.isEmpty() || id.isEmpty()) return
+        store.saveState(owner, id, state)
+        val session = sessions[owner] ?: return
+        val surface = session.surfaces.remove(id) ?: return
+        surface.state = state
+        session.surfaces[id] = surface
+        session.latestInstanceId = id
+    }
+
+    fun applyStatePatchCall(
+        scopeKey: String,
+        callId: String,
+        targetId: String,
+        patch: JsonObject,
+    ): WhaleUiStatePatchResult {
+        val owner = scopeKey.trim()
+        val id = callId.trim()
+        if (owner.isEmpty() || id.isEmpty() || !isValidWhaleUiStatePatch(patch)) {
+            return WhaleUiStatePatchResult(applied = false, deduplicated = false, targetId = null, patchedKeys = emptyList())
+        }
+        val callKey = "$owner::$id"
+        var dispatchTargets: List<(JsonObject) -> Unit> = emptyList()
+        var dispatchMessage: JsonObject? = null
+        val result = synchronized(this) {
+            val priorTarget = store.getAppliedCallTarget(callKey)
+            if (priorTarget != null) {
+                return@synchronized WhaleUiStatePatchResult(
+                    applied = true,
+                    deduplicated = true,
+                    targetId = priorTarget,
+                    patchedKeys = patch.keys.toList(),
+                )
+            }
+            val session = sessions[owner]
+            val resolved = when (val lookup = resolveTargetCandidates(owner, targetId)) {
+                TargetResolution.Invalid, TargetResolution.CrossSession -> null
+                TargetResolution.Latest -> {
+                    val latestId = session?.latestInstanceId
+                    val surface = latestId?.let { session.surfaces[it] }
+                    if (latestId != null && surface != null) {
+                        Triple(latestId, surface, surface.state)
+                    } else null
+                }
+                is TargetResolution.Candidates -> {
+                    val mountedHit = lookup.ids.firstNotNullOfOrNull { candidate ->
+                        session?.surfaces?.get(candidate)?.let { surface -> Triple(candidate, surface, surface.state) }
+                    }
+                    mountedHit ?: lookup.ids.firstNotNullOfOrNull { candidate ->
+                        store.readState(owner, candidate)?.let { persisted -> Triple(candidate, null, persisted) }
+                    }
+                }
+            } ?: return@synchronized WhaleUiStatePatchResult(
+                applied = false,
+                deduplicated = false,
+                targetId = null,
+                patchedKeys = emptyList(),
+            )
+
+            val (resolvedId, surface, currentState) = resolved
+            val merged = mergeWhaleUiStatePatch(currentState, patch)
+            store.saveState(owner, resolvedId, merged)
+            if (surface != null && session != null) {
+                surface.state = merged
+                session.surfaces.remove(resolvedId)
+                session.surfaces[resolvedId] = surface
+                session.latestInstanceId = resolvedId
+                dispatchTargets = surface.handles.values.toList()
+                dispatchMessage = buildWhaleUiStatePatchMessage(resolvedId, patch)
+            }
+            store.recordAppliedCall(callKey, resolvedId)
+            WhaleUiStatePatchResult(
+                applied = true,
+                deduplicated = false,
+                targetId = resolvedId,
+                patchedKeys = patch.keys.toList(),
+            )
+        }
+        val msg = dispatchMessage
+        if (msg != null) {
+            for (dispatch in dispatchTargets) dispatch(msg)
+        }
+        return result
+    }
+
+    @Synchronized
+    fun clearScopePrefix(prefix: String) {
+        if (prefix.isBlank()) return
+        val normalizedPrefix = prefix.trimEnd('/')
+        val it = sessions.keys.iterator()
+        while (it.hasNext()) {
+            val key = it.next()
+            if (key == normalizedPrefix || key.startsWith(prefix)) it.remove()
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        sessions.clear()
+    }
+}
+
+internal object WhaleUiSurfaceRegistry {
+    private val router = WhaleUiStatePatchRouter(DefaultWhaleUiStatePatchStore)
+
+    fun register(
+        scopeKey: String,
+        instanceId: String,
+        initialState: JsonObject? = null,
+        onDispatch: (JsonObject) -> Unit,
+    ): () -> Unit = router.register(scopeKey, instanceId, initialState, onDispatch)
+
+    fun updateState(scopeKey: String, instanceId: String, state: JsonObject) {
+        router.updateState(scopeKey, instanceId, state)
+    }
+
+    fun applyStatePatchCall(
+        scopeKey: String,
+        callId: String,
+        targetId: String,
+        patch: JsonObject,
+    ): WhaleUiStatePatchResult = router.applyStatePatchCall(scopeKey, callId, targetId, patch)
+
+    fun clearScopePrefix(prefix: String) {
+        router.clearScopePrefix(prefix)
+    }
+}

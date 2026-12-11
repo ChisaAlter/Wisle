@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -48,8 +49,14 @@ internal fun NativeWhaleUiCard(
     modifier: Modifier = Modifier,
     onSendAssistantMessage: ((String) -> Unit)? = null,
 ) {
+    val statePatch = payload.statePatch
+    if (statePatch != null) {
+        NativeWhaleUiStatePatchRow(patch = statePatch, modifier = modifier)
+        return
+    }
     val colors = dsh()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -58,6 +65,10 @@ internal fun NativeWhaleUiCard(
     val instanceId = payload.instanceKey.ifBlank { "whale-ui-default" }
     val binding = LocalWhaleUiHostBinding.current
     val scopeKey = binding.scopeKey
+
+    LaunchedEffect(context) {
+        WhaleUiStateMemory.attachContext(context)
+    }
 
     var showSource by rememberSaveable(scopeKey, instanceId) { mutableStateOf(false) }
     var viewerTitle by rememberSaveable(scopeKey, instanceId) { mutableStateOf("") }
@@ -241,6 +252,16 @@ internal fun NativeWhaleUiCard(
                 }
 
                 DisposableEffect(scopeKey, instanceId, lifecycleOwner) {
+                    val unregisterSurface = WhaleUiSurfaceRegistry.register(
+                        scopeKey = scopeKey,
+                        instanceId = instanceId,
+                        initialState = WhaleUiStateMemory.getFormState(scopeKey, instanceId),
+                    ) { message ->
+                        val ctrl = bridgeRef
+                        if (ctrl != null && ctrl.isReady) {
+                            ctrl.postToViewer(message)
+                        }
+                    }
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
                             Lifecycle.Event.ON_PAUSE -> bridgeRef?.webView?.onPause()
@@ -250,6 +271,7 @@ internal fun NativeWhaleUiCard(
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose {
+                        unregisterSurface()
                         lifecycleOwner.lifecycle.removeObserver(observer)
                         viewerReady = false
                         val ctrl = bridgeRef
@@ -276,7 +298,7 @@ internal fun NativeWhaleUiCard(
                     },
                     onState = { stateJson ->
                         if (stateJson != null) {
-                            WhaleUiStateMemory.putFormState(currentScopeKey, instanceId, stateJson)
+                            WhaleUiSurfaceRegistry.updateState(currentScopeKey, instanceId, stateJson)
                         }
                     },
                     onAssistantAction = { prompt ->
@@ -323,6 +345,72 @@ internal fun NativeWhaleUiCard(
                 )
             }
         }
+    }
+}
+
+internal fun formatWhaleUiStatePatchSummary(
+    patch: NativeWhaleUiStatePatch,
+    result: WhaleUiStatePatchResult?,
+    locale: String = if (java.util.Locale.getDefault().language == "en") "en" else "zh",
+): String {
+    val isZh = locale != "en"
+    if (patch.streaming) {
+        return if (isZh) "正在更新 Whale UI 状态…" else "Updating Whale UI state…"
+    }
+    val keys = patch.statePatch.keys.joinToString(", ")
+    if (result != null && !result.applied) {
+        val target = patch.targetId.ifBlank { "unknown" }
+        return if (isZh) "未找到可更新的 Whale UI 界面（$target）" else "No Whale UI surface found to update ($target)"
+    }
+    return if (isZh) {
+        if (keys.isEmpty()) "已原地更新 Whale UI 状态" else "已原地更新 Whale UI 状态（$keys）"
+    } else {
+        if (keys.isEmpty()) "Updated Whale UI state in place" else "Updated Whale UI state in place ($keys)"
+    }
+}
+
+@Composable
+private fun NativeWhaleUiStatePatchRow(
+    patch: NativeWhaleUiStatePatch,
+    modifier: Modifier = Modifier,
+) {
+    val colors = dsh()
+    val context = LocalContext.current
+    val binding = LocalWhaleUiHostBinding.current
+    val scopeKey = binding.scopeKey
+    var patchResult by remember(scopeKey, patch.callId) { mutableStateOf<WhaleUiStatePatchResult?>(null) }
+
+    LaunchedEffect(context, scopeKey, patch.callId, patch.targetId, patch.statePatch, patch.streaming) {
+        WhaleUiStateMemory.attachContext(context)
+        if (!patch.streaming) {
+            patchResult = WhaleUiSurfaceRegistry.applyStatePatchCall(
+                scopeKey = scopeKey,
+                callId = patch.callId,
+                targetId = patch.targetId,
+                patch = patch.statePatch,
+            )
+        }
+    }
+
+    val summary = remember(patch, patchResult) {
+        formatWhaleUiStatePatchSummary(patch, patchResult)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = colors.bgModule,
+        border = BorderStroke(0.5.dp, colors.borderHair),
+    ) {
+        Text(
+            text = summary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            color = colors.labelSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

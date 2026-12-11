@@ -16,13 +16,23 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+internal data class NativeWhaleUiStatePatch(
+    val callId: String,
+    val targetId: String,
+    val statePatch: JsonObject,
+    val streaming: Boolean = false,
+)
+
 internal data class NativeWhaleUiPayload(
     val instanceKey: String,
     val language: String = "whale-ui",
-    val program: String,
+    val program: String = "",
     val title: String = "",
     val streaming: Boolean = false,
-)
+    val statePatch: NativeWhaleUiStatePatch? = null,
+) {
+    val isStatePatch: Boolean get() = statePatch != null
+}
 
 internal class BoundedLruCache<K, V>(private val maxEntries: Int) {
     private val map = object : LinkedHashMap<K, V>(maxEntries + 1, 0.75f, true) {
@@ -70,15 +80,86 @@ internal class BoundedLruCache<K, V>(private val maxEntries: Int) {
 
 internal object WhaleUiStateMemory {
     private const val MAX_FORM_STATES = 64
+    private const val MAX_APPLIED_PATCH_CALLS = 256
     private const val MAX_RESOURCES = 32
     private const val MAX_ASSET_BYTES_ENTRIES = 12
     private const val MAX_BUNDLE_B64_ENTRIES = 8
+    private const val PREFS_NAME = "wisle_whale_ui_state"
+    private const val APPLIED_PATCHES_KEY = "applied_patch_calls_v1"
 
     private val formStates = BoundedLruCache<String, JsonObject>(MAX_FORM_STATES)
+    private val appliedPatchCalls = LinkedHashMap<String, String>(MAX_APPLIED_PATCH_CALLS + 1, 0.75f, false)
+    @Volatile
+    private var appContext: Context? = null
+    private var appliedLoadedFromDisk: Boolean = false
     internal val resourceCache = BoundedLruCache<String, Pair<Int, JsonObject>>(MAX_RESOURCES)
     internal val viewerHtmlCache = BoundedLruCache<String, String>(2)
     internal val bundleBase64Cache = BoundedLruCache<String, String>(MAX_BUNDLE_B64_ENTRIES)
     internal val assetBytesCache = BoundedLruCache<String, ByteArray>(MAX_ASSET_BYTES_ENTRIES)
+
+    fun attachContext(context: Context) {
+        appContext = context.applicationContext
+        ensureAppliedPatchesLoaded()
+    }
+
+    @Synchronized
+    private fun ensureAppliedPatchesLoaded() {
+        if (appliedLoadedFromDisk) return
+        val ctx = appContext ?: return
+        appliedLoadedFromDisk = true
+        runCatching {
+            val raw = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(APPLIED_PATCHES_KEY, null) ?: return
+            val arr = Json.parseToJsonElement(raw).arrayValue()
+            for (item in arr) {
+                val obj = item as? JsonObject ?: continue
+                val key = obj.string("key")
+                val targetId = obj.string("targetId")
+                if (key.isNotBlank() && targetId.isNotBlank()) {
+                    appliedPatchCalls[key] = targetId
+                }
+            }
+            trimAppliedPatchCallsLocked()
+        }
+    }
+
+    private fun trimAppliedPatchCallsLocked() {
+        while (appliedPatchCalls.size > MAX_APPLIED_PATCH_CALLS) {
+            val eldest = appliedPatchCalls.keys.firstOrNull() ?: break
+            appliedPatchCalls.remove(eldest)
+        }
+    }
+
+    private fun persistAppliedPatchesLocked() {
+        val ctx = appContext ?: return
+        runCatching {
+            val encoded = JsonArray(
+                appliedPatchCalls.entries.map { (key, targetId) ->
+                    obj("key" to key, "targetId" to targetId)
+                },
+            ).toString()
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(APPLIED_PATCHES_KEY, encoded)
+                .apply()
+        }
+    }
+
+    @Synchronized
+    fun getAppliedPatchTarget(callKey: String): String? {
+        ensureAppliedPatchesLoaded()
+        return appliedPatchCalls[callKey]
+    }
+
+    @Synchronized
+    fun recordAppliedPatchCall(callKey: String, targetId: String) {
+        if (callKey.isBlank() || targetId.isBlank()) return
+        ensureAppliedPatchesLoaded()
+        appliedPatchCalls.remove(callKey)
+        appliedPatchCalls[callKey] = targetId
+        trimAppliedPatchCallsLocked()
+        persistAppliedPatchesLocked()
+    }
 
     fun formKey(scopeKey: String, instanceId: String): String =
         if (scopeKey.isBlank()) instanceId else "$scopeKey/$instanceId"

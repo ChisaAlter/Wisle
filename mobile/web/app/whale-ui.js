@@ -1,6 +1,12 @@
 // app/whale-ui.js — split from app.js (#442).
 import { schemeIsDark } from '../ui/settings-hub.js?v=20261028-mobile';
 import { normalizeUiLanguage } from '../conversation/markdown.js?v=20261028-mobile';
+import {
+  formatWhaleUiStatePatchSummary,
+  readPersistedWhaleUiState,
+  routeWhaleUiStatePatchCall,
+  savePersistedWhaleUiState,
+} from '../conversation/whale-ui-state.js';
 import { composerOffline, copyText, setToast } from './chrome.js?v=20261117-app-split';
 import { darkQuery, draft, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
@@ -75,7 +81,60 @@ export const assistantUiRowCache = new Map();
 
 export function resetWhaleUiCards() {
   whaleUiInstances.clear();
+  whaleUiStateStore.clear();
   assistantUiRowCache.clear();
+}
+
+/** @param {any} entry */
+function touchWhaleUiEntry(entry) {
+  if (!entry?.instanceId) return;
+  whaleUiInstances.delete(entry.instanceId);
+  whaleUiInstances.set(entry.instanceId, entry);
+}
+
+/**
+ * Route one settled `render_ui` `state-patch` call within its owning session with
+ * target existence checks and persisted `callId` replay protection.
+ * @param {{ sessionId?: string, callId: string, targetId: string, patch: Record<string, any> }} input
+ */
+export function applyWhaleUiStatePatchCall({ sessionId = state.sessionId || 'local', callId, targetId, patch }) {
+  return routeWhaleUiStatePatchCall({
+    sessionId,
+    callId,
+    targetId,
+    patch,
+    instances: whaleUiInstances,
+    stateStore: whaleUiStateStore,
+    onTouch: touchWhaleUiEntry,
+    onPostPatch: (entry, validPatch) => {
+      if (entry.ready && entry.iframe.isConnected) {
+        postWhaleUiMessage(entry, { type: 'state-patch', patch: validPatch });
+      }
+    },
+  });
+}
+
+/**
+ * Compact single-line status row for `render_ui` `mode === 'state-patch'`.
+ * @param {{ targetId?: string, statePatch?: Record<string, any> | null, callId?: string, streaming?: boolean }} opts
+ */
+export function whaleUiStatePatchNode({ targetId = '', statePatch = null, callId = '', streaming = false }) {
+  const result = !streaming && statePatch
+    ? applyWhaleUiStatePatchCall({ sessionId: state.sessionId || 'local', callId, targetId, patch: statePatch })
+    : null;
+  const node = document.createElement('div');
+  node.className = 'meta-row whale-ui-state-patch';
+  node.setAttribute('role', 'status');
+  node.dataset.whaleUiStatePatch = result?.targetId || targetId || '';
+  if (result?.deduplicated) node.dataset.deduplicated = 'true';
+  node.textContent = formatWhaleUiStatePatchSummary({
+    targetId,
+    statePatch,
+    streaming: Boolean(streaming),
+    applied: result ? result.applied : true,
+    locale: whaleUiLocale(),
+  });
+  return node;
 }
 
 function whaleUiLocale() {
@@ -504,13 +563,50 @@ async function handleWhaleUiAction(data) {
   return { ok: false, error: `Unsupported action: ${String(action)}` };
 }
 
-window.addEventListener('message', (event) => {
-  const data = event?.data;
-  if (!data || typeof data !== 'object' || data.channel !== WHALE_CHANNEL || data.version !== WHALE_VERSION) return;
-  const instanceId = typeof data.instanceId === 'string' ? data.instanceId : '';
-  const entry = whaleUiInstances.get(instanceId);
-  if (!entry || event.source !== entry.iframe.contentWindow) return;
+/** @param {string} instanceId */
+function initialWhaleUiState(instanceId) {
+  return whaleUiStateStore.get(instanceId) || readPersistedWhaleUiState(instanceId) || {};
+}
 
+/**
+ * @param {any} entry
+ * @param {Record<string, any>} data
+ */
+function handleWhaleUiViewerRequest(entry, data) {
+  const requestId = data.requestId;
+  if (typeof requestId !== 'string') return;
+  if (data.type === 'bundle') {
+    const name = String(data.name || '');
+    loadWhaleUiBundleBase64(name)
+      .then((base64) => { postWhaleUiMessage(entry, { type: 'bundle-response', requestId, name, base64 }); })
+      .catch((error) => {
+        postWhaleUiMessage(entry, {
+          type: 'bundle-response',
+          requestId,
+          name,
+          error: error?.message || `Unable to load ${name}`,
+        });
+      });
+    return;
+  }
+  if (data.type === 'resource') {
+    const query = data.query && typeof data.query === 'object' ? data.query : {};
+    resolveWhaleUiResource(String(data.path || ''), query)
+      .then(({ status, body }) => { postWhaleUiMessage(entry, { type: 'resource-response', requestId, status, body }); });
+    return;
+  }
+  if (data.type === 'action') {
+    handleWhaleUiAction(data)
+      .then((result) => { postWhaleUiMessage(entry, { type: 'action-response', requestId, result }); });
+  }
+}
+
+/**
+ * @param {any} entry
+ * @param {string} instanceId
+ * @param {Record<string, any>} data
+ */
+function applyWhaleUiViewerEvent(entry, instanceId, data) {
   if (data.type === 'ready') {
     entry.ready = true;
     postWhaleUiRender(entry);
@@ -518,9 +614,7 @@ window.addEventListener('message', (event) => {
   }
   if (data.type === 'height') {
     const height = Math.max(60, Math.ceil(Number(data.height) || 0));
-    if (Number.isFinite(height) && height > 0) {
-      entry.iframe.style.height = `${height}px`;
-    }
+    if (Number.isFinite(height) && height > 0) entry.iframe.style.height = `${height}px`;
     return;
   }
   if (data.type === 'title') {
@@ -535,42 +629,25 @@ window.addEventListener('message', (event) => {
     if (data.state && typeof data.state === 'object' && !Array.isArray(data.state)) {
       entry.state = data.state;
       whaleUiStateStore.set(instanceId, data.state);
+      savePersistedWhaleUiState(instanceId, data.state);
+      touchWhaleUiEntry(entry);
     }
     return;
   }
-  if (data.type === 'bundle' && typeof data.requestId === 'string') {
-    const requestId = data.requestId;
-    const name = String(data.name || '');
-    loadWhaleUiBundleBase64(name)
-      .then((base64) => {
-        postWhaleUiMessage(entry, { type: 'bundle-response', requestId, name, base64 });
-      })
-      .catch((error) => {
-        postWhaleUiMessage(entry, {
-          type: 'bundle-response',
-          requestId,
-          name,
-          error: error?.message || `Unable to load ${name}`,
-        });
-      });
-    return;
-  }
-  if (data.type === 'resource' && typeof data.requestId === 'string') {
-    const requestId = data.requestId;
-    resolveWhaleUiResource(String(data.path || ''), data.query && typeof data.query === 'object' ? data.query : {})
-      .then(({ status, body }) => {
-        postWhaleUiMessage(entry, { type: 'resource-response', requestId, status, body });
-      });
-    return;
-  }
-  if (data.type === 'action' && typeof data.requestId === 'string') {
-    const requestId = data.requestId;
-    handleWhaleUiAction(data)
-      .then((result) => {
-        postWhaleUiMessage(entry, { type: 'action-response', requestId, result });
-      });
-  }
-});
+  handleWhaleUiViewerRequest(entry, data);
+}
+
+/** @param {MessageEvent} event */
+function handleWhaleUiWindowMessage(event) {
+  const data = event?.data;
+  if (!data || typeof data !== 'object' || data.channel !== WHALE_CHANNEL || data.version !== WHALE_VERSION) return;
+  const instanceId = typeof data.instanceId === 'string' ? data.instanceId : '';
+  const entry = whaleUiInstances.get(instanceId);
+  if (!entry || event.source !== entry.iframe.contentWindow) return;
+  applyWhaleUiViewerEvent(entry, instanceId, data);
+}
+
+window.addEventListener('message', handleWhaleUiWindowMessage);
 
 window.addEventListener('online', broadcastWhaleUiContext);
 window.addEventListener('offline', broadcastWhaleUiContext);
@@ -580,7 +657,8 @@ window.addEventListener('offline', broadcastWhaleUiContext);
  * and sandboxed viewer.html iframe that survives live streaming updates.
  */
 export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', title = '', streaming = false }) {
-  const instanceId = `${state.sessionId || 'local'}:${cardKey}`;
+  const sessionId = state.sessionId || 'local';
+  const instanceId = `${sessionId}:${cardKey}`;
   const normalizedLang = normalizeUiLanguage(language);
   const explicitTitle = String(title || UI_FENCE_TITLE.exec(program || '')?.[1] || '').trim();
   const existing = whaleUiInstances.get(instanceId);
@@ -665,6 +743,7 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
   cardEl.append(head, previewWrap, sourcePre);
 
   const entry = {
+    sessionId,
     instanceId,
     cardKey,
     cardEl,
@@ -682,7 +761,7 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
     streaming: Boolean(streaming),
     explicitTitle,
     viewerTitle: '',
-    state: whaleUiStateStore.get(instanceId) || {},
+    state: initialWhaleUiState(instanceId),
     ready: false,
   };
 

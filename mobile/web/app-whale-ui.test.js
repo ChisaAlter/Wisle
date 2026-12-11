@@ -253,6 +253,9 @@ function createFakeEnv() {
     createElement(tag) {
       return new FakeElement(tag, doc);
     },
+    createElementNS(_ns, tag) {
+      return new FakeElement(tag, doc);
+    },
     createTextNode(text) {
       return { nodeType: 3, textContent: String(text), children: [], childNodes: [], parentNode: null };
     },
@@ -303,19 +306,24 @@ function restoreGlobals() {
 }
 
 installGlobals();
-const whaleUiMod = await import('./app/whale-ui.js');
+const whaleUiMod = await import('./app/whale-ui.js?v=20261117-app-split');
+const logRowsMod = await import('./app/log-rows.js?v=20261117-app-split');
 const contextMod = await import('./app/context.js?v=20261117-app-split');
 
 const {
+  applyWhaleUiStatePatchCall,
   buildWhaleUiCapabilities,
   broadcastWhaleUiTheme,
   resetWhaleUiCards,
   whaleUiCardNode,
+  whaleUiStatePatchNode,
 } = whaleUiMod;
+const { logRowNode, stripWhaleUiStateTags } = logRowsMod;
 const { state, store } = contextMod;
 
 beforeEach(() => {
   installGlobals();
+  env.localStorage.clear();
   resetWhaleUiCards();
   state.sessionId = 'sess-1';
   store.scheme = 'light';
@@ -443,4 +451,199 @@ test('window online/offline events broadcast lightweight context updates with up
   assert.equal(iframe.postedMessages.length, 2);
   assert.equal(iframe.postedMessages[1].msg.type, 'context');
   assert.equal(iframe.postedMessages[1].msg.capabilities.offline, false);
+});
+
+test('logRowNode strips <whale-ui-state> tags from user bubbles across surrounding, solo, and multiple tags', () => {
+  assert.equal(
+    stripWhaleUiStateTags('上文\n<whale-ui-state surface="s1:tool:c1">{"$k":1}</whale-ui-state>\n下文'),
+    '上文\n\n下文',
+  );
+  assert.equal(
+    stripWhaleUiStateTags('<whale-ui-state surface="s1">{"$only":1}</whale-ui-state>'),
+    '',
+  );
+
+  const userNode = logRowNode({
+    id: 'u1',
+    role: 'user',
+    text: '<whale-ui-state surface="sess-1:tool:ui-1">{"$budget":5000}</whale-ui-state>\n\n帮我改成 6000\n\n<whale-ui-state surface="sess-1:tool:ui-2">{"$mode":"pro"}</whale-ui-state>',
+    images: [],
+  });
+  assert.equal(userNode.className, 'user');
+  assert.equal(userNode.children.length, 1);
+  assert.equal(userNode.children[0].textContent, '帮我改成 6000');
+
+  const tagOnlyNode = logRowNode({
+    id: 'u2',
+    role: 'user',
+    text: '<whale-ui-state surface="sess-1:tool:ui-1">{"$a":1}</whale-ui-state>',
+    images: [],
+  });
+  assert.equal(tagOnlyNode.children.length, 0);
+});
+
+test('state-patch routes to live same-session iframe, renders compact status row, and rejects cross-session or missing targets', () => {
+  // Mount a live Whale UI card in sess-1.
+  state.sessionId = 'sess-1';
+  const card1 = whaleUiCardNode({
+    cardKey: 'tool:ui-1',
+    language: 'whale-ui',
+    program: 'Title("Budget")',
+    streaming: false,
+  });
+  const iframe1 = card1.querySelector('iframe');
+  env.win.dispatchEvent({
+    type: 'message',
+    source: iframe1.contentWindow,
+    data: { channel: 'whale-ui', version: 2, instanceId: 'sess-1:tool:ui-1', type: 'ready' },
+  });
+  iframe1.postedMessages.length = 0;
+
+  // Mount another card in sess-2 to verify strict session isolation.
+  state.sessionId = 'sess-2';
+  const card2 = whaleUiCardNode({
+    cardKey: 'tool:ui-2',
+    language: 'whale-ui',
+    program: 'Title("Other")',
+    streaming: false,
+  });
+  const iframe2 = card2.querySelector('iframe');
+  env.win.dispatchEvent({
+    type: 'message',
+    source: iframe2.contentWindow,
+    data: { channel: 'whale-ui', version: 2, instanceId: 'sess-2:tool:ui-2', type: 'ready' },
+  });
+  iframe2.postedMessages.length = 0;
+
+  // Switch back to sess-1 and apply a state-patch via logRowNode.
+  state.sessionId = 'sess-1';
+  const patchRow = logRowNode({
+    id: 'patch-call-1',
+    role: 'tool',
+    text: 'render_ui',
+    whaleUi: {
+      mode: 'state-patch',
+      targetId: 'latest',
+      statePatch: { $budget: 5000, $region: 'CN' },
+      callId: 'patch-call-1',
+      streaming: false,
+    },
+  });
+  assert.equal(patchRow.className, 'meta-row whale-ui-state-patch');
+  assert.equal(patchRow.querySelector('iframe'), null, 'state-patch must not render a Whale UI card iframe');
+  assert.equal(patchRow.textContent, '已原地更新 Whale UI 状态（$budget, $region）');
+  assert.equal(iframe1.postedMessages.length, 1);
+  assert.deepEqual(iframe1.postedMessages[0].msg, {
+    channel: 'whale-ui',
+    version: 2,
+    instanceId: 'sess-1:tool:ui-1',
+    type: 'state-patch',
+    patch: { $budget: 5000, $region: 'CN' },
+  });
+  assert.equal(iframe2.postedMessages.length, 0, 'must not leak patch to another session');
+
+  // Cross-session explicit targetId is rejected without touching sess-2 iframe or storage.
+  const crossRes = applyWhaleUiStatePatchCall({
+    sessionId: 'sess-1',
+    callId: 'patch-cross',
+    targetId: 'sess-2:tool:ui-2',
+    patch: { $budget: 9999 },
+  });
+  assert.equal(crossRes.applied, false);
+  assert.equal(iframe2.postedMessages.length, 0);
+  assert.equal(env.localStorage.getItem('whale-ui:state:v2:sess-2:tool:ui-2'), null);
+
+  // Nonexistent targetId is rejected and never creates orphan persisted state.
+  const missingNode = whaleUiStatePatchNode({
+    callId: 'patch-missing',
+    targetId: 'sess-1:tool:does-not-exist',
+    statePatch: { $budget: 1 },
+    streaming: false,
+  });
+  assert.equal(missingNode.textContent, '未找到可更新的 Whale UI 界面（sess-1:tool:does-not-exist）');
+  assert.equal(env.localStorage.getItem('whale-ui:state:v2:sess-1:tool:does-not-exist'), null);
+
+  // Invalid non-$var keys are rejected.
+  const invalidRes = applyWhaleUiStatePatchCall({
+    sessionId: 'sess-1',
+    callId: 'patch-invalid',
+    targetId: 'sess-1:tool:ui-1',
+    patch: { budget: 123 },
+  });
+  assert.equal(invalidRes.applied, false);
+  assert.equal(iframe1.postedMessages.length, 1);
+});
+
+test('persisted callId prevents historical state-patch replay from overwriting newer user edits after reload', () => {
+  state.sessionId = 'sess-reload';
+  const card = whaleUiCardNode({
+    cardKey: 'tool:ui-1',
+    language: 'whale-ui',
+    program: 'Title("Planner")',
+    streaming: false,
+  });
+  const iframe = card.querySelector('iframe');
+  env.win.dispatchEvent({
+    type: 'message',
+    source: iframe.contentWindow,
+    data: { channel: 'whale-ui', version: 2, instanceId: 'sess-reload:tool:ui-1', type: 'ready' },
+  });
+
+  // 1. Model applies patch-1 ($budget = 5000).
+  const first = applyWhaleUiStatePatchCall({
+    sessionId: 'sess-reload',
+    callId: 'patch-1',
+    targetId: 'sess-reload:tool:ui-1',
+    patch: { $budget: 5000 },
+  });
+  assert.equal(first.applied, true);
+  assert.equal(first.deduplicated, false);
+
+  // 2. User edits the live card ($budget = 8000); iframe reports state update.
+  env.win.dispatchEvent({
+    type: 'message',
+    source: iframe.contentWindow,
+    data: {
+      channel: 'whale-ui',
+      version: 2,
+      instanceId: 'sess-reload:tool:ui-1',
+      type: 'state',
+      state: { format: 'whale-ui-state', version: 1, values: { $budget: 8000, $note: 'user-edit' } },
+    },
+  });
+
+  // 3. Simulate full page reload / reopening the historical session (in-memory instances cleared, localStorage kept).
+  resetWhaleUiCards();
+  const reloadedCard = whaleUiCardNode({
+    cardKey: 'tool:ui-1',
+    language: 'whale-ui',
+    program: 'Title("Planner")',
+    streaming: false,
+  });
+  const reloadedIframe = reloadedCard.querySelector('iframe');
+  env.win.dispatchEvent({
+    type: 'message',
+    source: reloadedIframe.contentWindow,
+    data: { channel: 'whale-ui', version: 2, instanceId: 'sess-reload:tool:ui-1', type: 'ready' },
+  });
+  assert.equal(reloadedIframe.postedMessages.length, 1);
+  assert.deepEqual(reloadedIframe.postedMessages[0].msg.state, {
+    format: 'whale-ui-state',
+    version: 1,
+    values: { $budget: 8000, $note: 'user-edit' },
+  });
+  reloadedIframe.postedMessages.length = 0;
+
+  // 4. Historical patch-1 renders again: strictly read-only deduplicated, does NOT replay or overwrite $budget=8000.
+  const replayed = applyWhaleUiStatePatchCall({
+    sessionId: 'sess-reload',
+    callId: 'patch-1',
+    targetId: 'sess-reload:tool:ui-1',
+    patch: { $budget: 5000 },
+  });
+  assert.equal(replayed.applied, true);
+  assert.equal(replayed.deduplicated, true);
+  assert.equal(reloadedIframe.postedMessages.length, 0);
+  const storedAfterReplay = JSON.parse(env.localStorage.getItem('whale-ui:state:v2:sess-reload:tool:ui-1'));
+  assert.deepEqual(storedAfterReplay.state.values, { $budget: 8000, $note: 'user-edit' });
 });
