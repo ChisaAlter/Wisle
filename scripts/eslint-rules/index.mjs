@@ -1,6 +1,6 @@
 import { maxLines, complexity } from './structure.mjs';
 import { noEmptyPromiseCatch } from './empty-catch.mjs';
-import { sharedLayerBoundary } from './shared-boundary.mjs';
+import { layerBoundary } from './layer-boundary.mjs';
 import { noManualIpcSenderError, noPassthroughIpcValidator } from './ipc-guards.mjs';
 import { noCircularDeps } from './no-circular-deps.mjs';
 // Local guardrail rules for the desktop shell. Every message carries the
@@ -688,7 +688,7 @@ export default {
     'no-process-env-dsh-home': noProcessEnvDshHome,
     'no-bare-error-assert': noBareErrorAssert,
     'no-silent-lstat-catch': noSilentLstatCatch,
-    'shared-layer-boundary': sharedLayerBoundary,
+    'layer-boundary': layerBoundary,
     'no-circular-deps': noCircularDeps,
   },
 };

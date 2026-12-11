@@ -12,11 +12,14 @@
 //    and pruned/unauthorized agent rules or skills stay removed.
 // 8. .nvmrc satisfies package.json#engines.node.
 // 9. No hardcoded personal user paths or real #offer= pairing payloads in host source/docs.
+// 10. No cross-layer dependency cycles (SCCs) across production modules, and no stale
+//     entries in scripts/layer-boundary-baseline.json.
 import { join } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
+import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 const localRequire = createRequire(import.meta.url);
@@ -559,6 +562,7 @@ export function collectWithSummary(root) {
   checkAgentContextBudget(root, violations);
   checkNodeVersionPin(root, violations);
   checkNoLeakedSecretsOrUserPaths(root, violations);
+  checkCrossLayerCyclesAndRatchet(root, violations);
   return { violations, forkStats };
 }
 
