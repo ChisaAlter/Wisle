@@ -244,7 +244,7 @@ function createTunnelDispatcher(options) {
 
   /** @type {Map<string, ActiveTunnelTask>} */
   const activeRpcTasks = new Map();
-  /** @type {Map<number, { child: import('child_process').ChildProcess, startedAtMs: number }>} */
+  /** @type {Map<number, { child: import('child_process').ChildProcess, spaceId: string | null, partitionKey: string | null, startedAtMs: number }>} */
   const activeSubprocesses = new Map();
   /** @type {Map<string, { loopId: string, spaceId: string | null, partitionKey: string | null, cwd: string, command: string, args: string[], pid: number | null, status: string, exitCode: number | null, startedAtMs: number, finishedSeq: number, evictTimer: ReturnType<typeof setTimeout> | null, logs: string[], child: import('child_process').ChildProcess | null }>} */
   const devLoops = new Map();
@@ -474,8 +474,8 @@ function createTunnelDispatcher(options) {
       workspaceAuthority: authority(),
     }),
 
-    'subprocess.exec': async (params) => runAuthorizedSubprocess(params),
-    'subprocess.kill': async (params) => stopAuthorizedSubprocess(params),
+    'subprocess.exec': async (params, request) => runAuthorizedSubprocess(params, request),
+    'subprocess.kill': async (params, request) => stopAuthorizedSubprocess(params, request),
     dev_loop_start: async (params, request) => startDevLoop(params, request),
     dev_loop_stop: async (params, request) => stopDevLoop(params, request),
     dev_loop_status: async (params, request) => getDevLoopStatus(params, request),
@@ -506,8 +506,8 @@ function createTunnelDispatcher(options) {
     return { cwd: dir, entries };
   }
 
-  /** @param {Record<string, any>} params */
-  async function runAuthorizedSubprocess(params) {
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
+  async function runAuthorizedSubprocess(params, request) {
     const cwd = authority().resolveAuthorizedCwd(params.workspacePath || params.cwd);
     if (!cwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'subprocess cwd is outside workspace-authority');
     const spec = parseSafeCommandSpec(params.command, params.args);
@@ -524,7 +524,9 @@ function createTunnelDispatcher(options) {
       });
       const pid = typeof child.pid === 'number' ? child.pid : null;
       if (pid !== null) {
-        activeSubprocesses.set(pid, { child, startedAtMs: now() });
+        activeSubprocesses.set(pid, {
+          child, spaceId: normalizeOptionalSpaceId(request), partitionKey: normalizeOptionalPartitionKey(request), startedAtMs: now(),
+        });
       }
       /** @type {Buffer[]} */
       const stdoutChunks = [];
@@ -571,11 +573,15 @@ function createTunnelDispatcher(options) {
     });
   }
 
-  /** @param {Record<string, any>} params */
-  async function stopAuthorizedSubprocess(params) {
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
+  async function stopAuthorizedSubprocess(params, request) {
     const pid = Number(params.pid);
-    if (!Number.isInteger(pid) || pid <= 0 || !activeSubprocesses.has(pid)) {
+    const entry = Number.isInteger(pid) && pid > 0 ? activeSubprocesses.get(pid) : undefined;
+    if (!entry) {
       throw createCloudError('SUBPROCESS_NOT_FOUND', `No active tunnel subprocess with pid ${String(params.pid)}`);
+    }
+    if (!matchesRequestPartition(entry, request)) {
+      throw createCloudError('SUBPROCESS_FORBIDDEN', `Subprocess ${pid} is not accessible from this space`);
     }
     const stopped = await killTreeImpl(pid, { graceMs: 1000 });
     activeSubprocesses.delete(pid);
