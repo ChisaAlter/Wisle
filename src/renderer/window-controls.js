@@ -4,6 +4,37 @@ const { h: wcH, mount: wcMount } = (typeof module !== 'undefined' && module.expo
   ? require('../shared/dom')
   : window.whaleDom;
 
+const WC_FALLBACK_LABELS = {
+  zh: { minimize: '最小化', maximize: '最大化', restore: '还原', close: '关闭' },
+  en: { minimize: 'Minimize', maximize: 'Maximize', restore: 'Restore', close: 'Close' },
+};
+
+function wcI18n() {
+  return typeof window !== 'undefined'
+    ? (/** @type {any} */ (window)).shellI18n
+    : (/** @type {any} */ (globalThis)).shellI18n;
+}
+
+/** @returns {'zh' | 'en'} */
+function wcLocale() {
+  const i18n = wcI18n();
+  if (i18n && typeof i18n.getLocale === 'function') {
+    return i18n.getLocale() === 'en' ? 'en' : 'zh';
+  }
+  const raw = String(document.documentElement?.getAttribute?.('lang') || document.documentElement?.lang || '').trim().toLowerCase();
+  return raw === 'en' || raw.startsWith('en-') ? 'en' : 'zh';
+}
+
+/** @param {'minimize' | 'maximize' | 'restore' | 'close'} key */
+function wcLabel(key) {
+  const i18n = wcI18n();
+  if (i18n && typeof i18n.t === 'function') {
+    return i18n.t(`wc.${key}`);
+  }
+  const loc = wcLocale();
+  return WC_FALLBACK_LABELS[loc][key] || key;
+}
+
 function iconMin() {
   return wcH('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' },
     wcH('rect', { x: '2', y: '5.4', width: '8', height: '1.2', rx: '0.6', fill: 'currentColor' }));
@@ -37,9 +68,9 @@ function mountWindowControls(host) {
   const nativeMac = (window.shell?.platform ?? document.documentElement.dataset.platform) === 'darwin';
   host.hidden = nativeMac;
   wcMount(host, ...(nativeMac ? [] : [
-    ...(hideMin ? [] : [wcH('button', { type: 'button', 'data-act': 'minimize', 'aria-label': '最小化' }, iconMin())]),
-    ...(hideMax ? [] : [wcH('button', { type: 'button', 'data-act': 'maximize', 'aria-label': '最大化' }, iconMax())]),
-    wcH('button', { type: 'button', 'data-act': 'close', 'aria-label': '关闭' }, iconClose()),
+    ...(hideMin ? [] : [wcH('button', { type: 'button', 'data-act': 'minimize', 'aria-label': wcLabel('minimize') }, iconMin())]),
+    ...(hideMax ? [] : [wcH('button', { type: 'button', 'data-act': 'maximize', 'aria-label': wcLabel('maximize') }, iconMax())]),
+    wcH('button', { type: 'button', 'data-act': 'close', 'aria-label': wcLabel('close') }, iconClose()),
   ]));
 
   host.addEventListener('pointerdown', (event) => {
@@ -69,19 +100,39 @@ function mountWindowControls(host) {
     window.shell.windowAction(button.dataset.act);
   });
 
+  const minBtn = host.querySelector('[data-act="minimize"]');
   const maxBtn = host.querySelector('[data-act="maximize"]');
+  const closeBtn = host.querySelector('[data-act="close"]');
+  let isMaximized = false;
+  const syncControlLabels = () => {
+    if (minBtn) minBtn.setAttribute('aria-label', wcLabel('minimize'));
+    if (maxBtn) maxBtn.setAttribute('aria-label', wcLabel(isMaximized ? 'restore' : 'maximize'));
+    if (closeBtn) closeBtn.setAttribute('aria-label', wcLabel('close'));
+  };
   const applyState = (state) => {
     if (!state) {
       return;
     }
-    document.documentElement.toggleAttribute('data-window-maximized', Boolean(state.maximized));
+    isMaximized = Boolean(state.maximized);
+    document.documentElement.toggleAttribute('data-window-maximized', isMaximized);
     document.documentElement.toggleAttribute('data-fullscreen', Boolean(state.fullscreen));
     if (!maxBtn) {
       return;
     }
-    wcMount(maxBtn, state.maximized ? iconRestore() : iconMax());
-    maxBtn.setAttribute('aria-label', state.maximized ? '还原' : '最大化');
+    wcMount(maxBtn, isMaximized ? iconRestore() : iconMax());
+    maxBtn.setAttribute('aria-label', wcLabel(isMaximized ? 'restore' : 'maximize'));
   };
+
+  const i18n = wcI18n();
+  if (i18n && typeof i18n.subscribe === 'function') {
+    i18n.subscribe(syncControlLabels);
+  }
+  const shellApi = (/** @type {any} */ (window)).shell;
+  if (shellApi && typeof shellApi.onLocale === 'function') {
+    shellApi.onLocale(() => {
+      syncControlLabels();
+    });
+  }
 
   if (window.shell && typeof window.shell.getWindowState === 'function') {
     Promise.resolve(window.shell.getWindowState()).then(applyState).catch(() => { /* The window-state push listener remains authoritative when the initial read races closure. */ });

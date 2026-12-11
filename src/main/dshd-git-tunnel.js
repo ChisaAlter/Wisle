@@ -6,6 +6,16 @@ const { dispatchGitTunnel } = require('./dshd-git-dispatch');
 const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
 
 const MAX_BODY_BYTES = 1024 * 1024;
+/** @type {Set<string>} */
+const activeGitTunnelOrigins = new Set();
+
+/**
+ * Return loopback origin URLs of all currently listening `dshd-git-tunnel` servers.
+ * @returns {string[]}
+ */
+function getActiveGitTunnelOrigins() {
+  return Array.from(activeGitTunnelOrigins);
+}
 
 /**
  * @param {import('node:http').IncomingMessage} req
@@ -81,10 +91,18 @@ function startGitTunnelServer(options) {
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       const port = address && typeof address === 'object' ? address.port : 0;
+      const url = `http://127.0.0.1:${port}`;
+      if (port > 0) {
+        activeGitTunnelOrigins.add(url);
+        server.once('close', () => activeGitTunnelOrigins.delete(url));
+      }
       resolve({
-        url: `http://127.0.0.1:${port}`,
+        url,
         token,
-        close: () => new Promise((done) => server.close(() => done(undefined))),
+        close: () => new Promise((done) => {
+          activeGitTunnelOrigins.delete(url);
+          server.close(() => done(undefined));
+        }),
       });
     });
   });
@@ -92,5 +110,6 @@ function startGitTunnelServer(options) {
 
 module.exports = {
   MAX_BODY_BYTES,
+  getActiveGitTunnelOrigins,
   startGitTunnelServer,
 };

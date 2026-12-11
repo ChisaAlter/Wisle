@@ -93,7 +93,11 @@ header {
 main[data-tone="danger"] .tone-icon { color: var(--dsw-alias-state-error-primary); }
 main[data-tone="warning"] .tone-icon { color: var(--dsw-alias-state-warn-primary); }
 main[data-tone="info"] .tone-icon { color: var(--dsw-alias-state-business-primary); }
-main:focus { outline: none; }
+main:focus:not(:focus-visible) { outline: none; }
+main:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width));
+}
 h1 {
   margin: 0;
   min-width: 0;

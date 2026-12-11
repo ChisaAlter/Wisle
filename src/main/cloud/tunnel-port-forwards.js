@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const net = require('node:net');
+const { isBlockedControlUrl } = require('../guest-network-policy');
 const { createCloudError, errorCodeOf, errorMessageOf, normalizeNonEmptyId } = require('./crypto-envelope');
 
 const PORT_FORWARD_CLOSE_TIMEOUT_MS = 1000;
@@ -74,6 +75,8 @@ function defaultMatchesPartition(record, request) {
  *   normalizeSpaceId?: (request: Record<string, any> | undefined) => string | null,
  *   normalizePartitionKey?: (request: Record<string, any> | undefined) => string | null,
  *   matchesPartition?: (record: { spaceId: string | null, partitionKey?: string | null }, request: Record<string, any> | undefined) => boolean,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   isBlockedTargetPort?: (targetPort: number) => boolean,
  * }} options
  */
 function createPortForwardManager(options) {
@@ -105,6 +108,11 @@ function createPortForwardManager(options) {
     const targetPort = Number(params.targetPort);
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
       throw createCloudError('VALIDATION_ERROR', 'targetPort must be an integer between 1 and 65535');
+    }
+    const extraBlocked = typeof options.blockedControlOrigins === 'function' ? options.blockedControlOrigins() : options.blockedControlOrigins;
+    const blockedByControl = isBlockedControlUrl(new URL(`http://127.0.0.1:${targetPort}`), { blockedOrigins: Array.isArray(extraBlocked) ? extraBlocked : [] });
+    if (blockedByControl || (typeof options.isBlockedTargetPort === 'function' && options.isBlockedTargetPort(targetPort))) {
+      throw createCloudError('VALIDATION_ERROR', `Port forwarding to desktop control-plane port is forbidden: ${targetPort}`);
     }
     /** @type {Set<net.Socket>} */
     const activeSockets = new Set();
