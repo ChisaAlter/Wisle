@@ -23,11 +23,12 @@ test('createShellDialogs.confirmDialog serializes concurrent confirmations and f
   const stubs = {
     electron: { clipboard: { writeText() {} }, dialog: { showMessageBox: async () => ({ response: 1 }) } },
     './window': { getMainWindow: () => fakeParent, getLauncherWindow: () => null },
-    './config': { loadConfig: () => ({ locale: 'en' }) },
-    './desktop-locale': {
-      resolveDesktopLocale: () => ({
+    './desktop-locale': require('./desktop-locale'),
+    './desktop-locale-state': {
+      getActiveDesktopLocale: () => ({
         id: 'en',
         messages: {
+          ...require('./desktop-locale').resolveDesktopLocale('en').messages,
           confirmTitleExternal: 'Confirm', confirmAssessedLevel: '{level}',
           confirmLevelExternal: 'External', confirmRequestFrom: 'From {source}',
           confirmSourceAssistant: 'Assistant', confirmRequestContent: 'Content',
@@ -97,8 +98,8 @@ test('createShellDialogs.confirmDialog unblocks queue when an active native fall
       },
     },
     './window': { getMainWindow: () => null, getLauncherWindow: () => null },
-    './config': { loadConfig: () => ({ locale: 'en' }) },
-    './desktop-locale': { resolveDesktopLocale: () => ({ id: 'en', messages: {} }) },
+    './desktop-locale': require('./desktop-locale'),
+    './desktop-locale-state': { getActiveDesktopLocale: () => require('./desktop-locale').resolveDesktopLocale('en') },
     './model-action-dialog': require('./model-action-dialog'),
     '../shared/model-tool-effects': require('../shared/model-tool-effects'),
     './update-overlay': { UpdateOverlays: class {} },
