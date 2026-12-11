@@ -540,15 +540,25 @@ test('worktree-runner: real Git worktree isolation, concurrency limit (<=3), ver
     assert.ok(fs.existsSync(path.join(prepared.cwd, 'README.md')));
     assert.notEqual(path.resolve(prepared.cwd), path.resolve(repoDir));
 
-    // Real verify command pass & fail
-    const okVerify = await runner.verifyWorkerResult(`"${process.execPath}" -e "console.log('verify-ok')"`, { cwd: prepared.cwd });
+    // Real verify command pass & fail (safe allowlisted `node --test` scripts)
+    fs.writeFileSync(
+      path.join(prepared.cwd, 'verify-ok.test.mjs'),
+      "import test from 'node:test';\ntest('ok', () => { console.log('verify-ok'); });\n",
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(prepared.cwd, 'verify-bad.test.mjs'),
+      "import test from 'node:test';\ntest('bad', () => { console.error('verify-boom'); process.exit(2); });\n",
+      'utf8',
+    );
+    const okVerify = await runner.verifyWorkerResult('node --test verify-ok.test.mjs', { cwd: prepared.cwd });
     assert.equal(okVerify.ok, true);
     assert.equal(okVerify.exitCode, 0);
     assert.match(okVerify.tail, /verify-ok/);
 
-    const badVerify = await runner.verifyWorkerResult(`"${process.execPath}" -e "console.error('verify-boom'); process.exit(2)"`, { cwd: prepared.cwd });
+    const badVerify = await runner.verifyWorkerResult('node --test verify-bad.test.mjs', { cwd: prepared.cwd });
     assert.equal(badVerify.ok, false);
-    assert.equal(badVerify.exitCode, 2);
+    assert.notEqual(badVerify.exitCode, 0);
     assert.match(badVerify.tail, /verify-boom/);
 
     // Cleanup removes worktree directory
@@ -636,6 +646,19 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
     const byName = new Map(defs.map((d) => [d.name, d]));
 
     // 2. bot_work_start with Git worktree + empirical verifyCmd PASS -> writes decisions TSV, uses dsh-bot-worker preset
+    fs.writeFileSync(
+      path.join(repoDir, 'verify-pass.test.mjs'),
+      "import test from 'node:test';\ntest('pass', () => { console.log('tests passed'); });\n",
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(repoDir, 'verify-fail.test.mjs'),
+      "import test from 'node:test';\ntest('fail', () => { console.error('AssertionError: expected 1 got 2'); process.exit(3); });\n",
+      'utf8',
+    );
+    execFileSync('git', ['add', 'verify-pass.test.mjs', 'verify-fail.test.mjs'], { cwd: repoDir, windowsHide: true });
+    execFileSync('git', ['commit', '-m', 'add verify test fixtures'], { cwd: repoDir, windowsHide: true });
+
     const passItem = rt.itemsStore.add({
       ownerBotId: bot.id, chatId: sid, source: { kind: 'home', title: null }, title: 'Ship feature A', status: 'planned',
     }, { kind: 'bot', botId: bot.id, chatId: sid }).item;
@@ -645,7 +668,7 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
       prompt: 'Implement feature A',
       itemUid: passItem.uid,
       doneMeans: 'Verification script exits 0',
-      verifyCmd: `"${process.execPath}" -e "console.log('tests passed')"`,
+      verifyCmd: 'node --test verify-pass.test.mjs',
       awaitCompletion: true,
     }, execCtx);
     assert.equal(passRes.ok, true);
@@ -669,16 +692,16 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
       cwd: repoDir,
       prompt: 'Fix regression B',
       itemUid: failItem.uid,
-      verifyCmd: `"${process.execPath}" -e "console.error('AssertionError: expected 1 got 2'); process.exit(3)"`,
+      verifyCmd: 'node --test verify-fail.test.mjs',
       awaitCompletion: true,
     }, execCtx);
     assert.equal(failRes.ok, true);
     const failPayload = JSON.parse(failRes.detail);
     assert.equal(failPayload.passed, false);
-    assert.equal(failPayload.exitCode, 3);
+    assert.notEqual(failPayload.exitCode, 0);
     assert.equal(rt.itemsStore.get(failItem.uid).status, 'needs_you');
     const failEvents = rt.itemsStore.events(failItem.uid).events;
-    assert.ok(failEvents.some((e) => e.kind === 'commented' && /exitCode=3/.test(e.data?.text || '') && /AssertionError/.test(e.data?.text || '')));
+    assert.ok(failEvents.some((e) => e.kind === 'commented' && new RegExp(`exitCode=${failPayload.exitCode}`).test(e.data?.text || '') && /AssertionError/.test(e.data?.text || '')));
     const failTsv = readDecisionTsv(bot.homePath, failItem.uid);
     assert.equal(failTsv.rows.length, 1);
     assert.equal(failTsv.rows[0].decision, 'failed');

@@ -16,6 +16,7 @@ const path = require('node:path');
 const {
   CANARY_ID,
   TASK_CONTROL_ID,
+  ENGINEERING_POLICY_ID,
   INSTALL_ID,
   IM_ID,
   USAGE_ID,
@@ -33,7 +34,7 @@ const {
 } = require('../../scripts/check-skip-compose-contract');
 
 const PAD_ROW = `- id: ${PAD_ID}\n  config:\n    updateCheck: false\n`;
-const DESKTOP_ROWS = `- id: ${TASK_CONTROL_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`;
+const DESKTOP_ROWS = `- id: ${TASK_CONTROL_ID}\n- id: ${ENGINEERING_POLICY_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`;
 const FULL_PAD_ROW = `- id: ${PAD_ID}\n  disabled: true\n  config:\n    dataFile: home-panels.json\n    agentRefresh: false\n    updateCheck: false\n`;
 const FULL_DESKTOP_ROWS = DESKTOP_ROWS.replace(PAD_ROW, FULL_PAD_ROW);
 const FULL_ONLY_ROWS = `- id: ${SESSION_SEARCH_ID}\n  config:\n    openAt: first-search\n`;
@@ -49,15 +50,16 @@ test('composeContractProblems demands positive evidence before canary absence', 
   // Empty/truncated dump must fail on the missing desktop rows, not pass
   // because the canary vanished with everything else.
   const empty = composeContractProblems('skip', '');
-  assert.equal(empty.length, 11);
+  assert.equal(empty.length, 12);
   assert.match(empty[0], new RegExp(TASK_CONTROL_ID));
-  assert.match(empty[1], new RegExp(INSTALL_ID));
-  assert.match(empty[2], new RegExp(USAGE_ID));
-  assert.match(empty[3], new RegExp(IM_ID));
-  assert.match(empty[4], new RegExp(MARKET_ID));
-  assert.match(empty[5], new RegExp(WHALE_ID));
-  assert.match(empty[6], new RegExp(REMOTE_ID));
-  assert.match(empty[7], new RegExp(CLOUD_ID));
+  assert.match(empty[1], new RegExp(ENGINEERING_POLICY_ID));
+  assert.match(empty[2], new RegExp(INSTALL_ID));
+  assert.match(empty[3], new RegExp(USAGE_ID));
+  assert.match(empty[4], new RegExp(IM_ID));
+  assert.match(empty[5], new RegExp(MARKET_ID));
+  assert.match(empty[6], new RegExp(WHALE_ID));
+  assert.match(empty[7], new RegExp(REMOTE_ID));
+  assert.match(empty[8], new RegExp(CLOUD_ID));
   // Skip round that still composes the user layer is the core violation.
   const resurrect = composeContractProblems('skip', `${DESKTOP_ROWS}- id: ${CANARY_ID}\n`);
   assert.equal(resurrect.length, 1);
@@ -76,26 +78,30 @@ test('composeContractProblems demands positive evidence before canary absence', 
   assert.match(doubledIm[0], /dsh-im/);
   assert.match(doubledIm[0], /双挂载/);
   // Missing task-control alone is a violation (it rides every start).
-  const missingTaskControl = composeContractProblems('skip', `- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`);
+  const missingTaskControl = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${TASK_CONTROL_ID}\n`, ''));
   assert.equal(missingTaskControl.length, 1);
   assert.match(missingTaskControl[0], new RegExp(TASK_CONTROL_ID));
+  // Missing dsh-engineering-policy alone is a violation (zero-fork coding policy rides every start).
+  const missingEngineeringPolicy = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${ENGINEERING_POLICY_ID}\n`, ''));
+  assert.equal(missingEngineeringPolicy.length, 1);
+  assert.match(missingEngineeringPolicy[0], new RegExp(ENGINEERING_POLICY_ID));
   // Missing dsh-im alone is a violation too (built-in must ride every start).
-  const missingIm = composeContractProblems('skip', `- id: ${TASK_CONTROL_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`);
+  const missingIm = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${IM_ID}\n`, ''));
   assert.equal(missingIm.length, 1);
   assert.match(missingIm[0], new RegExp(IM_ID));
   // Missing dsh-cloud alone is a violation too (built-in rides every start in contract).
-  const missingCloud = composeContractProblems('skip', `- id: ${TASK_CONTROL_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`);
+  const missingCloud = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${CLOUD_ID}\n`, ''));
   assert.equal(missingCloud.length, 1);
   assert.match(missingCloud[0], new RegExp(CLOUD_ID));
   // Missing dsh-whale alone is a violation too (the contract run always
   // mounts its overlay with enabled:true — production gates it on config).
-  const missingWhale = composeContractProblems('skip', `- id: ${TASK_CONTROL_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${REMOTE_ID}\n${PAD_ROW}`);
+  const missingWhale = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${WHALE_ID}\n`, ''));
   assert.equal(missingWhale.length, 1);
   assert.match(missingWhale[0], new RegExp(WHALE_ID));
   // Missing dsh-remote alone is a violation too (the contract run always
   // mounts its overlay — production gates it on remoteWorkspaceEnabled,
   // default ON).
-  const missingRemote = composeContractProblems('skip', `- id: ${TASK_CONTROL_ID}\n- id: ${INSTALL_ID}\n- id: ${WORKSPACE_DEPS_ID}\n- id: ${SKILL_OFFICE_ID}\n- id: ${USAGE_ID}\n- id: ${IM_ID}\n- id: ${CLOUD_ID}\n- id: ${MARKET_ID}\n- id: ${WHALE_ID}\n${PAD_ROW}`);
+  const missingRemote = composeContractProblems('skip', DESKTOP_ROWS.replace(`- id: ${REMOTE_ID}\n`, ''));
   assert.equal(missingRemote.length, 1);
   assert.match(missingRemote[0], new RegExp(REMOTE_ID));
   const doubledCloud = composeContractProblems('full', `- id: ${CANARY_ID}\n${FULL_DESKTOP_ROWS}${FULL_ONLY_ROWS}- id: ${CLOUD_ID}\n`);
@@ -263,6 +269,7 @@ test('runSkipComposeContract replays the managed-block migration and passes over
   const home = skipCall.options.env.DSH_HOME;
   assert.ok(home && home.startsWith(os.tmpdir()));
   const taskControlOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-task-control', 'desktop-task-control.patch.yml');
+  const engineeringPolicyOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-engineering-policy', 'desktop-engineering-policy.patch.yml');
   const installOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'install-dsh-plugin', 'desktop-install.patch.yml');
   const officeOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'office', 'desktop-office.patch.yml');
   const usageOverlay = path.join(home, 'profiles', 'web', 'desktop-plugins', 'dsh-usage-panel', 'desktop-usage-panel.patch.yml');
@@ -288,23 +295,25 @@ test('runSkipComposeContract replays the managed-block migration and passes over
   }
   assert.equal(skipCall.args[4], taskControlOverlay);
   assert.equal(skipCall.args[5], '--patch');
-  assert.equal(skipCall.args[6], installOverlay);
+  assert.equal(skipCall.args[6], engineeringPolicyOverlay);
   assert.equal(skipCall.args[7], '--patch');
-  assert.equal(skipCall.args[8], officeOverlay);
+  assert.equal(skipCall.args[8], installOverlay);
   assert.equal(skipCall.args[9], '--patch');
-  assert.equal(skipCall.args[10], usageOverlay);
+  assert.equal(skipCall.args[10], officeOverlay);
   assert.equal(skipCall.args[11], '--patch');
-  assert.equal(skipCall.args[12], imOverlay);
+  assert.equal(skipCall.args[12], usageOverlay);
   assert.equal(skipCall.args[13], '--patch');
-  assert.equal(skipCall.args[14], cloudOverlay);
+  assert.equal(skipCall.args[14], imOverlay);
   assert.equal(skipCall.args[15], '--patch');
-  assert.equal(skipCall.args[16], marketOverlay);
+  assert.equal(skipCall.args[16], cloudOverlay);
   assert.equal(skipCall.args[17], '--patch');
-  assert.equal(skipCall.args[18], whaleOverlay);
+  assert.equal(skipCall.args[18], marketOverlay);
   assert.equal(skipCall.args[19], '--patch');
-  assert.equal(skipCall.args[20], remoteOverlay);
-  assert.equal(skipCall.args[21], '--dump-config');
-  assert.equal(skipCall.args.length, 22);
+  assert.equal(skipCall.args[20], whaleOverlay);
+  assert.equal(skipCall.args[21], '--patch');
+  assert.equal(skipCall.args[22], remoteOverlay);
+  assert.equal(skipCall.args[23], '--dump-config');
+  assert.equal(skipCall.args.length, 24);
   // dsh-home rule: the child composes only against the throwaway home.
   assert.equal(skipCall.options.env.DSHD_HOME, undefined);
   assert.equal(skipCall.options.env.DSH_HARNESS_ROOT, undefined);
@@ -312,6 +321,7 @@ test('runSkipComposeContract replays the managed-block migration and passes over
   // desktop overlays follow in production order.
   assert.deepEqual(fullCall.args.slice(1), [
     'web', '--patch', taskControlOverlay,
+    '--patch', engineeringPolicyOverlay,
     '--patch', installOverlay,
     '--patch', officeOverlay,
     '--patch', usageOverlay,

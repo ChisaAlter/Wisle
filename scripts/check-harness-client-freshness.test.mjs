@@ -12,6 +12,7 @@ import {
   assertHarnessClientFreshness,
   checkHarnessClientFreshness,
   declaredClientOutputs,
+  declaredHostOutputs,
 } from './check-harness-client-freshness.mjs';
 import { makeFixture } from './lib/fixture.mjs';
 
@@ -135,15 +136,57 @@ test('CI cache restore with newer src mtime passes via content-digest credential
   await assert.rejects(assertHarnessClientFreshness(root), /npm run setup:harness/);
 });
 
-test('CI partial-stage rebuild (client/web rebuilt with cached host omitted from credentials) passes and still catches web/client drift', async (t) => {
-  const commit = '4b399c3';
+test('declaredHostOutputs resolves exports["."] and main under lib/', () => {
+  assert.deepEqual(
+    declaredHostOutputs({ exports: { '.': { types: './lib/types/index.d.ts', default: './lib/index.js' } } }),
+    ['./lib/index.js'],
+  );
+  assert.deepEqual(declaredHostOutputs({ main: 'lib/index.js' }), ['lib/index.js']);
+  assert.deepEqual(declaredHostOutputs({ exports: { './client': { default: './lib/client.js' } } }), []);
+});
+
+test('fallback mtime check fails closed on stale or missing host package artifacts', async (t) => {
+  const root = makeFixture(t, {
+    'vendor/deepseek-harness/packages/client/ui-chat/package.json': JSON.stringify({
+      name: 'ui-chat',
+      exports: { './client': { default: './lib/client.js' } },
+    }),
+    'vendor/deepseek-harness/packages/client/ui-chat/src/index.ts': 'export const c = 1;\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/client.js': 'console.log(1);\n',
+    'vendor/deepseek-harness/packages/subagent/subagent/package.json': JSON.stringify({
+      name: '@deepseek-ai/dsh-subagent',
+      exports: { '.': { types: './lib/types/index.d.ts', default: './lib/index.js' } },
+    }),
+    'vendor/deepseek-harness/packages/subagent/subagent/src/index.ts': 'export const host = 2;\n',
+    'vendor/deepseek-harness/packages/subagent/subagent/lib/index.js': 'export const host = 1;\n',
+    'vendor/deepseek-harness/apps/cli/package.json': JSON.stringify({
+      name: '@deepseek-ai/dsh-cli',
+      main: 'lib/index.js',
+    }),
+    'vendor/deepseek-harness/apps/cli/src/index.ts': 'export const cli = 1;\n',
+  });
+  utimesSync(join(root, 'vendor/deepseek-harness/packages/client/ui-chat/src/index.ts'), 1_700_000_000, 1_700_000_000);
+  utimesSync(join(root, 'vendor/deepseek-harness/packages/client/ui-chat/lib/client.js'), 1_700_000_100, 1_700_000_100);
+  utimesSync(join(root, 'vendor/deepseek-harness/packages/subagent/subagent/lib/index.js'), 1_700_000_000, 1_700_000_000);
+  utimesSync(join(root, 'vendor/deepseek-harness/packages/subagent/subagent/src/index.ts'), 1_700_000_200, 1_700_000_200);
+
+  const problems = await checkHarnessClientFreshness(root);
+  assert.equal(problems.length, 2);
+  assert.match(problems.join('\n'), /subagent\/lib\/index\.js: stale built artifact/);
+  assert.match(problems.join('\n'), /apps\/cli\/lib\/index\.js: missing built Harness host artifact/);
+});
+
+test('partial client/web rebuild preserves stages.host when client declarations emit into packages/client/*/lib, while missing or stale host fails closed', async (t) => {
+  const commitV1 = '4b399c3';
+  const commitV2 = '9e881a2';
   const version = '0.9.9-test';
-  const environment = {
+  const envV1 = {
     DSH_CLIENT_BUILD_PROFILE: 'official',
     DSH_CLIENT_TITLE: 'Wisle',
-    DSH_CLIENT_COMMIT_HASH: commit,
+    DSH_CLIENT_COMMIT_HASH: commitV1,
     DSH_CLIENT_VERSION: version,
   };
+  const envV2 = { ...envV1, DSH_CLIENT_COMMIT_HASH: commitV2 };
   const root = makeFixture(t, {
     'vendor/deepseek-harness/package.json': JSON.stringify({ name: 'deepseek-harness', version }),
     'vendor/deepseek-harness/packages/client/ui-chat/package.json': JSON.stringify({
@@ -154,36 +197,54 @@ test('CI partial-stage rebuild (client/web rebuilt with cached host omitted from
     'vendor/deepseek-harness/packages/client/ui-chat/src/index.ts': 'export const msg = "v1";\n',
     'vendor/deepseek-harness/packages/client/ui-chat/lib/index.js': 'export const host = "v1";\n',
     'vendor/deepseek-harness/packages/client/ui-chat/lib/client.js': 'export const built = "v1";\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/types/client.d.ts': 'export declare const msg: string;\n',
+    'vendor/deepseek-harness/packages/client/ui-chat/lib/tsconfig.client.tsbuildinfo': '{"version":"1"}\n',
+    'vendor/deepseek-harness/packages/subagent/subagent/src/index.ts': 'export const sub = "v1";\n',
+    'vendor/deepseek-harness/packages/subagent/subagent/lib/index.js': 'export const sub = "v1";\n',
     'vendor/deepseek-harness/apps/web/dist/index.html': '<!doctype html><html></html>\n',
-    'vendor/deepseek-harness/.dsh-build/client-build-environment.json': JSON.stringify({ environment }),
+    'vendor/deepseek-harness/.dsh-build/client-build-environment.json': JSON.stringify({ environment: envV1 }),
   });
   const harnessDir = join(root, 'vendor/deepseek-harness');
-  const srcFile = join(harnessDir, 'packages/client/ui-chat/src/index.ts');
-  const outFile = join(harnessDir, 'packages/client/ui-chat/lib/client.js');
-  const webDist = join(harnessDir, 'apps/web/dist/index.html');
-
-  // Reproduce upstream build.ts writing only ['client', 'web'] credentials when cached host was omitted.
-  const partialCreds = await buildStageCredentials(harnessDir, environment, ['client', 'web']);
-  assert.equal(partialCreds.stages.host, undefined);
-  await writeStageCredentials(harnessDir, partialCreds);
-
-  utimesSync(outFile, 1_700_000_000, 1_700_000_000);
-  utimesSync(srcFile, 1_700_000_500, 1_700_000_500);
-
   const prevCommit = process.env.DSH_CLIENT_COMMIT_HASH;
-  process.env.DSH_CLIENT_COMMIT_HASH = commit;
+  process.env.DSH_CLIENT_COMMIT_HASH = commitV1;
   t.after(() => {
     if (prevCommit === undefined) delete process.env.DSH_CLIENT_COMMIT_HASH;
     else process.env.DSH_CLIENT_COMMIT_HASH = prevCommit;
   });
 
+  // 1. Missing stages.host in credentials MUST fail closed.
+  const missingHostCreds = await buildStageCredentials(harnessDir, envV1, ['client', 'web']);
+  assert.equal(missingHostCreds.stages.host, undefined);
+  await writeStageCredentials(harnessDir, missingHostCreds);
+  const missingHostProblems = await checkHarnessClientFreshness(root);
+  assert.equal(missingHostProblems.length, 1);
+  assert.match(missingHostProblems[0], /build stages are stale: host/);
+
+  // 2. Full build followed by partial ['client', 'web'] rebuild (mutating client .d.ts / tsbuildinfo / client.js)
+  // MUST preserve stages.host and pass freshness checks.
+  const fullCreds = await buildStageCredentials(harnessDir, envV1, BUILD_STAGES);
+  assert.ok(fullCreds.stages.host);
+  await writeStageCredentials(harnessDir, fullCreds);
+
+  process.env.DSH_CLIENT_COMMIT_HASH = commitV2;
+  writeFileSync(
+    join(harnessDir, '.dsh-build/client-build-environment.json'),
+    JSON.stringify({ environment: envV2 }),
+    'utf8',
+  );
+  writeFileSync(join(harnessDir, 'packages/client/ui-chat/lib/client.js'), 'export const built = "v2";\n', 'utf8');
+  writeFileSync(join(harnessDir, 'packages/client/ui-chat/lib/types/client.d.ts'), 'export declare const msg: "v2";\n', 'utf8');
+  writeFileSync(join(harnessDir, 'packages/client/ui-chat/lib/tsconfig.client.tsbuildinfo'), '{"version":"2"}\n', 'utf8');
+  const partialAfterFull = await buildStageCredentials(harnessDir, envV2, ['client', 'web'], fullCreds);
+  assert.ok(partialAfterFull.stages.host, 'stages.host should be preserved across client/web rebuild');
+  await writeStageCredentials(harnessDir, partialAfterFull);
   assert.deepEqual(await checkHarnessClientFreshness(root), []);
 
-  // Drift in web dist must still fail closed.
-  writeFileSync(webDist, '<!doctype html><html>drifted</html>\n', 'utf8');
-  const webDrifted = await checkHarnessClientFreshness(root);
-  assert.equal(webDrifted.length, 1);
-  assert.match(webDrifted[0], /build stages are stale: web/);
+  // 3. Host source drift MUST fail closed with host reported stale.
+  writeFileSync(join(harnessDir, 'packages/subagent/subagent/src/index.ts'), 'export const sub = "v2-drifted";\n', 'utf8');
+  const hostDrifted = await checkHarnessClientFreshness(root);
+  assert.equal(hostDrifted.length, 1);
+  assert.match(hostDrifted[0], /build stages are stale:.*host/);
 });
 
 test('run-electron-builder enforces freshness for desktop packaging and skips only for launcher or --skip-freshness', () => {
