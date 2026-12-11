@@ -367,6 +367,42 @@ describe('UserQuestionService', () => {
     ])
     expect(p.seen[0]?.questions[1]?.intent).toEqual(intent)
   })
+
+  it('rejects timed wait for both plan-review and approval intents so viewers can never answer them', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(UserQuestionService)
+    const p = { ask: vi.fn(async () => ({ answers: [] })) }
+    registerAnswerer(ctx, p)
+    const agent = liveAgent('owner-session')
+    ctx.agents.enter(agent)
+
+    await expect(ctx.userQuestions.askTimed({
+      agent,
+      questions: [{
+        id: 'plan-review', question: 'Approve plan?', detail: '# Plan',
+        options: [{ label: 'Approve' }, { label: 'Revise' }],
+        intent: { kind: 'plan-review', approve: 'Approve' },
+      }],
+    }, brandString<ToolCallId>('call-plan-timed'), 5_000)).rejects.toMatchObject({
+      name: 'UserQuestionError',
+      code: 'BAD_INTENT',
+    })
+
+    await expect(ctx.userQuestions.askTimed({
+      agent,
+      questions: [{
+        id: 'cua-approval', question: 'Allow app?', detail: 'scope',
+        options: [{ label: 'Allow' }, { label: 'Deny' }],
+        intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+      }],
+    }, brandString<ToolCallId>('call-cua-timed'), 5_000)).rejects.toMatchObject({
+      name: 'UserQuestionError',
+      code: 'BAD_INTENT',
+    })
+    expect(p.ask).not.toHaveBeenCalled()
+  })
 })
 
 /** Rejection as the Client runtime ships it across the wire: a plain Error carrying the typed name and code. */
@@ -1033,5 +1069,77 @@ describe('fixed approval presentation', () => {
       ...(kind === 'timed' ? { wait: { callId: brandString<ToolCallId>('call') } } : {}),
     })).rejects.toMatchObject({ code: 'BAD_INTENT', message })
     expect(p.seen).toEqual([])
+  })
+
+  it('blocks answering a continued approval or plan-review question once intent is preserved in projection', async () => {
+    const ctx = await timedContext()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const agent = liveAgent('continued-intent-guard')
+    ctx.agents.enter(agent)
+    const approvalCallId = brandString<ToolCallId>('call_continued_approval')
+    const schema: ToolSchema = {
+      name: 'ask_user_question',
+      description: 'Ask the user',
+      parameters: {
+        type: 'object',
+        properties: { questions: { type: 'array' }, timeout: { type: 'number' } },
+      },
+    }
+    agent.session.append('turn/start', { turn: 1 })
+    agent.session.append('step/start', { turn: 1, step: 1 })
+    agent.session.append('request/header', {
+      header: {
+        config: { provider: 'mock', model: 'mock' },
+        tools: [schema],
+      },
+      reason: 'initial',
+    })
+    agent.session.append('tool/call', {
+      turn: 1,
+      step: 1,
+      callId: approvalCallId,
+      name: 'ask_user_question',
+      arguments: JSON.stringify({
+        questions: [{
+          id: 'access',
+          question: 'Allow access?',
+          detail: 'Scope',
+          options: [{ label: 'Task' }, { label: 'Deny' }],
+          intent: { kind: 'approval', approve: 'Task', reject: 'Deny' },
+        }],
+      }),
+    })
+    agent.session.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: createToolResultMessage({
+        callId: approvalCallId,
+        content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: approvalCallId }) }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+
+    expect(ctx.userQuestions.answer(agent, approvalCallId, {
+      answers: [{ id: 'access', selected: ['Task'] }],
+    })).toBe(false)
+    expect(agent.steer).not.toHaveBeenCalled()
+  })
+
+  it('checks assertLiveRoot before owner-only intent validation in askTimed (matching ask)', async () => {
+    const ctx = await timedContext()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const nonLiveAgent = liveAgent('not-registered-agent')
+    await expect(ctx.userQuestions.askTimed(
+      { agent: nonLiveAgent, questions: [question] },
+      brandString<ToolCallId>('call_not_live'),
+      5_000,
+    )).rejects.toMatchObject({ code: 'CALLER_NOT_LIVE' })
+
+    ctx.agents.enter(nonLiveAgent)
+    await expect(ctx.userQuestions.askTimed(
+      { agent: nonLiveAgent, questions: [question] },
+      brandString<ToolCallId>('call_live_bad_intent'),
+      5_000,
+    )).rejects.toMatchObject({ code: 'BAD_INTENT' })
   })
 })

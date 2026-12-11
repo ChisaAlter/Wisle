@@ -1618,22 +1618,56 @@ export class FeishuHarnessBridge {
       const chatId = nonEmptyString(event?.context?.open_chat_id)
         ?? nonEmptyString(event?.open_chat_id)
         ?? nonEmptyString(event?.chat_id);
-      const chatType = nonEmptyString(event?.context?.chat_type)
+      const rawChatType = nonEmptyString(event?.context?.chat_type)
         ?? nonEmptyString(event?.chat_type);
-      if (whaleEnforced && chatType && chatType !== 'p2p') {
-        this.#logger.warn?.('[dsh-feishu] blocked group card action in Whale single-owner mode');
+      const knownRoute = messageId ? this.#cardKeys.get(messageId) : null;
+      const syncChatType = rawChatType
+        ? rawChatType.toLowerCase()
+        : (knownRoute?.key ? (knownRoute.key.startsWith('p2p:') ? 'p2p' : 'group') : null);
+      if (syncChatType && syncChatType !== 'p2p') {
+        this.#logger.warn?.('[dsh-feishu] blocked non-p2p Needs You card action');
+        return Promise.resolve();
+      }
+      const canLookupChatMode = !syncChatType && Boolean(chatId) && typeof this.#client?.im?.v1?.chat?.get === 'function';
+      if (!syncChatType && !canLookupChatMode) {
+        this.#logger.warn?.('[dsh-feishu] blocked Needs You card action with unverified chat_type');
         return Promise.resolve();
       }
       const itemUid = nonEmptyString(actionValue.itemUid ?? actionValue.item_uid);
-      const cardBotId = nonEmptyString(actionValue.botId) ?? this.#botId;
+      const cardBotId = nonEmptyString(actionValue.botId);
+      const rawExpectedVersion = actionValue.expectedVersion !== undefined
+        ? actionValue.expectedVersion
+        : (actionValue.expected_version !== undefined ? actionValue.expected_version : actionValue.version);
+      let expectedVersion = rawExpectedVersion;
+      if (typeof rawExpectedVersion === 'string' && /^\d+$/.test(rawExpectedVersion.trim())) {
+        const parsedVersion = Number(rawExpectedVersion.trim());
+        if (Number.isSafeInteger(parsedVersion)) expectedVersion = parsedVersion;
+      }
+      const verifiedOwner = this.#accessGate?.isOwner?.(operatorOpenId) === true;
       const entry = {
         key: chatId ? `p2p:${chatId}` : `needs_you:${messageId ?? itemUid ?? 'card'}`,
         chatId,
         messageId,
         operatorOpenId,
       };
-      const identity = JSON.stringify({ messageId, action, botId: cardBotId, itemUid });
+      const identity = JSON.stringify({ messageId, action, botId: cardBotId, itemUid, expectedVersion });
       return this.#queueCardAction(entry, identity, async () => {
+        let effectiveChatType = syncChatType;
+        if (!effectiveChatType && canLookupChatMode) {
+          try {
+            const chatResp = await this.#client.im.v1.chat.get({ path: { chat_id: chatId } });
+            if (!chatResp?.code || chatResp.code === 0) {
+              const mode = nonEmptyString(chatResp?.data?.chat_mode);
+              effectiveChatType = mode ? mode.toLowerCase() : null;
+            }
+          } catch {
+            effectiveChatType = null;
+          }
+        }
+        if (effectiveChatType !== 'p2p') {
+          this.#logger.warn?.('[dsh-feishu] blocked Needs You card action: chat_mode is not p2p');
+          return;
+        }
         if (!itemUid) {
           if (chatId) await this.#send(chatId, t('⚠️ 无法识别待确认事项编号。'));
           return;
@@ -1647,8 +1681,13 @@ export class FeishuHarnessBridge {
               channel: 'feishu',
               accountId: this.#botId,
               operatorId: operatorOpenId,
+              canonicalSenderId: operatorOpenId,
               chatId,
+              chatType: effectiveChatType,
               messageId,
+              verifiedOwner,
+              role: verifiedOwner ? 'owner' : 'guest',
+              ...(expectedVersion !== undefined ? { expectedVersion } : {}),
             })
           : { ok: false, handled: false, code: 'no_action_handler' };
         if (!chatId) return;
