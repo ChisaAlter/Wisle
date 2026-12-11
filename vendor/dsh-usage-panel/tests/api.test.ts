@@ -3,7 +3,7 @@
 // envelope schema rejects the request ('invalid client-request message').
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { callBillingGet, callBillingModels, callOverview, callSessionCost } from '../src/client/api.ts'
+import { callBillingGet, callBillingModels, callOverview, callSessionCost, callSessionPage } from '../src/client/api.ts'
 import type { RpcResultLike } from '../src/client/ctx.ts'
 import type { Overview } from '../src/shared/contract.ts'
 import { createOverviewRequests } from '../src/client/overview-requests.ts'
@@ -46,6 +46,14 @@ test('callSessionCost sends the session id payload', async () => {
   const { rpc, calls } = capturingRpc()
   await callSessionCost(rpc, 's1')
   assert.deepEqual(calls[0]?.payload, { sessionId: 's1' })
+})
+
+test('callSessionPage sends offset and sort payload for tokens and cost', async () => {
+  const { rpc, calls } = capturingRpc()
+  await callSessionPage(rpc, 0, 'tokens')
+  await callSessionPage(rpc, 10, 'cost')
+  assert.deepEqual(calls[0], { channel: '/usage-stats', endpoint: 'sessions.more', payload: { offset: 0, sort: 'tokens' } })
+  assert.deepEqual(calls[1], { channel: '/usage-stats', endpoint: 'sessions.more', payload: { offset: 10, sort: 'cost' } })
 })
 
 function deferredRpc(): {

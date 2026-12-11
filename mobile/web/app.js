@@ -52,7 +52,7 @@ function registerAppBus() {
   on(AppEvents.RENDER_APPROVAL, () => renderApproval());
   on(AppEvents.RENDER_SESSIONS, () => renderSessions());
   on(AppEvents.RENDER_DRAWER, () => renderDrawer());
-  on(AppEvents.RENDER_BLANK_HERO, () => renderBlankHero());
+  on(AppEvents.RENDER_BLANK_HERO, renderBlankHero);
   on(AppEvents.RENDER_CLOUD_DOCK, () => renderCloudDock());
   on(AppEvents.RENDER_SAVED_COMPUTERS, () => renderSavedComputers());
   on(AppEvents.NAV_SCHEDULE, () => scheduleNavigation());

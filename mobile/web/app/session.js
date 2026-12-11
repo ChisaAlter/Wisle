@@ -10,7 +10,17 @@ import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { createCatalogRefreshScheduler, catalogRefreshReason } from '../host/catalog-refresh.js';
 import { sessionTitle } from '../conversation/title.js';
-import { approvalFromMux, approvalResolvedId, muxPayload, muxEventShouldApply, questionFromMux, questionResolvedId, runningFromMux } from '../host/mux.js';
+import {
+  approvalFromMux,
+  approvalResolvedId,
+  isStreamingChunkEvent,
+  muxPayload,
+  muxEventShouldApply,
+  questionFromMux,
+  questionResolvedId,
+  runningFromMux,
+  shouldPollLiveHistory,
+} from '../host/mux.js';
 import { createAttentionNotifier } from '../ui/notifications.js';
 import { hostFrameNeedsCatalogRefresh, applyHostFrame } from '../host/frames.js';
 import { titleFromProjection } from '../conversation/live.js';
@@ -33,7 +43,69 @@ const renderSettingsForSession = (/** @type {any} */ sessionId = undefined) => e
 
 let historyPollTimer = 0;
 
+/** @type {(() => void) | null} */
 let muxUnsub = null;
+
+let lastLiveMuxAt = 0;
+
+let chunkRenderFrame = 0;
+
+function cancelChunkRender() {
+  if (chunkRenderFrame) {
+    cancelAnimationFrame(chunkRenderFrame);
+    chunkRenderFrame = 0;
+  }
+}
+
+function scheduleChunkRender() {
+  if (chunkRenderFrame) return;
+  chunkRenderFrame = requestAnimationFrame(() => {
+    chunkRenderFrame = 0;
+    renderLog();
+  });
+}
+
+/**
+ * @param {any[]} events
+ * @param {any} seq
+ */
+function hasDuplicateEventSeq(events, seq) {
+  if (!Number.isInteger(seq) || !events.length) return false;
+  const tail = events[events.length - 1];
+  const tailSeq = tail?.event?.seq ?? tail?.seq;
+  if (Number.isInteger(tailSeq) && seq > tailSeq) return false;
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    if ((events[i]?.event?.seq ?? events[i]?.seq) === seq) return true;
+  }
+  return false;
+}
+
+/** @param {any} payload */
+function applyLiveMuxEvent(payload) {
+  if (!muxEventShouldApply(payload) || payload.sessionId !== state.sessionId || !payload.event) return;
+  if (hasDuplicateEventSeq(state.events, payload.event.seq)) return;
+  lastLiveMuxAt = Date.now();
+  state.events = [...state.events, { event: payload.event }];
+  if (isStreamingChunkEvent(payload.event)) {
+    const row = currentRow();
+    if (row && row.running !== true) {
+      row.running = true;
+      renderHeader();
+      renderSessions();
+      renderComposer();
+    }
+    scheduleChunkRender();
+    return;
+  }
+  cancelChunkRender();
+  const running = runningFromHistoryEvents(state.events);
+  const row = currentRow();
+  if (row && running !== null) row.running = running;
+  renderLog();
+  renderHeader();
+  renderSessions();
+  renderComposer();
+}
 
 const attentionNotifier = createAttentionNotifier({
   onSelectSession: (sessionId) => {
@@ -82,6 +154,8 @@ export function stopHistoryPoll() {
 export function stopMux() {
   try { muxUnsub?.(); } catch { /* ignore */ }
   muxUnsub = null;
+  lastLiveMuxAt = 0;
+  cancelChunkRender();
   attentionNotifier.clear();
 }
 
@@ -461,21 +535,7 @@ function handleMuxFrame(frame) {
     renderComposer();
     renderSettingsForSession();
   }
-  if (muxEventShouldApply(payload) && payload.sessionId === state.sessionId && payload.event) {
-    const seq = payload.event.seq;
-    const duplicate = Number.isInteger(seq)
-      && state.events.some((entry) => (entry?.event?.seq ?? entry?.seq) === seq);
-    if (!duplicate) {
-      state.events = [...state.events, { event: payload.event }];
-      const running = runningFromHistoryEvents(state.events);
-      const row = currentRow();
-      if (row && running !== null) row.running = running;
-      renderLog();
-      renderHeader();
-      renderSessions();
-      renderComposer();
-    }
-  }
+  applyLiveMuxEvent(payload);
 }
 
 export function startLiveFollow() {
@@ -491,7 +551,14 @@ export function startLiveFollow() {
     // A hidden tab does not need streaming ticks; visibility resumes them.
     if (document.visibilityState === 'hidden') return;
     const row = currentRow();
-    if (row?.running !== true && !state.pendingApprovals.length && !state.outbox.length) return;
+    if (!shouldPollLiveHistory({
+      now: Date.now(),
+      lastLiveMuxAt,
+      running: row?.running === true,
+      hasPendingApprovals: state.pendingApprovals.length > 0,
+      hasOutbox: state.outbox.length > 0,
+      hasMuxSubscription: Boolean(muxUnsub),
+    })) return;
     void pullCurrentHistory();
   }, HISTORY_POLL_MS);
 }
@@ -529,10 +596,20 @@ export function pullCurrentHistory() {
   return historyPullInflight;
 }
 
-export function renderBlankHero() {
-  const empty = foldEvents(state.events).length === 0 && !state.timelineError && !state.timelineLoading;
+/** @param {any} row */
+function blankWorkspaceChipText(row) {
+  // A no-directory task never shows the scratch directory path (desktop parity).
+  const scratch = state.workspaces?.scratchCwd;
+  const noDirectory = !row.workspaceTitle && (!row.cwd || (scratch && row.cwd === scratch));
+  return noDirectory ? '无工作区文件夹' : (row.workspaceTitle || row.cwd);
+}
+
+/** @param {{ empty?: boolean }} [options] */
+export function renderBlankHero({ empty } = {}) {
+  const hasEmpty = typeof empty === 'boolean' ? empty : foldEvents(state.events).length === 0;
+  const isEmpty = hasEmpty && !state.timelineError && !state.timelineLoading;
   const row = currentRow();
-  const canChange = empty && row && !row.archived && !currentReadOnlyReason();
+  const canChange = isEmpty && row && !row.archived && !currentReadOnlyReason();
   // Keep the greeting fresh whenever the hero is (re)painted — including the
   // initial no-session blank, where renderLog may not have run yet.
   if (blankGreetingEl) blankGreetingEl.textContent = blankGreeting();
@@ -543,10 +620,7 @@ export function renderBlankHero() {
   if (!blankWorkspaceChip) return;
   blankWorkspaceChip.classList.toggle('hidden', !canChange);
   if (canChange) {
-    // A no-directory task never shows the scratch directory path (desktop parity).
-    const scratch = state.workspaces?.scratchCwd;
-    const noDirectory = !row.workspaceTitle && (!row.cwd || (scratch && row.cwd === scratch));
-    (blankWorkspaceChipLabel || blankWorkspaceChip).textContent = noDirectory ? '无工作区文件夹' : (row.workspaceTitle || row.cwd);
+    (blankWorkspaceChipLabel || blankWorkspaceChip).textContent = blankWorkspaceChipText(row);
   }
 }
 
