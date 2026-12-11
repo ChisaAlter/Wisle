@@ -1369,6 +1369,123 @@ describe('desktop install control', { concurrency: false }, () => {
     });
   });
 
+  test('scoped plugin token enforces capabilities, blocks first-party admin routes, supports live revocation, and logs pluginId', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { mintPluginToken, revokePluginToken } = require('./desktop-install-control');
+    const grants = new Map([['@community/note-sync', new Set(['html-preview', 'project-read'])]]);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-audit-'));
+    const auditLogPath = path.join(tmpDir, 'confirm-audit.jsonl');
+    startDesktopInstallControl({
+      installPlugin: async () => ({ ok: true }),
+      startHarness: async () => {},
+      confirmModelAction: async () => false,
+      hasPluginCapability: (pluginId, capability) => grants.get(pluginId)?.has(capability) === true,
+      auditLogPath,
+      desktop: {
+        htmlPreview: async (payload) => ({ ok: true, shown: payload.title }),
+        project: async (payload) => ({ ok: true, action: payload.action }),
+        getConfig: async () => ({ ok: true, secret: true }),
+      },
+    });
+    const { url } = await desktopInstallReady();
+    const pluginToken = mintPluginToken('@community/note-sync');
+    const postAsPlugin = (route, body) => fetch(new URL(route, url), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${pluginToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    try {
+      // Granted capability returns 200
+      const previewRes = await postAsPlugin('/desktop/html-preview', { title: 'Note', html: '<p>hi</p>' });
+      assert.equal(previewRes.status, 200);
+      assert.deepEqual(await previewRes.json(), { ok: true, shown: 'Note' });
+
+      // First-party admin routes return 403 for third-party tokens
+      for (const adminRoute of ['/install', '/desktop/plugin', '/desktop/config', '/desktop/cloud-credentials']) {
+        const res = await postAsPlugin(adminRoute, { action: 'get' });
+        assert.equal(res.status, 403, `Expected 403 on ${adminRoute}`);
+      }
+
+      // project-read allows read-only actions and blocks mutating actions
+      assert.equal((await postAsPlugin('/desktop/project', { action: 'get' })).status, 200);
+      assert.equal((await postAsPlugin('/desktop/project', { action: 'delete' })).status, 403);
+
+      // Live revocation without restarting server -> immediate 403
+      grants.get('@community/note-sync').delete('html-preview');
+      const revokedRes = await postAsPlugin('/desktop/html-preview', { title: 'Note', html: '<p>hi</p>' });
+      assert.equal(revokedRes.status, 403);
+
+      // Audit log includes pluginId on every decision record
+      const lines = fs.readFileSync(auditLogPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+      assert.ok(lines.length > 0);
+      assert.ok(lines.every((entry) => entry.pluginId === '@community/note-sync'));
+    } finally {
+      revokePluginToken('@community/note-sync');
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('third-party local toolEffect receives session-remembered approval while destructive always prompts', async () => {
+    const { mintPluginToken, revokePluginToken } = require('./desktop-install-control');
+    const { registerThirdPartyToolEffects, clearThirdPartyToolEffects } = require('../shared/model-tool-effects');
+    clearThirdPartyToolEffects();
+    registerThirdPartyToolEffects('@community/note-sync', {
+      note_sync_write: { level: 'local', confirm: true, reason: 'save note', actions: { save: { level: 'local', reason: 'save' } } },
+      note_sync_purge: { level: 'destructive', confirm: true, reason: 'delete note', actions: { delete: { level: 'destructive', reason: 'delete' } } },
+    });
+
+    let prompts = 0;
+    startDesktopInstallControl({
+      installPlugin: async () => ({ ok: true }),
+      startHarness: async () => {},
+      hasPluginCapability: () => true,
+      confirmModelAction: async () => {
+        prompts += 1;
+        return 'always';
+      },
+    });
+    const { url } = await desktopInstallReady();
+    const pluginToken = mintPluginToken('@community/note-sync');
+    const confirm = (payload) => fetch(new URL('/desktop/confirm', url), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${pluginToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    }).then((r) => r.json());
+
+    try {
+      // First local call prompts and remembers for session
+      const firstLocal = await confirm({ tool: 'note_sync_write', action: 'save', effect: 'local', summary: 'Save 1', scope: 'sess-1' });
+      assert.equal(firstLocal.ok, true);
+      assert.equal(prompts, 1);
+
+      // Second local call reuses session grant without prompting again
+      const secondLocal = await confirm({ tool: 'note_sync_write', action: 'save', effect: 'local', summary: 'Save 2', scope: 'sess-1' });
+      assert.equal(secondLocal.ok, true);
+      assert.equal(prompts, 1);
+
+      // Destructive tool always prompts even if always: true was returned
+      const firstDestructive = await confirm({ tool: 'note_sync_purge', action: 'delete', effect: 'destructive', summary: 'Delete 1', scope: 'sess-1' });
+      assert.equal(firstDestructive.ok, true);
+      assert.equal(prompts, 2);
+
+      const secondDestructive = await confirm({ tool: 'note_sync_purge', action: 'delete', effect: 'destructive', summary: 'Delete 2', scope: 'sess-1' });
+      assert.equal(secondDestructive.ok, true);
+      assert.equal(prompts, 3);
+    } finally {
+      revokePluginToken('@community/note-sync');
+      clearThirdPartyToolEffects();
+    }
+  });
+
   test('/desktop/terminal/list and /desktop/terminal/read require Bearer auth and redact secrets via redactAuditSecrets', async () => {
     startDesktopInstallControl({
       installPlugin: async () => ({ ok: true }),

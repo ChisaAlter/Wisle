@@ -56,6 +56,8 @@ export const zh = {
   'viewportRailSouth': '从下边缘调整视口大小',
   'viewportRailSouthwest': '从左下角调整视口大小',
   'viewportRailSoutheast': '从右下角调整视口大小',
+  'forwardedPort': '已转发 :{remotePort} → 127.0.0.1:{localPort}',
+  'stopForward': '停止转发',
 } satisfies Record<string, string>
 
 /** The preview namespace key union. */
@@ -117,6 +119,8 @@ export const en = {
   'viewportRailSouth': 'Resize viewport from the bottom edge',
   'viewportRailSouthwest': 'Resize viewport from the bottom-left corner',
   'viewportRailSoutheast': 'Resize viewport from the bottom-right corner',
+  'forwardedPort': 'Forwarded :{remotePort} → 127.0.0.1:{localPort}',
+  'stopForward': 'Stop Forward',
 } satisfies Record<PreviewKey, string>
 
 /** Dictionary namespace owned by this plugin. */

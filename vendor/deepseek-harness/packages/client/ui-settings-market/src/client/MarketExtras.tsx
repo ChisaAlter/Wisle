@@ -1,6 +1,6 @@
 /** Desktop-market discovery controls, catalog details, and operation history. */
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button, Modal, MarkdownText, SettingsSelect, Toast, IconRefreshOutline16, IconChevronLeftOutline14, IconChevronRightOutline14, IconDownloadOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal, MarkdownText, SettingsSelect, Tag, Toast, IconRefreshOutline16, IconChevronLeftOutline14, IconChevronRightOutline14, IconDownloadOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MarketSectionProps } from './MarketSection.tsx'
 import type { MarketItem, MarketOperation, MarketplaceDetails } from './desktop-shell.ts'
 import type { MarketLocaleKey } from './locales.ts'
@@ -82,7 +82,23 @@ export function MarketDetails({ item, t, onClose, getDetails }: {
       <dt>{t('author')}</dt><dd>{item.owner}</dd>
       <dt>{t('source')}</dt><dd><code>{item.installSpec || t('unavailable')}</code></dd>
       <dt>{t('added')}</dt><dd>{item.added || t('unknown')}</dd>
-      <dt>{t('compatibility')}</dt><dd>{t('compatibilityUnknown')}</dd>
+      <dt>{t('compatibility')}</dt>
+      <dd>
+        {facts?.desktopCompatibility === 'compatible' ? (
+          <Tag tone="success">
+            {t('compatibilityVerified', { version: facts.desktopApiVersion || facts.hostDesktopApiVersion || '1' })}
+          </Tag>
+        ) : facts?.desktopCompatibility === 'incompatible' ? (
+          <Tag tone="danger">
+            {t('compatibilityIncompatible', {
+              declared: facts.desktopApiVersion || '?',
+              host: facts.hostDesktopApiVersion || '1',
+            })}
+          </Tag>
+        ) : (
+          t('compatibilityUnknown')
+        )}
+      </dd>
       {facts?.version ? <><dt>{t('publishedVersion')}</dt><dd>{facts.version}</dd></> : null}
       {facts?.requirements.length ? <><dt>{t('declaredRequirements')}</dt><dd>{facts.requirements.map(value => <div key={value}><code>{value}</code></div>)}</dd></> : null}
     </dl>

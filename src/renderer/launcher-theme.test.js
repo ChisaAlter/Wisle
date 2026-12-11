@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const kit = require('./launcher-test-kit.cjs');
+const { launcherSources, createLauncherDocument, dispatch } = require('./launcher-test-kit.cjs');
 
 const rendererDir = __dirname;
 const html = fs.readFileSync(path.join(rendererDir, 'launcher.html'), 'utf8');
@@ -17,7 +17,7 @@ const feedbackSrc = fs.readFileSync(path.join(rendererDir, 'feedback.js'), 'utf8
 // The launcher page ships as several classic scripts sharing one scope; the
 // source-contract checks below scan the concatenated page scripts so the
 // file split (#440) cannot weaken them.
-const pageJs = () => [...kit.launcherSources().values()].join('\n');
+const pageJs = () => [...launcherSources().values()].join('\n');
 
 test('launcher.html is an official shell, not the boot canvas', () => {
   assert.match(html, /data-shell-theme="official"/);
@@ -251,7 +251,7 @@ test('theme.js synchronously applies initial dark/light hint before first paint'
 });
 
 test('window-controls.js mountWindowControls is idempotent across repeated mounts', () => {
-  const doc = kit.createLauncherDocument();
+  const doc = createLauncherDocument();
   const host = doc.querySelector('.window-controls');
   const listeners = new Map();
   const rawAdd = host.addEventListener.bind(host);
@@ -287,12 +287,12 @@ test('window-controls.js mountWindowControls is idempotent across repeated mount
   assert.equal(listeners.get('pointerdown'), 1);
   assert.equal(listeners.get('click'), 1);
   const maxBtn = host.querySelector('[data-act="maximize"]');
-  kit.dispatch(maxBtn, { type: 'pointerdown', button: 0, preventDefault() {}, stopPropagation() {} });
+  dispatch(maxBtn, { type: 'pointerdown', button: 0, preventDefault() {}, stopPropagation() {} });
   assert.deepEqual(actionCalls, ['maximize']);
 });
 
 test('feedback.js preserves holdMs: null/0 notices and avoids observing document.body subtree', () => {
-  const doc = kit.createLauncherDocument();
+  const doc = createLauncherDocument();
   const scheduledTimers = [];
   const observedTargets = [];
   let nextTimerId = 1;
@@ -333,7 +333,7 @@ test('feedback.js preserves holdMs: null/0 notices and avoids observing document
 });
 
 test('feedback.js avoids visible #app-confirm modal and active controls in narrow windows, then returns to bottom-right', () => {
-  const doc = kit.createLauncherDocument();
+  const doc = createLauncherDocument();
   const rafQueue = [];
   const winListeners = new Map();
   const win = {
@@ -448,7 +448,7 @@ test('feedback.js avoids visible #app-confirm modal and active controls in narro
 });
 
 test('feedback.js reschedules placement on document scroll events', () => {
-  const doc = kit.createLauncherDocument();
+  const doc = createLauncherDocument();
   const docListeners = new Map();
   const rawDocAdd = typeof doc.addEventListener === 'function' ? doc.addEventListener.bind(doc) : null;
   doc.addEventListener = (type, fn, opts) => {
@@ -663,7 +663,7 @@ test('shared desktop, mobile, and boot semantic tokens meet WCAG 2.2 SC 1.4.3 an
 
 test('feedback.js exposes announce(message, options) backed by persistent polite/assertive live regions', () => {
   const liveAnnouncerSrc = fs.readFileSync(path.join(__dirname, '../shared/live-announcer.js'), 'utf8');
-  const doc = kit.createLauncherDocument();
+  const doc = createLauncherDocument();
   const win = {
     innerWidth: 1000,
     innerHeight: 700,

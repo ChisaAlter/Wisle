@@ -131,3 +131,19 @@ test('query parameters, encoded extensions, and malformed percent fragments are 
   assert.match(v, /docs\/a\.md: dead anchor \/README\.md#%ZZ/)
   assert.match(v, /docs\/a\.md: dead anchor \/docs\/b%2Emd#missing/)
 })
+
+test('vendor/README.md relative links and fragment anchors are validated', (t) => {
+  const valid = makeFixture(t, {
+    'vendor/README.md': '# Vendor\n\nSee [runbook](deepseek-harness/DESKTOP-FORK.md#upstream-sync-steps).\n',
+    'vendor/deepseek-harness/DESKTOP-FORK.md': '# Runbook\n\n## Upstream sync steps\n',
+  })
+  assert.deepEqual(collect(valid), [])
+
+  const invalid = makeFixture(t, {
+    'vendor/README.md': '# Vendor\n\n[dead](../docs/history/vendor-notes.md) [bad-anchor](deepseek-harness/DESKTOP-FORK.md#missing-section)\n',
+    'vendor/deepseek-harness/DESKTOP-FORK.md': '# Runbook\n\n## Upstream sync steps\n',
+  })
+  const v = collect(invalid).join('\n')
+  assert.match(v, /vendor\/README\.md: dead link \.\.\/docs\/history\/vendor-notes\.md/)
+  assert.match(v, /vendor\/README\.md: dead anchor deepseek-harness\/DESKTOP-FORK\.md#missing-section/)
+})

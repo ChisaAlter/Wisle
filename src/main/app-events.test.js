@@ -30,13 +30,12 @@ test('GPU recovery failures reach the existing app log without crashing the even
     live2dPet: { recreateWindow() { throw new Error('synthetic recovery failure'); } },
   });
   registerAppEvents({ state: {}, showForeground() {}, log: text => logs.push(text) });
-  app.emit('gpu-process-crashed');
+  app.emit('child-process-gone', {}, { type: 'Utility' });
+  assert.equal(logs.length, 0);
   app.emit('child-process-gone', {}, { type: 'GPU' });
-  assert.equal(logs.length, 2);
-  for (const message of logs) {
-    assert.match(message, /synthetic recovery failure/);
-    assert.match(message, /关闭再启用桌宠/);
-  }
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /synthetic recovery failure/);
+  assert.match(logs[0], /关闭再启用桌宠/);
 });
 
 test('second-instance forwards wisle:// argv and suppresses showForeground when --background is present', async () => {

@@ -81,8 +81,12 @@ describe('activateTerminalTarget', () => {
     expect(activateTerminalTarget('http://127.0.0.1:3000', '/tmp', {
       openLocalUrl, openExternal, openWorkspacePath,
     })).toBe('url')
-    expect(openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:3000')
+    expect(openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:3000', { cwd: '/tmp' })
     expect(openExternal).not.toHaveBeenCalled()
+    expect(activateTerminalTarget('http://127.0.0.1:3000', undefined, {
+      openLocalUrl, openExternal, openWorkspacePath,
+    })).toBe('url')
+    expect(openLocalUrl).toHaveBeenLastCalledWith('http://127.0.0.1:3000')
   })
 
   it('opens a non-loopback http(s) URL in the system browser', () => {

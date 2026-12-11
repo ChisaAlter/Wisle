@@ -96,6 +96,17 @@ export interface DiscoveredServer {
   port: number
 }
 
+/** Active ephemeral SSH port-forward metadata for a remote preview URL. */
+export interface PreviewForwardInfo {
+  id: string
+  remotePort: number
+  localPort: number
+  remoteUrl?: string
+  localUrl?: string
+  host?: string
+  username?: string
+}
+
 /** Injected preview callbacks. */
 export interface PreviewShellInjected {
   previewAvailable: boolean
@@ -142,6 +153,7 @@ export interface PreviewShellInjected {
   previewHide: (id: string) => Promise<void>
   previewShow: (id: string, bounds?: PreviewBounds) => Promise<void>
   previewClose: (id: string) => Promise<void>
+  sshForwardStop?: (id: string) => Promise<{ ok: boolean }>
 }
 
 interface PreviewShell {
@@ -180,6 +192,7 @@ interface PreviewShell {
   previewHide?: PreviewShellInjected['previewHide']
   previewShow?: PreviewShellInjected['previewShow']
   previewClose?: PreviewShellInjected['previewClose']
+  sshForwardStop?: PreviewShellInjected['sshForwardStop']
 }
 
 function missing(): PreviewResult {
@@ -248,5 +261,6 @@ export function readPreviewShell(): PreviewShellInjected {
     previewHide: id => shell?.previewHide?.(id) ?? Promise.resolve(),
     previewShow: (id, bounds) => shell?.previewShow?.(id, bounds) ?? Promise.resolve(),
     previewClose: id => shell?.previewClose?.(id) ?? Promise.resolve(),
+    sshForwardStop: id => shell?.sshForwardStop?.(id) ?? Promise.resolve({ ok: false }),
   }
 }

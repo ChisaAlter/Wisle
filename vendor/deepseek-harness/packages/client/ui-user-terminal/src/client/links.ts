@@ -152,7 +152,7 @@ export function isTerminalLinkActivation(
 
 /** Callbacks that open a detected terminal target. */
 export interface TerminalLinkActions {
-  openLocalUrl: (url: string) => void
+  openLocalUrl: (url: string, context?: { cwd?: string }) => void
   openExternal: (url: string) => void
   openWorkspacePath: (absolutePath: string, options?: { line?: number }) => void
 }
@@ -195,8 +195,10 @@ export function activateTerminalTarget(
   const first = matches[0]
   if (first === undefined) return null
   if (first.kind === 'url') {
-    if (isLoopbackHttpUrl(first.text)) actions.openLocalUrl(first.text)
-    else actions.openExternal(first.text)
+    if (isLoopbackHttpUrl(first.text)) {
+      if (cwd !== undefined && cwd.length > 0) actions.openLocalUrl(first.text, { cwd })
+      else actions.openLocalUrl(first.text)
+    } else actions.openExternal(first.text)
     return 'url'
   }
   if (cwd === undefined || cwd.length === 0) return null
