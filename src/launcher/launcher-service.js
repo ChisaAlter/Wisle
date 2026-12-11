@@ -185,11 +185,8 @@ function createLauncherService(deps) {
 
   /** @param {Record<string, any>} [options] */
   function normalizeImportSourceOpts(options = {}) {
-    const projectRoot = typeof options.projectRoot === 'string' && options.projectRoot.trim()
-      ? options.projectRoot.trim()
-      : (loadConfig().workspace || undefined);
-    const extraSkillDirs = Array.isArray(options.extraSkillDirs)
-      ? options.extraSkillDirs.filter((row) => typeof row === 'string') : [];
+    const projectRoot = (typeof options.projectRoot === 'string' && options.projectRoot.trim()) || loadConfig().workspace || undefined;
+    const extraSkillDirs = Array.isArray(options.extraSkillDirs) ? options.extraSkillDirs.filter((r) => typeof r === 'string') : [];
     return {
       sourceHome: typeof options.sourceHome === 'string' ? options.sourceHome : undefined,
       extraSkillDirs,
@@ -472,7 +469,8 @@ function createLauncherService(deps) {
     }
   }
 
-  function startOp() {
+  /** @param {{ tab?: string }} [options] */
+  function startOp(options = {}) {
     const blocked = blockedStartError();
     if (blocked) {
       return Promise.resolve(blocked);
@@ -483,8 +481,9 @@ function createLauncherService(deps) {
     }
     try {
     if (isLauncherPackage()) {
+      const tab = options && (options.tab === 'import' || options.tab === 'plugins') ? options.tab : '';
       return Promise.resolve()
-        .then(() => runtimeInstall.startExternalDesktop())
+        .then(() => runtimeInstall.startExternalDesktop(tab ? [`--launcher-tab=${tab}`] : []))
         .finally(() => releaseMaintenanceSlot(guard));
     }
     const wasSticky = stickySkipActive(harness);

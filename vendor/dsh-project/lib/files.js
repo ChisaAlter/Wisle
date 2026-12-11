@@ -9,7 +9,7 @@ import {
   renameWithRetry,
   samePath,
   withinPath as within,
-} from '../../dsh-shared/lib/path-guard.mjs';
+} from 'dsh-shared/path-guard';
 
 export { atomicText, comparablePath, renameWithRetry, samePath, within };
 
