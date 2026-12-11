@@ -473,6 +473,14 @@ export default [
       ],
     },
   },
+  // Mobile web layer boundary & zero-cycle gate: enforce 4-layer hierarchy in
+  // mobile/web/app/ and disallow circular ES module imports across mobile/web/.
+  {
+    files: ['mobile/web/**/*.{js,mjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/mobile-web-boundary': 'error' },
+  },
   // Main-process circular-dependency guardrail: prevent new static require/import
   // cycles in src/main/**. Pre-existing out-of-scope cycles stay allowlisted.
   {
