@@ -16,8 +16,12 @@ const {
   GIT_TIMEOUT_MS,
   GIT_MAX_OUTPUT_BYTES,
 } = require('./git-exec');
+const {
+  isSafeRelativePathSyntax,
+  untrackedAsDiffWithRoot,
+  appendUntrackedDiffs,
+} = require('./git-diff-untracked');
 
-const MAX_UNTRACKED_BYTES = 256 * 1024;
 const MAX_PATCH_BYTES = 8 * 1024 * 1024;
 const GIT_UNAVAILABLE = 'Git is unavailable. Install Git for Windows: run "winget install Git.Git" or download https://git-scm.com/download/win';
 
@@ -165,80 +169,8 @@ function parseUnifiedDiff(text) {
   return files;
 }
 
-const BINARY_PREFIX_BYTES = 8192;
-
-/**
- * @param {string} target
- * @returns {boolean}
- */
-function hasBinaryNullByte(target) {
-  const fd = fs.openSync(target, 'r');
-  try {
-    const probe = Buffer.allocUnsafe(BINARY_PREFIX_BYTES);
-    const read = fs.readSync(fd, probe, 0, BINARY_PREFIX_BYTES, 0);
-    return probe.subarray(0, read).includes(0);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function hasGitSegment(/** @type {string} */ relativePath) {
-  return relativePath.split(/[\\/]+/).some((/** @type {string} */ seg) => seg.toLowerCase() === '.git');
-}
-
-const IGNORED_UNTRACKED_LSTAT_CODES = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR']);
-
-/** @param {string} target */
-function lstatUntrackedTarget(target) {
-  try {
-    return fs.lstatSync(target);
-  } catch (error) {
-    const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
-    if (typeof code === 'string' && IGNORED_UNTRACKED_LSTAT_CODES.has(code)) return null;
-    throw error;
-  }
-}
-
 function untrackedAsDiff(root, rel) {
-  if (typeof rel !== 'string' || rel.trim() === '' || rel.includes('\0')) return null;
-  if (!hasSafePatchPathSyntax(rel)) return null;
-  const target = resolveInsideAuthorizedBase(root, rel);
-  if (!target) return null;
-  const stat = lstatUntrackedTarget(target);
-  if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
-  let realRoot;
-  let realTarget;
-  try {
-    realRoot = fs.realpathSync(root);
-    realTarget = fs.realpathSync(target);
-  } catch {
-    return null;
-  }
-  const relReal = path.relative(realRoot, realTarget);
-  if (relReal === '' || relReal === '..' || relReal.startsWith(`..${path.sep}`) || path.isAbsolute(relReal)) {
-    return null;
-  }
-  if (hasGitSegment(relReal)) return null;
-  if (stat.size > MAX_UNTRACKED_BYTES) {
-    return hasBinaryNullByte(realTarget)
-      ? { path: rel, status: 'added', binary: true, hunks: [] }
-      : { path: rel, status: 'added', tooLarge: true, hunks: [] };
-  }
-  const buf = fs.readFileSync(realTarget);
-  if (buf.includes(0)) {
-    return { path: rel, status: 'added', binary: true, hunks: [] };
-  }
-  const body = buf.toString('utf8').replace(/\r\n/g, '\n');
-  const rows = body.split('\n');
-  if (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
-  return {
-    path: rel,
-    status: 'added',
-    hunks: [{
-      header: `@@ -0,0 +1,${rows.length} @@`,
-      lines: rows.map((text) => ({ kind: 'add', text })),
-    }],
-  };
+  return untrackedAsDiffWithRoot(root, rel);
 }
 
 /**
@@ -251,11 +183,11 @@ function normalizeSafeDiffPath(root, rawPath) {
   if (typeof rawPath !== 'string' || rawPath.trim() === '' || rawPath.includes('\0')) {
     return null;
   }
-  if (!hasSafePatchPathSyntax(rawPath)) return null;
+  if (!isSafeRelativePathSyntax(rawPath)) return null;
   const target = resolveInsideAuthorizedBase(root, rawPath);
   if (!target) return null;
   const rel = path.relative(root, target).replaceAll('\\', '/');
-  if (!rel || !hasSafePatchPathSyntax(rel)) return null;
+  if (!rel || !isSafeRelativePathSyntax(rel)) return null;
   return rel;
 }
 
@@ -299,19 +231,14 @@ function buildDiffArgs(baseArgs, targetPath) {
  * @param {string} root
  * @param {Array<{ path: string }>} files
  * @param {string | null} targetPath
+ * @param {number} trackedBytes
+ * @param {boolean} alreadyTruncated
+ * @returns {Promise<{ files: Array<{ path: string }>, truncated?: true }>}
  */
-async function appendUntrackedDiffs(root, files, targetPath) {
-  const lsArgs = targetPath
-    ? ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', targetPath]
-    : ['ls-files', '--others', '--exclude-standard', '-z'];
-  const untracked = await runGit(root, lsArgs);
-  if (untracked.code !== 0 || !untracked.stdout) return;
-  for (const rel of untracked.stdout.split('\0').filter(Boolean)) {
-    if (targetPath && rel !== targetPath) continue;
-    if (files.some((file) => file.path === rel)) continue;
-    const added = untrackedAsDiff(root, rel);
-    if (added) files.push(added);
-  }
+async function finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, alreadyTruncated) {
+  const remainingBytes = Math.max(0, GIT_MAX_OUTPUT_BYTES - trackedBytes);
+  const untrackedTruncated = await appendUntrackedDiffs(root, files, targetPath, remainingBytes);
+  return (alreadyTruncated || untrackedTruncated) ? { files, truncated: true } : { files };
 }
 
 async function gitDiff(cwd, options) {
@@ -348,57 +275,30 @@ async function gitDiff(cwd, options) {
     const args = buildDiffArgs(['diff', '--no-color', '--no-ext-diff', '--find-renames'], targetPath);
     const diff = await runGit(root, args);
     if (diff.missing || diff.code !== 0) return null;
-    truncated = Boolean(diff.truncated);
     files.push(...parseUnifiedDiff(diff.stdout));
-    await appendUntrackedDiffs(root, files, targetPath);
-    return truncated ? { files, truncated: true } : { files };
+    const trackedBytes = Buffer.byteLength(diff.stdout, 'utf8');
+    return finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, Boolean(diff.truncated));
   }
 
+  let trackedBytes = 0;
   const head = await runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   if (head.code === 0) {
     const args = buildDiffArgs(['diff', 'HEAD', '--no-color', '--no-ext-diff', '--find-renames'], targetPath);
     const diff = await runGit(root, args);
     if (diff.missing || diff.code !== 0) return null;
     truncated = Boolean(diff.truncated);
+    trackedBytes = Buffer.byteLength(diff.stdout, 'utf8');
     files.push(...parseUnifiedDiff(diff.stdout));
   } else {
     const stagedDiff = await runGit(root, buildDiffArgs(['diff', '--cached', '--no-color', '--no-ext-diff'], targetPath));
     const unstagedDiff = await runGit(root, buildDiffArgs(['diff', '--no-color', '--no-ext-diff'], targetPath));
     if (stagedDiff.missing || unstagedDiff.missing || (stagedDiff.code !== 0 && unstagedDiff.code !== 0)) return null;
     truncated = Boolean(stagedDiff.truncated || unstagedDiff.truncated);
+    trackedBytes = Buffer.byteLength(stagedDiff.stdout, 'utf8') + Buffer.byteLength(unstagedDiff.stdout, 'utf8');
     files.push(...parseUnifiedDiff(stagedDiff.stdout), ...parseUnifiedDiff(unstagedDiff.stdout));
   }
 
-  await appendUntrackedDiffs(root, files, targetPath);
-  return truncated ? { files, truncated: true } : { files };
-}
-
-/**
- * @param {string} rel
- * @returns {boolean}
- */
-function isNtfsReservedPatchPath(rel) {
-  const normalized = String(rel || '').replaceAll('\\', '/');
-  return normalized.split('/').some((part) => {
-    const stem = part.replace(/[. ]+$/g, '').split('.')[0];
-    return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem);
-  });
-}
-
-/**
- * @param {string} rel
- * @returns {boolean}
- */
-function hasSafePatchPathSyntax(rel) {
-  if (!rel || path.isAbsolute(rel) || rel.startsWith('/') || rel.startsWith('\\') || /^[A-Za-z]:/.test(rel)) {
-    return false;
-  }
-  const parts = rel.replaceAll('\\', '/').split('/');
-  if (parts.some((seg) => seg === '' || seg === '.' || seg === '..' || seg.toLowerCase() === '.git')) {
-    return false;
-  }
-  if (isNtfsReservedPatchPath(rel)) return false;
-  return true;
+  return finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, truncated);
 }
 
 /**
@@ -407,7 +307,7 @@ function hasSafePatchPathSyntax(rel) {
  * @returns {boolean}
  */
 function isSafePatchTarget(root, rel) {
-  if (!hasSafePatchPathSyntax(rel)) return false;
+  if (!isSafeRelativePathSyntax(rel)) return false;
   return resolveInsideAuthorizedBase(root, rel) !== null;
 }
 
