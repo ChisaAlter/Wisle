@@ -3,6 +3,7 @@
 const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
 const { detectGpuTier } = require('./gpu-tier');
 const {
   getMainWindow,
@@ -258,6 +259,8 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
  * @param {any} deps.updateCenterWindow
  * @param {any} deps.updateReadyAttention
  * @param {any} [deps.shellOverlays]
+ * @param {(parentWindow: any, options: Record<string, any>) => Promise<any>} [deps.confirmDialog]
+ * @param {() => any} [deps.firstVisibleWindow]
  * @param {(request: Record<string, any>) => Promise<any>} deps.confirmModelAction
  * @param {(request: Record<string, any>) => Promise<{ ok: boolean }>} deps.showDesktopSecret
  * @param {(options: Record<string, any>) => Promise<any>} [deps.presentNativeMessageBox]
@@ -289,6 +292,8 @@ async function runAppReady({
   updateCenterWindow,
   updateReadyAttention,
   shellOverlays,
+  confirmDialog,
+  firstVisibleWindow,
   confirmModelAction,
   showDesktopSecret,
   presentNativeMessageBox,
@@ -303,7 +308,7 @@ async function runAppReady({
     userDataDir: app.getPath('userData'),
     readShortcutLink: (/** @type {string} */ path) => shell.readShortcutLink(path),
   }));
-  if (shortcutMigration.status === 'migrated' || shortcutMigration.status === 'failed') {
+  if (['migrated', 'failed'].includes(shortcutMigration.status)) {
     dsh.log(`[legacy-notification-shortcut] ${shortcutMigration.status}`, 'app');
   }
   lastYieldAt = Date.now();
@@ -319,6 +324,15 @@ async function runAppReady({
   fs.mkdirSync(desktopHome, { recursive: true });
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
+  const loginShellAbort = new AbortController();
+  app.once('will-quit', () => { loginShellAbort.abort(); });
+  void startLoginShellEnvironmentProbe({
+    baseEnv: process.env,
+    options: { signal: loginShellAbort.signal },
+    onFailure: (failure) => {
+      dsh.log(`desktop login shell: ${failure.shell} failed (${failure.reason})`, 'app');
+    },
+  });
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
   // Profile/config mutations must refuse BEFORE writing while a blocked
@@ -511,10 +525,25 @@ async function runAppReady({
     });
 
   await yieldTurn();
+  const { installDesktopCommandManager } = require('./command-management');
+  const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
+    app,
+    state,
+    loadConfig,
+    confirmDialog,
+    firstVisibleWindow,
+    presentNativeMessageBox,
+    ignoreFailure,
+  });
   if (!isLauncherPackage()) {
     const { createDesktopUpdateCenter } = require('./update-center');
     state.updateCenter = createDesktopUpdateCenter(/** @type {any} */ ({
-      app, loadConfig, saveConfig, taskProtection, log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+      app,
+      loadConfig,
+      saveConfig,
+      taskProtection,
+      beforeInstall: () => commandManager.idle(),
+      log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
   }
@@ -570,6 +599,7 @@ async function runAppReady({
     onRestart: () => ignoreFailure(restartWithCleanup()),
     onReload: () => ignoreFailure(reloadWithCleanup()),
     onOpenBgDesktop: openBgDesktopPanel,
+    ...menuCommandProps(),
     shortcuts: getShortcutService(),
   });
   rebuildMenu();
@@ -579,6 +609,7 @@ async function runAppReady({
     onShow: showForeground,
     onOpenLauncher: () => ignoreFailure(openLauncher()),
     onBgDesktop: openBgDesktopPanel,
+    ...trayCommandProps,
     ...(state.updateCenter ? {
       updateLabel: () => {
         const view = state.updateCenter.snapshot();
@@ -711,13 +742,19 @@ async function runAppReady({
   const startupOptions = { activate: !state.backgroundStartup };
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
+      const handoffTab = ['import', 'plugins'].find((tab) => process.argv.includes(`--launcher-tab=${tab}`));
       // Spawned by the slim launcher package: its gate already decided — go
       // straight to the desktop start instead of opening a second gate.
       if (process.argv.includes('--skip-user-plugins')
         && harness && typeof harness.writePluginSkip === 'function') {
         harness.writePluginSkip(new Error('launcher-skip-user-plugins'));
       }
-      await startDesktopFromLauncher(startupOptions);
+      if (handoffTab) {
+        await openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab: handoffTab });
+      } else {
+        await startDesktopFromLauncher(startupOptions);
+      }
       // The external launcher's gate ran in another process. Seed this
       // desktop's single update status stream without opening another gate.
       if (!state.updateCenter) void checkUpdate();

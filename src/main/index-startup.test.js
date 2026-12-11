@@ -753,3 +753,15 @@ test('Harness 组装：showHarness 不等待账号服务且携带会话 cookie',
   assert.match(body[1], /cookie:\s*dsh\.sessionCookie/);
   assert.match(body[1], /activate:\s*!(?:state\.)?backgroundStartup/);
 });
+
+test('启动序列：runAppReady 在 setDesktopDshHome 后启动登录 shell 探测并挂接 will-quit 中止', () => {
+  assertOrdered('async function runAppReady(', [
+    'sanitizePackagedDshHomeEnv',
+    'setDesktopDshHome',
+    'new AbortController()',
+    "app.once('will-quit'",
+    'startLoginShellEnvironmentProbe(',
+    'dsh.log(`desktop login shell:',
+  ]);
+});
+

@@ -3145,3 +3145,60 @@ test('CloudNotices stays silent on transient offline, executes in-place repair/s
 
   store.dispose();
 });
+
+test('CloudAccountSection DevicesPanel maps remote revoked and offline devices via decodeDevicePresence without falling back to active', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    officialAvailable: true,
+    serverMode: 'official',
+    serverOrigin: 'https://cloud.wisle.dev',
+    user: { id: 'u_dev', displayName: 'Dev Tester', email: 'dev@wisle.test' },
+    activeSpaceId: 'sp_1',
+    spaces: [{ spaceId: 'sp_1', name: 'Main Space' }],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev_local', reason: null },
+    trustMode: { mode: 'enforce', effectiveMode: 'enforce', sealIntact: true },
+    tunnelConnected: true,
+    tunnelState: 'connected',
+    devicesPayload: {
+      localDevices: [{ deviceId: 'dev_local', name: 'Local PC', state: 'active', isCurrent: true }],
+      serverDevices: [
+        { deviceId: 'dev_revoked', name: 'Old Laptop', status: 'revoked' },
+        { deviceId: 'dev_offline', name: 'Home Box', status: 'paired_offline', online: false },
+        { deviceId: 'dev_online', name: 'Work Mac', status: 'online_idle', online: true },
+      ],
+    },
+  });
+  const loaded = await loadClientWithMocks(h);
+  const store = createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  await store.refreshDetails();
+  const AccountSection = loaded.createCloudAccountSection({
+    cloudStore: store,
+    useCloudState: () => store.getSnapshot(),
+  });
+  const t = (k, v) => translateCloud('zh', k, v);
+
+  let tree = h.renderTree(AccountSection, { t });
+  const advToggle = findAll(tree, (n) => n.props?.['data-cloud-advanced-toggle'] !== undefined)[0];
+  findAll(advToggle, (n) => n.type === 'button')[0].props.onClick();
+  tree = h.renderTree(AccountSection, { t });
+
+  const devicesSection = findAll(tree, (n) => n.props?.['data-cloud-section'] === 'devices')[0];
+  const rows = findAll(devicesSection, (n) => n.props?.className === 'dshc-listItem');
+  const revokedRow = rows.find((r) => textOf(r).includes('dev_revoked'));
+  const offlineRow = rows.find((r) => textOf(r).includes('dev_offline'));
+  const onlineRow = rows.find((r) => textOf(r).includes('dev_online'));
+
+  assert.ok(revokedRow);
+  assert.ok(textOf(revokedRow).includes(t('account.deviceState.tombstone')));
+  assert.equal(findAll(revokedRow, (n) => n.type === 'button')[0].props.disabled, true);
+
+  assert.ok(offlineRow);
+  assert.ok(textOf(offlineRow).includes(t('account.deviceState.signed-out')));
+  assert.equal(textOf(offlineRow).includes(t('account.deviceState.active')), false);
+
+  assert.ok(onlineRow);
+  assert.ok(textOf(onlineRow).includes(t('account.deviceState.active')));
+
+  store.dispose();
+});
