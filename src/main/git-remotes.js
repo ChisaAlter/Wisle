@@ -1,4 +1,4 @@
-const { runGit } = require('./git-exec');
+const { runGit, safeRefName } = require('./git-exec');
 
 function parseRemoteHost(remoteUrl) {
   const trimmed = String(remoteUrl || '').trim();
@@ -123,7 +123,8 @@ function parseRemoteVerbose(stdout) {
   for (const line of String(stdout || '').split(/\r?\n/)) {
     if (!line.trim()) continue;
     const tabIndex = line.indexOf('\t');
-    const name = (tabIndex >= 0 ? line.slice(0, tabIndex) : line).trim();
+    const rawName = (tabIndex >= 0 ? line.slice(0, tabIndex) : line).trim();
+    const name = safeRefName(rawName);
     if (!name) continue;
     if (!seenNames.has(name)) {
       seenNames.add(name);
@@ -162,8 +163,8 @@ async function listRemoteNames(cwd, run = runGit) {
 
 async function resolvePrimaryRemoteName(cwd, run = runGit) {
   const remotes = await listRemoteNames(cwd, run);
-  if (remotes.includes('origin')) return 'origin';
-  return remotes[0] || null;
+  const primary = remotes.includes('origin') ? 'origin' : (remotes[0] || null);
+  return primary ? safeRefName(primary) : null;
 }
 
 /**
@@ -212,7 +213,7 @@ async function defaultRefName(cwd, hasPrimaryRemote, run = runGit) {
       if (symbolic.code === 0) {
         const prefix = `refs/remotes/${primary}/`;
         const raw = symbolic.stdout.trim();
-        const name = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw.replace(/^refs\/remotes\/[^/]+\//, '');
+        const name = safeRefName(raw.startsWith(prefix) ? raw.slice(prefix.length) : raw.replace(/^refs\/remotes\/[^/]+\//, ''));
         if (name) return name;
       }
     }
@@ -245,9 +246,10 @@ function normalizeBaseBranchCandidates(rawCandidates, primary, refName) {
     else if (primary && primary !== 'origin' && normalized.startsWith(`${primary}/`)) {
       normalized = normalized.slice(primary.length + 1);
     }
-    if (!normalized || normalized === refName || seen.has(normalized)) continue;
-    seen.add(normalized);
-    normalizedCandidates.push(normalized);
+    const safeNormalized = safeRefName(normalized);
+    if (!safeNormalized || safeNormalized === refName || seen.has(safeNormalized)) continue;
+    seen.add(safeNormalized);
+    normalizedCandidates.push(safeNormalized);
   }
   return normalizedCandidates;
 }
@@ -294,9 +296,9 @@ async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
 }
 
 async function computeAheadCountAgainstBase(cwd, refName, run = runGit) {
-  const baseRef = await resolveBaseBranchForNoUpstream(cwd, refName, run);
+  const baseRef = safeRefName(await resolveBaseBranchForNoUpstream(cwd, refName, run));
   if (!baseRef) return { count: 0, unreliable: false };
-  const listed = await run(cwd, ['rev-list', '--count', `${baseRef}..HEAD`]);
+  const listed = await run(cwd, ['rev-list', '--count', '--end-of-options', `${baseRef}..HEAD`]);
   if (listed.code !== 0) return { count: 0, unreliable: true };
   const count = Number(listed.stdout.trim());
   if (!Number.isFinite(count)) return { count: 0, unreliable: true };
@@ -311,19 +313,24 @@ async function resolveCurrentUpstream(cwd, run = runGit) {
   for (const remote of remotes) {
     const prefix = `${remote}/`;
     if (ref.startsWith(prefix)) {
-      return { remoteName: remote, branchName: ref.slice(prefix.length), upstreamRef: ref };
+      const branchName = safeRefName(ref.slice(prefix.length));
+      if (!branchName) return null;
+      return { remoteName: remote, branchName, upstreamRef: `${remote}/${branchName}` };
     }
   }
   const slash = ref.indexOf('/');
   if (slash <= 0 || slash === ref.length - 1) return null;
-  return { remoteName: ref.slice(0, slash), branchName: ref.slice(slash + 1), upstreamRef: ref };
+  const remoteName = safeRefName(ref.slice(0, slash));
+  const branchName = safeRefName(ref.slice(slash + 1));
+  if (!remoteName || !branchName) return null;
+  return { remoteName, branchName, upstreamRef: `${remoteName}/${branchName}` };
 }
 
 async function resolvePushRemoteName(cwd, refName) {
   const branchPush = await runGit(cwd, ['config', '--get', `branch.${refName}.pushRemote`]);
-  if (branchPush.code === 0 && branchPush.stdout.trim()) return branchPush.stdout.trim();
+  if (branchPush.code === 0 && branchPush.stdout.trim()) return safeRefName(branchPush.stdout);
   const pushDefault = await runGit(cwd, ['config', '--get', 'remote.pushDefault']);
-  if (pushDefault.code === 0 && pushDefault.stdout.trim()) return pushDefault.stdout.trim();
+  if (pushDefault.code === 0 && pushDefault.stdout.trim()) return safeRefName(pushDefault.stdout);
   return resolvePrimaryRemoteName(cwd);
 }
 
@@ -346,6 +353,59 @@ async function resolvePublishBranchName(cwd, branchName) {
   return trimmed;
 }
 
+/**
+ * Find the first remote whose URL matches `targetUrl`.
+ * @param {string} cwd
+ * @param {string} targetUrl
+ * @returns {Promise<string | null>}
+ */
+async function resolveRemoteNameForUrl(cwd, targetUrl) {
+  const expected = normalizeGitRemoteUrl(targetUrl);
+  for (const name of await listRemoteNames(cwd)) {
+    const safeName = safeRefName(name);
+    if (!safeName) continue;
+    const url = await runGit(cwd, ['remote', 'get-url', '--end-of-options', safeName]);
+    if (url.code === 0 && normalizeGitRemoteUrl(url.stdout) === expected) return safeName;
+  }
+  return null;
+}
+
+/**
+ * Resolve validated `git push` arguments and resulting upstream ref.
+ * @param {string} cwd
+ * @param {{ hasUpstream?: boolean, refName: string }} status
+ * @returns {Promise<{ ok: true, args: string[], upstreamBranch: string | null } | { ok: false, error: string }>}
+ */
+async function resolvePushPlan(cwd, status) {
+  if (status.hasUpstream) {
+    const upstream = await resolveCurrentUpstream(cwd);
+    if (!upstream) return { ok: true, args: ['push'], upstreamBranch: null };
+    const remote = safeRefName(upstream.remoteName);
+    const branch = safeRefName(upstream.branchName);
+    if (!remote || !branch) {
+      return { ok: false, error: 'Cannot push because the configured upstream remote or branch name is invalid.' };
+    }
+    return {
+      ok: true,
+      args: ['push', '--end-of-options', remote, `HEAD:refs/heads/${branch}`],
+      upstreamBranch: `${remote}/${branch}`,
+    };
+  }
+  const remote = safeRefName(await resolvePushRemoteName(cwd, status.refName));
+  if (!remote) {
+    return { ok: false, error: 'Cannot push because no git remote is configured for this repository.' };
+  }
+  const publishBranch = safeRefName(await resolvePublishBranchName(cwd, status.refName));
+  if (!publishBranch) {
+    return { ok: false, error: 'Cannot push because the current branch name is invalid.' };
+  }
+  return {
+    ok: true,
+    args: ['push', '-u', '--end-of-options', remote, `HEAD:refs/heads/${publishBranch}`],
+    upstreamBranch: `${remote}/${publishBranch}`,
+  };
+}
+
 module.exports = {
   normalizeGitRemoteUrl,
   parseGitHubRepositoryNameWithOwner,
@@ -353,6 +413,7 @@ module.exports = {
   listRemoteDetails,
   listRemoteNames,
   resolvePrimaryRemoteName,
+  resolveRemoteNameForUrl,
   selectProviderContext,
   selectProviderContextFromRemotes,
   changeRequestTerms,
@@ -361,5 +422,5 @@ module.exports = {
   computeAheadCountAgainstBase,
   resolveCurrentUpstream,
   resolvePushRemoteName,
-  resolvePublishBranchName,
+  resolvePushPlan,
 };

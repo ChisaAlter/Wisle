@@ -22,7 +22,7 @@ interface ProjectRankCardProps {
   rpc: RpcLike
 }
 
-export function ProjectRankCard({ i18n, rpc }: ProjectRankCardProps): JSX.Element {
+export const ProjectRankCard = React.memo(function ProjectRankCard({ i18n, rpc }: ProjectRankCardProps): JSX.Element {
   const t = i18n.t
   const locale = i18n.locale
   const billing = useBillingSettings(rpc)
@@ -121,7 +121,7 @@ export function ProjectRankCard({ i18n, rpc }: ProjectRankCardProps): JSX.Elemen
       <button type="button" className="dsw-ust-more" onClick={() => setMoreOpen(true)} disabled={rows.length === 0}>
         {t('sessions.more')}
       </button>
-      <MoreRankModal kind="projects" i18n={i18n} rpc={rpc} open={moreOpen} onClose={() => setMoreOpen(false)} />
+      <MoreRankModal kind="projects" i18n={i18n} rpc={rpc} open={moreOpen} onClose={() => setMoreOpen(false)} initialSort={sort} />
     </div>
   )
-}
+})

@@ -24,6 +24,7 @@ const { gitDiff: gitDiffDirect, untrackedAsDiff } = require('./git-diff.js');
 const { COMMIT_TIMEOUT_MS, FETCH_TIMEOUT_MS, GH_TIMEOUT_MS, commitArgs, gitBranchList, gitCheckLargeFiles, gitChildEnv, gitCommit, gitCreateBranch, gitCreateChangeRequest, gitDiff, gitDiscard, gitFailureMessage, gitFetchForStatus, gitInit, gitPublishRepository, gitPull, gitPush, gitReadPullRequest, gitStage, gitStagePatch, gitStatus, gitStatusEntries, gitSwitchBranch, gitUnstage, gitUnstagePatch, inferHookName, isGitAdviceLine, isNtfsReservedGitPath, matchesBranchHeadContext, normalizeGitRemoteUrl, parseCustomCommitMessage, parseGhPullRequestRow, parseGitHubRepositoryNameWithOwner, parsePorcelainZ, parseUnifiedDiff, providerFromRemoteUrl, readPrTemplate, readRangeContext, rememberLastKnownPr, resetFetchCooldowns, resetGitExecutableProbe, resetLastKnownPrCache, resolveBaseBranchForNoUpstream, resolveBranchHeadContext, resolveLastKnownPr, resolvePrBaseBranch, resolvePreferredHeadSelector, run, sanitizeProgressText, selectProviderContext, setGhDefaultBranchResolver, setLookupOpenPullRequest, setWorkspaceAuthority, summarizeCommitMessage } = require('./git.js');
 const { resetReadContexts } = require('./git-read-context.js');
 const { fetchForStatus } = require('./git-fetch.js');
+const { listRemoteNames, resolvePrimaryRemoteName, resolveCurrentUpstream, resolvePushRemoteName } = require('./git-remotes.js');
 const { parseRepositoryNameWithOwnerFromNormalized } = require('./git-pullrequest');
 const { setTextGenerator } = require('./git-generate.js');
 const { requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
@@ -3309,5 +3310,58 @@ test('gitDiff with untracked files and gitCheckLargeFiles invoke workspace root 
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('leading-dash remote names and base refs are rejected instead of parsed as git options', async () => {
+  const cwd = makeTempDir();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-bare-'));
+  resetFetchCooldowns();
+  try {
+    git(bare, ['init', '--bare']);
+    git(cwd, ['init', '-b', 'main']);
+    git(cwd, ['config', 'user.email', 'git-test@example.com']);
+    git(cwd, ['config', 'user.name', 'Git Test']);
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'hello\n', 'utf8');
+    git(cwd, ['add', 'a.txt']);
+    git(cwd, ['commit', '-m', 'init']);
+
+    // Write a malicious leading-dash remote directly into .git/config.
+    const configPath = path.join(cwd, '.git', 'config');
+    fs.appendFileSync(
+      configPath,
+      `\n[remote "--probe-option"]\n\turl = ${bare.replaceAll('\\', '/')}\n\tfetch = +refs/heads/*:refs/remotes/--probe-option/*\n`,
+      'utf8',
+    );
+
+    assert.deepEqual(await listRemoteNames(cwd), []);
+    assert.equal(await resolvePrimaryRemoteName(cwd), null);
+    assert.equal(await selectProviderContext(cwd), null);
+    assert.deepEqual(await fetchForStatus(cwd), { fetched: false, ok: false });
+
+    // Even when a branch tracks the leading-dash remote, upstream resolution and fetch must reject it.
+    git(cwd, ['update-ref', 'refs/remotes/--probe-option/main', 'HEAD']);
+    git(cwd, ['config', 'branch.main.remote', '--probe-option']);
+    git(cwd, ['config', 'branch.main.merge', 'refs/heads/main']);
+    assert.equal(await resolveCurrentUpstream(cwd), null);
+    assert.deepEqual(await fetchForStatus(cwd), { fetched: false, ok: false });
+
+    // Explicit leading-dash pushRemote must be rejected rather than passed to git push.
+    git(cwd, ['config', '--unset', 'branch.main.remote']);
+    git(cwd, ['config', '--unset', 'branch.main.merge']);
+    git(cwd, ['config', 'branch.main.pushRemote', '--probe-option']);
+    assert.equal(await resolvePushRemoteName(cwd, 'main'), null);
+    const pushed = await gitPush(cwd);
+    assert.equal(pushed.ok, false);
+
+    // Leading-dash gh-merge-base must be ignored by resolveBaseBranchForNoUpstream.
+    git(cwd, ['checkout', '-b', 'feature']);
+    git(cwd, ['config', 'branch.feature.gh-merge-base', '--all']);
+    assert.equal(await resolveBaseBranchForNoUpstream(cwd, 'feature'), 'main');
+  } finally {
+    resetFetchCooldowns();
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(bare, { recursive: true, force: true });
   }
 });
