@@ -181,21 +181,9 @@ test('wire client multiplexes streams, ignores ordinary ask_user without sending
   assert.deepEqual(ws.options.headers, { origin: 'http://127.0.0.1:3080', cookie: 'dsh_session=abc' });
 
   ws.emit('open');
-  assert.equal(ws.sent.length, 2);
+  assert.equal(ws.sent.length, 1, 'wire client must subscribe only to $events without streaming session/control');
   const eventsStreamId = ws.sent[0].streamId;
-  const controlStreamId = ws.sent[1].streamId;
   assert.equal(ws.sent[0].endpoint, '$events');
-  assert.equal(ws.sent[1].endpoint, 'session/control');
-
-  ws.emit('message', JSON.stringify({
-    type: 'item',
-    streamId: controlStreamId,
-    value: {
-      type: 'baseline',
-      value: { projections: { 's-1': { asOfSeq: 1, values: { title: 'Main Session' } } } },
-    },
-  }));
-  assert.deepEqual(titles[0], { 's-1': 'Main Session' });
 
   ws.emit('message', JSON.stringify({
     type: 'item',

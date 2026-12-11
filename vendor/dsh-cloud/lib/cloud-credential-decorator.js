@@ -16,7 +16,7 @@
  * - Restores original property descriptors / prototype methods completely on effect disposal.
  */
 
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 
 const FIVE_MINUTES_MS = 300_000;
 const REQUEST_TIMEOUT_MS = 10_000;

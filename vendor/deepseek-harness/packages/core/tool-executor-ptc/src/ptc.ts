@@ -24,8 +24,8 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
-  defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME, TOOL_ABORTED, ToolArgsError,
-  ToolContextUnavailableError,
+  defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, redactContentBlocks, REDACTION_FAILURE_TEXT,
+  RUN_CODE_NAME, safeOutputPublish, TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError,
 } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
@@ -228,16 +228,18 @@ export function createRunCodeTransport(
   const tools = ctx.tools
   const logger = ctx.logger
 
-  /** A failed log-content listener preserves the settled content and cannot fail the dispatch. */
+  /** A failed log-content listener fails closed and NEVER falls back to unredacted raw content. */
   async function shapeDispatchLog(dispatch: PtcDispatchLog): Promise<ContentBlock[]> {
+    const safeInput = redactContentBlocks(dispatch.content)
     try {
-      return await ctx.waterfall(
-        scopeTarget(tools, dispatch.agent), 'tools/ptc-dispatch-log', dispatch,
-        () => Promise.resolve(dispatch.content),
+      const shaped = await ctx.waterfall(
+        scopeTarget(tools, dispatch.agent), 'tools/ptc-dispatch-log', { ...dispatch, content: safeInput },
+        () => Promise.resolve(safeInput),
       )
+      return redactContentBlocks(shaped)
     } catch (error: unknown) {
-      logger.warn(`tools: ptc-dispatch-log listener failed for ${dispatch.name}: ${toolErrorMessage(error)}; logging the original settled content`)
-      return dispatch.content
+      logger.warn(`tools: ptc-dispatch-log listener failed for ${dispatch.name}: ${toolErrorMessage(error)}; withholding durable copy (fail-closed)`)
+      return [{ type: 'text', text: REDACTION_FAILURE_TEXT }]
     }
   }
 
@@ -495,41 +497,38 @@ export function createRunCodeTransport(
               | { kind: 'post-result' | 'final-result'; exec: ToolRunContext; result: ToolExecutionResult }
               | undefined
             const settle = (result: ToolExecutionResult, imageRemoved: boolean, programValue?: PtcJsonValue): void => {
-              // The program gets its value NOW: the log-content listener (for
-              // example, a spill backend) must never delay the binding or occupy
-              // a dispatch slot. The event append is tracked side work; the run's
-              // settlement drains logWork so every settle event is still appended
-              // inside the open turn (shapeDispatchLog is contained, so this
-              // chain cannot reject).
-              resolve(result.isError
-                ? { isError: true, message: result.error.message }
-                : { isError: false, value: programValue ?? result.value, content: result.content, imageRemoved })
+              const safeContent = redactContentBlocks(result.content)
+              if (result.isError) {
+                const safeErr = safeOutputPublish('ptc-program', result.error.message)
+                resolve({ isError: true, message: safeErr.ok ? safeErr.value : REDACTION_FAILURE_TEXT })
+              } else {
+                const candidateVal = programValue ?? result.value
+                const safeVal = safeOutputPublish('ptc-program', candidateVal)
+                if (!safeVal.ok) {
+                  resolve({ isError: true, message: safeVal.failureText })
+                } else {
+                  resolve({ isError: false, value: safeVal.value as PtcJsonValue, content: safeContent, imageRemoved })
+                }
+              }
               const agent = exec.agent
               if (agent === undefined) return
+              const safeArgs = safeOutputPublish('session-log', normalized.logged)
+              const safeMeta = result.meta === undefined ? undefined : safeOutputPublish('session-log', result.meta)
               const task: Promise<void> = (async () => {
-                // The listener may replace the durable copy with a preview and
-                // locator; the program's value and model-visible result are
-                // untouched.
                 const logged = await shapeDispatchLog({
                   exec, agent, subCallId, name, isError: result.isError,
-                  // The registry deep-froze this projection at result
-                  // finalization; append snapshots the final copy again, so
-                  // the log stays detached.
-                  content: result.content,
+                  content: safeContent,
                 })
                 agent.session.append('tool/ptc-dispatch', {
                   rootCallId: exec.rootCallId,
                   parentCallId: exec.callId,
                   subCallId,
                   name,
-                  // The SIBLING parse of the dispatched value: byte-identical JSON,
-                  // but a separate object — a tool mutating its args cannot desync
-                  // this record from what it actually received.
-                  arguments: normalized.logged,
+                  arguments: safeArgs.ok ? safeArgs.value : REDACTION_FAILURE_TEXT,
                   isError: result.isError,
                   ...result.error?.info === undefined ? {} : { error: result.error.info },
                   content: logged,
-                  ...result.meta === undefined ? {} : { meta: result.meta },
+                  ...safeMeta === undefined ? {} : { meta: safeMeta.ok ? safeMeta.value : REDACTION_FAILURE_TEXT },
                 })
               })().finally(() => { logWork.delete(task) })
               logWork.add(task)
@@ -544,12 +543,13 @@ export function createRunCodeTransport(
                 reject(new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${name} tool call abandoned`))
               },
               async start(): Promise<void> {
+                const safeStartArgs = safeOutputPublish('session-log', normalized.logged)
                 exec.agent?.session.append('tool/ptc-dispatch-start', {
                   rootCallId: exec.rootCallId,
                   parentCallId: exec.callId,
                   subCallId,
                   name,
-                  arguments: normalized.logged,
+                  arguments: safeStartArgs.ok ? safeStartArgs.value : REDACTION_FAILURE_TEXT,
                 })
                 // Ordered prepare runs INSIDE the driver lane: the next entry's
                 // pre-execute waits for this resolution, as under the native
