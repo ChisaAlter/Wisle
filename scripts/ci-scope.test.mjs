@@ -110,6 +110,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['deepseek-harness leaf UI source', ['vendor/deepseek-harness/packages/client/ui-diff/src/index.ts'], scope({ product: true, harness: true, whale_web: true, tools: true })],
     ['vendor/harness-upstream.json', ['vendor/harness-upstream.json'], scope({ product: true, packaging: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['src/shared/harness-desktop-forks.js', ['src/shared/harness-desktop-forks.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
+    ['src/shared/harness-sync.js', ['src/shared/harness-sync.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['vendor/dsh-whale client tsx', ['vendor/dsh-whale/src/client/BotSidebarCard.tsx'], scope({ product: true, vendor_plugins: true, whale_web: true, tools: true })],
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],

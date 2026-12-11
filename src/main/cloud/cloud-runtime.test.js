@@ -11,6 +11,7 @@ const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { readBodyLimited } = require('../../shared/secret');
 const { createWorkspaceAuthority } = require('../workspace-authority');
 const { DEVICE_STATES } = require('./device-store');
+const { createDeviceTrustManager } = require('./device-trust');
 const { createCloudRuntime } = require('./cloud-runtime');
 
 function createFakeSafeStorage() {
@@ -1476,6 +1477,71 @@ test('cloudRuntime recovers broken(unauthorized) device via explicit repairDevic
     } finally {
       await runtime.stop();
       await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('resetTrustAfterTamper surfaces macOS rebrand key mismatch dialog and exits lockedToEnforce after native approval', async () => {
+  await withOwnedTempDir('wisle-cloud-reset-trust-', async (tmpDir) => {
+    const legacyStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (/** @type {string} */ text) => Buffer.from(`legacy:${text}`, 'utf8'),
+      decryptString: (/** @type {Buffer} */ buf) => {
+        const text = buf.toString('utf8');
+        if (!text.startsWith('legacy:')) throw new Error('legacy key mismatch');
+        return text.slice(7);
+      },
+    };
+    const currentStorage = createFakeSafeStorage();
+
+    // Seed sealed trust under legacy key so currentStorage sees seal-decrypt-failed / lockedToEnforce
+    const legacyTrust = createDeviceTrustManager({
+      userDataDir: tmpDir,
+      safeStorage: legacyStorage,
+      confirmNative: async () => true,
+    });
+    legacyTrust.ensureInitialized();
+
+    /** @type {Array<Record<string, any>>} */
+    const prompts = [];
+    let approve = false;
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      safeStorage: currentStorage,
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+      presentNativeMessageBox: async (opts) => {
+        prompts.push(opts);
+        return { response: approve ? 1 : 0 };
+      },
+    });
+
+    try {
+      const lockedState = runtime.getState();
+      assert.equal(lockedState.trustMode.lockedToEnforce, true);
+      assert.equal(lockedState.trustMode.tamperDetected, true);
+
+      // Declining native dialog keeps lockedToEnforce intact
+      approve = false;
+      await assert.rejects(
+        () => runtime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }),
+        (/** @type {any} */ err) => err?.code === 'NATIVE_CONFIRMATION_REQUIRED',
+      );
+      assert.equal(prompts.length, 1);
+      assert.equal(prompts[0].defaultId, 0);
+      assert.equal(prompts[0].cancelId, 0);
+      assert.match(String(prompts[0].message), /Wisle/);
+      assert.match(String(prompts[0].detail), /device-trust\.json\.seal|钥匙串/);
+      assert.equal(runtime.getState().trustMode.lockedToEnforce, true);
+
+      // Approving native dialog resets seal under currentStorage and clears lockedToEnforce
+      approve = true;
+      const recovered = await runtime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' });
+      assert.equal(recovered.trustMode.lockedToEnforce, false);
+      assert.equal(recovered.trustMode.tamperDetected, false);
+      assert.equal(recovered.trustMode.sealIntact, true);
+      assert.equal(recovered.trustMode.effectiveMode, 'enforce');
+    } finally {
+      await runtime.stop();
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
