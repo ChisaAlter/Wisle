@@ -269,12 +269,19 @@ test('HTTP routes cover integration status, staging, resolve warning, worker rec
   const server = await startTestServer(handler)
   t.after(() => server.close())
 
-  // Create project with verifyCommand and prBaseBranch
+  // Create project with allowlisted verifyCommand and prBaseBranch
+  fs.writeFileSync(
+    path.join(repo, 'verify.test.mjs'),
+    "import test from 'node:test';\ntest('verify-ok', () => { console.log('verify-ok'); });\n",
+  )
+  git(repo, ['add', 'verify.test.mjs'])
+  git(repo, ['commit', '-m', 'add verify test'])
+
   const created = await requestJson(server.baseUrl, 'POST', '/projects-api/projects', {
     name: 'HTTP Integration Test',
     goal: 'Verify integration HTTP endpoints',
     workspace: repo,
-    verifyCommand: 'node -e "console.log(\'verify-ok\')"',
+    verifyCommand: 'node --test verify.test.mjs',
     prBaseBranch: 'main',
   })
   assert.equal(created.status, 201, JSON.stringify(created.data))
@@ -376,16 +383,23 @@ test('HTTP routes cover integration status, staging, resolve warning, worker rec
   assert.equal(savedAfter.lastPr?.url, 'https://github.com/example/wisle/pull/99')
 })
 
-test('verifyIntegrationWorktree enforces timeout and non-Git workspace degrades gracefully', async (t) => {
+test('verifyIntegrationWorktree enforces strict verify-command allowlist, timeout, and non-Git graceful degradation', async (t) => {
   const { repo, dshHome } = makeGitFixture(t)
   const store = createProjectStore({ home: dshHome })
   const worktree = createWorktreeManager(store)
+
+  fs.writeFileSync(
+    path.join(repo, 'slow.test.mjs'),
+    "import test from 'node:test';\ntest('slow', async () => { await new Promise((r) => setTimeout(r, 5000)); });\n",
+  )
+  git(repo, ['add', 'slow.test.mjs'])
+  git(repo, ['commit', '-m', 'add slow test'])
 
   const project = normalizeProject({
     id: 'proj-timeout',
     name: 'Timeout Project',
     workspace: repo,
-    verifyCommand: 'node -e "setTimeout(() => {}, 5000)"',
+    verifyCommand: 'node --test slow.test.mjs',
   })
   const wt1 = await worktree.createTaskWorktree(project, { id: 't1', title: 'A', dependsOn: [] })
   fs.writeFileSync(path.join(wt1.path, 'a.txt'), 'a\n')
@@ -394,7 +408,23 @@ test('verifyIntegrationWorktree enforces timeout and non-Git workspace degrades 
   project.tasks = [{ id: 't1', title: 'A', status: 'review', branch: wt1.branch, worktreePath: wt1.path, dependsOn: [] }]
   await worktree.stageTaskBranches(project, ['t1'])
 
-  const verifyResult = await worktree.verifyIntegrationWorktree(project, { timeoutMs: 250 })
+  // Shell injection and disallowed node -e commands are rejected with 400 invalid_verify_command
+  for (const unsafeCmd of ['sh -c "echo pwn"', 'node -e "console.log(1)"', 'npm test && echo pwned']) {
+    await assert.rejects(
+      worktree.verifyIntegrationWorktree(project, { command: unsafeCmd }),
+      (err) => err?.status === 400 && err?.code === 'invalid_verify_command',
+      `expected rejection for unsafe verify command: ${unsafeCmd}`,
+    )
+  }
+
+  // Coordinator actor cannot set project verifyCommand
+  const svc = new ProjectService(null, { home: dshHome })
+  await assert.rejects(
+    svc.createProject({ name: 'Coord Attempt', workspace: repo, verifyCommand: 'node --test slow.test.mjs' }, { actor: 'coordinator' }),
+    (err) => err?.status === 403 && err?.code === 'verify_command_forbidden',
+  )
+
+  const verifyResult = await worktree.verifyIntegrationWorktree(project, { timeoutMs: 1000 })
   assert.equal(verifyResult.ok, false)
   assert.equal(verifyResult.timedOut, true)
 

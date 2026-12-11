@@ -1,12 +1,33 @@
+import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import { branchNameValue, httpError, verifyCommandValue } from './schema.js';
+
+/**
+ * Validate optional project-level `verifyCommand` against the shared shell-free allowlist.
+ * Empty string clears the command; non-empty values must pass `parseAndValidateVerifyCommand`.
+ * @param {any} rawValue
+ * @returns {string}
+ */
+function validateProjectVerifyCommand(rawValue) {
+  const cmd = verifyCommandValue(rawValue);
+  if (!cmd) return '';
+  const parsed = parseAndValidateVerifyCommand(cmd);
+  if (!parsed.ok) {
+    throw httpError(400, parsed.error || 'Invalid project verifyCommand.', { code: 'invalid_verify_command' });
+  }
+  return cmd;
+}
 
 /**
  * Apply integration-related project settings fields during patch.
  * @param {any} project
  * @param {any} patch
+ * @param {{ actor?: string }} [options]
  */
-export function applyIntegrationProjectPatch(project, patch) {
-  if (patch.verifyCommand !== undefined) project.verifyCommand = verifyCommandValue(patch.verifyCommand);
+export function applyIntegrationProjectPatch(project, patch, { actor = 'human' } = {}) {
+  if (actor === 'coordinator' && patch?.verifyCommand !== undefined) {
+    throw httpError(403, 'Coordinator cannot modify project verifyCommand.', { code: 'verify_command_forbidden' });
+  }
+  if (patch.verifyCommand !== undefined) project.verifyCommand = validateProjectVerifyCommand(patch.verifyCommand);
   if (patch.integrationBranch !== undefined) project.integrationBranch = branchNameValue(patch.integrationBranch);
   if (patch.prBaseBranch !== undefined) project.prBaseBranch = branchNameValue(patch.prBaseBranch);
 }
@@ -14,12 +35,16 @@ export function applyIntegrationProjectPatch(project, patch) {
 /**
  * Extract optional integration fields from createProject input.
  * @param {any} input
+ * @param {{ actor?: string }} [options]
  */
-export function createProjectIntegrationFields(input) {
+export function createProjectIntegrationFields(input, { actor = 'human' } = {}) {
+  if (actor === 'coordinator' && input?.verifyCommand !== undefined) {
+    throw httpError(403, 'Coordinator cannot configure project verifyCommand.', { code: 'verify_command_forbidden' });
+  }
   return {
-    verifyCommand: input?.verifyCommand,
-    integrationBranch: input?.integrationBranch,
-    prBaseBranch: input?.prBaseBranch,
+    ...(input?.verifyCommand !== undefined ? { verifyCommand: validateProjectVerifyCommand(input.verifyCommand) } : {}),
+    ...(input?.integrationBranch !== undefined ? { integrationBranch: branchNameValue(input.integrationBranch) } : {}),
+    ...(input?.prBaseBranch !== undefined ? { prBaseBranch: branchNameValue(input.prBaseBranch) } : {}),
   };
 }
 

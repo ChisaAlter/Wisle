@@ -83,6 +83,10 @@ function bindImportToolbar(api) {
     }
   });
   $('btn-scan')?.addEventListener('click', () => refreshImport());
+  for (const id of ['btn-import-handoff', 'btn-import-footer-handoff']) {
+    const btn = /** @type {HTMLButtonElement | null} */ ($(id));
+    if (btn) btn.addEventListener('click', () => void handoffToDesktop('import', btn));
+  }
 }
 
 /** @param {HTMLElement | null} button @param {string} progressId */

@@ -1,14 +1,13 @@
-import { spawn } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { withinPath } from '../../dsh-shared/lib/path-guard.mjs';
+import { withinPath } from 'dsh-shared/path-guard';
+import { parseAndValidateVerifyCommand, runVerifyCommand } from 'dsh-shared/verify-command';
 import { MAX_CONCURRENCY, PROJECT_ID_RE, defaultIntegrationBranch, httpError, messageOf } from './schema.js';
 import { isDirectory, pathExists } from './store.js';
 
 export const INTEGRATION_WORKTREE_DIR = '_integration';
 const MAX_PAIRWISE_BRANCHES = MAX_CONCURRENCY;
 const MAX_CONFLICT_FILES = 20;
-const MAX_VERIFY_OUTPUT_BYTES = 64 * 1024;
 const DEFAULT_VERIFY_TIMEOUT_MS = 120_000;
 const MAX_VERIFY_TIMEOUT_MS = 300_000;
 
@@ -51,83 +50,6 @@ async function computeBranchDiffStats(runGit, mainRoot, baseRef, branch) {
     if (parts[1] !== '-') deletions += Number(parts[1]) || 0;
   }
   return { additions, deletions, changedFiles };
-}
-
-/**
- * @param {string} cwd
- * @param {string} command
- * @param {number} timeoutMs
- * @param {Record<string, any>} env
- */
-function runBoundedShellCommand(cwd, command, timeoutMs, env) {
-  return new Promise((resolveRun) => {
-    const startedAt = Date.now();
-    let settled = false;
-    let timedOut = false;
-    let truncated = false;
-    let totalBytes = 0;
-    /** @type {Buffer[]} */
-    const chunks = [];
-
-    const child = spawn(command, {
-      cwd,
-      shell: true,
-      env,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    /** @param {Buffer | string} chunk */
-    const appendChunk = (chunk) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
-      if (totalBytes >= MAX_VERIFY_OUTPUT_BYTES) {
-        truncated = true;
-        return;
-      }
-      const remaining = MAX_VERIFY_OUTPUT_BYTES - totalBytes;
-      if (buf.length > remaining) {
-        chunks.push(buf.subarray(0, remaining));
-        totalBytes += remaining;
-        truncated = true;
-      } else {
-        chunks.push(buf);
-        totalBytes += buf.length;
-      }
-    };
-
-    child.stdout?.on('data', appendChunk);
-    child.stderr?.on('data', appendChunk);
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // Process already exited.
-      }
-    }, timeoutMs);
-    timer.unref?.();
-
-    /** @param {number | null} exitCode @param {string} [errorMessage] */
-    const finish = (exitCode, errorMessage = '') => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      let output = Buffer.concat(chunks).toString('utf8');
-      if (errorMessage) output = output ? `${output}\n${errorMessage}` : errorMessage;
-      resolveRun({
-        ok: exitCode === 0 && !timedOut,
-        exitCode: typeof exitCode === 'number' ? exitCode : null,
-        timedOut,
-        durationMs: Math.max(0, Date.now() - startedAt),
-        output,
-        truncated,
-      });
-    };
-
-    child.on('error', (err) => finish(null, messageOf(err)));
-    child.on('close', (code) => finish(code));
-  });
 }
 
 /** @param {any} entry */
@@ -651,6 +573,10 @@ export function createIntegrationWorktreeHelpers(deps) {
     if (!effectiveCommand) {
       throw httpError(400, 'No verification command is configured for this project. Set verifyCommand in Project Settings.');
     }
+    const parsed = parseAndValidateVerifyCommand(effectiveCommand);
+    if (!parsed.ok) {
+      throw httpError(400, parsed.error || 'Invalid verification command.', { code: 'invalid_verify_command' });
+    }
     const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
     if (!workspace || !(await isDirectory(workspace))) {
       throw httpError(400, 'Project workspace is missing; cannot run verification.');
@@ -660,10 +586,19 @@ export function createIntegrationWorktreeHelpers(deps) {
 
     const integration = await ensureIntegrationWorktree(mainRoot, project);
     const boundedTimeout = Math.min(Math.max(Number(timeoutMs) || DEFAULT_VERIFY_TIMEOUT_MS, 1000), MAX_VERIFY_TIMEOUT_MS);
-    const runResult = await runBoundedShellCommand(integration.path, effectiveCommand, boundedTimeout, gitEnv());
+    const runResult = await runVerifyCommand(effectiveCommand, {
+      cwd: integration.path,
+      timeoutMs: boundedTimeout,
+    });
+    const combinedOutput = [runResult.stdout.trim(), runResult.stderr.trim()].filter(Boolean).join('\n');
 
     return {
-      ...runResult,
+      ok: runResult.ok,
+      exitCode: runResult.exitCode,
+      timedOut: runResult.timedOut,
+      durationMs: runResult.durationMs,
+      output: combinedOutput,
+      truncated: combinedOutput.includes('... [truncated '),
       command: effectiveCommand,
       integrationBranch: integration.branch,
       integrationCommit: integration.commit,

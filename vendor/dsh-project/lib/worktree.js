@@ -11,7 +11,7 @@ import { copyFile, lstat, mkdir, readFile, realpath, rm, stat, utimes } from 'no
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { withinPath } from '../../dsh-shared/lib/path-guard.mjs';
+import { withinPath } from 'dsh-shared/path-guard';
 import { PROJECT_ID_RE, TASK_ID_RE, httpError, messageOf } from './schema.js';
 import { isDirectory, pathExists } from './store.js';
 import {

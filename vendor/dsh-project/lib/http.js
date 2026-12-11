@@ -7,7 +7,7 @@
  *   `content-type: application/json` and `x-projects-api: 1` (CSRF fence).
  * - Request bodies are bounded with `readBodyLimited(req, BODY_LIMIT, { res })`.
  */
-import { readBodyLimited } from '../../dsh-shared/lib/secret.mjs';
+import { readBodyLimited } from 'dsh-shared/secret';
 import {
   MEMORY_INDEX_READ_ONLY,
   isMemoryIndexName,
@@ -231,8 +231,8 @@ function boolFlag(value) {
   return false;
 }
 
-async function routeTaskAction(service, method, projectId, taskId, action) {
-  /** @type {Record<string, { method: string, run: () => any }>} */
+async function routeTaskAction(service, method, projectId, taskId, action, req, res) {
+  /** @type {Record<string, { method: string, status?: number, run: () => any }>} */
   const routes = {
     approve: {
       method: 'POST',
@@ -245,11 +245,25 @@ async function routeTaskAction(service, method, projectId, taskId, action) {
     retry: { method: 'POST', run: () => service.retryTask(projectId, taskId) },
     diff: { method: 'GET', run: () => service.getTaskDiff(projectId, taskId) },
     worktree: { method: 'DELETE', run: () => service.cleanupTaskWorktree(projectId, taskId) },
+    comments: {
+      method: 'POST',
+      status: 201,
+      run: async () => {
+        const body = await readJson(req, res);
+        const result = await service.addTaskComment(projectId, taskId, body);
+        return {
+          comment: result.comment,
+          task: result.task,
+          resumed: result.resumed,
+          ...(result.dispatchMessage ? { dispatchMessage: result.dispatchMessage } : {}),
+        };
+      },
+    },
   };
   const entry = routes[action];
   if (!entry) throw httpError(404, 'not_found');
   if (method !== entry.method) throw httpError(405, 'method_not_allowed');
-  return { status: 200, body: await entry.run() };
+  return { status: entry.status || 200, body: await entry.run() };
 }
 
 async function routeTaskEndpoint(service, method, projectId, parts, req, res, searchParams) {
@@ -275,7 +289,7 @@ async function routeTaskEndpoint(service, method, projectId, parts, req, res, se
     throw httpError(405, 'method_not_allowed');
   }
   if (parts.length === 5) {
-    return routeTaskAction(service, method, projectId, parts[3], parts[4]);
+    return routeTaskAction(service, method, projectId, parts[3], parts[4], req, res);
   }
   if (parts.length === 6 && parts[4] === 'worktree' && parts[5] === 'merge') {
     if (method !== 'POST') throw httpError(405, 'method_not_allowed');
@@ -327,7 +341,7 @@ async function handleProjectCollection(service, method, req, res) {
   }
   if (method === 'POST') {
     const body = await readJson(req, res);
-    const project = await service.createProject(body);
+    const project = await service.createProject(body, { actor: 'human' });
     return { status: 201, body: { project: summarizeProject(project) } };
   }
   throw httpError(405, 'method_not_allowed');
@@ -351,7 +365,7 @@ async function handleProjectDetail(service, method, projectId, req, res, searchP
   }
   if (method === 'PATCH') {
     const body = await readJson(req, res);
-    const { project, worktrees, dispatchedTaskIds } = await service.updateProject(projectId, body);
+    const { project, worktrees, dispatchedTaskIds } = await service.updateProject(projectId, body, { actor: 'human' });
     return {
       status: 200,
       body: {
@@ -454,6 +468,7 @@ function formatErrorBody(error) {
 export function createProjectsHttpHandler(ctx, service, { requireConnection = true } = {}) {
   const activeStreams = new Set();
 
+  /** @param {any} req @param {any} res */
   function handleSse(req, res) {
     res.statusCode = 200;
     res.setHeader('content-type', 'text/event-stream; charset=utf-8');
