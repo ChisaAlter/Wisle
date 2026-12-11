@@ -12,7 +12,13 @@ export function markerData(value: any): MarkerInfo | null {
 }
 // The host's existing route API publishes lat,lng pairs; GeoJSON requires lng,lat.
 export const routeCoordinates = (points: [number, number][]) => points.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite)).map(([lat, lng]) => [lng, lat]);
-const MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+const MAP_STYLES = {
+  light: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+  dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+} as const;
+function mapAppearance(): "light" | "dark" {
+  return document.documentElement.dataset.theme === "dark" || document.body?.hasAttribute("data-ds-dark-theme") ? "dark" : "light";
+}
 function MapView(p: any) {
   const selected = useStateField("selected", p.selected), selectedRef = useRef(selected); selectedRef.current = selected;
   const host = useRef<HTMLDivElement>(null), mapRef = useRef<any>(null), [error, setError] = useState(""), [retry, setRetry] = useState(0);
@@ -37,7 +43,7 @@ function MapView(p: any) {
     void load(); return () => controller.abort();
   }, [p.route, routeKey, retry]);
   useEffect(() => {
-    let cancelled = false, map: any, resize: ResizeObserver | undefined; const pins: any[] = [];
+    let cancelled = false, map: any, resize: ResizeObserver | undefined, themeObserver: MutationObserver | undefined; const pins: any[] = [];
     if (!host.current || !markers.length) return;
     setError("");
     const mount = async () => {
@@ -47,10 +53,12 @@ function MapView(p: any) {
         const globals = globalThis as typeof globalThis & { __WHALE_MAP_WORKER_URL__?: string; __WHALE_OPENUI_MAP_WORKER_URL__?: string };
         const workerUrl = globals.__WHALE_MAP_WORKER_URL__ ?? globals.__WHALE_OPENUI_MAP_WORKER_URL__;
         if (workerUrl) lib.setWorkerUrl(workerUrl);
-        map = new lib.Map({ container: host.current, style: MAP_STYLE, center: [markers[0].lng, markers[0].lat], zoom: markers.length === 1 ? 13 : 3, attributionControl: { compact: true } });
+        let appearance = mapAppearance();
+        map = new lib.Map({ container: host.current, style: MAP_STYLES[appearance], center: [markers[0].lng, markers[0].lat], zoom: markers.length === 1 ? 13 : 3, attributionControl: { compact: true } });
         mapRef.current = map;
         map.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
         map.on("error", (event: any) => { if (!cancelled) setError(event.error?.message ?? t("mapTilesUnavailable")); });
+        map.on("style.load", () => { if (!cancelled) updateRoute(map, routeRef.current); });
         map.on("load", () => {
           if (cancelled) return;
           const bounds = new lib.LngLatBounds();
@@ -63,11 +71,23 @@ function MapView(p: any) {
           if (markers.length > 1) map.fitBounds(bounds, { padding: 48, maxZoom: 14, duration: 0 });
           updateRoute(map, routeRef.current);
         });
+        if (typeof MutationObserver !== "undefined") {
+          themeObserver = new MutationObserver(() => {
+            if (cancelled || !map) return;
+            const next = mapAppearance();
+            if (next === appearance) return;
+            appearance = next;
+            map.setStyle(MAP_STYLES[appearance]);
+          });
+          const filter = { attributes: true, attributeFilter: ["data-theme", "data-ds-dark-theme"] };
+          themeObserver.observe(document.documentElement, filter);
+          if (document.body) themeObserver.observe(document.body, filter);
+        }
         if (typeof ResizeObserver !== "undefined") { resize = new ResizeObserver(() => map?.resize()); resize.observe(host.current); }
       } catch (problem) { if (!cancelled) setError(problem instanceof Error ? problem.message : t("mapFailed")); }
     };
     void mount();
-    return () => { cancelled = true; resize?.disconnect(); pins.forEach(pin => pin.remove()); if (map) { if (mapRef.current === map) mapRef.current = null; map.remove(); } };
+    return () => { cancelled = true; themeObserver?.disconnect(); resize?.disconnect(); pins.forEach(pin => pin.remove()); if (map) { if (mapRef.current === map) mapRef.current = null; map.remove(); } };
   }, [key, retry]);
   useEffect(() => { const map = mapRef.current; if (map?.isStyleLoaded()) updateRoute(map, route); }, [route]);
   useEffect(() => { for (const button of host.current?.querySelectorAll<HTMLButtonElement>(".whale-map-pin") ?? []) button.dataset.selected = String(button.dataset.label === selected.value); }, [selected.value, key]);

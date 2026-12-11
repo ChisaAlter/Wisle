@@ -38,7 +38,14 @@ async function planDelta(target, deps = {}) {
   return { ok: true, downloadBytes };
 }
 
-function createDesktopUpdateCenter({ app, loadConfig, saveConfig, taskProtection, log = (/** @type {string} */ _message) => {} }) {
+function createDesktopUpdateCenter({
+  app,
+  loadConfig,
+  saveConfig,
+  taskProtection,
+  beforeInstall = /** @type {(() => Promise<void>) | undefined} */ (undefined),
+  log = (/** @type {string} */ _message) => {},
+}) {
   const update = require('../update');
   const updater = require('../update-updater');
   const releaseSource = require('../../launcher/release-source');
@@ -86,9 +93,14 @@ function createDesktopUpdateCenter({ app, loadConfig, saveConfig, taskProtection
     verifyFile: (file, expected, options) => update.verifyFileChecksum(file, expected, options),
     downloadDelta: (target, onProgress, { signal }) => updater.downloadLatestViaUpdater(
       { timeoutMs: update.DOWNLOAD_TIMEOUT_MS, expectedCheck: info(target), signal }, onProgress),
-    install: (target, file, { installerArgs }) => update.launchPreparedInstaller(info(target), file, () => {}, {
-      taskProtection, quitAfterInstall: app.isPackaged, installerArgs,
-    }),
+    install: async (target, file, { installerArgs }) => {
+      if (typeof beforeInstall === 'function') {
+        await beforeInstall();
+      }
+      return update.launchPreparedInstaller(info(target), file, () => {}, {
+        taskProtection, quitAfterInstall: app.isPackaged, installerArgs,
+      });
+    },
     compareVersions: update.compareVersions,
     log,
   });

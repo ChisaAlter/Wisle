@@ -177,7 +177,6 @@ function harnessApi(renderer, remoteFeature) {
     },
     reportChrome: send(renderer, 'shell:chrome-metrics'),
     listMarketplace: invoke(renderer, 'shell:list-marketplace'),
-    refreshMarketplace: invoke(renderer, 'shell:refresh-marketplace'),
     listWallpaperCatalog: invoke(renderer, 'shell:list-wallpaper-catalog'),
     downloadWallpaper: invoke(renderer, 'shell:download-wallpaper'),
     listInstalledPlugins: invoke(renderer, 'shell:list-installed-plugins'),
@@ -186,11 +185,9 @@ function harnessApi(renderer, remoteFeature) {
     getMarketplaceDetails: invoke(renderer, 'shell:marketplace-details'),
     setMarketplaceFavorite: invoke(renderer, 'shell:marketplace-favorite'),
     updateMarketplacePlugins: invoke(renderer, 'shell:update-marketplace-plugins'),
-    installPlugin: invoke(renderer, 'shell:install-plugin'),
     installMarketplacePlugin: invoke(renderer, 'shell:install-marketplace-plugin'),
     updateMarketplacePlugin: invoke(renderer, 'shell:update-marketplace-plugin'),
     uninstallPlugin: invoke(renderer, 'shell:uninstall-plugin'),
-    openMarketplace: invoke(renderer, 'shell:open-marketplace'),
     onPluginProgress: subscribe(renderer, 'shell:plugin-progress'),
     gitStatus: invoke(renderer, 'shell:git-status'),
     gitFetchForStatus: invoke(renderer, 'shell:git-fetch-status'),
@@ -348,7 +345,6 @@ function launcherApi(renderer) {
     installRelease: invoke(renderer, 'shell:install-release'),
     pluginForensics: invoke(renderer, 'shell:plugin-forensics'),
     disablePlugin: invoke(renderer, 'shell:disable-plugin'),
-    disablePlugins: invoke(renderer, 'shell:disable-plugins'),
     disableSuspectsAndStart: invoke(renderer, 'shell:disable-suspects-and-start'),
     enablePlugin: invoke(renderer, 'shell:enable-plugin'),
     removePlugin: invoke(renderer, 'shell:remove-plugin'),
@@ -396,8 +392,6 @@ function petApi(renderer) {
 function live2dPetApi(renderer) {
   return {
     setInteractive: invoke(renderer, 'shell:live2d-interactive'),
-    dragStart: invoke(renderer, 'shell:live2d-drag-start'),
-    dragMove: invoke(renderer, 'shell:live2d-drag-move'),
     dragCommit: invoke(renderer, 'shell:live2d-drag-commit'),
     relocate: invoke(renderer, 'shell:live2d-relocate'),
     hidePet: invoke(renderer, 'shell:live2d-hide'),
@@ -423,9 +417,7 @@ function live2dPetApi(renderer) {
     chatSelectModel: invoke(renderer, 'shell:live2d-chat-select-model'),
     openWhale: invoke(renderer, 'shell:live2d-open-whale'),
     lookScreen: invoke(renderer, 'shell:live2d-look'),
-    respondApproval: invoke(renderer, 'shell:live2d-respond'),
     onDsh: subscribe(renderer, 'shell:live2d-dsh'),
-    onAlert: subscribe(renderer, 'shell:live2d-alert'),
     onPower: subscribe(renderer, 'shell:live2d-power'),
   };
 }
