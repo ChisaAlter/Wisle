@@ -250,12 +250,31 @@ describe('reconnect supervisor', () => {
     const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test'), new McpStatusCell(() => {}))
     try {
       await handle.ready
+      const message = 'upstream rejected token test-secret'
+      mockCallTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: message }] })
+      const result = await executeToolFixture(ctx, { name: 'mcp__srv__remote', arguments: {}, callId: nextCallId(), signal: testToolSignal })
+      expect(result.isError).toBe(true)
+      if (!result.isError) throw new Error('expected MCP failure')
+      expect(result.error.message).toBe(expandTemplates ? 'upstream rejected token [redacted]' : message)
+      expect(result.error.info).toEqual({ name: 'McpToolError', code: 'MCP_TOOL_ERROR' })
+    } finally {
+      await handle.dispose()
+    }
+  })
+
+  it('still enforces 4-exit generic Bearer redaction even when expandTemplates=false', async () => {
+    await ctx.plugin(TestCredentials)
+    ;(ctx.credentials as TestCredentials).values.set('MCP_TOKEN', 'test-secret')
+    const config = { ...stdioConfig({ enabled: false }), env: { TOKEN: '${credential:MCP_TOKEN}' }, expandTemplates: false }
+    const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test'), new McpStatusCell(() => {}))
+    try {
+      await handle.ready
       const message = 'upstream rejected Bearer test-secret'
       mockCallTool.mockResolvedValue({ isError: true, content: [{ type: 'text', text: message }] })
       const result = await executeToolFixture(ctx, { name: 'mcp__srv__remote', arguments: {}, callId: nextCallId(), signal: testToolSignal })
       expect(result.isError).toBe(true)
       if (!result.isError) throw new Error('expected MCP failure')
-      expect(result.error.message).toBe(expandTemplates ? 'upstream rejected Bearer [redacted]' : message)
+      expect(result.error.message).toBe('upstream rejected [REDACTED]')
       expect(result.error.info).toEqual({ name: 'McpToolError', code: 'MCP_TOOL_ERROR' })
     } finally {
       await handle.dispose()
