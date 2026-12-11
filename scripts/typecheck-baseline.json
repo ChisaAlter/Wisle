@@ -3051,7 +3051,7 @@
         "Property 'body' does not exist on type '{ method?: string | undefined; missing?: boolean | undefined; }'.": 1
       },
       "TS7006": {
-        "Parameter 'a' implicitly has an 'any' type.": 2,
+        "Parameter 'a' implicitly has an 'any' type.": 1,
         "Parameter 'algorithm' implicitly has an 'any' type.": 1,
         "Parameter 'args' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 1,
@@ -3607,11 +3607,9 @@
         "Parameter 'args' implicitly has an 'any' type.": 2,
         "Parameter 'asset' implicitly has an 'any' type.": 4,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'directory' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'release' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1
       },
       "TS7031": {
@@ -4071,8 +4069,7 @@
         "The return type of an async function or method must be the global Promise<T> type. Did you mean to write 'Promise<{ ok: boolean; code?: string | undefined; }>'?": 1
       },
       "TS2322": {
-        "Type 'number | null' is not assignable to type 'null'.": 1,
-        "Type '{ version: string; installPath: string; packaged: boolean; runningFromSource: boolean; registeredInstall: boolean; uninstallAvailable: boolean; uninstallUsesSettings: boolean; uninstallNote: string; searchedPaths: string[]; }' is not assignable to type 'null'.": 1
+        "Type 'number | null' is not assignable to type 'null'.": 1
       },
       "TS2339": {
         "Property 'confirmUnverified' does not exist on type '{}'.": 1,
@@ -4578,7 +4575,7 @@
       },
       "TS7006": {
         "Parameter '_e' implicitly has an 'any' type.": 3,
-        "Parameter '_event' implicitly has an 'any' type.": 11,
+        "Parameter '_event' implicitly has an 'any' type.": 10,
         "Parameter 'amount' implicitly has an 'any' type.": 1,
         "Parameter 'b' implicitly has an 'any' type.": 2,
         "Parameter 'code' implicitly has an 'any' type.": 1,
@@ -4600,7 +4597,7 @@
         "Parameter 'onPause' implicitly has an 'any' type.": 1,
         "Parameter 'onWake' implicitly has an 'any' type.": 1,
         "Parameter 'pad' implicitly has an 'any' type.": 1,
-        "Parameter 'payload' implicitly has an 'any' type.": 12,
+        "Parameter 'payload' implicitly has an 'any' type.": 11,
         "Parameter 'point' implicitly has an 'any' type.": 2,
         "Parameter 'powerMonitor' implicitly has an 'any' type.": 1,
         "Parameter 'r' implicitly has an 'any' type.": 1,
@@ -5373,12 +5370,12 @@
         "Type 'Promise<string | null>' is not assignable to type 'null'.": 1
       },
       "TS2339": {
-        "Property 'allowBuilds' does not exist on type '{}'.": 6,
+        "Property 'allowBuilds' does not exist on type '{}'.": 4,
         "Property 'categories' does not exist on type '{}'.": 2,
         "Property 'defaultPath' does not exist on type 'object'.": 5,
         "Property 'force' does not exist on type '{}'.": 2,
         "Property 'kind' does not exist on type '{}'.": 2,
-        "Property 'locale' does not exist on type '{}'.": 2,
+        "Property 'locale' does not exist on type '{}'.": 1,
         "Property 'page' does not exist on type '{}'.": 1,
         "Property 'q' does not exist on type '{}'.": 2,
         "Property 'refresh' does not exist on type '{}'.": 2,
@@ -5399,12 +5396,12 @@
         "Variable 'pendingWorkspaceDirectoryDialog' implicitly has an 'any' type.": 3
       },
       "TS7006": {
-        "Parameter '_event' implicitly has an 'any' type.": 25,
+        "Parameter '_event' implicitly has an 'any' type.": 24,
         "Parameter 'actionId' implicitly has an 'any' type.": 1,
         "Parameter 'channel' implicitly has an 'any' type.": 1,
         "Parameter 'cwd' implicitly has an 'any' type.": 6,
         "Parameter 'downError' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 10,
+        "Parameter 'event' implicitly has an 'any' type.": 9,
         "Parameter 'favorite' implicitly has an 'any' type.": 1,
         "Parameter 'harness' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 6,
@@ -5414,13 +5411,12 @@
         "Parameter 'minimal' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 2,
         "Parameter 'patch' implicitly has an 'any' type.": 2,
-        "Parameter 'payload' implicitly has an 'any' type.": 7,
+        "Parameter 'payload' implicitly has an 'any' type.": 6,
         "Parameter 'progress' implicitly has an 'any' type.": 1,
         "Parameter 'record' implicitly has an 'any' type.": 4,
         "Parameter 'relativePath' implicitly has an 'any' type.": 6,
         "Parameter 'result' implicitly has an 'any' type.": 1,
         "Parameter 'sectionId' implicitly has an 'any' type.": 1,
-        "Parameter 'spec' implicitly has an 'any' type.": 1,
         "Parameter 'startHarness' implicitly has an 'any' type.": 1,
         "Parameter 'text' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 2,
@@ -7239,7 +7235,6 @@
         "Parameter 'dir' implicitly has an 'any' type.": 3,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'list' implicitly has an 'any' type.": 1,
-        "Parameter 'options' implicitly has an 'any' type.": 1,
         "Parameter 'target' implicitly has an 'any' type.": 4
       }
     },
@@ -7335,7 +7330,7 @@
         "No overload matches this call.": 2
       },
       "TS7005": {
-        "Variable 'mainWindow' implicitly has an 'any' type.": 5,
+        "Variable 'mainWindow' implicitly has an 'any' type.": 4,
         "Variable 'pluginBootWatch' implicitly has an 'any' type.": 3,
         "Variable 'timer' implicitly has an 'any' type.": 1
       },
@@ -7345,9 +7340,7 @@
         "Parameter 'channel' implicitly has an 'any' type.": 2,
         "Parameter 'covered' implicitly has an 'any' type.": 1,
         "Parameter 'frame' implicitly has an 'any' type.": 1,
-        "Parameter 'guest' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'ok' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 3,
         "Parameter 'sectionId' implicitly has an 'any' type.": 1,
@@ -7355,7 +7348,7 @@
         "Parameter 'url' implicitly has an 'any' type.": 2,
         "Parameter 'value' implicitly has an 'any' type.": 1,
         "Parameter 'view' implicitly has an 'any' type.": 1,
-        "Parameter 'win' implicitly has an 'any' type.": 13
+        "Parameter 'win' implicitly has an 'any' type.": 12
       },
       "TS7034": {
         "Variable 'mainWindow' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -7430,8 +7423,7 @@
         "'saveLogEl' is possibly 'null'.": 6,
         "'statusEl' is possibly 'null'.": 4,
         "'statusTextEl' is possibly 'null'.": 4,
-        "'tickerCountEl' is possibly 'null'.": 1,
-        "'tickerLineEl' is possibly 'null'.": 2
+        "'tickerCountEl' is possibly 'null'.": 1
       },
       "TS2339": {
         "Property 'disabled' does not exist on type 'HTMLElement'.": 7,
@@ -8744,7 +8736,7 @@
       },
       "TS2554": {
         "Expected 0 arguments, but got 1.": 7,
-        "Expected 0 arguments, but got 4.": 2
+        "Expected 0 arguments, but got 4.": 1
       },
       "TS7005": {
         "Variable 'action' implicitly has an 'any' type.": 4,
@@ -8760,7 +8752,6 @@
       },
       "TS7006": {
         "Parameter 'act' implicitly has an 'any' type.": 1,
-        "Parameter 'al' implicitly has an 'any' type.": 2,
         "Parameter 'cur' implicitly has an 'any' type.": 1,
         "Parameter 'd' implicitly has an 'any' type.": 1,
         "Parameter 'error' implicitly has an 'any' type.": 1,
