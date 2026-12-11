@@ -200,7 +200,7 @@ main#center #notes { white-space: pre-wrap; font-size: 13px; line-height: 21px; 
   #bar-fill, main#center header .close, .toggle input, .toggle input::after { transition: none; }
 }
 
-main#center #actions { flex-direction: row-reverse; align-items: center; flex-wrap: wrap; }
+main#center #actions { flex-direction: row; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 .link {
   margin-right: auto;
   min-height: 28px;

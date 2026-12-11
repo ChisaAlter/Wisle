@@ -214,5 +214,5 @@ test('update-dialog reveals fallback error UI on status() rejection, dismisses v
   assert.equal(statusCalls, 2);
   assert.equal(h.elements.get('title').textContent, '是否继续？');
   assert.equal(h.elements.get('detail').getAttribute('role'), null);
-  assert.deepEqual(h.elements.get('actions').children.map((b) => b.textContent), ['允许', '取消']);
+  assert.deepEqual(h.elements.get('actions').children.map((b) => b.textContent), ['取消', '允许']);
 });

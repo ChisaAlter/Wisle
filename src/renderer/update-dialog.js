@@ -483,7 +483,8 @@ function render(state) {
   document.getElementById('content').setAttribute('aria-label', state.kind === 'update' ? '更新说明' : '详情');
   document.getElementById('content').hidden = !hasRequestCard && !state.detail && !state.technicalDetails;
   document.getElementById('actions').replaceChildren();
-  for (const [index, label] of state.buttons.entries()) {
+  for (let index = state.buttons.length - 1; index >= 0; index -= 1) {
+    const label = state.buttons[index];
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
