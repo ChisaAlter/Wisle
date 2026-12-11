@@ -258,6 +258,8 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
  * @param {any} deps.updateCenterWindow
  * @param {any} deps.updateReadyAttention
  * @param {any} [deps.shellOverlays]
+ * @param {(parentWindow: any, options: Record<string, any>) => Promise<any>} [deps.confirmDialog]
+ * @param {() => any} [deps.firstVisibleWindow]
  * @param {(request: Record<string, any>) => Promise<any>} deps.confirmModelAction
  * @param {(request: Record<string, any>) => Promise<{ ok: boolean }>} deps.showDesktopSecret
  * @param {(options: Record<string, any>) => Promise<any>} [deps.presentNativeMessageBox]
@@ -289,6 +291,8 @@ async function runAppReady({
   updateCenterWindow,
   updateReadyAttention,
   shellOverlays,
+  confirmDialog,
+  firstVisibleWindow,
   confirmModelAction,
   showDesktopSecret,
   presentNativeMessageBox,
@@ -511,10 +515,25 @@ async function runAppReady({
     });
 
   await yieldTurn();
+  const { installDesktopCommandManager } = require('./command-management');
+  const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
+    app,
+    state,
+    loadConfig,
+    confirmDialog,
+    firstVisibleWindow,
+    presentNativeMessageBox,
+    ignoreFailure,
+  });
   if (!isLauncherPackage()) {
     const { createDesktopUpdateCenter } = require('./update-center');
     state.updateCenter = createDesktopUpdateCenter(/** @type {any} */ ({
-      app, loadConfig, saveConfig, taskProtection, log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+      app,
+      loadConfig,
+      saveConfig,
+      taskProtection,
+      beforeInstall: () => commandManager.idle(),
+      log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
   }
@@ -570,6 +589,7 @@ async function runAppReady({
     onRestart: () => ignoreFailure(restartWithCleanup()),
     onReload: () => ignoreFailure(reloadWithCleanup()),
     onOpenBgDesktop: openBgDesktopPanel,
+    ...menuCommandProps(),
     shortcuts: getShortcutService(),
   });
   rebuildMenu();
@@ -579,6 +599,7 @@ async function runAppReady({
     onShow: showForeground,
     onOpenLauncher: () => ignoreFailure(openLauncher()),
     onBgDesktop: openBgDesktopPanel,
+    ...trayCommandProps,
     ...(state.updateCenter ? {
       updateLabel: () => {
         const view = state.updateCenter.snapshot();
