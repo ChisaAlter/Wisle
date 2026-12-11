@@ -2,7 +2,6 @@
 // Enhanced with scanBotText security review, expandable SOUL/Skill preview, and re-review on content change.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { randomMascotAvatar } from '../../shared/bot-avatar.js';
 import { DEFAULT_BOT_AVATAR_COLOR, normalizeBotAvatarColor } from '../../shared/bot-avatar-color.js';
 import { botsStore, useBotsLocale } from '../store/bots-store';
@@ -31,6 +30,7 @@ import {
   IconSpinner,
   IconX,
 } from './Icons';
+import { ModalDialog } from './Primitives';
 
 export interface BotImportDialogProps {
   open: boolean;
@@ -131,19 +131,6 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
     void loadSources();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handleEsc = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !pickerAnchor) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose, open, pickerAnchor]);
 
   const selected = sources.find((s) => s.id === selectedId) ?? null;
 
@@ -284,41 +271,36 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
     }
   };
 
-  if (!open || typeof document === 'undefined') {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      dialogClassName="dsh-bots-modal-lg"
+      closeDisabled={Boolean(pickerAnchor) || importing}
     >
-      <div role="dialog" aria-modal="true" className="dsh-bots-modal dsh-bots-modal-lg">
-        <div className="dsh-bots-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <IconDownload size={16} />
-            <span className="dsh-bots-modal-title">
-              {tr('bots.section.importFromApp', 'Import from another app…').replace(/…$/, '')}
-            </span>
+      {({ titleId }) => (
+        <>
+          <div className="dsh-bots-modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <IconDownload size={16} />
+              <span id={titleId} className="dsh-bots-modal-title">
+                {tr('bots.section.importFromApp', 'Import from another app…').replace(/…$/, '')}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button
+                type="button"
+                className="dsh-bots-icon-btn"
+                title={zh ? '重新扫描' : 'Rescan'}
+                onClick={() => void loadSources()}
+              >
+                <IconRefresh size={15} className={loading ? 'dsh-bots-spin' : undefined} />
+              </button>
+              <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+                <IconX size={16} />
+              </button>
+            </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <button
-              type="button"
-              className="dsh-bots-icon-btn"
-              title={zh ? '重新扫描' : 'Rescan'}
-              onClick={() => void loadSources()}
-            >
-              <IconRefresh size={15} className={loading ? 'dsh-bots-spin' : undefined} />
-            </button>
-            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
-              <IconX size={16} />
-            </button>
-          </div>
-        </div>
 
         <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {loading ? (
@@ -546,8 +528,8 @@ export function BotImportDialog({ open, onClose }: BotImportDialogProps) {
           value={avatarVal}
           onChange={handleAvatarPickerChange}
         />
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </ModalDialog>
   );
 }

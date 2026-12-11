@@ -22,12 +22,15 @@ export function hunkStarts(header: string): { oldStart: number; newStart: number
  * @param hunk - a parsed hunk from `shell:git-diff`.
  * @returns the shared hunk.
  */
-export function toReviewHunk(hunk: DiffHunk): ReviewHunk {
+export function toReviewHunk(hunk: DiffHunk, maxLines?: number): ReviewHunk {
   const starts = hunkStarts(hunk.header)
+  const sourceLines = maxLines !== undefined && maxLines < hunk.lines.length
+    ? hunk.lines.slice(0, Math.max(0, maxLines))
+    : hunk.lines
   return {
     header: hunk.header,
     oldStart: starts?.oldStart,
     newStart: starts?.newStart,
-    lines: hunk.lines.map((line: DiffLine) => `${line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : line.kind === 'eof' ? '\\' : ' '}${line.text}`),
+    lines: sourceLines.map((line: DiffLine) => `${line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : line.kind === 'eof' ? '\\' : ' '}${line.text}`),
   }
 }

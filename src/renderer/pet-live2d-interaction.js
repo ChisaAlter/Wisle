@@ -382,6 +382,10 @@ function clampDrawPos() {
 let relocatePoll = 0;
 function startRelocatePoll() {
   petLifetime.clearInterval(relocatePoll);
+  if (typeof document !== 'undefined' && document.hidden) {
+    relocatePoll = 0;
+    return;
+  }
   relocatePoll = petLifetime.interval(() => {
     if (dragging) {
       void Promise.resolve(petShell.relocate?.({})).catch(() => { /* Transient drag telemetry may race overlay closure; final position uses dragCommit. */ });

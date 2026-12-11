@@ -3,7 +3,6 @@
 // expandable SOUL/Skill/Memory file text viewer, and content-change re-review guard.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { mascotAvatar } from '../../shared/bot-avatar.js';
 import * as botPackageMod from '../../shared/bot-package.js';
 import { botsStore, useBotById, useBotsLocale } from '../store/bots-store';
@@ -27,6 +26,7 @@ import {
   IconUpload,
   IconX,
 } from './Icons';
+import { ModalDialog } from './Primitives';
 
 export interface BotShareDialogProps {
   open: boolean;
@@ -1004,54 +1004,35 @@ export function BotShareDialog({ open, mode, botId, initialJson, onClose }: BotS
   const { locale } = useBotsLocale();
   const bot = useBotById(botId);
 
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handleEsc = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose, open]);
-
-  if (!open || typeof document === 'undefined') {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      dialogClassName="dsh-bots-modal-lg"
     >
-      <div role="dialog" aria-modal="true" className="dsh-bots-modal dsh-bots-modal-lg">
-        <div className="dsh-bots-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <IconShare size={16} />
-            <span className="dsh-bots-modal-title">
-              {mode === 'export'
-                ? (locale === 'zh-CN' ? '分享大肥鱼队友' : 'Share bot')
-                : (locale === 'zh-CN' ? '导入大肥鱼分享包' : 'Import bot package')}
-            </span>
+      {({ titleId }) => (
+        <>
+          <div className="dsh-bots-modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <IconShare size={16} />
+              <span id={titleId} className="dsh-bots-modal-title">
+                {mode === 'export'
+                  ? (locale === 'zh-CN' ? '分享大肥鱼队友' : 'Share bot')
+                  : (locale === 'zh-CN' ? '导入大肥鱼分享包' : 'Import bot package')}
+              </span>
+            </div>
+            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+              <IconX size={16} />
+            </button>
           </div>
-          <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
-            <IconX size={16} />
-          </button>
-        </div>
 
-        {mode === 'export' ? (
-          <ExportShareBody bot={bot} onClose={onClose} />
-        ) : (
-          <ImportShareBody initialJson={initialJson} onClose={onClose} />
-        )}
-      </div>
-    </div>,
-    document.body,
+          {mode === 'export' ? (
+            <ExportShareBody bot={bot} onClose={onClose} />
+          ) : (
+            <ImportShareBody initialJson={initialJson} onClose={onClose} />
+          )}
+        </>
+      )}
+    </ModalDialog>
   );
 }
