@@ -545,6 +545,58 @@ function createProjectEnvironment(options = {}) {
     pending.set(key, { signature, operation });
     return operation;
   }
+  /** @param {any} payload @param {string} branch @param {string} baseBranch */
+  function buildPublishPrRequest(payload, branch, baseBranch) {
+    return {
+      branch,
+      ...(baseBranch ? { baseBranch } : {}),
+      ...(typeof payload.title === 'string' ? { title: payload.title } : {}),
+      ...(typeof payload.body === 'string' ? { body: payload.body } : {}),
+      preserveProvided: payload.preserveProvided === true,
+    };
+  }
+  /** @param {any} result @param {string} branch */
+  function formatPublishPrResponse(result, branch) {
+    if (!result || result.ok === false) {
+      return { ok: false, error: redact(result?.error || '发布 Pull Request 失败。') };
+    }
+    return {
+      ok: true,
+      status: result.status || 'created',
+      url: result.url || '',
+      ...(result.number ? { number: result.number } : {}),
+      title: result.title || '',
+      branch: result.branch || branch,
+      ...(result.baseBranch ? { baseBranch: result.baseBranch } : {}),
+      ...(result.skipped ? { skipped: true } : {}),
+    };
+  }
+  /** @param {any} [payload] */
+  async function publishPr(payload = {}) {
+    if (payload.projectId !== undefined) identifier(payload.projectId, 'projectId');
+    const { canonicalPath } = canonicalize(payload.workingDirectory);
+    const repo = await repository(canonicalPath);
+    if (!repo.isGit || !repo.repositoryRoot) {
+      return { ok: false, error: '该目录不是 Git 仓库，无法发布 Pull Request。' };
+    }
+    const branch = safeRefName(payload.branch);
+    if (!branch) return { ok: false, error: '无效的目标分支名称。' };
+    const refCheck = await git(repo.repositoryRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (refCheck.code !== 0) {
+      return { ok: false, error: `分支 "${branch}" 不存在于当前项目仓库中。` };
+    }
+    const rawBase = typeof payload.baseBranch === 'string' ? payload.baseBranch.trim() : '';
+    const baseBranch = rawBase ? (safeRefName(rawBase) || '') : '';
+    if (payload.baseBranch && !baseBranch) {
+      return { ok: false, error: '无效的基础分支名称。' };
+    }
+    const opts = /** @type {any} */ (options);
+    const publishImpl = typeof opts.publishBranchPr === 'function'
+      ? opts.publishBranchPr
+      : require('./git').gitPublishBranchPullRequest;
+    const result = await publishImpl(repo.repositoryRoot, buildPublishPrRequest(payload, branch, baseBranch));
+    return formatPublishPrResponse(result, branch);
+  }
   const actions = {
     'select-directory': selectDirectoryAction,
     'check-directory': checkDirectoryAction,
@@ -559,13 +611,14 @@ function createProjectEnvironment(options = {}) {
     baseline: payload => baseline(payload),
     changes: payload => changes(payload),
     revert: payload => revert(payload),
+    'publish-pr': /** @param {any} payload */ (payload) => publishPr(payload),
     'release-snapshots': payload => releaseSnapshots(payload),
   };
   async function dispatch(payload = {}) {
     if (Object.hasOwn(actions, payload.action)) return actions[payload.action](payload);
     throw new Error(`不支持的 Project 操作：${String(payload.action || '')}`);
   }
-  return { dispatch, canonicalize, repository, prepareWorkspace, checkWorkspace, snapshot, cleanupWorkspace, openPath, baseline, changes, revert, releaseSnapshots };
+  return { dispatch, canonicalize, repository, prepareWorkspace, checkWorkspace, snapshot, cleanupWorkspace, openPath, baseline, changes, revert, releaseSnapshots, publishPr };
 }
 
 module.exports = { createProjectEnvironment };
