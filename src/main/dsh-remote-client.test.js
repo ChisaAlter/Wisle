@@ -382,7 +382,6 @@ test('dsh-remote uses short settings.nav in sidebar and full settings.title in h
 gatedTest('MachineForm auto-scrolls revealed jump-host fields into view only when toggled open', async (t) => {
   const React = clientRequire('react');
   const { act, createElement: h } = React;
-  const { createRoot } = clientRequire('react-dom/client');
   const { JSDOM } = vendorRequire('jsdom');
   const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
     url: 'http://localhost',
@@ -400,6 +399,7 @@ gatedTest('MachineForm auto-scrolls revealed jump-host fields into view only whe
   for (const [k, v] of Object.entries(globals)) {
     Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
   }
+  const { createRoot } = clientRequire('react-dom/client');
 
   let registration = null;
   dom.window.__ModuleLoader__ = { load: (reg) => { registration = reg; } };
@@ -502,3 +502,505 @@ gatedTest('MachineForm auto-scrolls revealed jump-host fields into view only whe
   assert.equal(scrollCalls.length, 1);
   assert.equal(scrollCalls[0].className, 'dshr-formGrid');
 });
+
+function mountDshRemoteDom(t, fetchHandler) {
+  const React = clientRequire('react');
+  const { act, createElement: h } = React;
+  const { JSDOM } = vendorRequire('jsdom');
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+    url: 'http://localhost',
+    pretendToBeVisual: true,
+  });
+  const FakeDOMRect = dom.window.DOMRect || class DOMRect {
+    constructor(x = 0, y = 0, width = 0, height = 0) {
+      this.x = x; this.y = y; this.width = width; this.height = height;
+    }
+  };
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    DOMRect: FakeDOMRect,
+    requestAnimationFrame: (cb) => { cb(); return 1; },
+    cancelAnimationFrame: () => {},
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const saved = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, v] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+  }
+  const { createRoot } = clientRequire('react-dom/client');
+
+  let registration = null;
+  dom.window.__ModuleLoader__ = { load: (reg) => { registration = reg; } };
+  vm.runInNewContext(fs.readFileSync(CLIENT_BUNDLE, 'utf8'), {
+    window: dom.window,
+    document: dom.window.document,
+    DOMRect: FakeDOMRect,
+    URL,
+    console,
+    fetch: fetchHandler,
+  }, { filename: CLIENT_BUNDLE });
+
+  const SimpleStub = ({ children }) => h('div', null, children);
+  const primitives = {
+    Button: ({ children, loading: _loading, shape: _s, variant: _v, size: _sz, icon: _ic, ...p }) => h('button', { type: 'button', ...p }, children),
+    Input: ({ variant: _v, ...p }) => h('input', p),
+    Modal: ({ open, title, children, footer, contentClassName }) => (open
+      ? h('div', { role: 'dialog', 'aria-label': title }, h('div', { className: contentClassName }, children), footer)
+      : null),
+    Menu: ({ open, items = [], onSelect }) => (open
+      ? h(
+        'div',
+        { role: 'menu' },
+        items
+          .filter((it) => it && it.type !== 'separator')
+          .map((it) => h('button', {
+            key: it.id,
+            type: 'button',
+            role: 'menuitem',
+            'data-menu-item': it.id,
+            onClick: () => onSelect?.(it.id),
+          }, it.label)),
+      )
+      : null),
+    SettingsPage: SimpleStub,
+    SettingsPageHeader: ({ title, description, actions }) => h('header', null, h('h1', null, title), h('p', null, description), actions),
+    SettingsGroup: ({ title, children }) => h('section', null, h('h2', null, title), children),
+    SettingsRow: ({ title, children, actions, control }) => h('div', null, h('span', null, title), actions, control, children),
+    SettingsSelect: ({ value, options = [], onChange, loading: _l, variant: _v, ...p }) => h(
+      'select',
+      { ...p, value, onChange: (e) => onChange?.(e.target.value) },
+      options.map((o) => h('option', { key: o.id, value: o.id }, o.label)),
+    ),
+    Switch: ({ checked, onChange, label }) => h('input', {
+      type: 'checkbox',
+      checked: Boolean(checked),
+      'aria-label': label,
+      onChange: (e) => onChange?.(e.target.checked),
+    }),
+    StateDot: () => null,
+    Tag: ({ children }) => h('span', null, children),
+    Toast: ({ text, tone, actions = [] }) => h(
+      'div',
+      { role: tone === 'error' ? 'alert' : 'status', 'data-tone': tone },
+      text,
+      actions.map((a, idx) => h('button', { key: idx, type: 'button', onClick: a.onClick, disabled: a.disabled }, a.label)),
+    ),
+    FileTypeIcon: () => null,
+  };
+  const primitiveProxy = new Proxy(primitives, {
+    get: (target, prop) => (prop in target ? target[prop] : () => null),
+  });
+
+  const slots = makeSlots();
+  const ctx = makeCtx(slots);
+  const mod = registration.factory((spec) => {
+    if (spec === 'react') return React;
+    if (spec === 'react/jsx-runtime') return clientRequire('react/jsx-runtime');
+    if (spec === '@deepseek-ai/dsh-client-ui-primitives') return primitiveProxy;
+    throw new Error(`Unexpected spec ${spec}`);
+  });
+  mod.apply(ctx);
+  ctx.provide('sidebarRightTabs', { register: () => () => {} });
+  slots.declareAll([
+    'settings.section',
+    ...REMOTE_FLOW_SLOTS,
+    'sidebar.right.pane.tab',
+    'sidebar.right.pane.tab.title',
+  ]);
+  const dict = ctx._locales.get('dsh-remote').zh;
+  const tFn = (key, args = {}) => (dict[key] ?? key).replace(/\{(\w+)\}/g, (match, name) => args[name] ?? match);
+
+  const root = createRoot(dom.window.document.querySelector('main'));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    dom.window.close();
+    for (const [k, desc] of Object.entries(saved)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+  });
+
+  const setControlValue = async (el, value) => {
+    const prev = el.value;
+    const proto = el.tagName === 'TEXTAREA'
+      ? dom.window.HTMLTextAreaElement.prototype
+      : el.tagName === 'SELECT'
+        ? dom.window.HTMLSelectElement.prototype
+        : dom.window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+    await act(async () => {
+      setter.call(el, value);
+      el._valueTracker?.setValue(prev);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+  };
+
+  const flush = async () => {
+    await act(async () => {
+      await new Promise((r) => setImmediate(r));
+    });
+  };
+
+  return {
+    dom,
+    doc: dom.window.document,
+    act,
+    h,
+    root,
+    slots,
+    tFn,
+    setControlValue,
+    flush,
+    componentFor(name, idOrKey) {
+      return slots.registrations.find((e) => e.options.name === name && (idOrKey == null || (e.options.id ?? e.options.key) === idOrKey)).component;
+    },
+  };
+}
+
+gatedTest('RemoteFileBody preserves user draft on 409 conflict and downloads into mirror', async (t) => {
+  const requests = [];
+  const env = mountDshRemoteDom(t, async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    requests.push({ url, method: opts.method || 'GET', body });
+    if (url === '/api/dsh-remote/read') {
+      return { status: 200, json: async () => ({ ok: true, binary: false, content: 'initial text', mtime: 500 }) };
+    }
+    if (url === '/api/dsh-remote/write') {
+      return { status: 409, json: async () => ({ ok: false, error: '远端文件已变化（mtime 501 ≠ 500）' }) };
+    }
+    if (url === '/api/dsh-remote/fs') {
+      return { status: 200, json: async () => ({ ok: true, local: '/tmp/mirror/app.js' }) };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+
+  const RemoteFileBody = env.componentFor('sidebar.right.pane.tab', 'dsh-remote/file');
+  const address = 'dsh-resource://dsh-remote/' + encodeURIComponent('sess-file') + '/' + encodeURIComponent('/srv/app/app.js');
+  await env.act(async () => {
+    env.root.render(env.h(RemoteFileBody, {
+      useTabInfo: () => ({ tab: { navigation: { address } } }),
+      t: env.tFn,
+    }));
+  });
+  await env.flush();
+
+  assert.match(env.doc.body.textContent, /initial text/);
+
+  // Download file into mirror
+  const downloadBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent === '下载到镜像');
+  assert.ok(downloadBtn);
+  await env.act(async () => { downloadBtn.click(); });
+  await env.flush();
+  const dlReq = requests.find((r) => r.url === '/api/dsh-remote/fs');
+  assert.deepEqual(dlReq.body, { op: 'download', path: '/srv/app/app.js', sessionId: 'sess-file' });
+  assert.match(env.doc.querySelector('[role="status"]').textContent, /\/tmp\/mirror\/app\.js/);
+
+  // Enter edit mode, modify draft, save → 409 conflict preserves draft and stays in edit mode
+  const editBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent === '编辑');
+  await env.act(async () => { editBtn.click(); });
+  const textarea = env.doc.querySelector('textarea.dshr-editorText');
+  assert.ok(textarea);
+  assert.equal(textarea.value, 'initial text');
+
+  await env.setControlValue(textarea, 'my unsaved draft');
+  const saveBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent === '保存到远程');
+  assert.equal(saveBtn.disabled, false);
+  await env.act(async () => { saveBtn.click(); });
+  await env.flush();
+
+  const writeReq = requests.find((r) => r.url === '/api/dsh-remote/write');
+  assert.deepEqual(writeReq.body, {
+    path: '/srv/app/app.js',
+    content: 'my unsaved draft',
+    expectedMtime: 500,
+    sessionId: 'sess-file',
+  });
+  assert.match(env.doc.querySelector('[role="alert"]').textContent, /mtime 501/);
+  const textareaAfter = env.doc.querySelector('textarea.dshr-editorText');
+  assert.ok(textareaAfter, '409 conflict must keep editor open');
+  assert.equal(textareaAfter.value, 'my unsaved draft', '409 conflict must preserve user draft');
+});
+
+gatedTest('RemoteExplorerBody renders local empty state, expands dirs, and submits rename, mkdir, and delete menu actions', async (t) => {
+  let resolvePayload = { remotePath: '', mirrorDir: '' };
+  const fsCalls = [];
+  const lsCalls = [];
+  const env = mountDshRemoteDom(t, async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (url.startsWith('/api/dsh-remote/resolve-mirror')) {
+      return { status: 200, json: async () => resolvePayload };
+    }
+    if (url.startsWith('/api/dsh-remote/ls')) {
+      lsCalls.push(url);
+      if (url.includes(encodeURIComponent('/srv/app/src'))) {
+        return {
+          status: 200,
+          json: async () => ({
+            path: '/srv/app/src',
+            items: [{ type: 'file', name: 'index.js', path: '/srv/app/src/index.js' }],
+          }),
+        };
+      }
+      return {
+        status: 200,
+        json: async () => ({
+          path: '/srv/app',
+          items: [
+            { type: 'dir', name: 'src', path: '/srv/app/src' },
+            { type: 'file', name: 'README.md', path: '/srv/app/README.md' },
+          ],
+        }),
+      };
+    }
+    if (url === '/api/dsh-remote/fs') {
+      fsCalls.push(body);
+      return { status: 200, json: async () => ({ ok: true }) };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+
+  const RemoteExplorerBody = env.componentFor('sidebar.right.pane.tab', 'dsh-remote/explorer');
+  const opened = [];
+  const makeProps = (cwd) => ({
+    sessionId: 'sess-exp',
+    useTabInfo: () => ({ tab: { visible: true, actions: { openResource: (addr) => opened.push(addr) } } }),
+    useSessions: (sel) => sel({ byId: { 'sess-exp': { cwd } } }),
+    t: env.tFn,
+  });
+
+  // 1. Local session shows explicit empty state without calling /ls
+  await env.act(async () => { env.root.render(env.h(RemoteExplorerBody, makeProps('/local/project'))); });
+  await env.flush();
+  assert.match(env.doc.body.textContent, /本会话不是远程工作区/);
+  assert.equal(lsCalls.length, 0);
+
+  // 2. Remote mirror resolves, loads root, expands subdirectory, and opens file
+  resolvePayload = { remotePath: '/srv/app', mirrorDir: '/mirrors/app' };
+  await env.act(async () => { env.root.render(env.h(RemoteExplorerBody, makeProps('/mirrors/app'))); });
+  await env.flush();
+  assert.match(env.doc.body.textContent, /README\.md/);
+
+  const srcRow = [...env.doc.querySelectorAll('button.dshr-treeRow')].find((b) => b.textContent.includes('src'));
+  assert.ok(srcRow);
+  await env.act(async () => { srcRow.click(); });
+  await env.flush();
+  assert.match(env.doc.body.textContent, /index\.js/);
+
+  // 3. Context menu rename submits /dsh-remote/fs rename
+  const readmeRow = [...env.doc.querySelectorAll('button.dshr-treeRow')].find((b) => b.textContent.includes('README.md'));
+  await env.act(async () => {
+    readmeRow.dispatchEvent(new env.dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+  });
+  const renameMenuItem = env.doc.querySelector('[data-menu-item="rename"]');
+  assert.ok(renameMenuItem);
+  await env.act(async () => { renameMenuItem.click(); });
+  const nameInput = env.doc.querySelector('[role="dialog"] input');
+  assert.ok(nameInput);
+  await env.setControlValue(nameInput, 'DOCS.md');
+  const saveRename = [...env.doc.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === '保存');
+  await env.act(async () => { saveRename.click(); });
+  await env.flush();
+  assert.deepEqual(fsCalls[0], { op: 'rename', path: '/srv/app/README.md', dest: '/srv/app/DOCS.md', sessionId: 'sess-exp' });
+
+  // 4. Context menu mkdir on src dir submits /dsh-remote/fs mkdir
+  await env.act(async () => {
+    srcRow.dispatchEvent(new env.dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+  });
+  await env.act(async () => { env.doc.querySelector('[data-menu-item="mkdir"]').click(); });
+  const mkdirInput = env.doc.querySelector('[role="dialog"] input');
+  await env.setControlValue(mkdirInput, 'utils');
+  const saveMkdir = [...env.doc.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === '保存');
+  await env.act(async () => { saveMkdir.click(); });
+  await env.flush();
+  assert.deepEqual(fsCalls[1], { op: 'mkdir', path: '/srv/app/src/utils', sessionId: 'sess-exp' });
+
+  // 5. Context menu delete closes menu without issuing an unconfirmed remove
+  await env.act(async () => {
+    readmeRow.dispatchEvent(new env.dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+  });
+  const delMenuItem = env.doc.querySelector('[data-menu-item="delete"]');
+  assert.ok(delMenuItem);
+  await env.act(async () => { delMenuItem.click(); });
+  assert.equal(env.doc.querySelector('[role="menu"]'), null);
+  assert.equal(fsCalls.length, 2, 'delete menu item must not silently remove without confirmation');
+});
+
+gatedTest('RemoteFlowPane switches machines, navigates directories, and picks a workspace mirror', async (t) => {
+  const requests = [];
+  let activeMachine = 'm1';
+  const env = mountDshRemoteDom(t, async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    requests.push({ url, method: opts.method || 'GET', body });
+    if (url === '/api/dsh-remote/machines') {
+      return {
+        status: 200,
+        json: async () => ({
+          currentId: 'm1',
+          machines: [
+            { id: 'm1', name: 'Alpha', host: 'alpha.example', port: 22, username: 'dev' },
+            { id: 'm2', name: 'Beta', host: 'beta.example', port: 2222, username: 'ops' },
+          ],
+        }),
+      };
+    }
+    if (url === '/api/dsh-remote/current') {
+      activeMachine = body.id;
+      return { status: 200, json: async () => ({ ok: true }) };
+    }
+    if (url === '/api/dsh-remote/home') {
+      return { status: 200, json: async () => ({ home: '/home/ops' }) };
+    }
+    if (url.startsWith('/api/dsh-remote/ls')) {
+      const reqPath = decodeURIComponent(new URL('http://localhost' + url).searchParams.get('path') || '');
+      if (reqPath === '/srv/app') {
+        return {
+          status: 200,
+          json: async () => ({
+            path: '/srv/app',
+            platform: 'posix',
+            items: [{ type: 'dir', name: 'packages', path: '/srv/app/packages' }],
+          }),
+        };
+      }
+      if (reqPath === '/home/ops') {
+        return { status: 200, json: async () => ({ path: '/home/ops', platform: 'posix', items: [] }) };
+      }
+      return {
+        status: 200,
+        json: async () => ({
+          path: activeMachine === 'm2' ? '/opt' : '/srv',
+          platform: 'posix',
+          items: activeMachine === 'm2'
+            ? [{ type: 'dir', name: 'app', path: '/srv/app' }]
+            : [{ type: 'dir', name: 'app', path: '/srv/app' }],
+        }),
+      };
+    }
+    if (url === '/api/dsh-remote/mirror') {
+      return { status: 200, json: async () => ({ ok: true, localMirror: '/mirrors/beta/app' }) };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+
+  const RemoteFlowPane = env.componentFor('conversation.hero.workspace.directoryFlow.remote');
+  const picked = [];
+  await env.act(async () => {
+    env.root.render(env.h(RemoteFlowPane, {
+      open: true,
+      active: true,
+      busy: false,
+      onPicked: (mirror) => picked.push(mirror),
+      onCancel: () => {},
+      t: env.tFn,
+    }));
+  });
+  await env.flush();
+
+  // Switch machine from m1 to m2
+  const select = env.doc.querySelector('select[aria-label="远程机器"]');
+  assert.ok(select);
+  assert.equal(select.value, 'm1');
+  await env.setControlValue(select, 'm2');
+  await env.flush();
+  assert.ok(requests.some((r) => r.url === '/api/dsh-remote/current' && r.body.id === 'm2'));
+
+  // Enter subdirectory /srv/app
+  const dirBtn = [...env.doc.querySelectorAll('button.dshr-listItem')].find((b) => b.textContent.includes('app'));
+  assert.ok(dirBtn);
+  await env.act(async () => { dirBtn.click(); });
+  await env.flush();
+  assert.match(env.doc.body.textContent, /packages/);
+
+  // Navigate to home and back to /srv/app via pick
+  const homeBtn = env.doc.querySelector('button[aria-label="用户主目录"]');
+  await env.act(async () => { homeBtn.click(); });
+  await env.flush();
+  assert.ok(requests.some((r) => r.url === '/api/dsh-remote/home'));
+
+  // Pick workspace
+  const chooseBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent === '打开');
+  assert.ok(chooseBtn);
+  assert.equal(chooseBtn.disabled, false);
+  await env.act(async () => { chooseBtn.click(); });
+  await env.flush();
+  assert.deepEqual(picked, ['/mirrors/beta/app']);
+  assert.ok(requests.some((r) => r.url === '/api/dsh-remote/mirror' && r.body.path === '/home/ops'));
+});
+
+gatedTest('MachineForm validates ports, submits encryptPassword flag, and shows test-connect feedback', async (t) => {
+  const requests = [];
+  let testConnectResponse = { ok: true, latencyMs: 18, platform: 'linux' };
+  const env = mountDshRemoteDom(t, async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    requests.push({ url, method: opts.method || 'GET', body });
+    if (url === '/api/dsh-remote/machines' && (opts.method || 'GET') === 'GET') {
+      return { status: 200, json: async () => ({ machines: [], currentId: null }) };
+    }
+    if (url === '/api/dsh-remote/status') return { status: 200, json: async () => ({ connected: false }) };
+    if (url === '/api/dsh-remote/forwards') return { status: 200, json: async () => ({ forwards: [] }) };
+    if (url === '/api/dsh-remote/ssh-config') return { status: 200, json: async () => ({ entries: [] }) };
+    if (url === '/api/dsh-remote/test-connect') return { status: 200, json: async () => testConnectResponse };
+    if (url === '/api/dsh-remote/machines' && opts.method === 'POST') {
+      return { status: 200, json: async () => ({ ok: true, machine: { id: 'm-new' } }) };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+
+  const SettingsSection = env.componentFor('settings.section', 'remote-workspace');
+  await env.act(async () => { env.root.render(env.h(SettingsSection, { t: env.tFn })); });
+  await env.flush();
+
+  // Open Add Machine modal
+  const addBtn = [...env.doc.querySelectorAll('button')].find((b) => b.textContent.includes('添加机器'));
+  await env.act(async () => { addBtn.click(); });
+
+  const inputByLabel = (labelText) => {
+    const label = [...env.doc.querySelectorAll('[role="dialog"] label')].find((l) => l.textContent === labelText);
+    assert.ok(label, `missing label ${labelText}`);
+    return env.doc.getElementById(label.getAttribute('for'));
+  };
+
+  await env.setControlValue(inputByLabel('主机'), 'prod.example');
+  await env.setControlValue(inputByLabel('端口'), '70000');
+
+  // Invalid port blocks save and shows error notice
+  const saveBtn = [...env.doc.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === '保存');
+  await env.act(async () => { saveBtn.click(); });
+  assert.match(env.doc.querySelector('[role="alert"]').textContent, /1–65535/);
+  assert.equal(requests.some((r) => r.url === '/api/dsh-remote/machines' && r.method === 'POST'), false);
+
+  // Fix port, test-connect success then failure
+  await env.setControlValue(inputByLabel('端口'), '2222');
+  const testBtn = [...env.doc.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === '测试连接');
+  await env.act(async () => { testBtn.click(); });
+  await env.flush();
+  assert.match(env.doc.querySelector('[role="status"]').textContent, /18 ms.*linux/);
+
+  testConnectResponse = { ok: false, error: 'auth failed' };
+  await env.act(async () => { testBtn.click(); });
+  await env.flush();
+  assert.match(env.doc.querySelector('[role="alert"]').textContent, /auth failed/);
+
+  // Toggle encryptPassword switch and submit save payload
+  const encryptSwitch = env.doc.querySelector('[role="dialog"] input[type="checkbox"][aria-label="存入系统钥匙串"]');
+  assert.ok(encryptSwitch);
+  assert.equal(encryptSwitch.checked, false);
+  await env.act(async () => { encryptSwitch.click(); });
+  assert.equal(encryptSwitch.checked, true);
+
+  await env.setControlValue(inputByLabel('密码'), 'my-ssh-pw');
+  await env.act(async () => { saveBtn.click(); });
+  await env.flush();
+
+  const saveReq = requests.find((r) => r.url === '/api/dsh-remote/machines' && r.method === 'POST');
+  assert.ok(saveReq);
+  assert.equal(saveReq.body.action, 'add');
+  assert.equal(saveReq.body.host, 'prod.example');
+  assert.equal(saveReq.body.port, 2222);
+  assert.equal(saveReq.body.password, 'my-ssh-pw');
+  assert.equal(saveReq.body.encryptPassword, true);
+});
+
