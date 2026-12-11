@@ -3,25 +3,29 @@ import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { sessionTitle, isBlankSession } from '../conversation/title.js';
 import { h } from '../ui/dom.js';
 import { createStatusGlyph } from '../ui/status-indicator.js';
-import { groupSessionRows, visibleSessionRows, isSubagentRow, parentSessionIdOf } from '../chisacode/directory.js?v=20261115-subagents';
+import { groupSessionRows, visibleSessionRows, isSubagentRow } from '../chisacode/directory.js?v=20261115-subagents';
 import { workspaceDrawerSections } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
 import { requestNotificationPermission } from '../ui/notifications.js';
 import { operationError, showBanner } from './chrome.js?v=20261117-app-split';
-import { openSession, runReconnectResync } from './connect.js?v=20261117-app-split';
-export { openSession };
 import { drawerAccount, drawerAccountName, drawerAvatar, drawerDirectory, drawerStatus, navSessionsCount, search, sessionList, state } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
-import { syncSubagentButton } from './header.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { clearExclusiveDialogs, createWorkspaceSession } from './new-session.js?v=20261117-app-split';
-import { descNode } from './nodes.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
-import { call } from './session.js?v=20261117-app-split';
-import { openHistorySheet } from './session-actions.js?v=20261117-app-split';
-import { sheetTrigger } from './sheets.js?v=20261117-app-split';
+import { descNode, folderIcon } from './nodes.js?v=20261117-app-split';
+import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
+
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const syncSubagentButton = (/** @type {any} */ row = undefined) => emit(AppEvents.HEADER_SYNC_SUBAGENT, row);
+const createWorkspaceSession = (/** @type {any} */ workspaceId = undefined, /** @type {any} */ extra = undefined) => invoke(AppCommands.NEW_SESSION_CREATE_WORKSPACE, workspaceId, extra);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const call = (/** @type {any[]} */ ...args) => invoke(AppCommands.SESSION_CALL, ...args);
+const openHistorySheet = (/** @type {any} */ opts = undefined) => emit(AppEvents.SESSION_OPEN_HISTORY, opts);
+const sheetTrigger = () => invoke(AppCommands.SHEETS_TRIGGER);
 
 export function openSessionsPage() {
   if (navigationBusy()) return;
@@ -168,11 +172,6 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
     wrap.append(more);
   }
   return wrap;
-}
-
-export function folderIcon() {
-  return h('svg', { width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h3.1a1 1 0 0 1 .7.3l1 1a1 1 0 0 0 .7.3h3.5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }));
 }
 
 function chevronIcon() {
@@ -430,27 +429,6 @@ async function runSessionSearch(query) {
 }
 
 // —— 会话操作（重命名 / 重新生成标题 / 归档 / 删除）与已归档历史 —— //
-
-export function sessionRowById(sessionId) {
-  return state.sessions.find((row) => row.sessionId === sessionId);
-}
-
-/** `session.history` needs the parent address to read a subagent timeline. */
-export function subagentHistoryAddress(sessionId) {
-  const held = state.subagentRow?.sessionId === sessionId ? state.subagentRow : null;
-  const row = sessionRowById(sessionId) || held;
-  if (!row || !isSubagentRow(row)) return null;
-  const parentSessionId = parentSessionIdOf(row) || held?.parentSessionId || '';
-  if (!parentSessionId || parentSessionId === sessionId) return null;
-  const catalog = state.subagentCatalog?.sessionId === parentSessionId ? state.subagentCatalog : null;
-  const catalogEntry = catalog?.entries?.find?.((entry) => entry?.id === sessionId);
-  return {
-    kind: 'subagent',
-    parentSessionId,
-    childSessionId: sessionId,
-    mode: held?.subagentMode || row.subagentMode || catalogEntry?.mode || 'unknown',
-  };
-}
 
 let searchTimer = 0;
 

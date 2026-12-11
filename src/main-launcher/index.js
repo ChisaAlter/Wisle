@@ -97,6 +97,8 @@ const { registerSlimIpc } = require('./ipc');
 const { createLauncherConfirm } = require('../launcher/launcher-confirm');
 
 let quitting = false;
+let launcherReady = false;
+let pendingOpenLauncher = false;
 /** @type {import('electron').Tray | null} */
 let tray = null;
 /**
@@ -369,6 +371,17 @@ async function openLauncher() {
   return win;
 }
 
+function requestOpenLauncher() {
+  if (quitting) return;
+  if (!launcherReady) {
+    pendingOpenLauncher = true;
+    return;
+  }
+  void openLauncher().catch((error) => {
+    trace(`openLauncher failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
+}
+
 const drainParkedUpdateCheck = createParkedUpdateDrainer({
   readConfig: () => loadConfig(),
   isVisible: launcherVisible,
@@ -399,7 +412,7 @@ const { gotLock } = bootstrapSingleInstance({
   app,
   processObj: process,
   isLauncherPackage: () => true,
-  showForeground: openLauncher,
+  showForeground: requestOpenLauncher,
   log: (message) => trace(message),
 });
 if (gotLock) {
@@ -438,11 +451,7 @@ if (gotLock) {
     trace('launcher-prepared');
     try {
       tray = createLauncherTray({
-        onShow: () => {
-          void openLauncher().catch((error) => {
-            trace(`openLauncher failed: ${error instanceof Error ? error.message : String(error)}`);
-          });
-        },
+        onShow: () => requestOpenLauncher(),
         onQuit: quitApp,
         toolTip: LAUNCHER_NAME,
         statusLabel: supervisedComponentsLabel,
@@ -454,23 +463,33 @@ if (gotLock) {
 
     runStartupDeltaRecovery();
 
-    await runColdStartGate({
-      config: loadConfig(),
-      userDataDir: desktopDir,
-      isPackaged: app.isPackaged,
-      checkUpdate: () => runtimeInstall.checkDesktopUpdate(),
-      confirmUpdate: confirmUpdateAsk,
-      installUpdate: gateInstallUpdate,
-      openLauncher,
-      sendToLauncher,
-      recoverInterruptedImport: () => recoverInterruptedImport({ userDataDir: desktopDir }),
-      startDesktop: () => runtimeInstall.startExternalDesktop(),
-      log: /** @type {(line: string, level?: string) => void} */ ((line, level) => {
-        trace(`gate:${line}`);
-        (level === 'error' ? console.error : console.log)(`[launcher] ${line}`);
-      }),
-    });
-    trace('gate-done');
+    let shouldOpenLauncher;
+    try {
+      await runColdStartGate({
+        config: loadConfig(),
+        userDataDir: desktopDir,
+        isPackaged: app.isPackaged,
+        checkUpdate: () => runtimeInstall.checkDesktopUpdate(),
+        confirmUpdate: confirmUpdateAsk,
+        installUpdate: gateInstallUpdate,
+        openLauncher,
+        sendToLauncher,
+        recoverInterruptedImport: () => recoverInterruptedImport({ userDataDir: desktopDir }),
+        startDesktop: () => runtimeInstall.startExternalDesktop(),
+        log: /** @type {(line: string, level?: string) => void} */ ((line, level) => {
+          trace(`gate:${line}`);
+          (level === 'error' ? console.error : console.log)(`[launcher] ${line}`);
+        }),
+      });
+      trace('gate-done');
+    } finally {
+      launcherReady = true;
+      shouldOpenLauncher = pendingOpenLauncher;
+      pendingOpenLauncher = false;
+    }
+    if (shouldOpenLauncher && !quitting) {
+      await openLauncher();
+    }
   }).catch((error) => {
     trace(`whenReady chain failed: ${error instanceof Error && error.stack ? error.stack : String(error)}`);
     // Never strand a hidden window-less process: leave a crash report and exit.

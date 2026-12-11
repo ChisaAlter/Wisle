@@ -15,9 +15,11 @@ import { setToast } from './chrome.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { state } from './context.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
-import { descNode, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
-import { renderSettings } from './settings.js?v=20261117-app-split';
+import { descNode, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
+
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 /**
  * @param {Element} el

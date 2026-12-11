@@ -2095,8 +2095,11 @@ test('autonomous sad and shy expressions follow mood and affection', () => {
 function preparePetMount(pet) {
   pet.run(`
     globalThis.__raf = [];
+    globalThis.__timers = [];
+    globalThis.__nextTimerId = 0;
     globalThis.__imageRequests = [];
     requestAnimationFrame = (callback) => { __raf.push(callback); return __raf.length; };
+    cancelAnimationFrame = () => {};
     // Browser image/network and backend creation are the boundaries; mount,
     // the display callback, state ticking and canvas drawing remain real.
     Image = class {
@@ -2104,7 +2107,25 @@ function preparePetMount(pet) {
       set src(value) { __imageRequests.push(value); this.onload(); }
     };
     PetDialogue.load = async () => __dialogueStore;
-    setTimeout = () => 0;
+    setTimeout = (callback, delay = 0) => {
+      const id = ++__nextTimerId;
+      __timers.push({ id, callback, delay, at: performance.now() + delay });
+      return id;
+    };
+    clearTimeout = (id) => {
+      const idx = __timers.findIndex((t) => t.id === id);
+      if (idx >= 0) { __timers.splice(idx, 1); }
+    };
+    globalThis.__advanceMount = (ms) => {
+      const target = performance.now() + ms;
+      for (const t of [...__timers]) {
+        if (t.at <= target) {
+          const idx = __timers.findIndex((x) => x.id === t.id);
+          if (idx >= 0) { __timers.splice(idx, 1); t.callback(); }
+        }
+      }
+      if (__raf.length) { __raf.shift()(target); }
+    };
     FRAME = 2; CROP = { x: 0, y: 0, w: 2, h: 2 };
     charRect = { x: 0, y: 0, right: 240, bottom: 260 };
     ort = { Tensor: class { constructor(type, data) { this.data = data; } } };
@@ -2199,24 +2220,148 @@ test('unchanged live refreshes keep the surface until inference or input changes
     'consuming an input update does not leave continuous redraw enabled');
 });
 
-test('sleep and carried animation still commit at every mounted display refresh', async () => {
-  for (const state of ['sleep', 'pick-up']) {
-    const pet = loadPet();
-    preparePetMount(pet);
-    pet.run('__session.run = () => new Promise(() => {})');
-    await pet.run('mount()');
-    pet.run(`setStill('${state}'); stillCtl.alpha = 1;
-      sleeping = ${state === 'sleep'};
-      dragging = ${state === 'pick-up'}; dragMoved = dragging;
-      tickStill._nextZzz = Infinity;
-      pointer.x = -1000; pointer.y = -1000; petPerf.start();`);
-    for (let refresh = 1; refresh <= 3; refresh++) {
-      pet.setNow(pet.now() + 6);
-      pet.run('__raf.shift()(performance.now())');
-      assert.equal(pet.run('petPerf.snapshot().paint.count'), refresh,
-        `${state} transforms must be drawn every refresh while inference is pending`);
-    }
+test('sleep paces at 15fps while carried interaction still commits at 60fps display refresh', async () => {
+  const petPickUp = loadPet();
+  preparePetMount(petPickUp);
+  petPickUp.run('__session.run = () => new Promise(() => {})');
+  await petPickUp.run('mount()');
+  petPickUp.run(`setStill('pick-up'); stillCtl.alpha = 1;
+    dragging = true; dragMoved = true;
+    pointer.x = -1000; pointer.y = -1000; petPerf.start();`);
+  for (let refresh = 1; refresh <= 3; refresh++) {
+    petPickUp.setNow(petPickUp.now() + 16);
+    petPickUp.run('__raf.shift()(performance.now())');
+    assert.equal(petPickUp.run('petPerf.snapshot().paint.count'), refresh,
+      'pick-up transforms must commit at 60fps active refresh');
   }
+
+  const petSleep = loadPet();
+  preparePetMount(petSleep);
+  petSleep.run('__session.run = () => new Promise(() => {})');
+  await petSleep.run('mount()');
+  petSleep.run(`setStill('sleep'); stillCtl.alpha = 1;
+    sleeping = true; tickStill._nextZzz = Infinity;
+    pointer.x = -1000; pointer.y = -1000; petPerf.start();`);
+  petSleep.setNow(petSleep.now() + 16);
+  petSleep.run('__advanceMount(0)');
+  assert.equal(petSleep.run('petPerf.snapshot().paint.count'), 1,
+    'initial active refresh paints sleep pose and then steps down to 15fps timer');
+  assert.equal(petSleep.run('__raf.length'), 0,
+    '15fps sleep does not spin native 60Hz rAF continuously');
+  petSleep.setNow(petSleep.now() + 20);
+  petSleep.run('__advanceMount(0)');
+  assert.equal(petSleep.run('petPerf.snapshot().paint.count'), 1,
+    'sleep stays quiet before the 66.7ms 15fps slot arrives');
+  petSleep.setNow(petSleep.now() + 50);
+  petSleep.run('__advanceMount(0)');
+  assert.equal(petSleep.run('petPerf.snapshot().paint.count'), 2,
+    'sleep commits smoothly at its 15fps cadence');
+});
+
+test('Wave B: tiered 60/30/15/0fps cadence, zero standby on hidden/paused/static, and wake on input', async () => {
+  const pet = loadPet();
+  preparePetMount(pet);
+  pet.run('__session.run = () => new Promise(() => {})');
+  await pet.run('mount()');
+  const start = pet.now();
+  assert.equal(pet.run(`resolveLoopCadence(${start}, false, true).fps`), 60, 'active startup runs 60fps');
+  assert.equal(pet.run(`resolveLoopCadence(${start + 4000}, false, true).fps`), 30, 'normal idle drops to 30fps');
+  pet.run('sleeping = true');
+  assert.equal(pet.run(`resolveLoopCadence(${start + 4000}, false, true).fps`), 15, 'sleeping drops to 15fps');
+  pet.run('sleeping = false; windowOccluded = true');
+  assert.equal(pet.run(`resolveLoopCadence(${start + 4000}, false, true).fps`), 15, 'occluded drops to 15fps');
+  pet.run('windowOccluded = false');
+  assert.equal(pet.run(`resolveLoopCadence(${start + 4000}, true, true).fps`), 0, 'powerPaused enters 0fps standby');
+  pet.run('paintRequested = false; lastPaintRect = null;');
+  assert.equal(pet.run(`resolveLoopCadence(${start + 4000}, false, false).fps`), 0, 'static empty state enters 0fps standby');
+
+  pet.setNow(start + 4000);
+  const petVis = loadPet();
+  preparePetMount(petVis);
+  petVis.run(`
+    globalThis.__powerCb = null;
+    petShell.onPower = (cb) => { globalThis.__powerCb = cb; return () => {}; };
+  `);
+  await petVis.run('mount()');
+  petVis.run('__raf.length = 0; __timers.length = 0');
+  petVis.run('__powerCb({ paused: true })');
+  assert.equal(petVis.run('__raf.length'), 0, 'power pause stops rAF scheduling');
+  petVis.run('__powerCb({ paused: false })');
+  assert.equal(petVis.run('__raf.length'), 1, 'power resume wakes display loop');
+  assert.equal(petVis.run(`(() => { document.hidden = true; return resolveLoopCadence(performance.now(), false, true).fps; })()`), 0,
+    'document.hidden forces 0fps standby');
+});
+
+test('Wave B: rig dirty-rect partial clears replace fullSurfaceClear and unchanged rig frames skip paint', async () => {
+  const pet = loadPet();
+  preparePetMount(pet);
+  pet.run(`
+    createSession = async () => { throw new Error('no live'); };
+    loadRig = async () => {
+      rig.mf = {
+        master_size: [2048, 2048],
+        char_bbox: [767, 271, 1269, 966],
+        body: { file: 'body.png', bbox_in_master: [767, 271, 1269, 966] },
+        tail: { file: 'tail.png', bbox_in_master: [1100, 650, 1450, 950], root: [1152, 741] },
+        shells: { neutral: { file: 'body.png', bbox_in_master: [767, 271, 1269, 966] } },
+      };
+      const img = { naturalWidth: 100, naturalHeight: 100 };
+      rig.imgs = { body: img, tail: img, 'shell:neutral': img };
+      rig.ready = true;
+    };
+    window.innerWidth = 1920; window.innerHeight = 1080;
+  `);
+  await pet.run('mount()');
+  pet.run('rigT = 1.5; stepPose();');
+  pet.run('petPerf.start();');
+  pet.canvas.ctx.ops.length = 0;
+  pet.run('__raf.shift()(performance.now())');
+  assert.equal(pet.run('petPerf.snapshot().counts.fullSurfaceClear || 0'), 0,
+    'rig rendering no longer triggers fullSurfaceClear');
+  const fullClears = pet.canvas.ctx.ops.filter(
+    (op) => op[0] === 'clearRect' && op[3] >= 1920 && op[4] >= 1080
+  );
+  assert.equal(fullClears.length, 0, 'never clears full 1920x1080 viewport');
+  assert.ok(pet.canvas.ctx.ops.some((op) => op[0] === 'clearRect' && op[3] < 1000 && op[4] < 1000),
+    'clears only tight dirty bounding box around character');
+
+  // Same timestamp & stationary rig pose -> skips paint completely
+  const paintsBefore = pet.run('petPerf.snapshot().paint?.count || 0');
+  pet.canvas.ctx.ops.length = 0;
+  const nowSame = pet.now();
+  pet.run(`__raf.shift()(${nowSame})`);
+  assert.equal(pet.run('petPerf.snapshot().paint?.count || 0'), paintsBefore,
+    'unchanged rig state skips redundant canvas paint');
+});
+
+test('Wave B: bubble text measurement cache avoids repeated measureText and blitBubble reuses offscreen texture', () => {
+  const pet = loadPet();
+  pet.run(`
+    homeRect = { x: 0, y: 0, width: 800, height: 600 };
+    globalThis.__mCalls = 0;
+    const origMeasure = ctx2d.measureText.bind(ctx2d);
+    ctx2d.measureText = (s) => { __mCalls += 1; return origMeasure(s); };
+    bubble = { text: '缓存排版与离屏纹理测试消息', until: performance.now() + 2000, priority: 1, pinned: true };
+  `);
+  pet.run('blitBubble(performance.now())');
+  const measureCount = pet.run('__mCalls');
+  assert.ok(measureCount > 0, 'first render measures text');
+  pet.canvas.ctx.ops.length = 0;
+  pet.setNow(pet.now() + 16);
+  const rect = pet.run('blitBubble(performance.now())');
+  assert.ok(rect && rect.w > 0);
+  assert.equal(pet.run('__mCalls'), measureCount, 'second render hits measure cache with 0 measureText calls');
+  assert.equal(pet.canvas.ctx.ops.some((op) => op[0] === 'fillText'), false,
+    'offscreen texture cache blits bubble instead of re-drawing text paths');
+  assert.equal(pet.canvas.ctx.ops.some((op) => op[0] === 'drawImage'), true,
+    'blitBubble composites cached offscreen canvas via drawImage');
+});
+
+test('Wave B: runtime and rig sources do not pass willReadFrequently: true', () => {
+  const runtimeSrc = fs.readFileSync(path.join(__dirname, 'pet-live2d-runtime.js'), 'utf8');
+  const rigSrc = fs.readFileSync(path.join(__dirname, 'pet-live2d-rig.js'), 'utf8');
+  assert.equal(/willReadFrequently\s*:\s*true/.test(runtimeSrc), false);
+  assert.equal(/willReadFrequently\s*:\s*true/.test(rigSrc), false);
 });
 
 test('mounted refresh clears the final bubble and particle without a completed inference', async () => {

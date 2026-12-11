@@ -117,6 +117,18 @@ function downloadSavePath(downloadsDir, filename, options = {}) {
   return fallback;
 }
 
+/** @param {any} item */
+function isManagedFileActionDownload(item) {
+  const chain = typeof item?.getURLChain === 'function' ? item.getURLChain() : null;
+  const first = Array.isArray(chain) ? chain[0] : undefined;
+  if (typeof first !== 'string') return false;
+  try {
+    return new URL(first).hash.startsWith('#dsh-download=');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Create a `will-download` listener that reserves unique paths in `Downloads`
  * so concurrent or repeated downloads never silently overwrite existing files.
@@ -127,6 +139,7 @@ function createDownloadCollisionHandler(electronApp) {
   /** @type {Set<string>} */
   const activeDownloadPaths = new Set();
   return (_event, item) => {
+    if (isManagedFileActionDownload(item)) return;
     const dest = downloadSavePath(electronApp.getPath('downloads'), item.getFilename(), {
       reserved: activeDownloadPaths,
     });
