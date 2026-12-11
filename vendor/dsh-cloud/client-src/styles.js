@@ -463,20 +463,6 @@ const CSS = `
   font-weight: 400;
   white-space: nowrap;
 }
-.dshc-menuInlineAction {
-  flex: none;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
-  padding: 2px 8px;
-  border-radius: var(--dsw-radius-xs);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.dshc-menuInlineAction:hover {
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-}
 .dshc-menuSubItem {
   display: flex;
   align-items: center;
@@ -590,6 +576,94 @@ const CSS = `
   border: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px;
+}
+.dshc-transferModal[role='dialog'] { width: min(520px, 100%); max-height: 100%; }
+.dshc-transferModeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.dshc-transferModeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  text-align: left;
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.dshc-transferModeCard:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.dshc-transferModeCard[aria-checked='true'] {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));
+}
+.dshc-transferModeCard:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.dshc-transferModeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.dshc-transferModeTitle {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.dshc-transferModeRadio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.dshc-transferModeCard[aria-checked='true'] .dshc-transferModeRadio {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-primary);
+}
+.dshc-transferModeDesc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dshc-pathFieldRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.dshc-pathFieldRow > .dshc-grow {
+  flex: 1 1 0%;
+  width: auto;
+  min-width: 0;
+}
+.dshc-transferAdvanced {
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.dshc-transferAdvancedFields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
 }
 .dshc-snippetBox {
   margin: 0; padding: 12px; border-radius: var(--dsw-radius-md);

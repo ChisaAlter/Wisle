@@ -457,6 +457,138 @@ test('allows dev_loop_status and dev_loop_stop without cwd while still validatin
   });
 });
 
+test('stat-validated trust cache eliminates warm reads and decrypts while applying expiry, workspace revocation, and tamper checks immediately', async () => {
+  await withOwnedTempDir('wisle-trust-cache-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    fs.mkdirSync(ws, { recursive: true });
+    let workspaceAllowed = true;
+    const baseAuthority = createWorkspaceAuthority({ workspace: ws });
+    const dynamicAuthority = {
+      ...baseAuthority,
+      resolveAuthorizedCwd: (candidate) => (workspaceAllowed ? baseAuthority.resolveAuthorizedCwd(candidate) : null),
+    };
+
+    let available = true;
+    let decryptCalls = 0;
+    const countingStorage = {
+      isEncryptionAvailable: () => available,
+      encryptString: (text) => Buffer.from(`dpapi:${text}`, 'utf8'),
+      decryptString: (buffer) => {
+        decryptCalls += 1;
+        const raw = buffer.toString('utf8');
+        if (!raw.startsWith('dpapi:')) throw new Error('Invalid seal ciphertext');
+        return raw.slice('dpapi:'.length);
+      },
+    };
+
+    let currentTime = 1_796_300_000_000;
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: countingStorage,
+      workspaceAuthority: dynamicAuthority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => currentTime,
+    });
+
+    manager.ensureInitialized();
+    manager.trustWorkspace(ws);
+    await manager.issueStandingGrant({
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      allowedTier: 'run',
+      toolAllowlist: ['subprocess.exec'],
+      commandPrefixes: ['npm test'],
+      ttlMs: 60_000,
+    });
+
+    // Warm cache with one load.
+    const initial = manager.load();
+    assert.equal(initial.sealIntact, true);
+    assert.equal(initial.trustedWorkspaces.length, 1);
+    assert.equal(initial.standingGrants.length, 1);
+
+    const origReadFileSync = fs.readFileSync;
+    let readFileCalls = 0;
+    fs.readFileSync = /** @type {typeof fs.readFileSync} */ ((...args) => {
+      const target = String(args[0] || '');
+      if (target.startsWith(dir)) readFileCalls += 1;
+      return origReadFileSync.apply(fs, args);
+    });
+
+    try {
+      // Warm load() and evaluateInboundAction() must perform 0 disk reads and 0 decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      const warmState = manager.load();
+      assert.equal(warmState.sealIntact, true);
+      assert.equal(warmState.standingGrants.length, 1);
+      assert.equal(warmState.trustedWorkspaces.length, 1);
+
+      const allowed = await manager.evaluateInboundAction({
+        method: 'subprocess.exec',
+        spaceId: 'spc_1',
+        botId: 'bot_1',
+        cwd: ws,
+        command: 'npm test',
+      });
+      assert.equal(allowed.allowed, true);
+      assert.equal(allowed.decision, 'allow-standing-grant');
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+
+      // Mutating returned arrays must not affect cached internal state.
+      warmState.trustedWorkspaces.push('/tmp/injected');
+      warmState.standingGrants.length = 0;
+      const freshAfterMutation = manager.load();
+      assert.equal(freshAfterMutation.trustedWorkspaces.length, 1);
+      assert.equal(freshAfterMutation.standingGrants.length, 1);
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+
+      // Workspace revocation applies immediately on warm cache.
+      workspaceAllowed = false;
+      const afterRevokeWs = manager.load();
+      assert.deepEqual(afterRevokeWs.trustedWorkspaces, []);
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+      workspaceAllowed = true;
+
+      // Standing grant expiry applies immediately when now() advances past expiresAtMs on warm cache.
+      currentTime += 60_001;
+      const afterExpiry = manager.load();
+      assert.deepEqual(afterExpiry.standingGrants, []);
+      const deniedExpired = await manager.evaluateInboundAction({
+        method: 'subprocess.exec',
+        spaceId: 'spc_1',
+        botId: 'bot_1',
+        cwd: ws,
+        command: 'npm test',
+      });
+      assert.equal(deniedExpired.allowed, false);
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+
+      // Keychain lock fails closed immediately on warm cache.
+      available = false;
+      const locked = manager.load();
+      assert.equal(locked.keychainUnavailable, true);
+      assert.equal(locked.lockedToEnforce, true);
+      assert.equal(locked.effectiveMode, 'enforce');
+      available = true;
+
+      // Re-warm then delete .seal externally -> fails closed on immediate next read.
+      assert.equal(manager.load().sealIntact, true);
+      fs.rmSync(manager.sealFilePath);
+      const missingSeal = manager.load();
+      assert.equal(missingSeal.tamperDetected, true);
+      assert.equal(missingSeal.lockedToEnforce, true);
+      assert.equal(missingSeal.reason, 'seal-missing');
+    } finally {
+      fs.readFileSync = origReadFileSync;
+    }
+  });
+});
+
 test('computer-use ALWAYS requires explicit confirmation across off, observe, and enforce modes and fails closed on tamper', async () => {
   await withOwnedTempDir('wisle-trust-cu-', async (dir) => {
     const ws = path.join(dir, 'workspace');

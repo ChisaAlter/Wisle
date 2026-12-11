@@ -19,6 +19,49 @@ import { createElement } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import katex from 'katex'
 
+export const MAX_KATEX_CACHE_ENTRIES = 256
+export const MAX_KATEX_CACHE_BYTES = 2 * 1024 * 1024
+export const MAX_KATEX_SOURCE_CHARS = 32 * 1024
+const MAX_KATEX_ENTRY_BYTES = 512 * 1024
+
+interface KatexCacheEntry {
+  node: ReactNode
+  bytes: number
+}
+
+const katexCache = new Map<string, KatexCacheEntry>()
+let katexCacheBytes = 0
+
+function touchKatexCache(key: string): ReactNode | undefined {
+  const entry = katexCache.get(key)
+  if (entry === undefined) return undefined
+  katexCache.delete(key)
+  katexCache.set(key, entry)
+  return entry.node
+}
+
+function storeKatexCache(key: string, node: ReactNode, htmlChars: number): void {
+  const bytes = Math.max(64, (key.length + htmlChars) * 2)
+  if (bytes > MAX_KATEX_ENTRY_BYTES) return
+  const existing = katexCache.get(key)
+  if (existing !== undefined) {
+    katexCache.delete(key)
+    katexCacheBytes -= existing.bytes
+  }
+  while (
+    katexCache.size > 0
+    && (katexCache.size >= MAX_KATEX_CACHE_ENTRIES || katexCacheBytes + bytes > MAX_KATEX_CACHE_BYTES)
+  ) {
+    const oldest = katexCache.entries().next().value
+    if (oldest === undefined) break
+    const [oldestKey, oldestEntry] = oldest
+    katexCache.delete(oldestKey)
+    katexCacheBytes -= oldestEntry.bytes
+  }
+  katexCache.set(key, { node, bytes })
+  katexCacheBytes += bytes
+}
+
 /**
  * Convert one inline `style` attribute string into React's style object.
  * KaTeX emits only plain kebab-case declarations (no custom properties and no
@@ -64,6 +107,21 @@ function domToReact(node: ChildNode, key: number): ReactNode {
  * parse (colored with KaTeX's stock `errorColor`, matching rehype-katex).
  */
 export function renderTexToReact(value: string, displayMode: boolean): ReactNode {
+  if (value.length > MAX_KATEX_SOURCE_CHARS) {
+    return (
+      <span
+        className="katex-error"
+        style={{ color: 'var(--dsw-alias-state-error-primary)' }}
+        title={`TeX expression exceeded ${MAX_KATEX_SOURCE_CHARS} characters`}
+      >
+        {value}
+      </span>
+    )
+  }
+  const cacheKey = `${displayMode ? '1' : '0'}:${value}`
+  const cached = touchKatexCache(cacheKey)
+  if (cached !== undefined) return cached
+
   let html: string
   try {
     html = katex.renderToString(value, { displayMode, throwOnError: true })
@@ -86,5 +144,7 @@ export function renderTexToReact(value: string, displayMode: boolean): ReactNode
     }
   }
   const parsed = new DOMParser().parseFromString(html, 'text/html')
-  return [...parsed.body.childNodes].map(domToReact)
+  const rendered = [...parsed.body.childNodes].map(domToReact)
+  storeKatexCache(cacheKey, rendered, html.length)
+  return rendered
 }
