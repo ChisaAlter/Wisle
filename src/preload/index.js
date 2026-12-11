@@ -750,9 +750,7 @@ if (role === 'harness' && isMainFrame) {
           if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
           applyTransparencyEnabled(enabled);
         })
-        .catch(() => {
-          // Live transparency query is cosmetic; fallback keeps argv and live push sync.
-        });
+        .catch(() => { /* Live transparency query is cosmetic; fallback keeps argv and live push sync. */ });
     }
     if (!installRootBridge()) {
       if (typeof MutationObserver === 'function') {
@@ -770,13 +768,8 @@ if (role === 'harness' && isMainFrame) {
   }
 }
 
-if (api) {
-  contextBridge.exposeInMainWorld('shell', api);
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
-}
+if (api) contextBridge.exposeInMainWorld('shell', api);
+if (typeof module !== 'undefined') module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
 
 if (isMainFrame && typeof document !== 'undefined' && role !== null && ['boot', 'harness', 'launcher'].includes(role)) {
   const applyRendering = (/** @type {boolean} */ minimal) => {
