@@ -11,7 +11,7 @@
  *   with an audit trail (never bypassing non-owner IM or abort guards).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 import {
   ABORTED_TEXT,
   NON_OWNER_IM_REFUSAL_TEXT,
