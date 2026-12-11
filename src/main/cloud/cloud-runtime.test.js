@@ -1835,3 +1835,151 @@ test('cloudRuntime reconnect() and handleSystemResume() recover active/unpaired 
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('warm cloudRuntime.getState() and burst of 50 inbound tunnel RPCs perform zero disk reads and zero keychain decrypts', async () => {
+  await withOwnedTempDir('wisle-cloud-runtime-cache-', async (tmpDir) => {
+    const ws = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(ws, { recursive: true });
+
+    const server = http.createServer((req, res) => {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      const ok = (/** @type {any} */ body) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_cache', serverMode: 'self-hosted', displayName: 'Cache Node', oauth: { enabled: false } });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/auth/login') {
+        return ok({
+          tokenType: 'Bearer',
+          accessToken: 'jwt-cache',
+          refreshToken: 'ref-cache',
+          expiresInSec: 3600,
+          user: { id: 'u_cache', email: 'cache@example.com' },
+          defaultSpace: { id: 'sp_cache', name: 'Cache Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/devices/register') {
+        return ok({ deviceId: 'dev_cache_1', deviceSecret: 'sec_cache_1', serverId: 'srv_cache' });
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    let decryptCalls = 0;
+    const countingStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(`dpapi:${text}`, 'utf8'),
+      decryptString: (buffer) => {
+        decryptCalls += 1;
+        const raw = buffer.toString('utf8');
+        if (!raw.startsWith('dpapi:')) throw new Error('corrupt ciphertext');
+        return raw.slice('dpapi:'.length);
+      },
+    };
+
+    /** @type {any[]} */
+    const sentFrames = [];
+    /** @type {any} */
+    let activeSocket = null;
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      officialServerOrigin: origin,
+      safeStorage: countingStorage,
+      workspaceAuthority: createWorkspaceAuthority({ workspace: ws }),
+      confirmNative: async () => ({ approved: true }),
+      webSocketFactory: () => {
+        const sock = new (require('node:events'))();
+        /** @type {any} */ (sock).readyState = 1;
+        /** @type {any} */ (sock).send = (/** @type {string} */ raw) => {
+          const frame = JSON.parse(raw);
+          sentFrames.push(frame);
+          if (frame.type === 'device.hello') {
+            sock.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: frame.deviceId }));
+          }
+        };
+        /** @type {any} */ (sock).close = () => {};
+        activeSocket = sock;
+        setTimeout(() => sock.emit('open'), 1);
+        return sock;
+      },
+    });
+    await runtime.start();
+
+    const origReadFileSync = fs.readFileSync;
+    let readFileCalls = 0;
+    fs.readFileSync = /** @type {typeof fs.readFileSync} */ ((...args) => {
+      const target = String(args[0] || '');
+      if (target.startsWith(tmpDir)) readFileCalls += 1;
+      return origReadFileSync.apply(fs, args);
+    });
+
+    try {
+      await runtime.signInPassword({ email: 'cache@example.com', password: 'Password123!', serverOrigin: origin });
+      await new Promise((r) => setTimeout(r, 25));
+      await runtime.setTrustMode({ mode: 'enforce' });
+
+      // Warm up getState() and one inbound RPC.
+      const warmState = runtime.getState();
+      assert.equal(warmState.deviceState.state, 'active');
+      assert.equal(warmState.tunnelConnected, true);
+
+      const sendRpcAndWait = (/** @type {string} */ rpcId) => new Promise((resolve, reject) => {
+        const deadline = Date.now() + 2000;
+        const beforeLen = sentFrames.length;
+        activeSocket.emit('message', JSON.stringify({
+          type: 'rpc.request',
+          rpcId,
+          spaceId: 'sp_cache',
+          actorUserId: 'u_cache',
+          method: 'drive_status',
+          params: {},
+        }));
+        const poll = () => {
+          for (let i = beforeLen; i < sentFrames.length; i += 1) {
+            if (sentFrames[i]?.rpcId === rpcId) {
+              resolve(sentFrames[i]);
+              return;
+            }
+          }
+          if (Date.now() > deadline) {
+            reject(new Error(`Timed out waiting for rpc response ${rpcId}`));
+            return;
+          }
+          setTimeout(poll, 2);
+        };
+        poll();
+      });
+
+      const warmupRes = await sendRpcAndWait('rpc_warmup');
+      assert.equal(warmupRes.type, 'rpc.response');
+
+      // Steady-state getState() must perform 0 disk reads and 0 keychain decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      for (let i = 0; i < 10; i += 1) {
+        const st = runtime.getState();
+        assert.equal(st.deviceState.state, 'active');
+        assert.equal(st.trustMode.sealIntact, true);
+      }
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+
+      // Burst of 50 inbound tunnel RPCs must perform 0 disk reads and 0 keychain decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      for (let i = 0; i < 50; i += 1) {
+        const res = await sendRpcAndWait(`rpc_burst_${i}`);
+        assert.equal(res.type, 'rpc.response');
+      }
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+    } finally {
+      fs.readFileSync = origReadFileSync;
+      await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});

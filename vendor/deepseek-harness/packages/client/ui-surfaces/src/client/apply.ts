@@ -53,6 +53,20 @@ export interface BrowserOwnerProps {
   occluded?: boolean
 }
 
+/** Owner props the Whale UI surface occupant receives. */
+export interface WhaleUiOwnerProps {
+  /** Stable viewer instance id shared with inline chat frames so state persists. */
+  instanceId: string
+  /** Tab/frame title shown in the workbench tab bar and viewer chrome. */
+  title: string
+  /** OpenUI source code rendered inside the sandboxed frame. */
+  code: string
+  /** True while this Whale UI tab is the active surface. */
+  active: boolean
+  /** Close this Whale UI tab (for example, when popping out to a floating overlay). */
+  onClose: () => void
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     /** Right-panel surfaces copy. */
@@ -84,6 +98,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * Running-agents occupant. ui-agents-panel injects here.
      */
     'surfaces.agents': { kind: 'single'; scope: 'session-maybe'; owner: {} }
+    /**
+     * Pinned Whale UI interactive viewer occupant. ui-chat injects here.
+     */
+    'surfaces.whale-ui': { kind: 'single'; scope: 'session-maybe'; owner: WhaleUiOwnerProps }
   }
 }
 
@@ -101,6 +119,9 @@ interface DesktopShell {
     relativePath: string
   }) => Promise<{ ok?: boolean, url?: string } | null | undefined>
   onOpenPreviewUrl?: (handler: (payload: { url?: string }) => void) => () => void
+  onOpenWorkbenchFile?: (
+    handler: (payload: { cwd?: string; relativePath?: string; line?: number }) => void,
+  ) => () => void
 }
 
 /**
@@ -190,6 +211,42 @@ function subscribeOpenPreviewUrl(): () => void {
   return subscribe((payload) => {
     if (typeof payload?.url === 'string' && payload.url.length > 0) {
       openPreviewSurface(payload.url)
+    }
+  })
+}
+
+/**
+ * Forward floating file-preview "Open in workbench" requests into the active
+ * session's `surfaces.file` tab and sidebar resource opener.
+ * @param ctx - cordis context.
+ * @returns a disposer; a no-op when `onOpenWorkbenchFile` is absent.
+ */
+function subscribeOpenWorkbenchFile(ctx: Context): () => void {
+  const subscribe = readWindowShell()?.onOpenWorkbenchFile
+  if (typeof subscribe !== 'function') return () => {}
+  return subscribe((payload) => {
+    if (typeof payload?.relativePath !== 'string' || payload.relativePath.length === 0) return
+    const sessionId = currentSessionId(ctx)
+    const revealLine = typeof payload.line === 'number' && Number.isFinite(payload.line)
+      ? Math.max(1, Math.floor(payload.line))
+      : undefined
+    window.dispatchEvent(new CustomEvent(OPEN_SURFACE_EVENT, {
+      detail: {
+        kind: 'file',
+        relativePath: payload.relativePath,
+        ...(revealLine === undefined ? {} : { revealLine }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+      },
+    }))
+    if (sessionId !== undefined && typeof payload.cwd === 'string' && payload.cwd.length > 0) {
+      const normalized = payload.relativePath.replace(/^\/+/, '')
+      const fullPath = `${payload.cwd.replace(/\/+$/, '')}/${normalized}`
+      void openWorkspaceSurface(
+        ctx,
+        fullPath,
+        sessionId,
+        revealLine === undefined ? undefined : { line: revealLine },
+      )
     }
   })
 }
@@ -299,6 +356,7 @@ export const inject = [
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-surfaces: dictionaries')
   ctx.effect(() => subscribeOpenPreviewUrl(), 'ui-surfaces: open-preview-url')
+  ctx.effect(() => subscribeOpenWorkbenchFile(ctx), 'ui-surfaces: open-workbench-file')
   ctx.effect(() => {
     const onOpen = (event: Event): void => {
       const detail = (event as CustomEvent<{

@@ -278,6 +278,14 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
       ),
     },
     {
+      key: 'sidebarBrowser',
+      run: () => runLoggedStep(
+        '侧边栏浏览器未接入',
+        () => (typeof controller.ensureDesktopSidebarBrowser === 'function' ? controller.ensureDesktopSidebarBrowser() : null),
+        checkCurrent,
+      ),
+    },
+    {
       key: 'acpAgents',
       run: () => runLoggedStep(
         '外部 ACP 智能体插件未接入',
@@ -356,8 +364,10 @@ function commitCoreBuiltins(controller, patchFiles, out, desktopInstall) {
   if (eng?.ok && eng.overlayFile) controller.dsh.log(eng.added ? '已接入桌面工程规范' : '桌面工程规范已就绪', 'app');
 
   const platformSession = commitLogged(controller, out.platformSession);
+  const sidebarBrowser = commitLogged(controller, out.sidebarBrowser);
   const acpAgents = commitLogged(controller, out.acpAgents);
   if (platformSession?.overlayFile) patchFiles.push(platformSession.overlayFile);
+  if (sidebarBrowser?.overlayFile) patchFiles.push(sidebarBrowser.overlayFile);
   recordAcpAgentsResult(controller, acpAgents, patchFiles);
   if (desktopInstall?.overlayFile) patchFiles.push(desktopInstall.overlayFile);
 }
