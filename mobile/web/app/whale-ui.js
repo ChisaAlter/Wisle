@@ -17,6 +17,10 @@ const WHALE_VERSION = 2;
 
 const WHALE_FRAME_PREFIX = 'whale-ui:';
 
+const WHALE_CAPABILITY_ACTIONS = ['assistant', 'open-url', 'clipboard', 'download'];
+
+const WHALE_CAPABILITY_RESOURCES = ['/api/wiki', '/api/image-search', '/api/street-route'];
+
 const ALLOWED_WHALE_BUNDLES = new Set([
   'mermaid.js',
   'three.js',
@@ -130,6 +134,27 @@ function buildWhaleUiTheme() {
   return { appearance, variables };
 }
 
+/**
+ * Report host-supported Whale UI actions, resource endpoints, and current offline state.
+ */
+export function buildWhaleUiCapabilities() {
+  return {
+    actions: [...WHALE_CAPABILITY_ACTIONS],
+    resources: [...WHALE_CAPABILITY_RESOURCES],
+    offline: typeof navigator !== 'undefined' && navigator.onLine === false,
+  };
+}
+
+function buildWhaleUiContextPayload() {
+  return {
+    type: 'context',
+    theme: buildWhaleUiTheme(),
+    locale: whaleUiLocale(),
+    density: 'coarse',
+    capabilities: buildWhaleUiCapabilities(),
+  };
+}
+
 function postWhaleUiMessage(entry, payload) {
   const target = entry?.iframe?.contentWindow;
   if (!target) return;
@@ -152,13 +177,19 @@ function postWhaleUiRender(entry) {
     theme: buildWhaleUiTheme(),
     locale: whaleUiLocale(),
     density: 'coarse',
+    capabilities: buildWhaleUiCapabilities(),
   });
 }
 
-export function broadcastWhaleUiTheme() {
+function broadcastWhaleUiContext() {
+  const payload = buildWhaleUiContextPayload();
   for (const entry of whaleUiInstances.values()) {
-    if (entry.ready && entry.iframe.isConnected) postWhaleUiRender(entry);
+    if (entry.ready && entry.iframe.isConnected) postWhaleUiMessage(entry, payload);
   }
+}
+
+export function broadcastWhaleUiTheme() {
+  broadcastWhaleUiContext();
 }
 
 function bytesToBase64(bytes) {
@@ -540,6 +571,9 @@ window.addEventListener('message', (event) => {
       });
   }
 });
+
+window.addEventListener('online', broadcastWhaleUiContext);
+window.addEventListener('offline', broadcastWhaleUiContext);
 
 /**
  * Interactive Whale UI card widget with Preview / Source toggle, copy action,

@@ -49,6 +49,14 @@ internal class WhaleUiBridgeCallbacks(
     val onMissingAssets: (String) -> Unit = {},
 )
 
+internal class WhaleUiRenderSyncState(
+    var lastRenderProgram: String? = null,
+    var lastRenderLanguage: String = "",
+    var lastRenderStreaming: Boolean? = null,
+    var lastRenderAppearance: String = "",
+    var lastThemeVars: Map<String, String>? = null,
+)
+
 internal class WhaleUiBridgeController(
     val webView: WebView,
     var callbacks: WhaleUiBridgeCallbacks = WhaleUiBridgeCallbacks(),
@@ -57,11 +65,7 @@ internal class WhaleUiBridgeController(
     val destroyed = AtomicBoolean(false)
     var isReady: Boolean = false
     var missingAssetsError: String = ""
-    var lastRenderProgram: String? = null
-    var lastRenderLanguage: String = ""
-    var lastRenderStreaming: Boolean? = null
-    var lastRenderAppearance: String = ""
-    var lastThemeHash: Int = 0
+    val renderSync = WhaleUiRenderSyncState()
 
     fun postToViewer(message: JsonObject) {
         if (destroyed.get()) return
