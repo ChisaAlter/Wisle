@@ -44,6 +44,7 @@ function createDesktopUpdateCenter({
   saveConfig,
   taskProtection,
   beforeInstall = /** @type {(() => Promise<void>) | undefined} */ (undefined),
+  onQuitScheduled = /** @type {(() => void) | undefined} */ (undefined),
   log = (/** @type {string} */ _message) => {},
 }) {
   const update = require('../update');
@@ -85,9 +86,13 @@ function createDesktopUpdateCenter({
       if (typeof beforeInstall === 'function') {
         await beforeInstall();
       }
-      return update.launchPreparedInstaller(info(target), file, () => {}, {
+      const result = await update.launchPreparedInstaller(info(target), file, () => {}, {
         taskProtection, quitAfterInstall: app.isPackaged, installerArgs,
       });
+      if (result?.launched && app.isPackaged && typeof onQuitScheduled === 'function') {
+        onQuitScheduled();
+      }
+      return result;
     },
     compareVersions: update.compareVersions,
     log,

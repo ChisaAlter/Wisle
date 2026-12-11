@@ -11,6 +11,8 @@
  * @property {boolean} stoppingForQuit — the quit commit started resource teardown
  * @property {boolean} quitInProgress — one quit attempt stays latched until exit
  * @property {boolean} nativeQuitReady — cleanup authorized the final native close
+ * @property {boolean} sessionEnding — OS shutdown/log-off is underway (bypass quit confirm)
+ * @property {boolean} skipQuitConfirmation — explicit peer/updater quit already authorized
  * @property {boolean} closingOverlayActive — closing overlay owns window input
  * @property {any} desktopResources — registerIpc() return (pty/preview/launcher)
  * @property {boolean} qaQuitIntercepted — DSH_QA_SHELL intercepted a quit request
@@ -40,6 +42,8 @@ function createShellState() {
     stoppingForQuit: false,
     quitInProgress: false,
     nativeQuitReady: false,
+    sessionEnding: false,
+    skipQuitConfirmation: false,
     // Shell-owned input block for the shortcut bridge: while the closing
     // overlay owns the window, bound chords and menu dispatch must not run
     // commands.

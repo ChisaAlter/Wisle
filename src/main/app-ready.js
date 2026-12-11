@@ -452,6 +452,7 @@ async function runAppReady({
       saveConfig,
       taskProtection,
       beforeInstall: () => commandManager.idle(),
+      onQuitScheduled: () => { state.skipQuitConfirmation = true; },
       log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });

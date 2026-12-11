@@ -91,6 +91,7 @@ function assertOrdered(anchor, markers) {
 // observe the same value before and after the split.
 const STATE_KEYS = [
   'quitting', 'stoppingForQuit', 'quitInProgress', 'nativeQuitReady',
+  'sessionEnding', 'skipQuitConfirmation',
   'closingOverlayActive', 'desktopResources', 'qaQuitIntercepted',
   'backgroundStartup', 'launcherWindowHandle', 'updateCenter',
   'platformView', 'platformSessionRefresh',
@@ -113,6 +114,8 @@ function shellState(overrides = {}) {
     stoppingForQuit: false,
     quitInProgress: false,
     nativeQuitReady: false,
+    sessionEnding: false,
+    skipQuitConfirmation: false,
     closingOverlayActive: false,
     desktopResources: null,
     qaQuitIntercepted: false,
@@ -409,12 +412,14 @@ function productionQuitSlice() {
 
 function quitContext(state, overrides = {}) {
   const appEvents = new EventEmitter();
+  const powerEvents = new EventEmitter();
   const context = {
     state,
     dsh: { log: () => {} },
     taskProtection: {
       coordinate: async () => ({ proceeded: true }),
       cleanupAfterQuit: async () => {},
+      isCommitted: () => false,
     },
     harness: { shutdown: async () => {} },
     cleanupDesktopResources: async () => {},
@@ -428,6 +433,7 @@ function quitContext(state, overrides = {}) {
     hideOnClose: () => false,
     qaEnv: () => false,
     process,
+    powerMonitor: powerEvents,
     console,
     setTimeout,
     clearTimeout,
@@ -443,13 +449,13 @@ function quitContext(state, overrides = {}) {
   context.app.once = appEvents.once.bind(appEvents);
   installStateAliases(context, state);
   vm.createContext(context);
-  return { context, appEvents };
+  return { context, appEvents, powerEvents };
 }
 
 function loadProductionQuit(state, overrides = {}) {
-  const { context, appEvents } = quitContext(state, overrides);
+  const { context, appEvents, powerEvents } = quitContext(state, overrides);
   const fns = vm.runInContext(productionQuitSlice(), context);
-  return { ...fns, beforeQuit: (event) => appEvents.emit('before-quit', event), context, appEvents };
+  return { ...fns, beforeQuit: (event) => appEvents.emit('before-quit', event), context, appEvents, powerEvents };
 }
 
 test('退出：before-quit 拦截后经任务保护走关闭覆盖层与六件套关停再 app.quit', async () => {
@@ -461,12 +467,13 @@ test('退出：before-quit 拦截后经任务保护走关闭覆盖层与六件�
         events.push(`coordinate:${op}`);
         assert.equal(op, 'quit');
         assert.equal(opts.terminal, true);
-        assert.equal(opts.preConfirmed, true);
+        assert.equal(opts.preConfirmed, false);
         assert.equal(opts.drainTimeoutMs, 3000);
         await opts.commit();
         return { proceeded: true };
       },
       cleanupAfterQuit: async () => events.push('protection-cleanup'),
+      isCommitted: () => false,
     },
     harness: { shutdown: async () => events.push('harness-shutdown') },
     cleanupDesktopResources: async () => events.push('desktop-cleanup'),
@@ -516,6 +523,62 @@ test('退出：任务保护放行失败时执行有界清理后直接 app.exit(0
   assert.equal(events.at(-1), 'app.exit:0');
   assert.equal(state.nativeQuitReady, false);
   assert.equal(state.quitInProgress, false);
+});
+
+test('退出：用户取消确认后复位 quitting 与 quitInProgress，不执行关停或 app.exit', async () => {
+  const events = [];
+  const state = shellState();
+  const { beforeQuit } = loadProductionQuit(state, {
+    taskProtection: {
+      coordinate: async (_op, opts) => {
+        assert.equal(opts.preConfirmed, false);
+        return { proceeded: false, code: 'cancelled' };
+      },
+      cleanupAfterQuit: async () => events.push('protection-cleanup'),
+      isCommitted: () => false,
+    },
+    harness: { shutdown: async () => events.push('harness-shutdown') },
+    app: { quit() { events.push('app.quit'); }, exit(code) { events.push(`app.exit:${code}`); } },
+  });
+  const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  beforeQuit(event);
+  assert.equal(event.defaultPrevented, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, []);
+  assert.equal(state.quitting, false);
+  assert.equal(state.quitInProgress, false);
+  assert.equal(state.nativeQuitReady, false);
+});
+
+test('退出：系统关机与预授权退出旁路确认（sessionEnding / skipQuitConfirmation / powerMonitor）', async () => {
+  for (const scenario of [
+    { name: 'sessionEnding', init: (state) => { state.sessionEnding = true; } },
+    { name: 'skipQuitConfirmation', init: (state) => { state.skipQuitConfirmation = true; } },
+    { name: 'powerMonitor shutdown', platform: 'darwin', init: (_state, fx) => { fx.powerEvents.emit('shutdown'); } },
+  ]) {
+    let seenPreConfirmed;
+    const state = shellState();
+    const fx = loadProductionQuit(state, {
+      ...(scenario.platform ? { process: { platform: scenario.platform, env: {} } } : {}),
+      taskProtection: {
+        coordinate: async (_op, opts) => {
+          seenPreConfirmed = opts.preConfirmed;
+          await opts.commit();
+          return { proceeded: true };
+        },
+        cleanupAfterQuit: async () => {},
+        isCommitted: () => false,
+      },
+      app: { quit() { fx.appEvents.emit('quit', {}, 0); }, exit() {} },
+    });
+    scenario.init(state, fx);
+    const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    fx.beforeQuit(event);
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(seenPreConfirmed, true, scenario.name);
+  }
 });
 
 test('退出：window-all-closed 在非 darwin 且不驻留时走 quitApp', () => {

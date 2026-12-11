@@ -131,11 +131,13 @@ function createUpdateFlow({
     await state.commandManager?.idle?.();
     state.updateInstalling = true;
     try {
-      return await state.desktopResources.launcher.installUpdate(onProgress, {
+      const result = await state.desktopResources.launcher.installUpdate(onProgress, {
         confirmUnverified: confirmUnverifiedColdStart,
         expectedCheck: check,
         downloadMode: check?.downloadMode,
       });
+      markUpdateQuitScheduled(result);
+      return result;
     } finally {
       state.updateInstalling = false;
     }
@@ -270,6 +272,7 @@ function createUpdateFlow({
           expectedCheck: info,
           downloadMode: ask.downloadMode,
         });
+        markUpdateQuitScheduled(result);
       } finally {
         state.updateInstalling = false;
       }
@@ -311,6 +314,15 @@ function createUpdateFlow({
       message: `当前已是最新版本 ${currentVersion()}`,
       noLink: true,
     });
+  }
+
+  /**
+   * @param {any} result
+   */
+  function markUpdateQuitScheduled(result) {
+    if (result?.launched && typeof app !== 'undefined' && app.isPackaged) {
+      state.skipQuitConfirmation = true;
+    }
   }
 
   return {

@@ -52,6 +52,7 @@ function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedU
       return win;
     }
     mainCloseBound.add(win);
+    bindSessionEnd(win);
     win.on('close', (/** @type {any} */ event) => {
       if (state.quitting) {
         // Keep windows alive until cleanup authorizes the final native close.
@@ -85,6 +86,7 @@ function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedU
       return win;
     }
     launcherCloseBound.add(win);
+    bindSessionEnd(win);
     // A late check can also settle while the launcher is already on screen.
     win.on('show', () => {
       state.launcherWindowHandle = win;
@@ -105,6 +107,24 @@ function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedU
       quitApp();
     });
     return win;
+  }
+
+  /**
+   * Track OS shutdown/log-off so before-quit bypasses confirmation without
+   * blocking the OS. On non-Windows platforms, renewed window attention clears
+   * a previously cancelled shutdown signal.
+   * @param {any} win
+   */
+  function bindSessionEnd(win) {
+    const platform = typeof process !== 'undefined' ? process.platform : '';
+    if (platform === 'win32') {
+      // Shutdown, restart, and log-off must not wait on a confirmation.
+      // query-session-end can be vetoed by another app with no follow-up.
+      win.on('session-end', () => { state.sessionEnding = true; });
+    } else {
+      win.on('focus', () => { state.sessionEnding = false; });
+      win.on('show', () => { state.sessionEnding = false; });
+    }
   }
 
   /**

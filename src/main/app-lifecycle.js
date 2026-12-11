@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, dialog } = require('electron');
+const { app, dialog, powerMonitor } = require('electron');
 const { loadConfig, saveConfig } = require('./config');
 const { hideOnClose } = require('./close-behavior');
 const {
@@ -95,6 +95,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
       if (!result.proceeded) {
         return { ok: false, code: result.code || 'cancelled' };
       }
+      state.skipQuitConfirmation = true;
       state.quitting = true;
       setTimeout(() => quitApp(), 250);
       return { ok: true, quit: true };
@@ -109,6 +110,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
         return { ok: false, code: result.code || 'cancelled' };
       }
       // Flush the response before the process starts its protected quit.
+      state.skipQuitConfirmation = true;
       state.quitting = true;
       setTimeout(() => quitApp(), 250);
       return { ok: true, quit: true };
@@ -380,8 +382,22 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
       void finalizeQuit();
     });
 
-    // Explicit quit is already consent, including when the runtime cannot
-    // drain or shut down. Keep cleanup bounded without asking the user again.
+    if (typeof process !== 'undefined' && process.platform !== 'win32'
+      && typeof powerMonitor !== 'undefined' && typeof powerMonitor?.on === 'function') {
+      powerMonitor.on('shutdown', () => { state.sessionEnding = true; });
+    }
+
+    function shouldBypassQuitConfirmation() {
+      return Boolean(
+        state.sessionEnding
+        || state.skipQuitConfirmation
+        || (typeof taskProtection.isCommitted === 'function' && taskProtection.isCommitted()),
+      );
+    }
+
+    // User-initiated quit checks taskProtection and confirms before teardown
+    // when active/scheduled work or unknown coverage is present; OS shutdown,
+    // peer stop/install, and updater takeovers bypass confirmation.
     async function finalizeQuit() {
       if (state.quitInProgress) return;
       state.quitInProgress = true;
@@ -420,7 +436,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
       };
       const runQuitCoordinate = () => taskProtection.coordinate('quit', /** @type {Record<string, any>} */ ({
         terminal: true,
-        preConfirmed: true,
+        preConfirmed: shouldBypassQuitConfirmation(),
         // Quit gives no feedback until the drain ends; a 30 s wait read as
         // an ignored click. Work still running is cleaned up either way.
         drainTimeoutMs: 3000,
@@ -477,6 +493,10 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
           }, 5000);
           app.once('quit', () => clearTimeout(nativeQuitTimer));
           app.quit();
+          return;
+        }
+        if (result.code === 'cancelled') {
+          state.quitting = false;
           return;
         }
         dsh.log(`退出：自动完成关停：${JSON.stringify({

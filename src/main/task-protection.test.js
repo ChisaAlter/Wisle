@@ -299,6 +299,7 @@ function productionQuit(overrides = {}) {
   const requestStart = indexSource.indexOf('function quitApp()');
   const requestEnd = indexSource.indexOf('function ignoreFailure(', requestStart);
   const appEvents = new (require('node:events').EventEmitter)();
+  const powerEvents = new (require('node:events').EventEmitter)();
   const closeStart = windowsSource.indexOf('function bindMainClose(');
   const closeEnd = windowsSource.indexOf('async function openLauncher(', closeStart);
   assert.ok(closeStart >= 0 && closeEnd > closeStart);
@@ -306,7 +307,8 @@ function productionQuit(overrides = {}) {
   const context = {
     state: {
       quitting: true, stoppingForQuit: false, closingOverlayActive: false,
-      quitInProgress: false, nativeQuitReady: false, launcherWindowHandle: null,
+      quitInProgress: false, nativeQuitReady: false, sessionEnding: false,
+      skipQuitConfirmation: false, launcherWindowHandle: null,
       ...stateOverrides,
     },
     console,
@@ -321,6 +323,7 @@ function productionQuit(overrides = {}) {
     firstVisibleWindow: () => null,
     confirmDialog: async () => assert.fail('explicit quit must never open a second confirmation'),
     app: { quit: () => assert.fail('unexpected quit'), exit: () => assert.fail('unexpected force exit') },
+    powerMonitor: powerEvents,
     qaEnv: () => false, process,
     mainCloseBound: new WeakSet(), launcherCloseBound: new WeakSet(),
     hideOnClose: require('./close-behavior').hideOnClose,
@@ -332,14 +335,18 @@ function productionQuit(overrides = {}) {
   const functions = vm.runInNewContext(lifecycleSource.slice(start, end) + '\n' + indexSource.slice(requestStart, requestEnd)
     + '\n' + windowsSource.slice(closeStart, closeEnd)
     + '; ({ quit: finalizeQuit, request: quitApp, bindMainClose, bindLauncherClose })', context);
-  return { ...functions, beforeQuit: event => appEvents.emit('before-quit', event), appEvents, context };
+  return { ...functions, beforeQuit: event => appEvents.emit('before-quit', event), appEvents, powerEvents, context };
 }
 
-test('production quit skips all prompts and retains inspection, lock and all resource cleanup', async () => {
+test('production quit prompts on active work and runs full cleanup after confirmation', async () => {
   const events = [];
+  const prompts = [];
   const { protection, calls } = makeProtection({
     inspection: DIRTY_INSPECTION,
-    confirm: async () => assert.fail('explicit quit must not ask again'),
+    confirm: async (op, inspection) => {
+      prompts.push({ op, count: inspection.activeWork.length });
+      return true;
+    },
   });
   protection.onCommitCleanup(() => events.push('services-stop'));
   const { quit, appEvents } = productionQuit({
@@ -352,9 +359,155 @@ test('production quit skips all prompts and retains inspection, lock and all res
     app: { quit: () => { events.push('quit'); appEvents.emit('quit', {}, 0); }, exit: () => assert.fail('healthy shutdown uses app.quit') },
   });
   await quit();
+  assert.deepEqual(prompts, [{ op: 'quit', count: 1 }]);
   assert.deepEqual(events, ['shutdown', 'cleanup', 'pet-dispose', 'control-stop', 'peer-stop', 'services-stop', 'quit']);
   assert.deepEqual(calls.map(call => call.op), ['inspect', 'acquire', 'inspect']);
   assert.equal(protection.isCommitted(), true);
+});
+
+test('production quit cancelled by user resets quitting state without shutdown and blocks re-entrant prompts', async () => {
+  let resolveConfirm;
+  let confirmCalls = 0;
+  let shutdownCalls = 0;
+  const { protection } = makeProtection({
+    inspection: DIRTY_INSPECTION,
+    confirm: () => {
+      confirmCalls += 1;
+      return new Promise((resolve) => { resolveConfirm = resolve; });
+    },
+  });
+  const { quit, request, beforeQuit, context } = productionQuit({
+    state: { quitting: true },
+    taskProtection: protection,
+    harness: { shutdown: async () => { shutdownCalls += 1; } },
+    app: {
+      quit: () => assert.fail('cancelled quit must not call app.quit'),
+      exit: () => assert.fail('cancelled quit must not call app.exit'),
+    },
+  });
+  const pending = quit();
+  await new Promise(setImmediate);
+  assert.equal(confirmCalls, 1);
+  assert.equal(context.state.quitInProgress, true);
+
+  // Repeated quit triggers while the dialog is open must not open a second prompt.
+  request();
+  const secondBeforeQuit = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  beforeQuit(secondBeforeQuit);
+  assert.equal(secondBeforeQuit.defaultPrevented, true);
+  assert.equal(confirmCalls, 1);
+
+  resolveConfirm(false);
+  await pending;
+  assert.equal(shutdownCalls, 0);
+  assert.equal(context.state.quitting, false);
+  assert.equal(context.state.quitInProgress, false);
+  assert.equal(context.state.nativeQuitReady, false);
+  assert.equal(protection.isCommitted(), false);
+});
+
+test('production quit skips confirmation silently when inspection is clean', async () => {
+  const events = [];
+  const { protection, calls } = makeProtection({
+    inspection: CLEAN_INSPECTION,
+    confirm: async () => assert.fail('clean inspection must not prompt'),
+  });
+  const { quit, appEvents } = productionQuit({
+    taskProtection: protection,
+    harness: { shutdown: async () => events.push('shutdown') },
+    app: { quit: () => { events.push('quit'); appEvents.emit('quit', {}, 0); }, exit: () => assert.fail('unexpected exit') },
+  });
+  await quit();
+  assert.deepEqual(events, ['shutdown', 'quit']);
+  assert.deepEqual(calls.map(call => call.op), ['inspect', 'acquire', 'inspect']);
+});
+
+test('production quit bypasses confirmation on OS shutdown, skipQuitConfirmation, or committed protection', async () => {
+  const { EventEmitter } = require('node:events');
+
+  // 1. Windows session-end sets sessionEnding and bypasses confirmation.
+  {
+    const events = [];
+    const { protection } = makeProtection({
+      inspection: DIRTY_INSPECTION,
+      confirm: async () => assert.fail('session-end must bypass confirmation'),
+    });
+    const { quit, bindMainClose, appEvents, context } = productionQuit({
+      process: { platform: 'win32', env: {} },
+      taskProtection: protection,
+      harness: { shutdown: async () => events.push('shutdown') },
+      app: { quit: () => { events.push('quit'); appEvents.emit('quit', {}, 0); }, exit: () => assert.fail('unexpected exit') },
+    });
+    const win = new EventEmitter();
+    bindMainClose(win);
+    win.emit('session-end');
+    assert.equal(context.state.sessionEnding, true);
+    await quit();
+    assert.deepEqual(events, ['shutdown', 'quit']);
+  }
+
+  // 2. Non-Windows powerMonitor shutdown sets sessionEnding; focus/show resets it.
+  {
+    const events = [];
+    const { protection } = makeProtection({
+      inspection: DIRTY_INSPECTION,
+      confirm: async () => assert.fail('powerMonitor shutdown must bypass confirmation'),
+    });
+    const { quit, bindMainClose, appEvents, powerEvents, context } = productionQuit({
+      process: { platform: 'darwin', env: {} },
+      taskProtection: protection,
+      harness: { shutdown: async () => events.push('shutdown') },
+      app: { quit: () => { events.push('quit'); appEvents.emit('quit', {}, 0); }, exit: () => assert.fail('unexpected exit') },
+    });
+    const win = new EventEmitter();
+    bindMainClose(win);
+    powerEvents.emit('shutdown');
+    assert.equal(context.state.sessionEnding, true);
+    win.emit('focus');
+    assert.equal(context.state.sessionEnding, false);
+    powerEvents.emit('shutdown');
+    assert.equal(context.state.sessionEnding, true);
+    win.emit('show');
+    assert.equal(context.state.sessionEnding, false);
+    powerEvents.emit('shutdown');
+    await quit();
+    assert.deepEqual(events, ['shutdown', 'quit']);
+  }
+
+  // 3. skipQuitConfirmation bypasses confirmation.
+  {
+    const events = [];
+    const { protection } = makeProtection({
+      inspection: DIRTY_INSPECTION,
+      confirm: async () => assert.fail('skipQuitConfirmation must bypass confirmation'),
+    });
+    const { quit, appEvents } = productionQuit({
+      state: { skipQuitConfirmation: true },
+      taskProtection: protection,
+      harness: { shutdown: async () => events.push('shutdown') },
+      app: { quit: () => { events.push('quit'); appEvents.emit('quit', {}, 0); }, exit: () => assert.fail('unexpected exit') },
+    });
+    await quit();
+    assert.deepEqual(events, ['shutdown', 'quit']);
+  }
+
+  // 4. Already-committed terminal taskProtection (e.g. updater) bypasses confirmation.
+  {
+    const events = [];
+    const { protection } = makeProtection({
+      inspection: DIRTY_INSPECTION,
+      confirm: async () => assert.fail('committed protection must bypass confirmation'),
+    });
+    await protection.coordinate('update', { terminal: true, preConfirmed: true, commit: async () => {} });
+    assert.equal(protection.isCommitted(), true);
+    const { quit, appEvents } = productionQuit({
+      taskProtection: protection,
+      harness: { shutdown: async () => events.push('shutdown') },
+      app: { quit: () => { events.push('quit'); appEvents.emit('quit', {}, 0); }, exit: () => assert.fail('unexpected exit') },
+    });
+    await quit();
+    assert.deepEqual(events, ['shutdown', 'quit']);
+  }
 });
 
 function nativeQuitLifecycle({ blocked = '', pendingShutdown = false } = {}) {
@@ -619,13 +772,16 @@ test('finalizeQuit cancels and waits for a busy prior coordinator instead of con
   let releaseConfirm;
   const { protection } = makeProtection({
     inspection: DIRTY_INSPECTION,
-    confirm: (_op, _insp, { signal }) => new Promise((resolve) => {
-      releaseConfirm = resolve;
-      signal.addEventListener('abort', () => {
-        confirmAborted = true;
-        resolve(false);
-      }, { once: true });
-    }),
+    confirm: (op, _insp, { signal }) => {
+      if (op === 'quit') return Promise.resolve(true);
+      return new Promise((resolve) => {
+        releaseConfirm = resolve;
+        signal.addEventListener('abort', () => {
+          confirmAborted = true;
+          resolve(false);
+        }, { once: true });
+      });
+    },
   });
   let shutdownCount = 0;
   let quitCalls = 0;
@@ -829,13 +985,17 @@ test('app-lifecycle peer callbacks set quitting, desktopStop cleans auxiliary ru
   global.setTimeout = /** @type {any} */ ((fn) => { fn(); return 0; });
   try {
     state.quitting = false;
+    state.skipQuitConfirmation = false;
     await peerHandlers.onPeerStop();
     assert.equal(state.quitting, true);
+    assert.equal(state.skipQuitConfirmation, true);
     assert.equal(quits, 1);
 
     state.quitting = false;
+    state.skipQuitConfirmation = false;
     await peerHandlers.onPeerInstall();
     assert.equal(state.quitting, true);
+    assert.equal(state.skipQuitConfirmation, true);
     assert.equal(quits, 2);
   } finally {
     global.setTimeout = origSetTimeout;
