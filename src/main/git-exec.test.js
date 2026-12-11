@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { killProcessTree } = require('./git-exec');
+const { killProcessTree, run } = require('./git-exec');
 
 function fakeChild(pid) {
   const child = { killed: 0, kill: () => { child.killed += 1; } };
@@ -80,3 +80,28 @@ test('killProcessTree without a pid uses child.kill', async () => {
   await settle();
   assert.equal(child.killed, 1);
 });
+
+test('run pipes limits.input to child stdin including NUL-delimited payloads', async () => {
+  const payload = 'alpha\0beta/gamma\0';
+  const result = await run(
+    process.execPath,
+    ['-e', 'const chunks = []; process.stdin.on("data", c => chunks.push(c)); process.stdin.on("end", () => process.stdout.write(Buffer.concat(chunks)));'],
+    process.cwd(),
+    { input: payload },
+  );
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, payload);
+  assert.equal(result.truncated, false);
+});
+
+test('run settles cleanly when a child exits before consuming limits.input', async () => {
+  const result = await run(
+    process.execPath,
+    ['-e', 'process.exit(0)'],
+    process.cwd(),
+    { input: 'x'.repeat(256 * 1024) },
+  );
+  assert.equal(result.code, 0);
+  assert.equal(result.timedOut, false);
+});
+

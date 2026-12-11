@@ -133,4 +133,19 @@ test('registerCloudIpc mounts all 34 shell:cloud-* invoke channels and forwards 
   unsubscribe();
   emitter.emit('state', { signedIn: true });
   assert.equal(sentEvents.length, 1);
+
+  const callsBeforeReject = calls.length;
+  await assert.rejects(
+    () => handlers.get('shell:cloud-session-export')?.({}, { sessionId: 'ses_1', dshHome: '/tmp/evil' }),
+    (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+  );
+  await assert.rejects(
+    () => handlers.get('shell:cloud-session-import')?.({}, { sessionId: 'ses_cloud', dshHome: '/tmp/evil' }),
+    (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+  );
+  await assert.rejects(
+    () => handlers.get('shell:cloud-session-import')?.({}, { bundle: { manifest: {} } }),
+    (/** @type {any} */ err) => err?.code === 'VALIDATION_ERROR',
+  );
+  assert.equal(calls.length, callsBeforeReject, 'rejected session transfer payloads must not reach cloudRuntime');
 });

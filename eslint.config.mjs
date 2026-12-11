@@ -17,6 +17,7 @@ const CHECKED_FILES = [
   'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-remote/**/*.{js,mjs,cjs}',
   'vendor/dsh-shared/**/*.{js,mjs,cjs}',
+  'vendor/dsh-cloud/**/*.{js,mjs,cjs}',
   'dsh-acp/**/*.{js,mjs,cjs}',
 ];
 
@@ -49,6 +50,9 @@ const NODE_ESM_FILES = [
   'vendor/dsh-remote/lib/**/*.{js,mjs}',
   'vendor/dsh-remote/plugin-src/**/*.mjs',
   'vendor/dsh-shared/lib/**/*.{js,mjs}',
+  'vendor/dsh-cloud/lib/**/*.{js,mjs}',
+  'vendor/dsh-cloud/scripts/**/*.mjs',
+  'vendor/dsh-cloud/tests/**/*.{js,mjs}',
   'dsh-acp/lib/**/*.{js,mjs}',
   'dsh-acp/tests/**/*.{js,mjs}',
   'dsh-acp/tools/**/*.{js,mjs}',
@@ -65,6 +69,7 @@ const BROWSER_SCRIPT_FILES = [
 const BROWSER_MODULE_FILES = [
   'mobile/web/**/*.{js,mjs}',
   'vendor/dsh-remote/plugin-src/client/**/*.js',
+  'vendor/dsh-cloud/client-src/**/*.js',
   'dsh-acp/client-src/**/*.js',
 ];
 
@@ -198,6 +203,7 @@ export default [
       'vendor/dsh-deepseek-tools/client/**', // 页面侧注入脚本（本期范围外）
       'vendor/dsh-deepseek-tools/tests/**', // 插件测试（本期范围外）
       'vendor/dsh-remote/lib/client.js', // 打包产物（esbuild，源码在 plugin-src/client）
+      'vendor/dsh-cloud/client/client.js', // 打包产物（esbuild，源码在 vendor/dsh-cloud/client-src）
       'dsh-acp/client/client.js', // 打包产物（esbuild，源码在 dsh-acp/client-src）
       'dsh-acp/lib/vendor/**', // 打包产物（tools/runtime-build 输出）
       // 范围内的打包 / 第三方产物
@@ -770,6 +776,7 @@ export default [
       'src/launcher/**/*.{js,mjs,cjs}',
       'mobile/web/**/*.{js,mjs}',
       'vendor/dsh-remote/plugin-src/client/**/*.{js,mjs}',
+      'vendor/dsh-cloud/client-src/**/*.{js,mjs}',
       'dsh-acp/client-src/**/*.{js,mjs}',
     ],
     ignores: ['**/*.test.{js,mjs,cjs}', '**/*.child.cjs', '**/*.fixture.*', '**/*-test-kit.cjs'],

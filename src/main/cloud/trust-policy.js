@@ -62,6 +62,11 @@ const COMPUTER_USE_METHODS = new Set([
   'window.focus',
 ]);
 
+const SUBPROCESS_COMMAND_METHODS = new Set([
+  'subprocess.exec',
+  'dev_loop_start',
+]);
+
 const TIER_RANK = Object.freeze({
   'read-only': 1,
   run: 2,
@@ -259,6 +264,13 @@ function buildValidatedStandingGrant(input, currentMs) {
   const toolAllowlist = validateStandingGrantTools(input.toolAllowlist, allowedTier);
   const pathPrefixes = sanitizePrefixList(input.pathPrefixes, normalizeRelativePrefix);
   const commandPrefixes = sanitizePrefixList(input.commandPrefixes, normalizeCommandPrefix);
+  const allowsSubprocessCommand = toolAllowlist.some((tool) => SUBPROCESS_COMMAND_METHODS.has(tool));
+  if (allowsSubprocessCommand && commandPrefixes.length === 0) {
+    throw createCloudError(
+      'VALIDATION_ERROR',
+      'standing-grant allowing subprocess.exec or dev_loop_start must scope commandPrefixes',
+    );
+  }
   if (allowedTier === 'run' && !logicalRepoKey && pathPrefixes.length === 0 && commandPrefixes.length === 0) {
     throw createCloudError(
       'VALIDATION_ERROR',

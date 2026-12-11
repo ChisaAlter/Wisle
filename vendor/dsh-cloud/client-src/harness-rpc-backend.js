@@ -513,7 +513,7 @@ function unwrapServerEnvelope(envelope, expectedRpcId) {
 
 async function parseHttpRpcResponse(response, channel, cleanEndpoint, expectedRpcId) {
   if (!response.ok) {
-    let parsedErr = null;
+    let parsedErr;
     try {
       parsedErr = await response.json();
     } catch {

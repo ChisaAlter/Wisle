@@ -598,7 +598,7 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   triggerBtn.props.onClick();
   tree = h.renderTree(CloudLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
   findAll(tree, (n) => n.props['data-menu-id'] === 'action:remote')[0].props.onClick();
-  tree = h.renderTree(CloudLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
+  h.renderTree(CloudLauncher, { wide: true, settingsOpen: false, openSettings: () => {}, renderSlot, t });
   capturedActionOwner.close();
   assert.equal(focusCalls, 3);
 
@@ -979,7 +979,6 @@ test('Phase 2 UI renders third-party OAuth providers, billing summary, session b
   const t = (k, v) => translateCloud('zh', k, v);
 
   const AccountSection = loaded.createCloudAccountSection({ cloudStore: store, useCloudState });
-  const HandoffActions = loaded.createSessionHandoffActions({ cloudStore: store, useCloudState });
 
   // 1) Open Private Server modal and switch to self-hosted to expose external OAuth buttons & invoke signInExternalOAuth
   let accTree = h.renderTree(AccountSection, { t });
@@ -2352,7 +2351,7 @@ test('ModelSyncExtras locks upload scope when opening form before async space cr
   // Open secret upload form when personal is selected and no credentials are synced yet.
   let tree = h.renderTree(Extras, { provider: { id: 'openai' }, t });
   findAll(tree, (n) => n.type === 'button' && n.props.role === 'switch')[0].props.onClick();
-  tree = h.renderTree(Extras, { provider: { id: 'openai' }, t });
+  h.renderTree(Extras, { provider: { id: 'openai' }, t });
 
   // Simulate background fetch delivering a space credential while the personal upload form stays open.
   await h.cloudApi.setCredentialSync({ provider: 'openai', scope: 'space', spaceId: 'sp-locked', enabled: true, secret: { apiKey: 'sp-existing' } });
@@ -2460,7 +2459,7 @@ test('Machine Switcher isolates "Open folder..." local create from global execut
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  const pendingFolder = findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
+  findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
   assert.deepEqual(
@@ -2703,10 +2702,6 @@ test('CloudAccountSection surfaces broken/tombstone/orphaned diagnosis directly 
 
 test('HeroTargetSelector omits workspace directory names and renders Capy-style session environment popup in active conversations', async () => {
   const openedSettings = [];
-  const handoffCalls = [];
-  const exportCalls = [];
-  const importCalls = [];
-  const panelCalls = [];
 
   const h = createUiHarness({
     signedIn: true,
@@ -2963,11 +2958,11 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   // 2) Active non-cloud conversation refreshes remote machines and shows SSH server icon, host name, and SSH remote workspace subtitle
   fetchCalls.length = 0;
   h.resetHooks();
-  let sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
+  h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(fetchCalls.includes('/api/dsh-remote/machines'), true);
   assert.equal(fetchCalls.includes('/api/dsh-remote/status'), true);
-  sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
+  let sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
   const sshTrigger = findAll(sshTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0];
   assert.equal(textOf(sshTrigger), 'prod-gpu-01');
   assert.equal(findAll(sshTrigger, (n) => n.props['data-icon'] === 'server').length, 1);

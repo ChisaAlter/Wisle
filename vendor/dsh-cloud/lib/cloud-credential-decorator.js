@@ -209,7 +209,7 @@ async function executeCloudCredentialQuery(control, fetchImpl, body) {
     return { status: 'unavailable', error: cloudCredError('CREDENTIAL_CHANNEL_UNAVAILABLE', message) };
   }
 
-  let data = null;
+  let data;
   try {
     data = await response.json();
   } catch {

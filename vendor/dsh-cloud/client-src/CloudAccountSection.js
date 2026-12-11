@@ -14,7 +14,6 @@ import {
   IconUserOutlineMedium,
   Input,
   SettingsSelect,
-  StateDot,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives';
 import { decodeDevicePresence } from '../../../src/shared/cloud-multiplexer/device-status.js';

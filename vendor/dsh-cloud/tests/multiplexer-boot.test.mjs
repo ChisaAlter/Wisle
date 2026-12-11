@@ -88,9 +88,7 @@ function createFakeStreamBackend(spaceId, handler) {
         return handler(endpoint, payload);
       },
       open() {
-        return (async function* empty() {
-          await Promise.resolve();
-        }());
+        return (async function* empty() {}());
       },
     },
   };
@@ -929,7 +927,7 @@ test('harness-rpc-backend resetStreams() closes half-open/in-flight sockets with
   fakeWin.__DSH_TRANSPORT__.rpc.resetStreams('reconnect-requested');
   assert.equal(firstLocalWs.readyState, 3);
   ac1.abort();
-  await stream1.return?.().catch(() => {});
+  await stream1.return?.().catch(() => { /* stream already aborted during test teardown */ });
 
   const ac2 = new AbortController();
   const stream2 = fakeWin.__DSH_TRANSPORT__.rpc.open('/api', '$events', { args: {} }, ac2.signal)[Symbol.asyncIterator]();
@@ -938,7 +936,7 @@ test('harness-rpc-backend resetStreams() closes half-open/in-flight sockets with
   assert.equal(localSocketsAfter.length, 2);
   assert.equal(localSocketsAfter[1].readyState, 1);
   ac2.abort();
-  await stream2.return?.().catch(() => {});
+  await stream2.return?.().catch(() => { /* stream already aborted during test teardown */ });
   boot.dispose();
   store.dispose();
 
