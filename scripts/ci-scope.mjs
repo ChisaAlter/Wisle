@@ -109,6 +109,7 @@ function isTypecheckSourcePath(path) {
 function isToolOnlyInfraPath(path) {
   return path === 'knip.json' ||
     path.startsWith('.cursor/rules/') ||
+    path.startsWith('.githooks/') ||
     isAgentPolicyPath(path) ||
     /^\.github\/workflows\/(?:magpie-)?cnb-mirror\.yml$/.test(path) ||
     /^scripts\/(verify-md-links\.mjs|check-regression-guards\.mjs|check-project-guards\.mjs|lib\/(?:gate|cnb-client)\.mjs|publish-release\.mjs|publish-macos-supplement\.mjs|sync-cnb\.mjs|sync-magpie-cnb\.mjs|release-download\.mjs|ci-scope\.mjs)$/.test(path)
