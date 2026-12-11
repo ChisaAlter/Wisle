@@ -14,12 +14,15 @@
 // 9. No hardcoded personal user paths or real #offer= pairing payloads in host source/docs.
 // 10. No cross-layer dependency cycles (SCCs) across production modules, and no stale
 //     entries in scripts/layer-boundary-baseline.json.
+// 11. Every shipped bundled plugin in package.json#build.extraResources with *.test.* files
+//     is mapped in scripts/lib/plugin-test-manifest.mjs (run by npm run test:plugins).
 import { join } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
+import { getPluginTestManifestMap } from './lib/plugin-test-manifest.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 const localRequire = createRequire(import.meta.url);
@@ -43,6 +46,11 @@ const GENERIC_USER_NAMES = new Set([
 ]);
 const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
 const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
+const FOCUS_OUTLINE_EXTRA_PATHS = [
+  'vendor/dsh-whale/src/client/styles/bots.css',
+  'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
+];
+const BARE_OUTLINE_SUPPRESSION_RE = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
 const BOOT_VAR_ALLOWED = new Set([
   'src/renderer/boot.css',
   'src/renderer/boot-tokens.css',
@@ -350,6 +358,7 @@ function isIgnoredDesignAsset(r) {
   return r.includes('/node_modules/')
     || r.startsWith('src/renderer/openui/')
     || r.startsWith('src/renderer/whale-ui/')
+    || r.startsWith('mobile/web/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/welcome/welcome.js'
     || r === 'src/renderer/pet-live2d/anime4k.js';
@@ -358,6 +367,199 @@ function isIgnoredDesignAsset(r) {
 /** @param {string} text */
 function stripCssComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/**
+ * Split a comma-separated CSS selector list at top-level commas.
+ * @param {string} selectorList
+ * @returns {string[]}
+ */
+function splitSelectors(selectorList) {
+  /** @type {string[]} */
+  const out = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of selectorList) {
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === ',' && depth === 0) {
+      const trimmed = current.trim();
+      if (trimmed) out.push(trimmed);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  const trimmed = current.trim();
+  if (trimmed) out.push(trimmed);
+  return out;
+}
+
+/**
+ * Advance past a balanced `{ ... }` block starting immediately after `{`.
+ * @param {string} css
+ * @param {number} start
+ * @returns {number}
+ */
+function skipBalancedBraces(css, start) {
+  let pos = start;
+  let depth = 1;
+  while (pos < css.length && depth > 0) {
+    if (css[pos] === '{') depth += 1;
+    else if (css[pos] === '}') depth -= 1;
+    pos += 1;
+  }
+  return pos;
+}
+
+/**
+ * Find the end of a CSS rule header at top-level `{`, `;`, or `}`.
+ * @param {string} css
+ * @param {number} start
+ * @returns {number}
+ */
+function findRuleHeaderEnd(css, start) {
+  let pos = start;
+  let paren = 0;
+  let bracket = 0;
+  while (pos < css.length) {
+    const ch = css[pos];
+    if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === '[') bracket += 1;
+    else if (ch === ']') bracket = Math.max(0, bracket - 1);
+    else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
+    pos += 1;
+  }
+  return pos;
+}
+
+const NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
+
+/**
+ * Extract leaf CSS rules `{ selector, body }` from a comment-stripped stylesheet.
+ * @param {string} css
+ * @returns {Array<{ selector: string, body: string }>}
+ */
+function extractCssRules(css) {
+  /** @type {Array<{ selector: string, body: string }>} */
+  const rules = [];
+  const n = css.length;
+  /** @param {number} start */
+  function scanBlock(start) {
+    let pos = start;
+    while (pos < n) {
+      while (pos < n && /[\s;]/.test(css[pos])) pos += 1;
+      if (pos >= n || css[pos] === '}') return pos + 1;
+      const headerStart = pos;
+      pos = findRuleHeaderEnd(css, pos);
+      if (pos >= n) return pos;
+      if (css[pos] === ';') { pos += 1; continue; }
+      if (css[pos] === '}') return pos + 1;
+      const header = css.slice(headerStart, pos).trim();
+      pos += 1; // skip '{'
+      if (header.startsWith('@')) {
+        pos = NESTED_AT_RULE_RE.test(header) ? scanBlock(pos) : skipBalancedBraces(css, pos);
+        continue;
+      }
+      const bodyStart = pos;
+      pos = skipBalancedBraces(css, pos);
+      const body = css.slice(bodyStart, pos - 1);
+      if (header) rules.push({ selector: header, body });
+    }
+    return pos;
+  }
+  scanBlock(0);
+  return rules;
+}
+
+/**
+ * Find bare `outline: none` / `outline: 0` declarations lacking a matching `:focus-visible` rule.
+ * @param {string} cssText
+ * @returns {string[]}
+ */
+export function findBareOutlineSuppressions(cssText) {
+  const rules = extractCssRules(stripCssComments(cssText));
+  /** @type {Set<string>} */
+  const focusVisibleBases = new Set();
+  /** @type {Set<string>} */
+  const delegatedFocusVisibleBases = new Set();
+  for (const { selector, body } of rules) {
+    const suppresses = BARE_OUTLINE_SUPPRESSION_RE.test(body);
+    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
+    if (suppresses && !hasVisualReplacement) continue;
+    for (const sel of splitSelectors(selector)) {
+      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || !/:focus-visible\b/i.test(sel)) continue;
+      for (const m of sel.matchAll(/:has\(\s*(?:[>+~]\s*)?([^(),]+?):focus-visible\b/gi)) {
+        const delegated = m[1].replace(/\s+/g, ' ').trim();
+        if (delegated) delegatedFocusVisibleBases.add(delegated);
+      }
+      const base = sel.replace(/:focus-visible\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (base) focusVisibleBases.add(base);
+    }
+  }
+  /** @type {string[]} */
+  const issues = [];
+  for (const { selector, body } of rules) {
+    if (!BARE_OUTLINE_SUPPRESSION_RE.test(body)) continue;
+    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
+    for (const sel of splitSelectors(selector)) {
+      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || /:focus-within\b/i.test(sel)) continue;
+      if (/:focus-visible\b/i.test(sel) && hasVisualReplacement) continue;
+      const base = sel.replace(/:focus\b/gi, '').replace(/\s+/g, ' ').trim();
+      const focusVisibleBase = sel.replace(/:focus(?:-visible)?\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (focusVisibleBases.has(base) || delegatedFocusVisibleBases.has(focusVisibleBase)) continue;
+      issues.push(sel.replace(/\s+/g, ' '));
+    }
+  }
+  return issues;
+}
+
+/**
+ * Extract inline `<style>...</style>` CSS content from an HTML document.
+ * @param {string} html
+ * @returns {string}
+ */
+function extractHtmlStyleBlocks(html) {
+  let css = '';
+  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    css += `${m[1]}\n`;
+  }
+  return css;
+}
+
+/**
+ * Report bare outline suppressions found in a CSS snippet.
+ * @param {string} relPath
+ * @param {string} cssText
+ * @param {string[]} violations
+ */
+function reportBareOutlineSuppressions(relPath, cssText, violations) {
+  if (!cssText) return;
+  for (const sel of findBareOutlineSuppressions(cssText)) {
+    fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
+  }
+}
+
+/**
+ * Check CSS-only design invariants on a comment-stripped stylesheet.
+ * @param {string} relPath
+ * @param {string} text
+ * @param {string[]} violations
+ */
+function checkCssDesignInvariants(relPath, text, violations) {
+  if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
+    fail(violations, relPath, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
+  }
+  if (/font-weight\s*:\s*650\b/.test(text)) {
+    fail(violations, relPath, 'forbidden font-weight: 650; use 400/500/600/700');
+  }
+  if (/(?:transition|animation)[^;{}]*backdrop-filter/i.test(text)) {
+    fail(violations, relPath, 'forbidden transition/animation on backdrop-filter; animate opacity/transform only');
+  }
+  if (!SCROLLBAR_ALLOWED.has(relPath) && /::-webkit-scrollbar/.test(text)) {
+    fail(violations, relPath, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
+  }
 }
 
 /**
@@ -371,24 +573,18 @@ function checkDesignInvariants(root, violations) {
       if (isIgnoredDesignAsset(r)) continue;
       if (!r.endsWith('.css') && !r.endsWith('.html')) continue;
       const raw = read(p);
-      const text = r.endsWith('.css') ? stripCssComments(raw) : raw.replace(/<!--[\s\S]*?-->/g, '');
+      const isCss = r.endsWith('.css');
+      const text = isCss ? stripCssComments(raw) : raw.replace(/<!--[\s\S]*?-->/g, '');
       if (!BOOT_VAR_ALLOWED.has(r) && /--boot-/.test(text)) {
         fail(violations, r, 'forbidden --boot-* token outside boot canvas');
       }
-      if (!r.endsWith('.css')) continue;
-      if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
-        fail(violations, r, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
-      }
-      if (/font-weight\s*:\s*650\b/.test(text)) {
-        fail(violations, r, 'forbidden font-weight: 650; use 400/500/600/700');
-      }
-      if (/(?:transition|animation)[^;{}]*backdrop-filter/i.test(text)) {
-        fail(violations, r, 'forbidden transition/animation on backdrop-filter; animate opacity/transform only');
-      }
-      if (!SCROLLBAR_ALLOWED.has(r) && /::-webkit-scrollbar/.test(text)) {
-        fail(violations, r, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
-      }
+      reportBareOutlineSuppressions(r, isCss ? raw : extractHtmlStyleBlocks(text), violations);
+      if (isCss) checkCssDesignInvariants(r, text, violations);
     }
+  }
+  for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
+    const abs = join(root, relPath);
+    if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);
   }
 }
 
@@ -547,6 +743,108 @@ function checkNoLeakedSecretsOrUserPaths(root, violations) {
   }
 }
 
+const PLUGIN_TEST_FILE_RE = /(?:^|\/)[^/]+\.test\.[^/]+$/;
+const PLUGIN_TEST_IGNORED_SEGMENTS = new Set(['node_modules', 'tests-dist', '.tmp', 'dist', '.git', 'artifacts']);
+
+/**
+ * Convert a simple POSIX glob (`*`, `**`, `?`) into an anchored RegExp.
+ * @param {string} pattern
+ * @returns {RegExp}
+ */
+function globToRegExp(pattern) {
+  let out = '^';
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          out += '(?:.*/)?';
+          i += 2;
+        } else {
+          out += '.*';
+          i += 1;
+        }
+      } else {
+        out += '[^/]*';
+      }
+    } else if (ch === '?') {
+      out += '[^/]';
+    } else if (/[.+^${}()|[\]\\]/.test(ch)) {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  return new RegExp(`${out}$`);
+}
+
+/**
+ * Extract shipped bundled plugin directories from package.json#build.extraResources.
+ * @param {any} pkg
+ * @returns {string[]}
+ */
+function shippedPluginDirs(pkg) {
+  const resources = pkg?.build?.extraResources;
+  if (!Array.isArray(resources)) return [];
+  /** @type {Set<string>} */
+  const dirs = new Set();
+  for (const entry of resources) {
+    if (!entry || typeof entry !== 'object') continue;
+    const from = typeof entry.from === 'string' ? entry.from.replace(/\\/g, '/').replace(/\/+$/, '') : '';
+    const filter = Array.isArray(entry.filter) ? entry.filter : [];
+    if (from === 'vendor') {
+      for (const pat of filter) {
+        if (typeof pat !== 'string' || pat.startsWith('!')) continue;
+        const m = /^([^/]+)\/\*\*$/.exec(pat);
+        if (m) dirs.add(`vendor/${m[1]}`);
+      }
+    } else if (from && !from.includes('/')) {
+      const shipsCode = filter.some((/** @type {unknown} */ pat) => typeof pat === 'string' && !pat.startsWith('!') && (pat === '**/*' || pat === 'lib/**' || pat === 'package.json'));
+      if (shipsCode) dirs.add(from);
+    }
+  }
+  return [...dirs].sort();
+}
+
+/**
+ * @param {string} root
+ * @param {string[]} violations
+ */
+function checkBundledPluginTestsMapped(root, violations) {
+  const pkgPath = join(root, 'package.json');
+  if (!existsSync(pkgPath)) return;
+  let pkg;
+  try {
+    pkg = JSON.parse(read(pkgPath));
+  } catch {
+    return;
+  }
+  const manifest = getPluginTestManifestMap();
+  for (const pluginDir of shippedPluginDirs(pkg)) {
+    const absDir = join(root, pluginDir);
+    if (!existsSync(absDir)) continue;
+    const testFiles = [];
+    for (const full of walk(absDir)) {
+      const r = rel(root, full);
+      const subParts = r.slice(pluginDir.length + 1).split('/');
+      if (subParts.some((seg) => PLUGIN_TEST_IGNORED_SEGMENTS.has(seg))) continue;
+      if (PLUGIN_TEST_FILE_RE.test(r)) testFiles.push(r);
+    }
+    if (testFiles.length === 0) continue;
+    const globs = manifest.get(pluginDir);
+    if (!globs || globs.length === 0) {
+      fail(violations, pluginDir, `shipped bundled plugin has ${testFiles.length} test file(s) but is not mapped in scripts/lib/plugin-test-manifest.mjs`);
+      continue;
+    }
+    const matchers = globs.map(globToRegExp);
+    for (const testFile of testFiles) {
+      if (!matchers.some((re) => re.test(testFile))) {
+        fail(violations, testFile, `bundled plugin test file is not covered by scripts/lib/plugin-test-manifest.mjs globs for ${pluginDir}`);
+      }
+    }
+  }
+}
+
 /**
  * @param {string} root
  * @returns {{ violations: string[], forkStats: ForkVerificationStats | null }}
@@ -564,6 +862,7 @@ export function collectWithSummary(root) {
   checkNodeVersionPin(root, violations);
   checkNoLeakedSecretsOrUserPaths(root, violations);
   checkCrossLayerCyclesAndRatchet(root, violations);
+  checkBundledPluginTestsMapped(root, violations);
   return { violations, forkStats };
 }
 

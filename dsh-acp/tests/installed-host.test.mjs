@@ -11,7 +11,11 @@ import { saveAgentsConfig } from '../lib/presets.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
 
 const hostRoot = process.env.DSH_INSTALLED_HOST_ROOT;
-if (!hostRoot) throw new Error('Set DSH_INSTALLED_HOST_ROOT to the installed desktop vendor/deepseek-harness directory.');
+if (!hostRoot) {
+  test('dsh-acp installed-host (requires DSH_INSTALLED_HOST_ROOT)', {
+    skip: 'Set DSH_INSTALLED_HOST_ROOT to the installed desktop vendor/deepseek-harness directory.',
+  }, () => {});
+} else {
 const req = createRequire(path.join(hostRoot, 'packages/subagent/subagent-spawn-in-process/package.json'));
 const load = name => import(pathToFileURL(req.resolve(name)).href);
 const { Context } = await load('@deepseek-ai/cordis');
@@ -247,3 +251,4 @@ test('installed host admits the exact parent, dispatches once and returns a dura
     fs.rmSync(root, { recursive: true });
   }
 });
+}
