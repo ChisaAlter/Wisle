@@ -4,7 +4,7 @@
 
 **把你常用的编程 Agent 接入 DeepSeek Harness 和 Wisle（鲸屿）：既能直接聊天，也能作为子代理协作。**
 
-支持 Claude Code、OpenAI Codex、Google Antigravity、Cognition Devin，以及其他兼容 [Agent Client Protocol（ACP）](https://agentclientprotocol.com/) 的服务。账号、模型和运行配置统一在 **设置 → Agent** 管理；会话底部使用 Agent 分栏选择器，集中切换 Agent、模型和推理等级。
+支持 Claude Code、OpenAI Codex、Google Antigravity、Cognition Devin，以及其他兼容 [Agent Client Protocol（ACP）](https://agentclientprotocol.com/) 的服务。账号、模型和运行配置统一在 **设置 → Agent** 管理；会话底部使用单栏 Agent 选择器，通过顶部横向标签页切换 Agent，在模型列表中搜索并一步选择模型及推理等级。
 
 [发布与下载](https://github.com/ChisaAlter/dsh-acp-agents/releases) · [问题反馈](https://github.com/ChisaAlter/dsh-acp-agents/issues) · [许可证](LICENSE)
 
@@ -20,29 +20,36 @@
 
 ## 界面预览
 
-### 在同一处选择 Agent、模型与推理等级
+### 在单栏选择器中切换 Agent、模型与推理等级
 
-左侧切换 Agent，中间搜索与选择模型，右侧调整模型声明的推理选项，并保留宿主原生团队协作开关。窄窗口下自动改为上下排列。
+底部选择器采用单栏弹出布局：顶部横向 Agent 标签页用于在 **DSH 内置**（DeepSeek Harness）与各已启用外部 Agent 之间切换；下方集成模型搜索框与分组模型列表，悬停、激活或聚焦模型行时会显示行内推理等级胶囊，点击模型或推理胶囊即可一步完成选定。底部仅在当前高亮模型声明了可编辑的非权限 ACP 会话选项时显示条件化会话选项条（需在选中该模型并开始会话后修改），统一页脚保留“管理 Agent 与账号设置…”入口以及宿主原生控件，点击 **Agent Teams** 开关等选项可在面板内切换至内置详情页并支持返回。
 
-![Wisle 中的 Agent 分栏选择器：Agent 列表、模型搜索、推理选项与团队协作开关](docs/screenshots/agent-picker.png)
+![Wisle 中的 Agent 选择器（0.5.0 界面截图）：顶部横向 Agent 标签页、模型搜索、行内推理等级胶囊、底部会话选项条与团队协作开关](https://raw.githubusercontent.com/ChisaAlter/dsh-acp-agents/main/docs/screenshots/agent-picker.png)
 
 ### 关闭 Agent，账号仍保持登录
 
-在 **设置 → Agent** 管理多个实例及账号。下图中 QA Agent 的启用开关已关闭，账号仍显示“已登录”；刷新或重新开启不会触发退出登录。
+在 **设置 → Agent** 管理多个实例、账号与子代理委派权限。下图中 QA Agent 的启用开关已关闭，账号仍显示“已登录”，同时保留每个实例独立的 **允许作为子代理** 开关；刷新或重新开启不会触发退出登录。
 
-![Agent 与账号管理：QA Agent 已关闭，但列表和账号详情仍显示已登录](docs/screenshots/agent-account.png)
+![Agent 与账号管理（0.5.0 界面截图）：QA Agent 已关闭，但列表和账号详情仍显示已登录，并展示允许作为子代理开关](https://raw.githubusercontent.com/ChisaAlter/dsh-acp-agents/main/docs/screenshots/agent-account.png)
 
-截图来自 0.4.8 在 Wisle 中的实际运行，使用合成测试 Agent；界面语言为简体中文。
+截图来自 0.5.0 在 Wisle 中的实际运行，使用合成测试 Agent；界面语言为简体中文。
 
-## 0.4.9 更新
+## 0.5.0 更新
 
-- 浏览另一个 Agent 或模型时，右栏同步预览它自己的推理等级和会话选项，不再混用当前 Agent 的参数。浏览不会切换会话；选中模型后可修改 Multitask 等选项。
-- 选中模型后菜单保持打开，可以直接继续设置推理强度，无需再次打开选择器。
-- 为强度标签和保存状态保留稳定宽度，列表导航只滚动模型列表，避免调整参数时底部控件和背景跟着移动。
+- **单栏行内选择器重构**：顶部横向 Agent 标签页按 **DSH 内置** 与各已启用外部 Agent 筛选模型；悬停、激活或聚焦模型行时显示行内推理等级胶囊，点击模型或胶囊即可一步提交并自动关闭菜单（切换失败时保留带重试按钮的提示；`Enter` / `Ctrl+1..9` 保留非默认推理等级）。
+- **条件化会话选项与内置详情页**：仅在当前高亮模型声明可编辑的非权限 ACP 会话选项时于底部显示选项条（需在选中该模型后修改）；页脚支持在面板内切换 **Agent Teams** 等宿主详情页并返回；稳定预留触发按钮与状态位宽度，改善窄窗口高度适配与列表内部滚动。
+- **安全与合规深度加固**：子代理委派改用按实例显式开启的 **允许作为子代理** 开关（默认关闭），模型发起的 `acp_delegate` 及向已结束子代理／队友追加轮次的 `send_message` 统一受主进程回环桌面确认门禁（fail-closed）约束；`runtime_mode=approval-required` 在任意宿主策略下强制人工确认；收紧 `cwd` 与 Antigravity 客户端文件边界，清洗终端子进程宿主密钥环境变量，补全本地 HTTP MCP 413 限流与回环 `Host` 校验。
+- **架构模块化、运行时清理与跨平台 CI**：将前端源码拆分为 `client-src/`，拆分运行时入口与后端模块并消除循环依赖；清理运行时内上游临时标识，引入 esbuild metafile 级 `THIRD_PARTY_NOTICES.md` 自动校验；修复 ACP v2 后台唤醒死锁、运行时热重配竞态及切换/重置/登出后的表单残留；新增 GitHub Actions（Ubuntu/Windows × Node 22/24）CI。
+
+### 0.4.9
+
+- 预览未选中 Agent／模型的独立推理等级与会话选项，不再混用当前 Agent 配置；选中模型后保持菜单打开以继续调整参数。
+- 为推理强度标签与加载指示位预留固定宽度，修复切换档位时底部控件横向跳动；模型导航只滚动列表区域。
+- 布尔参数改为标签与复选框同行；固定桌面弹窗高度并保留窄屏上下堆叠与内部滚动。
 
 ### 0.4.8
 
-- 恢复插件的 Agent 分栏选择器，保留模型搜索、键盘选择、动态会话选项及原生团队协作控件。
+- 恢复插件的 Agent 选择器，保留模型搜索、键盘选择、动态会话选项及原生团队协作控件。
 - 将 Agent 启用状态与账号认证状态分离；关闭 Agent 时仍读取已有认证标记，不为查询状态启动已关闭的 Agent。
 - 修复选模请求完成后误关闭已重新打开的菜单，并改善窄窗口布局。
 
@@ -64,17 +71,17 @@ dsh plugin --profile web add "./dsh-acp-agents-<版本号>.tgz"
 git clone https://github.com/ChisaAlter/dsh-acp-agents.git
 cd dsh-acp-agents
 npm pack
-dsh plugin --profile web add ./dsh-acp-agents-0.4.9.tgz
+dsh plugin --profile web add ./dsh-acp-agents-0.5.0.tgz
 ```
 
-当前源码包版本为 **0.4.9**；发布页中的包以其对应标签为准。
+当前源码包版本为 **0.5.0**；发布页中的包以其对应标签为准。
 
 ### 2. 配置账号
 
 1. 打开 **设置 → Agent**，添加或选择一个实例。
 2. 完成登录，或填写该 Agent 需要的 API 凭据、命令和环境变量。
 3. 测试连接并同步模型，启用该实例。
-4. 回到会话，在分栏选择器中选择 Agent、模型和可用的推理强度。
+4. 回到会话，在底部单栏选择器中切换 Agent、选择模型和可用的推理等级。
 
 Agent 开关只控制是否参与模型选择和任务执行；关闭或重新启用不会退出账号，已登录状态在刷新和重启后仍保留。退出账号请使用 **退出登录**。
 
@@ -100,7 +107,7 @@ Claude Code、Codex 和 Antigravity 支持使用 ACP Registry 托管发行版；
 
 ### 发现并启动任务
 
-先调用 `acp_agents()`，取得实际的实例 ID 和模型 ID，再调用 `acp_delegate`。例如，发现实例 ID 为 `codex` 后：
+被委派的外部 Agent 实例需先在 **设置 → Agent** 中启用并开启 **允许作为子代理**（`allowAsSubagent`，默认关闭），才会出现在 `acp_agents()` 中并允许接收委派。先调用 `acp_agents()`，取得实际的实例 ID 和模型 ID，再调用 `acp_delegate`。例如，发现实例 ID 为 `codex` 后：
 
 ```json
 {
@@ -206,7 +213,7 @@ Team 开启时，`list_agents` 返回整队，根代理名为 `lead`，成员使
 - 子代理委派还需要宿主的 `subagents`、`tools`（含 `@deepseek-ai/dsh-tools`）、受管理本地子会话接口，以及主进程桌面确认通道（`DSH_DESKTOP_INSTALL_URL` + 进程内密钥 `DSH_DESKTOP_INSTALL_TOKEN`）；无桌面确认通道的纯 CLI/Web 宿主上 `acp_delegate` 会默认 fail-closed 拒绝，但单会话 Agent 切换不受影响。
 - Agent Teams 需要宿主挂载 Team 服务。Windows 终端登录需要宿主正确释放 ConPTY，单独安装插件不会更新宿主 PTY 模块。
 
-**标准 DSH 0.2.2-rc.2**：已验证原生设置入口和能力驱动的推理选项。带历史的模型切换需要配套的服务端上下文归属修正（见 `dsh-acp/tools/host-compat/`）；插件包不会自动修改宿主模块。
+**标准 DSH 0.2.2-rc.2**：已验证原生设置入口和能力驱动的推理选项。带历史的模型切换需要配套的[服务端上下文归属修正](tools/host-compat/README.md)；插件包不会自动修改宿主模块。
 
 **DSH 0.2.2-rc.3**：此前报告的模型无法选择问题仍待运行验证；其发布源码含未知上下文容量的切换限制，不能套用 rc.2 的服务端修正。
 
