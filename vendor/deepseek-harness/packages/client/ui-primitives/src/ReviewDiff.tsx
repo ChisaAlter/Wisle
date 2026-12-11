@@ -639,6 +639,8 @@ export interface ReviewDiffProps {
   showMoreLabel?: string | ((remaining: number, nextCount: number) => string) | undefined
   /** Label or formatter for expanding all remaining kept lines at once. */
   expandRemainingLabel?: string | ((remaining: number) => string) | undefined
+  /** Zero-based index of the currently focused hunk, when keyboard navigation is active. */
+  activeHunkIndex?: number | null | undefined
 }
 
 function unifiedCommentTarget(row: DiffRow, hunk: ReviewHunk): ReviewLineCommentTarget | undefined {
@@ -709,6 +711,7 @@ const UnifiedOrWrappedSplitHunk = memo(function UnifiedOrWrappedSplitHunk({
   onLineComment,
   commentLabel,
   observeHunk,
+  active,
 }: {
   position: number
   prepared: PreparedHunk
@@ -719,11 +722,13 @@ const UnifiedOrWrappedSplitHunk = memo(function UnifiedOrWrappedSplitHunk({
   onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
   commentLabel: string
   observeHunk: (index: number, element: HTMLElement | null) => void
+  active?: boolean | undefined
 }): ReactNode {
   return (
     <section
       className={css.hunk}
       data-diff-hunk
+      data-diff-hunk-active={active ? 'true' : undefined}
       ref={(element) => { observeHunk(position, element) }}
     >
       <div className={css.hunkHeader} data-diff-hunk-header>
@@ -787,6 +792,7 @@ const SplitColumnHunk = memo(function SplitColumnHunk({
   onLineComment,
   commentLabel,
   observeHunk,
+  active,
 }: {
   position: number
   side: 'left' | 'right'
@@ -798,6 +804,7 @@ const SplitColumnHunk = memo(function SplitColumnHunk({
   onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
   commentLabel: string
   observeHunk?: ((index: number, element: HTMLElement | null) => void) | undefined
+  active?: boolean | undefined
 }): ReactNode {
   const targetSide = side === 'left' ? 'old' : 'new'
   const sideHighlights = highlighted?.[targetSide]
@@ -805,6 +812,7 @@ const SplitColumnHunk = memo(function SplitColumnHunk({
     <section
       className={css.hunk}
       data-diff-hunk
+      data-diff-hunk-active={active ? 'true' : undefined}
       ref={observeHunk === undefined ? undefined : (element) => { observeHunk(position, element) }}
     >
       <div className={css.hunkHeader} data-diff-hunk-header>
@@ -850,6 +858,7 @@ function SplitColumns({
   onLineComment,
   commentLabel,
   observeHunk,
+  activeHunkIndex,
 }: {
   hunks: readonly ReviewHunk[]
   paired: readonly PreparedHunk[]
@@ -859,6 +868,7 @@ function SplitColumns({
   onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
   commentLabel: string
   observeHunk: (index: number, element: HTMLElement | null) => void
+  activeHunkIndex?: number | null | undefined
 }): ReactNode {
   const columns = useRef<Record<'left' | 'right', HTMLDivElement | null>>({ left: null, right: null })
   const offsets = useRef({ left: { scrollLeft: 0, scrollTop: 0 }, right: { scrollLeft: 0, scrollTop: 0 } })
@@ -896,6 +906,7 @@ function SplitColumns({
                 onLineComment={onLineComment}
                 commentLabel={commentLabel}
                 observeHunk={side === 'left' ? observeHunk : undefined}
+                active={activeHunkIndex === position}
               />
             )
           })}
@@ -927,6 +938,7 @@ export function ReviewDiff({
   progressiveChunkLines,
   showMoreLabel,
   expandRemainingLabel,
+  activeHunkIndex,
 }: ReviewDiffProps): ReactNode {
   const { hunks: kept, truncated } = useMemo(() => renderedHunks(hunks), [hunks])
   const chunkSize = progressiveChunkLines !== undefined && progressiveChunkLines > 0
@@ -982,6 +994,7 @@ export function ReviewDiff({
           onLineComment={onLineComment}
           commentLabel={commentLabel}
           observeHunk={observeHunk}
+          activeHunkIndex={activeHunkIndex}
         />
       ) : preparedHunks.map((prepared, position) => (
         <UnifiedOrWrappedSplitHunk
@@ -995,6 +1008,7 @@ export function ReviewDiff({
           onLineComment={onLineComment}
           commentLabel={commentLabel}
           observeHunk={observeHunk}
+          active={activeHunkIndex === position}
         />
       ))}
       {remainingLines > 0 && (

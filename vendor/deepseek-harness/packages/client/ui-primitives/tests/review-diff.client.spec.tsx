@@ -354,4 +354,20 @@ describe('ReviewDiff', () => {
       expect(notice?.textContent).toBe('Highlight budget exceeded')
     })
   })
+
+  it('marks the active hunk with data-diff-hunk-active in both unified and split layouts', () => {
+    const hunks: ReviewHunk[] = [
+      { oldStart: 1, oldLines: 2, newStart: 1, newLines: 2, lines: ['-a', '+b'] },
+      { oldStart: 10, oldLines: 2, newStart: 10, newLines: 2, lines: ['-c', '+d'] },
+    ]
+    const { container, rerender } = render(<ReviewDiff hunks={hunks} split={false} wrap={false} activeHunkIndex={1} />)
+    const unifiedHunks = [...container.querySelectorAll('[data-diff-hunk]')]
+    expect(unifiedHunks).toHaveLength(2)
+    expect(unifiedHunks[0]?.getAttribute('data-diff-hunk-active')).toBeNull()
+    expect(unifiedHunks[1]?.getAttribute('data-diff-hunk-active')).toBe('true')
+
+    rerender(<ReviewDiff hunks={hunks} split wrap={false} activeHunkIndex={0} />)
+    const splitActive = [...container.querySelectorAll('[data-diff-hunk-active="true"]')]
+    expect(splitActive).toHaveLength(2)
+  })
 })

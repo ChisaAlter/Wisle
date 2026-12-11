@@ -23,7 +23,7 @@
     </div>
     <div class="abyss" aria-hidden="true"></div>
     <div class="core">
-      <p class="brand">
+      <h1 class="brand">
         <span class="brand-sr">Wisle</span>
         <svg class="brand-word" viewBox="0 0 340 88" width="340" height="88" aria-hidden="true">
           <defs>
@@ -42,7 +42,7 @@
           </g>
         </svg>
         <small><span class="brand-sub">BASED ON DEEPSEEK HARNESS</span></small>
-      </p>
+      </h1>
       <p class="status" id="status" role="status"><span id="status-text">启动中</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></p>
       <p class="failure" id="failure" hidden></p>
       <div class="actions" id="actions" hidden>
@@ -61,9 +61,9 @@
       </div>
     </div>
     <div class="logdrawer" id="logdrawer" hidden>
-      <div class="logdrawer-panel" role="dialog" aria-modal="true" aria-label="启动日志">
+      <div class="logdrawer-panel" role="dialog" aria-modal="true" aria-labelledby="logdrawer-title">
         <div class="logdrawer-head">
-          <span class="logdrawer-title">启动日志</span>
+          <h2 class="logdrawer-title" id="logdrawer-title">启动日志</h2>
           <span class="logdrawer-count" id="log-count">0 行</span>
           <button type="button" class="logdrawer-close" id="log-close" aria-label="关闭">×</button>
         </div>
@@ -72,6 +72,7 @@
     </div>
   </main>
   <script src="../shared/dom.js"></script>
+  <script src="../shared/status-indicator.js"></script>
   <script src="theme.js"></script>
   <script src="window-controls.js"></script>
   <script src="boot-recovery.js"></script>
