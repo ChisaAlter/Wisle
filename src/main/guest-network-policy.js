@@ -1,6 +1,7 @@
 'use strict';
 
 const { URL } = require('node:url');
+const { getHarnessOrigin } = require('./window-registry');
 
 /** Document navigations that must stay http(s) (or about:blank bootstrap for webviews). */
 const FRAME_RESOURCE_TYPES = new Set(['mainFrame', 'subFrame']);
@@ -33,13 +34,8 @@ function effectivePort(/** @type {URL} */ parsed) {
 
 function defaultControlOrigins() {
   const urls = [];
-  try {
-    const { getHarnessOrigin } = require('./window');
-    const origin = typeof getHarnessOrigin === 'function' ? getHarnessOrigin() : '';
-    if (origin) urls.push(origin);
-  } catch {
-    // Window module unavailable in isolated tests.
-  }
+  const origin = getHarnessOrigin();
+  if (origin) urls.push(origin);
   try {
     const { desktopInstallEnv } = require('./desktop-install-control');
     const controlUrl = typeof desktopInstallEnv === 'function'
