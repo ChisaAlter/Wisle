@@ -13,18 +13,29 @@ import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { deliverApprovalRespond } from '../host/approval-respond.js';
 import { respond } from '../host/rpc.js';
 import { composerOffline, operationError, setToast, showBanner } from './chrome.js?v=20261117-app-split';
-import { renderComposer, renderSlashPop } from './composer.js?v=20261117-app-split';
-import { clearApproval, draftStore, openSession } from './connect.js?v=20261117-app-split';
 import { draft, origin, state, stopBtn, store } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
-import { renderSessions, sessionRowById } from './drawer.js?v=20261117-app-split';
-import { currentModelState, currentReadOnlyReason, currentRow, promoteHeldLive, renderHeader } from './header.js?v=20261117-app-split';
-import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
-import { clearExclusiveDialogs, clearSessionView, historyRequest, startNewSessionChooser } from './new-session.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { setDrawerOpen } from './screens.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModelState, currentReadOnlyReason, currentRow, historyRequest, promoteHeldLive, sessionRowById } from './selectors.js?v=20261117-app-split';
 import { applyHistoryPayload, assertNotLegacyHostRpc, call, pullCurrentHistory, refreshHostCatalog, refreshProjections } from './session.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
+
+const draftStore = {
+  save: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
+  saveAttachments: (...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
+};
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
+const renderSlashPop = () => emit(AppEvents.RENDER_SLASH_POP);
+const clearApproval = (/** @type {any} */ id = undefined) => emit(AppEvents.CONNECT_CLEAR_APPROVAL, id);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderSessions = () => emit(AppEvents.RENDER_SESSIONS);
+const renderHeader = () => emit(AppEvents.RENDER_HEADER);
+const renderApproval = () => emit(AppEvents.RENDER_APPROVAL);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
+const clearSessionView = (/** @type {any} */ id = undefined) => emit(AppEvents.NEW_SESSION_CLEAR_VIEW, id);
+const startNewSessionChooser = () => emit(AppEvents.NEW_SESSION_START_CHOOSER);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 export function startSessionRename(row) {
   state.sessionMenu = '';
