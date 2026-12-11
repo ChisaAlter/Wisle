@@ -6,12 +6,12 @@
  * start (full and skip), mirroring `platform-session-overlay.js`.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { ensureDirectoryLink } = require('./desktop-plugin-link');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
-const { webProfileDir } = require('./plugins');
-const { atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
+const { linkIntoProfileModules } = require('./desktop-plugin-link');
+const {
+  createAliasFilter,
+  createOverlayInstaller,
+  resolveProjectSourceDir,
+} = require('./desktop-plugin-installer');
 
 const DSH_ACP_AGENTS_PACKAGE = 'dsh-acp-agents';
 const DSH_ACP_AGENTS_DIR = 'dsh-acp';
@@ -19,79 +19,14 @@ const DSH_ACP_AGENTS_INSERT_ID = 'dsh-acp-agents';
 const DSH_ACP_AGENTS_ALIASES = [DSH_ACP_AGENTS_PACKAGE, DSH_ACP_AGENTS_INSERT_ID];
 const DSH_ACP_AGENTS_OVERLAY_FILENAME = 'desktop-dsh-acp-agents.patch.yml';
 
-function defaultSourceDir() {
-  try {
-    const { projectRoot } = require('./paths');
-    return path.join(projectRoot(), DSH_ACP_AGENTS_DIR);
-  } catch {
-    return path.join(__dirname, '..', '..', DSH_ACP_AGENTS_DIR);
-  }
-}
-
-/**
- * @param {string} sourceDir
- * @param {string} profileDir
- */
-function linkIntoProfileModules(sourceDir, profileDir) {
-  const linked = path.join(profileDir, 'node_modules', DSH_ACP_AGENTS_PACKAGE);
-  ensureDirectoryLink(sourceDir, linked);
-}
-
-/** @param {{ sourceDir?: string, profileDir?: string, enabled?: boolean }} [options] */
-function ensureDesktopAcpAgents(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || webProfileDir();
-  const destDir = path.join(profileDir, 'desktop-plugins', DSH_ACP_AGENTS_PACKAGE);
-  const overlayFile = path.join(destDir, DSH_ACP_AGENTS_OVERLAY_FILENAME);
-
-  if (options.enabled === false) {
-    // Toggled off in 内置功能: drop the overlay so the next start keeps
-    // WhaleIsle's native model selector; existing profile links and user ACP
-    // agent configurations remain untouched.
-    for (const folder of [path.join(profileDir, 'desktop-plugins'), destDir]) {
-      try {
-        if (fs.lstatSync(folder).isSymbolicLink()) {
-          throw new Error(`ACP agents overlay directory was replaced: ${folder}`);
-        }
-      } catch (error) {
-        if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
-      }
-    }
-    try {
-      fs.unlinkSync(overlayFile);
-    } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
-    }
-    return { ok: true, added: false, disabled: true, sourceDir };
-  }
-
-  const pkgFile = path.join(sourceDir, 'package.json');
-  if (!fs.existsSync(pkgFile)) {
-    return { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' };
-  }
-  let manifest = null;
-  try {
-    manifest = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-  } catch {
-    // An unreadable manifest cannot declare entries; reported below.
-  }
-  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
-  const missingDeps = missingRuntimeFiles(sourceDir);
-  if (missingEntries.length || missingDeps.length) {
-    return {
-      ok: false,
-      added: false,
-      sourceDir,
-      error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
-    };
-  }
-
-  const existed = fs.existsSync(overlayFile);
-
-  linkIntoProfileModules(sourceDir, profileDir);
-
-  fs.mkdirSync(destDir, { recursive: true });
-  const overlayContents = [
+const acpAgentsInstaller = createOverlayInstaller({
+  packageName: DSH_ACP_AGENTS_PACKAGE,
+  overlayFilename: DSH_ACP_AGENTS_OVERLAY_FILENAME,
+  label: 'ACP agents',
+  resolveSourceDir: () => resolveProjectSourceDir(DSH_ACP_AGENTS_DIR),
+  isDisabled: (options) => options.enabled === false,
+  linkProfile: (sourceDir, profileDir) => linkIntoProfileModules(sourceDir, profileDir, DSH_ACP_AGENTS_PACKAGE),
+  renderOverlay: () => [
     '# Desktop-managed overlay passed to EVERY start (full and skip) via',
     '# --patch: mounts Settings -> Agent (agent-presets) and the T3 Code-style',
     '# Agent-first model selector (conversation.input.model).',
@@ -100,21 +35,15 @@ function ensureDesktopAcpAgents(options = {}) {
     `    - id: ${DSH_ACP_AGENTS_INSERT_ID}`,
     `      name: ${JSON.stringify(DSH_ACP_AGENTS_PACKAGE)}`,
     '',
-  ].join('\n');
-  atomicWriteFileIfChangedSync(overlayFile, overlayContents, { encoding: 'utf8' });
-  return {
-    ok: true,
-    added: !existed,
-    sourceDir,
-    overlayFile,
-  };
+  ].join('\n'),
+});
+
+/** @param {{ sourceDir?: string, profileDir?: string, enabled?: boolean }} [options] */
+function ensureDesktopAcpAgents(options = {}) {
+  return acpAgentsInstaller.ensure(options);
 }
 
-/** @param {unknown} list */
-function withoutAcpAgentsAliases(list) {
-  const blocked = new Set(DSH_ACP_AGENTS_ALIASES);
-  return (Array.isArray(list) ? list : []).filter((name) => !blocked.has(String(name || '').trim()));
-}
+const withoutAcpAgentsAliases = createAliasFilter(DSH_ACP_AGENTS_ALIASES);
 
 /**
  * Prepare external ACP agents step using the start config snapshot.

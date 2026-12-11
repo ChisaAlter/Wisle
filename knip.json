@@ -139,7 +139,7 @@
     // 脚本/QA 内部辅助模块：CJS 命名空间消费或保留供测试/脚本复用的导出
     "scripts/{after-pack-cli,check-harness-client-freshness,production-runtime,runtime-archive,smoke-workspace}.{js,mjs}": ["exports"],
     "scripts/eval-harness/{cli,offline-checks,temp-env}.mjs": ["exports"],
-    "scripts/lib/{cnb-client,fuzz,gate,harness-peer-hook,owned-dir-supervisor,receipt-file,remote-workspace-live-guard}.{cjs,mjs}": ["exports"],
+    "scripts/lib/{cnb-client,fuzz,gate,harness-peer-hook,owned-dir-supervisor,plugin-test-manifest,receipt-file,remote-workspace-live-guard}.{cjs,mjs}": ["exports"],
     "scripts/whale-ui-contrast/audit-page.cjs": ["exports"],
     "tools/remote-web-qa/full-web-v2/lib.mjs": ["exports"],
     // @chisacode/* 由 vendored vendor/chisacode-remote 在 bundle 构建时提供

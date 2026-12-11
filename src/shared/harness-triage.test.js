@@ -323,6 +323,132 @@ test('formatWisleTriageIssue and upsertTriageIssue produce idempotent updates in
   assert.equal(issues.length, 1);
 });
 
+test('upsertTriageIssue paginates Link headers past 100 PRs, stops early on marker hit, and PATCHes', async () => {
+  const marker = buildIssueMarker('dsh-v0.2.5');
+  const baseIssuesUrl = 'https://api.github.com/repos/ChisaAlter/Wisle/issues';
+  const page1Url = `${baseIssuesUrl}?state=all&per_page=100`;
+  const page2Url = `${baseIssuesUrl}?state=all&per_page=100&page=2`;
+  const page3Url = `${baseIssuesUrl}?state=all&per_page=100&page=3`;
+
+  const prsPage1 = Array.from({ length: 100 }, (_, i) => ({
+    number: 500 - i,
+    body: marker, // PR carrying the marker must be ignored
+    pull_request: { url: `https://api.github.com/repos/ChisaAlter/Wisle/pulls/${500 - i}` },
+  }));
+  const page2Items = [
+    { number: 200, body: 'unrelated issue' },
+    { number: 142, body: `${marker}\nold body`, html_url: 'https://github.com/ChisaAlter/Wisle/issues/142' },
+  ];
+
+  /** @type {Array<{ method: string, url: string }>} */
+  const requests = [];
+  const fakeFetch = async (url, init) => {
+    const str = String(url);
+    const method = init?.method || 'GET';
+    requests.push({ method, url: str });
+    if (method === 'GET' && str === page1Url) {
+      return new Response(JSON.stringify(prsPage1), {
+        status: 200,
+        headers: { link: `<${page2Url}>; rel="next", <${page3Url}>; rel="last"` },
+      });
+    }
+    if (method === 'GET' && str === page2Url) {
+      return new Response(JSON.stringify(page2Items), {
+        status: 200,
+        headers: { link: `<${page3Url}>; rel="next", <${page3Url}>; rel="last"` },
+      });
+    }
+    if (method === 'GET' && str === page3Url) {
+      throw new Error('should have stopped early after finding marker on page 2');
+    }
+    if (method === 'PATCH' && str === `${baseIssuesUrl}/142`) {
+      return new Response(JSON.stringify({ number: 142, html_url: 'https://github.com/ChisaAlter/Wisle/issues/142' }), { status: 200 });
+    }
+    if (method === 'POST' && str === baseIssuesUrl) {
+      return new Response(JSON.stringify({ number: 999, html_url: 'https://github.com/ChisaAlter/Wisle/issues/999' }), { status: 201 });
+    }
+    return new Response('unexpected', { status: 400 });
+  };
+
+  const updated = await upsertTriageIssue({
+    repository: 'ChisaAlter/Wisle',
+    token: 'fake-token',
+    marker,
+    title: 'Updated title',
+    body: `${marker}\nnew body`,
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(updated.action, 'updated');
+  assert.equal(updated.number, 142);
+  assert.deepEqual(requests, [
+    { method: 'GET', url: page1Url },
+    { method: 'GET', url: page2Url },
+    { method: 'PATCH', url: `${baseIssuesUrl}/142` },
+  ]);
+
+  // Respects maxPages cap when marker is beyond maxPages
+  requests.length = 0;
+  const capped = await upsertTriageIssue({
+    repository: 'ChisaAlter/Wisle',
+    token: 'fake-token',
+    marker,
+    title: 'New title',
+    body: `${marker}\nnew body`,
+    maxPages: 1,
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(capped.action, 'created');
+  assert.equal(capped.number, 999);
+  assert.deepEqual(requests, [
+    { method: 'GET', url: page1Url },
+    { method: 'POST', url: baseIssuesUrl },
+  ]);
+});
+
+test('discoverUpstreamReleases aggregates multi-page /tags and /releases via Link headers', async () => {
+  const base = 'https://api.github.com/repos/deepseek-ai/deepseek-harness';
+  const tagsP1 = `${base}/tags?per_page=100`;
+  const tagsP2 = `${base}/tags?per_page=100&page=2`;
+  const relsP1 = `${base}/releases?per_page=100`;
+  const relsP2 = `${base}/releases?per_page=100&page=2`;
+
+  const fakeFetch = async (url) => {
+    const str = String(url);
+    if (str === tagsP1) {
+      return new Response(JSON.stringify([
+        { name: 'dsh-v0.2.3-alpha.2', commit: { sha: SHA_A } },
+      ]), { status: 200, headers: { link: `<${tagsP2}>; rel="next"` } });
+    }
+    if (str === tagsP2) {
+      return new Response(JSON.stringify([
+        { name: 'dsh-v0.2.4', commit: { sha: SHA_C } },
+      ]), { status: 200 });
+    }
+    if (str === relsP1) {
+      return new Response(JSON.stringify([
+        { tag_name: 'dsh-v0.2.3-alpha.2', name: 'Alpha 2', prerelease: true, body: 'Old', draft: false },
+      ]), { status: 200, headers: { link: `<${relsP2}>; rel="next"` } });
+    }
+    if (str === relsP2) {
+      return new Response(JSON.stringify([
+        { tag_name: 'dsh-v0.2.4', name: 'Stable 0.2.4', prerelease: false, body: 'Fixes critical crash', draft: false },
+      ]), { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const discovered = await discoverUpstreamReleases({
+    pin: { ref: 'dsh-v0.2.3-alpha.2', sha: SHA_A },
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(discovered.length, 1);
+  assert.equal(discovered[0].ref, 'dsh-v0.2.4');
+  assert.equal(discovered[0].sha, SHA_C);
+  assert.equal(discovered[0].prerelease, false);
+  assert.equal(discovered[0].releaseName, 'Stable 0.2.4');
+  assert.match(discovered[0].releaseBody, /crash/);
+});
+
 test('Wisle triage workflow declares contents: read, issues: write, and no write/auto-merge steps', () => {
   const wfPath = path.join(__dirname, '..', '..', '.github', 'workflows', 'harness-upstream-triage.yml');
   const content = fs.readFileSync(wfPath, 'utf8');
