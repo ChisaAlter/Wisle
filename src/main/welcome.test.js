@@ -45,7 +45,8 @@ test('welcome save validates key shape before writing', async () => {
 test('locale resolution follows preference then OS languages', () => {
   assert.equal(resolveDesktopLocale('zh-CN').id, 'zh-CN');
   assert.equal(resolveDesktopLocale('en-US').id, 'en');
+  assert.equal(resolveDesktopLocale('ja-JP').id, 'ja');
   assert.equal(resolveDesktopStartupLocale('zh', []).id, 'zh-CN');
-  assert.equal(resolveDesktopStartupLocale(null, ['de-DE', 'zh-TW']).id, 'zh-CN');
-  assert.equal(resolveDesktopStartupLocale(null, ['de-DE', 'fr-FR']).id, 'en');
+  assert.equal(resolveDesktopStartupLocale(null, ['de-DE', 'zh-TW']).id, 'de');
+  assert.equal(resolveDesktopStartupLocale(null, ['ko-KR', 'ar-SA']).id, 'en');
 });
