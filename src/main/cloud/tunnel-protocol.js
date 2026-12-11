@@ -20,6 +20,7 @@ const DEFAULT_TCP_KEEPALIVE_MS = 15_000;
 const DEFAULT_HELLO_ACK_TIMEOUT_MS = 10_000;
 const DEFAULT_LIVENESS_IDLE_MS = 45_000;
 const DEFAULT_PONG_TIMEOUT_MS = 10_000;
+const DEFAULT_MAX_IN_FLIGHT_RPCS = 32;
 const DEFAULT_CAPABILITIES = Object.freeze([
   'worktree',
   'handoff',
@@ -113,6 +114,7 @@ function defaultWebSocketFactory(url, wsOptions) {
  *   helloAckTimeoutMs: number,
  *   livenessIdleMs: number,
  *   pongTimeoutMs: number,
+ *   maxInFlightRpcs: number,
  *   randomFn: () => number,
  *   now: () => number,
  *   onStateChanged: (snapshot: {
@@ -125,7 +127,7 @@ function defaultWebSocketFactory(url, wsOptions) {
  *     tunnelError: string,
  *     tunnelReconnectAttempt: number,
  *   }) => void,
- *   onHelloAck: (frame: Record<string, any>, meta: { isReconnect: boolean }) => void,
+ *   onHelloAck: (frame: Record<string, any>, meta: { isReconnect: boolean, partitionKey?: string | null }) => void,
  *   onAccountProfileUpdated: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated: (frame: Record<string, any>) => void,
  *   log: (line: string) => void,
@@ -152,6 +154,9 @@ function normalizeTunnelClientOptions(options) {
     helloAckTimeoutMs: nonNegativeOrDisable(options.helloAckTimeoutMs, DEFAULT_HELLO_ACK_TIMEOUT_MS),
     livenessIdleMs: nonNegativeOrDisable(options.livenessIdleMs, DEFAULT_LIVENESS_IDLE_MS),
     pongTimeoutMs: positiveFiniteOr(options.pongTimeoutMs, DEFAULT_PONG_TIMEOUT_MS),
+    maxInFlightRpcs: Number.isInteger(options.maxInFlightRpcs) && Number(options.maxInFlightRpcs) > 0
+      ? Number(options.maxInFlightRpcs)
+      : DEFAULT_MAX_IN_FLIGHT_RPCS,
     randomFn: fnOrDefault(options.randomFn, () => Math.random()),
     now: fnOrDefault(options.now, () => Date.now()),
     onStateChanged: fnOrDefault(options.onStateChanged, noop),

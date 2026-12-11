@@ -178,6 +178,12 @@ export const SUBAGENT_DELEGATION_CONTEXT
     + '"Agent <name> sent a message:". Other user messages come from the human user, who reads this conversation '
     + 'directly. You can still message other agents to coordinate, but answer the human user in your reply.'
 
+/** Additional runtime-context notice attached when a worktree was seeded from a parent's dirty working tree. */
+export const WORKING_TREE_SEED_CONTEXT
+  = 'This isolated worktree was seeded from a private working-tree snapshot commit containing the parent\'s '
+    + 'uncommitted edits. Keep private seed commits out of published history and diff your changes against '
+    + 'this worktree\'s seed base.'
+
 /**
  * Compose a child before publication and restore historical descriptor overrides.
  * Explicit selection mounts the named preset. Omission joins a supplied creator's

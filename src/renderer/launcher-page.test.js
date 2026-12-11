@@ -849,3 +849,128 @@ test('explicit desktop failure opens #home-recovery and keeps #home-status.title
   await installDone;
   assert.equal(cancelBtn.hidden, true);
 });
+
+test('notinstalled state sets inert on .needs-runtime interactive subtrees, preserves modal .shell.inert, and clears on install', async () => {
+  let installed = false;
+  const api = apiWith({
+    launcherStatus: async () => status({
+      launcherPackage: true,
+      desktop: { state: 'idle' },
+      installed: { registeredInstall: installed, version: installed ? '9.9.9' : '' },
+    }),
+    scanImport: async () => ({
+      sourceHasData: false, sessions: [], skills: [], plugins: [], mcp: [], settings: [], presets: [],
+    }),
+    pluginForensics: async () => ({ plugins: [] }),
+  });
+  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  fireDOMContentLoaded();
+  await flush();
+
+  assert.equal(doc.body.dataset.launcherState, 'notinstalled');
+  const importPanel = doc.getElementById('panel-import');
+  const pluginsPanel = doc.getElementById('panel-plugins');
+  const importBanner = importPanel.querySelector('.need-install');
+  const importHead = importPanel.querySelector('.import-head');
+  const importBoard = importPanel.querySelector('.import-board');
+  const importFoot = importPanel.querySelector('.import-foot');
+  const pluginActions = pluginsPanel.querySelector('.actions');
+  const pluginList = doc.getElementById('plugin-list');
+
+  assert.match(importBanner.textContent, /桌面端/);
+  assert.match(importBanner.textContent, /预览/);
+  assert.equal(importBanner.inert, false, '.need-install banner stays interactive and focusable');
+  assert.equal(importHead.inert, true, 'import toolbar is inert before install');
+  assert.equal(importBoard.inert, true, 'import board is inert before install');
+  assert.equal(importFoot.inert, true, 'import footer is inert before install');
+  assert.equal(pluginActions.inert, true, 'plugin actions are inert before install');
+  assert.equal(pluginList.inert, true, 'plugin list is inert before install');
+  assert.equal(pluginsPanel.querySelector('.need-install').inert, false, 'plugin need-install banner stays interactive');
+  assert.equal(doc.getElementById('import-slim-note').hidden, true, 'slim preview banner stays hidden before install');
+
+  // Opening and closing appConfirm toggles .shell.inert without disturbing panel-level inert.
+  const confirmPromise = context.appConfirm({ title: '确认', body: 'inert check' });
+  assert.equal(doc.querySelector('.shell').inert, true);
+  doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(await confirmPromise, false);
+  assert.equal(doc.querySelector('.shell').inert, false);
+  assert.equal(importBoard.inert, true, 'panel-level inert remains active after modal closes');
+
+  // Once installed, inert is removed and slim preview banner appears.
+  installed = true;
+  await context.refreshStatus();
+  await flush();
+  assert.equal(doc.body.dataset.launcherState, 'installed');
+  assert.equal(importHead.inert, false);
+  assert.equal(importBoard.inert, false);
+  assert.equal(importFoot.inert, false);
+  assert.equal(pluginActions.inert, false);
+  assert.equal(pluginList.inert, false);
+  assert.equal(doc.getElementById('import-slim-note').hidden, false);
+});
+
+test('installed Slim Import renders read-only preview and wires both desktop handoff buttons; Plugins wires desktop remove handoff', async () => {
+  const handoffs = [];
+  const scanPayload = {
+    sourceHasData: true,
+    sourceHome: 'C:\\official',
+    homeDir: 'C:\\home',
+    sessions: [{ rel: 'ws/alpha', title: '会话 A', cwd: 'C:\\home\\ws' }],
+    skills: [{ id: 'sk1', name: 'skill-a', source: 'home' }],
+    plugins: [{ name: 'plug-a', spec: '1.0.0' }],
+    mcp: [{ id: 'm1', name: 'mcp-a' }],
+    settings: [{ id: 'agents-md' }],
+    presets: [{ id: 'p1', name: 'preset-a' }],
+  };
+  const api = apiWith({
+    launcherStatus: async () => status({
+      launcherPackage: true,
+      desktop: { state: 'idle' },
+      installed: { registeredInstall: true, version: '9.9.9' },
+    }),
+    scanImport: async () => scanPayload,
+    pluginForensics: async () => ({
+      plugins: [
+        { name: 'user-plugin', version: '1.2.3' },
+        { name: 'official-preset', preset: true },
+      ],
+    }),
+    startDesktop: async (opts) => { handoffs.push(opts); return { ok: true }; },
+  });
+
+  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  fireDOMContentLoaded();
+  await flush();
+  context.activateTab('import');
+  await flush();
+
+  const pane = doc.getElementById('panel-import');
+  assert.equal(pane.classList.contains('is-slim-preview'), true);
+  assert.equal(doc.getElementById('import-slim-note').hidden, false);
+  assert.equal(doc.getElementById('btn-import').hidden, true, 'disabled import submit button is hidden in Slim');
+  assert.equal(doc.getElementById('btn-import-footer-handoff').hidden, false, 'footer handoff button is visible in Slim');
+  assert.equal(doc.getElementById('btn-pick-source').disabled, false, 'scan-only directory picker stays active');
+  assert.equal(doc.getElementById('btn-pick-skill').disabled, false, 'scan-only skill dir button stays active');
+  assert.equal(doc.getElementById('btn-scan').disabled, false, 'rescan button stays active');
+
+  const boxes = [...doc.querySelectorAll('#import-board-body input[type="checkbox"]')];
+  assert.ok(boxes.length > 0 && boxes.every((box) => box.disabled && box.hidden), 'checkboxes are hidden and disabled in Slim preview');
+
+  doc.getElementById('btn-import-handoff').click();
+  await flush();
+  doc.getElementById('btn-import-footer-handoff').click();
+  await flush();
+  assert.deepEqual(plain(handoffs), [{ tab: 'import' }, { tab: 'import' }]);
+
+  // Plugins tab: non-preset plugin exposes desktop removal handoff button; preset keeps static badge.
+  context.activateTab('plugins');
+  await flush();
+  const pluginHandoff = doc.querySelector('#plugin-list [data-desktop-tab-handoff="plugins"]');
+  assert.ok(pluginHandoff, 'Slim non-preset plugin row renders desktop handoff button');
+  assert.equal(pluginHandoff.textContent, '在桌面端移除');
+  assert.equal(doc.querySelectorAll('#plugin-list [data-desktop-tab-handoff]').length, 1, 'preset plugin does not get remove handoff');
+  pluginHandoff.click();
+  await flush();
+  assert.deepEqual(plain(handoffs), [{ tab: 'import' }, { tab: 'import' }, { tab: 'plugins' }]);
+});
+

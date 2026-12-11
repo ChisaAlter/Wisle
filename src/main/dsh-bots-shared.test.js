@@ -334,7 +334,8 @@ test('bot-memory-lines: 200-line cap, provenance anti-forgery, tamper restore, s
     { added: [{ line: '- 2026-10-05 key is sk-proj1234567890abcdefghij', after: null }], removed: [] },
   );
   assert.equal(secretRedacted.undoable, false);
-  assert.ok(secretRedacted.change.added[0].line.includes('[redacted-secret]'));
+  assert.ok(secretRedacted.change.added[0].line.includes('[REDACTED]'));
+  assert.equal(secretRedacted.change.added[0].line.includes('sk-proj1234567890abcdefghij'), false);
 
   const cleanRedacted = shared.redactSecretsInMemory(
     { kind: 'owner' },
@@ -1398,9 +1399,15 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
     assert.ok(capped.lineCount <= 12);
     assert.ok(capped.byteLength <= 1500);
 
-    // 4. Hook wiring: linkedSkills passed automatically & tainted non-owner IM session BLOCKS Active Work & Memory
+    // 4. Hook wiring: linkedSkills passed automatically, dynamic active-work/project-memory in required context, & tainted non-owner IM session BLOCKS Memory & Active Work
     const sections = [];
-    const ctx = { systemPrompt: { section: (s) => sections.push(s) } };
+    const contexts = [];
+    const ctx = {
+      systemPrompt: {
+        section: (s) => sections.push(s),
+        context: (c) => contexts.push(c),
+      },
+    };
     const runtime = {
       dshHome: root,
       botsStore: {
@@ -1416,10 +1423,15 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
       const ownerCtx = { agent: { id: 's-home', session: { id: 's-home', snapshotEvents: () => [] } } };
       const identityOut = sections.find((s) => s.name === 'dsh-bots:identity').text(ownerCtx);
       assert.ok(identityOut.includes('## Linked Project Skills\n- release-check'));
-      const activeOut = sections.find((s) => s.name === 'dsh-bots:active-work').text(ownerCtx);
+      assert.equal(sections.some((s) => s.name === 'dsh-bots:active-work' || s.order === 22), false);
+      const activeCtxEntry = contexts.find((c) => c.name === 'dsh-bots:active-work');
+      const projectCtxEntry = contexts.find((c) => c.name === 'dsh-bots:project-memory');
+      assert.equal(activeCtxEntry?.required, true);
+      assert.equal(projectCtxEntry?.required, true);
+      const activeOut = activeCtxEntry.text(ownerCtx);
       assert.ok(activeOut.includes('Oldest ask'));
 
-      // Non-owner IM tainted session MUST receive empty string for memory AND active-work
+      // Non-owner IM tainted session MUST receive empty string for memory, project-memory, AND active-work
       const taintedCtx = {
         agent: {
           id: 's-home',
@@ -1433,7 +1445,8 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
         },
       };
       assert.equal(sections.find((s) => s.name === 'dsh-bots:memory').text(taintedCtx), '');
-      assert.equal(sections.find((s) => s.name === 'dsh-bots:active-work').text(taintedCtx), '');
+      assert.equal(projectCtxEntry.text(taintedCtx), '');
+      assert.equal(activeCtxEntry.text(taintedCtx), '');
     } finally {
       dispose();
     }
@@ -1595,7 +1608,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
   const dbMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db.js')).href);
   const schemaMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db-schema.js')).href);
 
-  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 3);
+  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 4);
   assert.equal(dbMod.BOTS_SHRINK_MEMORY_IDLE_MS, 10_000);
 
   const expectedV3Indexes = [
@@ -1605,14 +1618,15 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
     'idx_bot_items_working',
     'idx_bot_items_waiting',
     'idx_bot_work_live_bot',
+    'idx_automation_claims_epoch',
   ];
 
-  // 1. Fresh v0 -> v3 database has v3 columns, CHECK constraints, and all indexes
+  // 1. Fresh v0 -> v4 database has v3/v4 columns, CHECK constraints, and all indexes
   await withTempDir('db-v3-fresh', async (root) => {
     const handle = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(handle.schemaVersion, 3);
-      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(handle.schemaVersion, 4);
+      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 4);
       assert.equal(handle.db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
 
       const cols = handle.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
@@ -1677,7 +1691,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
 
     const upgraded = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.schemaVersion, 3);
+      assert.equal(upgraded.schemaVersion, 4);
       const item = upgraded.db.prepare('SELECT * FROM bot_items WHERE uid = ?').get('u-old-1');
       assert.equal(item.number, 7);
       assert.equal(item.title, 'Legacy Item');
@@ -1716,7 +1730,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
 
     const upgraded = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.schemaVersion, 3);
+      assert.equal(upgraded.schemaVersion, 4);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
       assert.ok(cols.includes('assignee_kind'));

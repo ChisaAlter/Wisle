@@ -25,6 +25,7 @@ const { withUpdateCenter } = require('./update-center/legacy');
 const { createLauncherConfirm } = require('../launcher/launcher-confirm');
 const { gitIpcNull, guardGitIpc } = require('./git-ipc-guard');
 const { watchWorkspaceRegistrations } = require('./git-workspace-watch');
+const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
 const { IPC_ROLES } = require('../shared/ipc-roles');
@@ -539,6 +540,7 @@ function registerIpc({
   // unauthorized. Push a signal when the registry changes so ui-git refreshes
   // as soon as the trust roots are live instead of waiting for window focus.
   const stopWorkspaceWatch = watchWorkspaceRegistrations(() => {
+    invalidateWorkspaceAuthorities();
     const contents = getHarnessWebContents();
     if (contents && !contents.isDestroyed()) {
       contents.send('shell:git-workspaces-changed');
