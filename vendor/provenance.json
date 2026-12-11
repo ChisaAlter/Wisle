@@ -20,6 +20,10 @@
       "kind": "source",
       "origin": "desktop-owned"
     },
+    "dsh-engineering-policy": {
+      "kind": "source",
+      "origin": "desktop-owned"
+    },
     "dsh-im": {
       "kind": "rebuild",
       "origin": "npm @xmanrui/dsh-im@3.0.1 (MIT) + desktop patches (DESKTOP-FORK.md)",

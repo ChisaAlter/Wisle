@@ -15,12 +15,13 @@ export let toastTimer = 0;
 
 /** Tab title carries run / approval state so a backgrounded tab still reports progress. */
 export function updateDocumentTitle() {
-  if (!state.connected || !state.sessionId) {
+  const totalPending = state.pendingApprovals.length + state.pendingQuestions.length;
+  if (!state.connected || (!state.sessionId && totalPending === 0)) {
     document.title = BASE_TITLE;
     return;
   }
   const row = currentRow();
-  const prefix = state.pendingApprovals.length ? '待审批 · ' : row?.running ? '● ' : '';
+  const prefix = totalPending > 0 ? `(${totalPending}) 待审批 · ` : row?.running ? '● ' : '';
   document.title = `${prefix}${row ? sessionTitle(row) : '新会话'} · ${BASE_TITLE}`;
 }
 

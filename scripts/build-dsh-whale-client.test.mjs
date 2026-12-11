@@ -184,3 +184,62 @@ test('inline CSS injection guards missing document.head / querySelector / setAtt
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('P2-2: modifying sibling dsh-shared/lib triggers rebuild without --force while test files do not', async () => {
+  const vendorRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-whale-shared-mtime-'));
+  try {
+    const whaleRoot = path.join(vendorRoot, 'dsh-whale');
+    const sharedLib = path.join(vendorRoot, 'dsh-shared', 'lib');
+    fs.mkdirSync(path.join(whaleRoot, 'src', 'client'), { recursive: true });
+    fs.mkdirSync(sharedLib, { recursive: true });
+    fs.writeFileSync(path.join(whaleRoot, 'package.json'), '{"name":"dsh-whale"}\n', 'utf8');
+    fs.writeFileSync(
+      path.join(vendorRoot, 'dsh-shared', 'package.json'),
+      JSON.stringify({ name: 'dsh-shared', exports: { './secret-redactor': './lib/secret-redactor.mjs' } }),
+      'utf8',
+    );
+    const sharedFile = path.join(sharedLib, 'secret-redactor.mjs');
+    fs.writeFileSync(sharedFile, 'export const MARKER = "VERSION_ONE";\n', 'utf8');
+    fs.writeFileSync(
+      path.join(whaleRoot, 'src', 'client', 'index.tsx'),
+      'import { MARKER } from "../../../dsh-shared/lib/secret-redactor.mjs";\nexport const value = MARKER;\n',
+      'utf8',
+    );
+
+    const first = await buildDshWhaleClient({ packageRoot: whaleRoot, silent: true });
+    assert.equal(first.built, true);
+    assert.match(fs.readFileSync(first.output, 'utf8'), /VERSION_ONE/);
+
+    // Backdate output by 5 seconds to avoid filesystem mtime granularity ambiguity.
+    const past = new Date(Date.now() - 5000);
+    fs.utimesSync(first.output, past, past);
+
+    // Touching a *.test.mjs file inside dsh-shared/lib must NOT trigger rebuild when sources are older.
+    const testFile = path.join(sharedLib, 'secret-redactor.test.mjs');
+    fs.utimesSync(path.join(whaleRoot, 'src', 'client', 'index.tsx'), past, past);
+    fs.utimesSync(path.join(whaleRoot, 'src', 'client'), past, past);
+    fs.utimesSync(path.join(whaleRoot, 'src'), past, past);
+    fs.utimesSync(path.join(whaleRoot, 'package.json'), past, past);
+    fs.utimesSync(sharedFile, past, past);
+    fs.utimesSync(path.join(vendorRoot, 'dsh-shared', 'package.json'), past, past);
+    fs.utimesSync(sharedLib, past, past);
+    const future = new Date(Date.now() + 2000);
+    fs.writeFileSync(testFile, '// test file\n', 'utf8');
+    fs.utimesSync(testFile, future, future);
+    fs.utimesSync(sharedLib, past, past);
+
+    const skippedOnTest = await buildDshWhaleClient({ packageRoot: whaleRoot, silent: true });
+    assert.equal(skippedOnTest.built, false);
+
+    // Modifying sibling dsh-shared/lib/secret-redactor.mjs MUST trigger rebuild without --force.
+    fs.writeFileSync(sharedFile, 'export const MARKER = "VERSION_TWO";\n', 'utf8');
+    const nowPlus = new Date(Date.now() + 3000);
+    fs.utimesSync(sharedFile, nowPlus, nowPlus);
+
+    const rebuilt = await buildDshWhaleClient({ packageRoot: whaleRoot, silent: true });
+    assert.equal(rebuilt.built, true);
+    assert.match(fs.readFileSync(rebuilt.output, 'utf8'), /VERSION_TWO/);
+  } finally {
+    fs.rmSync(vendorRoot, { recursive: true, force: true });
+  }
+});
