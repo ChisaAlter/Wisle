@@ -16,7 +16,7 @@ import { resolveCenteredFileLineScrollTop } from '../src/client/fileLineReveal.t
 import type { FilesPanelProps } from '../src/client/FilesPanel.tsx'
 import { FilesPanel } from '../src/client/FilesPanel.tsx'
 import { en, zh } from '../src/client/locales.ts'
-import type { DirEntry, ListDirResult, SearchFilesResult } from '../src/client/shell.ts'
+import type { DirEntry, ListDirResult, SearchFilesOptions, SearchFilesResult } from '../src/client/shell.ts'
 
 
 const t: FilesPanelProps['t'] = key => (en as Record<string, string>)[key] ?? key
@@ -2650,13 +2650,13 @@ describe('FilesPanel bounded file search and FileTree virtualization', () => {
   it('uses searchFiles IPC with cancellation, renders search.truncated and localized search.empty', async () => {
     const cancelSearch = vi.fn(async () => ({ ok: true as const }))
     let resolveFirst!: (value: SearchFilesResult) => void
-    const searchFiles = vi.fn((_cwd: string, options: { query: string; searchId?: string }) => {
-      if (options.query === 'first') {
+    const searchFiles = vi.fn((_cwd: string, options?: SearchFilesOptions) => {
+      if (options?.query === 'first') {
         return new Promise<SearchFilesResult>((resolve) => {
           resolveFirst = resolve
         })
       }
-      if (options.query === 'trunc') {
+      if (options?.query === 'trunc') {
         return Promise.resolve<SearchFilesResult>({
           ok: true,
           files: ['src/truncated.ts'],
@@ -2671,6 +2671,9 @@ describe('FilesPanel bounded file search and FileTree virtualization', () => {
         sessionId={SID}
         useSessions={sel => sel(sessionList('/tmp/proj'))}
         listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
         searchFiles={searchFiles}
         cancelSearch={cancelSearch}
         openFile={() => {}}
@@ -2712,6 +2715,9 @@ describe('FilesPanel bounded file search and FileTree virtualization', () => {
         sessionId={SID}
         useSessions={sel => sel(sessionList('/tmp/proj'))}
         listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
         searchFiles={searchFiles}
         cancelSearch={cancelSearch}
         openFile={() => {}}
@@ -2730,6 +2736,9 @@ describe('FilesPanel bounded file search and FileTree virtualization', () => {
         sessionId={SID}
         useSessions={sel => sel(sessionList('/tmp/proj'))}
         listDir={listDirFake}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        writeFile={async () => ({ ok: true })}
         openFile={() => {}}
         mentionFile={() => {}}
         t={t}
