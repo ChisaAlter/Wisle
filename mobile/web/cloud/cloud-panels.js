@@ -1,3 +1,4 @@
+import { errorNode, statusNode } from '../app/nodes.js';
 import { normalizeSafeExternalHttpUrl } from './cloud-api.js';
 import {
   appendSubscriptionControls,
@@ -115,10 +116,7 @@ export function renderExternalAuthProvidersBlock({
   wrap.className = 'cloud-oauth-block';
 
   if (loading && providers.length === 0) {
-    const note = document.createElement('p');
-    note.className = 'cloud-info';
-    note.textContent = '正在加载第三方登录方式…';
-    wrap.append(note);
+    wrap.append(statusNode('正在加载第三方登录方式…', 'cloud-info'));
   }
 
   if (providers.length > 0) {
@@ -158,10 +156,7 @@ export function renderExternalAuthProvidersBlock({
   }
 
   if (error) {
-    const errEl = document.createElement('p');
-    errEl.className = 'cloud-error';
-    errEl.textContent = error;
-    wrap.append(errEl);
+    wrap.append(errorNode(error, 'cloud-error'));
   }
 
   return wrap;
