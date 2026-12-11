@@ -7,9 +7,13 @@
  * a dialog or an overlay (feature card: desktop-launcher).
  */
 
-const { resolveDesktopLocale } = require('./desktop-locale');
+const { SUPPORTED_LOCALES, resolveDesktopLocale, formatDesktopMessage } = require('./desktop-locale');
+const { getActiveDesktopLocale } = require('./desktop-locale-state');
 
-const UNRESPONSIVE = '界面无响应';
+const UNRESPONSIVE = resolveDesktopLocale('zh').messages.recoveryUnresponsive;
+const ALL_UNRESPONSIVE_REASONS = new Set(
+  SUPPORTED_LOCALES.map((code) => resolveDesktopLocale(code).messages.recoveryUnresponsive),
+);
 // Waits before each automatic reload; a Harness that is restarting needs a few
 // seconds before its page can load again.
 const RELOAD_DELAYS_MS = [1000, 3000, 8000];
@@ -26,14 +30,36 @@ const DISABLE_PLUGINS_URL = 'dshd-recovery://disable-plugins';
 const RESTART_URL = 'dshd-recovery://restart';
 
 const ADDRESS_IN_USE = /\blisten EADDRINUSE\b/u;
-const ENGLISH_SURFACE_LABELS = {
-  桌面端: 'Desktop window',
-  桌面端主: 'Main window',
-  启动器: 'Launcher',
-};
 
 // Line separators U+2028 and U+2029 break a regex literal, so build it.
 const LINE_BREAK = new RegExp(`\\r\\n|[\\n\\r${String.fromCharCode(0x2028, 0x2029)}]`, 'u');
+
+/**
+ * @param {import('./desktop-locale').DesktopLocale | string} [locale]
+ * @returns {import('./desktop-locale').DesktopLocale}
+ */
+function pickLocale(locale) {
+  if (!locale) return getActiveDesktopLocale();
+  if (typeof locale === 'string') return resolveDesktopLocale(locale);
+  return locale;
+}
+
+/**
+ * Return the localized unresponsive reason string for the active or given locale.
+ * @param {import('./desktop-locale').DesktopLocale | string} [locale]
+ */
+function unresponsiveReason(locale) {
+  return pickLocale(locale).messages.recoveryUnresponsive;
+}
+
+/**
+ * Check whether a failure reason string corresponds to an unresponsive-renderer event
+ * in any shipped locale.
+ * @param {unknown} why
+ */
+function isUnresponsiveReason(why) {
+  return typeof why === 'string' && ALL_UNRESPONSIVE_REASONS.has(why);
+}
 
 function createReloadBudget({ delaysMs = RELOAD_DELAYS_MS, windowMs = RELOAD_WINDOW_MS, now = Date.now } = {}) {
   /** @type {number[]} */
@@ -64,23 +90,29 @@ function escapeHtml(value) {
 
 /**
  * @param {unknown} why
- * @param {string} [truncatedNotice]
+ * @param {import('./desktop-locale').DesktopLocale | string} [localeOrNotice]
  */
-function reasonDetail(why, truncatedNotice = '（已截断）') {
+function reasonDetail(why, localeOrNotice) {
   const text = String(why ?? '');
   const tail = text.split(LINE_BREAK).slice(-DETAIL_TAIL_LINES).join('\n');
   const shortened = tail.slice(-DETAIL_BUDGET).replace(/^[\uDC00-\uDFFF]/u, '');
+  const truncatedNotice = typeof localeOrNotice === 'string'
+    ? localeOrNotice
+    : pickLocale(localeOrNotice).messages.recoveryTruncated;
   return shortened === text ? text : `${truncatedNotice}\n${shortened}`;
 }
 
 /**
- * @param {string} label
- * @param {boolean} isZh
+ * @param {unknown} label
+ * @param {import('./desktop-locale').DesktopLocale} active
  */
-function localizedSurfaceLabel(label, isZh) {
+function localizedSurfaceLabel(label, active) {
+  if (typeof label === 'function') return String(label(active) ?? '');
   const raw = String(label ?? '');
-  if (isZh) return raw;
-  return ENGLISH_SURFACE_LABELS[/** @type {keyof typeof ENGLISH_SURFACE_LABELS} */ (raw)] || raw;
+  if (raw === '桌面端') return active.messages.recoverySurfaceDesktop;
+  if (raw === '桌面端主') return active.messages.recoverySurfaceMain;
+  if (raw === '启动器') return active.messages.recoverySurfaceLauncher;
+  return raw;
 }
 
 /**
@@ -95,33 +127,28 @@ function formatReportWrittenHtml(template, reportPath) {
 }
 
 /**
- * @typedef {ReturnType<typeof resolveDesktopLocale>} DesktopLocaleBundle
+ * @typedef {import('./desktop-locale').DesktopLocale} DesktopLocaleBundle
  * @param {{
- *   label: string,
+ *   label: string | ((locale: DesktopLocaleBundle) => string),
  *   why: unknown,
  *   reportPath?: string,
- *   locale?: DesktopLocaleBundle,
+ *   locale?: DesktopLocaleBundle | string,
  *   statusMessage?: string,
  *   statusKind?: 'info' | 'error',
  * }} details
  */
 function failurePageHtml({ label, why, reportPath, locale, statusMessage, statusKind = 'info' }) {
-  const resolvedLocale = locale && locale.messages ? locale : resolveDesktopLocale('zh-CN');
-  const lang = resolvedLocale.id || 'zh-CN';
-  const messages = resolvedLocale.messages;
-  const isZh = lang.toLowerCase().startsWith('zh');
+  const active = pickLocale(locale);
+  const lang = active.id;
+  const messages = active.messages;
   const addressInUse = ADDRESS_IN_USE.test(String(why ?? ''));
 
-  const surfaceLabel = localizedSurfaceLabel(label, isZh);
-  const title = isZh ? '界面异常' : 'Wisle — Recovery';
-  const heading = isZh ? `${surfaceLabel}界面没有恢复` : `${surfaceLabel} did not recover`;
-  const subtitle = addressInUse
-    ? messages.startupAddressInUse
-    : (isZh
-      ? '已自动重新加载，仍然失败。可以重新加载页面、打开诊断报告，或禁用第三方插件后重启。'
-      : 'Automatic reload failed. You can reload the page, open the diagnostic report, or restart without third-party plugins.');
-  const reloadLabel = isZh ? '重新加载' : 'Reload page';
-  const detailText = reasonDetail(why, messages.diagnosticTruncated || (isZh ? '（已截断）' : '… Error details shortened.'));
+  const surfaceLabel = localizedSurfaceLabel(label, active);
+  const title = messages.recoveryPageTitle;
+  const heading = formatDesktopMessage(messages.recoveryHeading, { label: surfaceLabel });
+  const subtitle = addressInUse ? messages.startupAddressInUse : messages.recoveryBody;
+  const reloadLabel = messages.recoveryRetry;
+  const detailText = reasonDetail(why, active);
 
   const reportHtml = reportPath
     ? `<p class="report-meta">${formatReportWrittenHtml(messages.reportWrittenTo, reportPath)}</p>`
@@ -318,12 +345,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * @param {import('electron').WebContents} contents
  * @param {{
- *   label: string,
+ *   label: string | ((locale: import('./desktop-locale').DesktopLocale) => string),
  *   report: (why: string) => Promise<string | undefined>,
  *   budget?: ReturnType<typeof createReloadBudget>,
  *   wait?: (ms: number) => Promise<void>,
  *   graceMs?: number,
- *   getLocale?: () => DesktopLocaleBundle,
+ *   getLocale?: () => DesktopLocaleBundle | string,
  *   revealReport?: (reportPath: string) => Promise<void> | void,
  *   disablePluginsAndRestart?: (context: { label: string, why: string, reportPath?: string }) => Promise<void> | void,
  *   restartApp?: () => Promise<void> | void,
@@ -336,7 +363,7 @@ function attachRecovery(contents, {
   budget = createReloadBudget(),
   wait = sleep,
   graceMs = UNRESPONSIVE_GRACE_MS,
-  getLocale = () => resolveDesktopLocale('zh-CN'),
+  getLocale,
   revealReport,
   disablePluginsAndRestart,
   restartApp,
@@ -348,13 +375,11 @@ function attachRecovery(contents, {
   /** @type {{ why: string, reportPath?: string } | null} */
   let currentFailure = null;
   const showingFailure = () => contents.getURL().startsWith('data:');
-
-  const currentLocale = () => {
+  const activeLocale = () => {
     try {
-      const resolved = getLocale();
-      return resolved && resolved.messages ? resolved : resolveDesktopLocale('zh-CN');
+      return pickLocale(typeof getLocale === 'function' ? getLocale() : undefined);
     } catch {
-      return resolveDesktopLocale('zh-CN');
+      return getActiveDesktopLocale();
     }
   };
 
@@ -367,7 +392,7 @@ function attachRecovery(contents, {
       label,
       why: state.why,
       reportPath: state.reportPath,
-      locale: currentLocale(),
+      locale: activeLocale(),
       statusMessage: state.statusMessage,
       statusKind: state.statusKind,
     }))).catch(() => { /* The original renderer failure was already recorded; the window may have closed. */ });
@@ -409,17 +434,17 @@ function attachRecovery(contents, {
   contents.on('render-process-gone', (_event, details) => {
     const reason = details && details.reason;
     if (reason === 'clean-exit' || reason === 'killed') return;
-    void recover(reason || '渲染进程退出');
+    void recover(reason || activeLocale().messages.recoveryProcessExited);
   });
   contents.on('did-fail-load', (_event, code, desc, url, isMainFrame) => {
     if (isMainFrame === false || code === -3 || String(url).startsWith('data:')) return;
-    void recover(`页面加载失败（${desc || code}）`);
+    void recover(formatDesktopMessage(activeLocale().messages.recoveryLoadFailed, { detail: desc || code }));
   });
   contents.on('unresponsive', () => {
     if (hangTimer) clearTimeout(hangTimer);
     hangTimer = setTimeout(() => {
       hangTimer = null;
-      void recover(UNRESPONSIVE);
+      void recover(unresponsiveReason(activeLocale()));
     }, graceMs);
     hangTimer.unref?.();
   });
@@ -441,7 +466,7 @@ function attachRecovery(contents, {
       event.preventDefault();
       const failure = currentFailure;
       if (!failure || !failure.reportPath || typeof revealReport !== 'function') return;
-      const locale = currentLocale();
+      const locale = activeLocale();
       void Promise.resolve()
         .then(() => revealReport(/** @type {string} */ (failure.reportPath)))
         .then(
@@ -460,10 +485,10 @@ function attachRecovery(contents, {
       event.preventDefault();
       if (typeof disablePluginsAndRestart !== 'function') return;
       const failure = currentFailure;
-      const locale = currentLocale();
+      const locale = activeLocale();
       void Promise.resolve()
         .then(() => disablePluginsAndRestart({
-          label,
+          label: typeof label === 'function' ? label(locale) : label,
           why: failure?.why || '',
           reportPath: failure?.reportPath,
         }))
@@ -477,7 +502,7 @@ function attachRecovery(contents, {
       event.preventDefault();
       if (typeof restartApp !== 'function') return;
       const failure = currentFailure;
-      const locale = currentLocale();
+      const locale = activeLocale();
       void Promise.resolve()
         .then(() => restartApp())
         .catch(() => {
@@ -492,6 +517,8 @@ function attachRecovery(contents, {
 
 module.exports = {
   UNRESPONSIVE,
+  unresponsiveReason,
+  isUnresponsiveReason,
   RETRY_URL,
   REVEAL_REPORT_URL,
   DISABLE_PLUGINS_URL,
