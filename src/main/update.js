@@ -23,6 +23,7 @@ const { renameWithRetry } = require('../shared/fs-safe');
 const { setTimeout: delay } = require('node:timers/promises');
 const installDetect = require('../launcher/install-detect');
 const { currentVersion, getInstalledAppInfo } = installDetect;
+const { normalizeVersion, compareVersions, normalizeUpdateChannel, packagedChannelFromVersion, pickLatestPublishedRelease } = require('./update-version');
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const RELEASES_LIST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=30`;
 /** Whole-download budget for one Setup asset (hundreds of MB on slow links). */
@@ -93,6 +94,16 @@ function updateRoute() {
   }
 }
 
+/** @type {(() => unknown) | null} */
+let channelProvider = null;
+/** @param {(() => unknown) | null} provider */
+function setUpdateChannelProvider(provider) { channelProvider = typeof provider === 'function' ? provider : null; }
+/** @returns {'stable' | 'nightly'} */
+function updateChannel() {
+  try { return normalizeUpdateChannel(channelProvider?.()) || packagedChannelFromVersion(currentVersion()); }
+  catch { return packagedChannelFromVersion(currentVersion()); }
+}
+
 function githubToken() {
   if (!githubTokenProvider) {
     return '';
@@ -126,26 +137,6 @@ function githubHeaders(accept = 'application/vnd.github+json') {
     headers.Authorization = `Bearer ${token}`;
   }
   return headers;
-}
-
-function normalizeVersion(value) {
-  return String(value || '')
-    .trim()
-    .replace(/^v/i, '')
-    .split(/[+-]/)[0];
-}
-
-function compareVersions(left, right) {
-  const a = normalizeVersion(left).split('.').map((part) => Number.parseInt(part, 10) || 0);
-  const b = normalizeVersion(right).split('.').map((part) => Number.parseInt(part, 10) || 0);
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i += 1) {
-    const delta = (a[i] || 0) - (b[i] || 0);
-    if (delta !== 0) {
-      return delta > 0 ? 1 : -1;
-    }
-  }
-  return 0;
 }
 
 function pickInstaller(assets, { platform = process.platform, arch = process.arch } = {}) {
@@ -314,11 +305,11 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
 /**
  * @param {string} route
  * @param {string | null | undefined} tag
- * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @param {{ timeoutMs?: number, signal?: AbortSignal, channel?: 'stable' | 'nightly' }} [options]
  */
-async function routeReleaseRaw(route, tag, { timeoutMs, signal } = {}) {
+async function routeReleaseRaw(route, tag, { timeoutMs, signal, channel } = {}) {
   if (typeof routeResolver?.releaseRaw === 'function') {
-    return routeResolver.releaseRaw(route, tag, { timeoutMs, signal });
+    return routeResolver.releaseRaw(route, tag, { timeoutMs, signal, channel });
   }
   return fetchRouteReleaseRaw({
     route,
@@ -328,19 +319,20 @@ async function routeReleaseRaw(route, tag, { timeoutMs, signal } = {}) {
     compareVersions,
     timeoutMs,
     signal,
+    channel,
   });
 }
 
 /**
  * @param {string} route
  * @param {string | null | undefined} tag
- * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal, channel?: 'stable' | 'nightly' }} [options]
  */
-async function resolveRouteRelease(route, tag, { installedVersion = currentVersion(), timeoutMs, signal } = {}) {
+async function resolveRouteRelease(route, tag, { installedVersion = currentVersion(), timeoutMs, signal, channel } = {}) {
   if (typeof routeResolver?.releaseFor === 'function') {
-    return routeResolver.releaseFor(route, tag, { installedVersion, timeoutMs, signal });
+    return routeResolver.releaseFor(route, tag, { installedVersion, timeoutMs, signal, channel });
   }
-  const release = await routeReleaseRaw(route, tag, { timeoutMs, signal });
+  const release = await routeReleaseRaw(route, tag, { timeoutMs, signal, channel });
   if (!release) return null;
   const summary = summarizeRelease(normalizeAssets(release), installedVersion || '');
   if (!summary) return null;
@@ -379,17 +371,21 @@ function snapshot(extra = /** @type {T} */ ({}), route = 'github') {
  */
 let checkUpdateInFlight = null;
 
-/** The selected route's newest stable release, assets in GitHub shape. */
-async function latestRelease(route) {
-  if (route === 'github') return githubJson(RELEASES_LATEST);
-  return normalizeAssets(await routeReleaseRaw(route, null));
+/** The selected route's newest release for the active channel, assets in GitHub shape. */
+async function latestRelease(route, channel = updateChannel()) {
+  const activeChannel = normalizeUpdateChannel(channel) || 'stable';
+  if (route === 'github') {
+    return activeChannel === 'nightly' ? pickLatestPublishedRelease(await githubJson(RELEASES_LIST)) : githubJson(RELEASES_LATEST);
+  }
+  return normalizeAssets(await routeReleaseRaw(route, null, { channel: activeChannel }));
 }
 
 async function runUpdateCheck() {
   const route = updateRoute();
+  const channel = updateChannel();
   const page = snapshot({}, route).releasesUrl;
   try {
-    const release = await latestRelease(route);
+    const release = await latestRelease(route, channel);
     if (!release) {
       return snapshot({
         status: 'none',
@@ -1067,6 +1063,10 @@ async function installUpdate(onProgress, options = {}) {
 module.exports = {
   setGithubTokenProvider,
   setUpdateRouteProvider,
+  setUpdateChannelProvider,
+  latestRelease,
+  normalizeUpdateChannel,
+  packagedChannelFromVersion,
   GITHUB_OWNER,
   GITHUB_REPO,
   REPO_URL,

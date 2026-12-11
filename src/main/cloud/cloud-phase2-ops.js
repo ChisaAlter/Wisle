@@ -265,16 +265,22 @@ function createPhase2CloudOps(deps) {
   }
 
   /** @param {Record<string, any>} payload */
+  function assertNoPayloadDshHome(payload) {
+    if (Object.prototype.hasOwnProperty.call(payload, 'dshHome') && payload.dshHome !== undefined) {
+      throw createCloudError('VALIDATION_ERROR', 'dshHome override is not allowed');
+    }
+  }
+
+  /** @param {Record<string, any>} payload */
   async function exportSessionToCloud(payload) {
     if (!isPlainObject(payload)) {
       throw createCloudError('VALIDATION_ERROR', 'exportSessionToCloud payload must be an object');
     }
+    assertNoPayloadDshHome(payload);
     const session = requireSignedInSession();
     const sessionId = normalizeNonEmptyId(payload.sessionId, 'sessionId', 256);
     const spaceId = normalizeNonEmptyId(payload.spaceId || deps.getActiveSpaceId(), 'spaceId', 128);
-    const dshHome = typeof payload.dshHome === 'string' && payload.dshHome.trim()
-      ? payload.dshHome.trim()
-      : deps.getDefaultDshHome();
+    const dshHome = deps.getDefaultDshHome();
 
     const packed = await packLocalSessionToBundleAsync({
       dshHome: dshHome || undefined,
@@ -310,6 +316,7 @@ function createPhase2CloudOps(deps) {
     if (!isPlainObject(payload)) {
       throw createCloudError('VALIDATION_ERROR', 'importSessionFromCloud payload must be an object');
     }
+    assertNoPayloadDshHome(payload);
     let bundle = isPlainObject(payload.bundle) ? payload.bundle : null;
     if (!bundle) {
       requireSignedInSession();
@@ -335,9 +342,7 @@ function createPhase2CloudOps(deps) {
       }
     }
 
-    const dshHome = typeof payload.dshHome === 'string' && payload.dshHome.trim()
-      ? payload.dshHome.trim()
-      : deps.getDefaultDshHome();
+    const dshHome = deps.getDefaultDshHome();
     return await restoreBundleToLocalSessionAsync(/** @type {Record<string, any>} */ (bundle), {
       dshHome: dshHome || undefined,
       localSessionId: typeof payload.localSessionId === 'string' ? payload.localSessionId : undefined,
