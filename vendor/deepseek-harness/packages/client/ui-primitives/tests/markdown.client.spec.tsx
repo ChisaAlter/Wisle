@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import katex from 'katex'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { JsonBlock, MarkdownText } from './markdown-test-components.tsx'
 import { LinkIconMedium, MarkdownDelegateProvider } from '../src/index.ts'
 import { cjkFriendlyStrong } from '../src/markdown/cjkFriendlyStrong.ts'
+import {
+  MAX_KATEX_CACHE_BYTES, MAX_KATEX_CACHE_ENTRIES, MAX_KATEX_SOURCE_CHARS, renderTexToReact,
+} from '../src/markdown/katex.tsx'
 import { mathCompatibility } from '../src/markdown/mathCompatibility.ts'
 
 afterEach(cleanup)
@@ -669,6 +673,56 @@ describe('MarkdownText', () => {
     expect(live.container.querySelectorAll('.katex')).toHaveLength(1)
     expect(live.container.querySelectorAll('.katex-display')).toHaveLength(1)
     expect(live.container.querySelector('.katex-error')).toBeNull()
+  })
+
+  it('bounds KaTeX cache by entry count, rendered byte budget, and oversized source cutoff', () => {
+    const spy = vi.spyOn(katex, 'renderToString')
+    try {
+      const a = 'x_{lru_a}'
+      const first = render(<div>{renderTexToReact(a, false)}</div>)
+      expect(first.container.querySelector('.katex')).not.toBeNull()
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      // Repeated formula hits the LRU cache without re-running KaTeX.
+      const second = render(<div>{renderTexToReact(a, false)}</div>)
+      expect(second.container.innerHTML).toBe(first.container.innerHTML)
+      expect(spy).toHaveBeenCalledTimes(1)
+
+      // Fill cache to MAX_KATEX_CACHE_ENTRIES, touching `a` right before the last insert so `a` stays cached while `fill_0` evicts.
+      spy.mockReturnValue('<span class="katex">m</span>')
+      for (let i = 0; i < MAX_KATEX_CACHE_ENTRIES - 1; i++) {
+        renderTexToReact(`katex_fill_${i}`, false)
+      }
+      renderTexToReact(a, false)
+      const beforeOverflow = spy.mock.calls.length
+      renderTexToReact('katex_fill_overflow', false)
+      expect(spy.mock.calls.length).toBe(beforeOverflow + 1)
+
+      // `a` was touched most recently so it remains cached; `katex_fill_0` was evicted.
+      renderTexToReact(a, false)
+      expect(spy.mock.calls.length).toBe(beforeOverflow + 1)
+      renderTexToReact('katex_fill_0', false)
+      expect(spy.mock.calls.length).toBe(beforeOverflow + 2)
+
+      // Byte budget eviction: large rendered HTML evicts older entries before entry count reaches MAX_KATEX_CACHE_ENTRIES.
+      const chunkHtml = `<span class="katex">${'z'.repeat(200 * 1024)}</span>`
+      spy.mockReturnValue(chunkHtml)
+      const countNeeded = Math.ceil(MAX_KATEX_CACHE_BYTES / ((chunkHtml.length + 32) * 2)) + 2
+      for (let i = 0; i < countNeeded; i++) {
+        renderTexToReact(`katex_big_${i}`, true)
+      }
+      const callsAfterBig = spy.mock.calls.length
+      renderTexToReact('katex_big_0', true)
+      expect(spy.mock.calls.length).toBe(callsAfterBig + 1)
+
+      // Oversized TeX expressions skip synchronous KaTeX parsing cleanly.
+      const giantCallsBefore = spy.mock.calls.length
+      const giantOut = render(<div>{renderTexToReact('x'.repeat(MAX_KATEX_SOURCE_CHARS + 1), false)}</div>)
+      expect(spy.mock.calls.length).toBe(giantCallsBefore)
+      expect(giantOut.container.querySelector('.katex-error')).not.toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 
