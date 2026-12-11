@@ -21,10 +21,15 @@
  * @property {any} updateCenter — desktop update-center service (full package)
  * @property {any} platformView — embedded Platform documents view
  * @property {Function|undefined} platformSessionRefresh — session refetch hook
+ * @property {(() => void)|undefined} onLocaleChanged — live native shell locale refresh hook
  * @property {any} approvalMonitor — minimized approval popup & app badge coordinator
  * @property {any} starPrompt — idle GitHub star prompt coordinator
  * @property {any} cloudRuntime — Wisle Cloud runtime orchestrator (main package)
  * @property {any} bgDesktop — Windows background desktop manager
+ * @property {(() => Promise<void>)|undefined} disposeFileDrag — file-drag temp-file cleanup
+ * @property {any} commandManager — CLI command manager (macOS/Windows)
+ * @property {boolean} updateInstalling — legacy/launcher update installer is actively running
+ * @property {boolean} startupUiReady — true once tray or launcher UI is created
  */
 
 /**
@@ -52,10 +57,15 @@ function createShellState() {
     updateCenter: null,
     platformView: undefined,
     platformSessionRefresh: undefined,
+    onLocaleChanged: undefined,
     approvalMonitor: null,
     starPrompt: null,
     cloudRuntime: null,
     bgDesktop: null,
+    disposeFileDrag: undefined,
+    commandManager: null,
+    updateInstalling: false,
+    startupUiReady: false,
   };
 }
 

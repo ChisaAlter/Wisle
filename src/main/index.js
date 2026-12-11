@@ -1,4 +1,4 @@
-const { app, safeStorage } = require('electron');
+const { app, dialog, safeStorage } = require('electron');
 // Respect OS/Electron GPU power policy by default (gpu-tier.js handles low-power hints);
 // opt in to discrete GPU only when explicitly requested.
 if (process.env.DSHD_FORCE_HIGH_PERF_GPU === '1') {
@@ -16,9 +16,11 @@ const {
   getHarnessOrigin,
   getHarnessWebContents,
   getMainWindow,
+  sendToLauncher,
   showMain,
 } = require('./window');
 const { createMainFailureReporter } = require('./crash-report');
+const { createFatalStartupHandler } = require('./fatal-startup');
 const { qaFlag, qaRemoteMode: readRemoteMode } = require('./qa-gate');
 const { createProjectEnvironment } = require('./project-environment');
 const { createShellState } = require('./app-shell-state');
@@ -43,28 +45,66 @@ function qaRemoteMode() {
 }
 
 const dsh = new DshManager();
+const state = createShellState();
+const reportMainFailure = createMainFailureReporter({
+  directory: () => crashLogDir(),
+  isReady: () => app.isReady() && state.startupUiReady,
+  describeApp: () => ({
+    name: PRODUCT_NAME,
+    version: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron || '',
+    node: process.versions.node || '',
+    locale: app.isReady() ? app.getLocale() : '',
+  }),
+});
+const handleFatalStartup = createFatalStartupHandler({
+  productName: PRODUCT_NAME,
+  log: (message, level = 'error') => dsh.log(message, level),
+  report: reportMainFailure,
+  isAppReady: () => app.isReady(),
+  isDialogSuppressed: () => qaEnv('DSH_QA_SHELL') || qaEnv('DSH_SMOKE'),
+  showErrorDialog: ({ title, message, detail }) => dialog.showMessageBox({
+    type: 'error',
+    title,
+    message,
+    detail,
+    buttons: ['关闭'],
+    defaultId: 0,
+    noLink: true,
+  }),
+  releaseSingleInstanceLock: () => app.releaseSingleInstanceLock(),
+  exit: (code) => app.exit(code),
+});
 // Broken-pipe hardening must precede anything that can write to stdio or run
 // the in-process ChisaCode daemon (see docs/superpowers/plans/
 // 2026-08-28-remote-epipe-hardening.md).
-const { installStdioGuard, installUncaughtBrokenPipeGuard } = require('./stdio-guard');
+const {
+  installStdioGuard,
+  installUncaughtBrokenPipeGuard,
+  shouldSwallowUncaught,
+} = require('./stdio-guard');
 installStdioGuard({ log: (message) => dsh.log(message, 'app') });
 installUncaughtBrokenPipeGuard({
   log: (message) => dsh.log(message, 'app'),
-  // An uncaught error is never answered with a native error box: it lands in the
-  // log and in a crash report file next to the renderer ones.
-  report: createMainFailureReporter({
-    directory: () => crashLogDir(),
-    isReady: () => app.isReady(),
-    describeApp: () => ({
-      name: PRODUCT_NAME,
-      version: app.getVersion(),
-      platform: process.platform,
-      arch: process.arch,
-      electron: process.versions.electron || '',
-      node: process.versions.node || '',
-      locale: app.isReady() ? app.getLocale() : '',
-    }),
-  }),
+  // After startup UI is ready, an uncaught error is never answered with a
+  // native error box: it lands in the log and in a crash report file.
+  report: reportMainFailure,
+  isStartupPhase: () => !state.startupUiReady,
+  onFatalStartup: (err) => handleFatalStartup(err, 'uncaughtException'),
+});
+process.on('unhandledRejection', (reason) => {
+  if (shouldSwallowUncaught(reason)) {
+    dsh.log(`忽略断管写入拒绝：${reason instanceof Error ? reason.message : String(reason)}`, 'app');
+    return;
+  }
+  if (!state.startupUiReady) {
+    void handleFatalStartup(reason, 'unhandledRejection');
+    return;
+  }
+  const detail = reason instanceof Error && reason.stack ? reason.stack : String(reason);
+  dsh.log(`主进程未处理 Promise 拒绝：${detail}`, 'error');
 });
 // Product remote = full ChisaCode daemon + offer v2 (not HTTP RemoteGateway).
 const remote = new DshdRemote(/** @type {any} */ ({
@@ -114,8 +154,6 @@ async function setRemoteFromQa(patch) {
   return remote && typeof remote.snapshot === 'function' ? remote.snapshot() : null;
 }
 
-const state = createShellState();
-
 function quitApp() {
   if (state.quitInProgress) return;
   if (qaEnv('DSH_QA_SHELL') && process.env.DSH_QA_ALLOW_QUIT !== '1') {
@@ -148,6 +186,7 @@ const windows = createAppWindows({
   quitApp,
   isDesktopKernelRunning: () => lifecycle.isDesktopKernelRunning(),
   drainParkedUpdateCheck: { drain: (options) => updates.drainParkedUpdateCheck.drain(options) },
+  log: (message) => dsh.log(message, 'error'),
 });
 const harness = createAppHarness({
   state,
@@ -176,35 +215,39 @@ const updates = createUpdateFlow({
 });
 const projectEnvironment = createProjectEnvironment({ getGithubToken: () => loadConfig().githubToken });
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  console.error(`${PRODUCT_NAME} is already running. Quit the installed app before npm start (same appId single-instance lock).`);
-  app.quit();
-} else {
-  const { isLauncherPackage } = require('../launcher/product');
-  const { createDeepLinkCoordinator } = require('./cloud/deep-link');
-  const deepLinks = createDeepLinkCoordinator({
-    isLauncherPackage,
-    log: message => dsh.log(message, 'app'),
-  });
-  if (!isLauncherPackage()) {
-    const path = require('node:path');
-    if ((/** @type {any} */ (process)).defaultApp && process.argv.length >= 2) {
-      app.setAsDefaultProtocolClient('wisle', process.execPath, [path.resolve(process.argv[1])]);
-    } else {
-      app.setAsDefaultProtocolClient('wisle');
-    }
-    deepLinks.enqueueArgv(process.argv);
-  }
-
-  registerAppEvents({
-    state,
-    showForeground: windows.showForeground,
-    log: message => dsh.log(message, 'app'),
-    onDeepLinkUrl: (/** @type {string} */ rawUrl) => deepLinks.enqueueUrl(rawUrl),
-    onSecondInstanceArgv: (/** @type {string[]} */ argv) => deepLinks.enqueueArgv(argv),
-  });
-
+const { isLauncherPackage } = require('../launcher/product');
+const { createDeepLinkCoordinator } = require('./cloud/deep-link');
+const { bootstrapSingleInstance } = require('../shared/single-instance-bootstrap');
+const deepLinks = createDeepLinkCoordinator({
+  isLauncherPackage,
+  log: message => dsh.log(message, 'app'),
+});
+const { gotLock } = bootstrapSingleInstance({
+  app,
+  processObj: process,
+  isLauncherPackage,
+  deepLinks,
+  duplicateMessage: `${PRODUCT_NAME} is already running. Quit the installed app before npm start (same appId single-instance lock).`,
+  registerEvents: ({ showForeground, onDeepLinkUrl, onSecondInstanceArgv }) => {
+    registerAppEvents({
+      state,
+      showForeground,
+      log: message => dsh.log(message, 'app'),
+      onDeepLinkUrl,
+      onSecondInstanceArgv,
+      openLauncherTab: async (/** @type {'import' | 'plugins'} */ tab) => {
+        await windows.openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab });
+      },
+    });
+  },
+  showForeground: windows.showForeground,
+  log: (message) => {
+    console.error(message);
+    dsh.log(message, 'app');
+  },
+});
+if (gotLock) {
   app.setName(PRODUCT_NAME);
   app.setAppUserModelId('ai.deepseek.harness.gui');
 
@@ -234,12 +277,15 @@ if (!gotLock) {
       updateCenterWindow: updates.updateCenterWindow,
       updateReadyAttention: updates.updateReadyAttention,
       shellOverlays: dialogs.shellOverlays,
+      confirmDialog: dialogs.confirmDialog,
+      firstVisibleWindow: dialogs.firstVisibleWindow,
       confirmModelAction: dialogs.confirmModelAction,
       showDesktopSecret: dialogs.showDesktopSecret,
       presentNativeMessageBox: (options) => dialogs.presentNativeMessageBox(dialogs.firstVisibleWindow(), options),
       deepLinks,
       welcomeClientMetadata: account.welcomeClientMetadata,
       getWelcomeLocaleId: account.getWelcomeLocaleId,
+      readLocalePreference: account.readLocalePreference,
     });
     if (qaEnv('DSH_SMOKE')) {
       // QA / smoke orchestration lives in ./smoke and is only required inside
@@ -273,6 +319,8 @@ if (!gotLock) {
         void smoke.runSmoke(getMainWindow());
       }
     }
+  }).catch((error) => {
+    void handleFatalStartup(error, 'whenReady');
   });
 
   lifecycle.registerQuitHandlers();

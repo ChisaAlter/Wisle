@@ -39,7 +39,6 @@ async function loadChisaCodeApi() {
 }
 
 let sockets = null;
-
 export let draftStore = null;
 
 function setPasteExpanded(expanded, { focus = false } = {}) {
@@ -50,13 +49,9 @@ function setPasteExpanded(expanded, { focus = false } = {}) {
 }
 
 // —— 已保存的电脑（多台 sticky 选择，纯本地状态） —— //
-
 let connectBusy = false;
-
 let connectingServerId = '';
-
 let pendingConnect = null;
-
 let forgetConfirmId = '';
 /** @type {ReturnType<typeof setTimeout> | null} */
 let forgetConfirmTimer = null;
@@ -125,7 +120,7 @@ export async function switchCloudSpace(spaceId) {
   state.hostName = nextName;
   state.sessionId = '';
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = []; state.pendingQuestions = [];
   state.outbox = [];
   state.heldSession = null;
   state.subagentRow = null;
@@ -160,7 +155,7 @@ export async function onCloudBundleImported(result) {
   if (result?.sessionId) await openSession(result.sessionId);
 }
 
-async function runInitialConnect(attempt, { replace = false, serverId = '' } = {}) {
+export async function runInitialConnect(attempt, { replace = false, serverId = '' } = {}) {
   if (connectBusy && !replace) return;
   pendingConnect?.abort(new Error('连接已被新的配对替换'));
   const controller = new AbortController();
@@ -183,7 +178,7 @@ async function runInitialConnect(attempt, { replace = false, serverId = '' } = {
     if (state.chisacode || state.cloud) forceLogout('', { forget: false });
     deviceLine.textContent = '连接失败';
     const reason = /timed? out/i.test(error?.message || '') ? '连接超时' : (error?.message || '电脑没有响应');
-    operationError(`${reason}。请确认服务端已就绪。`, () => runInitialConnect(attempt, { replace: true, serverId }));
+    showError(`${reason}。请确认服务端已就绪。`, { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
   } finally {
     if (pendingConnect === controller) {
       pendingConnect = null;
@@ -292,6 +287,7 @@ export function forceLogout(message, { forget = true } = {}) {
   const hasChisaCode = state.transport === 'chisacode' && Boolean(serverId);
   if (forget && (hasChisaCode || state.transport === 'cloud')) {
     if (hasChisaCode) clearSecret(serverId);
+    if (state.transport === 'cloud') clearCloudSession(localStorage, { keepServer: true });
     draftStore?.clearAll();
   }
   // The relay keeps the old registration briefly; a fresh id lets the next
@@ -322,7 +318,7 @@ export function forceLogout(message, { forget = true } = {}) {
   state.sessions = [];
   state.sessionId = '';
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = []; state.pendingQuestions = [];
   state.sessionValues = {};
   state.outbox = [];
   state.promptIdentity = null;
@@ -352,7 +348,7 @@ export function forceLogout(message, { forget = true } = {}) {
   stopMux();
   state.slash = { open: false, loading: false, error: '', commands: [] };
   state.settingsOpen = false;
-  state.settingsPane = '';
+  state.settingsPane = ''; state.settingsParentPane = '';
   state.gitDialog = '';
   state.connPhase = 'online';
   state.connLabel = '';
@@ -523,7 +519,7 @@ export async function resumeRemoteConnection() {
 }
 
 /** @param {any} paired */
-function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
+export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
   const isCurrent = () => (transport === 'cloud' ? state.cloud : state.chisacode) === paired;
   const disposeEvents = bindChisaCodeEvents(paired);
   const disposeWatch = watchConnection(paired.client, {
@@ -638,6 +634,7 @@ async function finishChisaCodeConnect(paired, reconnected, signal, { transport =
     window.history.replaceState(null, '', `${location.pathname}${location.search}`);
   }
   renderConnectedDeviceLine(paired, reconnected, transport);
+  showError('');
   showBanner(loadError);
   if (loadError) operationError(loadError, runReconnectResync);
   renderSessions();
@@ -651,7 +648,7 @@ async function finishChisaCodeConnect(paired, reconnected, signal, { transport =
 export async function connect(offerUrl) {
   return runInitialConnect(async (signal) => {
     if (!hasOfferFragment(offerUrl)) {
-      throw new Error('请使用桌面端扫码配对二维码（dshd offer）');
+      throw new Error('请扫描桌面端生成的配对二维码');
     }
     const api = await loadChisaCodeApi();
     await finishChisaCodeConnect(await pairFromOfferUrl(api, offerUrl, { signal }), false, signal);
@@ -715,7 +712,7 @@ export async function openSession(sessionId, options = {}) {
   state.timelinePage = { hasOlder: false, beforeSeq: null };
   state.timelineLoadingOlder = false;
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = state.pendingApprovals.filter((/** @type {any} */ item) => item && item.rpcId);
   state.sessionValues = {};
   state.outbox = [];
   state.promptIdentity = null;
@@ -766,11 +763,9 @@ el('permission-paste').addEventListener('click', () => {
   renderScreen();
   setPasteExpanded(true, { focus: true });
 });
-
 pasteToggle.addEventListener('click', () => {
   setPasteExpanded(pastePanel.classList.contains('hidden'), { focus: true });
 });
-
 el('paste-enter').addEventListener('click', () => {
   const outcome = classifyScan(pasteInput.value, origin);
   if (outcome.kind === 'invalid') {
@@ -783,15 +778,17 @@ el('paste-enter').addEventListener('click', () => {
   }
   connect(outcome.offerUrl).catch((error) => showError(error.message || '连接失败'));
 });
-
 window.addEventListener('online', () => { void resumeRemoteConnection(); });
-
 window.addEventListener('dshd-resume', () => { void resumeRemoteConnection(); });
-
+window.addEventListener('dshd-repair', () => {
+  const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
+  const authError = paired?.getAuthError?.();
+  if (!paired || !state.connected || connectBusy || !authError) return;
+  forceLogout(authError.message || '授权已失效，请重新连接', { forget: true });
+});
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) void resumeRemoteConnection();
 });
-
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   void resumeRemoteConnection();

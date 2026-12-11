@@ -16,10 +16,11 @@
  * - Restores original property descriptors / prototype methods completely on effect disposal.
  */
 
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 
 const FIVE_MINUTES_MS = 300_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_CACHE_TTL_MS = 5_000;
 
 /**
  * Resolve desktop control channel configuration from `DSH_DESKTOP_INSTALL_URL` and
@@ -171,14 +172,26 @@ function buildCloudCredErrorOutcome(status, data) {
 }
 
 /**
- * Call `POST ${url}/desktop/cloud-credentials` with bearer authentication.
- * Returns `{ status: 'hit', data }`, `{ status: 'miss' }`, or `{ status: 'unavailable', error }`.
+ * Serialize a `/desktop/cloud-credentials` lookup request `(action, ref, key)` into a stable cache/inflight key.
+ * @param {Record<string, unknown>} body
+ * @returns {string}
+ */
+function serializeCredentialRequest(body) {
+  return JSON.stringify([
+    typeof body.action === 'string' ? body.action : '',
+    typeof body.ref === 'string' ? body.ref : '',
+    typeof body.key === 'string' ? body.key : '',
+  ]);
+}
+
+/**
+ * Execute a single `POST ${url}/desktop/cloud-credentials` loopback request.
  * @param {{ url: string, token: string }} control
  * @param {typeof fetch} fetchImpl
  * @param {Record<string, unknown>} body
  */
-async function queryCloudCredentials(control, fetchImpl, body) {
-  const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined;
+async function executeCloudCredentialQuery(control, fetchImpl, body) {
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let response;
   try {
     response = await fetchImpl(`${control.url}/desktop/cloud-credentials`, {
@@ -189,7 +202,7 @@ async function queryCloudCredentials(control, fetchImpl, body) {
         Accept: 'application/json',
       },
       body: JSON.stringify(body),
-      ...(signal ? { signal } : {}),
+      signal,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error || 'network failure');
@@ -213,6 +226,54 @@ async function queryCloudCredentials(control, fetchImpl, body) {
 }
 
 /**
+ * Call `POST ${url}/desktop/cloud-credentials` with bearer authentication and optional
+ * in-flight singleflight coalescing keyed by `(action, ref, key)`.
+ * Returns `{ status: 'hit', data }`, `{ status: 'miss' }`, or `{ status: 'unavailable', error }`.
+ * @param {{ url: string, token: string }} control
+ * @param {typeof fetch} fetchImpl
+ * @param {Record<string, unknown>} body
+ * @param {Map<string, Promise<any>> | null} [inflight]
+ */
+async function queryCloudCredentials(control, fetchImpl, body, inflight = null) {
+  if (!inflight) {
+    return executeCloudCredentialQuery(control, fetchImpl, body);
+  }
+  const reqKey = serializeCredentialRequest(body);
+  const existing = inflight.get(reqKey);
+  if (existing) {
+    return await existing;
+  }
+  const promise = executeCloudCredentialQuery(control, fetchImpl, body);
+  inflight.set(reqKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (inflight.get(reqKey) === promise) {
+      inflight.delete(reqKey);
+    }
+  }
+}
+
+/**
+ * Return a defensive shallow clone of a cached credential lookup value so callers
+ * cannot mutate in-memory cache entries.
+ * @param {any} value
+ */
+function cloneCachedValue(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => (item && typeof item === 'object' ? { ...item } : item));
+  }
+  if (value.kind === 'grant' && value.payload && typeof value.payload === 'object') {
+    return { ...value, payload: { ...value.payload } };
+  }
+  if (value.kind === 'api-key' && value.env && typeof value.env === 'object') {
+    return { ...value, env: { ...value.env } };
+  }
+  return { ...value };
+}
+
+/**
  * Bind base method safely if present on the target credentials provider.
  * @param {any} target
  * @param {string} methodName
@@ -227,10 +288,10 @@ function bindBaseMethod(target, methodName) {
  * returning an idempotent restoration function.
  * @param {any} base
  * @param {{ url: string, token: string, strict: boolean }} control
- * @param {{ fetchImpl: typeof fetch, now: () => number, strict: boolean }} opts
+ * @param {{ fetchImpl: typeof fetch, now: () => number, strict: boolean, cacheTtlMs: number }} opts
  * @returns {() => void}
  */
-function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) {
+function decorateCredentialsInstance(base, control, { fetchImpl, now, strict, cacheTtlMs }) {
   const methods = ['resolve', 'describe', 'readRecord', 'listRecords'];
   /** @type {Map<string, { ownDesc: PropertyDescriptor | undefined, fn: Function | null }>} */
   const originals = new Map();
@@ -241,6 +302,10 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
     });
   }
   let active = true;
+  /** @type {Map<string, { status: 'hit' | 'miss', value?: any, expiresAtMs: number }>} */
+  const lookupCache = new Map();
+  /** @type {Map<string, Promise<any>>} */
+  const inflight = new Map();
 
   const fallbackCall = (name, args) => {
     const fn = originals.get(name)?.fn;
@@ -250,17 +315,90 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
 
   const shouldFailStrict = (outcome) => Boolean(strict || outcome?.strictHint);
 
+  /**
+   * Read a fresh entry from `lookupCache`, evicting expired entries immediately.
+   * @param {string} cacheKey
+   */
+  const readFreshCache = (cacheKey) => {
+    if (cacheTtlMs <= 0) return null;
+    const entry = lookupCache.get(cacheKey);
+    if (!entry) return null;
+    if (entry.expiresAtMs <= now()) {
+      lookupCache.delete(cacheKey);
+      return null;
+    }
+    return entry;
+  };
+
+  /**
+   * Write a sanitized `hit` or `miss` entry to `lookupCache` if the decorator is still active.
+   * Never caches `unavailable` outcomes.
+   * @param {string} cacheKey
+   * @param {{ status: 'hit' | 'miss', value?: any }} entry
+   */
+  const writeCache = (cacheKey, entry) => {
+    if (!active || cacheTtlMs <= 0) return;
+    lookupCache.set(cacheKey, { ...entry, expiresAtMs: now() + cacheTtlMs });
+  };
+
+  const queryListRecordsCached = async () => {
+    const body = { action: 'list-records' };
+    const cacheKey = serializeCredentialRequest(body);
+    const cached = readFreshCache(cacheKey);
+    if (cached) {
+      return cached.status === 'hit'
+        ? { status: 'hit', value: cloneCachedValue(cached.value) }
+        : { status: 'miss' };
+    }
+    const res = await queryCloudCredentials(control, fetchImpl, body, inflight);
+    if (res.status === 'unavailable') {
+      return res;
+    }
+    if (res.status !== 'hit') {
+      writeCache(cacheKey, { status: 'miss' });
+      return { status: 'miss' };
+    }
+    const rawCloud = Array.isArray(res.data.records)
+      ? res.data.records
+      : (Array.isArray(res.data.items) ? res.data.items : []);
+    const normalizedCloud = [];
+    for (const entry of rawCloud) {
+      if (entry && entry.key) {
+        normalizedCloud.push({
+          key: entry.key,
+          kind: entry.kind === 'api-key' ? 'api-key' : 'grant',
+        });
+      }
+    }
+    writeCache(cacheKey, { status: 'hit', value: normalizedCloud });
+    return { status: 'hit', value: cloneCachedValue(normalizedCloud) };
+  };
+
   base.resolve = async (ref) => {
     if (!active) return fallbackCall('resolve', [ref]);
-    const res = await queryCloudCredentials(control, fetchImpl, { action: 'resolve-ref', ref });
+    const body = { action: 'resolve-ref', ref };
+    const cacheKey = serializeCredentialRequest(body);
+    const cached = readFreshCache(cacheKey);
+    if (cached) {
+      return cached.status === 'hit' ? cloneCachedValue(cached.value) : fallbackCall('resolve', [ref]);
+    }
+    const res = await queryCloudCredentials(control, fetchImpl, body, inflight);
     if (res.status === 'hit') {
       const value = typeof res.data.value === 'string' ? res.data.value : '';
       if (value) {
-        return {
+        const result = {
           value,
           source: typeof res.data.source === 'string' && res.data.source ? res.data.source : 'cloud-sync',
         };
+        writeCache(cacheKey, { status: 'hit', value: result });
+        return cloneCachedValue(result);
       }
+      writeCache(cacheKey, { status: 'miss' });
+      return fallbackCall('resolve', [ref]);
+    }
+    if (res.status === 'miss') {
+      writeCache(cacheKey, { status: 'miss' });
+      return fallbackCall('resolve', [ref]);
     }
     if (res.status === 'unavailable' && shouldFailStrict(res)) {
       throw res.error;
@@ -270,15 +408,27 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
 
   base.describe = async (ref) => {
     if (!active) return fallbackCall('describe', [ref]);
-    const res = await queryCloudCredentials(control, fetchImpl, { action: 'describe-ref', ref });
+    const body = { action: 'describe-ref', ref };
+    const cacheKey = serializeCredentialRequest(body);
+    const cached = readFreshCache(cacheKey);
+    if (cached) {
+      return cached.status === 'hit' ? cloneCachedValue(cached.value) : fallbackCall('describe', [ref]);
+    }
+    const res = await queryCloudCredentials(control, fetchImpl, body, inflight);
     if (res.status === 'hit') {
       const info = res.data.info && typeof res.data.info === 'object' ? res.data.info : res.data;
-      return {
+      const result = {
         configured: info.configured !== false,
         source: typeof info.source === 'string' && info.source ? info.source : 'cloud-sync',
         writable: typeof info.writable === 'boolean' ? info.writable : false,
         ...(typeof info.masked === 'string' ? { masked: info.masked } : {}),
       };
+      writeCache(cacheKey, { status: 'hit', value: result });
+      return cloneCachedValue(result);
+    }
+    if (res.status === 'miss') {
+      writeCache(cacheKey, { status: 'miss' });
+      return fallbackCall('describe', [ref]);
     }
     if (res.status === 'unavailable' && shouldFailStrict(res)) {
       throw res.error;
@@ -288,10 +438,38 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
 
   base.readRecord = async (key) => {
     if (!active) return fallbackCall('readRecord', [key]);
-    const res = await queryCloudCredentials(control, fetchImpl, { action: 'read-record', key });
+    const body = { action: 'read-record', key };
+    const cacheKey = serializeCredentialRequest(body);
+    const cached = readFreshCache(cacheKey);
+    if (cached) {
+      if (cached.status === 'miss') {
+        return fallbackCall('readRecord', [key]);
+      }
+      const val = cached.value;
+      if (val && val.kind === 'grant') {
+        const expires = Number(val.payload?.expires);
+        if (!Number.isFinite(expires) || expires <= now() + FIVE_MINUTES_MS) {
+          lookupCache.delete(cacheKey);
+        } else {
+          return cloneCachedValue(val);
+        }
+      } else {
+        return cloneCachedValue(val);
+      }
+    }
+    const res = await queryCloudCredentials(control, fetchImpl, body, inflight);
     if (res.status === 'hit') {
       const sanitized = sanitizeCloudCredentialRecord(res.data, now);
-      if (sanitized !== undefined) return sanitized;
+      if (sanitized !== undefined) {
+        writeCache(cacheKey, { status: 'hit', value: sanitized });
+        return cloneCachedValue(sanitized);
+      }
+      writeCache(cacheKey, { status: 'miss' });
+      return fallbackCall('readRecord', [key]);
+    }
+    if (res.status === 'miss') {
+      writeCache(cacheKey, { status: 'miss' });
+      return fallbackCall('readRecord', [key]);
     }
     if (res.status === 'unavailable' && shouldFailStrict(res)) {
       throw res.error;
@@ -301,23 +479,23 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
 
   base.listRecords = async () => {
     if (!active) return fallbackCall('listRecords', []);
-    const baseEntries = (await fallbackCall('listRecords', [])) ?? [];
-    const res = await queryCloudCredentials(control, fetchImpl, { action: 'list-records' });
-    if (res.status === 'unavailable' && shouldFailStrict(res)) {
-      throw res.error;
+    const [rawBaseEntries, cloudRes] = await Promise.all([
+      Promise.resolve().then(() => fallbackCall('listRecords', [])),
+      queryListRecordsCached(),
+    ]);
+    const baseEntries = rawBaseEntries ?? [];
+    if (cloudRes.status === 'unavailable' && shouldFailStrict(cloudRes)) {
+      throw cloudRes.error;
     }
-    if (res.status !== 'hit') {
+    if (cloudRes.status !== 'hit') {
       return baseEntries;
     }
-    const rawCloud = Array.isArray(res.data.records)
-      ? res.data.records
-      : (Array.isArray(res.data.items) ? res.data.items : []);
     /** @type {Map<string, { key: any, kind: any }>} */
     const merged = new Map();
     for (const entry of Array.isArray(baseEntries) ? baseEntries : []) {
       if (entry && entry.key) merged.set(String(entry.key), entry);
     }
-    for (const entry of rawCloud) {
+    for (const entry of cloudRes.value) {
       if (entry && entry.key) {
         merged.set(String(entry.key), {
           key: entry.key,
@@ -331,6 +509,8 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
   return () => {
     if (!active) return;
     active = false;
+    lookupCache.clear();
+    inflight.clear();
     for (const [name, saved] of originals.entries()) {
       if (saved.ownDesc) {
         Object.defineProperty(base, name, saved.ownDesc);
@@ -345,7 +525,7 @@ function decorateCredentialsInstance(base, control, { fetchImpl, now, strict }) 
  * Hot-decorate `ctx.credentials` when desktop install-control credentials channel is configured.
  * Automatically restores original methods when the Cordis effect disposes.
  * @param {any} ctx
- * @param {{ env?: Record<string, string | undefined>, token?: string, fetchImpl?: typeof fetch, now?: () => number, strict?: boolean }} [options]
+ * @param {{ env?: Record<string, string | undefined>, token?: string, fetchImpl?: typeof fetch, now?: () => number, strict?: boolean, cacheTtlMs?: number }} [options]
  * @returns {{ active: boolean, dispose: () => void }}
  */
 export function registerCloudCredentialDecorator(ctx, options = {}) {
@@ -359,6 +539,9 @@ export function registerCloudCredentialDecorator(ctx, options = {}) {
   }
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const strict = typeof options.strict === 'boolean' ? options.strict : control.strict;
+  const cacheTtlMs = Number.isFinite(options.cacheTtlMs) && Number(options.cacheTtlMs) >= 0
+    ? Math.trunc(Number(options.cacheTtlMs))
+    : DEFAULT_CACHE_TTL_MS;
 
   /** @type {(() => void) | null} */
   let restoreFn = null;
@@ -373,7 +556,7 @@ export function registerCloudCredentialDecorator(ctx, options = {}) {
     const base = credCtx?.credentials;
     if (!base || typeof base !== 'object') return undefined;
     dispose();
-    restoreFn = decorateCredentialsInstance(base, control, { fetchImpl, now, strict });
+    restoreFn = decorateCredentialsInstance(base, control, { fetchImpl, now, strict, cacheTtlMs });
     const effectHost = typeof credCtx.effect === 'function' ? credCtx : (typeof ctx?.effect === 'function' ? ctx : null);
     if (effectHost) {
       effectHost.effect(() => dispose, 'dsh-cloud: cloud-credential-decorator');

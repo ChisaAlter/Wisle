@@ -59,6 +59,31 @@ function readFontSize(name: string, fallback: number, el?: HTMLElement | null): 
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function resolveSurfaceColor(names: readonly string[], fallback: string, el?: HTMLElement | null): string {
+  if (el !== undefined && el !== null && typeof document !== 'undefined') {
+    for (const name of names) {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = `var(${name})`
+      el.appendChild(probe)
+      const computed = getComputedStyle(probe).backgroundColor.trim()
+      probe.remove()
+      if (
+        computed !== ''
+        && computed !== 'transparent'
+        && computed !== 'rgba(0, 0, 0, 0)'
+        && !computed.includes('var(')
+      ) {
+        return computed
+      }
+    }
+  }
+  for (const name of names) {
+    const raw = readToken(name, '', el)
+    if (raw !== '' && !raw.includes('var(') && !raw.includes('color-mix(')) return raw
+  }
+  return fallback
+}
+
 /** Resolve the host accent and label colors for ECharts theming. */
 function themeColors(el?: HTMLElement | null): {
   accent: string
@@ -66,24 +91,51 @@ function themeColors(el?: HTMLElement | null): {
   labelSecondary: string
   labelTertiary: string
   border: string
+  borderL3: string
   bgLayer1: string
+  tooltipBg: string
   fontData: number
   fontMeta: number
   fontDisplay: number
 } {
+  const border = readToken('--dsw-alias-border-l1', 'rgba(255,255,255,0.12)', el)
+  const bgLayer1 = readToken('--dsw-alias-bg-layer-1', '#1a1a1e', el)
   return {
     accent: readToken('--dsw-alias-state-business-primary', '#4f8ef7', el),
     labelPrimary: readToken('--dsw-alias-label-primary', '#e6e6e6', el),
     labelSecondary: readToken('--dsw-alias-label-secondary', '#a0a0a0', el),
     labelTertiary: readToken('--dsw-alias-label-tertiary', '#6b6b6b', el),
-    border: readToken('--dsw-alias-border-l1', 'rgba(255,255,255,0.12)', el),
-    bgLayer1: readToken('--dsw-alias-bg-layer-1', '#1a1a1e', el),
+    border,
+    borderL3: resolveSurfaceColor(['--dsw-alias-border-l3', '--dsw-alias-border-l2'], border, el),
+    bgLayer1,
+    tooltipBg: resolveSurfaceColor(['--dsw-specific-menu', '--dsw-alias-bg-layer-3'], bgLayer1, el),
     // The --dsl-g-* scale is declared on the .block/.panel roots; the chart
     // container inherits it. Detached renders fall back to these literals.
     fontData: readFontSize('--dsl-g-font-data', 12, el),
     fontMeta: readFontSize('--dsl-g-font-meta', 12, el),
     fontDisplay: readFontSize('--dsl-g-font-display', 24, el),
   }
+}
+
+const CHART_COLOR_TOKENS = CHART_COLORS.map((c, i) => [
+  c.replace('var(', '').replace(')', ''),
+  SERIES_FALLBACK[i % SERIES_FALLBACK.length]!,
+] as const)
+
+/** Compute a deterministic key over all host tokens read by preset charts. */
+function themeKey(el?: HTMLElement | null): string {
+  const t = themeColors(el)
+  const palette = CHART_COLOR_TOKENS.map(([name, fallback]) => readToken(name, fallback, el))
+  const contentFontSize = typeof document === 'undefined' || document.body === null
+    ? ''
+    : getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
+  return [
+    t.accent, t.labelPrimary, t.labelSecondary, t.labelTertiary,
+    t.border, t.borderL3, t.bgLayer1, t.tooltipBg,
+    String(t.fontData), String(t.fontMeta), String(t.fontDisplay),
+    contentFontSize,
+    ...palette,
+  ].join('\n')
 }
 
 /** Build a full ECharts option from a preset + the simple data/series shape.
@@ -96,8 +148,7 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
   // back to the accent for every slot, so every chart came out one colour).
   const colors = node.palette !== undefined && node.palette.length > 0
     ? [...node.palette]
-    : CHART_COLORS.map((c, i) =>
-      readToken(c.replace('var(', '').replace(')', ''), SERIES_FALLBACK[i % SERIES_FALLBACK.length]!, el))
+    : CHART_COLOR_TOKENS.map(([name, fallback]) => readToken(name, fallback, el))
   // Axis presets keep empty positions; independent marks drop missing values
   // while preserving real zeros.
   const independentMarks = ['wordCloud', 'pie', 'gauge', 'funnel', 'treemap'].includes(node.preset ?? '')
@@ -109,8 +160,9 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
   // must never reach the HTML parser.
   const tt = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
     renderMode: 'richText',
-    backgroundColor: t.bgLayer1,
-    borderColor: t.border,
+    backgroundColor: t.tooltipBg,
+    borderColor: t.borderL3,
+    borderWidth: 0.5,
     textStyle: { color: t.labelPrimary, fontSize: t.fontData * 14 / 12 },
     ...extra,
   })
@@ -413,20 +465,26 @@ function optItemStyleColor(color: string | undefined, _i: number, _series: unkno
   return color !== undefined ? { itemStyle: { color } } : {}
 }
 
-/** Refresh typography without replaying preset data or interactive defaults. */
-function fontSizeOption(option: Record<string, unknown>): Record<string, unknown> {
+const THEME_STYLE_KEYS = new Set(['fontSize', 'sizeRange', 'color', 'backgroundColor', 'borderColor'])
+
+/** Refresh theme colors and typography without replaying preset data or interactive defaults. */
+export function themeStyleOption(option: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(option)) {
-    if (key === 'fontSize' || key === 'sizeRange') {
+    if (THEME_STYLE_KEYS.has(key)) {
       result[key] = value
+    } else if (key === 'data') {
+      // wordCloud carries per-item textStyle.color on each datum; all other
+      // presets omit `data` so theme patches never reset series or axis data.
+      if (option.type === 'wordCloud' && Array.isArray(value)) result[key] = value
     } else if (Array.isArray(value)) {
       const children = value.map(item => item !== null && typeof item === 'object'
-        ? fontSizeOption(item as Record<string, unknown>) : {})
+        ? themeStyleOption(item as Record<string, unknown>) : {})
       // ECharts merges component arrays by index. Keep empty entries so a
-      // slider's text style cannot be applied to the preceding inside zoom.
+      // slider's style cannot be applied to the preceding inside zoom.
       if (children.some(child => Object.keys(child).length > 0)) result[key] = children
     } else if (value !== null && typeof value === 'object') {
-      const child = fontSizeOption(value as Record<string, unknown>)
+      const child = themeStyleOption(value as Record<string, unknown>)
       if (Object.keys(child).length > 0) result[key] = child
     }
   }
@@ -476,16 +534,38 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, report])
 
-  // Resize observer: keep the chart responsive.
+  // Resize observer: debounce chart.resize() on animation frames and cancel on teardown.
   useEffect(() => {
     if (status !== 'ready') return
     const el = ref.current
     if (el === null) return
+    let rafId = 0
+    let active = true
     const ro = new ResizeObserver(() => {
-      try { instanceRef.current?.resize() } catch (error) { fail(error) }
+      if (!active) return
+      if (rafId !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      if (typeof requestAnimationFrame !== 'function') {
+        try { instanceRef.current?.resize() } catch (error) { fail(error) }
+        return
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        if (!active) return
+        try { instanceRef.current?.resize() } catch (error) { fail(error) }
+      })
     })
     ro.observe(el)
-    return () => { ro.disconnect() }
+    return () => {
+      active = false
+      if (rafId !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      ro.disconnect()
+    }
   }, [status])
 
   // Apply the latest node once after engine creation or an explicit spec
@@ -500,18 +580,43 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
       setStatus('ready')
     } catch (error) { fail(error); return }
     if (node.option !== undefined) return
-    // Host font-size changes rebuild preset text scales (full `option` specs
-    // opt out — the host cannot see inside them).
-    let contentFontSize = getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
-    const observer = new MutationObserver(() => {
-      const nextContentFontSize = getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
-      if (nextContentFontSize === contentFontSize) return
-      contentFontSize = nextContentFontSize
+    // Host theme and font-size changes rebuild preset colors and text scales
+    // (full `option` specs opt out — the host cannot see inside them).
+    let previousTheme = themeKey(ref.current)
+    const onTheme = (): void => {
+      const nextTheme = themeKey(ref.current)
+      if (nextTheme === previousTheme) return
+      previousTheme = nextTheme
       if (instanceRef.current === null) return
-      try { instanceRef.current.setOption(fontSizeOption(presetOption(node, ref.current))) } catch (error) { fail(error) }
-    })
-    observer.observe(document.body, { attributes: true, attributeFilter: ['style'] })
-    return () => observer.disconnect()
+      try { instanceRef.current.setOption(themeStyleOption(presetOption(node, ref.current))) } catch (error) { fail(error) }
+    }
+    const observer = new MutationObserver(onTheme)
+    const targets = new Set<HTMLElement>()
+    for (let target: HTMLElement | null = ref.current; target !== null; target = target.parentElement) {
+      targets.add(target)
+    }
+    if (document.body !== null) targets.add(document.body)
+    if (document.documentElement !== null) targets.add(document.documentElement)
+    for (const target of targets) {
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme', 'data-ds-dark-theme'],
+      })
+    }
+    if (document.head !== null) {
+      observer.observe(document.head, {
+        childList: true, characterData: true, subtree: true,
+        attributes: true, attributeFilter: ['href', 'rel', 'media', 'disabled'],
+      })
+      document.head.addEventListener('load', onTheme, true)
+    }
+    const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
+    scheme?.addEventListener('change', onTheme)
+    return () => {
+      observer.disconnect()
+      document.head?.removeEventListener('load', onTheme, true)
+      scheme?.removeEventListener('change', onTheme)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node, instanceVersion])
 

@@ -84,8 +84,8 @@
           "src/renderer/assets/welcome-brand.svg",
           "src/renderer/assets/window-material.css"
         ],
-        "sourceHash": "5a8f56a9154d2bb9eb44a97a8f6d465babd4c1fdf5f8e2549b1208d91108658e",
-        "artifactHash": "8dfe80ff3b44987db37b0eef7444e924df7903555e48e165705d89fd8765331b"
+        "sourceHash": "54dd7a789df6790d83ea5eadc3522a7f55e2154aab2d2dac64fa5701f7dd1993",
+        "artifactHash": "5318338d796f7132abb5d7556a176ac836c01ddc11d6d8c65656e362afbcf66a"
       }
     },
     "dsh-acp/lib/vendor": {
@@ -94,6 +94,8 @@
       "rebuildCommand": "npm --prefix dsh-acp/tools/runtime-build ci && node dsh-acp/tools/runtime-build/build.mjs",
       "hashed": {
         "sources": [
+          "dsh-acp/tools/runtime-build/antigravity.ts",
+          "dsh-acp/tools/runtime-build/effect-bridge.ts",
           "dsh-acp/tools/runtime-build/entry.ts",
           "dsh-acp/tools/runtime-build/bridge-entry.ts",
           "dsh-acp/tools/runtime-build/build.mjs",
@@ -104,8 +106,8 @@
         "artifacts": [
           "dsh-acp/lib/vendor"
         ],
-        "sourceHash": "ddb5e2f9561f6fb6da7562c65a7ba342e314ad8e8fc4663a667bcfef4847cf58",
-        "artifactHash": "e64fd26ad25025675251b173567bd0bb6bb45ad191374a4d466a7ce634dff180",
+        "sourceHash": "b156960297599a8029600ef008368a3b6e227e3cd36e125b66d5e55f4c817cb3",
+        "artifactHash": "cd7e768ef680e17229d69821c5404e5bea21007f2af8441ba04120b9fb8eaf9b",
         "recordCommands": [
           [
             "dsh-acp/tools/runtime-build/build.mjs"
@@ -121,7 +123,8 @@
         "inputs": [
           "dsh-acp/package.json",
           "dsh-acp/tools/build-client.mjs",
-          "dsh-acp/client-src"
+          "dsh-acp/client-src",
+          "dsh-acp/lib/shared-patterns.js"
         ],
         "links": [
           "node_modules"

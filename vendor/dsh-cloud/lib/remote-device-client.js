@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const EXEC_TIMEOUT_MS = 120_000;
@@ -267,17 +267,17 @@ export function createControlRequester({ config, fetchImpl, token }) {
     const timeoutBudget = Number.isFinite(opts.timeoutMs) && Number(opts.timeoutMs) > 0
       ? Number(opts.timeoutMs)
       : DEFAULT_TIMEOUT_MS;
-    const timeoutSignal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutBudget) : undefined;
-    const signal = opts.signal && timeoutSignal && typeof AbortSignal?.any === 'function'
+    const timeoutSignal = AbortSignal.timeout(timeoutBudget);
+    const signal = opts.signal
       ? AbortSignal.any([opts.signal, timeoutSignal])
-      : (opts.signal || timeoutSignal);
+      : timeoutSignal;
 
     try {
       const response = await fetchImpl(url, {
         method,
         headers,
         body: bodyText,
-        ...(signal ? { signal } : {}),
+        signal,
       });
       return await parseControlResponse(response);
     } catch (error) {

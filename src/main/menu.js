@@ -1,8 +1,24 @@
 const { Menu, shell, app, webContents } = require('electron');
 const { openHarnessSettings, openMarketplace } = require('./window');
 const { loadConfig } = require('./config');
+const { formatDesktopMessage } = require('./desktop-locale');
+const { getActiveDesktopLocale } = require('./desktop-locale-state');
 
-function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpenBgDesktop = /** @type {(() => void) | undefined} */ (undefined), shortcuts }) {
+function buildMenu({
+  onOpenWorkspace,
+  onOpenLauncher,
+  onRestart,
+  onReload,
+  onOpenBgDesktop = /** @type {(() => void) | undefined} */ (undefined),
+  onManageCommand = /** @type {(() => void) | undefined} */ (undefined),
+  manageCommandLabel = /** @type {string | undefined} */ (undefined),
+  shortcuts,
+  locale = /** @type {import('./desktop-locale').DesktopLocale | undefined} */ (undefined),
+}) {
+  const messages = (locale || getActiveDesktopLocale()).messages;
+  const t = (/** @type {string} */ template, /** @type {Record<string, string | number>} */ values) => (
+    formatDesktopMessage(template, values)
+  );
   // Commands with a registry owner dispatch by command id so the accepted
   // configuration, modal policy, and revision checks all apply; their menu
   // keycaps mirror the effective binding and refresh on config change.
@@ -18,43 +34,49 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
     };
   };
   const isMac = process.platform === 'darwin';
+  const isWindows = process.platform === 'win32';
   const settingsItem = {
-    label: '设置…',
+    label: messages.settingsMenu,
     ...commandItem('settings.open', 'CmdOrCtrl+,', () => { openHarnessSettings(); }),
   };
+  const manageCommandItems = (isMac || isWindows) && typeof onManageCommand === 'function'
+    ? [{ label: manageCommandLabel || messages.cliCommandMenu, click: () => onManageCommand() }]
+    : [];
 
+  /** @type {any[]} */
   const template = [
     ...(isMac
       ? [{
         label: app.name,
         submenu: [
-          { role: 'about', label: `关于 ${app.name}` },
+          { role: 'about', label: t(messages.menuAboutApp, { app: app.name }) },
           { type: 'separator' },
           settingsItem,
+          ...manageCommandItems,
           { type: 'separator' },
-          { role: 'services', label: '服务' },
+          { role: 'services', label: messages.menuServices },
           { type: 'separator' },
-          { role: 'hide', label: `隐藏 ${app.name}` },
-          { role: 'hideOthers', label: '隐藏其他应用' },
-          { role: 'unhide', label: '全部显示' },
+          { role: 'hide', label: t(messages.menuHideApp, { app: app.name }) },
+          { role: 'hideOthers', label: messages.hideOtherApplications },
+          { role: 'unhide', label: messages.showAllApplications },
           { type: 'separator' },
-          { role: 'quit', label: `退出 ${app.name}` },
+          { role: 'quit', label: t(messages.menuQuitApp, { app: app.name }) },
         ],
       }]
       : []),
     {
-      label: '文件',
+      label: messages.fileMenu,
       submenu: [
         {
-          label: '打开工作区…',
+          label: messages.menuOpenWorkspace,
           ...commandItem('workspace.add', 'CmdOrCtrl+O', onOpenWorkspace),
         },
         {
-          label: '打开启动器',
+          label: messages.menuOpenLauncher,
           click: () => onOpenLauncher && onOpenLauncher(),
         },
         {
-          label: isMac ? '在 Finder 中打开工作区' : '在资源管理器中打开工作区',
+          label: isMac ? messages.menuRevealWorkspaceMac : messages.menuRevealWorkspaceOther,
           click: () => {
             if (isMac && shortcuts?.currentRevision?.() !== undefined) {
               shortcuts.dispatchMenuCommand('workspace.reveal');
@@ -67,29 +89,29 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
           },
         },
         { type: 'separator' },
-        ...(!isMac ? [settingsItem] : []),
+        ...(!isMac ? [settingsItem, ...manageCommandItems] : []),
         {
-          label: '插件市场…',
+          label: messages.menuMarketplace,
           accelerator: 'CmdOrCtrl+Shift+M',
           click: () => { openMarketplace(); },
         },
         {
-          label: 'MCP…',
+          label: messages.menuMcp,
           click: () => { openHarnessSettings('mcp'); },
         },
         {
-          label: '技能…',
+          label: messages.menuSkills,
           click: () => { openHarnessSettings('skills'); },
         },
         { type: 'separator' },
-        isMac ? { role: 'close', label: '关闭窗口' } : { role: 'quit', label: '退出' },
+        isMac ? { role: 'close', label: messages.menuCloseWindow } : { role: 'quit', label: messages.quit },
       ],
     },
     ...(isMac ? [{
-      role: 'editMenu', label: '编辑', submenu: [
+      role: 'editMenu', label: messages.edit, submenu: [
         { role: 'undo' },
         {
-          label: '重做', accelerator: 'Command+Shift+Z',
+          label: messages.redo, accelerator: 'Command+Shift+Z',
           click: () => {
             if (!shortcuts?.sendEditingKey('Z', ['meta', 'shift'])) {
               webContents.getFocusedWebContents()?.redo();
@@ -100,64 +122,64 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
         { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
         { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' },
         { type: 'separator' },
-        { label: '语音', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+        { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
       ],
     }] : []),
     {
-      label: '运行',
+      label: messages.menuRun,
       submenu: [
         {
-          label: '重启 Harness',
+          label: messages.menuRestartHarness,
           accelerator: 'CmdOrCtrl+Shift+R',
           click: () => onRestart(),
         },
         {
           // Ctrl+R is the registry's page.refresh on desktop; window reload
           // moves to F5 so one chord never has two owners.
-          label: '重新加载界面',
+          label: messages.menuReloadInterface,
           accelerator: 'CmdOrCtrl+F5',
           click: () => onReload(),
         },
         ...(typeof onOpenBgDesktop === 'function'
-          ? [{ type: 'separator' }, { label: '后台桌面…', click: () => onOpenBgDesktop() }]
+          ? [{ type: 'separator' }, { label: messages.menuBgDesktop, click: () => onOpenBgDesktop() }]
           : []),
       ],
     },
     {
-      label: '视图',
+      label: messages.menuView,
       submenu: [
-        { role: 'resetZoom', label: '实际大小' },
-        { role: 'zoomIn', label: '放大' },
-        { role: 'zoomOut', label: '缩小' },
+        { role: 'resetZoom', label: messages.menuActualSize },
+        { role: 'zoomIn', label: messages.menuZoomIn },
+        { role: 'zoomOut', label: messages.menuZoomOut },
         { type: 'separator' },
-        { role: 'togglefullscreen', label: '全屏' },
-        { role: 'toggleDevTools', label: '开发者工具' },
+        { role: 'togglefullscreen', label: messages.menuToggleFullscreen },
+        { role: 'toggleDevTools', label: messages.menuDevTools },
       ],
     },
     ...(isMac ? [{
       role: 'windowMenu',
-      label: '窗口',
+      label: messages.menuWindow,
       submenu: [
-        { role: 'minimize', label: '最小化' },
-        { role: 'zoom', label: '缩放' },
+        { role: 'minimize', label: messages.menuMinimize },
+        { role: 'zoom', label: messages.menuZoom },
         { type: 'separator' },
-        { role: 'front', label: '前置全部窗口' },
+        { role: 'front', label: messages.menuBringAllToFront },
       ],
     }] : []),
     {
-      label: '帮助',
+      label: messages.menuHelp,
       submenu: [
         {
-          label: 'Web UI 指南',
+          label: messages.menuWebUiGuide,
           click: () => shell.openExternal('https://deepseek-harness.github.io/deepseek-harness/guide/'),
         },
         {
-          label: 'Python SDK',
+          label: messages.menuPythonSdk,
           click: () => shell.openExternal('https://deepseek-harness.github.io/deepseek-harness/guide/python-sdk'),
         },
         { type: 'separator' },
         {
-          label: '关于',
+          label: messages.menuAbout,
           click: () => { openHarnessSettings('about'); },
         },
       ],
@@ -167,8 +189,8 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   if (isMac) {
     app.dock.setMenu(Menu.buildFromTemplate([
-      { label: '打开工作区…', click: () => onOpenWorkspace() },
-      { label: '打开启动器', click: () => onOpenLauncher && onOpenLauncher() },
+      { label: messages.menuOpenWorkspace, click: () => onOpenWorkspace() },
+      { label: messages.menuOpenLauncher, click: () => onOpenLauncher && onOpenLauncher() },
     ]));
   }
 }

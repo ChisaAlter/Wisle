@@ -1119,6 +1119,29 @@ describe('desktop install control', { concurrency: false }, () => {
       });
       assert.equal(redactedObj.apiKey, '[REDACTED]');
       assert.equal(redactedObj.nested.note, '[REDACTED]');
+
+      // P2-3: depth > 6 truncates safely (never leaks raw deep secret), cycles never overflow,
+      // built-ins are sanitized, and numeric/boolean metadata fields are preserved.
+      const deep = {
+        a: { b: { c: { d: { e: { f: { g: { secret: 'ghp_1234567890abcdefghij' } } } } } } },
+        maxTokens: 4096,
+        hasPassword: false,
+        err: new Error('failed sk-proj-abcdef1234567890'),
+        url: new URL('https://alice:topsecret@db.internal/x'),
+      };
+      const redactedDeep = /** @type {any} */ (redactAuditSecrets(deep));
+      assert.equal(redactedDeep.a.b.c.d.e.f.g, '[TRUNCATED]');
+      assert.equal(JSON.stringify(redactedDeep).includes('ghp_1234567890abcdefghij'), false);
+      assert.equal(redactedDeep.maxTokens, 4096);
+      assert.equal(redactedDeep.hasPassword, false);
+      assert.equal(JSON.stringify(redactedDeep.err).includes('sk-proj-abcdef1234567890'), false);
+      assert.equal(redactedDeep.url, 'https://[REDACTED]@db.internal/x');
+
+      const circular = { label: 'audit-cycle', password: 'plain-password-123' };
+      circular.self = circular;
+      const redactedCircular = /** @type {any} */ (redactAuditSecrets(circular));
+      assert.equal(redactedCircular.password, '[REDACTED]');
+      assert.equal(redactedCircular.self, '[CIRCULAR]');
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
@@ -1344,5 +1367,95 @@ describe('desktop install control', { concurrency: false }, () => {
       hit: false,
       records: [],
     });
+  });
+
+  test('/desktop/terminal/list and /desktop/terminal/read require Bearer auth and redact secrets via redactAuditSecrets', async () => {
+    startDesktopInstallControl({
+      installPlugin: async () => ({ ok: true }),
+      startHarness: async () => {},
+      confirmModelAction: async () => false,
+      desktop: {
+        terminalList: () => [
+          {
+            id: 'term-1',
+            cwd: '/projects/wisle',
+            cols: 120,
+            rows: 30,
+            hasShellIntegration: true,
+            commandCount: 1,
+            latestCommand: {
+              id: 'cmd-1',
+              command: 'curl -H "Authorization: Bearer supersecret_token_123456" https://api.example.com',
+              exitCode: 1,
+            },
+          },
+        ],
+        terminalRead: ({ id }) => {
+          if (id !== 'term-1') return { ok: false, status: 404, error: 'terminal session not found' };
+          return {
+            ok: true,
+            id: 'term-1',
+            cwd: '/projects/wisle',
+            hasShellIntegration: true,
+            commands: [
+              {
+                id: 'cmd-1',
+                command: 'npm test',
+                cwd: '/projects/wisle',
+                exitCode: 1,
+                outputTail: 'OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz1234\nGITHUB_TOKEN=ghp_1234567890abcdefghijklmnop\nTypeError: boom',
+              },
+            ],
+            outputTail: 'Bearer my_secret_bearer_token_987654321\nTypeError: boom',
+          };
+        },
+      },
+    });
+    const { url, token } = await desktopInstallReady();
+
+    // Unauthenticated requests are rejected with 401
+    const unauth = await fetch(new URL('/desktop/terminal/list', url));
+    assert.equal(unauth.status, 401);
+
+    const listRes = await fetch(new URL('/desktop/terminal/list', url), {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json();
+    assert.equal(listBody.ok, true);
+    assert.equal(listBody.sessions.length, 1);
+    assert.equal(listBody.sessions[0].latestCommand.command.includes('supersecret_token_123456'), false);
+    assert.match(listBody.sessions[0].latestCommand.command, /\[REDACTED\]/);
+
+    // Missing id returns 400
+    const badRes = await fetch(new URL('/desktop/terminal/read', url), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Valid read returns redacted command output and fallback tail
+    const readRes = await fetch(new URL('/desktop/terminal/read', url), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'term-1', maxLines: 50 }),
+    });
+    assert.equal(readRes.status, 200);
+    const readBody = await readRes.json();
+    assert.equal(readBody.ok, true);
+    assert.equal(readBody.commands[0].outputTail.includes('sk-proj-abcdefghijklmnopqrstuvwxyz1234'), false);
+    assert.equal(readBody.commands[0].outputTail.includes('ghp_1234567890abcdefghijklmnop'), false);
+    assert.match(readBody.commands[0].outputTail, /\[REDACTED\]/);
+    assert.match(readBody.commands[0].outputTail, /TypeError: boom/);
+    assert.equal(readBody.outputTail.includes('my_secret_bearer_token_987654321'), false);
+
+    // Unknown id returns 404
+    const notFoundRes = await fetch(new URL('/desktop/terminal/read', url), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'unknown-term' }),
+    });
+    assert.equal(notFoundRes.status, 404);
   });
 });

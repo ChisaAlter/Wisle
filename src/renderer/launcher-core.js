@@ -270,6 +270,31 @@ window.appNotice = appNotice;
 window.launcherButtonBusy = launcherButtonBusy;
 window.dshdErrText = errText;
 
+/** @param {'import' | 'plugins'} tab @param {HTMLButtonElement | null} [button] */
+async function handoffToDesktop(tab, button = null) {
+  const api = pageShell();
+  if (!api || typeof api.startDesktop !== 'function') {
+    setHint('桌面桥接未连接，无法打开完整桌面端。');
+    return null;
+  }
+  if (button?.disabled) return null;
+  const restore = launcherButtonBusy(button, '正在打开完整桌面端…', '打开中…');
+  try {
+    const result = await api.startDesktop({ tab });
+    if (result && result.ok === false) {
+      setHint(errText(result, '无法打开完整桌面端，请稍后重试。'));
+      return result;
+    }
+    if (typeof refreshStatus === 'function') void refreshStatus();
+    return result;
+  } catch (error) {
+    setHint(errText(error, '无法打开完整桌面端，请稍后重试。'));
+    return null;
+  } finally {
+    restore();
+  }
+}
+
 function showTab(name) {
   activeTabName = name;
   document.querySelectorAll('.tab').forEach((tab) => {
@@ -332,5 +357,36 @@ function bindTablist(tablist, { orientation = 'horizontal', activate } = {}) {
         activate(event.target);
       }
     });
+  }
+}
+
+/**
+ * Marks runtime-dependent interactive zones inert when the desktop runtime is
+ * uninstalled, and marks `#route-picker` inert while a download is active.
+ * @param {string} state
+ */
+function syncLauncherDisabledSubtrees(state) {
+  const syncDisabled = (/** @type {any} */ (window)).whaleFocus?.syncDisabledSubtree;
+  const notInstalled = state === 'notinstalled';
+  document.querySelectorAll('.needs-runtime').forEach((panel) => {
+    const fallbackFocus = panel.querySelector('.need-install button') || document.querySelector('.tab.is-active');
+    for (const child of panel.children) {
+      if (child.classList.contains('page-head') || child.classList.contains('need-install')) {
+        continue;
+      }
+      if (typeof syncDisabled === 'function') {
+        syncDisabled(child, notInstalled, { fallbackFocus });
+      } else if ('inert' in child) {
+        /** @type {HTMLElement} */ (child).inert = notInstalled;
+      }
+    }
+  });
+  const routePicker = $('route-picker');
+  if (routePicker && typeof syncDisabled === 'function') {
+    const cancelBtn = $('btn-install-cancel');
+    const fallbackFocus = (cancelBtn && !cancelBtn.hidden)
+      ? cancelBtn
+      : ($('btn-install-runtime') || document.querySelector('.tab.is-active'));
+    syncDisabled(routePicker, state === 'downloading', { fallbackFocus });
   }
 }

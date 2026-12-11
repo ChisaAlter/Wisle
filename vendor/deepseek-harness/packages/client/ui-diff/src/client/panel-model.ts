@@ -1,7 +1,7 @@
 /**
  * Pure row grouping, render-budget slicing, and per-hunk eligibility helpers for DiffPanel.
  */
-import { MAX_RENDERED_LINES, renderedHunks } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MAX_RENDERED_LINES } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ReviewHunk } from '@deepseek-ai/dsh-client-ui-primitives'
 import { toReviewHunk } from './review-hunks.ts'
 import { isStaged, isUnstaged, type DiffFile, type GitStatusEntry } from './shell.ts'
@@ -11,6 +11,31 @@ export const PANEL_RENDER_BUDGET = MAX_RENDERED_LINES
 
 /** The number of rows above which files start collapsed so large diffs expand on demand. */
 export const COLLAPSE_FILE_THRESHOLD = 8
+
+/** Total initial hunk line threshold above which files start collapsed to keep panel opening responsive. */
+export const COLLAPSE_LINE_THRESHOLD = 2000
+
+/** Returns whether initial files should start collapsed based on row count or total hunk lines. */
+export function shouldCollapseInitialFiles(rowCount: number, files: readonly DiffFile[]): boolean {
+  if (rowCount > COLLAPSE_FILE_THRESHOLD) return true
+  let totalLines = 0
+  for (const file of files) {
+    for (const hunk of file.hunks) {
+      totalLines += hunk.lines.length
+      if (totalLines > COLLAPSE_LINE_THRESHOLD) return true
+    }
+  }
+  return false
+}
+
+/** Build a first-match index of diff files by relative path for O(1) row lookups. */
+export function indexFilesByPath(files: readonly DiffFile[]): Map<string, DiffFile> {
+  const byPath = new Map<string, DiffFile>()
+  for (const file of files) {
+    if (!byPath.has(file.path)) byPath.set(file.path, file)
+  }
+  return byPath
+}
 
 /** Which list section owns a displayed file row. */
 export type DiffSection = 'staged' | 'unstaged' | 'combined'
@@ -89,8 +114,9 @@ export function resolveRowFile(
   relativePath: string,
   initialFiles: readonly DiffFile[],
   sectionFiles: Readonly<Record<string, DiffFile>>,
+  initialFilesByPath?: ReadonlyMap<string, DiffFile>,
 ): DiffFile | undefined {
-  return sectionFiles[key] ?? initialFiles.find(file => file.path === relativePath)
+  return sectionFiles[key] ?? initialFilesByPath?.get(relativePath) ?? initialFiles.find(file => file.path === relativePath)
 }
 
 /**
@@ -106,29 +132,223 @@ export function buildFileViews(
   openKeys: ReadonlySet<string>,
   initialFiles: readonly DiffFile[],
   sectionFiles: Readonly<Record<string, DiffFile>>,
+  initialFilesByPath?: ReadonlyMap<string, DiffFile>,
 ): Map<string, FileView> {
+  const byPath = initialFilesByPath ?? indexFilesByPath(initialFiles)
   const views = new Map<string, FileView>()
   let remaining = PANEL_RENDER_BUDGET
   for (const row of rows) {
     if (!openKeys.has(row.key)) continue
-    const file = resolveRowFile(row.key, row.path, initialFiles, sectionFiles)
+    const file = resolveRowFile(row.key, row.path, initialFiles, sectionFiles, byPath)
     if (file === undefined) continue
     const sourceHunkLines = file.hunks.map(hunk => hunk.lines.length)
     if (remaining === 0) {
       views.set(row.key, { hunks: [], truncated: false, omitted: true, sourceHunkLines })
       continue
     }
-    const review = file.hunks.map(toReviewHunk)
-    const sliced = renderedHunks(review, remaining)
-    remaining -= sliced.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0)
+    const review: ReviewHunk[] = []
+    let budgetLeft = remaining
+    let truncated = false
+    for (const hunk of file.hunks) {
+      if (budgetLeft <= 0) {
+        if (hunk.lines.length > 0) {
+          truncated = true
+          break
+        }
+        continue
+      }
+      const take = Math.min(hunk.lines.length, budgetLeft)
+      if (take < hunk.lines.length) truncated = true
+      review.push(toReviewHunk(hunk, take))
+      budgetLeft -= take
+    }
+    remaining = budgetLeft
     views.set(row.key, {
-      hunks: sliced.hunks,
-      truncated: sliced.truncated,
+      hunks: review,
+      truncated,
       omitted: false,
       sourceHunkLines,
     })
   }
   return views
+}
+
+/** A keyboard-navigable target inside the diff panel (a specific hunk, or a file row without hunks). */
+export interface DiffCursor {
+  rowKey: string
+  hunkIndex: number | null
+}
+
+/**
+ * Resolve the initial hunk index when landing on `row`: `0` when the row has renderable hunks
+ * (or known hunks while collapsed), or `null` when it has none.
+ */
+function initialHunkIndexForRow(
+  row: VisibleDiffRow,
+  fileViews: ReadonlyMap<string, FileView>,
+  initialFiles: readonly DiffFile[],
+  sectionFiles: Readonly<Record<string, DiffFile>>,
+): number | null {
+  const view = fileViews.get(row.key)
+  if (view !== undefined) {
+    return !view.omitted && view.hunks.length > 0 ? 0 : null
+  }
+  const file = resolveRowFile(row.key, row.path, initialFiles, sectionFiles)
+  if (file !== undefined && file.binary !== true && file.tooLarge !== true && file.hunks.length > 0) {
+    return 0
+  }
+  return null
+}
+
+/**
+ * List keyboard-navigable hunk stops in display order across visible rows.
+ * Open rows contribute each rendered hunk; collapsed rows contribute an entry stop so
+ * stepping into them expands the file and focuses its first hunk.
+ * @param rows - displayed rows in order.
+ * @param fileViews - renderable views for open rows.
+ * @param initialFiles - top-level diff files.
+ * @param sectionFiles - per-row cached single-file responses.
+ * @returns ordered hunk navigation stops.
+ */
+export function listNavigableHunks(
+  rows: readonly VisibleDiffRow[],
+  fileViews: ReadonlyMap<string, FileView>,
+  initialFiles: readonly DiffFile[],
+  sectionFiles: Readonly<Record<string, DiffFile>>,
+): DiffCursor[] {
+  const stops: DiffCursor[] = []
+  for (const row of rows) {
+    const view = fileViews.get(row.key)
+    if (view !== undefined) {
+      if (view.omitted) continue
+      for (let index = 0; index < view.hunks.length; index += 1) {
+        stops.push({ rowKey: row.key, hunkIndex: index })
+      }
+      continue
+    }
+    const file = resolveRowFile(row.key, row.path, initialFiles, sectionFiles)
+    if (file === undefined) {
+      stops.push({ rowKey: row.key, hunkIndex: null })
+      continue
+    }
+    if (file.binary === true || file.tooLarge === true || file.hunks.length === 0) continue
+    stops.push({ rowKey: row.key, hunkIndex: 0 })
+  }
+  return stops
+}
+
+/**
+ * Step the active cursor to the next or previous navigable hunk, clamping at boundaries.
+ * @param current - current cursor, or `null` when none is active yet.
+ * @param direction - `1` for next hunk, `-1` for previous hunk.
+ * @param rows - displayed rows in order.
+ * @param stops - precomputed navigable hunk stops.
+ * @returns next cursor, or `null` when there are no navigable hunks.
+ */
+export function stepHunkCursor(
+  current: DiffCursor | null,
+  direction: 1 | -1,
+  rows: readonly VisibleDiffRow[],
+  stops: readonly DiffCursor[],
+): DiffCursor | null {
+  const first = stops[0]
+  const last = stops[stops.length - 1]
+  if (first === undefined || last === undefined) return null
+  if (current === null) return direction === 1 ? first : last
+  const exactIndex = stops.findIndex(stop => stop.rowKey === current.rowKey && stop.hunkIndex === current.hunkIndex)
+  if (exactIndex !== -1) {
+    const nextIndex = Math.max(0, Math.min(stops.length - 1, exactIndex + direction))
+    return stops[nextIndex] ?? null
+  }
+  const rowOrder = new Map(rows.map((row, index) => [row.key, index]))
+  const currentOrder = rowOrder.get(current.rowKey)
+  if (currentOrder === undefined) return direction === 1 ? first : last
+  if (direction === 1) {
+    return stops.find(stop => (rowOrder.get(stop.rowKey) ?? -1) > currentOrder) ?? last
+  }
+  for (let index = stops.length - 1; index >= 0; index -= 1) {
+    const stop = stops[index]
+    if (stop !== undefined && (rowOrder.get(stop.rowKey) ?? -1) < currentOrder) return stop
+  }
+  return first
+}
+
+/**
+ * Step the active cursor to the next or previous visible file row, clamping at boundaries.
+ * @param current - current cursor, or `null` when none is active yet.
+ * @param direction - `1` for next file, `-1` for previous file.
+ * @param rows - displayed rows in order.
+ * @param fileViews - renderable views for open rows.
+ * @param initialFiles - top-level diff files.
+ * @param sectionFiles - per-row cached single-file responses.
+ * @returns next cursor, or `null` when there are no visible rows.
+ */
+export function stepFileCursor(
+  current: DiffCursor | null,
+  direction: 1 | -1,
+  rows: readonly VisibleDiffRow[],
+  fileViews: ReadonlyMap<string, FileView>,
+  initialFiles: readonly DiffFile[],
+  sectionFiles: Readonly<Record<string, DiffFile>>,
+): DiffCursor | null {
+  if (rows.length === 0) return null
+  let targetIndex: number
+  if (current === null) {
+    targetIndex = direction === 1 ? 0 : rows.length - 1
+  } else {
+    const currentIndex = rows.findIndex(row => row.key === current.rowKey)
+    if (currentIndex === -1) {
+      targetIndex = direction === 1 ? 0 : rows.length - 1
+    } else {
+      targetIndex = Math.max(0, Math.min(rows.length - 1, currentIndex + direction))
+    }
+  }
+  const targetRow = rows[targetIndex]
+  if (targetRow === undefined) return null
+  return {
+    rowKey: targetRow.key,
+    hunkIndex: initialHunkIndexForRow(targetRow, fileViews, initialFiles, sectionFiles),
+  }
+}
+
+/**
+ * Reconcile the active cursor after a diff reload or hunk staging operation.
+ * Clamps hunk index within the same file, or falls back to the next remaining hunk or file.
+ * @param current - current cursor, or `null` when keyboard focus has not been activated.
+ * @param rows - displayed rows in order.
+ * @param fileViews - renderable views for open rows.
+ * @param initialFiles - top-level diff files.
+ * @param sectionFiles - per-row cached single-file responses.
+ * @returns reconciled cursor, or `null` when no rows remain or cursor was inactive.
+ */
+export function reconcileDiffCursor(
+  current: DiffCursor | null,
+  rows: readonly VisibleDiffRow[],
+  fileViews: ReadonlyMap<string, FileView>,
+  initialFiles: readonly DiffFile[],
+  sectionFiles: Readonly<Record<string, DiffFile>>,
+): DiffCursor | null {
+  const firstRow = rows[0]
+  if (current === null || firstRow === undefined) return null
+  const matchingRow = rows.find(row => row.key === current.rowKey)
+  if (matchingRow !== undefined) {
+    const view = fileViews.get(matchingRow.key)
+    if (view !== undefined) {
+      if (view.omitted || view.hunks.length === 0) {
+        return { rowKey: matchingRow.key, hunkIndex: null }
+      }
+      const nextHunkIndex = Math.max(0, Math.min(current.hunkIndex ?? 0, view.hunks.length - 1))
+      return { rowKey: matchingRow.key, hunkIndex: nextHunkIndex }
+    }
+    return current
+  }
+  const stops = listNavigableHunks(rows, fileViews, initialFiles, sectionFiles)
+  const firstStop = stops[0]
+  if (firstStop !== undefined) return firstStop
+  return {
+    rowKey: firstRow.key,
+    hunkIndex: initialHunkIndexForRow(firstRow, fileViews, initialFiles, sectionFiles),
+  }
 }
 
 /** Return true for unmerged Git porcelain states where index patching is unsafe. */

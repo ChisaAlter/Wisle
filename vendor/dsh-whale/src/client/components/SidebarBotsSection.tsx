@@ -13,7 +13,6 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { EMPTY_CARD_MASCOT_IDS, mascotAvatar, recommendedMascotColor } from '../../shared/bot-avatar.js';
 import {
   BOT_SIDEBAR_SORT_CHOICES,
@@ -27,13 +26,13 @@ import {
   selectCollapsedPreviewBots,
   sortAndFilterBots,
 } from '../../shared/bot-sidebar-logic.js';
-import { botsStore, useBotsLocale, useBotsState, useNow } from '../store/bots-store';
+import { botsStore, shallowEqual, useBotsLocale, useBotsState, useNow, type BotsState } from '../store/bots-store';
 import type { BotGroupRecord, BotRecord, BotSidebarSort, BotSidebarView } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure, useBotsPresence } from './BotDisclosure';
 import { BotGroupSidebarCard } from './BotGroupSidebarCard';
 import { BotContextMenu, BotSidebarCard, type BotCardSearchMatch } from './BotSidebarCard';
-import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { AccessibleMenu } from './Primitives';
 import {
   IconBellOff,
   IconBot,
@@ -80,8 +79,6 @@ function OptionsPopover({
   onClose: () => void;
 }) {
   const { locale, tr } = useBotsLocale();
-  const ref = useRef<HTMLDivElement | null>(null);
-  useAnchoredPopoverDismiss({ open, popoverRef: ref, triggerRef, onClose });
   if (typeof document === 'undefined') return null;
 
   const sortLabels: Record<BotSidebarSort, { title: string; desc?: string }> = {
@@ -93,30 +90,33 @@ function OptionsPopover({
   const left = Math.min(anchorRect.left, window.innerWidth - 252);
   const top = Math.min(anchorRect.bottom + 6, window.innerHeight - 340);
 
-  return createPortal(
-    <div
-      ref={ref}
-      className="dsh-bots-popover"
-      role="menu"
+  return (
+    <AccessibleMenu
+      open={open}
+      onClose={onClose}
+      ariaLabel={tr('bots.options.title', 'Bot options')}
+      triggerRef={triggerRef}
       data-dsh-bots-popover="options"
       data-motion="presence"
       data-state={motionState}
-      aria-hidden={open ? undefined : true}
       style={{ left, top, width: 244 }}
     >
-      <div className="dsh-bots-menu-section">{tr('bots.options.sortBy', 'Sort by')}</div>
+      <div className="dsh-bots-menu-section" role="presentation">{tr('bots.options.sortBy', 'Sort by')}</div>
       {BOT_SIDEBAR_SORT_CHOICES.map((choice) => {
         const id = choice.id as BotSidebarSort;
         const meta = sortLabels[id];
+        const checked = view.sortBy === id;
         return (
           <button
             key={id}
             type="button"
+            role="menuitemradio"
+            aria-checked={checked}
             className="dsh-bots-menu-item"
             style={{ alignItems: 'flex-start' }}
             onClick={() => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, sortBy: id } })}
           >
-            <span style={{ width: 14, marginTop: 2, flexShrink: 0 }}>{view.sortBy === id ? <IconCheck size={13} /> : null}</span>
+            <span style={{ width: 14, marginTop: 2, flexShrink: 0 }} aria-hidden="true">{checked ? <IconCheck size={13} /> : null}</span>
             <span style={{ flex: '1 1 auto' }}>
               <span>{meta.title}</span>
               {meta.desc && <span className="dsh-bots-menu-item-desc">{meta.desc}</span>}
@@ -124,48 +124,54 @@ function OptionsPopover({
           </button>
         );
       })}
-      <div className="dsh-bots-menu-sep" />
-      <div className="dsh-bots-menu-section">{tr('bots.options.filters', 'Filters')}</div>
+      <div className="dsh-bots-menu-sep" role="separator" />
+      <div className="dsh-bots-menu-section" role="presentation">{tr('bots.options.filters', 'Filters')}</div>
       <button
         type="button"
+        role="menuitemcheckbox"
+        aria-checked={Boolean(view.hidePausedBots)}
         className="dsh-bots-menu-item"
         onClick={() => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, hidePausedBots: !view.hidePausedBots } })}
       >
-        <span style={{ width: 14 }}>{view.hidePausedBots ? <IconCheck size={13} /> : null}</span>
+        <span style={{ width: 14 }} aria-hidden="true">{view.hidePausedBots ? <IconCheck size={13} /> : null}</span>
         <span>{tr('bots.options.hidePaused', 'Hide paused bots')}</span>
       </button>
       <button
         type="button"
+        role="menuitemcheckbox"
+        aria-checked={Boolean(view.hideSleepingWorkers)}
         className="dsh-bots-menu-item"
         onClick={() => void botsStore.updateGlobalSettings({ botSidebarView: { ...view, hideSleepingWorkers: !view.hideSleepingWorkers } })}
       >
-        <span style={{ width: 14 }}>{view.hideSleepingWorkers ? <IconCheck size={13} /> : null}</span>
+        <span style={{ width: 14 }} aria-hidden="true">{view.hideSleepingWorkers ? <IconCheck size={13} /> : null}</span>
         <span>{tr('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}</span>
       </button>
-      <div className="dsh-bots-menu-sep" />
+      <div className="dsh-bots-menu-sep" role="separator" />
       {hasExpandableBots && (
         <>
           <button
             type="button"
+            role="menuitem"
             className="dsh-bots-menu-item"
             onClick={() => void botsStore.setAllBotsCollapsed(!allCollapsed)}
           >
-            <span style={{ width: 14, display: 'inline-flex', alignItems: 'center' }}><IconChevronsUpDown size={13} /></span>
+            <span style={{ width: 14, display: 'inline-flex', alignItems: 'center' }} aria-hidden="true"><IconChevronsUpDown size={13} /></span>
             <span>{allCollapsed ? tr('bots.section.expandAll', 'Expand all bots') : tr('bots.section.collapseAll', 'Collapse all bots')}</span>
           </button>
-          <div className="dsh-bots-menu-sep" />
+          <div className="dsh-bots-menu-sep" role="separator" />
         </>
       )}
       <button
         type="button"
+        role="menuitemcheckbox"
+        aria-checked={Boolean(projectsFirst)}
         className="dsh-bots-menu-item"
         onClick={() => void botsStore.updateGlobalSettings({ sidebarProjectsFirst: !projectsFirst })}
       >
-        <span style={{ width: 14 }}>{projectsFirst ? <IconCheck size={13} /> : null}</span>
+        <span style={{ width: 14 }} aria-hidden="true">{projectsFirst ? <IconCheck size={13} /> : null}</span>
         <span>{locale === 'zh-CN' ? '工作区置顶' : 'Show projects first'}</span>
       </button>
-    </div>,
-    document.body,
+    </AccessibleMenu>
   );
 }
 
@@ -185,43 +191,40 @@ function CreateMenuPopover({
   onClose: () => void;
 }) {
   const { tr } = useBotsLocale();
-  const ref = useRef<HTMLDivElement | null>(null);
-  useAnchoredPopoverDismiss({ open, popoverRef: ref, triggerRef, onClose });
   if (typeof document === 'undefined') return null;
 
   const left = Math.min(anchorRect.left, window.innerWidth - 224);
   const top = Math.min(anchorRect.bottom + 6, window.innerHeight - 230);
   const openAndClose = (modal: Parameters<typeof botsStore.openModal>[0]) => { onClose(); botsStore.openModal(modal); };
 
-  return createPortal(
-    <div
-      ref={ref}
-      className="dsh-bots-popover"
-      role="menu"
+  return (
+    <AccessibleMenu
+      open={open}
+      onClose={onClose}
+      ariaLabel={tr('bots.section.new', 'New bot or group')}
+      triggerRef={triggerRef}
       data-dsh-bots-popover="create"
       data-motion="presence"
       data-state={motionState}
-      aria-hidden={open ? undefined : true}
       style={{ left, top, width: 216 }}
     >
-      <button type="button" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'new-bot' })}>
+      <button type="button" role="menuitem" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'new-bot' })}>
         <IconPlus size={14} /><span>{tr('bots.section.startFromScratch', 'Start from scratch')}</span>
       </button>
-      <button type="button" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'templates' })}>
+      <button type="button" role="menuitem" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'templates' })}>
         <IconSparkles size={14} /><span>{tr('bots.section.browseTemplates', 'Browse templates')}</span>
       </button>
-      <button type="button" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'share', mode: 'import' })}>
+      <button type="button" role="menuitem" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'share', mode: 'import' })}>
         <IconLink size={14} /><span>{tr('bots.section.importFromLink', 'Import from link…')}</span>
       </button>
-      <button type="button" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'import', initialTab: 'apps' })}>
+      <button type="button" role="menuitem" className="dsh-bots-menu-item" onClick={() => openAndClose({ kind: 'import', initialTab: 'apps' })}>
         <IconDownload size={14} /><span>{tr('bots.section.importFromApp', 'Import from another app…')}</span>
       </button>
-      <div className="dsh-bots-menu-sep" />
-      <button type="button" className="dsh-bots-menu-item" disabled={botCount < 2} onClick={() => openAndClose({ kind: 'group' })}>
+      <div className="dsh-bots-menu-sep" role="separator" />
+      <button type="button" role="menuitem" className="dsh-bots-menu-item" disabled={botCount < 2} onClick={() => openAndClose({ kind: 'group' })}>
         <IconUsers size={14} /><span>{tr('bots.section.newGroup', 'New group')}</span>
       </button>
-    </div>,
-    document.body,
+    </AccessibleMenu>
   );
 }
 
@@ -418,11 +421,37 @@ function EmptyBotsCard() {
   );
 }
 
+const selectSidebarBotsState = (s: BotsState) => ({
+  botsEnabled: s.botsEnabled,
+  bots: s.bots,
+  groups: s.groups,
+  needsYou: s.needsYou,
+  botSidebarView: s.botSidebarView,
+  sectionCollapsed: s.sectionCollapsed,
+  collapsedBotIds: s.collapsedBotIds,
+  activeBotId: s.activeBotId,
+  sidebarBotsHeight: s.sidebarBotsHeight,
+  sidebarProjectsFirst: s.sidebarProjectsFirst,
+  chatsByBot: s.chatsByBot,
+});
+
 export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalSearchQuery = '' }: SidebarBotsSectionProps) {
-  const { tr } = useBotsLocale();
+  const { locale, tr } = useBotsLocale();
+  const zh = locale === 'zh-CN';
   const now = useNow(60_000);
-  const state = useBotsState((s) => s);
-  const { botsEnabled, bots, groups, needsYou, botSidebarView: view, sectionCollapsed, collapsedBotIds, activeBotId, sidebarBotsHeight: storedHeight, sidebarProjectsFirst: projectsFirst } = state;
+  const {
+    botsEnabled,
+    bots,
+    groups,
+    needsYou,
+    botSidebarView: view,
+    sectionCollapsed,
+    collapsedBotIds,
+    activeBotId,
+    sidebarBotsHeight: storedHeight,
+    sidebarProjectsFirst: projectsFirst,
+    chatsByBot,
+  } = useBotsState(selectSidebarBotsState, shallowEqual);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const optionsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -437,6 +466,7 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const [draggingBotId, setDraggingBotId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ botId: string; position: 'before' | 'after' } | null>(null);
+  const [reorderAnnouncement, setReorderAnnouncement] = useState('');
 
   if (optionsAnchor) lastOptionsAnchorRef.current = optionsAnchor;
   if (createAnchor) lastCreateAnchorRef.current = createAnchor;
@@ -451,8 +481,8 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const collapsedSet = useMemo(() => new Set(collapsedBotIds), [collapsedBotIds]);
   const allCollapsed = bots.length > 0 && bots.every((bot) => collapsedSet.has(bot.id));
   const hasExpandableBots = useMemo(
-    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(state.chatsByBot[bot.id], view.hideSleepingWorkers)),
-    [bots, collapsedSet.size, state.chatsByBot, view.hideSleepingWorkers],
+    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(chatsByBot[bot.id], view.hideSleepingWorkers)),
+    [bots, collapsedSet.size, chatsByBot, view.hideSleepingWorkers],
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = useMemo(() => bots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [bots, needsYou]);
@@ -536,6 +566,23 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
     setDraggingBotId(null);
     setDropTarget(null);
   };
+
+  const handleMoveBot = useCallback((botId: string, direction: 'up' | 'down') => {
+    const ids = bots.map((b) => b.id);
+    const currentIndex = ids.indexOf(botId);
+    if (currentIndex < 0) return;
+    const nextIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+    if (nextIndex < 0 || nextIndex >= ids.length) return;
+    const [movedId] = ids.splice(currentIndex, 1);
+    ids.splice(nextIndex, 0, movedId);
+    void botsStore.reorderBots(ids);
+    const botName = botsById.get(botId)?.name ?? botId;
+    setReorderAnnouncement(
+      zh
+        ? `已将「${botName}」移至第 ${nextIndex + 1} 位（共 ${ids.length} 位）`
+        : `Moved ${botName} to position ${nextIndex + 1} of ${ids.length}`,
+    );
+  }, [bots, botsById, zh]);
 
   if (!botsEnabled) return null;
   if (!wide) {
@@ -655,17 +702,32 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
                 data-sidebar-nested-scroller=""
                 style={{ maxHeight: effectiveMaxHeight ? `${effectiveMaxHeight}px` : '40vh' }}
               >
-                {visibleRows.map(({ entry, match }) =>
-                  entry.kind === 'group' ? (
-                    <BotGroupSidebarCard key={`group:${entry.group.id}`} group={entry.group} botsById={botsById} now={now} nameSegments={match?.nameSegments ?? null} />
-                  ) : (
+                {visibleRows.map(({ entry, match }) => {
+                  if (entry.kind === 'group') {
+                    return (
+                      <BotGroupSidebarCard
+                        key={`group:${entry.group.id}`}
+                        group={entry.group}
+                        botsById={botsById}
+                        now={now}
+                        nameSegments={match?.nameSegments ?? null}
+                      />
+                    );
+                  }
+                  const manualSortEnabled = view.sortBy === 'manual' && !searchResult;
+                  const botIndex = manualSortEnabled ? bots.findIndex((candidate) => candidate.id === entry.bot.id) : -1;
+                  return (
                     <BotSidebarCard
                       key={`bot:${entry.bot.id}`}
                       bot={entry.bot}
                       now={now}
                       collapsed={collapsedSet.has(entry.bot.id)}
                       hideSleepingWorkers={view.hideSleepingWorkers}
-                      manualSort={view.sortBy === 'manual' && !searchResult}
+                      manualSort={manualSortEnabled}
+                      canMoveUp={manualSortEnabled && botIndex > 0}
+                      canMoveDown={manualSortEnabled && botIndex >= 0 && botIndex < bots.length - 1}
+                      onMoveUp={() => handleMoveBot(entry.bot.id, 'up')}
+                      onMoveDown={() => handleMoveBot(entry.bot.id, 'down')}
                       searchMatch={match}
                       dragging={draggingBotId === entry.bot.id}
                       dropPosition={dropTarget?.botId === entry.bot.id ? dropTarget.position : null}
@@ -674,10 +736,14 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
                       onDropCard={handleDropBot}
                       onDragEnd={() => { setDraggingBotId(null); setDropTarget(null); }}
                     />
-                  ),
-                )}
+                  );
+                })}
               </div>
             )}
+
+            <div className="dsh-bots-sr-only" role="status" aria-live="polite" aria-atomic="true">
+              {reorderAnnouncement}
+            </div>
 
             <div
               role="separator"

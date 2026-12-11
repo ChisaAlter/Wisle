@@ -1316,7 +1316,9 @@ test('disabled pet registers zero business IPC, zero system listeners, zero time
   // Repeat enable/disable 5 times: active counts stay constant, disabled counts return to zero.
   for (let i = 0; i < 5; i += 1) {
     manager.setEnabled(true);
-    assert.equal(ipcMain.handlers.size, 19);
+    assert.equal(ipcMain.handlers.size, 17);
+    assert.equal(ipcMain.handlers.has('shell:live2d-drag-start'), false);
+    assert.equal(ipcMain.handlers.has('shell:live2d-drag-move'), false);
     assert.equal(protocols.has('pet'), true);
     assert.equal(totalListeners(screen), 3);
     assert.equal(totalListeners(powerMonitor), 4);
@@ -1376,4 +1378,123 @@ test('hide() pauses the real scan worker non-terminally so a later show() refres
   const snap2 = await growthHandler(authorizedEvent(deps));
   assert.ok(snap2.tokensSeen >= 0);
   assert.ok(ledgerWrites.length >= 1);
+});
+
+test('Wave B: cursor pump adapts 33ms/200ms without heartbeat, caches bounds, and pauses all timers on minimize/hide', (t) => {
+  const { EventEmitter } = require('node:events');
+  const activeIntervals = new Set();
+  const activeTimeouts = new Map();
+  let nextTid = 0;
+  t.mock.method(global, 'setInterval', (fn, ms) => {
+    const token = { fn, ms, unref() {} };
+    activeIntervals.add(token);
+    return token;
+  });
+  t.mock.method(global, 'clearInterval', (token) => activeIntervals.delete(token));
+  t.mock.method(global, 'setTimeout', (fn, ms) => {
+    const id = ++nextTid;
+    activeTimeouts.set(id, { id, fn, ms, unref() {} });
+    return id;
+  });
+  t.mock.method(global, 'clearTimeout', (id) => activeTimeouts.delete(id));
+
+  let point = { x: 5000, y: 5000 };
+  let getBoundsCount = 0;
+  let allDisplaysCount = 0;
+  let minimized = false;
+  const emitter = new EventEmitter();
+  const win = Object.assign(emitter, stubWindow(), {
+    on: emitter.on.bind(emitter),
+    once: emitter.once.bind(emitter),
+    removeListener: emitter.removeListener.bind(emitter),
+    isMinimized: () => minimized,
+    setShape: () => {},
+    getBounds() {
+      getBoundsCount += 1;
+      return { x: 0, y: 0, width: 1280, height: 720 };
+    },
+  });
+  win.webContents = Object.assign(new EventEmitter(), {
+    setWindowOpenHandler: () => {},
+    send: (channel, payload) => win.sends.push([channel, payload]),
+  });
+
+  const deps = live2dDeps({
+    sessionsDir: require('node:os').tmpdir(),
+    win,
+    BrowserWindow: function () { return win; },
+  });
+  deps.electron.screen.getCursorScreenPoint = () => point;
+  const origAllDisplays = deps.electron.screen.getAllDisplays;
+  deps.electron.screen.getAllDisplays = () => {
+    allDisplaysCount += 1;
+    return origAllDisplays();
+  };
+
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.show();
+
+  const initialCursorTimeout = [...activeTimeouts.values()].find((x) => x.ms === 33 || x.ms === 200);
+  assert.equal(initialCursorTimeout.ms, 33, 'initial active cursor pump starts at 33ms');
+
+  win.sends.length = 0;
+  // Drive outside idle polls past threshold -> backs off cleanly to 200ms and stops heartbeat IPC spam.
+  for (let i = 0; i < 40; i += 1) {
+    const tObj = [...activeTimeouts.values()].find((x) => x.ms === 33 || x.ms === 200);
+    activeTimeouts.delete(tObj.id);
+    tObj.fn();
+  }
+  const idleCursorTimeout = [...activeTimeouts.values()].find((x) => x.ms === 33 || x.ms === 200);
+  assert.equal(idleCursorTimeout.ms, 200, 'outside idle cursor pump slows to 200ms');
+  const cursorSends = win.sends.filter(([ch]) => ch === 'shell:live2d-cursor');
+  assert.equal(cursorSends.length, 1, 'stationary outside cursor sends only one out event (zero heartbeat spam)');
+
+  // Interactive toggles + getBounds cache + sendLayout display enumeration count.
+  win.ignoreCalls.length = 0;
+  manager.setInteractive(false);
+  manager.setInteractive(false);
+  assert.equal(win.ignoreCalls.length, 0, 'identical interactive state avoids duplicate Win32 setIgnoreMouseEvents');
+
+  const boundsBefore = getBoundsCount;
+  const shapeHandler = deps.electron.ipcMain.handlers.get('shell:live2d-interactive');
+  shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 10, y: 10, width: 40, height: 40 }] });
+  shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 12, y: 12, width: 40, height: 40 }] });
+  assert.equal(getBoundsCount, boundsBefore, 'setSurfaceRegions reuses cached window bounds');
+  win.emit('move');
+  shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 14, y: 14, width: 40, height: 40 }] });
+  assert.equal(getBoundsCount, boundsBefore + 1, 'move invalidates cached bounds once');
+
+  allDisplaysCount = 0;
+  win.webContents.emit('did-finish-load');
+  assert.ok(allDisplaysCount >= 1 && allDisplaysCount <= 2, 'sendLayout queries getAllDisplays once per layout push');
+
+  // Identical settings / moveTo push deduplication.
+  win.sends.length = 0;
+  manager.applySettings({ scale: 1 });
+  manager.applySettings({ scale: 1 });
+  assert.equal(win.sends.filter(([ch]) => ch === 'shell:live2d-settings').length, 0,
+    're-applying identical normalized settings does not emit duplicate settings IPC');
+  manager.applySettings({ scale: 1.25 });
+  assert.equal(win.sends.filter(([ch]) => ch === 'shell:live2d-settings').length, 1);
+
+  win.sends.length = 0;
+  manager.moveTo(222, 333);
+  manager.moveTo(222, 333);
+  assert.equal(win.sends.filter(([ch]) => ch === 'shell:live2d-move').length, 1);
+
+  // Minimize/hide stops ALL active timers immediately and wakes on restore/show.
+  win.sends.length = 0;
+  minimized = true;
+  win.emit('minimize');
+  assert.equal(activeIntervals.size, 0, 'minimize clears all intervals (0 timers)');
+  assert.equal(activeTimeouts.size, 0, 'minimize clears all timeouts (0 timers)');
+  assert.ok(win.sends.some(([ch, p]) => ch === 'shell:live2d-power' && p.paused === true));
+
+  win.sends.length = 0;
+  minimized = false;
+  win.emit('restore');
+  assert.ok(activeIntervals.size > 0, 'restore restarts intervals');
+  assert.ok(activeTimeouts.size > 0, 'restore restarts adaptive cursor polling');
+  assert.ok(win.sends.some(([ch, p]) => ch === 'shell:live2d-power' && p.paused === false));
 });

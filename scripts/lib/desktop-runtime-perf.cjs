@@ -297,6 +297,28 @@ async function performMeasuredRestart({
   return now() - started;
 }
 
+/**
+ * Restore `boot.html` on the underlying BrowserWindow when `setBootHarnessCovered`
+ * previously unloaded it to `COVERED_BLANK_URL`, so `shell:restart` runs under its
+ * real `BOOT_ONLY` sender role.
+ * @param {{
+ *   loadFile: (filePath: string) => Promise<void>,
+ *   webContents?: { getURL?: () => string, setBackgroundThrottling?: (enabled: boolean) => void },
+ * }} win
+ * @param {{ bootPath: string, isBootUrl: (url: unknown) => boolean }} deps
+ */
+async function ensureBootSurfaceForRestart(win, { bootPath, isBootUrl }) {
+  const currentUrl = typeof win.webContents?.getURL === 'function' ? win.webContents.getURL() : '';
+  if (isBootUrl(currentUrl)) return false;
+  try {
+    win.webContents?.setBackgroundThrottling?.(false);
+  } catch {
+    /* ignore */
+  }
+  await win.loadFile(bootPath);
+  return true;
+}
+
 function startRuntimeMeasurement() {
   const { app } = require('electron');
   const root = (process.argv.find(arg => arg.startsWith('--source-root=')) || '').slice('--source-root='.length);
@@ -349,8 +371,14 @@ function startRuntimeMeasurement() {
       await waitForMaintenanceIdle(importGuard);
       phase = 'restart';
       const { getMainWindow, getHarnessWebContents } = require(path.join(root, 'src/main/window.js'));
+      const { rendererFile } = require(path.join(root, 'src/main/paths.js'));
+      const { isLocalAppNavigationUrl } = require(path.join(root, 'src/main/local-url.js'));
       const win = getMainWindow();
       if (!win || win.isDestroyed()) throw new Error('Main window unavailable for restart');
+      await ensureBootSurfaceForRestart(win, {
+        bootPath: rendererFile('boot.html'),
+        isBootUrl: isLocalAppNavigationUrl,
+      });
       report.restartMs = await performMeasuredRestart({
         win,
         getHarnessWebContents,
@@ -399,6 +427,7 @@ module.exports = {
   captureProcessSnapshotEntry,
   summarizeProcessSnapshot,
   capturePeakProcessSnapshot,
+  ensureBootSurfaceForRestart,
   waitForMaintenanceIdle,
   performMeasuredRestart,
 };

@@ -9,6 +9,7 @@
 </head>
 <body>
   <div class="phone" id="phone">
+    <main class="screens-main">
     <section class="screen connect connect-canvas" id="screen-connect">
       <div class="connect-scene" aria-hidden="true">
         <div class="connect-sky"><i class="star-field"></i><i class="sky-haze"></i></div>
@@ -39,7 +40,7 @@
           <p class="row-desc hidden" id="scan-unavailable"></p>
           <button class="ghost-btn paste-toggle" type="button" id="paste-toggle" aria-expanded="false" aria-controls="paste-panel">粘贴配对链接</button>
           <div class="paste-panel hidden" id="paste-panel">
-            <input class="paste" id="paste" type="url" placeholder="粘贴含 #offer= 的完整链接" autocomplete="off" />
+            <input class="paste" id="paste" type="url" placeholder="粘贴含 #offer= 的完整链接" aria-label="配对链接" autocomplete="off" />
             <button class="ghost-btn paste-submit" type="button" id="paste-enter">连接</button>
             <p class="row-desc">微信 / QQ 会丢掉 #offer= 密钥，请粘贴完整链接。</p>
           </div>
@@ -50,7 +51,7 @@
       </div>
     </section>
 
-    <section class="screen scan connect-canvas hidden" id="screen-scan">
+    <section class="screen scan connect-canvas hidden" id="screen-scan" hidden>
       <div class="connect-scene" aria-hidden="true">
         <div class="connect-sky"><i class="star-field"></i><i class="sky-haze"></i></div>
         <div class="connect-horizon"></div>
@@ -62,7 +63,7 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
           <div>
-            <h2>扫描配对二维码</h2>
+            <h1>扫描配对二维码</h1>
             <p>Wisle · MOBILE</p>
           </div>
           <span aria-hidden="true"></span>
@@ -80,13 +81,18 @@
       </div>
     </section>
 
-    <section class="screen connect connect-canvas hidden" id="screen-permission">
+    <section class="screen connect connect-canvas hidden" id="screen-permission" hidden>
       <div class="connect-scene" aria-hidden="true">
         <div class="connect-sky"><i class="star-field"></i><i class="sky-haze"></i></div>
         <div class="connect-horizon"></div>
         <div class="connect-sea"><i class="sea-light"></i><i class="sea-grain"></i></div>
       </div>
       <div class="connect-layout permission-layout">
+        <header class="permission-header">
+          <button class="permission-back" type="button" id="permission-back" aria-label="返回连接页">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </header>
         <header class="connect-brand">
           <div class="brand-wordmark" data-whale-isle-brand="name">
             <img class="brand-avatar" src="./assets/whale-head.png" width="38" height="38" alt="" />
@@ -100,12 +106,17 @@
           <p class="dock-kicker">相机权限</p>
           <h2>让 Wisle 看见二维码</h2>
           <p class="lead">在浏览器站点设置里允许相机，或改用完整配对链接。</p>
+          <button class="primary-btn scan-primary" type="button" id="permission-retry">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V4.5A1.5 1.5 0 0 1 4.5 3H7M13 3h2.5A1.5 1.5 0 0 1 17 4.5V7M17 13v2.5a1.5 1.5 0 0 1-1.5 1.5H13M7 17H4.5A1.5 1.5 0 0 1 3 15.5V13M6.5 10h7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            重新尝试扫码
+          </button>
           <button class="ghost-btn" type="button" id="permission-paste">粘贴配对链接</button>
+          <p class="connect-trust">端到端加密，只连接你的电脑</p>
         </div>
       </div>
     </section>
 
-    <section class="screen chat hidden" id="screen-chat">
+    <section class="screen chat hidden" id="screen-chat" hidden>
       <header class="topbar">
         <button class="icon-btn topbar-btn" type="button" id="menu" aria-label="打开会话列表">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 5.5h14M3 10h10M3 14.5h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
@@ -117,19 +128,23 @@
             <span class="git-pill-count" id="git-pill-count"></span>
             <svg class="git-pill-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <h2 class="title" id="chat-title">新会话</h2>
+          <h1 class="title" id="chat-title">新会话</h1>
         </div>
         <span class="meta-host sr-only" id="host-line">Wisle</span>
         <button class="icon-btn topbar-btn hidden" type="button" id="subagents-btn" aria-label="子智能体">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="7" cy="6" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M2.5 16.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.5 3.6a3 3 0 0 1 0 4.8M15.5 12.7c1.3.6 2 1.8 2 3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+        <button class="approval-pill hidden" type="button" id="approval-inbox-btn" aria-label="待处理审批" aria-haspopup="dialog" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <span class="approval-pill-count" id="approval-inbox-count">0</span>
         </button>
         <button class="icon-btn topbar-btn" type="button" id="new-chat-top" aria-label="新会话">
           <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m9 11 7-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </header>
       <p class="conn-banner hidden" id="conn-banner" role="status"></p>
-      <p class="banner hidden" id="banner"></p>
-      <div class="log" id="log"></div>
+      <p class="banner hidden" id="banner" role="status"></p>
+      <div class="log" id="log" role="log" aria-live="polite" aria-relevant="additions"></div>
       <div class="blank" id="blank">
         <img class="hero-mark" src="./assets/whale-head.png" width="48" height="48" alt="" />
         <h2 id="blank-greeting"></h2>
@@ -152,7 +167,7 @@
             <span class="beam-bloom"></span>
           </div>
           <div class="attach-rail hidden" id="attach-rail"></div>
-          <textarea id="draft" rows="2" placeholder="给智能体发消息"></textarea>
+          <textarea id="draft" rows="2" placeholder="给智能体发消息" aria-label="给智能体发消息"></textarea>
           <div class="composer-row">
             <button class="icon-btn composer-round" type="button" id="attach-toggle" aria-label="添加附件">
               <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -183,9 +198,10 @@
         </div>
       </div>
     </section>
+    </main>
 
     <button class="backdrop hidden" type="button" id="backdrop" aria-label="关闭会话列表"></button>
-    <aside class="drawer" id="drawer">
+    <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="会话列表">
       <header class="drawer-brand">
         <div class="brand-wordmark" data-whale-isle-brand="name">
           <img class="brand-avatar" src="./assets/whale-head.png" width="38" height="38" alt="" />
@@ -230,7 +246,7 @@
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="m9 11 7-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </div>
-      <input class="search" id="search" type="search" placeholder="搜索会话" />
+      <input class="search" id="search" type="search" placeholder="搜索会话" aria-label="搜索会话" />
       <div class="session-list" id="session-list"></div>
     </section>
 

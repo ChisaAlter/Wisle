@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   Button, DEFAULT_PROGRESSIVE_CHUNK_LINES, DisclosureRow, IconCodeOutline16, IconCompareSplitOutlineRegular,
@@ -10,12 +10,13 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { buildSingleHunkPatch, formatDiffLineComment } from './hunk-patch.ts'
 import { NS } from './locales.ts'
 import {
-  buildFileViews, buildVisibleRows, canPatchSingleHunk, COLLAPSE_FILE_THRESHOLD, needsSingleFileFetch,
-  PANEL_RENDER_BUDGET, resolveRowFile, type FileView, type VisibleDiffRow,
+  buildFileViews, buildVisibleRows, canPatchSingleHunk, indexFilesByPath,
+  listNavigableHunks, needsSingleFileFetch, PANEL_RENDER_BUDGET, reconcileDiffCursor, resolveRowFile,
+  shouldCollapseInitialFiles, stepFileCursor, stepHunkCursor, type DiffCursor, type FileView, type VisibleDiffRow,
 } from './panel-model.ts'
 import {
-  isStaged, isUnstaged, type DiffBranchRef, type DiffFile, type DiffShellInjected, type GitDiffOptions,
-  type GitStatusEntry,
+  isStaged, isUnstaged, type DiffBranchRef, type DiffCommandAction, type DiffFile, type DiffShellInjected,
+  type GitDiffOptions, type GitStatusEntry,
 } from './shell.ts'
 import css from './DiffPanel.module.css'
 
@@ -31,6 +32,72 @@ export interface DiffPanelInjected extends DiffShellInjected {
 }
 
 type PendingFileAction = 'stage' | 'unstage' | 'discard' | 'stage-hunk' | 'unstage-hunk'
+
+const MAX_CACHED_SECTION_FILES = 24
+
+function pruneClosedSectionFiles(
+  previous: Readonly<Record<string, DiffFile>>,
+  openKeys: ReadonlySet<string>,
+): Readonly<Record<string, DiffFile>> {
+  const entries = Object.entries(previous)
+  if (entries.length <= MAX_CACHED_SECTION_FILES) return previous
+  let toDrop = entries.length - MAX_CACHED_SECTION_FILES
+  const next: Record<string, DiffFile> = {}
+  for (const [entryKey, entryFile] of entries) {
+    if (toDrop > 0 && !openKeys.has(entryKey)) {
+      toDrop -= 1
+      continue
+    }
+    next[entryKey] = entryFile
+  }
+  return next
+}
+
+function setBoundedSectionFile(
+  previous: Readonly<Record<string, DiffFile>>,
+  key: string,
+  file: DiffFile,
+  openKeys: ReadonlySet<string>,
+): Readonly<Record<string, DiffFile>> {
+  const filtered = Object.entries(previous).filter(([entryKey]) => entryKey !== key)
+  const capacity = Math.max(0, MAX_CACHED_SECTION_FILES - 1)
+  let toDrop = filtered.length - capacity
+  const next: Record<string, DiffFile> = {}
+  for (const [entryKey, entryFile] of filtered) {
+    if (toDrop > 0 && !openKeys.has(entryKey)) {
+      toDrop -= 1
+      continue
+    }
+    next[entryKey] = entryFile
+  }
+  next[key] = file
+  return next
+}
+
+const singleHunkPatchCache = new WeakMap<DiffFile, WeakMap<object, string | null>>()
+
+function cachedSingleHunkPatch(
+  file: DiffFile,
+  targetHunk: Parameters<typeof buildSingleHunkPatch>[1],
+): string | null {
+  let perFile = singleHunkPatchCache.get(file)
+  if (perFile === undefined) {
+    perFile = new WeakMap<object, string | null>()
+    singleHunkPatchCache.set(file, perFile)
+  }
+  const cached = perFile.get(targetHunk)
+  if (cached !== undefined) return cached
+  const patch = buildSingleHunkPatch(file, targetHunk)
+  perFile.set(targetHunk, patch)
+  return patch
+}
+
+const DIFF_HINT_ITEMS = [
+  { keys: 'j / k', labelKey: 'hint.hunk' },
+  { keys: '[ / ]', labelKey: 'hint.file' },
+  { keys: 's', labelKey: 'hint.stage' },
+  { keys: 'v', labelKey: 'hint.split' },
+] as const
 
 /**
  * Prefer origin HEAD, then main/master, then the first local branch.
@@ -67,6 +134,7 @@ export function DiffPanel({
   gitStagePatch,
   gitUnstagePatch,
   appendComposerText,
+  registerDiffCommands,
   t,
 }: DiffPanelProps): ReactNode {
   const resolvedSessionId = useSessions((state) => {
@@ -101,6 +169,17 @@ export function DiffPanel({
     setNotification({ id: ++notificationId.current, text, retry })
   }, [])
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
+  const openKeysRef = useRef(openKeys)
+  openKeysRef.current = openKeys
+  const cachedSectionKeysRef = useRef<string[]>([])
+  useEffect(() => {
+    const currentKeys = new Set(Object.keys(sectionFiles))
+    const loadId = activeLoadIdRef.current
+    for (const previousKey of cachedSectionKeysRef.current) {
+      if (!currentKeys.has(previousKey)) attemptedKeysRef.current.delete(`${loadId}:${previousKey}`)
+    }
+    cachedSectionKeysRef.current = [...currentKeys]
+  }, [sectionFiles])
   const [discardPath, setDiscardPath] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
   const [split, setSplit] = useState(false)
@@ -110,6 +189,9 @@ export function DiffPanel({
   const [menuOpen, setMenuOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [branches, setBranches] = useState<DiffBranchRef[]>([])
+  const [activeCursor, setActiveCursor] = useState<DiffCursor | null>(null)
+  const [scrollTick, setScrollTick] = useState(0)
+  const rootRef = useRef<HTMLDivElement | null>(null)
 
   const reload = useCallback(() => { setGeneration(n => n + 1) }, [])
 
@@ -170,7 +252,7 @@ export function DiffPanel({
       setFiles(diff.files)
       setTruncated(diff.truncated === true)
       setEntries(porcelainEntries)
-      setOpenKeys(rowCount > COLLAPSE_FILE_THRESHOLD ? new Set() : new Set(initialRows.map(row => row.key)))
+      setOpenKeys(shouldCollapseInitialFiles(rowCount, diff.files) ? new Set() : new Set(initialRows.map(row => row.key)))
       setError(null)
       setNotification(null)
     }).catch(() => {
@@ -186,6 +268,7 @@ export function DiffPanel({
 
   const staged = useMemo(() => entries?.filter(entry => isStaged(entry.xy)) ?? [], [entries])
   const unstaged = useMemo(() => entries?.filter(entry => isUnstaged(entry.xy)) ?? [], [entries])
+  const initialFilesByPath = useMemo(() => indexFilesByPath(files), [files])
   const visibleRows = useMemo(
     () => buildVisibleRows(scope, entries, staged, unstaged, files),
     [scope, entries, staged, unstaged, files],
@@ -199,7 +282,7 @@ export function DiffPanel({
       if (!openKeys.has(row.key)) continue
       const attemptToken = `${loadId}:${row.key}`
       if (attemptedKeysRef.current.has(attemptToken)) continue
-      const initialFile = files.find(file => file.path === row.path)
+      const initialFile = initialFilesByPath.get(row.path)
       if (!needsSingleFileFetch(row, initialFile, truncated, files.length, scope)) continue
       attemptedKeysRef.current.add(attemptToken)
       pendingRows.push(row)
@@ -225,7 +308,7 @@ export function DiffPanel({
           if (!mountedRef.current || activeLoadIdRef.current !== loadId) return
           const matched = result?.files.find(entry => entry.path === row.path)
           if (matched !== undefined) {
-            setSectionFiles(previous => ({ ...previous, [row.key]: matched }))
+            setSectionFiles(previous => setBoundedSectionFile(previous, row.key, matched, openKeysRef.current))
           }
         })
         .catch(() => {
@@ -241,13 +324,22 @@ export function DiffPanel({
           })
         })
     }
-  }, [loading, available, cwd, visibleRows, openKeys, files, truncated, scope, baseRef, gitDiff])
+  }, [loading, available, cwd, visibleRows, openKeys, files, initialFilesByPath, truncated, scope, baseRef, gitDiff])
 
   const toggle = (key: string): void => {
     const next = new Set(openKeys)
-    if (next.has(key)) next.delete(key)
+    const closing = next.has(key)
+    if (closing) next.delete(key)
     else next.add(key)
+    openKeysRef.current = next
     setOpenKeys(next)
+    setSectionFiles((previous) => {
+      if (closing) return pruneClosedSectionFiles(previous, next)
+      const touched = previous[key]
+      if (touched === undefined) return previous
+      const { [key]: _, ...rest } = previous
+      return { ...rest, [key]: touched }
+    })
   }
 
   const runOp = async (
@@ -313,9 +405,163 @@ export function DiffPanel({
   }
 
   const fileViews = useMemo(
-    () => buildFileViews(visibleRows, openKeys, files, sectionFiles),
-    [visibleRows, openKeys, files, sectionFiles],
+    () => buildFileViews(visibleRows, openKeys, files, sectionFiles, initialFilesByPath),
+    [visibleRows, openKeys, files, sectionFiles, initialFilesByPath],
   )
+
+  const navigableHunks = useMemo(
+    () => listNavigableHunks(visibleRows, fileViews, files, sectionFiles),
+    [visibleRows, fileViews, files, sectionFiles],
+  )
+
+  useEffect(() => {
+    setActiveCursor((current) => {
+      const next = reconcileDiffCursor(current, visibleRows, fileViews, files, sectionFiles)
+      if (current?.rowKey === next?.rowKey && current?.hunkIndex === next?.hunkIndex) return current
+      return next
+    })
+  }, [visibleRows, fileViews, files, sectionFiles])
+
+  useEffect(() => {
+    if (scrollTick === 0 || activeCursor === null) return
+    const root = rootRef.current
+    if (root === null) return
+    const scrollNearest = (element: HTMLElement): void => {
+      if (typeof Reflect.get(element, 'scrollIntoView') === 'function') {
+        element.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    const activeHunkEl = root.querySelector<HTMLElement>('[data-diff-hunk-active="true"]')
+    if (activeHunkEl !== null) {
+      scrollNearest(activeHunkEl)
+      return
+    }
+    const rows = root.querySelectorAll<HTMLElement>('[data-diff-row]')
+    for (const rowEl of rows) {
+      if (rowEl.dataset.diffRow === activeCursor.rowKey) {
+        scrollNearest(rowEl)
+        return
+      }
+    }
+  }, [scrollTick, activeCursor, openKeys, fileViews])
+
+  const focusTarget = useCallback((next: DiffCursor | null): void => {
+    if (next === null) return
+    setActiveCursor(next)
+    setOpenKeys((previous) => {
+      if (previous.has(next.rowKey)) return previous
+      const expanded = new Set(previous)
+      expanded.add(next.rowKey)
+      return expanded
+    })
+    setScrollTick(tick => tick + 1)
+  }, [])
+
+  const navigateHunk = useCallback((direction: 1 | -1): void => {
+    const next = stepHunkCursor(activeCursor, direction, visibleRows, navigableHunks)
+    focusTarget(next)
+  }, [activeCursor, visibleRows, navigableHunks, focusTarget])
+
+  const navigateFile = useCallback((direction: 1 | -1): void => {
+    const next = stepFileCursor(activeCursor, direction, visibleRows, fileViews, files, sectionFiles)
+    focusTarget(next)
+  }, [activeCursor, visibleRows, fileViews, files, sectionFiles, focusTarget])
+
+  const toggleSplitView = useCallback((): void => {
+    setSplit(value => !value)
+  }, [])
+
+  const toggleStageActiveHunk = useCallback((): void => {
+    if (!available || cwd === undefined || activeCursor === null || activeCursor.hunkIndex === null) return
+    const row = visibleRows.find(candidate => candidate.key === activeCursor.rowKey)
+    if (row === undefined || pendingOps[row.path] !== undefined) return
+    const file = resolveRowFile(row.key, row.path, files, sectionFiles)
+    const view = fileViews.get(row.key)
+    if (file === undefined || view === undefined) return
+    const renderedHunk = view.hunks[activeCursor.hunkIndex]
+    if (renderedHunk === undefined) return
+    const allowed = canPatchSingleHunk({
+      scope,
+      section: row.section,
+      entry: row.entry,
+      file,
+      view,
+      hunkIndex: activeCursor.hunkIndex,
+      renderedHunk,
+      hasStagePatch: gitStagePatch !== undefined,
+      hasUnstagePatch: gitUnstagePatch !== undefined,
+      hasSectionFile: sectionFiles[row.key] !== undefined,
+    })
+    if (!allowed) return
+    const patchOp = row.section === 'staged' ? gitUnstagePatch : gitStagePatch
+    if (patchOp === undefined) return
+    const patchText = buildSingleHunkPatch(file, file.hunks[activeCursor.hunkIndex] ?? renderedHunk)
+    if (patchText === null) return
+    const action = row.section === 'staged' ? 'unstage-hunk' : 'stage-hunk'
+    const hunkOpKey = `${row.key}:${activeCursor.hunkIndex}`
+    void runHunkOp(patchOp, row.path, patchText, action, hunkOpKey)
+  }, [available, cwd, activeCursor, visibleRows, pendingOps, files, sectionFiles, fileViews, scope, gitStagePatch, gitUnstagePatch])
+
+  const dispatchCommand = useCallback((action: DiffCommandAction): void => {
+    if (menuOpen || discardPath !== null) return
+    switch (action) {
+      case 'next-hunk': navigateHunk(1); break
+      case 'prev-hunk': navigateHunk(-1); break
+      case 'next-file': navigateFile(1); break
+      case 'prev-file': navigateFile(-1); break
+      case 'toggle-stage-hunk': toggleStageActiveHunk(); break
+      case 'toggle-split': toggleSplitView(); break
+    }
+  }, [menuOpen, discardPath, navigateHunk, navigateFile, toggleStageActiveHunk, toggleSplitView])
+
+  const commandHandlerRef = useRef(dispatchCommand)
+  commandHandlerRef.current = dispatchCommand
+
+  useEffect(() => {
+    const element = rootRef.current
+    if (registerDiffCommands === undefined || element === null) return
+    return registerDiffCommands(element, (action) => { commandHandlerRef.current(action) })
+  }, [registerDiffCommands])
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return
+    if (event.nativeEvent.isComposing || event.key === 'Process' || event.key === 'Dead') return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (menuOpen || discardPath !== null) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], .xterm') !== null) return
+
+    switch (event.key) {
+      case 'j':
+        if (event.shiftKey) return
+        event.preventDefault()
+        navigateHunk(1)
+        break
+      case 'k':
+        if (event.shiftKey) return
+        event.preventDefault()
+        navigateHunk(-1)
+        break
+      case ']':
+        event.preventDefault()
+        navigateFile(1)
+        break
+      case '[':
+        event.preventDefault()
+        navigateFile(-1)
+        break
+      case 's':
+        if (event.shiftKey) return
+        event.preventDefault()
+        toggleStageActiveHunk()
+        break
+      case 'v':
+        if (event.shiftKey) return
+        event.preventDefault()
+        toggleSplitView()
+        break
+    }
+  }
 
   const fileNotes = (file: DiffFile, view: FileView): ReviewNote[] => {
     const notes: ReviewNote[] = []
@@ -339,7 +585,7 @@ export function DiffPanel({
   }
 
   const hunksFor = (row: VisibleDiffRow): ReactNode => {
-    const file = resolveRowFile(row.key, row.path, files, sectionFiles)
+    const file = resolveRowFile(row.key, row.path, files, sectionFiles, initialFilesByPath)
     if (file === undefined) {
       if (!loadingKeys.has(row.key)) return null
       return (
@@ -374,7 +620,7 @@ export function DiffPanel({
         if (!allowed) return null
         const patchOp = row.section === 'staged' ? gitUnstagePatch : gitStagePatch
         if (patchOp === undefined) return null
-        const patchText = buildSingleHunkPatch(file, file.hunks[index] ?? hunk)
+        const patchText = cachedSingleHunkPatch(file, file.hunks[index] ?? hunk)
         if (patchText === null) return null
         const action = row.section === 'staged' ? 'unstage-hunk' : 'stage-hunk'
         const hunkOpKey = `${row.key}:${index}`
@@ -420,6 +666,7 @@ export function DiffPanel({
               progressiveChunkLines={DEFAULT_PROGRESSIVE_CHUNK_LINES}
               showMoreLabel={(remaining, nextCount) => t('diff.showMore', { next: String(nextCount), remaining: String(remaining) })}
               expandRemainingLabel={remaining => t('diff.expandRemaining', { remaining: String(remaining) })}
+              activeHunkIndex={activeCursor?.rowKey === row.key ? activeCursor.hunkIndex : null}
             />
           )}
       </div>
@@ -429,6 +676,8 @@ export function DiffPanel({
   const fileRow = (row: VisibleDiffRow, actions: ReactNode): ReactNode => (
     <div
       key={row.key}
+      data-diff-row={row.key}
+      data-diff-row-active={activeCursor?.rowKey === row.key ? 'true' : undefined}
       onClick={(event: MouseEvent<HTMLDivElement>) => {
         const target = event.target as HTMLElement
         if (target.closest(`.${css.fileTitle}`) !== null) void openWorkspaceFile(row.path)
@@ -485,8 +734,18 @@ export function DiffPanel({
   const unstagedRows = visibleRows.filter(row => row.section === 'unstaged')
   const combinedRows = visibleRows.filter(row => row.section === 'combined')
 
+  const activeHunkPosition = activeCursor === null
+    ? -1
+    : navigableHunks.findIndex(stop => stop.rowKey === activeCursor.rowKey && stop.hunkIndex === activeCursor.hunkIndex)
+
   return (
-    <div className={css.root} data-diff-panel>
+    <div
+      ref={rootRef}
+      className={css.root}
+      data-diff-panel
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+    >
       <div className={css.toolbar}>
         <Menu
           open={menuOpen}
@@ -587,6 +846,21 @@ export function DiffPanel({
             <IconRefreshOutline16 size={14} />
           </Button>
         </Tooltip>
+      </div>
+      <div className={css.hintBar} data-diff-hints>
+        <span className={css.hintList}>
+          {DIFF_HINT_ITEMS.map(item => (
+            <span key={item.labelKey} className={css.hintItem}>
+              <kbd className={css.hintKey}>{item.keys}</kbd>
+              <span>{t(item.labelKey)}</span>
+            </span>
+          ))}
+        </span>
+        {activeHunkPosition >= 0 && navigableHunks.length > 0 ? (
+          <span className={css.hintCounter} data-diff-hunk-counter>
+            {t('hint.hunkCounter', { current: String(activeHunkPosition + 1), total: String(navigableHunks.length) })}
+          </span>
+        ) : null}
       </div>
       <div className={css.body}>
         {cwd === undefined ? (

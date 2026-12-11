@@ -177,7 +177,6 @@ function harnessApi(renderer, remoteFeature) {
     },
     reportChrome: send(renderer, 'shell:chrome-metrics'),
     listMarketplace: invoke(renderer, 'shell:list-marketplace'),
-    refreshMarketplace: invoke(renderer, 'shell:refresh-marketplace'),
     listWallpaperCatalog: invoke(renderer, 'shell:list-wallpaper-catalog'),
     downloadWallpaper: invoke(renderer, 'shell:download-wallpaper'),
     listInstalledPlugins: invoke(renderer, 'shell:list-installed-plugins'),
@@ -186,11 +185,9 @@ function harnessApi(renderer, remoteFeature) {
     getMarketplaceDetails: invoke(renderer, 'shell:marketplace-details'),
     setMarketplaceFavorite: invoke(renderer, 'shell:marketplace-favorite'),
     updateMarketplacePlugins: invoke(renderer, 'shell:update-marketplace-plugins'),
-    installPlugin: invoke(renderer, 'shell:install-plugin'),
     installMarketplacePlugin: invoke(renderer, 'shell:install-marketplace-plugin'),
     updateMarketplacePlugin: invoke(renderer, 'shell:update-marketplace-plugin'),
     uninstallPlugin: invoke(renderer, 'shell:uninstall-plugin'),
-    openMarketplace: invoke(renderer, 'shell:open-marketplace'),
     onPluginProgress: subscribe(renderer, 'shell:plugin-progress'),
     gitStatus: invoke(renderer, 'shell:git-status'),
     gitFetchForStatus: invoke(renderer, 'shell:git-fetch-status'),
@@ -210,6 +207,12 @@ function harnessApi(renderer, remoteFeature) {
     readFile: invoke(renderer, 'shell:read-file'),
     readFileMedia: invoke(renderer, 'shell:read-file-media'),
     writeFile: invoke(renderer, 'shell:write-file'),
+    createFile: invoke(renderer, 'shell:create-file'),
+    createDir: invoke(renderer, 'shell:create-dir'),
+    renamePath: invoke(renderer, 'shell:rename-path'),
+    deleteToTrash: invoke(renderer, 'shell:delete-to-trash'),
+    searchContent: invoke(renderer, 'shell:search-content'),
+    cancelSearch: invoke(renderer, 'shell:cancel-search'),
     listEditors: invoke(renderer, 'shell:list-editors'),
     openInEditor: invoke(renderer, 'shell:open-in-editor'),
     showItemInFolder: invoke(renderer, 'shell:show-item-in-folder'),
@@ -231,6 +234,7 @@ function harnessApi(renderer, remoteFeature) {
     ptyResize: invoke(renderer, 'shell:pty-resize'),
     ptyKill: invoke(renderer, 'shell:pty-kill'),
     onPtyData: subscribe(renderer, 'shell:pty-data'),
+    onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),
@@ -268,6 +272,7 @@ function harnessApi(renderer, remoteFeature) {
     previewClose: invoke(renderer, 'shell:preview-close'),
     onPreviewStateChange: subscribe(renderer, 'shell:preview-state-change'),
     onOpenPreviewUrl: subscribe(renderer, 'shell:open-preview-url'),
+    onOpenWorkbenchFile: subscribe(renderer, 'shell:open-workbench-file'),
     cloud: {
       getState: invoke(renderer, 'shell:cloud-get-state'),
       syncProfile: invoke(renderer, 'shell:cloud-sync-profile'),
@@ -282,6 +287,7 @@ function harnessApi(renderer, remoteFeature) {
       listDevices: invoke(renderer, 'shell:cloud-list-devices'),
       revokeDevice: invoke(renderer, 'shell:cloud-revoke-device'),
       setTrustMode: invoke(renderer, 'shell:cloud-set-trust-mode'),
+      resetTrust: invoke(renderer, 'shell:cloud-reset-trust'),
       grantStanding: invoke(renderer, 'shell:cloud-grant-standing'),
       revokeStanding: invoke(renderer, 'shell:cloud-revoke-standing'),
       listSyncedCredentials: invoke(renderer, 'shell:cloud-credential-sync-list'),
@@ -348,7 +354,6 @@ function launcherApi(renderer) {
     installRelease: invoke(renderer, 'shell:install-release'),
     pluginForensics: invoke(renderer, 'shell:plugin-forensics'),
     disablePlugin: invoke(renderer, 'shell:disable-plugin'),
-    disablePlugins: invoke(renderer, 'shell:disable-plugins'),
     disableSuspectsAndStart: invoke(renderer, 'shell:disable-suspects-and-start'),
     enablePlugin: invoke(renderer, 'shell:enable-plugin'),
     removePlugin: invoke(renderer, 'shell:remove-plugin'),
@@ -396,8 +401,6 @@ function petApi(renderer) {
 function live2dPetApi(renderer) {
   return {
     setInteractive: invoke(renderer, 'shell:live2d-interactive'),
-    dragStart: invoke(renderer, 'shell:live2d-drag-start'),
-    dragMove: invoke(renderer, 'shell:live2d-drag-move'),
     dragCommit: invoke(renderer, 'shell:live2d-drag-commit'),
     relocate: invoke(renderer, 'shell:live2d-relocate'),
     hidePet: invoke(renderer, 'shell:live2d-hide'),
@@ -423,9 +426,7 @@ function live2dPetApi(renderer) {
     chatSelectModel: invoke(renderer, 'shell:live2d-chat-select-model'),
     openWhale: invoke(renderer, 'shell:live2d-open-whale'),
     lookScreen: invoke(renderer, 'shell:live2d-look'),
-    respondApproval: invoke(renderer, 'shell:live2d-respond'),
     onDsh: subscribe(renderer, 'shell:live2d-dsh'),
-    onAlert: subscribe(renderer, 'shell:live2d-alert'),
     onPower: subscribe(renderer, 'shell:live2d-power'),
   };
 }
@@ -521,15 +522,59 @@ if (role === 'harness' && isMainFrame) {
   contextBridge.exposeInMainWorld('dshDesktop', {
     protocolVersion: 1,
     onboarding: false,
+    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     // Integrated or software GPU: ui-theme starts with heavy effects off.
     renderHints: { lowPowerGpu: isLowPowerGpu },
     rendering: {
       setMinimalMode: invoke(ipcRenderer, 'shell:set-render-mode'),
       claimSuggestion: invoke(ipcRenderer, 'shell:claim-minimal-suggestion'),
     },
+    fileActions: {
+      save: invoke(ipcRenderer, 'shell:file-save'),
+      readClipboardImage: invoke(ipcRenderer, 'shell:clipboard-image-read'),
+    },
+    fileDrag: {
+      prepare: invoke(ipcRenderer, 'shell:file-drag-prepare'),
+      cancel: (/** @type {unknown} */ requestId) => {
+        void ipcRenderer.invoke('shell:file-drag-cancel', requestId).catch(() => {
+          // Main-process shutdown cancels any remaining preparations.
+        });
+      },
+      start: invoke(ipcRenderer, 'shell:file-drag-start'),
+      release: (/** @type {unknown} */ handle) => {
+        void ipcRenderer.invoke('shell:file-drag-release', handle).catch(() => {
+          // Main-process shutdown also releases every prepared file.
+        });
+      },
+    },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: subscribe(ipcRenderer, 'shell:shortcuts-input'),
+      subscribe: (/** @type {(input: unknown) => void} */ listener) => {
+        /** @param {unknown} _event @param {any} input */
+        const handle = (_event, input) => {
+          if (input && typeof input === 'object') {
+            if (input.kind === 'iframe') {
+              const element = typeof document !== 'undefined' ? document.activeElement : null;
+              if (typeof HTMLIFrameElement !== 'function' || !(element instanceof HTMLIFrameElement)
+                || !element.isConnected
+                || typeof element.matches !== 'function'
+                || !element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return;
+              if (input.frameName === '' || element.name !== input.frameName) return;
+            }
+            if (input.kind === 'webview') {
+              const element = typeof document !== 'undefined' ? document.activeElement : null;
+              if (typeof element?.matches !== 'function'
+                || element.matches('webview[data-sidebar-browser-frame]') !== true
+                || !element.isConnected
+                || input.frameName === ''
+                || element.getAttribute('name') !== input.frameName) return;
+            }
+          }
+          listener(input);
+        };
+        ipcRenderer.on('shell:shortcuts-input', handle);
+        return () => { ipcRenderer.removeListener('shell:shortcuts-input', handle); };
+      },
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(
@@ -595,6 +640,13 @@ if (role === 'harness' && isMainFrame) {
     pathFor: (/** @type {File} */ file) => {
       try { return webUtils.getPathForFile(file); } catch { return ''; }
     },
+  });
+  // Bidirectional locale bridge (upstream __DSH_LOCALE__ contract): lets the
+  // Web UI locale plugin bootstrap OS languages + saved preference and push
+  // live language switches back to native menus, tray, dialogs, and recovery.
+  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+    read: () => ipcRenderer.invoke('dsh-desktop:locale-bootstrap'),
+    onChange: (/** @type {string} */ locale) => { ipcRenderer.send('dsh-desktop:locale-changed', locale); },
   });
   // Unified documentElement attribute observer for native-theme + window-material bridges:
   // mirrors html[data-ds-theme-source] to nativeTheme and html[data-dsh-window-material] /

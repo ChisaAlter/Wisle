@@ -109,7 +109,7 @@ function makeMockCtx(overrides = {}) {
   return { ctx, tools, toolOptions, guards, provided, effects, sections, contexts, registeredPresets, services };
 }
 
-test('apply registers exactly the 8 projects_* tools, coordinator system prompt section, and legacy preset aliases', async (t) => {
+test('apply registers exactly the 9 projects_* tools, coordinator system prompt section, and legacy preset aliases', async (t) => {
   const home = makeTempHome(t);
   const prevHome = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -127,6 +127,7 @@ test('apply registers exactly the 8 projects_* tools, coordinator system prompt 
     [...tools.keys()].sort(),
     [
       'projects_add_task',
+      'projects_artifacts',
       'projects_create',
       'projects_dispatch',
       'projects_get',
@@ -149,6 +150,7 @@ test('apply registers exactly the 8 projects_* tools, coordinator system prompt 
 
   const aliasIds = registeredPresets.map((p) => p.id).sort();
   assert.deepEqual(aliasIds, [
+    'dsh-project-coordinator',
     'project-coordinator',
     'project-worker',
     'project-worker-development',
@@ -404,7 +406,7 @@ test('per-project serial write queue prevents lost updates under 15 concurrent m
   // Concurrently mutate all 15 tasks
   await Promise.all(
     added.map(({ task }, idx) =>
-      service.updateTask(project.id, task.id, { output: `Result ${idx + 1}`, status: 'review' }),
+      service.updateTask(project.id, task.id, { output: `Result ${idx + 1}`, status: 'review' }, { actor: 'internal' }),
     ),
   );
 
@@ -536,19 +538,15 @@ test('startup recovery converts orphaned running tasks to blocked (interrupted_b
 
 test('tool scope isolation via when(context), defineTool validation/presentation, and worker scopeCeiling guard', async (t) => {
   const home = makeTempHome(t);
+  const coordEvents = [];
   const coord = {
     id: 'coord-scope',
     session: {
       id: 'coord-scope',
-      snapshotEvents: () => [{
-        seq: 1,
-        type: 'user/message',
-        data: {
-          id: 'msg-ho',
-          source: { plugin: 'dsh-whale:handoff', handoffId: 'ho-docs-1' },
-          content: [{ type: 'text', text: '[Whale Assistant Handoff]\nhandoffId: ho-docs-1' }],
-        },
-      }],
+      snapshotEvents: () => coordEvents,
+    },
+    async followup(msg) {
+      coordEvents.push({ seq: coordEvents.length + 1, type: 'user/message', data: msg });
     },
   };
   const { ctx, tools, toolOptions } = makeMockCtx({
@@ -568,23 +566,25 @@ test('tool scope isolation via when(context), defineTool validation/presentation
   const project = await service.createProject({ name: 'ScopeProj', workspace: repoDir, autonomy: 'auto' });
   await service.updateProject(project.id, { coordinatorSessionId: 'coord-scope' });
 
-  // Simulate recorded handoff receipt with docs ceiling
-  service.handoffReceipts.set('ho-docs-1', {
+  // Persist an authorized handoff grant with docs ceiling via the canonical bridge entry point.
+  await service.acceptAuthorizedHandoff({
     projectId: project.id,
-    coordinatorSessionId: 'coord-scope',
-    messageId: 'msg-ho',
+    title: 'Update guide',
+    goal: 'Edit docs/guide.md only',
     scopeCeiling: 'docs',
     writePaths: ['docs/guide.md'],
+    confirmedByDesktop: true,
+    handoffId: 'ho-docs-1',
+    sourceSessionId: 'whale-resident',
   });
 
-  // Coordinator attempts to widen scopeCeiling to 'development' -> clamped back to 'docs' & handoff writePaths!
+  // Coordinator attempts to widen scopeCeiling to 'development' (without writePaths) -> clamped back to 'docs' & handoff writePaths!
   const addRes = await tools.get('projects_add_task').execute(
     {
       project_id: project.id,
       title: 'Update guide',
       brief: 'Edit docs/guide.md',
       scopeCeiling: 'development',
-      writePaths: ['src/index.js'],
     },
     { agent: coord },
   );
@@ -593,6 +593,24 @@ test('tool scope isolation via when(context), defineTool validation/presentation
   const task = savedProject.tasks.find((item) => item.id === taskId);
   assert.equal(task.scopeCeiling, 'docs');
   assert.deepEqual(task.writePaths, ['docs/guide.md']);
+  assert.equal(task.handoffId, 'ho-docs-1');
+
+  // Disjoint writePaths request -> empty intersection MUST lock writeDenied=true (never fallback to parent writePaths!).
+  const addDisjointRes = await tools.get('projects_add_task').execute(
+    {
+      project_id: project.id,
+      title: 'Disjoint edit attempt',
+      brief: 'Try editing src/index.js',
+      scopeCeiling: 'development',
+      writePaths: ['src/index.js'],
+    },
+    { agent: coord },
+  );
+  const disjointTaskId = /Added task (t-[0-9a-f]{8})/.exec(addDisjointRes)[1];
+  const disjointTask = (await service.readProject(project.id)).tasks.find((item) => item.id === disjointTaskId);
+  assert.equal(disjointTask.scopeCeiling, 'docs');
+  assert.equal(disjointTask.writeDenied, true);
+  assert.equal(disjointTask.writePaths, undefined);
 
   await service.dispatchTask(project.id, taskId, { agent: coord });
 
@@ -602,15 +620,15 @@ test('tool scope isolation via when(context), defineTool validation/presentation
   const visibleOrdinary = [...tools.keys()].filter((name) => toolOptions.get(name).when(ordinaryCtx));
   assert.deepEqual(visibleOrdinary, []);
 
-  // - Worker session: ONLY projects_get and projects_memory
+  // - Worker session: ONLY projects_artifacts, projects_get, and projects_memory
   const workerCtx = { agent: { id: 'worker-docs-1', session: { id: 'worker-docs-1' } } };
   const visibleWorker = [...tools.keys()].filter((name) => toolOptions.get(name).when(workerCtx)).sort();
-  assert.deepEqual(visibleWorker, ['projects_get', 'projects_memory']);
+  assert.deepEqual(visibleWorker, ['projects_artifacts', 'projects_get', 'projects_memory']);
 
-  // - Coordinator session: all 8 tools
+  // - Coordinator session: all 9 tools
   const coordCtx = { agent: coord };
   const visibleCoord = [...tools.keys()].filter((name) => toolOptions.get(name).when(coordCtx)).sort();
-  assert.equal(visibleCoord.length, 8);
+  assert.equal(visibleCoord.length, 9);
 
   // Verify defineTool strict validation & presentCall/presentResult
   await assert.rejects(
@@ -706,15 +724,15 @@ test('early subagent/end race, stopTask single-SSE & interrupt, embedded worker 
   assert.match(afterFastFail.output, /Crash before persist/);
   assert.equal(service.inspect().details.length, 0);
 
-  // 2. Embedded worker manual follow-up (after finishedAt already set) refreshes output and transitions failed -> review
+  // 2. Late `completed` event on an already-settled `failed` task MUST NOT overwrite status to `review` (#11)
   await service.settleWorker({
     id: 'w-race-1',
     stopReason: 'completed',
-    lastAssistantMessage: [{ type: 'text', text: 'Fixed after manual follow-up in right panel' }],
+    lastAssistantMessage: [{ type: 'text', text: 'Late completed arrival' }],
   });
-  const afterFollowUp = (await service.readProject(project.id)).tasks.find((item) => item.id === t1.id);
-  assert.equal(afterFollowUp.status, 'review');
-  assert.equal(afterFollowUp.output, 'Fixed after manual follow-up in right panel');
+  const afterLateCompleted = (await service.readProject(project.id)).tasks.find((item) => item.id === t1.id);
+  assert.equal(afterLateCompleted.status, 'failed');
+  assert.match(afterLateCompleted.output, /Crash before persist/);
 
   // 3. Changing project default model forces fresh worker session on next dispatch (not continuation!)
   await service.updateProject(project.id, { model: 'deepseek/deepseek-reasoner' });
@@ -784,13 +802,19 @@ test('default autonomy is auto, slot-freed settle auto-relays queued tasks, huma
   assert.equal(project.autonomy, 'auto');
   await service.updateProject(project.id, { coordinatorSessionId: 'coord-relay' });
 
-  // 2. Human acceptance boundary: projects_update_task refuses status "resolved"
+  // 2. Human acceptance & settlement boundary: projects_update_task refuses status "resolved", "review", and "running"
   const { task: t1 } = await service.addTask(project.id, { title: 'First parallel slice' });
   const { task: t2 } = await service.addTask(project.id, { title: 'Second queued slice' });
-  await assert.rejects(
-    () => tools.get('projects_update_task').execute({ project_id: project.id, task_id: t1.id, status: 'resolved' }),
-    /human user.*resolved/i,
-  );
+  for (const forbiddenStatus of ['resolved', 'review', 'running']) {
+    await assert.rejects(
+      () => tools.get('projects_update_task').execute({ project_id: project.id, task_id: t1.id, status: forbiddenStatus }),
+      /must be one of|human user|cannot set task status/i,
+    );
+    await assert.rejects(
+      () => service.updateTask(project.id, t1.id, { status: forbiddenStatus }),
+      (err) => err?.status === 403 && err?.code === 'forbidden_status_transition',
+    );
+  }
 
   // Dispatch t1 (fills concurrency=1); t2 stays queued
   await service.dispatchTask(project.id, t1.id, { agent: coord });
@@ -832,7 +856,9 @@ test('default autonomy is auto, slot-freed settle auto-relays queued tasks, huma
   const receiptText = coordinatorPrompts[0].content[0].text;
   assert.match(receiptText, /First parallel slice/);
   assert.match(receiptText, /Second queued slice/);
-  assert.match(receiptText, /全部活跃任务已收尾/);
+  assert.match(receiptText, /all active tasks settled/);
+  assert.match(receiptText, /verification: not_required/);
+  assert.doesNotMatch(receiptText, /请用简洁的中文/);
   const notifiedEv = sseEvents.find((ev) => ev.type === 'coordinator.notified');
   assert.ok(notifiedEv);
   assert.equal(notifiedEv.allSettled, true);
@@ -841,3 +867,109 @@ test('default autonomy is auto, slot-freed settle auto-relays queued tasks, huma
   // Prompt Cache prefix remained byte-identical across all task transitions!
   assert.equal(service.runner.coordinatorSectionFor({ agent: coord }), staticBefore);
 });
+
+test('listProjects serves primed cache, reconciles disk on { refresh: true }, and maintains reverse session indices', async (t) => {
+  const { createProjectStore } = await import('../lib/store.js');
+  const home = makeTempHome(t);
+  const store = createProjectStore({ home });
+
+  assert.equal(store.isPrimed(), false);
+  store.primeSync();
+  assert.equal(store.isPrimed(), true);
+
+  const p1 = await store.writeProject({
+    id: 'p-11111111',
+    name: 'Project One',
+    coordinatorSessionId: 'coord-a',
+    updatedAt: 1000,
+    tasks: [
+      { id: 't-11111111', title: 'Task 1', childSessionId: 'worker-a1' },
+      { id: 't-22222222', title: 'Task 2', childSessionId: 'worker-a2' },
+    ],
+  });
+  const p2 = await store.writeProject({
+    id: 'p-22222222',
+    name: 'Project Two',
+    coordinatorSessionId: 'coord-b',
+    updatedAt: 2000,
+    tasks: [
+      { id: 't-33333333', title: 'Task 3', childSessionId: 'worker-b1' },
+    ],
+  });
+
+  // 1. Default listProjects() serves from primed cache in updatedAt descending order with cloned snapshots
+  const firstList = await store.listProjects();
+  assert.deepEqual(firstList.map((p) => p.id), [p2.id, p1.id]);
+  firstList[0].name = 'Mutated Caller Snapshot';
+  assert.equal(store.getCachedProject(p2.id).name, 'Project Two');
+
+  // 2. Out-of-band disk edits and deletions are not read until { refresh: true }
+  const p1File = store.projectFile(p1.id);
+  const onDiskP1 = JSON.parse(fs.readFileSync(p1File, 'utf8'));
+  onDiskP1.name = 'Project One (External Edit)';
+  onDiskP1.updatedAt = 3000;
+  fs.writeFileSync(p1File, `${JSON.stringify(onDiskP1, null, 2)}\n`, 'utf8');
+  fs.rmSync(store.projectDir(p2.id), { recursive: true, force: true });
+
+  const cachedList = await store.listProjects();
+  assert.deepEqual(cachedList.map((p) => p.id), [p2.id, p1.id]);
+  assert.equal(cachedList[1].name, 'Project One');
+
+  // 3. { refresh: true } reconciles external edits and prunes deleted projects & their session indices
+  const refreshedList = await store.listProjects({ refresh: true });
+  assert.deepEqual(refreshedList.map((p) => p.id), [p1.id]);
+  assert.equal(refreshedList[0].name, 'Project One (External Edit)');
+  assert.equal(store.getCoordinatorInfo('coord-b'), null);
+  assert.equal(store.getWorkerInfo('worker-b1'), null);
+
+  // 4. Reverse index cleanup on session changes and safe reassignment across projects
+  const p3 = await store.writeProject({
+    id: 'p-33333333',
+    name: 'Project Three',
+    coordinatorSessionId: 'coord-a', // reassigned from p1
+    updatedAt: 4000,
+    tasks: [
+      { id: 't-44444444', title: 'Task 4', childSessionId: 'worker-a1' }, // reassigned from p1
+    ],
+  });
+  assert.equal(store.getCoordinatorInfo('coord-a')?.id, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a1')?.projectId, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a2')?.projectId, p1.id);
+
+  // Updating p1 to drop its sessions must NOT clobber coord-a or worker-a1 now owned by p3,
+  // while still removing worker-a2 that p1 still owns.
+  await store.writeProject({
+    ...p1,
+    coordinatorSessionId: 'coord-a-new',
+    tasks: [{ id: 't-22222222', title: 'Task 2', childSessionId: '' }],
+  });
+  assert.equal(store.getCoordinatorInfo('coord-a')?.id, p3.id);
+  assert.equal(store.getCoordinatorInfo('coord-a-new')?.id, p1.id);
+  assert.equal(store.getWorkerInfo('worker-a1')?.projectId, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a2'), null);
+
+  // Deleting p1 clears its remaining coordinator index without affecting p3
+  await store.deleteProjectDir(p1.id);
+  assert.equal(store.getCoordinatorInfo('coord-a-new'), null);
+  assert.equal(store.getCoordinatorInfo('coord-a')?.id, p3.id);
+  assert.equal(store.getWorkerInfo('worker-a1')?.projectId, p3.id);
+
+  // 5. Unprimed store scans disk once on listProjects(), marks itself primed, and ProjectService forwards options
+  const unprimed = createProjectStore({ home });
+  assert.equal(unprimed.isPrimed(), false);
+  const initialScan = await unprimed.listProjects();
+  assert.equal(unprimed.isPrimed(), true);
+  assert.deepEqual(initialScan.map((p) => p.id), [p3.id]);
+
+  const { ctx } = makeMockCtx();
+  const service = new ProjectService(ctx, { home });
+  t.after(() => service.dispose());
+  const p3File = service.store.projectFile(p3.id);
+  const onDiskP3 = JSON.parse(fs.readFileSync(p3File, 'utf8'));
+  onDiskP3.name = 'Project Three (Refreshed via Service)';
+  fs.writeFileSync(p3File, `${JSON.stringify(onDiskP3, null, 2)}\n`, 'utf8');
+
+  assert.equal((await service.listProjects())[0].name, 'Project Three');
+  assert.equal((await service.listProjects({ refresh: true }))[0].name, 'Project Three (Refreshed via Service)');
+});
+

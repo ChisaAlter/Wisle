@@ -26,6 +26,18 @@ const { isSoftwareGpu } = require('./gpu-tier');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
 const { createForegroundPolicy } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
+const {
+  getMainWindow,
+  setMainWindow,
+  getHarnessView,
+  setHarnessView,
+  getHarnessWebContents,
+  getHarnessOrigin,
+  setHarnessOrigin,
+  getLauncherWindow,
+  setLauncherWindow,
+  emitHarnessViewEvent,
+} = require('./window-registry');
 // Render hints (src/main/gpu-tier.js), resolved once after ready. The Harness
 // view waits briefly for them because its preload reads them from argv.
 const RENDER_HINTS_WAIT_MS = 3000;
@@ -87,9 +99,10 @@ let pendingMarketplaceJump = false;
 /** @type {any} */
 let launcherWindow = null;
 
-function desktopPet() {
-  return require('./desktop-pet').getDesktopPet();
-}
+setMainWindow(null);
+setHarnessView(null);
+setHarnessOrigin('');
+setLauncherWindow(null);
 
 function pluginBootCancelled(message = 'Web UI 插件加载已取消') {
   const error = new Error(message);
@@ -144,7 +157,7 @@ function createMainWindow({ activate = true } = {}) {
       additionalArguments: [
         '--dshd-shell-role=boot',
         ...(typeof process !== 'undefined' && process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
-        ...(require('./render-mode').getMinimalMode() ? ['--dshd-minimal=1'] : []),
+        ...(getMinimalMode() ? ['--dshd-minimal=1'] : []),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -152,6 +165,7 @@ function createMainWindow({ activate = true } = {}) {
       spellcheck: false,
     },
   });
+  setMainWindow(mainWindow);
 
   attachWindowsAppDetails(mainWindow);
   if (process.platform !== 'win32') {
@@ -168,6 +182,7 @@ function createMainWindow({ activate = true } = {}) {
   mainWindow.on('closed', () => {
     hideHarnessView(mainWindow);
     mainWindow = null;
+    setMainWindow(null);
     mainWindowListeners.emit(null);
   });
 
@@ -175,7 +190,7 @@ function createMainWindow({ activate = true } = {}) {
     allowUrl: isLocalAppNavigationUrl,
     openDeniedExternal: true,
   });
-  attachRendererRecovery(mainWindow.webContents, '桌面端');
+  attachRendererRecovery(mainWindow.webContents, (locale) => locale.messages.recoverySurfaceDesktop);
   mainWindowListeners.emit(mainWindow);
 
   return mainWindow;
@@ -245,14 +260,6 @@ function attachPrivilegedNavigationGuards(contents, options) {
   });
 }
 
-const getMainWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
-const getHarnessView = () => (harnessView && harnessView.webContents && !harnessView.webContents.isDestroyed() ? harnessView : null);
-function getHarnessWebContents(win) {
-  if (!harnessView || harnessView.webContents.isDestroyed()) return null;
-  const owner = getMainWindow();
-  return win && owner && win !== owner ? null : harnessView.webContents;
-}
-const getHarnessOrigin = () => (getHarnessWebContents() ? harnessOrigin : '');
 const onHarnessOriginChange = (listener) => harnessOriginListeners.add(listener);
 /** @param {(win: Electron.BrowserWindow | null) => void} listener */
 const onMainWindowChange = (listener) => mainWindowListeners.add(listener);
@@ -319,16 +326,18 @@ function hideHarnessView(win, { keepPrewarmed = false, keepTransitionSeq = false
   if (!keepPrewarmed) disposePrewarmedHarnessView();
   harnessRevealed = false;
   harnessOrigin = '';
+  setHarnessOrigin('');
   notifyHarnessOrigin();
   setBootHarnessCovered(win, false);
   resetWindowMaterial?.(win);
   cancelPluginBootWatch();
-  desktopPet()?.hide(win);
+  emitHarnessViewEvent('hide', win);
   if (!harnessView) {
     return;
   }
   const view = harnessView;
   harnessView = null;
+  setHarnessView(null);
   try {
     win?.removeBrowserView(view);
   } catch {
@@ -346,7 +355,7 @@ function layoutHarnessView(win) {
   // while layoutHarnessView calibrates bounds on initial mount and DPI/snap transitions.
   harnessView.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height });
   harnessView.setAutoResize({ width: true, height: true });
-  desktopPet()?.layout(win);
+  emitHarnessViewEvent('layout', win);
 }
 
 // Keep the Harness view invisible only while initial chrome injection and two
@@ -424,7 +433,7 @@ async function revealHarnessView(win) {
   }
   if (!current()) return;
   setBootHarnessCovered(win, true);
-  desktopPet()?.show(win);
+  emitHarnessViewEvent('show', win);
   consumePendingMarketplaceJump(win);
   consumePendingSessionJump(win);
 }
@@ -646,31 +655,17 @@ function ensureHarnessView(win) {
     disposePrewarmedHarnessView();
     harnessView = createHarnessBrowserView(win);
   }
+  setHarnessView(harnessView);
   win.addBrowserView(harnessView);
   harnessView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   allowHangCallStacks(harnessView.webContents.session);
-  try {
-    require('./shortcuts').getShortcutService()?.attach(harnessView);
-  } catch {
-    // The shortcut service installs during app ready; a view created earlier
-    // simply runs without the bridge until the next view creation.
-  }
-  try {
-    require('./browser-guests').getBrowserGuests()?.bind(
-      harnessView.webContents,
-      win,
-      (guest, name) => require('./shortcuts').getShortcutService()?.attachGuest(guest, name),
-    );
-  } catch {
-    // Guest binding installs during app ready; a view created earlier simply
-    // runs without webview guests until the next view creation.
-  }
+  emitHarnessViewEvent('created', harnessView, win);
   attachPrivilegedNavigationGuards(harnessView.webContents, {
     allowUrl: isHarnessNavigationUrl,
     openDeniedExternal: true,
     openDeniedLoopback: true,
   });
-  attachRendererRecovery(harnessView.webContents, '桌面端主');
+  attachRendererRecovery(harnessView.webContents, (locale) => locale.messages.recoverySurfaceMain);
   const applyChrome = () => {
     win._dshSyncSystemTransparency?.(true);
     if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) {
@@ -720,6 +715,7 @@ function showHarness(baseUrl, options = {}) {
     if (seq !== viewTransitionSeq || win.isDestroyed()) throw pluginBootCancelled();
     const view = ensureHarnessView(win);
     harnessOrigin = new URL(viewUrl).origin;
+    setHarnessOrigin(harnessOrigin);
     notifyHarnessOrigin();
     if (cookie) await applyHarnessCookieToSession(view.webContents.session, harnessOrigin, cookie);
     if (seq !== viewTransitionSeq || win.isDestroyed() || view.webContents.isDestroyed()) throw pluginBootCancelled();
@@ -794,8 +790,6 @@ function sendToBoot(channel, payload) {
   if (isLocalAppNavigationUrl(win.webContents.getURL())) win.webContents.send(channel, payload);
 }
 
-function getLauncherWindow() { return launcherWindow && !launcherWindow.isDestroyed() ? launcherWindow : null; }
-
 function isLauncherLoaded(win) {
   if (!win || win.isDestroyed?.() || !win.webContents || win.webContents.isDestroyed?.()) return false;
   try { return isLauncherNavigationUrl(win.webContents.getURL() || ''); } catch { return false; }
@@ -828,6 +822,7 @@ function createLauncherWindow() {
       spellcheck: false,
     },
   });
+  setLauncherWindow(launcherWindow);
   attachWindowsAppDetails(launcherWindow);
   const launcherFn = /** @type {any} */ (createLauncherWindow);
   if (Array.isArray(launcherFn._pending) && launcherFn._pending.length) {
@@ -843,13 +838,14 @@ function createLauncherWindow() {
   });
   launcherWindow.on('closed', () => {
     launcherWindow = null;
+    setLauncherWindow(null);
     if (launcherFn._pending) launcherFn._pending = null;
   });
   attachPrivilegedNavigationGuards(launcherWindow.webContents, {
     allowUrl: isLauncherNavigationUrl,
     openDeniedExternal: true,
   });
-  attachRendererRecovery(launcherWindow.webContents, '启动器');
+  attachRendererRecovery(launcherWindow.webContents, (locale) => locale.messages.recoverySurfaceLauncher);
   return launcherWindow;
 }
 

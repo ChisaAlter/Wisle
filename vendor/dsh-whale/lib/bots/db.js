@@ -14,9 +14,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL } from './db-schema.js';
+import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL } from './db-schema.js';
 
-export const BOTS_SCHEMA_VERSION = 3;
+export const BOTS_SCHEMA_VERSION = 4;
 export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
 const DEFAULT_GLOBAL_CONFIG = Object.freeze({
@@ -27,8 +27,33 @@ const DEFAULT_GLOBAL_CONFIG = Object.freeze({
 });
 
 const txDepthMap = new WeakMap();
+/** @type {WeakMap<DatabaseSync, Set<() => void>>} */
+const txRollbackListenersMap = new WeakMap();
 const readOnlyDbMap = new WeakMap();
 const shrinkSchedulerMap = new WeakMap();
+
+/**
+ * Register a callback invoked whenever `withTransaction` rolls back on `db`.
+ * @param {DatabaseSync} db
+ * @param {() => void} listener
+ */
+function registerTransactionRollbackListener(db, listener) {
+  let listeners = txRollbackListenersMap.get(db);
+  if (!listeners) {
+    listeners = new Set();
+    txRollbackListenersMap.set(db, listeners);
+  }
+  listeners.add(listener);
+}
+
+/** @param {DatabaseSync} db */
+function notifyTransactionRollback(db) {
+  const listeners = txRollbackListenersMap.get(db);
+  if (!listeners) return;
+  for (const listener of listeners) {
+    listener();
+  }
+}
 
 export class BotsDbReadOnlyError extends Error {
   /**
@@ -90,6 +115,7 @@ const MIGRATIONS = [
   { version: 1, sql: SCHEMA_V1_SQL },
   { version: 2, sql: SCHEMA_V2_SQL },
   { version: 3, sql: SCHEMA_V3_SQL },
+  { version: 4, sql: SCHEMA_V4_SQL },
 ];
 
 /**
@@ -181,6 +207,7 @@ export function withTransaction(db, fn, options = {}) {
     return result;
   } catch (error) {
     rollbackQuietly(db, depth, savepoint);
+    notifyTransactionRollback(db);
     throw error;
   } finally {
     if (depth === 0) {
@@ -266,6 +293,7 @@ function cleanupDatabaseHandle(db) {
   shrinkSchedulerMap.get(db)?.close();
   shrinkSchedulerMap.delete(db);
   txDepthMap.delete(db);
+  txRollbackListenersMap.delete(db);
   readOnlyDbMap.delete(db);
   try {
     db.close();
@@ -353,6 +381,7 @@ export function openBotsDatabase(pathOrOptions) {
         scheduler.close();
         shrinkSchedulerMap.delete(db);
         txDepthMap.delete(db);
+        txRollbackListenersMap.delete(db);
         readOnlyDbMap.delete(db);
         db.close();
       },
@@ -506,6 +535,36 @@ export function createBotsStore(db) {
   );
   const deleteChatStmt = db.prepare('DELETE FROM bot_chats WHERE session_id = ?');
 
+  /** @type {Map<string, string> | null} */
+  let chatSessionIndex = null;
+
+  registerTransactionRollbackListener(db, () => {
+    chatSessionIndex = null;
+  });
+
+  /**
+   * @param {unknown} value
+   * @returns {string | null}
+   */
+  function normalizeChatSessionKey(value) {
+    return typeof value === 'string' && value.length > 0 ? value : null;
+  }
+
+  function ensureChatSessionIndex() {
+    if (chatSessionIndex !== null) return chatSessionIndex;
+    /** @type {Map<string, string>} */
+    const index = new Map();
+    for (const row of selectAllBots.all()) {
+      const bot = typeof row.record === 'string' ? parseJson(row.record, null) : null;
+      const key = normalizeChatSessionKey(bot?.chatSessionId);
+      if (bot?.id && key) {
+        index.set(key, String(bot.id));
+      }
+    }
+    chatSessionIndex = index;
+    return index;
+  }
+
   function getBot(id) {
     const row = selectBotById.get(String(id));
     return row ? parseJson(row.record, null) : null;
@@ -519,6 +578,21 @@ export function createBotsStore(db) {
   function getBotByName(name) {
     const row = selectBotByName.get(String(name));
     return row ? parseJson(row.record, null) : null;
+  }
+
+  /** @param {string | null | undefined} sessionId */
+  function getBotByChatSessionId(sessionId) {
+    const key = normalizeChatSessionKey(sessionId);
+    if (!key) return null;
+    const index = ensureChatSessionIndex();
+    const botId = index.get(key);
+    if (!botId) return null;
+    const bot = getBot(botId);
+    if (!bot || bot.chatSessionId !== key) {
+      index.delete(key);
+      return null;
+    }
+    return bot;
   }
 
   function listBots() {
@@ -542,31 +616,56 @@ export function createBotsStore(db) {
       createdAt,
       updatedAt,
     );
+    if (chatSessionIndex !== null) {
+      const key = normalizeChatSessionKey(normalized.chatSessionId);
+      if (key) chatSessionIndex.set(key, String(normalized.id));
+    }
     touchDatabaseActivity(db);
     return normalized;
   }
 
   function updateBot(id, patchOrUpdater, now = Date.now()) {
-    return withTransaction(db, () => {
+    /** @type {string | null} */
+    let prevChatSessionKey = null;
+    const next = withTransaction(db, () => {
       const current = getBot(id);
       if (!current) return null;
+      prevChatSessionKey = normalizeChatSessionKey(current.chatSessionId);
       const nextRaw = typeof patchOrUpdater === 'function'
         ? patchOrUpdater(structuredClone(current))
         : { ...current, ...patchOrUpdater };
       const updatedAt = Number.isFinite(nextRaw?.updatedAt) && nextRaw.updatedAt !== current.updatedAt
         ? nextRaw.updatedAt
         : now;
-      const next = { ...nextRaw, id: current.id, createdAt: current.createdAt, updatedAt };
-      updateBotStmt.run(next.folder, next.name, JSON.stringify(next), updatedAt, current.id);
-      return next;
+      const updated = { ...nextRaw, id: current.id, createdAt: current.createdAt, updatedAt };
+      updateBotStmt.run(updated.folder, updated.name, JSON.stringify(updated), updatedAt, current.id);
+      return updated;
     });
+    if (next && chatSessionIndex !== null) {
+      const nextKey = normalizeChatSessionKey(next.chatSessionId);
+      const botId = String(next.id);
+      if (prevChatSessionKey && prevChatSessionKey !== nextKey && chatSessionIndex.get(prevChatSessionKey) === botId) {
+        chatSessionIndex.delete(prevChatSessionKey);
+      }
+      if (nextKey) {
+        chatSessionIndex.set(nextKey, botId);
+      }
+    }
+    return next;
   }
 
   function deleteBot(id) {
     assertDatabaseWritable(db, 'db_read_only');
-    const info = deleteBotStmt.run(String(id));
+    const targetId = String(id);
+    const info = deleteBotStmt.run(targetId);
+    const deleted = Number(info.changes ?? 0) > 0;
+    if (deleted && chatSessionIndex !== null) {
+      for (const [sid, botId] of chatSessionIndex) {
+        if (botId === targetId) chatSessionIndex.delete(sid);
+      }
+    }
     touchDatabaseActivity(db);
-    return Number(info.changes ?? 0) > 0;
+    return deleted;
   }
 
   function getSetting(key, fallback = undefined) {
@@ -670,6 +769,7 @@ export function createBotsStore(db) {
     getBot,
     getBotByFolder,
     getBotByName,
+    getBotByChatSessionId,
     listBots,
     insertBot,
     updateBot,

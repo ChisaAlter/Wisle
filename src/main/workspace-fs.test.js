@@ -8,7 +8,21 @@ const {
   scratchWorkspacePath,
 } = require('./workspace-authority');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
-const { listDir, readFile, readFileMedia, writeFile, setWorkspaceAuthority } = require('./workspace-fs.js');
+const { execFileSync } = require('node:child_process');
+const {
+  listDir,
+  readFile,
+  readFileMedia,
+  writeFile,
+  createFile,
+  createDir,
+  renamePath,
+  deleteToTrash,
+  searchContent,
+  cancelSearch,
+  setWorkspaceAuthority,
+  setTrashItem,
+} = require('./workspace-fs.js');
 
 function makeTempDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-'));
@@ -568,34 +582,156 @@ test('writeFile replaces utf8 text and rejects traversal, directories, and overs
   }
 });
 
-test('readFile, readFileMedia, and writeFile pass resolved.base to avoid double authority scans', async () => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-single-scan-'));
-  let listCalls = 0;
-  setWorkspaceAuthority(createWorkspaceAuthority({
-    workspace: cwd,
-    listRegisteredWorkspaces: () => {
-      listCalls += 1;
-      return [];
-    },
-  }));
+test('createFile, createDir, renamePath, and deleteToTrash enforce workspace confinement and .git protection', async () => {
+  const cwd = makeTempDir();
+  const trashed = [];
+  setTrashItem(async (absPath) => {
+    trashed.push(absPath);
+    fs.rmSync(absPath, { recursive: true, force: true });
+  });
   try {
-    fs.writeFileSync(path.join(cwd, 'a.txt'), 'hello\n');
-    fs.writeFileSync(path.join(cwd, 'b.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    // createDir
+    const mk = await createDir(cwd, 'src/utils');
+    assert.equal(mk.ok, true);
+    assert.equal(fs.statSync(path.join(cwd, 'src', 'utils')).isDirectory(), true);
+    // Duplicate dir rejected
+    const mkDup = await createDir(cwd, 'src/utils');
+    assert.equal(mkDup.ok, false);
+    // .git and traversal rejected
+    assert.equal((await createDir(cwd, '.git/hooks')).ok, false);
+    assert.equal((await createDir(cwd, '../escape')).ok, false);
+    assert.equal((await createDir(cwd, 'bad\0name')).ok, false);
 
-    listCalls = 0;
-    const read = await readFile(cwd, 'a.txt');
-    assert.equal(read.ok, true);
-    assert.equal(listCalls, 1, 'readFile must resolve workspace authority once, not twice');
+    // createFile
+    const cf = await createFile(cwd, 'src/utils/helper.ts');
+    assert.equal(cf.ok, true);
+    assert.equal(fs.readFileSync(path.join(cwd, 'src', 'utils', 'helper.ts'), 'utf8'), '');
+    // Duplicate file rejected
+    const cfDup = await createFile(cwd, 'src/utils/helper.ts');
+    assert.equal(cfDup.ok, false);
+    // .git and traversal rejected
+    assert.equal((await createFile(cwd, '.git/evil')).ok, false);
+    assert.equal((await createFile(cwd, '../evil.ts')).ok, false);
 
-    listCalls = 0;
-    const media = await readFileMedia(cwd, 'b.png');
-    assert.equal(media.ok, true);
-    assert.equal(listCalls, 1, 'readFileMedia must resolve workspace authority once, not twice');
+    // renamePath
+    const rn = await renamePath(cwd, 'src/utils/helper.ts', 'src/utils/format.ts');
+    assert.equal(rn.ok, true);
+    assert.equal(fs.existsSync(path.join(cwd, 'src', 'utils', 'helper.ts')), false);
+    assert.equal(fs.existsSync(path.join(cwd, 'src', 'utils', 'format.ts')), true);
+    // Rename collision rejected
+    fs.writeFileSync(path.join(cwd, 'src', 'utils', 'other.ts'), 'x');
+    assert.equal((await renamePath(cwd, 'src/utils/format.ts', 'src/utils/other.ts')).ok, false);
+    // Rename into .git rejected
+    assert.equal((await renamePath(cwd, 'src/utils/format.ts', '.git/format.ts')).ok, false);
 
-    listCalls = 0;
-    const written = await writeFile(cwd, 'c.txt', 'saved\n');
-    assert.equal(written.ok, true);
-    assert.equal(listCalls, 1, 'writeFile must resolve workspace authority once, not twice');
+    // deleteToTrash
+    const del = await deleteToTrash(cwd, 'src/utils/format.ts');
+    assert.equal(del.ok, true);
+    assert.equal(trashed.length, 1);
+    assert.equal(fs.existsSync(path.join(cwd, 'src', 'utils', 'format.ts')), false);
+    // Reject workspace root and .git
+    assert.equal((await deleteToTrash(cwd, '')).ok, false);
+    assert.equal((await deleteToTrash(cwd, '.git')).ok, false);
+    assert.equal((await deleteToTrash(cwd, '../outside')).ok, false);
+  } finally {
+    setTrashItem(null);
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('searchContent searches with flags, skips binary/large/gitignored files, and caps at 500 matches', async () => {
+  const cwd = makeTempDir();
+  try {
+    fs.mkdirSync(path.join(cwd, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'src', 'app.ts'), 'const Token = 1;\nconst tokenName = 2;\nconst token = 3;\n');
+    fs.writeFileSync(path.join(cwd, 'binary.dat'), Buffer.from([0x00, 0x01, 0x74, 0x6f, 0x6b, 0x65, 0x6e]));
+    fs.writeFileSync(path.join(cwd, 'huge.txt'), `${'token '.repeat(200_000)}\n`);
+
+    // Case-insensitive literal search (Node.js fallback path since no .git)
+    const insensitive = await searchContent(cwd, { query: 'token' });
+    assert.equal(insensitive.ok, true);
+    assert.equal(insensitive.results.length, 1);
+    assert.equal(insensitive.results[0].path, 'src/app.ts');
+    assert.equal(insensitive.totalMatches, 3);
+
+    // Case-sensitive search
+    const sensitive = await searchContent(cwd, { query: 'Token', caseSensitive: true });
+    assert.equal(sensitive.ok, true);
+    assert.equal(sensitive.totalMatches, 1);
+    assert.equal(sensitive.results[0].matches[0].line, 1);
+
+    // Whole word search
+    const word = await searchContent(cwd, { query: 'token', wholeWord: true });
+    assert.equal(word.ok, true);
+    assert.equal(word.totalMatches, 2); // Token + token, excludes tokenName
+
+    // Regex search + invalid regex error
+    const rx = await searchContent(cwd, { query: 'token\\w+', regex: true });
+    assert.equal(rx.ok, true);
+    assert.equal(rx.totalMatches, 1);
+    const badRx = await searchContent(cwd, { query: '[unclosed', regex: true });
+    assert.equal(badRx.ok, false);
+
+    // Cap at 500 matches
+    const manyLines = Array.from({ length: 600 }, (_, i) => `needle ${i}`).join('\n');
+    fs.writeFileSync(path.join(cwd, 'src', 'many.txt'), manyLines);
+    const capped = await searchContent(cwd, { query: 'needle' });
+    assert.equal(capped.ok, true);
+    assert.equal(capped.totalMatches, 500);
+    assert.equal(capped.truncated, true);
+
+    // Git repo fast path (`git grep`) + .gitignore filtering
+    fs.writeFileSync(path.join(cwd, '.gitignore'), 'ignored.txt\n');
+    fs.writeFileSync(path.join(cwd, 'ignored.txt'), 'token should be ignored\n');
+    try {
+      execFileSync('git', ['init', '-q'], { cwd });
+      execFileSync('git', ['add', 'src/app.ts', '.gitignore'], { cwd });
+      const gitRes = await searchContent(cwd, { query: 'token', wholeWord: true });
+      assert.equal(gitRes.ok, true);
+      assert.equal(gitRes.results.some((r) => r.path === 'src/app.ts'), true);
+      assert.equal(gitRes.results.some((r) => r.path === 'ignored.txt'), false);
+    } catch {
+      // git unavailable on host
+    }
+
+    // cancelSearch returns ok
+    assert.deepEqual(cancelSearch('nonexistent-id'), { ok: true });
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('readFile, readFileMedia, and writeFile invoke workspace root authorization at most once per call', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-once-'));
+  try {
+    fs.writeFileSync(path.join(cwd, 'note.txt'), 'hello\n', 'utf8');
+    // Minimal 1x1 PNG header bytes
+    fs.writeFileSync(path.join(cwd, 'pixel.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    let authCalls = 0;
+    setWorkspaceAuthority(createWorkspaceAuthority({
+      workspace: cwd,
+      listRegisteredWorkspaces: () => {
+        authCalls += 1;
+        return [];
+      },
+    }));
+
+    authCalls = 0;
+    const readRes = await readFile(cwd, 'note.txt');
+    assert.equal(readRes.ok, true);
+    assert.equal(authCalls, 1, 'readFile should authorize workspace root at most once');
+
+    authCalls = 0;
+    const mediaRes = await readFileMedia(cwd, 'pixel.png');
+    assert.equal(mediaRes.ok, true);
+    assert.equal(authCalls, 1, 'readFileMedia should authorize workspace root at most once');
+
+    authCalls = 0;
+    const writeRes = await writeFile(cwd, 'note.txt', 'updated\n');
+    assert.equal(writeRes.ok, true);
+    assert.equal(authCalls, 1, 'writeFile should authorize workspace root at most once');
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });

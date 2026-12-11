@@ -11,6 +11,7 @@ const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { readBodyLimited } = require('../../shared/secret');
 const { createWorkspaceAuthority } = require('../workspace-authority');
 const { DEVICE_STATES } = require('./device-store');
+const { createDeviceTrustManager } = require('./device-trust');
 const { createCloudRuntime } = require('./cloud-runtime');
 
 function createFakeSafeStorage() {
@@ -196,7 +197,7 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
       assert.equal(signedIn.signedIn, true);
       assert.equal(signedIn.activeSpaceId, 'sp_1');
       assert.equal(signedIn.deviceState.state, DEVICE_STATES.ACTIVE);
-      assert.match(String(signedIn.proxyBaseUrl), /^http:\/\/127\.0\.0\.1:\d+\/cloud-proxy$/);
+      assert.match(String(signedIn.proxyBaseUrl), /^http:\/\/127\.0\.0\.1:\d+\/cloud-proxy\/[0-9a-f]{64}$/);
 
       // Native dialog defaults to Cancel (`defaultId: 0`, `cancelId: 0`); declining refuses downgrade & grant.
       allowNative = false;
@@ -1480,6 +1481,71 @@ test('cloudRuntime recovers broken(unauthorized) device via explicit repairDevic
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
 
+test('resetTrustAfterTamper surfaces macOS rebrand key mismatch dialog and exits lockedToEnforce after native approval', async () => {
+  await withOwnedTempDir('wisle-cloud-reset-trust-', async (tmpDir) => {
+    const legacyStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (/** @type {string} */ text) => Buffer.from(`legacy:${text}`, 'utf8'),
+      decryptString: (/** @type {Buffer} */ buf) => {
+        const text = buf.toString('utf8');
+        if (!text.startsWith('legacy:')) throw new Error('legacy key mismatch');
+        return text.slice(7);
+      },
+    };
+    const currentStorage = createFakeSafeStorage();
+
+    // Seed sealed trust under legacy key so currentStorage sees seal-decrypt-failed / lockedToEnforce
+    const legacyTrust = createDeviceTrustManager({
+      userDataDir: tmpDir,
+      safeStorage: legacyStorage,
+      confirmNative: async () => true,
+    });
+    legacyTrust.ensureInitialized();
+
+    /** @type {Array<Record<string, any>>} */
+    const prompts = [];
+    let approve = false;
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      safeStorage: currentStorage,
+      workspaceAuthority: createWorkspaceAuthority({ userDataDir: tmpDir }),
+      presentNativeMessageBox: async (opts) => {
+        prompts.push(opts);
+        return { response: approve ? 1 : 0 };
+      },
+    });
+
+    try {
+      const lockedState = runtime.getState();
+      assert.equal(lockedState.trustMode.lockedToEnforce, true);
+      assert.equal(lockedState.trustMode.tamperDetected, true);
+
+      // Declining native dialog keeps lockedToEnforce intact
+      approve = false;
+      await assert.rejects(
+        () => runtime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }),
+        (/** @type {any} */ err) => err?.code === 'NATIVE_CONFIRMATION_REQUIRED',
+      );
+      assert.equal(prompts.length, 1);
+      assert.equal(prompts[0].defaultId, 0);
+      assert.equal(prompts[0].cancelId, 0);
+      assert.match(String(prompts[0].message), /Wisle/);
+      assert.match(String(prompts[0].detail), /device-trust\.json\.seal|钥匙串/);
+      assert.equal(runtime.getState().trustMode.lockedToEnforce, true);
+
+      // Approving native dialog resets seal under currentStorage and clears lockedToEnforce
+      approve = true;
+      const recovered = await runtime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' });
+      assert.equal(recovered.trustMode.lockedToEnforce, false);
+      assert.equal(recovered.trustMode.tamperDetected, false);
+      assert.equal(recovered.trustMode.sealIntact, true);
+      assert.equal(recovered.trustMode.effectiveMode, 'enforce');
+    } finally {
+      await runtime.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
 test('cloudRuntime retries startup transient 5xx/network failures bound to sessionEpoch and cancels retry on signOut', async () => {
   await withOwnedTempDir('wisle-cloud-startup-retry-', async (tmpDir) => {
     const EventEmitter = require('node:events');
@@ -1766,6 +1832,154 @@ test('cloudRuntime reconnect() and handleSystemResume() recover active/unpaired 
         if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
         server.close(resolve);
       });
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('warm cloudRuntime.getState() and burst of 50 inbound tunnel RPCs perform zero disk reads and zero keychain decrypts', async () => {
+  await withOwnedTempDir('wisle-cloud-runtime-cache-', async (tmpDir) => {
+    const ws = path.join(tmpDir, 'workspace');
+    fs.mkdirSync(ws, { recursive: true });
+
+    const server = http.createServer((req, res) => {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      const ok = (/** @type {any} */ body) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(body));
+      };
+      if (req.method === 'GET' && parsed.pathname === '/api/v1/server-info') {
+        return ok({ serverId: 'srv_cache', serverMode: 'self-hosted', displayName: 'Cache Node', oauth: { enabled: false } });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/auth/login') {
+        return ok({
+          tokenType: 'Bearer',
+          accessToken: 'jwt-cache',
+          refreshToken: 'ref-cache',
+          expiresInSec: 3600,
+          user: { id: 'u_cache', email: 'cache@example.com' },
+          defaultSpace: { id: 'sp_cache', name: 'Cache Space', role: 'owner' },
+        });
+      }
+      if (req.method === 'POST' && parsed.pathname === '/api/v1/devices/register') {
+        return ok({ deviceId: 'dev_cache_1', deviceSecret: 'sec_cache_1', serverId: 'srv_cache' });
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const origin = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}`;
+
+    let decryptCalls = 0;
+    const countingStorage = {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(`dpapi:${text}`, 'utf8'),
+      decryptString: (buffer) => {
+        decryptCalls += 1;
+        const raw = buffer.toString('utf8');
+        if (!raw.startsWith('dpapi:')) throw new Error('corrupt ciphertext');
+        return raw.slice('dpapi:'.length);
+      },
+    };
+
+    /** @type {any[]} */
+    const sentFrames = [];
+    /** @type {any} */
+    let activeSocket = null;
+    const runtime = createCloudRuntime({
+      userDataDir: tmpDir,
+      officialServerOrigin: origin,
+      safeStorage: countingStorage,
+      workspaceAuthority: createWorkspaceAuthority({ workspace: ws }),
+      confirmNative: async () => ({ approved: true }),
+      webSocketFactory: () => {
+        const sock = new (require('node:events'))();
+        /** @type {any} */ (sock).readyState = 1;
+        /** @type {any} */ (sock).send = (/** @type {string} */ raw) => {
+          const frame = JSON.parse(raw);
+          sentFrames.push(frame);
+          if (frame.type === 'device.hello') {
+            sock.emit('message', JSON.stringify({ type: 'device.hello_ack', deviceId: frame.deviceId }));
+          }
+        };
+        /** @type {any} */ (sock).close = () => {};
+        activeSocket = sock;
+        setTimeout(() => sock.emit('open'), 1);
+        return sock;
+      },
+    });
+    await runtime.start();
+
+    const origReadFileSync = fs.readFileSync;
+    let readFileCalls = 0;
+    fs.readFileSync = /** @type {typeof fs.readFileSync} */ ((...args) => {
+      const target = String(args[0] || '');
+      if (target.startsWith(tmpDir)) readFileCalls += 1;
+      return origReadFileSync.apply(fs, args);
+    });
+
+    try {
+      await runtime.signInPassword({ email: 'cache@example.com', password: 'Password123!', serverOrigin: origin });
+      await new Promise((r) => setTimeout(r, 25));
+      await runtime.setTrustMode({ mode: 'enforce' });
+
+      // Warm up getState() and one inbound RPC.
+      const warmState = runtime.getState();
+      assert.equal(warmState.deviceState.state, 'active');
+      assert.equal(warmState.tunnelConnected, true);
+
+      const sendRpcAndWait = (/** @type {string} */ rpcId) => new Promise((resolve, reject) => {
+        const deadline = Date.now() + 2000;
+        const beforeLen = sentFrames.length;
+        activeSocket.emit('message', JSON.stringify({
+          type: 'rpc.request',
+          rpcId,
+          spaceId: 'sp_cache',
+          actorUserId: 'u_cache',
+          method: 'drive_status',
+          params: {},
+        }));
+        const poll = () => {
+          for (let i = beforeLen; i < sentFrames.length; i += 1) {
+            if (sentFrames[i]?.rpcId === rpcId) {
+              resolve(sentFrames[i]);
+              return;
+            }
+          }
+          if (Date.now() > deadline) {
+            reject(new Error(`Timed out waiting for rpc response ${rpcId}`));
+            return;
+          }
+          setTimeout(poll, 2);
+        };
+        poll();
+      });
+
+      const warmupRes = await sendRpcAndWait('rpc_warmup');
+      assert.equal(warmupRes.type, 'rpc.response');
+
+      // Steady-state getState() must perform 0 disk reads and 0 keychain decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      for (let i = 0; i < 10; i += 1) {
+        const st = runtime.getState();
+        assert.equal(st.deviceState.state, 'active');
+        assert.equal(st.trustMode.sealIntact, true);
+      }
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+
+      // Burst of 50 inbound tunnel RPCs must perform 0 disk reads and 0 keychain decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      for (let i = 0; i < 50; i += 1) {
+        const res = await sendRpcAndWait(`rpc_burst_${i}`);
+        assert.equal(res.type, 'rpc.response');
+      }
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+    } finally {
+      fs.readFileSync = origReadFileSync;
+      await runtime.stop();
+      await new Promise((resolve) => server.close(resolve));
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });

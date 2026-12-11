@@ -1,6 +1,7 @@
 'use strict';
 
 const { URL } = require('node:url');
+const { getHarnessOrigin } = require('./window-registry');
 
 /** Document navigations that must stay http(s) (or about:blank bootstrap for webviews). */
 const FRAME_RESOURCE_TYPES = new Set(['mainFrame', 'subFrame']);
@@ -33,13 +34,8 @@ function effectivePort(/** @type {URL} */ parsed) {
 
 function defaultControlOrigins() {
   const urls = [];
-  try {
-    const { getHarnessOrigin } = require('./window');
-    const origin = typeof getHarnessOrigin === 'function' ? getHarnessOrigin() : '';
-    if (origin) urls.push(origin);
-  } catch {
-    // Window module unavailable in isolated tests.
-  }
+  const origin = getHarnessOrigin();
+  if (origin) urls.push(origin);
   try {
     const { desktopInstallEnv } = require('./desktop-install-control');
     const controlUrl = typeof desktopInstallEnv === 'function'
@@ -48,6 +44,16 @@ function defaultControlOrigins() {
     if (controlUrl) urls.push(controlUrl);
   } catch {
     // Install control module unavailable in isolated tests.
+  }
+  try {
+    const { getActiveCloudProxyOrigins } = require('./cloud/cloud-proxy');
+    if (typeof getActiveCloudProxyOrigins === 'function') {
+      for (const proxyOrigin of getActiveCloudProxyOrigins()) {
+        if (proxyOrigin) urls.push(proxyOrigin);
+      }
+    }
+  } catch {
+    // Cloud proxy module unavailable in isolated tests.
   }
   return urls;
 }

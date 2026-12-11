@@ -253,6 +253,12 @@ test('preload no longer exposes the removed proactive dispatch bridge on any rol
   }
 });
 
+test('pet-live2d preload omits unimplemented live2d-respond and live2d-alert bindings', () => {
+  const api = buildShellApi('pet-live2d', fakeRenderer());
+  assert.equal(api.respondApproval, undefined);
+  assert.equal(api.onAlert, undefined);
+});
+
 test('harness preload keeps work loops and remote controls', () => {
   const api = buildShellApi('harness', fakeRenderer(), true);
   assert.equal(api.visualReplyIsolation, true);
@@ -379,7 +385,7 @@ test('harness preload omits remote controls when the feature flag is off', () =>
   assert.equal(typeof enabled?.getRemote, 'function');
 });
 
-test('harness preload exposes installMarketplacePlugin and omits seed install draft', () => {
+test('harness preload exposes installMarketplacePlugin and omits deleted and seed install bindings', () => {
   const api = buildShellApi('harness', fakeRenderer());
   assert.equal(typeof api.installMarketplacePlugin, 'function');
   assert.equal(typeof api.checkMarketplaceUpdates, 'function');
@@ -388,9 +394,25 @@ test('harness preload exposes installMarketplacePlugin and omits seed install dr
   assert.equal(typeof api.getMarketplaceState, 'function');
   assert.equal(typeof api.getMarketplaceDetails, 'function');
   assert.equal(typeof api.setMarketplaceFavorite, 'function');
-  assert.equal(typeof api.installPlugin, 'function');
   assert.equal(api.seedInstallDraft, undefined);
   assert.equal(api.onSeedInstallDraft, undefined);
+
+  const deletedMethods = [
+    'refreshMarketplace',
+    'installPlugin',
+    'openMarketplace',
+    'disablePlugins',
+    'dragStart',
+    'dragMove',
+    'respondApproval',
+    'onAlert',
+  ];
+  for (const role of ['boot', 'harness', 'launcher', 'pet', 'pet-live2d']) {
+    const roleApi = buildShellApi(role, fakeRenderer());
+    for (const method of deletedMethods) {
+      assert.equal(roleApi[method], undefined, `${role} should not expose ${method}`);
+    }
+  }
 });
 
 test('launcher preload exposes import, releases, and forensics', () => {
@@ -440,6 +462,40 @@ test('non-harness roles do not expose __DSH_HOST_PATHS__', () => {
   assert.equal(exposures.__DSH_HOST_PATHS__, undefined);
 });
 
+test('harness preload exposes __DSH_LOCALE__ read() and onChange() on main frame only', async (t) => {
+  withMainFrame(t, true);
+  const invoked = [];
+  const sent = [];
+  const { exposures } = loadPreload(
+    ['electron', '--dshd-shell-role=harness'],
+    {
+      webUtils: { getPathForFile: () => '' },
+      ipcRenderer: {
+        ...fakeRenderer(),
+        invoke: (...args) => { invoked.push(args); return Promise.resolve({ languages: ['en-US'], preference: null }); },
+        send: (...args) => { sent.push(args); },
+      },
+    },
+  );
+  const localeBridge = exposures.__DSH_LOCALE__;
+  assert.equal(typeof localeBridge?.read, 'function');
+  assert.equal(typeof localeBridge?.onChange, 'function');
+  const boot = await localeBridge.read();
+  assert.deepEqual(boot, { languages: ['en-US'], preference: null });
+  assert.deepEqual(invoked, [['dsh-desktop:locale-bootstrap']]);
+  localeBridge.onChange('ja');
+  assert.deepEqual(sent, [['dsh-desktop:locale-changed', 'ja']]);
+
+  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+    const other = loadPreload(['electron', `--dshd-shell-role=${role}`]);
+    assert.equal(other.exposures.__DSH_LOCALE__, undefined, `${role} must not expose __DSH_LOCALE__`);
+  }
+
+  withMainFrame(t, false);
+  const subframe = loadPreload(['electron', '--dshd-shell-role=harness']);
+  assert.equal(subframe.exposures.__DSH_LOCALE__, undefined, 'subframe must not expose __DSH_LOCALE__');
+});
+
 test('harness preload exposes upstream dshDesktop.updates/browser and dshPlatform bridges', () => {
   const { exposures } = loadPreload(
     ['electron', '--dshd-shell-role=harness'],
@@ -458,6 +514,96 @@ test('harness preload exposes upstream dshDesktop.updates/browser and dshPlatfor
   assert.equal(typeof platform?.open, 'function');
   assert.equal(typeof platform?.setBounds, 'function');
   assert.equal(typeof platform?.close, 'function');
+  const fileActions = exposures.dshDesktop?.fileActions;
+  assert.equal(typeof fileActions?.save, 'function');
+  assert.equal(typeof fileActions?.readClipboardImage, 'function');
+  const fileDrag = exposures.dshDesktop?.fileDrag;
+  assert.equal(typeof fileDrag?.prepare, 'function');
+  assert.equal(typeof fileDrag?.cancel, 'function');
+  assert.equal(typeof fileDrag?.start, 'function');
+  assert.equal(typeof fileDrag?.release, 'function');
+  assert.equal(typeof exposures.dshDesktop?.deviceInfo, 'function');
+  const locale = exposures.__DSH_LOCALE__;
+  assert.equal(typeof locale?.read, 'function');
+  assert.equal(typeof locale?.onChange, 'function');
+});
+
+test('non-harness roles and subframes do not expose fileActions, fileDrag, deviceInfo, or __DSH_LOCALE__', (t) => {
+  withMainFrame(t, true);
+  const boot = loadPreload(['electron', '--dshd-shell-role=boot']).exposures;
+  assert.equal(boot.dshDesktop, undefined);
+  assert.equal(boot.__DSH_LOCALE__, undefined);
+
+  withMainFrame(t, false);
+  const subframe = loadPreload(['electron', '--dshd-shell-role=harness']).exposures;
+  assert.equal(subframe.dshDesktop, undefined);
+  assert.equal(subframe.__DSH_LOCALE__, undefined);
+});
+
+test('dshDesktop.keyboard.subscribe filters iframe and webview shortcuts by activeElement and frameName', (t) => {
+  withMainFrame(t, true);
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedIFrame = Object.getOwnPropertyDescriptor(globalThis, 'HTMLIFrameElement');
+  class MockHTMLIFrameElement {
+    constructor({ name, connected, selector }) {
+      this.name = name;
+      this.isConnected = connected;
+      this._selector = selector;
+    }
+    matches(sel) { return sel.includes(this._selector); }
+  }
+  globalThis.HTMLIFrameElement = MockHTMLIFrameElement;
+  globalThis.document = { activeElement: null, documentElement: null };
+  t.after(() => {
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+    if (savedIFrame) Object.defineProperty(globalThis, 'HTMLIFrameElement', savedIFrame);
+    else delete globalThis.HTMLIFrameElement;
+  });
+
+  const listeners = new Map();
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=harness'], {
+    ipcRenderer: {
+      ...fakeRenderer(),
+      on: (ch, fn) => listeners.set(ch, fn),
+      removeListener: (ch, fn) => { if (listeners.get(ch) === fn) listeners.delete(ch); },
+    },
+  });
+  const received = [];
+  const unsub = exposures.dshDesktop.keyboard.subscribe((input) => received.push(input));
+  const emit = (payload) => listeners.get('shell:shortcuts-input')({}, payload);
+
+  // Regular keyboard events pass through regardless of activeElement.
+  emit({ kind: 'keyboard', frameName: '', code: 'KeyK' });
+  assert.equal(received.length, 1);
+
+  // Iframe event dropped when activeElement is null or wrong selector or wrong frameName.
+  emit({ kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  assert.equal(received.length, 1);
+
+  globalThis.document.activeElement = new MockHTMLIFrameElement({
+    name: 'preview-1', connected: true, selector: 'iframe[data-html-preview]',
+  });
+  emit({ kind: 'iframe', frameName: 'other', code: 'KeyW' });
+  assert.equal(received.length, 1);
+  emit({ kind: 'iframe', frameName: '', code: 'KeyW' });
+  assert.equal(received.length, 1);
+  emit({ kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  assert.equal(received.length, 2);
+
+  // Webview event requires matching webview[data-sidebar-browser-frame], connected, and name attribute.
+  globalThis.document.activeElement = {
+    isConnected: true,
+    matches: (sel) => sel === 'webview[data-sidebar-browser-frame]',
+    getAttribute: (attr) => (attr === 'name' ? 'lease-1' : null),
+  };
+  emit({ kind: 'webview', frameName: 'lease-2', code: 'KeyR' });
+  assert.equal(received.length, 2);
+  emit({ kind: 'webview', frameName: 'lease-1', code: 'KeyR' });
+  assert.equal(received.length, 3);
+
+  unsub();
+  assert.equal(listeners.has('shell:shortcuts-input'), false);
 });
 
 test('harness main-frame keeps component management launcher-only after the account entry is retired', (t) => {
@@ -974,6 +1120,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
     ['listDevices', 'shell:cloud-list-devices', [{ spaceId: 'sp1' }]],
     ['revokeDevice', 'shell:cloud-revoke-device', [{ deviceId: 'dev1' }]],
     ['setTrustMode', 'shell:cloud-set-trust-mode', [{ mode: 'observe' }]],
+    ['resetTrust', 'shell:cloud-reset-trust', [{ reason: 'macos-rebrand-key-mismatch' }]],
     ['grantStanding', 'shell:cloud-grant-standing', [{ scope: 'run', ttlDays: 7 }]],
     ['revokeStanding', 'shell:cloud-revoke-standing', [{ grantId: 'g1' }]],
     ['listSyncedCredentials', 'shell:cloud-credential-sync-list', [{ spaceId: 'sp1' }]],
@@ -1228,6 +1375,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
     isLauncherLoaded: () => false,
     currentTheme: () => ({ scheme, bg }),
     getMinimalMode: () => true,
+    setLauncherWindow() {},
   });
   const darkWin = api.createLauncherWindow();
   assert.equal(darkWin.options.transparent, true);
@@ -1357,4 +1505,30 @@ test('reload queries live shell:get-window-transparency to override stale proces
   resolveInvoke(false);
   await Promise.resolve();
   assert.equal(attrs2.has('data-window-transparency-disabled'), false, 'stale invoke must not override newer live push');
+});
+
+test('dshDesktop.deviceInfo is exposed only on harness main frame and invokes shell:device-info', async (t) => {
+  withMainFrame(t, true);
+  const calls = [];
+  const expected = 'platform=win32; os=10.0.22631; app_arch=x64; cpu=Test CPU; memory_gib=16.0';
+  const renderer = {
+    ...fakeRenderer(),
+    invoke: async (...args) => {
+      calls.push(args);
+      return expected;
+    },
+  };
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  assert.equal(typeof exposures.dshDesktop?.deviceInfo, 'function');
+  assert.equal(await exposures.dshDesktop.deviceInfo(), expected);
+  assert.deepEqual(calls, [['shell:device-info']]);
+
+  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+    const { exposures: otherExposures } = loadPreload(['electron', `--dshd-shell-role=${role}`], { ipcRenderer: renderer });
+    assert.equal(otherExposures.dshDesktop, undefined, `${role} must not expose dshDesktop`);
+  }
+
+  withMainFrame(t, false);
+  const { exposures: subframeExposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  assert.equal(subframeExposures.dshDesktop, undefined, 'harness subframe must not expose dshDesktop');
 });
