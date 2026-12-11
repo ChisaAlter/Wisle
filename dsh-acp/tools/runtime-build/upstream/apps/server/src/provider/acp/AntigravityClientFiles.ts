@@ -7,6 +7,35 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 
 /** The agent requests permission for every write; check only path containment here. */
 const CLIENT_FILE_MAX_BYTES = 8 * 1024 * 1024;
+const WIN32_UNC_OR_DEVICE_RE = /^(?:[\\/]{2}|[\\/][?.][\\/])/;
+const WIN32_DRIVE_RELATIVE_RE = /^[A-Za-z]:(?![\\/])/;
+
+function win32UncOrDevicePrefix(rawPath: string): string | null {
+  if (!WIN32_UNC_OR_DEVICE_RE.test(rawPath)) return null;
+  const normalized = rawPath.replace(/\//g, "\\").toLowerCase();
+  const deviceMatch = /^(\\?\\[?.]\\)(.*)$/.exec(normalized);
+  if (deviceMatch) {
+    const prefixHead = deviceMatch[1]!;
+    const rest = deviceMatch[2]!;
+    if (rest.startsWith("unc\\")) {
+      const uncParts = rest.slice(4).split("\\").filter(Boolean);
+      return uncParts.length >= 2 ? `${prefixHead}unc\\${uncParts[0]}\\${uncParts[1]}` : null;
+    }
+    const firstSeg = rest.split("\\").find(Boolean);
+    return firstSeg ? `${prefixHead}${firstSeg}` : null;
+  }
+  const uncMatch = /^\\\\([^\\]+)\\([^\\]+)/.exec(normalized);
+  return uncMatch ? `\\\\${uncMatch[1]}\\${uncMatch[2]}` : null;
+}
+
+function hasAllowedWin32UncPrefix(
+  targetPath: string,
+  allowedRoots: ReadonlyArray<string>,
+): boolean {
+  const prefix = win32UncOrDevicePrefix(targetPath);
+  if (prefix === null) return false;
+  return allowedRoots.some((root) => win32UncOrDevicePrefix(root) === prefix);
+}
 
 function isInsideRoot(path: Path.Path, root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
@@ -23,12 +52,46 @@ const resolveClientFilePath = Effect.fn("AntigravityClientFiles.resolveClientFil
     readonly path: Path.Path;
     readonly allowedRoots: ReadonlyArray<string>;
     readonly requestPath: string;
+    readonly baseCwd?: string | undefined;
   }) {
     const { path } = input;
-    const resolved = path.resolve(input.requestPath);
     const outside = EffectAcpErrors.AcpRequestError.invalidParams(
       `Path '${input.requestPath}' is outside the session workspace.`,
     );
+    if (input.requestPath.includes("\0") || input.allowedRoots.length === 0) {
+      return yield* outside;
+    }
+    if (process.platform === "win32") {
+      if (
+        WIN32_UNC_OR_DEVICE_RE.test(input.requestPath) &&
+        !hasAllowedWin32UncPrefix(input.requestPath, input.allowedRoots)
+      ) {
+        return yield* outside;
+      }
+      if (WIN32_DRIVE_RELATIVE_RE.test(input.requestPath)) {
+        return yield* outside;
+      }
+    }
+    let resolved: string;
+    if (path.isAbsolute(input.requestPath)) {
+      resolved = path.resolve(input.requestPath);
+    } else {
+      const base =
+        input.baseCwd && input.baseCwd.trim().length > 0
+          ? input.baseCwd
+          : input.allowedRoots.find((root) => root.trim().length > 0);
+      if (!base || base.includes("\0")) {
+        return yield* outside;
+      }
+      resolved = path.resolve(base, input.requestPath);
+    }
+    if (
+      process.platform === "win32" &&
+      WIN32_UNC_OR_DEVICE_RE.test(resolved) &&
+      !hasAllowedWin32UncPrefix(resolved, input.allowedRoots)
+    ) {
+      return yield* outside;
+    }
     // Canonicalize the deepest existing ancestor, so a link above missing directories cannot escape.
     let candidate = resolved;
     const missingSuffix: Array<string> = [];
@@ -65,6 +128,7 @@ export const readAntigravityClientTextFile = Effect.fn("AntigravityClientFiles.r
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
     readonly allowedRoots: ReadonlyArray<string>;
+    readonly baseCwd?: string | undefined;
     readonly request: EffectAcpSchema.ReadTextFileRequest;
   }): Effect.fn.Return<EffectAcpSchema.ReadTextFileResponse, EffectAcpErrors.AcpError> {
     const filePath = yield* resolveClientFilePath({ ...input, requestPath: input.request.path });
@@ -119,6 +183,7 @@ export const writeAntigravityClientTextFile = Effect.fn("AntigravityClientFiles.
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
     readonly allowedRoots: ReadonlyArray<string>;
+    readonly baseCwd?: string | undefined;
     readonly request: EffectAcpSchema.WriteTextFileRequest;
   }): Effect.fn.Return<EffectAcpSchema.WriteTextFileResponse, EffectAcpErrors.AcpError> {
     const filePath = yield* resolveClientFilePath({ ...input, requestPath: input.request.path });
