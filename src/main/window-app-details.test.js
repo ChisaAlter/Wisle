@@ -8,6 +8,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { windowsAppDetails, applyWindowsAppDetails } = require('./window-app-details');
 const { createForegroundPolicy } = require('./foreground');
+const { presentWindow } = require('./window-geometry-guard');
 
 const sourceOptions = {
   isPackaged: false,
@@ -115,6 +116,7 @@ function shellFactoryFixture({ platform, launcher, isPackaged }) {
     isBootLoaded: () => false,
     paintBackground() {},
     currentTheme: () => ({ bg: '#151517' }),
+    presentWindow,
     getMinimalMode: () => false,
     setMainWindow() {},
     setLauncherWindow() {},

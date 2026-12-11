@@ -1,11 +1,4 @@
-# Wisle
+# Wisle (`src/`, `mobile/`, `scripts/`, `vendor/deepseek-harness`)
 
-Electron desktop shell under `src/`, `mobile/`, and `scripts/` wrapping provenance-pinned `vendor/deepseek-harness`.
-
-## Validation
-
-- `npm run setup`: bootstrap dependencies and `.githooks` pre-commit hooks
-- `npm run check`: local `tools` CI parity (lint, docs, guards, vendor, generated, unused, tool tests, mutation, typecheck)
-- `npm test`: product behavior tests
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines.
+- `npm run setup`, `npm run check`, `npm run typecheck:whale-ui` (after `prepare:whale-ui`), `npm test` ([PRs](CONTRIBUTING.md))
+- mobile/android: `bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`

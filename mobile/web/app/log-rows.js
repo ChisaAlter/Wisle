@@ -8,14 +8,17 @@ import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { queueUpdate } from '../host/projections.js?v=20261028-mobile';
 import { composerOffline, copyText, operationError, setToast } from './chrome.js?v=20261117-app-split';
 import { attachmentReads, state, store } from './context.js?v=20261117-app-split';
-import { renderDialog, renderLightbox } from './dialogs.js?v=20261117-app-split';
-import { currentReadOnlyReason, currentRow } from './header.js?v=20261117-app-split';
-import { renderLog } from './log.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { patchMarkdownContainer, renderMarkdownInto } from './markdown.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './new-session.js?v=20261117-app-split';
 import { descNode } from './nodes.js?v=20261117-app-split';
-import { pullCurrentHistory, refreshProjections } from './session.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentReadOnlyReason, currentRow } from './selectors.js?v=20261117-app-split';
 import { assistantUiRowCache, whaleUiCardNode } from './whale-ui.js?v=20261117-app-split';
+
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
+const pullCurrentHistory = () => invoke(AppCommands.SESSION_PULL_HISTORY);
+const refreshProjections = (/** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_REFRESH_PROJECTIONS, opts);
 
 // —— 流程行（对应桌面 ui-tool ToolRow / ui-chat ReasoningRow / TurnProcessNodeView） —— //
 

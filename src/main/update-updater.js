@@ -6,14 +6,33 @@
 
 const path = require('path');
 const fs = require('fs');
-const { safeRemove } = require('../shared/fs-safe');
+const { renameWithRetry, safeRemove } = require('../shared/fs-safe');
 const { EventEmitter } = require('events');
 const { app } = require('electron');
+const checksumHelpers = require('./update-checksum');
 
 const requestFailures = new WeakMap();
 const DEFAULT_DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60_000;
 const checkedBases = new Map();
 const preparingBases = new Map();
+
+/** @type {{ cancelledError?: () => Error, readAssetChecksum?: typeof checksumHelpers.readAssetChecksum, sha512HexOfFile?: typeof checksumHelpers.sha512HexOfFile, fullInstallerPath?: typeof checksumHelpers.fullInstallerPath, resolveCurrentRelease?: (route: string, tag: string, options?: { installedVersion?: string, signal?: AbortSignal }) => Promise<any> } | null} */
+let differentialBaseHelpers = null;
+
+/** @param {any} helpers */
+function setDifferentialBaseHelpers(helpers) {
+  differentialBaseHelpers = helpers && typeof helpers === 'object' ? helpers : null;
+}
+
+function activeBaseHelpers() {
+  return {
+    cancelledError: differentialBaseHelpers?.cancelledError || checksumHelpers.cancelledError,
+    readAssetChecksum: differentialBaseHelpers?.readAssetChecksum || checksumHelpers.readAssetChecksum,
+    sha512HexOfFile: differentialBaseHelpers?.sha512HexOfFile || checksumHelpers.sha512HexOfFile,
+    fullInstallerPath: differentialBaseHelpers?.fullInstallerPath || checksumHelpers.fullInstallerPath,
+    resolveCurrentRelease: differentialBaseHelpers?.resolveCurrentRelease || null,
+  };
+}
 
 async function removeBlockmap(file) {
   try { await fs.promises.unlink(file); } catch (error) {
@@ -262,11 +281,124 @@ function installerStat(file) {
   }
 }
 
+/** @param {any} params */
+async function stageVerifiedBaseCandidate({ source, installer, expected, key, release, sizeMatches, helpers, signal, checkCancelled }) {
+  if (!source.stat || !sizeMatches(source.path)) return null;
+  await fs.promises.mkdir(path.dirname(installer), { recursive: true });
+  checkCancelled();
+  const staged = `${installer}.preparing-${process.pid}`;
+  try {
+    await fs.promises.copyFile(source.path, staged);
+    checkCancelled();
+    const before = installerStat(staged);
+    if (await helpers.sha512HexOfFile(staged, signal) !== expected) return null;
+    checkCancelled();
+    if (before !== installerStat(staged)) throw new Error('本地安装包已变化，请重新检查更新');
+    await renameWithRetry(staged, installer);
+    const recovered = installerStat(installer);
+    // Rename can update ctime, but must preserve the verified inode/size/mtime.
+    if (recovered?.split(':').slice(0, 4).join(':') !== before.split(':').slice(0, 4).join(':')) {
+      throw new Error('安装包缓存已变化，请重新检查更新');
+    }
+    await removeBlockmap(path.join(path.dirname(installer), 'current.blockmap'));
+    const result = { ok: true, blockmapUrl: release.blockmapUrl };
+    checkedBases.set(key, { stat: recovered, result });
+    return result;
+  } finally {
+    // Best-effort only: a leftover staging file must not mask a
+    // successful recovery commit, and ENOENT is the common case.
+    await safeRemove(staged);
+  }
+}
+
+/**
+ * @param {any} helper
+ * @param {any} release
+ * @param {() => void} checkCancelled
+ */
+async function resolvePendingBaseSource(helper, release, checkCancelled) {
+  const pendingInfoPath = helper.getUpdateInfoFile?.();
+  const pendingInfo = pendingInfoPath ? { path: pendingInfoPath, stat: installerStat(pendingInfoPath) } : undefined;
+  if (!pendingInfo?.stat) return { pendingInfo, source: null };
+  const pending = JSON.parse(await fs.promises.readFile(pendingInfo.path, 'utf8'));
+  checkCancelled();
+  // Only this exact running release may be recovered. A future installer
+  // waiting in pending is not the currently installed differential base.
+  if (pending.fileName !== release.assetName || path.basename(pending.fileName) !== pending.fileName) {
+    return { pendingInfo, source: null };
+  }
+  const file = path.join(helper.cacheDirForPendingUpdate, pending.fileName);
+  return { pendingInfo, source: { path: file, stat: installerStat(file) } };
+}
+
+/** @param {any} params */
+async function verifyExistingCachedBase({ stat, installer, sizeMatches, helpers, signal, checkCancelled, expected, key, release }) {
+  if (!stat || !sizeMatches(installer)) return null;
+  const before = installerStat(installer);
+  const matches = await helpers.sha512HexOfFile(installer, signal) === expected;
+  checkCancelled();
+  if (before !== installerStat(installer)) throw new Error('安装包缓存已变化，请重新检查更新');
+  if (!matches) return null;
+  const result = { ok: true, blockmapUrl: release.blockmapUrl };
+  checkedBases.set(key, { stat: before, result });
+  return result;
+}
+
+/** @param {any} params */
+async function prepareDifferentialBaseUncached({ autoUpdater, info, deps, installer, version, key, stat, helpers, signal, checkCancelled }) {
+  const resolveRelease = deps.resolveCurrentRelease || helpers.resolveCurrentRelease;
+  if (typeof resolveRelease !== 'function') {
+    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基底，请选择完全下载。` };
+  }
+  const release = await resolveRelease(info.route || 'github', `v${version}`, { installedVersion: version, signal });
+  checkCancelled();
+  if (!release?.assetName || !release.checksumUrl || !release.blockmapUrl
+    || String(release.tag || '').replace(/^v/i, '') !== version) {
+    return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基底，请选择完全下载。` };
+  }
+  const expected = await helpers.readAssetChecksum(release.assetName, release.checksumUrl, { signal });
+  checkCancelled();
+  const sizeMatches = (file) => !release.assetSize || fs.statSync(file).size === release.assetSize;
+  const existingResult = await verifyExistingCachedBase({
+    stat, installer, sizeMatches, helpers, signal, checkCancelled, expected, key, release,
+  });
+  if (existingResult) return existingResult;
+  // Whole downloads already live here. NSIS may finish successfully even
+  // when its best-effort cache copy fails. Do not overwrite the current base
+  // until a new process actually runs that downloaded version.
+  const full = helpers.fullInstallerPath(release, { userDataDir: autoUpdater.app.userDataPath });
+  const sources = [{ path: full, stat: installerStat(full) }];
+  const helper = await autoUpdater.getOrCreateDownloadHelper();
+  checkCancelled();
+  let pendingInfo;
+  for (let index = 0; index < 2; index++) {
+    if (index === 1) {
+      const pending = await resolvePendingBaseSource(helper, release, checkCancelled);
+      pendingInfo = pending.pendingInfo;
+      if (!pending.source) break;
+      sources.push(pending.source);
+    }
+    const stagedResult = await stageVerifiedBaseCandidate({
+      source: sources[index], installer, expected, key, release, sizeMatches, helpers, signal, checkCancelled,
+    });
+    if (stagedResult) return stagedResult;
+  }
+  const mismatch = Boolean(stat || sources.some(source => source.stat));
+  const failure = {
+    ok: false,
+    reason: mismatch ? 'base-installer-mismatch' : 'missing-cached-installer',
+    message: mismatch ? `本地安装包缓存与当前版本 v${version} 的正式安装包不一致，请选择完全下载。`
+      : '未找到当前版本的安装包缓存，请选择完全下载。',
+  };
+  checkedBases.set(key, { stat, sources, pendingInfo, result: failure });
+  return failure;
+}
+
 /** Recover only a verified installer for the version that is actually running. */
 async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
-  const update = require('./update');
+  const helpers = activeBaseHelpers();
   const { signal } = deps;
-  const checkCancelled = () => { if (signal?.aborted) throw update.cancelledError(); };
+  const checkCancelled = () => { if (signal?.aborted) throw helpers.cancelledError(); };
   checkCancelled();
   const installer = await cachedInstallerPath(autoUpdater);
   const version = String(autoUpdater.app?.version || '').trim().replace(/^v/i, '');
@@ -279,86 +411,9 @@ async function prepareDifferentialBase(autoUpdater, info, deps = {}) {
     && (!checked.pendingInfo || installerStat(checked.pendingInfo.path) === checked.pendingInfo.stat)) return checked.result;
   if (preparingBases.has(key)) return preparingBases.get(key);
   deps.onBasePreparation?.();
-  const pending = (async () => {
-    const resolveRelease = deps.resolveCurrentRelease || require('../launcher/release-source').releaseFor;
-    const release = await resolveRelease(info.route || 'github', `v${version}`, { installedVersion: version, signal });
-    checkCancelled();
-    if (!release?.assetName || !release.checksumUrl || !release.blockmapUrl
-      || String(release.tag || '').replace(/^v/i, '') !== version) {
-      return { ok: false, reason: 'missing-base-release', message: `当前版本 v${version} 未提供可校验的增量基底，请选择完全下载。` };
-    }
-    const expected = await update.readAssetChecksum(release.assetName, release.checksumUrl, { signal });
-    checkCancelled();
-    const sizeMatches = (file) => !release.assetSize || fs.statSync(file).size === release.assetSize;
-    if (stat && sizeMatches(installer)) {
-      const before = installerStat(installer);
-      const matches = await update.sha512HexOfFile(installer, signal) === expected;
-      checkCancelled();
-      if (before !== installerStat(installer)) throw new Error('安装包缓存已变化，请重新检查更新');
-      if (matches) {
-        const result = { ok: true, blockmapUrl: release.blockmapUrl };
-        checkedBases.set(key, { stat: before, result });
-        return result;
-      }
-    }
-    // Whole downloads already live here. NSIS may finish successfully even
-    // when its best-effort cache copy fails. Do not overwrite the current base
-    // until a new process actually runs that downloaded version.
-    const full = update.fullInstallerPath(release, { userDataDir: autoUpdater.app.userDataPath });
-    const sources = [{ path: full, stat: installerStat(full) }];
-    const helper = await autoUpdater.getOrCreateDownloadHelper();
-    checkCancelled();
-    let pendingInfo;
-    const rememberFailure = (result) => {
-      checkedBases.set(key, { stat, sources, pendingInfo, result });
-      return result;
-    };
-    for (let index = 0; index < 2; index++) {
-      if (index === 1) {
-        const pendingInfoPath = helper.getUpdateInfoFile?.();
-        pendingInfo = pendingInfoPath ? { path: pendingInfoPath, stat: installerStat(pendingInfoPath) } : undefined;
-        if (!pendingInfo?.stat) break;
-        const pending = JSON.parse(await fs.promises.readFile(pendingInfo.path, 'utf8'));
-        checkCancelled();
-        // Only this exact running release may be recovered. A future installer
-        // waiting in pending is not the currently installed differential base.
-        if (pending.fileName !== release.assetName || path.basename(pending.fileName) !== pending.fileName) break;
-        const file = path.join(helper.cacheDirForPendingUpdate, pending.fileName);
-        sources.push({ path: file, stat: installerStat(file) });
-      }
-      const source = sources[index];
-      if (!source.stat || !sizeMatches(source.path)) continue;
-      await fs.promises.mkdir(path.dirname(installer), { recursive: true });
-      checkCancelled();
-      const staged = `${installer}.preparing-${process.pid}`;
-      try {
-        await fs.promises.copyFile(source.path, staged);
-        checkCancelled();
-        const before = installerStat(staged);
-        if (await update.sha512HexOfFile(staged, signal) !== expected) continue;
-        checkCancelled();
-        if (before !== installerStat(staged)) throw new Error('本地安装包已变化，请重新检查更新');
-        await fs.promises.rename(staged, installer);
-        const recovered = installerStat(installer);
-        // Rename can update ctime, but must preserve the verified inode/size/mtime.
-        if (recovered?.split(':').slice(0, 4).join(':') !== before.split(':').slice(0, 4).join(':')) {
-          throw new Error('安装包缓存已变化，请重新检查更新');
-        }
-        await removeBlockmap(path.join(path.dirname(installer), 'current.blockmap'));
-        const result = { ok: true, blockmapUrl: release.blockmapUrl };
-        checkedBases.set(key, { stat: recovered, result });
-        return result;
-      } finally {
-        // Best-effort only: a leftover staging file must not mask a
-        // successful recovery commit, and ENOENT is the common case.
-        await safeRemove(staged);
-      }
-    }
-    const mismatch = Boolean(stat || sources.some(source => source.stat));
-    return rememberFailure({ ok: false, reason: mismatch ? 'base-installer-mismatch' : 'missing-cached-installer',
-      message: mismatch ? `本地安装包缓存与当前版本 v${version} 的正式安装包不一致，请选择完全下载。`
-        : '未找到当前版本的安装包缓存，请选择完全下载。' });
-  })();
+  const pending = prepareDifferentialBaseUncached({
+    autoUpdater, info, deps, installer, version, key, stat, helpers, signal, checkCancelled,
+  });
   preparingBases.set(key, pending);
   try { return await pending; } finally { preparingBases.delete(key); }
 }
@@ -590,4 +645,5 @@ module.exports = {
   cachedInstallerPath,
   prepareDifferentialBase,
   makeDifferentialTracker,
+  setDifferentialBaseHelpers,
 };

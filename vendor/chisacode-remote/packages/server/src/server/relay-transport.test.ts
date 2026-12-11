@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type pino from "pino";
-import { generateRelayAuthKeyPair } from "@chisacode/relay/e2ee";
+import { generateKeyPair, generateRelayAuthKeyPair } from "@chisacode/relay/e2ee";
 import {
+  attachEncryptedSocket,
   getRelayEncryptedPayloadBytes,
   RELAY_DATA_MAX_PAYLOAD_BYTES,
   startRelayTransport,
@@ -40,6 +41,7 @@ class FakeRelayWebSocket {
   sent: Array<string | Uint8Array | ArrayBuffer> = [];
   terminateCalls = 0;
   pingCalls = 0;
+  closeCalls: Array<{ code: number; reason: string }> = [];
   private readonly listeners = new Map<string, Array<(...args: unknown[]) => void>>();
   private pendingClose: { code: number; reason: string } | null = null;
 
@@ -63,8 +65,10 @@ class FakeRelayWebSocket {
   }
 
   close(code?: number, reason?: string) {
+    const closeInfo = { code: code ?? 1000, reason: reason ?? "" };
+    this.closeCalls.push(closeInfo);
     this.readyState = FakeRelayWebSocket.CLOSING;
-    this.pendingClose = { code: code ?? 1000, reason: reason ?? "" };
+    this.pendingClose = closeInfo;
     if (!this.deferClose) {
       this.acknowledgeClose();
     }
@@ -267,6 +271,10 @@ describe("relay-transport control lifecycle", () => {
       {
         transport: "relay",
         externalSessionKey: "session:clt_test",
+        requireDeviceAuth: true,
+        chisacodeHome: undefined,
+        daemonPublicKeyB64: undefined,
+        serverId: "srv_test",
       },
     ]);
   });
@@ -550,5 +558,42 @@ describe("relay-transport control lifecycle", () => {
     expect(dataUrl.searchParams.get("relayAuthNonce")).toBeTruthy();
     expect(Number(dataUrl.searchParams.get("relayAuthIssuedAt"))).toBeGreaterThan(0);
     expect(dataUrl.searchParams.get("relayAuthSignatureB64")).toBeTruthy();
+  });
+
+  test("closes wedged sockets with 1008 E2EE handshake timeout when handshake stalls", async () => {
+    vi.useFakeTimers();
+    const logger = createMockLogger();
+    const socket = new FakeRelayWebSocket("wss://relay.example.test/ws");
+    socket.open();
+    let attached = false;
+
+    const pending = attachEncryptedSocket(
+      socket,
+      generateKeyPair(),
+      logger as unknown as pino.Logger,
+      async () => {
+        attached = true;
+      },
+      {
+        transport: "relay",
+        externalSessionKey: "session:wedged",
+        requireDeviceAuth: true,
+        serverId: "srv_test",
+      },
+      {
+        handshakeTimeoutMs: 500,
+        enableWebRtcUpgrade: false,
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(500);
+    await pending;
+
+    expect(attached).toBe(false);
+    expect(socket.closeCalls).toEqual([
+      { code: 1008, reason: "E2EE handshake timeout" },
+    ]);
+    expect(socket.readyState).toBe(FakeRelayWebSocket.CLOSED);
+    expect(hasLogMessage(logger, "warn", "relay_e2ee_handshake_failed")).toBe(true);
   });
 });

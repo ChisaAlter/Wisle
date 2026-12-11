@@ -105,6 +105,16 @@ test('disabled and hidden elements are not measured', { skip: !jsdom && 'jsdom i
   assert.deepEqual(result.findings, [])
 })
 
+test('interactive control borders below 3:1 fail as control-border, while >= 3:1 pass', { skip: !jsdom && 'jsdom is not installed' }, () => {
+  const weak = auditHtml('<div style="background-color:rgb(255,255,255)"><input class="whale-input" style="border:1px solid rgba(17,20,26,0.095);color:rgb(20,22,26)" value="hi"></div>', WHITE)
+  const borderFails = weak.findings.filter((finding) => finding.kind === 'control-border')
+  assert.equal(borderFails.length, 1)
+  assert.equal(borderFails[0].severity, 'fail')
+
+  const strong = auditHtml('<div style="background-color:rgb(255,255,255)"><input class="whale-input" style="border:1px solid rgba(17,20,26,0.46);color:rgb(20,22,26)" value="hi"></div>', WHITE)
+  assert.equal(strong.findings.filter((finding) => finding.kind === 'control-border').length, 0)
+})
+
 function finding(overrides) {
   return { kind: 'text', severity: 'fail', selector: 'p', text: 'Success', foreground: 'rgb(34, 197, 94)', background: 'rgb(255, 255, 255)', ratio: 2.28, large: false, count: 1, ...overrides }
 }
