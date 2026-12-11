@@ -3,11 +3,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { createWorkspaceAuthority } = require('../workspace-authority');
-const { assertSafePackFilePath } = require('./handoff-git');
+const { assertSafePackFilePath, getHandoffPackStagingDir } = require('./handoff-git');
 const {
   HANDOFF_REF_PREFIX,
   captureSnapshot,
@@ -39,7 +41,7 @@ test('captures staged + unstaged + untracked without polluting source HEAD/index
   await withOwnedTempDir('wisle-handoff-e2e-', async (dir) => {
     const repoDir = path.join(dir, 'repo');
     const worktreeRoot = path.join(dir, 'worktrees');
-    const packPath = path.join(dir, 'handoff.pack');
+    const packPath = path.join(worktreeRoot, 'handoff.pack');
     fs.mkdirSync(worktreeRoot, { recursive: true });
     initFixtureRepo(repoDir);
 
@@ -348,6 +350,167 @@ test('captures and restores an unborn-HEAD repository while preserving staged in
     assert.equal(gitSync(dstRepo, ['status', '--porcelain=v1', '-uall']), beforeStatus);
     assert.equal(gitSync(dstRepo, ['diff', '--cached']), beforeCached);
     assert.equal(fs.readFileSync(path.join(dstRepo, 'untracked.txt'), 'utf8'), 'unborn-untracked\n');
+  });
+});
+
+test('hardens packPath against directory deletion, leaf symlink escape, arbitrary os.tmpdir(), and unsafe write targets', async () => {
+  await withOwnedTempDir('wisle-handoff-hardening-', async (dir) => {
+    const repoDir = path.join(dir, 'repo');
+    const outsideDir = path.join(dir, 'outside');
+    const handoffDir = path.join(repoDir, 'handoff');
+    const innocentDir = path.join(repoDir, 'innocent');
+    initFixtureRepo(repoDir);
+    fs.mkdirSync(outsideDir, { recursive: true });
+    fs.mkdirSync(handoffDir, { recursive: true });
+    fs.mkdirSync(innocentDir, { recursive: true });
+    fs.writeFileSync(path.join(innocentDir, 'keep.txt'), 'must-not-delete\n', 'utf8');
+
+    const outsideCanary = path.join(outsideDir, 'canary.secret');
+    const canaryBytes = Buffer.from('SECRET_OUTSIDE_CONTENT\n', 'utf8');
+    fs.writeFileSync(outsideCanary, canaryBytes);
+    const outsideSha256 = crypto.createHash('sha256').update(canaryBytes).digest('hex');
+
+    const authority = createWorkspaceAuthority({ workspace: repoDir });
+
+    // 1) Arbitrary os.tmpdir() path outside the dedicated Wisle staging dir must be rejected.
+    const arbitraryTmpPack = path.join(dir, 'arbitrary-tmp.pack');
+    await assert.rejects(
+      () => captureSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-tmp-reject',
+        packOutPath: arbitraryTmpPack,
+        workspaceAuthority: authority,
+      }),
+      (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+    );
+    assert.equal(fs.existsSync(arbitraryTmpPack), false);
+
+    // 2) Dedicated Wisle handoff staging subdirectory under os.tmpdir() is accepted for capture, restore, and release.
+    const stagingDir = getHandoffPackStagingDir();
+    let stagingSubdir = '';
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      fs.mkdirSync(stagingDir, { recursive: true });
+      try {
+        stagingSubdir = fs.mkdtempSync(path.join(stagingDir, 'test-stage-'));
+        break;
+      } catch (error) {
+        if (error?.code !== 'ENOENT' || attempt === 2) throw error;
+      }
+    }
+    const stagedPack = path.join(stagingSubdir, 'staged.pack');
+    try {
+      const snap = await captureSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-staged-ok',
+        packOutPath: stagedPack,
+        workspaceAuthority: authority,
+      });
+      assert.equal(fs.existsSync(stagedPack), true);
+
+      const relRes = await releaseSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-staged-ok',
+        packPath: stagedPack,
+        workspaceAuthority: authority,
+      });
+      assert.equal(relRes.released, true);
+      assert.equal(fs.existsSync(stagedPack), false);
+
+      // Releasing again when packfile is already removed handles ENOENT gracefully.
+      const relAgain = await releaseSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-staged-ok',
+        packPath: stagedPack,
+        workspaceAuthority: authority,
+      });
+      assert.equal(relAgain.ok, true);
+      assert.equal(relAgain.released, false);
+    } finally {
+      fs.rmSync(stagingSubdir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+      try {
+        fs.rmdirSync(stagingDir);
+      } catch {
+        /* Best-effort empty-dir cleanup: ignore ENOENT/ENOTEMPTY/EBUSY when concurrent tests share stagingDir. */
+      }
+    }
+
+    // 3) releaseSnapshot must reject directory packPath with WORKSPACE_UNAUTHORIZED and never delete it.
+    await assert.rejects(
+      () => releaseSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-dir-reject',
+        packPath: innocentDir,
+        workspaceAuthority: authority,
+      }),
+      (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+    );
+    assert.equal(fs.existsSync(path.join(innocentDir, 'keep.txt')), true);
+
+    // 4) captureSnapshot must reject directory packOutPath with WORKSPACE_UNAUTHORIZED.
+    await assert.rejects(
+      () => captureSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-write-dir',
+        packOutPath: innocentDir,
+        workspaceAuthority: authority,
+      }),
+      (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+    );
+    assert.equal(fs.existsSync(path.join(innocentDir, 'keep.txt')), true);
+
+    // 5) Leaf symlink inside workspace pointing outside must be rejected on restore, release, and capture.
+    const symlinkPack = path.join(handoffDir, 'escape.pack');
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideCanary, symlinkPack);
+      symlinkCreated = true;
+    } catch (error) {
+      // Unprivileged Windows environments may deny symlink creation (EPERM).
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+    }
+    if (symlinkCreated) {
+      await assert.rejects(
+        () => restoreToWorktree({
+          targetWorktreePath: repoDir,
+          requireUntouched: false,
+          packPath: symlinkPack,
+          expectedBundleSha256: outsideSha256,
+          snapshotCommitSha: '0'.repeat(40),
+          workspaceAuthority: authority,
+        }),
+        (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+      );
+      await assert.rejects(
+        () => releaseSnapshot({
+          repoPath: repoDir,
+          snapshotId: 'snap-symlink-del',
+          packPath: symlinkPack,
+          workspaceAuthority: authority,
+        }),
+        (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+      );
+      await assert.rejects(
+        () => captureSnapshot({
+          repoPath: repoDir,
+          snapshotId: 'snap-symlink-write',
+          packOutPath: symlinkPack,
+          workspaceAuthority: authority,
+        }),
+        (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+      );
+      assert.equal(fs.readFileSync(outsideCanary, 'utf8'), 'SECRET_OUTSIDE_CONTENT\n');
+    }
+
+    // Ensure os.tmpdir() root itself is rejected as packPath.
+    await assert.rejects(
+      () => releaseSnapshot({
+        repoPath: repoDir,
+        snapshotId: 'snap-tmpdir-root',
+        packPath: os.tmpdir(),
+        workspaceAuthority: authority,
+      }),
+      (err) => err.code === 'WORKSPACE_UNAUTHORIZED',
+    );
   });
 });
 

@@ -441,6 +441,26 @@ body[data-state="error"] .ticker-dot {
 
 .ticker-line.important {
   color: var(--boot-under-alert);
+  font-weight: 600;
+}
+
+.ticker-alert-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: -1px;
+  margin-right: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 600;
+}
+
+.ticker-alert-icon {
+  flex: none;
+  display: block;
 }
 
 .ticker-count {
@@ -493,7 +513,9 @@ body[data-state="error"] .ticker-dot {
 }
 
 .logdrawer-title {
+  margin: 0;
   font-size: 12px;
+  font-weight: 500;
   letter-spacing: 0.14em;
   color: var(--boot-ink);
 }
