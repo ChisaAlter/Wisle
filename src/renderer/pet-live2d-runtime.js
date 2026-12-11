@@ -14,7 +14,7 @@ async function createSession() {
       for (const capture of ep === 'webgpu' ? [true, false] : [false]) {
         try {
           const s = await ort.InferenceSession.create(url, {
-            executionProviders: [ep],
+            executionProviders: [ep === 'webnn' ? { name: 'webnn', deviceType: 'gpu' } : ep],
             enableGraphCapture: capture,
             preferredOutputLocation: ep === 'webgpu' ? 'gpu-buffer' : undefined,
           });
@@ -45,7 +45,7 @@ async function loadImageTensor() {
   });
   const off = document.createElement('canvas');
   off.width = off.height = FRAME;
-  const offCtx = off.getContext('2d', { willReadFrequently: true });
+  const offCtx = off.getContext('2d');
   offCtx.drawImage(img, 0, 0);
   const { data } = offCtx.getImageData(0, 0, FRAME, FRAME);
   const tensor = new Float32Array(4 * FRAME * FRAME);
@@ -81,7 +81,7 @@ let gpuPixels = null;
 function allocOutput() {
   outCanvas = document.createElement('canvas');
   outCanvas.width = outCanvas.height = FRAME;
-  outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
+  outCtx = outCanvas.getContext('2d');
   outImage = outCtx.createImageData(FRAME, FRAME);
 }
 
@@ -346,9 +346,16 @@ async function copyOutputPixels(out, needMetaRead = false) {
 let srUp = null;        // Anime4KJS.ImageUpscaler
 /** @type {HTMLCanvasElement | null} */
 let srCrop = null;      // 2d canvas CROP.w × CROP.h — RGB-bleeded net input (WASM fallback)
+/** @type {CanvasRenderingContext2D | null} */
+let srCropCtx = null;
+/** @type {HTMLCanvasElement | null} */
 let srBlur = null;      // scratch for the bleed pass (WASM fallback)
+/** @type {CanvasRenderingContext2D | null} */
+let srBlurCtx = null;
 let srGL = null;        // WebGL canvas the upscaler renders into
 let srOut = null;       // 2d canvas: SR rgb + alpha composited → drawn frame
+/** @type {CanvasRenderingContext2D | null} */
+let srOutCtx = null;
 let srReady = false;
 let srUsesGpuCanvas = false;
 // Whether the CURRENT frame contents reached the display through SR.
@@ -364,19 +371,25 @@ function initSr() {
     if (!srUsesGpuCanvas) {
       srCrop = document.createElement('canvas');
       srCrop.width = CROP.w; srCrop.height = CROP.h;
+      srCropCtx = srCrop.getContext('2d');
       srBlur = document.createElement('canvas');
       srBlur.width = CROP.w; srBlur.height = CROP.h;
+      srBlurCtx = srBlur.getContext('2d');
     }
     srGL = document.createElement('canvas');
     srUp = new Anime4KJS.ImageUpscaler(Anime4KJS.ANIME4KJS_SIMPLE_M_2X);
     srUp.attachSource(srUsesGpuCanvas ? gpuPixels.srCanvas : srCrop, srGL);
     srOut = document.createElement('canvas');
     srOut.width = srGL.width; srOut.height = srGL.height;
-    srReady = true;
+    srOutCtx = srOut.getContext('2d');
+    srReady = Boolean(srOutCtx && (srUsesGpuCanvas || (srCropCtx && srBlurCtx)));
     console.log('pet: anime4k SR ready', srGL.width, 'x', srGL.height);
   } catch (e) {
     console.warn('pet: anime4k init failed', e);
     srUp = null;
+    srCropCtx = null;
+    srBlurCtx = null;
+    srOutCtx = null;
     srReady = false;
     srUsesGpuCanvas = false;
   }
@@ -393,28 +406,34 @@ function srFrame() {
     frameIsSr = false;
     return;
   }
+  const o = srOutCtx || (srOutCtx = srOut.getContext('2d'));
+  if (!o) {
+    frameIsSr = false;
+    return;
+  }
   const perfStart = petPerf.enabled ? performance.now() : 0;
   if (!srUsesGpuCanvas && srCrop && srBlur) {
-    const c = srCrop.getContext('2d');
-    const b = srBlur.getContext('2d');
-    if (c && b) {
-      c.clearRect(0, 0, CROP.w, CROP.h);
-      c.drawImage(outCanvas, CROP.x, CROP.y, CROP.w, CROP.h, 0, 0, CROP.w, CROP.h);
-      // Two blur-bleed passes flood RGB ~20px past the silhouette.
-      for (let i = 0; i < 2; i += 1) {
-        b.clearRect(0, 0, CROP.w, CROP.h);
-        b.filter = 'blur(10px)';
-        b.drawImage(srCrop, 0, 0);
-        b.filter = 'none';
-        c.globalCompositeOperation = 'destination-over';
-        c.drawImage(srBlur, 0, 0);
-        c.globalCompositeOperation = 'source-over';
-      }
+    const c = srCropCtx || (srCropCtx = srCrop.getContext('2d'));
+    const b = srBlurCtx || (srBlurCtx = srBlur.getContext('2d'));
+    if (!c || !b) {
+      frameIsSr = false;
+      return;
+    }
+    c.clearRect(0, 0, CROP.w, CROP.h);
+    c.drawImage(outCanvas, CROP.x, CROP.y, CROP.w, CROP.h, 0, 0, CROP.w, CROP.h);
+    // Two blur-bleed passes flood RGB ~20px past the silhouette.
+    for (let i = 0; i < 2; i += 1) {
+      b.clearRect(0, 0, CROP.w, CROP.h);
+      b.filter = 'blur(10px)';
+      b.drawImage(srCrop, 0, 0);
+      b.filter = 'none';
+      c.globalCompositeOperation = 'destination-over';
+      c.drawImage(srBlur, 0, 0);
+      c.globalCompositeOperation = 'source-over';
     }
   }
   srUp.upscale(); // GPU-to-GPU upload on WebGPU, runs the CNN chain into srGL
   const alphaSrc = srUsesGpuCanvas && gpuPixels?.rawCanvas ? gpuPixels.rawCanvas : outCanvas;
-  const o = srOut.getContext('2d');
   o.clearRect(0, 0, srOut.width, srOut.height);
   o.drawImage(srGL, 0, 0);
   o.globalCompositeOperation = 'destination-in';
@@ -458,14 +477,21 @@ function measureCharRect() {
 let poseCpuTensor = null; // reused pose input on the non-graph-capture path —
                           // a fresh ort.Tensor per frame leaked WASM memory.
 
+/**
+ * Return early as soon as any pixel alpha meets visibility threshold.
+ * @param {Uint8ClampedArray} px
+ * @returns {boolean}
+ */
+function hasVisibleOutputAlpha(px) {
+  for (let i = 3; i < px.length; i += 4) {
+    if (px[i] >= 4) { return true; }
+  }
+  return false;
+}
+
 /** @param {number} nextCharRectFrames */
 function commitCpuOutputFrame(nextCharRectFrames) {
-  const px = outImage.data;
-  let alphaMax = 0;
-  for (let i = 3; i < px.length; i += 4) {
-    if (px[i] > alphaMax) alphaMax = px[i];
-  }
-  if (alphaMax < 4) {
+  if (!hasVisibleOutputAlpha(outImage.data)) {
     petPerf.bump('frameRejected');
     return false;
   }

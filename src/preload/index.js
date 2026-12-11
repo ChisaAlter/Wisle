@@ -272,6 +272,7 @@ function harnessApi(renderer, remoteFeature) {
     previewClose: invoke(renderer, 'shell:preview-close'),
     onPreviewStateChange: subscribe(renderer, 'shell:preview-state-change'),
     onOpenPreviewUrl: subscribe(renderer, 'shell:open-preview-url'),
+    onOpenWorkbenchFile: subscribe(renderer, 'shell:open-workbench-file'),
     cloud: {
       getState: invoke(renderer, 'shell:cloud-get-state'),
       syncProfile: invoke(renderer, 'shell:cloud-sync-profile'),
@@ -521,15 +522,59 @@ if (role === 'harness' && isMainFrame) {
   contextBridge.exposeInMainWorld('dshDesktop', {
     protocolVersion: 1,
     onboarding: false,
+    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     // Integrated or software GPU: ui-theme starts with heavy effects off.
     renderHints: { lowPowerGpu: isLowPowerGpu },
     rendering: {
       setMinimalMode: invoke(ipcRenderer, 'shell:set-render-mode'),
       claimSuggestion: invoke(ipcRenderer, 'shell:claim-minimal-suggestion'),
     },
+    fileActions: {
+      save: invoke(ipcRenderer, 'shell:file-save'),
+      readClipboardImage: invoke(ipcRenderer, 'shell:clipboard-image-read'),
+    },
+    fileDrag: {
+      prepare: invoke(ipcRenderer, 'shell:file-drag-prepare'),
+      cancel: (/** @type {unknown} */ requestId) => {
+        void ipcRenderer.invoke('shell:file-drag-cancel', requestId).catch(() => {
+          // Main-process shutdown cancels any remaining preparations.
+        });
+      },
+      start: invoke(ipcRenderer, 'shell:file-drag-start'),
+      release: (/** @type {unknown} */ handle) => {
+        void ipcRenderer.invoke('shell:file-drag-release', handle).catch(() => {
+          // Main-process shutdown also releases every prepared file.
+        });
+      },
+    },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: subscribe(ipcRenderer, 'shell:shortcuts-input'),
+      subscribe: (/** @type {(input: unknown) => void} */ listener) => {
+        /** @param {unknown} _event @param {any} input */
+        const handle = (_event, input) => {
+          if (input && typeof input === 'object') {
+            if (input.kind === 'iframe') {
+              const element = typeof document !== 'undefined' ? document.activeElement : null;
+              if (typeof HTMLIFrameElement !== 'function' || !(element instanceof HTMLIFrameElement)
+                || !element.isConnected
+                || typeof element.matches !== 'function'
+                || !element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return;
+              if (input.frameName === '' || element.name !== input.frameName) return;
+            }
+            if (input.kind === 'webview') {
+              const element = typeof document !== 'undefined' ? document.activeElement : null;
+              if (typeof element?.matches !== 'function'
+                || element.matches('webview[data-sidebar-browser-frame]') !== true
+                || !element.isConnected
+                || input.frameName === ''
+                || element.getAttribute('name') !== input.frameName) return;
+            }
+          }
+          listener(input);
+        };
+        ipcRenderer.on('shell:shortcuts-input', handle);
+        return () => { ipcRenderer.removeListener('shell:shortcuts-input', handle); };
+      },
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(

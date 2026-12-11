@@ -2,6 +2,6 @@
 
 export { apply, desktopListingAvailable, inject } from './apply.ts'
 export type {
-  FileOwnerProps, FilesOwnerProps, OpenableKind, Surface, SurfaceKind, SurfacesKey, SurfacesRootInjected, SurfacesRootProps, SurfacesState,
+  FileOwnerProps, FilesOwnerProps, OpenableKind, Surface, SurfaceKind, SurfacesKey, SurfacesRootInjected, SurfacesRootProps, SurfacesState, WhaleUiOwnerProps,
 } from './apply.ts'
 export { createSurfacesStore } from './apply.ts'

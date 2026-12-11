@@ -938,13 +938,13 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   assert.ok(headerTrigger);
   headerTrigger.props.onClick();
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
-  findAll(handoffTree, (n) => n.props['data-menu-id'] === 'handoff-to-local')[0].props.onClick();
+  findAll(handoffTree, (n) => n.props['data-menu-id'] === 'transfer-to-local')[0].props.onClick();
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
-  const repoInput = findAll(handoffTree, (n) => n.type === 'input' && n.props['aria-label'] === '本地仓库路径')[0];
+  const repoInput = findAll(handoffTree, (n) => n.type === 'input' && n.props['aria-label'] === '本地仓库文件夹')[0];
   assert.equal(repoInput.props.variant, 'form');
   repoInput.props.onChange({ target: { value: 'D:\\repo' } });
   handoffTree = h.renderTree(HandoffActions, { sessionId: 'cloud:sp-1:s-box', useSessions: (sel) => sel({ byId: {} }), t });
-  await findAll(handoffTree, (n) => n.type === 'button' && textOf(n) === '开始接力')[0].props.onClick();
+  await findAll(handoffTree, (n) => n.type === 'button' && textOf(n) === '开始传输')[0].props.onClick();
   assert.equal(h.apiCalls.some((c) => c[0] === 'handoffToLocal' && c[1].targetRepoPath === 'D:\\repo' && c[1].sessionId === 's-box'), true);
 
   store.dispose();
@@ -1065,49 +1065,62 @@ test('Phase 2 UI renders third-party OAuth providers, billing summary, session b
   const localMenuGroups = sessionMenuContrib.resolve({ sessionId: 'loc-42' });
   assert.equal(localMenuGroups.length, 1);
   assert.equal(localMenuGroups[0].label, '云端协同');
-  assert.deepEqual([...localMenuGroups[0].children.map((c) => c.id)], ['handoff-to-cloud', 'bundle-export', 'bundle-panel']);
+  assert.deepEqual([...localMenuGroups[0].children.map((c) => c.id)], ['transfer-to-cloud']);
 
-  await localMenuGroups[0].children.find((c) => c.id === 'bundle-export').run();
+  // Open unified transfer modal from context menu, select Copy session, and export to cloud
+  localMenuGroups[0].children[0].run();
+  let overlayTree = h.renderTree(SessionOverlayHost, { t });
+  findAll(overlayTree, (n) => n.props['data-transfer-mode'] === 'copy')[0].props.onClick();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  await findAll(overlayTree, (n) => n.props['data-transfer-submit'] === 'true')[0].props.onClick();
   assert.equal(
     h.apiCalls.some((c) => c[0] === 'exportSessionToCloud' && c[1].sessionId === 'loc-42' && c[1].spaceId === 'sp-9'),
     true,
   );
-  let overlayTree = h.renderTree(SessionOverlayHost, { t });
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
   const exportOk = findAll(overlayTree, (n) => n.props['data-toast-tone'] === 'success')[0];
   assert.ok(exportOk);
   assert.match(textOf(exportOk), /ses-cloud-exported-1/);
 
   h.failNextBundle('quota exceeded');
-  await localMenuGroups[0].children.find((c) => c.id === 'bundle-export').run();
+  localMenuGroups[0].children[0].run();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  findAll(overlayTree, (n) => n.props['data-transfer-mode'] === 'copy')[0].props.onClick();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  await findAll(overlayTree, (n) => n.props['data-transfer-submit'] === 'true')[0].props.onClick();
   overlayTree = h.renderTree(SessionOverlayHost, { t });
   const exportErr = findAll(overlayTree, (n) => n.props['data-toast-tone'] === 'error')[0];
   assert.ok(exportErr);
   assert.match(textOf(exportErr), /quota exceeded/);
+  sharedController.closeTransfer();
 
-  // Open migration panel from context menu and import an explicit cloud session ID via OverlayHost modal
-  localMenuGroups[0].children.find((c) => c.id === 'bundle-panel').run();
-  overlayTree = h.renderTree(SessionOverlayHost, { t });
-  const cloudSessInput = findAll(overlayTree, (n) => n.type === 'input' && n.props['aria-label'] === '云端会话 ID')[0];
-  assert.equal(cloudSessInput.props.variant, 'form');
-  cloudSessInput.props.onChange({ target: { value: 'ses-remote-77' } });
-  overlayTree = h.renderTree(SessionOverlayHost, { t });
-  await findAll(overlayTree, (n) => n.props['data-cloud-bundle-submit'] === 'import')[0].props.onClick();
-  assert.equal(
-    h.apiCalls.some((c) => c[0] === 'importSessionFromCloud' && c[1].cloudSessionId === 'ses-remote-77' && c[1].spaceId === 'sp-9'),
-    true,
-  );
-
-  // Cloud session header Menu trigger invokes import directly
+  // Open unified transfer modal on a cloud session, switch to Copy session, expand Advanced options, and import an explicit cloud session ID
   h.resetHooks();
   let cloudActions = h.renderTree(SharedHandoffActions, { sessionId: 'cloud:sp-9:ses-c9', useSessions: (sel) => sel({ byId: {} }), t });
   const cloudHeaderBtn = findAll(cloudActions, (n) => n.type === 'button' && n.props['data-cloud-header-menu'] === 'true')[0];
   assert.ok(cloudHeaderBtn);
   cloudHeaderBtn.props.onClick();
   cloudActions = h.renderTree(SharedHandoffActions, { sessionId: 'cloud:sp-9:ses-c9', useSessions: (sel) => sel({ byId: {} }), t });
-  findAll(cloudActions, (n) => n.props['data-menu-id'] === 'bundle-import')[0].props.onClick();
-  await new Promise((r) => setTimeout(r, 10));
+  const cloudHeaderMenuItems = findAll(cloudActions, (n) => n.type === 'button' && n.props.role === 'menuitem');
+  assert.deepEqual(cloudHeaderMenuItems.map((m) => m.props['data-menu-id']), ['transfer-to-local']);
+  cloudHeaderMenuItems[0].props.onClick();
+
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  findAll(overlayTree, (n) => n.props['data-transfer-mode'] === 'copy')[0].props.onClick();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  // Expand collapsed Advanced options disclosure to edit explicit Cloud Session ID
+  assert.equal(findAll(overlayTree, (n) => n.props['data-transfer-advanced'] === 'closed').length, 1);
+  findAll(overlayTree, (n) => n.props['data-transfer-advanced'] === 'closed')[0]
+    .children.find((c) => c.type === 'div')
+    .children.find((c) => c.type === 'button').props.onClick();
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  const cloudSessInput = findAll(overlayTree, (n) => n.type === 'input' && n.props['aria-label'] === '云端会话 ID（可选）')[0];
+  assert.equal(cloudSessInput.props.variant, 'form');
+  cloudSessInput.props.onChange({ target: { value: 'ses-remote-77' } });
+  overlayTree = h.renderTree(SessionOverlayHost, { t });
+  await findAll(overlayTree, (n) => n.props['data-transfer-submit'] === 'true')[0].props.onClick();
   assert.equal(
-    h.apiCalls.some((c) => c[0] === 'importSessionFromCloud' && c[1].cloudSessionId === 'ses-c9' && c[1].spaceId === 'sp-9'),
+    h.apiCalls.some((c) => c[0] === 'importSessionFromCloud' && c[1].cloudSessionId === 'ses-remote-77' && c[1].spaceId === 'sp-9'),
     true,
   );
 
@@ -1803,12 +1816,10 @@ test('Machine Switcher renders desktop hostname while signed out, opens folder/s
   assert.match(textOf(tree), /Prod Box/);
   assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/machines'), true);
 
-  let stopped = false;
-  findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true')[0].props.onClick({
-    preventDefault() {},
-    stopPropagation() { stopped = true; },
-  });
-  assert.equal(stopped, true);
+  assert.equal(findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true').length, 0);
+  const openFolderItem = findAll(tree, (n) => n.type === 'button' && n.props.role === 'menuitem' && n.props['data-menu-id'] === 'local:open-folder')[0];
+  assert.ok(openFolderItem);
+  await openFolderItem.props.onClick();
   assert.equal(workspacePickCount, 1);
 
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
@@ -2238,7 +2249,7 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
   selectedDir = null;
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-rebind:ses-cloud-1' });
-  await findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true')[0].props.onClick({ preventDefault() {}, stopPropagation() {} });
+  await findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
   assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current'), false);
@@ -2249,7 +2260,7 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
   createWorkspaceError = new Error('workspace create failed');
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-rebind:ses-cloud-1' });
-  await findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true')[0].props.onClick({ preventDefault() {}, stopPropagation() {} });
+  await findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
   assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/current'), false);
@@ -2271,7 +2282,7 @@ test('Machine Switcher rebinds blank session on cloud switch with rollback on fa
   selectedDir = 'D:\\repos\\fresh-app';
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, sessionId: 'loc-fresh-2' });
-  await findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true')[0].props.onClick({ preventDefault() {}, stopPropagation() {} });
+  await findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   assert.deepEqual(openedWorkspaces, ['ws-D:\\repos\\fresh-app']);
   store.dispose();
@@ -2449,7 +2460,7 @@ test('Machine Switcher isolates "Open folder..." local create from global execut
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  const pendingFolder = findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true')[0].props.onClick({ preventDefault() {}, stopPropagation() {} });
+  const pendingFolder = findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(store.getSnapshot().executionTarget, 'cloud-sandbox');
   assert.deepEqual(
@@ -2467,7 +2478,7 @@ test('Machine Switcher isolates "Open folder..." local create from global execut
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
   findAll(tree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
   tree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-main:ses-cur', openWithDraft: (id) => openedSessions.push(id) });
-  findAll(tree, (n) => n.props['data-cloud-open-folder'] === 'true')[0].props.onClick({ preventDefault() {}, stopPropagation() {} });
+  findAll(tree, (n) => n.props['data-menu-id'] === 'local:open-folder')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 15));
   releaseWsCreate();
   await new Promise((r) => setTimeout(r, 15));
@@ -2731,11 +2742,9 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   store.recordSessionTarget('cloud:sp-1:ses-off', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-linux-off' });
   store.recordSessionTarget('cloud:sp-1:ses-unknown', 'cloud-local-target', { spaceId: 'sp-1', deviceId: 'dev-missing' });
 
+  const transferCalls = [];
   const sessionController = {
-    openHandoff: (arg) => { handoffCalls.push(arg); },
-    runExportBundle: async (arg) => { exportCalls.push(arg); },
-    runImportBundle: async (arg) => { importCalls.push(arg); },
-    openBundlePanel: (arg) => { panelCalls.push(arg); },
+    openTransfer: (arg) => { transferCalls.push(arg); },
   };
   const workspacesSnap = {
     items: [
@@ -2757,7 +2766,7 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   });
   const t = (k, v) => translateCloud('zh', k, v);
 
-  // 1) Hero does NOT append workspace name and does NOT include sessionTransferItems even when sessionId & sessionController exist
+  // 1) Hero does NOT append workspace name and does NOT include session transfer items even when sessionId & sessionController exist
   let heroTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'hero' });
   let triggerBtn = findAll(heroTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
   assert.equal(textOf(triggerBtn), '云端');
@@ -2765,9 +2774,8 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   triggerBtn.props.onClick();
   heroTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'hero' });
   assert.equal(findAll(heroTree, (n) => n.props['data-menu-label'] === 'machine-label').length, 1);
-  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:handoff-to-cloud').length, 0);
-  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:bundle-export').length, 0);
-  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:bundle-panel').length, 0);
+  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:transfer-to-cloud').length, 0);
+  assert.equal(findAll(heroTree, (n) => n.props['data-menu-id'] === 'session:transfer-to-local').length, 0);
 
   // 2) Active local conversation (sessionId: 'loc-1', variant: 'composer') ignores global executionTarget ('cloud-sandbox')
   h.resetHooks();
@@ -2791,27 +2799,15 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   assert.equal(findAll(localTree, (n) => n.props['data-menu-label'] === 'machine-label').length, 0);
   assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'cloud-sandbox').length, 0);
   assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'local').length, 0);
+  assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'local:open-folder').length, 0);
   assert.equal(findAll(localTree, (n) => n.props['data-menu-id'] === 'other-devices').length, 0);
-  assert.equal(findAll(localTree, (n) => n.props['data-cloud-open-folder'] === 'true').length, 0);
 
   const localMenuItems = findAll(localTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
-  assert.deepEqual(localMenuItems.map((m) => m.props['data-menu-id']), [
-    'session:handoff-to-cloud',
-    'session:bundle-export',
-    'session:bundle-panel',
-  ]);
-  assert.deepEqual(localMenuItems.map((m) => textOf(m)), [
-    '移到云端',
-    '导出迁移上云',
-    '会话迁移面板…',
-  ]);
+  assert.deepEqual(localMenuItems.map((m) => m.props['data-menu-id']), ['session:transfer-to-cloud']);
+  assert.deepEqual(localMenuItems.map((m) => textOf(m)), ['移到云端…']);
 
-  localMenuItems.find((m) => m.props['data-menu-id'] === 'session:handoff-to-cloud').props.onClick();
-  await localMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-export').props.onClick();
-  localMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-panel').props.onClick();
-  assert.deepEqual({ ...handoffCalls.at(-1) }, { mode: 'toCloud', sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
-  assert.deepEqual({ ...exportCalls.at(-1) }, { sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
-  assert.deepEqual({ ...panelCalls.at(-1) }, { sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
+  localMenuItems[0].props.onClick();
+  assert.deepEqual({ ...transferCalls.at(-1) }, { direction: 'toCloud', sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
 
   // 3) Active cloud sandbox conversation ignores global executionTarget ('local')
   store.setExecutionTarget('local');
@@ -2832,23 +2828,11 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   assert.ok(findAll(cloudHeader, (n) => n.props.className === 'dshc-machineDot dshc-machineDotCloud')[0]);
 
   const cloudMenuItems = findAll(cloudTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
-  assert.deepEqual(cloudMenuItems.map((m) => m.props['data-menu-id']), [
-    'session:handoff-to-local',
-    'session:bundle-import',
-    'session:bundle-panel',
-  ]);
-  assert.deepEqual(cloudMenuItems.map((m) => textOf(m)), [
-    '移到本地运行',
-    '迁移到本地会话',
-    '会话迁移面板…',
-  ]);
+  assert.deepEqual(cloudMenuItems.map((m) => m.props['data-menu-id']), ['session:transfer-to-local']);
+  assert.deepEqual(cloudMenuItems.map((m) => textOf(m)), ['移到本地…']);
 
-  cloudMenuItems.find((m) => m.props['data-menu-id'] === 'session:handoff-to-local').props.onClick();
-  await cloudMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-import').props.onClick();
-  cloudMenuItems.find((m) => m.props['data-menu-id'] === 'session:bundle-panel').props.onClick();
-  assert.deepEqual({ ...handoffCalls.at(-1) }, { mode: 'toLocal', sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
-  assert.deepEqual({ ...importCalls.at(-1) }, { sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
-  assert.deepEqual({ ...panelCalls.at(-1) }, { sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
+  cloudMenuItems[0].props.onClick();
+  assert.deepEqual({ ...transferCalls.at(-1) }, { direction: 'toLocal', sessionId: 'cloud:sp-1:ses-1', cwd: '/workspace/MyAwesomeRepo' });
 
   // 4) Active cloud-local conversations resolve current PC, remote online/offline device, and fallback
   h.resetHooks();
@@ -2898,10 +2882,164 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   // 6) Verify English translations for new sessionEnv keys
   const tEn = (k, v) => translateCloud('en', k, v);
   assert.equal(tEn('sessionEnv.localSubtitle'), 'Current checkout');
+  assert.equal(tEn('sessionEnv.sshSubtitle'), 'SSH remote workspace');
   assert.equal(tEn('sessionEnv.cloudSandboxSubtitle'), 'Cloud Sandbox');
   assert.equal(tEn('sessionEnv.cloudLocalSubtitle'), 'Cloud · Local Runner');
-  assert.equal(tEn('sessionEnv.moveToCloud'), 'Move to Cloud');
-  assert.equal(tEn('sessionEnv.moveToLocal'), 'Move to Local');
+  assert.equal(tEn('sessionEnv.moveToCloud'), 'Move to Cloud…');
+  assert.equal(tEn('sessionEnv.moveToLocal'), 'Move to Local…');
+
+  store.dispose();
+});
+
+test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTransferModal with Browse/empty-space/error guards, and resolves active SSH hosts', async () => {
+  const h = createUiHarness({
+    signedIn: true,
+    serverMode: 'official',
+    user: { id: 'u-transfer', displayName: 'Alex' },
+    activeSpaceId: '',
+    spaces: [],
+    deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1', reason: null },
+  });
+  h.reactMock.useEffect = (fn) => { fn(); };
+  h.primitivesMock.IconServerOutline16 = (p) => h.reactMock.createElement('span', { 'data-icon': 'server', size: p.size });
+
+  let handoffResponse = { ok: false };
+  h.cloudApi.handoffToCloud = async (payload) => {
+    h.apiCalls.push(['handoffToCloud', payload]);
+    return handoffResponse;
+  };
+
+  const fetchCalls = [];
+  const fakeFetch = async (url) => {
+    fetchCalls.push(url);
+    if (url === '/api/dsh-remote/machines') {
+      return {
+        ok: true,
+        json: async () => ({
+          currentId: 'ssh-gpu-1',
+          machines: [{ id: 'ssh-gpu-1', name: 'prod-gpu-01', host: '10.0.0.8', username: 'alex' }],
+        }),
+      };
+    }
+    if (url === '/api/dsh-remote/status') {
+      return {
+        ok: true,
+        json: async () => ({ connected: true, machineId: 'ssh-gpu-1', host: '10.0.0.8' }),
+      };
+    }
+    return { ok: false, json: async () => null };
+  };
+
+  const loaded = await loadClientWithMocks(h, {
+    shell: { hostname: 'dev-macbook' },
+    fetch: fakeFetch,
+  });
+  const store = loaded.createCloudStore({ cloudApi: h.cloudApi });
+  await store.start();
+  const useCloudState = () => store.getSnapshot();
+  const tEn = (k, v) => translateCloud('en', k, v);
+  const tZh = (k, v) => translateCloud('zh', k, v);
+
+  // 1) Blank draft menu has peer local:open-folder immediately after local and zero nested buttons inside any menuitem
+  const controller = loaded.createCloudSessionController({ cloudStore: store, translate: tEn });
+  const HeroTarget = loaded.createHeroTargetSelector({
+    cloudStore: store,
+    useCloudState,
+    sessionController: controller,
+  });
+  let heroTree = h.renderTree(HeroTarget, { t: tEn, variant: 'hero' });
+  findAll(heroTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0].props.onClick();
+  heroTree = h.renderTree(HeroTarget, { t: tEn, variant: 'hero' });
+  const topItems = findAll(heroTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
+  const localIdx = topItems.findIndex((m) => m.props['data-menu-id'] === 'local');
+  const openFolderIdx = topItems.findIndex((m) => m.props['data-menu-id'] === 'local:open-folder');
+  assert.ok(localIdx >= 0);
+  assert.equal(openFolderIdx, localIdx + 1);
+  for (const item of topItems) {
+    const nestedInteractive = findAll(item, (n) => n !== item && (n.type === 'button' || n.props?.role === 'button'));
+    assert.equal(nestedInteractive.length, 0);
+  }
+
+  // 2) Active non-cloud conversation refreshes remote machines and shows SSH server icon, host name, and SSH remote workspace subtitle
+  fetchCalls.length = 0;
+  h.resetHooks();
+  let sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetchCalls.includes('/api/dsh-remote/machines'), true);
+  assert.equal(fetchCalls.includes('/api/dsh-remote/status'), true);
+  sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
+  const sshTrigger = findAll(sshTree, (n) => n.props['data-cloud-target-selector'] === 'true')[0];
+  assert.equal(textOf(sshTrigger), 'prod-gpu-01');
+  assert.equal(findAll(sshTrigger, (n) => n.props['data-icon'] === 'server').length, 1);
+  sshTrigger.props.onClick();
+  sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
+  const sshHeader = findAll(sshTree, (n) => n.props['data-session-env-header'] === 'true')[0];
+  assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'prod-gpu-01');
+  assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), 'SSH remote workspace');
+
+  // 3) Opening SessionTransferModal with empty activeSpaceId disables submit button, shows inline warning, and Browse… fills repo path
+  let pickedPath = '/Users/alex/repos/wisle-app';
+  const OverlayHost = loaded.createCloudSessionOverlayHost({
+    useCloudState,
+    sessionController: controller,
+    getUiWorkspace: () => ({ selectDirectory: async () => pickedPath }),
+  });
+  h.resetHooks();
+  controller.openTransfer({ direction: 'toCloud', sessionId: 'loc-ssh-1', cwd: '' });
+  let modalTree = h.renderTree(OverlayHost, { t: tEn });
+  assert.equal(findAll(modalTree, (n) => n.props['data-transfer-no-space'] === 'true').length, 1);
+  const disabledSubmit = findAll(modalTree, (n) => n.props['data-transfer-submit'] === 'true')[0];
+  assert.equal(disabledSubmit.props.disabled, true);
+
+  // Zero technical jargon in default modal view (both en and zh)
+  const forbiddenTerms = ['Portable Session Bundle', 'SQLite', 'SHA-256', 'ses_01J', 'bundleId', 'logicalRepoKey'];
+  const defaultEnText = textOf(modalTree);
+  const defaultZhText = textOf(h.renderTree(OverlayHost, { t: tZh }));
+  for (const term of forbiddenTerms) {
+    assert.equal(defaultEnText.includes(term), false, `EN default modal leaked ${term}`);
+    assert.equal(defaultZhText.includes(term), false, `ZH default modal leaked ${term}`);
+  }
+  for (const dict of [loaded.en, loaded.zh]) {
+    for (const [k, val] of Object.entries(dict)) {
+      for (const term of forbiddenTerms) {
+        assert.equal(String(val).includes(term), false, `Locale ${k} leaked ${term}`);
+      }
+    }
+  }
+
+  // Clicking Browse… invokes pickDirectoryPath and populates the local repository folder input
+  findAll(modalTree, (n) => n.props['data-transfer-browse'] === 'true')[0].props.onClick();
+  await new Promise((r) => setTimeout(r, 10));
+  modalTree = h.renderTree(OverlayHost, { t: tEn });
+  const folderInput = findAll(modalTree, (n) => n.type === 'input' && n.props['aria-label'] === 'Local repository folder')[0];
+  assert.equal(folderInput.props.value, '/Users/alex/repos/wisle-app');
+
+  // 4) Once activeSpaceId is present, { ok: false } without error shows localized handoff.failed toast (never Handoff started)
+  h.setState({ activeSpaceId: 'sp-active', spaces: [{ spaceId: 'sp-active', name: 'Main' }] });
+  await store.refreshDetails();
+  modalTree = h.renderTree(OverlayHost, { t: tEn });
+  assert.equal(findAll(modalTree, (n) => n.props['data-transfer-no-space'] === 'true').length, 0);
+  const enabledSubmit = findAll(modalTree, (n) => n.props['data-transfer-submit'] === 'true')[0];
+  assert.equal(enabledSubmit.props.disabled, false);
+
+  handoffResponse = { ok: false };
+  await enabledSubmit.props.onClick();
+  modalTree = h.renderTree(OverlayHost, { t: tEn });
+  const failToast = findAll(modalTree, (n) => n.props['data-toast-tone'] === 'error')[0];
+  assert.ok(failToast);
+  assert.notEqual(textOf(failToast), tEn('handoff.success'));
+  assert.match(textOf(failToast), /handoffToCloud failed/);
+
+  // Bare { ok: false } from store without res.error falls back to localized handoff.failed
+  const origHandoffToCloud = store.handoffToCloud;
+  store.handoffToCloud = async () => ({ ok: false });
+  await enabledSubmit.props.onClick();
+  store.handoffToCloud = origHandoffToCloud;
+  modalTree = h.renderTree(OverlayHost, { t: tEn });
+  const bareFailToast = findAll(modalTree, (n) => n.props['data-toast-tone'] === 'error')[0];
+  assert.ok(bareFailToast);
+  assert.equal(textOf(bareFailToast), tEn('handoff.failed'));
+  assert.notEqual(textOf(bareFailToast), tEn('handoff.success'));
 
   store.dispose();
 });

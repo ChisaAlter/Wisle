@@ -606,3 +606,132 @@ test('repairDeviceSlot repairs broken/orphaned/corrupt-store explicitly while re
     assert.equal(fs.existsSync(`${store.devicesFilePath}.corrupt-1796200000000.bak`), true);
   });
 });
+
+test('stat-validated cache avoids repeated disk reads and decrypts on warm public reads and listDevices while failing closed on tamper or keychain lock', async () => {
+  await withOwnedTempDir('wisle-device-cache-', async (dir) => {
+    let available = true;
+    let decryptCalls = 0;
+    const countingStorage = {
+      isEncryptionAvailable: () => available,
+      encryptString: (text) => Buffer.from(`dpapi:${text}`, 'utf8'),
+      decryptString: (buffer) => {
+        decryptCalls += 1;
+        const raw = buffer.toString('utf8');
+        if (!raw.startsWith('dpapi:')) throw new Error('corrupt ciphertext');
+        return raw.slice('dpapi:'.length);
+      },
+    };
+
+    const store = createCloudDeviceStore({
+      userDataDir: dir,
+      safeStorage: countingStorage,
+      now: () => 1_796_300_000_000,
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      store.savePairing({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: `spc_${i}`,
+        userId: 'usr_alice',
+        serverId: 'srv_official',
+        deviceId: `dev_${i}`,
+        deviceSecret: `dsec_secret_${i}`,
+      });
+    }
+
+    const origReadFileSync = fs.readFileSync;
+    let readFileCalls = 0;
+    fs.readFileSync = /** @type {typeof fs.readFileSync} */ ((...args) => {
+      const target = String(args[0] || '');
+      if (target.startsWith(dir)) readFileCalls += 1;
+      return origReadFileSync.apply(fs, args);
+    });
+
+    try {
+      // Cold listDevices on a fresh store instance must read at most 2 store files (not 42).
+      const coldStore = createCloudDeviceStore({
+        userDataDir: dir,
+        safeStorage: countingStorage,
+        now: () => 1_796_300_000_000,
+      });
+      readFileCalls = 0;
+      decryptCalls = 0;
+      const coldList = coldStore.listDevices({ currentUserId: 'usr_alice' });
+      assert.equal(coldList.length, 20);
+      assert.ok(readFileCalls <= 2, `Expected <= 2 readFileSync calls on cold listDevices, got ${readFileCalls}`);
+      assert.equal(decryptCalls, 20);
+
+      // Warm listDevices must perform 0 disk reads and 0 keychain decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      const warmList = coldStore.listDevices({ currentUserId: 'usr_alice' });
+      assert.equal(warmList.length, 20);
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+      for (const item of warmList) {
+        assert.equal(item.state, DEVICE_STATES.ACTIVE);
+        assert.equal('deviceSecret' in item, false);
+      }
+
+      // Warm getDeviceState({ includeSecret: false }) performs 0 disk reads and 0 decrypts.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      const publicState = coldStore.getDeviceState({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_0',
+        currentUserId: 'usr_alice',
+        includeSecret: false,
+      });
+      assert.equal(publicState.state, DEVICE_STATES.ACTIVE);
+      assert.equal(publicState.canConnect, true);
+      assert.equal(publicState.deviceSecret, null);
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 0);
+
+      // Default includeSecret: true still decrypts on demand (secret is never cached in memory) with 0 disk reads.
+      readFileCalls = 0;
+      decryptCalls = 0;
+      const fullState = coldStore.getDeviceState({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_0',
+        currentUserId: 'usr_alice',
+      });
+      assert.equal(fullState.state, DEVICE_STATES.ACTIVE);
+      assert.equal(fullState.deviceSecret, 'dsec_secret_0');
+      assert.equal(readFileCalls, 0);
+      assert.equal(decryptCalls, 1);
+
+      // Keychain lock fails closed immediately even on warm cache.
+      available = false;
+      const locked = coldStore.getDeviceState({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: 'spc_0',
+        currentUserId: 'usr_alice',
+        includeSecret: false,
+      });
+      assert.equal(locked.state, DEVICE_STATES.BROKEN);
+      assert.equal(locked.reason, 'keychain-unavailable');
+      assert.equal(locked.canConnect, false);
+      available = true;
+
+      // External cross-slot ciphertext transplant invalidates cache and fails closed on immediate next read.
+      const rawDoc = JSON.parse(origReadFileSync(store.devicesFilePath, 'utf8'));
+      const keys = Object.keys(rawDoc.slots);
+      rawDoc.slots[keys[1]].ciphertext = rawDoc.slots[keys[0]].ciphertext;
+      fs.writeFileSync(store.devicesFilePath, JSON.stringify(rawDoc, null, 2), 'utf8');
+
+      const tampered = coldStore.getDeviceState({
+        serverOrigin: 'https://cloud.wisle.ai',
+        spaceId: rawDoc.slots[keys[1]].spaceId,
+        currentUserId: 'usr_alice',
+        includeSecret: false,
+      });
+      assert.equal(tampered.state, DEVICE_STATES.BROKEN);
+      assert.equal(tampered.reason, 'binding-mismatch');
+      assert.equal(tampered.canConnect, false);
+    } finally {
+      fs.readFileSync = origReadFileSync;
+    }
+  });
+});
+
