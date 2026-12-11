@@ -6008,31 +6008,8 @@
       }
     },
     "src/main/preview-file-window.js": {
-      "TS2339": {
-        "Property 'authority' does not exist on type '{}'.": 1,
-        "Property 'createWindow' does not exist on type '{}'.": 1,
-        "Property 'getLocale' does not exist on type '{}'.": 1,
-        "Property 'getTheme' does not exist on type '{}'.": 1,
-        "Property 'htmlPath' does not exist on type '{}'.": 1,
-        "Property 'ipcMain' does not exist on type '{}'.": 1,
-        "Property 'platform' does not exist on type '{}'.": 1,
-        "Property 'preloadPath' does not exist on type '{}'.": 1,
-        "Property 'readFile' does not exist on type '{}'.": 1,
-        "Property 'workspacePreview' does not exist on type '{}'.": 1
-      },
-      "TS7005": {
-        "Variable 'previewState' implicitly has an 'any' type.": 1,
-        "Variable 'previewWindow' implicitly has an 'any' type.": 4
-      },
       "TS7006": {
-        "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'relativePath' implicitly has an 'any' type.": 2,
-        "Parameter 'theme' implicitly has an 'any' type.": 1,
-        "Parameter 'win' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'previewState' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'previewWindow' implicitly has type 'any' in some locations where its type cannot be determined.": 1
+        "Parameter 'options' implicitly has an 'any' type.": 1
       }
     },
     "src/main/preview-guest-preload.js": {
@@ -6105,26 +6082,8 @@
         "Type '(previewIds: Set<string>, singletons: Set<string>, generation: number) => Promise<void>' is not assignable to type '() => Promise<void>'.": 1
       },
       "TS2339": {
-        "Property 'attach' does not exist on type '{}'.": 1,
-        "Property 'authorize' does not exist on type '{}'.": 2,
-        "Property 'clipboard' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type 'Error'.": 2,
-        "Property 'createFilePreviewWindow' does not exist on type '{}'.": 1,
-        "Property 'createPipWindow' does not exist on type '{}'.": 1,
-        "Property 'filePreviewHtmlPath' does not exist on type '{}'.": 1,
-        "Property 'filePreviewPreloadPath' does not exist on type '{}'.": 1,
-        "Property 'filePreviewWindow' does not exist on type '{}'.": 1,
-        "Property 'getLocale' does not exist on type '{}'.": 1,
-        "Property 'getTheme' does not exist on type '{}'.": 1,
-        "Property 'id' does not exist on type '{ ok: boolean; message: string; } | { ok: boolean; id: `${string}-${string}-${string}-${string}-${string}`; url: string; }'.": 2,
-        "Property 'nativeImage' does not exist on type '{}'.": 1,
-        "Property 'onTeardownError' does not exist on type '{}'.": 2,
-        "Property 'platform' does not exist on type '{}'.": 1,
-        "Property 'readFile' does not exist on type '{}'.": 2,
-        "Property 'showItemInFolder' does not exist on type '{}'.": 1,
-        "Property 'userDataPath' does not exist on type '{}'.": 1,
-        "Property 'workspaceAuthority' does not exist on type '{}'.": 1,
-        "Property 'workspacePreview' does not exist on type '{}'.": 1
+        "Property 'id' does not exist on type '{ ok: boolean; message: string; } | { ok: boolean; id: `${string}-${string}-${string}-${string}-${string}`; url: string; }'.": 2
       },
       "TS2554": {
         "Expected 0 arguments, but got 3.": 1
@@ -6935,7 +6894,6 @@
         "Property 'prepareDifferentialBase' does not exist on type '{}'.": 1,
         "Property 'requestClearTimeout' does not exist on type '{}'.": 1,
         "Property 'requestSetTimeout' does not exist on type '{}'.": 1,
-        "Property 'resolveCurrentRelease' does not exist on type '{}'.": 1,
         "Property 'response' does not exist on type '{ cleanup: () => void; request: any; }'.": 4,
         "Property 'setTimeout' does not exist on type 'object'.": 1,
         "Property 'signal' does not exist on type '{ expectedCheck: object; timeoutMs: number; }'.": 1,
@@ -6943,15 +6901,13 @@
       },
       "TS2353": {
         "Object literal may only specify known properties, and 'downloadPercent' does not exist in type '{ ok: true; installer: string; differential: boolean; version: string; }'.": 1,
-        "Object literal may only specify known properties, and 'message' does not exist in type '{ ok: false; reason: string; }'.": 5,
-        "Object literal may only specify known properties, and 'signal' does not exist in type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 1
+        "Object literal may only specify known properties, and 'message' does not exist in type '{ ok: false; reason: string; }'.": 5
       },
       "TS2739": {
         "Type '{}' is missing the following properties from type '{ expectedCheck: object; timeoutMs: number; }': expectedCheck, timeoutMs": 1
       },
       "TS7005": {
         "Variable 'expectedBytes' implicitly has an 'any' type.": 2,
-        "Variable 'pendingInfo' implicitly has an 'any' type.": 1,
         "Variable 'resolveAbort' implicitly has an 'any' type.": 1,
         "Variable 'timer' implicitly has an 'any' type.": 2
       },
@@ -6974,7 +6930,6 @@
         "Parameter 'pending' implicitly has an 'any' type.": 1,
         "Parameter 'progress' implicitly has an 'any' type.": 1,
         "Parameter 'response' implicitly has an 'any' type.": 1,
-        "Parameter 'result' implicitly has an 'any' type.": 1,
         "Parameter 'settled' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'sink' implicitly has an 'any' type.": 1,
@@ -6992,7 +6947,6 @@
       },
       "TS7034": {
         "Variable 'expectedBytes' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'pendingInfo' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'resolveAbort' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'timer' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
@@ -7002,7 +6956,7 @@
     },
     "src/main/update.js": {
       "TS18046": {
-        "'error' is of type 'unknown'.": 14
+        "'error' is of type 'unknown'.": 10
       },
       "TS2339": {
         "Property 'Accept' does not exist on type '{ 'User-Agent': string; }'.": 1,
@@ -7012,7 +6966,7 @@
         "Property 'agent' does not exist on type '{ timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; connectionTimeoutMs?: number | undefined; keepPartial?: boolean | undefined; }'.": 1,
         "Property 'agent' does not exist on type '{}'.": 2,
         "Property 'beforeInstall' does not exist on type '{}'.": 2,
-        "Property 'code' does not exist on type 'Error'.": 2,
+        "Property 'code' does not exist on type 'Error'.": 1,
         "Property 'confirmUnverified' does not exist on type '{}'.": 1,
         "Property 'differential' does not exist on type '{}'.": 1,
         "Property 'downloadMode' does not exist on type '{}'.": 2,
@@ -7022,7 +6976,6 @@
         "Property 'maxAttempts' does not exist on type '{}'.": 1,
         "Property 'message' does not exist on type '{ ok: false; reason: string; }'.": 1,
         "Property 'onInstallerLaunch' does not exist on type '{}'.": 2,
-        "Property 'onRetry' does not exist on type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 1,
         "Property 'openPath' does not exist on type '{}'.": 1,
         "Property 'platform' does not exist on type '{}'.": 1,
         "Property 'quitAfterInstall' does not exist on type '{}'.": 2,
@@ -7030,13 +6983,11 @@
         "Property 'resumeState' does not exist on type '{ timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; connectionTimeoutMs?: number | undefined; keepPartial?: boolean | undefined; }'.": 1,
         "Property 'resumeState' does not exist on type '{}'.": 1,
         "Property 'retryable' does not exist on type 'Error'.": 1,
-        "Property 'signal' does not exist on type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 1,
         "Property 'signal' does not exist on type '{ timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; connectionTimeoutMs?: number | undefined; keepPartial?: boolean | undefined; }'.": 1,
         "Property 'signal' does not exist on type '{}'.": 8,
         "Property 'taskProtection' does not exist on type '{}'.": 1,
         "Property 'timeoutMs' does not exist on type '{}'.": 1,
-        "Property 'updaterDeps' does not exist on type '{}'.": 1,
-        "Property 'userDataDir' does not exist on type '{}'.": 1
+        "Property 'updaterDeps' does not exist on type '{}'.": 1
       },
       "TS2345": {
         "Argument of type 'number | undefined' is not assignable to parameter of type 'number'.": 1
@@ -7044,7 +6995,6 @@
       "TS2353": {
         "Object literal may only specify known properties, and 'agent' does not exist in type '{ timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; connectionTimeoutMs?: number | undefined; keepPartial?: boolean | undefined; }'.": 1,
         "Object literal may only specify known properties, and 'signal' does not exist in type '{ expectedCheck: object; timeoutMs: number; }'.": 1,
-        "Object literal may only specify known properties, and 'signal' does not exist in type '{ maxAttempts?: number | undefined; retryDelayMs?: number | undefined; attemptTimeoutMs?: number | undefined; }'.": 2,
         "Object literal may only specify known properties, and 'updater' does not exist in type '{ downloadMode: any; }'.": 1
       },
       "TS7005": {
@@ -7056,41 +7006,34 @@
         "Variable 'file' implicitly has an 'any' type.": 3,
         "Variable 'githubTokenProvider' implicitly has an 'any' type.": 1,
         "Variable 'inactivityTimer' implicitly has an 'any' type.": 4,
-        "Variable 'routeProvider' implicitly has an 'any' type.": 1,
         "Variable 'stateSink' implicitly has an 'any' type.": 1,
         "Variable 'updateJournal' implicitly has an 'any' type.": 2
       },
       "TS7006": {
-        "Parameter '_attempt' implicitly has an 'any' type.": 1,
         "Parameter 'asset' implicitly has an 'any' type.": 2,
         "Parameter 'assetName' implicitly has an 'any' type.": 1,
         "Parameter 'assets' implicitly has an 'any' type.": 3,
-        "Parameter 'attempt' implicitly has an 'any' type.": 1,
         "Parameter 'cached' implicitly has an 'any' type.": 1,
         "Parameter 'checksumUrl' implicitly has an 'any' type.": 1,
         "Parameter 'current' implicitly has an 'any' type.": 1,
         "Parameter 'deps' implicitly has an 'any' type.": 1,
         "Parameter 'dest' implicitly has an 'any' type.": 8,
-        "Parameter 'error' implicitly has an 'any' type.": 2,
+        "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'expected' implicitly has an 'any' type.": 1,
-        "Parameter 'file' implicitly has an 'any' type.": 3,
+        "Parameter 'file' implicitly has an 'any' type.": 2,
         "Parameter 'firstHop' implicitly has an 'any' type.": 1,
         "Parameter 'hops' implicitly has an 'any' type.": 1,
-        "Parameter 'info' implicitly has an 'any' type.": 6,
+        "Parameter 'info' implicitly has an 'any' type.": 5,
         "Parameter 'left' implicitly has an 'any' type.": 1,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'onProgress' implicitly has an 'any' type.": 8,
         "Parameter 'progress' implicitly has an 'any' type.": 2,
-        "Parameter 'provider' implicitly has an 'any' type.": 2,
+        "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'release' implicitly has an 'any' type.": 1,
-        "Parameter 'remainingMs' implicitly has an 'any' type.": 2,
-        "Parameter 'retry' implicitly has an 'any' type.": 2,
         "Parameter 'right' implicitly has an 'any' type.": 1,
         "Parameter 'route' implicitly has an 'any' type.": 1,
-        "Parameter 'run' implicitly has an 'any' type.": 1,
-        "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'sink' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 1,
@@ -7099,10 +7042,7 @@
         "Parameter 'value' implicitly has an 'any' type.": 1
       },
       "TS7031": {
-        "Binding element 'installerArgs' implicitly has an 'any[]' type.": 1,
-        "Binding element 'onRetry' implicitly has an 'any' type.": 1,
-        "Binding element 'signal' implicitly has an 'any' type.": 1,
-        "Binding element 'timeoutMs' implicitly has an 'any' type.": 1
+        "Binding element 'installerArgs' implicitly has an 'any[]' type.": 1
       },
       "TS7034": {
         "Variable 'activeRequest' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -7113,7 +7053,6 @@
         "Variable 'file' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'githubTokenProvider' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'inactivityTimer' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'routeProvider' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'stateSink' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'updateJournal' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
@@ -7424,31 +7363,6 @@
       },
       "TS7034": {
         "Variable 'stack' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "src/renderer/file-preview.js": {
-      "TS18047": {
-        "'root' is possibly 'null'.": 4
-      },
-      "TS2339": {
-        "Property 'filePreview' does not exist on type 'Window & typeof globalThis'.": 4,
-        "Property 'shellFeedback' does not exist on type 'Window & typeof globalThis'.": 1
-      },
-      "TS7005": {
-        "Variable 'truncationNotice' implicitly has an 'any' type.": 1
-      },
-      "TS7006": {
-        "Parameter 'child' implicitly has an 'any' type.": 1,
-        "Parameter 'key' implicitly has an 'any' type.": 1,
-        "Parameter 'message' implicitly has an 'any' type.": 1,
-        "Parameter 'state' implicitly has an 'any' type.": 2,
-        "Parameter 'theme' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'truncationNotice' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ loading: string; failed: string; truncated: string; }'.": 1
       }
     },
     "src/renderer/fixture-wait.cjs": {

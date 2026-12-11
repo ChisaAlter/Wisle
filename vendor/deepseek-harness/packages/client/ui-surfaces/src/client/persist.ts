@@ -244,6 +244,19 @@ function sanitizeSurface(raw: unknown): Surface | undefined {
       if (typeof relativePath !== 'string' || relativePath.length === 0) return undefined
       return { id: entry.id, kind: 'file', relativePath }
     }
+    case 'whale-ui': {
+      const record = entry as { instanceId?: unknown; title?: unknown; code?: unknown }
+      if (typeof record.instanceId !== 'string' || record.instanceId.length === 0) return undefined
+      if (typeof record.code !== 'string') return undefined
+      const title = typeof record.title === 'string' ? record.title : ''
+      return {
+        id: entry.id,
+        kind: 'whale-ui',
+        instanceId: record.instanceId,
+        title,
+        code: record.code,
+      }
+    }
     default:
       return undefined
   }

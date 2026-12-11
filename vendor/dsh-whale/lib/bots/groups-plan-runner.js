@@ -194,12 +194,26 @@ export function createPlanExecutionRunner(deps) {
 
   /** @param {string} messageId @param {string} stepId @param {any} res */
   function recordPlanStepResult(messageId, stepId, res) {
+    const verifyStatus = res?.verifyStatus
+      ?? (res?.verify ? (res.verify.ok ? 'passed' : 'failed') : null);
+    const verifyExitCode = typeof res?.verifyExitCode === 'number'
+      ? res.verifyExitCode
+      : (typeof res?.verify?.exitCode === 'number' ? res.verify.exitCode : null);
     groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
       ...msg,
       planGate: {
         ...msg.planGate,
         steps: (msg.planGate?.steps ?? []).map((/** @type {any} */ s) => (
-          s.stepId === stepId ? { ...s, status: res.status ?? 'done', reply: res.reply ?? null, error: res.error ?? null } : s
+          s.stepId === stepId
+            ? {
+              ...s,
+              status: res.status ?? 'done',
+              ...(verifyStatus !== null ? { verifyStatus } : {}),
+              ...(verifyExitCode !== null ? { verifyExitCode } : {}),
+              reply: res.reply ?? null,
+              error: res.error ?? null,
+            }
+            : s
         )),
       },
     }));

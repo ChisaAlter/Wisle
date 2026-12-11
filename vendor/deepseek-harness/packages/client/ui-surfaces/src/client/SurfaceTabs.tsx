@@ -56,6 +56,8 @@ export function surfaceTitle(surface: Surface, t: SurfaceTabsProps['t']): string
       const slash = surface.relativePath.lastIndexOf('/')
       return slash < 0 ? surface.relativePath : surface.relativePath.slice(slash + 1)
     }
+    case 'whale-ui':
+      return surface.title.trim().length > 0 ? surface.title : t('card.whaleUi')
     /* v8 ignore next -- Surface is a closed union; the never arm is uninhabited. */
     default: {
       const _never: never = surface
