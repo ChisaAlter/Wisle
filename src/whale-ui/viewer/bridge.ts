@@ -1,6 +1,19 @@
-import { isHostMessage, WHALE_CHANNEL, WHALE_FRAME_PREFIX, WHALE_VERSION, type HostMessage, type ViewerEvent } from './protocol.ts';
+import {
+  DEFAULT_WHALE_CAPABILITIES,
+  isHostMessage,
+  resolveWhaleCapabilities,
+  WHALE_CHANNEL,
+  WHALE_FRAME_PREFIX,
+  WHALE_VERSION,
+  type HostMessage,
+  type ResourcePath,
+  type ViewerEvent,
+  type WhaleCapabilities,
+} from './protocol.ts';
 
 type RenderMessage = Extract<HostMessage, { type: 'render' }>;
+type ContextMessage = Extract<HostMessage, { type: 'context' }>;
+type StatePatchMessage = Extract<HostMessage, { type: 'state-patch' }>;
 type Pending = { resolve: (value: HostMessage) => void; reject: (error: Error) => void };
 type ActionPayload =
   | { action: 'assistant'; message: string; formState?: unknown; context?: unknown }
@@ -8,8 +21,13 @@ type ActionPayload =
   | { action: 'open-url'; url: string }
   | { action: 'download'; filename: string; mime: string; content: string };
 
+export type HostBridgeHandlers = {
+  onContext?: (message: ContextMessage) => void;
+  onStatePatch?: (message: StatePatchMessage) => void;
+};
+
 /** An iframe has one parent, one instance, and one pending-operation owner. */
-export function createHostBridge(onRender: (message: RenderMessage) => void) {
+export function createHostBridge(onRender: (message: RenderMessage) => void, handlers?: HostBridgeHandlers) {
   const instanceId = window.name.startsWith(WHALE_FRAME_PREFIX) ? window.name.slice(WHALE_FRAME_PREFIX.length) : '';
   if (!instanceId || window.parent === window) throw new Error('Whale UI requires its conversation host.');
   let parentOrigin = '*';
@@ -17,6 +35,7 @@ export function createHostBridge(onRender: (message: RenderMessage) => void) {
   let sourceRevision = 0;
   let source = '';
   let disposed = false;
+  let capabilities: Required<WhaleCapabilities> = DEFAULT_WHALE_CAPABILITIES;
   const pending = new Map<string, Pending>();
   const post = (event: ViewerEvent) => {
     window.parent.postMessage({ channel: WHALE_CHANNEL, version: WHALE_VERSION, instanceId, ...event }, parentOrigin);
@@ -41,9 +60,17 @@ export function createHostBridge(onRender: (message: RenderMessage) => void) {
     if (event.origin !== 'null') parentOrigin = event.origin;
     const message = event.data;
     if (message.type === 'render') {
+      if (message.capabilities !== undefined) capabilities = resolveWhaleCapabilities(message.capabilities);
       const next = JSON.stringify([message.language, message.program, message.streaming]);
       if (next !== source) { source = next; sourceRevision++; }
       onRender(message); return;
+    }
+    if (message.type === 'context') {
+      if (message.capabilities !== undefined) capabilities = resolveWhaleCapabilities(message.capabilities);
+      handlers?.onContext?.(message); return;
+    }
+    if (message.type === 'state-patch') {
+      handlers?.onStatePatch?.(message); return;
     }
     const operation = pending.get(message.requestId);
     if (!operation) return;
@@ -52,6 +79,12 @@ export function createHostBridge(onRender: (message: RenderMessage) => void) {
   };
   window.addEventListener('message', receive);
   const action = async (payload: ActionPayload) => {
+    if (!capabilities.actions.includes(payload.action)) {
+      throw new Error(`Whale UI host does not support the ${payload.action} action.`);
+    }
+    if (capabilities.offline && payload.action === 'assistant') {
+      throw new Error('Sending messages to the assistant is unavailable offline.');
+    }
     const response = await request({ type: 'action', ...payload } as Omit<Extract<ViewerEvent, { requestId: string }>, 'requestId'>);
     if (response.type !== 'action-response') throw new Error('Whale UI action response is invalid.');
     if (!response.result.ok) throw new Error(response.result.error);
@@ -76,6 +109,12 @@ export function createHostBridge(onRender: (message: RenderMessage) => void) {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(raw, 'https://whale-ui.invalid');
       if (!raw.startsWith('/') || !resourcePaths.has(url.pathname)) return originalFetch(input, init);
+      if (capabilities.offline || !capabilities.resources.includes(url.pathname as ResourcePath)) {
+        return new Response(JSON.stringify({ error: 'Whale UI host resource is unavailable.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const response = await request({ type: 'resource', path: url.pathname, query: Object.fromEntries(url.searchParams) } as Omit<Extract<ViewerEvent, { requestId: string }>, 'requestId'>, init?.signal ?? (input instanceof Request ? input.signal : undefined));
       if (response.type !== 'resource-response') throw new Error('Whale UI resource response is invalid.');
       return new Response([204, 205, 304].includes(response.status) ? null : JSON.stringify(response.body), { status: response.status, headers: { 'Content-Type': 'application/json' } });
@@ -113,5 +152,5 @@ export function createHostBridge(onRender: (message: RenderMessage) => void) {
     window.removeEventListener('pagehide', dispose);
   };
   window.addEventListener('pagehide', dispose, { once: true });
-  return { instanceId, post, action, bundle, installBrowserAdapters, dispose };
+  return { instanceId, post, action, bundle, getCapabilities: () => capabilities, installBrowserAdapters, dispose };
 }

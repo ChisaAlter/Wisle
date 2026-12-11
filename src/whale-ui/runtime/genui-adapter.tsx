@@ -3,10 +3,28 @@ import { z } from 'zod/v4';
 import { defineComponent, useComponentIdentity, useComponentState, useIsStreaming, useTriggerAction } from '../react/index.ts';
 import { ExportableGenuiBlock, COMPONENT_SCHEMAS, GENUI_NATIVE_TYPES, processGenuiSpec, resolveFence, type BlockInteractionState, type GenuiActionHandler, type GenuiProcessResult, type GenuiSpec } from '../genui/embed.ts';
 import { specFingerprint } from '../genui/client/GenuiBlock.tsx';
+import { walkRawGenuiNodes } from '../genui/client/walk-spec.ts';
 import type { Diagnostic, SourceLanguage } from '../viewer/protocol.ts';
 import { specialized } from './genui-definitions.ts';
 import { RenderDiagnosticsContext } from './render-diagnostics.ts';
 import type { GenuiRenderDiagnosticsSnapshot } from '../genui/client/render-diagnostics.tsx';
+
+export const HEAVY_STREAMING_TYPES = new Set(['echart', 'map', 'scene3d', 'mermaid', 'plot', 'diagram']);
+
+export function containsHeavyStreamingNode(spec: unknown): boolean {
+  let found = false;
+  walkRawGenuiNodes(spec, node => {
+    if (typeof node.type === 'string' && HEAVY_STREAMING_TYPES.has(node.type)) found = true;
+  });
+  return found;
+}
+
+function StreamingPlaceholder({ kind }: { kind?: string }) {
+  return <div className="whale-streaming-placeholder" role="status" aria-busy="true" data-whale-streaming-kind={kind}>
+    <span className="whale-streaming-placeholder-bar" />
+    <span className="whale-streaming-placeholder-bar short" />
+  </div>;
+}
 
 const EMPTY_GENUI_STATE: BlockInteractionState = {};
 const processedSpecCache = new WeakMap<Record<string, unknown>, GenuiProcessResult>();
@@ -50,6 +68,8 @@ function GenuiContent({ spec, identity }: { spec: GenuiSpec; identity: string })
     } catch (error) { return { status: 'failed', message: error instanceof Error ? error.message : String(error) }; }
   }, [trigger]);
   const update = useCallback((value: BlockInteractionState) => { setState(value); }, [setState]);
+  const hasHeavyStreaming = useMemo(() => (streaming ? containsHeavyStreamingNode(spec) : false), [streaming, spec]);
+  if (hasHeavyStreaming) return <StreamingPlaceholder />;
   const diagnosticSourceId = owner?.sourceId ?? specFingerprint(spec);
   return <ExportableGenuiBlock spec={spec} stateKey={identity} animateEntrance={streaming} exportEnabled={!streaming}
     initialState={state} onStateChange={update} onAction={streaming ? undefined : act}
@@ -62,7 +82,9 @@ const Genui = defineComponent({
   props: z.object({ spec: specValue }),
   description: 'Render an existing declarative GenUI specification with the shared Whale UI state and action host.',
   component: ({ props, statementId }) => {
+    const streaming = useIsStreaming();
     const result = useMemo(() => getProcessedSpec(props.spec), [props.spec]);
+    if (streaming && containsHeavyStreamingNode(result.spec ?? props.spec)) return <StreamingPlaceholder />;
     if (!result.spec || result.errors.length) throw new Error(result.errors.join('\n') || 'The GenUI specification is invalid.');
     return <GenuiContent spec={result.spec} identity={statementId ?? 'genui'} />;
   },
@@ -74,7 +96,9 @@ export const genuiComponents = [Genui, ...specialized.map(([name, type, descript
   props: z.object({ options: specValue }),
   description: `${description} Pass the options object from the ${type} component schema.`,
   component: ({ props, statementId }) => {
+    const streaming = useIsStreaming();
     const result = useMemo(() => getProcessedSpecialized(type, props.options), [props.options]);
+    if (streaming && HEAVY_STREAMING_TYPES.has(type)) return <StreamingPlaceholder kind={type} />;
     if (!result.spec || result.errors.length) throw new Error(result.errors.join('\n') || `${name} options are invalid.`);
     return <GenuiContent spec={result.spec} identity={statementId ?? name} />;
   },

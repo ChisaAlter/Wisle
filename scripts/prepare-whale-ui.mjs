@@ -232,8 +232,15 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
   writeChanged(tempFile, guideBundle.outputFiles[0].text);
   try {
     delete require.cache[tempFile];
-    const guide = require(tempFile).generateWhaleGuide();
-    writeChanged(guideFile, '// Generated from the owned Whale UI component registry by scripts/prepare-whale-ui.mjs.\nexport const WHALE_UI_GUIDE = ' + JSON.stringify(guide) + '\n');
+    const guideModule = require(tempFile);
+    const guide = guideModule.generateWhaleGuide();
+    const compactGuide = guideModule.generateCompactWhaleGuide();
+    writeChanged(
+      guideFile,
+      '// Generated from the owned Whale UI component registry by scripts/prepare-whale-ui.mjs.\n'
+        + 'export const WHALE_UI_COMPACT_GUIDE = ' + JSON.stringify(compactGuide) + '\n'
+        + 'export const WHALE_UI_GUIDE = ' + JSON.stringify(guide) + '\n',
+    );
   } finally {
     // Exact generated path under the owned package; do not remove any user file.
     fs.unlinkSync(tempFile);

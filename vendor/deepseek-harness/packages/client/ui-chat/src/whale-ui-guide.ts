@@ -1,25 +1,12 @@
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { WHALE_UI_GUIDE } from './whale-ui-guide.generated.ts'
+import { WHALE_UI_COMPACT_GUIDE, WHALE_UI_GUIDE } from './whale-ui-guide.generated.ts'
 
 /**
- * Compact static Whale UI summary injected into the default system prompt
- * (~1.4 KB vs ~43 KB full guide) to avoid large first-turn token tax
+ * Compact static Whale UI summary derived from the single-source component
+ * registry (<= 1.5 KB vs ~43 KB full guide) to avoid first-turn token tax
  * while keeping rules deterministic for KV prefix caching.
  */
-export const WHALE_UI_COMPACT_GUIDE = [
-  '## Whale UI (`whale-ui` fences)',
-  '',
-  '- **When to use**: Emit a `whale-ui` code fence when interactive UI, dashboards, forms, charts, diagrams, comparisons, or guided steps improve clarity over plain prose. Use `render_ui` to validate complex Whale UI source before publishing.',
-  '- **Core format**: Declarative `root = Component(...)` assignments (out-of-order definitions hoist cleanly) with `$state` bindings; put brief prose outside the fence.',
-  '- **Component categories**:',
-  '  - **Layout**: Col, Row, Box, Grid, Card, Carousel, Popover, Details, Divider, Spacer',
-  '  - **Text**: Title, Text, Caption, Label, Badge, Link, List, ListItem, Markdown, Quote, Code, Math, Progress',
-  '  - **Inputs**: Button, IconButton, Pressable, Input, TextArea, Select, SegmentedControl, Slider, Checkbox, RadioGroup, DatePicker, Timer, Form',
-  '  - **Media and data**: SearchImage, Image, Icon, Table, Chart, Map, MapMarker, YouTube',
-  '  - **Play & Drawing**: Flashcard, Celebration, Svg, Circle, Ellipse, Rect, Line, Path, Polyline, Polygon, SvgText, HtmlView',
-  '  - **Other**: Genui, Plot, Mermaid, Scene3D, EChart, Diagram, Blocks, Quiz, FileTree, Timeline, Steps, KeyValue, Diff, Json, Tabs, Accordion',
-  '- **Full specification**: When building complex Whale UI layouts or needing exact component signatures, syntax rules, built-in functions, button Action behavior, or hoisting/streaming rules, call `whale_ui_guide` first to retrieve the complete spec.',
-].join('\n')
+export { WHALE_UI_COMPACT_GUIDE }
 
 interface ParsedSection {
   readonly level: 2 | 3

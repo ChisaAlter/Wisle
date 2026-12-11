@@ -3,6 +3,26 @@ import { genuiComponents, genuiSchema } from './genui-adapter.tsx';
 
 export const unifiedLibrary = createWhaleLibrary(genuiComponents);
 
+/** Compact static summary derived from the exact same component registry (<= 1,500 chars). */
+export function generateCompactWhaleGuide(): string {
+  const groups = unifiedLibrary.componentGroups ?? [];
+  const grouped = new Set(groups.flatMap(group => group.components));
+  const other = Object.keys(unifiedLibrary.components).filter(name => !grouped.has(name));
+  const categoryLines = [
+    ...groups.map(group => `  - **${group.name}**: ${group.components.join(', ')}`),
+    ...(other.length > 0 ? [`  - **Other**: ${other.join(', ')}`] : []),
+  ];
+  return [
+    '## Whale UI (`whale-ui` fences)',
+    '',
+    '- **When to use**: Emit a `whale-ui` code fence or call `render_ui` when interactive UI, dashboards, forms, charts, diagrams, or guided steps improve clarity over plain prose.',
+    '- **Core format**: Declarative `root = Component(...)` assignments (out-of-order definitions hoist cleanly) with `$state` bindings; put brief prose outside the fence. Use `render_ui({ targetId, statePatch })` (`"latest"` or surface id) to update `$state` in place without regenerating the page.',
+    '- **Component categories**:',
+    ...categoryLines,
+    '- **Full specification**: Call `whale_ui_guide` before complex layouts to retrieve exact signatures, built-in functions, actions, and streaming rules.',
+  ].join('\n');
+}
+
 /** Generated from the same component definitions consumed by the viewer. */
 export function generateWhaleGuide(): string {
   const language = unifiedLibrary.prompt({

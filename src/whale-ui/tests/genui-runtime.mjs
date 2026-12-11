@@ -24,6 +24,10 @@ const api = await loadGenui(`
  export * from './genui/client/asset-loader.ts'
  export * from './genui/client/genui-runtime/support.ts'
  export * from './runtime/validate-genui.ts'
+ export { HEAVY_STREAMING_TYPES, containsHeavyStreamingNode } from './runtime/genui-adapter.tsx'
+ export { validateWhaleDocument } from './runtime/validate.ts'
+ export { generateCompactWhaleGuide } from './runtime/guide.ts'
+ export { isHostMessage, isStatePatch, isWhaleCapabilities, resolveWhaleCapabilities } from './viewer/protocol.ts'
 `)
 
 test('G6 completed whole-body repair retains the recoverable tail', () => {
@@ -430,4 +434,53 @@ test('switching setGenuiBundleLoader invalidates cached runtime bundle bytes in 
   api.setGenuiBundleLoader(async () => new TextEncoder().encode('// bundle-v2'))
   const secondHtml = await api.buildStandaloneHtml(artifact)
   assert.equal(decodeRuntime(secondHtml), '// bundle-v2')
+})
+
+test('containsHeavyStreamingNode detects direct and nested heavy visualization nodes', () => {
+  assert.deepEqual([...api.HEAVY_STREAMING_TYPES].sort(), ['diagram', 'echart', 'map', 'mermaid', 'plot', 'scene3d'])
+  assert.equal(api.containsHeavyStreamingNode({ items: [{ type: 'text', content: 'light' }] }), false)
+  assert.equal(api.containsHeavyStreamingNode({ items: [{ type: 'echart', chart: 'bar', data: [] }] }), true)
+  assert.equal(
+    api.containsHeavyStreamingNode({
+      items: [{ type: 'tabs', tabs: [{ label: 'T1', items: [{ type: 'col', items: [{ type: 'mermaid', code: 'graph TD; A-->B' }] }] }] }],
+    }),
+    true,
+  )
+})
+
+test('validateWhaleDocument attaches at most 3 deduplicated Hint lines and compact guide stays single-source <= 1500 chars', () => {
+  const mermaidRes = api.validateWhaleDocument('root = Col([Mermaid({})])', 'whale-ui')
+  assert.equal(mermaidRes.complete, false)
+  const mermaidHints = mermaidRes.errors.filter(line => line.startsWith('Hint: '))
+  assert.ok(mermaidHints.length >= 1 && mermaidHints.length <= 3)
+  assert.ok(mermaidHints.some(line => line.includes('Mermaid(') && line.includes('code:string')))
+
+  const typoRes = api.validateWhaleDocument('root = Col([Buttton("x"), Cardd([]), Tabbles([])])', 'whale-ui')
+  assert.equal(typoRes.complete, false)
+  const typoHints = typoRes.errors.filter(line => line.startsWith('Hint: '))
+  assert.ok(typoHints.length >= 1 && typoHints.length <= 3)
+  assert.equal(new Set(typoHints).size, typoHints.length)
+  assert.ok(typoHints.some(line => line.includes('Button(')))
+
+  const compact = api.generateCompactWhaleGuide()
+  assert.ok(compact.length <= 1500)
+  assert.equal(compact.toLowerCase().includes('openui'), false)
+  assert.match(compact, /statePatch/)
+  for (const cat of ['Layout', 'Text', 'Inputs', 'Media and data', 'Play', 'Drawing', 'Other']) {
+    assert.ok(compact.includes(cat), `missing category ${cat}`)
+  }
+})
+
+test('protocol validators strictly enforce context, capabilities, and state-patch contracts', () => {
+  const base = { channel: 'whale-ui', version: 2, instanceId: 'id-1' }
+  assert.equal(api.isHostMessage({ ...base, type: 'context', locale: 'zh' }, 'id-1'), true)
+  assert.equal(api.isHostMessage({ ...base, type: 'context' }, 'id-1'), false)
+  assert.equal(api.isHostMessage({ ...base, type: 'context', capabilities: { actions: ['clipboard'], offline: true } }, 'id-1'), true)
+  assert.equal(api.isHostMessage({ ...base, type: 'context', capabilities: { actions: ['bogus'] } }, 'id-1'), false)
+  assert.equal(api.isHostMessage({ ...base, type: 'state-patch', patch: { $x: 1 } }, 'id-1'), true)
+  assert.equal(api.isHostMessage({ ...base, type: 'state-patch', patch: { x: 1 } }, 'id-1'), false)
+  assert.equal(api.isHostMessage({ ...base, type: 'state-patch', patch: {} }, 'id-1'), false)
+  const overCap = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`$k${i}`, i]))
+  assert.equal(api.isHostMessage({ ...base, type: 'state-patch', patch: overCap }, 'id-1'), false)
+  assert.deepEqual(api.resolveWhaleCapabilities(undefined).actions, ['assistant', 'open-url', 'clipboard', 'download'])
 })

@@ -60,6 +60,8 @@ async function mount() {
   return { events, element, uncaught,
     diagnostics: () => events.filter(event => event.type === 'diagnostics'),
     async render(program, extra = {}) { current = { ...current, program, ...extra }; await act(async () => dispatch(current)); },
+    async context(payload) { await act(async () => dispatch({ type: 'context', ...payload })); },
+    async statePatch(patch) { await act(async () => dispatch({ type: 'state-patch', patch })); },
     async respond(request, result) { await act(async () => dispatch({ type: 'action-response', requestId: request.requestId, result })); },
     async resourceError(request, error) { await act(async () => dispatch({ type: 'bundle-response', requestId: request.requestId, name: request.name, error })); },
     async close() { await act(async () => root.unmount()); element.remove(); },
@@ -281,4 +283,97 @@ test('Viewer switches genui Carto raster basemap config between light and dark t
     probeEl.remove();
     await app.close();
   }
+});
+
+test('context incremental message updates theme, locale, density, and offline without recompiling or losing input state', async () => {
+  const app = await mount();
+  try {
+    const program = 'root = Col([Input($count,"Count","number"),Button("Add",@Set($count,$count+1))])\n$count = 2';
+    await app.render(program);
+    const input = app.element.querySelector('input[type="number"]');
+    assert.ok(input);
+    await click(app.element.querySelector('button'));
+    assert.equal(input.value, '3');
+
+    const beforeDiagnostics = app.diagnostics().length;
+    await app.context({
+      theme: { appearance: 'dark', variables: { '--dsw-alias-brand-primary': '#f1f2f4' } },
+      locale: 'zh',
+      density: 'coarse',
+      capabilities: { actions: ['clipboard', 'download'], resources: [], offline: true },
+    });
+
+    assert.equal(app.element.querySelector('input[type="number"]'), input, 'input node stays mounted across context update');
+    assert.equal(input.value, '3');
+    assert.equal(document.documentElement.dataset.theme, 'dark');
+    assert.equal(document.documentElement.lang, 'zh-CN');
+    assert.equal(document.documentElement.hasAttribute('data-density-coarse'), true);
+    assert.equal(document.documentElement.hasAttribute('data-offline'), true);
+    assert.equal(app.diagnostics().length, beforeDiagnostics, 'context update does not emit a redundant diagnostics cycle');
+  } finally { await app.close(); }
+});
+
+test('state-patch updates mutable $variables in place, preserves other dirty state, and rejects invalid non-$ keys', async () => {
+  const app = await mount();
+  try {
+    const program = 'root = Col([Input($budget,"Budget","number"),Input($note,"Note","text"),Text("Total: " + $budget)])\n$budget = 100\n$note = "initial"';
+    await app.render(program);
+    const noteInput = app.element.querySelector('input[type="text"]');
+    assert.ok(noteInput);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(noteInput, 'user-edit');
+      noteInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(noteInput.value, 'user-edit');
+
+    await app.statePatch({ $budget: 5000 });
+    assert.match(app.element.textContent, /Total: 5000/);
+    assert.equal(app.element.querySelector('input[type="text"]'), noteInput);
+    assert.equal(noteInput.value, 'user-edit');
+    const lastState = app.events.findLast(event => event.type === 'state');
+    assert.equal(lastState?.state?.values?.$budget, 5000);
+    assert.equal(lastState?.state?.values?.$note, 'user-edit');
+
+    // Non-$ keys and empty patches are rejected at the protocol boundary without altering state.
+    const stateCount = app.events.filter(event => event.type === 'state').length;
+    await app.statePatch({ budget: 9999 });
+    await app.statePatch({});
+    assert.equal(app.events.filter(event => event.type === 'state').length, stateCount);
+    assert.match(app.element.textContent, /Total: 5000/);
+  } finally { await app.close(); }
+});
+
+test('capabilities gate disallowed actions and offline host resources before posting to host', async () => {
+  const app = await mount();
+  try {
+    await app.render('root = Col([Link("External","https://example.com")])', {
+      capabilities: { actions: ['clipboard', 'download'], resources: [], offline: true },
+    });
+    const actionsBefore = app.events.filter(event => event.type === 'action').length;
+    await click(app.element.querySelector('a'));
+    await act(async () => { await new Promise(resolve => setImmediate(resolve)); });
+    assert.equal(app.events.filter(event => event.type === 'action').length, actionsBefore, 'disallowed open-url never posts an action');
+    assert.ok(app.diagnostics().at(-1).diagnostics.some(error => /does not support the open-url action/.test(error.message)));
+
+    const resourcesBefore = app.events.filter(event => event.type === 'resource').length;
+    const response = await window.fetch('/api/wiki?title=Shanghai');
+    assert.equal(response.status, 503);
+    assert.equal(app.events.filter(event => event.type === 'resource').length, resourcesBefore, 'offline resource fetch fails locally');
+  } finally { await app.close(); }
+});
+
+test('heavy visualization nodes render streaming placeholder until settled', async () => {
+  const app = await mount();
+  try {
+    const program = 'root = Col([Title("Chart"),EChart({chart:"bar",data:[{label:"A",value:1}]})])';
+    await app.render(program, { streaming: true });
+    const placeholder = app.element.querySelector('.whale-streaming-placeholder');
+    assert.ok(placeholder, 'streaming EChart shows placeholder skeleton');
+    assert.equal(placeholder.getAttribute('aria-busy'), 'true');
+    assert.equal(app.events.filter(event => event.type === 'bundle').length, 0, 'streaming placeholder does not fetch echarts bundle');
+
+    await app.render(program, { streaming: false });
+    assert.equal(app.element.querySelector('.whale-streaming-placeholder'), null, 'placeholder clears after settlement');
+    assert.ok(app.events.some(event => event.type === 'bundle' && event.name === 'echarts-core.js'), 'settled EChart requests bundle');
+  } finally { await app.close(); }
 });

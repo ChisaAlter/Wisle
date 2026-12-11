@@ -7,7 +7,7 @@ import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Chat from '../src/index.ts'
-import { WHALE_UI_GUIDE } from '../src/whale-ui-guide.generated.ts'
+import { WHALE_UI_COMPACT_GUIDE as GENERATED_COMPACT_GUIDE, WHALE_UI_GUIDE } from '../src/whale-ui-guide.generated.ts'
 import { WHALE_UI_COMPACT_GUIDE, filterWhaleUiGuide } from '../src/whale-ui-guide.ts'
 
 const HOST = fileURLToPath(new URL('../../../../../../src/renderer/whale-ui/host.cjs', import.meta.url))
@@ -42,12 +42,14 @@ async function executeGuideTool(args: Record<string, unknown>) {
 
 describe('Whale UI compact prompt and on-demand guide tool', () => {
   it('keeps the injected system prompt under 1500 chars while referencing render_ui, whale-ui fences, categories, and whale_ui_guide', async () => {
+    expect(WHALE_UI_COMPACT_GUIDE).toBe(GENERATED_COMPACT_GUIDE)
     expect(WHALE_UI_COMPACT_GUIDE.length).toBeLessThanOrEqual(1500)
     expect(WHALE_UI_COMPACT_GUIDE.length).toBeLessThanOrEqual(1800)
     expect(WHALE_UI_GUIDE.length).toBeGreaterThan(40000)
     expect(WHALE_UI_COMPACT_GUIDE).toContain('whale-ui')
     expect(WHALE_UI_COMPACT_GUIDE.toLowerCase()).not.toContain('openui')
     expect(WHALE_UI_COMPACT_GUIDE).toContain('render_ui')
+    expect(WHALE_UI_COMPACT_GUIDE).toContain('statePatch')
     expect(WHALE_UI_COMPACT_GUIDE).toContain('whale_ui_guide')
     for (const category of ['Layout', 'Text', 'Inputs', 'Media and data', 'Play', 'Drawing', 'Other']) {
       expect(WHALE_UI_COMPACT_GUIDE).toContain(category)
