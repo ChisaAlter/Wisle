@@ -1,8 +1,8 @@
 /** Window-chrome controls for the desktop top tabbar and hidden macOS sidebar (frame shell.leading seat). */
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import {
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, Tooltip,
+  focusWithoutRing, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, isBehindModal, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the frame's shell.leading slot declaration and ShellMode types.
@@ -38,11 +38,28 @@ export function HeaderLeadingControls({
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   const searchShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.search'))
+  const searchBtnRef = useRef<HTMLButtonElement>(null)
+  const toggleBtnRef = useRef<HTMLButtonElement>(null)
   const chrome = useSyncExternalStore(
     sidebarChrome?.state.subscribe ?? noopSubscribe,
     () => sidebarChrome?.state.getSnapshot() ?? FALLBACK_CHROME,
     () => FALLBACK_CHROME,
   )
+
+  useEffect(() => {
+    if (sidebarChrome === undefined || !desktopTabs) return
+    sidebarChrome.bindFocusHandlers({
+      toggle: () => {
+        const button = toggleBtnRef.current
+        if (button !== null && !isBehindModal(button)) focusWithoutRing(button, { preventScroll: true })
+      },
+      search: () => {
+        const button = searchBtnRef.current
+        if (button !== null && !isBehindModal(button)) button.focus({ preventScroll: true })
+      },
+    })
+    return () => { sidebarChrome.bindFocusHandlers(null) }
+  }, [sidebarChrome, desktopTabs])
 
   if (desktopTabs) {
     const toggleLabel = chrome.collapsed ? t('toggle.open') : t('toggle.collapse')
@@ -50,6 +67,7 @@ export function HeaderLeadingControls({
       <div className={clsx(css.controls, css.desktopPair)} data-dsh-desktop-leading="">
         <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} side="bottom" delayMs={500} portal>
           <button
+            ref={searchBtnRef}
             type="button"
             className={clsx(css.iconButton, chrome.searchOpen && css.active)}
             data-dsh-sidebar-search="true"
@@ -65,6 +83,7 @@ export function HeaderLeadingControls({
         </Tooltip>
         <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} portal>
           <button
+            ref={toggleBtnRef}
             data-sidebar-opener
             data-sidebar-toggle
             data-dsh-sidebar-toggle

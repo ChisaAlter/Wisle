@@ -24,7 +24,7 @@ const { migrateMacosKeychainSecrets } = require('./macos-keychain-migration');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const { DESKTOP_PET_FEATURE, configureDesktopPet, getDesktopPet } = require('./desktop-pet');
 const { LIVE2D_PET_FEATURE, configureLive2dPet, getLive2dPet } = require('./desktop-live2d');
-const { watchSystemTheme, currentTheme, applyAppTheme } = require('./chrome');
+const { watchSystemTheme, currentTheme, applyAppTheme, applyAppLocale } = require('./chrome');
 const {
   applyRendererConfigPatch, disablePlugins, dshKernelState, enablePlugin, pluginRemoveGuardError, configureProfileOps,
 } = require('./profile-ops');
@@ -375,6 +375,7 @@ async function runAppReady({
           const next = applyRendererConfigPatch(patch, /** @type {Record<string, any>} */ ({
             app,
             applyAppTheme,
+            applyAppLocale,
             harness,
             startHarness: restartWithCleanup,
             log: (/** @type {string} */ line) => dsh.log(line, 'app'),

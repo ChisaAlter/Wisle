@@ -384,11 +384,12 @@ export function SidebarRoot({
     const controlled = sidebarFocus.current?.getAttribute('aria-controls')?.split(/\s+/) ?? []
     const ownsMenuFocus = controlled.some(id => document.getElementById(id)?.contains(document.activeElement))
     if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus) return
+    if (desktopTabs && sidebarChrome?.focusControl('toggle') === true) return
     const opener = drawer
       ? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
       : column.current?.querySelector<HTMLElement>('[data-sidebar-toggle]')
     if (opener != null && !isBehindModal(opener)) focusWithoutRing(opener, { preventScroll: true })
-  }, [drawer, collapsed])
+  }, [drawer, collapsed, desktopTabs, sidebarChrome])
   const [pointerInside, setPointerInside] = useState(false)
 
   const buildVersion = localBuildVersion()
@@ -574,6 +575,7 @@ export function SidebarRoot({
                 if (event.key !== 'Escape') return
                 event.preventDefault()
                 clearUnifiedSearch()
+                if (desktopTabs && sidebarChrome?.focusControl('search') === true) return
                 unifiedSearchBtnRef.current?.focus({ preventScroll: true })
               }}
             />
