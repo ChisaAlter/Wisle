@@ -400,6 +400,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
             Promise.resolve().then(() => state.approvalMonitor?.dispose()),
             Promise.resolve().then(() => state.starPrompt?.dispose()),
             Promise.resolve().then(() => state.bgDesktop?.dispose?.()),
+            Promise.resolve().then(() => state.disposeFileDrag?.()),
             Promise.resolve().then(() => stopDesktopInstallControl()),
             Promise.resolve().then(() => taskControlPeer.stop()),
             Promise.resolve().then(() => taskProtection.cleanupAfterQuit()),

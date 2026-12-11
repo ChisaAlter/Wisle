@@ -560,3 +560,81 @@ test('MapNode switches styles in place via setStyle and map-core restores routes
     URL.revokeObjectURL = prevRevokeObjectURL
   }
 })
+
+test('EChartNode debounces ResizeObserver via RAF, cancels pending frame and disposes on unmount, and reads menu/layer tokens for tooltip', async () => {
+  const OriginalResizeObserver = globalThis.ResizeObserver
+  let resizeCallback = null
+  let disconnected = 0
+  let resizeCalls = 0
+  let disposeCalls = 0
+  const queuedFrames = new Map()
+  let nextFrameId = 10
+  const originalRaf = globalThis.requestAnimationFrame
+  const originalCancel = globalThis.cancelAnimationFrame
+  const cancelledIds = []
+  globalThis.ResizeObserver = class {
+    constructor(callback) { resizeCallback = callback }
+    observe() {}
+    disconnect() { disconnected++ }
+  }
+  globalThis.requestAnimationFrame = callback => {
+    const id = nextFrameId++
+    queuedFrames.set(id, callback)
+    return id
+  }
+  globalThis.cancelAnimationFrame = id => {
+    cancelledIds.push(id)
+    queuedFrames.delete(id)
+  }
+  try {
+    document.body.style.setProperty('--dsw-specific-menu', 'rgb(30, 35, 45)')
+    document.body.style.setProperty('--dsw-alias-border-l3', 'rgb(90, 95, 110)')
+    const host = document.createElement('div')
+    env.container.appendChild(host)
+    const local = await loadGenui(`
+      export { EChartNode, presetOption } from './genui/client/EChartNode.tsx'
+      export { setGenuiAssetLoader } from './genui/client/asset-loader.ts'
+    `)
+    const opt = local.presetOption({ type: 'echart', preset: 'bar', data: [{ label: 'A', value: 1 }] }, host)
+    assert.equal(opt.tooltip.backgroundColor, 'rgb(30, 35, 45)')
+    assert.equal(opt.tooltip.borderColor, 'rgb(90, 95, 110)')
+
+    local.setGenuiAssetLoader(async () => ({
+      createChart: async () => ({
+        setOption() {},
+        resize() { resizeCalls++ },
+        dispose() { disposeCalls++ },
+      }),
+    }))
+    await render(h(local.EChartNode, { node: { type: 'echart', preset: 'bar', data: [{ label: 'A', value: 1 }] } }))
+    assert.ok(resizeCallback !== null)
+
+    // Burst ResizeObserver events coalesce into the latest RAF callback.
+    resizeCallback()
+    resizeCallback()
+    resizeCallback()
+    assert.equal(resizeCalls, 0)
+    assert.equal(queuedFrames.size, 1)
+    assert.equal(cancelledIds.length, 2)
+
+    const [firstFrame] = [...queuedFrames.values()]
+    queuedFrames.clear()
+    firstFrame(performance.now())
+    assert.equal(resizeCalls, 1)
+
+    // Pending RAF is cancelled cleanly on unmount alongside disconnect() and dispose().
+    resizeCallback()
+    assert.equal(queuedFrames.size, 1)
+    await unmount()
+    assert.equal(queuedFrames.size, 0)
+    assert.equal(disconnected, 1)
+    assert.equal(disposeCalls, 1)
+    assert.equal(resizeCalls, 1)
+  } finally {
+    document.body.style.removeProperty('--dsw-specific-menu')
+    document.body.style.removeProperty('--dsw-alias-border-l3')
+    globalThis.ResizeObserver = OriginalResizeObserver
+    globalThis.requestAnimationFrame = originalRaf
+    globalThis.cancelAnimationFrame = originalCancel
+  }
+})
