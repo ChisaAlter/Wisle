@@ -36,9 +36,9 @@ declare module '@deepseek-ai/cordis' {
      * `tool/ptc-dispatch` event. `next()` keeps the
      * content unchanged; a listener may return replacement blocks (e.g. the
      * spill policy's preview + locator for an oversized text result). Only the
-     * logged copy is affected — the program already received the complete
-     * value, and the model sees neither. A throwing listener is contained:
-     * the bridge falls back to logging the original settled content.
+     * logged copy is affected — the program already received the redacted
+     * value, and the model sees neither. A throwing listener fails closed:
+     * the bridge records a fixed redaction failure placeholder instead of raw output.
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
      * @param dispatch - the parent execution, sub-call identity, and the settled content to log.
      * @mode waterfall

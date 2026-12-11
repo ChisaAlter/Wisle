@@ -6,12 +6,15 @@ const { prepareDshImForStart } = require('./dsh-im-desktop');
 const { prepareDshCloudForStart, resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
 const { startDshProjectForStart } = require('./dsh-project-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
+const { prepareEngineeringPolicyForStart } = require('./dsh-engineering-policy-desktop');
 const importGuard = require('./import-guard');
 const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 
 const DEFAULT_STABLE_MS = 60_000;
 const MAX_RESTART_DELAY_MS = 30_000;
 const STOP_DRAIN_MS = 2000;
+const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
+const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
 function errorMessage(error) {
   if (error instanceof Error) return error.message;
@@ -61,33 +64,24 @@ class HarnessController extends EventEmitter {
     this.currentConfigRevision = options.currentConfigRevision || (() => undefined);
     this.stripDroppedPlugins = options.stripDroppedPlugins;
     this.ensureDesktopInstallPlugin = options.ensureDesktopInstallPlugin || (() => {});
-    this.ensureTaskControlPlugin = options.ensureTaskControlPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDesktopPlatformSession = options.ensureDesktopPlatformSession
-      || (async () => ({ ok: true, added: false }));
+    this.ensureTaskControlPlugin = ensureFn(options.ensureTaskControlPlugin);
+    this.ensureEngineeringPolicyPlugin = ensureFn(options.ensureEngineeringPolicyPlugin);
+    this.ensureDesktopPlatformSession = ensureFn(options.ensureDesktopPlatformSession);
     this.ensureDesktopSidebarBrowser = options.ensureDesktopSidebarBrowser;
-    this.ensureDesktopAcpAgents = options.ensureDesktopAcpAgents
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDesktopAcpAgents = ensureFn(options.ensureDesktopAcpAgents);
     this.removeDshMarketPreset = options.removeDshMarketPreset
       || (async () => ({ ok: true, changed: false }));
-    this.ensureUsagePanelPlugin = options.ensureUsagePanelPlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureUsagePanelPlugin = ensureFn(options.ensureUsagePanelPlugin);
     this.ensureSessionSearchOverlay = options.ensureSessionSearchOverlay
       || (async () => ({ ok: true }));
-    this.ensureDshImPlugin = options.ensureDshImPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDshProjectPlugin = options.ensureDshProjectPlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshImPlugin = ensureFn(options.ensureDshImPlugin);
+    this.ensureDshProjectPlugin = ensureFn(options.ensureDshProjectPlugin);
     this.projectAvailable = options.projectAvailable || (() => true);
-    this.ensureDshWhalePlugin = options.ensureDshWhalePlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDshRemotePlugin = options.ensureDshRemotePlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
+    this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
     this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
-    this.ensureDshPadPlugin = options.ensureDshPadPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDeepSeekToolsPlugin = options.ensureDeepSeekToolsPlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshPadPlugin = ensureFn(options.ensureDshPadPlugin);
+    this.ensureDeepSeekToolsPlugin = ensureFn(options.ensureDeepSeekToolsPlugin);
     this.ensureDesktopMarket = options.ensureDesktopMarket
       || (async () => ({ ok: true, added: false }));
     this.ensureDesktopOfficeRuntime = options.ensureDesktopOfficeRuntime
@@ -673,6 +667,7 @@ class HarnessController extends EventEmitter {
       }
       throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`);
     }
+    await prepareEngineeringPolicyForStart(this, checkCurrent, patchFiles);
     // Independent overlays (no shared cordis.patch.yml mutation) yield between sync FS probes.
     const [platformSession, sidebarBrowser, acpAgents, office] = await this.runYieldedPrepBatch([
       () => this.prepareLoggedStep('平台文档会话路由未接入', () => (typeof this.ensureDesktopPlatformSession === 'function' ? this.ensureDesktopPlatformSession() : null), checkCurrent),
