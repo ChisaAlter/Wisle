@@ -1020,17 +1020,22 @@ test('threads 5 groups, approve/stop/retry/resolve, right-click 2-step delete, d
     await act(async () => { retryMenuItem.click() })
     assert.ok(b.apiCalls.some((c) => c.method === 'POST' && c.pathname === '/projects/p-11111111/tasks/t-fail3333/retry'))
 
-    // Right-click review task -> 2-step Delete & Archive Session
+    // Right-click review task -> untimed DeleteTaskModal with Delete & Archive Session (zero lockout sleep)
     const reviewCard = [...b.container.querySelectorAll('.pj-task-card')].find((el) => el.textContent.includes('Audit diff endpoint'))
     await act(async () => {
       reviewCard.dispatchEvent(new b.dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 200 }))
     })
     const delMenuItem = [...b.container.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('删除'))
+    assert.ok(delMenuItem)
     await act(async () => { delMenuItem.click() })
-    await act(async () => { await new Promise((r) => setTimeout(r, 550)) })
-    const delArchiveItem = [...b.container.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('删除并归档会话'))
-    assert.ok(delArchiveItem)
-    await act(async () => { delArchiveItem.click() })
+    const delDlg = b.container.querySelector('[role="dialog"][aria-label*="Audit diff endpoint"]')
+    assert.ok(delDlg, 'Delete must open untimed confirmation modal')
+    const archiveSwitch = delDlg.querySelector('[role="switch"]')
+    assert.ok(archiveSwitch, 'task with childSessionId must expose archive session toggle')
+    await act(async () => { archiveSwitch.click() })
+    const confirmArchiveBtn = [...delDlg.querySelectorAll('button')].find((el) => el.textContent === '删除并归档会话')
+    assert.ok(confirmArchiveBtn)
+    await act(async () => { confirmArchiveBtn.click() })
     assert.ok(b.apiCalls.some((c) => c.method === 'DELETE' && c.pathname === '/projects/p-11111111/tasks/t-rev22222' && c.search === '?session=archive'))
 
     // Click running task card -> opens Master-Detail with native worker conversation + Diff tab
@@ -1173,21 +1178,28 @@ test('threads search, filter popover, 409 running archive refusal, memory CRUD, 
     await act(async () => { showAll.click() })
     assert.equal(b.container.querySelectorAll('.pj-group-btn').length, 5)
 
-    // Right-click running task -> Delete and archive session -> 409 keeps task on board & shows toast
+    // Right-click running task -> Delete and archive session via untimed modal -> 409 keeps task on board & shows toast
     const runCard = [...b.container.querySelectorAll('.pj-task-card')].find((el) => el.textContent.includes('Implement SSE backend'))
     await act(async () => {
       runCard.dispatchEvent(new b.dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 }))
     })
     const delItem = [...b.container.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('删除'))
     await act(async () => { delItem.click() })
-    await act(async () => { await new Promise((r) => setTimeout(r, 550)) })
-    const archiveItem = [...b.container.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('删除并归档会话'))
+    const delRunDlg = b.container.querySelector('[role="dialog"][aria-label*="Implement SSE backend"]')
+    assert.ok(delRunDlg)
+    const runArchiveSwitch = delRunDlg.querySelector('[role="switch"]')
+    assert.ok(runArchiveSwitch)
+    await act(async () => { runArchiveSwitch.click() })
+    const confirmRunArchive = [...delRunDlg.querySelectorAll('button')].find((el) => el.textContent === '删除并归档会话')
+    assert.ok(confirmRunArchive)
     await act(async () => {
-      archiveItem.click()
+      confirmRunArchive.click()
       await new Promise((r) => setTimeout(r, 20))
     })
     assert.match(b.container.querySelector('[data-toast]')?.textContent || '', /执行者仍在运行/)
     assert.ok(b.projectsState[0].tasks.some((tk) => tk.id === 't-run11111'), '409 must keep running task')
+    const closeDelRunDlg = delRunDlg.querySelector('button[aria-label="关闭"]')
+    if (closeDelRunDlg) await act(async () => { closeDelRunDlg.click() })
 
     // Settings: free-text model fallback + 2-step Archive project + Memory create/edit/delete
     const settingsBtn = b.container.querySelector('button[aria-label="项目设置"]')
@@ -1833,3 +1845,316 @@ test('typing into TaskDiffPanel feedback input does not re-split diffText or re-
     await b.cleanup()
   }
 })
+
+test('ProjectsOverview cards use article + native sibling buttons with zero nested interactive roles', async () => {
+  const b = makeBench({ coordinatorSessionId: 'sess-coord-main' })
+  try {
+    await b.mountPage()
+    // Navigate back to ProjectsOverview
+    const allBtn = b.container.querySelector('button[aria-label="全部项目"]')
+    assert.ok(allBtn)
+    await act(async () => { allBtn.click() })
+
+    const cards = [...b.container.querySelectorAll('.pj-card')]
+    assert.equal(cards.length, 1)
+    const card = cards[0]
+    assert.equal(card.tagName, 'ARTICLE', 'project card must be a semantic <article>')
+    assert.equal(card.getAttribute('role'), null, 'project card must not carry role="button"')
+    assert.equal(card.getAttribute('tabindex'), null, 'project card must not be a focusable container')
+    assert.equal(card.querySelector('[role="button"] button'), null, 'must never nest buttons inside role="button"')
+
+    const openBtn = card.querySelector('h2.pj-card-name > button.pj-card-open-btn[type="button"]')
+    assert.ok(openBtn, 'project title must render a native button inside h2')
+    assert.equal(openBtn.textContent, 'Alpha Project')
+
+    // Action buttons are independent siblings; Enter/Space on Settings/Archive/Delete does NOT open the project
+    const settingsBtn = card.querySelector('button[aria-label="项目设置: Alpha Project"]')
+    const archiveBtn = card.querySelector('button[aria-label="归档项目: Alpha Project"]')
+    const deleteBtn = card.querySelector('button[aria-label="删除项目: Alpha Project"]')
+    assert.ok(settingsBtn && archiveBtn && deleteBtn)
+    assert.equal(openBtn.contains(settingsBtn), false)
+    assert.equal(openBtn.contains(archiveBtn), false)
+    assert.equal(openBtn.contains(deleteBtn), false)
+
+    // Keydown Enter/Space on Delete button does not bubble into a card-open handler
+    await act(async () => {
+      deleteBtn.focus()
+      deleteBtn.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      deleteBtn.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    })
+    assert.ok(b.container.querySelector('[data-projects-overview="true"]'), 'keydown on card action button must not navigate into workspace')
+
+    // Clicking Delete opens DeleteProjectModal while staying on overview
+    await act(async () => { deleteBtn.click() })
+    assert.ok(b.container.querySelector('[role="dialog"][aria-label*="Alpha Project"]'))
+    assert.ok(b.container.querySelector('[data-projects-overview="true"]'))
+    const closeDel = b.container.querySelector('[role="dialog"] button[aria-label="关闭"]')
+    await act(async () => { closeDel.click() })
+
+    // Clicking native title button opens the project workspace
+    await act(async () => { openBtn.click() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    assert.equal(b.container.querySelector('[data-projects-overview="true"]'), null)
+    assert.ok(b.container.querySelector('[data-projects-topbar="true"]'))
+  } finally {
+    await b.cleanup()
+  }
+})
+
+test('task menu keyboard triggers (button, Shift+F10, ContextMenu), menu arrow/Escape focus return, Primitives.Menu delegation, and TaskDetailStage Delete button', async () => {
+  const b = makeBench({ coordinatorSessionId: 'sess-coord-main' })
+  try {
+    await b.mountPage()
+
+    // Every task card has a visible keyboard-focusable sibling menu button with aria-haspopup="menu"
+    const taskCards = [...b.container.querySelectorAll('.pj-task-card')]
+    const actionBtns = [...b.container.querySelectorAll('button.pj-task-actions-btn')]
+    assert.equal(actionBtns.length, taskCards.length)
+    assert.ok(actionBtns.length >= 4)
+
+    const queuedCard = taskCards.find((el) => el.textContent.includes('Write docs'))
+    const queuedActionBtn = b.container.querySelector('button[aria-label="任务操作: Write docs"]')
+    assert.ok(queuedCard && queuedActionBtn)
+    assert.equal(queuedActionBtn.getAttribute('aria-haspopup'), 'menu')
+    assert.equal(queuedActionBtn.getAttribute('aria-expanded'), 'false')
+
+    // Open via sibling actions button -> focuses first menuitem, arrows navigate, Escape closes & restores focus
+    await act(async () => {
+      queuedActionBtn.focus()
+      queuedActionBtn.click()
+    })
+    assert.equal(queuedActionBtn.getAttribute('aria-expanded'), 'true')
+    const menuEl = b.container.querySelector('[role="menu"][aria-label="任务操作"]')
+    assert.ok(menuEl)
+    const items = [...menuEl.querySelectorAll('button[role="menuitem"]')]
+    assert.ok(items.length >= 2)
+    assert.equal(b.dom.window.document.activeElement, items[0], 'opening menu must focus first menuitem')
+
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, items[1])
+
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, items[0])
+
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, items[items.length - 1])
+
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, items[items.length - 2])
+
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    assert.equal(b.container.querySelector('[role="menu"][aria-label="任务操作"]'), null)
+    assert.equal(queuedActionBtn.getAttribute('aria-expanded'), 'false')
+    assert.equal(b.dom.window.document.activeElement, queuedActionBtn, 'Escape must restore focus to menu trigger')
+
+    // Shift+F10 on task card opens menu and Escape restores focus to the card
+    await act(async () => {
+      queuedCard.focus()
+      queuedCard.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }))
+    })
+    assert.ok(b.container.querySelector('[role="menu"][aria-label="任务操作"]'))
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, queuedCard)
+
+    // ContextMenu key on task card opens menu -> Delete opens untimed modal without archive switch (no childSessionId) -> confirm delete-only
+    await act(async () => {
+      queuedCard.focus()
+      queuedCard.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }))
+    })
+    const delQueuedItem = [...b.container.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('删除'))
+    assert.ok(delQueuedItem)
+    await act(async () => { delQueuedItem.click() })
+    const delQueuedDlg = b.container.querySelector('[role="dialog"][aria-label*="Write docs"]')
+    assert.ok(delQueuedDlg)
+    assert.equal(delQueuedDlg.querySelector('[role="switch"]'), null, 'task without childSessionId must not show archive switch')
+    const confirmOnlyBtn = [...delQueuedDlg.querySelectorAll('button')].find((el) => el.textContent === '只删任务')
+    assert.ok(confirmOnlyBtn)
+    await act(async () => { confirmOnlyBtn.click() })
+    assert.ok(b.apiCalls.some((c) => c.method === 'DELETE' && c.pathname === '/projects/p-11111111/tasks/t-que44444' && c.search === ''))
+
+    // TaskDetailStage exposes a Delete button in .pj-detail-controls
+    const reviewCard = [...b.container.querySelectorAll('.pj-task-card')].find((el) => el.textContent.includes('Audit diff endpoint'))
+    assert.ok(reviewCard)
+    await act(async () => { reviewCard.click() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    const detailDeleteBtn = [...b.container.querySelectorAll('.pj-detail-controls button')].find((el) => el.textContent.includes('删除'))
+    assert.ok(detailDeleteBtn, 'TaskDetailStage .pj-detail-controls must expose a Delete button')
+    await act(async () => { detailDeleteBtn.click() })
+    const detailDelDlg = b.container.querySelector('[role="dialog"][aria-label*="Audit diff endpoint"]')
+    assert.ok(detailDelDlg, 'TaskDetailStage Delete button must open untimed DeleteTaskModal')
+    const confirmDetailOnly = [...detailDelDlg.querySelectorAll('button')].find((el) => el.textContent === '只删任务')
+    await act(async () => { confirmDetailOnly.click() })
+    assert.ok(b.apiCalls.some((c) => c.method === 'DELETE' && c.pathname === '/projects/p-11111111/tasks/t-rev22222' && c.search === ''))
+  } finally {
+    await b.cleanup()
+  }
+})
+
+test('TaskContextMenu delegates to Primitives.Menu when provided', async () => {
+  const menuPropsLog = []
+  const MockMenu = (props) => {
+    if (props.contextual) menuPropsLog.push(props)
+    return h(
+      'span',
+      null,
+      props.anchor,
+      props.open &&
+        h(
+          'div',
+          { role: 'menu', 'data-primitive-menu': 'true' },
+          (props.items || []).map((item) =>
+            item.type === 'separator'
+              ? h('div', { key: item.id, role: 'separator' })
+              : h('button', { key: item.id, type: 'button', role: 'menuitem', onClick: () => props.onSelect && props.onSelect(item.id) }, item.label),
+          ),
+        ),
+    )
+  }
+  const b = makeBench({ coordinatorSessionId: 'sess-coord-main', primitivesOverrides: { Menu: MockMenu } })
+  try {
+    await b.mountPage()
+    const actionBtn = b.container.querySelector('button[aria-label="任务操作: Audit diff endpoint"]')
+    assert.ok(actionBtn)
+    await act(async () => { actionBtn.click() })
+    const last = menuPropsLog[menuPropsLog.length - 1]
+    assert.ok(last, 'TaskContextMenu must render Primitives.Menu when available')
+    assert.equal(last.open, true)
+    assert.equal(last.contextual, true)
+    assert.equal(last.autoFocus, true)
+    assert.equal(last.portal, true)
+    assert.equal(typeof last.returnFocus, 'function')
+    assert.equal(last.returnFocus(), actionBtn)
+    assert.equal(last.anchorRef?.current, actionBtn)
+    assert.equal(last.anchorPoint, undefined)
+
+    // Right-click passes anchorPoint instead of anchorRef
+    const runCard = [...b.container.querySelectorAll('.pj-task-card')].find((el) => el.textContent.includes('Implement SSE backend'))
+    await act(async () => {
+      runCard.dispatchEvent(new b.dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 145, clientY: 210 }))
+    })
+    const pointCall = menuPropsLog[menuPropsLog.length - 1]
+    assert.deepEqual(plain(pointCall.anchorPoint), { x: 145, y: 210 })
+    assert.equal(pointCall.anchorRef, undefined)
+    assert.equal(pointCall.returnFocus(), runCard)
+  } finally {
+    await b.cleanup()
+  }
+})
+
+test('OverlayDrawerHost delegates to Primitives.useModalLayer when provided', async () => {
+  const modalLayerCalls = []
+  const b = makeBench({
+    containerWidth: 600,
+    coordinatorSessionId: 'sess-coord-main',
+    primitivesOverrides: {
+      useModalLayer: (ref, open, onClose) => {
+        modalLayerCalls.push({ ref, open, onClose })
+      },
+    },
+  })
+  try {
+    await b.mountPage()
+    const toggleBtn = b.container.querySelector('button.pj-tasks-toggle')
+    assert.ok(toggleBtn)
+    await act(async () => { toggleBtn.click() })
+    const openCall = [...modalLayerCalls].reverse().find((c) => c.open === true)
+    assert.ok(openCall, 'OverlayDrawerHost must call Primitives.useModalLayer with open=true')
+    assert.equal(openCall.ref?.current?.getAttribute('role'), 'dialog')
+    assert.equal(typeof openCall.onClose, 'function')
+    await act(async () => { openCall.onClose() })
+    assert.equal(b.container.querySelector('.pj-overlay-panel[role="dialog"]'), null)
+  } finally {
+    await b.cleanup()
+  }
+})
+
+test('OverlayDrawerHost uses dialog semantics, background inert, Tab focus trap, nested Escape ordering, and focus restoration', async () => {
+  const b = makeBench({ containerWidth: 600, coordinatorSessionId: 'sess-coord-main' })
+  try {
+    await b.mountPage()
+    const toggleBtn = b.container.querySelector('button.pj-tasks-toggle')
+    const topbar = b.container.querySelector('[data-projects-topbar="true"]')
+    const stage = b.container.querySelector('section.pj-stage')
+    assert.ok(toggleBtn && topbar && stage)
+    assert.equal(topbar.hasAttribute('inert'), false)
+    assert.equal(stage.hasAttribute('inert'), false)
+
+    // Open overlay drawer from toggle button
+    await act(async () => {
+      toggleBtn.focus()
+      toggleBtn.click()
+    })
+
+    const dialog = b.container.querySelector('.pj-overlay-panel[role="dialog"]')
+    assert.ok(dialog, 'OverlayDrawerHost must render a role="dialog" panel')
+    assert.equal(dialog.getAttribute('aria-modal'), 'true')
+    assert.equal(dialog.getAttribute('aria-label'), '项目上下文')
+    assert.equal(dialog.getAttribute('tabindex'), '-1')
+    assert.equal(topbar.hasAttribute('inert'), true, 'topbar must be inert while overlay drawer is open')
+    assert.equal(stage.hasAttribute('inert'), true, '.pj-stage must be inert while overlay drawer is open')
+    assert.ok(dialog.contains(b.dom.window.document.activeElement), 'opening overlay drawer must move focus inside dialog')
+
+    // Tab and Shift+Tab wrap inside the modal drawer
+    const focusables = [...dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), [tabindex="0"]')]
+    assert.ok(focusables.length >= 2)
+    const firstStop = focusables[0]
+    const lastStop = focusables[focusables.length - 1]
+    await act(async () => {
+      lastStop.focus()
+      b.dom.window.document.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, firstStop, 'Tab from last stop must wrap to first stop')
+
+    await act(async () => {
+      firstStop.focus()
+      b.dom.window.document.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+    })
+    assert.equal(b.dom.window.document.activeElement, lastStop, 'Shift+Tab from first stop must wrap to last stop')
+
+    // Open foreground TaskContextMenu inside the overlay drawer: first Escape closes menu ONLY, second Escape closes drawer & restores focus to toggleBtn
+    const actionBtn = dialog.querySelector('button.pj-task-actions-btn')
+    assert.ok(actionBtn)
+    await act(async () => {
+      actionBtn.focus()
+      actionBtn.click()
+    })
+    assert.ok(b.container.querySelector('[role="menu"][aria-label="任务操作"]'))
+
+    await act(async () => {
+      b.dom.window.document.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    assert.equal(b.container.querySelector('[role="menu"][aria-label="任务操作"]'), null, 'first Escape must close foreground menu')
+    assert.ok(b.container.querySelector('.pj-overlay-panel[role="dialog"]'), 'first Escape must keep overlay drawer open')
+    assert.equal(b.dom.window.document.activeElement, actionBtn)
+
+    await act(async () => {
+      b.dom.window.document.dispatchEvent(new b.dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    assert.equal(b.container.querySelector('.pj-overlay-panel[role="dialog"]'), null, 'second Escape must close overlay drawer')
+    assert.equal(topbar.hasAttribute('inert'), false, 'closing drawer must clear topbar inert')
+    assert.equal(stage.hasAttribute('inert'), false, 'closing drawer must clear .pj-stage inert')
+    assert.equal(b.dom.window.document.activeElement, toggleBtn, 'closing drawer must restore focus to toggle button')
+
+    // Re-open and click mask to dismiss
+    await act(async () => { toggleBtn.click() })
+    const mask = b.container.querySelector('.pj-overlay-mask')
+    assert.ok(mask)
+    await act(async () => { mask.click() })
+    assert.equal(b.container.querySelector('.pj-overlay-panel[role="dialog"]'), null, 'clicking mask must close overlay drawer')
+  } finally {
+    await b.cleanup()
+  }
+})
+
