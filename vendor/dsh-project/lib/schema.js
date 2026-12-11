@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 
 export const STATUSES = Object.freeze(['queued', 'running', 'review', 'failed', 'blocked', 'resolved']);
+export const COORDINATOR_TASK_STATUSES = Object.freeze(['queued', 'failed', 'blocked']);
 export const HUMAN_TASK_FIELDS = Object.freeze(['status']);
 export const HUMAN_STATUSES = Object.freeze(['resolved', 'review']);
 export const AUTONOMY = Object.freeze(['manual', 'auto']);
@@ -12,6 +13,7 @@ export const SCOPE_CEILINGS = Object.freeze(['readonly', 'research', 'docs', 'de
 export const COORDINATOR_PRESET_ID = 'dsh-project-coordinator';
 export const VERIFICATION_STATES = Object.freeze(['not_required', 'passed', 'failed']);
 export const HANDOFF_OUTBOX_STATUSES = Object.freeze(['pending', 'delivered', 'failed']);
+export const HANDOFF_FAILED_TTL_MS = 24 * 60 * 60 * 1000;
 export const LINK_KINDS = Object.freeze(['task', 'pr', 'issue', 'file', 'url']);
 export const COMMENT_AUTHORS = Object.freeze(['human', 'coordinator', 'system']);
 
@@ -29,6 +31,8 @@ export const MAX_COMMENTS = 50;
 export const MAX_COMMENT_TEXT = 4_000;
 export const MAX_VERIFY_CMD = 2_000;
 export const MAX_VERIFY_TAIL = 1_600;
+export const MAX_VERIFY_PROFILES = 20;
+export const VERIFY_PROFILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const MAX_HANDOFF_PROMPT = 12_000;
 export const MAX_MODEL = 200;
 export const MAX_PRESET = 120;
@@ -185,12 +189,15 @@ function attachScopeFields(task, raw) {
   if (raw.writeDenied === true) {
     task.writeDenied = true;
   }
-  if (Array.isArray(raw.writePaths)) {
+  const writePathsForbidden = task.writeDenied === true
+    || task.scopeCeiling === 'readonly'
+    || task.scopeCeiling === 'research';
+  if (!writePathsForbidden && Array.isArray(raw.writePaths)) {
     const paths = raw.writePaths
       .filter((entry) => typeof entry === 'string' && entry.trim())
       .slice(0, 32)
       .map((entry) => text(entry.trim(), 500));
-    if (paths.length > 0 && task.writeDenied !== true) task.writePaths = paths;
+    if (paths.length > 0) task.writePaths = paths;
   }
   if (typeof raw.handoffId === 'string' && raw.handoffId.trim()) {
     task.handoffId = text(raw.handoffId.trim(), 200);
@@ -308,6 +315,9 @@ function attachVerificationAndCollaborationFields(task, raw) {
   if (typeof raw.verifyCmd === 'string' && raw.verifyCmd.trim()) {
     task.verifyCmd = text(raw.verifyCmd.trim(), MAX_VERIFY_CMD);
   }
+  if (typeof raw.verifyProfile === 'string' && VERIFY_PROFILE_NAME_RE.test(raw.verifyProfile.trim())) {
+    task.verifyProfile = raw.verifyProfile.trim();
+  }
   const receipt = normalizeVerificationReceipt(raw.verificationReceipt);
   if (receipt) {
     task.verification = receipt.verification;
@@ -367,6 +377,7 @@ export function normalizeHandoffGrant(raw, projectId) {
     createdAt,
     updatedAt: Number(raw.updatedAt) || createdAt,
     hadTasks: raw.hadTasks === true,
+    ...(Number(raw.settledAt) > 0 ? { settledAt: Number(raw.settledAt) } : {}),
     outbox: normalizeHandoffOutbox(raw.outbox),
   };
 }
@@ -380,44 +391,40 @@ function collectOpenHandoffRefs(tasks) {
   return openRefs;
 }
 
-/** @param {any} grant @param {Set<string>} openRefs @param {string} activeId */
-function shouldKeepHandoffGrant(grant, openRefs, activeId) {
+/** @param {any} grant @param {Set<string>} openRefs @param {number} now */
+function shouldKeepHandoffGrant(grant, openRefs, now) {
   const isReferenced = openRefs.has(grant.handoffId);
+  if (isReferenced) return true;
   const outboxStatus = grant.outbox?.status || 'pending';
-  const isActive = activeId === grant.handoffId;
-  if (isActive && grant.hadTasks && !isReferenced && outboxStatus === 'delivered') {
-    return { keep: false, clearActive: true };
+  if (Number(grant.settledAt) > 0) return false;
+  if (grant.hadTasks && outboxStatus === 'delivered') return false;
+  if (outboxStatus === 'failed') {
+    const stamp = Number(grant.updatedAt) || Number(grant.createdAt) || now;
+    return now - stamp <= HANDOFF_FAILED_TTL_MS;
   }
-  const keep = isReferenced || outboxStatus === 'pending' || outboxStatus === 'failed' || !grant.hadTasks || isActive;
-  return { keep, clearActive: false };
+  return outboxStatus === 'pending' || (outboxStatus === 'delivered' && !grant.hadTasks);
 }
 
 /**
- * Retain every handoff grant that is still pending/failed, still referenced by an open
- * (non-resolved) task, or active before its tasks settle. Never evicts grants by fixed count.
+ * Retain every handoff grant that is still pending, within retry TTL after failure,
+ * referenced by an open (non-resolved) task, or active before its turn settles.
  * @param {any} project
+ * @param {number} [now]
  */
-export function pruneSettledHandoffGrants(project) {
-  if (!project || !Array.isArray(project.handoffGrants)) return false;
+export function pruneSettledHandoffGrants(project, now = Date.now()) {
+  if (!project) return false;
+  const hadLegacyActive = Object.hasOwn(project, 'activeHandoffId');
+  if (hadLegacyActive) delete project.activeHandoffId;
+  if (!Array.isArray(project.handoffGrants)) return hadLegacyActive;
   const openRefs = collectOpenHandoffRefs(project.tasks);
   const beforeLen = project.handoffGrants.length;
-  let activeCleared = false;
   const kept = [];
   for (const grant of project.handoffGrants) {
     if (!grant?.handoffId) continue;
-    const verdict = shouldKeepHandoffGrant(grant, openRefs, project.activeHandoffId);
-    if (verdict.clearActive) {
-      delete project.activeHandoffId;
-      activeCleared = true;
-    }
-    if (verdict.keep) kept.push(grant);
+    if (shouldKeepHandoffGrant(grant, openRefs, now)) kept.push(grant);
   }
   project.handoffGrants = kept;
-  if (project.activeHandoffId && !kept.some((g) => g.handoffId === project.activeHandoffId)) {
-    delete project.activeHandoffId;
-    activeCleared = true;
-  }
-  return activeCleared || kept.length !== beforeLen;
+  return hadLegacyActive || kept.length !== beforeLen;
 }
 
 export function normalizeTask(raw = {}) {
@@ -447,6 +454,21 @@ export function memoryBudgetOf(project) {
   return intIn(project?.memoryBudget, MEMORY_BUDGET_MIN, MEMORY_BUDGET_MAX, MEMORY_BUDGET);
 }
 
+/** @param {any} raw */
+export function normalizeVerifyProfiles(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [rawKey, rawCmd] of Object.entries(raw)) {
+    if (Object.keys(out).length >= MAX_VERIFY_PROFILES) break;
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    const cmd = typeof rawCmd === 'string' ? text(rawCmd.trim(), MAX_VERIFY_CMD) : '';
+    if (!key || !VERIFY_PROFILE_NAME_RE.test(key) || !cmd) continue;
+    out[key] = cmd;
+  }
+  return out;
+}
+
 /** @param {any} raw @param {string} id */
 function normalizeProjectGrants(raw, id) {
   const seen = new Set();
@@ -457,11 +479,7 @@ function normalizeProjectGrants(raw, id) {
     seen.add(grant.handoffId);
     handoffGrants.push(grant);
   }
-  const candidate = typeof raw.activeHandoffId === 'string' ? raw.activeHandoffId.trim() : '';
-  return {
-    handoffGrants,
-    activeHandoffId: candidate && seen.has(candidate) ? candidate : '',
-  };
+  return { handoffGrants };
 }
 
 /** @param {any} raw */
@@ -477,7 +495,8 @@ function normalizeLastCompaction(raw) {
 
 export function normalizeProject(raw = {}) {
   const id = typeof raw.id === 'string' && PROJECT_ID_RE.test(raw.id) ? raw.id : newId('p');
-  const { handoffGrants, activeHandoffId } = normalizeProjectGrants(raw, id);
+  const { handoffGrants } = normalizeProjectGrants(raw, id);
+  const verifyProfiles = normalizeVerifyProfiles(raw.verifyProfiles);
   const lastCompaction = normalizeLastCompaction(raw.lastCompaction);
   const coordinatorSessionId = typeof raw.coordinatorSessionId === 'string' ? raw.coordinatorSessionId.trim() : '';
   return {
@@ -496,9 +515,9 @@ export function normalizeProject(raw = {}) {
     reasoningEffort: effortValue(raw.reasoningEffort),
     autoCompact: raw.autoCompact !== false,
     memoryBudget: memoryBudgetOf(raw),
+    ...(Object.keys(verifyProfiles).length > 0 ? { verifyProfiles } : {}),
     ...(lastCompaction ? { lastCompaction } : {}),
     ...(coordinatorSessionId ? { coordinatorSessionId } : {}),
-    ...(activeHandoffId ? { activeHandoffId } : {}),
     ...(handoffGrants.length > 0 ? { handoffGrants } : {}),
     createdAt: Number(raw.createdAt) || Date.now(),
     updatedAt: Number(raw.updatedAt) || Date.now(),
@@ -536,6 +555,9 @@ export function summarizeProject(project) {
     reasoningEffort: project.reasoningEffort || '',
     autoCompact: project.autoCompact !== false,
     memoryBudget: memoryBudgetOf(project),
+    ...(project.verifyProfiles && Object.keys(project.verifyProfiles).length > 0
+      ? { verifyProfiles: project.verifyProfiles }
+      : {}),
     ...(project.lastCompaction ? { lastCompaction: project.lastCompaction } : {}),
     ...(project.coordinatorSessionId ? { coordinatorSessionId: project.coordinatorSessionId } : {}),
     createdAt: project.createdAt,

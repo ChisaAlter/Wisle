@@ -14,9 +14,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { ProjectService, registerProjectTools, createWorkerScopeGuard } from './harness-runtime.mjs';
+import { settleIdleHandoffGrantsForTurn } from '../lib/bridge.js';
 import { createProjectsHttpHandler } from '../lib/http.js';
 import { COORDINATOR_PRESET_ID } from '../lib/presets.js';
 import { formatCoordinatorReportReceipt } from '../lib/runner-prompts.js';
+import { runTaskVerification } from '../lib/settlement.js';
 import { runGit } from '../lib/worktree.js';
 
 function makeTempDir(t, prefix) {
@@ -316,17 +318,39 @@ test('#11 unified settlement state machine: verifyCmd pass/fail/headSha-drift, n
   const service = new ProjectService(ctx, { home });
   t.after(() => service.dispose());
 
-  const project = await service.createProject({ name: 'VerifyProj', workspace: repoDir, autonomy: 'auto' });
+  const project = await service.createProject({
+    name: 'VerifyProj',
+    workspace: repoDir,
+    autonomy: 'auto',
+    verifyProfiles: {
+      pass: 'node --test verify-pass.test.mjs',
+      fail: 'node --test verify-fail.test.mjs',
+    },
+  });
+  fs.writeFileSync(
+    path.join(repoDir, 'verify-pass.test.mjs'),
+    "import test from 'node:test';\ntest('ok', () => { console.log('verify ok'); });\n",
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(repoDir, 'verify-fail.test.mjs'),
+    "import test from 'node:test';\ntest('red', () => { console.error('test suite red'); process.exit(1); });\n",
+    'utf8',
+  );
   const coord = { id: 'coord-v', session: { id: 'coord-v' } };
 
-  // 1. Shell-injecting verifyCmd rejected on addTask
+  // 1. Shell-injecting verifyCmd rejected even for privileged actor; coordinator cannot specify raw verifyCmd at all
   await assert.rejects(
-    () => service.addTask(project.id, { title: 'Bad cmd', verifyCmd: 'node -v && rm -rf /' }),
+    () => service.addTask(project.id, { title: 'Bad cmd', verifyCmd: 'node -v && rm -rf /' }, { actor: 'internal' }),
     (err) => err?.status === 400 && err?.code === 'invalid_verify_command',
   );
   await assert.rejects(
-    () => service.addTask(project.id, { title: 'Bad shell', verifyCmd: 'bash -c "exit 0"' }),
+    () => service.addTask(project.id, { title: 'Bad shell', verifyCmd: 'bash -c "exit 0"' }, { actor: 'internal' }),
     (err) => err?.status === 400 && err?.code === 'invalid_verify_command',
+  );
+  await assert.rejects(
+    () => service.addTask(project.id, { title: 'Coord raw cmd', verifyCmd: 'node -v' }),
+    (err) => err?.status === 403 && err?.code === 'verify_cmd_forbidden_for_coordinator',
   );
 
   // 2. Task WITHOUT verifyCmd records explicit verification:'not_required' receipt before review
@@ -343,11 +367,13 @@ test('#11 unified settlement state machine: verifyCmd pass/fail/headSha-drift, n
   assert.equal(rowNoVerify.verificationReceipt.verification, 'not_required');
   assert.equal(rowNoVerify.verificationReceipt.headSha, headSha);
 
-  // 3. Task WITH passing real verifyCmd -> passes on current headSha -> review
+  // 3. Task referencing pre-registered verifyProfile 'pass' -> passes on current headSha -> review
   const { task: tPass } = await service.addTask(project.id, {
     title: 'Passing verify',
-    verifyCmd: `"${process.execPath}" -e "console.log('verify ok')"`,
+    verifyProfile: 'pass',
   });
+  assert.equal(tPass.verifyCmd, 'node --test verify-pass.test.mjs');
+  assert.equal(tPass.verifyProfile, 'pass');
   await service.dispatchTask(project.id, tPass.id, { agent: coord });
   await service.settleWorker({
     id: 'w-ver-2',
@@ -360,10 +386,10 @@ test('#11 unified settlement state machine: verifyCmd pass/fail/headSha-drift, n
   assert.equal(rowPass.verificationReceipt.exitCode, 0);
   assert.equal(rowPass.verificationReceipt.headSha, headSha);
 
-  // 4. Task WITH failing real verifyCmd -> falls to blocked (NEVER review), late completed does NOT overwrite blocked!
+  // 4. Task WITH failing verifyProfile -> falls to blocked (NEVER review), late completed does NOT overwrite blocked!
   const { task: tFail } = await service.addTask(project.id, {
     title: 'Failing verify',
-    verifyCmd: `"${process.execPath}" -e "console.error('test suite red'); process.exit(1)"`,
+    verifyProfile: 'fail',
   });
   await service.dispatchTask(project.id, tFail.id, { agent: coord });
   await service.settleWorker({
@@ -403,7 +429,7 @@ test('#11 unified settlement state machine: verifyCmd pass/fail/headSha-drift, n
   const { task: tDrift } = await driftService.addTask(project.id, {
     title: 'HEAD drift verify',
     verifyCmd: 'node -v',
-  });
+  }, { actor: 'internal' });
   await driftService.dispatchTask(project.id, tDrift.id, { agent: coord });
   await driftService.settleWorker({
     id: 'w-ver-4',
@@ -535,4 +561,312 @@ test('Deliverable 4: links[], comment continuation (service + HTTP), coordinator
   assert.match(zhReceipt, /校验失败\(exit 1\)/);
   assert.match(zhReceipt, /与用户一致的语言/);
   assert.doesNotMatch(zhReceipt, /请用简洁的中文/);
+});
+
+test('P0-6: blind-spread fix, verifyCmd scope dual-gate, coordinator immutability, and verifyProfiles', async (t) => {
+  const home = makeTempDir(t, 'dsh-p06-home-');
+  const workspace = makeTempDir(t, 'dsh-p06-ws-');
+  const ctx = { get(k) { return this[k]; } };
+  const tools = makeToolsHarness(ctx);
+  const service = new ProjectService(ctx, { home });
+  t.after(() => service.dispose());
+  registerProjectTools(ctx, service);
+
+  const project = await service.createProject({
+    name: 'P06Security',
+    workspace,
+    verifyProfiles: { unit: 'node -v' },
+  });
+  const coord = { id: 'coord-p06', session: { id: 'coord-p06', snapshotEvents: () => [] } };
+  await service.updateProject(project.id, { coordinatorSessionId: 'coord-p06' });
+
+  // 1. projects_add_task must drop writePaths on readonly/research (no blind `{ ...args, ...scoped }`)
+  const roRes = await tools.get('projects_add_task').execute(
+    { project_id: project.id, title: 'RO task', scopeCeiling: 'readonly', writePaths: ['src/x.js'] },
+    { agent: coord },
+  );
+  const roId = /Added task (t-[0-9a-f]{8})/.exec(roRes)[1];
+  const roTask = (await service.readProject(project.id)).tasks.find((x) => x.id === roId);
+  assert.equal(roTask.scopeCeiling, 'readonly');
+  assert.equal(roTask.writePaths, undefined);
+
+  // 2. Scope gate rejects verifyCmd / verifyProfile on readonly, research, docs, writeDenied, and development+writePaths
+  for (const forbiddenScope of [
+    { scopeCeiling: 'readonly' },
+    { scopeCeiling: 'research' },
+    { scopeCeiling: 'docs' },
+    { scopeCeiling: 'development', writeDenied: true },
+    { scopeCeiling: 'development', writePaths: ['src/a.js'] },
+  ]) {
+    await assert.rejects(
+      () => service.addTask(project.id, { title: 'Blocked verify', ...forbiddenScope, verifyCmd: 'node -v' }, { actor: 'internal' }),
+      (err) => err?.code === 'verify_cmd_forbidden_for_scope',
+    );
+    await assert.rejects(
+      () => service.addTask(project.id, { title: 'Blocked profile', ...forbiddenScope, verifyProfile: 'unit' }),
+      (err) => err?.code === 'verify_cmd_forbidden_for_scope',
+    );
+  }
+
+  // 3. Execution-side settlement.js refuses tampered on-disk verifyCmd for restricted scopes without spawning
+  let spawnAttempted = false;
+  const tamperedOutcome = await runTaskVerification(
+    project,
+    { id: 't-tampered', scopeCeiling: 'docs', verifyCmd: 'node -v' },
+    { verifyExecutor: async () => { spawnAttempted = true; return { ok: true, exitCode: 0 }; } },
+  );
+  assert.equal(spawnAttempted, false);
+  assert.equal(tamperedOutcome.passed, false);
+  assert.equal(tamperedOutcome.receipt.reason, 'verify_cmd_forbidden_for_scope');
+
+  // 4. Coordinator cannot mutate/clear existing verifyCmd or jump to review/running/resolved
+  const { task: verifiedTask } = await service.addTask(project.id, {
+    title: 'Protected verify',
+    scopeCeiling: 'development',
+    verifyProfile: 'unit',
+  });
+  assert.equal(verifiedTask.verifyCmd, 'node -v');
+  await assert.rejects(
+    () => service.updateTask(project.id, verifiedTask.id, { verifyCmd: '' }),
+    (err) => err?.status === 403 && err?.code === 'verify_cmd_immutable',
+  );
+  await assert.rejects(
+    () => service.updateTask(project.id, verifiedTask.id, { verifyCmd: 'npm test' }),
+    (err) => err?.status === 403 && err?.code === 'verify_cmd_immutable',
+  );
+  for (const st of ['review', 'running', 'resolved']) {
+    await assert.rejects(
+      () => service.updateTask(project.id, verifiedTask.id, { status: st }),
+      (err) => err?.status === 403 && err?.code === 'forbidden_status_transition',
+    );
+  }
+});
+
+test('P1-14: concurrent handoff inFlight reservation, atomic cross-project conflict, turn-bound scope, and idle cleanup', async (t) => {
+  const home = makeTempDir(t, 'dsh-p114-home-');
+  let deliverCount = 0;
+  let releaseDelivery;
+  const deliveryGate = new Promise((r) => { releaseDelivery = r; });
+  const coordEvents = [];
+
+  const coordA = {
+    id: 'coord-a',
+    session: { id: 'coord-a', snapshotEvents: () => coordEvents },
+    async followup(msg) {
+      deliverCount += 1;
+      await deliveryGate;
+      coordEvents.push({ seq: coordEvents.length + 1, type: 'user/message', data: msg });
+    },
+  };
+  const coordB = {
+    id: 'coord-b',
+    session: { id: 'coord-b', snapshotEvents: () => [] },
+    async followup() {
+      await deliveryGate;
+    },
+  };
+  const ctx = {
+    agents: new Map([['coord-a', coordA], ['coord-b', coordB]]),
+    get(k) { return this[k]; },
+  };
+  const tools = makeToolsHarness(ctx);
+  const service = new ProjectService(ctx, { home });
+  t.after(() => service.dispose());
+  registerProjectTools(ctx, service);
+
+  const projA = await service.createProject({ name: 'ProjA' });
+  const projB = await service.createProject({ name: 'ProjB' });
+  await service.updateProject(projA.id, { coordinatorSessionId: 'coord-a' });
+  await service.updateProject(projB.id, { coordinatorSessionId: 'coord-b' });
+
+  // 1. Concurrent duplicate same-project handoff -> delivered exactly ONCE
+  const p1 = service.acceptAuthorizedHandoff({
+    projectId: projA.id,
+    goal: 'Concurrent same project',
+    scopeCeiling: 'readonly',
+    confirmedByDesktop: true,
+    handoffId: 'ho-dup-race',
+  });
+  const p2 = service.acceptAuthorizedHandoff({
+    projectId: projA.id,
+    goal: 'Concurrent same project',
+    scopeCeiling: 'readonly',
+    confirmedByDesktop: true,
+    handoffId: 'ho-dup-race',
+  });
+  // 2. Concurrent cross-project same handoffId -> exactly ONE succeeds, the other throws conflict
+  const cross1 = service.acceptAuthorizedHandoff({
+    projectId: projA.id,
+    goal: 'Cross A',
+    scopeCeiling: 'development',
+    confirmedByDesktop: true,
+    handoffId: 'ho-cross-race',
+  });
+  const cross2 = service.acceptAuthorizedHandoff({
+    projectId: projB.id,
+    goal: 'Cross B',
+    scopeCeiling: 'development',
+    confirmedByDesktop: true,
+    handoffId: 'ho-cross-race',
+  });
+  const crossSettledPromise = Promise.allSettled([cross1, cross2]);
+
+  releaseDelivery();
+  const [[r1, r2], crossSettled] = await Promise.all([Promise.all([p1, p2]), crossSettledPromise]);
+  assert.equal(r1.accepted, true);
+  assert.equal(r2.accepted, true);
+  assert.equal([r1.deduplicated, r2.deduplicated].filter(Boolean).length, 1);
+
+  assert.equal(crossSettled.filter((x) => x.status === 'fulfilled').length, 1);
+  const rejectedCross = crossSettled.find((x) => x.status === 'rejected');
+  assert.equal(rejectedCross.reason?.code, 'conflict');
+  assert.equal(deliverCount, 2, 'only ho-dup-race (1x) + ho-cross-race (1x) should deliver');
+
+  // 3. Turn-bound scope: readonly handoff turn is NOT escalated even though ho-cross-race (development) is also active
+  const roEvents = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { id: 'm-ro', source: { handoffId: 'ho-dup-race' } } },
+  ];
+  const roTurnAgent = { id: 'coord-a', session: { id: 'coord-a', snapshotEvents: () => roEvents } };
+  const addRo = await tools.get('projects_add_task').execute(
+    { project_id: projA.id, title: 'Turn bound RO', scopeCeiling: 'development' },
+    { agent: roTurnAgent },
+  );
+  const tRoId = /Added task (t-[0-9a-f]{8})/.exec(addRo)[1];
+  const tRo = (await service.readProject(projA.id)).tasks.find((x) => x.id === tRoId);
+  assert.equal(tRo.scopeCeiling, 'readonly');
+  assert.equal(tRo.handoffId, 'ho-dup-race');
+
+  // 4. Cold state (no snapshotEvents) with concurrent readonly + development active grants -> strictest intersection (readonly)
+  const coldAgent = { id: 'coord-a', session: { id: 'coord-a', snapshotEvents: () => [] } };
+  const addCold = await tools.get('projects_add_task').execute(
+    { project_id: projA.id, title: 'Cold intersection', scopeCeiling: 'development' },
+    { agent: coldAgent },
+  );
+  const tColdId = /Added task (t-[0-9a-f]{8})/.exec(addCold)[1];
+  const tCold = (await service.readProject(projA.id)).tasks.find((x) => x.id === tColdId);
+  assert.equal(tCold.scopeCeiling, 'readonly');
+
+  // 5. Normal non-handoff user turn is NOT constrained by lingering grants, and turn/end settles task-less grants
+  await settleIdleHandoffGrantsForTurn(service, 'coord-a', 'ho-cross-race');
+  const afterIdle = await service.readProject(projA.id);
+  assert.equal(afterIdle.handoffGrants.some((g) => g.handoffId === 'ho-cross-race'), false);
+
+  const normalTurnEvents = [
+    { seq: 1, type: 'turn/start', data: { turn: 2 } },
+    { seq: 2, type: 'user/message', data: { id: 'user-msg-normal', source: { kind: 'user' } } },
+  ];
+  const normalAgent = { id: 'coord-a', session: { id: 'coord-a', snapshotEvents: () => normalTurnEvents } };
+  const addNormal = await tools.get('projects_add_task').execute(
+    { project_id: projA.id, title: 'Normal user task', scopeCeiling: 'development' },
+    { agent: normalAgent },
+  );
+  const tNormalId = /Added task (t-[0-9a-f]{8})/.exec(addNormal)[1];
+  const tNormal = (await service.readProject(projA.id)).tasks.find((x) => x.id === tNormalId);
+  assert.equal(tNormal.scopeCeiling, 'development');
+  assert.equal(tNormal.handoffId, undefined);
+});
+
+test('P1-16: stale settleWorker does not clobber re-dispatched worker and tryContinueWorker preserves permit invariants', async (t) => {
+  const home = makeTempDir(t, 'dsh-p116-home-');
+  const workspace = makeTempDir(t, 'dsh-p116-ws-');
+  let seq = 0;
+  let permitAcquired = 0;
+  let permitReleased = 0;
+  let releaseSlowVerify;
+  const slowVerifyGate = new Promise((r) => { releaseSlowVerify = r; });
+  let slowVerifyStartedResolve;
+  const slowVerifyStarted = new Promise((r) => { slowVerifyStartedResolve = r; });
+  let sendMessageImpl = async () => 'msg-1';
+
+  const ctx = {
+    desktopTaskAdmission: {
+      check: () => true,
+      begin: () => {
+        permitAcquired += 1;
+        let done = false;
+        return () => {
+          if (done) throw new Error('double_permit_release');
+          done = true;
+          permitReleased += 1;
+        };
+      },
+    },
+    subagents: {
+      async startActivation() {
+        seq += 1;
+        return { childId: `child-${seq}`, name: `w-${seq}` };
+      },
+      async sendMessage(...args) {
+        return sendMessageImpl(...args);
+      },
+    },
+    get(k) { return this[k]; },
+  };
+
+  let verifyCalls = 0;
+  const service = new ProjectService(ctx, {
+    home,
+    verifyExecutor: async () => {
+      verifyCalls += 1;
+      if (verifyCalls === 1) {
+        slowVerifyStartedResolve();
+        await slowVerifyGate;
+      }
+      return { ok: true, exitCode: 0, stdout: 'ok', stderr: '' };
+    },
+  });
+  t.after(() => service.dispose());
+
+  const project = await service.createProject({ name: 'RaceProj', workspace, autonomy: 'auto' });
+  const coord = { id: 'coord-r', session: { id: 'coord-r' } };
+  const { task } = await service.addTask(project.id, { title: 'Race task', verifyCmd: 'node -v' }, { actor: 'internal' });
+
+  // 1. Dispatch child-1 and start slow settleWorker
+  await service.dispatchTask(project.id, task.id, { agent: coord });
+  const staleSettlePromise = service.settleWorker({
+    id: 'child-1',
+    stopReason: 'completed',
+    lastAssistantMessage: [{ type: 'text', text: 'stale child-1 output' }],
+  });
+  await slowVerifyStarted;
+
+  // Meanwhile task is stopped & re-dispatched as child-2 (force model change so fresh worker spawns)
+  await service.stopTask(project.id, task.id);
+  await service.updateTask(project.id, task.id, { model: 'deepseek/deepseek-reasoner' });
+  await service.dispatchTask(project.id, task.id, { agent: coord });
+  const duringChild2 = (await service.readProject(project.id)).tasks.find((x) => x.id === task.id);
+  assert.equal(duringChild2.childSessionId, 'child-2');
+  assert.equal(duringChild2.status, 'running');
+
+  // Now stale child-1's slow verifyCmd finishes -> MUST NOT overwrite child-2 or release child-2's permit!
+  releaseSlowVerify();
+  await staleSettlePromise;
+  const afterStale = (await service.readProject(project.id)).tasks.find((x) => x.id === task.id);
+  assert.equal(afterStale.childSessionId, 'child-2');
+  assert.equal(afterStale.status, 'running');
+  assert.equal(permitAcquired - permitReleased, 1, 'child-2 permit must remain held');
+
+  // Cleanly settle child-2 -> permit released
+  await service.settleWorker({ id: 'child-2', stopReason: 'completed', lastAssistantMessage: [{ type: 'text', text: 'child-2 ok' }] });
+  assert.equal(permitAcquired - permitReleased, 0);
+
+  // 2. tryContinueWorker: early settlement BEFORE sendMessage resolves must NOT leak permit
+  sendMessageImpl = async (_parent, childId) => {
+    await service.settleWorker({ id: childId, stopReason: 'error', lastAssistantMessage: [{ type: 'text', text: 'early crash' }] });
+    return 'msg-early';
+  };
+  await service.dispatchTask(project.id, task.id, { agent: coord });
+  assert.equal(permitAcquired - permitReleased, 0, 'early settlement during sendMessage must release permit cleanly');
+
+  // 3. tryContinueWorker: sendMessage throws after settling -> does not double-release or spawn duplicate worker
+  const seqBefore = seq;
+  sendMessageImpl = async (_parent, childId) => {
+    await service.settleWorker({ id: childId, stopReason: 'error', lastAssistantMessage: [{ type: 'text', text: 'settled before throw' }] });
+    throw new Error('transport closed after settle');
+  };
+  const contThrowRes = await service.dispatchTask(project.id, task.id, { agent: coord });
+  assert.match(contThrowRes, /already settled during continuation/);
+  assert.equal(seq, seqBefore, 'must not spawn a duplicate fresh worker when already settled');
+  assert.equal(permitAcquired - permitReleased, 0);
 });

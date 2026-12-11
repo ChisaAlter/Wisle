@@ -10,6 +10,8 @@ import { parseMemoryLine, splitLines } from './memory-helpers.js';
 const DAILY_FILE_DATE_RE = /^memory\/(\d{4}-\d{2}-\d{2})\.md$/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DECAY_HALF_LIFE_DAYS = 60;
+const MAX_QUERY_TOKENS = 16;
+const MAX_TOKEN_CHARS = 128;
 
 /** @param {string} content @param {{ scope: string, scopeId: string, sourceFile: string, defaultDate?: string | null }} opts */
 function extractIndexableEntries(content, { scope, scopeId, sourceFile, defaultDate = null }) {
@@ -77,8 +79,14 @@ function tokenizeQuery(query) {
   return String(query ?? '')
     .replace(/["*^():+-]/gu, ' ')
     .split(/\s+/u)
-    .map((t) => t.trim())
-    .filter(Boolean);
+    .map((t) => t.trim().slice(0, MAX_TOKEN_CHARS))
+    .filter(Boolean)
+    .slice(0, MAX_QUERY_TOKENS);
+}
+
+/** @param {string} value */
+function escapeLikePattern(value) {
+  return value.replace(/([%_\\])/gu, '\\$1');
 }
 
 /** @param {string} factDate @param {number} updatedAt @param {number} at */
@@ -127,11 +135,15 @@ function queryMemoryFtsRows(db, tokens, scopeWhere, safeLimit) {
   } catch {
     // Fall through to bounded LIKE search on syntax mismatch.
   }
-  const likeClauses = tokens.map(() => 'f.body LIKE ?').join(' AND ');
-  const likeParams = tokens.map((t) => `%${t}%`);
-  return db.prepare(
-    `SELECT ${selectCols}, -1.0 AS rank FROM memory_fts f JOIN memory_index_meta m ON m.entry_id = f.entry_id WHERE ${likeClauses} AND ${scopeWhere.sql} LIMIT ?`,
-  ).all(...likeParams, ...scopeWhere.params, safeLimit * 4);
+  const likeClauses = tokens.map(() => "f.body LIKE ? ESCAPE '\\'").join(' AND ');
+  const likeParams = tokens.map((t) => `%${escapeLikePattern(t)}%`);
+  try {
+    return db.prepare(
+      `SELECT ${selectCols}, -1.0 AS rank FROM memory_fts f JOIN memory_index_meta m ON m.entry_id = f.entry_id WHERE ${likeClauses} AND ${scopeWhere.sql} LIMIT ?`,
+    ).all(...likeParams, ...scopeWhere.params, safeLimit * 4);
+  } catch {
+    return [];
+  }
 }
 
 /** @param {{ db: any, metaRoot: string, readMemoryRaw: (homeDir: string) => string, readTeamMemoryFile: (metaRoot: string, groupId: string) => string, now: () => number }} deps */

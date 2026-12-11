@@ -11,6 +11,7 @@
  */
 import z from '@deepseek-ai/schemastery';
 import { internalSecret } from './internal-secret.mjs';
+import { settleIdleHandoffGrantsForTurn } from './bridge.js';
 import { registerProjectsHttp } from './http.js';
 import { COORDINATOR_PRESET_ID, registerProjectPresets } from './presets.js';
 import {
@@ -130,8 +131,16 @@ export function apply(ctx) {
           console.warn(`dsh-project: could not settle worker ${info?.id}: ${messageOf(error)}`);
         });
       });
+      ctx.on('turn/end', (info) => {
+        const sid = info?.sessionId ?? info?.agent?.session?.id ?? info?.id ?? '';
+        if (typeof sid !== 'string' || !sid.trim()) return;
+        const handoffId = typeof info?.handoffId === 'string' ? info.handoffId.trim() : '';
+        void settleIdleHandoffGrantsForTurn(service, sid.trim(), handoffId).catch(() => {
+          /* Best-effort cleanup of task-less handoff grants when coordinator turn ends. */
+        });
+      });
     } catch (error) {
-      console.warn(`dsh-project: subagent/end listener unavailable: ${messageOf(error)}`);
+      console.warn(`dsh-project: lifecycle listener unavailable: ${messageOf(error)}`);
     }
   }
 }

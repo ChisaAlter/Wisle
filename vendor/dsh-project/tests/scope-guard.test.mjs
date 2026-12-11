@@ -4,8 +4,12 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { acceptAuthorizedHandoff } from '../lib/bridge.js';
 import { clampTaskScope, createWorkerScopeGuard, intersectWritePaths } from '../lib/scope-guard.js';
+import { validateWorkspacePath } from '../lib/workspace-guard.js';
 
 function makeService({ scopeCeiling, writePaths = [], writeDenied = false, workspace = path.resolve('repo') } = {}) {
   return {
@@ -129,4 +133,165 @@ test('#08 clampTaskScope empty writePaths intersection produces explicit writeDe
   const narrowed = clampTaskScope('development', ['docs'], parentGrant);
   assert.equal(narrowed.writeDenied, undefined);
   assert.deepEqual(narrowed.writePaths, ['docs/guide.md']);
+});
+
+test('P1-15: real symlink/junction escape, in-repo disallowed symlink target, dangling link, and Windows NTFS ADS are blocked', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-scope-p115-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo');
+  const outside = path.join(root, 'outside');
+  fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(repo, 'src', 'secret.js'), 'export const s = 1;\n', 'utf8');
+  fs.writeFileSync(path.join(outside, 'escape.md'), '# outside\n', 'utf8');
+
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  // 1. Out-of-repo directory junction inside docs/
+  fs.symlinkSync(outside, path.join(repo, 'docs', 'ext-link'), linkType);
+  // 2. In-repo directory junction pointing docs/src-link -> src/ (disallowed directory + non-doc extension)
+  fs.symlinkSync(path.join(repo, 'src'), path.join(repo, 'docs', 'src-link'), linkType);
+  // 3. Dangling directory junction inside docs/
+  const ephemeral = path.join(root, 'ephemeral-gone');
+  fs.mkdirSync(ephemeral, { recursive: true });
+  fs.symlinkSync(ephemeral, path.join(repo, 'docs', 'dangling-link'), linkType);
+  fs.rmSync(ephemeral, { recursive: true, force: true });
+
+  const docsGuard = createWorkerScopeGuard(makeService({
+    scopeCeiling: 'docs',
+    writePaths: ['docs'],
+    workspace: repo,
+  }));
+  const devGuard = createWorkerScopeGuard(makeService({
+    scopeCeiling: 'development',
+    writePaths: ['docs'],
+    workspace: repo,
+  }));
+  const agent = workerAgent(repo);
+
+  for (const guard of [docsGuard, devGuard]) {
+    assert.match(String(guard({ name: 'write_file', arguments: { file_path: 'docs/ext-link/escape.md' }, agent })), /not permitted/i);
+    assert.match(String(guard({ name: 'write_file', arguments: { file_path: 'docs/src-link/secret.js' }, agent })), /not permitted|outside allowed/i);
+    assert.match(String(guard({ name: 'write_file', arguments: { file_path: 'docs/dangling-link/new.md' }, agent })), /not permitted/i);
+    // Windows NTFS ADS syntax rejected
+    assert.match(String(guard({ name: 'write_file', arguments: { file_path: 'docs/allowed.md:evil' }, agent })), /not permitted/i);
+    assert.match(String(guard({ name: 'write_file', arguments: { file_path: 'docs/allowed.md:stream:$DATA' }, agent })), /not permitted/i);
+    // Normal file inside docs/ allowed
+    assert.equal(guard({ name: 'write_file', arguments: { file_path: 'docs/normal.md' }, agent }), undefined);
+    // Rename/move destination outside allowed writePaths rejected
+    assert.match(String(guard({ name: 'rename_file', arguments: { path: 'docs/normal.md', destination: 'src/moved.js' }, agent })), /not permitted|outside allowed/i);
+  }
+
+  // bridge.js also rejects Windows ADS in writePaths
+  await assert.rejects(
+    () => acceptAuthorizedHandoff(
+      {
+        available: true,
+        closing: false,
+        getCachedProjects: () => [{ id: 'p-ads', name: 'P', workspace: repo, archived: false }],
+      },
+      {
+        projectId: 'p-ads',
+        goal: 'ADS test',
+        scopeCeiling: 'docs',
+        writePaths: ['docs/allowed.md:evil'],
+        confirmedByDesktop: true,
+      },
+    ),
+    (err) => err?.code === 'invalid_scope',
+  );
+});
+
+test('P1-15 & Decision #8: default-deny unknown tools; readonly blocks web_search/web_fetch while research allows them', () => {
+  const unknownTools = ['custom_mutator', 'mcp__fs__write', 'office_convert', 'enter_worktree', 'run_code'];
+  const localReadTools = ['read', 'read_file', 'grep', 'glob', 'lsp', 'projects_get', 'projects_list'];
+  const agent = workerAgent();
+
+  const roGuard = createWorkerScopeGuard(makeService({ scopeCeiling: 'readonly' }));
+  for (const tName of localReadTools) {
+    assert.equal(roGuard({ name: tName, arguments: {}, agent }), undefined, `readonly should allow ${tName}`);
+  }
+  assert.equal(roGuard({ name: 'projects_memory', arguments: { action: 'read' }, agent }), undefined);
+  assert.equal(roGuard({ name: 'projects_memory', arguments: { action: 'search' }, agent }), undefined);
+  assert.match(String(roGuard({ name: 'projects_memory', arguments: { action: 'write' }, agent })), /not permitted/i);
+  assert.match(String(roGuard({ name: 'web_search', arguments: { query: 'x' }, agent })), /not permitted/i);
+  assert.match(String(roGuard({ name: 'web_fetch', arguments: { url: 'https://example.com' }, agent })), /not permitted/i);
+  for (const unk of unknownTools) {
+    assert.match(String(roGuard({ name: unk, arguments: {}, agent })), /not permitted/i);
+  }
+
+  const researchGuard = createWorkerScopeGuard(makeService({ scopeCeiling: 'research' }));
+  for (const tName of [...localReadTools, 'web_search', 'web_fetch']) {
+    assert.equal(researchGuard({ name: tName, arguments: {}, agent }), undefined, `research should allow ${tName}`);
+  }
+  for (const unk of unknownTools) {
+    assert.match(String(researchGuard({ name: unk, arguments: {}, agent })), /not permitted/i);
+  }
+
+  for (const scopeCfg of [
+    { scopeCeiling: 'development', writeDenied: true },
+    { scopeCeiling: 'docs', writePaths: ['docs/a.md'] },
+    { scopeCeiling: 'development', writePaths: ['src/a.js'] },
+  ]) {
+    const g = createWorkerScopeGuard(makeService(scopeCfg));
+    for (const unk of unknownTools) {
+      assert.match(String(g({ name: unk, arguments: {}, agent })), /not permitted/i);
+    }
+  }
+});
+
+test('P1-15: workspace-guard blocks sensitive config subdirs & symlink escapes while allowing os.tmpdir() project subdirs', async (t) => {
+  const tmpSub = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ws-guard-ok-'));
+  const fakeDshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ws-guard-home-'));
+  const dshSub = path.join(fakeDshHome, 'projects', 'sub');
+  fs.mkdirSync(dshSub, { recursive: true });
+  t.after(() => {
+    fs.rmSync(tmpSub, { recursive: true, force: true });
+    fs.rmSync(fakeDshHome, { recursive: true, force: true });
+  });
+
+  // Normal subdirectory inside os.tmpdir() is allowed (even on Windows where tmpdir is under LOCALAPPDATA)
+  const valid = await validateWorkspacePath(tmpSub, fakeDshHome);
+  assert.ok(valid);
+
+  // os.tmpdir() root itself is rejected
+  await assert.rejects(
+    () => validateWorkspacePath(os.tmpdir(), fakeDshHome),
+    (err) => err?.code === 'invalid_workspace',
+  );
+
+  // Subdirectory inside dshHome is rejected (full subtree block)
+  await assert.rejects(
+    () => validateWorkspacePath(dshSub, fakeDshHome),
+    (err) => err?.code === 'invalid_workspace',
+  );
+
+  // Symlink/junction pointing to sensitive directory is rejected after realpathSync.native
+  const linkToDsh = path.join(tmpSub, 'sneaky-dsh-link');
+  fs.symlinkSync(dshSub, linkToDsh, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(
+    () => validateWorkspacePath(linkToDsh, fakeDshHome),
+    (err) => err?.code === 'invalid_workspace',
+  );
+
+  // Existing OS sensitive config directories (e.g. ~/.ssh, ~/.config, %APPDATA%) and their subdirs are rejected
+  const sensitiveCandidates = [
+    path.join(os.homedir(), '.ssh'),
+    path.join(os.homedir(), '.config'),
+    process.env.APPDATA || '',
+  ].filter((p) => p && fs.existsSync(p));
+  assert.ok(sensitiveCandidates.length > 0, 'at least one OS config anchor must exist for validation');
+  for (const sensitive of sensitiveCandidates) {
+    await assert.rejects(
+      () => validateWorkspacePath(sensitive, fakeDshHome),
+      (err) => err?.code === 'invalid_workspace',
+    );
+    const subEntries = fs.readdirSync(sensitive, { withFileTypes: true }).filter((e) => e.isDirectory());
+    if (subEntries.length > 0) {
+      await assert.rejects(
+        () => validateWorkspacePath(path.join(sensitive, subEntries[0].name), fakeDshHome),
+        (err) => err?.code === 'invalid_workspace',
+      );
+    }
+  }
 });

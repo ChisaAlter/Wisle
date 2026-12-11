@@ -10,6 +10,7 @@ import {
   COORDINATOR_PRESET_ID,
   counts,
   normalizeHandoffGrant,
+  pruneSettledHandoffGrants,
   workerIsLive,
 } from './schema.js';
 
@@ -54,8 +55,14 @@ function normalizeStringList(value, label, { maxItems = MAX_LIST_ITEMS, maxChars
 function normalizeWritePaths(rawPaths, scopeCeiling) {
   const paths = normalizeStringList(rawPaths, 'writePaths', { maxItems: MAX_WRITE_PATHS, maxChars: MAX_ITEM_CHARS });
   for (const entry of paths) {
-    if (isAbsolute(entry) || entry.split(/[\\/]+/).some((part) => part === '..' || part.toLowerCase() === '.git')) {
-      throw fail('invalid_scope', `不允许的写入路径 "${entry}"：必须使用目标仓库内的相对路径，禁止包含 ".." 或 ".git"。`);
+    if (
+      /[\0\r\n]/u.test(entry)
+      || entry.includes(':')
+      || /^(?:\\\\|\/\/)/u.test(entry)
+      || isAbsolute(entry)
+      || entry.split(/[\\/]+/).some((part) => part === '..' || part.toLowerCase() === '.git' || (part !== '.' && /[. ]$/.test(part)))
+    ) {
+      throw fail('invalid_scope', `不允许的写入路径 "${entry}"：必须使用目标仓库内的相对路径，禁止包含 ".."、".git"、":"（ADS）或非法尾随字符。`);
     }
   }
   if ((scopeCeiling === 'readonly' || scopeCeiling === 'research') && paths.length > 0) {
@@ -148,6 +155,7 @@ function buildProjectSummary(project) {
   return {
     projectId: project.id,
     title: project.name,
+    goal: trimText(project.goal, MAX_GOAL_CHARS),
     canonicalWorkingDirectory: project.workspace || '',
     lifecycle: project.archived ? 'archived' : 'ready',
     paused: project.paused === true,
@@ -301,6 +309,8 @@ function parseHandoffPayload(project, input) {
  * @type {WeakMap<object, Map<string, Promise<any>>>}
  */
 const inFlightDeliveriesByService = new WeakMap();
+/** @type {WeakMap<object, Map<string, string>>} */
+const claimedHandoffOwnersByService = new WeakMap();
 
 /** @param {any} service */
 function inFlightDeliveriesOf(service) {
@@ -312,15 +322,73 @@ function inFlightDeliveriesOf(service) {
   return map;
 }
 
+/** @param {any} service */
+function claimedOwnersOf(service) {
+  let map = claimedHandoffOwnersByService.get(service);
+  if (!map) {
+    map = new Map();
+    claimedHandoffOwnersByService.set(service, map);
+  }
+  return map;
+}
+
+/** @param {any} service @param {any} project */
+export function syncClaimedHandoffOwners(service, project) {
+  if (!service || !project?.id) return;
+  const claimed = claimedOwnersOf(service);
+  const liveIds = new Set(
+    (Array.isArray(project.handoffGrants) ? project.handoffGrants : [])
+      .map((/** @type {any} */ g) => g?.handoffId)
+      .filter(Boolean),
+  );
+  for (const [hid, ownerProjectId] of claimed.entries()) {
+    if (ownerProjectId === project.id && !liveIds.has(hid)) claimed.delete(hid);
+  }
+}
+
+/** @param {any} service @param {string} projectId @param {string} handoffId */
+function releaseCrossProjectClaim(service, projectId, handoffId) {
+  const claimed = claimedOwnersOf(service);
+  if (claimed.get(handoffId) === projectId) claimed.delete(handoffId);
+}
+
 /** @param {any} service @param {string} projectId @param {string} handoffId */
 function assertNoCrossProjectGrantConflict(service, projectId, handoffId) {
+  const claimed = claimedOwnersOf(service);
+  const claimedOwner = claimed.get(handoffId);
+  if (claimedOwner && claimedOwner !== projectId) {
+    throw fail('conflict', '相同的 handoffId 已关联到另一个 Project，禁止重复路由。');
+  }
   for (const candidate of service.getCachedProjects()) {
     if (candidate.id === projectId) continue;
     if (Array.isArray(candidate.handoffGrants)
       && candidate.handoffGrants.some((/** @type {any} */ grant) => grant?.handoffId === handoffId)) {
+      claimed.set(handoffId, candidate.id);
       throw fail('conflict', '相同的 handoffId 已关联到另一个 Project，禁止重复路由。');
     }
   }
+}
+
+/** Synchronously claim `(handoffId -> projectId)` with zero `await` to eliminate cross-project TOCTOU. */
+function claimCrossProjectHandoffOwner(service, projectId, handoffId) {
+  assertNoCrossProjectGrantConflict(service, projectId, handoffId);
+  const claimed = claimedOwnersOf(service);
+  if (claimed.get(handoffId) === projectId) return false;
+  claimed.set(handoffId, projectId);
+  return true;
+}
+
+function createDeferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  promise.catch(() => {
+    /* Handled by primary or coalesced handoff caller; prevents unhandled rejection. */
+  });
+  return { promise, resolve, reject };
 }
 
 /** @param {any} service @param {any} project */
@@ -467,10 +535,12 @@ function createInitialGrant(current, target, payload, promptText) {
 async function persistImmutableGrantStage(service, projectId, target, payload, deliveryKey) {
   const inFlight = inFlightDeliveriesOf(service);
   return service.store.withProjectLock(projectId, async () => {
+    assertNoCrossProjectGrantConflict(service, projectId, payload.handoffId);
     const current = await service.store.readProject(projectId);
     if (current.archived) {
       throw fail('unavailable', `Project「${current.name}」已归档，当前不可接收移交。`);
     }
+    delete current.activeHandoffId;
     current.handoffGrants = Array.isArray(current.handoffGrants) ? current.handoffGrants : [];
     const existing = current.handoffGrants.find((/** @type {any} */ g) => g.handoffId === payload.handoffId);
 
@@ -491,11 +561,11 @@ async function persistImmutableGrantStage(service, projectId, target, payload, d
           projectName: current.name,
         };
       }
-      // Retry of a crashed `pending` or `failed` delivery: strictly reuse persisted grant!
       const now = Date.now();
       existing.outbox.status = 'pending';
       existing.outbox.attempts = (existing.outbox.attempts || 0) + 1;
       existing.updatedAt = now;
+      delete existing.settledAt;
       if (!existing.coordinatorSessionId && target.coordinatorSessionId) {
         existing.coordinatorSessionId = target.coordinatorSessionId;
       }
@@ -511,13 +581,15 @@ async function persistImmutableGrantStage(service, projectId, target, payload, d
           sourceSummary: '',
         });
       }
-      current.activeHandoffId = existing.handoffId;
       current.updatedAt = now;
       await service.store.writeProject(current);
+      const deferred = createDeferred();
+      inFlight.set(deliveryKey, deferred.promise);
       return {
         action: 'deliver',
         grant: structuredClone(existing),
         projectName: current.name,
+        deferred,
       };
     }
 
@@ -525,13 +597,17 @@ async function persistImmutableGrantStage(service, projectId, target, payload, d
     const grant = createInitialGrant(current, target, payload, promptText);
     if (!grant) throw fail('invalid_argument', 'handoffId 无效，无法创建授权记录。');
     current.handoffGrants.push(grant);
-    current.activeHandoffId = grant.handoffId;
+    pruneSettledHandoffGrants(current);
+    syncClaimedHandoffOwners(service, current);
     current.updatedAt = grant.createdAt;
     await service.store.writeProject(current);
+    const deferred = createDeferred();
+    inFlight.set(deliveryKey, deferred.promise);
     return {
       action: 'deliver',
       grant: structuredClone(grant),
       projectName: current.name,
+      deferred,
     };
   });
 }
@@ -603,38 +679,85 @@ async function executeStage3Delivery(service, project, target, stage2, signal) {
 export async function acceptAuthorizedHandoff(service, input = {}) {
   const project = assertHandoffAvailable(service, input);
   const payload = parseHandoffPayload(project, input);
-  assertNoCrossProjectGrantConflict(service, project.id, payload.handoffId);
+  const claimedByUs = claimCrossProjectHandoffOwner(service, project.id, payload.handoffId);
+  let persisted = false;
 
-  // Stage 1 (lock-free): prepare or restore coordinator session.
-  const target = await resolveHandoffTarget(service, project);
-
-  // Stage 2 (locked): persist immutable grant + pending outbox (no nested locks).
-  const deliveryKey = `${project.id}:${payload.handoffId}`;
-  const stage2 = await persistImmutableGrantStage(service, project.id, target, payload, deliveryKey);
-
-  if (stage2.action === 'deduplicated') {
-    return buildHandoffResponse(
-      stage2.grant,
-      stage2.projectName,
-      target.coordinatorSessionId,
-      stage2.grant.outbox?.messageId,
-      true,
-    );
-  }
-  if (stage2.action === 'await_inflight') {
-    const shared = await stage2.promise;
-    return { ...shared, deduplicated: true };
-  }
-
-  // Stage 3 (lock-free delivery + short locked outbox status write-back).
-  const inFlight = inFlightDeliveriesOf(service);
-  const deliveryPromise = executeStage3Delivery(service, project, target, stage2, input.signal);
-  inFlight.set(deliveryKey, deliveryPromise);
   try {
-    return await deliveryPromise;
-  } finally {
-    if (inFlight.get(deliveryKey) === deliveryPromise) {
-      inFlight.delete(deliveryKey);
+    // Stage 1 (lock-free): prepare or restore coordinator session.
+    const target = await resolveHandoffTarget(service, project);
+
+    // Stage 2 (locked): persist immutable grant + reserve inFlight slot before lock release.
+    const deliveryKey = `${project.id}:${payload.handoffId}`;
+    const stage2 = await persistImmutableGrantStage(service, project.id, target, payload, deliveryKey);
+    persisted = true;
+
+    if (stage2.action === 'deduplicated') {
+      return buildHandoffResponse(
+        stage2.grant,
+        stage2.projectName,
+        target.coordinatorSessionId,
+        stage2.grant.outbox?.messageId,
+        true,
+      );
     }
+    if (stage2.action === 'await_inflight') {
+      const shared = await stage2.promise;
+      return { ...shared, deduplicated: true };
+    }
+
+    // Stage 3 (lock-free delivery + short locked outbox status write-back).
+    const inFlight = inFlightDeliveriesOf(service);
+    try {
+      const response = await executeStage3Delivery(service, project, target, stage2, input.signal);
+      stage2.deferred.resolve(response);
+      return response;
+    } catch (error) {
+      stage2.deferred.reject(error);
+      throw error;
+    } finally {
+      if (inFlight.get(deliveryKey) === stage2.deferred.promise) {
+        inFlight.delete(deliveryKey);
+      }
+    }
+  } catch (error) {
+    if (!persisted && claimedByUs) {
+      releaseCrossProjectClaim(service, project.id, payload.handoffId);
+    }
+    throw error;
   }
+}
+
+/**
+ * Mark delivered, task-less handoff grant(s) as settled once a coordinator turn finishes
+ * so they do not linger and constrain subsequent non-handoff turns.
+ * @param {any} service
+ * @param {string} coordinatorSessionId
+ * @param {string} [handoffId]
+ */
+export async function settleIdleHandoffGrantsForTurn(service, coordinatorSessionId, handoffId = '') {
+  const sid = typeof coordinatorSessionId === 'string' ? coordinatorSessionId.trim() : '';
+  if (!sid) return false;
+  const proj = service?.store?.getCoordinatorInfo?.(sid);
+  if (!proj?.id) return false;
+  return service.store.withProjectLock(proj.id, async () => {
+    const current = await service.store.readProject(proj.id);
+    const grants = Array.isArray(current.handoffGrants) ? current.handoffGrants : [];
+    const now = Date.now();
+    let changed = false;
+    for (const grant of grants) {
+      if (!grant || grant.hadTasks || grant.settledAt) continue;
+      if ((grant.outbox?.status || 'pending') !== 'delivered') continue;
+      if (grant.coordinatorSessionId && grant.coordinatorSessionId !== sid) continue;
+      if (handoffId && grant.handoffId !== handoffId) continue;
+      grant.settledAt = now;
+      grant.updatedAt = now;
+      changed = true;
+    }
+    if (pruneSettledHandoffGrants(current, now)) changed = true;
+    if (!changed) return false;
+    syncClaimedHandoffOwners(service, current);
+    current.updatedAt = now;
+    await service.store.writeProject(current);
+    return true;
+  });
 }

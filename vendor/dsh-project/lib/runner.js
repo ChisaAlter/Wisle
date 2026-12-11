@@ -129,9 +129,10 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     return coordinatorDynamicContextText(project, { memoryIndexText, libraryIndexText });
   }
 
-  function releaseRun(key) {
+  function releaseRun(key, expectedChildSessionId = '') {
     const entry = activeRuns.get(key);
     if (!entry) return;
+    if (expectedChildSessionId && entry.childSessionId !== expectedChildSessionId) return;
     activeRuns.delete(key);
     try {
       entry.permit?.release?.();
@@ -217,6 +218,16 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       await store.writeProject(latest);
     });
 
+    const runEntry = {
+      controller,
+      childSessionId: task.childSessionId,
+      permit,
+      projectId: project.id,
+      taskId: task.id,
+      parent: exec.agent,
+    };
+    activeRuns.set(key, runEntry);
+
     let messageId;
     try {
       messageId = await subagents.sendMessage(
@@ -226,10 +237,15 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
         { signal: controller.signal },
       );
     } catch (error) {
+      const stillOwned = activeRuns.get(key) === runEntry;
+      if (!stillOwned) {
+        return { continued: false, reason: messageOf(error), permitConsumed: true };
+      }
+      activeRuns.delete(key);
       await store.withProjectLock(project.id, async () => {
         const latest = await store.readProject(project.id);
         const row = latest.tasks.find((c) => c.id === task.id);
-        if (!row) return;
+        if (!row || row.status !== 'running' || row.finishedAt || row.childSessionId !== task.childSessionId) return;
         row.status = prev.status;
         if (prev.finishedAt) row.finishedAt = prev.finishedAt;
         if (prev.stopReason) row.stopReason = prev.stopReason;
@@ -240,17 +256,9 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
         row.updatedAt = Date.now();
         await store.writeProject(latest);
       });
-      return { continued: false, reason: messageOf(error) };
+      return { continued: false, reason: messageOf(error), permitConsumed: false };
     }
 
-    activeRuns.set(key, {
-      controller,
-      childSessionId: task.childSessionId,
-      permit,
-      projectId: project.id,
-      taskId: task.id,
-      parent: exec.agent,
-    });
     await store.withProjectLock(project.id, async () => {
       const latest = await store.readProject(project.id);
       const row = latest.tasks.find((c) => c.id === task.id);
@@ -395,7 +403,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       store.emitChange({ type: 'task.dispatched', projectId: project.id, taskId: task.id });
       await settleWorker(deferredEarlySettlement);
     } else if (settledImmediately) {
-      releaseRun(key);
+      releaseRun(key, childSessionId);
       store.emitChange({ type: 'task.settled', projectId: project.id, taskId: task.id });
       if (settledSnapshot) {
         void reports.enqueueCoordinatorReport(settledSnapshot.project, settledSnapshot.task).catch(() => {
@@ -441,6 +449,10 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       if (cont.continued) {
         permit = null;
         return cont.message;
+      }
+      if (cont.permitConsumed) {
+        permit = null;
+        return `Task ${task.id} already settled during continuation (${cont.reason || 'settled'}).`;
       }
       const message = await spawnFreshWorker({
         subagents,
@@ -510,7 +522,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
         }
       }
 
-      releaseRun(key);
+      releaseRun(key, childSessionId);
 
       const updatedTask = await store.withProjectLock(projectId, async () => {
         const latest = await store.readProject(projectId);
@@ -650,7 +662,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       return null;
     }
     const snapshotTask = snapshotProject?.tasks?.find((/** @type {any} */ candidate) =>
-      candidate.id === taskId || candidate.childSessionId === childId,
+      candidate.id === taskId && candidate.childSessionId === childId,
     );
     if (!snapshotTask || snapshotTask.status !== 'running' || snapshotTask.finishedAt) return null;
     return runTaskVerification(snapshotProject, snapshotTask, { verifyExecutor });
@@ -669,10 +681,10 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     }
 
     const matchProjectId = owner.projectId;
-    let matchTaskId = owner.taskId;
+    const matchTaskId = owner.taskId;
     const key = taskKey(matchProjectId, matchTaskId);
     if (stoppingTasks.has(key)) {
-      releaseRun(key);
+      releaseRun(key, childId);
       return;
     }
 
@@ -683,11 +695,10 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       if (stoppingTasks.has(key)) return;
       const project = await store.readProject(matchProjectId);
       const task = project.tasks.find((candidate) =>
-        candidate.id === matchTaskId || candidate.childSessionId === childId,
+        candidate.id === matchTaskId && candidate.childSessionId === childId,
       );
-      if (!task) return;
-      matchTaskId = task.id;
-      if (task.finishedAt && owner.matchedFromActiveRun) return;
+      if (!task || task.finishedAt) return;
+      if (task.status !== 'running' && task.status !== 'resolved') return;
       const transition = applyUnifiedSettlement(task, info, verifyOutcome);
       if (!transition.mutated) return;
       project.updatedAt = Date.now();
@@ -700,7 +711,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       };
     });
 
-    releaseRun(taskKey(matchProjectId, matchTaskId));
+    releaseRun(taskKey(matchProjectId, matchTaskId), childId);
     if (eventType) {
       store.emitChange({ type: eventType, projectId: matchProjectId, taskId: matchTaskId });
     }

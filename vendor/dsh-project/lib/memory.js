@@ -32,6 +32,7 @@ import {
   parseMemoryFile,
   planFileArchive,
   renderMemoryIndexFile,
+  sanitizeSourceTaskId,
   searchMemory,
   searchMemoryRanked,
   serializeMemoryFile,
@@ -49,9 +50,12 @@ import {
   intIn,
   memoryBudgetOf,
   messageOf,
-  text,
 } from './schema.js';
 import { pathExists, statOrNull, writeFileAtomic } from './store.js';
+
+export const SYNC_MEMORY_MAX_DIR_ENTRIES = 256;
+export const SYNC_MEMORY_MAX_FILES = 100;
+export const SYNC_MEMORY_MAX_TOTAL_BYTES = 1024 * 1024;
 
 function redactMemoryText(raw) {
   return redactText(String(raw ?? ''), { profile: 'memory' }).text;
@@ -285,7 +289,7 @@ export function createMemoryManager(store) {
     const description = memoryDescriptionLine(redactMemoryText(rawDescription)) || input.name;
     const pinned = typeof input.pinned === 'boolean' ? input.pinned : Boolean(existing?.pinned);
     const sourceTaskId = input.sourceTaskId !== undefined
-      ? text(input.sourceTaskId, 64).trim()
+      ? sanitizeSourceTaskId(input.sourceTaskId, { strict: true })
       : (existing?.sourceTaskId || '');
     const file = {
       name: input.name,
@@ -343,7 +347,9 @@ export function createMemoryManager(store) {
           ? { description: memoryDescriptionLine(redactMemoryText(patch.description)) || existing.description }
           : {}),
         ...(patch.type !== undefined ? { type: memoryTypeOf(patch.type) } : {}),
-        ...(patch.sourceTaskId !== undefined ? { sourceTaskId: text(patch.sourceTaskId, 64).trim() } : {}),
+        ...(patch.sourceTaskId !== undefined
+          ? { sourceTaskId: sanitizeSourceTaskId(patch.sourceTaskId, { strict: true }) }
+          : {}),
         modified: nextMemoryModified(files),
       };
       await writeFileAtomic(existing.path, serializeMemoryFile(updated));
@@ -543,17 +549,24 @@ export function createMemoryManager(store) {
     } catch {
       return [];
     }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const bounded = entries.slice(0, SYNC_MEMORY_MAX_DIR_ENTRIES);
     const files = [];
-    for (const entry of entries) {
+    let totalBytes = 0;
+    for (const entry of bounded) {
+      if (files.length >= SYNC_MEMORY_MAX_FILES || totalBytes >= SYNC_MEMORY_MAX_TOTAL_BYTES) break;
       if (!entry.isFile() || !/\.md$/i.test(entry.name)) continue;
       if (entry.name.toLowerCase() === MEMORY_INDEX_FILE.toLowerCase()) continue;
+      const remaining = SYNC_MEMORY_MAX_TOTAL_BYTES - totalBytes;
+      if (remaining <= 0) break;
       let raw;
       try {
-        raw = safeReadStoreFileSync(dir, entry.name, MAX_MEMORY + 8_192);
+        raw = safeReadStoreFileSync(dir, entry.name, Math.min(MAX_MEMORY + 8_192, remaining));
       } catch {
         continue;
       }
       if (raw === null) continue;
+      totalBytes += Buffer.byteLength(raw, 'utf8');
       const filePath = join(dir, entry.name);
       const fileName = entry.name.replace(/\.md$/i, '');
       const file = parseMemoryFile(raw, { name: fileName, path: filePath });

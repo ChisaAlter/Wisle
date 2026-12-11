@@ -11,10 +11,45 @@ import {
   MEMORY_SEARCH_LIMIT,
   MEMORY_STALE_MARKERS,
   MEMORY_TYPE_MAX,
+  TASK_ID_RE,
   estimateTokens,
   httpError,
   text,
 } from './schema.js';
+
+function stripFrontmatterControls(value) {
+  return String(value ?? '').replace(/[\r\n\0]+/g, ' ').trim();
+}
+
+/**
+ * Validate or sanitize `sourceTaskId` for memory frontmatter, preventing YAML
+ * frontmatter injection via newlines or control characters.
+ * @param {any} value
+ * @param {{ strict?: boolean }} [options]
+ * @returns {string}
+ */
+export function sanitizeSourceTaskId(value, { strict = false } = {}) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') {
+    if (strict) throw httpError(400, 'invalid_source_task_id: sourceTaskId must be a string', { code: 'invalid_source_task_id' });
+    return '';
+  }
+  if (/[\r\n\0]/.test(value)) {
+    if (strict) throw httpError(400, 'invalid_source_task_id: newlines or control characters are not allowed', { code: 'invalid_source_task_id' });
+    return '';
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (!TASK_ID_RE.test(trimmed)) {
+    if (strict) {
+      throw httpError(400, `invalid_source_task_id: "${trimmed.slice(0, 64)}" is not a valid task id`, {
+        code: 'invalid_source_task_id',
+      });
+    }
+    return '';
+  }
+  return trimmed;
+}
 
 export const MEMORY_INDEX_FILE = 'MEMORY.md';
 export const MEMORY_INDEX_READ_ONLY =
@@ -158,9 +193,9 @@ export function parseMemoryFile(raw, fallback = {}) {
   const frontmatter = readMemoryFrontmatter(source);
   if (frontmatter) {
     const { fields } = frontmatter;
-    if (fields.name) file.name = memorySlug(fields.name) || fileName;
-    if (fields.description) file.description = memoryDescriptionLine(fields.description);
-    if (fields.type) file.type = memoryTypeOf(fields.type);
+    if (fields.name) file.name = memorySlug(stripFrontmatterControls(fields.name)) || fileName;
+    if (fields.description) file.description = memoryDescriptionLine(stripFrontmatterControls(fields.description));
+    if (fields.type) file.type = memoryTypeOf(stripFrontmatterControls(fields.type));
     if (fields.modified && !Number.isNaN(Date.parse(fields.modified))) {
       file.modified = new Date(fields.modified).toISOString();
     }
@@ -168,7 +203,7 @@ export function parseMemoryFile(raw, fallback = {}) {
       file.pinned = true;
     }
     const sourceTask = fields.source_task_id || fields.sourcetaskid || '';
-    if (sourceTask) file.sourceTaskId = text(sourceTask, 64).trim();
+    if (sourceTask) file.sourceTaskId = sanitizeSourceTaskId(sourceTask, { strict: false });
     file.body = frontmatter.body;
     file.chars = file.body.length;
     file.estimatedTokens = estimateTokens(file.body);
@@ -180,16 +215,19 @@ export function parseMemoryFile(raw, fallback = {}) {
 
 export function serializeMemoryFile(file) {
   const body = String(file.body ?? '').replace(/\n+$/, '');
+  const safeName = stripFrontmatterControls(file.name);
+  const safeDescription = stripFrontmatterControls(file.description);
+  const safeType = stripFrontmatterControls(file.type || 'reference') || 'reference';
+  const safeModified = stripFrontmatterControls(file.modified);
+  const safeSourceTaskId = sanitizeSourceTaskId(file.sourceTaskId, { strict: false });
   const header = [
     '---',
-    `name: ${file.name}`,
-    `description: ${file.description}`,
-    `type: ${file.type || 'reference'}`,
-    `modified: ${file.modified}`,
+    `name: ${safeName}`,
+    `description: ${safeDescription}`,
+    `type: ${safeType}`,
+    `modified: ${safeModified}`,
     ...(file.pinned === true ? ['pinned: true'] : []),
-    ...(typeof file.sourceTaskId === 'string' && file.sourceTaskId.trim()
-      ? [`source_task_id: ${text(file.sourceTaskId.trim(), 64)}`]
-      : []),
+    ...(safeSourceTaskId ? [`source_task_id: ${safeSourceTaskId}`] : []),
     '---',
   ];
   return [

@@ -303,7 +303,7 @@ async function handleProjectCollection(service, method, req, res) {
   }
   if (method === 'POST') {
     const body = await readJson(req, res);
-    const project = await service.createProject(body);
+    const project = await service.createProject(body, { actor: 'human' });
     return { status: 201, body: { project: summarizeProject(project) } };
   }
   throw httpError(405, 'method_not_allowed');
@@ -327,7 +327,7 @@ async function handleProjectDetail(service, method, projectId, req, res, searchP
   }
   if (method === 'PATCH') {
     const body = await readJson(req, res);
-    const { project, worktrees, dispatchedTaskIds } = await service.updateProject(projectId, body);
+    const { project, worktrees, dispatchedTaskIds } = await service.updateProject(projectId, body, { actor: 'human' });
     return {
       status: 200,
       body: {

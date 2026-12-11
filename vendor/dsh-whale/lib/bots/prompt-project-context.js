@@ -18,11 +18,11 @@ function getCtxService(ctx, key) {
 /** @param {any} raw @param {string} fallbackId @param {'project' | 'workspace'} kind */
 function normalizeBoundProjectRecord(raw, fallbackId, kind) {
   if (!raw || typeof raw !== 'object') return null;
-  const id = String(raw.id ?? fallbackId ?? '').trim();
+  const id = String(raw.projectId ?? raw.id ?? fallbackId ?? '').trim();
   if (!id) return null;
-  const rawPath = raw.workspace ?? raw.path ?? raw.dir ?? raw.cwd ?? null;
+  const rawPath = raw.canonicalWorkingDirectory ?? raw.workspace ?? raw.path ?? raw.dir ?? raw.cwd ?? null;
   const dirPath = typeof rawPath === 'string' && rawPath.trim() ? rawPath.trim() : null;
-  const title = String(raw.name ?? raw.title ?? (dirPath ? path.basename(dirPath) : id)).trim() || id;
+  const title = String(raw.title ?? raw.name ?? (dirPath ? path.basename(dirPath) : id)).trim() || id;
   const goal = typeof raw.goal === 'string' && raw.goal.trim() ? raw.goal.trim() : null;
   return { id, title, path: dirPath, goal, kind };
 }
@@ -52,15 +52,17 @@ function findFromProjectsService(projectsSvc, projectId) {
     if (res?.found && res?.project) return normalizeBoundProjectRecord(res.project, projectId, 'project');
   }
   if (typeof projectsSvc.listBridgeSummaries === 'function') {
-    const found = (projectsSvc.listBridgeSummaries()?.projects ?? []).find((/** @type {any} */ p) => String(p?.id ?? '') === projectId);
+    const found = (projectsSvc.listBridgeSummaries()?.projects ?? [])
+      .find((/** @type {any} */ p) => String(p?.projectId ?? p?.id ?? '') === projectId);
     if (found) return normalizeBoundProjectRecord(found, projectId, 'project');
   }
   if (typeof projectsSvc.getCachedProjects === 'function') {
-    const found = (projectsSvc.getCachedProjects() ?? []).find((/** @type {any} */ p) => String(p?.id ?? '') === projectId);
+    const found = (projectsSvc.getCachedProjects() ?? [])
+      .find((/** @type {any} */ p) => String(p?.projectId ?? p?.id ?? '') === projectId);
     if (found) return normalizeBoundProjectRecord(found, projectId, 'project');
   }
   if (Array.isArray(projectsSvc)) {
-    const found = projectsSvc.find((/** @type {any} */ p) => String(p?.id ?? '') === projectId);
+    const found = projectsSvc.find((/** @type {any} */ p) => String(p?.projectId ?? p?.id ?? '') === projectId);
     if (found) return normalizeBoundProjectRecord(found, projectId, 'project');
   }
   return findByProjectGetter(projectsSvc, projectId);

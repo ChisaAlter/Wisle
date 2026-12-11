@@ -405,7 +405,7 @@ test('per-project serial write queue prevents lost updates under 15 concurrent m
   // Concurrently mutate all 15 tasks
   await Promise.all(
     added.map(({ task }, idx) =>
-      service.updateTask(project.id, task.id, { output: `Result ${idx + 1}`, status: 'review' }),
+      service.updateTask(project.id, task.id, { output: `Result ${idx + 1}`, status: 'review' }, { actor: 'internal' }),
     ),
   );
 
@@ -801,13 +801,19 @@ test('default autonomy is auto, slot-freed settle auto-relays queued tasks, huma
   assert.equal(project.autonomy, 'auto');
   await service.updateProject(project.id, { coordinatorSessionId: 'coord-relay' });
 
-  // 2. Human acceptance boundary: projects_update_task refuses status "resolved"
+  // 2. Human acceptance & settlement boundary: projects_update_task refuses status "resolved", "review", and "running"
   const { task: t1 } = await service.addTask(project.id, { title: 'First parallel slice' });
   const { task: t2 } = await service.addTask(project.id, { title: 'Second queued slice' });
-  await assert.rejects(
-    () => tools.get('projects_update_task').execute({ project_id: project.id, task_id: t1.id, status: 'resolved' }),
-    /human user.*resolved/i,
-  );
+  for (const forbiddenStatus of ['resolved', 'review', 'running']) {
+    await assert.rejects(
+      () => tools.get('projects_update_task').execute({ project_id: project.id, task_id: t1.id, status: forbiddenStatus }),
+      /must be one of|human user|cannot set task status/i,
+    );
+    await assert.rejects(
+      () => service.updateTask(project.id, t1.id, { status: forbiddenStatus }),
+      (err) => err?.status === 403 && err?.code === 'forbidden_status_transition',
+    );
+  }
 
   // Dispatch t1 (fills concurrency=1); t2 stays queued
   await service.dispatchTask(project.id, t1.id, { agent: coord });

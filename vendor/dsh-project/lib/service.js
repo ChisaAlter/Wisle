@@ -5,48 +5,29 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withinPath } from 'dsh-shared/path-guard';
-import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import {
   acceptAuthorizedHandoff,
   inspectBridgeProject,
   listBridgeSummaries,
+  syncClaimedHandoffOwners,
 } from './bridge.js';
 import { createLibraryManager } from './library.js';
 import { createMemoryManager } from './memory.js';
 import { COORDINATOR_PRESET_ID, isCoordinatorSessionRole } from './presets.js';
 import { createRunner } from './runner.js';
 import {
-  AUTONOMY,
-  COMMENT_AUTHORS,
-  HUMAN_STATUSES,
-  HUMAN_TASK_FIELDS,
-  MAX_BRIEF,
-  MAX_COMMENTS,
-  MAX_COMMENT_TEXT,
-  MAX_CONCURRENCY,
-  MAX_DEPENDS_ON,
-  MAX_GOAL,
-  MAX_OUTPUT,
-  MAX_PENDING_NOTES,
-  MAX_TASKS,
-  MEMORY_BUDGET_MAX,
-  MEMORY_BUDGET_MIN,
-  SCOPE_CEILINGS,
-  STATUSES,
-  dependencyIds,
-  effortValue,
-  httpError,
-  intIn,
-  messageOf,
-  modelValue,
-  newId,
-  normalizeProject,
-  normalizeTask,
-  normalizeTaskLinks,
-  presetValue,
-  pruneSettledHandoffGrants,
-  text,
-  workerIsLive,
+  resolveTaskVerifyCmdForActor,
+  validateProjectVerifyProfiles,
+  validateTaskPatchForActor,
+} from './settlement.js';
+import {
+  AUTONOMY, COMMENT_AUTHORS, HUMAN_STATUSES, HUMAN_TASK_FIELDS,
+  MAX_BRIEF, MAX_COMMENTS, MAX_COMMENT_TEXT, MAX_CONCURRENCY, MAX_DEPENDS_ON,
+  MAX_GOAL, MAX_OUTPUT, MAX_PENDING_NOTES, MAX_TASKS, MEMORY_BUDGET_MAX,
+  MEMORY_BUDGET_MIN, SCOPE_CEILINGS, STATUSES,
+  dependencyIds, effortValue, httpError, intIn, messageOf, modelValue,
+  newId, normalizeProject, normalizeTask, normalizeTaskLinks, presetValue,
+  pruneSettledHandoffGrants, text, workerIsLive,
 } from './schema.js';
 import { createProjectStore } from './store.js';
 import {
@@ -102,6 +83,15 @@ async function reasoningOf(llm, providerId, modelId) {
   return { efforts, ...(defaultEffort === undefined ? {} : { defaultEffort }) };
 }
 
+function resolveProjectVerifyProfilesInput(rawProfiles, actor) {
+  if (rawProfiles === undefined) return undefined;
+  if (actor === 'coordinator') {
+    throw httpError(403, 'Coordinator cannot configure project verifyProfiles.', { code: 'verify_profiles_forbidden' });
+  }
+  const validated = validateProjectVerifyProfiles(rawProfiles);
+  return Object.keys(validated).length > 0 ? validated : undefined;
+}
+
 function applyProjectPatch(project, patch) {
   if (!patch || typeof patch !== 'object') return;
   if (patch.name !== undefined) project.name = text(patch.name, 120).trim() || project.name;
@@ -130,6 +120,11 @@ function applyProjectRouteAndMemoryPatch(project, patch) {
     if (value) project.coordinatorSessionId = value;
     else delete project.coordinatorSessionId;
   }
+  if (patch.verifyProfiles !== undefined) {
+    const profiles = validateProjectVerifyProfiles(patch.verifyProfiles);
+    if (Object.keys(profiles).length > 0) project.verifyProfiles = profiles;
+    else delete project.verifyProfiles;
+  }
 }
 
 function appendTaskBrief(task, rawAddition) {
@@ -153,16 +148,6 @@ function appendTaskBrief(task, rawAddition) {
   task.pendingNotes = [...queued, addition];
 }
 
-function validateOptionalVerifyCmd(raw) {
-  if (raw === undefined || raw === null) return undefined;
-  if (typeof raw !== 'string') throw httpError(400, 'verifyCmd must be a string.', { code: 'invalid_verify_command' });
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  const parsed = parseAndValidateVerifyCommand(trimmed);
-  if (!parsed.ok) throw httpError(400, parsed.error, { code: 'invalid_verify_command' });
-  return trimmed;
-}
-
 /** @param {any} input */
 function extractScopeTaskFields(input) {
   /** @type {Record<string, any>} */
@@ -170,14 +155,15 @@ function extractScopeTaskFields(input) {
   const rawScope = typeof input?.scopeCeiling === 'string' ? input.scopeCeiling.trim() : '';
   if (SCOPE_CEILINGS.includes(rawScope)) out.scopeCeiling = rawScope;
   if (input?.writeDenied === true) out.writeDenied = true;
-  if (Array.isArray(input?.writePaths)) out.writePaths = input.writePaths;
+  const dropWritePaths = out.writeDenied === true || out.scopeCeiling === 'readonly' || out.scopeCeiling === 'research';
+  if (!dropWritePaths && Array.isArray(input?.writePaths)) out.writePaths = input.writePaths;
   const handoffId = typeof input?.handoffId === 'string' ? input.handoffId.trim() : '';
   if (handoffId) out.handoffId = handoffId;
   return out;
 }
 
-/** @param {any} input @param {string[]} dependsOn @param {string | undefined} verifyCmd */
-function buildNewTaskFromInput(input, dependsOn, verifyCmd) {
+/** @param {any} input @param {string[]} dependsOn @param {string | undefined} verifyCmd @param {string | undefined} verifyProfile */
+function buildNewTaskFromInput(input, dependsOn, verifyCmd, verifyProfile) {
   const now = Date.now();
   return normalizeTask({
     id: newId('t'),
@@ -191,6 +177,7 @@ function buildNewTaskFromInput(input, dependsOn, verifyCmd) {
     reasoningEffort: input?.reasoningEffort,
     ...extractScopeTaskFields(input),
     ...(verifyCmd ? { verifyCmd } : {}),
+    ...(verifyProfile ? { verifyProfile } : {}),
     ...(Array.isArray(input?.links) ? { links: input.links } : {}),
     createdAt: now,
     updatedAt: now,
@@ -221,9 +208,9 @@ function applyTaskPatch(task, patch) {
     else delete task.links;
   }
   if (patch.verifyCmd !== undefined) {
-    const valid = validateOptionalVerifyCmd(patch.verifyCmd);
+    const valid = typeof patch.verifyCmd === 'string' ? patch.verifyCmd.trim() : '';
     if (valid) task.verifyCmd = valid;
-    else delete task.verifyCmd;
+    else { delete task.verifyCmd; delete task.verifyProfile; }
   }
 }
 
@@ -430,24 +417,16 @@ export class ProjectService {
     return this.store.readProject(id);
   }
 
-  async createProject(input = {}) {
+  async createProject(input = {}, { actor = 'human' } = {}) {
+    const verifyProfiles = resolveProjectVerifyProfilesInput(input?.verifyProfiles, actor);
     const workspace = input?.workspace !== undefined
       ? await validateWorkspacePath(input.workspace, this.store.getHome())
       : '';
     const project = normalizeProject({
+      ...input,
       id: newId('p'),
-      name: input?.name,
-      goal: input?.goal,
       workspace,
-      autonomy: input?.autonomy,
-      concurrency: input?.concurrency,
-      paused: input?.paused,
-      model: input?.model,
-      agentPreset: input?.agentPreset,
-      reasoningEffort: input?.reasoningEffort,
-      autoCompact: input?.autoCompact,
-      memoryBudget: input?.memoryBudget,
-      worktreeIsolation: input?.worktreeIsolation,
+      ...(verifyProfiles ? { verifyProfiles } : {}),
       createdAt: Date.now(),
       updatedAt: Date.now(),
       tasks: [],
@@ -457,8 +436,11 @@ export class ProjectService {
     return saved;
   }
 
-  async updateProject(id, patch = {}) {
+  async updateProject(id, patch = {}, { actor = 'human' } = {}) {
     const sanitizedPatch = patch && typeof patch === 'object' ? { ...patch } : {};
+    if (actor === 'coordinator' && sanitizedPatch.verifyProfiles !== undefined) {
+      throw httpError(403, 'Coordinator cannot modify project verifyProfiles.', { code: 'verify_profiles_forbidden' });
+    }
     if (sanitizedPatch.workspace !== undefined) {
       sanitizedPatch.workspace = await validateWorkspacePath(sanitizedPatch.workspace, this.store.getHome());
     }
@@ -570,9 +552,8 @@ export class ProjectService {
   // -------------------------------------------------------------------------
   // Task operations
 
-  /** @param {string} projectId @param {Record<string, any>} [input] */
-  async addTask(projectId, input = {}) {
-    const verifyCmd = validateOptionalVerifyCmd(input?.verifyCmd);
+  /** @param {string} projectId @param {Record<string, any>} [input] @param {{ actor?: 'coordinator' | 'human' | 'internal' }} [options] */
+  async addTask(projectId, input = {}, { actor = 'coordinator' } = {}) {
     const dependsOn = dependencyIds(input?.dependsOn ?? input?.depends_on);
     if (dependsOn.length > MAX_DEPENDS_ON) {
       throw httpError(400, `too_many_dependencies: a task may depend on at most ${MAX_DEPENDS_ON} tasks (got ${dependsOn.length})`);
@@ -581,8 +562,10 @@ export class ProjectService {
     const result = await this.store.withProjectLock(projectId, async () => {
       const project = await this.store.readProject(projectId);
       if (project.tasks.length >= MAX_TASKS) throw httpError(409, 'too_many_tasks');
+      const scopeFields = extractScopeTaskFields(input);
+      const { verifyCmd, verifyProfile } = resolveTaskVerifyCmdForActor(project, scopeFields, input, actor);
       /** @type {any} */
-      const task = buildNewTaskFromInput(input, dependsOn, verifyCmd);
+      const task = buildNewTaskFromInput(input, dependsOn, verifyCmd, verifyProfile);
       project.tasks.push(task);
       markGrantLinkedIfPresent(project, task.handoffId);
       project.updatedAt = Date.now();
@@ -593,17 +576,19 @@ export class ProjectService {
     return result;
   }
 
-  /** @param {string} projectId @param {string} taskId @param {Record<string, any>} [patch] */
-  async updateTask(projectId, taskId, patch = {}) {
-    if (patch?.verifyCmd !== undefined) validateOptionalVerifyCmd(patch.verifyCmd);
+  /** @param {string} projectId @param {string} taskId @param {Record<string, any>} [patch] @param {{ actor?: 'coordinator' | 'human' | 'internal' }} [options] */
+  async updateTask(projectId, taskId, patch = {}, { actor = 'coordinator' } = {}) {
     /** @type {any} */
     const result = await this.store.withProjectLock(projectId, async () => {
       const project = await this.store.readProject(projectId);
       const task = project.tasks.find((/** @type {any} */ candidate) => candidate.id === taskId);
       if (!task) throw httpError(404, 'task_not_found');
+      validateTaskPatchForActor(task, patch, actor);
       applyTaskPatch(task, patch);
       task.updatedAt = Date.now();
-      if (task.status === 'resolved') pruneSettledHandoffGrants(project);
+      if (task.status === 'resolved' && pruneSettledHandoffGrants(project)) {
+        syncClaimedHandoffOwners(this, project);
+      }
       project.updatedAt = Date.now();
       const saved = await this.store.writeProject(project);
       return { project: saved, task: saved.tasks.find((/** @type {any} */ item) => item.id === taskId) || task };
@@ -688,7 +673,7 @@ export class ProjectService {
         `the page may only set status to "resolved" or "review" (rejected: ${JSON.stringify(body.status)})`,
       );
     }
-    const updated = await this.updateTask(projectId, taskId, { status: body.status });
+    const updated = await this.updateTask(projectId, taskId, { status: body.status }, { actor: 'human' });
     if (body.status === 'resolved') {
       const dispatchedTaskIds = await this.runner.scheduleReadyTasks(projectId);
       if (dispatchedTaskIds.length > 0) {
@@ -777,7 +762,7 @@ export class ProjectService {
       const session = action === 'archive' ? await this.archiveTaskSession(project, task) : null;
       const worktree = await this.worktree.cleanupTaskWorktree(project, task);
       project.tasks.splice(index, 1);
-      pruneSettledHandoffGrants(project);
+      if (pruneSettledHandoffGrants(project)) syncClaimedHandoffOwners(this, project);
       project.updatedAt = Date.now();
       const saved = await this.store.writeProject(project);
       return { project: saved, session, worktree };

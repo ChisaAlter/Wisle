@@ -10,6 +10,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { memoryIndex, memoryNameOrThrow, searchMemory } from './memory.js';
 import {
+  COORDINATOR_TASK_STATUSES,
   LINK_KINDS,
   MAX_DEPENDS_ON,
   MAX_NOTE,
@@ -18,7 +19,6 @@ import {
   MEMORY_BUDGET_MIN,
   MEMORY_INDEX_TOOL_LIMIT,
   SCOPE_CEILINGS,
-  STATUSES,
   counts,
   formatCounts,
   memoryBudgetOf,
@@ -123,6 +123,15 @@ export function formatProject(project, memoryFiles, options = {}) {
   return lines.join('\n');
 }
 
+function buildCoordinatorTaskPatch(args) {
+  const patch = pickDefined(args, TASK_PATCH_KEYS);
+  if (args?.verifyCmd !== undefined) patch.verifyCmd = args.verifyCmd;
+  if (args?.verifyProfile !== undefined) patch.verifyProfile = args.verifyProfile;
+  if (args?.append_brief !== undefined) patch.appendBrief = args.append_brief;
+  if (Array.isArray(args?.artifacts) && args.artifacts.length > 0) patch.artifacts = args.artifacts;
+  return patch;
+}
+
 function pickDefined(source, keys) {
   const out = {};
   for (const key of keys) {
@@ -131,11 +140,19 @@ function pickDefined(source, keys) {
   return out;
 }
 
+const PROJECT_CREATE_KEYS = [
+  'name', 'goal', 'workspace', 'autonomy', 'concurrency',
+  'paused', 'model', 'reasoningEffort', 'agentPreset',
+  'autoCompact', 'memoryBudget', 'worktreeIsolation',
+];
 const PROJECT_PATCH_KEYS = [
   'name', 'goal', 'workspace', 'autonomy', 'concurrency',
   'paused', 'autoCompact', 'memoryBudget', 'worktreeIsolation',
 ];
-const TASK_PATCH_KEYS = ['status', 'output', 'approved', 'model', 'reasoningEffort', 'agentPreset', 'verifyCmd', 'links'];
+const ADD_TASK_KEYS = [
+  'title', 'brief', 'approved', 'model', 'reasoningEffort', 'agentPreset', 'links', 'verifyProfile',
+];
+const TASK_PATCH_KEYS = ['status', 'output', 'approved', 'model', 'reasoningEffort', 'agentPreset', 'links'];
 
 async function readMemoryEntry(service, project, targetArg) {
   if (!targetArg) return service.memory.memoryIndexForTool(project);
@@ -290,7 +307,8 @@ export function registerProjectTools(ctx, service) {
     presentCall: (args) => genericCall(`Create project: ${args.name}`, 'edit', args.workspace || ''),
     presentResult: (args, result) => genericResult(`Create project: ${args.name}`, result),
     execute: async (args) => {
-      const project = await service.createProject(args);
+      const input = pickDefined(args, PROJECT_CREATE_KEYS);
+      const project = await service.createProject(input, { actor: 'coordinator' });
       return `Created project ${project.id} "${project.name}". autonomy=${project.autonomy} concurrency=${project.concurrency} paused=${project.paused} worktreeIsolation=${project.worktreeIsolation ? 'on' : 'off'}.`;
     },
   });
@@ -326,7 +344,7 @@ export function registerProjectTools(ctx, service) {
     presentResult: (args, result) => genericResult(`Update project ${args.project_id}`, result),
     execute: async (args) => {
       const patch = pickDefined(args, PROJECT_PATCH_KEYS);
-      const { project } = await service.updateProject(String(args?.project_id || ''), patch);
+      const { project } = await service.updateProject(String(args?.project_id || ''), patch, { actor: 'coordinator' });
       return `Updated project ${project.id} "${project.name}". autonomy=${project.autonomy} concurrency=${project.concurrency} paused=${project.paused} memory=${memoryBudgetOf(project)} autoCompact=${project.autoCompact !== false} worktreeIsolation=${project.worktreeIsolation ? 'on' : 'off'}${formatCompaction(project)}.`;
     },
   });
@@ -385,9 +403,9 @@ export function registerProjectTools(ctx, service) {
         items: { type: 'string' },
         description: 'Optional relative path allowlist enforced for docs/development workers.',
       },
-      verifyCmd: {
+      verifyProfile: {
         type: 'string',
-        description: 'Optional direct verification command (no shell operators or interpreters) run on settlement.',
+        description: 'Optional pre-registered verification profile name configured on the project (e.g. "test").',
       },
       links: {
         type: 'array',
@@ -410,11 +428,22 @@ export function registerProjectTools(ctx, service) {
       const projectId = String(args?.project_id || '');
       const activeHandoff = resolveActiveHandoffScope(service, projectId, exec);
       const scoped = clampTaskScope(args?.scopeCeiling, args?.writePaths, activeHandoff);
-      const { task } = await service.addTask(projectId, {
-        ...args,
-        dependsOn: args?.depends_on,
-        ...scoped,
-      });
+      const taskInput = pickDefined(args, ADD_TASK_KEYS);
+      if (args?.depends_on !== undefined) taskInput.dependsOn = args.depends_on;
+      if (args?.verifyCmd !== undefined) taskInput.verifyCmd = args.verifyCmd;
+      if (scoped.scopeCeiling) taskInput.scopeCeiling = scoped.scopeCeiling;
+      if (scoped.writeDenied === true) taskInput.writeDenied = true;
+      if (scoped.handoffId) taskInput.handoffId = scoped.handoffId;
+      if (
+        Array.isArray(scoped.writePaths)
+        && scoped.writePaths.length > 0
+        && scoped.writeDenied !== true
+        && scoped.scopeCeiling !== 'readonly'
+        && scoped.scopeCeiling !== 'research'
+      ) {
+        taskInput.writePaths = scoped.writePaths;
+      }
+      const { task } = await service.addTask(projectId, taskInput, { actor: 'coordinator' });
       const scopeTag = task.scopeCeiling
         ? `, scope=${task.scopeCeiling}${task.writeDenied ? '(write-denied)' : ''}`
         : '';
@@ -425,14 +454,14 @@ export function registerProjectTools(ctx, service) {
   registerCoordinatorTool({
     name: 'projects_update_task',
     description:
-      'Update a task: status (queued, running, review, failed, blocked — never resolved; only the human user marks a task resolved), recorded output, approval flag, deliverable artifacts, model/effort/preset overrides, or append_brief.',
+      'Update a task: status (queued, failed, or blocked only — running is set by projects_dispatch, review by worker settlement, and resolved by the human user), recorded output, approval flag, deliverable artifacts, model/effort/preset overrides, or append_brief.',
     parameters: {
       project_id: { type: 'string', required: true, description: 'Project id.' },
       task_id: { type: 'string', required: true, description: 'Task id from projects_get.' },
       status: {
         type: 'string',
-        enum: STATUSES,
-        description: 'New status: queued, running, review, failed, or blocked (resolved is reserved for human acceptance).',
+        enum: COORDINATOR_TASK_STATUSES,
+        description: 'New status: queued, failed, or blocked (running/review/resolved cannot be set directly by the coordinator).',
       },
       output: { type: 'string', description: 'Summary recorded on the task (up to 4000 chars).' },
       approved: { type: 'boolean', description: 'Approval flag for autonomy=manual projects.' },
@@ -456,7 +485,6 @@ export function registerProjectTools(ctx, service) {
       model: { type: 'string', description: 'Per-task model override. Empty clears to project default.' },
       reasoningEffort: { type: 'string', description: 'Per-task reasoning effort override. Empty clears to project default.' },
       agentPreset: { type: 'string', description: 'Per-task agent preset override. Empty clears to project default.' },
-      verifyCmd: { type: 'string', description: 'Optional direct verification command run on settlement. Empty clears it.' },
       links: {
         type: 'array',
         description: 'Optional related references (task ids, PR/issue URLs, or workspace file paths).',
@@ -483,19 +511,20 @@ export function registerProjectTools(ctx, service) {
     execute: async (args) => {
       if (args?.status === 'resolved') {
         throw new Error(
-          'Only the human user can mark a task "resolved" after reviewing it. Deliver finished work to status "review" instead.',
+          'Only the human user can mark a task "resolved" after reviewing it. Deliver finished work via worker settlement instead.',
         );
       }
-      const patch = pickDefined(args, TASK_PATCH_KEYS);
-      if (args?.append_brief !== undefined) patch.appendBrief = args.append_brief;
-      if (Array.isArray(args?.artifacts) && args.artifacts.length > 0) patch.artifacts = args.artifacts;
-      const { task } = await service.updateTask(String(args?.project_id || ''), String(args?.task_id || ''), patch);
+      const patch = buildCoordinatorTaskPatch(args);
+      const { task } = await service.updateTask(
+        String(args?.project_id || ''),
+        String(args?.task_id || ''),
+        patch,
+        { actor: 'coordinator' },
+      );
       const route = task.model ? ` model=${task.model}` : '';
       const effort = task.reasoningEffort ? ` effort=${task.reasoningEffort}` : '';
       const brief = args?.append_brief === undefined ? '' : ` brief=${task.brief.length} characters`;
-      const artifactsNote = Array.isArray(args?.artifacts) && args.artifacts.length > 0
-        ? ` artifacts=${args.artifacts.length}`
-        : '';
+      const artifactsNote = patch.artifacts ? ` artifacts=${patch.artifacts.length}` : '';
       return `Task ${task.id} is now ${task.status}${task.approved ? ' (approved)' : ''}${route}${effort}${brief}${artifactsNote}.`;
     },
   });

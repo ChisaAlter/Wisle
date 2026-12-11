@@ -9,10 +9,170 @@
  * - Late `completed` callbacks never overwrite `blocked` or `failed` tasks.
  * - `resolved` is exclusively human-owned and never set or overwritten by settlement.
  */
-import { runVerifyCommand } from 'dsh-shared/verify-command';
-import { MAX_OUTPUT, blocksToText, messageOf } from './schema.js';
+import { parseAndValidateVerifyCommand, runVerifyCommand } from 'dsh-shared/verify-command';
+import {
+  MAX_OUTPUT,
+  MAX_VERIFY_PROFILES,
+  VERIFY_PROFILE_NAME_RE,
+  blocksToText,
+  httpError,
+  messageOf,
+} from './schema.js';
 import { isDirectory } from './store.js';
 import { runGit } from './worktree.js';
+
+const FORBIDDEN_VERIFY_SCOPES = new Set(['readonly', 'research', 'docs']);
+
+/**
+ * Returns true when a task's scope forbids `verifyCmd` (read-only/research/docs,
+ * writeDenied, or writePaths-restricted tasks where shell execution is disallowed).
+ * @param {any} scopeLike
+ */
+export function isScopeForbiddenForVerifyCmd(scopeLike) {
+  if (!scopeLike || typeof scopeLike !== 'object') return false;
+  if (scopeLike.writeDenied === true) return true;
+  if (typeof scopeLike.scopeCeiling === 'string' && FORBIDDEN_VERIFY_SCOPES.has(scopeLike.scopeCeiling)) {
+    return true;
+  }
+  if (Array.isArray(scopeLike.writePaths) && scopeLike.writePaths.length > 0) return true;
+  return false;
+}
+
+/** @param {any} scopeLike @param {string} verifyCmd */
+export function assertVerifyCmdAllowedForTask(scopeLike, verifyCmd) {
+  if (!verifyCmd) return;
+  if (isScopeForbiddenForVerifyCmd(scopeLike)) {
+    throw httpError(
+      400,
+      'verifyCmd is forbidden for readonly, research, docs, writeDenied, or writePaths-restricted tasks.',
+      { code: 'verify_cmd_forbidden_for_scope' },
+    );
+  }
+  const parsed = parseAndValidateVerifyCommand(verifyCmd);
+  if (!parsed.ok) throw httpError(400, parsed.error, { code: 'invalid_verify_command' });
+}
+
+/**
+ * Validate project-level pre-registered `verifyProfiles` (human/internal only).
+ * @param {any} rawProfiles
+ * @returns {Record<string, string>}
+ */
+export function validateProjectVerifyProfiles(rawProfiles) {
+  if (rawProfiles === null || rawProfiles === undefined) return {};
+  if (typeof rawProfiles !== 'object' || Array.isArray(rawProfiles)) {
+    throw httpError(400, 'verifyProfiles must be an object mapping profile names to commands.', {
+      code: 'invalid_verify_profiles',
+    });
+  }
+  const entries = Object.entries(rawProfiles);
+  if (entries.length > MAX_VERIFY_PROFILES) {
+    throw httpError(400, `verifyProfiles supports at most ${MAX_VERIFY_PROFILES} profiles.`, {
+      code: 'invalid_verify_profiles',
+    });
+  }
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [rawKey, rawCmd] of entries) {
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!VERIFY_PROFILE_NAME_RE.test(key)) {
+      throw httpError(400, `Invalid verifyProfile name "${rawKey}".`, { code: 'invalid_verify_profiles' });
+    }
+    if (typeof rawCmd !== 'string' || !rawCmd.trim()) {
+      throw httpError(400, `verifyProfile "${key}" must map to a non-empty command string.`, {
+        code: 'invalid_verify_command',
+      });
+    }
+    const cmd = rawCmd.trim();
+    const parsed = parseAndValidateVerifyCommand(cmd);
+    if (!parsed.ok) throw httpError(400, parsed.error, { code: 'invalid_verify_command' });
+    out[key] = cmd;
+  }
+  return out;
+}
+
+/** @param {any} project @param {any} taskScope @param {any} rawProfile */
+function resolveVerifyProfileCmd(project, taskScope, rawProfile) {
+  if (typeof rawProfile !== 'string') {
+    throw httpError(400, 'verifyProfile must be a string.', { code: 'unknown_verify_profile' });
+  }
+  const name = rawProfile.trim();
+  const profiles = project?.verifyProfiles && typeof project.verifyProfiles === 'object' ? project.verifyProfiles : {};
+  const mapped = typeof profiles[name] === 'string' ? profiles[name].trim() : '';
+  if (!mapped) {
+    throw httpError(400, `Unknown verifyProfile "${name}".`, { code: 'unknown_verify_profile' });
+  }
+  assertVerifyCmdAllowedForTask(taskScope, mapped);
+  return { verifyCmd: mapped, verifyProfile: name };
+}
+
+/**
+ * Resolve & authorize `verifyCmd` / `verifyProfile` for `addTask`.
+ * Coordinator (LLM) cannot inject free-form `verifyCmd`; it may only reference a
+ * pre-registered `verifyProfile` on the project (still subject to scope + allowlist checks).
+ * @param {any} project
+ * @param {any} taskScope
+ * @param {any} input
+ * @param {string} actor
+ */
+export function resolveTaskVerifyCmdForActor(project, taskScope, input, actor) {
+  const isPrivileged = actor === 'human' || actor === 'internal';
+  const hasRawCmd = input?.verifyCmd !== undefined && input?.verifyCmd !== null && String(input.verifyCmd).trim() !== '';
+  const hasProfile = input?.verifyProfile !== undefined && input?.verifyProfile !== null && String(input.verifyProfile).trim() !== '';
+
+  if (hasRawCmd) {
+    if (!isPrivileged) {
+      throw httpError(
+        403,
+        'Coordinator cannot specify a free-form verifyCmd; reference a pre-registered verifyProfile instead.',
+        { code: 'verify_cmd_forbidden_for_coordinator' },
+      );
+    }
+    if (typeof input.verifyCmd !== 'string') {
+      throw httpError(400, 'verifyCmd must be a string.', { code: 'invalid_verify_command' });
+    }
+    const cmd = input.verifyCmd.trim();
+    assertVerifyCmdAllowedForTask(taskScope, cmd);
+    return { verifyCmd: cmd, verifyProfile: undefined };
+  }
+  if (hasProfile) return resolveVerifyProfileCmd(project, taskScope, input.verifyProfile);
+  return { verifyCmd: undefined, verifyProfile: undefined };
+}
+
+/**
+ * Validate `updateTask` status and `verifyCmd` transitions for the calling `actor`.
+ * @param {any} task
+ * @param {any} patch
+ * @param {string} actor
+ */
+export function validateTaskPatchForActor(task, patch, actor) {
+  if (!patch || typeof patch !== 'object') return;
+  const isPrivileged = actor === 'human' || actor === 'internal';
+  if (!isPrivileged) {
+    if (patch.status === 'resolved' || patch.status === 'review' || patch.status === 'running') {
+      throw httpError(403, `Coordinator cannot set task status to "${patch.status}".`, {
+        code: 'forbidden_status_transition',
+      });
+    }
+    if (patch.verifyCmd !== undefined || patch.verifyProfile !== undefined) {
+      if (task?.verifyCmd) {
+        throw httpError(403, 'Coordinator cannot modify or clear an existing verifyCmd.', {
+          code: 'verify_cmd_immutable',
+        });
+      }
+      throw httpError(403, 'Coordinator cannot set verifyCmd via updateTask.', {
+        code: 'verify_cmd_forbidden_for_coordinator',
+      });
+    }
+    return;
+  }
+  if (patch.verifyCmd !== undefined && patch.verifyCmd !== null) {
+    if (typeof patch.verifyCmd !== 'string') {
+      throw httpError(400, 'verifyCmd must be a string.', { code: 'invalid_verify_command' });
+    }
+    const trimmed = patch.verifyCmd.trim();
+    if (trimmed) assertVerifyCmdAllowedForTask(task, trimmed);
+  }
+}
 
 /**
  * Resolve current git HEAD SHA for `dir` if it is a git repository with commits.
@@ -138,6 +298,19 @@ export async function runTaskVerification(project, task, { verifyExecutor } = {}
   const cwd = await resolveVerifyCwd(project, task);
   if (!verifyCmd) {
     return buildNotRequiredVerification(cwd ? await readGitHeadSha(cwd) : '');
+  }
+  if (isScopeForbiddenForVerifyCmd(task)) {
+    return buildVerifyFailure(verifyCmd, {
+      reason: 'verify_cmd_forbidden_for_scope',
+      tail: 'Verification refused: verifyCmd is forbidden for this task scope.',
+    });
+  }
+  const parsedCmd = parseAndValidateVerifyCommand(verifyCmd);
+  if (!parsedCmd.ok) {
+    return buildVerifyFailure(verifyCmd, {
+      reason: 'invalid_verify_command',
+      tail: parsedCmd.error || 'Invalid verification command.',
+    });
   }
   if (!cwd) {
     return buildVerifyFailure(verifyCmd, {

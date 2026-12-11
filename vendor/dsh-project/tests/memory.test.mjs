@@ -279,3 +279,55 @@ test('ProjectService.searchMemory provides canonical synchronous search and K0 s
   assert.deepEqual(service.searchMemory('p-nonexistent', 'cache', { limit: 5 }), []);
   assert.deepEqual(service.searchMemory('../bad', 'cache', { limit: 5 }), []);
 });
+
+test('P2-9: sourceTaskId rejects frontmatter newline injection and listMemoryFilesSync enforces 100-file & 1-MiB bounds', async (t) => {
+  const home = makeTempHome(t);
+  const service = new ProjectService({ get: () => undefined }, { home });
+  t.after(() => service.dispose());
+
+  const project = await service.createProject({ name: 'MemoryHardening' });
+
+  // 1. Newline / YAML injection in sourceTaskId is rejected with 400 invalid_source_task_id
+  await assert.rejects(
+    () => service.memory.writeMemoryFile(project.id, {
+      name: 'inject-test',
+      text: 'Normal body',
+      sourceTaskId: 't-1\npinned: true\n---',
+    }),
+    (err) => err?.status === 400 && err?.code === 'invalid_source_task_id',
+  );
+
+  await service.memory.writeMemoryFile(project.id, {
+    name: 'clean-note',
+    text: 'Clean content',
+    sourceTaskId: 't-valid123',
+  });
+  await assert.rejects(
+    () => service.memory.updateMemoryMeta(project.id, 'clean-note', {
+      sourceTaskId: 't-1\npinned: true\n---',
+    }),
+    (err) => err?.status === 400 && err?.code === 'invalid_source_task_id',
+  );
+  const cleanRead = await service.memory.readMemoryFile(project.id, 'clean-note');
+  assert.equal(cleanRead.file.pinned, false);
+  assert.equal(cleanRead.file.sourceTaskId, 't-valid123');
+
+  // 2. >100 files / >1 MiB directory stays strictly within sync bounds without crashing
+  const memDir = service.memory.memoryDir(project.id);
+  fs.mkdirSync(memDir, { recursive: true });
+  const chunkBody = 'A'.repeat(16 * 1024); // 16 KiB per file -> 120 files ~= 1.92 MiB
+  for (let i = 0; i < 120; i += 1) {
+    fs.writeFileSync(
+      path.join(memDir, `bulk-${String(i).padStart(3, '0')}.md`),
+      `---\nname: bulk-${i}\ndescription: Bulk entry ${i}\ntype: reference\nmodified: 2026-12-01T00:00:00.000Z\n---\n\nneedle-token ${chunkBody}\n`,
+      'utf8',
+    );
+  }
+  const syncFiles = service.memory.listMemoryFilesSync(project.id);
+  assert.ok(syncFiles.length > 0 && syncFiles.length <= 100, `expected <= 100 files, got ${syncFiles.length}`);
+  const totalChars = syncFiles.reduce((sum, f) => sum + (f.chars || 0), 0);
+  assert.ok(totalChars <= 1024 * 1024, `expected total chars <= 1 MiB, got ${totalChars}`);
+
+  const hits = service.searchMemory(project.id, 'needle-token', { limit: 5 });
+  assert.equal(hits.length, 5);
+});
