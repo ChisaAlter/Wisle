@@ -9,12 +9,19 @@
 
 .findBar {
   display: flex;
+  flex-direction: column;
   flex: none;
-  align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 6px 12px;
   background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.findRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .findInput {
@@ -43,6 +50,43 @@
   width: 28px;
   height: 28px;
   padding: 0;
+}
+
+.findFlag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-markdown-code-block);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .findFlag:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.findFlagActive {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent);
+  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.replaceAction {
+  flex: none;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .editorArea {
