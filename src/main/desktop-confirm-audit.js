@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
+const { renameWithRetrySync } = require('../shared/fs-safe');
 const { REDACTED_MARKER, redactValue } = require('../shared/secret-redactor');
 
 const AUDIT_TEXT_LIMIT = 1000;
@@ -65,7 +66,7 @@ function appendConfirmAudit(entry, overridePath) {
     if (!filePath) return;
     const record = /** @type {Record<string, unknown>} */ (redactAuditSecrets({ ts: new Date().toISOString(), ...entry }));
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    try { if (fs.statSync(filePath).size >= CONFIRM_AUDIT_MAX_BYTES) fs.renameSync(filePath, `${filePath}.1`); } catch { /* Missing log or rotation failure falls through to append. */ }
+    try { if (fs.statSync(filePath).size >= CONFIRM_AUDIT_MAX_BYTES) renameWithRetrySync(filePath, `${filePath}.1`); } catch { /* Missing log or rotation failure falls through to append. */ }
     fs.appendFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8');
   } catch (error) {
     console.warn('[desktop-install-control] confirm audit log write failed', error);

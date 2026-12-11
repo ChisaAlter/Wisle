@@ -2,14 +2,28 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { DESKTOP_DSH_HOME_DIRNAME, applyDesktopDshHome } = require('./dsh-home');
+const { DESKTOP_DSH_HOME_DIRNAME, applyDesktopDshHome, tryGetDesktopDshHome } = require('./dsh-home');
 const { applyOfficialDeepSeekSpawnEnv } = require('./official-deepseek-env');
 const { prependPath } = require('./env-path');
 const { getCachedLoginShellEnvironment } = require('./login-shell-environment');
 const { safeRemove } = require('./fs-safe');
+const { SECRET_KEY_NAME_RE } = require('./secret-redactor');
 
 const COMPILE_CACHE_DIR_PARTS = ['cache', 'v8-compile-cache'];
 const DISABLE_SENTINELS = new Set(['0', 'false', 'off', 'none']);
+const SENSITIVE_BUILD_ENV_PREFIXES = [
+  'DSH_CLOUD_',
+  'WISLE_CLOUD_',
+  'DSHD_TASK_CONTROL_',
+  'DSHD_PLATFORM_',
+  'DSH_DESKTOP_INSTALL_',
+  'DEEPSEEK_',
+  'OPENAI_',
+  'ANTHROPIC_',
+  'AWS_ACCESS_',
+  'AWS_SECRET_',
+  'AWS_SESSION_',
+];
 
 let cachedPackageVersion = '';
 
@@ -245,8 +259,57 @@ function childSpawnEnv(config, {
   return env;
 }
 
+/**
+ * Return true when an environment variable name looks like a secret, token,
+ * cloud credential, or provider API key that should not leak to build children.
+ * @param {string} key
+ * @returns {boolean}
+ */
+function isSensitiveBuildEnvKey(key) {
+  const upper = key.toUpperCase();
+  if (SECRET_KEY_NAME_RE.test(key)) return true;
+  return SENSITIVE_BUILD_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+}
+
+/**
+ * Build a scrubbed environment for untrusted/handoff local build subprocesses:
+ * starts from `childSpawnEnv({}, options)` (desktop DSH_HOME, no Electron
+ * launcher flags, no injected API key) and removes host/cloud secret variables.
+ *
+ * @param {{
+ *   extras?: string[],
+ *   baseEnv?: NodeJS.ProcessEnv,
+ *   userDataDir?: string,
+ *   appVersion?: string,
+ *   compileCacheDir?: string,
+ * }} [options]
+ * @returns {NodeJS.ProcessEnv}
+ */
+function scrubBuildChildEnv(options = {}) {
+  const baseEnv = options.baseEnv ?? getCachedLoginShellEnvironment();
+  let env;
+  if (tryGetDesktopDshHome()) {
+    env = childSpawnEnv({}, options);
+  } else {
+    env = { ...baseEnv };
+    deleteEnvIgnoreCase(env, 'ELECTRON_RUN_AS_NODE');
+    deleteEnvIgnoreCase(env, 'ELECTRON_NO_ASAR');
+    env.npm_config_update_notifier = 'false';
+    if (Array.isArray(options.extras) && options.extras.length > 0) {
+      prependPath(env, options.extras);
+    }
+  }
+  for (const key of Object.keys(env)) {
+    if (isSensitiveBuildEnvKey(key)) {
+      delete env[key];
+    }
+  }
+  return env;
+}
+
 module.exports = {
   childSpawnEnv,
+  scrubBuildChildEnv,
   resolveCompileCacheConfig,
   pruneStaleCompileCaches,
 };
