@@ -5326,7 +5326,8 @@ function createCloudStore(options = {}) {
     }
     lastProfileSyncAtMs = currentMs;
     const startCtx = authContextOf(state);
-    const run = (async () => {
+    let run = null;
+    run = (async () => {
       try {
         const res = typeof bridge.syncProfile === "function" ? await bridge.syncProfile() : await bridge.getState();
         if (disposed) return { ok: false, error: "store disposed" };
@@ -5593,11 +5594,14 @@ function createCloudStore(options = {}) {
       return runBridgeCall("deleteLinkedServer", [payload], () => {
         const deletedId = String(payload?.id || "");
         linkedServersGen += 1;
-        setState((prev) => ({
-          ...prev,
-          linkedServers: (prev.linkedServers || []).filter((s) => s.id !== deletedId),
-          lastLinkedServerSecret: prev.lastLinkedServerSecret?.server?.id === deletedId ? null : prev.lastLinkedServerSecret
-        }));
+        setState((prev) => {
+          const receiptServerId = prev.lastLinkedServerSecret?.server?.id;
+          return {
+            ...prev,
+            linkedServers: (prev.linkedServers || []).filter((s) => s.id !== deletedId),
+            lastLinkedServerSecret: receiptServerId === deletedId ? null : prev.lastLinkedServerSecret
+          };
+        });
       }, void 0, {
         requireSameSession: true,
         requireSameSpace: false,
