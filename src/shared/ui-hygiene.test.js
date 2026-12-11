@@ -9,7 +9,6 @@ const ROOT = path.resolve(__dirname, '..', '..');
 
 const TOKEN_SOURCE_FILES = [
   'src/shared/dsh-webui-tokens.css',
-  'src/renderer/assets/window-material.css',
   'vendor/deepseek-harness/packages/client/ui-theme/src/client/index.ts',
 ];
 

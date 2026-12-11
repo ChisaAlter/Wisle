@@ -191,16 +191,6 @@ test('main-process registrations equal the contract invoke/send rows', (t) => {
       surfaces: () => [],
     })],
     ['../main/update-dialog', (m) => new m.ShellConfirmDialog('preload.js', 'file:///d.html', { create() {} })],
-    // Mounts synchronously before its first await (register calls precede
-    // `await window.loadFile`).
-    ['../main/welcome-window', (m) => { void m.openWelcomeWindow({ id: 'zh-CN' }, {
-      takeNotice: async () => {},
-      startSignIn: async () => ({}),
-      cancelSignIn: async () => {},
-      copySignInLink: async () => '',
-      saveApiKey: async () => ({}),
-      skip: async () => {},
-    }); }],
     ['../main/preview-file-window', (m) => m.createFilePreviewWindowController({
       ipcMain: { handle() {} },
       workspacePreview: { fileUrl: async () => ({ ok: true, url: 'file:///x' }) },
@@ -294,7 +284,6 @@ const PRELOAD_SURFACE = Object.freeze({
   'platform.js': IPC_SURFACES.PLATFORM,
   'update-center.js': IPC_SURFACES.UPDATE_CENTER,
   'update-dialog.js': IPC_SURFACES.UPDATE_DIALOG,
-  'welcome.js': IPC_SURFACES.WELCOME,
   'magpie-shell.js': IPC_SURFACES.MAGPIE_SHELL,
   'file-preview.js': IPC_SURFACES.FILE_PREVIEW,
   'approval-popup.js': IPC_SURFACES.APPROVAL_POPUP,

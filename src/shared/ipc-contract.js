@@ -15,7 +15,7 @@
 //
 // roles uses the IPC_ROLES surface names (boot/harness/launcher) for
 // role-authorized rows and the preload surface name for window-owned rows
-// (welcome, update-dialog, update-center, file-preview, pet, pet-live2d,
+// (update-dialog, update-center, file-preview, pet, pet-live2d,
 // platform, magpie-shell).
 
 const { IPC_ROLES } = require('./ipc-roles');
@@ -34,7 +34,6 @@ const SURFACES = Object.freeze({
   LAUNCHER: IPC_ROLES.LAUNCHER,
   PET: 'pet',
   PET_LIVE2D: 'pet-live2d',
-  WELCOME: 'welcome',
   UPDATE_DIALOG: 'update-dialog',
   UPDATE_CENTER: 'update-center',
   FILE_PREVIEW: 'file-preview',
@@ -482,25 +481,6 @@ const IPC_CONTRACT = Object.freeze([
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },
-
-  // --- Welcome window ------------------------------------------------------------------
-  // `dsh-welcome:locale` rides ipcRenderer.sendSync, which hits ipcMain.on;
-  // the sandboxed preload pulls its window-owned copy table at bootstrap.
-  { channel: 'dsh-welcome:locale', kind: 'send', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: noArgs },
-  { channel: 'dsh-welcome:take-notice', kind: 'invoke', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: noArgs },
-  { channel: 'dsh-welcome:save-api-key', kind: 'invoke', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: stringArg },
-  { channel: 'dsh-welcome:skip', kind: 'invoke', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: noArgs },
-  { channel: 'dsh-welcome:start', kind: 'invoke', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: noArgs },
-  { channel: 'dsh-welcome:cancel', kind: 'invoke', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: stringArg },
-  { channel: 'dsh-welcome:copy-link', kind: 'invoke', roles: [SURFACES.WELCOME],
-    authorize: OWNED, validate: stringArg },
-  { channel: 'dsh-welcome:state', kind: 'event', roles: [SURFACES.WELCOME] },
 
   // --- Update dialog (confirmation window) ----------------------------------------------
   { channel: 'dsh-update-dialog:status', kind: 'invoke', roles: [SURFACES.UPDATE_DIALOG],

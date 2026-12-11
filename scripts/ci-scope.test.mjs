@@ -149,7 +149,6 @@ test('registered generated artifacts and their inputs gate the tools job', () =>
   for (const file of [
     'mobile/web/chisacode/entry.mjs',
     'mobile/web/chisacode/daemon-client.bundle.js',
-    'src/renderer/welcome/welcome.js',
     'assets/icon.svg',
     'dsh-acp/tools/runtime-build/entry.ts',
     'dsh-acp/client-src/index.js',

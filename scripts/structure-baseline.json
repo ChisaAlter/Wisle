@@ -416,9 +416,6 @@
       "createSmokeRunner/keepRemotePhoneHost": 32,
       "createSmokeRunner/runSmoke": 128
     },
-    "src/main/smoke/welcome-presentation.js": {
-      "assertWelcomePresentation": 23
-    },
     "src/main/update-dialog.js": {
       "show": 22
     },
