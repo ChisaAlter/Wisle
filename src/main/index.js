@@ -16,6 +16,7 @@ const {
   getHarnessOrigin,
   getHarnessWebContents,
   getMainWindow,
+  sendToLauncher,
   showMain,
 } = require('./window');
 const { createMainFailureReporter } = require('./crash-report');
@@ -203,6 +204,10 @@ if (!gotLock) {
     log: message => dsh.log(message, 'app'),
     onDeepLinkUrl: (/** @type {string} */ rawUrl) => deepLinks.enqueueUrl(rawUrl),
     onSecondInstanceArgv: (/** @type {string[]} */ argv) => deepLinks.enqueueArgv(argv),
+    openLauncherTab: async (/** @type {'import' | 'plugins'} */ tab) => {
+      await windows.openLauncher({ activate: true });
+      sendToLauncher('shell:show-tab', { tab });
+    },
   });
 
   app.setName(PRODUCT_NAME);
