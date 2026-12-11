@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetry, renameWithRetrySync } = require('../shared/fs-safe');
 
 /**
  * Journaled directory replacement: stages the new tree under a unique
@@ -359,14 +359,14 @@ async function commitStagedDir(stagingDir, dest, { opId } = {}) {
     writeJsonAtomic(txnFile, { ...baseJournal, state: 'replacing' });
     const hadDest = await pathExists(dest);
     if (hadDest) {
-      await fs.promises.rename(dest, bak);
+      await renameWithRetry(dest, bak);
     }
     try {
-      await fs.promises.rename(tmp, dest);
+      await renameWithRetry(tmp, dest);
     } catch (renameError) {
       if (hadDest) {
         try {
-          await fs.promises.rename(bak, dest);
+          await renameWithRetry(bak, dest);
         } catch (restoreError) {
           writeJsonAtomic(txnFile, {
             ...baseJournal,
@@ -561,9 +561,9 @@ async function recoverImportTransactions(root, { onPending, allowedOpIds, allowe
       }
       for (const op of decision.ops) {
         if (op.rename === 'tmp->dest') {
-          await fs.promises.rename(tmp, dest);
+          await renameWithRetry(tmp, dest);
         } else if (op.rename === 'bak->dest') {
-          await fs.promises.rename(bak, dest);
+          await renameWithRetry(bak, dest);
         } else if (op.rm === 'tmp' && op.when) {
           await fs.promises.rm(tmp, { recursive: true, force: true });
           removedTmp.push(tmp);
@@ -679,9 +679,9 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
         }
         for (const op of decision.ops) {
           if (op.rename === 'tmp->dest') {
-            fs.renameSync(tmp, dest);
+            renameWithRetrySync(tmp, dest);
           } else if (op.rename === 'bak->dest') {
-            fs.renameSync(bak, dest);
+            renameWithRetrySync(bak, dest);
           } else if (op.rm === 'tmp' && op.when) {
             fs.rmSync(tmp, { recursive: true, force: true });
             removedTmp.push(tmp);

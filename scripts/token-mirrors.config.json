@@ -158,6 +158,7 @@
         "--dsw-alias-scrollbar-bg-l2",
         "--dsw-alias-scrollbar-hover-l1",
         "--dsw-alias-scrollbar-hover-l2",
+        "--dsw-alias-state-success-primary",
         "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
@@ -191,6 +192,30 @@
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff; asserted by launcher-theme.test.js)."
           },
+          "--dsw-alias-label-caption": {
+            "value": "rgb(100, 109, 126)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation on light base and sidebar surfaces (PR #822)."
+          },
+          "--dsw-alias-state-business-primary": {
+            "value": "rgb(29, 86, 224)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for accent text and links on light surfaces (PR #822)."
+          },
+          "--dsw-alias-state-error-primary": {
+            "value": "rgb(220, 18, 18)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for error text on light surfaces (PR #822)."
+          },
+          "--dsw-alias-state-success-primary": {
+            "value": "rgb(21, 128, 61)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light surfaces (PR #822)."
+          },
+          "--dsw-alias-state-warn-label": {
+            "value": "rgb(158, 86, 0)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on light base, sidebar, and tint surfaces (PR #822)."
+          },
+          "--dsw-alias-state-warn-primary": {
+            "value": "rgb(180, 100, 0)",
+            "reason": "WCAG non-text (>= 3.0:1) contrast remediation for warning indicators on light surfaces (PR #822)."
+          },
           "--dsw-specific-input-major": {
             "value": "color-mix(in srgb, rgb(255, 255, 255) 80%, transparent)",
             "reason": "Dense 80% glass fill for inputs on non-vibrancy desktop shells."
@@ -213,6 +238,18 @@
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229; asserted by launcher-theme.test.js)."
           },
+          "--dsw-alias-label-caption": {
+            "value": "rgb(136, 144, 160)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark base, layer-1, and layer-3 surfaces (PR #822)."
+          },
+          "--dsw-alias-state-success-primary": {
+            "value": "rgb(74, 222, 128)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on dark surfaces (PR #822)."
+          },
+          "--dsw-alias-state-warn-label": {
+            "value": "rgb(245, 166, 66)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark base and layer-1 surfaces (PR #822)."
+          },
           "--dsw-specific-input-major": {
             "value": "color-mix(in srgb, rgb(34, 37, 45) 80%, transparent)",
             "reason": "Dense 80% glass fill for dark inputs on non-vibrancy desktop shells."
@@ -225,6 +262,8 @@
       },
       "extraTokens": {
         "light": {
+          "--dsw-alias-border-control": "rgba(17, 20, 26, 0.46)",
+          "--dsw-alias-state-success-text": "rgb(17, 108, 51)",
           "--dsw-alias-settings-card-stroke": "var(--dsw-alias-border-l4)",
           "--dsh-panel-elevated-surface-bg": "rgb(255, 255, 255)",
           "--dsw-alias-bg-panel-solid": "rgb(255, 255, 255)",
@@ -232,6 +271,8 @@
           "--dsw-specific-sidebar-nav-item-hover": "rgb(241, 243, 245)"
         },
         "dark": {
+          "--dsw-alias-border-control": "rgba(255, 255, 255, 0.38)",
+          "--dsw-alias-state-success-text": "rgb(74, 222, 128)",
           "--dsw-elevation-stroke-color": "var(--dsw-alias-border-l3)",
           "--dsw-alias-settings-card-stroke": "var(--dsw-alias-border-l4)",
           "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
@@ -392,6 +433,7 @@
         "--dsw-alias-state-business-primary",
         "--dsw-alias-state-error-primary",
         "--dsw-alias-state-success-primary",
+        "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
         "--dsw-alias-state-warn-tertiary",
@@ -440,6 +482,8 @@
         "--dsw-alias-label-dimmed",
         "--dsw-alias-state-business-primary",
         "--dsw-alias-state-error-primary",
+        "--dsw-alias-state-success-primary",
+        "--dsw-alias-state-warn-label",
         "--dsw-alias-state-warn-primary",
         "--dsw-alias-state-warn-secondary",
         "--dsw-alias-state-warn-tertiary",
@@ -470,6 +514,30 @@
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #ffffff)."
           },
+          "--dsw-alias-label-caption": {
+            "value": "rgb(100, 109, 126)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation on light base and sidebar surfaces (PR #822)."
+          },
+          "--dsw-alias-state-business-primary": {
+            "value": "rgb(29, 86, 224)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for accent text and links on light surfaces (PR #822)."
+          },
+          "--dsw-alias-state-error-primary": {
+            "value": "rgb(220, 18, 18)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for error text on light surfaces (PR #822)."
+          },
+          "--dsw-alias-state-success-primary": {
+            "value": "rgb(21, 128, 61)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on light surfaces (PR #822)."
+          },
+          "--dsw-alias-state-warn-label": {
+            "value": "rgb(158, 86, 0)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on light base, sidebar, and tint surfaces (PR #822)."
+          },
+          "--dsw-alias-state-warn-primary": {
+            "value": "rgb(180, 100, 0)",
+            "reason": "WCAG non-text (>= 3.0:1) contrast remediation for warning indicators on light surfaces (PR #822)."
+          },
           "--dsw-specific-input-major": {
             "value": "rgba(255, 255, 255, 0.8)",
             "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
@@ -492,6 +560,18 @@
             "value": "var(--dsw-alias-bg-layer-2)",
             "reason": "Binds settings cards to layer-2 (resolves identically to upstream #1f2229)."
           },
+          "--dsw-alias-label-caption": {
+            "value": "rgb(136, 144, 160)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation on dark base, layer-1, and layer-3 surfaces (PR #822)."
+          },
+          "--dsw-alias-state-success-primary": {
+            "value": "rgb(74, 222, 128)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for success text and indicators on dark surfaces (PR #822)."
+          },
+          "--dsw-alias-state-warn-label": {
+            "value": "rgb(245, 166, 66)",
+            "reason": "WCAG AA (>= 4.5:1) contrast remediation for warning labels on dark base and layer-1 surfaces (PR #822)."
+          },
           "--dsw-specific-input-major": {
             "value": "rgba(34, 37, 45, 0.8)",
             "reason": "rgba() fallback for older mobile WebViews without color-mix(); upgraded via @supports."
@@ -504,6 +584,8 @@
       },
       "extraTokens": {
         "light": {
+          "--dsw-alias-border-control": "rgba(17, 20, 26, 0.46)",
+          "--dsw-alias-state-success-text": "rgb(17, 108, 51)",
           "--dsh-panel-elevated-surface-bg": "rgb(255, 255, 255)",
           "--dsw-specific-dialog": "rgba(255, 255, 255, 0.8)",
           "--dsw-specific-sidebar-nav-item-hover": "rgb(241, 243, 245)",
@@ -536,6 +618,8 @@
           "--mobile-connect-grain": "\n    radial-gradient(1px 1px at 18% 34%, rgba(51, 96, 119, 0.28) 50%, transparent 60%),\n    radial-gradient(1px 1px at 72% 58%, rgba(51, 96, 119, 0.24) 50%, transparent 60%),\n    radial-gradient(1px 1px at 42% 76%, rgba(51, 96, 119, 0.22) 50%, transparent 60%)"
         },
         "dark": {
+          "--dsw-alias-border-control": "rgba(255, 255, 255, 0.38)",
+          "--dsw-alias-state-success-text": "rgb(74, 222, 128)",
           "--dsh-panel-elevated-surface-bg": "rgb(37, 40, 49)",
           "--dsw-specific-dialog": "rgba(31, 34, 41, 0.8)",
           "--dsw-specific-sidebar-nav-item-hover": "rgb(31, 34, 41)",
