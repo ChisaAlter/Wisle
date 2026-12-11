@@ -297,6 +297,7 @@ function harnessApi(renderer, remoteFeature) {
     previewClose: invoke(renderer, 'shell:preview-close'),
     onPreviewStateChange: subscribe(renderer, 'shell:preview-state-change'),
     onOpenPreviewUrl: subscribe(renderer, 'shell:open-preview-url'),
+    onOpenWorkbenchFile: subscribe(renderer, 'shell:open-workbench-file'),
     cloud: {
       getState: invoke(renderer, 'shell:cloud-get-state'),
       syncProfile: invoke(renderer, 'shell:cloud-sync-profile'),
@@ -546,6 +547,7 @@ if (role === 'harness' && isMainFrame) {
   contextBridge.exposeInMainWorld('dshDesktop', {
     protocolVersion: 1,
     onboarding: false,
+    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     // Integrated or software GPU: ui-theme starts with heavy effects off.
     renderHints: { lowPowerGpu: isLowPowerGpu },
     rendering: {

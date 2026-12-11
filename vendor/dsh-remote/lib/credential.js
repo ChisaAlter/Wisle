@@ -169,40 +169,44 @@ export async function persistPassword({ backend, machineId, password, secretsDir
   }
 }
 
-/** Fetch a stored password. Resolves string|null. */
-export async function getSecret(machineId, secretsDir) {
+/** Fetch a stored password. Resolves string|null. `io` injects { run, platform } for tests. */
+export async function getSecret(machineId, secretsDir, io = {}) {
+  const runCmd = io.run || run
+  const platform = io.platform || process.platform
   const acc = account(machineId)
   try {
-    if (process.platform === 'darwin') {
-      return await run('security', ['find-generic-password', '-s', SERVICE, '-a', acc, '-w'])
+    if (platform === 'darwin') {
+      return await runCmd('security', ['find-generic-password', '-s', SERVICE, '-a', acc, '-w'])
     }
-    if (process.platform === 'win32') {
+    if (platform === 'win32') {
       const b64 = readFileSync(joinPath(secretsDir || '.', acc + '.bin'), 'utf8').trim()
       if (!b64) return null
       const script = dpapiUnprotectScript(b64)
-      return await run('powershell', ['-NoProfile', '-STA', '-Command', script])
+      return await runCmd('powershell', ['-NoProfile', '-STA', '-Command', script])
     }
-    if (process.platform === 'linux') {
-      return await run('secret-tool', ['lookup', 'service', SERVICE, 'account', acc])
+    if (platform === 'linux') {
+      return await runCmd('secret-tool', ['lookup', 'service', SERVICE, 'account', acc])
     }
   } catch { /* fall through */ }
   return null
 }
 
-/** Delete a stored password (idempotent). */
-export async function deleteSecret(machineId, secretsDir) {
+/** Delete a stored password (idempotent). `io` injects { run, platform } for tests. */
+export async function deleteSecret(machineId, secretsDir, io = {}) {
+  const runCmd = io.run || run
+  const platform = io.platform || process.platform
   const acc = account(machineId)
   try {
-    if (process.platform === 'darwin') {
-      await run('security', ['delete-generic-password', '-s', SERVICE, '-a', acc])
+    if (platform === 'darwin') {
+      await runCmd('security', ['delete-generic-password', '-s', SERVICE, '-a', acc])
       return
     }
-    if (process.platform === 'win32') {
+    if (platform === 'win32') {
       try { unlinkSync(joinPath(secretsDir || '.', acc + '.bin')) } catch { /* absent */ }
       return
     }
-    if (process.platform === 'linux') {
-      await run('secret-tool', ['clear', 'service', SERVICE, 'account', acc])
+    if (platform === 'linux') {
+      await runCmd('secret-tool', ['clear', 'service', SERVICE, 'account', acc])
     }
   } catch { /* best effort */ }
 }

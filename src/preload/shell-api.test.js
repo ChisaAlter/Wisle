@@ -1417,6 +1417,32 @@ test('reload queries live shell:get-window-transparency to override stale proces
   assert.equal(attrs2.has('data-window-transparency-disabled'), false, 'stale invoke must not override newer live push');
 });
 
+test('dshDesktop.deviceInfo is exposed only on harness main frame and invokes shell:device-info', async (t) => {
+  withMainFrame(t, true);
+  const calls = [];
+  const expected = 'platform=win32; os=10.0.22631; app_arch=x64; cpu=Test CPU; memory_gib=16.0';
+  const renderer = {
+    ...fakeRenderer(),
+    invoke: async (...args) => {
+      calls.push(args);
+      return expected;
+    },
+  };
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  assert.equal(typeof exposures.dshDesktop?.deviceInfo, 'function');
+  assert.equal(await exposures.dshDesktop.deviceInfo(), expected);
+  assert.deepEqual(calls, [['shell:device-info']]);
+
+  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+    const { exposures: otherExposures } = loadPreload(['electron', `--dshd-shell-role=${role}`], { ipcRenderer: renderer });
+    assert.equal(otherExposures.dshDesktop, undefined, `${role} must not expose dshDesktop`);
+  }
+
+  withMainFrame(t, false);
+  const { exposures: subframeExposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  assert.equal(subframeExposures.dshDesktop, undefined, 'harness subframe must not expose dshDesktop');
+});
+
 test('dshDesktop.keyboard.subscribe validates embedded iframe and webview focus and frameName', (t) => {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const savedHtmlIframe = Object.getOwnPropertyDescriptor(globalThis, 'HTMLIFrameElement');
@@ -1529,4 +1555,3 @@ test('dshDesktop.keyboard.subscribe validates embedded iframe and webview focus 
   emit('shell:shortcuts-input', { kind: 'menu', commandId: 'page.close' });
   assert.equal(received.length, 5);
 });
-
