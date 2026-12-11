@@ -484,8 +484,40 @@ function resolveBootLogPath(logMod, deps) {
   }
 }
 
+const ALLOWED_LAUNCHER_TABS = new Set(['import', 'plugins']);
+
+/** @param {unknown} tab */
+function normalizeLauncherTab(tab) {
+  return typeof tab === 'string' && ALLOWED_LAUNCHER_TABS.has(tab) ? tab : '';
+}
+
+/** @param {string[] | { tab?: unknown, argv?: string[] } | undefined} input */
+function sanitizeExternalDesktopArgs(input) {
+  /** @type {string[]} */
+  const extra = [];
+  const rawList = Array.isArray(input)
+    ? input
+    : (input && typeof input === 'object' && Array.isArray(input.argv) ? input.argv : []);
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue;
+    if (item.startsWith('--launcher-tab=')) {
+      const tab = normalizeLauncherTab(item.slice('--launcher-tab='.length));
+      if (tab) extra.push(`--launcher-tab=${tab}`);
+      continue;
+    }
+    extra.push(item);
+  }
+  if (input && typeof input === 'object' && !Array.isArray(input) && input.tab !== undefined) {
+    const tab = normalizeLauncherTab(input.tab);
+    if (tab && !extra.some((arg) => arg.startsWith('--launcher-tab='))) {
+      extra.push(`--launcher-tab=${tab}`);
+    }
+  }
+  return extra;
+}
+
 /**
- * @param {string[]} [argv]
+ * @param {string[] | { tab?: string, argv?: string[] }} [argv]
  * @param {any} [deps]
  */
 async function startExternalDesktop(argv = [], deps = {}) {
@@ -501,7 +533,7 @@ async function startExternalDesktop(argv = [], deps = {}) {
   if (!exe) {
     return { ok: false, error: 'runtime-exe-missing', installPath: info.installPath };
   }
-  const args = ['--dshd-from-launcher', ...argv];
+  const args = ['--dshd-from-launcher', ...sanitizeExternalDesktopArgs(argv)];
   const doSpawn = deps.spawn || spawn;
   const child = doSpawn(exe, args, {
     detached: true,

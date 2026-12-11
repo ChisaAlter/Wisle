@@ -467,7 +467,8 @@ function createLauncherService(deps) {
     }
   }
 
-  function startOp() {
+  /** @param {{ tab?: string }} [options] */
+  function startOp(options = {}) {
     const blocked = blockedStartError();
     if (blocked) {
       return Promise.resolve(blocked);
@@ -478,8 +479,9 @@ function createLauncherService(deps) {
     }
     try {
     if (isLauncherPackage()) {
+      const tab = options && (options.tab === 'import' || options.tab === 'plugins') ? options.tab : '';
       return Promise.resolve()
-        .then(() => startExternalDesktop())
+        .then(() => startExternalDesktop(tab ? [`--launcher-tab=${tab}`] : []))
         .finally(() => releaseMaintenanceSlot(guard));
     }
     const wasSticky = stickySkipActive(harness);
