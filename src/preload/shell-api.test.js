@@ -385,7 +385,7 @@ test('harness preload omits remote controls when the feature flag is off', () =>
   assert.equal(typeof enabled?.getRemote, 'function');
 });
 
-test('harness preload exposes installMarketplacePlugin and omits seed install draft', () => {
+test('harness preload exposes installMarketplacePlugin and omits deleted and seed install bindings', () => {
   const api = buildShellApi('harness', fakeRenderer());
   assert.equal(typeof api.installMarketplacePlugin, 'function');
   assert.equal(typeof api.checkMarketplaceUpdates, 'function');
@@ -394,9 +394,25 @@ test('harness preload exposes installMarketplacePlugin and omits seed install dr
   assert.equal(typeof api.getMarketplaceState, 'function');
   assert.equal(typeof api.getMarketplaceDetails, 'function');
   assert.equal(typeof api.setMarketplaceFavorite, 'function');
-  assert.equal(typeof api.installPlugin, 'function');
   assert.equal(api.seedInstallDraft, undefined);
   assert.equal(api.onSeedInstallDraft, undefined);
+
+  const deletedMethods = [
+    'refreshMarketplace',
+    'installPlugin',
+    'openMarketplace',
+    'disablePlugins',
+    'dragStart',
+    'dragMove',
+    'respondApproval',
+    'onAlert',
+  ];
+  for (const role of ['boot', 'harness', 'launcher', 'pet', 'pet-live2d']) {
+    const roleApi = buildShellApi(role, fakeRenderer());
+    for (const method of deletedMethods) {
+      assert.equal(roleApi[method], undefined, `${role} should not expose ${method}`);
+    }
+  }
 });
 
 test('launcher preload exposes import, releases, and forensics', () => {
@@ -1234,6 +1250,7 @@ test('slim ipc registers shell:get-render-mode and window factory honors minimal
     isLauncherLoaded: () => false,
     currentTheme: () => ({ scheme, bg }),
     getMinimalMode: () => true,
+    setLauncherWindow() {},
   });
   const darkWin = api.createLauncherWindow();
   assert.equal(darkWin.options.transparent, true);

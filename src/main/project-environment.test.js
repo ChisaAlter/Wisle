@@ -640,3 +640,130 @@ test('changeScope invokes repositoryAt once and snapshot invokes git status once
   assert.equal(sourceSnap.dirty, false);
 });
 
+test('open-path blocks executable, script, shortcut, and macOS bundle targets while keeping resolve-path and ordinary directories working', async t => {
+  const { source, home, authority } = await fixture(t, false);
+  const projectId = 'exec-guard-project';
+  const opened = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    openPath: async target => { opened.push(target); return ''; },
+  });
+
+  // Blocked regular files (including case variations and .js)
+  const blockedFiles = [
+    'benign-marker.bat',
+    'RUN.BAT',
+    'script.cmd',
+    'tool.exe',
+    'setup.ps1',
+    'launch.command',
+    'Launch.Command',
+    'shortcut.desktop',
+    'target.lnk',
+    'app.js',
+    'fake.app',
+  ];
+  for (const name of blockedFiles) {
+    const filePath = path.join(source, name);
+    fs.writeFileSync(filePath, 'echo test\n');
+    await assert.rejects(
+      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: filePath }),
+      /拒绝直接打开可执行文件/,
+      `open-path must reject ${name}`,
+    );
+  }
+
+  // Blocked macOS executable bundle directories (.app, .action, .workflow)
+  for (const bundleName of ['Evil.app', 'Automator.action', 'Runner.workflow']) {
+    const bundleDir = path.join(source, bundleName);
+    fs.mkdirSync(bundleDir);
+    await assert.rejects(
+      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: bundleDir }),
+      /拒绝直接打开可执行文件/,
+      `open-path must reject bundle directory ${bundleName}`,
+    );
+  }
+
+  // Symlink edge cases: safe link -> blocked target, blocked link -> safe target, safe link -> .app bundle
+  const safeTxt = path.join(source, 'notes.txt');
+  fs.writeFileSync(safeTxt, 'hello\n');
+  const blockedBat = path.join(source, 'benign-marker.bat');
+  const safeLinkToBlocked = path.join(source, 'innocent.txt');
+  const blockedLinkToSafe = path.join(source, 'disguised.bat');
+  const safeLinkToBundle = path.join(source, 'innocent-folder');
+  fs.symlinkSync(blockedBat, safeLinkToBlocked);
+  fs.symlinkSync(safeTxt, blockedLinkToSafe);
+  fs.symlinkSync(path.join(source, 'Evil.app'), safeLinkToBundle, process.platform === 'win32' ? 'junction' : 'dir');
+  for (const linkPath of [safeLinkToBlocked, blockedLinkToSafe, safeLinkToBundle]) {
+    await assert.rejects(
+      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: linkPath }),
+      /拒绝直接打开可执行文件/,
+      `open-path must reject symlink ${path.basename(linkPath)}`,
+    );
+  }
+
+  assert.deepEqual(opened, [], 'openPath spy must never be invoked for blocked targets');
+
+  // resolve-path still resolves .js source files for in-app preview
+  const jsFile = path.join(source, 'app.js');
+  const resolvedJs = await environment.dispatch({ action: 'resolve-path', projectId, workingDirectory: source, path: jsFile });
+  assert.equal(resolvedJs.ok, true);
+  assert.equal(resolvedJs.canonicalPath, fs.realpathSync.native(jsFile));
+  assert.equal(opened.length, 0);
+
+  // Regular directories (including non-bundle dotted names) and non-executable files still open
+  const normalDir = path.join(source, 'subdir');
+  const dottedDir = path.join(source, 'node.js');
+  fs.mkdirSync(normalDir);
+  fs.mkdirSync(dottedDir);
+  const openedDir = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: normalDir });
+  assert.equal(openedDir.ok, true);
+  const openedDottedDir = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: dottedDir });
+  assert.equal(openedDottedDir.ok, true);
+  const openedTxt = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: safeTxt });
+  assert.equal(openedTxt.ok, true);
+  assert.deepEqual(opened, [
+    fs.realpathSync.native(normalDir),
+    fs.realpathSync.native(dottedDir),
+    fs.realpathSync.native(safeTxt),
+  ]);
+});
+
+test('POST /desktop/project open-path rejects blocked executable targets with non-200 error and zero openPath calls', async t => {
+  const { startDesktopInstallControl, stopDesktopInstallControl, desktopInstallReady } = require('./desktop-install-control');
+  const { source, home, authority } = await fixture(t, false);
+  const opened = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    openPath: async target => { opened.push(target); return ''; },
+  });
+  const batFile = path.join(source, 'benign-marker.bat');
+  fs.writeFileSync(batFile, 'echo hi\n');
+
+  startDesktopInstallControl({
+    installPlugin: async () => ({ ok: true }),
+    startHarness: async () => {},
+    confirmModelAction: async () => true,
+    desktop: { project: payload => environment.dispatch(payload) },
+  });
+  t.after(() => stopDesktopInstallControl());
+
+  const { url, token } = await desktopInstallReady();
+  const res = await fetch(new URL('/desktop/project', url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      action: 'open-path',
+      projectId: 'demo',
+      workingDirectory: source,
+      path: batFile,
+    }),
+  });
+  assert.notEqual(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(opened.length, 0);
+});
+
