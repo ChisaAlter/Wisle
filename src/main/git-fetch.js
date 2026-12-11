@@ -1,6 +1,6 @@
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { runGit, FETCH_TIMEOUT_MS } = require('./git-exec');
+const { runGit, safeRefName, FETCH_TIMEOUT_MS } = require('./git-exec');
 const { resolveCurrentUpstream, resolvePrimaryRemoteName } = require('./git-remotes');
 
 /** Status-fetch TTL: success is reused briefly; failures back off. */
@@ -42,7 +42,7 @@ async function fetchCooldownKey(cwd, remote, readRun = runGit) {
 async function fetchForStatus(cwd, readRun = runGit) {
   // Fetch the tracking remote, else the primary remote.
   const upstream = await resolveCurrentUpstream(cwd, readRun);
-  const remote = upstream?.remoteName || await resolvePrimaryRemoteName(cwd, readRun);
+  const remote = safeRefName(upstream?.remoteName || await resolvePrimaryRemoteName(cwd, readRun));
   if (!remote) return { fetched: false, ok: false };
   const key = await fetchCooldownKey(cwd, remote, readRun);
   const inFlight = fetchInFlightByRoot.get(key);
@@ -51,7 +51,7 @@ async function fetchForStatus(cwd, readRun = runGit) {
   const previous = fetchCooldownByRoot.get(key);
   if (previous && now - previous.at < previous.delayMs) return { fetched: false, ok: false };
   const pending = (async () => {
-    const fetched = await runGit(cwd, ['fetch', '--quiet', '--no-tags', remote], { timeoutMs: FETCH_TIMEOUT_MS });
+    const fetched = await runGit(cwd, ['fetch', '--quiet', '--no-tags', '--end-of-options', remote], { timeoutMs: FETCH_TIMEOUT_MS });
     if (fetched.code === 0) {
       fetchCooldownByRoot.set(key, { at: now, fails: 0, delayMs: FETCH_OK_TTL_MS });
       return { fetched: true, ok: true };
