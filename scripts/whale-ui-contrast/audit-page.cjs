@@ -145,6 +145,7 @@ function isRendered(element) {
 
 var SKIPPED_TEXT_TAGS = /^(script|style|noscript|option|optgroup|select|textarea|datalist|title|desc|head)$/i
 var NON_TEXT_INPUTS = /^(checkbox|radio|range|button|submit|reset|image|file|hidden|color)$/i
+var CONTROL_BORDER_SELECTOR = '.whale-button[data-variant="outline"], .whale-input, .whale-segments, .whale-radio-group[data-variant="cards"] > .whale-radio-option, .whale-radio-group[data-variant="pills"] > .whale-radio-option'
 
 function ownText(element) {
   var text = ''
@@ -165,6 +166,16 @@ function auditContrast(options) {
   var findings = []
   var checked = 0
 
+  /**
+   * @param {string} key
+   * @param {Record<string, any>} finding
+   */
+  function recordFinding(key, finding) {
+    if (seen[key]) { seen[key].count++; return }
+    seen[key] = finding
+    findings.push(finding)
+  }
+
   function measure(kind, element, text, foreground, background, extra) {
     var style = getComputedStyle(element)
     var size = parseFloat(style.fontSize)
@@ -175,7 +186,6 @@ function auditContrast(options) {
     checked++
     if (severity === 'ok') return
     var key = [kind, describe(element), rgbText(visible), rgbText(background)].join('|')
-    if (seen[key]) { seen[key].count++; return }
     var finding = {
       kind: kind,
       severity: severity,
@@ -188,8 +198,7 @@ function auditContrast(options) {
       count: 1,
     }
     if (extra) Object.keys(extra).forEach(function (name) { finding[name] = extra[name] })
-    seen[key] = finding
-    findings.push(finding)
+    recordFinding(key, finding)
   }
 
   function textColor(element, property) {
@@ -197,39 +206,67 @@ function auditContrast(options) {
     return withAlpha(color, groupOpacity(element))
   }
 
-  root.querySelectorAll('*').forEach(function (element) {
-    var tag = element.tagName.toLowerCase()
-    if (element.closest(':disabled') || !isRendered(element)) return
+  /** @param {Element} element */
+  function auditControlBorder(element) {
+    if (typeof element.matches !== 'function' || !element.matches(CONTROL_BORDER_SELECTOR)) return
+    var style = getComputedStyle(element)
+    if (numberOr(style.borderTopWidth, 0) <= 0 || style.borderTopStyle === 'none') return
+    var borderColor = withAlpha(resolveColor(style.borderTopColor), groupOpacity(element))
+    var adjacent = backgroundBehind(element.parentElement || element, backdrop).color
+    var visibleBorder = over(borderColor, adjacent)
+    var borderRatio = contrastRatio(visibleBorder, adjacent)
+    checked++
+    if (borderRatio >= CONTRAST_FAIL_BELOW) return
+    var borderKey = ['control-border', describe(element), rgbText(visibleBorder), rgbText(adjacent)].join('|')
+    recordFinding(borderKey, {
+      kind: 'control-border',
+      severity: 'fail',
+      selector: describe(element),
+      text: ownText(element).slice(0, 40) || '(border)',
+      foreground: rgbText(visibleBorder),
+      background: rgbText(adjacent),
+      ratio: Math.round(borderRatio * 100) / 100,
+      large: false,
+      count: 1,
+    })
+  }
 
-    if (tag === 'select') {
-      var behind = backgroundBehind(element, backdrop)
-      var selected = element.selectedOptions[0]
-      if (selected) measure('select-text', element, selected.textContent.trim(), textColor(element, 'color'), behind.color)
-      var selectBackground = resolveColor(getComputedStyle(element).backgroundColor)
-      Array.prototype.forEach.call(element.options, function (option) {
-        var style = getComputedStyle(option)
-        measure(
-          'select-option', option, option.textContent.trim(), resolveColor(style.color),
-          popupBackground(resolveColor(style.backgroundColor), selectBackground),
-          { control: describe(element) },
-        )
-      })
-      return
+  /** @param {HTMLSelectElement} element */
+  function auditSelect(element) {
+    var behind = backgroundBehind(element, backdrop)
+    var selected = element.selectedOptions[0]
+    if (selected) measure('select-text', element, selected.textContent.trim(), textColor(element, 'color'), behind.color)
+    var selectBackground = resolveColor(getComputedStyle(element).backgroundColor)
+    Array.prototype.forEach.call(element.options, function (option) {
+      var style = getComputedStyle(option)
+      measure(
+        'select-option', option, option.textContent.trim(), resolveColor(style.color),
+        popupBackground(resolveColor(style.backgroundColor), selectBackground),
+        { control: describe(element) },
+      )
+    })
+  }
+
+  /**
+   * @param {HTMLInputElement | HTMLTextAreaElement} element
+   * @param {string} tag
+   */
+  function auditField(element, tag) {
+    if (tag === 'input' && NON_TEXT_INPUTS.test(element.type)) return
+    var field = backgroundBehind(element, backdrop)
+    if (element.value) {
+      measure('field-text', element, element.type === 'password' ? '••••' : element.value, textColor(element, 'color'), field.color)
+    } else if (element.placeholder) {
+      var placeholder = resolveColor(getComputedStyle(element, '::placeholder').color)
+      measure('placeholder', element, element.placeholder, withAlpha(placeholder, groupOpacity(element)), field.color)
     }
+  }
 
-    if (tag === 'input' || tag === 'textarea') {
-      if (tag === 'input' && NON_TEXT_INPUTS.test(element.type)) return
-      var field = backgroundBehind(element, backdrop)
-      if (element.value) {
-        measure('field-text', element, element.type === 'password' ? '••••' : element.value, textColor(element, 'color'), field.color)
-      } else if (element.placeholder) {
-        var placeholder = resolveColor(getComputedStyle(element, '::placeholder').color)
-        measure('placeholder', element, element.placeholder, withAlpha(placeholder, groupOpacity(element)), field.color)
-      }
-      return
-    }
-
-    if (SKIPPED_TEXT_TAGS.test(tag)) return
+  /**
+   * @param {Element} element
+   * @param {string} tag
+   */
+  function auditElementText(element, tag) {
     var text = ownText(element)
     if (!text) return
     var surface = backgroundBehind(element, backdrop)
@@ -238,6 +275,15 @@ function auditContrast(options) {
       ? withAlpha(resolveColor(getComputedStyle(element).fill), numberOr(getComputedStyle(element).fillOpacity, 1) * groupOpacity(element))
       : textColor(element, 'color')
     measure(svgText ? 'svg-text' : 'text', element, text, color, surface.color, surface.gradient ? { gradient: true } : undefined)
+  }
+
+  root.querySelectorAll('*').forEach(function (element) {
+    var tag = element.tagName.toLowerCase()
+    if (element.closest(':disabled') || !isRendered(element)) return
+    auditControlBorder(element)
+    if (tag === 'select') { auditSelect(/** @type {HTMLSelectElement} */ (element)); return }
+    if (tag === 'input' || tag === 'textarea') { auditField(/** @type {HTMLInputElement | HTMLTextAreaElement} */ (element), tag); return }
+    if (!SKIPPED_TEXT_TAGS.test(tag)) auditElementText(element, tag)
   })
 
   return { checked: checked, findings: findings }
@@ -250,9 +296,67 @@ function frameBackdrops(options) {
   })
 }
 
+/**
+ * Measures Whale UI non-text border and status tokens against the resolved base and panel surfaces.
+ * @param {{ backdrop: { r: number, g: number, b: number, a: number } }} options
+ */
+function auditTokenContrast(options) {
+  var backdrop = options.backdrop
+  var bodyStyle = getComputedStyle(document.body || document.documentElement)
+  /** @type {Array<Record<string, any>>} */
+  var findings = []
+  var checked = 0
+
+  /**
+   * @param {string} name
+   * @param {any} [fallback]
+   */
+  function resolveToken(name, fallback) {
+    var raw = bodyStyle.getPropertyValue(name).trim()
+    if (!raw) return fallback || null
+    var resolved = resolveColor(raw)
+    return resolved && resolved.a > 0 ? resolved : (fallback || resolved)
+  }
+
+  var baseBg = over(resolveToken('--whale-bg', backdrop) || backdrop, backdrop)
+  var panelBg = over(resolveToken('--whale-panel', baseBg) || baseBg, baseBg)
+  var checks = [
+    { token: '--whale-border-control', kind: 'control-border', surface: 'base', bg: baseBg },
+    { token: '--whale-border-control', kind: 'control-border', surface: 'panel', bg: panelBg },
+    { token: '--whale-ok', kind: 'status-token', surface: 'base', bg: baseBg },
+    { token: '--whale-ok', kind: 'status-token', surface: 'panel', bg: panelBg },
+    { token: '--whale-warn', kind: 'status-token', surface: 'base', bg: baseBg },
+    { token: '--whale-warn', kind: 'status-token', surface: 'panel', bg: panelBg },
+  ]
+
+  checks.forEach(function (item) {
+    var raw = bodyStyle.getPropertyValue(item.token).trim()
+    if (!raw) return
+    var color = resolveColor(raw)
+    var visible = over(color, item.bg)
+    var ratio = contrastRatio(visible, item.bg)
+    checked++
+    if (ratio < CONTRAST_FAIL_BELOW) {
+      findings.push({
+        kind: item.kind,
+        severity: 'fail',
+        selector: item.token,
+        text: item.token + ' on ' + item.surface,
+        foreground: rgbText(visible),
+        background: rgbText(item.bg),
+        ratio: Math.round(ratio * 100) / 100,
+        large: false,
+        count: 1,
+      })
+    }
+  })
+
+  return { checked: checked, findings: findings }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    auditContrast, backgroundBehind, classify, contrastRatio, frameBackdrops, isLargeText,
+    auditContrast, auditTokenContrast, backgroundBehind, classify, contrastRatio, frameBackdrops, isLargeText,
     luminance, over, parseColor, popupBackground, rgbText,
   }
 }

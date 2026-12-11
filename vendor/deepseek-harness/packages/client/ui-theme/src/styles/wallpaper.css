@@ -134,3 +134,12 @@ html[data-dsh-backdrop='gradient'] #root {
   pointer-events: none;
   image-rendering: auto;
 }
+
+html[data-dshd-window-hidden] #dsh-wallpaper {
+  display: none;
+}
+
+html[data-dshd-window-hidden] #dsh-wallpaper-inner,
+html[data-window-transparency-disabled] #dsh-wallpaper-inner {
+  filter: none;
+}

@@ -1,10 +1,10 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { isMap, isScalar, isSeq, parseDocument } = require('yaml');
-const { atomicWriteFileSync, safeRemoveSync } = require('../../shared/fs-safe');
+const { atomicWriteFileSync } = require('../../shared/fs-safe');
+const { withFileLock: sharedWithFileLock } = require('../../shared/file-lock');
 const { toLoopbackHostPort } = require('./detect');
 
 const WHALEBRIDGE_REF = 'WHALEBRIDGE_GATEWAY_KEY';
@@ -15,13 +15,8 @@ const PROFILE_LOCK_TARGET = ['profiles', 'web', 'package.json'];
 const MAGPIE_CHANNEL_NAMES = ['magpie', 'magpie-responses', 'magpie-anthropic'];
 const HARNESS_REASONING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
-const LOCK_RETRY_INITIAL_MS = 20;
-const LOCK_RETRY_MAX_MS = 200;
 const DEFAULT_LOCK_WAIT_MS = 2000;
-
 const CORRUPT_LOCK_GRACE_MS = 200;
-
-const sleepAsync = (/** @type {number} */ ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {string} file
@@ -37,82 +32,7 @@ function readText(file) {
 }
 
 /**
- * Check whether an `<target>.lock` holder PID (`<pid>\n`) has exited (`ESRCH`)
- * or the lockfile content is corrupted/abandoned.
- * @param {string | undefined} record
- * @param {string} lockPath
- * @returns {boolean}
- */
-function isLockRecordReclaimable(record, lockPath) {
-  if (typeof record !== 'string') return false;
-  if (!record) {
-    try {
-      const stat = fs.lstatSync(lockPath);
-      return Date.now() - stat.mtimeMs >= CORRUPT_LOCK_GRACE_MS;
-    } catch {
-      return false;
-    }
-  }
-  if (!/^\d+\r?\n?$/.test(record)) return true;
-  const pid = Number(record.trim());
-  if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff) return true;
-  if (pid === process.pid) return false;
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (error) {
-    return /** @type {NodeJS.ErrnoException} */ (error).code === 'ESRCH';
-  }
-}
-
-/** @param {string} lockPath */
-function readLockRecordSync(lockPath) {
-  try {
-    return fs.readFileSync(lockPath, 'utf8');
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * @param {unknown} error
- * @param {string} lockPath
- */
-function isLockContentionSync(error, lockPath) {
-  const code = /** @type {NodeJS.ErrnoException | null} */ (error)?.code;
-  if (code === 'EEXIST') return true;
-  if (code !== 'EPERM') return false;
-  try {
-    fs.lstatSync(lockPath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** @param {string} lockPath */
-function takeOverExitedLockSync(lockPath) {
-  const record = readLockRecordSync(lockPath);
-  if (!isLockRecordReclaimable(record, lockPath)) return false;
-  const claim = `${lockPath}.takeover-${createHash('sha256').update(/** @type {string} */ (record)).digest('hex').slice(0, 16)}`;
-  try {
-    fs.writeFileSync(claim, `${process.pid}\n`, { mode: 0o600, flag: 'wx' });
-  } catch (error) {
-    const code = /** @type {NodeJS.ErrnoException} */ (error).code;
-    if (code === 'EEXIST' || code === 'EPERM') return false;
-    throw error;
-  }
-  try {
-    const current = readLockRecordSync(lockPath);
-    if (current !== record || !isLockRecordReclaimable(current, lockPath)) return false;
-    return safeRemoveSync(lockPath).ok;
-  } finally {
-    safeRemoveSync(claim);
-  }
-}
-
-/**
- * Async DSH-compatible `<target>.lock` (`wx` + `${process.pid}\n` + `ESRCH` takeover).
+ * Async DSH-compatible `<target>.lock` (`wx` + `${process.pid}\n` + hardened takeover).
  * @template T
  * @param {string} targetFile
  * @param {() => Promise<T>} operation
@@ -120,37 +40,12 @@ function takeOverExitedLockSync(lockPath) {
  * @returns {Promise<T>}
  */
 async function withFileLock(targetFile, operation, options = {}) {
-  const lockPath = `${targetFile}.lock`;
-  fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-  const deadline = Date.now() + (options.waitMs ?? DEFAULT_LOCK_WAIT_MS);
-  let delayMs = LOCK_RETRY_INITIAL_MS;
-  let retriedPerm = false;
-  for (;;) {
-    try {
-      await fs.promises.writeFile(lockPath, `${process.pid}\n`, { mode: 0o600, flag: 'wx' });
-      break;
-    } catch (error) {
-      if (!isLockContentionSync(error, lockPath)) {
-        const code = /** @type {NodeJS.ErrnoException | null} */ (error)?.code;
-        if (process.platform !== 'win32' || code !== 'EPERM' || retriedPerm) throw error;
-        retriedPerm = true;
-      } else if (takeOverExitedLockSync(lockPath)) {
-        continue;
-      }
-    }
-    if (Date.now() >= deadline) {
-      const err = new Error(`dsh-sync: timed out waiting for writer lock at ${lockPath}`);
-      /** @type {any} */ (err).code = 'FILE_LOCK_TIMEOUT';
-      throw err;
-    }
-    await sleepAsync(delayMs);
-    delayMs = Math.min(delayMs * 2, LOCK_RETRY_MAX_MS);
-  }
-  try {
-    return await operation();
-  } finally {
-    safeRemoveSync(lockPath);
-  }
+  return sharedWithFileLock(targetFile, operation, {
+    format: 'pid',
+    waitMs: options.waitMs ?? DEFAULT_LOCK_WAIT_MS,
+    staleGraceMs: CORRUPT_LOCK_GRACE_MS,
+    timeoutMessage: (lockPath) => `dsh-sync: timed out waiting for writer lock at ${lockPath}`,
+  });
 }
 
 /**

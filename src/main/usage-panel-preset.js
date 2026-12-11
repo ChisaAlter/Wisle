@@ -5,7 +5,7 @@ const path = require('path');
 const { linkInfo, directoryLinkMatches, ensureDirectoryLink } = require('./desktop-plugin-link');
 const { missingRuntimeFilesAsync } = require('./plugin-runtime-files');
 const { webProfileDir, stripBlockFromFile, withUserPatchLock } = require('./plugins');
-const { atomicWriteFileSync, safeRemoveSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../shared/fs-safe');
 
 /** npm package name (also used for market/forensics aliases). */
 const USAGE_PANEL_PACKAGE = 'dsh-usage-panel';
@@ -105,7 +105,7 @@ function backupPathFor(target) {
 function quarantineManagedCopy(target) {
   if (!isManagedUsagePanelCopy(target)) return null;
   const to = backupPathFor(target);
-  fs.renameSync(target, to);
+  renameWithRetrySync(target, to);
   return { from: target, to };
 }
 
@@ -113,7 +113,7 @@ function restoreQuarantinedCopy(entry) {
   if (!entry) return;
   if (!pathExists(entry.to) || pathExists(entry.from)) return;
   try {
-    fs.renameSync(entry.to, entry.from);
+    renameWithRetrySync(entry.to, entry.from);
   } catch {
     // Best effort: the backup stays on disk as the traceable record.
   }
