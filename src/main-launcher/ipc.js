@@ -10,7 +10,7 @@ const { loadConfig } = require('../main/config');
 const { getMinimalMode } = require('../main/render-mode');
 const ipcComponents = require('../main/ipc-components');
 const ipcDelta = require('../main/ipc-delta');
-const runtimeInstall = require('../launcher/runtime-install');
+const { startExternalDesktop } = require('../launcher/runtime-install');
 
 const renderModeChannel = {
   /** @param {{ handle: (channel: string, listener: () => unknown) => void }} ctx */
@@ -38,7 +38,7 @@ function registerSlimIpc({ launcherConfirm, statusContributors = [] } = {}) {
     snapshot: () => ({ state: 'external' }),
     log: (/** @type {string} */ line) => console.log(line),
   };
-  const startExternal = (/** @type {any} */ options) => runtimeInstall.startExternalDesktop(options);
+  const startExternal = (/** @type {any} */ options) => startExternalDesktop(options);
   const launcher = createLauncherService({
     dsh,
     harness: null,

@@ -5,6 +5,7 @@
  */
 import { defineStore } from '@deepseek-ai/dsh-client-store'
 import type { EngineStoreHandle, EngineStoreInstance } from '@deepseek-ai/dsh-client-store'
+import type { TerminalRemoteIdentity } from './shell.ts'
 /** Per-group split ceiling. */
 export const MAX_TERMINALS_PER_GROUP = 4
 /** Default PTY columns before the viewport reports a fit. `DEFAULT_OPEN_COLS`. */
@@ -71,6 +72,7 @@ export type TerminalSessionRecord = {
   cwd: string
   cols: number
   rows: number
+  remote?: TerminalRemoteIdentity
   commands?: TerminalCommandBlock[]
   latestExitCode?: number
   dismissedCommandId?: string
@@ -142,8 +144,8 @@ export type TerminalSessionState = {
 
 type TerminalSessionActions = {
   activate: (draft: TerminalSessionState, id: string) => void
-  newTerminal: (draft: TerminalSessionState, id: string, cwd: string) => void
-  split: (draft: TerminalSessionState, id: string, cwd: string, direction: TerminalSplitDirection) => void
+  newTerminal: (draft: TerminalSessionState, id: string, cwd: string, remote?: TerminalRemoteIdentity) => void
+  split: (draft: TerminalSessionState, id: string, cwd: string, direction: TerminalSplitDirection, remote?: TerminalRemoteIdentity) => void
   close: (draft: TerminalSessionState, id: string) => void
   setSize: (draft: TerminalSessionState, id: string, cols: number, rows: number) => void
   recordCommand: (draft: TerminalSessionState, event: PtyCommandEvent) => void
@@ -374,8 +376,10 @@ function emptyState(): TerminalSessionState {
   return { sessions: [], activeId: '', groups: [], createFailed: false }
 }
 
-function recordOf(id: string, cwd: string): TerminalSessionRecord {
-  return { id, cwd, cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS }
+function recordOf(id: string, cwd: string, remote?: TerminalRemoteIdentity): TerminalSessionRecord {
+  return remote === undefined
+    ? { id, cwd, cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS }
+    : { id, cwd, cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS, remote }
 }
 
 function groupIdFor(terminalId: string): string {
@@ -420,21 +424,21 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
         if (!hasSession(draft, id)) return
         draft.activeId = id
       },
-      newTerminal: (draft, id: string, cwd: string) => {
+      newTerminal: (draft, id: string, cwd: string, remote?: TerminalRemoteIdentity) => {
         draft.createFailed = false
         if (id.trim() === '' || hasSession(draft, id)) {
           if (hasSession(draft, id)) draft.activeId = id
           return
         }
-        draft.sessions.push(recordOf(id, cwd))
+        draft.sessions.push(recordOf(id, cwd, remote))
         draft.groups.push({ id: groupIdFor(id), terminalIds: [id] })
         draft.activeId = id
       },
-      split: (draft, id: string, cwd: string, direction: TerminalSplitDirection) => {
+      split: (draft, id: string, cwd: string, direction: TerminalSplitDirection, remote?: TerminalRemoteIdentity) => {
         draft.createFailed = false
         if (id.trim() === '' || hasSession(draft, id)) return
         if (draft.sessions.length === 0) {
-          draft.sessions.push(recordOf(id, cwd))
+          draft.sessions.push(recordOf(id, cwd, remote))
           draft.groups.push({ id: groupIdFor(id), terminalIds: [id] })
           draft.activeId = id
           return
@@ -442,7 +446,7 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
         const groupIndex = activeGroupIndex(draft)
         const group = groupIndex >= 0 ? draft.groups[groupIndex] : undefined
         if (group === undefined || group.terminalIds.length >= MAX_TERMINALS_PER_GROUP) return
-        draft.sessions.push(recordOf(id, cwd))
+        draft.sessions.push(recordOf(id, cwd, remote))
         group.terminalIds.push(id)
         if (direction === 'vertical') group.splitDirection = 'vertical'
         else delete group.splitDirection
