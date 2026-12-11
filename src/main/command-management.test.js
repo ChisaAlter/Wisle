@@ -368,3 +368,225 @@ test('stable unversioned dsh shim resolves extractedHarnessRoot and invokes bund
   });
   assert.equal(stdout.trim(), 'dsh-version:--version');
 });
+
+test('dsh shim prefers ../MacOS/Wisle in Electron node mode with --expose-internals and dual-anchor resolution', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-cli-electron-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+
+  const contents = path.join(root, 'Wisle.app', 'Contents');
+  const macosDir = path.join(contents, 'MacOS');
+  const resources = path.join(contents, 'Resources');
+  const cliDir = path.join(resources, 'runtime', 'cli');
+  const cliBin = path.join(cliDir, 'bin');
+  const userData = path.join(root, 'userData');
+  const flattenedBinDir = path.join(userData, 'runtime', '0.3.17', 'node_modules', '@deepseek-ai', 'dsh', 'lib');
+  const legacyBinDir = path.join(userData, 'runtime', '0.3.17', 'apps', 'cli', 'lib');
+  await fsp.mkdir(macosDir, { recursive: true });
+  await fsp.mkdir(cliBin, { recursive: true });
+  await fsp.mkdir(flattenedBinDir, { recursive: true });
+  await fsp.mkdir(legacyBinDir, { recursive: true });
+
+  const captureFile = path.join(root, 'electron-capture.json');
+  const fakeElectron = path.join(macosDir, 'Wisle');
+  await fsp.writeFile(
+    fakeElectron,
+    [
+      '#!/bin/sh',
+      'set -e',
+      `"${process.execPath}" -e 'const fs = require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify({ runAsNode: process.env.ELECTRON_RUN_AS_NODE, desktopNode: process.env.DSH_DESKTOP_NODE_EXECUTABLE, firstArg: process.argv[2] }));' "${captureFile}" "$1"`,
+      'if [ "$1" = "--expose-internals" ]; then shift; fi',
+      `exec "${process.execPath}" "$@"`,
+      '',
+    ].join('\n'),
+  );
+  await fsp.chmod(fakeElectron, 0o755);
+
+  await fsp.copyFile(path.join(__dirname, 'cli', 'dsh'), path.join(cliBin, 'dsh'));
+  await fsp.chmod(path.join(cliBin, 'dsh'), 0o755);
+  await fsp.copyFile(path.join(__dirname, 'cli', 'dsh-cli-shim.mjs'), path.join(cliDir, 'dsh-cli-shim.mjs'));
+  await fsp.copyFile(path.join(__dirname, '..', 'shared', 'dsh-install-anchor.js'), path.join(cliDir, 'dsh-install-anchor.js'));
+  await fsp.writeFile(path.join(cliDir, 'version.json'), JSON.stringify({ version: '0.3.17' }));
+  await fsp.writeFile(
+    path.join(flattenedBinDir, 'bin.js'),
+    'export async function runCli() { console.log("flattened:" + process.argv.slice(2).join(" ")); }\n',
+  );
+  await fsp.writeFile(
+    path.join(legacyBinDir, 'bin.js'),
+    'export async function runCli() { console.log("legacy:" + process.argv.slice(2).join(" ")); }\n',
+  );
+
+  // Invoke through a symlink like /usr/local/bin/dsh -> Wisle.app/Contents/Resources/runtime/cli/bin/dsh
+  const symlinkPath = path.join(root, 'usr-local-bin-dsh');
+  await fsp.symlink(path.join(cliBin, 'dsh'), symlinkPath);
+
+  const { stdout } = await execFileAsync(symlinkPath, ['status', '--json'], {
+    env: { ...process.env, DSH_USER_DATA: userData },
+  });
+  assert.equal(stdout.trim(), 'flattened:status --json');
+
+  const captured = JSON.parse(await fsp.readFile(captureFile, 'utf8'));
+  assert.equal(captured.runAsNode, '1');
+  assert.equal(captured.desktopNode, await fsp.realpath(fakeElectron));
+  assert.equal(captured.firstArg, '--expose-internals');
+});
+
+test('dsh shim exits with status 1 when neither Electron nor bundled Node exists', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-cli-missing-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+
+  const cliBin = path.join(root, 'resources', 'runtime', 'cli', 'bin');
+  await fsp.mkdir(cliBin, { recursive: true });
+  await fsp.copyFile(path.join(__dirname, 'cli', 'dsh'), path.join(cliBin, 'dsh'));
+  await fsp.chmod(path.join(cliBin, 'dsh'), 0o755);
+
+  await assert.rejects(
+    execFileAsync(path.join(cliBin, 'dsh'), ['--version']),
+    (error) => error.code === 1 && /bundled Node binary was not found/.test(error.stderr),
+  );
+});
+
+test('dsh.cmd prefers ..\\Wisle.exe in Electron node mode and falls back to bundled Node', async (t) => {
+  const cmdSource = await fsp.readFile(path.join(__dirname, 'cli', 'dsh.cmd'), 'utf8');
+  assert.match(cmdSource, /for %%I in \("%RESOURCES%\\\.\.\\Wisle\.exe"\) do set "ELECTRON_BIN=%%~fI"/);
+  assert.match(cmdSource, /if exist "%ELECTRON_BIN%" goto :run_electron/);
+  assert.match(cmdSource, /set "ELECTRON_RUN_AS_NODE=1"/);
+  assert.match(cmdSource, /set "DSH_DESKTOP_NODE_EXECUTABLE=%ELECTRON_BIN%"/);
+  assert.match(cmdSource, /"%ELECTRON_BIN%" --expose-internals "%RESOURCES%\\runtime\\cli\\dsh-cli-shim\.mjs" "%RESOURCES%" %\*/);
+  assert.match(cmdSource, /"%NODE_BIN%" "%RESOURCES%\\runtime\\cli\\dsh-cli-shim\.mjs" "%RESOURCES%" %\*/);
+
+  if (process.platform !== 'win32') return;
+
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-cli-cmd-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+
+  const resources = path.join(root, 'resources');
+  const cliDir = path.join(resources, 'runtime', 'cli');
+  const cliBin = path.join(cliDir, 'bin');
+  const userData = path.join(root, 'userData');
+  const flattenedBinDir = path.join(userData, 'runtime', '0.3.17', 'node_modules', '@deepseek-ai', 'dsh', 'lib');
+  await fsp.mkdir(cliBin, { recursive: true });
+  await fsp.mkdir(flattenedBinDir, { recursive: true });
+
+  await fsp.copyFile(process.execPath, path.join(root, 'Wisle.exe'));
+  await fsp.copyFile(path.join(__dirname, 'cli', 'dsh.cmd'), path.join(cliBin, 'dsh.cmd'));
+  await fsp.copyFile(path.join(__dirname, 'cli', 'dsh-cli-shim.mjs'), path.join(cliDir, 'dsh-cli-shim.mjs'));
+  await fsp.copyFile(path.join(__dirname, '..', 'shared', 'dsh-install-anchor.js'), path.join(cliDir, 'dsh-install-anchor.js'));
+  await fsp.writeFile(path.join(cliDir, 'version.json'), JSON.stringify({ version: '0.3.17' }));
+  await fsp.writeFile(
+    path.join(flattenedBinDir, 'bin.js'),
+    'export async function runCli() { console.log(JSON.stringify({ runAsNode: process.env.ELECTRON_RUN_AS_NODE, desktopNode: process.env.DSH_DESKTOP_NODE_EXECUTABLE, args: process.argv.slice(2) })); }\n',
+  );
+
+  const { stdout } = await execFileAsync('cmd.exe', ['/d', '/s', '/c', path.join(cliBin, 'dsh.cmd'), '--version'], {
+    env: { ...process.env, DSH_USER_DATA: userData },
+  });
+  const parsed = JSON.parse(stdout.trim());
+  assert.equal(parsed.runAsNode, '1');
+  assert.equal(parsed.desktopNode, path.join(root, 'Wisle.exe'));
+  assert.deepEqual(parsed.args, ['--version']);
+});
+
+test('stageCliCommandRuntime copies dsh-install-anchor.js alongside dsh-cli-shim.mjs', async (t) => {
+  const { stageCliCommandRuntime } = require('../../scripts/after-pack-cli');
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-after-pack-cli-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+
+  const resources = path.join(root, 'resources');
+  stageCliCommandRuntime({
+    projectDir: path.resolve(__dirname, '../..'),
+    resources,
+    platform: 'win32',
+    arch: 'x64',
+  });
+
+  const stagedAnchor = path.join(resources, 'runtime', 'cli', 'dsh-install-anchor.js');
+  const sourceAnchor = path.resolve(__dirname, '..', 'shared', 'dsh-install-anchor.js');
+  assert.equal(await fsp.readFile(stagedAnchor, 'utf8'), await fsp.readFile(sourceAnchor, 'utf8'));
+});
+
+test('dsh-cli-shim resolves dual-anchor entries and passes --expose-internals in Electron mode', async (t) => {
+  const { pathToFileURL } = require('node:url');
+  const { resolveCliRuntime, buildCliRunOptions } = await import(
+    pathToFileURL(path.join(__dirname, 'cli', 'dsh-cli-shim.mjs')).href
+  );
+
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'wisle-cli-dual-anchor-'));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+
+  const resources = path.join(root, 'resources');
+  const cliDir = path.join(resources, 'runtime', 'cli');
+  const pnpmEntry = path.join(resources, 'pnpm', 'bin', 'pnpm.mjs');
+  const userData = path.join(root, 'userData');
+  const runtimeRoot = path.join(userData, 'runtime', '0.3.17');
+  const legacyEntry = path.join(runtimeRoot, 'apps', 'cli', 'lib', 'bin.js');
+  const flattenedEntry = path.join(runtimeRoot, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
+
+  await fsp.mkdir(cliDir, { recursive: true });
+  await fsp.mkdir(path.dirname(pnpmEntry), { recursive: true });
+  await fsp.mkdir(path.dirname(legacyEntry), { recursive: true });
+  await fsp.writeFile(path.join(cliDir, 'version.json'), JSON.stringify({ version: '0.3.17' }));
+  await fsp.writeFile(pnpmEntry, '// pnpm stub\n');
+  await fsp.writeFile(legacyEntry, 'export async function runCli(opts) { console.log(JSON.stringify(opts)); }\n');
+
+  // Legacy apps/cli/lib/bin.js fallback when flattened layout is absent
+  const legacyResolved = resolveCliRuntime({ resources, env: { DSH_USER_DATA: userData } });
+  assert.equal(legacyResolved.cli, legacyEntry);
+  assert.equal(legacyResolved.pnpm, pnpmEntry);
+
+  // Flattened node_modules/@deepseek-ai/dsh/lib/bin.js takes priority over legacy
+  await fsp.mkdir(path.dirname(flattenedEntry), { recursive: true });
+  await fsp.writeFile(flattenedEntry, 'export async function runCli(opts) { console.log(JSON.stringify(opts)); }\n');
+  const flattenedResolved = resolveCliRuntime({ resources, env: { DSH_USER_DATA: userData } });
+  assert.equal(flattenedResolved.cli, flattenedEntry);
+
+  // Pure helper contract for Electron vs plain Node
+  const electronOpts = buildCliRunOptions(pnpmEntry, {
+    execPath: '/Applications/Wisle.app/Contents/MacOS/Wisle',
+    versions: { electron: '44.11.5' },
+  });
+  assert.deepEqual(electronOpts, {
+    packageManager: {
+      command: '/Applications/Wisle.app/Contents/MacOS/Wisle',
+      args: ['--expose-internals', pnpmEntry],
+      env: {
+        ELECTRON_RUN_AS_NODE: '1',
+        DSH_DESKTOP_NODE_EXECUTABLE: '/Applications/Wisle.app/Contents/MacOS/Wisle',
+      },
+    },
+  });
+
+  const nodeOpts = buildCliRunOptions(pnpmEntry, {
+    execPath: '/usr/local/bin/node',
+    versions: {},
+  });
+  assert.deepEqual(nodeOpts, {
+    packageManager: {
+      command: '/usr/local/bin/node',
+      args: [pnpmEntry],
+      env: {},
+    },
+  });
+  assert.equal(buildCliRunOptions(null), undefined);
+
+  // End-to-end execution of dsh-cli-shim.mjs with process.versions.electron defined
+  const preload = path.join(root, 'electron-version-preload.mjs');
+  await fsp.writeFile(
+    preload,
+    'Object.defineProperty(process.versions, "electron", { value: "44.11.5", configurable: true });\n',
+  );
+  const { stdout: electronStdout } = await execFileAsync(
+    process.execPath,
+    ['--import', pathToFileURL(preload).href, path.join(__dirname, 'cli', 'dsh-cli-shim.mjs'), resources, 'plugin', 'list'],
+    { env: { ...process.env, DSH_USER_DATA: userData } },
+  );
+  assert.deepEqual(JSON.parse(electronStdout.trim()), {
+    packageManager: {
+      command: process.execPath,
+      args: ['--expose-internals', pnpmEntry],
+      env: {
+        ELECTRON_RUN_AS_NODE: '1',
+        DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+      },
+    },
+  });
+});

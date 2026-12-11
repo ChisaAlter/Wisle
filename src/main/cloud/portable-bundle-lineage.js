@@ -101,6 +101,25 @@ function extractCatalogChildRecord(entry) {
 }
 
 /**
+ * Record any subagent catalog child references carried by a single event.
+ * @param {Record<string, any>} evt
+ * @param {Map<string, Record<string, any>>} byChildId
+ */
+function collectSubagentCatalogEvent(evt, byChildId) {
+  const type = typeof evt?.type === 'string' ? evt.type : '';
+  if (type !== 'subagent/catalog' && type !== 'subagent/spawn' && type !== 'subagent/register') return;
+  const data = evt.data && typeof evt.data === 'object' ? evt.data : null;
+  if (!data) return;
+  const entries = Array.isArray(data.entries)
+    ? data.entries
+    : (Array.isArray(data.children) ? data.children : [data]);
+  for (const entry of entries) {
+    const rec = extractCatalogChildRecord(entry);
+    if (rec) byChildId.set(rec.sessionId, rec);
+  }
+}
+
+/**
  * Extract subagent catalog child session references from session events.
  * @param {Array<Record<string, any>>} events
  * @returns {Array<Record<string, any>>}
@@ -109,17 +128,7 @@ function extractSubagentCatalog(events) {
   /** @type {Map<string, Record<string, any>>} */
   const byChildId = new Map();
   for (const evt of events) {
-    const type = typeof evt?.type === 'string' ? evt.type : '';
-    if (type !== 'subagent/catalog' && type !== 'subagent/spawn' && type !== 'subagent/register') continue;
-    const data = evt.data && typeof evt.data === 'object' ? evt.data : null;
-    if (!data) continue;
-    const entries = Array.isArray(data.entries)
-      ? data.entries
-      : (Array.isArray(data.children) ? data.children : [data]);
-    for (const entry of entries) {
-      const rec = extractCatalogChildRecord(entry);
-      if (rec) byChildId.set(rec.sessionId, rec);
-    }
+    collectSubagentCatalogEvent(evt, byChildId);
   }
   return Array.from(byChildId.values());
 }
@@ -137,28 +146,37 @@ function remapSubagentEntry(entry, remapId) {
 }
 
 /**
- * Remap child & parent session IDs inside `subagent/*` events when `sessionIdMap` is supplied.
+ * Remap child & parent session IDs inside `subagent/*` events when `sessionIdMap` is supplied,
+ * simultaneously extracting the remapped `subagentCatalog` in a single pass.
  * @param {Array<Record<string, any>>} parsedEvents
  * @param {Record<string, string> | undefined} sessionIdMap
- * @returns {string[]}
+ * @returns {{ serializedLines: string[], subagentCatalog: Array<Record<string, any>> }}
  */
 function serializeEventsWithRemap(parsedEvents, sessionIdMap) {
   const safeMap = normalizeSessionIdMap(sessionIdMap);
-  if (Object.keys(safeMap).length === 0) {
-    return parsedEvents.map((evt) => JSON.stringify(evt));
-  }
+  const hasRemap = Object.keys(safeMap).length > 0;
   const remapId = (/** @type {unknown} */ id) => (
     typeof id === 'string' && Object.hasOwn(safeMap, id) ? safeMap[id] : id
   );
-  return parsedEvents.map((evt) => {
-    if (typeof evt.type !== 'string' || !evt.type.startsWith('subagent/') || !evt.data || typeof evt.data !== 'object') {
-      return JSON.stringify(evt);
+  /** @type {Map<string, Record<string, any>>} */
+  const byChildId = new Map();
+  /** @type {string[]} */
+  const serializedLines = new Array(parsedEvents.length);
+  for (let i = 0; i < parsedEvents.length; i += 1) {
+    const evt = parsedEvents[i];
+    if (hasRemap && typeof evt.type === 'string' && evt.type.startsWith('subagent/') && evt.data && typeof evt.data === 'object') {
+      const nextData = remapSubagentEntry(evt.data, remapId);
+      if (Array.isArray(nextData.entries)) nextData.entries = nextData.entries.map((/** @type {any} */ e) => remapSubagentEntry(e, remapId));
+      if (Array.isArray(nextData.children)) nextData.children = nextData.children.map((/** @type {any} */ e) => remapSubagentEntry(e, remapId));
+      const remappedEvt = { ...evt, data: nextData };
+      collectSubagentCatalogEvent(remappedEvt, byChildId);
+      serializedLines[i] = JSON.stringify(remappedEvt);
+    } else {
+      collectSubagentCatalogEvent(evt, byChildId);
+      serializedLines[i] = JSON.stringify(evt);
     }
-    const nextData = remapSubagentEntry(evt.data, remapId);
-    if (Array.isArray(nextData.entries)) nextData.entries = nextData.entries.map((/** @type {any} */ e) => remapSubagentEntry(e, remapId));
-    if (Array.isArray(nextData.children)) nextData.children = nextData.children.map((/** @type {any} */ e) => remapSubagentEntry(e, remapId));
-    return JSON.stringify({ ...evt, data: nextData });
-  });
+  }
+  return { serializedLines, subagentCatalog: Array.from(byChildId.values()) };
 }
 
 /** @param {Record<string, any>} lineage @param {{ parentSessionId?: string, sessionIdMap?: Record<string, string> }} lineageOpts */

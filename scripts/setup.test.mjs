@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { harnessInstallReason, officialBuildReason, pnpmInstallEnv } from './prestart-ensure.mjs';
+import { harnessReady } from './setup.mjs';
 import {
   BUILD_STAGES,
   buildStageCredentials,
@@ -14,7 +15,14 @@ import {
 } from '../vendor/deepseek-harness/scripts/build-stage-credentials.mjs';
 
 const require = createRequire(import.meta.url);
-const { resolveHarnessBuildScope, harnessBuildCommandArgs } = require('./setup-harness.js');
+const {
+  resolveHarnessBuildScope,
+  harnessBuildCommandArgs,
+  parseHarnessPackageManager,
+  assertHarnessPnpmVersion,
+  assertHarnessCheckoutMatchesPin,
+  ensureVendoredPluginRuntimeDeps,
+} = require('./setup-harness.js');
 
 test('assertNodeVersion accepts versions inside the engines range', () => {
   assert.equal(assertNodeVersion('24.9.0', '>=24.9.0'), '>=24.9.0');
@@ -191,5 +199,162 @@ test('setup-harness resolves build scope and omits literal -- separator before -
   assert.deepEqual(
     harnessBuildCommandArgs('pnpm.mjs', 'artifacts'),
     ['pnpm.mjs', 'run', 'build:official', '--scope', 'artifacts'],
+  );
+});
+
+test('setup-harness unconditionally validates upstream pin version and desktop forks', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-pin-check-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const vendorDir = path.join(root, 'vendor', 'deepseek-harness');
+  fs.mkdirSync(vendorDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'vendor', 'harness-upstream.json'),
+    JSON.stringify({
+      repo: 'https://github.com/deepseek-ai/deepseek-harness.git',
+      ref: 'dsh-v0.2.3-alpha.2',
+      sha: '4b399c39a6d1479cd84ca591b4d7c88e24d38a96',
+      npm: '0.2.3-alpha.2',
+    }),
+  );
+  fs.writeFileSync(
+    path.join(vendorDir, 'package.json'),
+    JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.2.3-alpha.2', packageManager: 'pnpm@11.28.5' }),
+  );
+
+  const forkCalls = [];
+  const ok = assertHarnessCheckoutMatchesPin(root, vendorDir, {
+    assertDesktopForksFn: (dir, version) => {
+      forkCalls.push({ dir, version });
+    },
+  });
+  assert.equal(ok.pin.npm, '0.2.3-alpha.2');
+  assert.deepEqual(forkCalls, [{ dir: vendorDir, version: '0.2.3-alpha.2' }]);
+
+  // Pin version mismatch fails loudly.
+  fs.writeFileSync(
+    path.join(vendorDir, 'package.json'),
+    JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.2.2-rc.1', packageManager: 'pnpm@11.28.5' }),
+  );
+  assert.throws(
+    () => assertHarnessCheckoutMatchesPin(root, vendorDir, { assertDesktopForksFn: () => {} }),
+    /0\.2\.2-rc\.1.*0\.2\.3-alpha\.2/,
+  );
+
+  // Desktop fork assertion failure blocks setup even when version matches.
+  fs.writeFileSync(
+    path.join(vendorDir, 'package.json'),
+    JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.2.3-alpha.2', packageManager: 'pnpm@11.28.5' }),
+  );
+  assert.throws(
+    () => assertHarnessCheckoutMatchesPin(root, vendorDir, {
+      assertDesktopForksFn: () => {
+        throw new Error('ui-layout is missing desktop-marker');
+      },
+    }),
+    /ui-layout is missing desktop-marker/,
+  );
+});
+
+test('setup-harness parses packageManager and blocks mismatched pnpm major versions', (t) => {
+  assert.deepEqual(parseHarnessPackageManager({ packageManager: 'pnpm@11.28.5' }), {
+    name: 'pnpm',
+    version: '11.28.5',
+    major: 11,
+    raw: 'pnpm@11.28.5',
+  });
+  assert.deepEqual(parseHarnessPackageManager({ packageManager: 'pnpm@11.28.5+sha512.abc' }), {
+    name: 'pnpm',
+    version: '11.28.5',
+    major: 11,
+    raw: 'pnpm@11.28.5+sha512.abc',
+  });
+  assert.throws(() => parseHarnessPackageManager({ packageManager: 'npm@10.9.9' }), /packageManager/);
+  assert.throws(() => parseHarnessPackageManager({}), /packageManager/);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-pnpm-check-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const vendorDir = path.join(root, 'vendor', 'deepseek-harness');
+  fs.mkdirSync(vendorDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(vendorDir, 'package.json'),
+    JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.2.3-alpha.2', packageManager: 'pnpm@11.28.5' }),
+  );
+
+  const matched = assertHarnessPnpmVersion({
+    vendorDir,
+    pnpmBin: 'pnpm.mjs',
+    probeVersion: () => '11.28.5\n',
+  });
+  assert.equal(matched.expectedMajor, 11);
+  assert.equal(matched.actualMajor, 11);
+  assert.equal(matched.actualVersion, '11.28.5');
+
+  assert.throws(
+    () => assertHarnessPnpmVersion({
+      vendorDir,
+      pnpmBin: 'pnpm.mjs',
+      probeVersion: () => '12.19.0\n',
+    }),
+    /pnpm 主版本不一致.*12\.19\.0.*pnpm@11\.28\.5/,
+  );
+});
+
+test('setup-harness installs and asserts runtime deps for dsh-usage-panel, dsh-im, and dsh-remote', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-plugin-deps-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ['dsh-usage-panel', 'dsh-im', 'dsh-remote']) {
+    const dir = path.join(root, 'vendor', name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name }));
+  }
+
+  const installed = [];
+  const asserted = [];
+  const verifyFn = () => [];
+  ensureVendoredPluginRuntimeDeps(root, {
+    installPluginRuntimeDeps: (dir, opts) => installed.push({ name: path.basename(dir), opts }),
+    assertVendoredPluginRuntimeDeps: (_res, name) => asserted.push(name),
+    missingPluginRuntimeClosure: verifyFn,
+  });
+
+  assert.deepEqual(
+    installed.map((entry) => entry.name),
+    ['dsh-usage-panel', 'dsh-im', 'dsh-remote'],
+  );
+  assert.equal(installed[0].opts.skipIfComplete, true);
+  assert.equal(installed[1].opts.skipIfComplete, false);
+  assert.equal(installed[1].opts.verify, verifyFn);
+  assert.equal(installed[2].opts.skipIfComplete, true);
+  assert.deepEqual(asserted, ['dsh-im', 'dsh-remote']);
+});
+
+test('setup.mjs harnessReady returns false when vendor/dsh-remote runtime closure is incomplete', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-setup-ready-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const preload = path.join(root, 'src', 'main', 'preview-guest-preload.bundle.js');
+  fs.mkdirSync(path.dirname(preload), { recursive: true });
+  fs.writeFileSync(preload, '// preload\n');
+
+  const baseOptions = {
+    rootDir: root,
+    harnessDir: path.join(root, 'vendor', 'deepseek-harness'),
+    harnessInstallReasonFn: () => '',
+    officialBuildReasonFn: async () => '',
+    harnessHasGhosttyAssetsFn: () => true,
+  };
+
+  assert.equal(
+    await harnessReady({
+      ...baseOptions,
+      missingPluginRuntimeClosureFn: (dir) => (path.basename(dir) === 'dsh-remote' ? ['ssh2'] : []),
+    }),
+    false,
+  );
+  assert.equal(
+    await harnessReady({
+      ...baseOptions,
+      missingPluginRuntimeClosureFn: () => [],
+    }),
+    true,
   );
 });

@@ -13,6 +13,7 @@ const {
 } = require('./git-status-parse');
 const { unquoteGitPath } = require('./git-diff');
 const { resolveInsideAuthorizedBase } = require('./workspace-authority');
+const { evaluateOpenPathPolicy } = require('./open-path-policy');
 const {
   asCwd,
   fail,
@@ -928,7 +929,6 @@ async function gitPublishRepository(cwd, input, onProgress) {
   });
 }
 
-const BLOCKED_OPEN_EXTS = new Set(['.exe', '.bat', '.cmd', '.com', '.msi', '.msp', '.scr', '.pif', '.lnk', '.url', '.ps1', '.psm1', '.psd1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.cpl', '.reg', '.inf', '.app', '.command', '.action', '.workflow', '.desktop']);
 async function openWorkspacePath(cwd, relativePath) {
   const target = resolveInsideWorkspace(cwd, relativePath);
   if (!target) return fail('Path is outside the workspace.');
@@ -942,7 +942,12 @@ async function openWorkspacePath(cwd, relativePath) {
     const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
     if (code !== 'ENOENT' && code !== 'ENOTDIR') return fail(error instanceof Error ? error.message : 'Unable to open file');
   }
-  if (!isDir && (BLOCKED_OPEN_EXTS.has(path.extname(target).toLowerCase()) || BLOCKED_OPEN_EXTS.has(path.extname(realTarget).toLowerCase()))) return fail('Refusing to open executable or script file with system default handler.');
+  const policy = evaluateOpenPathPolicy({
+    requestedPath: target,
+    resolvedPath: realTarget,
+    isDirectory: isDir,
+  });
+  if (!policy.allowed) return fail(policy.reason);
   try {
     const error = await require('electron').shell.openPath(realTarget);
     return error ? fail(error) : ok();

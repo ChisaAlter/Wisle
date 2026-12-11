@@ -398,6 +398,7 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'scripts/lib/layer-boundary-cycles.mjs': readFileSync(join(scriptsDir, 'lib/layer-boundary-cycles.mjs'), 'utf8'),
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
     'scripts/lib/plugin-test-manifest.mjs': readFileSync(join(scriptsDir, 'lib/plugin-test-manifest.mjs'), 'utf8'),
+    'scripts/lib/bundled-plugin-tests-guard.mjs': readFileSync(join(scriptsDir, 'lib/bundled-plugin-tests-guard.mjs'), 'utf8'),
     'scripts/lib/vendor-fork-guards.mjs': readFileSync(join(scriptsDir, 'lib/vendor-fork-guards.mjs'), 'utf8'),
     '.nvmrc': '24.22.3\n',
     'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',

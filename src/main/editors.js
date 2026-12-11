@@ -1,24 +1,7 @@
 const fs = require('node:fs');
-const path = require('node:path');
 const { spawn: nodeSpawn, execFile: nodeExecFile } = require('node:child_process');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
-
-const BLOCKED_EXECUTABLE_EXTENSIONS = new Set([
-  '.exe', '.bat', '.cmd', '.com', '.msi', '.msp', '.scr', '.pif', '.lnk', '.url',
-  '.ps1', '.psm1', '.psd1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta',
-  '.cpl', '.reg', '.inf', '.app', '.command', '.action', '.workflow', '.desktop',
-]);
-
-/**
- * True when `target` ends with an OS executable, script, or shortcut extension
- * that `shell.openPath` would execute rather than view.
- * @param {unknown} target
- * @returns {boolean}
- */
-function isBlockedExecutablePath(target) {
-  const ext = path.extname(String(target || '')).toLowerCase();
-  return ext !== '' && BLOCKED_EXECUTABLE_EXTENSIONS.has(ext);
-}
+const { evaluateOpenPathPolicy } = require('./open-path-policy');
 
 const EDITORS = [
   { id: 'cursor', label: 'Cursor', commands: ['cursor'], launchStyle: 'goto' },
@@ -262,8 +245,13 @@ async function openWithSystemDefault(input = {}, deps = {}) {
     return fail('Target path does not exist.');
   }
   if (!resolveInside(input.cwd, realTarget)) return fail('Path is outside the workspace.');
-  if (isBlockedExecutablePath(target) || isBlockedExecutablePath(realTarget)) {
-    return fail('Refusing to open executable or script file with system default handler.');
+  const policy = evaluateOpenPathPolicy({
+    requestedPath: target,
+    resolvedPath: realTarget,
+    isDirectory: false,
+  });
+  if (!policy.allowed) {
+    return fail(policy.reason);
   }
   const electronShell = deps.shell ?? defaultShell();
   try {
@@ -276,7 +264,6 @@ async function openWithSystemDefault(input = {}, deps = {}) {
 
 module.exports = {
   EDITORS,
-  isBlockedExecutablePath,
   listAvailableEditors,
   openInEditor,
   showItemInFolder,

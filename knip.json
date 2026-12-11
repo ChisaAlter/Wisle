@@ -16,12 +16,11 @@
     "src/main/cli/dsh-cli-shim.mjs!",
     // new Worker 按路径启动
     "src/main/pet-*-worker.js!",
+    "src/main/cloud/portable-bundle-worker.js!",
     // 按路径挂接的 preload（preview.js、preview guest 及构建产物）
     "src/main/{preview-pip-preload,preview-guest-preload,preview-guest-preload.bundle}.js!",
     // import-crash.test.js 按路径 spawn 的夹具子进程
     "src/main/test-fixtures/**",
-    // welcome-renderer.child.cjs 用拼装路径 require
-    "src/main/welcome-window.js!",
     // smoke 子进程入口
     "src/main/smoke/**!",
     // 独立启动的 launcher 主进程（spawn 的第二个 Electron）
@@ -31,14 +30,14 @@
     // 全部 preload 均按路径注入 webPreferences
     "src/preload/**!",
     // renderer：<script src>（boot/launcher/magpie-shell/pet/file-preview/update-dialog/
-    // update-center/welcome/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
+    // update-center/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
     // readFileSync 注入与 wasm 载荷——knip 不解析 HTML
     "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import}.js!",
     "src/renderer/pet-live2d-*.js!",
     "src/renderer/**/*.child.cjs",
     // 测试按路径打包/装载的渲染夹具
     "src/renderer/**/*.fixture.*",
-    "src/renderer/{welcome,pet-live2d}/**!",
+    "src/renderer/pet-live2d/**!",
     // renderer HTML 通过 <script src="../shared/..."> 加载的共享脚本
     "src/shared/{focus,status-indicator}.js!",
     // mobile/web：app.js 由 index.html 引用；entry.mjs 是
@@ -115,6 +114,8 @@
     "!src/launcher/delta/build.js!",
     "!src/main/desktop-tabs-geometry-guard.js!",
     "!src/shared/{harness-sync,harness-triage}.js!",
+    // 桌面技能录制服务（供 vendor/dsh-whale 通过 Symbol.for('whaleisle.desktop.skill-recorder') 桥接，待主进程接线，普通 knip 模式仍覆盖）
+    "!src/main/desktop-skill-recorder.js!",
     // 既有仅由单测覆盖的 mobile/web 模块（独立于本轮 src/ 清理）
     "!mobile/web/chisacode/{diff,extensions,files,parity}.js!",
     "!mobile/web/host/slash.js!",

@@ -15,7 +15,7 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {() => void} deps.showForeground
  * @param {(message: string) => void} deps.log
- * @param {(url: string) => void} [deps.onDeepLinkUrl]
+ * @param {(url: string) => unknown} [deps.onDeepLinkUrl]
  * @param {(argv: string[]) => void} [deps.onSecondInstanceArgv]
  * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [deps.openLauncherTab]
  */
@@ -54,19 +54,22 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
 
   app.on('open-url', (/** @type {any} */ event, /** @type {string} */ rawUrl) => {
     event.preventDefault();
-    if (typeof onDeepLinkUrl === 'function') {
-      onDeepLinkUrl(rawUrl);
+    const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (/^dsh:\/\/open\/?$/i.test(trimmed)) {
+      requestForeground();
+      return;
     }
-    requestForeground();
+    if (/^dsh:/i.test(trimmed)) {
+      return;
+    }
+    if (typeof onDeepLinkUrl === 'function' && onDeepLinkUrl(rawUrl)) {
+      requestForeground();
+    }
   });
 
   // The pet overlay is a fullscreen transparent always-on-top window; a GPU
   // process crash can leave its layered surface compositing opaque-black over
   // the whole display (whale sprite still draws). Rebuild it on GPU death.
-  (/** @type {any} */ (app)).on('gpu-process-crashed', () => {
-    try { getLive2dPet()?.recreateWindow(); } catch (error) { log(`恢复桌宠窗口失败；请在内置功能中关闭再启用桌宠：${error instanceof Error ? error.message : String(error)}`); }
-    try { state.approvalMonitor?.recreatePopupIfVisible(); } catch (error) { log(`恢复审批浮窗失败：${error instanceof Error ? error.message : String(error)}`); }
-  });
   app.on('child-process-gone', (_event, details) => {
     if (details?.type === 'GPU') {
       try { getLive2dPet()?.recreateWindow(); } catch (error) { log(`恢复桌宠窗口失败；请在内置功能中关闭再启用桌宠：${error instanceof Error ? error.message : String(error)}`); }

@@ -43,7 +43,7 @@ function desktopCliArgs(cli, args) {
 /**
  * Resolve the wrapper `runtime/bin` / `node-bin` directory carrying the
  * `ELECTRON_RUN_AS_NODE=1` + `--expose-internals` shim.
- * @param {{ platform?: string, resourcesPath?: string, projectRoot?: string, isPackaged?: boolean }} [options]
+ * @param {{ platform?: string, resourcesPath?: string, projectRoot?: string, isPackaged?: boolean, harnessRoot?: string | null }} [options]
  * @returns {string | null}
  */
 function resolveDesktopNodeBinDir(options = {}) {
@@ -56,7 +56,12 @@ function resolveDesktopNodeBinDir(options = {}) {
   const candidates = [];
   if (options.isPackaged !== false && resourcesPath) {
     candidates.push(path.join(resourcesPath, 'runtime', 'bin'));
+    candidates.push(path.join(resourcesPath, 'node-bin'));
   }
+  if (options.harnessRoot) {
+    candidates.push(path.join(options.harnessRoot, 'apps', 'desktop', 'scripts', 'node-bin'));
+  }
+  candidates.push(path.join(projectRoot, 'scripts', 'node-bin'));
   candidates.push(path.join(projectRoot, 'vendor', 'deepseek-harness', 'apps', 'desktop', 'scripts', 'node-bin'));
   return candidates.find(dir => fs.existsSync(path.join(dir, shimName))) || null;
 }

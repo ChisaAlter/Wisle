@@ -74,6 +74,30 @@ function subscribe(renderer, channel) {
   };
 }
 
+/** @param {unknown} input */
+function allowShortcutInput(input) {
+  const payload = /** @type {{ kind?: unknown, frameName?: unknown } | null | undefined} */ (input);
+  if (!payload || (payload.kind !== 'iframe' && payload.kind !== 'webview')) return true;
+  if (typeof document === 'undefined' || typeof payload.frameName !== 'string' || payload.frameName === '') return false;
+  const element = /** @type {(Element & { name?: unknown }) | null} */ (document.activeElement);
+  if (!element || !element.isConnected || typeof element.matches !== 'function') return false;
+  if (payload.kind === 'iframe') {
+    if (typeof HTMLIFrameElement === 'function' && !(element instanceof HTMLIFrameElement)) return false;
+    return element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')
+      && element.name === payload.frameName;
+  }
+  return element.matches('webview[data-sidebar-browser-frame]')
+    && typeof element.getAttribute === 'function'
+    && element.getAttribute('name') === payload.frameName;
+}
+
+/** @param {(handler: (payload: unknown) => void) => () => void} listen */
+function filterShortcutInput(listen) {
+  return (/** @type {(payload: unknown) => void} */ handler) => listen((payload) => {
+    if (allowShortcutInput(payload)) handler(payload);
+  });
+}
+
 /**
  * Read host platform, architecture, and hostname safely under Electron sandboxed preloads
  * where Node built-ins such as `os` may be unavailable.
@@ -564,32 +588,7 @@ if (role === 'harness' && isMainFrame) {
     },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: (/** @type {(input: unknown) => void} */ listener) => {
-        /** @param {unknown} _event @param {any} input */
-        const handle = (_event, input) => {
-          if (input && typeof input === 'object') {
-            if (input.kind === 'iframe') {
-              const element = typeof document !== 'undefined' ? document.activeElement : null;
-              if (typeof HTMLIFrameElement !== 'function' || !(element instanceof HTMLIFrameElement)
-                || !element.isConnected
-                || typeof element.matches !== 'function'
-                || !element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return;
-              if (input.frameName === '' || element.name !== input.frameName) return;
-            }
-            if (input.kind === 'webview') {
-              const element = typeof document !== 'undefined' ? document.activeElement : null;
-              if (typeof element?.matches !== 'function'
-                || element.matches('webview[data-sidebar-browser-frame]') !== true
-                || !element.isConnected
-                || input.frameName === ''
-                || element.getAttribute('name') !== input.frameName) return;
-            }
-          }
-          listener(input);
-        };
-        ipcRenderer.on('shell:shortcuts-input', handle);
-        return () => { ipcRenderer.removeListener('shell:shortcuts-input', handle); };
-      },
+      subscribe: filterShortcutInput(subscribe(ipcRenderer, 'shell:shortcuts-input')),
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(

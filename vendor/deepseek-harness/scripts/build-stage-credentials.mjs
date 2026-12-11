@@ -99,6 +99,13 @@ function isGeneratedArtifact(path) {
 }
 
 /**
+ * Host-stage Typert and compiler build-info outputs that must stay owned by
+ * `host` even when the owning package bundles its Node half in `client`.
+ */
+const HOST_TYPERT_ARTIFACT = /(^|\/)lib\/typert\.(?:host|remote-client)\./u
+const HOST_TSBUILDINFO_ARTIFACT = /(^|\/)lib\/(?:types\/)?tsconfig\.host\.tsbuildinfo$/u
+
+/**
  * Dynamic client bundle entries as pinned by `packages/client/tsdown.client.ts`
  * (`entryFileNames: 'client.js'`, `chunkFileNames: 'client.[name].js'`, each
  * with a source map). These are the artifacts whose bytes embed the
@@ -106,21 +113,113 @@ function isGeneratedArtifact(path) {
  */
 const CLIENT_BUNDLE_ARTIFACT = /(^|\/)client(?:\.[^/]+)?\.js(?:\.map)?$/u
 
+/** Package client assets emitted under `lib/assets/` by `client-bundle` or `terminal-assets`. */
+const CLIENT_ASSET_ARTIFACT = /^packages\/[^/]+\/[^/]+\/lib\/assets\//u
+
 /**
  * TypeScript declaration and build-info outputs emitted by `tsc -b tsconfig.client.json`
  * during `build:lib:client`. Assigning them to the `client` stage prevents a
  * partial `['client', 'web']` rebuild from invalidating the cached `host` stage.
  */
 const CLIENT_TSBUILDINFO_ARTIFACT = /(^|\/)lib\/(?:types\/)?tsconfig\.client\.tsbuildinfo$/u
-const CLIENT_PACKAGE_DECLARATION_ARTIFACT = /^packages\/client\/[^/]+\/lib\/(?:types\/|[^/]+\.d\.ts(?:\.map)?$)/u
+const CLIENT_PACKAGE_DECLARATION_ARTIFACT = /^packages\/client\/[^/]+\/lib\/(?:types\/|tsconfig\.tsbuildinfo$|[^/]+\.d\.ts(?:\.map)?$)/u
 const CLIENT_SUBPATH_DECLARATION_ARTIFACT = /(^|\/)lib\/(?:client\/|types\/client\/)/u
+const PACKAGE_LIB_PREFIX = /^(packages\/[^/]+\/[^/]+)\/lib\//u
 
-/** Browser bundles, client declaration/build-info files, and the Ghostty payload copied by the Client build gate. */
-const isClientArtifact = path => CLIENT_BUNDLE_ARTIFACT.test(path)
-  || CLIENT_TSBUILDINFO_ARTIFACT.test(path)
-  || CLIENT_PACKAGE_DECLARATION_ARTIFACT.test(path)
-  || CLIENT_SUBPATH_DECLARATION_ARTIFACT.test(path)
-  || path.startsWith('packages/client/ui-user-terminal/lib/assets/')
+const clientPhasePackageCaches = new WeakMap()
+const hostCompiledPackageCaches = new WeakMap()
+
+/** Strip JS/TS single-line and block comments before inspecting build configs. */
+function stripJsComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/(^|[^:\\])\/\/.*$/gmu, '$1')
+}
+
+/**
+ * Whether a package's `tsdown.config.ts` emits its Node/static/shell runtime
+ * bundles during the `client` build face (`--env.DSH_BUILD_FACE client`)
+ * rather than during the `host` build face.
+ */
+function isClientPhaseTsdownConfig(source) {
+  const clean = stripJsComments(source)
+  if (/\b(?:staticLinked|clientShell|clientLibrary|clientOnly)\s*\(/u.test(clean)) return true
+  if (/\bclientBundle\s*\(/u.test(clean)) return !/\bhostPhase\s*:\s*true\b/u.test(clean)
+  return false
+}
+
+/** Check (and cache per TreeIndex) whether a workspace package bundles its Node half in `client`. */
+function isClientPhasePackage(root, pkgDir, index) {
+  let cache = clientPhasePackageCaches.get(index)
+  if (cache === undefined) {
+    cache = new Map()
+    clientPhasePackageCaches.set(index, cache)
+  }
+  const cached = cache.get(pkgDir)
+  if (cached !== undefined) return cached
+  const configPath = resolve(root, pkgDir, 'tsdown.config.ts')
+  let result = false
+  if (existsSync(configPath)) {
+    try {
+      result = isClientPhaseTsdownConfig(readFileSync(configPath, 'utf8'))
+    } catch {
+      result = false
+    }
+  }
+  cache.set(pkgDir, result)
+  return result
+}
+
+/** Read (and cache per TreeIndex) the set of packages referenced by `tsconfig.host.json`. */
+function hostCompiledPackages(root, index) {
+  let cached = hostCompiledPackageCaches.get(index)
+  if (cached !== undefined) return cached
+  cached = new Set()
+  const hostTsconfigPath = resolve(root, 'tsconfig.host.json')
+  if (existsSync(hostTsconfigPath)) {
+    try {
+      const clean = stripJsComments(readFileSync(hostTsconfigPath, 'utf8'))
+      for (const match of clean.matchAll(/"path"\s*:\s*"\.\/([^"]+)"/gu)) {
+        const pkg = match[1].replace(/\/tsconfig\.host\.json$/u, '')
+        cached.add(pkg)
+      }
+    } catch {
+      cached = new Set()
+    }
+  }
+  hostCompiledPackageCaches.set(index, cached)
+  return cached
+}
+
+/** Whether `host-src` compiles a workspace package's `lib/types/` outputs. */
+function isHostCompiledPackage(root, pkgDir, index) {
+  return hostCompiledPackages(root, index).has(pkgDir)
+    || existsSync(resolve(root, pkgDir, 'tsconfig.host.json'))
+}
+
+/**
+ * Browser bundles, client declaration/build-info files, client package assets,
+ * and client-face `tsdown` Node halves (e.g. `packages/client/modules/lib/index.js`,
+ * which embeds `DSH_CLIENT_COMMIT_HASH` during `client-bundle`).
+ */
+function isClientArtifact(path, root, index) {
+  if (HOST_TYPERT_ARTIFACT.test(path) || HOST_TSBUILDINFO_ARTIFACT.test(path)) return false
+  if (CLIENT_BUNDLE_ARTIFACT.test(path)
+    || CLIENT_ASSET_ARTIFACT.test(path)
+    || CLIENT_TSBUILDINFO_ARTIFACT.test(path)
+    || CLIENT_PACKAGE_DECLARATION_ARTIFACT.test(path)
+    || CLIENT_SUBPATH_DECLARATION_ARTIFACT.test(path)) {
+    return true
+  }
+  const match = PACKAGE_LIB_PREFIX.exec(path)
+  if (match === null) return false
+  const pkgDir = match[1]
+  if (!isClientPhasePackage(root, pkgDir, index)) return false
+  if (path.startsWith(`${pkgDir}/lib/types/`) || path === `${pkgDir}/lib/tsconfig.tsbuildinfo`) {
+    return !isHostCompiledPackage(root, pkgDir, index)
+  }
+  return true
+}
 
 /** Every artifact under a package's generated `lib` tree belongs to a lib face. */
 const anyLibArtifact = path => /(^|\/)lib\//u.test(path)
@@ -168,8 +267,8 @@ const STAGE_LAYOUTS = {
       'pnpm-lock.yaml',
     ],
     outputs: ['packages', 'vendor', 'native/system/packages', 'apps/cli', 'apps/desktop', 'apps/desktop-host', 'apps/plugin-market-generator'],
-    // The Node pass owns every `lib` artifact except the browser bundles.
-    ownsOutput: path => anyLibArtifact(path) && !isClientArtifact(path),
+    // The Host pass owns every `lib` artifact not emitted by the Client face.
+    ownsOutput: (path, root, index) => anyLibArtifact(path) && !isClientArtifact(path, root, index),
     requiresOutputs: true,
   },
   client: {
@@ -188,8 +287,8 @@ const STAGE_LAYOUTS = {
       'pnpm-lock.yaml',
     ],
     outputs: ['packages', 'vendor', 'apps/cli', 'apps/desktop', 'apps/desktop-host'],
-    // The browser pass owns the dynamic bundles the module loader fetches.
-    ownsOutput: path => anyLibArtifact(path) && isClientArtifact(path),
+    // The Client pass owns browser bundles, client assets, client declarations, and client-phase Node halves.
+    ownsOutput: (path, root, index) => anyLibArtifact(path) && isClientArtifact(path, root, index),
     requiresOutputs: true,
   },
   web: {
@@ -416,11 +515,11 @@ async function digestContents(paths, index) {
 }
 
 /** Resolve one stage's current inputs, outputs and embedded environment. */
-async function inspect(stage, environment, index) {
+async function inspect(root, stage, environment, index) {
   const layout = STAGE_LAYOUTS[stage]
   const inputs = await index.select(layout.inputs, false)
   const outputs = (await index.select(layout.outputs, true))
-    .filter(path => layout.ownsOutput(path))
+    .filter(path => layout.ownsOutput(path, root, index))
   return {
     layout,
     inputs,
@@ -440,7 +539,7 @@ async function inspect(stage, environment, index) {
  * @returns the stage's credential.
  */
 export async function captureStageCredential(root, stage, environment, index = createTreeIndex(root)) {
-  const current = await inspect(stage, environment, index)
+  const current = await inspect(root, stage, environment, index)
   return {
     inputs: await digestContents(current.inputs, index),
     inputManifest: await digestManifest(current.inputs, index),
@@ -480,7 +579,7 @@ export async function verifyStageCredential(
   const recorded = persisted.stages[stage]
   if (recorded === undefined) return false
 
-  const current = await inspect(stage, environment, index)
+  const current = await inspect(root, stage, environment, index)
   // A stage this host must run cannot be reused with no artifacts at all.
   if (current.layout.requiresOutputs && current.outputs.length === 0) return false
   if (current.environment !== recorded.environment) return false

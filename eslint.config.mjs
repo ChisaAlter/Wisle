@@ -211,7 +211,6 @@ export default [
       'src/renderer/whale-ui/**', // 同上（任务约定路径）
       'src/renderer/openui/**', // gitignore 生成产物
       'mobile/web/whale-ui/**', // 同上
-      'src/renderer/welcome/welcome.js', // 打包产物（React production bundle）
       'src/renderer/pet-live2d/anime4k.js', // 第三方 UMD bundle（anime4k.LICENSE）
       'src/renderer/pet-live2d/ort/**', // 第三方产物（ONNX Runtime wasm 加载器）
     ],
