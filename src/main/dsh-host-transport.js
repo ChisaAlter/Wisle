@@ -356,21 +356,27 @@ class LegacyCliAdapter {
     if (this._stopPromise) return this._stopPromise;
     this._stopping = true;
     this._readyWaker?.();
-    this._stopPromise = (async () => {
-      const child = this._child;
-      if (!child?.pid) return;
-      /** @type {Record<string, unknown>} */
-      let stopContext = { directChild: true };
-      if (process.platform !== 'win32') {
-        const safeBeforeTerm = await this._params.isSafeToKill(child.pid, undefined, stopContext);
-        const exited = new Promise((resolve) => { child.once?.('exit', resolve); });
-        try { child.kill('SIGTERM'); } catch { /* Tree cleanup below owns the stop result. */ }
-        await Promise.race([exited, this._params.sleep(800)]);
-        if (safeBeforeTerm) stopContext = { ...stopContext, preverifiedGroup: true };
+    const run = Promise.resolve().then(async () => {
+      try {
+        const child = this._child;
+        if (!child?.pid) return;
+        /** @type {Record<string, unknown>} */
+        let stopContext = { directChild: true };
+        if (process.platform !== 'win32') {
+          const safeBeforeTerm = await this._params.isSafeToKill(child.pid, undefined, stopContext);
+          const exited = new Promise((resolve) => { child.once?.('exit', resolve); });
+          try { child.kill('SIGTERM'); } catch { /* Tree cleanup below owns the stop result. */ }
+          await Promise.race([exited, this._params.sleep(800)]);
+          if (safeBeforeTerm) stopContext = { ...stopContext, preverifiedGroup: true };
+        }
+        await this._params.stopOwnedProcess(child.pid, stopContext);
+      } catch (error) {
+        if (this._stopPromise === run) this._stopPromise = null;
+        throw error;
       }
-      await this._params.stopOwnedProcess(child.pid, stopContext);
-    })();
-    return this._stopPromise;
+    });
+    this._stopPromise = run;
+    return run;
   }
 }
 

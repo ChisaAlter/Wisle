@@ -131,3 +131,59 @@ test('LegacyCliAdapter conforms to transport contract, deduplicates stop, and re
   await Promise.all([adapter.stop(false), adapter.stop(false)]);
   assert.deepEqual(stoppedPids, [8888]);
 });
+
+test('LegacyCliAdapter.stop clears cached promise on failure so stop retry succeeds', async () => {
+  let stopAttempts = 0;
+  const child = new EventEmitter();
+  child.pid = 8889;
+  child.exitCode = null;
+  child.signalCode = null;
+  child.kill = () => {};
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+
+  const adapter = createHostTransport({
+    launch: {
+      mode: 'cli',
+      command: 'dsh',
+      args: ['--no-open'],
+      host: '127.0.0.1',
+      port: 4125,
+    },
+    config: { workspace: '/fake/workspace' },
+    options: {},
+    env: {},
+    expectedUrl: 'http://127.0.0.1:4125',
+    harnessRootFallback: '',
+    pnpmEntry: null,
+    internalSecrets: {},
+    createDesktopHostProcess: () => { throw new Error('should not create desktop host'); },
+    isCurrent: () => true,
+    cancelledError: () => new Error('cancelled'),
+    spawnHarness: () => child,
+    isReachable: async () => true,
+    sleep: async () => {},
+    stopOwnedProcess: async () => {
+      stopAttempts += 1;
+      if (stopAttempts === 1) {
+        throw Object.assign(new Error('taskkill denied'), { code: 'DSH_STOP_FAILED' });
+      }
+    },
+    isSafeToKill: async () => true,
+    shellPids: new Map(),
+  });
+
+  const startPromise = adapter.start();
+  child.stdout.write('dsh web: http://127.0.0.1:4125\n');
+  await startPromise;
+
+  await assert.rejects(() => adapter.stop(false), { code: 'DSH_STOP_FAILED' });
+  assert.equal(stopAttempts, 1);
+
+  await adapter.stop(false);
+  assert.equal(stopAttempts, 2);
+
+  // Subsequent stop after success remains idempotent.
+  await adapter.stop(false);
+  assert.equal(stopAttempts, 2);
+});
