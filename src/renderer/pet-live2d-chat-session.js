@@ -109,6 +109,7 @@ async function chatRefreshStateOnce() {
 
 function chatStartPoll() {
   chatStopPoll();
+  if (typeof document !== 'undefined' && document.hidden) { return; }
   chatPollTimer = petLifetime.interval(() => {
     if (chatOpen && chatShared) { void chatRefreshState(); }
   }, 3000);
