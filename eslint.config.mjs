@@ -496,12 +496,45 @@ export default [
       ],
     },
   },
-  // Shared layer boundary: src/shared/** must not depend on src/main/**, src/preload/**, or src/renderer/**.
+  // Full-layer boundary policy with checked-in ratchet baseline
+  // (scripts/layer-boundary-baseline.json). Isolates test/fixture/child scripts
+  // (including renderer smoke child scripts) from production layer scope.
   {
-    files: ['src/shared/**/*.{js,mjs,cjs}'],
-    ignores: ['**/*.test.{js,mjs,cjs}'],
+    files: [
+      'src/shared/**/*.{js,mjs,cjs}',
+      'src/launcher/**/*.{js,mjs,cjs}',
+      'src/main/**/*.{js,mjs,cjs}',
+      'src/main-launcher/**/*.{js,mjs,cjs}',
+      'src/preload/**/*.{js,mjs,cjs}',
+      'src/renderer/**/*.{js,mjs,cjs}',
+      'src/host/**/*.{js,mjs,cjs}',
+      'mobile/web/**/*.{js,mjs,cjs}',
+    ],
+    ignores: [
+      '**/*.test.{js,mjs,cjs}',
+      '**/*.spec.{js,mjs,cjs}',
+      '**/*.child.cjs',
+      '**/*.fixture.*',
+      '**/*-test-kit.cjs',
+    ],
     plugins: { whaleisle },
-    rules: { 'whaleisle/shared-layer-boundary': 'error' },
+    rules: {
+      'whaleisle/layer-boundary': [
+        'error',
+        {
+          layers: {
+            'src/shared': ['src/shared'],
+            'src/launcher': ['src/launcher', 'src/shared'],
+            'src/main': ['src/main', 'src/shared', 'src/host'],
+            'src/main-launcher': ['src/main-launcher', 'src/shared', 'src/launcher', 'src/main'],
+            'src/preload': ['src/preload', 'src/shared'],
+            'src/renderer': ['src/renderer', 'src/shared'],
+            'src/host': ['src/host', 'src/shared'],
+            'mobile/web': ['mobile/web', 'src/shared'],
+          },
+        },
+      ],
+    },
   },
   // Main-process circular-dependency guardrail: prevent new static require/import
   // cycles in src/main/**. Pre-existing out-of-scope cycles stay allowlisted.
