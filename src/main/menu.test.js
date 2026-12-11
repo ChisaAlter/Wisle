@@ -17,6 +17,9 @@ function loadMenu(platform, shortcuts, optionsOrLocale = {}) {
   const activeLocale = resolveDesktopLocale(localeCode);
   const modules = {
     electron: {
+      BrowserWindow: {
+        getFocusedWindow: () => ({ close: () => calls.push(['closeFocusedWindow']) }),
+      },
       Menu: {
         buildFromTemplate: template => template,
         setApplicationMenu: menu => { applicationMenu = menu; },
@@ -72,10 +75,32 @@ test('macOS exposes native application, editing and window menus', () => {
   assert.deepEqual(calls.pop(), ['settings', undefined]);
   const file = menu.find(item => item.label === '文件');
   assert.equal(file.submenu.some(item => item.label === '设置…'), false);
-  assert.equal(file.submenu.at(-1).role, 'close');
+  const closeItem = file.submenu.at(-1);
+  assert.equal(closeItem.role, undefined);
+  assert.equal(closeItem.label, '关闭窗口');
+  assert.equal(closeItem.accelerator, 'Command+W');
+  closeItem.click();
+  assert.deepEqual(calls.pop(), ['closeFocusedWindow']);
   file.submenu.find(item => item.label === '在 Finder 中打开工作区').click();
   assert.deepEqual(calls.pop(), ['openPath', '/workspace/project']);
-  assert.ok(menu.some(item => item.role === 'editMenu'));
+  const edit = menu.find(item => item.role === 'editMenu');
+  assert.ok(edit);
+  const pasteItems = edit.submenu.filter(item => item.role === 'pasteAndMatchStyle');
+  assert.equal(pasteItems.length, 2);
+  assert.equal(pasteItems[0].accelerator, 'Shift+Command+V');
+  assert.deepEqual({ ...pasteItems[1] }, {
+    role: 'pasteAndMatchStyle',
+    accelerator: 'Option+Shift+Command+V',
+    visible: false,
+    acceleratorWorksWhenHidden: true,
+  });
+  const substitutionsIndex = edit.submenu.findIndex(item => item.label === '替换');
+  const speechIndex = edit.submenu.findIndex(item => item.label === '语音');
+  assert.ok(substitutionsIndex !== -1 && speechIndex !== -1 && substitutionsIndex < speechIndex);
+  assert.deepEqual(
+    [...edit.submenu[substitutionsIndex].submenu.map(item => item.role ?? item.type)],
+    ['showSubstitutions', 'separator', 'toggleSmartQuotes', 'toggleSmartDashes', 'toggleTextReplacement'],
+  );
   const window = menu.find(item => item.role === 'windowMenu');
   for (const role of ['minimize', 'zoom', 'front']) {
     assert.ok(window.submenu.some(item => item.role === role), role);
@@ -99,6 +124,43 @@ test('Mac settings keep registry dispatch and do not restore an unbound accelera
     assert.deepEqual(dispatched, ['settings.open']);
     assert.deepEqual(calls, []);
   }
+});
+
+test('Mac Close menu dispatches page.close, clears unbound keycaps, and guards fallback close while blocked', () => {
+  for (const bound of [true, false]) {
+    const dispatched = [];
+    const { applicationMenu, calls } = loadMenu('darwin', {
+      currentRevision: () => 7,
+      acceleratorFor: id => bound && id === 'page.close' ? 'Command+Shift+W' : undefined,
+      dispatchMenuCommand: id => { dispatched.push(id); return true; },
+      isInputBlocked: () => false,
+    });
+    const closeItem = applicationMenu.find(item => item.label === '文件').submenu.at(-1);
+    assert.equal(closeItem.accelerator, bound ? 'Command+Shift+W' : undefined);
+    closeItem.click();
+    assert.deepEqual(dispatched, ['page.close']);
+    assert.deepEqual(calls, []);
+  }
+
+  // Non-Harness focused window or unblocked fallback closes the focused window.
+  const unblocked = loadMenu('darwin', {
+    currentRevision: () => 7,
+    acceleratorFor: () => 'Command+W',
+    dispatchMenuCommand: () => false,
+    isInputBlocked: () => false,
+  });
+  unblocked.applicationMenu.find(item => item.label === '文件').submenu.at(-1).click();
+  assert.deepEqual(unblocked.calls, [['closeFocusedWindow']]);
+
+  // Harness recording or overlay block must not bypass interception to close the window.
+  const blocked = loadMenu('darwin', {
+    currentRevision: () => 7,
+    acceleratorFor: () => 'Command+W',
+    dispatchMenuCommand: () => false,
+    isInputBlocked: () => true,
+  });
+  blocked.applicationMenu.find(item => item.label === '文件').submenu.at(-1).click();
+  assert.deepEqual(blocked.calls, []);
 });
 
 test('Mac Finder resolves the current workspace through the renderer registry, not the boot config', () => {
@@ -133,10 +195,12 @@ test('Mac native redo sends the same editing key as Command-Shift-Z and preserve
 });
 
 for (const platform of ['win32', 'linux']) {
-  test(`${platform} keeps the existing menu without Mac-only roles or Dock calls`, () => {
+  test(`${platform} exposes editMenu without Mac-only windowMenu or Dock calls`, () => {
     const { applicationMenu: menu, dockMenu, calls } = loadMenu(platform);
     assert.equal(dockMenu, undefined);
-    assert.equal(menu.some(item => ['editMenu', 'windowMenu'].includes(item.role)), false);
+    assert.equal(menu.some(item => item.role === 'windowMenu'), false);
+    const edit = menu.find(item => item.role === 'editMenu');
+    assert.equal(edit?.label, '编辑');
     assert.equal(menu.some(item => item.label === 'Wisle'), false);
     const file = menu.find(item => item.label === '文件');
     assert.equal(file.submenu.at(-1).role, 'quit');

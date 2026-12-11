@@ -2,9 +2,13 @@ const EventEmitter = require('events');
 const { isPluginTreeFailure } = require('./plugin-tree-failure');
 const { stickySkipActive, kernelLogTail } = require('./launcher-gate');
 const { resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
-const { prepareStartupPlugins } = require('./harness-startup-prep');
+const {
+  resolveStartConfigPhase,
+  prepareBuiltinOverlaysPhase,
+  launchHostPhase,
+  postStartRegistrationPhase,
+} = require('./harness-start-phases');
 const importGuard = require('./import-guard');
-const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 
 const DEFAULT_STABLE_MS = 60_000;
 const MAX_RESTART_DELAY_MS = 30_000;
@@ -605,88 +609,10 @@ class HarnessController extends EventEmitter {
       await this.ensureBootVisible(checkCurrent);
     }
     checkCurrent();
-    // One config read for the whole start. Port, disabled list, and every
-    // built-in toggle read the *same* snapshot, so a Settings save landing
-    // mid-start cannot produce a start that mixes two config versions. If a
-    // save does land while the port is being resolved, take a fresh snapshot
-    // instead of spawning a child against half-applied settings.
-    let snapshot = this.readConfigSnapshot();
-    let startConfig = snapshot?.config || this.loadConfig();
-    let target = await this.resolveLaunchTarget(snapshot);
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      checkCurrent();
-      const revision = snapshot?.revision;
-      if (typeof revision !== 'number' || this.currentConfigRevision?.() === revision) break;
-      snapshot = this.readConfigSnapshot();
-      startConfig = snapshot?.config || this.loadConfig();
-      target = await this.resolveLaunchTarget(snapshot);
-    }
-    checkCurrent();
-    this._prepYieldAt = Date.now();
-    const {
-      patchFiles,
-      defaultPatchFile,
-      prepareProjectPlugin,
-      prepareWhalePlugin,
-    } = await prepareStartupPlugins(this, startConfig, skipUserPlugins, checkCurrent);
-    const startOptions = {
-      ...target,
-      configSnapshot: startConfig,
-      skipUserPlugins,
-      patchFiles,
-      defaultPatchFile,
-      prepareProjectPlugin,
-      prepareWhalePlugin,
-    };
-    checkCurrent();
-    const url = await this.dsh.start(startOptions);
-    checkCurrent();
-    if (this.dsh.state !== 'ready') {
-      throw operationCancelled('Harness 在打开界面前已停止');
-    }
-    const { workspace } = startConfig;
-    const workspaceTask = (async () => {
-      try {
-        await this.ensureWorkspace(url, workspace);
-        invalidateWorkspaceAuthorities?.();
-        checkCurrent();
-        this.dsh.log(`已注册工作区 ${workspace}`);
-      } catch (error) {
-        invalidateWorkspaceAuthorities?.();
-        if (isCancellation(error)) throw error;
-        checkCurrent();
-        this.dsh.log(`工作区自动注册跳过：${errorMessage(error)}`, 'app');
-      }
-    })();
-    try {
-      await this.showHarness(url);
-      checkCurrent();
-      if (this.dsh.state !== 'ready') {
-        throw operationCancelled('Harness 在界面加载期间已停止');
-      }
-    } catch (error) {
-      workspaceTask.catch(() => { /* The harness load failure or cancellation owns this start's rejection. */ });
-      checkCurrent();
-      if (isCancellation(error) || this.dsh.failure?.phase === 'runtime') {
-        await this.ensureBootVisible(checkCurrent).catch(() => { /* Preserve the original cancellation or runtime failure if boot navigation also fails. */ });
-        throw isCancellation(error)
-          ? error
-          : operationCancelled('Harness 在界面加载期间已停止');
-      }
-      await this.dsh.stop();
-      checkCurrent();
-      throw new Error(`Web UI 加载失败：${errorMessage(error)}`);
-    }
-    await workspaceTask;
-    checkCurrent();
-    checkCurrent();
-    await this.syncRemoteLogged();
-    checkCurrent();
-    if (this.loadConfig().openDevTools) {
-      const harnessWc = this.getHarnessWebContents(win);
-      (harnessWc || win.webContents).openDevTools({ mode: 'detach' });
-    }
-    return url;
+    const { startConfig, target } = await resolveStartConfigPhase(this, checkCurrent);
+    const prepared = await prepareBuiltinOverlaysPhase(this, startConfig, skipUserPlugins, checkCurrent);
+    const url = await launchHostPhase(this, { target, startConfig, skipUserPlugins, prepared, checkCurrent });
+    return postStartRegistrationPhase(this, { win, url, startConfig, checkCurrent });
   }
 
   async performStart({ showBoot, generation, assertCurrent = () => {} }) {

@@ -1537,3 +1537,116 @@ test('dshDesktop.deviceInfo is exposed only on harness main frame and invokes sh
   const { exposures: subframeExposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
   assert.equal(subframeExposures.dshDesktop, undefined, 'harness subframe must not expose dshDesktop');
 });
+
+test('dshDesktop.keyboard.subscribe validates embedded iframe and webview focus and frameName', (t) => {
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const savedHtmlIframe = Object.getOwnPropertyDescriptor(globalThis, 'HTMLIFrameElement');
+  t.after(() => {
+    if (savedDocument) Object.defineProperty(globalThis, 'document', savedDocument);
+    else delete globalThis.document;
+    if (savedHtmlIframe) Object.defineProperty(globalThis, 'HTMLIFrameElement', savedHtmlIframe);
+    else delete globalThis.HTMLIFrameElement;
+  });
+  withMainFrame(t, true);
+
+  const listeners = new Map();
+  const renderer = {
+    ...fakeRenderer(),
+    on(ch, fn) {
+      listeners.set(ch, [...(listeners.get(ch) ?? []), fn]);
+    },
+    removeListener(ch, fn) {
+      listeners.set(ch, (listeners.get(ch) ?? []).filter((item) => item !== fn));
+    },
+  };
+  const emit = (ch, payload) => {
+    for (const fn of listeners.get(ch) ?? []) fn({}, payload);
+  };
+
+  class FakeIframe {
+    constructor({ name = '', connected = true, selectors = [] } = {}) {
+      this.name = name;
+      this.isConnected = connected;
+      this._selectors = new Set(selectors);
+    }
+    matches(selector) {
+      return selector.split(',').some((part) => this._selectors.has(part.trim()));
+    }
+  }
+
+  delete globalThis.document;
+  delete globalThis.HTMLIFrameElement;
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=harness'], { ipcRenderer: renderer });
+  const received = [];
+  const unsubscribe = exposures.dshDesktop.keyboard.subscribe((payload) => received.push(payload));
+
+  // keyboard and menu pass through even without document.
+  emit('shell:shortcuts-input', { kind: 'keyboard', code: 'KeyO' });
+  emit('shell:shortcuts-input', { kind: 'menu', commandId: 'page.close' });
+  assert.deepEqual(received.map((item) => item.kind), ['keyboard', 'menu']);
+
+  // iframe/webview fail closed without throwing when document is undefined.
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  emit('shell:shortcuts-input', { kind: 'webview', frameName: 'lease-1', code: 'KeyW' });
+  assert.equal(received.length, 2);
+
+  // Without global HTMLIFrameElement, selector + name still gate iframe events safely.
+  const stubIframe = new FakeIframe({ name: 'preview-1', selectors: ['iframe[data-html-preview]'] });
+  globalThis.document = { activeElement: stubIframe };
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  assert.equal(received.length, 3);
+
+  // With HTMLIFrameElement defined, non-iframe activeElement is rejected even if matches() returns true.
+  globalThis.HTMLIFrameElement = FakeIframe;
+  globalThis.document = {
+    activeElement: {
+      name: 'preview-1',
+      isConnected: true,
+      matches: () => true,
+    },
+  };
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'preview-1', code: 'KeyW' });
+  assert.equal(received.length, 3);
+
+  // Valid whitelisted iframe passes; wrong frameName, empty frameName, disconnected, or non-whitelisted are dropped.
+  globalThis.document = {
+    activeElement: new FakeIframe({ name: 'browser-1', selectors: ['iframe[data-sidebar-browser-frame]'] }),
+  };
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'browser-1', code: 'KeyW' });
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'other', code: 'KeyW' });
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: '', code: 'KeyW' });
+  assert.equal(received.length, 4);
+
+  globalThis.document = {
+    activeElement: new FakeIframe({ name: 'browser-1', connected: false, selectors: ['iframe[data-sidebar-browser-frame]'] }),
+  };
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'browser-1', code: 'KeyW' });
+  globalThis.document = {
+    activeElement: new FakeIframe({ name: 'browser-1', selectors: ['iframe[data-untrusted]'] }),
+  };
+  emit('shell:shortcuts-input', { kind: 'iframe', frameName: 'browser-1', code: 'KeyW' });
+  assert.equal(received.length, 4);
+
+  // Valid whitelisted webview passes; mismatched name, empty frameName, disconnected, or non-whitelisted are dropped.
+  const makeWebview = ({ name = 'lease-1', connected = true, allowed = true } = {}) => ({
+    isConnected: connected,
+    matches: (selector) => allowed && selector === 'webview[data-sidebar-browser-frame]',
+    getAttribute: (attr) => (attr === 'name' ? name : null),
+  });
+  globalThis.document = { activeElement: makeWebview({ name: 'lease-1' }) };
+  emit('shell:shortcuts-input', { kind: 'webview', frameName: 'lease-1', code: 'KeyW' });
+  emit('shell:shortcuts-input', { kind: 'webview', frameName: 'lease-2', code: 'KeyW' });
+  emit('shell:shortcuts-input', { kind: 'webview', frameName: '', code: 'KeyW' });
+  assert.equal(received.length, 5);
+
+  globalThis.document = { activeElement: makeWebview({ name: 'lease-1', connected: false }) };
+  emit('shell:shortcuts-input', { kind: 'webview', frameName: 'lease-1', code: 'KeyW' });
+  globalThis.document = { activeElement: makeWebview({ name: 'lease-1', allowed: false }) };
+  emit('shell:shortcuts-input', { kind: 'webview', frameName: 'lease-1', code: 'KeyW' });
+  assert.equal(received.length, 5);
+
+  // Unsubscribe removes the listener cleanly.
+  unsubscribe();
+  emit('shell:shortcuts-input', { kind: 'menu', commandId: 'page.close' });
+  assert.equal(received.length, 5);
+});

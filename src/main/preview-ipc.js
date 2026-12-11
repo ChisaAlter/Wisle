@@ -3,7 +3,7 @@ const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createWorkspacePreviewController } = require('./preview-workspace');
 const { createWorkspaceFileReader } = require('./workspace-fs');
 const { createFilePreviewWindowController } = require('./preview-file-window');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, unauthorizedError, ipcFailure } = require('./ipc-register');
 const { discoverLocalServers } = require('./preview-common');
 const { createPreviewController } = require('./preview-controller');
 
@@ -146,9 +146,7 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
     authorize(event);
     const sender = event && event.sender ? event.sender : null;
     if (!sender || (typeof sender.isDestroyed === 'function' && sender.isDestroyed())) {
-      const error = new Error('Unauthorized IPC sender');
-      error.code = 'ERR_DSH_IPC_SENDER';
-      throw error;
+      throw unauthorizedError();
     }
     if (host !== sender) {
       if (canTrackHost(host) || canTrackHost(sender)) reapHost();
@@ -162,9 +160,15 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
     if (host && typeof host.isDestroyed === 'function' && host.isDestroyed()) return;
     if (host && typeof host.send === 'function') host.send(channel, payload);
   };
+  /** @param {() => unknown} work @returns {Promise<any>} */
   const asResult = (work) => Promise.resolve()
     .then(work)
-    .catch((error) => ({ ok: false, message: error instanceof Error ? error.message : String(error) }));
+    .catch((error) => {
+      const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' && error.code.trim()
+        ? error.code.trim()
+        : 'PREVIEW_IPC_ERROR';
+      return ipcFailure(code, error instanceof Error ? error.message : String(error));
+    });
   /**
    * Single reporting path for cleanup failures. Every teardown attempt routes
    * through here so a failed close stays observable instead of being counted
@@ -205,9 +209,7 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
             .then(() => live.close(result.id))
             .catch((error) => reportTeardownFailure(error));
         }
-        const error = new Error('Unauthorized IPC sender');
-        error.code = 'ERR_DSH_IPC_SENDER';
-        throw error;
+        throw unauthorizedError();
       }
       return ownPreview(result);
     },
@@ -344,7 +346,7 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
             .then(() => filePreviewWindow.close())
             .catch((error) => reportTeardownFailure(error));
         }
-        return { ok: false, message: 'Unauthorized IPC sender' };
+        throw unauthorizedError();
       }
       return result;
     },

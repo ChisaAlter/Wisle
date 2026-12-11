@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, unauthorizedError } = require('./ipc-register');
+const { defaultResolveRemote, defaultSpawnRemote, formatPtyCreateResult, spawnPtySession } = require('./pty-remote');
 const {
   isShellIntegrationEnabled,
   applyShellIntegration,
@@ -296,10 +297,12 @@ function normalizeTerminalDimensions(cols, rows) {
  * In-process PTY table used by Electron IPC. Tests inject a fake spawn that
  * echoes writes; production lazy-loads node-pty / conpty on the first create
  * so a missing optional native module cannot take down registerIpc.
- * @param {{ spawn?: Function | null, emit?: Function, maxCommandHistory?: number, maxCommandOutputBytes?: number, maxRawTailBytes?: number, coalesceMs?: number, coalesceBytes?: number, highWaterBytes?: number, lowWaterBytes?: number }} [options]
+ * @param {{ spawn?: Function | null, emit?: Function, resolveRemote?: (cwd: string) => Promise<any>, spawnRemote?: (binding: any, opts: any) => Promise<any>, maxCommandHistory?: number, maxCommandOutputBytes?: number, maxRawTailBytes?: number, coalesceMs?: number, coalesceBytes?: number, highWaterBytes?: number, lowWaterBytes?: number }} [options]
  */
 function createPtyController(options = {}) {
   let spawn = options.spawn;
+  const resolveRemote = typeof options.resolveRemote === 'function' ? options.resolveRemote : defaultResolveRemote;
+  const spawnRemote = typeof options.spawnRemote === 'function' ? options.spawnRemote : defaultSpawnRemote;
   const emit = options.emit ?? (() => {});
   const sessions = new Map();
   const eventListeners = new Set();
@@ -571,12 +574,13 @@ function createPtyController(options = {}) {
       if (!cwd) {
         throw new Error('ptyCreate requires a project cwd');
       }
-      let backend;
-      try {
-        backend = resolveSpawn();
-      } catch (error) {
-        console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
-        throw new Error(BACKEND_UNAVAILABLE);
+      const remoteBinding = await resolveRemote(cwd);
+      let backend = null;
+      if (!remoteBinding) {
+        try { backend = resolveSpawn(); } catch (error) {
+          console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
+          throw new Error(BACKEND_UNAVAILABLE);
+        }
       }
       await awaitLoginShellEnvironment();
       const id = randomUUID();
@@ -586,11 +590,7 @@ function createPtyController(options = {}) {
       commandStore.register(id, cwd, dimensions);
       let session;
       try {
-        session = backend({
-          cwd,
-          cols: dimensions.cols,
-          rows: dimensions.rows,
-          shellIntegration: input.shellIntegration,
+        const callbacks = {
           onData(data) {
             if (activeOutputIds.has(id)) {
               commandStore.observeData(id, data);
@@ -598,13 +598,20 @@ function createPtyController(options = {}) {
             publishOutput(id, data);
           },
           onExit(code) {
-            // Exit must not overtake buffered output: the tail of a command is
-            // exactly what the user is waiting to see.
             retireOutput(id);
             sessions.delete(id);
             commandStore.remove(id);
             publish('shell:pty-exit', { id, code: Number(code) || 0 });
           },
+        };
+        session = await spawnPtySession({
+          cwd,
+          dimensions,
+          shellIntegration: input.shellIntegration,
+          remoteBinding,
+          backend,
+          spawnRemote,
+          callbacks,
         });
       } catch (error) {
         activeOutputIds.delete(id);
@@ -613,7 +620,7 @@ function createPtyController(options = {}) {
         throw new Error(BACKEND_UNAVAILABLE);
       }
       sessions.set(id, session);
-      return { id };
+      return formatPtyCreateResult(id, remoteBinding);
     },
 
     async write(id, data) {
@@ -740,9 +747,7 @@ function registerPtyIpc(ipcMain, controller, options = {}) {
     authorize(event);
     const sender = event.sender;
     if (!sender || (typeof sender.isDestroyed === 'function' && sender.isDestroyed())) {
-      const error = new Error('Unauthorized IPC sender');
-      error.code = 'ERR_DSH_IPC_SENDER';
-      throw error;
+      throw unauthorizedError();
     }
     let state = senderStates.get(sender);
     if (!state) {
@@ -771,9 +776,7 @@ function registerPtyIpc(ipcMain, controller, options = {}) {
   }
 
   function unauthorized() {
-    const error = new Error('Unauthorized IPC sender');
-    error.code = 'ERR_DSH_IPC_SENDER';
-    return error;
+    return unauthorizedError();
   }
 
   function requireOwner(context, id) {

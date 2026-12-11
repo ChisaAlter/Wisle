@@ -107,22 +107,57 @@ function providerFromRemoteUrl(url) {
   return { kind: 'unknown', name: host, baseUrl: `https://${host}` };
 }
 
+const DEFAULT_BASE_BRANCH_CANDIDATES = ['main', 'master'];
+
+/**
+ * Parse `git remote -v` output into ordered unique remote names and first-seen
+ * fetch URLs. Splits on the first tab and trailing ` (fetch)` suffix so local
+ * paths or URLs containing spaces stay intact.
+ * @param {string} stdout
+ * @returns {{ names: string[], fetchUrls: Map<string, string> }}
+ */
+function parseRemoteVerbose(stdout) {
+  const names = [];
+  const seenNames = new Set();
+  const fetchUrls = new Map();
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const tabIndex = line.indexOf('\t');
+    const rawName = (tabIndex >= 0 ? line.slice(0, tabIndex) : line).trim();
+    const name = safeRefName(rawName);
+    if (!name) continue;
+    if (!seenNames.has(name)) {
+      seenNames.add(name);
+      names.push(name);
+    }
+    if (tabIndex < 0) continue;
+    const rest = line.slice(tabIndex + 1);
+    if (!rest.endsWith(' (fetch)')) continue;
+    const url = rest.slice(0, -' (fetch)'.length).trim();
+    if (url && !fetchUrls.has(name)) {
+      fetchUrls.set(name, url);
+    }
+  }
+  return { names, fetchUrls };
+}
+
 /**
  * Every helper below takes an optional `run` seam: a refresh passes the
  * read-context runner so sibling IPC calls reuse one set of child processes,
  * while every other caller keeps spawning directly.
  * @param {string} cwd
  * @param {(cwd: string, args: string[], limits?: object) => Promise<object>} [run]
+ * @returns {Promise<{ names: string[], fetchUrls: Map<string, string> }>}
  */
+async function listRemoteDetails(cwd, run = runGit) {
+  const listed = await run(cwd, ['remote', '-v']);
+  if (listed.code !== 0) return { names: [], fetchUrls: new Map() };
+  return parseRemoteVerbose(listed.stdout);
+}
+
+/** @param {string} cwd */
 async function listRemoteNames(cwd, run = runGit) {
-  const listed = await run(cwd, ['remote']);
-  if (listed.code !== 0) return [];
-  /** @type {string[]} */
-  const names = [];
-  for (const item of listed.stdout.split(/\r?\n/)) {
-    const safe = safeRefName(item);
-    if (safe) names.push(safe);
-  }
+  const { names } = await listRemoteDetails(cwd, run);
   return names;
 }
 
@@ -133,24 +168,33 @@ async function resolvePrimaryRemoteName(cwd, run = runGit) {
 }
 
 /**
- * Prefer origin, else the first non-unknown remote.
- * @param {string} cwd
- * @returns {Promise<{ provider: object, remoteName: string, remoteUrl: string } | null>}
+ * Prefer origin, else the first non-unknown remote, else the first remote.
+ * @param {{ names: string[], fetchUrls: Map<string, string> }} remoteDetails
+ * @returns {{ provider: object, remoteName: string, remoteUrl: string } | null}
  */
-async function selectProviderContext(cwd, run = runGit) {
-  const names = await listRemoteNames(cwd, run);
+function selectProviderContextFromRemotes(remoteDetails) {
   const candidates = [];
-  for (const name of names) {
-    const urlResult = await run(cwd, ['remote', 'get-url', '--end-of-options', name]);
-    if (urlResult.code !== 0 || !urlResult.stdout.trim()) continue;
-    const provider = providerFromRemoteUrl(urlResult.stdout);
+  for (const name of remoteDetails.names) {
+    const remoteUrl = remoteDetails.fetchUrls.get(name);
+    if (!remoteUrl) continue;
+    const provider = providerFromRemoteUrl(remoteUrl);
     if (!provider) continue;
-    candidates.push({ provider, remoteName: name, remoteUrl: urlResult.stdout.trim() });
+    candidates.push({ provider, remoteName: name, remoteUrl });
   }
   return candidates.find((item) => item.remoteName === 'origin')
     || candidates.find((item) => item.provider.kind !== 'unknown')
     || candidates[0]
     || null;
+}
+
+/**
+ * Prefer origin, else the first non-unknown remote.
+ * @param {string} cwd
+ * @returns {Promise<{ provider: object, remoteName: string, remoteUrl: string } | null>}
+ */
+async function selectProviderContext(cwd, run = runGit) {
+  const remoteDetails = await listRemoteDetails(cwd, run);
+  return selectProviderContextFromRemotes(remoteDetails);
 }
 
 /** Change-request wording for progress phases. */
@@ -174,14 +218,41 @@ async function defaultRefName(cwd, hasPrimaryRemote, run = runGit) {
       }
     }
   }
-  for (const candidate of ['main', 'master']) {
-    const probe = await run(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${candidate}`]);
-    if (probe.code === 0) return candidate;
+  const probes = await Promise.all(
+    DEFAULT_BASE_BRANCH_CANDIDATES.map((candidate) => (
+      run(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${candidate}`])
+    )),
+  );
+  for (let index = 0; index < DEFAULT_BASE_BRANCH_CANDIDATES.length; index += 1) {
+    if (probes[index].code === 0) return DEFAULT_BASE_BRANCH_CANDIDATES[index];
   }
   return null;
 }
 
-const DEFAULT_BASE_BRANCH_CANDIDATES = ['main', 'master'];
+/**
+ * Normalize and deduplicate candidate base branch names while preserving order.
+ * @param {(string | null | undefined)[]} rawCandidates
+ * @param {string | null} primary
+ * @param {string} refName
+ * @returns {string[]}
+ */
+function normalizeBaseBranchCandidates(rawCandidates, primary, refName) {
+  const normalizedCandidates = [];
+  const seen = new Set();
+  for (const candidate of rawCandidates) {
+    if (!candidate) continue;
+    let normalized = candidate;
+    if (normalized.startsWith('origin/')) normalized = normalized.slice('origin/'.length);
+    else if (primary && primary !== 'origin' && normalized.startsWith(`${primary}/`)) {
+      normalized = normalized.slice(primary.length + 1);
+    }
+    const safeNormalized = safeRefName(normalized);
+    if (!safeNormalized || safeNormalized === refName || seen.has(safeNormalized)) continue;
+    seen.add(safeNormalized);
+    normalizedCandidates.push(safeNormalized);
+  }
+  return normalizedCandidates;
+}
 
 /**
  * No-upstream base: gh-merge-base, then default, then main/master.
@@ -191,29 +262,35 @@ const DEFAULT_BASE_BRANCH_CANDIDATES = ['main', 'master'];
  * @returns {Promise<string | null>}
  */
 async function resolveBaseBranchForNoUpstream(cwd, refName, run = runGit) {
-  const configured = await run(cwd, ['config', '--get', `branch.${refName}.gh-merge-base`]);
+  const configuredPromise = run(cwd, ['config', '--get', `branch.${refName}.gh-merge-base`]);
   const primary = await resolvePrimaryRemoteName(cwd, run);
-  const defaultRef = await defaultRefName(cwd, Boolean(primary), run);
-  const candidates = [
+  const [configured, defaultRef] = await Promise.all([
+    configuredPromise,
+    defaultRefName(cwd, Boolean(primary), run),
+  ]);
+  const normalizedCandidates = normalizeBaseBranchCandidates([
     configured.code === 0 ? configured.stdout.trim() : '',
     defaultRef,
     ...DEFAULT_BASE_BRANCH_CANDIDATES,
-  ];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    let normalized = candidate;
-    if (normalized.startsWith('origin/')) normalized = normalized.slice('origin/'.length);
-    else if (primary && primary !== 'origin' && normalized.startsWith(`${primary}/`)) {
-      normalized = normalized.slice(primary.length + 1);
+  ], primary, refName);
+  if (normalizedCandidates.length === 0) return null;
+  const refPatterns = [];
+  for (const normalized of normalizedCandidates) {
+    if (primary) refPatterns.push(`refs/remotes/${primary}/${normalized}`);
+    refPatterns.push(`refs/heads/${normalized}`);
+  }
+  const refs = await run(cwd, ['for-each-ref', '--format=%(refname)', ...refPatterns]);
+  if (refs.code !== 0) return null;
+  const existing = new Set(
+    String(refs.stdout || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+  );
+  for (const normalized of normalizedCandidates) {
+    if (primary && existing.has(`refs/remotes/${primary}/${normalized}`)) {
+      return `${primary}/${normalized}`;
     }
-    const safeNormalized = safeRefName(normalized);
-    if (!safeNormalized || safeNormalized === refName) continue;
-    if (primary) {
-      const remote = await run(cwd, ['show-ref', '--verify', '--quiet', `refs/remotes/${primary}/${safeNormalized}`]);
-      if (remote.code === 0) return `${primary}/${safeNormalized}`;
+    if (existing.has(`refs/heads/${normalized}`)) {
+      return normalized;
     }
-    const local = await run(cwd, ['show-ref', '--verify', '--quiet', `refs/heads/${safeNormalized}`]);
-    if (local.code === 0) return safeNormalized;
   }
   return null;
 }
@@ -333,10 +410,12 @@ module.exports = {
   normalizeGitRemoteUrl,
   parseGitHubRepositoryNameWithOwner,
   providerFromRemoteUrl,
+  listRemoteDetails,
   listRemoteNames,
   resolvePrimaryRemoteName,
   resolveRemoteNameForUrl,
   selectProviderContext,
+  selectProviderContextFromRemotes,
   changeRequestTerms,
   defaultRefName,
   resolveBaseBranchForNoUpstream,

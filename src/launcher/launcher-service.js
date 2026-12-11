@@ -11,7 +11,10 @@ const { isPluginTreeFailure } = require('../main/plugin-tree-failure');
 const { readLastDesktopStart, stickySkipActive, peekParkedUpdateCheck } = require('../main/launcher-gate');
 const { loadConfig, saveConfig, normalizeLauncherConfigPatch } = require('../main/config');
 const releaseSource = require('./release-source');
-const runtimeInstall = require('./runtime-install');
+const {
+  installedInfo: readInstalledInfo, configuredRoute: readConfiguredRoute, checkDesktopUpdate,
+  installRuntime, cancelRuntimeInstall, startExternalDesktop, stopExternalDesktop, probeDesktopRunning,
+} = require('./runtime-install');
 const deltaInstall = require('./delta/install');
 const forensicsLog = require('./forensics-log');
 const { isLauncherPackage, runtimeTarget, desktopStateDir, desktopUserDataDir } = require('./product');
@@ -20,13 +23,8 @@ const { startupRecoveryGuidance } = require('../shared/launcher-recovery');
 const { createPluginConfigIO, createLauncherPluginService } = require('./launcher-plugin-service');
 
 const STOP_INTERRUPTIBLE_MAINTENANCE_KINDS = new Set([
-  'start',
-  'retry',
-  'restart',
-  'boot-restart',
-  'plugin-recovery',
-  'auto-recovery',
-  'reload-start',
+  'start', 'retry', 'restart', 'boot-restart',
+  'plugin-recovery', 'auto-recovery', 'reload-start',
 ]);
 
 function configLocale(config = loadConfig()) {
@@ -183,6 +181,19 @@ function createLauncherService(deps) {
   // as explicit Start. The controller itself owns the shared maintenance slot.
   harness?.setRecoveryAdmissionCheck?.(blockedStartError);
 
+  /** @param {Record<string, any>} [options] */
+  function normalizeImportSourceOpts(options = {}) {
+    const projectRoot = (typeof options.projectRoot === 'string' && options.projectRoot.trim()) || loadConfig().workspace || undefined;
+    const extraSkillDirs = Array.isArray(options.extraSkillDirs) ? options.extraSkillDirs.filter((r) => typeof r === 'string') : [];
+    return {
+      sourceHome: typeof options.sourceHome === 'string' ? options.sourceHome : undefined,
+      extraSkillDirs,
+      ...(typeof options.sourcePreset === 'string' && options.sourcePreset ? { sourcePreset: options.sourcePreset } : {}),
+      ...(projectRoot ? { projectRoot } : {}),
+      ...(typeof options.mcpFilePath === 'string' && options.mcpFilePath ? { mcpFilePath: options.mcpFilePath } : {}),
+    };
+  }
+
   async function runImportTask(options = {}, onProgress) {
     const guard = acquireMaintenanceSlot('import', { opId: options.opId });
     if (!guard) {
@@ -198,23 +209,20 @@ function createLauncherService(deps) {
     importAbortKind = 'import';
     currentImportOpId = typeof options.opId === 'string' && options.opId ? options.opId : '';
     try {
+    const sourceOpts = normalizeImportSourceOpts(options);
     if (!hasSelection) {
       // Empty selection is a no-write operation: claim the slot so concurrent
       // requests still serialize, but skip the protected stop boundary —
       // nothing is about to be copied.
-      const sourceHome = typeof options.sourceHome === 'string' ? options.sourceHome : undefined;
-      const extraSkillDirs = Array.isArray(options.extraSkillDirs)
-        ? options.extraSkillDirs.filter((row) => typeof row === 'string')
-        : [];
       const result = await dataImport.runImport({
-        sourceHome, extraSkillDirs, userDataDir: desktopStateDir(app),
+        ...sourceOpts, userDataDir: desktopStateDir(app),
         opId: typeof options.opId === 'string' ? options.opId : undefined,
         signal: controller.signal, onProgress,
       });
       return {
         ...result,
         kernelStopped: false,
-        hold: dataImport.probeImportHold({ sourceHome, extraSkillDirs }).hold,
+        hold: dataImport.probeImportHold({ sourceHome: sourceOpts.sourceHome, extraSkillDirs: sourceOpts.extraSkillDirs }).hold,
       };
     }
     // Slim cannot establish cross-process quiescence: the desktop runtime is
@@ -262,15 +270,10 @@ function createLauncherService(deps) {
           } else {
             kernelStopped = await stopKernelIfRunning();
           }
-          const sourceHome = typeof options.sourceHome === 'string' ? options.sourceHome : undefined;
-          const extraSkillDirs = Array.isArray(options.extraSkillDirs)
-            ? options.extraSkillDirs.filter((row) => typeof row === 'string')
-            : [];
           const overwrite = options.overwrite === true;
           const userDataDir = desktopStateDir(app);
           result = await dataImport.runImport({
-            sourceHome,
-            extraSkillDirs,
+            ...sourceOpts,
             overwrite,
             userDataDir,
             selectedRels: Array.isArray(options.selectedRels) ? options.selectedRels : [],
@@ -320,16 +323,16 @@ function createLauncherService(deps) {
   // index.js can share it.
 
   function installedInfo(options) {
-    return runtimeInstall.installedInfo(options);
+    return readInstalledInfo(options);
   }
 
   function configuredRoute(config) {
-    return runtimeInstall.configuredRoute(config ? { loadConfig: () => config } : {});
+    return readConfiguredRoute(config ? { loadConfig: () => config } : {});
   }
 
   function desktopSnapshot() {
     if (isLauncherPackage()) {
-      const running = runtimeInstall.probeDesktopRunning();
+      const running = probeDesktopRunning();
       return { state: running ? 'running-external' : 'idle', external: true };
     }
     return harness ? harness.snapshot() : dsh.snapshot();
@@ -347,7 +350,7 @@ function createLauncherService(deps) {
       return Promise.resolve({ ok: false, error: 'operation-in-progress', status: 'error', message: '已有其他任务进行中' });
     }
     return Promise.resolve()
-      .then(() => runtimeInstall.installRuntime(options, onProgress, {
+      .then(() => installRuntime(options, onProgress, {
         confirmUnverified: options.confirmUnverified || confirmUnverifiedInstall,
         expectedCheck,
       }))
@@ -445,16 +448,16 @@ function createLauncherService(deps) {
     try {
       return await deltaInstall.installDelta(tag, onProgress, {
         beforeApply: async () => {
-          if (!runtimeInstall.probeDesktopRunning()) {
+          if (!probeDesktopRunning()) {
             return { ok: true };
           }
           // Download and checksum verification have completed. The desktop
           // peer now protects its tasks and grants shutdown before patching.
-          const stopped = await runtimeInstall.stopExternalDesktop();
+          const stopped = await stopExternalDesktop();
           if (stopped?.ok === false) {
             return stopped;
           }
-          return runtimeInstall.probeDesktopRunning()
+          return probeDesktopRunning()
             ? { ok: false, error: 'runtime-busy' }
             : { ok: true };
         },
@@ -478,7 +481,7 @@ function createLauncherService(deps) {
     if (isLauncherPackage()) {
       const tab = options && (options.tab === 'import' || options.tab === 'plugins') ? options.tab : '';
       return Promise.resolve()
-        .then(() => runtimeInstall.startExternalDesktop(tab ? [`--launcher-tab=${tab}`] : []))
+        .then(() => startExternalDesktop(tab ? [`--launcher-tab=${tab}`] : []))
         .finally(() => releaseMaintenanceSlot(guard));
     }
     const wasSticky = stickySkipActive(harness);
@@ -517,7 +520,7 @@ function createLauncherService(deps) {
       // Cross-process plugin skip is not plumbed yet; forward the flag for
       // future desktop-side honoring and start anyway.
       return Promise.resolve()
-        .then(() => runtimeInstall.startExternalDesktop(['--skip-user-plugins']))
+        .then(() => startExternalDesktop(['--skip-user-plugins']))
         .finally(() => releaseMaintenanceSlot(guard));
     }
     if (harness && typeof harness.writePluginSkip === 'function') {
@@ -563,7 +566,7 @@ function createLauncherService(deps) {
     const releaseSlot = slot.release;
     try {
       if (isLauncherPackage()) {
-        const res = await runtimeInstall.stopExternalDesktop();
+        const res = await stopExternalDesktop();
         if (res && res.ok) sendToLauncher?.('shell:desktop-stopped', { state: 'idle' });
         return res;
       }
@@ -595,7 +598,7 @@ function createLauncherService(deps) {
     harness,
     startHarness,
     startDesktop,
-    runtimeInstall,
+    runtimeInstall: { startExternalDesktop, stopExternalDesktop },
     marketInstall,
     listProfilePlugins,
     OFFICIAL_TEMPLATE_BUNDLES,
@@ -681,7 +684,7 @@ function createLauncherService(deps) {
         // The launcher's "check for updates" is about the managed runtime:
         // nothing installed → nothing to update (the install card is the
         // surface), so the snapshot clamps 'available' to 'none'.
-        return runtimeInstall.checkDesktopUpdate();
+        return checkDesktopUpdate();
       }
       return update.checkUpdate();
     },
@@ -707,7 +710,7 @@ function createLauncherService(deps) {
 
     installRuntime: installRuntimeOp,
 
-    cancelRuntimeInstall: runtimeInstall.cancelRuntimeInstall,
+    cancelRuntimeInstall,
 
     uninstallApp() {
       return update.launchUninstaller({ target: runtimeTarget() });
@@ -717,11 +720,7 @@ function createLauncherService(deps) {
       if (typeof payload === 'string') {
         return dataImport.scanImportAsync({ sourceHome: payload });
       }
-      const options = payload && typeof payload === 'object' ? payload : {};
-      return dataImport.scanImportAsync({
-        sourceHome: typeof options.sourceHome === 'string' ? options.sourceHome : undefined,
-        extraSkillDirs: Array.isArray(options.extraSkillDirs) ? options.extraSkillDirs : [],
-      });
+      return dataImport.scanImportAsync(normalizeImportSourceOpts(payload && typeof payload === 'object' ? payload : {}));
     },
 
     async pickImportSource() {

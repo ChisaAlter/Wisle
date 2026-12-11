@@ -14,12 +14,17 @@ const {
   assertRc5Witness,
   DEFAULT_REPO,
 } = require('./harness-upstream');
+const { assertDesktopForks } = require('./harness-desktop-forks');
 
 const PREFIX = 'vendor/deepseek-harness';
 const STATE_RELATIVE = 'dsh-harness-sync.json';
 const BACKUP_REF = 'refs/backup/harness-pre-sync';
 const WORKTREE_NAME = 'dsh-harness-sync-worktree';
 const UPSTREAM_REMOTE = 'upstream-harness';
+const SYNC_GIT_IDENTITY_ARGS = [
+  '-c', 'user.name=wisle-harness-sync',
+  '-c', 'user.email=wisle-harness-sync@users.noreply.github.com',
+];
 
 /**
  * @typedef {{ status: number, stdout: string, stderr: string }} GitResult
@@ -235,7 +240,11 @@ function fetchTarget(git, root, pin, ref, sha) {
   const source = remotes.includes(UPSTREAM_REMOTE) ? UPSTREAM_REMOTE : (pin.repo || DEFAULT_REPO);
   const fetched = git(['fetch', source, ref], { cwd: root });
   if (fetched.status !== 0) {
-    throw new Error(`git fetch ${source} ${ref} failed: ${(fetched.stderr || fetched.stdout).trim()}`);
+    const err = /** @type {Error & { code?: string }} */ (
+      new Error(`git fetch ${source} ${ref} failed: ${(fetched.stderr || fetched.stdout).trim()}`)
+    );
+    err.code = 'GIT_NETWORK_ERROR';
+    throw err;
   }
   const bound = bindGit(git, root);
   let peeled;
@@ -273,9 +282,10 @@ function buildCandidate(git, root, mergedTree) {
  * @param {GitRunner} git
  * @param {string} root
  * @param {string} candidate
+ * @param {boolean} [quiet]
  * @returns {string[]}
  */
-function assertPrefixOnly(git, root, candidate) {
+function assertPrefixOnly(git, root, candidate, quiet = false) {
   // -z emits raw NUL-separated paths: core.quotepath C-quotes non-ASCII names
   // (upstream ships e.g. snapshots/说明.txt) and the quoted form fails the
   // prefix check below.
@@ -285,7 +295,9 @@ function assertPrefixOnly(git, root, candidate) {
   if (leaked.length > 0) {
     throw new Error(`candidate tree touches paths outside ${PREFIX}: ${leaked.join(', ')}`);
   }
-  console.log(gitOk(git, ['-c', 'core.quotepath=false', 'diff-tree', '--name-status', '-r', 'HEAD', candidate], { cwd: root }).stdout);
+  if (!quiet) {
+    console.log(gitOk(git, ['-c', 'core.quotepath=false', 'diff-tree', '--name-status', '-r', 'HEAD', candidate], { cwd: root }).stdout);
+  }
   return names;
 }
 
@@ -293,11 +305,12 @@ function assertPrefixOnly(git, root, candidate) {
  * @param {GitRunner} git
  * @param {string} root
  * @param {string} pinSha
+ * @param {boolean} [quiet]
  * @returns {Array<{ status: string, path: string }>}
  */
-function collectBaseDivergence(git, root, pinSha) {
+function collectBaseDivergence(git, root, pinSha, quiet = false) {
   const diff = git(['-c', 'core.quotepath=false', 'diff-tree', '--name-status', '-r', `${pinSha}^{tree}`, `HEAD:${PREFIX}`], { cwd: root });
-  if (diff.stdout.trim()) {
+  if (!quiet && diff.stdout.trim()) {
     console.log(diff.stdout);
   }
   return diff.stdout
@@ -345,9 +358,13 @@ function collectWorktreeChangedFiles(git, worktree, conflicts) {
  * @param {string} sha
  * @param {string} mergedTree
  * @param {typeof fs} io
+ * @param {string} worktree
+ * @param {(vendorRoot: string, npmVersion: string) => void} assertForks
  * @returns {HarnessPin}
  */
-function applyMergedTree(git, root, pin, ref, sha, mergedTree, io) {
+function applyMergedTree(git, root, pin, ref, sha, mergedTree, io, worktree, assertForks) {
+  const npm = readNpmVersion(bindGit(git, root), sha);
+  assertForks(worktree, npm);
   const candidate = buildCandidate(git, root, mergedTree);
   assertPrefixOnly(git, root, candidate);
   assertClean(git, root);
@@ -356,7 +373,6 @@ function applyMergedTree(git, root, pin, ref, sha, mergedTree, io) {
   // leave the index and worktree instead of lingering as pre-merge content.
   gitOk(git, ['rm', '-r', '-q', '--ignore-unmatch', '--', PREFIX], { cwd: root });
   gitOk(git, ['checkout', candidate, '--', PREFIX], { cwd: root });
-  const npm = readNpmVersion(bindGit(git, root), sha);
   const next = { repo: pin.repo, ref, sha, npm };
   writePin(root, next, io);
   return next;
@@ -411,23 +427,26 @@ function abortSync(git, root, io) {
  * @param {GitRunner} git
  * @param {string} root
  * @param {typeof fs} io
+ * @param {(vendorRoot: string, npmVersion: string) => void} assertForks
  * @returns {{ status: string, pin: HarnessPin, worktree: string | undefined }}
  */
-function continueSync(git, root, io) {
+function continueSync(git, root, io, assertForks) {
   const gitDir = resolveGitDir(git, root);
   const { state } = readState(gitDir, io);
-  const mergedTree = writeTree(git, /** @type {string} */ (state.worktree));
+  const worktree = /** @type {string} */ (state.worktree);
+  const mergedTree = writeTree(git, worktree);
   const next = applyMergedTree(git, root, /** @type {HarnessPin} */ (state.pinBefore),
-    /** @type {string} */ (state.targetRef), /** @type {string} */ (state.targetSha), mergedTree, io);
-  cleanupSyncArtifacts(git, root, gitDir, state.worktree, io);
-  return { status: 'applied', pin: next, worktree: state.worktree };
+    /** @type {string} */ (state.targetRef), /** @type {string} */ (state.targetSha), mergedTree, io, worktree, assertForks);
+  cleanupSyncArtifacts(git, root, gitDir, worktree, io);
+  return { status: 'applied', pin: next, worktree };
 }
 
 /**
  * @param {GitRunner} git
  * @param {string} root
- * @param {{ ref?: string, sha?: string, dryRun?: boolean }} args
+ * @param {{ ref?: string, sha?: string, dryRun?: boolean, quiet?: boolean }} args
  * @param {typeof fs} io
+ * @param {(vendorRoot: string, npmVersion: string) => void} assertForks
  * @returns {{
  *   status: string,
  *   pin?: HarnessPin,
@@ -439,7 +458,8 @@ function continueSync(git, root, io) {
  *   targetSha?: string,
  * }}
  */
-function startSync(git, root, args, io) {
+function startSync(git, root, args, io, assertForks) {
+  const quiet = Boolean(args.quiet);
   assertClean(git, root);
   const pin = readPin(root, io);
   const gitDir = resolveGitDir(git, root);
@@ -452,21 +472,23 @@ function startSync(git, root, args, io) {
     const oursTree = gitOk(git, ['rev-parse', `HEAD:${PREFIX}`], { cwd: root }).stdout.trim();
     const synthetic = gitOk(
       git,
-      ['commit-tree', oursTree, '-p', pin.sha, '-m', 'dsh-harness-sync synthetic ours'],
+      [...SYNC_GIT_IDENTITY_ARGS, 'commit-tree', oursTree, '-p', pin.sha, '-m', 'dsh-harness-sync synthetic ours'],
       { cwd: root },
     ).stdout.trim();
     if (io.existsSync(worktree)) {
       throw new Error(`sync worktree already exists at ${worktree}; run --abort first`);
     }
-    gitOk(git, ['worktree', 'add', '--detach', worktree, synthetic], { cwd: root });
+    gitOk(git, [...SYNC_GIT_IDENTITY_ARGS, 'worktree', 'add', '--detach', worktree, synthetic], { cwd: root });
     worktreeCreated = true;
-    const merge = git(['merge', '--no-commit', '--no-ff', targetSha], { cwd: worktree });
+    const merge = git([...SYNC_GIT_IDENTITY_ARGS, 'merge', '--no-commit', '--no-ff', targetSha], { cwd: worktree });
     const conflicts = unmergedPaths(git, worktree);
-    const baseDivergence = collectBaseDivergence(git, root, pin.sha);
+    const baseDivergence = collectBaseDivergence(git, root, pin.sha, quiet);
     if (merge.status !== 0 || conflicts.length > 0) {
       if (args.dryRun) {
         const changedFiles = collectWorktreeChangedFiles(git, worktree, conflicts);
-        console.log(`conflicts:\n${conflicts.join('\n')}`);
+        if (!quiet) {
+          console.log(`conflicts:\n${conflicts.join('\n')}`);
+        }
         return {
           status: 'dry-run',
           pin,
@@ -486,14 +508,18 @@ function startSync(git, root, args, io) {
         syntheticOurs: synthetic,
         pinBefore: pin,
       }, io);
-      console.log(`conflict in isolated worktree: ${worktree}`);
-      console.log('resolve, git add, then: npm run sync:harness -- --continue');
+      if (!quiet) {
+        console.log(`conflict in isolated worktree: ${worktree}`);
+        console.log('resolve, git add, then: npm run sync:harness -- --continue');
+      }
       return { status: 'conflict', worktree, conflicts, pin };
     }
     const mergedTree = writeTree(git, worktree);
     if (args.dryRun) {
+      const nextNpm = readNpmVersion(bindGit(git, root), targetSha);
+      assertForks(worktree, nextNpm);
       const candidate = buildCandidate(git, root, mergedTree);
-      const changedFiles = assertPrefixOnly(git, root, candidate).map(stripVendorPrefix).sort();
+      const changedFiles = assertPrefixOnly(git, root, candidate, quiet).map(stripVendorPrefix).sort();
       return {
         status: 'dry-run',
         pin,
@@ -505,7 +531,7 @@ function startSync(git, root, args, io) {
         worktree,
       };
     }
-    const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io);
+    const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io, worktree, assertForks);
     cleanupSyncArtifacts(git, root, gitDir, worktree, io);
     return { status: 'applied', pin: next, worktree };
   } finally {
@@ -519,17 +545,19 @@ function startSync(git, root, args, io) {
 }
 
 /**
- * @param {{ root: string, args: { mode: string, ref?: string, sha?: string, dryRun?: boolean }, git?: GitRunner, io?: typeof fs }} options
+ * @param {{ root: string, args: { mode: string, ref?: string, sha?: string, dryRun?: boolean, quiet?: boolean }, quiet?: boolean, git?: GitRunner, io?: typeof fs, assertForks?: (vendorRoot: string, npmVersion: string) => void }} options
  */
 function syncHarness(options) {
   const git = options.git || realGit;
   const io = options.io || fs;
+  const assertForks = options.assertForks || assertDesktopForks;
   const { root, args } = options;
+  const quiet = Boolean(options.quiet ?? args.quiet);
   if (args.mode === 'abort') {
     return abortSync(git, root, io);
   }
   if (args.mode === 'continue') {
-    return continueSync(git, root, io);
+    return continueSync(git, root, io, assertForks);
   }
   if (args.mode !== 'sync') {
     throw new Error(`unknown sync mode: ${args.mode}`);
@@ -537,7 +565,7 @@ function syncHarness(options) {
   if (!args.ref || !args.sha) {
     throw new Error('sync requires --ref and --sha');
   }
-  return startSync(git, root, { ...args, sha: assertFullSha(args.sha) }, io);
+  return startSync(git, root, { ...args, sha: assertFullSha(args.sha), quiet }, io, assertForks);
 }
 
 module.exports = {

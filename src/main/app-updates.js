@@ -5,8 +5,9 @@ const { pathToFileURL } = require('node:url');
 const { loadConfig } = require('./config');
 const { checkUpdate, updateDownloadMethods, currentVersion } = require('./update');
 const { plainReleaseNotes, releaseNotesTabs } = require('../shared/release-notes');
+const { normalizeLocale, t } = require('../shared/shell-i18n');
 const { isLauncherPackage } = require('../launcher/product');
-const runtimeInstall = require('../launcher/runtime-install');
+const { checkDesktopUpdate, startExternalDesktop } = require('../launcher/runtime-install');
 const {
   runColdStartGate: runLauncherColdStartGate,
   createParkedUpdateDrainer,
@@ -47,10 +48,16 @@ function createUpdateFlow({
   showForeground,
   startDesktopFromLauncher,
 }) {
-  const updateAttention = new UpdateAttention({
-    title: '发现新版本',
-    body: '新版本可用，回到窗口查看更新说明。',
-  });
+  const currentLocale = () => normalizeLocale(loadConfig()?.locale);
+
+  const updateAttention = new UpdateAttention(() => (
+    typeof currentLocale === 'function' && typeof t === 'function'
+      ? {
+          title: t('main.update.availableTitle', undefined, currentLocale()),
+          body: t('main.update.availableBody', undefined, currentLocale()),
+        }
+      : { title: '发现新版本', body: '新版本可用，回到窗口查看更新说明。' }
+  ));
 
   /**
    * @param {any} win
@@ -63,15 +70,20 @@ function createUpdateFlow({
     shellConfirm().focus();
   }
 
-  const updateReadyAttention = new UpdateAttention({
-    title: '新版本已准备好',
-    body: '新版本已在后台下载完成，点击安装并重启。',
-  });
+  const updateReadyAttention = new UpdateAttention(() => (
+    typeof currentLocale === 'function' && typeof t === 'function'
+      ? {
+          title: t('main.update.readyTitle', undefined, currentLocale()),
+          body: t('main.update.readyBody', undefined, currentLocale()),
+        }
+      : { title: '更新已就绪', body: '已下载完成，回到窗口点击安装即可更新。' }
+  ));
   const updateCenterWindow = new UpdateCenterWindow({
     overlays: shellOverlays,
     preload: require('node:path').join(__dirname, '..', 'preload', 'update-center.js'),
     page: pathToFileURL(rendererFile('update-center.html')).href,
     theme: () => currentTheme(),
+    locale: currentLocale,
     isMaximized: (win) => require('./chrome').isEffectivelyMaximized(win),
   });
 
@@ -173,7 +185,7 @@ function createUpdateFlow({
       // The update center checks and downloads in the background; the cold
       // start never waits for or asks about updates in the desktop package.
       checkUpdate: launcherPackage
-        ? () => runtimeInstall.checkDesktopUpdate()
+        ? () => checkDesktopUpdate()
         : async () => ({ status: 'none' }),
       installUpdate: gateInstallUpdate,
       confirmUpdate: async (/** @type {any} */ check) => {
@@ -193,7 +205,7 @@ function createUpdateFlow({
       readImportJournal,
       journalIsBlocked,
       startDesktop: launcherPackage
-        ? () => runtimeInstall.startExternalDesktop()
+        ? () => startExternalDesktop()
         : () => startDesktopFromLauncher(options),
       log: /** @type {any} */ ((/** @type {any} */ line, /** @type {any} */ level) => dsh.log(line, level)),
     });

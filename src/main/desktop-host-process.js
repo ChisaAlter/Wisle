@@ -7,33 +7,23 @@
 
 const { randomBytes } = require('node:crypto');
 const { spawn: defaultSpawn } = require('node:child_process');
-const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const { killProcessTree: defaultKillProcessTree, spawnTreeOptions } = require('../shared/process-tree');
-const { INTERNAL_SECRETS_ENV } = require('../shared/secret');
-const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
-const { missingDeclaredEntries } = require('./plugin-runtime-files');
-const { createPackageDirFinder } = require('./desktop-plugin-runtime');
+const { stripSensitiveEnvKeys, sanitizeInternalSecrets } = require('../shared/secret');
+const { parseOwnedHostUrl } = require('../shared/host-url');
 const {
   resolveDshInstallAnchor,
   resolveDshCliEntry,
   resolveDshWebDistIndex,
 } = require('../shared/dsh-install-anchor');
 const { resolveDesktopNodeBinDir } = require('./pnpm-runtime');
+const { attachLineStream } = require('./dsh-output-buffer');
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const POST_SHUTDOWN_EXIT_GRACE_MS = 2_000;
-const CONTROL_REQUEST_TIMEOUT_MS = 5_000;
 const MAX_OUTPUT_LINES = 80;
 const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
-
-const SENSITIVE_ENV_KEYS = new Set([
-  INTERNAL_SECRETS_ENV,
-  'DSH_DESKTOP_INSTALL_TOKEN',
-  'DSHD_TASK_CONTROL_TOKEN',
-  'DSHD_PLATFORM_TOKEN',
-]);
 
 /** Error raised when the Host child reports a structured fatal startup failure over IPC. */
 class DesktopHostFatalError extends Error {
@@ -124,23 +114,6 @@ function resolveDshAnchors(harnessRoot) {
 }
 
 /**
- * Resolve optional `node-bin` forwarder directory to prepend onto packageManager PATH.
- * @param {string | null | undefined} [harnessRoot]
- * @returns {string | undefined}
- */
-function resolveNodeBinDir(harnessRoot) {
-  const runtimeBin = resolveDesktopNodeBinDir();
-  if (runtimeBin) return runtimeBin;
-  const candidates = [
-    process.resourcesPath ? path.join(process.resourcesPath, 'node-bin') : null,
-    harnessRoot ? path.join(harnessRoot, 'apps', 'desktop', 'scripts', 'node-bin') : null,
-    path.join(__dirname, '..', '..', 'scripts', 'node-bin'),
-    path.join(__dirname, '..', '..', 'vendor', 'deepseek-harness', 'apps', 'desktop', 'scripts', 'node-bin'),
-  ];
-  return candidates.find((dir) => dir && fs.existsSync(dir)) || undefined;
-}
-
-/**
  * Format a compact failure summary preserving fatal diagnostics when present.
  * @param {unknown} error
  * @returns {string}
@@ -165,101 +138,33 @@ function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** @param {string} rawUrl @param {string} expectedHost */
-function parseOwnedHostUrl(rawUrl, expectedHost) {
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-  const host = parsed.hostname.toLowerCase();
-  const allowed = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
-  if (expectedHost && expectedHost !== '0.0.0.0' && expectedHost !== '::') {
-    allowed.add(expectedHost.replace(/^\[|\]$/g, '').toLowerCase());
-  }
-  if (!allowed.has(host) && !allowed.has(`[${host}]`)) return null;
-  if (!parsed.port) return null;
-  return parsed;
-}
-
 /** @param {Record<string, string | undefined> | undefined} sourceEnv */
 function sanitizeChildEnv(sourceEnv) {
-  /** @type {Record<string, string>} */
-  const env = {};
-  if (sourceEnv && typeof sourceEnv === 'object') {
-    for (const [key, value] of Object.entries(sourceEnv)) {
-      if (!SENSITIVE_ENV_KEYS.has(key) && typeof value === 'string') {
-        env[key] = value;
-      }
-    }
-  }
+  const env = stripSensitiveEnvKeys(sourceEnv);
   env.ELECTRON_RUN_AS_NODE = '1';
   return env;
 }
 
-/** @param {Record<string, string> | undefined} secrets */
-function sanitizeInternalSecrets(secrets) {
-  /** @type {Record<string, string>} */
-  const clean = {};
-  if (!secrets || typeof secrets !== 'object') return clean;
-  for (const [key, value] of Object.entries(secrets)) {
-    if (typeof value === 'string' && value.length > 0) clean[key] = value;
-  }
-  return clean;
-}
-
 /**
- * Attach newline-delimited stream forwarding and capture bounded output lines.
+ * Attach UTF-8 line-buffered stream forwarding and capture bounded output lines.
  * @param {import('node:stream').Readable | null} stream
  * @param {'info' | 'error'} level
  * @param {string[]} lines
  * @param {(line: string, level: 'info' | 'error') => void} [onLog]
  */
-function attachLineCapture(stream, level, lines, onLog) {
-  if (!stream) return;
-  let buffer = '';
-  const pushLine = (/** @type {string} */ line) => {
-    const cleaned = line.replace(/\r$/, '');
-    if (!cleaned) return;
-    lines.push(cleaned);
+function captureLines(stream, level, lines, onLog) {
+  attachLineStream(stream, (line) => {
+    if (!line) return;
+    lines.push(line);
     if (lines.length > MAX_OUTPUT_LINES) lines.shift();
-    if (onLog) onLog(cleaned, level);
-  };
-  stream.on('data', (chunk) => {
-    buffer += String(chunk);
-    const parts = buffer.split('\n');
-    buffer = parts.pop() || '';
-    for (const part of parts) pushLine(part);
+    if (onLog) onLog(line, level);
   });
-  stream.on('end', () => {
-    if (buffer) pushLine(buffer);
-    buffer = '';
-  });
-}
-
-/** Validates an incoming IPC control response payload. @param {Record<string, unknown>} message */
-function parseControlReply(message) {
-  if (typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)) return null;
-  if (message.type === 'update-tasks') {
-    if (typeof message.active !== 'boolean') return null;
-    if (message.error !== undefined && typeof message.error !== 'string') return null;
-    return { requestId: message.requestId, payload: message };
-  }
-  if (message.type === 'quit-inspection') {
-    if (typeof message.activeTasks !== 'boolean'
-      || typeof message.scheduledTasks !== 'boolean') return null;
-    if (message.error !== undefined && typeof message.error !== 'string') return null;
-    return { requestId: message.requestId, payload: message };
-  }
-  return null;
 }
 
 /**
  * Manages the lifecycle and IPC handshake of a spawned Wisle thin-wrapper Host process.
  */
-class DesktopHostProcess extends EventEmitter {
+class DesktopHostProcess {
   /**
    * @param {{
    *   harnessRoot: string,
@@ -283,12 +188,9 @@ class DesktopHostProcess extends EventEmitter {
    *   killProcessTree?: Function,
    *   onLog?: (line: string, level: 'info' | 'error') => void,
    *   onExit?: (info: { code: number | null, signal: string | null, output: string }) => void,
-   *   onPluginOperation?: (record: unknown) => void,
-   *   onPlatformSession?: (session: unknown) => void,
    * }} options
    */
   constructor(options) {
-    super();
     this.options = options;
     /** @type {import('node:child_process').ChildProcess | null} */
     this.child = null;
@@ -299,9 +201,6 @@ class DesktopHostProcess extends EventEmitter {
     this._handshakeSent = false;
     /** @type {string[]} */
     this._outputLines = [];
-    /** @type {Map<number, { resolve: Function, reject: Function, timer: NodeJS.Timeout }>} */
-    this._pendingRequests = new Map();
-    this._nextRequestId = 1;
     /** @type {Promise<void> | null} */
     this._stopPromise = null;
     /** @type {Promise<{ code: number | null, signal: string | null }>} */
@@ -367,8 +266,8 @@ class DesktopHostProcess extends EventEmitter {
 
     const child = this._spawn(nodeExecutable, args, spawnOpts);
     this.child = child;
-    attachLineCapture(child.stdout, 'info', this._outputLines, this.options.onLog);
-    attachLineCapture(child.stderr, 'error', this._outputLines, this.options.onLog);
+    captureLines(child.stdout, 'info', this._outputLines, this.options.onLog);
+    captureLines(child.stderr, 'error', this._outputLines, this.options.onLog);
 
     child.on('message', (/** @type {unknown} */ msg) => this._handleMessage(msg));
     child.on('error', (/** @type {Error} */ err) => this._handleChildError(err));
@@ -411,37 +310,16 @@ class DesktopHostProcess extends EventEmitter {
       this._resolveShutdownComplete();
       return;
     }
-    this._handleAuxiliaryMessage(message);
-  }
-
-  /** @param {Record<string, unknown>} message */
-  _handleAuxiliaryMessage(message) {
-    if (message.type === 'plugin-operation') {
-      this.emit('plugin-operation', message.record);
-      if (this.options.onPluginOperation) this.options.onPluginOperation(message.record);
-      return;
-    }
-    if (message.type === 'platform-session') {
-      this.emit('platform-session', message.session);
-      if (this.options.onPlatformSession) this.options.onPlatformSession(message.session);
-      return;
-    }
-    const control = parseControlReply(message);
-    if (!control) {
-      this._failProtocol(`Unexpected IPC message type from desktop host: ${String(message.type)}`);
-      return;
-    }
-    const pending = this._pendingRequests.get(control.requestId);
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    this._pendingRequests.delete(control.requestId);
-    pending.resolve(control.payload);
+    this._failProtocol(`Unexpected IPC message type from desktop host: ${String(message.type)}`);
   }
 
   _sendHandshake() {
     if (this._handshakeSent || !this.child || !this.child.connected) return;
     this._handshakeSent = true;
     this.child.send({ type: 'desktop-auth', secret: this._credential });
+    const nodeBinDir = this.options.nodeBinDir !== undefined
+      ? this.options.nodeBinDir
+      : (resolveDesktopNodeBinDir({ harnessRoot: this.options.harnessRoot }) || undefined);
     this.child.send({
       type: 'wisle-boot-config',
       harnessRoot: this.options.harnessRoot,
@@ -454,7 +332,7 @@ class DesktopHostProcess extends EventEmitter {
       ...(this.options.primaryRuntime === undefined ? {} : { primaryRuntime: this.options.primaryRuntime }),
       ...(this.options.dshHome ? { dshHome: this.options.dshHome } : {}),
       ...(this.options.pnpmEntry ? { pnpmEntry: this.options.pnpmEntry } : {}),
-      nodeBinDir: this.options.nodeBinDir !== undefined ? this.options.nodeBinDir : resolveNodeBinDir(this.options.harnessRoot),
+      nodeBinDir,
       internalSecrets: sanitizeInternalSecrets(this.options.internalSecrets),
       env: sanitizeChildEnv(this.options.env),
     });
@@ -513,7 +391,6 @@ class DesktopHostProcess extends EventEmitter {
 
   /** @param {Error} error */
   _handleChildError(error) {
-    this._rejectPendingRequests(error);
     this._rejectStart(error);
   }
 
@@ -524,7 +401,6 @@ class DesktopHostProcess extends EventEmitter {
    */
   _handleChildExit(code, signal, resolveExit) {
     const output = this._outputLines.join('\n');
-    this._rejectPendingRequests(new DesktopHostUncleanExitError(code, signal, output));
     if (!this._ready && !this._stopping) {
       this._rejectStart(new DesktopHostUncleanExitError(code, signal, output));
     } else if (!this._ready && this._stopping) {
@@ -536,52 +412,6 @@ class DesktopHostProcess extends EventEmitter {
     }
   }
 
-  /** @param {Error} error */
-  _rejectPendingRequests(error) {
-    for (const [id, entry] of this._pendingRequests.entries()) {
-      clearTimeout(entry.timer);
-      entry.reject(error);
-      this._pendingRequests.delete(id);
-    }
-  }
-
-  /**
-   * @param {{ type: string, [key: string]: unknown }} payload
-   * @returns {Promise<any>}
-   */
-  _sendControlRequest(payload) {
-    const child = this.child;
-    if (!child || !child.connected || this._stopping) {
-      return Promise.reject(new Error('Desktop host IPC channel is closed'));
-    }
-    const requestId = this._nextRequestId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this._pendingRequests.delete(requestId);
-        reject(new Error(`Desktop host request ${payload.type} timed out`));
-      }, CONTROL_REQUEST_TIMEOUT_MS);
-      timer.unref?.();
-      this._pendingRequests.set(requestId, { resolve, reject, timer });
-      try {
-        child.send({ ...payload, requestId });
-      } catch (error) {
-        clearTimeout(timer);
-        this._pendingRequests.delete(requestId);
-        reject(error);
-      }
-    });
-  }
-
-  /** @param {'inspect' | 'lock' | 'unlock'} action */
-  updateTasks(action) {
-    return this._sendControlRequest({ type: 'update-tasks', action });
-  }
-
-  /** Inspect whether active or scheduled tasks would be interrupted on quit. */
-  inspectQuit() {
-    return this._sendControlRequest({ type: 'quit-inspection' });
-  }
-
   /**
    * Request graceful IPC shutdown, escalating to `killProcessTree` if the timeout expires.
    * @param {boolean} [requireGraceful]
@@ -590,7 +420,6 @@ class DesktopHostProcess extends EventEmitter {
   stop(requireGraceful = false) {
     if (this._stopPromise) return this._stopPromise;
     this._stopping = true;
-    this._rejectPendingRequests(new Error('Desktop host is stopping'));
     this._stopPromise = (async () => {
       const child = this.child;
       if (!child || !this._exitPromise) return;
@@ -706,52 +535,6 @@ function buildDesktopHostOptions(params) {
   };
 }
 
-/** @param {string} root */
-function resolveForkProbeState(root) {
-  const primaryAnchor = resolveDshInstallAnchor(root);
-  if (!primaryAnchor) return null;
-  const findPackageDir = createPackageDirFinder();
-  const anchors = [primaryAnchor];
-  for (const bundle of ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']) {
-    const dir = findPackageDir(primaryAnchor, bundle);
-    if (dir) anchors.push(path.join(dir, 'package.json'));
-  }
-  return { findPackageDir, anchors };
-}
-
-/** @param {{ name: string }} pkg @param {string} dir @param {string} raw */
-function collectForkMissing(pkg, dir, raw) {
-  if (!dir) return [pkg.name];
-  let manifest = null;
-  try { manifest = JSON.parse(raw); } catch { /* reported below */ }
-  return manifest ? missingDeclaredEntries(dir, manifest).map((rel) => `${pkg.name}/${rel}`) : [`${pkg.name}/package.json`];
-}
-
-/** @param {string} root */
-function missingDesktopForkPackages(root) {
-  const state = resolveForkProbeState(root);
-  if (!state) return [];
-  return DESKTOP_PACKAGES.flatMap((pkg) => {
-    const dir = state.anchors.map((a) => state.findPackageDir(a, pkg.name)).find(Boolean) || '';
-    let raw = '';
-    try { if (dir) raw = fs.readFileSync(path.join(dir, 'package.json'), 'utf8'); } catch { /* reported below */ }
-    return collectForkMissing(pkg, dir, raw);
-  });
-}
-
-/** @param {string} root */
-async function missingDesktopForkPackagesAsync(root) {
-  const state = resolveForkProbeState(root);
-  if (!state) return [];
-  const results = await Promise.all(DESKTOP_PACKAGES.map(async (pkg) => {
-    const dir = state.anchors.map((a) => state.findPackageDir(a, pkg.name)).find(Boolean) || '';
-    let raw = '';
-    try { if (dir) raw = await fs.promises.readFile(path.join(dir, 'package.json'), 'utf8'); } catch { /* reported below */ }
-    return collectForkMissing(pkg, dir, raw);
-  }));
-  return results.flat();
-}
-
 module.exports = {
   DesktopHostProcess,
   DesktopHostFatalError,
@@ -760,6 +543,4 @@ module.exports = {
   resolveDshAnchors,
   formatHostFailureMessage,
   buildDesktopHostOptions,
-  missingDesktopForkPackages,
-  missingDesktopForkPackagesAsync,
 };

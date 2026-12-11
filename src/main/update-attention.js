@@ -11,7 +11,7 @@ const { systemNotificationsSupported } = require('./system-notifications');
 /** Owns one reminder per discovered version until reset for a new check. */
 class UpdateAttention {
   /**
-   * @param {{ title: string, body: string }} text - notification copy.
+   * @param {{ title: string, body: string } | (() => { title: string, body: string })} text - notification copy.
    * @param {string} [platform]
    */
   constructor(text, platform = process.platform) {
@@ -54,7 +54,8 @@ class UpdateAttention {
     }
     try {
       if (!systemNotificationsSupported(Notification, { platform: this.platform })) return;
-      const notification = new Notification({ title: this.text.title, body: this.text.body, silent: true });
+      const copy = typeof this.text === 'function' ? this.text() : this.text;
+      const notification = new Notification({ title: copy.title, body: copy.body, silent: true });
       this.notification = notification;
       notification.on('failed', () => {
         if (this.notification === notification) this.notification = undefined;

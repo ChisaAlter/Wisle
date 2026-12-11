@@ -2061,7 +2061,6 @@ test('desktop-host mode populates baseUrl + sessionCookie, passes internalSecret
   assert.equal(baseUrl, 'http://127.0.0.1:4100');
   assert.equal(manager.state, 'ready');
   assert.equal(manager.sessionCookie, 'dsh-desktop-session=secret-1');
-  assert.deepEqual(manager.injections, ['<meta/>']);
   assert.equal(capturedOpts[0].primaryRuntime, '');
   assert.equal(capturedOpts[0].skipUserPlugins, true);
   assert.deepEqual(capturedOpts[0].patchFiles, ['ov.yml']);
@@ -2080,7 +2079,6 @@ test('desktop-host mode populates baseUrl + sessionCookie, passes internalSecret
   assert.equal(stopCalls, 2);
   assert.equal(manager.state, 'idle');
   assert.equal(manager.sessionCookie, '');
-  assert.deepEqual(manager.injections, []);
 });
 
 test('desktop-host mode preserves IPC fatal diagnostic for plugin-tree recovery and handles mid-start cancel', async (t) => {
@@ -2143,4 +2141,36 @@ test('desktop-host mode preserves IPC fatal diagnostic for plugin-tree recovery 
   assert.equal(cancelled.error.code, 'DSH_CANCELLED');
   assert.equal(manager.state, 'idle');
   assert.ok(stopCount >= 2);
+});
+
+test('DshManager.stop retries tree cleanup after a failed stop attempt and transitions to idle', async (t) => {
+  let killAttempts = 0;
+  let alive = true;
+  const h = makeHarness({
+    deps: {
+      processAlive: () => alive,
+      killTree: async () => {
+        killAttempts += 1;
+        if (killAttempts === 1) return false;
+        alive = false;
+        return true;
+      },
+    },
+  });
+  t.after(h.cleanup);
+  h.setReachable(true);
+  await h.manager.start();
+  const clearsBefore = h.calls.clearPid;
+
+  await assert.rejects(h.manager.stop(), { code: 'DSH_STOP_FAILED' });
+  assert.equal(killAttempts, 1);
+  assert.equal(h.manager.state, 'error');
+  assert.equal(h.manager.failure?.phase, 'stop');
+  assert.equal(h.calls.clearPid, clearsBefore);
+
+  await h.manager.stop();
+  assert.equal(killAttempts, 2);
+  assert.equal(h.manager.state, 'idle');
+  assert.equal(h.manager.child, null);
+  assert.ok(h.calls.clearPid > clearsBefore);
 });

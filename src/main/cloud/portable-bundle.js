@@ -42,6 +42,12 @@ const {
   normalizeSessionIdMap,
   serializeEventsWithRemap,
 } = require('./portable-bundle-lineage');
+const {
+  DEFAULT_BUNDLE_WORKER_RESOURCE_LIMITS,
+  createPortableBundleWorker,
+  packLocalSessionToBundleAsync,
+  restoreBundleToLocalSessionAsync,
+} = require('./portable-bundle-worker-client');
 
 const BUNDLE_VERSION = '1.0';
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -371,31 +377,40 @@ function packLocalSessionToBundle(opts) {
   if (fs.statSync(found.path).size > rawLimit) {
     throw createCloudError('BUNDLE_TOO_LARGE', `Session log file exceeds maximum allowed size (${rawLimit} bytes)`);
   }
-  const decoded = decodeSessionLogBytes(fs.readFileSync(found.path), found.isZstd, MAX_UNCOMPRESSED_BYTES);
-  const lines = decoded.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  /** @type {Buffer | null} */
+  let decoded = decodeSessionLogBytes(fs.readFileSync(found.path), found.isZstd, MAX_UNCOMPRESSED_BYTES);
+  /** @type {string[] | null} */
+  let lines = decoded.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  decoded = null;
   if (lines.length === 0) throw createCloudError('BUNDLE_CORRUPT_LOG', 'Empty JSONL session log');
 
   const titleOverride = typeof opts?.title === 'string' && opts.title.trim() ? opts.title.trim() : '';
   const { header, normalizedEvents, derivedTitle, attRefs } = parseSessionLinesForExport(lines, titleOverride, nowFn);
+  lines = null;
   const { blobs, attachmentManifest } = loadVerifiedLocalAttachments(dshHome, attRefs);
 
-  const uncompressedBuf = Buffer.from(normalizedEvents.map((e) => JSON.stringify(e)).join('\n'), 'utf8');
+  /** @type {Buffer | null} */
+  let uncompressedBuf = Buffer.from(normalizedEvents.map((e) => JSON.stringify(e)).join('\n'), 'utf8');
   if (uncompressedBuf.byteLength > MAX_UNCOMPRESSED_BYTES) {
     throw createCloudError('BUNDLE_TOO_LARGE', 'Exported events exceed maximum uncompressed size');
   }
-  const compressedBuf = zlib.gzipSync(uncompressedBuf);
+  /** @type {Buffer | null} */
+  let compressedBuf = zlib.gzipSync(uncompressedBuf);
   if (compressedBuf.byteLength > MAX_COMPRESSED_BYTES) {
     throw createCloudError('BUNDLE_TOO_LARGE', 'Exported events exceed maximum compressed size');
   }
   const manifest = buildBundleManifest(opts || {}, header, normalizedEvents, derivedTitle, attachmentManifest, uncompressedBuf, compressedBuf, nowFn);
+  uncompressedBuf = null;
   const subagentCatalog = extractSubagentCatalog(normalizedEvents);
+  const eventsGzipBase64 = compressedBuf.toString('base64');
+  compressedBuf = null;
 
   return {
     bundleVersion: BUNDLE_VERSION,
     bundleSha256: computeBundleSha256(manifest),
     manifest,
     eventsCodec: 'gzip',
-    eventsGzipBase64: compressedBuf.toString('base64'),
+    eventsGzipBase64,
     blobs,
     localSessionId: header.id,
     subagentCatalog,
@@ -434,12 +449,14 @@ function extractVerifiedEventsBuffer(bundle, manifest) {
   }
   const rawB64 = bundle.eventsGzipBase64 ?? bundle.eventsBase64;
   if (typeof rawB64 !== 'string') throw createCloudError('VALIDATION_ERROR', 'eventsGzipBase64 is required');
-  const compressedBuf = decodeStrictBase64(rawB64, 'eventsGzipBase64', MAX_COMPRESSED_BYTES, 'BUNDLE_TOO_LARGE');
+  /** @type {Buffer | null} */
+  let compressedBuf = decodeStrictBase64(rawB64, 'eventsGzipBase64', MAX_COMPRESSED_BYTES, 'BUNDLE_TOO_LARGE');
   if (compressedBuf.byteLength !== digest.compressedBytes
     || !sha256EqualHex(sha256Hex(compressedBuf), digest.sha256Compressed)) {
     throw createCloudError('BUNDLE_INTEGRITY_ERROR', 'Compressed events SHA-256 or size mismatch');
   }
   const uncompressed = decompressVerifiedEvents(digest.codec, compressedBuf);
+  compressedBuf = null;
   if (uncompressed.byteLength > MAX_UNCOMPRESSED_BYTES) {
     throw createCloudError('BUNDLE_INTEGRITY_ERROR', 'Decompressed event stream exceeds maximum size');
   }
@@ -578,8 +595,11 @@ function validateBundleImportEnvelope(bundle) {
 
 /** @param {Record<string, any>} bundle @param {Record<string, any>} manifest */
 function parseVerifiedBundleEvents(bundle, manifest) {
-  const eventsBuf = extractVerifiedEventsBuffer(bundle, manifest);
-  const ndjsonLines = eventsBuf.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  /** @type {Buffer | null} */
+  let eventsBuf = extractVerifiedEventsBuffer(bundle, manifest);
+  /** @type {string[] | null} */
+  let ndjsonLines = eventsBuf.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  eventsBuf = null;
   const expectedCount = manifest.eventsDigest?.eventCount;
   if (Number.isInteger(expectedCount) && ndjsonLines.length !== expectedCount) {
     throw createCloudError('BUNDLE_INTEGRITY_ERROR', `Bundle event count mismatch: expected ${expectedCount}, got ${ndjsonLines.length}`);
@@ -593,7 +613,8 @@ function parseVerifiedBundleEvents(bundle, manifest) {
     }
     parsedEvents.push(parsed);
   }
-  return { ndjsonLines, parsedEvents };
+  ndjsonLines = null;
+  return { parsedEvents };
 }
 
 /**
@@ -626,13 +647,19 @@ function persistRestoredSessionFiles(params) {
   if (typeof manifest.sessionId === 'string' && manifest.sessionId) {
     effectiveSessionIdMap[manifest.sessionId] = localSessionId;
   }
-  const serializedLines = serializeEventsWithRemap(parsedEvents, effectiveSessionIdMap);
+  const remapped = serializeEventsWithRemap(parsedEvents, effectiveSessionIdMap);
+  const eventCount = remapped.serializedLines.length;
+  const restoredCatalog = remapped.subagentCatalog;
   const headerLine = JSON.stringify(header);
-  const eventsBody = serializedLines.length > 0 ? `${serializedLines.join('\n')}\n` : '';
+  /** @type {string | null} */
+  let eventsBody = eventCount > 0 ? `${remapped.serializedLines.join('\n')}\n` : '';
+  remapped.serializedLines.length = 0;
   const useZstd = params.compression !== 'none' && typeof zlib.zstdCompressSync === 'function';
-  const fileBytes = useZstd
+  /** @type {Buffer | null} */
+  let fileBytes = useZstd
     ? encodeSessionLogZstd(headerLine, eventsBody)
     : Buffer.from(`${headerLine}\n${eventsBody}`, 'utf8');
+  eventsBody = null;
 
   const { restoredCount, newlyCreatedPaths } = writeVerifiedAttachments(dshHome, preparedAttachments);
   let createdSessionDir = false;
@@ -645,7 +672,8 @@ function persistRestoredSessionFiles(params) {
       { forbidTargetDirectory: true },
     );
     atomicWriteFileSync(targetFile, fileBytes, { mode: 0o600 });
-    return { targetFile, serializedLines, restoredCount };
+    fileBytes = null;
+    return { targetFile, eventCount, restoredCount, subagentCatalog: restoredCatalog };
   } catch (err) {
     if (createdSessionDir) {
       try { fs.rmSync(sessionDirPath, { recursive: true, force: true }); } catch { /* best-effort rollback */ }
@@ -698,7 +726,7 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
     nowFn,
   );
 
-  const { targetFile, serializedLines, restoredCount } = persistRestoredSessionFiles({
+  const { targetFile, eventCount, restoredCount, subagentCatalog: restoredCatalog } = persistRestoredSessionFiles({
     dshHome,
     resolvedCwd,
     localSessionId,
@@ -710,7 +738,6 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
     compression: opts.compression,
   });
 
-  const restoredCatalog = extractSubagentCatalog(serializedLines.map((l) => JSON.parse(l)));
   return {
     ok: true,
     localSessionId,
@@ -720,7 +747,7 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
     spaceId: typeof bundle.spaceId === 'string' ? bundle.spaceId : (manifest.spaceId || null),
     sessionPath: targetFile,
     cwd: resolvedCwd || null,
-    eventCount: serializedLines.length,
+    eventCount,
     attachmentCount: restoredCount,
     lineage: {
       parentSession: typeof header.parentSession === 'string' ? header.parentSession : null,
@@ -734,6 +761,7 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
 }
 
 module.exports = {
+  DEFAULT_BUNDLE_WORKER_RESOURCE_LIMITS,
   sha256Hex,
   computeBundleSha256,
   encodeSegment,
@@ -742,4 +770,7 @@ module.exports = {
   encodeSessionLogZstd,
   packLocalSessionToBundle,
   restoreBundleToLocalSession,
+  createPortableBundleWorker,
+  packLocalSessionToBundleAsync,
+  restoreBundleToLocalSessionAsync,
 };

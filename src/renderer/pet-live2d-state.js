@@ -131,6 +131,7 @@ let drawPos = {
   y: Math.max(0, window.innerHeight - petH() - 24),
 };
 let painted = false;
+/** @type {{ x: number, y: number, right: number, bottom: number } | null} */
 let charRect = null; // pet-local rect of the character's non-transparent pixels
 let charRectFrames = 0; // rendered frames since last silhouette re-measure
 let exitInteractiveTimer = 0;

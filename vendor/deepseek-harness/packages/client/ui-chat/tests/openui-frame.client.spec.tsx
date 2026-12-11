@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { hasActiveOpenUiState, OPENUI_HIBERNATE_ROOT_MARGIN, OPENUI_STREAM_THROTTLE_MS, OpenUiFrame } from '../src/client/chat/OpenUiFrame.tsx'
+import { hasActiveOpenUiState, OPENUI_HIBERNATE_ROOT_MARGIN, OPENUI_STREAM_THROTTLE_MS, OPENUI_WAKE_TIMEOUT_MS, OpenUiFrame } from '../src/client/chat/OpenUiFrame.tsx'
 import { readOpenUiState, saveOpenUiState } from '../src/client/chat/openui.ts'
 import { en } from '../src/client/locale.ts'
 
@@ -602,5 +602,208 @@ describe('Whale UI performance optimization guards', () => {
 
     view.unmount()
     expect(disconnect).toHaveBeenCalled()
+  })
+
+  function stubWakeObservers() {
+    let observerCallback: IntersectionObserverCallback | null = null
+    let activeObserver: IntersectionObserver | null = null
+
+    class MockIntersectionObserver implements IntersectionObserver {
+      readonly root: Element | Document | null = null
+      readonly rootMargin = OPENUI_HIBERNATE_ROOT_MARGIN
+      readonly scrollMargin = ''
+      readonly thresholds: ReadonlyArray<number> = [0]
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback
+      }
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+      takeRecords = vi.fn(() => [])
+    }
+
+    class MockResizeObserver implements ResizeObserver {
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+    }
+
+    vi.stubGlobal('IntersectionObserver', function MockIO(callback: IntersectionObserverCallback) {
+      const instance = new MockIntersectionObserver(callback)
+      activeObserver = instance
+      return instance
+    })
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+    return {
+      triggerIntersection(target: Element, isIntersecting: boolean) {
+        act(() => {
+          if (activeObserver === null) return
+          observerCallback?.(
+            [{ isIntersecting, target, intersectionRatio: isIntersecting ? 1 : 0 } as unknown as IntersectionObserverEntry],
+            activeObserver,
+          )
+        })
+      },
+    }
+  }
+
+  it('exposes a named region and wake Button before sourceToggle, keeps passive focus stable, and wakes on Enter with focus transfer', async () => {
+    const observers = stubWakeObservers()
+
+    const h = harness()
+    const view = render(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} />
+      </div>,
+    )
+    const { frame } = await connect(view)
+    emit(frame, { type: 'title', title: 'Quarterly revenue chart' })
+    emit(frame, { type: 'height', height: 380 })
+
+    const region = screen.getByRole('region', { name: 'Quarterly revenue chart' })
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(region, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+
+    // Hibernate offscreen: region remains named and exposes wake Button before sourceToggle in Tab order.
+    observers.triggerIntersection(region, false)
+    expect(screen.getByRole('region', { name: 'Quarterly revenue chart' })).toBe(region)
+    expect(view.container.querySelector('iframe')).toBeNull()
+
+    const wakeButton = screen.getByRole('button', { name: `Quarterly revenue chart: ${en['openui.resume']}` })
+    const sourceToggle = screen.getByRole('button', { name: en['openui.source'] })
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.indexOf(wakeButton)).toBeLessThan(buttons.indexOf(sourceToggle))
+    expect(wakeButton.tabIndex).toBe(0)
+    expect(sourceToggle.tabIndex).toBe(0)
+
+    // Passive focus on wakeButton or sourceToggle must NOT wake or unmount the placeholder.
+    act(() => { wakeButton.focus() })
+    expect(document.activeElement).toBe(wakeButton)
+    expect(region.getAttribute('data-whale-ui-hibernated')).toBe('true')
+    expect(view.container.querySelector('iframe')).toBeNull()
+
+    act(() => { sourceToggle.focus() })
+    expect(document.activeElement).toBe(sourceToggle)
+    expect(region.getAttribute('data-whale-ui-hibernated')).toBe('true')
+    expect(view.container.querySelector('iframe')).toBeNull()
+
+    // Toggling source while hibernated renders CodeBlock without mounting the iframe.
+    fireEvent.click(sourceToggle, { detail: 0 })
+    expect(view.container.querySelector('code')?.textContent).toBe(h.props.program)
+    expect(view.container.querySelector('iframe')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en['openui.preview'] }), { detail: 0 })
+    expect(view.container.querySelector('iframe')).toBeNull()
+
+    // Keyboard activation (Enter -> click with detail: 0) wakes iframe, shows loading state,
+    // scrolls into view, and focuses iframe on ready.
+    const restoredWakeButton = screen.getByRole('button', { name: `Quarterly revenue chart: ${en['openui.resume']}` })
+    act(() => { restoredWakeButton.focus() })
+    fireEvent.keyDown(restoredWakeButton, { key: 'Enter' })
+    fireEvent.click(restoredWakeButton, { detail: 0 })
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(restoredWakeButton.getAttribute('aria-busy')).toBe('true')
+    expect((restoredWakeButton as HTMLButtonElement).disabled).toBe(true)
+
+    const wokenFrame = await waitFor(() => {
+      const el = view.container.querySelector('iframe')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const frameFocusSpy = vi.spyOn(wokenFrame, 'focus')
+    const wokenOutbound = vi.spyOn(wokenFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    emit(wokenFrame, { type: 'ready' })
+
+    expect(frameFocusSpy).toHaveBeenCalledOnce()
+    expect(view.container.querySelector('[data-openui-hibernated="true"]')).toBeNull()
+    const renderCalls = wokenOutbound.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'render')
+    expect(renderCalls).toHaveLength(1)
+  })
+
+  it('clears manual wake cleanly when viewport re-entry happens during wake without duplicate render posts', async () => {
+    const observers = stubWakeObservers()
+
+    const h = harness()
+    const view = render(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} />
+      </div>,
+    )
+    await connect(view)
+    const region = screen.getByRole('region', { name: en['openui.title'] })
+
+    observers.triggerIntersection(region, false)
+    const wakeButton = screen.getByRole('button', { name: `${en['openui.title']}: ${en['openui.resume']}` })
+    fireEvent.click(wakeButton, { detail: 0 })
+
+    const wokenFrame = view.container.querySelector('iframe')!
+    expect(wokenFrame).not.toBeNull()
+    const frameFocusSpy = vi.spyOn(wokenFrame, 'focus')
+    const wokenOutbound = vi.spyOn(wokenFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+
+    // Embed scrolls back into viewport range before ready arrives.
+    observers.triggerIntersection(region, true)
+    expect(view.container.querySelector('iframe')).toBe(wokenFrame)
+
+    emit(wokenFrame, { type: 'ready' })
+    expect(frameFocusSpy).toHaveBeenCalledOnce()
+    const renderCalls = wokenOutbound.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'render')
+    expect(renderCalls).toHaveLength(1)
+  })
+
+  it('clears waking state and restores focus to the section when ready never arrives or openuiViewer fails', async () => {
+    vi.useFakeTimers()
+    const observers = stubWakeObservers()
+
+    // Subcase 1: ready never arrives -> timeout clears waking and focuses section.
+    const h = harness()
+    const view = render(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h.props} streaming={false} />
+      </div>,
+    )
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const initialFrame = view.container.querySelector('iframe')!
+    vi.spyOn(initialFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    emit(initialFrame, { type: 'ready' })
+
+    const region = screen.getByRole('region', { name: en['openui.title'] })
+    observers.triggerIntersection(region, false)
+    const wakeButton = screen.getByRole('button', { name: `${en['openui.title']}: ${en['openui.resume']}` })
+    fireEvent.click(wakeButton, { detail: 0 })
+    expect(wakeButton.getAttribute('aria-busy')).toBe('true')
+
+    act(() => { vi.advanceTimersByTime(OPENUI_WAKE_TIMEOUT_MS + 10) })
+    expect(document.activeElement).toBe(region)
+    const resetWakeButton = screen.getByRole('button', { name: `${en['openui.title']}: ${en['openui.resume']}` })
+    expect(resetWakeButton.getAttribute('aria-busy')).toBeNull()
+    expect((resetWakeButton as HTMLButtonElement).disabled).toBe(false)
+
+    // Subcase 2: openuiViewer rejects while waking -> clears waking and keeps focus on section.
+    view.unmount()
+    let rejectViewer!: (error: Error) => void
+    const h2 = harness('original-session:assistant-2:0:24')
+    h2.shell.openuiViewer.mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { rejectViewer = reject }))
+    render(
+      <div data-conversation-scroll="true">
+        <OpenUiFrame {...h2.props} streaming={false} />
+      </div>,
+    )
+    const region2 = screen.getByRole('region', { name: en['openui.title'] })
+    observers.triggerIntersection(region2, false)
+    const wakeButton2 = screen.getByRole('button', { name: `${en['openui.title']}: ${en['openui.resume']}` })
+    fireEvent.click(wakeButton2, { detail: 0 })
+    expect(wakeButton2.getAttribute('aria-busy')).toBe('true')
+
+    await act(async () => {
+      rejectViewer(new Error('Viewer bundle missing'))
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('alert').textContent).toContain('Viewer bundle missing')
+    expect(document.activeElement).toBe(region2)
   })
 })

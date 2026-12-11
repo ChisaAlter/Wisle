@@ -14,7 +14,6 @@ const { createCloudError } = require('./crypto-envelope');
 const ZSTD_MAGIC = 0xFD2FB528;
 const DEFAULT_MAX_SESSION_LOG_BYTES = 64 * 1024 * 1024;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
-const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 /** @param {Buffer | string} buf */
 function sha256Hex(buf) {
@@ -101,20 +100,118 @@ function assertSafeSha256(raw, label) {
   return norm;
 }
 
+const B64_INVALID = 255;
+const B64_PAD = 64;
+const B64_WS = 65;
+const B64_TABLE = (() => {
+  const table = new Uint8Array(128).fill(B64_INVALID);
+  for (let c = 65; c <= 90; c += 1) table[c] = c - 65; // A-Z
+  for (let c = 97; c <= 122; c += 1) table[c] = c - 71; // a-z
+  for (let c = 48; c <= 57; c += 1) table[c] = c + 4; // 0-9
+  table[43] = 62; // +
+  table[47] = 63; // /
+  table[61] = B64_PAD; // =
+  table[9] = B64_WS; // \t
+  table[10] = B64_WS; // \n
+  table[11] = B64_WS; // \v
+  table[12] = B64_WS; // \f
+  table[13] = B64_WS; // \r
+  table[32] = B64_WS; // space
+  return table;
+})();
+
+/** @param {string} raw @param {number} index */
+function classifyBase64Char(raw, index) {
+  const code = raw.charCodeAt(index);
+  if (code < 128) return B64_TABLE[code];
+  return /\s/.test(raw[index]) ? B64_WS : B64_INVALID;
+}
+
+/**
+ * Validate strict Base64 syntax (ignoring whitespace) without allocating a copy of `raw`.
+ * @param {string} raw
+ * @param {string} label
+ */
+function scanStrictBase64(raw, label) {
+  let nonWsCount = 0;
+  let padCount = 0;
+  let hasWhitespace = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const cls = classifyBase64Char(raw, i);
+    if (cls === B64_WS) {
+      hasWhitespace = true;
+      continue;
+    }
+    if (cls === B64_INVALID) {
+      throw createCloudError('VALIDATION_ERROR', `${label} is invalid base64`);
+    }
+    if (padCount > 0) {
+      if (cls === B64_PAD && padCount === 1 && (nonWsCount & 3) === 3) {
+        padCount = 2;
+        nonWsCount += 1;
+        continue;
+      }
+      throw createCloudError('VALIDATION_ERROR', `${label} is invalid base64`);
+    }
+    if (cls === B64_PAD) {
+      if ((nonWsCount & 3) < 2) {
+        throw createCloudError('VALIDATION_ERROR', `${label} is invalid base64`);
+      }
+      padCount = 1;
+      nonWsCount += 1;
+      continue;
+    }
+    nonWsCount += 1;
+  }
+  if ((nonWsCount & 3) !== 0) {
+    throw createCloudError('VALIDATION_ERROR', `${label} is invalid base64`);
+  }
+  return { nonWsCount, padCount, hasWhitespace };
+}
+
+/**
+ * Decode already-validated Base64 containing whitespace directly into a pre-sized Buffer.
+ * @param {string} raw
+ * @param {number} decodedBytes
+ */
+function decodeWhitespaceBase64(raw, decodedBytes) {
+  const out = Buffer.allocUnsafe(decodedBytes);
+  let outPos = 0;
+  let acc = 0;
+  let quadPos = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    const cls = classifyBase64Char(raw, i);
+    if (cls === B64_WS || cls === B64_PAD) continue;
+    acc = (acc << 6) | cls;
+    quadPos += 1;
+    if (quadPos === 4) {
+      out[outPos++] = (acc >>> 16) & 0xff;
+      out[outPos++] = (acc >>> 8) & 0xff;
+      out[outPos++] = acc & 0xff;
+      acc = 0;
+      quadPos = 0;
+    }
+  }
+  if (quadPos === 2) {
+    out[outPos++] = (acc >>> 4) & 0xff;
+  } else if (quadPos === 3) {
+    out[outPos++] = (acc >>> 10) & 0xff;
+    out[outPos++] = (acc >>> 2) & 0xff;
+  }
+  return out;
+}
+
 /** @param {string} raw @param {string} label @param {number} [maxBytes] @param {string} [tooLargeCode] */
 function decodeStrictBase64(raw, label, maxBytes = DEFAULT_MAX_SESSION_LOG_BYTES, tooLargeCode = 'VALIDATION_ERROR') {
   if (typeof raw !== 'string') throw createCloudError('VALIDATION_ERROR', `${label} must be base64`);
-  const cleaned = raw.replace(/\s+/g, '');
-  if (!cleaned && raw.length === 0) return Buffer.alloc(0);
-  if (cleaned.length % 4 !== 0 || !STRICT_BASE64_RE.test(cleaned)) {
-    throw createCloudError('VALIDATION_ERROR', `${label} is invalid base64`);
-  }
-  const padBytes = cleaned.endsWith('==') ? 2 : (cleaned.endsWith('=') ? 1 : 0);
-  const decodedBytes = (cleaned.length / 4) * 3 - padBytes;
+  if (raw.length === 0) return Buffer.alloc(0);
+  const { nonWsCount, padCount, hasWhitespace } = scanStrictBase64(raw, label);
+  if (nonWsCount === 0) return Buffer.alloc(0);
+  const decodedBytes = (nonWsCount / 4) * 3 - padCount;
   if (decodedBytes > maxBytes) {
     throw createCloudError(tooLargeCode, `${label} exceeds size limit (${maxBytes} bytes)`);
   }
-  const out = Buffer.from(cleaned, 'base64');
+  const out = hasWhitespace ? decodeWhitespaceBase64(raw, decodedBytes) : Buffer.from(raw, 'base64');
   if (out.byteLength > maxBytes) {
     throw createCloudError(tooLargeCode, `${label} exceeds size limit (${maxBytes} bytes)`);
   }

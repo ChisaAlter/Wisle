@@ -9,7 +9,7 @@ const {
 } = require('./config');
 const { normalizeRemotePatch } = require('./remote-patch');
 const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings } = require('./window');
-const { applyAppTheme } = require('./chrome');
+const { applyAppTheme, applyAppLocale } = require('./chrome');
 const { currentVersion } = require('./update');
 const { registerLauncherChannels, configPayload } = require('./ipc-launcher');
 const { registerLauncherBridges } = require('../shared/launcher-bridges');
@@ -28,10 +28,12 @@ const { watchWorkspaceRegistrations } = require('./git-workspace-watch');
 const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
+const { registerSshForwardIpc } = require('./ssh-forward-ipc');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
-const { registerIpc: registerChannel } = require('./ipc-register');
+const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
+const { registerWorkspaceBundleIpc } = require('./workspace-bundle-ipc');
 const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
@@ -65,6 +67,28 @@ function wallpaperCatalogQuery(query = {}) {
     categories: typeof query.categories === 'string' ? query.categories : undefined,
     page: finiteNumber(query.page),
   };
+}
+
+/**
+ * @param {any} event
+ * @param {any} result
+ * @param {Record<string, any>} options
+ * @param {any} startHarness
+ * @param {string} downError
+ * @param {any} [harness]
+ * @param {boolean} [clearPluginSkip]
+ */
+async function finalizeProfileWrite(event, result, options, startHarness, downError, harness, clearPluginSkip = false) {
+  if (result.ok !== true) {
+    return result;
+  }
+  try {
+    require('./plugin-capabilities').syncAllPluginToolEffects();
+  } catch { /* Isolated tests without full profile skip tool-effects sync. */ }
+  if (options?.restart === true) {
+    return restartAfterProfileWrite(event, result, startHarness, downError, harness, clearPluginSkip);
+  }
+  return { ...result, restartPending: true };
 }
 
 async function restartAfterProfileWrite(event, result, startHarness, downError, harness, clearPluginSkip = false) {
@@ -160,6 +184,7 @@ function registerIpc({
     const next = await applyRendererConfigPatch(patch, {
       app,
       applyAppTheme,
+      applyAppLocale,
       harness,
       startHarness,
       log: (line) => dsh.log(line, 'app'),
@@ -205,23 +230,34 @@ function registerIpc({
   // boundary that acquired releases).
   const recordBootRestart = async () => {
     if (importGuard.isMaintenanceHeld()) {
-      return { ok: false, error: 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
+      return ipcFailure('maintenance-in-progress', 'maintenance-in-progress', {
+        error: 'maintenance-in-progress',
+        owner: importGuard.maintenanceOwner()?.kind,
+      });
     }
     try {
       const pending = readImportJournal(app.getPath('userData'));
       if (journalIsBlocked(pending)) {
-        return { ok: false, error: 'import-recovery-blocked', pendingTxns: pending?.pendingTxns || [] };
+        return ipcFailure('import-recovery-blocked', 'import-recovery-blocked', {
+          error: 'import-recovery-blocked',
+          pendingTxns: pending?.pendingTxns || [],
+        });
       }
     } catch {
       // An unreadable journal must fail closed — unknown transaction state
       // is not a safe restart boundary.
-      return { ok: false, error: 'import-recovery-blocked' };
+      return ipcFailure('import-recovery-blocked', 'import-recovery-blocked', {
+        error: 'import-recovery-blocked',
+      });
     }
     const acquired = importGuard.acquireMaintenance('boot-restart');
     if (!acquired) {
       // Admitted free a moment ago but lost the race — refuse rather than
       // run unowned or steal someone else's ownership.
-      return { ok: false, error: 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
+      return ipcFailure('maintenance-in-progress', 'maintenance-in-progress', {
+        error: 'maintenance-in-progress',
+        owner: importGuard.maintenanceOwner()?.kind,
+      });
     }
     try {
       return await recordLastDesktopStart(
@@ -328,7 +364,7 @@ function registerIpc({
   handle('shell:live2d-pet-settings', (_event, payload) => {
     const pet = typeof getLive2dPet === 'function' ? getLive2dPet() : null;
     if (!pet) {
-      return { ok: false, reason: 'unavailable' };
+      return ipcFailure('unavailable', 'unavailable', { reason: 'unavailable' });
     }
     const body = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (typeof body.enabled === 'boolean' && body.enabled !== pet.isEnabled()) {
@@ -342,7 +378,7 @@ function registerIpc({
 
   handle('shell:open-launcher', async (event) => {
     if (typeof onOpenLauncher !== 'function') {
-      return { ok: false, reason: 'unavailable' };
+      return ipcFailure('unavailable', 'unavailable', { reason: 'unavailable' });
     }
     // The boot page bridges startup failures to the launcher home tab, where
     // the Recovery Board owns ALL plugin-level recovery (attribution,
@@ -394,6 +430,17 @@ function registerIpc({
   });
 
   handle('shell:list-installed-plugins', () => require('./marketplace-install').listInstalledPlugins());
+
+  registerWorkspaceBundleIpc({
+    handle,
+    loadConfig,
+    app,
+    sendPluginProgress,
+    restartAfterProfileWrite,
+    startHarness,
+    harnessDownAfterAdd: HARNESS_DOWN_AFTER_ADD,
+  });
+
   handle('shell:marketplace-state', () => require('./marketplace-state').listMarketplaceState());
   handle('shell:marketplace-details', (_event, id, options = {}) => require('./marketplace-details').getMarketplaceDetails(id, { force: options?.force === true }));
   handle('shell:marketplace-favorite', (_event, id, favorite) => require('./marketplace-state').setMarketplaceFavorite(id, favorite));
@@ -407,7 +454,7 @@ function registerIpc({
     });
   });
 
-  handle('shell:install-marketplace-plugin', async (event, id, options = {}) => {
+  handle('shell:install-marketplace-plugin', async (/** @type {any} */ event, /** @type {any} */ id, /** @type {Record<string, any>} */ options = {}) => {
     const config = loadConfig();
     const { recordMarketplaceOperation } = require('./marketplace-state');
     const { installMarketplacePlugin } = require('./marketplace-install');
@@ -415,9 +462,18 @@ function registerIpc({
       const result = await installMarketplacePlugin(id, {
         token: config.githubToken,
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
-        onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
+        onProgress: (/** @type {any} */ payload) => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_ADD);
+      if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
+        const pkgName = typeof options.packageName === 'string' && options.packageName.trim()
+          ? options.packageName.trim()
+          : '';
+        if (pkgName) {
+          const { setPluginCapabilities } = require('./plugin-capabilities');
+          setPluginCapabilities(pkgName, options.grantedCapabilities);
+        }
+      }
+      return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
     });
   });
 
@@ -431,7 +487,7 @@ function registerIpc({
         allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_UPDATE);
+      return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_UPDATE);
     });
   });
 
@@ -445,13 +501,10 @@ function registerIpc({
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
       if (!result.changed || result.rollbackFailed) return result;
-      const restarted = await restartAfterProfileWrite(event, { ok: true }, startHarness, HARNESS_DOWN_AFTER_UPDATE);
-      return {
-        ...result,
-        harnessStarted: restarted.harnessStarted,
-        ...(restarted.proceeded === false ? { proceeded: false, code: restarted.code } : {}),
-        error: restarted.harnessStarted === false ? (restarted.error ?? result.error) : result.error,
-      };
+      try {
+        require('./plugin-capabilities').syncAllPluginToolEffects();
+      } catch { /* Isolated tests without full profile skip tool-effects sync. */ }
+      return { ...result, restartPending: true };
     });
   });
 
@@ -462,10 +515,30 @@ function registerIpc({
       const result = await uninstallPlugin(name, {
         onProgress: payload => { record(payload); sendPluginProgress(event, payload); },
       });
-      return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
+      if (result?.ok === true && typeof name === 'string' && name.trim()) {
+        try {
+          require('./plugin-capabilities').clearPluginCapabilities(name.trim());
+          require('./desktop-install-control').revokePluginToken(name.trim());
+        } catch { /* Ignore cleanup failure in isolated tests. */ }
+      }
+      return finalizeProfileWrite(event, result, {}, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
     });
   });
 
+  const { registerPluginCapabilityIpc } = require('./plugin-capabilities');
+  registerPluginCapabilityIpc({
+    handle,
+    loadConfig,
+    getMainWindow,
+    dialog,
+    sendPluginProgress,
+    finalizeProfileWrite,
+    restartAfterProfileWrite,
+    startHarness,
+    harness,
+    harnessDownAfterAdd: HARNESS_DOWN_AFTER_ADD,
+    harnessDownAfterUpdate: HARNESS_DOWN_AFTER_UPDATE,
+  });
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
   // which would strand the titlebar progress toast in the loading state.
@@ -520,12 +593,22 @@ function registerIpc({
   handle('shell:cancel-search', (/** @type {unknown} */ _event, /** @type {string} */ searchId) => (
     require('./workspace-fs').cancelSearch(searchId)
   ));
-  handle('shell:list-editors', () => require('./editors').listAvailableEditors());
-  handle('shell:open-in-editor', (_event, input) => require('./editors').openInEditor(input));
-  handle('shell:show-item-in-folder', (_event, cwd, relativePath) => require('./editors').revealInFolder(cwd, relativePath));
-  handle('shell:open-with-default', (_event, cwd, relativePath) => (
-    require('./editors').openWithSystemDefault({ cwd, relativePath })
-  ));
+  handle('shell:list-editors', () => {
+    const { listAvailableEditors } = require('./editors');
+    return listAvailableEditors();
+  });
+  handle('shell:open-in-editor', (_event, input) => {
+    const { openInEditor } = require('./editors');
+    return openInEditor(input);
+  });
+  handle('shell:show-item-in-folder', (_event, cwd, relativePath) => {
+    const { revealInFolder } = require('./editors');
+    return revealInFolder(cwd, relativePath);
+  });
+  handle('shell:open-with-default', (_event, cwd, relativePath) => {
+    const { openWithSystemDefault } = require('./editors');
+    return openWithSystemDefault({ cwd, relativePath });
+  });
   handle('shell:git-stage', guardGitIpc((_event, cwd, relativePath) => git().gitStage(cwd, relativePath)));
   handle('shell:git-stage-patch', guardGitIpc((/** @type {unknown} */ _event, /** @type {unknown} */ cwd, /** @type {unknown} */ patchText) => git().gitStagePatch(cwd, patchText)));
   handle('shell:git-unstage', guardGitIpc((_event, cwd, relativePath) => git().gitUnstage(cwd, relativePath)));
@@ -548,6 +631,7 @@ function registerIpc({
   });
   const pty = registerPtyIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const preview = registerPreviewIpc(ipcMain, undefined, { authorize: authorizeHarness });
+  const sshForward = registerSshForwardIpc(ipcMain, undefined, { authorize: authorizeHarness });
 
   handle('shell:get-remote', async () => {
     if (!REMOTE_FEATURE_ENABLED) {
@@ -686,7 +770,7 @@ function registerIpc({
     getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
   });
 
-  return { pty, preview, stopWorkspaceWatch, launcher };
+  return { pty, preview, sshForward, stopWorkspaceWatch, launcher };
 }
 
 module.exports = { registerIpc };

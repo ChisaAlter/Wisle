@@ -169,7 +169,7 @@ function createCloudApiClient(options = {}) {
   /**
    * @param {string} serverOrigin
    * @param {string} apiPath
-   * @param {{ method?: string, accessToken?: string, headers?: Record<string, string>, body?: unknown, fallbackCode?: string, timeoutMs?: number }} [reqOpts]
+   * @param {{ method?: string, accessToken?: string, headers?: Record<string, string>, body?: unknown, rawJsonBody?: Uint8Array | string, fallbackCode?: string, timeoutMs?: number }} [reqOpts]
    */
   async function requestJson(serverOrigin, apiPath, reqOpts = {}) {
     const origin = normalizeServerOrigin(serverOrigin);
@@ -186,11 +186,14 @@ function createCloudApiClient(options = {}) {
     if (typeof reqOpts.accessToken === 'string' && reqOpts.accessToken.trim()) {
       headers.Authorization = `Bearer ${reqOpts.accessToken.trim()}`;
     }
-    /** @type {string | undefined} */
-    let bodyText;
-    if (reqOpts.body !== undefined) {
+    /** @type {string | Uint8Array | undefined} */
+    let requestBody;
+    if (reqOpts.rawJsonBody instanceof Uint8Array || typeof reqOpts.rawJsonBody === 'string') {
       headers['Content-Type'] = 'application/json';
-      bodyText = JSON.stringify(reqOpts.body);
+      requestBody = reqOpts.rawJsonBody;
+    } else if (reqOpts.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      requestBody = JSON.stringify(reqOpts.body);
     }
     const timeoutMs = Number.isFinite(reqOpts.timeoutMs) && Number(reqOpts.timeoutMs) > 0
       ? Number(reqOpts.timeoutMs)
@@ -202,7 +205,7 @@ function createCloudApiClient(options = {}) {
       response = await fetchImpl(url, {
         method: reqOpts.method || 'GET',
         headers,
-        body: bodyText,
+        body: /** @type {any} */ (requestBody),
         signal,
       });
     } catch (error) {
@@ -516,19 +519,21 @@ function createCloudApiClient(options = {}) {
 
   /**
    * Upload a Portable Session Bundle v1 to create a Space cloud session (`POST /api/v1/spaces/:spaceId/sessions/import`).
+   * Accepts either a pre-serialized UTF-8 JSON `Uint8Array` (from the bundle worker) or a plain object.
    * @param {string} serverOrigin
    * @param {string} accessToken
    * @param {string} spaceId
-   * @param {Record<string, any>} bundlePayload
+   * @param {Record<string, any> | Uint8Array} bundlePayload
    */
   async function importSessionBundle(serverOrigin, accessToken, spaceId, bundlePayload) {
+    const isRawBytes = bundlePayload instanceof Uint8Array;
     return await requestJson(
       serverOrigin,
       `/api/v1/spaces/${encodeURIComponent(spaceId)}/sessions/import`,
       {
         method: 'POST',
         accessToken,
-        body: bundlePayload,
+        ...(isRawBytes ? { rawJsonBody: bundlePayload } : { body: bundlePayload }),
         fallbackCode: 'SESSION_BUNDLE_IMPORT_FAILED',
       },
     );

@@ -2220,7 +2220,7 @@ test('unchanged live refreshes keep the surface until inference or input changes
     'consuming an input update does not leave continuous redraw enabled');
 });
 
-test('sleep paces at 15fps while carried interaction still commits at 60fps display refresh', async () => {
+test('sleep paces at 15fps with 1Hz inference while carried interaction still commits at 60fps display refresh', async () => {
   const petPickUp = loadPet();
   preparePetMount(petPickUp);
   petPickUp.run('__session.run = () => new Promise(() => {})');
@@ -2242,6 +2242,8 @@ test('sleep paces at 15fps while carried interaction still commits at 60fps disp
   petSleep.run(`setStill('sleep'); stillCtl.alpha = 1;
     sleeping = true; tickStill._nextZzz = Infinity;
     pointer.x = -1000; pointer.y = -1000; petPerf.start();`);
+  assert.ok(petSleep.run('inferenceGapMs(performance.now())') >= 1000,
+    'sleeping inference runs at 1 Hz or less');
   petSleep.setNow(petSleep.now() + 16);
   petSleep.run('__advanceMount(0)');
   assert.equal(petSleep.run('petPerf.snapshot().paint.count'), 1,
@@ -3029,4 +3031,309 @@ test('pet chat model picker toggles on trigger, closes on card non-menu clicks a
   pet.run('petLifetime.dispose()');
   assert.equal(pet.trigger.listenerCount(), 0, 'dispose releases trigger listeners');
   assert.equal(pet.doc.listenerCount(), 0, 'dispose releases document listeners');
+});
+
+test('WebGPU session caches GPUBindGroup, avoids per-frame pixel readbacks, and skips 2D blur in srFrame', async () => {
+  const pet = loadPet();
+  pet.run(`
+    FRAME = 512; CROP = { x: 60, y: 20, w: 390, h: 492 };
+    allocOutput();
+    globalThis.__bindGroupCalls = 0;
+    globalThis.__metaMapCalls = 0;
+    globalThis.__createdBuffers = [];
+    globalThis.__putImageDataCalls = 0;
+    globalThis.__blurWrites = 0;
+    globalThis.__upscaleCalls = 0;
+    globalThis.__attachedSource = null;
+    globalThis.__metaWords = new Uint32Array([220, 100, 40, 320, 460]);
+    outCtx.putImageData = () => { __putImageDataCalls++; };
+
+    const origCreateElement = document.createElement.bind(document);
+    document.createElement = (tag) => {
+      const el = origCreateElement(tag);
+      if (tag === 'canvas') {
+        const origGetContext = el.getContext.bind(el);
+        el.getContext = (type, opts) => {
+          if (type === 'webgpu') {
+            return {
+              configure() {},
+              getCurrentTexture() { return { label: 'canvas-tex' }; },
+            };
+          }
+          const ctx = origGetContext(type, opts);
+          if (ctx && type === '2d') {
+            let filterVal = 'none';
+            Object.defineProperty(ctx, 'filter', {
+              get() { return filterVal; },
+              set(v) {
+                filterVal = v;
+                if (String(v).includes('blur')) { __blurWrites++; }
+              },
+              configurable: true,
+            });
+          }
+          return ctx;
+        };
+      }
+      return el;
+    };
+
+    globalThis.GPUMapMode = { READ: 1 };
+    globalThis.GPUBufferUsage = { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, STORAGE: 128 };
+    globalThis.GPUTextureUsage = { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 };
+    const device = {
+      createShaderModule() { return {}; },
+      async createComputePipelineAsync() { return { getBindGroupLayout() { return {}; } }; },
+      createTexture() { return { createView() { return {}; } }; },
+      createBuffer(desc) {
+        __createdBuffers.push(desc.size);
+        return {
+          size: desc.size,
+          async mapAsync() { __metaMapCalls++; },
+          getMappedRange() { return __metaWords.buffer; },
+          unmap() {},
+        };
+      },
+      createBindGroup() { __bindGroupCalls++; return { id: __bindGroupCalls }; },
+      createCommandEncoder() {
+        return {
+          beginComputePass() {
+            return { setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} };
+          },
+          copyTextureToTexture() {},
+          copyBufferToBuffer() {},
+          finish() { return {}; },
+        };
+      },
+      queue: { writeBuffer() {}, submit() {} },
+    };
+    globalThis.ort = { env: { webgpu: { device } } };
+    globalThis.Anime4KJS = {
+      ANIME4KJS_SIMPLE_M_2X: [],
+      ImageUpscaler: class {
+        static isSupported() { return true; }
+        attachSource(src, glCanvas) {
+          __attachedSource = src;
+          glCanvas.width = src.width * 2;
+          glCanvas.height = src.height * 2;
+        }
+        upscale() { __upscaleCalls++; }
+      },
+    };
+    sessionOnGpu = true;
+    poseGpuBuffer = {}; poseTensor = {}; imageTensor = {};
+    globalThis.__gpuBufA = { id: 'A' };
+    globalThis.__gpuBufB = { id: 'B' };
+    globalThis.__activeBuf = __gpuBufA;
+    session = {
+      run: async () => ({
+        rgba_f: { gpuBuffer: __activeBuf, dispose() {} },
+      }),
+    };
+  `);
+  await pet.run('initGpuPixels()');
+  pet.run('initSr()');
+  assert.ok(pet.run('__createdBuffers.every((s) => s <= 64)'),
+    'WebGPU path allocates no 1 MiB pixel staging buffer');
+  assert.equal(pet.run('__attachedSource === gpuPixels.srCanvas'), true,
+    'Anime4K attaches directly to the WebGPU-backed offscreen canvas');
+
+  // Frame 1: reads 20-byte metadata to validate alphaMax and seed charRect.
+  await pet.run('renderFrame()');
+  assert.equal(pet.run('__bindGroupCalls'), 1);
+  assert.equal(pet.run('__metaMapCalls'), 1);
+  assert.equal(pet.run('__putImageDataCalls'), 0);
+  assert.equal(pet.run('__blurWrites'), 0);
+  assert.equal(pet.run('__upscaleCalls'), 1);
+  assert.ok(pet.run('charRect !== null'), 'charRect is populated from GPU metadata');
+
+  // Steady-state frames with the same gpuBuffer: zero bind-group allocations, zero mapAsync readbacks.
+  await pet.run('renderFrame()');
+  await pet.run('renderFrame()');
+  assert.equal(pet.run('__bindGroupCalls'), 1, 'GPUBindGroup is reused for identical out.gpuBuffer');
+  assert.equal(pet.run('__metaMapCalls'), 1, 'steady-state idle frames perform zero mapAsync readbacks');
+  assert.equal(pet.run('__blurWrites'), 0, 'srFrame performs zero 2D blur(10px) passes');
+  assert.equal(pet.run('__putImageDataCalls'), 0, 'renderFrame performs zero putImageData calls');
+
+  // Different gpuBuffer identity allocates a new bind group once and caches it.
+  pet.run('__activeBuf = __gpuBufB');
+  await pet.run('renderFrame()');
+  await pet.run('renderFrame()');
+  assert.equal(pet.run('__bindGroupCalls'), 2, 'new out.gpuBuffer identity caches its own GPUBindGroup');
+  assert.equal(pet.run('__metaMapCalls'), 1, 'steady-state frames still perform zero readbacks');
+});
+
+test('document.hidden pauses the rAF loop and visibilitychange resumes it cleanly', async () => {
+  const pet = loadPet();
+  preparePetMount(pet);
+  pet.run(`
+    globalThis.__inferRuns = 0;
+    __session.run = async () => { __inferRuns++; return { rgba_f: { data: new Float32Array(16).fill(255), dispose() {} } }; };
+    const visListeners = [];
+    const origAdd = document.addEventListener.bind(document);
+    document.addEventListener = (type, fn, opts) => {
+      if (type === 'visibilitychange') { visListeners.push(fn); }
+      return origAdd(type, fn, opts);
+    };
+    globalThis.__emitVisibility = () => { for (const fn of [...visListeners]) fn(); };
+    document.hidden = false;
+  `);
+  await pet.run('mount()');
+  assert.equal(pet.run('__raf.length'), 1, 'loop is scheduled while visible');
+
+  // Hide document: next queued rAF exits without rescheduling or running inference.
+  pet.run('document.hidden = true; __emitVisibility();');
+  pet.setNow(pet.now() + 100);
+  pet.run('__raf.shift()(performance.now())');
+  assert.equal(pet.run('__raf.length'), 0, 'hidden document schedules zero rAF ticks');
+  assert.equal(pet.run('__inferRuns'), 0, 'hidden document runs zero inferences');
+
+  // Restore visibility: visibilitychange resumes the loop cleanly.
+  pet.run('document.hidden = false; __emitVisibility();');
+  assert.equal(pet.run('__raf.length'), 1, 'restoring visibility reschedules the rAF loop');
+  pet.setNow(pet.now() + 100);
+  pet.run('__raf.shift()(performance.now())');
+  assert.equal(pet.run('__inferRuns'), 1, 'resumed loop runs inference normally');
+});
+
+test('rig fallback clears only dirty rects during steady animation and full-clears only on state swap or resize', () => {
+  const pet = loadPet();
+  pet.run(`
+    session = null;
+    rig.ready = true;
+    rig.mf = { char_bbox: [0, 0, 200, 200], parts: {} };
+    drawRig = () => {};
+    painted = true;
+    petPerf.start();
+  `);
+  // Steady frames: zero fullSurfaceClear increments and no full-window clearRect.
+  pet.canvas.ctx.ops.length = 0;
+  pet.run('paintFrame(); paintFrame(); paintFrame();');
+  assert.equal(pet.run('petPerf.snapshot().counts.fullSurfaceClear || 0'), 0,
+    'steady rig frames do not trigger full-surface clears');
+  const fullClears = pet.canvas.ctx.ops.filter((op) => op[0] === 'clearRect'
+    && op[1] === 0 && op[2] === 0 && op[3] === 1280 && op[4] === 720);
+  assert.equal(fullClears.length, 0, 'steady rig frames clear only dirty rects');
+
+  // State swap increments fullSurfaceClear once.
+  pet.run('setStill("sleep"); paintFrame();');
+  assert.equal(pet.run('petPerf.snapshot().counts.fullSurfaceClear'), 1,
+    'state swap triggers a single full-surface clear');
+  pet.run('paintFrame();');
+  assert.equal(pet.run('petPerf.snapshot().counts.fullSurfaceClear'), 1,
+    'subsequent frames in the new state return to dirty-rect clearing');
+
+  // Canvas resize increments fullSurfaceClear once.
+  pet.run('resizeCanvas();');
+  assert.equal(pet.run('petPerf.snapshot().counts.fullSurfaceClear'), 2,
+    'canvas resize triggers a full-surface clear');
+});
+
+test('stationary pet with open chat, picker, and feedback performs zero DOM reads/writes per rAF tick and batches reads before writes', async (t) => {
+  const pet = loadPetWithChatDom();
+  t.after(() => pet.run('petLifetime.dispose()'));
+  pet.run(`
+    globalThis.__domOps = [];
+    globalThis.__roCallbacks = [];
+    globalThis.ResizeObserver = class {
+      constructor(cb) { this.cb = cb; __roCallbacks.push(cb); }
+      observe() {}
+      disconnect() {}
+    };
+    const instrumentEl = (el, name, w, h) => {
+      let left = '';
+      let top = '';
+      Object.defineProperty(el, 'offsetWidth', {
+        get() { __domOps.push('read:' + name + ':w'); return w; },
+        configurable: true,
+      });
+      Object.defineProperty(el, 'offsetHeight', {
+        get() { __domOps.push('read:' + name + ':h'); return h; },
+        configurable: true,
+      });
+      const origStyle = el.style || {};
+      el.style = new Proxy(origStyle, {
+        set(target, prop, value) {
+          if (prop === 'left' || prop === 'top') {
+            __domOps.push('write:' + name + ':' + String(prop));
+            if (prop === 'left') left = value;
+            if (prop === 'top') top = value;
+          }
+          target[prop] = value;
+          return true;
+        },
+        get(target, prop) {
+          if (prop === 'left') return left;
+          if (prop === 'top') return top;
+          return target[prop];
+        },
+      });
+    };
+    instrumentEl(chatEl, 'chat', 248, 160);
+    instrumentEl(chatPickerEl, 'picker', 140, 90);
+    instrumentEl(chatFeedbackEl, 'feedback', 180, 32);
+    const triggerEl = chatPart('#pc-model-trigger');
+    const baseTriggerRect = triggerEl.getBoundingClientRect();
+    triggerEl.getBoundingClientRect = () => {
+      __domOps.push('read:trigger:rect');
+      const ox = parseFloat(chatEl.style.left) || 0;
+      const oy = parseFloat(chatEl.style.top) || 0;
+      return {
+        ...baseTriggerRect,
+        left: ox + 120,
+        right: ox + 230,
+        top: oy + 12,
+        bottom: oy + 36,
+      };
+    };
+    chatGroups = [{
+      id: 'deepseek',
+      name: 'DeepSeek',
+      models: [{ id: 'chat', name: 'DeepSeek Chat', efforts: [], defaultEffort: '' }],
+    }];
+    chatRenderModels({ provider: 'deepseek', model: 'chat' });
+    // Prepare mounted display loop on the same chat-instrumented harness.
+    globalThis.__raf = [];
+    globalThis.requestAnimationFrame = (fn) => { __raf.push(fn); return __raf.length; };
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.createSession = async () => ({ run: async () => new Promise(() => {}) });
+    globalThis.loadImageTensor = async () => ({});
+    globalThis.initGpuPixels = async () => {};
+    globalThis.initSr = () => {};
+  `);
+  await pet.run('mount()');
+  pet.run(`
+    toggleChat(true);
+    chatShowPicker('root');
+    showChatFeedback('已复制');
+    // Consume initial rAF so loop._bk is seeded.
+    __raf.shift()(performance.now());
+    __domOps.length = 0;
+  `);
+
+  // Stationary pet: 5 consecutive rAF ticks perform zero DOM layout reads and zero style writes.
+  let now = pet.run('performance.now()') + 20;
+  for (let i = 0; i < 5; i += 1) {
+    now += 20;
+    pet.run(`__raf.shift()(${now})`);
+  }
+  assert.deepEqual(Array.from(pet.run('__domOps')), [],
+    'stationary pet with open chat, picker, and feedback performs zero DOM reads or style writes per rAF tick');
+
+  // Moving the pet triggers syncChatPos with ALL reads strictly before ALL writes.
+  pet.run('drawPos.x += 40; drawPos.y += 20;');
+  now += 20;
+  pet.run(`__raf.shift()(${now})`);
+  const moveOps = Array.from(pet.run('__domOps'));
+  const firstWrite = moveOps.findIndex((op) => op.startsWith('write:'));
+  const lastRead = moveOps.findLastIndex((op) => op.startsWith('read:'));
+  assert.ok(firstWrite > 0 && lastRead < firstWrite,
+    `all DOM reads must precede all style writes (got ${JSON.stringify(moveOps)})`);
+
+  // ResizeObserver callback with unchanged position skips style writes.
+  pet.run('__domOps.length = 0; __roCallbacks[0]();');
+  const roOps = Array.from(pet.run('__domOps'));
+  assert.ok(roOps.some((op) => op.startsWith('read:')), 'ResizeObserver triggers layout check');
+  assert.equal(roOps.filter((op) => op.startsWith('write:')).length, 0,
+    'unchanged coordinates skip style writes');
 });

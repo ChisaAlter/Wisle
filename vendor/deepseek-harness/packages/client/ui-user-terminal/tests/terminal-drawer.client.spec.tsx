@@ -30,6 +30,9 @@ const ghosttyState = vi.hoisted(() => ({ instances: [] as Array<{
     onCopy: (text: string) => void
     beforeKey: (event: KeyboardEvent) => boolean
     onLinkActivate: (text: string, event: MouseEvent) => void
+    inputLabel?: string
+    focusEscapeHint?: string
+    onFocusEscape?: () => void
     font?: { family?: string, size?: number }
     theme?: unknown
   }
@@ -410,7 +413,7 @@ describe('TerminalDrawer', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Copy' }))
     expect(b.writeClipboard).toHaveBeenCalledWith('http://127.0.0.1:5173')
     fireEvent.click(screen.getByRole('button', { name: 'Open link' }))
-    expect(b.openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:5173')
+    expect(b.openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:5173', { cwd: '/work' })
     fireEvent.click(screen.getByRole('button', { name: 'Add to chat' }))
     expect(b.mentionTerminal).toHaveBeenCalledWith(SID, 'http://127.0.0.1:5173')
     term.options.onCopy('copied-bytes')
@@ -502,7 +505,7 @@ describe('TerminalDrawer', () => {
     })
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' })
     term.options.onLinkActivate('http://127.0.0.1:5173', { ctrlKey: true, metaKey: false } as MouseEvent)
-    expect(b.openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:5173')
+    expect(b.openLocalUrl).toHaveBeenCalledWith('http://127.0.0.1:5173', { cwd: '/work' })
     term.options.onLinkActivate('http://127.0.0.1:5173', { ctrlKey: false, metaKey: false } as MouseEvent)
     expect(b.openLocalUrl).toHaveBeenCalledTimes(1)
   })
@@ -1079,6 +1082,78 @@ describe('TerminalPane', () => {
     view.unmount()
     await new Promise<void>(resolve => { window.setTimeout(resolve, 40) })
     expect(ghosttyState.instances.at(-1)?.disposed).toBe(true)
+  })
+
+  it('resizes the terminal drawer via keyboard on ResizeSeparator and via single-pointer height step buttons', async () => {
+    const origInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true })
+    try {
+      const ctx = await mount({ cwd: '/tmp/repo' })
+      const separator = screen.getByRole('separator', { name: 'Resize terminal drawer' })
+      expect(separator.tabIndex).toBe(0)
+      expect(separator.getAttribute('aria-valuemin')).toBe('180')
+      expect(separator.getAttribute('aria-valuemax')).toBe('600')
+      expect(separator.getAttribute('aria-valuenow')).toBe('280')
+
+      fireEvent.keyDown(separator, { key: 'ArrowUp' })
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(304)
+      expect(separator.getAttribute('aria-valuenow')).toBe('304')
+
+      fireEvent.keyDown(separator, { key: 'ArrowDown' })
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(280)
+      expect(separator.getAttribute('aria-valuenow')).toBe('280')
+
+      fireEvent.keyDown(separator, { key: 'PageUp' })
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(376)
+      expect(separator.getAttribute('aria-valuenow')).toBe('376')
+
+      fireEvent.keyDown(separator, { key: 'PageDown' })
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(280)
+
+      fireEvent.keyDown(separator, { key: 'Home' })
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(180)
+      expect(separator.getAttribute('aria-valuenow')).toBe('180')
+
+      const decreaseBtn = screen.getByRole('button', { name: 'Decrease terminal height' }) as HTMLButtonElement
+      const increaseBtn = screen.getByRole('button', { name: 'Increase terminal height' }) as HTMLButtonElement
+      expect(decreaseBtn.disabled).toBe(true)
+      expect(increaseBtn.disabled).toBe(false)
+
+      fireEvent.click(increaseBtn)
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(204)
+      expect(separator.getAttribute('aria-valuenow')).toBe('204')
+
+      fireEvent.keyDown(separator, { key: 'End' })
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(600)
+      expect(separator.getAttribute('aria-valuenow')).toBe('600')
+      expect(increaseBtn.disabled).toBe(true)
+      expect(decreaseBtn.disabled).toBe(false)
+
+      fireEvent.click(decreaseBtn)
+      expect(ctx.setTerminalDrawer).toHaveBeenLastCalledWith(576)
+      expect(separator.getAttribute('aria-valuenow')).toBe('576')
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true })
+    }
+  })
+
+  it('passes localized focus-escape hint and moves focus to the drawer toolbar without closing the drawer', async () => {
+    const ctx = await mount({ cwd: '/tmp/repo' })
+    fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+    await waitFor(() => {
+      expect(ghosttyState.instances.length).toBeGreaterThan(0)
+    })
+    const instance = ghosttyState.instances.at(-1)!
+    expect(instance.options.focusEscapeHint).toBe('Press Ctrl+Shift+M to leave terminal focus')
+    expect(typeof instance.options.onFocusEscape).toBe('function')
+
+    act(() => {
+      instance.options.onFocusEscape?.()
+    })
+    expect(ctx.toggleTerminalDrawer).not.toHaveBeenCalled()
+    expect(ctx.ptyWrite).not.toHaveBeenCalled()
+    const toolbar = document.querySelector('[data-terminal-toolbar]')
+    expect(toolbar?.contains(document.activeElement)).toBe(true)
   })
 
   it('shows docked failure triage bar on non-zero exit and populates composer via Ask agent to fix, Add to chat, and Dismiss', async () => {
