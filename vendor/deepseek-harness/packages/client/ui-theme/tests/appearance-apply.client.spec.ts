@@ -9,6 +9,7 @@ import { apply as themeApply, inject as themeInject } from '@deepseek-ai/dsh-cli
 import {
   appearanceFontStack, applyAppearanceDocumentExtras, BACKDROP_ATTR, cssFontFamilies,
   disposeAppearanceDocumentExtras, METALLIC_PAINT_ATTR, quoteFontFamilyName, resolveBackdropMode,
+  WINDOW_BLURRED_ATTR,
 } from '../src/appearance-apply.ts'
 import {
   GRADIENT_ATTR, GRADIENT_CANVAS_ID, GRADIENT_LAYER_ID, TRANSPARENT_ATTR, WALLPAPER_ATTR, WALLPAPER_LAYER_ID,
@@ -385,6 +386,29 @@ describe('applyAppearanceDocumentExtras', () => {
       disposeAppearanceDocumentExtras()
       rafSpy.mockRestore()
       cancelRafSpy.mockRestore()
+    }
+  })
+
+  it('tracks window focus/blur onto data-dshd-window-blurred and cleans up on dispose', () => {
+    const base = { fontFamilySans: '', fontFamilyCode: '', fontSizeInterface: 16, fontSizeCode: 13 }
+    let focused = true
+    const focusSpy = vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
+    try {
+      applyAppearanceDocumentExtras(base)
+      expect(document.documentElement.hasAttribute(WINDOW_BLURRED_ATTR)).toBe(false)
+
+      focused = false
+      window.dispatchEvent(new Event('blur'))
+      expect(document.documentElement.hasAttribute(WINDOW_BLURRED_ATTR)).toBe(true)
+
+      focused = true
+      window.dispatchEvent(new Event('focus'))
+      expect(document.documentElement.hasAttribute(WINDOW_BLURRED_ATTR)).toBe(false)
+
+      disposeAppearanceDocumentExtras()
+      expect(document.documentElement.hasAttribute(WINDOW_BLURRED_ATTR)).toBe(false)
+    } finally {
+      focusSpy.mockRestore()
     }
   })
 })

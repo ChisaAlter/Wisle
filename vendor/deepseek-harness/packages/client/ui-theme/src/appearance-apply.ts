@@ -115,11 +115,44 @@ export interface AppearanceDocumentExtras {
 }
 
 /**
+ * Sync window focus/visibility state onto `documentElement` so non-menu backdrop
+ * blur layers degrade smoothly when unfocused/hidden and release GPU idle load.
+ */
+export const WINDOW_BLURRED_ATTR = 'data-dshd-window-blurred'
+
+let unbindWindowBlurState: (() => void) | null = null
+
+function syncWindowBlurAttr(): void {
+  if (typeof document === 'undefined') return
+  const hidden = document.visibilityState === 'hidden'
+  const unfocused = typeof document.hasFocus === 'function' && !document.hasFocus()
+  document.documentElement.toggleAttribute(WINDOW_BLURRED_ATTR, hidden || unfocused)
+}
+
+function bindWindowBlurObserver(): void {
+  syncWindowBlurAttr()
+  if (unbindWindowBlurState !== null || typeof window === 'undefined' || typeof document === 'undefined') return
+  const onFocus = (): void => { syncWindowBlurAttr() }
+  const onBlur = (): void => { document.documentElement.setAttribute(WINDOW_BLURRED_ATTR, '') }
+  const onVisibility = (): void => { syncWindowBlurAttr() }
+  window.addEventListener('focus', onFocus)
+  window.addEventListener('blur', onBlur)
+  document.addEventListener('visibilitychange', onVisibility)
+  unbindWindowBlurState = () => {
+    window.removeEventListener('focus', onFocus)
+    window.removeEventListener('blur', onBlur)
+    document.removeEventListener('visibilitychange', onVisibility)
+    unbindWindowBlurState = null
+  }
+}
+
+/**
  * Write typography extras onto `documentElement`. Safe in non-browser tests.
  * @param extras - current appearance extras.
  */
 export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras): void {
   if (typeof document === 'undefined') return
+  bindWindowBlurObserver()
   const root = document.documentElement
   const minimal = extras.minimalMode === true
   if (root.hasAttribute('data-dsh-minimal') !== minimal) {
@@ -192,10 +225,12 @@ export function applyAppearanceDocumentExtras(extras: AppearanceDocumentExtras):
  * animation loops from surviving plugin disposal.
  */
 export function disposeAppearanceDocumentExtras(): void {
+  unbindWindowBlurState?.()
   disposeWallpaperLayer()
   disposeCursorFxLayer()
   if (typeof document === 'undefined') return
   const root = document.documentElement
+  root.removeAttribute(WINDOW_BLURRED_ATTR)
   root.removeAttribute(TRANSPARENT_ATTR)
   root.removeAttribute(METALLIC_PAINT_ATTR)
 }

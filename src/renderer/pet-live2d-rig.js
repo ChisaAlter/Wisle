@@ -55,7 +55,7 @@ async function loadStill(name) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const cx = c.getContext('2d', { willReadFrequently: true });
+  const cx = c.getContext('2d');
   cx.drawImage(img, 0, 0);
   const { data } = cx.getImageData(0, 0, w, h);
   let minX = w; let minY = h; let maxX = -1; let maxY = -1;
@@ -512,5 +512,234 @@ function drawRig() {
     y: petH() - 2 + (box[1] - RIG_FEET[1]) * S,
     bottom: petH() - 2 + (box[3] - RIG_FEET[1]) * S,
   };
+}
+
+/** @type {{ canvas: HTMLCanvasElement | null, ctx: CanvasRenderingContext2D | null, key: string, charRect: any }} */
+const rigCache = { canvas: null, ctx: null, key: '', charRect: null };
+
+/**
+ * Resolve effective rig pose parameters without mutating rigShell transitions.
+ * @returns {{ P: Record<string, any>, S: number, opacity: number, hanging: boolean }}
+ */
+function resolveRigPose() {
+  const S = rigScale();
+  /** @type {Record<string, any>} */
+  const base = rigBase();
+  /** @type {Record<string, any>} */
+  const P = { ...base };
+  /** @type {Record<string, (p: Record<string, any>, t: number, dt: number) => void>} */
+  const states = RIG_STATES;
+  const prog = stillCtl.name ? (states[String(stillCtl.name)] || null) : null;
+  if (prog && stillCtl.alpha > 0.01) {
+    /** @type {Record<string, any>} */
+    const over = { ...base };
+    prog(over, rigT, 1 / 60);
+    const a = smooth(clamp01(stillCtl.alpha));
+    for (const k of RIG_NUM_KEYS) {
+      P[k] = base[k] + (over[k] - base[k]) * a;
+    }
+    if (a > 0.4) {
+      P.expr = over.expr;
+      P.pivot = over.pivot;
+      P.body = over.body;
+    }
+  }
+  P.allRot += fx.rot;
+  P.allDy += fx.dy / S;
+  const opacity = Math.max(0.3, Math.min(1, settings.opacity || 1));
+  const hanging = Boolean(P.pivot === 'grab' && (dragging || thrown));
+  return { P, S, opacity, hanging };
+}
+
+/**
+ * Compute transformed anchor-relative local extent box for standing rig poses.
+ * @param {any} mf
+ * @param {Record<string, any>} P
+ * @param {number} S
+ * @returns {{ minX: number, minY: number, w: number, h: number, anchorOffsetX: number, anchorOffsetY: number }}
+ */
+function rigLocalExtent(mf, P, S) {
+  const cb = mf.char_bbox;
+  const tb = mf.tail.bbox_in_master;
+  const sb = mf.body.bbox_in_master;
+  const margin = 90 + Math.ceil(Math.abs(P.headDx || 0) + Math.abs(P.headDy || 0));
+  const minMx = Math.min(cb[0], tb[0], sb[0]) - margin;
+  const minMy = Math.min(cb[1], tb[1], sb[1]) - margin;
+  const maxMx = Math.max(cb[2], tb[2], sb[2]) + margin;
+  const maxMy = Math.max(cb[3], tb[3], sb[3]) + margin;
+  const cos = Math.cos(P.allRot);
+  const sin = Math.sin(P.allRot);
+  const signX = facing < 0 ? -1 : 1;
+  let minX = 1e9;
+  let minY = 1e9;
+  let maxX = -1e9;
+  let maxY = -1e9;
+  for (const mx of [minMx, maxMx]) {
+    for (const my of [minMy, maxMy]) {
+      const lx = (mx - RIG_FEET[0]) * fx.sx;
+      const ly = (my - RIG_FEET[1]) * fx.sy;
+      const rx = ((lx * cos - ly * sin) + P.allDx) * S * signX;
+      const ry = ((lx * sin + ly * cos) + P.allDy) * S;
+      if (rx < minX) { minX = rx; }
+      if (rx > maxX) { maxX = rx; }
+      if (ry < minY) { minY = ry; }
+      if (ry > maxY) { maxY = ry; }
+    }
+  }
+  const pad = 4;
+  const offX = pad - Math.floor(minX);
+  const offY = pad - Math.floor(minY);
+  return {
+    minX: Math.floor(minX) - pad,
+    minY: Math.floor(minY) - pad,
+    w: Math.max(1, Math.ceil(maxX) - Math.floor(minX) + pad * 2),
+    h: Math.max(1, Math.ceil(maxY) - Math.floor(minY) + pad * 2),
+    anchorOffsetX: offX,
+    anchorOffsetY: offY,
+  };
+}
+
+/**
+ * Compute tight screen-space bounding rect for standing rig clearing.
+ * @param {Record<string, any> | undefined} [poseParams]
+ * @param {number | undefined} [scaleVal]
+ * @returns {{ x: number, y: number, w: number, h: number, destX: number, destY: number, localW: number, localH: number, anchorOffsetX: number, anchorOffsetY: number }}
+ */
+function rigDirtyRect(poseParams, scaleVal) {
+  const mf = /** @type {any} */ (rig.mf);
+  if (!mf) {
+    const x = Math.floor(drawPos.x) - 24;
+    const y = Math.floor(drawPos.y) - 24;
+    return { x, y, w: petW() + 48, h: petH() + 48, destX: x, destY: y, localW: petW() + 48, localH: petH() + 48, anchorOffsetX: petW() / 2 + 24, anchorOffsetY: petH() + 22 };
+  }
+  const resolved = resolveRigPose();
+  const P = poseParams || resolved.P;
+  const S = scaleVal !== undefined ? scaleVal : resolved.S;
+  const ext = rigLocalExtent(mf, P, S);
+  const anchorX = drawPos.x + petW() / 2;
+  const anchorY = drawPos.y + petH() - 2;
+  const destX = anchorX - ext.anchorOffsetX;
+  const destY = anchorY - ext.anchorOffsetY;
+  return {
+    x: Math.floor(destX) - 1,
+    y: Math.floor(destY) - 1,
+    w: ext.w + 2,
+    h: ext.h + 2,
+    destX,
+    destY,
+    localW: ext.w,
+    localH: ext.h,
+    anchorOffsetX: ext.anchorOffsetX,
+    anchorOffsetY: ext.anchorOffsetY,
+  };
+}
+
+/**
+ * Resolve prospective rig shell crossfade state for cache keys.
+ * @param {any} mf
+ * @param {Record<string, any>} P
+ * @returns {{ shellKey: string, effectivePrev: string, blendBucket: number }}
+ */
+function rigShellCacheTuple(mf, P) {
+  const shells = mf.shells;
+  let shellKey = 'neutral';
+  if (P.body && shells && shells[P.body]) { shellKey = P.body; }
+  else if (shells && shells[P.expr]) { shellKey = P.expr; }
+  const curShell = String(rigShell.cur || '');
+  if (shellKey !== curShell) {
+    const bandStep = BLINK_BANDS.has(shellKey) && BLINK_BANDS.has(curShell);
+    return { shellKey, effectivePrev: bandStep ? '' : curShell, blendBucket: 0 };
+  }
+  if (rigShell.prev && (rigT - rigShell.swapT) < 0.14) {
+    return { shellKey, effectivePrev: String(rigShell.prev), blendBucket: Math.round(((rigT - rigShell.swapT) / 0.14) * 32) };
+  }
+  return { shellKey, effectivePrev: '', blendBucket: 32 };
+}
+
+/**
+ * Quantized pose/asset signature for rig offscreen caching and idle change detection.
+ * @param {boolean} includePosition
+ * @returns {string}
+ */
+function rigStateSignature(includePosition) {
+  const mf = /** @type {any} */ (rig.mf);
+  if (!mf) { return ''; }
+  const { P, S, opacity, hanging } = resolveRigPose();
+  const shell = rigShellCacheTuple(mf, P);
+  const starStep = stillCtl.name === 'star' && stillCtl.alpha > 0.4
+    ? Math.round((0.8 + 0.2 * Math.sin(rigT * 14)) * 40) : 0;
+  const parts = [
+    shell.shellKey, shell.effectivePrev, shell.blendBucket, starStep,
+    Math.round(P.tailRot * 200), Math.round(P.bodyRot * 200),
+    Math.round(P.headRot * 200), Math.round(P.headDx * 4), Math.round(P.headDy * 4),
+    Math.round(P.bodySx * 200), Math.round(P.bodySy * 200),
+    Math.round(P.allRot * 200), Math.round(P.allDx * 4), Math.round(P.allDy * 4),
+    Math.round(fx.sx * 200), Math.round(fx.sy * 200),
+    facing < 0 ? -1 : 1, hanging ? 1 : 0, S.toFixed(4),
+    Math.round(opacity * 100), window.devicePixelRatio || 1, Object.keys(rig.imgs).length,
+  ];
+  if (includePosition) {
+    parts.push(Math.round(drawPos.x * 2), Math.round(drawPos.y * 2));
+  }
+  return parts.join('|');
+}
+
+/**
+ * Composite the rig via cached offscreen texture whenever standing pose matches.
+ * @returns {{ x: number, y: number, w: number, h: number } | undefined}
+ */
+function blitRig() {
+  const mf = /** @type {any} */ (rig.mf);
+  if (!mf) { return undefined; }
+  const { P, S, hanging } = resolveRigPose();
+  if (hanging) {
+    drawRig();
+    return undefined;
+  }
+  const rect = rigDirtyRect(P, S);
+  const key = rigStateSignature(false);
+  const dpr = window.devicePixelRatio || 1;
+  const cw = Math.max(1, Math.round(rect.localW * dpr));
+  const ch = Math.max(1, Math.round(rect.localH * dpr));
+  if (!rigCache.canvas) {
+    rigCache.canvas = document.createElement('canvas');
+    rigCache.ctx = rigCache.canvas.getContext('2d');
+  }
+  const c = rigCache.ctx;
+  if (!c) {
+    drawRig();
+    return { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+  }
+  if (rigCache.key !== key || rigCache.canvas.width !== cw || rigCache.canvas.height !== ch) {
+    rigCache.canvas.width = cw;
+    rigCache.canvas.height = ch;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, rect.localW, rect.localH);
+    const prevCtx = ctx2d;
+    const savedDx = drawPos.x;
+    const savedDy = drawPos.y;
+    ctx2d = c;
+    try {
+      drawPos.x = rect.anchorOffsetX - petW() / 2;
+      drawPos.y = rect.anchorOffsetY - petH() + 2;
+      drawRig();
+      const box = mf.char_bbox;
+      rigCache.charRect = {
+        x: petW() / 2 + (box[0] - RIG_FEET[0]) * S,
+        right: petW() / 2 + (box[2] - RIG_FEET[0]) * S,
+        y: petH() - 2 + (box[1] - RIG_FEET[1]) * S,
+        bottom: petH() - 2 + (box[3] - RIG_FEET[1]) * S,
+      };
+    } finally {
+      drawPos.x = savedDx;
+      drawPos.y = savedDy;
+      ctx2d = prevCtx;
+    }
+    rigCache.key = key;
+  } else if (rigCache.charRect) {
+    charRect = rigCache.charRect;
+  }
+  ctx2d.drawImage(rigCache.canvas, rect.destX, rect.destY, rect.localW, rect.localH);
+  return { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
 }
 
