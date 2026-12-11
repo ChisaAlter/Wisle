@@ -59,11 +59,11 @@ export interface WhaleUiOwnerProps {
   instanceId: string
   /** Tab/frame title shown in the workbench tab bar and viewer chrome. */
   title: string
-  /** OpenUI source code rendered inside the sandboxed frame. */
+  /** Whale UI source code rendered inside the sandboxed frame. */
   code: string
   /** True while this Whale UI tab is the active surface. */
   active: boolean
-  /** Close this Whale UI tab (for example, when popping out to a floating overlay). */
+  /** Close this Whale UI tab. */
   onClose: () => void
 }
 

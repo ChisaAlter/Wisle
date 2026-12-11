@@ -2,15 +2,20 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { hasActiveOpenUiState, OPENUI_HIBERNATE_ROOT_MARGIN, OPENUI_STREAM_THROTTLE_MS, OpenUiFrame } from '../src/client/chat/OpenUiFrame.tsx'
-import { readOpenUiState, saveOpenUiState } from '../src/client/chat/openui.ts'
+import {
+  hasActiveWhaleUiState,
+  WHALE_UI_HIBERNATE_ROOT_MARGIN,
+  WHALE_UI_STREAM_THROTTLE_MS,
+  WhaleUiFrame,
+} from '../src/client/chat/WhaleUiFrame.tsx'
+import { readWhaleUiState, saveWhaleUiState } from '../src/client/chat/whale-ui.ts'
 import { en } from '../src/client/locale.ts'
 
 const VIEWER = '<!doctype html><html><body><main id="whale-ui"></main></body></html>'
 const INSTANCE = 'original-session:assistant-1:0:24'
 const previousShell = Object.getOwnPropertyDescriptor(window, 'shell')
 const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-type FrameProps = Parameters<typeof OpenUiFrame>[0]
+type FrameProps = Parameters<typeof WhaleUiFrame>[0]
 
 beforeEach(() => { localStorage.clear() })
 afterEach(() => {
@@ -26,17 +31,17 @@ afterEach(() => {
 
 function harness(instanceId = INSTANCE) {
   const shell = {
-    openuiViewer: vi.fn(async () => VIEWER),
-    openuiApi: vi.fn(async (_input: unknown) => ({ status: 200, body: { title: 'Lookup result' } })),
-    openuiBundle: vi.fn(async (_input: { name: string }) => 'YWJj'),
+    whaleUiViewer: vi.fn(async () => VIEWER),
+    whaleUiApi: vi.fn(async (_input: unknown) => ({ status: 200, body: { title: 'Lookup result' } })),
+    whaleUiBundle: vi.fn(async (_input: { name: string }) => 'YWJj'),
     openExternal: vi.fn(async (_url: string) => {}),
   }
   Object.defineProperty(window, 'shell', { configurable: true, value: shell })
-  const send = vi.fn<FrameProps['openUi']['send']>().mockResolvedValue({ ok: true })
+  const send = vi.fn<FrameProps['whaleUi']['send']>().mockResolvedValue({ ok: true })
   const props: FrameProps = {
     instanceId, program: 'root = Col([Text("Ready")])', language: 'whale-ui', streaming: true,
-    openUi: { identity: 'original-session:assistant-1', theme: null, locale: 'en', send,
-      readState: readOpenUiState, saveState: saveOpenUiState },
+    whaleUi: { identity: 'original-session:assistant-1', theme: null, locale: 'en', send,
+      readState: readWhaleUiState, saveState: saveWhaleUiState },
     t: makeTranslate(en),
   }
   return { shell, send, props }
@@ -65,33 +70,33 @@ function expectAction(outbound: unknown, requestId: string, result: object) {
 describe('Whale UI parent bridge', () => {
   it('keeps one isolated viewer across streamed programs, settlement, theme, locale and source changes', async () => {
     const h = harness()
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame, outbound } = await connect(view)
     expect(frame.name).toBe(`whale-ui:${INSTANCE}`)
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
     expect(frame.allowFullscreen).toBe(true)
     expect(frame.getAttribute('srcdoc')).toBe(VIEWER)
-    view.rerender(<OpenUiFrame {...h.props} program='root = Col([Text("Completed")])' streaming={false}
-      openUi={{ ...h.props.openUi, locale: 'zh', theme: { active: { colorScheme: 'light' } } as never }} />)
+    view.rerender(<WhaleUiFrame {...h.props} program='root = Col([Text("Completed")])' streaming={false}
+      whaleUi={{ ...h.props.whaleUi, locale: 'zh', theme: { active: { colorScheme: 'light' } } as never }} />)
     expect(outbound.mock.calls.at(-1)?.[0]).toMatchObject({ channel: 'whale-ui', version: 2, type: 'render',
       language: 'whale-ui', streaming: false, locale: 'zh', theme: { appearance: 'light' } })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.source'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.source'] }))
     expect(frame.hidden).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: en['openui.preview'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.preview'] }))
     expect(view.container.querySelector('iframe')).toBe(frame)
     expect(frame.hidden).toBe(false)
-    expect(h.shell.openuiViewer).toHaveBeenCalledOnce()
+    expect(h.shell.whaleUiViewer).toHaveBeenCalledOnce()
   })
 
   it('names the accessible viewer without repeating its title or a status toolbar above the answer', async () => {
     const h = harness()
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame } = await connect(view)
     expect(view.container.querySelector('header')).toBeNull()
-    expect(frame.title).toBe(en['openui.title'])
-    expect(screen.queryByText(en['openui.title'])).toBeNull()
+    expect(frame.title).toBe(en['whaleUi.title'])
+    expect(screen.queryByText(en['whaleUi.title'])).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('')
-    const toggle = screen.getByRole('button', { name: en['openui.source'] })
+    const toggle = screen.getByRole('button', { name: en['whaleUi.source'] })
     expect(toggle.textContent).toBe('')
     expect(toggle.getAttribute('type')).toBe('button')
     expect(toggle.querySelector('svg')).not.toBeNull()
@@ -101,15 +106,15 @@ describe('Whale UI parent bridge', () => {
     emit(frame, { type: 'title', title: 42 })
     expect(frame.title).toBe('ChisaBot repository overview')
     emit(frame, { type: 'title', title: '' })
-    expect(frame.title).toBe(en['openui.title'])
+    expect(frame.title).toBe(en['whaleUi.title'])
   })
 
   it.each(['keyboard', 'touch'] as const)('keeps the icon source toggle reachable by %s and retains the same edited iframe', async input => {
     const h = harness()
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'state', state: { amount: 42 } })
-    const toggle = screen.getByRole('button', { name: en['openui.source'] })
+    const toggle = screen.getByRole('button', { name: en['whaleUi.source'] })
     if (input === 'keyboard') {
       fireEvent.keyDown(document, { key: 'Tab' })
       act(() => { toggle.focus() })
@@ -123,24 +128,24 @@ describe('Whale UI parent bridge', () => {
       fireEvent.click(toggle)
     }
     expect(frame.hidden).toBe(true)
-    expect(screen.getByRole('button', { name: en['openui.preview'] }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: en['whaleUi.preview'] }).getAttribute('aria-pressed')).toBe('true')
     expect(view.container.querySelector('code')?.textContent).toBe(h.props.program)
-    fireEvent.click(screen.getByRole('button', { name: en['openui.preview'] }), { detail: input === 'keyboard' ? 0 : 1 })
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.preview'] }), { detail: input === 'keyboard' ? 0 : 1 })
     expect(frame.hidden).toBe(false)
     expect(view.container.querySelector('iframe')).toBe(frame)
-    expect(readOpenUiState(INSTANCE)).toEqual({ amount: 42 })
-    view.rerender(<OpenUiFrame {...h.props} streaming={false} />)
+    expect(readWhaleUiState(INSTANCE)).toEqual({ amount: 42 })
+    view.rerender(<WhaleUiFrame {...h.props} streaming={false} />)
     expect(outbound.mock.calls.at(-1)?.[0]).toMatchObject({ state: { amount: 42 } })
   })
 
   it('requires the exact contentWindow, channel, version and instance for actions and state', async () => {
     const h = harness()
-    const saveState = vi.fn(h.props.openUi.saveState)
-    const view = render(<OpenUiFrame {...h.props} openUi={{ ...h.props.openUi, saveState }} />)
+    const saveState = vi.fn(h.props.whaleUi.saveState)
+    const view = render(<WhaleUiFrame {...h.props} whaleUi={{ ...h.props.whaleUi, saveState }} />)
     const { frame, outbound } = await connect(view)
     const action = { type: 'action', action: 'assistant', requestId: 'send-1', message: 'Calculate' }
     emit(frame, action, window)
-    emit(frame, { ...action, channel: 'whale-openui' })
+    emit(frame, { ...action, channel: 'wrong-channel' })
     emit(frame, { ...action, version: 1 })
     emit(frame, { ...action, instanceId: 'another' })
     emit(frame, { type: 'state', state: { amount: 999 }, instanceId: 'another' })
@@ -156,35 +161,29 @@ describe('Whale UI parent bridge', () => {
     expect(saveState).toHaveBeenCalledWith(INSTANCE, { amount: 42, secretOutsideForm: 'unrelated' })
   })
 
-  it('migrates legacy state without deleting it and restores opaque v2 records independently', async () => {
+  it('persists and restores opaque v2 state records independently', async () => {
     const h = harness()
-    const legacyKey = `whale-openui:state:v1:${INSTANCE}`
-    const v2Key = `whale-ui:state:v2:${INSTANCE}`
-    localStorage.setItem(legacyKey, JSON.stringify({ '$amount': 12 }))
-    const view = render(<OpenUiFrame {...h.props} />)
-    const { frame, outbound } = await connect(view)
-    expect(outbound.mock.calls.at(-1)?.[0]).toMatchObject({ state: { '$amount': 12 } })
-    expect(JSON.parse(localStorage.getItem(v2Key)!)).toEqual({ version: 2, state: { '$amount': 12 } })
+    const view = render(<WhaleUiFrame {...h.props} />)
+    const { frame } = await connect(view)
     const state = { format: 'whale-ui-state', version: 1, values: { '$amount': 13, '$component:timer': { left: 7 } } }
     emit(frame, { type: 'state', state })
     view.unmount()
-    const history = render(<OpenUiFrame {...h.props} streaming={false} />)
+    const history = render(<WhaleUiFrame {...h.props} streaming={false} />)
     const restored = await connect(history)
     expect(restored.outbound.mock.calls.at(-1)?.[0]).toMatchObject({ state })
-    expect(localStorage.getItem(legacyKey)).toBe('{"$amount":12}')
-    expect(readOpenUiState(`${INSTANCE}:another-fence`)).toEqual({})
+    expect(readWhaleUiState(`${INSTANCE}:another-fence`)).toEqual({})
   })
 
   it('acknowledges the actual queue result only after settlement and shows structured failures', async () => {
     const h = harness()
     let settle: (value: { ok: true }) => void = () => { throw new Error('Action was not started') }
     h.send.mockImplementationOnce(() => new Promise(resolve => { settle = resolve }))
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'action', action: 'assistant', requestId: 'queue', message: 'Apply' })
     expect(outbound.mock.calls.some(call => (call[0] as Record<string, unknown>).type === 'action-response')).toBe(false)
     expect(view.container.querySelector('section')?.getAttribute('aria-busy')).toBe('true')
-    expect(screen.getByRole('status').textContent).toBe(en['openui.sending'])
+    expect(screen.getByRole('status').textContent).toBe(en['whaleUi.sending'])
     expect(view.container.querySelector('header')).toBeNull()
     await act(async () => { settle({ ok: true }) })
     expectAction(outbound, 'queue', { ok: true })
@@ -200,12 +199,12 @@ describe('Whale UI parent bridge', () => {
   it('contains action rejections and persistence failures without replacing the viewer', async () => {
     const h = harness()
     h.send.mockRejectedValueOnce(new Error('Original Session unavailable'))
-    const view = render(<OpenUiFrame {...h.props} openUi={{ ...h.props.openUi, saveState: () => { throw new Error('Storage full') } }} />)
+    const view = render(<WhaleUiFrame {...h.props} whaleUi={{ ...h.props.whaleUi, saveState: () => { throw new Error('Storage full') } }} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'action', action: 'assistant', requestId: 'send', message: 'Apply' })
     expect((await screen.findByRole('alert')).textContent).toContain('Original Session unavailable')
     expectAction(outbound, 'send', { ok: false, error: 'Original Session unavailable' })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.dismiss'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.dismiss'] }))
     emit(frame, { type: 'state', state: { count: 3 } })
     expect(screen.getByRole('alert').textContent).toContain('Storage full')
     expect(view.container.querySelector('iframe')).toBe(frame)
@@ -217,11 +216,11 @@ describe('Whale UI parent bridge', () => {
     let rejectLink: (error: Error) => void = () => { throw new Error('Link did not start') }
     h.send.mockImplementationOnce(() => new Promise(resolve => { settleSend = resolve }))
     h.shell.openExternal.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectLink = reject }))
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'action', action: 'assistant', requestId: 'old-send', message: 'From original' })
     emit(frame, { type: 'action', action: 'open-url', requestId: 'old-link', url: 'https://example.test/old' })
-    view.rerender(<OpenUiFrame {...h.props} program='root = Col([Text("Replacement")])' streaming={false} />)
+    view.rerender(<WhaleUiFrame {...h.props} program='root = Col([Text("Replacement")])' streaming={false} />)
     await act(async () => {
       settleSend({ ok: false, error: 'Original queue failure' })
       rejectLink(new Error('Original link failure'))
@@ -233,18 +232,18 @@ describe('Whale UI parent bridge', () => {
     h.send.mockResolvedValueOnce({ ok: false, error: 'Replacement queue failure' })
     emit(frame, { type: 'action', action: 'assistant', requestId: 'new-send', message: 'From replacement' })
     expect((await screen.findByRole('alert')).textContent).toContain('Replacement queue failure')
-    view.rerender(<OpenUiFrame {...h.props} program='root = Col([Text("Third")])' streaming={false} />)
+    view.rerender(<WhaleUiFrame {...h.props} program='root = Col([Text("Third")])' streaming={false} />)
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('keeps persistence errors visible when a later action succeeds on a replacement source', async () => {
     const h = harness()
-    const openUi = { ...h.props.openUi, saveState: () => { throw new Error('State could not be saved') } }
-    const view = render(<OpenUiFrame {...h.props} openUi={openUi} />)
+    const whaleUi = { ...h.props.whaleUi, saveState: () => { throw new Error('State could not be saved') } }
+    const view = render(<WhaleUiFrame {...h.props} whaleUi={whaleUi} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'state', state: { amount: 7 } })
     expect(screen.getByRole('alert').textContent).toContain('State could not be saved')
-    view.rerender(<OpenUiFrame {...h.props} program='root = Col([Text("Replacement")])' streaming={false} openUi={openUi} />)
+    view.rerender(<WhaleUiFrame {...h.props} program='root = Col([Text("Replacement")])' streaming={false} whaleUi={whaleUi} />)
     emit(frame, { type: 'action', action: 'assistant', requestId: 'success', message: 'Go' })
     await waitFor(() => { expectAction(outbound, 'success', { ok: true }) })
     expect(screen.getByRole('alert').textContent).toContain('State could not be saved')
@@ -252,7 +251,7 @@ describe('Whale UI parent bridge', () => {
 
   it('clears current viewer diagnostics on complete success while retaining host failures', async () => {
     const h = harness()
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame } = await connect(view)
     emit(frame, { type: 'diagnostics', program: h.props.program, complete: false,
       diagnostics: [{ phase: 'parse', code: 'incomplete', message: 'Unclosed string', path: 'root' }] })
@@ -272,20 +271,20 @@ describe('Whale UI parent bridge', () => {
   it('reports saved-state corruption and missing desktop viewers visibly', async () => {
     const h = harness()
     localStorage.setItem(`whale-ui:state:v2:${INSTANCE}`, '{"version":3,"state":{}}')
-    const view = render(<OpenUiFrame {...h.props} />)
-    expect((await screen.findByRole('alert')).textContent).toContain(en['openui.stateFailed'])
+    const view = render(<WhaleUiFrame {...h.props} />)
+    expect((await screen.findByRole('alert')).textContent).toContain(en['whaleUi.stateFailed'])
     await connect(view)
     view.unmount()
     Reflect.deleteProperty(window, 'shell')
-    render(<OpenUiFrame {...h.props} />)
-    expect((await screen.findByRole('alert')).textContent).toContain(en['openui.desktopOnly'])
+    render(<WhaleUiFrame {...h.props} />)
+    expect((await screen.findByRole('alert')).textContent).toContain(en['whaleUi.desktopOnly'])
   })
 
   it('acknowledges clipboard and links and enforces the exact resource and bundle allowlists', async () => {
     const h = harness()
     const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'action', action: 'clipboard', requestId: 'copy-1', text: 'Actual text' })
     await waitFor(() => { expectAction(outbound, 'copy-1', { ok: true }) })
@@ -295,15 +294,15 @@ describe('Whale UI parent bridge', () => {
     emit(frame, { type: 'resource', requestId: 'resource-1', path: '/api/wiki', query: { query: 'Whales' } })
     await waitFor(() => { expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'resource-response', requestId: 'resource-1', status: 200 }), '*') })
     emit(frame, { type: 'resource', requestId: 'bad-resource', path: '/api/arbitrary', query: {} })
-    expect(h.shell.openuiApi).toHaveBeenCalledOnce()
+    expect(h.shell.whaleUiApi).toHaveBeenCalledOnce()
     expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'resource-response', requestId: 'bad-resource', status: 400 }), '*')
     emit(frame, { type: 'bundle', requestId: 'bundle-1', name: 'echarts-full.js' })
     await waitFor(() => { expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'bundle-response', requestId: 'bundle-1', name: 'echarts-full.js', base64: 'YWJj' }), '*') })
     emit(frame, { type: 'bundle', requestId: 'bad-bundle', name: '../secret.js' })
-    expect(h.shell.openuiBundle).toHaveBeenCalledOnce()
-    expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'bundle-response', requestId: 'bad-bundle', error: en['openui.invalidBundle'] }), '*')
+    expect(h.shell.whaleUiBundle).toHaveBeenCalledOnce()
+    expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'bundle-response', requestId: 'bad-bundle', error: en['whaleUi.invalidBundle'] }), '*')
     emit(frame, { type: 'action', action: 'open-url', requestId: 'bad-url', url: 'javascript:alert(1)' })
-    await waitFor(() => { expectAction(outbound, 'bad-url', { ok: false, error: en['openui.invalidAction'] }) })
+    await waitFor(() => { expectAction(outbound, 'bad-url', { ok: false, error: en['whaleUi.invalidAction'] }) })
     expect(h.shell.openExternal).not.toHaveBeenCalled()
     emit(frame, { type: 'action', action: 'open-url', requestId: 'url', url: 'https://example.test/details' })
     await waitFor(() => { expectAction(outbound, 'url', { ok: true }) })
@@ -319,7 +318,7 @@ describe('Whale UI parent bridge', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       clicks.push({ href: this.href, filename: this.download, attached: this.isConnected })
     })
-    const view = render(<OpenUiFrame {...h.props} />)
+    const view = render(<WhaleUiFrame {...h.props} />)
     const { frame, outbound } = await connect(view)
     emit(frame, { type: 'action', action: 'download', requestId: 'download', filename: 'results.json', mime: 'application/json', content: 'data:application/json;base64,eyJhIjoxfQ==' })
     await waitFor(() => { expectAction(outbound, 'download', { ok: true }) })
@@ -337,29 +336,29 @@ describe('Whale UI parent bridge', () => {
     const h = harness()
     const publishPanel = vi.fn()
     const panelSource = { sourceId: INSTANCE, order: [30, 0, 24] as const }
-    const view = render(<OpenUiFrame {...h.props} language="dsh-ui" panelSource={panelSource}
-      openUi={{ ...h.props.openUi, publishPanel }} />)
+    const view = render(<WhaleUiFrame {...h.props} language="whale-ui" panelSource={panelSource}
+      whaleUi={{ ...h.props.whaleUi, publishPanel }} />)
     const { frame } = await connect(view)
     const spec = { panel: true, items: [{ type: 'text', text: 'Panel content' }] }
     const operation = { sourceId: 'another-session', order: [9999, 0, 0], append: true, spec }
     emit(frame, { type: 'panel', operation })
     expect(publishPanel).not.toHaveBeenCalled()
-    view.rerender(<OpenUiFrame {...h.props} language="dsh-ui" streaming={false} panelSource={panelSource}
-      openUi={{ ...h.props.openUi, publishPanel }} />)
+    view.rerender(<WhaleUiFrame {...h.props} language="whale-ui" streaming={false} panelSource={panelSource}
+      whaleUi={{ ...h.props.whaleUi, publishPanel }} />)
     emit(frame, { type: 'panel', operation })
     expect(publishPanel).toHaveBeenCalledWith({ ...panelSource, append: true, spec })
-    expect(screen.getByRole('status').textContent).toBe(en['openui.panelPublished'])
+    expect(screen.getByRole('status').textContent).toBe(en['whaleUi.panelPublished'])
     expect(view.container.querySelector('header')).toBeNull()
     expect(frame.hidden).toBe(true)
     expect(view.container.querySelector('iframe')).toBe(frame)
-    fireEvent.click(screen.getByRole('button', { name: en['openui.source'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.source'] }))
     expect(view.container.querySelector('code')?.textContent).toBe(h.props.program)
     expect(frame.hidden).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: en['openui.preview'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.preview'] }))
     expect(view.container.querySelector('code')).toBeNull()
     expect(view.container.querySelector('iframe')).toBe(frame)
-    view.rerender(<OpenUiFrame {...h.props} language="dsh-ui" streaming={false} panel panelSource={panelSource}
-      openUi={{ ...h.props.openUi, publishPanel }} />)
+    view.rerender(<WhaleUiFrame {...h.props} language="whale-ui" streaming={false} panel panelSource={panelSource}
+      whaleUi={{ ...h.props.whaleUi, publishPanel }} />)
     emit(frame, { type: 'panel', operation })
     expect(publishPanel).toHaveBeenCalledOnce()
   })
@@ -369,7 +368,7 @@ describe('Whale UI performance optimization guards', () => {
   it('caches resolved theme CSS variables across streaming token updates and invalidates on theme signal', async () => {
     const getComputedStyleSpy = vi.spyOn(window, 'getComputedStyle')
     const h = harness()
-    const view = render(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("Start")])' />)
+    const view = render(<WhaleUiFrame {...h.props} streaming={true} program='root = Col([Text("Start")])' />)
     const { outbound } = await connect(view)
 
     expect(getComputedStyleSpy.mock.calls.length).toBeGreaterThan(0)
@@ -378,20 +377,20 @@ describe('Whale UI performance optimization guards', () => {
 
     // Simulate multiple streaming token updates without changing theme
     for (let i = 1; i <= 5; i++) {
-      view.rerender(<OpenUiFrame {...h.props} streaming={true} program={`root = Col([Text("Token ${i}")])`} />)
+      view.rerender(<WhaleUiFrame {...h.props} streaming={true} program={`root = Col([Text("Token ${i}")])`} />)
     }
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, OPENUI_STREAM_THROTTLE_MS + 25))
+      await new Promise(resolve => setTimeout(resolve, WHALE_UI_STREAM_THROTTLE_MS + 25))
     })
     expect(getComputedStyleSpy).not.toHaveBeenCalled()
 
     // Theme prop change invalidates cache and re-reads CSS variables
     view.rerender(
-      <OpenUiFrame
+      <WhaleUiFrame
         {...h.props}
         streaming={true}
         program='root = Col([Text("Theme changed")])'
-        openUi={{ ...h.props.openUi, theme: { active: { colorScheme: 'light' } } as never }}
+        whaleUi={{ ...h.props.whaleUi, theme: { active: { colorScheme: 'light' } } as never }}
       />,
     )
     expect(getComputedStyleSpy.mock.calls.length).toBeGreaterThan(0)
@@ -404,11 +403,11 @@ describe('Whale UI performance optimization guards', () => {
         await Promise.resolve()
       })
       view.rerender(
-        <OpenUiFrame
+        <WhaleUiFrame
           {...h.props}
           streaming={true}
           program='root = Col([Text("DOM theme changed")])'
-          openUi={{ ...h.props.openUi, theme: { active: { colorScheme: 'light' } } as never }}
+          whaleUi={{ ...h.props.whaleUi, theme: { active: { colorScheme: 'light' } } as never }}
         />,
       )
       expect(getComputedStyleSpy.mock.calls.length).toBeGreaterThan(0)
@@ -420,7 +419,7 @@ describe('Whale UI performance optimization guards', () => {
   it('throttles rapid streaming renders and flushes the final frame immediately when streaming ends', async () => {
     vi.useFakeTimers()
     const h = harness()
-    const view = render(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("A")])' />)
+    const view = render(<WhaleUiFrame {...h.props} streaming={true} program='root = Col([Text("A")])' />)
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
@@ -433,13 +432,13 @@ describe('Whale UI performance optimization guards', () => {
     outbound.mockClear()
 
     // Rapid streaming updates within the throttle window are coalesced rather than posted synchronously each time
-    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("AB")])' />)
-    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("ABC")])' />)
-    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("ABCD")])' />)
+    view.rerender(<WhaleUiFrame {...h.props} streaming={true} program='root = Col([Text("AB")])' />)
+    view.rerender(<WhaleUiFrame {...h.props} streaming={true} program='root = Col([Text("ABC")])' />)
+    view.rerender(<WhaleUiFrame {...h.props} streaming={true} program='root = Col([Text("ABCD")])' />)
     expect(outbound).not.toHaveBeenCalled()
 
     await act(async () => {
-      vi.advanceTimersByTime(OPENUI_STREAM_THROTTLE_MS + 30)
+      vi.advanceTimersByTime(WHALE_UI_STREAM_THROTTLE_MS + 30)
     })
     const throttledRenders = outbound.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'render')
     expect(throttledRenders).toHaveLength(1)
@@ -447,20 +446,20 @@ describe('Whale UI performance optimization guards', () => {
     outbound.mockClear()
 
     // Queue another throttled streaming update, then immediately end streaming -> must flush synchronously
-    view.rerender(<OpenUiFrame {...h.props} streaming={true} program='root = Col([Text("ABCDE")])' />)
+    view.rerender(<WhaleUiFrame {...h.props} streaming={true} program='root = Col([Text("ABCDE")])' />)
     expect(outbound).not.toHaveBeenCalled()
 
-    view.rerender(<OpenUiFrame {...h.props} streaming={false} program='root = Col([Text("FINAL")])' />)
+    view.rerender(<WhaleUiFrame {...h.props} streaming={false} program='root = Col([Text("FINAL")])' />)
     const finalRenders = outbound.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'render')
     expect(finalRenders).toHaveLength(1)
     expect(finalRenders[0]?.[0]).toMatchObject({ type: 'render', program: 'root = Col([Text("FINAL")])', streaming: false })
   })
 
-  it('detects active user form state accurately via hasActiveOpenUiState', () => {
-    expect(hasActiveOpenUiState({})).toBe(false)
-    expect(hasActiveOpenUiState({ format: 'whale-ui-state', version: 1, values: {} })).toBe(false)
-    expect(hasActiveOpenUiState({ amount: 42 })).toBe(true)
-    expect(hasActiveOpenUiState({ format: 'whale-ui-state', version: 1, values: { email: 'user@example.com' } })).toBe(true)
+  it('detects active user form state accurately via hasActiveWhaleUiState', () => {
+    expect(hasActiveWhaleUiState({})).toBe(false)
+    expect(hasActiveWhaleUiState({ format: 'whale-ui-state', version: 1, values: {} })).toBe(false)
+    expect(hasActiveWhaleUiState({ amount: 42 })).toBe(true)
+    expect(hasActiveWhaleUiState({ format: 'whale-ui-state', version: 1, values: { email: 'user@example.com' } })).toBe(true)
   })
 
   it('hibernates distant idle stateless frames with cached height and skips hibernation when streaming, panel, active state, pending, or focused', async () => {
@@ -497,7 +496,7 @@ describe('Whale UI performance optimization guards', () => {
     const h = harness()
     const view = render(
       <div data-conversation-scroll="true">
-        <OpenUiFrame {...h.props} streaming={false} />
+        <WhaleUiFrame {...h.props} streaming={false} />
       </div>,
     )
     const { frame } = await connect(view)
@@ -505,7 +504,7 @@ describe('Whale UI performance optimization guards', () => {
 
     const scrollContainer = view.container.querySelector('[data-conversation-scroll="true"]')
     const rootSection = view.container.querySelector('section')!
-    expect(observerOptions?.rootMargin).toBe(OPENUI_HIBERNATE_ROOT_MARGIN)
+    expect(observerOptions?.rootMargin).toBe(WHALE_UI_HIBERNATE_ROOT_MARGIN)
     expect(observerOptions?.root).toBe(scrollContainer)
     expect(observe).toHaveBeenCalledWith(rootSection)
 
@@ -523,11 +522,11 @@ describe('Whale UI performance optimization guards', () => {
     triggerIntersection(false)
     expect(rootSection.getAttribute('data-whale-ui-hibernated')).toBe('true')
     expect(view.container.querySelector('iframe')).toBeNull()
-    const placeholder = view.container.querySelector('[data-openui-hibernated="true"]') as HTMLElement | null
+    const placeholder = view.container.querySelector('div[data-whale-ui-hibernated="true"]') as HTMLElement | null
     expect(placeholder).not.toBeNull()
-    expect(placeholder?.style.getPropertyValue('--openui-height')).toBe('420px')
+    expect(placeholder?.style.getPropertyValue('--whale-ui-height')).toBe('420px')
 
-    // Re-enter viewport -> remount iframe from cached html without re-invoking openuiViewer
+    // Re-enter viewport -> remount iframe from cached html without re-invoking whaleUiViewer
     triggerIntersection(true)
     expect(rootSection.getAttribute('data-whale-ui-hibernated')).toBeNull()
     const wokenFrame = await waitFor(() => {
@@ -535,7 +534,7 @@ describe('Whale UI performance optimization guards', () => {
       expect(el).not.toBeNull()
       return el!
     })
-    expect(h.shell.openuiViewer).toHaveBeenCalledOnce()
+    expect(h.shell.whaleUiViewer).toHaveBeenCalledOnce()
     const wokenOutbound = vi.spyOn(wokenFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
     emit(wokenFrame, { type: 'ready' })
     expect(wokenOutbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'render', program: h.props.program }), '*')
@@ -543,7 +542,7 @@ describe('Whale UI performance optimization guards', () => {
     // Guard 1: streaming=true prevents hibernation
     view.rerender(
       <div data-conversation-scroll="true">
-        <OpenUiFrame {...h.props} streaming={true} />
+        <WhaleUiFrame {...h.props} streaming={true} />
       </div>,
     )
     triggerIntersection(false)
@@ -553,7 +552,7 @@ describe('Whale UI performance optimization guards', () => {
     // Guard 2: panel=true prevents hibernation
     view.rerender(
       <div data-conversation-scroll="true">
-        <OpenUiFrame {...h.props} streaming={false} panel />
+        <WhaleUiFrame {...h.props} streaming={false} panel />
       </div>,
     )
     triggerIntersection(false)
@@ -562,7 +561,7 @@ describe('Whale UI performance optimization guards', () => {
     // Guard 3: active user form state prevents hibernation
     view.rerender(
       <div data-conversation-scroll="true">
-        <OpenUiFrame {...h.props} streaming={false} />
+        <WhaleUiFrame {...h.props} streaming={false} />
       </div>,
     )
     emit(wokenFrame, { type: 'state', state: { name: 'Bob' } })
@@ -583,7 +582,7 @@ describe('Whale UI performance optimization guards', () => {
     const pendingSend = vi.fn(() => new Promise<{ ok: true }>(resolve => { resolveSend = resolve }))
     view.rerender(
       <div data-conversation-scroll="true">
-        <OpenUiFrame {...h.props} streaming={false} openUi={{ ...h.props.openUi, send: pendingSend }} />
+        <WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, send: pendingSend }} />
       </div>,
     )
     emit(wokenFrame, { type: 'action', action: 'assistant', requestId: 'req-1', message: 'hi' })
@@ -598,7 +597,7 @@ describe('Whale UI performance optimization guards', () => {
     // Once settled and stateless again, offscreen hibernates cleanly
     triggerIntersection(false)
     expect(view.container.querySelector('iframe')).toBeNull()
-    expect(view.container.querySelector('[data-openui-hibernated="true"]')).not.toBeNull()
+    expect(view.container.querySelector('div[data-whale-ui-hibernated="true"]')).not.toBeNull()
 
     view.unmount()
     expect(disconnect).toHaveBeenCalled()

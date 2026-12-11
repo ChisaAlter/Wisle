@@ -193,16 +193,6 @@
       "status": "ok"
     },
     {
-      "id": "renderer-openui",
-      "owner": "A",
-      "bytes": 0,
-      "files": 0,
-      "baselineBytes": null,
-      "deltaBytes": null,
-      "maxBytes": 0,
-      "status": "ok"
-    },
-    {
       "id": "launcher-node-pty",
       "owner": "A",
       "bytes": 0,

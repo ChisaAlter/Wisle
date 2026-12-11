@@ -7,7 +7,7 @@ import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Chat from '../src/index.ts'
-import { OPENUI_GUIDE } from '../src/openui-guide.ts'
+import { WHALE_UI_GUIDE } from '../src/whale-ui-guide.generated.ts'
 import { WHALE_UI_COMPACT_GUIDE } from '../src/whale-ui-guide.ts'
 
 const HOST = fileURLToPath(new URL('../../../../../../src/renderer/whale-ui/host.cjs', import.meta.url))
@@ -54,8 +54,8 @@ describe('Whale UI host opt-in and result projection', () => {
       signal: new AbortController().signal,
     })).results[0]!.result
     expect(fullGuideCall.isError).toBe(false)
-    expect(fullGuideCall.content).toEqual([{ type: 'text', text: OPENUI_GUIDE }])
-    expect((fullGuideCall.value as { guide: string }).guide).toBe(OPENUI_GUIDE)
+    expect(fullGuideCall.content).toEqual([{ type: 'text', text: WHALE_UI_GUIDE }])
+    expect((fullGuideCall.value as { guide: string }).guide).toBe(WHALE_UI_GUIDE)
     const program = 'root = Col([Text("Working interface")])'
     const result = await h.execute({ program })
     const value = { version: 1, language: 'whale-ui', program }
@@ -63,8 +63,8 @@ describe('Whale UI host opt-in and result projection', () => {
       content: [{ type: 'text', text: 'The interactive interface is ready in this conversation. Finish now with at most one short sentence; the page already contains the results. Do not render it again or repeat its figures and instructions in prose.' }] })
     const spec = { title: 'Restored panel', panel: true, items: [{ type: 'text', text: 'A saved result' }] }
     expect(await h.execute({ spec })).toMatchObject({ isError: false,
-      value: { version: 1, language: 'dsh-ui', program: JSON.stringify(spec) },
-      meta: { whaleUi: { version: 1, language: 'dsh-ui', program: JSON.stringify(spec) } },
+      value: { version: 1, language: 'whale-ui', program: JSON.stringify(spec) },
+      meta: { whaleUi: { version: 1, language: 'whale-ui', program: JSON.stringify(spec) } },
     })
 
     await h.fiber.dispose()

@@ -106,7 +106,6 @@ function checkCursorRules(root, violations) {
 /** @param {string} r @returns {boolean} */
 function isIgnoredDesignAsset(r) {
   return r.includes('/node_modules/')
-    || r.startsWith('src/renderer/openui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/welcome/welcome.js'
     || r === 'src/renderer/pet-live2d/anime4k.js';

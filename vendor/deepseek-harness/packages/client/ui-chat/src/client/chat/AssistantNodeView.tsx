@@ -3,11 +3,11 @@ import type { InjectFace, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-
 import type { ChatFileMentions, ChatNodeViewProps, PresentationInjected, TurnTailOwnerProps } from '../contract/slots.ts'
 import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 import { isBotOwnerSession, stripBotQuietBlocks } from './bot-quiet.ts'
-import type { AssistantOpenUi, OpenUiInjected } from './openui.ts'
+import type { AssistantWhaleUi, WhaleUiInjected } from './whale-ui.ts'
 import type { createWhaleUiStore } from './whale-ui-store.ts'
 
 /** Business readers owned by the assistant renderer's existing Slot registration. */
-export type AssistantNodeInjected = PresentationInjected & OpenUiInjected & {
+export type AssistantNodeInjected = PresentationInjected & WhaleUiInjected & {
   /** Resolve against the live Session directory. @param path - Recorded path. @returns Host path. */
   resolveFilePath: (path: string) => string
   /** Resolve closing-Turn mentions with the supplied ordinary file gesture callback. */
@@ -22,8 +22,8 @@ type AssistantNodeViewProps = ChatNodeViewProps<'assistant-step'> & InjectFace<A
 export const AssistantNodeView = memo(function AssistantNodeView({
   node, groupPart, useDisclosure, useGroupAction, useTurnData, turnProcess, openFile, loadImage, fileMentions,
   usePresentation, renderSlot, t, sessionId, useSessions, useContextMenu, resolveFilePath,
-  useOpenUiTheme, useOpenUiLocale, sendOpenUiAction, readOpenUiState, saveOpenUiState,
-  openWorkspaceFile, openWorkspaceDiff, saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi, actions,
+  useWhaleUiTheme, useWhaleUiLocale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState,
+  pinWhaleUiToPanel, actions,
 }: AssistantNodeViewProps) {
   const { getTriggerProps } = useContextMenu()
   const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
@@ -35,26 +35,22 @@ export const AssistantNodeView = memo(function AssistantNodeView({
     () => (botSession ? stripBotQuietBlocks(data.blocks, data.status === 'running') : data.blocks),
     [botSession, data.blocks, data.status],
   )
-  const theme = useOpenUiTheme(value => value)
-  const locale = useOpenUiLocale(value => value)
+  const theme = useWhaleUiTheme(value => value)
+  const locale = useWhaleUiLocale(value => value)
   const seq = data.finalNode?.seq ?? node.anchorSeq
-  const openUi = useMemo<AssistantOpenUi>(() => ({
+  const whaleUi = useMemo<AssistantWhaleUi>(() => ({
     identity: `${encodeURIComponent(sessionId)}:${encodeURIComponent(node.id)}`,
     theme,
     locale,
     seq,
-    send: sendOpenUiAction,
-    readState: readOpenUiState,
-    saveState: saveOpenUiState,
+    send: sendWhaleUiAction,
+    readState: readWhaleUiState,
+    saveState: saveWhaleUiState,
     publishPanel: actions.publish,
-    openFile: openWorkspaceFile,
-    openDiff: openWorkspaceDiff,
-    saveFile: saveWorkspaceFile,
     pinToPanel: pinWhaleUiToPanel,
-    popOut: popOutWhaleUi,
   }), [
-    sessionId, node.id, theme, locale, seq, sendOpenUiAction, readOpenUiState, saveOpenUiState,
-    actions.publish, openWorkspaceFile, openWorkspaceDiff, saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi,
+    sessionId, node.id, theme, locale, seq, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState,
+    actions.publish, pinWhaleUiToPanel,
   ])
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn
@@ -93,7 +89,7 @@ export const AssistantNodeView = memo(function AssistantNodeView({
       renderSlot={renderSlot}
       revealProcess={revealProcess}
       mentions={mentions}
-      openUi={openUi}
+      whaleUi={whaleUi}
       t={t}
     />
   )

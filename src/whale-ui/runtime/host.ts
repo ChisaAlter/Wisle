@@ -13,7 +13,7 @@ function loadValidator(): typeof ValidateWhaleDocument {
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value); }
-const languages = new Set<SourceLanguage>(['whale-ui', 'openui', 'openui-lang', 'dsh-ui']);
+const languages = new Set<SourceLanguage>(['whale-ui']);
 
 /** A complete program is persisted as tool-owned presentation metadata for replay. */
 export const renderUiTool = {
@@ -21,7 +21,7 @@ export const renderUiTool = {
   description: 'Create the interactive answer in this conversation. When the user asks for a calculator, analysis, editable plan, comparison or learning page, pass the complete Whale UI program here using the supplied data. This tool validates and displays it; no application source inspection, file creation or server is needed. Local controls run locally. After success, finish with at most one short sentence.',
   parameters: { type: 'object', properties: {
     program: { type: 'string', description: 'A complete Whale UI language program, starting with root = Col(...).' },
-    language: { type: 'string', enum: ['whale-ui', 'openui', 'openui-lang', 'dsh-ui'], description: 'Defaults to whale-ui for a program and dsh-ui for a spec.' },
+    language: { type: 'string', enum: ['whale-ui'], description: 'Defaults to whale-ui.' },
     spec: { type: 'object', description: 'An existing declarative interface specification. Supply exactly one of program or spec.', additionalProperties: true },
   }, additionalProperties: false },
   output: {
@@ -32,7 +32,7 @@ export const renderUiTool = {
   async execute(args: unknown) {
     if (!record(args) || (typeof args.program === 'string') === record(args.spec)) throw new Error('Supply exactly one complete program or declarative spec.');
     const program = typeof args.program === 'string' ? args.program : JSON.stringify(args.spec);
-    const language = args.language === undefined ? (record(args.spec) ? 'dsh-ui' : 'whale-ui') : args.language;
+    const language = args.language === undefined ? 'whale-ui' : args.language;
     if (typeof language !== 'string' || !languages.has(language as SourceLanguage)) throw new Error('The interface language is unsupported.');
     const result = loadValidator()(program, language as SourceLanguage);
     if (!result.complete) throw new Error(`The interface is incomplete or invalid:\n${result.errors.join('\n')}`);

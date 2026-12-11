@@ -6,7 +6,7 @@ import { createResourceHandlers } from '../resources/handlers.mjs';
 const require = createRequire(import.meta.url);
 const { renderUiTool: tool } = require('../../renderer/whale-ui/host.cjs');
 
-test('built standalone artifact embeds KaTeX accessibility styles and offline fonts', () => {
+test('built standalone artifact embeds KaTeX accessibility styles, offline fonts, and preloaded asset loader', () => {
   const runtime = readFileSync(new URL('../../renderer/whale-ui/assets/standalone-runtime.js', import.meta.url), 'utf8');
   const rule = /\.katex\s+\.katex-mathml\{([^}]+)\}/.exec(runtime)?.[1] ?? '';
   assert.match(rule, /position:absolute/);
@@ -14,6 +14,8 @@ test('built standalone artifact embeds KaTeX accessibility styles and offline fo
   assert.match(rule, /width:1px/);
   assert.match(rule, /height:1px/);
   assert.match(runtime, /data:font\/woff2;base64,/);
+  assert.match(runtime, /was not preloaded/);
+  assert.doesNotMatch(runtime, /GenUI asset URL is not configured/);
 });
 
 test('built validator retains complete programs and emits durable presentation metadata', async () => {
@@ -22,12 +24,12 @@ test('built validator retains complete programs and emits durable presentation m
   assert.deepEqual(value, { version: 1, language: 'whale-ui', program });
   assert.deepEqual(tool.output.presentationMeta({}, value), { whaleUi: value });
   assert.match(tool.output.render({}, value)[0].text, /ready/);
-  assert.equal((await tool.execute({ spec: { items: [{ type: 'text', content: 'ready' }] } })).language, 'dsh-ui');
+  assert.equal((await tool.execute({ spec: { items: [{ type: 'text', content: 'ready' }] } })).language, 'whale-ui');
   assert.equal((await tool.execute({ program: 'root = Col([Plot({series:[{expr:"sin(x)"}],xMin:-6,xMax:6})])' })).version, 1);
 });
 
 test('documented complete page patterns run through the built tool validator', async () => {
-  const guideModule = readFileSync(new URL('../../../vendor/deepseek-harness/packages/client/ui-chat/src/openui-guide.ts', import.meta.url), 'utf8');
+  const guideModule = readFileSync(new URL('../../../vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts', import.meta.url), 'utf8');
   const guide = JSON.parse(guideModule.slice(guideModule.indexOf(' = ') + 3).trim());
   const examples = guide.split('## Examples')[1].split('## Important Rules')[0].match(/^root = .*\n(?:[^\n]+\n?)*/gm) ?? [];
   assert.ok(examples.length >= 4);

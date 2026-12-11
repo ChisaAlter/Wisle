@@ -102,7 +102,7 @@ const FORK_FILE_MARKERS = [
   // Source-owned Whale UI uses assistant fences and tool-result metadata.
   { file: 'packages/client/ui-primitives/src/markdown/MarkdownText.tsx', includes: ['renderCodeFence', 'MarkdownCodeFenceRenderer'] },
   { file: 'packages/client/ui-chat/src/index.ts', includes: ['DSHD_WHALE_UI_ENABLED', "name: 'whale-ui'", 'renderUiTool'] },
-  { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['OpenUiFrame', 'renderCodeFence'] },
+  { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['WhaleUiFrame', 'renderCodeFence'] },
   // Local Project continuations use explicit cwd/preset and admission policy.
   // Ordinary Team and Session ownership are not changed by this feature.
   { file: 'apps/cli/src/profile-boot.ts', includes: ['export async function disposeProfileApplication', 'for (const release of [() => projects?.dispose?.(), () => ctx?.fiber.dispose()])', 'disposeProfileApplication(app.current)', 'installFailLoud(NAME, process, dispose)'] },

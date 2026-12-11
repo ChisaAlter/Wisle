@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'src/whale-ui');
 const output = path.join(root, 'src/renderer/whale-ui');
 const mobileOutput = path.join(root, 'mobile/web/whale-ui');
-const guideFile = path.join(root, 'vendor/deepseek-harness/packages/client/ui-chat/src/openui-guide.ts');
+const guideFile = path.join(root, 'vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts');
 const require = createRequire(import.meta.url);
 
 function writeChanged(file, content) {
@@ -159,6 +159,24 @@ function maplibreResourcesPlugin(esbuild, dependency) {
   };
 }
 
+/** Redirect standalone-runtime asset loading to the preloaded-only loader. */
+function standaloneAssetLoaderPlugin() {
+  const clientAssetLoader = path.join(source, 'genui/client/asset-loader.ts');
+  const standaloneAssetLoader = path.join(source, 'genui/client/standalone/asset-loader.ts');
+  return {
+    name: 'whale-ui-standalone-asset-loader',
+    setup(build) {
+      build.onResolve({ filter: /asset-loader(?:\.ts)?$/ }, args => {
+        const candidate = args.path.endsWith('.ts') ? args.path : `${args.path}.ts`;
+        if (path.resolve(args.resolveDir, candidate) === clientAssetLoader) {
+          return { path: standaloneAssetLoader };
+        }
+        return null;
+      });
+    },
+  };
+}
+
 /**
  * @param {string} directory
  * @param {boolean} [skip]
@@ -178,8 +196,6 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
   const aliases = {
     '@whale-ui/language': path.join(source, 'language/index.ts'),
     '@whale-ui/react': path.join(source, 'react/index.ts'),
-    '@openuidev/lang-core': path.join(source, 'language/index.ts'),
-    '@openuidev/react-lang': path.join(source, 'react/index.ts'),
     react: path.dirname(dependency.resolve('react/package.json')),
     'react-dom': path.dirname(dependency.resolve('react-dom/package.json')),
     zod: path.dirname(dependency.resolve('zod/package.json')),
@@ -194,7 +210,11 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
     'maplibre.js': 'genui/client/asset-maplibre.ts',
     'standalone-runtime.js': 'genui/client/standalone/runtime.tsx',
   };
-  const assetPlugins = { 'maplibre.js': () => [maplibreResourcesPlugin(esbuild, dependency)] };
+  /** @type {Record<string, () => any[]>} */
+  const assetPlugins = {
+    'maplibre.js': () => [maplibreResourcesPlugin(esbuild, dependency)],
+    'standalone-runtime.js': () => [standaloneAssetLoaderPlugin()],
+  };
   const mobileProducts = ['viewer.html', ...Object.keys(assets).map(file => `assets/${file}`)];
   const digest = inputDigest(source);
   const stamp = path.join(output, 'build.json');
@@ -212,7 +232,7 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
   try {
     delete require.cache[tempFile];
     const guide = require(tempFile).generateWhaleGuide();
-    writeChanged(guideFile, '// Generated from the owned Whale UI component registry by scripts/prepare-whale-ui.mjs.\nexport const OPENUI_GUIDE = ' + JSON.stringify(guide) + '\n');
+    writeChanged(guideFile, '// Generated from the owned Whale UI component registry by scripts/prepare-whale-ui.mjs.\nexport const WHALE_UI_GUIDE = ' + JSON.stringify(guide) + '\n');
   } finally {
     // Exact generated path under the owned package; do not remove any user file.
     fs.unlinkSync(tempFile);
@@ -223,8 +243,7 @@ export async function prepareWhaleUi({ force = false, promptOnly = false } = {})
   fs.mkdirSync(path.join(mobileOutput, 'assets'), { recursive: true });
   await esbuild.build({ ...shared, entryPoints: [path.join(source, 'runtime/host.ts')], outfile: path.join(output, 'host.cjs'), format: 'cjs', platform: 'node', external: ['./host-validator.cjs'], minify: true, define: { 'process.env.NODE_ENV': '"production"' }, loader: { ...shared.loader, '.css': 'empty' } });
   await esbuild.build({ ...shared, entryPoints: [path.join(source, 'runtime/host-validator.ts')], outfile: path.join(output, 'host-validator.cjs'), format: 'cjs', platform: 'node', minify: true, define: { 'process.env.NODE_ENV': '"production"' }, loader: { ...shared.loader, '.css': 'empty' } });
-  const worker = fs.readFileSync(dependency.resolve('maplibre-gl/dist/maplibre-gl-worker.mjs'), 'utf8');
-  const viewer = await esbuild.build({ ...shared, entryPoints: [path.join(source, 'viewer/index.tsx')], outfile: path.join(output, 'viewer.js'), write: false, format: 'iife', platform: 'browser', target: 'chrome136', minify: true, define: { 'process.env.NODE_ENV': '"production"', __WHALE_MAP_WORKER_SOURCE__: JSON.stringify(worker), 'import.meta.url': '"about:srcdoc"' } });
+  const viewer = await esbuild.build({ ...shared, entryPoints: [path.join(source, 'viewer/index.tsx')], outfile: path.join(output, 'viewer.js'), write: false, format: 'iife', platform: 'browser', target: 'chrome136', minify: true, define: { 'process.env.NODE_ENV': '"production"', 'import.meta.url': '"about:srcdoc"' } });
   const script = viewer.outputFiles.find(file => file.path.endsWith('.js'))?.text;
   const style = viewer.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
   if (!script) throw new Error('Whale UI viewer build produced no script.');

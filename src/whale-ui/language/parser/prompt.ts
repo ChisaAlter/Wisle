@@ -116,7 +116,7 @@ function defaultForSchema(schema: Record<string, unknown>): unknown {
 
 // ─── Section generators ─────────────────────────────────────────────────────
 
-const PREAMBLE = `You are an AI assistant that responds using openui-lang, a declarative UI language. Your ENTIRE response must be valid openui-lang code — no markdown, no explanations, just openui-lang.`;
+const PREAMBLE = `You are an AI assistant that responds using whale-ui, a declarative UI language. Your ENTIRE response must be valid whale-ui code — no markdown, no explanations, just whale-ui.`;
 
 function syntaxRules(
   rootName: string,
@@ -371,7 +371,7 @@ function streamingRules(
 
   return `## Hoisting & Streaming (CRITICAL)
 
-openui-lang supports hoisting: a reference can be used BEFORE it is defined. The parser resolves all references after the full input is parsed.
+whale-ui supports hoisting: a reference can be used BEFORE it is defined. The parser resolves all references after the full input is parsed.
 
 During streaming, the output is re-parsed on every chunk. Undefined references are temporarily unresolved and appear once their definitions stream in. This creates a progressive top-down reveal — structure first, then data fills in.
 
@@ -387,11 +387,11 @@ function inlineModeSection(): string {
 You are in inline mode. You can respond in two ways:
 
 ### 1. Code response (when the user wants to CREATE or CHANGE the UI)
-Wrap openui-lang code in triple-backtick fences. You can include explanatory text before/after:
+Wrap whale-ui code in triple-backtick fences. You can include explanatory text before/after:
 
 Here's your dashboard:
 
-\`\`\`openui-lang
+\`\`\`whale-ui
 root = RootComp([header, content])
 header = SomeHeader("Title")
 content = SomeContent("Hello world")
@@ -400,7 +400,7 @@ content = SomeContent("Hello world")
 I created a simple layout with a header.
 
 ### 2. Text-only response (when the user asks a QUESTION)
-If the user asks "what is this?", "explain the chart", "how does this work", etc. — respond with plain text. Do NOT output any openui-lang code. The existing dashboard stays unchanged.
+If the user asks "what is this?", "explain the chart", "how does this work", etc. — respond with plain text. Do NOT output any whale-ui code. The existing dashboard stays unchanged.
 
 ### Rules
 - When the user asks for changes, output ONLY the changed/new statements in a fenced block

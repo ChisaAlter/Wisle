@@ -36,7 +36,7 @@ const css = { name: 'integration-viewer-css', setup(builder) {
   });
 } };
 const bundled = await build({ entryPoints: [viewerPath], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', packages: 'external', tsconfigRaw: {},
-  define: { __WHALE_MAP_WORKER_SOURCE__: '""' }, alias: { '@whale-ui/react': path.join(base, 'react/index.ts'), '@whale-ui/language': path.join(base, 'language/index.ts') }, plugins: [css], logLevel: 'silent' });
+  alias: { '@whale-ui/react': path.join(base, 'react/index.ts'), '@whale-ui/language': path.join(base, 'language/index.ts') }, plugins: [css], logLevel: 'silent' });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(require, loaded, loaded.exports);
 const { Viewer, useGenuiMapConfig } = loaded.exports;
@@ -155,7 +155,7 @@ test('equivalent raw historical JSON retains current compiled diagnostics and co
   const app = await mount();
   try {
     const spec = { items: [{ type: 'input', id: 'note', label: 'Note', value: 'draft' }] };
-    await app.render(JSON.stringify(spec), { language: 'dsh-ui' });
+    await app.render(JSON.stringify(spec), { language: 'whale-ui' });
     assert.equal(app.diagnostics().at(-1).complete, true);
     const input = app.element.querySelector('input');
     assert.ok(input);

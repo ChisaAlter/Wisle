@@ -246,13 +246,7 @@ internal fun createSandboxedWhaleUiWebView(
                     "bundle" -> {
                         val requestId = parsed.string("requestId")
                         val rawName = parsed.string("name").ifBlank { parsed.string("bundle") }
-                        val bundleFile = when (rawName) {
-                            "charts" -> "echarts-core.js"
-                            "mermaid" -> "mermaid.js"
-                            "maplibre" -> "maplibre.js"
-                            else -> rawName
-                        }
-                        if (bundleFile !in ALLOWED_WHALE_BUNDLES) {
+                        if (rawName !in ALLOWED_WHALE_BUNDLES) {
                             controller.postToViewer(
                                 obj(
                                     "channel" to "whale-ui",
@@ -268,7 +262,7 @@ internal fun createSandboxedWhaleUiWebView(
                         }
                         val loaded = withContext(Dispatchers.IO) {
                             runCatching {
-                                WhaleUiStateMemory.cachedBundleBase64(context, bundleFile)
+                                WhaleUiStateMemory.cachedBundleBase64(context, rawName)
                             }
                         }
                         if (controller.destroyed.get()) return@launch
@@ -323,18 +317,28 @@ internal fun createSandboxedWhaleUiWebView(
                         val nested = parsed["action"] as? JsonObject
                         val actionKind = if (nested != null) nested.string("kind") else parsed.string("action")
                         val sourceObj = nested ?: parsed
-                        when (actionKind) {
+                        val (actionOk, actionError) = when (actionKind) {
                             "assistant" -> {
                                 val prompt = formatWhaleUiAssistantPrompt(
                                     message = sourceObj.string("message"),
                                     formState = sourceObj["formState"],
                                     context = sourceObj["context"],
                                 )
-                                if (prompt.isNotBlank()) activeCallbacks.onAssistantAction(prompt)
+                                if (prompt.isNotBlank()) {
+                                    activeCallbacks.onAssistantAction(prompt)
+                                    true to null
+                                } else {
+                                    false to "Message content is empty."
+                                }
                             }
                             "clipboard" -> {
                                 val text = sourceObj.string("text")
-                                if (text.isNotEmpty()) activeCallbacks.onClipboardAction(text)
+                                if (text.isNotEmpty()) {
+                                    activeCallbacks.onClipboardAction(text)
+                                    true to null
+                                } else {
+                                    false to "Clipboard text is empty."
+                                }
                             }
                             "open-url" -> {
                                 openExternalWhaleUiUrl(context, sourceObj.string("url"), activeCallbacks.onNotify)
@@ -349,8 +353,14 @@ internal fun createSandboxedWhaleUiWebView(
                                     onNotify = activeCallbacks.onNotify,
                                 )
                             }
+                            else -> false to "Unsupported action: $actionKind"
                         }
                         if (requestId.isNotBlank()) {
+                            val resultObj = if (actionOk) {
+                                obj("ok" to true)
+                            } else {
+                                obj("ok" to false, "error" to (actionError ?: "Action failed."))
+                            }
                             controller.postToViewer(
                                 obj(
                                     "channel" to "whale-ui",
@@ -358,7 +368,7 @@ internal fun createSandboxedWhaleUiWebView(
                                     "instanceId" to instanceId,
                                     "type" to "action-response",
                                     "requestId" to requestId,
-                                    "result" to obj("ok" to true),
+                                    "result" to resultObj,
                                 ),
                             )
                         }

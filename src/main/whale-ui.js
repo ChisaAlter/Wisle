@@ -7,7 +7,7 @@ const API_ROUTES = new Map([
   ['/api/street-route', 'street-route.cjs'],
 ]);
 
-function openuiViewer() {
+function whaleUiViewer() {
   return fs.promises.readFile(rendererFile('whale-ui/viewer.html'), 'utf8');
 }
 
@@ -20,16 +20,16 @@ function isStringQuery(value) {
 }
 
 /** @param {{ path?: unknown, query?: unknown }} input */
-async function openuiApi(input) {
+async function whaleUiApi(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)
     || typeof input.path !== 'string'
     || !API_ROUTES.has(input.path)
     || !isStringQuery(input.query)) {
-    throw new Error('Invalid OpenUI API request');
+    throw new Error('Invalid Whale UI API request');
   }
 
   // Fixed routes own validation and caching; the renderer supplies query values.
-  const url = new URL(input.path, 'https://openui.local');
+  const url = new URL(input.path, 'https://whale-ui.local');
   url.search = new URLSearchParams(/** @type {Record<string, string>} */ (input.query)).toString();
   const { GET } = require(rendererFile(`whale-ui/api/${API_ROUTES.get(input.path)}`));
   const response = await GET(new Request(url, { method: 'GET' }));
@@ -42,7 +42,7 @@ const WHALE_BUNDLES = new Set(['mermaid.js', 'three.js', 'echarts-core.js', 'ech
  * The trusted parent can request only packaged rendering engines, never a filesystem path.
  * @param {{ name?: unknown }} input
  */
-async function openuiBundle(input) {
+async function whaleUiBundle(input) {
   if (!input || typeof input !== 'object' || typeof input.name !== 'string' || !WHALE_BUNDLES.has(input.name)) {
     throw new Error('Invalid Whale UI bundle request');
   }
@@ -50,4 +50,4 @@ async function openuiBundle(input) {
   return bytes.toString('base64');
 }
 
-module.exports = { openuiViewer, openuiApi, openuiBundle };
+module.exports = { whaleUiViewer, whaleUiApi, whaleUiBundle };

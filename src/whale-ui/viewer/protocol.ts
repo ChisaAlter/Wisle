@@ -1,7 +1,7 @@
 export const WHALE_CHANNEL = 'whale-ui' as const;
 export const WHALE_VERSION = 2 as const;
 export const WHALE_FRAME_PREFIX = 'whale-ui:';
-export type SourceLanguage = 'whale-ui' | 'openui' | 'openui-lang' | 'dsh-ui';
+export type SourceLanguage = 'whale-ui';
 export type InteractionState = Record<string, unknown>;
 export type WhaleTheme = { appearance: 'light' | 'dark'; variables: Record<string, string> };
 export type ResourcePath = '/api/wiki' | '/api/image-search' | '/api/street-route';
@@ -40,7 +40,7 @@ export function isHostMessage(value: unknown, instanceId: string): value is Host
   if (!isRecord(value) || value.channel !== WHALE_CHANNEL || value.version !== WHALE_VERSION || value.instanceId !== instanceId) return false;
   if (value.type === 'render') {
     return typeof value.program === 'string' && typeof value.streaming === 'boolean'
-      && ['whale-ui', 'openui', 'openui-lang', 'dsh-ui'].includes(String(value.language))
+      && value.language === 'whale-ui'
       && isRecord(value.state) && isRecord(value.theme) && isRecord(value.theme.variables)
       && (value.theme.appearance === 'light' || value.theme.appearance === 'dark')
       && (value.locale === 'zh' || value.locale === 'en');

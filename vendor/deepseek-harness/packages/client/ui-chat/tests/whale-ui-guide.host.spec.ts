@@ -7,8 +7,8 @@ import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as Chat from '../src/index.ts'
-import { OPENUI_GUIDE } from '../src/openui-guide.ts'
-import { WHALE_UI_COMPACT_GUIDE, filterOpenUiGuide } from '../src/whale-ui-guide.ts'
+import { WHALE_UI_GUIDE } from '../src/whale-ui-guide.generated.ts'
+import { WHALE_UI_COMPACT_GUIDE, filterWhaleUiGuide } from '../src/whale-ui-guide.ts'
 
 const HOST = fileURLToPath(new URL('../../../../../../src/renderer/whale-ui/host.cjs', import.meta.url))
 const contexts: Context[] = []
@@ -41,11 +41,12 @@ async function executeGuideTool(args: Record<string, unknown>) {
 }
 
 describe('Whale UI compact prompt and on-demand guide tool', () => {
-  it('keeps the injected system prompt under 1500 chars while referencing render_ui, openui fences, categories, and whale_ui_guide', async () => {
+  it('keeps the injected system prompt under 1500 chars while referencing render_ui, whale-ui fences, categories, and whale_ui_guide', async () => {
     expect(WHALE_UI_COMPACT_GUIDE.length).toBeLessThanOrEqual(1500)
     expect(WHALE_UI_COMPACT_GUIDE.length).toBeLessThanOrEqual(1800)
-    expect(OPENUI_GUIDE.length).toBeGreaterThan(40000)
-    expect(WHALE_UI_COMPACT_GUIDE).toContain('openui')
+    expect(WHALE_UI_GUIDE.length).toBeGreaterThan(40000)
+    expect(WHALE_UI_COMPACT_GUIDE).toContain('whale-ui')
+    expect(WHALE_UI_COMPACT_GUIDE.toLowerCase()).not.toContain('openui')
     expect(WHALE_UI_COMPACT_GUIDE).toContain('render_ui')
     expect(WHALE_UI_COMPACT_GUIDE).toContain('whale_ui_guide')
     for (const category of ['Layout', 'Text', 'Inputs', 'Media and data', 'Play', 'Drawing', 'Other']) {
@@ -60,13 +61,13 @@ describe('Whale UI compact prompt and on-demand guide tool', () => {
     expect(section!.text.length).toBeLessThanOrEqual(1800)
   })
 
-  it('returns verbatim OPENUI_GUIDE when called without filters', async () => {
+  it('returns verbatim WHALE_UI_GUIDE when called without filters', async () => {
     const { result } = await executeGuideTool({})
     expect(result.isError).toBe(false)
-    expect(result.content).toEqual([{ type: 'text', text: OPENUI_GUIDE }])
+    expect(result.content).toEqual([{ type: 'text', text: WHALE_UI_GUIDE }])
     expect(result.value).toMatchObject({
-      guide: OPENUI_GUIDE,
-      totalLength: OPENUI_GUIDE.length,
+      guide: WHALE_UI_GUIDE,
+      totalLength: WHALE_UI_GUIDE.length,
       filtered: false,
     })
   })
@@ -79,16 +80,16 @@ describe('Whale UI compact prompt and on-demand guide tool', () => {
     expect(layoutValue.matchedSections).toEqual(['Layout'])
     expect(layoutValue.guide).toContain('### Layout')
     expect(layoutValue.guide).toContain('Grid(')
-    expect(layoutValue.guide.length).toBeLessThan(OPENUI_GUIDE.length / 5)
+    expect(layoutValue.guide.length).toBeLessThan(WHALE_UI_GUIDE.length / 5)
 
     const queryOnly = await executeGuideTool({ query: 'EChart' })
     expect(queryOnly.result.isError).toBe(false)
     const queryValue = queryOnly.result.value as { guide: string; filtered: boolean; matchedSections: string[] }
     expect(queryValue.filtered).toBe(true)
     expect(queryValue.guide).toContain('EChart(')
-    expect(queryValue.guide.length).toBeLessThan(OPENUI_GUIDE.length / 4)
+    expect(queryValue.guide.length).toBeLessThan(WHALE_UI_GUIDE.length / 4)
 
-    const missing = filterOpenUiGuide({ section: 'NonexistentSection' })
+    const missing = filterWhaleUiGuide({ section: 'NonexistentSection' })
     expect(missing.filtered).toBe(true)
     expect(missing.matchedSections).toEqual([])
     expect(missing.guide).toContain('Available sections:')
@@ -100,7 +101,7 @@ describe('Whale UI compact prompt and on-demand guide tool', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
+    await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolExecutor)
     await ctx.plugin(Chat)

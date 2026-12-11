@@ -1,74 +1,59 @@
 import { useMemo } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { AssistantOpenUi, OpenUiInjected, WhaleSourceLanguage } from './openui.ts'
-import { OpenUiFrame } from './OpenUiFrame.tsx'
+import type { AssistantWhaleUi, WhaleUiInjected } from './whale-ui.ts'
+import { WhaleUiFrame } from './WhaleUiFrame.tsx'
 
-type Props = PropsRuntime<'surfaces.whale-ui'> & PropsLocale<'chat'> & InjectFace<OpenUiInjected>
+type Props = PropsRuntime<'surfaces.whale-ui'> & PropsLocale<'chat'> & InjectFace<WhaleUiInjected>
 
-function detectWhaleLanguage(code: string): WhaleSourceLanguage {
+function isJsonPanelSpec(code: string): boolean {
   const trimmed = code.trim()
-  if (trimmed.startsWith('{')) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed)
-      if (parsed !== null && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)) {
-        return 'dsh-ui'
-      }
-    } catch {
-      // Fall through to default whale-ui language.
-    }
+  if (!trimmed.startsWith('{')) return false
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    return parsed !== null && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
+  } catch {
+    return false
   }
-  return 'whale-ui'
 }
 
 /** Pinned Whale UI workbench tab occupant sharing viewer instanceId and persisted state. */
 export function WhaleUiSurfaceView({
   instanceId,
   code,
-  onClose,
-  useOpenUiTheme,
-  useOpenUiLocale,
-  sendOpenUiAction,
-  readOpenUiState,
-  saveOpenUiState,
-  openWorkspaceFile,
-  openWorkspaceDiff,
-  saveWorkspaceFile,
+  useWhaleUiTheme,
+  useWhaleUiLocale,
+  sendWhaleUiAction,
+  readWhaleUiState,
+  saveWhaleUiState,
   pinWhaleUiToPanel,
-  popOutWhaleUi,
   t,
 }: Props) {
-  const theme = useOpenUiTheme(value => value)
-  const locale = useOpenUiLocale(value => value)
-  const language = useMemo(() => detectWhaleLanguage(code), [code])
-  const openUi = useMemo<AssistantOpenUi>(() => ({
+  const theme = useWhaleUiTheme(value => value)
+  const locale = useWhaleUiLocale(value => value)
+  const isPanel = useMemo(() => isJsonPanelSpec(code), [code])
+  const whaleUi = useMemo<AssistantWhaleUi>(() => ({
     identity: instanceId,
     theme,
     locale,
-    send: sendOpenUiAction,
-    readState: readOpenUiState,
-    saveState: saveOpenUiState,
-    openFile: openWorkspaceFile,
-    openDiff: openWorkspaceDiff,
-    saveFile: saveWorkspaceFile,
+    send: sendWhaleUiAction,
+    readState: readWhaleUiState,
+    saveState: saveWhaleUiState,
     pinToPanel: pinWhaleUiToPanel,
-    popOut: popOutWhaleUi,
   }), [
-    instanceId, theme, locale, sendOpenUiAction, readOpenUiState, saveOpenUiState,
-    openWorkspaceFile, openWorkspaceDiff, saveWorkspaceFile, pinWhaleUiToPanel, popOutWhaleUi,
+    instanceId, theme, locale, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, pinWhaleUiToPanel,
   ])
 
   return (
     <div style={{ height: '100%', width: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }} data-whale-ui-surface>
-      <OpenUiFrame
+      <WhaleUiFrame
         key={instanceId}
         instanceId={instanceId}
-        language={language}
+        language="whale-ui"
         program={code}
         streaming={false}
-        panel={language === 'dsh-ui'}
+        panel={isPanel}
         inSurface
-        onPopOut={onClose}
-        openUi={openUi}
+        whaleUi={whaleUi}
         t={t}
       />
     </div>

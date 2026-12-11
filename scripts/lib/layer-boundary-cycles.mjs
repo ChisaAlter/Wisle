@@ -24,7 +24,6 @@ function isIgnoredAsset(r) {
   return r.includes('/node_modules/')
     || r.startsWith('src/native/')
     || r.startsWith('src/whale-ui/')
-    || r.startsWith('src/renderer/openui/')
     || r.startsWith('src/renderer/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/welcome/welcome.js'

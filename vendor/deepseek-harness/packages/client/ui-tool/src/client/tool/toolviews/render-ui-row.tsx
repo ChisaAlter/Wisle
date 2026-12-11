@@ -12,7 +12,7 @@ function isWhaleMetadata(value: unknown): boolean {
   if (typeof value !== 'object' || value === null || !('whaleUi' in value)) return false
   const payload = value.whaleUi
   return typeof payload === 'object' && payload !== null && 'version' in payload && payload.version === 1
-    && 'language' in payload && ['whale-ui', 'openui', 'openui-lang', 'dsh-ui'].includes(String(payload.language))
+    && 'language' in payload && payload.language === 'whale-ui'
     && 'program' in payload && typeof payload.program === 'string'
 }
 function RenderUiRow(props: RenderUiProps) {

@@ -21,13 +21,12 @@ import { TurnProcessNodeView } from './TurnProcessNodeView.tsx'
 import { TurnTailNodeView } from './TurnTailNodeView.tsx'
 import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
 import {
-  openUiActionText,
-  readOpenUiState,
-  saveOpenUiState,
-  validateWorkspaceSavePath,
-  type OpenUiInjected,
+  whaleUiActionText,
+  readWhaleUiState,
+  saveWhaleUiState,
+  type WhaleUiInjected,
   type WhaleActionResult,
-} from './openui.ts'
+} from './whale-ui.ts'
 import { createWhaleUiStore } from './whale-ui-store.ts'
 import { WhaleUiPanel } from './WhaleUiPanel.tsx'
 import { WhaleUiToolView } from './WhaleUiPanelToolView.tsx'
@@ -56,92 +55,32 @@ export function registerChatNodeRenderers(
     name: 'conversation.chat.reasoning.body',
     priority: 100,
   }, DefaultReasoningBody))
-  const openUiTheme = createSnapshotStore<ThemeSnapshot | null>(null)
+  const whaleUiTheme = createSnapshotStore<ThemeSnapshot | null>(null)
   ctx.inject(['theme'], (child) => {
-    openUiTheme.set(child.theme.getTheme())
-    child.on('theme/change', snapshot => { openUiTheme.set(snapshot) })
+    whaleUiTheme.set(child.theme.getTheme())
+    child.on('theme/change', snapshot => { whaleUiTheme.set(snapshot) })
   })
-  const openUiLocale = createSnapshotStore<'zh' | 'en'>(ctx.locale.getLocale().active.startsWith('zh') ? 'zh' : 'en')
-  ctx.on('locale/change', snapshot => { openUiLocale.set(snapshot.active.startsWith('zh') ? 'zh' : 'en') })
+  const whaleUiLocale = createSnapshotStore<'zh' | 'en'>(ctx.locale.getLocale().active.startsWith('zh') ? 'zh' : 'en')
+  ctx.on('locale/change', snapshot => { whaleUiLocale.set(snapshot.active.startsWith('zh') ? 'zh' : 'en') })
   const whaleUiStore = createWhaleUiStore()
-  const injectWhaleUi = (sessionId: SessionId | undefined): OpenUiInjected => {
+  const injectWhaleUi = (sessionId: SessionId | undefined): WhaleUiInjected => {
     const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
-    const resolveCwd = (): string | undefined => {
-      if (sessionId === undefined) return undefined
-      const summary = ctx.sessions.list.getSnapshot().byId[sessionId]
-      return summary?.presentation?.workingDirectory ?? summary?.cwd
-    }
-    const desktopShell = (): {
-      writeFile?: (cwd: string, relativePath: string, content: string) => Promise<{ ok?: boolean; error?: string } | undefined>
-    } | undefined => (typeof window === 'undefined' ? undefined : (window as Window & {
-      shell?: {
-        writeFile?: (cwd: string, relativePath: string, content: string) => Promise<{ ok?: boolean; error?: string } | undefined>
-      }
-    }).shell)
 
     return {
-      hooks: { openUiTheme, openUiLocale },
-      readOpenUiState,
-      saveOpenUiState,
-      sendOpenUiAction: async (action): Promise<WhaleActionResult> => {
+      hooks: { whaleUiTheme, whaleUiLocale },
+      readWhaleUiState,
+      saveWhaleUiState,
+      sendWhaleUiAction: async (action): Promise<WhaleActionResult> => {
         if (sessionId === undefined || binding === undefined || ctx.sessions.binding(sessionId) !== binding) {
           return { ok: false, error: 'The Whale UI conversation is no longer available.' }
         }
-        const result = await binding.session.prompt([{ type: 'text', text: openUiActionText(action) }], 'queue')
+        const result = await binding.session.prompt([{ type: 'text', text: whaleUiActionText(action) }], 'queue')
         return result.ok ? { ok: true } : { ok: false, error: result.error.message }
-      },
-      openWorkspaceFile: async (relativePath, options): Promise<WhaleActionResult> => {
-        window.dispatchEvent(new CustomEvent('dshd-open-surface', {
-          detail: {
-            kind: 'file',
-            relativePath,
-            ...(options?.line === undefined ? {} : { revealLine: options.line }),
-            ...(sessionId === undefined ? {} : { sessionId }),
-          },
-        }))
-        return { ok: true }
-      },
-      openWorkspaceDiff: async (relativePath): Promise<WhaleActionResult> => {
-        window.dispatchEvent(new CustomEvent('dshd-open-surface', {
-          detail: {
-            kind: 'diff',
-            ...(relativePath ? { relativePath } : {}),
-            ...(sessionId === undefined ? {} : { sessionId }),
-          },
-        }))
-        return { ok: true }
-      },
-      saveWorkspaceFile: async (relativePath, content): Promise<WhaleActionResult> => {
-        const normalized = validateWorkspaceSavePath(relativePath)
-        if (normalized === null) {
-          return { ok: false, error: 'Save path must stay inside the workspace and outside .git.' }
-        }
-        const cwd = resolveCwd()
-        if (typeof cwd !== 'string' || cwd.length === 0) {
-          return { ok: false, error: 'No workspace directory is available for this session.' }
-        }
-        const writeFile = desktopShell()?.writeFile
-        if (typeof writeFile !== 'function') {
-          return { ok: false, error: 'Workspace file saving is only available in Wisle desktop.' }
-        }
-        const result = await writeFile(cwd, normalized, content)
-        if (result?.ok === true) return { ok: true }
-        return { ok: false, error: result?.error ?? 'Failed to save file.' }
       },
       pinWhaleUiToPanel: (target) => {
         window.dispatchEvent(new CustomEvent('dshd-open-surface', {
           detail: {
             kind: 'whale-ui',
-            instanceId: target.instanceId,
-            title: target.title,
-            code: target.code,
-            ...(sessionId === undefined ? {} : { sessionId }),
-          },
-        }))
-      },
-      popOutWhaleUi: (target) => {
-        window.dispatchEvent(new CustomEvent('dshd-whale-ui-popout', {
-          detail: {
             instanceId: target.instanceId,
             title: target.title,
             code: target.code,
@@ -199,7 +138,7 @@ export function registerChatNodeRenderers(
     store: whaleUiStore,
     inject: (sessionId): AssistantNodeInjected => ({
       ...injectWhaleUi(sessionId),
-      hooks: { presentation, openUiTheme, openUiLocale },
+      hooks: { presentation, whaleUiTheme, whaleUiLocale },
       resolveFilePath: sessionFilePath(ctx, sessionId),
       fileMentions: (owner, getFileTriggerProps) => ctx.get('chatFileMentions')?.forClosing(owner, sessionId, getFileTriggerProps),
     }),

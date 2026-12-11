@@ -1,15 +1,15 @@
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { OPENUI_GUIDE } from './openui-guide.ts'
+import { WHALE_UI_GUIDE } from './whale-ui-guide.generated.ts'
 
 /**
  * Compact static Whale UI summary injected into the default system prompt
- * (1,435 chars vs 43,730 chars full guide) to avoid large first-turn token tax
+ * (~1.4 KB vs ~43 KB full guide) to avoid large first-turn token tax
  * while keeping rules deterministic for KV prefix caching.
  */
 export const WHALE_UI_COMPACT_GUIDE = [
-  '## Whale UI (`openui` / `whale-ui` fences)',
+  '## Whale UI (`whale-ui` fences)',
   '',
-  '- **When to use**: Emit an `openui` (or `whale-ui`) code fence when interactive UI, dashboards, forms, charts, diagrams, comparisons, or guided steps improve clarity over plain prose. Use `render_ui` to validate complex OpenUI source before publishing.',
+  '- **When to use**: Emit a `whale-ui` code fence when interactive UI, dashboards, forms, charts, diagrams, comparisons, or guided steps improve clarity over plain prose. Use `render_ui` to validate complex Whale UI source before publishing.',
   '- **Core format**: Declarative `root = Component(...)` assignments (out-of-order definitions hoist cleanly) with `$state` bindings; put brief prose outside the fence.',
   '- **Component categories**:',
   '  - **Layout**: Col, Row, Box, Grid, Card, Carousel, Popover, Details, Divider, Spacer',
@@ -18,7 +18,7 @@ export const WHALE_UI_COMPACT_GUIDE = [
   '  - **Media and data**: SearchImage, Image, Icon, Table, Chart, Map, MapMarker, YouTube',
   '  - **Play & Drawing**: Flashcard, Celebration, Svg, Circle, Ellipse, Rect, Line, Path, Polyline, Polygon, SvgText, HtmlView',
   '  - **Other**: Genui, Plot, Mermaid, Scene3D, EChart, Diagram, Blocks, Quiz, FileTree, Timeline, Steps, KeyValue, Diff, Json, Tabs, Accordion',
-  '- **Full specification**: When building complex OpenUI layouts or needing exact component signatures, syntax rules, built-in functions, button Action behavior, or hoisting/streaming rules, call `whale_ui_guide` first to retrieve the complete spec.',
+  '- **Full specification**: When building complex Whale UI layouts or needing exact component signatures, syntax rules, built-in functions, button Action behavior, or hoisting/streaming rules, call `whale_ui_guide` first to retrieve the complete spec.',
 ].join('\n')
 
 interface ParsedSection {
@@ -135,19 +135,19 @@ function normalizeSectionFilter(sections: ParsedSection[], sectionQuery: string)
 }
 
 /**
- * Filter `OPENUI_GUIDE` by optional heading `section` and/or keyword `query`.
- * When both arguments are omitted or blank, returns the verbatim `OPENUI_GUIDE`.
+ * Filter `WHALE_UI_GUIDE` by optional heading `section` and/or keyword `query`.
+ * When both arguments are omitted or blank, returns the verbatim `WHALE_UI_GUIDE`.
  */
-export function filterOpenUiGuide(args?: { section?: string | undefined; query?: string | undefined }): WhaleUiGuideResult {
-  const parsed = parseGuideSections(OPENUI_GUIDE)
+export function filterWhaleUiGuide(args?: { section?: string | undefined; query?: string | undefined }): WhaleUiGuideResult {
+  const parsed = parseGuideSections(WHALE_UI_GUIDE)
   const sectionTitles = parsed.map(s => s.title)
   const sectionFilter = typeof args?.section === 'string' ? args.section.trim() : ''
   const queryFilter = typeof args?.query === 'string' ? args.query.trim() : ''
 
   if (!sectionFilter && !queryFilter) {
     return {
-      guide: OPENUI_GUIDE,
-      totalLength: OPENUI_GUIDE.length,
+      guide: WHALE_UI_GUIDE,
+      totalLength: WHALE_UI_GUIDE.length,
       filtered: false,
       sections: sectionTitles,
       matchedSections: sectionTitles,
@@ -168,7 +168,7 @@ export function filterOpenUiGuide(args?: { section?: string | undefined; query?:
         'Available sections:',
         ...sectionTitles.map(title => `- ${title}`),
       ].join('\n'),
-      totalLength: OPENUI_GUIDE.length,
+      totalLength: WHALE_UI_GUIDE.length,
       filtered: true,
       sections: sectionTitles,
       matchedSections: [],
@@ -178,7 +178,7 @@ export function filterOpenUiGuide(args?: { section?: string | undefined; query?:
   if (!queryFilter) {
     return {
       guide: candidates.map(s => s.raw).join('\n\n'),
-      totalLength: OPENUI_GUIDE.length,
+      totalLength: WHALE_UI_GUIDE.length,
       filtered: true,
       sections: sectionTitles,
       matchedSections: candidates.map(s => s.title),
@@ -216,7 +216,7 @@ export function filterOpenUiGuide(args?: { section?: string | undefined; query?:
         'Available sections:',
         ...sectionTitles.map(title => `- ${title}`),
       ].join('\n'),
-      totalLength: OPENUI_GUIDE.length,
+      totalLength: WHALE_UI_GUIDE.length,
       filtered: true,
       sections: sectionTitles,
       matchedSections: [],
@@ -225,17 +225,17 @@ export function filterOpenUiGuide(args?: { section?: string | undefined; query?:
 
   return {
     guide: matchedBlocks.join('\n\n'),
-    totalLength: OPENUI_GUIDE.length,
+    totalLength: WHALE_UI_GUIDE.length,
     filtered: true,
     sections: sectionTitles,
     matchedSections: matchedTitles,
   }
 }
 
-/** Read-only tool returning either filtered sections/matches or the full `OPENUI_GUIDE`. */
+/** Read-only tool returning either filtered sections/matches or the full `WHALE_UI_GUIDE`. */
 export const whaleUiGuideTool: ToolDefinition = {
   name: 'whale_ui_guide',
-  description: 'Read the full Whale UI / OpenUI component specification, syntax rules, built-in functions, Action expressions, hoisting/streaming rules, and examples. Omit section and query to receive the complete guide, or filter by section heading or component/keyword query.',
+  description: 'Read the full Whale UI component specification, syntax rules, built-in functions, Action expressions, hoisting/streaming rules, and examples. Omit section and query to receive the complete guide, or filter by section heading or component/keyword query.',
   parameters: {
     type: 'object',
     properties: {
@@ -286,7 +286,7 @@ export const whaleUiGuideTool: ToolDefinition = {
           throw new Error(`whale_ui_guide argument "${key}" must be a string`)
         }
       }
-      return Promise.resolve(filterOpenUiGuide({
+      return Promise.resolve(filterWhaleUiGuide({
         ...(typeof raw.section === 'string' ? { section: raw.section } : {}),
         ...(typeof raw.query === 'string' ? { query: raw.query } : {}),
       }))

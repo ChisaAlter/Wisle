@@ -84,7 +84,7 @@ internal sealed interface NativeMarkdownPart {
     data class Items(val start: Int?, val delimiter: Char, val items: List<List<NativeMarkdownPart>>) : NativeMarkdownPart
 }
 
-private val UI_FENCE_LANG = Regex("^(openui|openui-lang|whale-ui|dsh-ui)$", RegexOption.IGNORE_CASE)
+private val UI_FENCE_LANG = Regex("^whale-ui$", RegexOption.IGNORE_CASE)
 private val UI_FENCE_TRAILING = Regex("[>`\"'.,;:)\\]】」』]+$")
 private val UI_FENCE_TITLE = Regex("Title\\(\\s*\"([^\"]+)\"")
 private val FENCE_LINE_REGEX = Regex("^\\s{0,3}(`{3,}|~{3,})(.*)$")

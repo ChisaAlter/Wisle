@@ -150,18 +150,6 @@
     ]
   },
   {
-    "id": "renderer-openui",
-    "owner": "A",
-    "forbidden": {
-      "targets": [
-        "all"
-      ]
-    },
-    "match": [
-      "asar/src/renderer/openui/**"
-    ]
-  },
-  {
     "id": "launcher-node-pty",
     "owner": "A",
     "targets": [

@@ -143,15 +143,15 @@ function toolDetailView(detail) {
   };
 }
 
-const WHALE_UI_LANGUAGES = new Set(['whale-ui', 'openui', 'openui-lang', 'dsh-ui']);
+const WHALE_UI_LANGUAGES = new Set(['whale-ui']);
 const WHALE_UI_TITLE_RE = /Title\(\s*"([^"]+)"/;
 
-function normalizeWhaleUiLanguage(lang, isSpec = false) {
+function normalizeWhaleUiLanguage(lang) {
   if (typeof lang === 'string') {
     const cleaned = lang.trim().toLowerCase().replace(/[>`"'.,;:)\]\u3011\u300d\u300f]+$/, '');
     if (WHALE_UI_LANGUAGES.has(cleaned)) return cleaned;
   }
-  return isSpec ? 'dsh-ui' : 'whale-ui';
+  return 'whale-ui';
 }
 
 function deriveWhaleUiTitle(program) {

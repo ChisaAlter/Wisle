@@ -348,7 +348,6 @@ function checkForkMarkers(root, violations) {
 /** @param {string} r */
 function isIgnoredDesignAsset(r) {
   return r.includes('/node_modules/')
-    || r.startsWith('src/renderer/openui/')
     || r.startsWith('src/renderer/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/welcome/welcome.js'

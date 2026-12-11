@@ -8,7 +8,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WhaleUiPanel } from '../src/client/chat/WhaleUiPanel.tsx'
 import { WhaleUiToolView } from '../src/client/chat/WhaleUiPanelToolView.tsx'
 import { createWhaleUiStore } from '../src/client/chat/whale-ui-store.ts'
-import { readOpenUiState, saveOpenUiState } from '../src/client/chat/openui.ts'
+import { readWhaleUiState, saveWhaleUiState } from '../src/client/chat/whale-ui.ts'
 import { en } from '../src/client/locale.ts'
 
 const previousShell = Object.getOwnPropertyDescriptor(window, 'shell')
@@ -22,23 +22,23 @@ afterEach(() => {
 
 function fixture() {
   const store = createWhaleUiStore().create('panel-session')
-  const openuiViewer = vi.fn(async () => '<!doctype html><main></main>')
-  Object.defineProperty(window, 'shell', { configurable: true, value: { openuiViewer } })
+  const whaleUiViewer = vi.fn(async () => '<!doctype html><main></main>')
+  Object.defineProperty(window, 'shell', { configurable: true, value: { whaleUiViewer } })
   const props = {
     sessionId: 'panel-session' as SessionId, useStore: bindSnapshotSelector(store), actions: store.actions,
-    useOpenUiTheme: bindSnapshotSelector(createSnapshotStore<ThemeSnapshot | null>(null)),
-    useOpenUiLocale: bindSnapshotSelector(createSnapshotStore<'zh' | 'en'>('en')),
-    sendOpenUiAction: vi.fn(async () => ({ ok: true as const })),
-    readOpenUiState, saveOpenUiState, t: makeTranslate(en),
+    useWhaleUiTheme: bindSnapshotSelector(createSnapshotStore<ThemeSnapshot | null>(null)),
+    useWhaleUiLocale: bindSnapshotSelector(createSnapshotStore<'zh' | 'en'>('en')),
+    sendWhaleUiAction: vi.fn(async () => ({ ok: true as const })),
+    readWhaleUiState, saveWhaleUiState, t: makeTranslate(en),
   } as Parameters<typeof WhaleUiPanel>[0]
-  return { store, props, openuiViewer }
+  return { store, props, whaleUiViewer }
 }
 
 describe('Whale UI persisted Tool results', () => {
   it('renders saved metadata with the original Session action and real result seq for panels', async () => {
     const h = fixture()
     const toolProps = { ...h.props, callId: 'render-call', seq: 30,
-      metadata: { whaleUi: { version: 1, language: 'dsh-ui', program: '{"items":[]}' } },
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: '{"items":[]}' } },
     } as Parameters<typeof WhaleUiToolView>[0]
     const view = render(<WhaleUiToolView {...toolProps} />)
     await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
@@ -51,7 +51,7 @@ describe('Whale UI persisted Tool results', () => {
         channel: 'whale-ui', version: 2, instanceId, type: 'ready',
       } }))
     })
-    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'dsh-ui', program: '{"items":[]}', streaming: false })
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'whale-ui', program: '{"items":[]}', streaming: false })
     h.store.actions.publish({ sourceId: 'earlier-fence', order: [12, 0, 0], append: false,
       spec: { items: [{ type: 'text', text: 'Earlier fence' }] } })
     act(() => {
@@ -67,21 +67,21 @@ describe('Whale UI persisted Tool results', () => {
     })
     expect(h.store.getSnapshot().snapshot?.items).toEqual([{ type: 'text', text: 'Later tool' }])
     expect(h.store.getSnapshot().operations.at(-1)?.order).toEqual([30, 0, 0])
-    await waitFor(() => { expect(h.props.sendOpenUiAction).toHaveBeenCalledWith({ message: 'Go', formState: { amount: 7 } }) })
+    await waitFor(() => { expect(h.props.sendWhaleUiAction).toHaveBeenCalledWith({ message: 'Go', formState: { amount: 7 } }) })
     expect(messages).toHaveBeenCalledWith(expect.objectContaining({ type: 'action-response', requestId: 'tool-action', result: { ok: true } }), '*')
   })
 
   it('rejects unknown persisted metadata without inventing a preview', () => {
     const h = fixture()
     const view = render(<WhaleUiToolView {...h.props} callId="invalid" seq={30} metadata={{ whaleUi: { version: 3, program: 'ignored' } }} />)
-    expect(screen.getByRole('alert').textContent).toBe(en['openui.invalidResult'])
+    expect(screen.getByRole('alert').textContent).toBe(en['whaleUi.invalidResult'])
     expect(view.container.querySelector('iframe')).toBeNull()
-    expect(h.openuiViewer).not.toHaveBeenCalled()
+    expect(h.whaleUiViewer).not.toHaveBeenCalled()
   })
 })
 
 describe('Whale UI composer panel', () => {
-  it('uses the common dsh-ui frame, keeps it during collapse, and restores synchronous state after remount', async () => {
+  it('uses the common whale-ui frame, keeps it during collapse, and restores synchronous state after remount', async () => {
     const h = fixture()
     h.store.actions.publish({ sourceId: 'source-a', order: [17, 0, 2], append: false,
       spec: { title: 'Budget', items: [{ type: 'text', text: 'Panel body' }] } })
@@ -94,19 +94,19 @@ describe('Whale UI composer panel', () => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow,
         data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' } }))
     })
-    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'dsh-ui', panel: true,
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'whale-ui', panel: true,
       program: JSON.stringify(h.store.getSnapshot().snapshot) })
     act(() => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow,
         data: { channel: 'whale-ui', version: 2, instanceId, type: 'state', state: { answer: 'edited immediately' } } }))
     })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.collapse'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.collapse'] }))
     expect(view.container.querySelector('iframe')).toBe(frame)
     expect(h.store.getSnapshot().collapsed).toBe(true)
-    expect(readOpenUiState(instanceId)).toEqual({ answer: 'edited immediately' })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.expand'] }))
+    expect(readWhaleUiState(instanceId)).toEqual({ answer: 'edited immediately' })
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.expand'] }))
     expect(view.container.querySelector('iframe')).toBe(frame)
-    expect(h.openuiViewer).toHaveBeenCalledOnce()
+    expect(h.whaleUiViewer).toHaveBeenCalledOnce()
     view.unmount()
     const reloaded = fixture()
     expect(reloaded.store.getSnapshot().snapshot?.title).toBe('Budget')
@@ -119,7 +119,7 @@ describe('Whale UI composer panel', () => {
         data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' } }))
     })
     expect(outbound.mock.calls.at(-1)?.[0]).toMatchObject({ state: { answer: 'edited immediately' } })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.clear'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.clear'] }))
     expect(history.container.querySelector('iframe')).toBeNull()
     expect(createWhaleUiStore().create('panel-session').getSnapshot().snapshot).toBeNull()
   })

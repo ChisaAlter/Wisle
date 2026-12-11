@@ -166,7 +166,7 @@ function mapPlugin(plugin, locale) {
 function isDropped(item) {
   // Basename matching (isDroppedPluginName + the repo segment) closes the
   // rename bypass: a dropped plugin republished under a new npm scope or
-  // GitHub owner (e.g. `@changfenhuang/dsh-genui`) stays hidden.
+  // GitHub owner (e.g. `@another-scope/dsh-im`) stays hidden.
   return DROPPED.includes(item.id)
     || isDroppedPluginName(item.packageName)
     || isDroppedPluginName(item.repo);

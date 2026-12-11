@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * Wave 6 upstream fork markers for Whale UI workbench tabs, workspace actions, and workbench file jumps.
+ * Wave 6 upstream fork markers for Whale UI workbench tabs and workbench file jumps.
  * @type {Array<{ file: string, includes?: string[], excludes?: string[] }>}
  */
 const WAVE6_FORK_FILE_MARKERS = [
-  // Whale UI workbench tabs (`surfaces.whale-ui`), workspace actions (`open-file`/`open-diff`/`save-file`), and workbench file jumps.
+  // Whale UI workbench tabs (`surfaces.whale-ui`) and workbench file jumps.
   {
     file: 'packages/client/ui-surfaces/src/client/stores.ts',
     includes: ["'whale-ui'", 'openWhaleUi'],
@@ -39,11 +39,11 @@ const WAVE6_FORK_FILE_MARKERS = [
     includes: ['WhaleUiOwnerProps'],
   },
   {
-    file: 'packages/client/ui-chat/src/client/chat/openui.ts',
+    file: 'packages/client/ui-chat/src/client/chat/whale-ui.ts',
     includes: [
       "import type {} from '@deepseek-ai/dsh-client-ui-surfaces/client'",
       'export interface WhaleUiPanelTarget',
-      'export function validateWorkspaceSavePath',
+      'export function readWhaleUiState',
     ],
   },
   {
@@ -55,23 +55,20 @@ const WAVE6_FORK_FILE_MARKERS = [
     includes: ["key: 'surfaces.whale-ui'", "'client-ui-chat WhaleUiSurfaceView'"],
   },
   {
-    file: 'packages/client/ui-chat/src/client/chat/OpenUiFrame.tsx',
+    file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx',
     includes: [
-      "case 'open-file':",
-      "case 'open-diff':",
-      "case 'save-file':",
-      'data-whale-ui-save-confirm',
-      "t('openui.pinToPanel')",
-      "t('openui.popOut')",
+      'export function WhaleUiFrame',
+      "t('whaleUi.pinToPanel')",
+      'whaleUiViewer',
     ],
   },
   {
-    file: 'packages/client/ui-chat/src/client/chat/OpenUiFrame.module.css',
-    includes: ['.saveBar', '.controls', '.root[data-in-surface]'],
+    file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.module.css',
+    includes: ['.controls', '.root[data-in-surface]'],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/WhaleUiPanel.tsx',
-    includes: ['pinWhaleUiToPanel', 'popOutWhaleUi', "t('openui.pinToPanel')"],
+    includes: ['pinWhaleUiToPanel', "t('whaleUi.pinToPanel')"],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/WhaleUiSurfaceView.tsx',
@@ -79,23 +76,23 @@ const WAVE6_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/AssistantNodeView.tsx',
-    includes: ['openWorkspaceFile', 'saveWorkspaceFile', 'pinWhaleUiToPanel'],
+    includes: ['pinWhaleUiToPanel', 'sendWhaleUiAction'],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/WhaleUiPanelToolView.tsx',
-    includes: ['openWorkspaceFile', 'saveWorkspaceFile', 'pinWhaleUiToPanel'],
+    includes: ['pinWhaleUiToPanel', 'sendWhaleUiAction'],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/register-node-renderers.ts',
-    includes: ["ctx.slots.inject('surfaces.whale-ui'", 'WhaleUiSurfaceView', 'saveWorkspaceFile'],
+    includes: ["ctx.slots.inject('surfaces.whale-ui'", 'WhaleUiSurfaceView', 'pinWhaleUiToPanel'],
   },
   {
     file: 'packages/client/ui-chat/src/client/locale.ts',
-    includes: ["'openui.pinToPanel': 'Pin to panel'", "'openui.saveDestination': 'Destination'"],
+    includes: ["'whaleUi.pinToPanel': 'Pin to panel'"],
   },
   {
     file: 'packages/client/ui-chat/tests/whale-ui-actions.client.spec.tsx',
-    includes: ["describe('Whale UI workspace actions and Pin/Pop out'"],
+    includes: ["describe('Whale UI Pin to panel'"],
   },
 ];
 

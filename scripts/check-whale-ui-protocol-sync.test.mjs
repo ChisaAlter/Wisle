@@ -21,20 +21,69 @@ function parseViewerProtocol(source) {
 }
 
 /**
- * Parse mirrored wire protocol constants from vendored `ui-chat/src/client/chat/OpenUiFrame.tsx`.
+ * Parse mirrored wire protocol constants from vendored `ui-chat/src/client/chat/WhaleUiFrame.tsx`.
  * @param {string} source
  */
-function parseVendorOpenUiFrame(source) {
+function parseVendorWhaleUiFrame(source) {
   const channel = /const CHANNEL = '([^']+)'/.exec(source)?.[1];
   const versionRaw = /const VERSION = (\d+)/.exec(source)?.[1];
   const framePrefix = /name=\{`([^`$]+)\$\{instanceId\}`\}/.exec(source)?.[1];
   const apiSetBody = /const API_PATHS = new Set\(\[([^\]]+)\]\)/.exec(source)?.[1] ?? '';
   const apiPaths = [...apiSetBody.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const bundleSetBody = /const BUNDLES = new Set\(\[([^\]]+)\]\)/.exec(source)?.[1] ?? '';
+  const bundles = [...bundleSetBody.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
   return {
     channel,
     version: versionRaw !== undefined ? Number(versionRaw) : undefined,
     framePrefix,
     apiPaths,
+    bundles,
+  };
+}
+
+/**
+ * Parse bundle allowlist from `src/main/whale-ui.js`.
+ * @param {string} source
+ */
+function parseMainBundles(source) {
+  const body = /const WHALE_BUNDLES = new Set\(\[([^\]]+)\]\)/.exec(source)?.[1] ?? '';
+  return [...body.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+}
+
+/**
+ * Parse protocol constants and bundle allowlist from `mobile/web/app/whale-ui.js`.
+ * @param {string} source
+ */
+function parseMobileWebBridge(source) {
+  const channel = /const WHALE_CHANNEL = '([^']+)'/.exec(source)?.[1];
+  const versionRaw = /const WHALE_VERSION = (\d+)/.exec(source)?.[1];
+  const framePrefix = /const WHALE_FRAME_PREFIX = '([^']+)'/.exec(source)?.[1];
+  const bundleBody = /const ALLOWED_WHALE_BUNDLES = new Set\(\[([\s\S]*?)\]\)/.exec(source)?.[1] ?? '';
+  const bundles = [...bundleBody.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  return {
+    channel,
+    version: versionRaw !== undefined ? Number(versionRaw) : undefined,
+    framePrefix,
+    bundles,
+  };
+}
+
+/**
+ * Parse bundle allowlist and bootstrap protocol constants from Android `WhaleUiCache.kt` & `NativeWhaleUiBridge.kt`.
+ * @param {string} cacheSource
+ * @param {string} bridgeSource
+ */
+function parseAndroidBridge(cacheSource, bridgeSource) {
+  const bundleBody = /ALLOWED_WHALE_BUNDLES = setOf\(([\s\S]*?)\)/.exec(cacheSource)?.[1] ?? '';
+  const bundles = [...bundleBody.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+  const framePrefix = /window\.name = "([^"]+)" \+ instanceId/.exec(cacheSource)?.[1];
+  const channel = /parsed\.string\("channel"\) != "([^"]+)"/.exec(bridgeSource)?.[1];
+  const versionRaw = /"version" to (\d+)/.exec(bridgeSource)?.[1];
+  return {
+    channel,
+    version: versionRaw !== undefined ? Number(versionRaw) : undefined,
+    framePrefix,
+    bundles,
   };
 }
 
@@ -45,25 +94,55 @@ function parseVendorOpenUiFrame(source) {
  */
 function assertProtocolConstantsInSync(viewerSource, vendorSource) {
   const viewer = parseViewerProtocol(viewerSource);
-  const vendor = parseVendorOpenUiFrame(vendorSource);
+  const vendor = parseVendorWhaleUiFrame(vendorSource);
   assert.ok(viewer.channel, 'viewer protocol.ts must define WHALE_CHANNEL');
   assert.ok(Number.isInteger(viewer.version), 'viewer protocol.ts must define integer WHALE_VERSION');
   assert.ok(viewer.framePrefix, 'viewer protocol.ts must define WHALE_FRAME_PREFIX');
   assert.ok(viewer.apiPaths.length > 0, 'viewer protocol.ts must define ResourcePath');
 
-  assert.equal(vendor.channel, viewer.channel, 'OpenUiFrame CHANNEL must match WHALE_CHANNEL');
-  assert.equal(vendor.version, viewer.version, 'OpenUiFrame VERSION must match WHALE_VERSION');
-  assert.equal(vendor.framePrefix, viewer.framePrefix, 'OpenUiFrame iframe name prefix must match WHALE_FRAME_PREFIX');
-  assert.deepEqual(vendor.apiPaths, viewer.apiPaths, 'OpenUiFrame API_PATHS must match ResourcePath');
+  assert.equal(vendor.channel, viewer.channel, 'WhaleUiFrame CHANNEL must match WHALE_CHANNEL');
+  assert.equal(vendor.version, viewer.version, 'WhaleUiFrame VERSION must match WHALE_VERSION');
+  assert.equal(vendor.framePrefix, viewer.framePrefix, 'WhaleUiFrame iframe name prefix must match WHALE_FRAME_PREFIX');
+  assert.deepEqual(vendor.apiPaths, viewer.apiPaths, 'WhaleUiFrame API_PATHS must match ResourcePath');
 }
 
-test('src/whale-ui/viewer/protocol.ts stays in sync with vendor ui-chat OpenUiFrame.tsx', () => {
+test('src/whale-ui/viewer/protocol.ts stays in sync across Desktop, Mobile Web, and Android', () => {
   const viewerSource = readFileSync(new URL('../src/whale-ui/viewer/protocol.ts', import.meta.url), 'utf8');
   const vendorSource = readFileSync(
-    new URL('../vendor/deepseek-harness/packages/client/ui-chat/src/client/chat/OpenUiFrame.tsx', import.meta.url),
+    new URL('../vendor/deepseek-harness/packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', import.meta.url),
     'utf8',
   );
+  const mainSource = readFileSync(new URL('../src/main/whale-ui.js', import.meta.url), 'utf8');
+  const mobileWebSource = readFileSync(new URL('../mobile/web/app/whale-ui.js', import.meta.url), 'utf8');
+  const androidCacheSource = readFileSync(
+    new URL('../mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/WhaleUiCache.kt', import.meta.url),
+    'utf8',
+  );
+  const androidBridgeSource = readFileSync(
+    new URL('../mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/NativeWhaleUiBridge.kt', import.meta.url),
+    'utf8',
+  );
+
   assertProtocolConstantsInSync(viewerSource, vendorSource);
+
+  const viewer = parseViewerProtocol(viewerSource);
+  const vendor = parseVendorWhaleUiFrame(vendorSource);
+  const mainBundles = parseMainBundles(mainSource);
+  const mobileWeb = parseMobileWebBridge(mobileWebSource);
+  const android = parseAndroidBridge(androidCacheSource, androidBridgeSource);
+
+  assert.ok(mainBundles.length > 0, 'src/main/whale-ui.js must define WHALE_BUNDLES');
+  assert.deepEqual(vendor.bundles, mainBundles, 'WhaleUiFrame BUNDLES must match src/main/whale-ui.js WHALE_BUNDLES');
+  assert.deepEqual(mobileWeb.bundles, mainBundles, 'mobile/web/app/whale-ui.js ALLOWED_WHALE_BUNDLES must match main');
+  assert.deepEqual(android.bundles, mainBundles, 'Android ALLOWED_WHALE_BUNDLES must match main');
+
+  assert.equal(mobileWeb.channel, viewer.channel, 'Mobile Web WHALE_CHANNEL must match protocol.ts');
+  assert.equal(mobileWeb.version, viewer.version, 'Mobile Web WHALE_VERSION must match protocol.ts');
+  assert.equal(mobileWeb.framePrefix, viewer.framePrefix, 'Mobile Web WHALE_FRAME_PREFIX must match protocol.ts');
+
+  assert.equal(android.channel, viewer.channel, 'Android channel must match protocol.ts');
+  assert.equal(android.version, viewer.version, 'Android version must match protocol.ts');
+  assert.equal(android.framePrefix, viewer.framePrefix, 'Android bootstrap window.name prefix must match protocol.ts');
 });
 
 test('assertProtocolConstantsInSync catches channel, version, frame prefix, and API path drift', () => {
@@ -77,6 +156,7 @@ test('assertProtocolConstantsInSync catches channel, version, frame prefix, and 
     "const CHANNEL = 'whale-ui'",
     'const VERSION = 2',
     "const API_PATHS = new Set(['/api/wiki', '/api/image-search'])",
+    "const BUNDLES = new Set(['mermaid.js'])",
     'const node = <iframe name={`whale-ui:${instanceId}`} />',
   ].join('\n');
   assert.doesNotThrow(() => assertProtocolConstantsInSync(viewer, matchingVendor));

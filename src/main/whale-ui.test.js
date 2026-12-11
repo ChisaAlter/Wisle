@@ -4,11 +4,21 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-function loadOpenui(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-openui-'));
+const EXPECTED_BUNDLES = [
+  'mermaid.js',
+  'three.js',
+  'echarts-core.js',
+  'echarts-full.js',
+  'icons.js',
+  'maplibre.js',
+  'standalone-runtime.js',
+];
+
+function loadWhaleUi(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-ui-'));
   fs.mkdirSync(path.join(root, 'whale-ui/api'), { recursive: true });
   fs.mkdirSync(path.join(root, 'whale-ui/assets'), { recursive: true });
-  for (const name of ['mermaid.js', 'three.js', 'echarts-core.js', 'echarts-full.js', 'icons.js', 'standalone-runtime.js']) {
+  for (const name of EXPECTED_BUNDLES) {
     fs.writeFileSync(path.join(root, 'whale-ui/assets', name), `trusted:${name}`);
   }
   fs.writeFileSync(path.join(root, 'whale-ui/viewer.html'), '<!doctype html><title>Trusted local viewer</title>');
@@ -30,74 +40,74 @@ function loadOpenui(t) {
     fs.writeFileSync(path.join(root, `whale-ui/api/${name}.cjs`), routeSource);
   }
   const pathsPath = require.resolve('./paths');
-  const openuiPath = require.resolve('./openui');
+  const whaleUiPath = require.resolve('./whale-ui');
   const previousPaths = require.cache[pathsPath];
-  const previousOpenui = require.cache[openuiPath];
+  const previousWhaleUi = require.cache[whaleUiPath];
   require.cache[pathsPath] = {
     id: pathsPath, filename: pathsPath, loaded: true,
     exports: { rendererFile: (name) => path.join(root, name) },
   };
-  delete require.cache[openuiPath];
+  delete require.cache[whaleUiPath];
   t.after(() => {
     if (previousPaths) require.cache[pathsPath] = previousPaths;
     else delete require.cache[pathsPath];
-    if (previousOpenui) require.cache[openuiPath] = previousOpenui;
-    else delete require.cache[openuiPath];
+    if (previousWhaleUi) require.cache[whaleUiPath] = previousWhaleUi;
+    else delete require.cache[whaleUiPath];
     for (const name of ['wiki', 'image-search', 'street-route']) {
       delete require.cache[path.join(root, `whale-ui/api/${name}.cjs`)];
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return require('./openui');
+  return require('./whale-ui');
 }
 
-test('OpenUI viewer reads only the fixed local HTML artifact', async (t) => {
-  const { openuiViewer } = loadOpenui(t);
-  assert.equal(await openuiViewer('../../private.html'), '<!doctype html><title>Trusted local viewer</title>');
+test('Whale UI viewer reads only the fixed local HTML artifact', async (t) => {
+  const { whaleUiViewer } = loadWhaleUi(t);
+  assert.equal(await whaleUiViewer('../../private.html'), '<!doctype html><title>Trusted local viewer</title>');
 });
 
-test('Whale UI bundles accept only the six fixed engine names', async (t) => {
-  const { openuiBundle } = loadOpenui(t);
-  for (const name of ['mermaid.js', 'three.js', 'echarts-core.js', 'echarts-full.js', 'icons.js', 'standalone-runtime.js']) {
-    assert.equal(Buffer.from(await openuiBundle({ name }), 'base64').toString(), `trusted:${name}`);
+test('Whale UI bundles accept only the seven fixed engine names', async (t) => {
+  const { whaleUiBundle } = loadWhaleUi(t);
+  for (const name of EXPECTED_BUNDLES) {
+    assert.equal(Buffer.from(await whaleUiBundle({ name }), 'base64').toString(), `trusted:${name}`);
   }
   for (const name of ['../../private.js', 'host.cjs', 'viewer.html', '/mermaid.js', 'MERMAID.js', 'unknown.js', null]) {
-    await assert.rejects(() => openuiBundle({ name }), /Invalid Whale UI bundle request/);
+    await assert.rejects(() => whaleUiBundle({ name }), /Invalid Whale UI bundle request/);
   }
 });
 
-test('OpenUI API dispatches the three fixed GET handlers with encoded query values', async (t) => {
-  const { openuiApi } = loadOpenui(t);
+test('Whale UI API dispatches the three fixed GET handlers with encoded query values', async (t) => {
+  const { whaleUiApi } = loadWhaleUi(t);
   const query = { q: 'a & b? # 🌊', title: 'https://private.example/#fragment', coords: '1,2;3,4' };
   for (const route of ['/api/wiki', '/api/image-search', '/api/street-route']) {
-    const result = await openuiApi({ path: route, query });
+    const result = await whaleUiApi({ path: route, query });
     assert.equal(result.status, 207);
     assert.equal(result.body.method, 'GET');
     const url = new URL(result.body.url);
-    assert.equal(url.origin, 'https://openui.local');
+    assert.equal(url.origin, 'https://whale-ui.local');
     assert.equal(url.pathname, route);
     assert.equal(url.hash, '');
     assert.deepEqual(Object.fromEntries(url.searchParams), query);
   }
 });
 
-test('OpenUI API preserves JSON status/body and module-local cache across calls', async (t) => {
-  const { openuiApi } = loadOpenui(t);
-  const first = await openuiApi({ path: '/api/wiki', query: { title: 'Kyoto' } });
-  assert.deepEqual(await openuiApi({ path: '/api/wiki', query: { title: 'Kyoto' } }), first);
-  assert.equal((await openuiApi({ path: '/api/wiki', query: { title: 'Tokyo' } })).body.request, 2);
-  assert.equal((await openuiApi({ path: '/api/image-search', query: { q: 'Kyoto' } })).body.request, 1);
+test('Whale UI API preserves JSON status/body and module-local cache across calls', async (t) => {
+  const { whaleUiApi } = loadWhaleUi(t);
+  const first = await whaleUiApi({ path: '/api/wiki', query: { title: 'Kyoto' } });
+  assert.deepEqual(await whaleUiApi({ path: '/api/wiki', query: { title: 'Kyoto' } }), first);
+  assert.equal((await whaleUiApi({ path: '/api/wiki', query: { title: 'Tokyo' } })).body.request, 2);
+  assert.equal((await whaleUiApi({ path: '/api/image-search', query: { q: 'Kyoto' } })).body.request, 1);
 });
 
-test('OpenUI API rejects arbitrary paths and non-string query values before dispatch', async (t) => {
-  const { openuiApi } = loadOpenui(t);
+test('Whale UI API rejects arbitrary paths and non-string query values before dispatch', async (t) => {
+  const { whaleUiApi } = loadWhaleUi(t);
   for (const input of [undefined, null, [], 'wiki',
     ...['https://private.example/api/wiki', '//private.example/api/wiki', '/api/wiki?title=Kyoto',
       '/api/../wiki', '/api/WIKI', '/api/unknown'].map((route) => ({ path: route, query: {} })),
     ...[undefined, null, [], 'title=Kyoto', new Date(), new Map([['title', 'Kyoto']]),
       new URLSearchParams({ title: 'Kyoto' }), { title: 1 }, { title: true }, { title: null },
       { title: ['Kyoto'] }, { title: {} }].map((query) => ({ path: '/api/wiki', query }))]) {
-    await assert.rejects(() => openuiApi(input), /Invalid OpenUI API request/);
+    await assert.rejects(() => whaleUiApi(input), /Invalid Whale UI API request/);
   }
-  assert.equal((await openuiApi({ path: '/api/wiki', query: {} })).body.request, 1);
+  assert.equal((await whaleUiApi({ path: '/api/wiki', query: {} })).body.request, 1);
 });

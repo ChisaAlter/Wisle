@@ -186,9 +186,9 @@ function registerIpc({
     require('./open-external').openExternalFixedTarget('ms-settings:colors')
   ));
 
-  handle('shell:openui-viewer', () => require('./openui').openuiViewer());
-  handle('shell:openui-api', (_event, input) => require('./openui').openuiApi(input));
-  handle('shell:openui-bundle', (_event, input) => require('./openui').openuiBundle(input));
+  handle('shell:whale-ui-viewer', () => require('./whale-ui').whaleUiViewer());
+  handle('shell:whale-ui-api', (_event, input) => require('./whale-ui').whaleUiApi(input));
+  handle('shell:whale-ui-bundle', (_event, input) => require('./whale-ui').whaleUiBundle(input));
 
   // Boot-page restarts are full desktop starts: record their outcome in
   // last-desktop-start.json so the next cold-start gate sees the truth.

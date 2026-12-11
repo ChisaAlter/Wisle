@@ -63,7 +63,7 @@
 .frame {
   display: block;
   width: 100%;
-  height: var(--openui-height, 320px);
+  height: var(--whale-ui-height, 320px);
   border: 0;
 }
 
@@ -76,51 +76,11 @@
 .placeholder {
   display: block;
   width: 100%;
-  height: var(--openui-height, 320px);
+  height: var(--whale-ui-height, 320px);
 }
 
 .frame[hidden] {
   display: none;
-}
-
-.saveBar {
-  margin: 8px;
-  padding: 8px 10px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-panel-solid);
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.saveLabel {
-  color: var(--dsw-alias-label-secondary);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.saveInput {
-  flex: 1 1 180px;
-  min-width: 120px;
-  height: 26px;
-  padding: 0 8px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-xs, 4px);
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--ds-font-family-code, monospace);
-  font-size: 12px;
-}
-
-.saveActions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
 }
 
 .loading {

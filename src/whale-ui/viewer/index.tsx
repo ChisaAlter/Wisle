@@ -1,5 +1,4 @@
 import '../components/styles.css';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import 'katex/dist/katex.min.css';
 import './styles.css';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -15,11 +14,8 @@ import { createHostBridge } from './bridge.ts';
 import { applyTheme } from './theme.ts';
 import type { HostMessage, Diagnostic } from './protocol.ts';
 
-declare const __WHALE_MAP_WORKER_SOURCE__: string;
-declare global { var __WHALE_OPENUI_MAP_WORKER_URL__: string | undefined; }
-globalThis.__WHALE_OPENUI_MAP_WORKER_URL__ = `data:text/javascript;charset=utf-8,${encodeURIComponent(__WHALE_MAP_WORKER_SOURCE__)}`;
-// Trusted host basemaps for the genui `map` node — never model JSON. Raster
-// tiles match the standalone map component's Carto basemaps.
+// Trusted host basemaps for the map nodes — never model JSON. Raster
+// tiles match Carto basemaps across light and dark themes.
 type CartoMapConfig = NonNullable<Parameters<typeof setGenuiMapConfig>[0]>;
 function cartoRasterConfig(variant: 'light_all' | 'dark_all'): CartoMapConfig {
   return {

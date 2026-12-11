@@ -78,7 +78,7 @@ private fun extractWhaleUiFromCall(callId: String, name: String, arguments: Json
     val program = argsObj.string("program").ifBlank { argsObj.string("spec") }.trim()
     if (program.isBlank()) return null
     val title = argsObj.string("title").ifBlank { extractWhaleUiTitle(program).orEmpty() }
-    val language = argsObj.string("language").ifBlank { "whale-ui" }
+    val language = "whale-ui"
     return NativeWhaleUiPayload(
         instanceKey = "tool:$callId",
         language = language,
@@ -103,7 +103,7 @@ private fun extractWhaleUiFromMeta(callId: String, metaOwner: JsonObject, fallba
             val title = whaleUiObj.string("title")
                 .ifBlank { fallback?.title.orEmpty() }
                 .ifBlank { extractWhaleUiTitle(program).orEmpty() }
-            val language = whaleUiObj.string("language").ifBlank { fallback?.language ?: "whale-ui" }
+            val language = "whale-ui"
             return NativeWhaleUiPayload(
                 instanceKey = "tool:$callId",
                 language = language,

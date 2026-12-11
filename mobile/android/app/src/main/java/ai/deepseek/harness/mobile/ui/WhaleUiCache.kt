@@ -377,7 +377,14 @@ internal fun resolveWhaleUiResource(
                 if (term.length < 2 || term.length > 200) {
                     return err(400, "q must contain 2 to 200 characters.")
                 }
-                val url = "https://en.wikipedia.org/w/api.php".toHttpUrlOrNull()!!.newBuilder()
+                val photos = mutableListOf<String>()
+                fun addPhoto(candidate: String?) {
+                    val src = candidate?.let(::safeWhaleUiImageUrl).orEmpty()
+                    if (src.isNotEmpty() && src !in photos && !whaleUiSearchPhotoReject.containsMatchIn(src)) {
+                        photos += src
+                    }
+                }
+                val wikiUrl = "https://en.wikipedia.org/w/api.php".toHttpUrlOrNull()!!.newBuilder()
                     .addQueryParameter("action", "query")
                     .addQueryParameter("format", "json")
                     .addQueryParameter("formatversion", "2")
@@ -389,12 +396,40 @@ internal fun resolveWhaleUiResource(
                     .addQueryParameter("piprop", "thumbnail")
                     .addQueryParameter("pithumbsize", "960")
                     .build()
-                val data = getJson(url.toString())
-                val photos = mutableListOf<String>()
-                for (page in data["query"].objectValue()["pages"].arrayValue()) {
-                    val src = safeWhaleUiImageUrl(page.objectValue()["thumbnail"].objectValue()["source"].text())
-                    if (src.isNotEmpty() && src !in photos && !whaleUiSearchPhotoReject.containsMatchIn(src)) {
-                        photos += src
+                val wikiData = getJson(wikiUrl.toString())
+                val words = term.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
+                val wikiPages = wikiData["query"].objectValue()["pages"].arrayValue()
+                    .sortedBy { it.objectValue()["index"]?.jsonPrimitive?.intOrNull ?: 0 }
+                for (page in wikiPages) {
+                    val title = page.objectValue()["title"].text().lowercase()
+                    if (words.any { word -> title.contains(word) }) {
+                        addPhoto(page.objectValue()["thumbnail"].objectValue()["source"].text())
+                    }
+                }
+                if (photos.size < 4) {
+                    val commonsUrl = "https://commons.wikimedia.org/w/api.php".toHttpUrlOrNull()!!.newBuilder()
+                        .addQueryParameter("action", "query")
+                        .addQueryParameter("format", "json")
+                        .addQueryParameter("formatversion", "2")
+                        .addQueryParameter("origin", "*")
+                        .addQueryParameter("generator", "search")
+                        .addQueryParameter("gsrsearch", "$term filetype:bitmap")
+                        .addQueryParameter("gsrnamespace", "6")
+                        .addQueryParameter("gsrlimit", "8")
+                        .addQueryParameter("prop", "imageinfo")
+                        .addQueryParameter("iiprop", "url|mime")
+                        .addQueryParameter("iiurlwidth", "960")
+                        .build()
+                    val commonsData = runCatching { getJson(commonsUrl.toString()) }.getOrNull()
+                    val files = commonsData?.get("query").objectValue()["pages"].arrayValue()
+                        .sortedBy { it.objectValue()["index"]?.jsonPrimitive?.intOrNull ?: 0 }
+                    for (page in files) {
+                        for (info in page.objectValue()["imageinfo"].arrayValue()) {
+                            val infoObj = info.objectValue()
+                            if (infoObj["mime"].text().startsWith("image/")) {
+                                addPhoto(infoObj["thumburl"].text().ifBlank { infoObj["url"].text() })
+                            }
+                        }
                     }
                 }
                 200 to obj("images" to JsonArray(photos.take(4).map(::JsonPrimitive)))
@@ -403,9 +438,12 @@ internal fun resolveWhaleUiResource(
                 val source = query.objectValue().string("coords")
                 val points = source.split(';').map { pair -> pair.split(',').map { it.trim() } }
                 val valid = points.size in 2..25 && points.all { pair ->
-                    pair.size == 2 && pair.all { it.toDoubleOrNull()?.isFinite() == true }
+                    if (pair.size != 2) return@all false
+                    val lng = pair[0].toDoubleOrNull() ?: return@all false
+                    val lat = pair[1].toDoubleOrNull() ?: return@all false
+                    lng.isFinite() && lat.isFinite() && kotlin.math.abs(lng) <= 180.0 && kotlin.math.abs(lat) <= 90.0
                 }
-                if (!valid) return err(400, "Invalid coordinates.")
+                if (!valid) return err(400, "coords must contain 2 to 25 finite longitude,latitude pairs.")
                 val coordinates = points.joinToString(";") { it.joinToString(",") }
                 val data = getJson(
                     "https://router.project-osrm.org/route/v1/driving/$coordinates?overview=full&geometries=geojson&steps=false",
