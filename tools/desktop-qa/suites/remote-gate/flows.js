@@ -1,88 +1,47 @@
 'use strict';
 
+const net = require('node:net');
+const {
+  PAGE_HELPERS,
+  waitUntil,
+  pageEvalHelpers,
+  remoteHasError,
+  summarizeRemoteQaDetail,
+} = require('../../core');
+/** @import { QaRecorder, QaWebContents, RemoteQaSnapshot } from '../../core/page-globals' */
+
 /**
- * Real-machine gate for Remote: parked TC-NEG-001, or unparked TC-NEG-001 + TC-REM-001.
- * Does not open the pairing URL / phone SPA (that is the scan-link path).
+ * @typedef {{
+ *   pressEscape: (wc: QaWebContents) => Promise<unknown>,
+ *   probeRemote: () => Promise<RemoteQaSnapshot>,
+ *   setRemote: (patch: Record<string, unknown>) => Promise<RemoteQaSnapshot>,
+ * }} RemoteGateHelpers
+ * @typedef {{
+ *   hasQr: boolean,
+ *   kind: string,
+ *   hasStatus: boolean,
+ *   bareOffer?: boolean,
+ *   copy?: boolean,
+ *   rotate?: boolean,
+ * }} PairingFace
  */
 
-const net = require('net');
-const { PAGE_HELPERS, summarizeRemoteQaDetail } = require('./release-ui-walk');
-
-const REMOTE_GATE_NEG_REM_CASES = Object.freeze([
-  { id: 'neg.available', title: 'Remote snapshot is available by default' },
-  { id: 'neg.notEnabled', title: 'Remote stays off until the user turns it on' },
-  { id: 'neg.notListening', title: 'Default config does not listen on the remote port' },
-  { id: 'neg.footerPresent', title: 'Sidebar exposes the remote trigger' },
-  { id: 'rem.enabledListening', title: 'Turning remote on opens the LAN listener' },
-  { id: 'rem.pairingOffer', title: 'Enabled remote exposes a hash offer URL (not opened)' },
-  { id: 'rem.qrVisible', title: 'Remote popup shows a QR face' },
-  { id: 'rem.disabledStopped', title: 'Turning remote off stops the listener' },
-]);
-
-const REMOTE_GATE_COLD_CASES = Object.freeze([
-  { id: 'cold.openShowsQr', title: 'Preset-on: open popup without toggling shows QR' },
-  { id: 'cold.noBareOfferText', title: 'Popup text has no raw #offer= dump' },
-  { id: 'cold.copyAndRotateControls', title: 'Popup exposes copy-link and rotate controls' },
-]);
-
-const REMOTE_GATE_PARKED_CASES = Object.freeze([
-  { id: 'parked.unavailable', title: 'Parked remote snapshot is unavailable' },
-  { id: 'parked.notListening', title: 'Parked remote does not listen' },
-  { id: 'parked.noFooter', title: 'Parked remote has no sidebar trigger' },
-]);
-
-const REMOTE_GATE_CASES = Object.freeze([
-  ...REMOTE_GATE_NEG_REM_CASES,
-  ...REMOTE_GATE_COLD_CASES,
-]);
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitUntil(probe, timeoutMs, intervalMs = 200) {
-  const deadline = Date.now() + timeoutMs;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = await probe();
-    if (last) return last;
-    await sleep(intervalMs);
-  }
-  return last;
-}
-
-function pageEval(wc, fn) {
-  return wc.executeJavaScript(`(() => { ${PAGE_HELPERS}; return (${fn.toString()})(); })()`);
-}
-
-function makeRecorder(steps) {
-  return (name, ok, detail, optional = false) => {
-    const row = {
-      name,
-      ok: Boolean(ok),
-      detail: detail == null ? '' : String(detail).slice(0, 600),
-    };
-    if (optional) row.optional = true;
-    steps.push(row);
-    console.log(`[DSH_QA_REMOTE] ${ok ? 'PASS' : (optional ? 'SKIP' : 'FAIL')} ${name}${row.detail ? ` — ${row.detail}` : ''}`);
-  };
-}
-
-function remoteHasError(snap) {
-  const err = snap?.error;
-  return typeof err === 'string' ? err.trim().length > 0 : err != null;
-}
-
+/**
+ * @param {RemoteQaSnapshot | null | undefined} snap
+ * @returns {string}
+ */
 function pairingOffer(snap) {
-  const raw = Array.isArray(snap && snap.urls)
-    ? (snap.urls.find((row) => row && row.pairingUrl) || {}).pairingUrl
-    : '';
+  if (!snap || !Array.isArray(snap.urls)) return '';
+  const hit = /** @type {{ pairingUrl?: unknown } | undefined} */ (
+    snap.urls.find((row) => Boolean(row && typeof row === 'object' && 'pairingUrl' in row && row.pairingUrl))
+  );
+  const raw = hit?.pairingUrl || '';
   return typeof raw === 'string' && raw.includes('#offer=') ? raw : '';
 }
 
 /**
  * Return whether the current transport is ready for pairing QR display.
- * @param {any} snap
+ * @param {RemoteQaSnapshot | null | undefined} snap
  * @returns {boolean}
  */
 function pairingTransportReady(snap) {
@@ -95,7 +54,7 @@ function pairingTransportReady(snap) {
 
 /**
  * Pairing chrome follows the live transport state: QR when ready.
- * @param {{ hasQr?: boolean, hasStatus?: boolean } | null} face
+ * @param {{ hasQr?: boolean, hasStatus?: boolean } | null | undefined} face
  * @param {boolean} connected
  * @returns {boolean}
  */
@@ -107,7 +66,7 @@ function pairingChromeMatchesRelay(face, connected) {
 
 /**
  * Copy / rotate ride the same gate as the QR.
- * @param {{ copy?: boolean, rotate?: boolean } | null} face
+ * @param {{ copy?: boolean, rotate?: boolean } | null | undefined} face
  * @param {boolean} connected
  * @param {boolean} clipHostOk
  * @returns {boolean}
@@ -118,6 +77,10 @@ function pairingControlsMatchRelay(face, connected, clipHostOk) {
   return !face.copy && !face.rotate;
 }
 
+/**
+ * @param {number} port
+ * @returns {Promise<boolean>}
+ */
 function portOpen(port) {
   const target = Number(port);
   if (!Number.isInteger(target) || target <= 0) {
@@ -132,21 +95,6 @@ function portOpen(port) {
   });
 }
 
-function assertRemoteGateQaResult(qa, { required } = {}) {
-  const expected = required || (qa && qa.parked === true ? REMOTE_GATE_PARKED_CASES : REMOTE_GATE_CASES);
-  if (!qa || qa.ok !== true) {
-    const failed = (qa?.failed && qa.failed.length > 0)
-      ? qa.failed
-      : (qa?.steps || []).filter((s) => !s.ok && !s.optional).map((s) => `${s.name}: ${s.detail || ''}`);
-    throw new Error(`Remote gate QA failed:\n${failed.join('\n')}\n${JSON.stringify(qa)}`);
-  }
-  const names = new Set((qa.steps || []).map((s) => s.name));
-  const missing = expected.map((c) => c.id).filter((id) => !names.has(id));
-  if (missing.length > 0) {
-    throw new Error(`Remote gate QA omitted required cases: ${missing.join(', ')}`);
-  }
-}
-
 /** @returns {Promise<string>} */
 async function readMainClipboard() {
   try {
@@ -159,12 +107,12 @@ async function readMainClipboard() {
 
 /**
  * Inspect or click the current Remote entry (sidebar fallback or account menu).
- * @param {Electron.WebContents} wc
+ * @param {QaWebContents} wc
  * @param {'open-entry' | 'find-menu' | 'click-menu'} action
  * @returns {Promise<string | boolean>}
  */
 function evalRemoteEntryStep(wc, action) {
-  return wc.executeJavaScript(`(() => {
+  return /** @type {Promise<string | boolean>} */ (wc.executeJavaScript(`(() => {
     ${PAGE_HELPERS};
     const action = ${JSON.stringify(action)};
     if (action === 'open-entry') {
@@ -182,23 +130,23 @@ function evalRemoteEntryStep(wc, action) {
     if (remote.disabled) return false;
     remote.click();
     return true;
-  })()`);
+  })()`));
 }
 
 /**
  * Check whether the current Remote entry exists without leaving menus open.
- * @param {Electron.WebContents} wc
- * @param {any} helpers
+ * @param {QaWebContents} wc
+ * @param {RemoteGateHelpers} helpers
  * @param {number} [timeoutMs]
  * @returns {Promise<string | null>}
  */
 async function probeRemoteTrigger(wc, helpers, timeoutMs = 5_000) {
-  const footer = await pageEval(wc, () => {
+  const footer = await pageEvalHelpers(wc, ({ dshShown }) => {
     const trigger = document.querySelector('[data-dsh-remote-trigger], [data-sidebar-action="remote"]');
     return trigger && dshShown(trigger) ? 'footer' : '';
   });
   if (footer) return 'footer';
-  const entry = await pageEval(wc, () => {
+  const entry = await pageEvalHelpers(wc, ({ dshFind }) => {
     const account = dshFind('^account menu|^account & settings menu|^账号菜单|^账号与设置菜单')
       || Array.from(document.querySelectorAll('[data-dsh-settings-trigger]')).find((el) => el.getBoundingClientRect().width > 0);
     if (account instanceof HTMLElement) account.click();
@@ -212,7 +160,7 @@ async function probeRemoteTrigger(wc, helpers, timeoutMs = 5_000) {
 
 /**
  * Open the Remote pairing dialog from the sidebar fallback or account menu.
- * @param {Electron.WebContents} wc
+ * @param {QaWebContents} wc
  * @param {number} [timeoutMs]
  * @returns {Promise<boolean>}
  */
@@ -225,12 +173,12 @@ async function openRemotePopup(wc, timeoutMs = 5_000) {
 
 /**
  * Wait for the Remote pairing popup QR face or status line.
- * @param {Electron.WebContents} wc
+ * @param {QaWebContents} wc
  * @param {{ includeControls?: boolean }} [options]
- * @returns {Promise<any>}
+ * @returns {Promise<PairingFace | null>}
  */
-async function readPairingFace(wc, { includeControls = false } = {}) {
-  return waitUntil(() => pageEval(wc, () => {
+function readPairingFace(wc, { includeControls = false } = {}) {
+  return waitUntil(() => pageEvalHelpers(wc, ({ dshShown }) => {
     const root = document.querySelector('[data-dsh-remote-panel], [role="dialog"]') || document.body;
     const mark = root.querySelector('[data-dsh-remote-qr] img, [data-dsh-remote-qr] svg');
     const status = root.querySelector('[data-dsh-remote-status]');
@@ -255,9 +203,9 @@ async function readPairingFace(wc, { includeControls = false } = {}) {
 
 /**
  * Open the pairing popup and inspect its QR face against live transport state.
- * @param {Electron.WebContents} wc
- * @param {any} helpers
- * @param {any} fallbackSnap
+ * @param {QaWebContents} wc
+ * @param {RemoteGateHelpers} helpers
+ * @param {RemoteQaSnapshot | null} fallbackSnap
  * @param {{ includeControls?: boolean }} [options]
  */
 async function probeRemotePopupQr(wc, helpers, fallbackSnap, { includeControls = false } = {}) {
@@ -326,7 +274,7 @@ async function readClipboardOfferStatus(expectedOffer = '') {
 
 /**
  * Click the copy-link button via real pointer activation and inspect clipboard status.
- * @param {Electron.WebContents} wc
+ * @param {QaWebContents} wc
  * @param {string} [expectedOffer]
  * @returns {Promise<{ ok: boolean, detail: string }>}
  */
@@ -337,7 +285,7 @@ async function clipboardHasPublicOffer(wc, expectedOffer = '') {
     // Ignore clipboard clear errors in restricted environments.
   }
   if (typeof wc.focus === 'function') wc.focus();
-  const btn = await pageEval(wc, () => {
+  const btn = await pageEvalHelpers(wc, () => {
     const copy = document.querySelector('[data-dsh-remote-copy-link]');
     if (!(copy instanceof HTMLElement)) return null;
     const r = copy.getBoundingClientRect();
@@ -371,12 +319,106 @@ async function clipboardHasPublicOffer(wc, expectedOffer = '') {
 }
 
 /**
- * Run preset-on cold Remote verification steps.
- * @param {Electron.WebContents} wc
- * @param {any} helpers
+ * Record parked-mode assertions when Remote is disabled at build time.
+ * @param {RemoteQaSnapshot | null} snap
  * @param {string | null} footer
- * @param {any} snap
- * @param {Function} rec
+ * @param {QaRecorder} rec
+ */
+function runParkedRemoteCases(snap, footer, rec) {
+  rec(
+    'parked.unavailable',
+    Boolean(snap && snap.available === false && snap.enabled === false),
+    summarizeRemoteQaDetail(snap),
+  );
+  rec(
+    'parked.notListening',
+    snap != null && snap.listening !== true,
+    snap ? `listening=${snap.listening}` : 'no snapshot',
+  );
+  rec('parked.noFooter', footer == null, footer || 'no remote trigger');
+}
+
+/**
+ * Record TC-NEG-001 default-off checks and return the probed default port.
+ * @param {string | null} footer
+ * @param {RemoteQaSnapshot | null} snap
+ * @param {QaRecorder} rec
+ * @returns {Promise<number>}
+ */
+async function recordDefaultOffChecks(footer, snap, rec) {
+  rec('neg.available', Boolean(snap && snap.available === true && !remoteHasError(snap)), summarizeRemoteQaDetail(snap));
+  rec('neg.notEnabled', snap != null && snap.enabled !== true && !remoteHasError(snap), snap ? `enabled=${snap.enabled}` : 'no snapshot');
+
+  const defaultPort = Number(snap && snap.port) || 3180;
+  const listeningBefore = snap != null && snap.listening === true;
+  const portBefore = await portOpen(defaultPort);
+  rec(
+    'neg.notListening',
+    snap != null && !listeningBefore && !portBefore && !remoteHasError(snap),
+    `listening=${snap && snap.listening}; portOpen=${portBefore}`,
+  );
+  rec('neg.footerPresent', footer != null, footer || 'no remote footer');
+  return defaultPort;
+}
+
+/**
+ * Run default-off (TC-NEG-001) and enable/disable (TC-REM-001) checks.
+ * @param {QaWebContents} wc
+ * @param {RemoteGateHelpers} helpers
+ * @param {string | null} footer
+ * @param {RemoteQaSnapshot | null} snap
+ * @param {QaRecorder} rec
+ */
+async function runNegAndRemCases(wc, helpers, footer, snap, rec) {
+  const defaultPort = await recordDefaultOffChecks(footer, snap, rec);
+
+  /** @type {RemoteQaSnapshot | null} */
+  let enabled = await helpers.setRemote({ remoteEnabled: true, remoteMode: 'lan' })
+    .catch((error) => ({ error: String(error) }));
+  enabled = await waitUntil(async () => {
+    const next = await helpers.probeRemote();
+    return next && next.listening === true ? next : null;
+  }, 15_000) || enabled;
+
+  const offer = pairingOffer(enabled);
+  const portAfter = await portOpen(Number(enabled && enabled.port) || defaultPort);
+  const listeningOk = Boolean(
+    enabled && enabled.available === true && enabled.enabled === true && enabled.listening === true && portAfter && !remoteHasError(enabled),
+  );
+  rec('rem.enabledListening', listeningOk, `${summarizeRemoteQaDetail(enabled)}; portOpen=${portAfter}`);
+  rec('rem.pairingOffer', Boolean(offer), offer ? 'pairingUrl has #offer= (not fetched)' : 'no pairingUrl with #offer=');
+
+  let qrDetail = 'remote trigger missing';
+  let qrOk = false;
+  if (footer) {
+    const popup = await probeRemotePopupQr(wc, helpers, enabled);
+    qrOk = popup.qrOk;
+    qrDetail = popup.detail;
+    await helpers.pressEscape(wc);
+  }
+  rec('rem.qrVisible', qrOk, qrDetail);
+
+  /** @type {RemoteQaSnapshot | null} */
+  let disabled = await helpers.setRemote({ remoteEnabled: false })
+    .catch((error) => ({ error: String(error) }));
+  disabled = await waitUntil(async () => {
+    const next = await helpers.probeRemote();
+    return next && next.listening !== true ? next : null;
+  }, 15_000) || disabled;
+  const portStopped = !(await portOpen(Number(disabled && disabled.port) || defaultPort));
+  const stoppedOk = Boolean(
+    disabled != null && disabled.enabled !== true && disabled.listening !== true && portStopped && !remoteHasError(disabled),
+  );
+  rec('rem.disabledStopped', stoppedOk, `${summarizeRemoteQaDetail(disabled)}; portClosed=${portStopped}`);
+}
+
+/**
+ * Run preset-on cold Remote verification steps.
+ * @param {QaWebContents} wc
+ * @param {RemoteGateHelpers} helpers
+ * @param {string | null} footer
+ * @param {RemoteQaSnapshot | null} snap
+ * @param {QaRecorder} rec
  */
 async function runColdRemoteCases(wc, helpers, footer, snap, rec) {
   const cold = await waitUntil(async () => {
@@ -410,159 +452,14 @@ async function runColdRemoteCases(wc, helpers, footer, snap, rec) {
   );
 }
 
-/**
- * @param {Electron.WebContents} wc
- * @param {{
- *   pressEscape: Function,
- *   probeRemote: () => Promise<object>,
- *   setRemote: (patch: object) => Promise<object>,
- * }} helpers
- */
-async function runRemoteGateQa(wc, helpers, { mode = 'full' } = {}) {
-  const steps = [];
-  const rec = makeRecorder(steps);
-  const coldOnly = mode === 'cold';
-  const { REMOTE_FEATURE_ENABLED } = require('./config');
-
-  await helpers.pressEscape(wc);
-
-  let snap = null;
-  try {
-    snap = await helpers.probeRemote();
-  } catch (error) {
-    snap = { error: String(error) };
-  }
-
-  const footer = await probeRemoteTrigger(wc, helpers);
-
-  if (!REMOTE_FEATURE_ENABLED) {
-    rec(
-      'parked.unavailable',
-      snap && snap.available === false && snap.enabled === false,
-      summarizeRemoteQaDetail(snap),
-    );
-    rec(
-      'parked.notListening',
-      snap != null && snap.listening !== true,
-      snap ? `listening=${snap.listening}` : 'no snapshot',
-    );
-    rec('parked.noFooter', footer == null, footer || 'no remote trigger');
-    const failed = steps.filter((s) => !s.ok && !s.optional).map((s) => s.name);
-    return {
-      ok: failed.length === 0,
-      parked: true,
-      failed,
-      steps,
-      cases: REMOTE_GATE_PARKED_CASES.map((c) => c.id),
-    };
-  }
-
-  if (!coldOnly) {
-    rec(
-      'neg.available',
-      snap && snap.available === true && !remoteHasError(snap),
-      summarizeRemoteQaDetail(snap),
-    );
-    rec(
-      'neg.notEnabled',
-      snap != null && snap.enabled !== true && !remoteHasError(snap),
-      snap ? `enabled=${snap.enabled}` : 'no snapshot',
-    );
-    const defaultPort = Number(snap && snap.port) || 3180;
-    const listeningBefore = snap != null && snap.listening === true;
-    const portBefore = await portOpen(defaultPort);
-    rec(
-      'neg.notListening',
-      snap != null && !listeningBefore && !portBefore && !remoteHasError(snap),
-      `listening=${snap && snap.listening}; portOpen=${portBefore}`,
-    );
-    rec('neg.footerPresent', footer != null, footer || 'no remote footer');
-
-    let enabled = null;
-    try {
-      enabled = await helpers.setRemote({ remoteEnabled: true, remoteMode: 'lan' });
-    } catch (error) {
-      enabled = { error: String(error) };
-    }
-    enabled = await waitUntil(async () => {
-      const next = await helpers.probeRemote();
-      return next && next.listening === true ? next : null;
-    }, 15_000) || enabled;
-
-    const offer = pairingOffer(enabled);
-    const portAfter = await portOpen(Number(enabled && enabled.port) || defaultPort);
-    rec(
-      'rem.enabledListening',
-      enabled
-        && enabled.available === true
-        && enabled.enabled === true
-        && enabled.listening === true
-        && portAfter
-        && !remoteHasError(enabled),
-      `${summarizeRemoteQaDetail(enabled)}; portOpen=${portAfter}`,
-    );
-    rec(
-      'rem.pairingOffer',
-      Boolean(offer),
-      offer ? 'pairingUrl has #offer= (not fetched)' : 'no pairingUrl with #offer=',
-    );
-
-    let qrDetail = 'remote trigger missing';
-    let qrOk = false;
-    if (footer) {
-      const popup = await probeRemotePopupQr(wc, helpers, enabled);
-      qrOk = popup.qrOk;
-      qrDetail = popup.detail;
-      await helpers.pressEscape(wc);
-    }
-    rec('rem.qrVisible', qrOk, qrDetail);
-
-    let disabled = null;
-    try {
-      disabled = await helpers.setRemote({ remoteEnabled: false });
-    } catch (error) {
-      disabled = { error: String(error) };
-    }
-    disabled = await waitUntil(async () => {
-      const next = await helpers.probeRemote();
-      return next && next.listening !== true ? next : null;
-    }, 15_000) || disabled;
-    const portStopped = !(await portOpen(Number(disabled && disabled.port) || defaultPort));
-    rec(
-      'rem.disabledStopped',
-      disabled != null
-        && disabled.enabled !== true
-        && disabled.listening !== true
-        && portStopped
-        && !remoteHasError(disabled),
-      `${summarizeRemoteQaDetail(disabled)}; portClosed=${portStopped}`,
-    );
-  }
-
-  if (coldOnly) {
-    await runColdRemoteCases(wc, helpers, footer, snap, rec);
-  }
-
-  const failed = steps.filter((s) => !s.ok && !s.optional).map((s) => s.name);
-  const cases = (coldOnly ? REMOTE_GATE_COLD_CASES : REMOTE_GATE_NEG_REM_CASES).map((c) => c.id);
-  return {
-    ok: failed.length === 0,
-    failed,
-    steps,
-    cases,
-  };
-}
-
 module.exports = {
-  REMOTE_GATE_CASES,
-  REMOTE_GATE_NEG_REM_CASES,
-  REMOTE_GATE_COLD_CASES,
-  REMOTE_GATE_PARKED_CASES,
-  runRemoteGateQa,
-  assertRemoteGateQaResult,
   pairingOffer,
   pairingTransportReady,
-  clipboardOfferMatchesExpectedHost,
   pairingChromeMatchesRelay,
   pairingControlsMatchRelay,
+  clipboardOfferMatchesExpectedHost,
+  probeRemoteTrigger,
+  runParkedRemoteCases,
+  runNegAndRemCases,
+  runColdRemoteCases,
 };

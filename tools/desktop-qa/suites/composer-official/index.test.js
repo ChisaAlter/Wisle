@@ -11,7 +11,13 @@ const {
   remoteHasError,
   summarizeRemoteQaDetail,
   pairingUrlAndPort,
-} = require('./composer-official-qa');
+} = require('.');
+
+function readSuiteSource() {
+  return ['cases.js', 'index.js']
+    .map((name) => fs.readFileSync(path.join(__dirname, name), 'utf8'))
+    .join('\n');
+}
 
 test('composer official cases cover the plan claims', () => {
   const ids = COMPOSER_OFFICIAL_CASES.map((c) => c.id);
@@ -25,10 +31,7 @@ test('composer official cases cover the plan claims', () => {
   assert.ok(ids.includes('case.remote.listening'));
   assert.ok(ids.includes('case.remote.spa'));
   assert.ok(ids.includes('case.remote.pairingSpa'));
-  assert.match(
-    require('node:fs').readFileSync(require('node:path').join(__dirname, 'composer-official-qa.js'), 'utf8'),
-    /parked: no pairing SPA/,
-  );
+  assert.match(readSuiteSource(), /parked: no pairing SPA/);
   assert.equal(new Set(ids).size, ids.length);
 });
 
@@ -91,7 +94,7 @@ test('summarizeRemoteQaDetail keeps status and strips pairing secrets', () => {
 });
 
 test('composer official QA types into the Lexical composer input', () => {
-  const source = fs.readFileSync(path.join(__dirname, 'composer-official-qa.js'), 'utf8');
+  const source = readSuiteSource();
   assert.match(source, /dshComposerReady/);
   assert.match(source, /typeIntoComposer/);
   assert.match(source, /clickNewSession/);
@@ -100,10 +103,15 @@ test('composer official QA types into the Lexical composer input', () => {
 });
 
 test('composer official QA module is wired into the main process smoke path', () => {
-  const smoke = fs.readFileSync(path.join(__dirname, 'smoke', 'index.js'), 'utf8');
+  const smokeDir = path.join(__dirname, '..', '..', '..', '..', 'src', 'main', 'smoke');
+  const smoke = ['index.js', 'source-qa.js']
+    .map((name) => path.join(smokeDir, name))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
   assert.match(smoke, /runComposerOfficialQa/);
   assert.match(smoke, /DSH_QA_COMPOSER/);
-  const source = fs.readFileSync(path.join(__dirname, 'composer-official-qa.js'), 'utf8');
+  const source = readSuiteSource();
   assert.match(source, /summarizeRemoteQaDetail\(remoteSnap\)/);
   assert.doesNotMatch(source, /JSON\.stringify\(remoteSnap\)/);
   assert.doesNotMatch(source, /return root && dshFind\(/);
