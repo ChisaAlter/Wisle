@@ -305,6 +305,11 @@ const IPC_CONTRACT = Object.freeze([
     validate: optionalObject },
   { channel: 'shell:download-wallpaper', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:list-installed-plugins', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:workspace-bundle-inspect', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:workspace-bundle-apply', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: requiredObject },
+  { channel: 'shell:workspace-bundle-export', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:ide-import-scan', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:ide-import-apply', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: requiredObject },
   { channel: 'shell:marketplace-state', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:marketplace-details', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY,
     validate: stringObjectPair },
@@ -319,6 +324,17 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:update-marketplace-plugins', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
     validate: nameList },
   { channel: 'shell:uninstall-plugin', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
+  { channel: 'shell:reload-harness', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: optionalObject },
+  { channel: 'shell:reload-plugin', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
+  { channel: 'shell:pick-local-plugin-dir', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:sideload-local-plugin', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:get-plugin-capabilities', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
+  { channel: 'shell:set-plugin-capability', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [
+      asString(args[0]),
+      asString(args[1]),
+      typeof args[2] === 'boolean' ? args[2] : undefined,
+    ] },
   { channel: 'shell:plugin-progress', kind: 'event', roles: UPDATE_SURFACES },
 
   // --- Git (harness) ------------------------------------------------------------
@@ -406,6 +422,14 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:pty-data', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-command', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-exit', kind: 'event', roles: HARNESS_ONLY },
+
+  // --- Ephemeral SSH port forwards (harness-owned per sender) ------------------------
+  { channel: 'shell:ssh-forward-open', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(objectArg) },
+  { channel: 'shell:ssh-forward-stop', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(stringArg) },
+  { channel: 'shell:ssh-forward-list', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(stringArg) },
 
   // --- Guest preview (harness-owned per sender) --------------------------------------
   { channel: 'shell:preview-open', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, authorize: OWNED,

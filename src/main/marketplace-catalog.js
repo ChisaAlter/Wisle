@@ -5,8 +5,12 @@ const { DROPPED, isDroppedPluginName } = require('./plugins');
 const { isValidPackageName } = require('../host/install-dsh-plugin-client');
 const { isAllowedMarketplaceSpec } = require('./marketplace-spec');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
+const {
+  DEFAULT_MARKETPLACE_CATALOG_URL,
+  resolveMarketplaceCatalogUrl,
+} = require('../shared/marketplace-catalog-config');
 
-const DEFAULT_REGISTRY_URL = 'https://awesome-dsh-plugin.com/plugins.json';
+const DEFAULT_REGISTRY_URL = DEFAULT_MARKETPLACE_CATALOG_URL;
 const CACHE_VERSION = 3;
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 4000;
@@ -33,11 +37,7 @@ function cachePath() {
 }
 
 function registryUrl() {
-  const fromEnv = process.env.DSHD_MARKETPLACE_REGISTRY_URL;
-  if (typeof fromEnv === 'string' && fromEnv.trim()) {
-    return fromEnv.trim();
-  }
-  return DEFAULT_REGISTRY_URL;
+  return resolveMarketplaceCatalogUrl(process.env);
 }
 
 function isValidRegistry(value) {

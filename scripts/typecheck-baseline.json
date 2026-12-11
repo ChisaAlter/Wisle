@@ -3920,7 +3920,7 @@
         "Property 'confirmUnverified' does not exist on type '{}'.": 3,
         "Property 'downloadMode' does not exist on type '{}'.": 2,
         "Property 'expectedCheck' does not exist on type '{}'.": 8,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 6,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
         "Property 'importAttachments' does not exist on type '{}'.": 2,
         "Property 'opId' does not exist on type '{}'.": 9,
         "Property 'overwrite' does not exist on type '{}'.": 1,
@@ -3930,7 +3930,7 @@
         "Property 'selectedRels' does not exist on type '{}'.": 2,
         "Property 'selectedSettingIds' does not exist on type '{}'.": 2,
         "Property 'selectedSkillIds' does not exist on type '{}'.": 2,
-        "Property 'sourceHome' does not exist on type '{}'.": 6
+        "Property 'sourceHome' does not exist on type '{}'.": 2
       },
       "TS2698": {
         "Spread types may only be created from object types.": 1
@@ -3952,7 +3952,7 @@
         "Parameter 'owner' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 3,
+        "Parameter 'row' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 2
@@ -4185,15 +4185,15 @@
       "TS2339": {
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 2,
+        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'destHome' does not exist on type '{}'.": 2,
+        "Property 'destHome' does not exist on type '{}'.": 1,
         "Property 'dir' does not exist on type '{ dir: any; rel: string; } | undefined'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 1,
         "Property 'importAttachments' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'importAttachments' does not exist on type '{}'.": 1,
         "Property 'installPlugin' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
@@ -4227,7 +4227,7 @@
         "Property 'signal' does not exist on type '{}'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'sourceHome' does not exist on type '{}'.": 2,
+        "Property 'sourceHome' does not exist on type '{}'.": 1,
         "Property 'userDataDir' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'userDataDir' does not exist on type '{}'.": 1
       },
@@ -4329,11 +4329,7 @@
         "Property 'port' does not exist on type 'string | AddressInfo'.": 1
       },
       "TS2345": {
-        "Argument of type 'string | Buffer<ArrayBufferLike>' is not assignable to parameter of type 'string'.": 2,
-        "Argument of type '{}' is not assignable to parameter of type '{ installPlugin: any; startHarness: any; desktop: any; restartDelayMs: any; confirmModelAction: any; showSecret: any; }'.": 1
-      },
-      "TS7005": {
-        "Variable 'active' implicitly has an 'any' type.": 8
+        "Argument of type 'string | Buffer<ArrayBufferLike>' is not assignable to parameter of type 'string'.": 2
       },
       "TS7006": {
         "Parameter 'body' implicitly has an 'any' type.": 1,
@@ -4351,15 +4347,11 @@
         "Parameter 'wording' implicitly has an 'any' type.": 1
       },
       "TS7031": {
-        "Binding element 'confirmModelAction' implicitly has an 'any' type.": 3,
-        "Binding element 'desktop' implicitly has an 'any' type.": 1,
-        "Binding element 'installPlugin' implicitly has an 'any' type.": 3,
-        "Binding element 'restartDelayMs' implicitly has an 'any' type.": 3,
-        "Binding element 'showSecret' implicitly has an 'any' type.": 2,
-        "Binding element 'startHarness' implicitly has an 'any' type.": 3
-      },
-      "TS7034": {
-        "Variable 'active' implicitly has type 'any' in some locations where its type cannot be determined.": 1
+        "Binding element 'confirmModelAction' implicitly has an 'any' type.": 2,
+        "Binding element 'installPlugin' implicitly has an 'any' type.": 2,
+        "Binding element 'restartDelayMs' implicitly has an 'any' type.": 2,
+        "Binding element 'showSecret' implicitly has an 'any' type.": 1,
+        "Binding element 'startHarness' implicitly has an 'any' type.": 2
       }
     },
     "src/main/desktop-live2d.js": {
@@ -4718,9 +4710,7 @@
         "Parameter 'cwd' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'rel' implicitly has an 'any' type.": 1,
         "Parameter 'rest' implicitly has an 'any' type.": 1,
-        "Parameter 'root' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 3,
         "Parameter 'text' implicitly has an 'any' type.": 1
       }
@@ -4734,7 +4724,6 @@
         "Argument of type 'string | undefined' is not assignable to parameter of type 'string'.": 1
       },
       "TS7005": {
-        "Variable 'probedGitExe' implicitly has an 'any' type.": 2,
         "Variable 'stderrChunks' implicitly has an 'any[]' type.": 1,
         "Variable 'stdoutChunks' implicitly has an 'any[]' type.": 1
       },
@@ -4753,7 +4742,6 @@
         "Parameter 'truncated' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'probedGitExe' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'stderrChunks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'stdoutChunks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
@@ -5154,7 +5142,7 @@
         "Type 'Promise<string | null>' is not assignable to type 'null'.": 1
       },
       "TS2339": {
-        "Property 'allowBuilds' does not exist on type '{}'.": 4,
+        "Property 'allowBuilds' does not exist on type '{}'.": 2,
         "Property 'categories' does not exist on type '{}'.": 2,
         "Property 'defaultPath' does not exist on type 'object'.": 5,
         "Property 'force' does not exist on type '{}'.": 2,
@@ -5185,17 +5173,17 @@
         "Parameter 'channel' implicitly has an 'any' type.": 1,
         "Parameter 'cwd' implicitly has an 'any' type.": 6,
         "Parameter 'downError' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 9,
+        "Parameter 'event' implicitly has an 'any' type.": 8,
         "Parameter 'favorite' implicitly has an 'any' type.": 1,
         "Parameter 'harness' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 6,
+        "Parameter 'id' implicitly has an 'any' type.": 5,
         "Parameter 'ids' implicitly has an 'any' type.": 1,
         "Parameter 'input' implicitly has an 'any' type.": 3,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'minimal' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 2,
         "Parameter 'patch' implicitly has an 'any' type.": 2,
-        "Parameter 'payload' implicitly has an 'any' type.": 6,
+        "Parameter 'payload' implicitly has an 'any' type.": 5,
         "Parameter 'progress' implicitly has an 'any' type.": 1,
         "Parameter 'record' implicitly has an 'any' type.": 4,
         "Parameter 'relativePath' implicitly has an 'any' type.": 6,
@@ -5293,9 +5281,6 @@
         "Property 'packageName' does not exist on type 'object'.": 4,
         "Property 'repo' does not exist on type 'object'.": 1
       },
-      "TS2345": {
-        "Argument of type 'string' is not assignable to parameter of type 'never'.": 2
-      },
       "TS7006": {
         "Parameter 'accept' implicitly has an 'any' type.": 1,
         "Parameter 'fetchImpl' implicitly has an 'any' type.": 1,
@@ -5352,7 +5337,7 @@
         "Parameter 'result' implicitly has an 'any' type.": 4,
         "Parameter 'row' implicitly has an 'any' type.": 3,
         "Parameter 'snapshot' implicitly has an 'any' type.": 3,
-        "Parameter 'spec' implicitly has an 'any' type.": 8,
+        "Parameter 'spec' implicitly has an 'any' type.": 7,
         "Parameter 'text' implicitly has an 'any' type.": 1,
         "Parameter 'token' implicitly has an 'any' type.": 1
       },

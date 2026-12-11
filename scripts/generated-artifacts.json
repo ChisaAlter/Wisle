@@ -84,7 +84,7 @@
           "src/renderer/assets/welcome-brand.svg",
           "src/renderer/assets/window-material.css"
         ],
-        "sourceHash": "d0e405642373565c83949b1295ea90cb9353ab68ee9a066d68e07bc39cf2cdd6",
+        "sourceHash": "73047b15a5b0f595d618fb83c0645033cd00aa488ef18b71ff62da7a7c1de6a0",
         "artifactHash": "3a65ad3bf46149f58cecd34b7fd59ba67fbd8f144f83b6c26e0b6b1fbe388c8a"
       }
     },
@@ -214,6 +214,28 @@
           "build/uninstallerSidebar.bmp"
         ],
         "artifactHash": "23436cd98f7053ffab92fdb30f8890ffa2f97106884d5e8703444a51584c55c9"
+      }
+    },
+    "token-mirrors": {
+      "kind": "rebuild",
+      "origin": "Deterministic token mirrors generated from vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css and scripts/token-mirrors.config.json (scripts/generate-token-mirrors.mjs)",
+      "rebuildCommand": "npm run generate:tokens",
+      "rebuild": {
+        "inputs": [
+          "scripts/generate-token-mirrors.mjs",
+          "scripts/token-mirrors.config.json",
+          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css"
+        ],
+        "commands": [
+          [
+            "scripts/generate-token-mirrors.mjs"
+          ]
+        ],
+        "outputs": [
+          "src/shared/dsh-webui-tokens.css",
+          "mobile/web/tokens.css",
+          "src/whale-ui/genui/client/artifact/standalone-theme.ts"
+        ]
       }
     }
   }

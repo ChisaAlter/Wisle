@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Button,
+  Checkbox,
   IconRefreshOutline16,
   IconRightUpOutline16,
   IconSearchOutline16,
@@ -13,6 +14,7 @@ import {
   SettingsPage,
   SettingsPageHeader,
   StateDot,
+  Switch,
   Tag,
   Tooltip,
   Toast,
@@ -29,8 +31,15 @@ import type {
   PluginProgress,
   MarketplaceState,
   MarketplaceDetails,
+  WorkspaceBundleInspectResult,
+  WorkspaceBundleApplyOptions,
+  WorkspaceBundleApplyResult,
+  WorkspaceBundleExportResult,
+  IdeImportScanResult,
+  IdeImportApplyResult,
 } from './desktop-shell.ts'
 import { MarketChoice, MarketDetails, MarketHistory, marketHttpsUrl } from './MarketExtras.tsx'
+import { ExportBundleModal, IdeImportModal, WorkspaceBundleTab } from './WorkspaceBundleTab.tsx'
 import { specMatchesOwnerRepo } from './spec-match.ts'
 import css from './MarketSection.module.css'
 
@@ -50,14 +59,36 @@ export interface MarketSectionInjected {
   listInstalled: () => Promise<InstalledPlugin[]>
   /** Compare installed versions/commits with curated upstream sources. */
   checkUpdates: (options?: { force?: boolean }) => Promise<MarketplaceUpdatesPayload>
-  /** Install one catalog row by registry id; the engine restarts Harness. */
-  install: (id: string, options?: { allowBuilds?: string[] }) => Promise<PluginOpResult>
+  /** Install one catalog row by registry id; may defer Harness restart. */
+  install: (id: string, options?: { allowBuilds?: string[]; grantedCapabilities?: string[]; packageName?: string }) => Promise<PluginOpResult>
   /** Update one installed catalog row; the engine rolls back failures. */
   update: (id: string, options?: { allowBuilds?: string[] }) => Promise<PluginOpResult>
-  /** Uninstall one installed package by name; the engine restarts Harness. */
+  /** Uninstall one installed package by name; may defer Harness restart. */
   uninstall: (name: string) => Promise<PluginOpResult>
   /** Subscribe to install/uninstall/restart progress lines. */
   onProgress: (listener: (payload: PluginProgress) => void) => () => void
+  /** Explicitly reload Harness after deferred plugin writes. */
+  reloadHarness?: () => Promise<PluginOpResult>
+  /** Per-plugin dev reload action. */
+  reloadPlugin?: (pluginId: string) => Promise<PluginOpResult>
+  /** Open a native folder picker for local plugin sideloading. */
+  pickLocalPluginDir?: () => Promise<{ ok: boolean; cancelled?: boolean; path?: string; error?: string }>
+  /** Sideload a local plugin folder via `link:` when Developer mode is enabled. */
+  sideloadLocalPlugin?: (dirPath: string, options?: { grantedCapabilities?: string[] }) => Promise<PluginOpResult>
+  /** Read whether Developer mode is enabled. */
+  getDeveloperMode?: () => Promise<boolean>
+  /** Toggle Developer mode in desktop config. */
+  setDeveloperMode?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>
+  /** Inspect `.dsh/bundle.yaml` against installed plugins, skills, and MCP servers. */
+  inspectWorkspaceBundle?: (options?: { projectRoot?: string }) => Promise<WorkspaceBundleInspectResult>
+  /** Apply confirmed selections from `.dsh/bundle.yaml`. */
+  applyWorkspaceBundle?: (options: WorkspaceBundleApplyOptions) => Promise<WorkspaceBundleApplyResult>
+  /** Export installed items into a secret-free `.dsh/bundle.yaml`. */
+  exportWorkspaceBundle?: (options?: { projectRoot?: string; name?: string; write?: boolean }) => Promise<WorkspaceBundleExportResult>
+  /** Read-only scan of external IDE MCP & skill configs. */
+  scanIdeImport?: (options?: { sourcePreset?: string; projectRoot?: string }) => Promise<IdeImportScanResult>
+  /** Apply selected external IDE MCP & skill imports. */
+  applyIdeImport?: (options: { sourcePreset?: string; selectedMcpIds?: string[]; selectedSkillIds?: string[]; overwrite?: boolean }) => Promise<IdeImportApplyResult>
 }
 
 /** Full component props assembled by the Settings section slot. */
@@ -72,7 +103,7 @@ type CatalogState =
   /** `refreshFailed` keeps the shown catalog when a later reload throws. */
   | { readonly status: 'ready'; readonly catalog: MarketCatalog; readonly refreshFailed?: boolean }
 
-type Tab = 'discover' | 'installed' | 'favorites' | 'history'
+type Tab = 'discover' | 'installed' | 'bundle' | 'favorites' | 'history'
 
 type BusyOp = { kind: 'install' | 'update' | 'uninstall' | 'batch'; id: string } | null
 type Confirmation = { kind: 'install'; item: MarketItem }
@@ -222,7 +253,21 @@ export function MarketSection({
   update,
   uninstall,
   onProgress,
+  reloadHarness,
+  reloadPlugin,
+  pickLocalPluginDir,
+  sideloadLocalPlugin,
+  getDeveloperMode,
+  setDeveloperMode,
+  inspectWorkspaceBundle,
+  applyWorkspaceBundle,
+  exportWorkspaceBundle,
+  scanIdeImport,
+  applyIdeImport,
 }: MarketSectionProps): ReactNode {
+  const [exportOpen, setExportOpen] = useState(false)
+  const [ideImportOpen, setIdeImportOpen] = useState(false)
+  const [bundleRefreshTick, setBundleRefreshTick] = useState(0)
   const [state, setState] = useState<CatalogState>({ status: 'loading' })
   const [reloading, setReloading] = useState(false)
   const [installed, setInstalled] = useState<InstalledPlugin[]>([])
@@ -248,6 +293,14 @@ export function MarketSection({
   }, [])
   const [ask, setAsk] = useState<AllowBuildsAsk>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [installFacts, setInstallFacts] = useState<MarketplaceDetails | null>(null)
+  const [installCapabilities, setInstallCapabilities] = useState<string[]>([])
+  const [restartPending, setRestartPending] = useState(false)
+  const [reloadingHarness, setReloadingHarness] = useState(false)
+  const [reloadingPluginId, setReloadingPluginId] = useState<string | null>(null)
+  const [developerMode, setDeveloperModeState] = useState(false)
+  const [developerModeBusy, setDeveloperModeBusy] = useState(false)
+  const [sideloading, setSideloading] = useState(false)
   const [details, setDetails] = useState<MarketItem | null>(null)
   const [marketState, setMarketState] = useState<MarketplaceState>({ ok: true, favorites: [], operations: [] })
   const [favoriteBusy, setFavoriteBusy] = useState<string | undefined>()
@@ -262,6 +315,28 @@ export function MarketSection({
     alive.current = true
     return () => { alive.current = false }
   }, [])
+
+  useEffect(() => {
+    if (!getDeveloperMode) return
+    void getDeveloperMode().then((enabled: boolean) => {
+      if (alive.current) setDeveloperModeState(Boolean(enabled))
+    }).catch(() => {})
+  }, [getDeveloperMode])
+
+  useEffect(() => {
+    if (!confirmation || confirmation.kind !== 'install') {
+      setInstallFacts(null)
+      setInstallCapabilities([])
+      return
+    }
+    let live = true
+    setInstallFacts(null)
+    setInstallCapabilities([])
+    void getDetails(confirmation.item.id).then((value: MarketplaceDetails) => {
+      if (live && value.ok) setInstallFacts(value)
+    }).catch(() => {})
+    return () => { live = false }
+  }, [confirmation, getDetails])
 
   const reloadMarketState = useCallback(async () => {
     try {
@@ -376,13 +451,20 @@ export function MarketSection({
       if (!alive.current) return
       const withHistoryWarning = (text: string): string => [text, result.historyWarning].filter(Boolean).join(' ')
       if (result.ok === true) {
-        notify(result.harnessStarted === false
-          ? { kind: 'error', text: withHistoryWarning(result.error || t('harnessDown')) }
-          : result.harnessStarted !== true
-            ? { kind: 'error', text: withHistoryWarning(t('opOutcomeUnknown')) }
-          : result.historyWarning
+        if (result.restartPending === true) {
+          setRestartPending(true)
+          notify(result.historyWarning
             ? { kind: 'error', text: result.historyWarning }
-          : { kind: 'ok', text: doneText })
+            : { kind: 'ok', text: t('changesPendingReload') })
+        } else {
+          notify(result.harnessStarted === false
+            ? { kind: 'error', text: withHistoryWarning(result.error || t('harnessDown')) }
+            : result.harnessStarted !== true
+              ? { kind: 'error', text: withHistoryWarning(t('opOutcomeUnknown')) }
+            : result.historyWarning
+              ? { kind: 'error', text: result.historyWarning }
+            : { kind: 'ok', text: doneText })
+        }
       } else if (result.needsAllowBuilds && (op.kind === 'install' || op.kind === 'update')) {
         const item = state.status === 'ready'
           ? state.catalog.items.find(row => row.id === op.id) ?? null
@@ -416,13 +498,105 @@ export function MarketSection({
     }
   }, [onProgress, reloadInstalled, reloadUpdates, reloadMarketState, state, notify, t])
 
-  const startInstall = useCallback((item: MarketItem, allowBuilds?: string[]) => {
+  const startInstall = useCallback((item: MarketItem, allowBuilds?: string[], grantedCapabilities?: string[]) => {
+    const opts: { allowBuilds?: string[]; grantedCapabilities?: string[]; packageName?: string } = {}
+    if (allowBuilds && allowBuilds.length > 0) opts.allowBuilds = allowBuilds
+    if (grantedCapabilities && grantedCapabilities.length > 0) {
+      opts.grantedCapabilities = grantedCapabilities
+      if (item.packageName) opts.packageName = item.packageName
+    }
     void runOp(
       { kind: 'install', id: item.id },
-      () => install(item.id, allowBuilds && allowBuilds.length > 0 ? { allowBuilds } : undefined),
+      () => install(item.id, Object.keys(opts).length > 0 ? opts : undefined),
       t('installDone'),
     )
   }, [install, runOp, t])
+
+  const handleReloadHarness = useCallback(async () => {
+    if (!reloadHarness) return
+    setReloadingHarness(true)
+    try {
+      const result = await reloadHarness()
+      if (!alive.current) return
+      if (result.ok === true && result.harnessStarted !== false) {
+        setRestartPending(false)
+        notify({ kind: 'ok', text: t('installDone') })
+      } else {
+        notify({ kind: 'error', text: result.error || t('harnessDown') })
+      }
+    } catch (caught) {
+      if (alive.current) {
+        notify({ kind: 'error', text: caught instanceof Error ? caught.message : String(caught) })
+      }
+    } finally {
+      if (alive.current) setReloadingHarness(false)
+    }
+  }, [reloadHarness, notify, t])
+
+  const handleReloadPlugin = useCallback(async (pluginId: string) => {
+    if (!reloadPlugin) return
+    setReloadingPluginId(pluginId)
+    try {
+      const result = await reloadPlugin(pluginId)
+      if (!alive.current) return
+      if (result.ok === true) {
+        setRestartPending(false)
+        notify({ kind: 'ok', text: t('reloadPluginDone') })
+      } else {
+        notify({ kind: 'error', text: result.error || t('harnessDown') })
+      }
+    } catch (caught) {
+      if (alive.current) {
+        notify({ kind: 'error', text: caught instanceof Error ? caught.message : String(caught) })
+      }
+    } finally {
+      if (alive.current) setReloadingPluginId(null)
+    }
+  }, [reloadPlugin, notify, t])
+
+  const handleToggleDeveloperMode = useCallback(async (next: boolean) => {
+    if (!setDeveloperMode) return
+    setDeveloperModeBusy(true)
+    try {
+      const res = await setDeveloperMode(next)
+      if (!alive.current) return
+      if (res.ok) {
+        setDeveloperModeState(next)
+      } else {
+        notify({ kind: 'error', text: res.error || t('unknown') })
+      }
+    } catch (caught) {
+      if (alive.current) {
+        notify({ kind: 'error', text: caught instanceof Error ? caught.message : String(caught) })
+      }
+    } finally {
+      if (alive.current) setDeveloperModeBusy(false)
+    }
+  }, [setDeveloperMode, notify, t])
+
+  const handleSideloadLocal = useCallback(async () => {
+    if (!pickLocalPluginDir || !sideloadLocalPlugin) return
+    setSideloading(true)
+    try {
+      const picked = await pickLocalPluginDir()
+      if (!alive.current || !picked.ok || picked.cancelled || !picked.path) return
+      const result = await sideloadLocalPlugin(picked.path)
+      if (!alive.current) return
+      if (result.ok) {
+        if (result.restartPending) setRestartPending(true)
+        notify({ kind: 'ok', text: t('sideloadDone') })
+        void reloadInstalled()
+      } else {
+        notify({ kind: 'error', text: t('opFailed', { message: result.error || t('unknown') }) })
+      }
+    } catch (caught) {
+      if (alive.current) {
+        notify({ kind: 'error', text: t('opFailed', { message: caught instanceof Error ? caught.message : String(caught) }) })
+      }
+    } finally {
+      if (alive.current) setSideloading(false)
+    }
+  }, [pickLocalPluginDir, sideloadLocalPlugin, notify, reloadInstalled, t])
 
   const startUpdate = useCallback((item: MarketItem, allowBuilds?: string[]) => {
     void runOp(
@@ -496,20 +670,61 @@ export function MarketSection({
         title={t('heading')}
         description={t('intro')}
         actions={(
-          <Button
-            size="sm"
-            variant="outline"
-            className={css.iconAction}
-            icon={<IconRefreshOutline16 />}
-            aria-label={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
-            title={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
-            disabled={isBusy || reloading || state.status === 'loading'}
-            loading={reloading || state.status === 'loading'}
-            onClick={() => { void load(true) }}
-          />
+          <div className={css.headerActions}>
+            {scanIdeImport ? (
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                disabled={isBusy}
+                onClick={() => { setIdeImportOpen(true) }}
+              >
+                {t('importFromIde')}
+              </Button>
+            ) : null}
+            {exportWorkspaceBundle ? (
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                disabled={isBusy}
+                onClick={() => { setExportOpen(true) }}
+              >
+                {t('exportBundle')}
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              className={css.iconAction}
+              icon={<IconRefreshOutline16 />}
+              aria-label={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
+              title={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
+              disabled={isBusy || reloading || state.status === 'loading'}
+              loading={reloading || state.status === 'loading'}
+              onClick={() => { void load(true) }}
+            />
+          </div>
         )}
       />
       <div className={css.body} aria-busy={state.status === 'loading'}>
+      {restartPending && reloadHarness ? (
+        <div className={css.reloadBanner} role="status">
+          <span className={css.reloadBannerLead}>
+            <IconInfoOutline16 className={css.reloadBannerIcon} aria-hidden="true" />
+            <span>{t('reloadHarnessBanner')}</span>
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={reloadingHarness}
+            disabled={reloadingHarness || isBusy}
+            onClick={() => { void handleReloadHarness() }}
+          >
+            {reloadingHarness ? t('reloadingHarness') : t('reloadHarness')}
+          </Button>
+        </div>
+      ) : null}
       {notice === null || noticeDismissed ? null : (
         <Toast
           key={noticeSequence}
@@ -528,14 +743,34 @@ export function MarketSection({
         footer={<><Button size="sm" variant="ghost" onClick={() => { setConfirmation(null) }}>{t('allowBuildsCancel')}</Button>
           <Button size="sm" variant="primary" disabled={isBusy} onClick={() => {
             const action = confirmation
+            const granted = action.kind === 'install' ? [...installCapabilities] : undefined
             setConfirmation(null)
-            if (action.kind === 'install') startInstall(action.item)
+            if (action.kind === 'install') startInstall(action.item, undefined, granted)
             else if (action.kind === 'uninstall') startUninstall(action.id, action.name)
             else void runOp({ kind: 'batch', id: 'batch' }, () => updateMany(action.ids), t('updateDone'))
           }}>{t('confirmAction')}</Button></>}>
         <p className={css.detailsCopy}>{t(confirmation.kind === 'install' ? 'installWarning' : confirmation.kind === 'batch' ? 'batchWarning' : 'uninstallWarning')}</p>
         <pre className={css.confirmTarget}>{confirmation.kind === 'install' ? confirmation.item.installSpec
           : confirmation.kind === 'batch' ? confirmation.ids.join('\n') : confirmation.name}</pre>
+        {confirmation.kind === 'install' && installFacts?.capabilities && installFacts.capabilities.length > 0 ? (
+          <div className={css.installCapabilities}>
+            <p className={css.installCapabilitiesHeading}>{t('installCapabilitiesHeading')}</p>
+            {installFacts.capabilities.map((cap) => (
+              <Checkbox
+                key={cap}
+                checked={installCapabilities.includes(cap)}
+                label={cap}
+                onChange={(checked: boolean) => {
+                  setInstallCapabilities(current => (
+                    checked
+                      ? Array.from(new Set([...current, cap]))
+                      : current.filter(value => value !== cap)
+                  ))
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
       </Modal> : null}
       {state.status === 'loading' ? (
         <SettingsGroup>
@@ -569,6 +804,7 @@ export function MarketSection({
             items={[
               { value: 'discover', label: t('tabDiscover'), id: 'market-tab-discover', panelId: 'market-panel-discover' },
               { value: 'installed', label: installedTabLabel, id: 'market-tab-installed', panelId: 'market-panel-installed' },
+              { value: 'bundle', label: t('tabBundle'), id: 'market-tab-bundle', panelId: 'market-panel-bundle' },
               { value: 'favorites', label: t('tabFavorites'), id: 'market-tab-favorites', panelId: 'market-panel-favorites' },
               { value: 'history', label: t('tabHistory'), id: 'market-tab-history', panelId: 'market-panel-history' },
             ]}
@@ -593,6 +829,17 @@ export function MarketSection({
               {ask.keys.length > 0 ? <pre className={css.confirmTarget}>{t('allowBuildsKeys', { keys: ask.keys.join(', ') })}</pre> : null}
             </Modal>
           ) : null}
+          {tab === 'bundle' ? (
+            <WorkspaceBundleTab
+              key={bundleRefreshTick}
+              t={t}
+              inspectWorkspaceBundle={inspectWorkspaceBundle}
+              applyWorkspaceBundle={applyWorkspaceBundle}
+              onOpenExport={() => { setExportOpen(true) }}
+              onNotify={notify}
+              onPluginsChanged={() => { void reloadInstalled() }}
+            />
+          ) : (
           <div
             key={tab}
             role="tabpanel"
@@ -788,6 +1035,33 @@ export function MarketSection({
                     loading={busy?.kind === 'batch'} feedback={busy?.kind === 'batch' ? progress.at(-1) || t('updating') : undefined}
                     onClick={() => { setConfirmation({ kind: 'batch', ids: Object.values(updates).filter(row => row.updateAvailable).map(row => row.id) }) }}>{t('updateAll')}</Button>
                 </div>
+                {setDeveloperMode ? (
+                  <div className={css.devModeBar}>
+                    <div className={css.devModeCopy}>
+                      <span className={css.devModeTitle}>{t('developerMode')}</span>
+                      <span className={css.devModeDesc}>{t('developerModeDesc')}</span>
+                    </div>
+                    <div className={css.devModeControls}>
+                      {developerMode && pickLocalPluginDir && sideloadLocalPlugin ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy || sideloading}
+                          loading={sideloading}
+                          onClick={() => { void handleSideloadLocal() }}
+                        >
+                          {sideloading ? t('sideloading') : t('sideloadLocal')}
+                        </Button>
+                      ) : null}
+                      <Switch
+                        checked={developerMode}
+                        label={t('developerMode')}
+                        loading={developerModeBusy}
+                        onChange={(next: boolean) => { void handleToggleDeveloperMode(next) }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 <p className={css.updateSummary} role="status">
                   {checkingUpdates
                     ? t('checkingUpdates')
@@ -816,6 +1090,7 @@ export function MarketSection({
                                 <span className={css.installedName} tabIndex={updateStatus?.checkFailed ? 0 : undefined}
                                   aria-label={updateStatus?.checkFailed ? `${plugin.name}: ${t('updateCheckFailed')}` : undefined}>
                                   {plugin.name}
+                                  {plugin.isLocalDev || plugin.spec.startsWith('link:') ? <Tag tone="warning">{t('localDevBadge')}</Tag> : null}
                                   {plugin.dropped ? <Tag tone="warning">{t('dropped')}</Tag> : null}
                                 </span>
                                 </Tooltip>
@@ -844,6 +1119,18 @@ export function MarketSection({
                                 ) : null}
                               </div>
                               <div className={css.installedActions}>
+                                {(plugin.isLocalDev || plugin.spec.startsWith('link:')) && reloadPlugin ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    icon={<IconRefreshOutline16 />}
+                                    disabled={isBusy || reloadingPluginId !== null}
+                                    loading={reloadingPluginId === plugin.name}
+                                    onClick={() => { void handleReloadPlugin(plugin.name) }}
+                                  >
+                                    {reloadingPluginId === plugin.name ? t('reloadingPlugin') : t('reloadPlugin')}
+                                  </Button>
+                                ) : null}
                                 {item && updateStatus?.updateAvailable ? (
                                   <Button
                                     size="sm"
@@ -877,8 +1164,25 @@ export function MarketSection({
               </>
             )}
           </div>
+          )}
         </>
       ) : null}
+      <ExportBundleModal
+        open={exportOpen}
+        t={t}
+        exportWorkspaceBundle={exportWorkspaceBundle}
+        onClose={() => { setExportOpen(false) }}
+        onWritten={() => { setBundleRefreshTick(tick => tick + 1) }}
+        onNotify={notify}
+      />
+      <IdeImportModal
+        open={ideImportOpen}
+        t={t}
+        scanIdeImport={scanIdeImport}
+        applyIdeImport={applyIdeImport}
+        onClose={() => { setIdeImportOpen(false) }}
+        onNotify={notify}
+      />
       </div>
     </SettingsPage>
   )

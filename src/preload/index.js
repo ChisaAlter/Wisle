@@ -181,6 +181,11 @@ function harnessApi(renderer, remoteFeature) {
     listWallpaperCatalog: invoke(renderer, 'shell:list-wallpaper-catalog'),
     downloadWallpaper: invoke(renderer, 'shell:download-wallpaper'),
     listInstalledPlugins: invoke(renderer, 'shell:list-installed-plugins'),
+    inspectWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-inspect'),
+    applyWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-apply'),
+    exportWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-export'),
+    scanIdeImport: invoke(renderer, 'shell:ide-import-scan'),
+    applyIdeImport: invoke(renderer, 'shell:ide-import-apply'),
     checkMarketplaceUpdates: invoke(renderer, 'shell:check-marketplace-updates'),
     getMarketplaceState: invoke(renderer, 'shell:marketplace-state'),
     getMarketplaceDetails: invoke(renderer, 'shell:marketplace-details'),
@@ -189,6 +194,12 @@ function harnessApi(renderer, remoteFeature) {
     installMarketplacePlugin: invoke(renderer, 'shell:install-marketplace-plugin'),
     updateMarketplacePlugin: invoke(renderer, 'shell:update-marketplace-plugin'),
     uninstallPlugin: invoke(renderer, 'shell:uninstall-plugin'),
+    reloadHarness: invoke(renderer, 'shell:reload-harness'),
+    reloadPlugin: invoke(renderer, 'shell:reload-plugin'),
+    pickLocalPluginDir: invoke(renderer, 'shell:pick-local-plugin-dir'),
+    sideloadLocalPlugin: invoke(renderer, 'shell:sideload-local-plugin'),
+    getPluginCapabilities: invoke(renderer, 'shell:get-plugin-capabilities'),
+    setPluginCapability: invoke(renderer, 'shell:set-plugin-capability'),
     onPluginProgress: subscribe(renderer, 'shell:plugin-progress'),
     gitStatus: invoke(renderer, 'shell:git-status'),
     gitFetchForStatus: invoke(renderer, 'shell:git-fetch-status'),
@@ -238,6 +249,9 @@ function harnessApi(renderer, remoteFeature) {
     onPtyData: subscribe(renderer, 'shell:pty-data'),
     onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
+    sshForwardOpen: invoke(renderer, 'shell:ssh-forward-open'),
+    sshForwardStop: invoke(renderer, 'shell:ssh-forward-stop'),
+    sshForwardList: invoke(renderer, 'shell:ssh-forward-list'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),
     previewOpenFileWindow: invoke(renderer, 'shell:preview-open-file-window'),
@@ -717,12 +731,8 @@ if (role === 'harness' && isMainFrame) {
       if (!root) return false;
       installed = true;
       if (materialBridgeActive) {
-        if (acrylicSupported) {
-          root.setAttribute('data-window-material-supported', '');
-        }
-        if (transparencyDisabledState) {
-          root.setAttribute('data-window-transparency-disabled', '');
-        }
+        if (acrylicSupported) root.setAttribute('data-window-material-supported', '');
+        if (transparencyDisabledState) root.setAttribute('data-window-transparency-disabled', '');
         root.setAttribute('data-window-crystal-supported', '');
       }
       if (typeof MutationObserver === 'function') {
@@ -748,9 +758,7 @@ if (role === 'harness' && isMainFrame) {
           if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
           applyTransparencyEnabled(enabled);
         })
-        .catch(() => {
-          // Live transparency query is cosmetic; fallback keeps argv and live push sync.
-        });
+        .catch(() => { /* Live transparency query is cosmetic; fallback keeps argv and live push sync. */ });
     }
     if (!installRootBridge()) {
       if (typeof MutationObserver === 'function') {
@@ -763,19 +771,11 @@ if (role === 'harness' && isMainFrame) {
         window.addEventListener('DOMContentLoaded', () => { installRootBridge(); }, { once: true });
       }
     }
-  } catch {
-    // Theme & material mirroring is cosmetic; an unavailable document root is not fatal.
-  }
+  } catch { /* Theme & material mirroring is cosmetic; an unavailable document root is not fatal. */ }
 }
 
-if (api) {
-  contextBridge.exposeInMainWorld('shell', api);
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
-}
-
+if (api) contextBridge.exposeInMainWorld('shell', api);
+if (typeof module !== 'undefined') module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
 
 if (isMainFrame && typeof document !== 'undefined' && role !== null && ['boot', 'harness', 'launcher'].includes(role)) {
   const applyRendering = (/** @type {boolean} */ minimal) => {
