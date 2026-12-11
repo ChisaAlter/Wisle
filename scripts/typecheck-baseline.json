@@ -7335,7 +7335,7 @@
         "No overload matches this call.": 2
       },
       "TS7005": {
-        "Variable 'mainWindow' implicitly has an 'any' type.": 5,
+        "Variable 'mainWindow' implicitly has an 'any' type.": 4,
         "Variable 'pluginBootWatch' implicitly has an 'any' type.": 3,
         "Variable 'timer' implicitly has an 'any' type.": 1
       },
@@ -7345,9 +7345,7 @@
         "Parameter 'channel' implicitly has an 'any' type.": 2,
         "Parameter 'covered' implicitly has an 'any' type.": 1,
         "Parameter 'frame' implicitly has an 'any' type.": 1,
-        "Parameter 'guest' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'ok' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 3,
         "Parameter 'sectionId' implicitly has an 'any' type.": 1,
@@ -7355,7 +7353,7 @@
         "Parameter 'url' implicitly has an 'any' type.": 2,
         "Parameter 'value' implicitly has an 'any' type.": 1,
         "Parameter 'view' implicitly has an 'any' type.": 1,
-        "Parameter 'win' implicitly has an 'any' type.": 13
+        "Parameter 'win' implicitly has an 'any' type.": 12
       },
       "TS7034": {
         "Variable 'mainWindow' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
