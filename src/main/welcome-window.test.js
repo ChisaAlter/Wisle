@@ -77,3 +77,87 @@ test('openWelcomeWindow destroys any prior active welcome window and removes its
   assert.ok(removedHandlers.length > 0);
   assert.ok(removedListeners.length > 0);
 });
+
+test('openWelcomeWindow attaches native context menu listener on welcome webContents', async (t) => {
+  const electronPath = require.resolve('electron');
+  const prevElectron = require.cache[electronPath];
+  const welcomePath = require.resolve('./welcome-window');
+  const prevWelcome = require.cache[welcomePath];
+
+  const created = [];
+  const builtTemplates = [];
+  const popups = [];
+
+  class FakeWindow extends EventEmitter {
+    constructor(opts) {
+      super();
+      this.opts = opts;
+      this.destroyed = false;
+      this.webContents = Object.assign(new EventEmitter(), {
+        mainFrame: { id: created.length + 1 },
+        setWindowOpenHandler() {},
+      });
+      created.push(this);
+    }
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; this.emit('closed'); }
+    loadFile() { return Promise.resolve(); }
+    show() {}
+    focus() {}
+  }
+
+  require.cache[electronPath] = {
+    id: electronPath,
+    filename: electronPath,
+    loaded: true,
+    exports: {
+      BrowserWindow: FakeWindow,
+      Menu: {
+        buildFromTemplate(template) {
+          builtTemplates.push(template);
+          return { popup(opts) { popups.push(opts); } };
+        },
+      },
+      ipcMain: {
+        handle() {},
+        removeHandler() {},
+        on() {},
+        removeAllListeners() {},
+      },
+    },
+  };
+  delete require.cache[welcomePath];
+  t.after(() => {
+    if (prevElectron) require.cache[electronPath] = prevElectron;
+    else delete require.cache[electronPath];
+    if (prevWelcome) require.cache[welcomePath] = prevWelcome;
+    else delete require.cache[welcomePath];
+  });
+
+  const { openWelcomeWindow } = require(path.join(__dirname, 'welcome-window.js'));
+  const locale = {
+    id: 'zh-CN',
+    messages: { undo: '撤销', redo: '重做', cut: '剪切', copy: '复制', paste: '粘贴', selectAll: '全选' },
+  };
+  const ops = {
+    takeNotice: async () => null,
+    startSignIn: async () => ({}),
+    cancelSignIn: async () => {},
+    copySignInLink: async () => {},
+    saveApiKey: async () => ({ ok: true }),
+    skip: async () => {},
+  };
+
+  const win = await openWelcomeWindow(locale, ops);
+  assert.equal(win.webContents.listenerCount('context-menu'), 1);
+
+  win.webContents.emit('context-menu', {}, {
+    isEditable: true,
+    selectionText: '',
+    editFlags: { canUndo: false, canRedo: false, canCut: false, canCopy: true, canPaste: true, canSelectAll: true },
+  });
+  assert.equal(builtTemplates.length, 1);
+  assert.equal(builtTemplates[0].length, 8);
+  assert.deepEqual(popups, [{ window: win }]);
+  win.destroy();
+});

@@ -12,6 +12,7 @@ const path = require('node:path');
 const { BrowserWindow, ipcMain } = require('electron');
 const { rendererFile } = require('./paths');
 const { createRegisterIpc } = require('./ipc-register');
+const { attachNativeContextMenu } = require('./native-context-menu');
 
 const IPC = {
   locale: 'dsh-welcome:locale',
@@ -155,6 +156,7 @@ async function openWelcomeWindow(locale, operations) {
   window.once('closed', disposeHandlers);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => { event.preventDefault(); });
+  attachNativeContextMenu(window.webContents, { window, getMessages: () => /** @type {any} */ (locale)?.messages });
   try {
     await window.loadFile(rendererFile('welcome.html'));
   } catch (error) {

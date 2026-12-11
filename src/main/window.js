@@ -1,5 +1,6 @@
 const { app, BrowserView, BrowserWindow, nativeImage, screen } = require('electron');
 const { allowHangCallStacks, attachRendererRecovery } = require('./window-renderer-recovery');
+const { attachNativeContextMenu } = require('./native-context-menu');
 const { rendererFile, assetFile, preloadFile } = require('./paths');
 const { applyWindowsAppDetails } = require('./window-app-details');
 const { REMOTE_FEATURE_ENABLED } = require('./config');
@@ -190,6 +191,9 @@ function createMainWindow({ activate = true } = {}) {
     allowUrl: isLocalAppNavigationUrl,
     openDeniedExternal: true,
   });
+  if (typeof attachNativeContextMenu === 'function') {
+    attachNativeContextMenu(mainWindow.webContents, { window: mainWindow });
+  }
   attachRendererRecovery(mainWindow.webContents, (locale) => locale.messages.recoverySurfaceDesktop);
   mainWindowListeners.emit(mainWindow);
 
@@ -665,6 +669,9 @@ function ensureHarnessView(win) {
     openDeniedExternal: true,
     openDeniedLoopback: true,
   });
+  if (typeof attachNativeContextMenu === 'function') {
+    attachNativeContextMenu(harnessView.webContents, { window: win });
+  }
   attachRendererRecovery(harnessView.webContents, (locale) => locale.messages.recoverySurfaceMain);
   const applyChrome = () => {
     win._dshSyncSystemTransparency?.(true);
@@ -845,6 +852,9 @@ function createLauncherWindow() {
     allowUrl: isLauncherNavigationUrl,
     openDeniedExternal: true,
   });
+  if (typeof attachNativeContextMenu === 'function') {
+    attachNativeContextMenu(launcherWindow.webContents, { window: launcherWindow });
+  }
   attachRendererRecovery(launcherWindow.webContents, (locale) => locale.messages.recoverySurfaceLauncher);
   return launcherWindow;
 }

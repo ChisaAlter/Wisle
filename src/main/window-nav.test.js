@@ -391,3 +391,149 @@ test('window launcher and boot helpers guard destroyed windows and webContents',
     else delete require.cache[winPath];
   }
 });
+
+test('createMainWindow, ensureHarnessView, and createLauncherWindow attach native context menus', async () => {
+  const electronPath = require.resolve('electron');
+  const prevElectron = require.cache[electronPath];
+  const chromePath = require.resolve('./chrome');
+  const prevChrome = require.cache[chromePath];
+  const detailsPath = require.resolve('./window-app-details');
+  const prevDetails = require.cache[detailsPath];
+  const recPath = require.resolve('./window-renderer-recovery');
+  const prevRec = require.cache[recPath];
+  const winPath = require.resolve('./window.js');
+  const prevWin = require.cache[winPath];
+
+  const builtTemplates = [];
+  const popups = [];
+
+  class FakeBrowserWindow extends EventEmitter {
+    constructor() {
+      super();
+      this.destroyed = false;
+      this.views = [];
+      this.webContents = Object.assign(new EventEmitter(), {
+        destroyed: false,
+        isDestroyed: () => this.webContents.destroyed,
+        isLoading: () => false,
+        setWindowOpenHandler() {},
+        getURL: () => 'file:///C:/app/src/renderer/boot.html',
+        send() {},
+      });
+    }
+    isDestroyed() { return this.destroyed; }
+    isMinimized() { return false; }
+    getBrowserViews() { return this.views; }
+    addBrowserView(view) { this.views.push(view); }
+    removeBrowserView(view) { this.views = this.views.filter((v) => v !== view); }
+    getContentBounds() { return { x: 0, y: 0, width: 1200, height: 800 }; }
+    loadFile() { return Promise.resolve(); }
+    show() {}
+    showInactive() {}
+    focus() {}
+  }
+
+  class FakeBrowserView {
+    constructor() {
+      this.webContents = Object.assign(new EventEmitter(), {
+        destroyed: false,
+        session: {},
+        isDestroyed: () => this.webContents.destroyed,
+        setWindowOpenHandler() {},
+        getURL: () => 'http://127.0.0.1:3080/',
+        loadURL: () => Promise.resolve(),
+        insertCSS: () => Promise.resolve('css-key'),
+        removeInsertedCSS: () => Promise.resolve(),
+        executeJavaScript: () => Promise.resolve({ hasApp: true, error: null }),
+      });
+    }
+    setBackgroundColor() {}
+    setBounds() {}
+    setAutoResize() {}
+  }
+
+  require.cache[electronPath] = {
+    id: electronPath, filename: electronPath, loaded: true,
+    exports: {
+      BrowserView: FakeBrowserView,
+      BrowserWindow: FakeBrowserWindow,
+      Menu: {
+        buildFromTemplate(template) {
+          builtTemplates.push(template);
+          return { popup(opts) { popups.push(opts); } };
+        },
+      },
+      shell: { openExternal() {} },
+      nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+      app: { isPackaged: false, getAppPath: () => __dirname },
+    },
+  };
+  require.cache[chromePath] = {
+    id: chromePath, filename: chromePath, loaded: true,
+    exports: {
+      shellWindowChrome: (o) => o,
+      attachIntegratedChrome() {},
+      hideNativeMenu() {},
+      prepareHarnessChrome() {},
+      syncHarnessChrome() {},
+      reassertHarnessChrome: () => Promise.resolve(),
+      currentTheme: () => ({ bg: '#111111' }),
+      markWindowTransparent() {},
+      paintBackground() {},
+      resetWindowMaterial() {},
+    },
+  };
+  require.cache[detailsPath] = { id: detailsPath, filename: detailsPath, loaded: true, exports: { applyWindowsAppDetails() {} } };
+  require.cache[recPath] = {
+    id: recPath,
+    filename: recPath,
+    loaded: true,
+    exports: { allowHangCallStacks() {}, attachRendererRecovery() {} },
+  };
+  delete require.cache[winPath];
+  try {
+    const winMod = require('./window.js');
+    const mainWin = winMod.createMainWindow({ activate: false });
+    assert.equal(mainWin.webContents.listenerCount('context-menu'), 1);
+    mainWin.webContents.emit('context-menu', {}, {
+      isEditable: false,
+      selectionText: 'main-text',
+      editFlags: { canCopy: true },
+    });
+    assert.equal(builtTemplates.length, 1);
+    assert.deepEqual(popups[0], { window: mainWin });
+
+    const launcherWin = winMod.createLauncherWindow();
+    assert.equal(launcherWin.webContents.listenerCount('context-menu'), 1);
+    launcherWin.webContents.emit('context-menu', {}, {
+      isEditable: true,
+      selectionText: '',
+      editFlags: { canPaste: true },
+    });
+    assert.equal(builtTemplates.length, 2);
+    assert.deepEqual(popups[1], { window: launcherWin });
+
+    await winMod.showHarness('http://127.0.0.1:3080/', { activate: false });
+    const harnessView = winMod.getHarnessView();
+    assert.ok(harnessView, 'expected Harness BrowserView to be created');
+    assert.equal(harnessView.webContents.listenerCount('context-menu'), 1);
+    harnessView.webContents.emit('context-menu', {}, {
+      isEditable: false,
+      selectionText: 'harness-text',
+      editFlags: { canCopy: true },
+    });
+    assert.equal(builtTemplates.length, 3);
+    assert.deepEqual(popups[2], { window: mainWin });
+  } finally {
+    if (prevElectron) require.cache[electronPath] = prevElectron;
+    else delete require.cache[electronPath];
+    if (prevChrome) require.cache[chromePath] = prevChrome;
+    else delete require.cache[chromePath];
+    if (prevDetails) require.cache[detailsPath] = prevDetails;
+    else delete require.cache[detailsPath];
+    if (prevRec) require.cache[recPath] = prevRec;
+    else delete require.cache[recPath];
+    if (prevWin) require.cache[winPath] = prevWin;
+    else delete require.cache[winPath];
+  }
+});
