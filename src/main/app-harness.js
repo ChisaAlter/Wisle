@@ -73,7 +73,7 @@ function createAppHarness({ state, dsh, remote, createMainWindow, initializeDesk
     ensureDesktopDshIm: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-im-desktop')).ensureDesktopDshIm(...args),
     ensureDshProjectPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-project-desktop')).ensureDesktopDshProject(...args),
     projectAvailable: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-project-desktop')).projectAvailable(...args),
-    ensureTaskControlPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./task-control-overlay')).ensureDesktopTaskControl(...args),
+    ensureTaskControlPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./task-control-overlay')).ensureDesktopTaskControlAsync(...args),
     ensureEngineeringPolicyPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-engineering-policy-desktop')).ensureDesktopEngineeringPolicy(...args),
     ensureDesktopPlatformSession: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./platform-session-overlay')).ensureDesktopPlatformSession(...args),
     ensureDesktopSidebarBrowser: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./sidebar-browser-overlay')).ensureDesktopSidebarBrowser(...args),

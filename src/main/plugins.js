@@ -509,6 +509,36 @@ function setBundleEnabled(name, enabled, options = {}) {
   return { ok: true, changed, bundles };
 }
 
+/** @type {Map<string, Promise<void>>} */
+const userPatchLocks = new Map();
+
+/**
+ * Serialize async read-modify-write migrations targeting `<profileDir>/cordis.patch.yml`
+ * so parallel built-in preparation steps cannot race or overwrite user edits.
+ * @template T
+ * @param {string} profileDir
+ * @param {() => Promise<T> | T} task
+ * @returns {Promise<T>}
+ */
+async function withUserPatchLock(profileDir, task) {
+  const resolved = path.resolve(profileDir, 'cordis.patch.yml');
+  const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  const previous = userPatchLocks.get(key) || Promise.resolve();
+  /** @type {() => void} */
+  let release = () => {};
+  /** @type {Promise<void>} */
+  const gate = new Promise((resolve) => { release = () => resolve(); });
+  const tail = previous.then(() => gate);
+  userPatchLocks.set(key, tail);
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (userPatchLocks.get(key) === tail) userPatchLocks.delete(key);
+  }
+}
+
 module.exports = {
   PROFILE,
   DROPPED,
@@ -523,6 +553,7 @@ module.exports = {
   setBundleEnabled,
   ensureDesktopInstallPlugin,
   stripBlockFromFile,
+  withUserPatchLock,
   DESKTOP_INSTALL_BEGIN,
   DESKTOP_INSTALL_END,
   LEGACY_DESKTOP_INSTALL_BEGIN,

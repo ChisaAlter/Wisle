@@ -7,8 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   resolveHarnessPeerDirectories,
+  stageDesktopPluginRuntime,
   stageDesktopPluginRuntimeAsync,
+  applyPreparedPluginOverlays,
 } = require('./desktop-plugin-runtime');
+const { STAGE_STAMP_FILENAME } = require('./desktop-plugin-stamp');
 
 function makeHarnessFixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-peer-cache-'));
@@ -182,4 +185,257 @@ test('stageDesktopPluginRuntimeAsync serializes concurrent calls targeting the s
     linkPeers: false,
   });
   assert.equal(fs.existsSync(path.join(recovered.runtimeDir, 'lib', 'b.js')), true);
+});
+
+test('stageDesktopPluginRuntimeAsync packaged stamp hit skips copyRuntimeAsync and readdir/copyFile', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-stage-stamp-pkg-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const resourcesPath = path.join(root, 'resources');
+  const sourceDir = path.join(resourcesPath, 'vendor', 'demo-plugin');
+  const sharedDir = path.join(resourcesPath, 'vendor', 'dsh-shared');
+  const profileDir = path.join(root, 'profile');
+  fs.mkdirSync(path.join(sourceDir, 'lib'), { recursive: true });
+  fs.mkdirSync(path.join(sourceDir, 'client'), { recursive: true });
+  fs.mkdirSync(path.join(sharedDir, 'lib'), { recursive: true });
+  const manifest = { name: 'demo-plugin', version: '1.0.0', main: 'lib/index.js' };
+  fs.writeFileSync(path.join(sourceDir, 'package.json'), JSON.stringify(manifest), 'utf8');
+  fs.writeFileSync(path.join(sourceDir, 'lib', 'index.js'), 'export const v = 1;\n', 'utf8');
+  fs.writeFileSync(path.join(sourceDir, 'client', 'client.js'), 'export {};\n', 'utf8');
+  fs.writeFileSync(path.join(sharedDir, 'package.json'), JSON.stringify({ name: 'dsh-shared' }), 'utf8');
+
+  const packagedRuntime = { isPackaged: true, appVersion: '1.2.3', resourcesPath };
+  const opts = {
+    packageName: 'demo-plugin',
+    sourceDir,
+    profileDir,
+    manifest,
+    entries: ['package.json', 'lib'],
+    linkedEntries: ['client'],
+    linkPeers: false,
+    packagedRuntime,
+  };
+
+  const first = await stageDesktopPluginRuntimeAsync(opts);
+  const stampFile = path.join(first.owned, STAGE_STAMP_FILENAME);
+  assert.equal(fs.existsSync(stampFile), true);
+
+  let readdirs = 0;
+  let copies = 0;
+  const origReaddir = fs.promises.readdir;
+  const origCopyFile = fs.promises.copyFile;
+  t.mock.method(fs.promises, 'readdir', (...args) => { readdirs += 1; return origReaddir.apply(fs.promises, args); });
+  t.mock.method(fs.promises, 'copyFile', (...args) => { copies += 1; return origCopyFile.apply(fs.promises, args); });
+
+  const second = await stageDesktopPluginRuntimeAsync(opts);
+  assert.equal(second.runtimeDir, first.runtimeDir);
+  assert.equal(readdirs, 0, 'packaged stamp hit must skip directory tree readdir');
+  assert.equal(copies, 0, 'packaged stamp hit must not copy files');
+
+  // Stamp mismatch (appVersion upgrade) falls back to full copy and cleans stale files.
+  fs.writeFileSync(path.join(first.runtimeDir, 'lib', 'stale.js'), 'stale', 'utf8');
+  await stageDesktopPluginRuntimeAsync({
+    ...opts,
+    packagedRuntime: { isPackaged: true, appVersion: '1.2.4', resourcesPath },
+  });
+  assert.equal(fs.existsSync(path.join(first.runtimeDir, 'lib', 'stale.js')), false);
+  assert.ok(readdirs > 0, 'mismatched stamp must fall back to full staging walk');
+});
+
+test('stageDesktopPluginRuntimeAsync in dev mode detects edited lib/ source files and re-stages', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-stage-stamp-dev-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const sourceDir = path.join(root, 'vendor', 'dev-plugin');
+  const profileDir = path.join(root, 'profile');
+  fs.mkdirSync(path.join(sourceDir, 'lib'), { recursive: true });
+  const manifest = { name: 'dev-plugin', version: '1.0.0', main: 'lib/index.js' };
+  fs.writeFileSync(path.join(sourceDir, 'package.json'), JSON.stringify(manifest), 'utf8');
+  fs.writeFileSync(path.join(sourceDir, 'lib', 'index.js'), 'export const v = "v1";\n', 'utf8');
+
+  const opts = {
+    packageName: 'dev-plugin',
+    sourceDir,
+    profileDir,
+    manifest,
+    entries: ['package.json', 'lib'],
+    linkPeers: false,
+  };
+  const first = await stageDesktopPluginRuntimeAsync(opts);
+  assert.match(fs.readFileSync(path.join(first.runtimeDir, 'lib', 'index.js'), 'utf8'), /"v1"/);
+
+  // Modify lib/index.js without touching package.json: dev digest must invalidate stamp.
+  fs.writeFileSync(path.join(sourceDir, 'lib', 'index.js'), 'export const v = "v2-updated";\n', 'utf8');
+  const second = await stageDesktopPluginRuntimeAsync(opts);
+  assert.match(fs.readFileSync(path.join(second.runtimeDir, 'lib', 'index.js'), 'utf8'), /"v2-updated"/);
+});
+
+test('stageDesktopPluginRuntimeAsync rejects symlinked desktop-plugins or package parent even with a valid decoy stamp', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-stage-symlink-parent-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const resourcesPath = path.join(root, 'resources');
+  const sourceDir = path.join(resourcesPath, 'vendor', 'demo-plugin');
+  fs.mkdirSync(path.join(sourceDir, 'lib'), { recursive: true });
+  const manifest = { name: 'demo-plugin', version: '1.0.0', main: 'lib/index.js' };
+  fs.writeFileSync(path.join(sourceDir, 'package.json'), JSON.stringify(manifest), 'utf8');
+  fs.writeFileSync(path.join(sourceDir, 'lib', 'index.js'), 'export const ok = true;\n', 'utf8');
+
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const baseOpts = {
+    packageName: 'demo-plugin',
+    sourceDir,
+    manifest,
+    entries: ['package.json', 'lib'],
+    linkPeers: false,
+    packagedRuntime: { isPackaged: true, appVersion: '1.2.3', resourcesPath },
+  };
+
+  // Case 1: desktop-plugins/<pkg> replaced with symlink to decoy directory holding valid stamp + runtime.
+  const profilePkgLink = path.join(root, 'profile-pkg-link');
+  const stagedPkg = await stageDesktopPluginRuntimeAsync({ ...baseOpts, profileDir: profilePkgLink });
+  const decoyPkg = path.join(root, 'decoy-pkg');
+  fs.renameSync(stagedPkg.owned, decoyPkg);
+  fs.symlinkSync(decoyPkg, stagedPkg.owned, linkType);
+  await assert.rejects(
+    () => stageDesktopPluginRuntimeAsync({ ...baseOpts, profileDir: profilePkgLink }),
+    /runtime directory was replaced/,
+  );
+
+  // Case 2: desktop-plugins itself replaced with symlink to decoy directory holding valid stamp + runtime.
+  const profilePluginsLink = path.join(root, 'profile-plugins-link');
+  await stageDesktopPluginRuntimeAsync({ ...baseOpts, profileDir: profilePluginsLink });
+  const pluginsDir = path.join(profilePluginsLink, 'desktop-plugins');
+  const decoyPlugins = path.join(root, 'decoy-plugins');
+  fs.renameSync(pluginsDir, decoyPlugins);
+  fs.symlinkSync(decoyPlugins, pluginsDir, linkType);
+  await assert.rejects(
+    () => stageDesktopPluginRuntimeAsync({ ...baseOpts, profileDir: profilePluginsLink }),
+    /runtime directory was replaced/,
+  );
+
+  // Case 3: desktop-plugins replaced with a regular file.
+  const profilePluginsFile = path.join(root, 'profile-plugins-file');
+  fs.mkdirSync(profilePluginsFile, { recursive: true });
+  fs.writeFileSync(path.join(profilePluginsFile, 'desktop-plugins'), 'not-a-dir', 'utf8');
+  await assert.rejects(
+    () => stageDesktopPluginRuntimeAsync({ ...baseOpts, profileDir: profilePluginsFile }),
+    /runtime directory was replaced/,
+  );
+});
+
+test('dev mode stage stamp verifies runtimeTreeDigest and detects missing, tampered, stray runtime files and legacy stamps', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-stage-stamp-dev-verify-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const sourceDir = path.join(root, 'vendor', 'dev-plugin');
+  fs.mkdirSync(path.join(sourceDir, 'lib'), { recursive: true });
+  const manifest = { name: 'dev-plugin', version: '1.0.0', main: 'lib/index.js' };
+  fs.writeFileSync(path.join(sourceDir, 'package.json'), JSON.stringify(manifest), 'utf8');
+  fs.writeFileSync(path.join(sourceDir, 'lib', 'index.js'), 'export const v = "v1";\n', 'utf8');
+
+  const profileAsync = path.join(root, 'profile-async');
+  const asyncOpts = {
+    packageName: 'dev-plugin',
+    sourceDir,
+    profileDir: profileAsync,
+    manifest,
+    entries: ['package.json', 'lib'],
+    linkPeers: false,
+  };
+
+  const first = await stageDesktopPluginRuntimeAsync(asyncOpts);
+  const stampFile = path.join(first.owned, STAGE_STAMP_FILENAME);
+  const stamp = JSON.parse(fs.readFileSync(stampFile, 'utf8'));
+  assert.equal(stamp.mode, 'dev');
+  assert.equal(typeof stamp.runtimeTreeDigest, 'string');
+  assert.equal(stamp.runtimeTreeDigest.length, 64);
+
+  let copies = 0;
+  const origCopyFile = fs.promises.copyFile;
+  t.mock.method(fs.promises, 'copyFile', (...args) => {
+    copies += 1;
+    return origCopyFile.apply(fs.promises, args);
+  });
+
+  // Unchanged dev runtime hits stamp and skips copyFile.
+  await stageDesktopPluginRuntimeAsync(asyncOpts);
+  assert.equal(copies, 0, 'warm dev hit must skip copyFile when source and runtime digests match');
+
+  // Missing runtime file must trigger stamp miss and restore file.
+  const runtimeEntry = path.join(first.runtimeDir, 'lib', 'index.js');
+  fs.unlinkSync(runtimeEntry);
+  await stageDesktopPluginRuntimeAsync(asyncOpts);
+  assert.ok(copies > 0, 'missing runtime file must miss dev stamp');
+  assert.equal(fs.readFileSync(runtimeEntry, 'utf8'), 'export const v = "v1";\n');
+
+  // Tampered runtime file must trigger stamp miss and restore source content.
+  copies = 0;
+  fs.writeFileSync(runtimeEntry, 'export const v = "tampered-runtime-content";\n', 'utf8');
+  await stageDesktopPluginRuntimeAsync(asyncOpts);
+  assert.ok(copies > 0, 'tampered runtime file must miss dev stamp');
+  assert.equal(fs.readFileSync(runtimeEntry, 'utf8'), 'export const v = "v1";\n');
+
+  // Stray file inside runtime dir must trigger stamp miss and be pruned.
+  copies = 0;
+  const strayFile = path.join(first.runtimeDir, 'lib', 'stray.js');
+  fs.writeFileSync(strayFile, 'export const stray = true;\n', 'utf8');
+  await stageDesktopPluginRuntimeAsync(asyncOpts);
+  assert.equal(fs.existsSync(strayFile), false, 'stray runtime file must be pruned after dev stamp miss');
+
+  // Legacy dev stamp lacking runtimeTreeDigest must miss and rewrite stamp with digest.
+  delete stamp.runtimeTreeDigest;
+  fs.writeFileSync(stampFile, `${JSON.stringify(stamp, null, 2)}\n`, 'utf8');
+  await stageDesktopPluginRuntimeAsync(asyncOpts);
+  const refreshed = JSON.parse(fs.readFileSync(stampFile, 'utf8'));
+  assert.equal(typeof refreshed.runtimeTreeDigest, 'string');
+  assert.equal(refreshed.runtimeTreeDigest.length, 64);
+
+  // Sync stageDesktopPluginRuntime enforces the exact same dev runtimeTreeDigest verification.
+  const profileSync = path.join(root, 'profile-sync');
+  const syncOpts = { ...asyncOpts, profileDir: profileSync };
+  const syncFirst = stageDesktopPluginRuntime(syncOpts);
+  const syncEntry = path.join(syncFirst.runtimeDir, 'lib', 'index.js');
+  fs.unlinkSync(syncEntry);
+  stageDesktopPluginRuntime(syncOpts);
+  assert.equal(fs.readFileSync(syncEntry, 'utf8'), 'export const v = "v1";\n');
+
+  fs.writeFileSync(syncEntry, 'export const v = "tampered-sync-runtime";\n', 'utf8');
+  stageDesktopPluginRuntime(syncOpts);
+  assert.equal(fs.readFileSync(syncEntry, 'utf8'), 'export const v = "v1";\n');
+});
+
+test('applyPreparedPluginOverlays runs project and whale preparers concurrently and preserves [project, whale] order', async () => {
+  const events = [];
+  let releaseProject;
+  const projectGate = new Promise((resolve) => { releaseProject = resolve; });
+  let markWhaleStarted;
+  const whaleStarted = new Promise((resolve) => { markWhaleStarted = resolve; });
+
+  const pending = applyPreparedPluginOverlays({
+    patchFiles: ['C:/existing.yml'],
+    prepareProjectPlugin: async () => {
+      events.push('project:start');
+      await whaleStarted;
+      await projectGate;
+      events.push('project:end');
+      return { overlayFile: 'C:/project.yml' };
+    },
+    prepareWhalePlugin: async () => {
+      events.push('whale:start');
+      markWhaleStarted();
+      events.push('whale:end');
+      return { overlayFile: 'C:/whale.yml' };
+    },
+  }, {
+    harnessRoot: '/tmp/harness',
+    isCurrent: () => true,
+    cancelledError: () => new Error('cancelled'),
+  });
+
+  await whaleStarted;
+  releaseProject();
+  const next = await pending;
+  assert.equal(events.indexOf('whale:start') < events.indexOf('project:end'), true, 'whale must start before project finishes');
+  assert.deepEqual(next.patchFiles, ['C:/existing.yml', 'C:/project.yml', 'C:/whale.yml']);
 });

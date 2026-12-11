@@ -168,3 +168,28 @@ test('ensureDesktopTaskControl stages runtime so dsh-task-control resolves dsh-s
   assert.equal(typeof indexMod.apply, 'function');
   assert.equal(typeof httpMod.createControlHandler, 'function');
 });
+
+test('ensureDesktopTaskControlAsync stages runtime asynchronously and resolves dsh-shared/*', async (t) => {
+  const { ensureDesktopTaskControlAsync } = require('./task-control-overlay');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-task-control-async-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const packagedVendor = path.join(root, 'resources', 'vendor');
+  const packagedTaskControl = path.join(packagedVendor, 'dsh-task-control');
+  const packagedShared = path.join(packagedVendor, 'dsh-shared');
+  const profileDir = path.join(root, 'profile');
+  fs.cpSync(path.join(repoRoot, 'vendor', 'dsh-task-control'), packagedTaskControl, { recursive: true });
+  fs.cpSync(path.join(repoRoot, 'vendor', 'dsh-shared'), packagedShared, { recursive: true });
+
+  const mounted = await ensureDesktopTaskControlAsync({ sourceDir: packagedTaskControl, profileDir });
+  assert.equal(mounted.ok, true);
+  assert.equal(mounted.added, true);
+  assert.equal(
+    fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', 'dsh-shared', 'package.json')),
+    true,
+  );
+  const warm = await ensureDesktopTaskControlAsync({ sourceDir: packagedTaskControl, profileDir });
+  assert.equal(warm.ok, true);
+  assert.equal(warm.added, false);
+  assert.equal(warm.runtimeDir, mounted.runtimeDir);
+});

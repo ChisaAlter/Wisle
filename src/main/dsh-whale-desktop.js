@@ -9,6 +9,7 @@ const {
   stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
 const { removeLinkOrDir } = require('./desktop-plugin-link');
+const { STAGE_STAMP_FILENAME } = require('./desktop-plugin-stamp');
 const {
   createAliasFilter,
   createOverlayInstaller,
@@ -19,7 +20,7 @@ const {
 const DSH_WHALE_PACKAGE = 'dsh-whale';
 const DSH_WHALE_ENTRIES = ['package.json', 'lib', 'src/shared', 'cordis.patch.yml', 'README.md'];
 const DSH_WHALE_LINKED_ENTRIES = ['client', 'assets', 'presets', 'stickers'];
-const DSH_WHALE_KEEP_ENTRIES = new Set(['runtime', 'dsh-shared', 'desktop-dsh-whale.patch.yml']);
+const DSH_WHALE_KEEP_ENTRIES = new Set(['runtime', 'dsh-shared', 'desktop-dsh-whale.patch.yml', STAGE_STAMP_FILENAME]);
 /** Loader insert id — matches the plugin's own cordis.patch.yml so a
  * surviving stale managed block next to the overlay is caught as a
  * double-mount by the same id. */

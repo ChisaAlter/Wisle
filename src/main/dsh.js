@@ -895,9 +895,9 @@ class DshManager extends EventEmitter {
     if (!config.workspace || !fs.existsSync(config.workspace)) {
       throw new Error(`工作区不存在：${config.workspace || '(空)'}`);
     }
-    const preparedHarnessRoot = await this._prepareStartRuntime(isCurrent);
-    options = await applyPreparedPluginOverlays(options, { harnessRoot: preparedHarnessRoot, isCurrent, cancelledError });
-    await awaitLoginShellEnvironment();
+    const loginEnv = awaitLoginShellEnvironment();
+    const prepOverlays = this._prepareStartRuntime(isCurrent).then((harnessRoot) => applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }));
+    [options] = await Promise.all([prepOverlays, loginEnv]);
     if (!isCurrent()) throw cancelledError();
 
     const launchPrepStart = Date.now();
