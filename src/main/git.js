@@ -986,7 +986,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
     title: viewed?.title || title,
   });
 }
-
+const gitPublishBranchPullRequest = (/** @type {string} */ cwd, /** @type {any} */ input, /** @type {any} */ onProgress) => require('./git-branch-pr')({ asCwd, safeRefName, fail, ok, runGit, runGitWithProgress, run, selectProviderContext, changeRequestTerms, resolvePushRemoteName, invalidateReadContext, gitFailureMessage, lookupOpenPullRequest, resolveBranchHeadContext, rememberLastKnownPr, resolvePrBaseBranch, collectRangeContext, generatePrContent, readPrTemplate, readPullRequest, GIT_UNAVAILABLE, COMMIT_TIMEOUT_MS }, cwd, input, onProgress);
 function hasControlChars(/** @type {string} */ value) {
   return [...value].some((ch) => { const n = ch.charCodeAt(0); return n < 0x20 || n === 0x7f; });
 }
@@ -1349,7 +1349,7 @@ async function gitCheckLargeFiles(cwd) {
 
 module.exports = {
   gitStatus, gitFetchForStatus, gitReadPullRequest, gitInit, gitDiff, gitCommit,
-  gitPush, gitPull, gitGenerateChangeRequestDraft, gitCreateChangeRequest, gitPublishRepository, openWorkspacePath,
+  gitPush, gitPull, gitGenerateChangeRequestDraft, gitCreateChangeRequest, gitPublishBranchPullRequest, gitPublishRepository, openWorkspacePath,
   gitStage, gitStagePatch, gitUnstage, gitUnstagePatch, gitDiscard,
   gitStatusEntries, gitBranchList, gitSwitchBranch, gitCreateBranch, gitCheckLargeFiles,
   summarizeCommitMessage, sanitizeFeatureBranchName, uniqueFeatureBranchName,

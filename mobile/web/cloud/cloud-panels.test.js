@@ -7,6 +7,8 @@ import {
   openSafeExternalBrowserUrl,
   renderBillingSummarySection,
   renderBundleMigrationSection,
+  renderCloudCredentialInputs,
+  renderCloudServerSelector,
   renderCloudSpaceSwitcherGroup,
   renderExternalAuthProvidersBlock,
 } from './cloud-panels.js';
@@ -30,6 +32,7 @@ function createFakeDom() {
       this.rows = 0;
       this.accept = '';
       this.placeholder = '';
+      this.style = {};
     }
 
     append(...nodes) {
@@ -489,6 +492,66 @@ test('cloud-panels formats subscription line, renders redeem and machine spec co
       .filter(Boolean)
       .join(' ');
     assert.doesNotMatch(renderedCopy, /\b(JWT|STUN|TURN|ICE|WebRTC|dshd|OIDC|HTTP 402|Portable Session Bundle|SQLite)\b/i);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('cloud login server URL and credential inputs expose accessible aria-label names', () => {
+  const prevDoc = globalThis.document;
+  globalThis.document = /** @type {any} */ (createFakeDom());
+  try {
+    const serverForm = globalThis.document.createElement('div');
+    renderCloudServerSelector({
+      formWrap: serverForm,
+      serverKind: 'self-hosted',
+      officialUrl: 'https://cloud.wisle.ai',
+      serverUrl: '',
+      probeNote: '',
+      probing: false,
+      busy: false,
+      onServerKindChange: () => {},
+      onServerUrlInput: () => {},
+      onProbe: () => {},
+    });
+    const urlInputs = findNodes(serverForm, (n) => n.tagName === 'INPUT');
+    assert.equal(urlInputs.length, 1);
+    assert.equal(urlInputs[0].attributes.get('aria-label'), '自建服务器地址');
+
+    const passForm = globalThis.document.createElement('div');
+    renderCloudCredentialInputs({
+      formWrap: passForm,
+      authKind: 'password',
+      usernameOrEmail: '',
+      password: '',
+      token: '',
+      busy: false,
+      onAuthKindChange: () => {},
+      onUsernameInput: () => {},
+      onPasswordInput: () => {},
+      onTokenInput: () => {},
+    });
+    const passInputs = findNodes(passForm, (n) => n.tagName === 'INPUT');
+    assert.equal(passInputs.length, 2);
+    assert.equal(passInputs[0].attributes.get('aria-label'), '用户名或邮箱');
+    assert.equal(passInputs[1].attributes.get('aria-label'), '密码');
+
+    const tokenForm = globalThis.document.createElement('div');
+    renderCloudCredentialInputs({
+      formWrap: tokenForm,
+      authKind: 'token',
+      usernameOrEmail: '',
+      password: '',
+      token: '',
+      busy: false,
+      onAuthKindChange: () => {},
+      onUsernameInput: () => {},
+      onPasswordInput: () => {},
+      onTokenInput: () => {},
+    });
+    const tokenInputs = findNodes(tokenForm, (n) => n.tagName === 'INPUT');
+    assert.equal(tokenInputs.length, 1);
+    assert.equal(tokenInputs[0].attributes.get('aria-label'), 'Wisle 登录凭证');
   } finally {
     globalThis.document = prevDoc;
   }
