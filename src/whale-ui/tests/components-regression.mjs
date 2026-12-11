@@ -12,18 +12,18 @@ import React, { act } from 'react';
 const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const mapFixture = `
-const probe=globalThis.__whaleMapProbe;
-export function setWorkerUrl(url){probe.events.push(['worker',url]);}
+export function setWorkerUrl(url){globalThis.__whaleMapProbe?.events.push(['worker',url]);}
 export class Map {
- constructor(options){this.options=options;this.handlers={};this.sources={};this.layers={};this.loaded=false;probe.events.push(['map']);probe.maps.push(this);}
+ constructor(options){this.options=options;this.style=options.style;this.handlers={};this.sources={};this.layers={};this.loaded=false;globalThis.__whaleMapProbe?.events.push(['map']);globalThis.__whaleMapProbe?.maps.push(this);}
  addControl(){} on(type,fn){this.handlers[type]=fn;return this;} getZoom(){return 3;} flyTo(options){this.flight=options;} fitBounds(bounds){this.bounds=bounds;}
+ setStyle(style){this.style=style;this.sources={};this.layers={};this.loaded=false;globalThis.__whaleMapProbe?.events.push(['style',style]);}
  isStyleLoaded(){return this.loaded;} getSource(id){return this.sources[id];} addSource(id,source){this.sources[id]={...source,setData(data){this.data=data}};}
  getLayer(id){return this.layers[id];} addLayer(layer){this.layers[layer.id]=layer;} removeLayer(id){delete this.layers[id];} removeSource(id){delete this.sources[id];}
- resize(){} remove(){this.removed=true;probe.events.push(['remove']);}
+ resize(){} remove(){this.removed=true;globalThis.__whaleMapProbe?.events.push(['remove']);}
 }
 export class NavigationControl {constructor(options){this.options=options;}}
 export class LngLatBounds {constructor(){this.points=[];}extend(point){this.points.push(point);return this;}}
-export class Marker {constructor(options){this.options=options;probe.markers.push(this);}setLngLat(point){this.point=point;return this;}addTo(map){map.options.container.append(this.options.element);return this;}remove(){this.removed=true;this.options.element.remove();}}
+export class Marker {constructor(options){this.options=options;globalThis.__whaleMapProbe?.markers.push(this);}setLngLat(point){this.point=point;return this;}addTo(map){map.options.container.append(this.options.element);return this;}remove(){this.removed=true;this.options.element.remove();}}
 `;
 const mapPlugin = {name:'map-contract-fixture',setup(builder){builder.onResolve({filter:/^maplibre-gl$/},()=>({path:'mock-map',namespace:'map-fixture'}));builder.onLoad({filter:/.*/,namespace:'map-fixture'},()=>({contents:mapFixture,loader:'js'}));}};
 const bundle = await build({ plugins:[mapPlugin], stdin: { contents: `export * from './library'; export * from './react'; export {chartColumns, chartDomain, chartTicks} from './components/chart'; export {balancedColumns} from './components/layout'; export {color} from './components/common'; export {htmlDocument} from './components/drawing'; export {routeCoordinates,markerData} from './components/map'; export {youtubeId} from './components/media';`, sourcefile:'component-tests.ts', resolveDir:base, loader:'ts' }, write:false, bundle:true, platform:'node', format:'cjs', jsx:'automatic', packages:'external', tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}}, alias:{'@whale-ui/react':path.join(base,'react/index.ts')}, logLevel:'silent' });
@@ -292,5 +292,57 @@ test('color palette lookup ignores Object.prototype properties',()=>{
  for(const name of ['constructor','toString','valueOf','__proto__']){
   assert.equal(ui.color(name,false),name);
   assert.equal(ui.color(name,true),name);
+ }
+});
+
+test('Map switches Carto basemaps on live theme changes and restores street route with updated accent color',async()=>{
+ const originalFetch=globalThis.fetch, probe={events:[],maps:[],markers:[]}; globalThis.__whaleMapProbe=probe;
+ globalThis.fetch=async()=>({ok:true,json:async()=>({points:[[35,139],[36,140]]})});
+ const flushMutations=()=>act(async()=>{await new Promise(resolve=>queueMicrotask(resolve));});
+ let app;
+ try{
+  delete document.documentElement.dataset.theme;
+  document.body.removeAttribute('data-ds-dark-theme');
+  document.documentElement.style.setProperty('--whale-accent','#1155cc');
+  app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true)])');
+  assert.equal(probe.maps.length,1);
+  const map=probe.maps[0];
+  assert.match(map.options.style,/positron-gl-style/);
+  await act(async()=>{map.loaded=true;map.handlers.load();});
+  assert.equal(map.layers['whale-street-route'].paint['line-color'],'#1155cc');
+
+  // Switch to dark theme in place without remounting the map or markers.
+  document.documentElement.style.setProperty('--whale-accent','#66aaff');
+  document.documentElement.dataset.theme='dark';
+  document.body.setAttribute('data-ds-dark-theme','');
+  await flushMutations();
+  assert.equal(probe.maps.length,1);
+  assert.ok(!map.removed);
+  assert.ok(probe.markers.every(m=>!m.removed));
+  assert.match(map.style,/dark-matter-gl-style/);
+  assert.equal(map.sources['whale-street-route'],undefined);
+  await act(async()=>{map.loaded=true;map.handlers['style.load']();});
+  assert.deepEqual(map.sources['whale-street-route'].data.geometry.coordinates,[[139,35],[140,36]]);
+  assert.equal(map.layers['whale-street-route'].paint['line-color'],'#66aaff');
+
+  // Switch back to light theme.
+  delete document.documentElement.dataset.theme;
+  document.body.removeAttribute('data-ds-dark-theme');
+  await flushMutations();
+  assert.match(map.style,/positron-gl-style/);
+  await app.close(); app=null;
+
+  // Initializing while dark theme is already active picks dark-matter-gl-style immediately.
+  document.documentElement.dataset.theme='dark';
+  app=await mounted('root = Col([Map([MapMarker("Only", 35, 139)])])');
+  assert.equal(probe.maps.length,2);
+  assert.match(probe.maps[1].options.style,/dark-matter-gl-style/);
+ }finally{
+  if(app)await app.close();
+  delete document.documentElement.dataset.theme;
+  document.body.removeAttribute('data-ds-dark-theme');
+  document.documentElement.style.removeProperty('--whale-accent');
+  globalThis.fetch=originalFetch;
+  delete globalThis.__whaleMapProbe;
  }
 });
