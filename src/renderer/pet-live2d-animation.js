@@ -219,15 +219,38 @@ function tickPhysics(now) {
 
 // Per-frame driver: cross-fade, sprite physics (dangle/squash/hops/tumble),
 // particles, and the action FSM — feed, come-here, timed stills, sleep.
+let stillAnimatingNow = false;
+/**
+ * Update kinetic motion flag and coalesce transient/UI-edge repaint requests.
+ * @param {number} now
+ * @param {number} landP
+ * @param {number} throwP
+ * @param {boolean} hasTransientMotion
+ * @param {boolean} isKinetic
+ * @param {any} curBubble
+ * @param {any} curPanel
+ */
+function finishStillTick(now, landP, throwP, hasTransientMotion, isKinetic, curBubble, curPanel) {
+  stillAnimatingNow = isKinetic || Boolean(wander.glide)
+    || landP < 1 || throwP < 1 || (stillCtl.target > 0 && !sleeping)
+    || (stillCtl.alpha > 0.01 && !sleeping);
+  const bubbleAnim = (curBubble && Number.isFinite(curBubble.until) && curBubble.until - now <= 350)
+    || (!curBubble && Boolean(lastBubbleRect));
+  const panelAnim = (!curPanel && Boolean(lastPanelRect))
+    || Boolean(curPanel && typeof panelCacheKey === 'function' && panelCacheKey() !== panelCache.key);
+  if (hasTransientMotion || bubbleAnim || panelAnim) {
+    requestFrame();
+  }
+}
+
 function tickStill(now) {
   const dt = 0.05;
   // Rig states redraw the character in different shapes at the same anchor
-  // (sleep rotates her horizontal, pick-up jumps to the cursor). A state
-  // change leaves the old pose's ink outside the new draw box — force the
-  // next paint's full-canvas sweep so it can't linger.
+  // (sleep rotates her horizontal, pick-up jumps to the cursor). Request a
+  // dirty-rect repaint whenever the state switches so the previous ink clears.
   if (stillCtl.name !== tickStill._rigName) {
     tickStill._rigName = stillCtl.name;
-    lastFullClear = 0;
+    requestFrame();
   }
   stillCtl.alpha += (stillCtl.target - stillCtl.alpha) * Math.min(dt * STILL_FADE, 1);
   if (stillCtl.target === 0 && stillCtl.alpha < 0.005) {
@@ -495,12 +518,10 @@ function tickStill(now) {
     if (p.type === 'drop') { p.vy += 0.08; }
     if (p.type === 'zzz') { p.vx += 0.004; }
   }
-  if (stillCtl.alpha > 0.01 || feed || lastFeedRect || come || sleeping
-      || particles.length || lastParticleRect
-      || bubble || lastBubbleRect || panel || lastPanelRect
-      || landP < 1 || throwP < 1 || wander.glide) {
-    requestFrame();
-  }
+  const kineticMotion = Boolean(feed || come || particles.length);
+  const hasTransientMotion = Boolean(kineticMotion || stillCtl.alpha > 0.01 || lastFeedRect
+    || sleeping || lastParticleRect || landP < 1 || throwP < 1 || wander.glide);
+  finishStillTick(now, landP, throwP, hasTransientMotion, kineticMotion, bubble, panel);
 }
 
 // Dirty-rect paint: clearing the whole canvas every frame forces the

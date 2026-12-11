@@ -90,6 +90,24 @@ function channelWiringFor(updateCenter) {
   };
 }
 
+/** @param {import('./app-shell-state').ShellState} state */
+function clearBackgroundIfPendingActivation(state) {
+  if (state.pendingForegroundActivation) state.backgroundStartup = false;
+}
+
+/**
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {() => void} showForeground
+ * @param {boolean} shouldActivate
+ * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [openLauncherTab]
+ * @param {'import' | 'plugins' | null} [pendingLauncherTab]
+ */
+function flushPendingForegroundActivation(state, showForeground, shouldActivate, openLauncherTab, pendingLauncherTab) {
+  if (state.quitting) return;
+  if (pendingLauncherTab && typeof openLauncherTab === 'function') { void openLauncherTab(pendingLauncherTab); return; }
+  if (shouldActivate) showForeground();
+}
+
 /**
  * Run macOS legacy Keychain migration at startup and log non-trivial outcomes.
  * @param {import('./dsh').DshManager} dsh
@@ -676,7 +694,11 @@ async function runAppReady({
 
   await yieldTurn();
   startDesktopCloudRuntime(state, dsh);
+  clearBackgroundIfPendingActivation(state);
   const startupOptions = { activate: !state.backgroundStartup };
+  let shouldActivate = false;
+  /** @type {'import' | 'plugins' | null} */
+  let pendingLauncherTab = null;
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
       const handoffTab = ['import', 'plugins'].find((tab) => process.argv.includes(`--launcher-tab=${tab}`));
@@ -700,7 +722,16 @@ async function runAppReady({
     }
   } finally {
     state.backgroundStartup = false;
+    state.shellReady = true;
+    shouldActivate = state.pendingForegroundActivation;
+    pendingLauncherTab = state.pendingLauncherTab;
+    state.pendingForegroundActivation = false;
+    state.pendingLauncherTab = null;
   }
+  flushPendingForegroundActivation(state, showForeground, shouldActivate, async (tab) => {
+    await openLauncher({ activate: true });
+    sendToLauncher('shell:show-tab', { tab });
+  }, pendingLauncherTab);
 }
 
 module.exports = { runAppReady };

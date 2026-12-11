@@ -12,6 +12,11 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
   const createdWindows = [];
   const createdViews = [];
   const partitions = new Map();
+  const fakeScreen = new EventEmitter();
+  let displays = [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }];
+  fakeScreen.getAllDisplays = () => displays;
+  fakeScreen.getPrimaryDisplay = () => displays[0];
+  fakeScreen.getDisplayMatching = () => displays[0];
 
   class FakeWebContents extends EventEmitter {
     constructor(url = '') {
@@ -46,11 +51,16 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
       this.minimizable = true;
       this.maximizable = true;
       this.maximized = false;
+      this.minimized = false;
       this.fullscreen = false;
       this.destroyed = false;
       this.shown = false;
       this.focused = false;
       this.transparentMarked = false;
+      this.lifecycleCalls = [];
+      this.bounds = { x: 100, y: 100, width: 1120, height: 780 };
+      this.boundsCalls = [];
+      this.contentSize = [1120, 780];
       this.children = [];
       this.contentView = {
         addChildView: (view) => this.children.push(view),
@@ -61,14 +71,18 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
       };
       createdWindows.push(this);
     }
-    getContentSize() { return [1120, 780]; }
+    getContentSize() { return this.contentSize; }
+    getBounds() { return { ...this.bounds }; }
+    setBounds(next) { this.bounds = { ...next }; this.boundsCalls.push({ ...next }); }
     isDestroyed() { return this.destroyed; }
+    isMinimized() { return this.minimized; }
     isMaximized() { return this.maximized; }
     isFullScreen() { return this.fullscreen; }
     loadFile(file) { return this.webContents.loadFile(file); }
-    show() { this.shown = true; }
-    showInactive() { this.shown = true; }
-    focus() { this.focused = true; }
+    restore() { this.minimized = false; this.lifecycleCalls.push('restore'); }
+    show() { this.shown = true; this.lifecycleCalls.push('show'); }
+    showInactive() { this.shown = true; this.lifecycleCalls.push('showInactive'); }
+    focus() { this.focused = true; this.lifecycleCalls.push('focus'); }
     close() { this.destroyed = true; this.emit('closed'); }
     destroy() { this.destroyed = true; this.emit('closed'); }
     minimize() {}
@@ -81,16 +95,18 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
       this.options = options;
       this.webContents = new FakeWebContents();
       this.bounds = null;
+      this.boundsHistory = [];
       this.borderRadius = null;
       createdViews.push(this);
     }
-    setBounds(b) { this.bounds = b; }
+    setBounds(b) { this.bounds = b; this.boundsHistory.push({ ...b }); }
     setBorderRadius(r) { this.borderRadius = r; }
   }
 
   const electronMock = {
     BrowserWindow: FakeBrowserWindow,
     WebContentsView: FakeWebContentsView,
+    screen: fakeScreen,
     session: {
       fromPartition(name) {
         if (!partitions.has(name)) {
@@ -138,7 +154,15 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
   });
 
   const mod = require('./magpie-window');
-  return { mod, createdWindows, createdViews, partitions, setMockMaximized: (v) => { mockMaximized = v; } };
+  return {
+    mod,
+    createdWindows,
+    createdViews,
+    partitions,
+    fakeScreen,
+    setDisplays: (next) => { displays = next; },
+    setMockMaximized: (v) => { mockMaximized = v; },
+  };
 }
 
 test('buildMagpieTargetUrl enforces loopback URL and injects initial theme without losing token', () => {
@@ -333,4 +357,55 @@ test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guard
   });
   createdWindows.at(-1).close();
   assert.equal(onCloseCount, 1);
+});
+
+test('reuseActiveWindow restores minimized window before show and focus, and openMagpieWindow relayouts on moved/display events and cleans up on close', (t) => {
+  const { mod, createdWindows, createdViews, fakeScreen, setDisplays } = loadWithMocks(t);
+
+  mod.openMagpieWindow({
+    url: 'http://127.0.0.1:3430/?k=abc',
+    theme: { scheme: 'dark' },
+  });
+  const win = createdWindows[0];
+  const view = createdViews[0];
+
+  assert.equal(fakeScreen.listenerCount('display-metrics-changed'), 1);
+  assert.equal(fakeScreen.listenerCount('display-removed'), 1);
+  assert.equal(fakeScreen.listenerCount('display-added'), 1);
+
+  // Minimized Magpie window must restore() before show() and focus() on reuse
+  win.minimized = true;
+  win.lifecycleCalls.length = 0;
+  mod.openMagpieWindow({
+    url: 'http://127.0.0.1:3430/?k=abc',
+    theme: { scheme: 'dark' },
+    activate: true,
+  });
+  assert.deepEqual(win.lifecycleCalls, ['restore', 'show', 'focus']);
+
+  // Cross-monitor move without resize re-runs applyViewBounds
+  const boundsCountBeforeMove = view.boundsHistory.length;
+  win.contentSize = [1240, 820];
+  win.emit('moved');
+  assert.equal(view.boundsHistory.length, boundsCountBeforeMove + 1);
+  assert.equal(view.bounds.height, process.platform === 'linux' ? 820 - mod.TOPBAR_HEIGHT - 1 : 820 - mod.TOPBAR_HEIGHT);
+
+  // Disconnecting a monitor clamps off-screen Magpie window and re-runs applyViewBounds
+  win.bounds = { x: 2400, y: 120, width: 1120, height: 780 };
+  setDisplays([{ workArea: { x: 0, y: 0, width: 1440, height: 900 } }]);
+  const boundsCountBeforeRemove = view.boundsHistory.length;
+  fakeScreen.emit('display-removed');
+  assert.equal(win.boundsCalls.length, 1);
+  assert.deepEqual(win.boundsCalls[0], { x: 320, y: 120, width: 1120, height: 780 });
+  assert.equal(view.boundsHistory.length, boundsCountBeforeRemove + 1);
+
+  // display-added also triggers relayout
+  fakeScreen.emit('display-added');
+  assert.equal(view.boundsHistory.length, boundsCountBeforeRemove + 2);
+
+  // Closing the window detaches all screen listeners
+  win.close();
+  assert.equal(fakeScreen.listenerCount('display-metrics-changed'), 0);
+  assert.equal(fakeScreen.listenerCount('display-removed'), 0);
+  assert.equal(fakeScreen.listenerCount('display-added'), 0);
 });
