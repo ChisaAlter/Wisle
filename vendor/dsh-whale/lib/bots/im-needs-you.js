@@ -1,6 +1,7 @@
 /**
  * IM Outbound Bridge resolution and Needs You card callback handling for `BotsRuntime`.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { botItemSnoozePresets } from '../../src/shared/bot-items.js';
@@ -18,7 +19,7 @@ const SUPPORTED_IM_CHANNELS = new Set([
   'weixin',
   'whatsapp',
 ]);
-const PRIVATE_CHAT_TYPES = new Set(['private', 'p2p', 'dm']);
+const PRIVATE_CHAT_TYPES = new Set(['private', 'direct', 'dm', 'p2p']);
 
 /** @param {any} ctx @param {string} key */
 function readCtxService(ctx, key) {
@@ -141,17 +142,68 @@ function readJsonFileSafe(filePath) {
   }
 }
 
-/** @param {Record<string, any>} doc @param {string} accountId */
-function findLegacyChannelBotConfig(doc, accountId) {
+/** @param {string} value */
+function sha256Hex24(value) {
+  return crypto.createHash('sha256').update(value).digest('hex').slice(0, 24);
+}
+
+/** @param {string} channel @param {Record<string, any>} entry */
+function resolveLegacyBotEntryId(channel, entry) {
+  const explicitId = cleanNonEmpty(entry?.botId ?? entry?.id);
+  if (explicitId) return explicitId;
+  if (channel === 'dingtalk') {
+    const clientId = cleanNonEmpty(entry?.clientId);
+    if (clientId) return `dt_${sha256Hex24(clientId)}`;
+  }
+  return '';
+}
+
+/** @param {string} channel @param {Record<string, any>} doc @param {string} accountId */
+function findLegacyChannelBotConfig(channel, doc, accountId) {
   if (!doc || typeof doc !== 'object') return null;
   if (Array.isArray(doc.bots)) {
-    return doc.bots.find((/** @type {any} */ b) => cleanNonEmpty(b?.id ?? b?.botId) === accountId) ?? null;
+    return doc.bots.find((/** @type {any} */ b) => resolveLegacyBotEntryId(channel, b) === accountId) ?? null;
   }
   if (Array.isArray(doc.accounts)) {
-    return doc.accounts.find((/** @type {any} */ a) => cleanNonEmpty(a?.id ?? a?.accountId ?? a?.botId) === accountId) ?? null;
+    return doc.accounts.find((/** @type {any} */ a) => cleanNonEmpty(a?.botId ?? a?.id ?? a?.accountId) === accountId) ?? null;
   }
-  const topId = cleanNonEmpty(doc.id ?? doc.botId ?? doc.accountId);
-  return !topId || topId === accountId ? doc : null;
+  let effectiveTopId = cleanNonEmpty(doc.botId ?? doc.id ?? doc.accountId);
+  if (!effectiveTopId && channel === 'feishu') {
+    const appId = cleanNonEmpty(doc.appId);
+    if (appId) effectiveTopId = `bot_${sha256Hex24(appId)}`;
+  } else if (!effectiveTopId && channel === 'dingtalk') {
+    const clientId = cleanNonEmpty(doc.clientId);
+    if (clientId) effectiveTopId = `dt_${sha256Hex24(clientId)}`;
+  }
+  return Boolean(effectiveTopId) && effectiveTopId === accountId ? doc : null;
+}
+
+/** @param {string} dshHome @param {string} channel @param {string} accountId */
+function loadChannelAccountConfig(dshHome, channel, accountId) {
+  if (!dshHome) return { exists: false, error: false, botConfig: null };
+  const channelConfigPath = path.join(dshHome, 'integrations', `dsh-${channel}`, 'config.json');
+  const channelDoc = readJsonFileSafe(channelConfigPath);
+  if (channelDoc.error) return { exists: true, error: true, botConfig: null };
+  if (!channelDoc.exists || !channelDoc.data) return { exists: false, error: false, botConfig: null };
+  return {
+    exists: true,
+    error: false,
+    botConfig: findLegacyChannelBotConfig(channel, channelDoc.data, accountId),
+  };
+}
+
+/** @param {{ exists: boolean, error: boolean, botConfig: Record<string, any> | null }} channelState */
+function validateChannelConfigState(channelState) {
+  if (channelState.error) {
+    return { ok: false, reason: 'Channel configuration store is unreadable; rejecting Needs You callback.' };
+  }
+  if (channelState.exists && !channelState.botConfig) {
+    return { ok: false, reason: 'IM account does not exist in channel configuration.' };
+  }
+  if (channelState.botConfig?.deletionPending === true) {
+    return { ok: false, reason: 'IM account is pending deletion; rejecting Needs You callback.' };
+  }
+  return { ok: true, reason: '' };
 }
 
 /** @type {Record<string, (config: Record<string, any>) => { raw: unknown[], hadWildcard: boolean }>} */
@@ -239,7 +291,7 @@ function runMemberLookupVerifier(lookup, identity, event) {
     channel: identity.channel,
     accountId: identity.accountId,
     canonicalSenderId: identity.canonicalSenderId,
-    verifiedByInbound: event?.verifiedOwner !== false,
+    verifiedByInbound: event?.verifiedOwner === true,
   });
   const ok = Boolean(verdict?.authorized === true && verdict?.role === 'owner');
   const reason = ok ? '' : (cleanNonEmpty(verdict?.reason) || 'Only the paired owner may adjudicate Needs You items.');
@@ -256,12 +308,38 @@ function verifyExplicitOwnerHook(rt, identity, event) {
   }
   const liveGate = rt?.singleOwnerGate ?? readCtxService(rt?.ctx, 'singleOwnerGate');
   if (typeof liveGate?.isOwner === 'function') {
+    const channelState = loadChannelAccountConfig(cleanNonEmpty(rt?.dshHome), identity.channel, identity.accountId);
+    const configCheck = validateChannelConfigState(channelState);
+    if (!configCheck.ok) {
+      return { decided: true, ok: false, reason: configCheck.reason };
+    }
     const ok = liveGate.isOwner({
       channel: identity.channel,
       botId: identity.accountId,
+      ...(channelState.botConfig ? { botConfig: channelState.botConfig } : {}),
       senderId: identity.canonicalSenderId,
     }) === true;
     return { decided: true, ok, reason: ok ? '' : 'Single-owner access gate rejected this sender.' };
+  }
+  return { decided: false, ok: false, reason: '' };
+}
+
+/** @param {string} channel @param {string} senderComparable @param {any} record @param {{ exists: boolean, botConfig: Record<string, any> | null }} channelState */
+function verifyAccessRecordOwner(channel, senderComparable, record, channelState) {
+  if (record.revoked === true) {
+    return { decided: true, ok: false, reason: 'Owner pairing for this IM account has been revoked.' };
+  }
+  if (record.owner && record.owner.source !== 'migrated') {
+    const storedOwnerId = canonicalSenderIdForChannel(channel, record.owner.platformUserId);
+    const ok = Boolean(storedOwnerId && storedOwnerId !== '*' && storedOwnerId === senderComparable);
+    return { decided: true, ok, reason: ok ? '' : 'Sender does not match the paired owner for this IM account.' };
+  }
+  if (record.owner?.source === 'migrated') {
+    const soleOwner = channelState.exists && channelState.botConfig
+      ? resolveSoleLegacyOwner(channel, channelState.botConfig)
+      : null;
+    const ok = Boolean(soleOwner && soleOwner === senderComparable);
+    return { decided: true, ok, reason: ok ? '' : 'Migrated owner no longer matches sole legacy owner configuration.' };
   }
   return { decided: false, ok: false, reason: '' };
 }
@@ -272,47 +350,35 @@ function verifyPersistedSingleOwner(dshHome, identity) {
     return { ok: false, reason: 'Needs You callback cannot verify owner without a configured dshHome.' };
   }
   const senderComparable = canonicalSenderIdForChannel(identity.channel, identity.canonicalSenderId);
-  const accessPath = path.join(dshHome, 'integrations', 'dsh-im', 'single-owner-access.json');
-  const accessDoc = readJsonFileSafe(accessPath);
+  const accessDoc = readJsonFileSafe(path.join(dshHome, 'integrations', 'dsh-im', 'single-owner-access.json'));
   if (accessDoc.error) {
     return { ok: false, reason: 'Single-owner access store is unreadable; rejecting Needs You callback.' };
   }
-  const botKey = `${identity.channel}:${identity.accountId}`;
-  const record = accessDoc.data?.bots?.[botKey];
+  const channelState = loadChannelAccountConfig(dshHome, identity.channel, identity.accountId);
+  const configCheck = validateChannelConfigState(channelState);
+  if (!configCheck.ok) return configCheck;
+
+  const record = accessDoc.data?.bots?.[`${identity.channel}:${identity.accountId}`];
   if (record && typeof record === 'object') {
-    if (record.revoked === true) {
-      return { ok: false, reason: 'Owner pairing for this IM account has been revoked.' };
-    }
-    const storedOwnerId = canonicalSenderIdForChannel(identity.channel, record.owner?.platformUserId);
-    if (storedOwnerId) {
-      if (storedOwnerId !== '*' && storedOwnerId === senderComparable) {
-        return { ok: true, reason: '' };
-      }
-      return { ok: false, reason: 'Sender does not match the paired owner for this IM account.' };
-    }
+    const recordVerdict = verifyAccessRecordOwner(identity.channel, senderComparable, record, channelState);
+    if (recordVerdict.decided) return { ok: recordVerdict.ok, reason: recordVerdict.reason };
   }
-  const channelConfigPath = path.join(dshHome, 'integrations', `dsh-${identity.channel}`, 'config.json');
-  const channelDoc = readJsonFileSafe(channelConfigPath);
-  if (!channelDoc.exists || channelDoc.error || !channelDoc.data) {
-    return { ok: false, reason: 'No paired owner found for this IM account.' };
-  }
-  const botConfig = findLegacyChannelBotConfig(channelDoc.data, identity.accountId);
-  const soleOwner = resolveSoleLegacyOwner(identity.channel, botConfig);
-  if (soleOwner && soleOwner === senderComparable) {
-    return { ok: true, reason: '' };
-  }
+  const soleOwner = channelState.exists && channelState.botConfig
+    ? resolveSoleLegacyOwner(identity.channel, channelState.botConfig)
+    : null;
+  if (soleOwner && soleOwner === senderComparable) return { ok: true, reason: '' };
   return { ok: false, reason: 'Sender is not a verified paired owner for this IM account.' };
 }
 
 /** @param {any} event */
 function hasDisallowedActorMetadata(event) {
-  if (event?.verifiedOwner === false) return true;
+  if (event?.verifiedOwner !== true) return true;
   for (const rawRole of [event?.role, event?.senderRole, event?.actor?.kind]) {
     const role = cleanNonEmpty(rawRole).toLowerCase();
     if (role && role !== 'owner') return true;
   }
   const chatType = cleanNonEmpty(event?.chatType).toLowerCase();
-  return Boolean(chatType && !PRIVATE_CHAT_TYPES.has(chatType));
+  return !chatType || !PRIVATE_CHAT_TYPES.has(chatType);
 }
 
 /**
@@ -321,12 +387,15 @@ function hasDisallowedActorMetadata(event) {
  * privilege blindly from `event.channel`.
  * @param {any} rt
  * @param {any} event
- * @returns {{ ok: true, actor: { kind: 'owner', device: string } } | { ok: false, code: string, error: string }}
+ * @returns {{ ok: true, identity: { channel: string, accountId: string, canonicalSenderId: string }, actor: { kind: 'owner', device: string } } | { ok: false, code: string, error: string }}
  */
 function verifyNeedsYouOwnerActor(rt, event) {
   const channel = cleanNonEmpty(event?.channel).toLowerCase();
   const accountId = cleanNonEmpty(event?.accountId);
-  const canonicalSenderId = cleanNonEmpty(event?.canonicalSenderId ?? event?.operatorId);
+  const rawSender = cleanNonEmpty(event?.canonicalSenderId ?? event?.operatorId);
+  const canonicalSenderId = SUPPORTED_IM_CHANNELS.has(channel)
+    ? canonicalSenderIdForChannel(channel, rawSender)
+    : rawSender;
   if (!SUPPORTED_IM_CHANNELS.has(channel) || !accountId || accountId === '*' || !canonicalSenderId || canonicalSenderId === '*') {
     return {
       ok: false,
@@ -355,6 +424,7 @@ function verifyNeedsYouOwnerActor(rt, event) {
   }
   return {
     ok: true,
+    identity,
     actor: {
       kind: 'owner',
       device: `verified-im:${channel}:${accountId}`,
@@ -362,23 +432,122 @@ function verifyNeedsYouOwnerActor(rt, event) {
   };
 }
 
-/** @param {any} item @param {any} event */
-function validateNeedsYouTargetItem(item, event) {
-  if (!item) {
-    return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作事项，可能已被移除。' };
+/** @param {any} rt @param {any} entry */
+function validateActiveRouteEntry(rt, entry) {
+  if (!entry || typeof entry !== 'object' || entry.enabled === false || entry.paused === true) {
+    return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人路由已禁用或暂停。' };
   }
-  const eventBotId = cleanNonEmpty(event?.botId);
-  if (eventBotId && item.ownerBotId && eventBotId !== item.ownerBotId) {
-    return { ok: false, handled: true, code: 'bot_mismatch', error: '该卡片所属机器人与工作事项归属不一致。' };
+  const boundBotId = cleanNonEmpty(entry.botId);
+  const bot = boundBotId ? rt.botsStore?.getBot?.(boundBotId) : null;
+  if (!bot || bot.paused === true) {
+    return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人不存在或已暂停。' };
   }
+  return { ok: true, botId: bot.id };
+}
+
+/** @param {any} bot @param {string} channel @param {string} accountId */
+function matchesExplicitImConnector(bot, channel, accountId) {
+  const entry = bot?.connectors?.im?.[channel];
+  if (!entry) return false;
+  if (entry === true) return true;
+  if (typeof entry === 'string') return cleanNonEmpty(entry) === accountId;
+  if (typeof entry === 'object') {
+    if (entry.enabled === false) return false;
+    const boundAccount = cleanNonEmpty(entry.accountId ?? entry.botId ?? entry.id);
+    return !boundAccount || boundAccount === accountId;
+  }
+  return false;
+}
+
+/** @param {any} rt @returns {{ ok: true, routes: Record<string, any> } | { ok: false, code: string, error: string }} */
+function loadImRouteTable(rt) {
+  const dshHome = cleanNonEmpty(rt?.dshHome);
+  if (dshHome) {
+    const routeDoc = readJsonFileSafe(path.join(dshHome, 'data', 'bots', '_meta', 'im-routes.json'));
+    if (routeDoc.error) {
+      return { ok: false, code: 'route_store_unreadable', error: 'IM 路由配置损坏，拒绝执行卡片审批操作。' };
+    }
+    if (routeDoc.exists) {
+      const dataRoutes = routeDoc.data?.routes;
+      return { ok: true, routes: dataRoutes && typeof dataRoutes === 'object' ? dataRoutes : {} };
+    }
+  }
+  const listed = rt.connectorsService?.listChannelBotRoutes?.()?.routes;
+  return { ok: true, routes: listed && typeof listed === 'object' ? listed : {} };
+}
+
+/**
+ * Resolve the sole authoritative `boundBotId` for `(channel, accountId)`:
+ * 1. Exact `${channel}:${accountId}` entry in `im-routes.json` (disabled never falls back)
+ * 2. Channel-level `${channel}` entry in `im-routes.json` (disabled never falls back)
+ * 3. Only when absent in `im-routes.json`: sole non-paused bot with explicit
+ *    `connectors.im[channel]`, else sole non-paused bot with `imDefault === true`
+ *    (0 or >=2 always fail closed).
+ * @param {any} rt
+ * @param {{ channel: string, accountId: string }} identity
+ * @returns {{ ok: true, botId: string } | { ok: false, code: string, error: string }}
+ */
+function resolveBoundBotIdForImAccount(rt, { channel, accountId }) {
+  const loaded = loadImRouteTable(rt);
+  if (!loaded.ok) return loaded;
+  const routes = loaded.routes;
+  const exactKey = `${channel}:${accountId}`;
+  if (Object.prototype.hasOwnProperty.call(routes, exactKey)) return validateActiveRouteEntry(rt, routes[exactKey]);
+  if (Object.prototype.hasOwnProperty.call(routes, channel)) return validateActiveRouteEntry(rt, routes[channel]);
+
+  const activeBots = (rt.botsStore?.listBots?.() ?? []).filter((/** @type {any} */ b) => b && !b.paused);
+  const explicitMatches = activeBots.filter((/** @type {any} */ b) => matchesExplicitImConnector(b, channel, accountId));
+  if (explicitMatches.length === 1) return { ok: true, botId: explicitMatches[0].id };
+  if (explicitMatches.length > 1) {
+    return { ok: false, code: 'bot_mismatch', error: '多个机器人声明了该 IM 渠道且未配置显式路由，拒绝越权操作。' };
+  }
+  const defaultMatches = activeBots.filter((/** @type {any} */ b) => b.imDefault === true);
+  if (defaultMatches.length === 1) return { ok: true, botId: defaultMatches[0].id };
+  return { ok: false, code: 'bot_mismatch', error: '该 IM 账号未绑定唯一有效机器人路由，拒绝执行操作。' };
+}
+
+/** @param {any} item @param {'approve' | 'snooze'} kind */
+function validateNeedsYouItemStatus(item, kind) {
   if (item.status === 'done' || item.status === 'canceled') {
     return { ok: false, handled: true, code: 'item_closed', error: `该事项当前已处于 ${item.status} 状态，无需重复操作。` };
   }
-  const expectedVersion = event?.expectedVersion ?? event?.expectedRevision ?? event?.version;
-  if (Number.isInteger(expectedVersion) && Number.isInteger(item.version) && expectedVersion !== item.version) {
+  if (kind === 'approve' && item.status !== 'needs_you' && item.status !== 'planned') {
+    return { ok: false, handled: true, code: 'invalid_state', error: `该事项当前处于 ${item.status} 状态，无法执行批准操作。` };
+  }
+  if (kind === 'snooze' && item.status !== 'needs_you') {
+    return { ok: false, handled: true, code: 'invalid_state', error: `该事项当前处于 ${item.status} 状态，无法执行延后提醒操作。` };
+  }
+  return null;
+}
+
+/** @param {any} item @param {any} event */
+function validateNeedsYouItemVersion(item, event) {
+  const rawVersion = event?.expectedVersion !== undefined
+    ? event.expectedVersion
+    : (event?.expectedRevision !== undefined ? event.expectedRevision : event?.version);
+  if (rawVersion === undefined || rawVersion === null) return null;
+  if (typeof rawVersion !== 'number' || !Number.isSafeInteger(rawVersion) || rawVersion < 0) {
+    return { ok: false, handled: true, code: 'invalid_version', error: '卡片版本号无效，请重新操作。' };
+  }
+  if (Number.isInteger(item.version) && rawVersion !== item.version) {
     return { ok: false, handled: true, code: 'stale_version', error: `该事项已更新至版本 ${item.version}，旧卡片操作已过期。` };
   }
   return null;
+}
+
+/** @param {any} item @param {any} event @param {'approve' | 'snooze'} kind @param {string} boundBotId */
+function validateNeedsYouTargetItem(item, event, kind, boundBotId) {
+  if (!item) {
+    return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作事项，可能已被移除。' };
+  }
+  if (!boundBotId || !item.ownerBotId || boundBotId !== item.ownerBotId) {
+    return { ok: false, handled: true, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人与工作事项归属不一致。' };
+  }
+  const eventBotId = cleanNonEmpty(event?.botId);
+  if (eventBotId && eventBotId !== boundBotId) {
+    return { ok: false, handled: true, code: 'bot_mismatch', error: '该卡片所属机器人与工作事项归属不一致。' };
+  }
+  return validateNeedsYouItemStatus(item, kind) ?? validateNeedsYouItemVersion(item, event);
 }
 
 /**
@@ -397,8 +566,12 @@ export function handleImNeedsYouAction(rt, event) {
   if (!auth.ok) {
     return { ok: false, handled: true, code: auth.code, error: auth.error };
   }
+  const bound = resolveBoundBotIdForImAccount(rt, auth.identity);
+  if (!bound.ok) {
+    return { ok: false, handled: true, code: bound.code, error: bound.error };
+  }
   const item = rt.itemsStore?.get?.(itemUid);
-  const itemError = validateNeedsYouTargetItem(item, event);
+  const itemError = validateNeedsYouTargetItem(item, event, kind, bound.botId);
   if (itemError) return itemError;
   return kind === 'snooze'
     ? snoozeNeedsYouItem(rt, item, auth.actor)

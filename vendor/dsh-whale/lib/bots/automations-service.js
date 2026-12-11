@@ -1,17 +1,6 @@
 /**
- * Bot Automations & one-shot Waits runtime service.
- * Persists schedules and waits in `bot_automations` (via `workStore`) and
- * guarantees idempotent failure retries via `bot_run_resends` and
- * `automation_claims`.
- *
- * Combines:
- * - RFC 5545 RRULE & 5-field Cron + IANA timezone scheduling (`automations-schedule.js`)
- * - Claim-before-dispatch ledger, startup interrupted-claim reconciliation,
- *   sleep/wake missed-slot coalescing (`coalescedCount`), optional `missedRunGraceMs`
- * - Local folder change watcher (`folder-watcher.js`) & inbound `webhook` triggers
- * - Optional `budgetGuard` enforcement (`skipped_budget`)
- * - `NO_REPLY` suppression, Home/Group/`item`/`pet`/`im` result routing, and
- *   shared-turn merged answer settlement
+ * Bot Automations & one-shot Waits runtime service (RRULE/Cron/IANA, durable claims,
+ * folder watcher, signed webhooks, budget guard, NO_REPLY suppression, result routing).
  */
 import crypto from 'node:crypto';
 import {
@@ -64,41 +53,7 @@ export {
 const SCHEDULER_TICK_MS = 60_000;
 export const DEFAULT_MISSED_RUN_GRACE_MS = 15 * 60_000;
 
-/**
- * Create the Bot Automations & Waits service.
- * @param {{
- *   ctx?: any,
- *   botsStore: any,
- *   workStore: any,
- *   sessionRuntime: any,
- *   eventBus: any,
- *   itemsStore?: any,
- *   imOutboundBridge?: any,
- *   notifyPet?: (kind: string, text: string) => void,
- *   legacyCompat?: any,
- *   budgetGuard?: any,
- *   groupsService?: any,
- *   getGroupsService?: () => any,
- *   missedRunGraceMs?: number,
- *   launchPrepareTimeoutMs?: number,
- *   prepareSessionTimeoutMs?: number,
- *   launchDeliverTimeoutMs?: number,
- *   deliverPromptTimeoutMs?: number,
- *   launchFirstPacketTimeoutMs?: number,
- *   firstPacketTimeoutMs?: number,
- *   turnTimeoutMs?: number,
- *   recoveryWindowMs?: number,
- *   recoverySpacingMs?: number,
- *   recoveryDelayMs?: number,
- *   autoRecover?: boolean,
- *   enableScheduler?: boolean,
- *   enableFolderWatcher?: boolean,
- *   folderDebounceMs?: number,
- *   watchFactory?: any,
- *   onError?: (error: unknown, context?: Record<string, any>) => void,
- *   now?: () => number,
- * }} deps
- */
+/** @param {Record<string, any>} deps */
 export function createAutomationsService(deps) {
   const { botsStore, workStore, sessionRuntime, eventBus } = deps;
   const nowFn = typeof deps.now === 'function' ? deps.now : () => Date.now();
@@ -115,6 +70,9 @@ export function createAutomationsService(deps) {
   const runningIds = new Set();
   /** @type {Map<string, Promise<any>>} */
   const inFlightByAuto = new Map();
+  const bootEpoch = `boot-${process.pid}-${crypto.randomUUID().slice(0, 12)}`;
+  /** @type {Set<string>} */
+  const activeClaimIds = new Set();
   let lastManualSlot = 0;
   let closed = false;
   /** @type {Promise<any> | null} */
@@ -124,7 +82,7 @@ export function createAutomationsService(deps) {
 
   // Startup recovery: mark any crash-interrupted claimed/running slots as `interrupted`.
   const startupRecovery = typeof workStore.markInterruptedAutomationClaims === 'function'
-    ? workStore.markInterruptedAutomationClaims(nowFn())
+    ? workStore.markInterruptedAutomationClaims(nowFn(), { excludeBootEpoch: bootEpoch })
     : { count: 0, claimIds: [] };
   if (startupRecovery.count > 0) {
     eventBus.emit({ botIds: [], kinds: ['automations'] });
@@ -134,6 +92,13 @@ export function createAutomationsService(deps) {
     const bot = botsStore.getBot(botId);
     if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'bot_not_found' });
     return bot;
+  }
+
+  /** @param {number} slotAt */
+  function syncSlotWatermark(slotAt) {
+    if (typeof slotAt === 'number' && Number.isFinite(slotAt) && slotAt > lastManualSlot) {
+      lastManualSlot = Math.trunc(slotAt);
+    }
   }
 
   /** @param {number} now */
@@ -404,6 +369,7 @@ export function createAutomationsService(deps) {
   /** @param {any} auto @param {any} bot @param {string} runId @param {Record<string, any>} options @param {number} now */
   function acquireAutomationClaim(auto, bot, runId, options, now) {
     if (options.preClaimed?.claimId) {
+      syncSlotWatermark(options.preClaimed.slotAt);
       return { claimed: true, claim: options.preClaimed };
     }
     if (typeof workStore.claimAutomationSlot !== 'function') {
@@ -414,11 +380,24 @@ export function createAutomationsService(deps) {
     }
     const triggerKind = options.triggerKind || 'manual';
     const coalescedCount = Math.max(1, Math.trunc(options.coalescedCount ?? 1));
-    const slotAt = Number.isFinite(options.slotAt) ? Math.trunc(options.slotAt) : nextUniqueSlotAt(now);
-    return workStore.claimAutomationSlot(
-      { automationId: auto.id, botId: bot.id, slotAt, triggerKind, coalescedCount, runId },
+    const hasExplicitSlot = Number.isFinite(options.slotAt);
+    const slotAt = hasExplicitSlot ? Math.trunc(options.slotAt) : nextUniqueSlotAt(now);
+    const res = workStore.claimAutomationSlot(
+      {
+        automationId: auto.id,
+        botId: bot.id,
+        slotAt,
+        autoSlot: !hasExplicitSlot,
+        triggerKind,
+        coalescedCount,
+        runId,
+        triggerContext: options.triggerContext ?? null,
+        bootEpoch,
+      },
       now,
     );
+    if (res?.claim?.slotAt !== undefined) syncSlotWatermark(res.claim.slotAt);
+    return res;
   }
 
   /** @param {Record<string, any>} options */
@@ -428,11 +407,53 @@ export function createAutomationsService(deps) {
     return `run-${crypto.randomUUID().slice(0, 12)}`;
   }
 
-  /** @param {string} autoId */
-  async function waitForInFlightAutomation(autoId) {
-    while (inFlightByAuto.has(autoId) && !closed) {
-      await inFlightByAuto.get(autoId)?.catch(() => null);
+  /** @param {string} autoId @param {Promise<void>} slotDone @param {() => void} releaseSlot @param {string | null} claimId */
+  function releaseAutoSlot(autoId, slotDone, releaseSlot, claimId) {
+    if (claimId) activeClaimIds.delete(claimId);
+    if (inFlightByAuto.get(autoId) === slotDone) {
+      inFlightByAuto.delete(autoId);
+      runningIds.delete(autoId);
     }
+    releaseSlot();
+  }
+
+  /** @param {any} executionPromise @param {{ auto: any, bot: any, runId: string, claimId: string }} meta */
+  function attachBackgroundExecution(executionPromise, { auto, bot, runId, claimId }) {
+    void executionPromise.then((/** @type {any} */ res) => {
+      if (res && res.ok === false && !('closed' in res && res.closed)) {
+        const errMsg = 'error' in res && res.error ? String(res.error) : 'automation_failed';
+        reportError(new Error(errMsg), { phase: 'runNow:background', automationId: auto.id, botId: bot.id, runId });
+      }
+    }).catch((/** @type {unknown} */ error) => {
+      reportError(error, { phase: 'runNow:background', automationId: auto.id, botId: bot.id, runId });
+    });
+    eventBus.emit({ botIds: [bot.id], kinds: ['automations'] });
+    return { ok: true, started: true, background: true, runId, claimId, automationId: auto.id };
+  }
+
+  /** @param {string} autoId @param {boolean} isPreClaimed */
+  function reserveAutoSlot(autoId, isPreClaimed) {
+    const prevTail = isPreClaimed ? (inFlightByAuto.get(autoId) ?? null) : null;
+    let releaseSlot = () => {};
+    /** @type {Promise<void>} */
+    const slotDone = new Promise((resolve) => { releaseSlot = resolve; });
+    inFlightByAuto.set(autoId, slotDone);
+    runningIds.add(autoId);
+    return { prevTail, slotDone, releaseSlot };
+  }
+
+  /** @param {any} auto @param {any} bot @param {any} claim @param {any} opts @param {{ slotDone: Promise<void>, releaseSlot: () => void, claimId: string }} slot */
+  function launchReservedExecution(auto, bot, claim, opts, slot) {
+    return (async () => {
+      try {
+        return await executeClaimedAutomation(auto, bot, claim, opts);
+      } catch (error) {
+        if (closed) return { ok: false, closed: true, runId: opts.runId, claimId: slot.claimId, automationId: auto.id };
+        return handleAutomationRunFailure(auto, bot, opts.runId, claim, error, opts.now);
+      } finally {
+        releaseAutoSlot(auto.id, slot.slotDone, slot.releaseSlot, slot.claimId);
+      }
+    })();
   }
 
   /** @param {string} id @param {Record<string, any>} [options] */
@@ -443,67 +464,43 @@ export function createAutomationsService(deps) {
     const auto = workStore.getAutomation(id);
     if (!auto) throw Object.assign(new Error(`Automation not found: ${id}`), { code: 'not_found' });
     const bot = requireBot(auto.botId);
-    if (options.preClaimed?.claimId) {
-      await waitForInFlightAutomation(auto.id);
-      if (closed) return { ok: false, closed: true, claimId: options.preClaimed.claimId, automationId: auto.id };
-    } else if (runningIds.has(auto.id)) {
+    const isPreClaimed = Boolean(options.preClaimed?.claimId);
+    if (!isPreClaimed && (runningIds.has(auto.id) || inFlightByAuto.has(auto.id))) {
       return { ok: true, alreadyRunning: true, automationId: auto.id };
     }
 
-    runningIds.add(auto.id);
+    const { prevTail, slotDone, releaseSlot } = reserveAutoSlot(auto.id, isPreClaimed);
+    let activeClaimId = isPreClaimed ? String(options.preClaimed.claimId) : null;
+    if (activeClaimId) activeClaimIds.add(activeClaimId);
     let handedOff = false;
     try {
+      if (prevTail) await prevTail.catch(() => null);
+      if (closed) return { ok: false, closed: true, claimId: activeClaimId, automationId: auto.id };
       const runId = resolveRunId(options);
       const claimRes = acquireAutomationClaim(auto, bot, runId, options, now);
-
       if (!claimRes.claimed) {
-        return {
-          ok: true, deduplicated: true, alreadyClaimed: true,
-          claimId: claimRes.claim.claimId, claim: claimRes.claim, automationId: auto.id,
-        };
+        return { ok: true, deduplicated: true, alreadyClaimed: true, claimId: claimRes.claim.claimId, claim: claimRes.claim, automationId: auto.id };
       }
+      activeClaimId = String(claimRes.claim.claimId);
+      activeClaimIds.add(activeClaimId);
 
       const budgetCheck = deps.budgetGuard
         ? await evaluateBudgetGuard(deps.budgetGuard, { botId: bot.id, automation: auto, triggerKind, now })
         : { allowed: true };
-      if (closed) return { ok: false, closed: true, runId, claimId: claimRes.claim.claimId, automationId: auto.id };
+      if (closed) return { ok: false, closed: true, runId, claimId: activeClaimId, automationId: auto.id };
       if (!budgetCheck.allowed) return recordBudgetSkip(auto, bot, claimRes.claim, budgetCheck, options, now);
 
-      /** @type {Promise<any>} */
-      let executionPromise;
-      const runExecution = async () => {
-        try {
-          return await executeClaimedAutomation(auto, bot, claimRes.claim, {
-            now, runId, triggerKind, coalescedCount,
-            nextRunAtOverride: options.nextRunAtOverride, triggerContext: options.triggerContext,
-          });
-        } catch (error) {
-          if (closed) return { ok: false, closed: true, runId, claimId: claimRes.claim.claimId, automationId: auto.id };
-          return handleAutomationRunFailure(auto, bot, runId, claimRes.claim, error, now);
-        } finally {
-          runningIds.delete(auto.id);
-          if (inFlightByAuto.get(auto.id) === executionPromise) inFlightByAuto.delete(auto.id);
-        }
-      };
-
-      executionPromise = runExecution();
-      inFlightByAuto.set(auto.id, executionPromise);
+      const executionPromise = launchReservedExecution(
+        auto, bot, claimRes.claim,
+        { now, runId, triggerKind, coalescedCount, nextRunAtOverride: options.nextRunAtOverride, triggerContext: options.triggerContext },
+        { slotDone, releaseSlot, claimId: activeClaimId },
+      );
       handedOff = true;
-      if (options.background === true) {
-        void executionPromise.then((res) => {
-          if (res && res.ok === false && !('closed' in res && res.closed)) {
-            const errMsg = 'error' in res && res.error ? String(res.error) : 'automation_failed';
-            reportError(new Error(errMsg), { phase: 'runNow:background', automationId: auto.id, botId: bot.id, runId });
-          }
-        }).catch((error) => {
-          reportError(error, { phase: 'runNow:background', automationId: auto.id, botId: bot.id, runId });
-        });
-        eventBus.emit({ botIds: [bot.id], kinds: ['automations'] });
-        return { ok: true, started: true, background: true, runId, claimId: claimRes.claim.claimId, automationId: auto.id };
-      }
-      return executionPromise;
+      return options.background === true
+        ? attachBackgroundExecution(executionPromise, { auto, bot, runId, claimId: activeClaimId })
+        : executionPromise;
     } finally {
-      if (!handedOff) runningIds.delete(auto.id);
+      if (!handedOff) releaseAutoSlot(auto.id, slotDone, releaseSlot, activeClaimId);
     }
   }
 
@@ -667,7 +664,7 @@ export function createAutomationsService(deps) {
 
   /** @param {any} params */
   async function ingestWebhook(params) {
-    return ingestWebhookEvent({ botsStore, workStore, nextUniqueSlotAt, runNow, nowFn }, params ?? {});
+    return ingestWebhookEvent({ botsStore, workStore, nextUniqueSlotAt, syncSlotWatermark, bootEpoch, runNow, nowFn }, params ?? {});
   }
 
   /** @param {string} botId @param {string} waitId @param {number} [now] */
@@ -710,7 +707,7 @@ export function createAutomationsService(deps) {
 
   function reconcileInterrupted(now = nowFn()) {
     return typeof workStore.markInterruptedAutomationClaims === 'function'
-      ? workStore.markInterruptedAutomationClaims(now)
+      ? workStore.markInterruptedAutomationClaims(now, { excludeBootEpoch: bootEpoch, excludeClaimIds: [...activeClaimIds] })
       : { count: 0, claimIds: [] };
   }
 
@@ -739,6 +736,8 @@ export function createAutomationsService(deps) {
       botsStore,
       runNow,
       eventBus,
+      bootEpoch,
+      getActiveClaimIds: () => [...activeClaimIds],
       isClosed: () => closed,
     }).finally(() => {
       if (recoveryInFlight === promise) recoveryInFlight = null;

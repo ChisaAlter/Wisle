@@ -425,10 +425,9 @@ export function createBotsRuntime(options) {
   });
 
   runtime.connectorsService = createConnectorsService({
-    dshHome,
-    botsStore,
-    workStore,
-    eventBus,
+    dshHome, botsStore, workStore, eventBus,
+    ...(options.webhookRateLimitPerMin !== undefined ? { webhookRateLimitPerMin: options.webhookRateLimitPerMin } : {}),
+    ...(options.webhookIpRateLimitPerMin !== undefined ? { webhookIpRateLimitPerMin: options.webhookIpRateLimitPerMin } : {}),
     onBotUpdated: (bot) => {
       if (botsStore.getGlobalConfig().petBotId === bot?.id || bot?.imDefault !== undefined) {
         runtime.legacyCompat?.syncLegacySettingsProjection(bot);
@@ -585,30 +584,27 @@ export function createBotsRuntime(options) {
     }
   }
 
-  /**
-   * Periodic maintenance sweep:
-   * 1. Auto-close completed/7-day quiet side chats (skipping Home & open tabs)
-   * 2. Trigger 3-day check-backs on waiting items without triggers
-   * 3. Sweep settled/merged retained worktrees via `worktreeRunner?.sweepSettledWorktrees?.()`
-   * @param {{ now?: number, quiet?: any, waiting?: any }} [sweepOpts]
-   */
+  /** @param {any} govOpts @param {number} now */
+  function sweepGovernanceRecords(govOpts, now) {
+    return {
+      webhookEventsPruned: workStore.pruneWebhookEvents?.(govOpts?.webhookEventsOlderThanMs, now) ?? 0,
+      automationClaimsPruned: workStore.pruneAutomationClaims?.(govOpts?.automationClaimsOlderThanMs, now) ?? 0,
+      toolWalPruned: workStore.pruneToolWal?.(govOpts?.toolWalOlderThanMs, now) ?? 0,
+    };
+  }
+
+  /** @param {{ now?: number, quiet?: any, waiting?: any, governance?: any }} [sweepOpts] */
   runtime.runPeriodicSweeps = async (sweepOpts = {}) => {
-    if (closed || dbHandle.isReadOnly) {
-      return { ok: false, skipped: true };
-    }
+    if (closed || dbHandle.isReadOnly) return { ok: false, skipped: true };
     const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
     const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
     const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
     notifyWaitingCheckBackMail(waiting);
     const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({
-      now,
-      db,
-      botsStore,
-      workStore,
-      itemsStore,
-      botsRoot: botsRootDir(dshHome),
+      now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome),
     });
-    return { ok: true, quiet, waiting, worktrees };
+    const governance = sweepGovernanceRecords(sweepOpts?.governance, now);
+    return { ok: true, quiet, waiting, worktrees, governance };
   };
 
   /** @type {ReturnType<typeof setInterval> | null} */

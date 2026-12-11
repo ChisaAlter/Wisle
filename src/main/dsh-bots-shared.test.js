@@ -1608,7 +1608,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
   const dbMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db.js')).href);
   const schemaMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db-schema.js')).href);
 
-  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 3);
+  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 4);
   assert.equal(dbMod.BOTS_SHRINK_MEMORY_IDLE_MS, 10_000);
 
   const expectedV3Indexes = [
@@ -1618,14 +1618,15 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
     'idx_bot_items_working',
     'idx_bot_items_waiting',
     'idx_bot_work_live_bot',
+    'idx_automation_claims_epoch',
   ];
 
-  // 1. Fresh v0 -> v3 database has v3 columns, CHECK constraints, and all indexes
+  // 1. Fresh v0 -> v4 database has v3/v4 columns, CHECK constraints, and all indexes
   await withTempDir('db-v3-fresh', async (root) => {
     const handle = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(handle.schemaVersion, 3);
-      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(handle.schemaVersion, 4);
+      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 4);
       assert.equal(handle.db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
 
       const cols = handle.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
@@ -1690,7 +1691,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
 
     const upgraded = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.schemaVersion, 3);
+      assert.equal(upgraded.schemaVersion, 4);
       const item = upgraded.db.prepare('SELECT * FROM bot_items WHERE uid = ?').get('u-old-1');
       assert.equal(item.number, 7);
       assert.equal(item.title, 'Legacy Item');
@@ -1729,7 +1730,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
 
     const upgraded = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.schemaVersion, 3);
+      assert.equal(upgraded.schemaVersion, 4);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
       assert.ok(cols.includes('assignee_kind'));

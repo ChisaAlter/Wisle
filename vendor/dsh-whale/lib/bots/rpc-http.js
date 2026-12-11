@@ -92,6 +92,13 @@ function parseInboundWebhookId(rawSegment) {
   }
 }
 
+/** @param {any} req */
+function extractClientIp(req) {
+  const raw = typeof req?.socket?.remoteAddress === 'string' ? req.socket.remoteAddress.trim() : '';
+  if (!raw) return 'unknown';
+  return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
+}
+
 /** @param {any} res @param {any} ver */
 function sendWebhookVerificationRejection(res, ver) {
   /** @type {Record<string, string>} */
@@ -150,6 +157,7 @@ async function dispatchVerifiedWebhook(runtime, ver, rawBody, res) {
       botId: ver.botId,
       matched: ingestRes.matched,
       dispatches: ingestRes.dispatches,
+      ...(ingestRes.partialFailure ? { partialFailure: true } : {}),
       ...(ingestRes.filtered ? { filtered: true, reason: ingestRes.reason } : {}),
     });
   } catch (error) {
@@ -173,6 +181,20 @@ async function handleInboundWebhookPost(runtime, rawSegment, req, res) {
     return;
   }
 
+  const sourceIp = extractClientIp(req);
+  if (typeof runtime.connectorsService?.checkWebhookIpRateLimit === 'function') {
+    const ipRate = runtime.connectorsService.checkWebhookIpRateLimit(sourceIp);
+    if (!ipRate.allowed) {
+      sendWebhookVerificationRejection(res, {
+        status: 429,
+        code: 'rate_limited',
+        retryAfterSec: ipRate.retryAfterSec,
+        error: 'Webhook IP rate limit exceeded',
+      });
+      return;
+    }
+  }
+
   let rawBody;
   try {
     rawBody = await readBoundedBuffer(req, MAX_WEBHOOK_BODY_BYTES);
@@ -191,6 +213,8 @@ async function handleInboundWebhookPost(runtime, rawSegment, req, res) {
     signature: req.headers?.['x-whale-signature'],
     eventId: req.headers?.['x-whale-event-id'],
     rawBody,
+    sourceIp,
+    ipRateChecked: true,
   });
 
   if (!ver.ok) {

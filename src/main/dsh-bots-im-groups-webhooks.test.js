@@ -334,6 +334,7 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
     onClose(() => rt.close());
 
     const bot = (await rt.http.invokeRpc('bots.create', { name: 'NeedsYouBot' })).bot;
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'feishu-main', botId: bot.id });
     const itemWithAsk = rt.itemsStore.add({
       ownerBotId: bot.id,
       chatId: 'chat-home',
@@ -366,6 +367,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
       messageId: 'om-ask-1',
     });
     assert.equal(approveAskRes.ok, true);
@@ -379,6 +382,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
       messageId: 'om-status-1',
     });
     assert.equal(approveStatusRes.ok, true);
@@ -391,6 +396,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
     });
     assert.equal(snoozeRes.ok, true);
     assert.equal(snoozeRes.handled, true);
@@ -409,6 +416,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
     });
     assert.equal(missingRes.ok, false);
     assert.equal(missingRes.handled, true);
@@ -421,6 +430,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
     });
     assert.equal(closedRes.ok, false);
     assert.equal(closedRes.handled, true);
@@ -434,6 +445,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
     });
     assert.equal(afterClose.handled, false);
     assert.equal(afterClose.code, 'no_action_handler');
@@ -461,6 +474,7 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
 
     const rt = mounted.ensureRuntime();
     const bot = (await rt.http.invokeRpc('bots.create', { name: 'FeishuBot' })).bot;
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'feishu-main', botId: bot.id });
     const pendingItem = rt.itemsStore.add({
       ownerBotId: bot.id,
       chatId: 'chat-home',
@@ -1149,7 +1163,7 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
     }
     assert.equal(rt.itemsStore.get(item.uid).status, 'needs_you');
 
-    // 2. Pair a real single owner in SingleOwnerAccessGate -> non-owner, guest, group chat, verifiedOwner:false still rejected.
+    // 2. Pair a real single owner in SingleOwnerAccessGate -> non-owner, guest, group chat, missing chatType, missing/false/'true' verifiedOwner all rejected.
     const accessPath = path.join(root, 'integrations', 'dsh-im', 'single-owner-access.json');
     const gate = new SingleOwnerAccessGate({ path: accessPath, home: root });
     await gate.setOwner({
@@ -1158,14 +1172,19 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
       platformUserId: 'ou_real_owner',
       source: 'paired',
     });
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'feishu-main', botId: botA.id });
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'feishu-legacy', botId: botA.id });
 
     const deniedAfterPairing = [
-      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_imposter' },
-      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-other', operatorId: 'ou_real_owner' },
-      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', verifiedOwner: false },
-      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', role: 'guest' },
-      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', actor: { kind: 'guest' } },
-      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'group' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_imposter', chatType: 'p2p', verifiedOwner: true },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-other', operatorId: 'ou_real_owner', chatType: 'p2p', verifiedOwner: true },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'p2p' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'p2p', verifiedOwner: false },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'p2p', verifiedOwner: 'true' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', verifiedOwner: true },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'p2p', verifiedOwner: true, role: 'guest' },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'p2p', verifiedOwner: true, actor: { kind: 'guest' } },
+      { action: 'needs_you_approve', itemUid: item.uid, channel: 'feishu', accountId: 'feishu-main', operatorId: 'ou_real_owner', chatType: 'group', verifiedOwner: true },
     ];
     for (const payload of deniedAfterPairing) {
       const res = handleImNeedsYouAction(rt, payload);
@@ -1181,6 +1200,8 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_real_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
     });
     assert.equal(mismatchRes.ok, false);
     assert.equal(mismatchRes.code, 'bot_mismatch');
@@ -1192,6 +1213,8 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_real_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
       expectedVersion: item.version + 99,
     });
     assert.equal(staleRes.ok, false);
@@ -1216,6 +1239,8 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
       channel: 'feishu',
       accountId: 'feishu-main',
       operatorId: 'ou_real_owner',
+      chatType: 'p2p',
+      verifiedOwner: true,
     });
     assert.equal(revokedRes.ok, false);
     assert.equal(revokedRes.code, 'unauthorized_actor');
@@ -1230,6 +1255,8 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
         botId: botA.id,
         itemUid: item.uid,
         channel: 'feishu',
+        chatType: 'p2p',
+        verifiedOwner: true,
         ...badLegacy,
       });
       assert.equal(res.ok, false);
@@ -1243,6 +1270,8 @@ test('B1-6 [im-needs-you]: rejects forged owner actors, missing/wildcard/unpaire
       channel: 'feishu',
       accountId: 'feishu-legacy',
       operatorId: 'ou_legacy_sole',
+      chatType: 'p2p',
+      verifiedOwner: true,
       expectedVersion: item.version,
     });
     assert.equal(legacyOk.ok, true);
@@ -1407,5 +1436,311 @@ test('B1-6 [webhooks]: concurrent single-SQLite-TX dedup, 409 Conflict on payloa
       () => noClaimSvc.ingestWebhook({ botId: ephemeralBot.id, webhookId: 'wh-x', eventId: 'e-x', payload: {} }),
       { code: 'durable_webhook_store_unavailable' },
     );
+  });
+});
+
+test('B1-6 [P0-10, P0-11, P2-10 IM]: multi-bot route binding, v1 Feishu/Weixin/DingTalk/WhatsApp adapters, migrated/deletionPending, invalid_state & invalid_version', async () => {
+  const crypto = require('node:crypto');
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { handleImNeedsYouAction } = await importBots('im-needs-you.js');
+  const { inspectLocalImChannels } = await importBots('connectors-service.js');
+  const { SingleOwnerAccessGate } = await importImShared('single-owner-gate.mjs');
+
+  await withTempDir('b1-6-im-hardening', async ({ root, onClose }) => {
+    const rt = createBotsRuntime({
+      dshHome: root,
+      allowLegacyMigration: false,
+      enableSchedulers: false,
+      enableFolderWatcher: false,
+      autoRecovery: false,
+    });
+    onClose(() => rt.close());
+
+    const botA = (await rt.http.invokeRpc('bots.create', { name: 'RouteBotA' })).bot;
+    const botB = (await rt.http.invokeRpc('bots.create', { name: 'RouteBotB' })).bot;
+    const itemA = rt.itemsStore.add({
+      ownerBotId: botA.id, chatId: 'c-a', source: { kind: 'home', title: null }, title: 'Item A', status: 'needs_you',
+    }, { kind: 'bot', botId: botA.id, chatId: 'c-a' }).item;
+    const itemB = rt.itemsStore.add({
+      ownerBotId: botB.id, chatId: 'c-b', source: { kind: 'home', title: null }, title: 'Item B', status: 'needs_you',
+    }, { kind: 'bot', botId: botB.id, chatId: 'c-b' }).item;
+
+    const accessPath = path.join(root, 'integrations', 'dsh-im', 'single-owner-access.json');
+    const gate = new SingleOwnerAccessGate({ path: accessPath, home: root });
+    await gate.setOwner({ channel: 'feishu', botId: 'acc-a', platformUserId: 'ou_owner', source: 'paired' });
+    await gate.setOwner({ channel: 'feishu', botId: 'acc-b', platformUserId: 'ou_owner', source: 'paired' });
+    await gate.setOwner({ channel: 'feishu', botId: 'acc-c', platformUserId: 'ou_owner', source: 'paired' });
+
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'acc-a', botId: botA.id });
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'acc-b', botId: botB.id });
+
+    // P0-10: acc-a owner trying to approve Bot B's item (omitting or spoofing botId) -> bot_mismatch.
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve', itemUid: itemB.uid, channel: 'feishu', accountId: 'acc-a', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'bot_mismatch');
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve', botId: botB.id, itemUid: itemB.uid, channel: 'feishu', accountId: 'acc-a', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'bot_mismatch');
+    // Unbound acc-c with 2 bots (no unique imDefault) -> bot_mismatch.
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve', itemUid: itemB.uid, channel: 'feishu', accountId: 'acc-c', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'bot_mismatch');
+
+    // Disabled exact route must NOT fall back to channel route!
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', botId: botB.id });
+    const routesFile = path.join(root, 'data', 'bots', '_meta', 'im-routes.json');
+    const routesJson = JSON.parse(fs.readFileSync(routesFile, 'utf8'));
+    routesJson.routes['feishu:acc-a'].enabled = false;
+    fs.writeFileSync(routesFile, JSON.stringify(routesJson, null, 2));
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_approve', itemUid: itemB.uid, channel: 'feishu', accountId: 'acc-a', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'bot_mismatch');
+    routesJson.routes['feishu:acc-a'].enabled = true;
+    fs.writeFileSync(routesFile, JSON.stringify(routesJson, null, 2));
+
+    // P2-10 #2: non-integer / string / float / NaN / negative expectedVersion -> invalid_version.
+    for (const badVer of ['1', 1.5, Number.NaN, -1, {}]) {
+      const r = handleImNeedsYouAction(rt, {
+        action: 'needs_you_approve', botId: botA.id, itemUid: itemA.uid, channel: 'feishu', accountId: 'acc-a', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true, expectedVersion: badVer,
+      });
+      assert.equal(r.ok, false);
+      assert.equal(r.code, 'invalid_version');
+    }
+
+    // P2-10 #1: working / waiting replay -> invalid_state (no owedMail fired).
+    const workingItem = rt.itemsStore.add({
+      ownerBotId: botA.id, chatId: 'c-a', source: { kind: 'home', title: null }, title: 'Working Item', status: 'working',
+    }, { kind: 'bot', botId: botA.id, chatId: 'c-a' }).item;
+    const waitingItem = rt.itemsStore.add({
+      ownerBotId: botA.id, chatId: 'c-a', source: { kind: 'home', title: null }, title: 'Waiting Item', status: 'waiting',
+    }, { kind: 'bot', botId: botA.id, chatId: 'c-a' }).item;
+    for (const badItem of [workingItem, waitingItem]) {
+      for (const action of ['needs_you_approve', 'needs_you_snooze']) {
+        const res = handleImNeedsYouAction(rt, {
+          action, botId: botA.id, itemUid: badItem.uid, channel: 'feishu', accountId: 'acc-a', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+        });
+        assert.equal(res.ok, false);
+        assert.equal(res.code, 'invalid_state');
+      }
+    }
+
+    // P0-11: Feishu v1 top-level config without id ONLY matches derived bot_<sha256(appId).slice(0,24)>.
+    const v1AppId = 'cli_feishu_v1_test';
+    const derivedFsId = `bot_${crypto.createHash('sha256').update(v1AppId).digest('hex').slice(0, 24)}`;
+    fs.mkdirSync(path.join(root, 'integrations', 'dsh-feishu'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'integrations', 'dsh-feishu', 'config.json'), JSON.stringify({
+      appId: v1AppId,
+      ownerOpenId: 'ou_v1_sole',
+    }));
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: derivedFsId, botId: botA.id });
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'arbitrary-id', botId: botA.id });
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'feishu', accountId: 'arbitrary-id', operatorId: 'ou_v1_sole', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'unauthorized_actor');
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'feishu', accountId: derivedFsId, operatorId: 'ou_v1_sole', chatType: 'p2p', verifiedOwner: true,
+    }).ok, true);
+
+    // P0-11: deletionPending:true rejects even paired owner; missing account in existing config.json rejects; stale migrated rejects.
+    fs.writeFileSync(path.join(root, 'integrations', 'dsh-feishu', 'config.json'), JSON.stringify({
+      version: 2,
+      bots: [
+        { id: 'acc-a', ownerOpenIds: ['ou_owner'], deletionPending: true },
+        { id: 'acc-mig', ownerOpenIds: ['ou_1', 'ou_2'] },
+      ],
+    }));
+    await gate.setOwner({ channel: 'feishu', botId: 'acc-mig', platformUserId: 'ou_1', source: 'migrated' });
+    rt.connectorsService.setChannelBotRoute({ channel: 'feishu', accountId: 'acc-mig', botId: botA.id });
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'feishu', accountId: 'acc-a', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'unauthorized_actor');
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'feishu', accountId: 'acc-b', operatorId: 'ou_owner', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'unauthorized_actor');
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'feishu', accountId: 'acc-mig', operatorId: 'ou_1', chatType: 'p2p', verifiedOwner: true,
+    }).code, 'unauthorized_actor');
+
+    // P2-10 #3 Weixin botId precedence over accountId.
+    fs.mkdirSync(path.join(root, 'integrations', 'dsh-weixin'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'integrations', 'dsh-weixin', 'config.json'), JSON.stringify({
+      version: 1,
+      accounts: [{ botId: 'wx_0123456789abcdef01234567', accountId: 'raw-wx-id', ownerUserId: 'wx_owner' }],
+    }));
+    rt.connectorsService.setChannelBotRoute({ channel: 'weixin', accountId: 'wx_0123456789abcdef01234567', botId: botA.id });
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'weixin', accountId: 'wx_0123456789abcdef01234567', operatorId: 'wx_owner', chatType: 'p2p', verifiedOwner: true,
+    }).ok, true);
+
+    // P2-10 #4 DingTalk derived dt_<sha256(clientId).slice(0,24)> when persisted without botId.
+    const dtClientId = 'ding_client_abc';
+    const derivedDtId = `dt_${crypto.createHash('sha256').update(dtClientId).digest('hex').slice(0, 24)}`;
+    fs.mkdirSync(path.join(root, 'integrations', 'dsh-dingtalk'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'integrations', 'dsh-dingtalk', 'config.json'), JSON.stringify({
+      version: 1,
+      bots: [{ clientId: dtClientId, approvedSenders: [{ staffId: 'staff_owner_1' }] }],
+    }));
+    const dtInspected = inspectLocalImChannels(root).find((c) => c.kind === 'dingtalk');
+    assert.equal(dtInspected.accounts[0].accountId, derivedDtId);
+    rt.connectorsService.setChannelBotRoute({ channel: 'dingtalk', accountId: derivedDtId, botId: botA.id });
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'dingtalk', accountId: derivedDtId, operatorId: 'staff_owner_1', chatType: 'p2p', verifiedOwner: true,
+    }).ok, true);
+
+    // P2-10 #5 WhatsApp normalization BEFORE '*' wildcard check and hook invocation.
+    const seenHookSenders = [];
+    rt.verifyImOwner = ({ canonicalSenderId }) => {
+      seenHookSenders.push(canonicalSenderId);
+      return canonicalSenderId === '8613800138000';
+    };
+    rt.connectorsService.setChannelBotRoute({ channel: 'whatsapp', accountId: 'wa_1', botId: botA.id });
+    for (const wildWa of ['+*', '*@s.whatsapp.net', '*:1@s.whatsapp.net']) {
+      const r = handleImNeedsYouAction(rt, {
+        action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'whatsapp', accountId: 'wa_1', operatorId: wildWa, chatType: 'p2p', verifiedOwner: true,
+      });
+      assert.equal(r.code, 'unauthorized_actor');
+    }
+    assert.equal(seenHookSenders.length, 0);
+    assert.equal(handleImNeedsYouAction(rt, {
+      action: 'needs_you_snooze', itemUid: itemA.uid, channel: 'whatsapp', accountId: 'wa_1', operatorId: '+8613800138000:1@s.whatsapp.net', chatType: 'p2p', verifiedOwner: true,
+    }).ok, true);
+    assert.deepEqual(seenHookSenders, ['8613800138000']);
+  });
+});
+
+test('B1-6 [P1-19, P1-21, P2-10 Webhooks]: post-tx isolation, empty targets 200, two-tier bounded rate limits, cross-bot collisions & binary HMAC', async () => {
+  const { createBotsRuntime } = await importBots('runtime.js');
+  const { createBoundedRateLimiter, signWebhookPayload } = await importBots('connectors-service.js');
+
+  await withTempDir('b1-6-webhook-hardening', async ({ root, onClose }) => {
+    const rt = createBotsRuntime({
+      dshHome: root,
+      allowLegacyMigration: false,
+      enableSchedulers: false,
+      enableFolderWatcher: false,
+      autoRecovery: false,
+      webhookRateLimitPerMin: 5,
+      webhookIpRateLimitPerMin: 12,
+    });
+    onClose(() => rt.close());
+
+    const botA = (await rt.http.invokeRpc('bots.create', { name: 'WhBotA', skipKickoff: true })).bot;
+    const botB = (await rt.http.invokeRpc('bots.create', { name: 'WhBotB', skipKickoff: true })).bot;
+
+    // P2-10 #7: Bot B cannot overwrite Bot A's webhookId via createWebhook or updateConnectors patch.
+    const hookA = rt.connectorsService.createWebhook(botA.id, { id: 'shared-hook', name: 'Hook A' });
+    assert.throws(
+      () => rt.connectorsService.createWebhook(botB.id, { id: 'shared-hook', name: 'Hijack' }),
+      { code: 'already_exists' },
+    );
+    assert.throws(
+      () => rt.connectorsService.updateConnectors(botB.id, { webhooks: [{ id: 'shared-hook', name: 'Hijack', secret: 'evil' }] }),
+      { code: 'already_exists' },
+    );
+
+    // P2-10 #8: Cross-bot automationId rejected at creation & filtered at dispatch.
+    const autoB = rt.automationsService.create({ botId: botB.id, name: 'BotB Auto', prompt: 'B task' });
+    assert.throws(
+      () => rt.connectorsService.createWebhook(botA.id, { name: 'CrossBot', automationId: autoB.id }),
+      { code: 'bot_mismatch' },
+    );
+
+    // P2-10 #9: Binary non-UTF-8 rawBody HMAC is exact and distinct invalid UTF-8 sequences do not collide.
+    const raw1 = Buffer.from([0xff, 0xfe, 0x80, 0x00]);
+    const raw2 = Buffer.from([0xfe, 0xff, 0x81, 0x00]);
+    const ts = Math.floor(Date.now() / 1000);
+    const sig1 = signWebhookPayload({ secret: hookA.secret, timestamp: ts, rawBody: raw1 });
+    const sig2 = signWebhookPayload({ secret: hookA.secret, timestamp: ts, rawBody: raw2 });
+    assert.notEqual(sig1, sig2);
+    assert.equal(rt.connectorsService.verifyInboundWebhook({
+      webhookId: hookA.webhook.id, timestamp: ts, signature: `sha256=${sig1}`, eventId: 'bin-1', rawBody: raw1, now: ts * 1000,
+    }).ok, true);
+    assert.equal(rt.connectorsService.verifyInboundWebhook({
+      webhookId: hookA.webhook.id, timestamp: ts, signature: `sha256=${sig1}`, eventId: 'bin-2', rawBody: raw2, now: ts * 1000,
+    }).code, 'invalid_signature');
+
+    // P1-21: 40 bad signatures do NOT consume webhookId quota -> valid signed request still returns 200!
+    const hookQuota = rt.connectorsService.createWebhook(botA.id, { name: 'QuotaHook' });
+    const bodyQ = JSON.stringify({ ping: true });
+    for (let i = 0; i < 40; i += 1) {
+      const bad = rt.connectorsService.verifyInboundWebhook({
+        webhookId: hookQuota.webhook.id, timestamp: ts, signature: '0'.repeat(64), eventId: `bad-${i}`, rawBody: bodyQ, now: ts * 1000,
+      });
+      assert.equal(bad.status, 401);
+    }
+    const validSigQ = signWebhookPayload({ secret: hookQuota.secret, timestamp: ts, rawBody: bodyQ });
+    assert.equal(rt.connectorsService.verifyInboundWebhook({
+      webhookId: hookQuota.webhook.id, timestamp: ts, signature: validSigQ, eventId: 'good-after-40-bad', rawBody: bodyQ, now: ts * 1000,
+    }).ok, true);
+
+    // P1-21: Bounded LRU rate limiter never exceeds maxKeys under flood.
+    const bounded = createBoundedRateLimiter({ maxPerWindow: 2, windowMs: 60_000, maxKeys: 10 });
+    for (let i = 0; i < 100; i += 1) {
+      bounded.check(`key-${i}`, 10_000 + i);
+    }
+    assert.ok(bounded.size() <= 10);
+
+    // P1-21: Pre-body IP rate limit on HTTP handler returns 429 before reading body/verifying HMAC.
+    const server = http.createServer((req, res) => { void rt.http.handler(req, res); });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    onClose(() => new Promise((resolve) => server.close(resolve)));
+    const { port } = server.address();
+    let got429 = false;
+    for (let i = 0; i < 15; i += 1) {
+      const resp = await fetch(`http://127.0.0.1:${port}/dsh-bots/webhooks/${hookQuota.webhook.id}`, {
+        method: 'POST',
+        headers: { 'x-whale-timestamp': String(ts), 'x-whale-signature': '0'.repeat(64), 'x-whale-event-id': `ip-flood-${i}` },
+        body: '{}',
+      });
+      if (resp.status === 429) { got429 = true; break; }
+    }
+    assert.equal(got429, true);
+
+    // P1-19: Omitted botId with empty targets returns 200 { ok: true, filtered: true } instead of throwing invalid_argument.
+    const emptyRes = await rt.automationsService.ingestWebhook({
+      webhookId: 'unknown-hook-empty',
+      eventId: 'evt-empty-1',
+      payload: { hello: 'world' },
+    });
+    assert.equal(emptyRes.ok, true);
+    assert.equal(emptyRes.status, 200);
+    assert.equal(emptyRes.filtered, true);
+
+    // P1-19: Post-transaction per-target try/catch isolation: target #1 throws, HTTP/ingest returns 200, claim #1 settled, target #2 completes.
+    const auto1 = rt.automationsService.create({
+      botId: botA.id, name: 'Target 1', prompt: 'First', triggers: [{ kind: 'webhook', webhookId: hookA.webhook.id }],
+    });
+    const auto2 = rt.automationsService.create({
+      botId: botA.id, name: 'Target 2', prompt: 'Second', triggers: [{ kind: 'webhook', webhookId: hookA.webhook.id }],
+    });
+    const { ingestWebhookEvent } = await importBots('automations-webhook.js');
+    const ranTargets = [];
+    const isolated = await ingestWebhookEvent({
+      botsStore: rt.botsStore,
+      workStore: rt.workStore,
+      nextUniqueSlotAt: (() => { let s = 5000; return () => { s += 1; return s; }; })(),
+      bootEpoch: 'boot-test',
+      nowFn: () => Date.now(),
+      runNow: async (autoId, opts) => {
+        ranTargets.push(autoId);
+        if (autoId === auto1.id) throw Object.assign(new Error('transient worker boom'), { code: 'transient_error' });
+        rt.workStore.updateAutomationClaim(opts.preClaimed.claimId, { status: 'completed' });
+        return { ok: true, automationId: autoId, claimId: opts.preClaimed.claimId };
+      },
+    }, {
+      botId: botA.id, webhookId: hookA.webhook.id, eventId: 'evt-iso-1', payload: { deploy: 'ok' },
+    });
+    assert.equal(isolated.ok, true);
+    assert.equal(isolated.status, 200);
+    assert.equal(isolated.partialFailure, true);
+    assert.equal(isolated.dispatches.length, 2);
+    assert.deepEqual(new Set(ranTargets), new Set([auto1.id, auto2.id]));
+    const failedDispatch = isolated.dispatches.find((d) => d.automationId === auto1.id);
+    const okDispatch = isolated.dispatches.find((d) => d.automationId === auto2.id);
+    assert.equal(failedDispatch.ok, false);
+    assert.equal(failedDispatch.status, 'interrupted');
+    assert.equal(rt.workStore.getAutomationClaim(failedDispatch.claimId).status, 'interrupted');
+    assert.equal(okDispatch.ok, true);
+    assert.equal(rt.workStore.getAutomationClaim(okDispatch.claimId).status, 'completed');
   });
 });

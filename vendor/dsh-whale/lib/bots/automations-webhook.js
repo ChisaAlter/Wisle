@@ -4,7 +4,25 @@
  */
 import crypto from 'node:crypto';
 import { matchesWebhookContains } from './connectors-service.js';
-import { automationMatchesWebhookContains, findWebhookRuleMeta } from './automations-recovery.js';
+import { automationMatchesWebhookContains } from './automations-recovery.js';
+
+const DETERMINISTIC_DISPATCH_ERROR_CODES = new Set(['not_found', 'bot_not_found', 'invalid_argument']);
+
+/** @param {any} botsStore @param {string | null} botId @param {string | null} webhookId */
+function findWebhookRuleWithBot(botsStore, botId, webhookId) {
+  if (!webhookId) return { botId: botId || null, meta: null };
+  if (botId) {
+    const bot = botsStore.getBot?.(botId);
+    const list = Array.isArray(bot?.connectors?.webhooks) ? bot.connectors.webhooks : [];
+    return { botId, meta: list.find((/** @type {any} */ w) => w.id === webhookId) ?? null };
+  }
+  for (const bot of botsStore.listBots?.() ?? []) {
+    const list = Array.isArray(bot?.connectors?.webhooks) ? bot.connectors.webhooks : [];
+    const found = list.find((/** @type {any} */ w) => w.id === webhookId);
+    if (found) return { botId: bot.id, meta: found };
+  }
+  return { botId: null, meta: null };
+}
 
 /**
  * Resolve webhook-level `contains` filtering and matching enabled automations.
@@ -29,16 +47,17 @@ export function resolveWebhookDispatchPlan({
   rawBody = null,
   payload = null,
 }) {
-  const webhookMeta = findWebhookRuleMeta(botsStore, botId, webhookId);
-  const effectiveWebhookContains = contains !== undefined ? contains : webhookMeta?.contains;
+  const ruleMatch = findWebhookRuleWithBot(botsStore, botId, webhookId);
+  const effectiveBotId = botId || ruleMatch.botId || null;
+  const effectiveWebhookContains = contains !== undefined ? contains : ruleMatch.meta?.contains;
   if (effectiveWebhookContains !== undefined && effectiveWebhookContains !== null) {
     if (!matchesWebhookContains({ contains: effectiveWebhookContains, rawBody, payload })) {
-      return { webhookFiltered: true, targets: /** @type {any[]} */ ([]), filteredCount: 0 };
+      return { webhookFiltered: true, targets: /** @type {any[]} */ ([]), filteredCount: 0, resolvedBotId: effectiveBotId };
     }
   }
   const candidates = automationId
-    ? [workStore.getAutomation(automationId)].filter((a) => a && a.enabled)
-    : workStore.listAutomations({ botId, enabledOnly: true }).filter((/** @type {any} */ auto) => (
+    ? [workStore.getAutomation(automationId)].filter((a) => a && a.enabled && (!effectiveBotId || a.botId === effectiveBotId))
+    : workStore.listAutomations({ botId: effectiveBotId, enabledOnly: true }).filter((/** @type {any} */ auto) => (
       Array.isArray(auto.triggers) && auto.triggers.some((/** @type {any} */ t) => (
         t.kind === 'webhook' && (!t.webhookId || !webhookId || t.webhookId === webhookId)
       ))
@@ -55,7 +74,7 @@ export function resolveWebhookDispatchPlan({
     if (!bot || bot.paused) continue;
     targets.push(auto);
   }
-  return { webhookFiltered: false, targets, filteredCount };
+  return { webhookFiltered: false, targets, filteredCount, resolvedBotId: effectiveBotId };
 }
 
 /** @param {string | null | undefined} payloadSha256 @param {string | Buffer | null | undefined} rawBody @param {any} payload */
@@ -69,8 +88,14 @@ function resolvePayloadDigest(payloadSha256, rawBody, payload) {
   return crypto.createHash('sha256').update(rawBuf).digest('hex');
 }
 
-/** @param {any[]} targets @param {number | undefined} slotAt @param {number} now @param {(n: number) => number} nextUniqueSlotAt */
-function buildWebhookClaimSpecs(targets, slotAt, now, nextUniqueSlotAt) {
+/**
+ * @param {any[]} targets
+ * @param {number | undefined} slotAt
+ * @param {number} now
+ * @param {(n: number) => number} nextUniqueSlotAt
+ * @param {{ triggerContext: Record<string, any>, bootEpoch: string | null }} extra
+ */
+function buildWebhookClaimSpecs(targets, slotAt, now, nextUniqueSlotAt, extra) {
   const hasExplicitSlot = typeof slotAt === 'number' && Number.isFinite(slotAt);
   return targets.map((auto) => ({
     automationId: auto.id,
@@ -79,10 +104,12 @@ function buildWebhookClaimSpecs(targets, slotAt, now, nextUniqueSlotAt) {
     autoSlot: !hasExplicitSlot,
     runId: `run-${crypto.randomUUID().slice(0, 12)}`,
     coalescedCount: 1,
+    triggerContext: extra.triggerContext,
+    bootEpoch: extra.bootEpoch,
   }));
 }
 
-/** @param {any} txRes @param {{ webhookId: any, eventId: any, botId: string, webhookFiltered: boolean }} meta */
+/** @param {any} txRes @param {{ webhookId: any, eventId: any, botId: string, webhookFiltered: boolean, filteredCount: number, targetCount: number }} meta */
 function buildEarlyWebhookOutcome(txRes, meta) {
   if (txRes.conflict) {
     return {
@@ -114,7 +141,7 @@ function buildEarlyWebhookOutcome(txRes, meta) {
       dispatches: [],
     };
   }
-  if (meta.webhookFiltered) {
+  if (meta.webhookFiltered || (meta.targetCount === 0 && meta.filteredCount > 0)) {
     return {
       ok: true,
       status: 200,
@@ -127,13 +154,23 @@ function buildEarlyWebhookOutcome(txRes, meta) {
       matched: 0,
       dispatches: [],
       filtered: true,
-      reason: 'contains_mismatch',
+      reason: meta.webhookFiltered ? 'contains_mismatch' : 'automation_contains_mismatch',
+      ...(meta.filteredCount > 0 ? { filteredCount: meta.filteredCount } : {}),
     };
   }
   return null;
 }
 
-/** @param {any[]} claims @param {(id: string, opts: Record<string, any>) => Promise<any>} runNow @param {{ now: number, webhookId: any, eventId: any, payload: any }} ctx */
+/** @param {any} workStore @param {string} claimId @param {string} status @param {string} error @param {number} now */
+function settleFailedDispatchClaim(workStore, claimId, status, error, now) {
+  try {
+    workStore.updateAutomationClaim?.(claimId, { status, error }, now);
+  } catch {
+    /* Best-effort claim status settlement after dispatch throw. */
+  }
+}
+
+/** @param {any[]} claims @param {(id: string, opts: Record<string, any>) => Promise<any>} runNow @param {{ now: number, webhookId: any, eventId: any, payload: any, workStore: any }} ctx */
 async function dispatchClaimedWebhookTargets(claims, runNow, ctx) {
   const dispatches = [];
   for (const entry of claims) {
@@ -148,13 +185,29 @@ async function dispatchClaimedWebhookTargets(claims, runNow, ctx) {
       });
       continue;
     }
-    dispatches.push(await runNow(entry.automationId, {
-      now: ctx.now,
-      triggerKind: 'webhook',
-      preClaimed: entry.claim,
-      runId: entry.runId ?? undefined,
-      triggerContext: { webhookId: ctx.webhookId, eventId: ctx.eventId, payload: ctx.payload },
-    }));
+    try {
+      dispatches.push(await runNow(entry.automationId, {
+        now: ctx.now,
+        triggerKind: 'webhook',
+        preClaimed: entry.claim,
+        runId: entry.runId ?? undefined,
+        triggerContext: { webhookId: ctx.webhookId, eventId: ctx.eventId, payload: ctx.payload },
+      }));
+    } catch (error) {
+      const err = /** @type {any} */ (error);
+      const code = typeof err?.code === 'string' ? err.code : '';
+      const status = DETERMINISTIC_DISPATCH_ERROR_CODES.has(code) ? 'failed' : 'interrupted';
+      const message = err instanceof Error ? err.message : String(err);
+      settleFailedDispatchClaim(ctx.workStore, entry.claim.claimId, status, message, ctx.now);
+      dispatches.push({
+        ok: false,
+        automationId: entry.automationId,
+        claimId: entry.claim.claimId,
+        status,
+        ...(code ? { code } : {}),
+        error: message,
+      });
+    }
   }
   return dispatches;
 }
@@ -180,6 +233,42 @@ function normalizeIngestWebhookParams(params, nowFn) {
   };
 }
 
+/** @param {any} input @param {any} plan */
+function buildNoTargetWebhookOutcome(input, plan) {
+  const reason = plan.webhookFiltered
+    ? 'contains_mismatch'
+    : (plan.filteredCount > 0 ? 'automation_contains_mismatch' : 'no_matching_targets');
+  return {
+    ok: true,
+    status: 200,
+    duplicate: false,
+    conflict: false,
+    webhookId: input.webhookId,
+    eventId: input.eventId,
+    botId: null,
+    event: null,
+    matched: 0,
+    dispatches: [],
+    filtered: true,
+    reason,
+    ...(plan.filteredCount > 0 ? { filteredCount: plan.filteredCount } : {}),
+  };
+}
+
+/** @param {((slot: number) => void) | undefined} syncSlotWatermark @param {any} claims */
+function syncClaimSlotWatermarks(syncSlotWatermark, claims) {
+  if (typeof syncSlotWatermark !== 'function' || !Array.isArray(claims)) return;
+  for (const entry of claims) {
+    if (Number.isFinite(entry?.claim?.slotAt)) syncSlotWatermark(entry.claim.slotAt);
+  }
+}
+
+/** @param {any} workStore @param {any} event @param {any[]} dispatches */
+function markEventFailedIfAllDispatchesFailed(workStore, event, dispatches) {
+  if (!event?.id || dispatches.length === 0 || !dispatches.every((d) => d && d.ok === false)) return;
+  try { workStore.updateWebhookEventStatus?.(event.id, 'failed'); } catch { /* Best-effort status sync. */ }
+}
+
 /**
  * Atomically deduplicate `(webhookId, eventId, payloadSha256)` and create
  * durable `automation_claims` in ONE SQLite `BEGIN IMMEDIATE` transaction,
@@ -188,13 +277,15 @@ function normalizeIngestWebhookParams(params, nowFn) {
  *   botsStore: any,
  *   workStore: any,
  *   nextUniqueSlotAt: (now: number) => number,
+ *   syncSlotWatermark?: (slotAt: number) => void,
+ *   bootEpoch?: string | null,
  *   runNow: (id: string, opts: Record<string, any>) => Promise<any>,
  *   nowFn: () => number,
  * }} deps
  * @param {Record<string, any>} params
  */
 export async function ingestWebhookEvent(deps, params) {
-  const { botsStore, workStore, nextUniqueSlotAt, runNow, nowFn } = deps;
+  const { botsStore, workStore, nextUniqueSlotAt, syncSlotWatermark, bootEpoch = null, runNow, nowFn } = deps;
   if (typeof workStore.ingestWebhookEventAtomic !== 'function') {
     throw Object.assign(
       new Error('Durable workStore.ingestWebhookEventAtomic is required for webhook ingestion'),
@@ -203,11 +294,16 @@ export async function ingestWebhookEvent(deps, params) {
   }
   const input = normalizeIngestWebhookParams(params, nowFn);
   const plan = resolveWebhookDispatchPlan({ botsStore, workStore, ...input });
-  const effectiveBotId = input.botId || plan.targets[0]?.botId || '';
+  const effectiveBotId = input.botId || plan.resolvedBotId || plan.targets[0]?.botId || '';
+  if (!effectiveBotId && plan.targets.length === 0) {
+    return buildNoTargetWebhookOutcome(input, plan);
+  }
+
   const digest = resolvePayloadDigest(input.payloadSha256, input.rawBody, input.payload);
+  const triggerContext = { webhookId: input.webhookId, eventId: input.eventId, payload: input.payload };
   const claimSpecs = plan.webhookFiltered
     ? []
-    : buildWebhookClaimSpecs(plan.targets, input.slotAt, input.now, nextUniqueSlotAt);
+    : buildWebhookClaimSpecs(plan.targets, input.slotAt, input.now, nextUniqueSlotAt, { triggerContext, bootEpoch });
 
   const txRes = workStore.ingestWebhookEventAtomic({
     botId: effectiveBotId,
@@ -219,12 +315,15 @@ export async function ingestWebhookEvent(deps, params) {
     status: claimSpecs.length > 0 ? 'dispatched' : 'accepted',
     claims: claimSpecs,
   }, input.now);
+  syncClaimSlotWatermarks(syncSlotWatermark, txRes.claims);
 
   const early = buildEarlyWebhookOutcome(txRes, {
     webhookId: input.webhookId,
     eventId: input.eventId,
     botId: effectiveBotId,
     webhookFiltered: plan.webhookFiltered,
+    filteredCount: plan.filteredCount,
+    targetCount: plan.targets.length,
   });
   if (early) return early;
 
@@ -233,7 +332,10 @@ export async function ingestWebhookEvent(deps, params) {
     webhookId: input.webhookId,
     eventId: input.eventId,
     payload: input.payload,
+    workStore,
   });
+  const hasFailure = dispatches.some((d) => d && d.ok === false);
+  markEventFailedIfAllDispatchesFailed(workStore, txRes.event, dispatches);
   return {
     ok: true,
     status: 200,
@@ -245,6 +347,7 @@ export async function ingestWebhookEvent(deps, params) {
     event: txRes.event,
     matched: plan.targets.length,
     dispatches,
+    ...(hasFailure ? { partialFailure: true } : {}),
     ...(plan.filteredCount > 0 ? { filteredCount: plan.filteredCount } : {}),
   };
 }
