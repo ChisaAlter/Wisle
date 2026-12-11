@@ -7,8 +7,9 @@
   --boot-accent: rgb(24, 42, 54);
   --boot-alert: rgb(198, 46, 36);
   --boot-btn-ink: rgb(244, 249, 251);
-  --boot-hairline: rgba(30, 60, 76, 0.38);
-  --boot-under: rgb(230, 244, 249);
+  --boot-hairline: rgba(30, 60, 76, 0.56);
+  --boot-under: rgb(240, 249, 252);
+  --boot-under-pill: rgba(18, 42, 56, 0.78);
   --boot-under-bg: rgba(96, 150, 176, 0.3);
   --boot-under-alert: rgb(140, 30, 22);
   --boot-panel: rgba(248, 251, 253, 0.92);
@@ -47,7 +48,8 @@ body[data-ds-dark-theme] {
   --boot-alert: rgb(255, 92, 80);
   --boot-btn-ink: rgb(6, 14, 22);
   --boot-hairline: rgba(190, 224, 240, 0.4);
-  --boot-under: rgb(132, 194, 214);
+  --boot-under: rgb(168, 222, 240);
+  --boot-under-pill: rgba(8, 22, 34, 0.72);
   --boot-under-bg: rgba(14, 44, 66, 0.52);
   --boot-under-alert: rgb(255, 140, 128);
   --boot-panel: rgba(8, 16, 26, 0.88);
@@ -69,7 +71,7 @@ body[data-ds-dark-theme] {
   --boot-brand-base: rgba(214, 226, 236, 0.68);
   --boot-shine: rgb(255, 255, 255);
   --boot-scrim: rgba(0, 0, 0, 0.32);
-  --boot-alert-ink: rgb(255, 255, 255);
+  --boot-alert-ink: rgb(20, 6, 5);
   /* 星尘层：两距双密度细小星点；亮星层：6 颗带晕亮星 */
   --boot-star-dust:
     radial-gradient(1.4px 1.4px at 15% 42%, rgba(214, 232, 246, 0.9) 50%, transparent 60%),

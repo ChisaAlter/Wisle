@@ -3665,12 +3665,7 @@
     },
     "scripts/whale-ui-contrast/audit-page.cjs": {
       "TS2339": {
-        "Property 'context' does not exist on type '(value: any) => any'.": 2,
-        "Property 'options' does not exist on type 'Element'.": 1,
-        "Property 'placeholder' does not exist on type 'Element'.": 2,
-        "Property 'selectedOptions' does not exist on type 'Element'.": 1,
-        "Property 'type' does not exist on type 'Element'.": 2,
-        "Property 'value' does not exist on type 'Element'.": 2
+        "Property 'context' does not exist on type '(value: any) => any'.": 2
       },
       "TS7005": {
         "Variable 'findings' implicitly has an 'any[]' type.": 1

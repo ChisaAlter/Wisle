@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { resolveDesktopLocale, resolveDesktopStartupLocale } = require('./desktop-locale');
 
 /** @type {import('./desktop-locale').DesktopLocale} */
@@ -42,7 +43,7 @@ function writeDesktopLocaleCache(userData, localeId) {
   try {
     const directory = path.join(userData, 'desktop');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(directory, 'locale-cache'), `${localeId}\n`, { mode: 0o600 });
+    atomicWriteFileSync(path.join(directory, 'locale-cache'), `${localeId}\n`, { mode: 0o600 });
   } catch (error) {
     console.warn('desktop locale cache: language could not be saved for the next startup', error);
   }

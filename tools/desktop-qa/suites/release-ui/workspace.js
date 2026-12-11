@@ -1,8 +1,8 @@
 'use strict';
 
 const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
 const path = require('node:path');
+const { atomicWriteFileSync } = require('../../../../src/shared/fs-safe');
 const { sleep, waitUntil, pageEvalHelpers, pageScript } = require('../../core');
 const { connectWorkspaceViaPicker } = require('./workspace-connect');
 /** @import { QaWebContents, QaRecorder } from '../../core/page-globals' */
@@ -31,7 +31,7 @@ function gitPorcelain(workspacePath) {
 function dirtyQaNote(workspacePath) {
   if (!workspacePath) return false;
   try {
-    fs.writeFileSync(
+    atomicWriteFileSync(
       path.join(workspacePath, 'note.md'),
       `composer official qa\nline-two\nqa-commit-${Date.now()}\n`,
     );
