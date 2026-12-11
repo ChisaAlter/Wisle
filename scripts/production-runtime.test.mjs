@@ -7,8 +7,9 @@ import { createRequire } from 'node:module';
 import { stageOfficeSkills } from './prepare-office-runtime.mjs';
 
 const require = createRequire(import.meta.url);
-const { productionClosure, prunePluginDevDependencies, runtimeFileExclusion,
+const { productionClosure, selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExclusion,
   pruneRuntimeFiles, pruneOfficeRuntime, officePayloadDigest } = require('./production-runtime');
+const { DESKTOP_PACKAGES } = require('../src/shared/harness-desktop-forks');
 const { collectFiles, assertOfficeRuntime } = require('./after-pack');
 const { OFFICE_SKILL_FOLDERS } = require('../src/main/office-runtime');
 const entries = pkg => new Map([
@@ -309,4 +310,32 @@ test('runtimeFileExclusion excludes libreoffice-kit-wasm on win32-x64 while keep
   assert.equal(fs.existsSync(wasmDir), false);
   assert.equal(fs.existsSync(path.join(root, 'node_modules/@deepseek-ai/libreoffice-kit/package.json')), true);
   assert.equal(fs.existsSync(path.join(root, 'node_modules/@deepseek-ai/libreoffice-kit-win32-x64/package.json')), true);
+});
+
+test('selectHarnessRuntimeSources includes apps/desktop-host and its production dependency closure', t => {
+  const { root } = fixture(t);
+  const writePkg = (relDir, manifest) => {
+    const dir = path.join(root, relDir);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(manifest));
+    return dir;
+  };
+  writePkg('apps/cli', { name: '@deepseek-ai/dsh' });
+  writePkg('apps/desktop-host', {
+    name: '@deepseek-ai/dsh-desktop-host',
+    dependencies: { '@deepseek-ai/dsh-host-authentication-desktop': 'workspace:*', koffi: '^3.1.1' },
+  });
+  const authDir = writePkg('packages/host/authentication-desktop', { name: '@deepseek-ai/dsh-host-authentication-desktop' });
+  const koffiDir = writePkg('node_modules/koffi', { name: 'koffi' });
+  for (const pkg of DESKTOP_PACKAGES) writePkg(pkg.dir, { name: pkg.name });
+  const resolvePkg = (_from, name) => {
+    if (name === '@deepseek-ai/dsh-host-authentication-desktop') return authDir;
+    if (name === 'koffi') return koffiDir;
+    return null;
+  };
+  const selected = selectHarnessRuntimeSources(root, resolvePkg, entries);
+  const names = new Set(selected.map(item => item.name));
+  assert.equal(names.has('@deepseek-ai/dsh-desktop-host'), true);
+  assert.equal(names.has('@deepseek-ai/dsh-host-authentication-desktop'), true);
+  assert.equal(names.has('koffi'), false, 'external node_modules outside workspace roots must stay excluded from source roots');
 });

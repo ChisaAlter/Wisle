@@ -4,6 +4,8 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { DesktopFileBuffer } from './desktop-files.ts'
 
 const DRAFT_PREFIX = 'dshd.files.draft.v1:'
+/** Delay before dirty in-memory drafts are serialized to localStorage. */
+export const DRAFT_PERSIST_DEBOUNCE_MS = 500
 
 /** JSON-compatible state rendered by the Files close-confirmation overlay. */
 export interface FileCloseRequest {
@@ -37,16 +39,21 @@ export interface DesktopFileSave {
 export interface DesktopFileStateInjected {
   readFileBuffer: (address: string) => DesktopFileBuffer | undefined
   writeFileBuffer: (address: string, buffer: DesktopFileBuffer | null) => void
+  flushFileBuffer?: (address?: string) => void
   registerFileSave: (tabId: string, address: string, save: DesktopFileSave | null) => void
 }
 
-/** Owns drafts for one plugin lifetime; dirty contents are persisted on each edit. */
+/** Owns drafts for one plugin lifetime; memory updates immediately and localStorage flushes on a 500ms debounce or close/switch/dispose. */
 export class DesktopFileState {
   private readonly buffers = new Map<string, DesktopFileBuffer>()
   private readonly persisted = new Set<string>()
+  private readonly pendingPersist = new Set<string>()
+  private readonly persistTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly saves = new Map<string, DesktopFileSave>()
   private readonly pending: PendingClose[] = []
   private readonly source = createSnapshotStore<FileCloseRequest | undefined>(undefined)
+  private lifecycleBound = false
+  private readonly handlePageHide = (): void => { this.flush() }
   /** Registrant-private source bound to the overlay by its framework hook. */
   readonly closeRequest: ObservableSnapshot<FileCloseRequest | undefined> = this.source
 
@@ -76,23 +83,47 @@ export class DesktopFileState {
   }
 
   /**
-   * Remember an editor update; only dirty contents consume persistent storage.
+   * Remember an editor update immediately in memory; dirty contents debounce
+   * 500ms before persisting to localStorage, while clean/null buffers clear
+   * any pending write immediately.
    * @param address - stable resource address.
    * @param buffer - editor baseline and draft, or null to discard it.
    */
   write(address: string, buffer: DesktopFileBuffer | null): void {
     const previous = this.buffers.get(address)
-    if (buffer !== null && this.persisted.has(address)
-      && previous?.text === buffer.text && previous.draft === buffer.draft) return
-    if (buffer === null) this.buffers.delete(address)
-    else this.buffers.set(address, { ...buffer })
+    if (buffer === null || buffer.text === buffer.draft) {
+      this.clearPersistTimer(address)
+      this.pendingPersist.delete(address)
+      this.syncLifecycleListener()
+      if (buffer === null) this.buffers.delete(address)
+      else this.buffers.set(address, { ...buffer })
+      const shouldRemove = buffer === null
+        || this.persisted.has(address)
+        || (previous !== undefined && previous.text !== previous.draft)
+      if (shouldRemove) this.removePersisted(address)
+      return
+    }
+    if (previous !== undefined && previous.text === buffer.text && previous.draft === buffer.draft
+      && (this.persisted.has(address) || this.pendingPersist.has(address))) {
+      return
+    }
+    this.buffers.set(address, { ...buffer })
     this.persisted.delete(address)
-    try {
-      if (buffer === null || buffer.text === buffer.draft) localStorage.removeItem(DRAFT_PREFIX + address)
-      else localStorage.setItem(DRAFT_PREFIX + address, JSON.stringify(buffer))
-      if (buffer !== null) this.persisted.add(address)
-    } catch (_error: unknown) {
-      // Keep the current editor usable when the browser refuses local storage.
+    this.schedulePersist(address)
+  }
+
+  /**
+   * Synchronously flush pending debounced localStorage writes for `address`,
+   * or all pending addresses when `address` is omitted.
+   * @param address - optional stable resource address to flush.
+   */
+  flush(address?: string): void {
+    if (address !== undefined) {
+      this.flushAddress(address)
+      return
+    }
+    for (const target of [...this.pendingPersist]) {
+      this.flushAddress(target)
     }
   }
 
@@ -118,6 +149,7 @@ export class DesktopFileState {
    * @returns false while confirmation is required, otherwise true.
    */
   requestClose(tabId: string, address: string, path: string, proceed: () => boolean): boolean {
+    this.flush(address)
     const buffer = this.read(address)
     if (buffer === undefined || buffer.text === buffer.draft) {
       this.write(address, null)
@@ -143,7 +175,11 @@ export class DesktopFileState {
   /** Cancel the current close request and leave its draft untouched. */
   cancelClose(): void {
     if (this.source.getSnapshot()?.busy) return
-    this.pending.shift()?.editor?.resume()
+    const request = this.pending.shift()
+    if (request !== undefined) {
+      this.flush(request.address)
+      request.editor?.resume()
+    }
     this.publish()
   }
 
@@ -171,17 +207,83 @@ export class DesktopFileState {
     if (this.pending[0] !== request) return
     const buffer = this.read(request.address)
     if (!ok || (buffer !== undefined && buffer.draft !== buffer.text)) {
+      this.flush(request.address)
       this.source.set({ path: request.path, busy: false, failed: !ok })
       return
     }
     this.finishClose()
   }
 
-  /** Release interaction callbacks without deleting recoverable dirty drafts. */
+  /** Flush pending drafts and release interaction callbacks without deleting recoverable dirty drafts. */
   dispose(): void {
+    this.flush()
+    for (const timer of this.persistTimers.values()) clearTimeout(timer)
+    this.persistTimers.clear()
+    this.pendingPersist.clear()
+    this.syncLifecycleListener()
     this.pending.length = 0
     this.saves.clear()
     this.source.set(undefined)
+  }
+
+  private clearPersistTimer(address: string): void {
+    const timer = this.persistTimers.get(address)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    this.persistTimers.delete(address)
+  }
+
+  private schedulePersist(address: string): void {
+    this.clearPersistTimer(address)
+    this.pendingPersist.add(address)
+    this.syncLifecycleListener()
+    const timer = setTimeout(() => {
+      this.persistTimers.delete(address)
+      this.flushAddress(address)
+    }, DRAFT_PERSIST_DEBOUNCE_MS)
+    this.persistTimers.set(address, timer)
+  }
+
+  private flushAddress(address: string): void {
+    this.clearPersistTimer(address)
+    const wasPending = this.pendingPersist.delete(address)
+    this.syncLifecycleListener()
+    if (!wasPending) return
+    const buffer = this.buffers.get(address)
+    if (buffer === undefined || buffer.text === buffer.draft) {
+      this.removePersisted(address)
+      return
+    }
+    try {
+      localStorage.setItem(DRAFT_PREFIX + address, JSON.stringify(buffer))
+      this.persisted.add(address)
+    } catch (_error: unknown) {
+      // Keep the current editor usable when the browser refuses local storage.
+    }
+  }
+
+  private removePersisted(address: string): void {
+    this.persisted.delete(address)
+    try {
+      localStorage.removeItem(DRAFT_PREFIX + address)
+    } catch (_error: unknown) {
+      // Keep the current editor usable when the browser refuses local storage.
+    }
+  }
+
+  private syncLifecycleListener(): void {
+    if (typeof window === 'undefined') return
+    const shouldBind = this.pendingPersist.size > 0
+    if (shouldBind === this.lifecycleBound) return
+    if (shouldBind) {
+      window.addEventListener('pagehide', this.handlePageHide)
+      window.addEventListener('beforeunload', this.handlePageHide)
+      this.lifecycleBound = true
+    } else {
+      window.removeEventListener('pagehide', this.handlePageHide)
+      window.removeEventListener('beforeunload', this.handlePageHide)
+      this.lifecycleBound = false
+    }
   }
 
   private finishClose(): void {
@@ -209,6 +311,7 @@ export class DesktopFileState {
 
   private settleClose(request: PendingClose, failed: boolean): void {
     if (!this.pending.includes(request)) return
+    this.flush(request.address)
     request.waiting = false
     request.failed = failed
     if (this.pending[0] === request) this.publish()

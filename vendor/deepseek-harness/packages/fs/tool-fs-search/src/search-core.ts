@@ -28,6 +28,7 @@ import { ItemRetainer, TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import type { RetainedItems } from '@deepseek-ai/dsh-output-retention'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessOutputRead, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
+import { safeOutputPublish } from '@deepseek-ai/dsh-tools'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 
 /**
@@ -469,11 +470,16 @@ export async function trySaveFormattedResult(
     ctx.logger.warn(`tool-fs-search: no ctx.spillStore backend loaded; complete ${exec.name} result not saved`)
     return undefined
   }
+  const published = safeOutputPublish('spill', content)
+  if (!published.ok) {
+    ctx.logger.warn(`tool-fs-search: redaction failed for ${exec.name} spill (${published.errorCode}); complete result not saved`)
+    return undefined
+  }
   const save: SaveTextSpill = {
     owner: { sessionId },
     source: { kind: 'tool', toolName: exec.name, callId: exec.callId, label: 'result' },
     suggestedName,
-    content,
+    content: published.value,
   }
   try {
     return await spillStore.saveText(save)
