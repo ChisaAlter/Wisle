@@ -690,6 +690,7 @@ function createCloudRuntime(options) {
       authority: authority(),
       apiClient,
       trackTask: trackHandoffTask,
+      confirmNative,
     };
   }
 

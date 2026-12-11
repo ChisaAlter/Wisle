@@ -509,7 +509,7 @@ function createProjectEnvironment(options = {}) {
     if (patch.code !== 0 || patch.truncated) throw new Error(gitFailureMessage(patch, '生成撤销补丁失败'));
     if (!patch.stdout.trim()) return { ok: true, applied: false };
     const file = path.join(os.tmpdir(), `whale-project-revert-${crypto.randomUUID()}.patch`);
-    fs.writeFileSync(file, patch.stdout, { mode: 0o600 });
+    atomicWriteFileSync(file, patch.stdout, { mode: 0o600 });
     try {
       const check = await git(root, ['apply', '--check', '--whitespace=nowarn', file]);
       if (check.code !== 0) return { ok: true, applied: false, conflict: true, message: redact(check.stderr || check.stdout).slice(0, 4000) };

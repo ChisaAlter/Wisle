@@ -10,6 +10,7 @@
   --whale-surface: var(--dsw-alias-interactive-bg-hover);
   --whale-panel: var(--dsw-alias-bg-layer-1);
   --whale-border: var(--dsw-alias-border-l2);
+  --whale-border-control: var(--dsw-alias-border-control);
   --whale-hover: var(--dsw-alias-interactive-bg-hover);
   --whale-active: var(--dsw-alias-interactive-bg-active);
   --whale-accent: var(--dsw-alias-state-business-primary);
