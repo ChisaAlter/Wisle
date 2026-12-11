@@ -643,7 +643,7 @@ function syncLauncherState(status) {
   }
   const state = launcherState(lastStatus);
   document.body.dataset.launcherState = state;
-  syncNeedsRuntimeInert(state === 'notinstalled');
+  syncLauncherDisabledSubtrees(state);
   syncDesktopControls();
 }
 

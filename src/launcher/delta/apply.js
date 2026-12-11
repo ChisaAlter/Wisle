@@ -413,11 +413,13 @@ function recoverPendingDeltas(targetDir, deps = {}) {
     else recovered += 1;
   }
   if (failed.length > 0) {
-    throw new DeltaApplyError(
+    const err = new DeltaApplyError(
       'apply-failed',
       `delta recovery incomplete (${failed.length} staging dir(s) retained)`,
       { rollbackIncomplete: true, failed },
     );
+    err.rollbackIncomplete = true;
+    throw err;
   }
   return { recovered, failed };
 }
