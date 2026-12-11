@@ -3,7 +3,6 @@
 // new Side Chat, and invoke the `bots.takeOver` RPC with progress and failure-rollback messaging.
 
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   botsStore,
   useBotsLocale,
@@ -22,6 +21,7 @@ import {
   IconSpinner,
   IconX,
 } from './Icons';
+import { ModalDialog } from './Primitives';
 
 export interface HandToBotWorkspace {
   /** Absolute filesystem path of the workspace/worktree (passed as `cwd` to `bots.takeOver`). */
@@ -90,19 +90,6 @@ export function HandToBotDialog({
     setSubmitting(false);
     setError(null);
   }, [bots, initialBotId, initialPrompt, open, workspace?.cwd]);
-
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handleEsc = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !submitting) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose, open, submitting]);
 
   const filteredBots = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -197,39 +184,32 @@ export function HandToBotDialog({
     }
   };
 
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) {
-          onClose();
-        }
-      }}
+  return (
+    <ModalDialog
+      open={open && Boolean(workspace)}
+      onClose={onClose}
+      closeDisabled={submitting}
+      dialogProps={{ 'data-dsh-bots-hand-dialog': 'true' } as Record<string, unknown>}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={zh ? '将工作区移交给大肥鱼队友' : 'Hand workspace to teammate'}
-        className="dsh-bots-modal"
-        data-dsh-bots-hand-dialog="true"
-      >
-        <div className="dsh-bots-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <IconArrowRight size={16} />
-            <span className="dsh-bots-modal-title">
-              {zh ? '移交给队友' : 'Hand to teammate'}
-            </span>
+      {({ titleId }) => (
+        <>
+          <div className="dsh-bots-modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <IconArrowRight size={16} />
+              <span id={titleId} className="dsh-bots-modal-title">
+                {zh ? '移交给队友' : 'Hand to teammate'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="dsh-bots-icon-btn"
+              disabled={submitting}
+              onClick={onClose}
+              aria-label={zh ? '关闭' : 'Close'}
+            >
+              <IconX size={16} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="dsh-bots-icon-btn"
-            disabled={submitting}
-            onClick={onClose}
-            aria-label={zh ? '关闭' : 'Close'}
-          >
-            <IconX size={16} />
-          </button>
-        </div>
 
         <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* Workspace target summary */}
@@ -481,8 +461,8 @@ export function HandToBotDialog({
             </button>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </ModalDialog>
   );
 }

@@ -249,36 +249,165 @@ export function isWallpaperDataUrl(value: unknown): value is string {
   return DATA_URL.test(value)
 }
 
-/** Read a File as a data URL. */
-export function readFileAsDataUrl(file: File): Promise<string> {
+/** Default decode/offscreen-canvas timeout (ms) before failing closed. */
+const DEFAULT_IMAGE_TIMEOUT_MS = 200
+const DEFAULT_CROP_TIMEOUT_MS = 1000
+const WALLPAPER_DECODE_TIMEOUT_MS = 10_000
+
+/** Read a File as a data URL, aborting cleanly if signalled. */
+export function readFileAsDataUrl(file: File, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
     const reader = new FileReader()
+    const cleanup = (): void => {
+      signal?.removeEventListener('abort', onAbort)
+      reader.onload = null
+      reader.onerror = null
+      reader.onabort = null
+    }
+    const onAbort = (): void => {
+      cleanup()
+      try { reader.abort() } catch { /* ignore aborted reader */ }
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
     reader.onload = () => {
+      cleanup()
       resolve(typeof reader.result === 'string' ? reader.result : '')
     }
     reader.onerror = () => {
+      cleanup()
       reject(reader.error ?? new Error('read failed'))
+    }
+    reader.onabort = () => {
+      cleanup()
+      reject(new DOMException('Aborted', 'AbortError'))
     }
     reader.readAsDataURL(file)
   })
+}
+
+function releaseImageElement(image: HTMLImageElement): void {
+  image.onload = null
+  image.onerror = null
+  if (typeof (image as Partial<HTMLImageElement>).removeAttribute === 'function') {
+    image.removeAttribute('src')
+  }
 }
 
 function createImageSettler(
   image: HTMLImageElement,
   timeoutMs: number,
   resolve: (value: string | null) => void,
+  signal?: AbortSignal,
 ): (value: string | null) => void {
   let settled = false
   const finish = (value: string | null): void => {
     if (settled) return
     settled = true
     clearTimeout(timer)
-    image.onload = null
-    image.onerror = null
+    signal?.removeEventListener('abort', onAbort)
+    releaseImageElement(image)
     resolve(value)
   }
+  const onAbort = (): void => { finish(null) }
   const timer = setTimeout(() => { finish(null) }, timeoutMs)
+  if (signal?.aborted) {
+    finish(null)
+    return finish
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
   return finish
+}
+
+/**
+ * Decode an image source into an `ImageBitmap` with explicit timeout and
+ * `AbortSignal` race guards. Callers own `.close()` on any returned bitmap;
+ * aborted or timed-out late resolutions are closed automatically.
+ */
+export async function decodeWallpaperBitmap(
+  source: ImageBitmapSource,
+  options?: { signal?: AbortSignal; timeoutMs?: number },
+): Promise<ImageBitmap | null> {
+  const signal = options?.signal
+  const timeoutMs = options?.timeoutMs ?? WALLPAPER_DECODE_TIMEOUT_MS
+  if (signal?.aborted) return null
+  if (typeof createImageBitmap !== 'function') {
+    if (
+      typeof Blob !== 'undefined'
+      && source instanceof Blob
+      && typeof URL !== 'undefined'
+      && typeof URL.createObjectURL === 'function'
+      && typeof URL.revokeObjectURL === 'function'
+    ) {
+      const objectUrl = URL.createObjectURL(source)
+      try {
+        await downscaleWallpaper(objectUrl, signal === undefined ? { timeoutMs } : { signal, timeoutMs })
+      } finally {
+        URL.revokeObjectURL(objectUrl)
+      }
+    }
+    return null
+  }
+
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let bitmap: ImageBitmap | null = null
+
+  const abortPromise = new Promise<null>((resolve) => {
+    const cleanup = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer)
+        timer = null
+      }
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const onAbort = (): void => {
+      cleanup()
+      resolve(null)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    timer = setTimeout(() => {
+      timedOut = true
+      cleanup()
+      resolve(null)
+    }, timeoutMs)
+  })
+
+  try {
+    const decodePromise = createImageBitmap(source).then((result) => {
+      if (signal?.aborted || timedOut) {
+        try { result.close() } catch { /* ignore */ }
+        return null
+      }
+      bitmap = result
+      return result
+    })
+    const winner = await Promise.race([decodePromise, abortPromise])
+    if (winner === null && bitmap !== null) {
+      try { (bitmap as ImageBitmap).close() } catch { /* ignore */ }
+      bitmap = null
+    }
+    return winner
+  } catch {
+    if (bitmap !== null) {
+      try { (bitmap as ImageBitmap).close() } catch { /* ignore */ }
+    }
+    return null
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+}
+
+function resetCanvasBuffer(canvas: HTMLCanvasElement): void {
+  canvas.width = 0
+  canvas.height = 0
 }
 
 function exportCompressedWallpaper(canvas: HTMLCanvasElement): string | null {
@@ -303,15 +432,23 @@ function exportCompressedWallpaper(canvas: HTMLCanvasElement): string | null {
  * Downscale a data URL onto a high-DPI (<= 2560px) WebP/JPEG canvas. Returns
  * null when Image/canvas cannot decode (jsdom) so the caller can keep the original.
  */
-export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
+export function downscaleWallpaper(
+  dataUrl: string,
+  options?: { signal?: AbortSignal; timeoutMs?: number },
+): Promise<string | null> {
   return new Promise((resolve) => {
-    if (typeof Image === 'undefined' || typeof document === 'undefined') {
+    const signal = options?.signal
+    if (signal?.aborted || typeof Image === 'undefined' || typeof document === 'undefined') {
       resolve(null)
       return
     }
     const image = new Image()
-    const finish = createImageSettler(image, 200, resolve)
+    const finish = createImageSettler(image, options?.timeoutMs ?? DEFAULT_IMAGE_TIMEOUT_MS, resolve, signal)
     const paint = (): void => {
+      if (signal?.aborted) {
+        finish(null)
+        return
+      }
       const width = image.naturalWidth || image.width
       const height = image.naturalHeight || image.height
       if (!width || !height) {
@@ -320,15 +457,21 @@ export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
       }
       const scale = Math.min(1, MAX_WALLPAPER_EDGE / Math.max(width, height))
       const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(width * scale))
-      canvas.height = Math.max(1, Math.round(height * scale))
-      const context = canvas.getContext('2d')
-      if (context === null) {
+      try {
+        canvas.width = Math.max(1, Math.round(width * scale))
+        canvas.height = Math.max(1, Math.round(height * scale))
+        const context = canvas.getContext('2d')
+        if (context === null) {
+          finish(null)
+          return
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        finish(signal?.aborted ? null : exportCompressedWallpaper(canvas))
+      } catch {
         finish(null)
-        return
+      } finally {
+        resetCanvasBuffer(canvas)
       }
-      context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      finish(exportCompressedWallpaper(canvas))
     }
     image.onload = paint
     image.onerror = () => { finish(null) }
@@ -338,18 +481,23 @@ export function downscaleWallpaper(dataUrl: string): Promise<string | null> {
 }
 
 /** Encode a user-picked image into a persistable wallpaper data URL. */
-export async function encodeWallpaperFile(file: File): Promise<string | null> {
-  if (file.size > MAX_WALLPAPER_FILE_BYTES) return null
+export async function encodeWallpaperFile(
+  file: File,
+  options?: { signal?: AbortSignal },
+): Promise<string | null> {
+  const signal = options?.signal
+  if (signal?.aborted || file.size > MAX_WALLPAPER_FILE_BYTES) return null
   const named = /\.(png|jpe?g|webp|gif)$/i.test(file.name)
   if (!ALLOWED_TYPES.has(file.type) && !named) return null
   let raw: string
   try {
-    raw = await readFileAsDataUrl(file)
+    raw = await readFileAsDataUrl(file, signal)
   } catch {
     return null
   }
-  if (!raw.startsWith('data:image/')) return null
-  const resized = await downscaleWallpaper(raw)
+  if (signal?.aborted || !raw.startsWith('data:image/')) return null
+  const resized = await downscaleWallpaper(raw, signal === undefined ? undefined : { signal })
+  if (signal?.aborted) return null
   const next = resized ?? (isWallpaperDataUrl(raw) ? raw : null)
   if (next === null || next.length > MAX_WALLPAPER_DATA_URL_CHARS) return null
   return next
@@ -391,28 +539,39 @@ export function wallpaperCropRect(
 }
 
 /** Crop a data URL in a bounded browser canvas; decode or canvas failures fail closed. */
-export function cropWallpaper(dataUrl: string, rect: WallpaperCropRect): Promise<string | null> {
+export function cropWallpaper(
+  dataUrl: string,
+  rect: WallpaperCropRect,
+  options?: { signal?: AbortSignal; timeoutMs?: number },
+): Promise<string | null> {
   return new Promise((resolve) => {
-    if (!isWallpaperDataUrl(dataUrl) || typeof Image === 'undefined' || typeof document === 'undefined') {
+    const signal = options?.signal
+    if (signal?.aborted || !isWallpaperDataUrl(dataUrl) || typeof Image === 'undefined' || typeof document === 'undefined') {
       resolve(null)
       return
     }
     const image = new Image()
-    const finish = createImageSettler(image, 1000, resolve)
+    const finish = createImageSettler(image, options?.timeoutMs ?? DEFAULT_CROP_TIMEOUT_MS, resolve, signal)
     const paintCrop = (): void => {
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, rect.sw)
-      canvas.height = Math.max(1, rect.sh)
-      const context = canvas.getContext('2d')
-      if (context === null) {
+      if (signal?.aborted) {
         finish(null)
         return
       }
+      const canvas = document.createElement('canvas')
       try {
+        canvas.width = Math.max(1, rect.sw)
+        canvas.height = Math.max(1, rect.sh)
+        const context = canvas.getContext('2d')
+        if (context === null) {
+          finish(null)
+          return
+        }
         context.drawImage(image, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, canvas.width, canvas.height)
-        finish(exportCompressedWallpaper(canvas))
+        finish(signal?.aborted ? null : exportCompressedWallpaper(canvas))
       } catch {
         finish(null)
+      } finally {
+        resetCanvasBuffer(canvas)
       }
     }
     image.onload = paintCrop
@@ -489,12 +648,41 @@ export function mixWallpaperSurfaces(
 let applied: { image: string; blurPx: number; factor: number; gradient: boolean } | null = null
 let decodedFor = ''
 let decoded: HTMLImageElement | null = null
+let decodedBitmap: ImageBitmap | null = null
+let decodeAbort: AbortController | null = null
+let decodeTimer: ReturnType<typeof setTimeout> | null = null
+let decodeGeneration = 0
 let resizeBound = false
 let wallpaperResizeTimer: ReturnType<typeof setTimeout> | null = null
 let wallpaperSettleTimer: ReturnType<typeof setTimeout> | null = null
 let dprMediaQuery: MediaQueryList | null = null
 let dprListener: (() => void) | null = null
 let gradientEngine: AmbientFluidRenderer | null = null
+
+function clearDecodeTimer(): void {
+  if (decodeTimer !== null) {
+    clearTimeout(decodeTimer)
+    decodeTimer = null
+  }
+}
+
+function releaseDecodedResources(): void {
+  decodeGeneration += 1
+  clearDecodeTimer()
+  if (decodeAbort !== null) {
+    decodeAbort.abort()
+    decodeAbort = null
+  }
+  if (decoded !== null) {
+    releaseImageElement(decoded)
+    decoded = null
+  }
+  if (decodedBitmap !== null) {
+    try { decodedBitmap.close() } catch { /* ignore */ }
+    decodedBitmap = null
+  }
+  decodedFor = ''
+}
 
 function destroyGradientEngine(): void {
   if (gradientEngine === null) return
@@ -570,9 +758,16 @@ function layerCssSize(): { width: number; height: number } {
  * convolution so large blur radii never sample transparent black outside the
  * image bounds (eliminating dark corner/edge vignettes).
  */
+function sourceDimensions(image: HTMLImageElement | ImageBitmap): { width: number; height: number } {
+  if ('naturalWidth' in image) {
+    return { width: image.naturalWidth || image.width, height: image.naturalHeight || image.height }
+  }
+  return { width: image.width, height: image.height }
+}
+
 function paintEdgeClampedSource(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  image: HTMLImageElement,
+  image: HTMLImageElement | ImageBitmap,
   dx: number,
   dy: number,
   drawWidth: number,
@@ -583,8 +778,7 @@ function paintEdgeClampedSource(
 ): void {
   ctx.drawImage(image, dx + pad, dy + pad, drawWidth, drawHeight)
   if (pad <= 0) return
-  const iw = image.naturalWidth || image.width
-  const ih = image.naturalHeight || image.height
+  const { width: iw, height: ih } = sourceDimensions(image)
   if (iw <= 0 || ih <= 0) return
   // Replicate 1-pixel edge strips outward into the bleed margin to approximate clamp-to-edge.
   ctx.drawImage(image, 0, 0, iw, 1, dx + pad, 0, drawWidth, Math.max(1, Math.ceil(dy + pad)))
@@ -600,7 +794,7 @@ function paintEdgeClampedSource(
  */
 function drawWallpaperBitmap(
   canvas: HTMLCanvasElement,
-  image: HTMLImageElement,
+  image: HTMLImageElement | ImageBitmap,
   factor: number,
   blurPx: number,
   interactive = false,
@@ -608,8 +802,7 @@ function drawWallpaperBitmap(
   const context = canvas.getContext('2d')
   if (context === null) return
   const { width, height } = layerCssSize()
-  const sourceWidth = image.naturalWidth || image.width
-  const sourceHeight = image.naturalHeight || image.height
+  const { width: sourceWidth, height: sourceHeight } = sourceDimensions(image)
   if (!sourceWidth || !sourceHeight) return
 
   const dpr = typeof window === 'undefined' ? 1 : (window.devicePixelRatio || 1)
@@ -708,7 +901,7 @@ function scheduleHighResSettleBake(): void {
   }, WALLPAPER_SETTLE_BAKE_MS)
 }
 
-/** Draw now when the image is decoded, otherwise decode once and draw on load. */
+/** Draw now when the image/bitmap is decoded, otherwise decode once with timeout & cancellation guards. */
 function redrawWallpaper(
   canvas: HTMLCanvasElement,
   image: string,
@@ -716,20 +909,67 @@ function redrawWallpaper(
   blurPx: number,
   interactive = false,
 ): void {
-  if (decodedFor === image && decoded !== null) {
-    if (decoded.complete) drawWallpaperBitmap(canvas, decoded, factor, blurPx, interactive)
-    return
+  if (decodedFor === image) {
+    if (decodedBitmap !== null) {
+      drawWallpaperBitmap(canvas, decodedBitmap, factor, blurPx, interactive)
+      return
+    }
+    if (decoded !== null) {
+      if (decoded.complete) drawWallpaperBitmap(canvas, decoded, factor, blurPx, interactive)
+      return
+    }
   }
   if (typeof Image === 'undefined') return
+  releaseDecodedResources()
+  const gen = decodeGeneration
+  const controller = new AbortController()
   const next = new Image()
   decodedFor = image
   decoded = next
-  next.onload = () => {
-    if (decoded !== next || applied === null || applied.image !== image) return
+  decodeAbort = controller
+  decodeTimer = setTimeout(() => {
+    decodeTimer = null
+    if (decodeGeneration !== gen) return
+    releaseDecodedResources()
+  }, WALLPAPER_DECODE_TIMEOUT_MS)
+
+  const handleDecoded = (): void => {
+    clearDecodeTimer()
+    if (decodeGeneration !== gen || controller.signal.aborted || decoded !== next || applied === null || applied.image !== image) {
+      return
+    }
+    if (typeof createImageBitmap === 'function') {
+      void decodeWallpaperBitmap(next, { signal: controller.signal, timeoutMs: WALLPAPER_DECODE_TIMEOUT_MS }).then((bitmap) => {
+        if (decodeGeneration !== gen || controller.signal.aborted || applied === null || applied.image !== image) {
+          if (bitmap !== null) {
+            try { bitmap.close() } catch { /* ignore */ }
+          }
+          return
+        }
+        if (bitmap === null) {
+          if (decoded === next) redrawApplied(false)
+          return
+        }
+        decodedBitmap = bitmap
+        releaseImageElement(next)
+        if (decoded === next) decoded = null
+        redrawApplied(false)
+      })
+      return
+    }
     redrawApplied(false)
   }
+
+  next.onload = handleDecoded
+  next.onerror = () => {
+    if (decodeGeneration !== gen) return
+    releaseDecodedResources()
+  }
   next.src = image
-  if (next.complete) drawWallpaperBitmap(canvas, next, factor, blurPx, interactive)
+  if (next.complete) {
+    clearDecodeTimer()
+    drawWallpaperBitmap(canvas, next, factor, blurPx, interactive)
+  }
 }
 
 /** Write stored effect overrides onto `#dsh-gradient` and return normalized config. */
@@ -773,13 +1013,16 @@ function applyGradientConfig(gradientEl: HTMLElement, extras: {
 export function disposeWallpaperLayer(): void {
   destroyGradientEngine()
   applied = null
-  decoded = null
-  decodedFor = ''
+  releaseDecodedResources()
   unbindWallpaperResize()
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.removeAttribute(WALLPAPER_ATTR)
   root.removeAttribute(GRADIENT_ATTR)
+  const existingCanvas = document.getElementById(WALLPAPER_INNER_ID)
+  if (existingCanvas instanceof HTMLCanvasElement) {
+    resetCanvasBuffer(existingCanvas)
+  }
   document.getElementById(WALLPAPER_LAYER_ID)?.remove()
   root.style.removeProperty('--dsh-wallpaper-blur')
 }
@@ -829,7 +1072,12 @@ export function applyWallpaperLayer(extras: {
       canvas.setAttribute('aria-hidden', 'true')
       gradientEl.appendChild(canvas)
     }
-    document.getElementById(WALLPAPER_INNER_ID)?.remove()
+    const existingCanvas = document.getElementById(WALLPAPER_INNER_ID)
+    if (existingCanvas instanceof HTMLCanvasElement) {
+      resetCanvasBuffer(existingCanvas)
+    }
+    releaseDecodedResources()
+    existingCanvas?.remove()
     root.style.removeProperty('--dsh-wallpaper-blur')
     unbindWallpaperResize()
     const config = applyGradientConfig(gradientEl, extras)
