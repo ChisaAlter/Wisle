@@ -1042,3 +1042,31 @@ test('stopExternalDesktop works with async execFile probe and tuned wait budgets
   assert.deepEqual(result, { ok: true, stopped: true });
   assert.equal(stage, 2);
 });
+
+test('startExternalDesktop forwards only allowlisted --launcher-tab args from options or array', async () => {
+  const spawnedArgs = [];
+  const runCase = async (input) => {
+    const { deps } = startDeps({
+      probes: [true],
+      spawnImpl: (_exe, args) => {
+        spawnedArgs.push(args);
+        return installerChild();
+      },
+    });
+    const res = await runtimeInstall.startExternalDesktop(input, deps);
+    assert.equal(res.ok, true);
+  };
+
+  await runCase({ tab: 'import' });
+  await runCase({ tab: 'plugins' });
+  await runCase(['--launcher-tab=import']);
+  await runCase({ tab: 'settings' });
+  await runCase(['--launcher-tab=home', '--skip-user-plugins']);
+
+  assert.deepEqual(spawnedArgs[0], ['--dshd-from-launcher', '--launcher-tab=import']);
+  assert.deepEqual(spawnedArgs[1], ['--dshd-from-launcher', '--launcher-tab=plugins']);
+  assert.deepEqual(spawnedArgs[2], ['--dshd-from-launcher', '--launcher-tab=import']);
+  assert.deepEqual(spawnedArgs[3], ['--dshd-from-launcher']);
+  assert.deepEqual(spawnedArgs[4], ['--dshd-from-launcher', '--skip-user-plugins']);
+});
+
