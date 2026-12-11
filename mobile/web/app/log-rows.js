@@ -11,7 +11,7 @@ import { attachmentReads, state, store } from './context.js?v=20261117-app-split
 import { renderDialog, renderLightbox } from './dialogs.js?v=20261117-app-split';
 import { currentReadOnlyReason, currentRow } from './header.js?v=20261117-app-split';
 import { renderLog } from './log.js?v=20261117-app-split';
-import { buildMarkdownNodes, reconcileWithPinnedChildren, renderMarkdownInto } from './markdown.js?v=20261117-app-split';
+import { patchMarkdownContainer, renderMarkdownInto } from './markdown.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './new-session.js?v=20261117-app-split';
 import { descNode } from './nodes.js?v=20261117-app-split';
 import { pullCurrentHistory, refreshProjections } from './session.js?v=20261117-app-split';
@@ -454,6 +454,38 @@ function messageActionsNode(text) {
   return actions;
 }
 
+/**
+ * @param {any} target
+ * @param {any} row
+ * @param {{ nested?: boolean }} [options]
+ */
+function patchAssistantNode(target, row, { nested = false } = {}) {
+  const cacheKey = `${state.sessionId || 'local'}:assistant:${nested ? 'nested' : 'top'}:${row.id}`;
+  target.className = 'assistant';
+  if (row.running) target.dataset.streaming = 'true';
+  else delete target.dataset.streaming;
+  const actions = !nested && !row.running && row.text ? messageActionsNode(row.text) : null;
+  const { hasWhaleCard } = patchMarkdownContainer(target, row.text || '', {
+    rowId: row.id,
+    streaming: row.running === true,
+    trailingNode: actions,
+  });
+  if (hasWhaleCard) assistantUiRowCache.set(cacheKey, target);
+  return target;
+}
+
+/**
+ * @param {any} existingNode
+ * @param {any} row
+ * @param {{ nested?: boolean }} [options]
+ */
+export function patchLogRowNode(existingNode, row, { nested = false } = {}) {
+  if (row.role === 'assistant' && existingNode?.classList?.contains('assistant')) {
+    return patchAssistantNode(existingNode, row, { nested });
+  }
+  return logRowNode(row, { nested });
+}
+
 export function logRowNode(row, { nested = false } = {}) {
   if (row.role === 'tool') {
     return toolRowNode(row);
@@ -544,21 +576,9 @@ export function logRowNode(row, { nested = false } = {}) {
     node.textContent = row.text;
     return node;
   }
-  const children = buildMarkdownNodes(row.text || '', { rowId: row.id, streaming: row.running === true });
-  if (!nested && !row.running && row.text) children.push(messageActionsNode(row.text));
-  const hasWhaleCard = children.some((child) => child.classList?.contains('whale-ui-card'));
   const cacheKey = `${state.sessionId || 'local'}:assistant:${nested ? 'nested' : 'top'}:${row.id}`;
-  const target = hasWhaleCard && assistantUiRowCache.get(cacheKey) ? assistantUiRowCache.get(cacheKey) : node;
-  target.className = 'assistant';
-  if (row.running) target.dataset.streaming = 'true';
-  else delete target.dataset.streaming;
-  if (hasWhaleCard) {
-    assistantUiRowCache.set(cacheKey, target);
-    reconcileWithPinnedChildren(target, children);
-  } else {
-    target.append(...children);
-  }
-  return target;
+  const target = assistantUiRowCache.get(cacheKey) || node;
+  return patchAssistantNode(target, row, { nested });
 }
 
 /** A sent message the host has not echoed yet: visible at once, never a duplicate. */
