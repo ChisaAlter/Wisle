@@ -207,6 +207,12 @@ function harnessApi(renderer, remoteFeature) {
     readFile: invoke(renderer, 'shell:read-file'),
     readFileMedia: invoke(renderer, 'shell:read-file-media'),
     writeFile: invoke(renderer, 'shell:write-file'),
+    createFile: invoke(renderer, 'shell:create-file'),
+    createDir: invoke(renderer, 'shell:create-dir'),
+    renamePath: invoke(renderer, 'shell:rename-path'),
+    deleteToTrash: invoke(renderer, 'shell:delete-to-trash'),
+    searchContent: invoke(renderer, 'shell:search-content'),
+    cancelSearch: invoke(renderer, 'shell:cancel-search'),
     listEditors: invoke(renderer, 'shell:list-editors'),
     openInEditor: invoke(renderer, 'shell:open-in-editor'),
     showItemInFolder: invoke(renderer, 'shell:show-item-in-folder'),
@@ -228,6 +234,7 @@ function harnessApi(renderer, remoteFeature) {
     ptyResize: invoke(renderer, 'shell:pty-resize'),
     ptyKill: invoke(renderer, 'shell:pty-kill'),
     onPtyData: subscribe(renderer, 'shell:pty-data'),
+    onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),
@@ -514,6 +521,7 @@ if (role === 'harness' && isMainFrame) {
   contextBridge.exposeInMainWorld('dshDesktop', {
     protocolVersion: 1,
     onboarding: false,
+    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     // Integrated or software GPU: ui-theme starts with heavy effects off.
     renderHints: { lowPowerGpu: isLowPowerGpu },
     rendering: {
@@ -538,7 +546,6 @@ if (role === 'harness' && isMainFrame) {
         });
       },
     },
-    deviceInfo: invoke(ipcRenderer, 'shell:device-info'),
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
       subscribe: (/** @type {(input: unknown) => void} */ listener) => {

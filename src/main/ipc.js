@@ -32,6 +32,7 @@ const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
+const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
 // Boot page and harness may summon the launcher window; the launcher itself
@@ -110,6 +111,7 @@ function registerIpc({
     return result;
   });
   handle('shell:claim-minimal-suggestion', () => renderMode.claimMinimalSuggestion());
+  handle('shell:device-info', () => readDeviceInfo());
   const authorizeHarness = (event) => assertIpcSender(event, HARNESS_ONLY);
   let pendingWorkspaceDirectoryDialog = null;
   // Launcher orchestration lives in the service; handlers below stay thin
@@ -500,6 +502,24 @@ function registerIpc({
   handle('shell:read-file', (_event, cwd, relativePath) => require('./workspace-fs').readFile(cwd, relativePath));
   handle('shell:read-file-media', (_event, cwd, relativePath) => require('./workspace-fs').readFileMedia(cwd, relativePath));
   handle('shell:write-file', (_event, cwd, relativePath, text) => require('./workspace-fs').writeFile(cwd, relativePath, text));
+  handle('shell:create-file', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath, /** @type {string | undefined} */ text) => (
+    require('./workspace-fs').createFile(cwd, relativePath, text)
+  ));
+  handle('shell:create-dir', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath) => (
+    require('./workspace-fs').createDir(cwd, relativePath)
+  ));
+  handle('shell:rename-path', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ oldRelativePath, /** @type {string} */ newRelativePath) => (
+    require('./workspace-fs').renamePath(cwd, oldRelativePath, newRelativePath)
+  ));
+  handle('shell:delete-to-trash', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath) => (
+    require('./workspace-fs').deleteToTrash(cwd, relativePath)
+  ));
+  handle('shell:search-content', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {Record<string, unknown> | undefined} */ options) => (
+    require('./workspace-fs').searchContent(cwd, options)
+  ));
+  handle('shell:cancel-search', (/** @type {unknown} */ _event, /** @type {string} */ searchId) => (
+    require('./workspace-fs').cancelSearch(searchId)
+  ));
   handle('shell:list-editors', () => require('./editors').listAvailableEditors());
   handle('shell:open-in-editor', (_event, input) => require('./editors').openInEditor(input));
   handle('shell:show-item-in-folder', (_event, cwd, relativePath) => require('./editors').revealInFolder(cwd, relativePath));

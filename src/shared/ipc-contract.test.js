@@ -227,11 +227,6 @@ test('main-process registrations equal the contract invoke/send rows', (t) => {
       });
       t.after(() => dispose());
     }],
-    ['../main/device-info', (m) => m.installDeviceInfoIpc({
-      ipcMain: {},
-      getView: () => undefined,
-      getOrigin: () => 'http://127.0.0.1:1',
-    })],
     ['../main/platform-ipc', (m) => m.registerPlatformIpc({
       ipcMain: {},
       platformView: { bootstrap() {}, async open() {}, setBounds() {}, close() {} },

@@ -169,6 +169,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:reload-page', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:live2d-pet-settings', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:open-dsh-home', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:device-info', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-activity', kind: 'send', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-state', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-action', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredObject },
@@ -325,6 +326,12 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:read-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:read-file-media', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:write-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:create-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:create-dir', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:rename-path', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:delete-to-trash', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:search-content', kind: 'invoke', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:cancel-search', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:list-editors', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:open-in-editor', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredObject },
   { channel: 'shell:show-item-in-folder', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
@@ -360,6 +367,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:pty-kill', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(stringArg) },
   { channel: 'shell:pty-data', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:pty-command', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-exit', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Guest preview (harness-owned per sender) --------------------------------------
@@ -471,8 +479,6 @@ const IPC_CONTRACT = Object.freeze([
     validate: prependAuth(requiredString) },
   { channel: 'shell:file-drag-release', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(requiredString) },
-  { channel: 'shell:device-info', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
-    validate: noArgs },
 
   // --- Embedded platform doc (own contents.ipc surface + harness callers) --------------
   // `dsh-platform:bootstrap` rides ipcRenderer.sendSync, which hits ipcMain.on;

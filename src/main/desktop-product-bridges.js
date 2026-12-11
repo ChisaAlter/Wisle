@@ -3,11 +3,10 @@
 const { installFileActions } = require('./file-actions');
 const { createWorkspaceDragResourceResolver, installDesktopFileDrag } = require('./file-drag');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
-const { installDeviceInfoIpc } = require('./device-info');
 
 /**
  * Installs the upstream desktop product bridges: native file save / clipboard
- * image read, native OS file drag-out, and feedback device info.
+ * image read and native OS file drag-out.
  *
  * @param {object} opts
  * @param {any} opts.ipcMain
@@ -43,11 +42,6 @@ function installDesktopProductBridges({
     resolveResource: createWorkspaceDragResourceResolver({
       getWorkspaceAuthority: () => dragWorkspaceAuthority.get(),
     }),
-  });
-  installDeviceInfoIpc({
-    ipcMain,
-    getView,
-    getOrigin,
   });
   return disposeFileDrag;
 }

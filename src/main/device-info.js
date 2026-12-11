@@ -1,24 +1,24 @@
 'use strict';
 
+/** Local machine description sent with the Desktop feedback questionnaire. */
+const os = require('node:os');
+
 /**
- * Local machine description sent with the Desktop feedback questionnaire.
- * Ported from upstream `vendor/deepseek-harness/apps/desktop/src/device-info.ts`.
+ * @typedef {Object} DeviceInfoDeps
+ * @property {string} [platform]
+ * @property {string} [arch]
+ * @property {() => string | undefined} [getSystemVersion]
+ * @property {() => Array<{ model?: string }>} [cpus]
+ * @property {() => number} [totalmem]
  */
-
-const { cpus, totalmem } = require('node:os');
-const { createRegisterIpc } = require('./ipc-register');
-const { createHarnessOwnerAssert } = require('./file-drag-name');
-
-const DEVICE_INFO_CHANNEL = 'shell:device-info';
 
 /**
  * Append one optional field, omitting the field when its source is empty or fails.
- * @param {string[]} fields
- * @param {string} name
- * @param {() => string | undefined} read
+ * @param {string[]} fields - collected fields, appended in call order.
+ * @param {string} name - field name written before `=`.
+ * @param {() => string | undefined} read - source of the field value.
  */
 function collect(fields, name, read) {
-  /** @type {string | undefined} */
   let value;
   try {
     value = read();
@@ -31,54 +31,29 @@ function collect(fields, name, read) {
 
 /**
  * Read the local machine description attached to a Desktop feedback submission.
- * Fields are `name=value` pairs separated by `; `, in platform, os, app_arch,
- * cpu and memory_gib order; memory is total physical memory in GiB with one decimal.
- * Never includes hostname, username, or serial number.
- * @param {{
- *   platform?: string,
- *   arch?: string,
- *   getSystemVersion?: () => string | undefined,
- *   cpus?: () => Array<{ model?: string }>,
- *   totalmem?: () => number,
- * }} [deps]
- * @returns {string}
+ * Fields are `name=value` pairs separated by `; `, in platform, os, app_arch, cpu and
+ * memory_gib order; memory is total physical memory in GiB with one decimal.
+ * @param {DeviceInfoDeps} [deps]
+ * @returns {string} the machine description, with unavailable fields omitted.
  */
 function readDeviceInfo(deps = {}) {
-  const platform = deps.platform ?? process.platform;
-  const arch = deps.arch ?? process.arch;
-  const getSystemVersion = deps.getSystemVersion
-    ?? (() => (typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : undefined));
-  const readCpus = deps.cpus ?? cpus;
-  const readTotalmem = deps.totalmem ?? totalmem;
+  const proc = /** @type {NodeJS.Process & { getSystemVersion?: () => string }} */ (process);
+  const platform = deps.platform ?? proc.platform;
+  const arch = deps.arch ?? proc.arch;
+  const getSystemVersion = deps.getSystemVersion ?? (() => (
+    typeof proc.getSystemVersion === 'function' ? proc.getSystemVersion() : undefined
+  ));
+  const readCpus = deps.cpus ?? os.cpus;
+  const readTotalmem = deps.totalmem ?? os.totalmem;
 
   const fields = [`platform=${platform}`];
   collect(fields, 'os', () => getSystemVersion());
   fields.push(`app_arch=${arch}`);
   collect(fields, 'cpu', () => readCpus()[0]?.model);
-  collect(fields, 'memory_gib', () => (readTotalmem() / (1024 ** 3)).toFixed(1));
+  collect(fields, 'memory_gib', () => (readTotalmem() / 1024 ** 3).toFixed(1));
   return fields.join('; ');
-}
-
-/**
- * Register the harness main-frame `shell:device-info` IPC handler.
- * @param {{
- *   ipcMain: any,
- *   getView: () => any,
- *   getOrigin: () => string | undefined,
- *   readInfo?: () => string,
- * }} options
- */
-function installDeviceInfoIpc({ ipcMain, getView, getOrigin, readInfo = () => readDeviceInfo() }) {
-  const assertOwner = createHarnessOwnerAssert({ getView, getOrigin, label: 'dshd device-info' });
-  const register = createRegisterIpc(ipcMain);
-  register({
-    channel: DEVICE_INFO_CHANNEL,
-    authorize: assertOwner,
-    handler: () => readInfo(),
-  });
 }
 
 module.exports = {
   readDeviceInfo,
-  installDeviceInfoIpc,
 };
