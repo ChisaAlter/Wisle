@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 
 export const STATUSES = Object.freeze(['queued', 'running', 'review', 'failed', 'blocked', 'resolved']);
 export const COORDINATOR_TASK_STATUSES = Object.freeze(['queued', 'failed', 'blocked']);
-export const HUMAN_TASK_FIELDS = Object.freeze(['status']);
+export const HUMAN_TASK_FIELDS = Object.freeze(['status', 'stage', 'force']);
 export const HUMAN_STATUSES = Object.freeze(['resolved', 'review']);
 export const AUTONOMY = Object.freeze(['manual', 'auto']);
 export const SCOPE_CEILINGS = Object.freeze(['readonly', 'research', 'docs', 'development']);
@@ -37,6 +37,8 @@ export const MAX_HANDOFF_PROMPT = 12_000;
 export const MAX_MODEL = 200;
 export const MAX_PRESET = 120;
 export const MAX_EFFORT = 60;
+export const MAX_VERIFY_COMMAND = 500;
+export const MAX_BRANCH_NAME = 200;
 export const MAX_CONCURRENCY = 8;
 export const DEFAULT_CONCURRENCY = 3;
 
@@ -108,6 +110,21 @@ export function presetValue(value) {
 
 export function effortValue(value) {
   return text(value, MAX_EFFORT).trim();
+}
+
+/** @param {any} value */
+export function verifyCommandValue(value) {
+  return text(value, MAX_VERIFY_COMMAND).trim();
+}
+
+/** @param {any} value */
+export function branchNameValue(value) {
+  return text(value, MAX_BRANCH_NAME).trim();
+}
+
+/** @param {string} projectId */
+export function defaultIntegrationBranch(projectId) {
+  return `dsh/project-${projectId}/integration`;
 }
 
 /**
@@ -455,6 +472,39 @@ export function memoryBudgetOf(project) {
 }
 
 /** @param {any} raw */
+function normalizeLastVerification(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  return {
+    ok: raw.ok === true,
+    exitCode: Number.isFinite(Number(raw.exitCode)) ? Number(raw.exitCode) : null,
+    timedOut: raw.timedOut === true,
+    durationMs: Number(raw.durationMs) || 0,
+    command: verifyCommandValue(raw.command),
+    output: text(raw.output, 65_536),
+    truncated: raw.truncated === true,
+    integrationCommit: text(raw.integrationCommit, 64).trim(),
+    at: Number(raw.at) || 0,
+  };
+}
+
+/** @param {any} raw */
+function normalizeLastPr(raw) {
+  if (!raw || typeof raw !== 'object' || typeof raw.url !== 'string' || !raw.url.trim()) {
+    return undefined;
+  }
+  const num = Number(raw.number);
+  return {
+    url: text(raw.url, 1024).trim(),
+    ...(Number.isFinite(num) && num > 0 ? { number: num } : {}),
+    title: text(raw.title, 300).trim(),
+    status: text(raw.status, 40).trim(),
+    branch: branchNameValue(raw.branch),
+    baseBranch: branchNameValue(raw.baseBranch),
+    at: Number(raw.at) || 0,
+  };
+}
+
+/** @param {any} raw */
 export function normalizeVerifyProfiles(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   /** @type {Record<string, string>} */
@@ -495,8 +545,11 @@ function normalizeLastCompaction(raw) {
 
 export function normalizeProject(raw = {}) {
   const id = typeof raw.id === 'string' && PROJECT_ID_RE.test(raw.id) ? raw.id : newId('p');
+  const rawAny = /** @type {any} */ (raw);
+  const lastVerification = normalizeLastVerification(rawAny.lastVerification);
+  const lastPr = normalizeLastPr(rawAny.lastPr);
   const { handoffGrants } = normalizeProjectGrants(raw, id);
-  const verifyProfiles = normalizeVerifyProfiles(/** @type {any} */ (raw).verifyProfiles);
+  const verifyProfiles = normalizeVerifyProfiles(rawAny.verifyProfiles);
   const lastCompaction = normalizeLastCompaction(raw.lastCompaction);
   const coordinatorSessionId = typeof raw.coordinatorSessionId === 'string' ? raw.coordinatorSessionId.trim() : '';
   return {
@@ -510,11 +563,16 @@ export function normalizeProject(raw = {}) {
     paused: raw.paused === true,
     archived: raw.archived === true,
     worktreeIsolation: raw.worktreeIsolation === true,
+    verifyCommand: verifyCommandValue(rawAny.verifyCommand),
+    integrationBranch: branchNameValue(rawAny.integrationBranch),
+    prBaseBranch: branchNameValue(rawAny.prBaseBranch),
     model: modelValue(raw.model),
     agentPreset: presetValue(raw.agentPreset),
     reasoningEffort: effortValue(raw.reasoningEffort),
     autoCompact: raw.autoCompact !== false,
     memoryBudget: memoryBudgetOf(raw),
+    ...(lastVerification ? { lastVerification } : {}),
+    ...(lastPr ? { lastPr } : {}),
     ...(Object.keys(verifyProfiles).length > 0 ? { verifyProfiles } : {}),
     ...(lastCompaction ? { lastCompaction } : {}),
     ...(coordinatorSessionId ? { coordinatorSessionId } : {}),
@@ -550,6 +608,9 @@ export function summarizeProject(project) {
     paused: project.paused === true,
     archived: project.archived === true,
     worktreeIsolation: project.worktreeIsolation === true,
+    verifyCommand: verifyCommandValue(project.verifyCommand),
+    integrationBranch: branchNameValue(project.integrationBranch),
+    prBaseBranch: branchNameValue(project.prBaseBranch),
     model: project.model || '',
     agentPreset: project.agentPreset || '',
     reasoningEffort: project.reasoningEffort || '',

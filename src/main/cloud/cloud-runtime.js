@@ -11,7 +11,7 @@ const { createCloudDeviceOps, createCloudSyncCoordinator } = require('./cloud-sy
 const {
   resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
-  captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, buildStandingGrantPayload,
+  captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, createCloudTrustOps,
   createAuthAttemptController, resolveServerTargetOrigin, probeServerInfoForAuth, resolveTargetOriginAndPersist,
   formatDesktopCloudStatus,
 } = require('./cloud-runtime-helpers');
@@ -596,64 +596,18 @@ function createCloudRuntime(options) {
     return getState();
   }
 
-  /** @param {{ mode: 'enforce' | 'observe' | 'off', reason?: string }} payload */
-  async function setTrustMode(payload) {
-    if (!isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'setTrustMode payload must be an object');
-    }
-    await deviceTrust.setMode(payload.mode, { reason: payload.reason || '' });
-    tunnelPool.notifyTrustStateChanged();
-    emitStateChanged();
-    return getState();
-  }
-
-  /** @param {Record<string, any>} payload */
-  async function grantStanding(payload) {
-    if (!isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'grantStanding payload must be an object');
-    }
-    const { ttlDays, input } = buildStandingGrantPayload(payload, activeSpaceId, authority());
-    const { grant } = await deviceTrust.issueStandingGrant(input);
-
-    if (activeSession) {
-      try {
-        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.createStandingGrantRemote(serverOrigin, accessToken, input.spaceId, {
-          botId: grant.botId,
-          deviceId: grant.deviceId,
-          logicalRepoKey: grant.logicalRepoKey || null,
-          allowedTier: grant.allowedTier,
-          toolAllowlist: grant.toolAllowlist,
-          pathPrefixes: grant.pathPrefixes,
-          commandPrefixes: grant.commandPrefixes,
-          ttlDays: Math.max(1, Math.round(ttlDays)),
-          localAttestation: JSON.stringify(grant.localAttestation),
-        }));
-      } catch (error) {
-        log(`remote standing-grant sync skipped: ${errorMessageOf(error)}`);
-      }
-    }
-    emitStateChanged();
-    return { grant, state: getState() };
-  }
-
-  /** @param {{ grantId: string }} payload */
-  async function revokeStanding(payload) {
-    if (!isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'revokeStanding payload must be an object');
-    }
-    const grantId = normalizeNonEmptyId(payload.grantId, 'grantId', 256);
-    deviceTrust.revokeStandingGrant(grantId);
-    if (activeSession && activeSpaceId) {
-      const targetSpaceId = activeSpaceId;
-      try {
-        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.revokeStandingGrantRemote(serverOrigin, accessToken, targetSpaceId, grantId));
-      } catch (error) {
-        log(`remote standing-grant revoke skipped: ${errorMessageOf(error)}`);
-      }
-    }
-    emitStateChanged();
-    return getState();
-  }
+  const { setTrustMode, resetTrustAfterTamper, grantStanding, revokeStanding } = createCloudTrustOps({
+    deviceTrust,
+    tunnelPool,
+    apiClient,
+    refreshManager,
+    getActiveSession: () => activeSession,
+    getActiveSpaceId: () => activeSpaceId,
+    authority,
+    emitStateChanged,
+    getState,
+    log,
+  });
 
   /** @param {{ kind: 'cloud-handoff', id: string, method: string, spaceId: string }} task */
   function trackHandoffTask(task) {
@@ -771,6 +725,7 @@ function createCloudRuntime(options) {
     listDevices,
     revokeDevice,
     setTrustMode,
+    resetTrustAfterTamper,
     grantStanding,
     revokeStanding,
     listSyncedCredentials: (/** @type {{ spaceId?: string }} */ opts = {}) => credentialBroker.listSyncedCredentials(opts),

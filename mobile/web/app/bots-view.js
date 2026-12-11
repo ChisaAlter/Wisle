@@ -686,6 +686,48 @@ export async function refreshBotsOverview(/** @type {{ phone: HTMLElement | null
 }
 
 /** Render and wire the compact mobile "大肥鱼" overlay inside `phone`. */
+/** @param {HTMLElement} overlay */
+function captureBotsFocus(overlay) {
+  const doc = overlay.ownerDocument || document;
+  const active = /** @type {HTMLElement | null} */ (doc.activeElement);
+  const prevScroll = overlay.querySelector('.surface-content')?.scrollTop || 0;
+  if (!active || !overlay.contains(active)) return { wasFocused: false, prevScroll };
+  const editing = active.tagName === 'INPUT' || active.tagName === 'TEXTAREA';
+  const input = /** @type {HTMLInputElement} */ (active);
+  return {
+    wasFocused: true,
+    prevScroll,
+    focusKey: active.getAttribute('data-focus-key') || '',
+    focusLabel: active.getAttribute('aria-label'),
+    focusText: active.textContent || '',
+    editing,
+    placeholder: editing ? active.getAttribute('placeholder') : null,
+    selection: editing ? [input.selectionStart, input.selectionEnd] : null,
+  };
+}
+
+/**
+ * @param {HTMLElement} overlay
+ * @param {ReturnType<typeof captureBotsFocus>} saved
+ * @param {string} activeTab
+ * @param {HTMLButtonElement} fallbackBtn
+ */
+function restoreBotsFocus(overlay, saved, activeTab, fallbackBtn) {
+  if (!saved.wasFocused) return;
+  const buttons = /** @type {HTMLButtonElement[]} */ ([...overlay.querySelectorAll('button,[tabindex]')]);
+  const byKey = (/** @type {string} */ k) => buttons.find((n) => n.getAttribute('data-focus-key') === k && !n.disabled);
+  const next = (saved.focusKey ? byKey(saved.focusKey) : null)
+    || (saved.editing ? /** @type {HTMLInputElement | undefined} */ ([...overlay.querySelectorAll('input,textarea')].find((n) => n.getAttribute('placeholder') === saved.placeholder)) : null)
+    || buttons.find((n) => !n.disabled && n.getAttribute('aria-label') === saved.focusLabel && n.textContent === saved.focusText)
+    || byKey(`bots:tab:${activeTab}`)
+    || fallbackBtn;
+  if (!next || (/** @type {any} */ (next)).disabled || next.closest?.('[inert]')) return;
+  next.focus({ preventScroll: true });
+  if (saved.editing && saved.selection && saved.selection[0] !== null && typeof (/** @type {any} */ (next)).setSelectionRange === 'function') {
+    (/** @type {HTMLInputElement} */ (next)).setSelectionRange(saved.selection[0], saved.selection[1]);
+  }
+}
+
 export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state: any, visible: boolean, onBack: () => void }} */ { phone, state, visible, onBack }) {
   if (!phone) return;
   const view = ensureBotsState(state);
@@ -724,13 +766,16 @@ export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state:
 
   const backBtn = actionButton('‹', 'icon-btn', onBack);
   backBtn.setAttribute('aria-label', '返回');
+  backBtn.dataset.focusKey = 'bots:back';
   const refreshBtn = actionButton(view.loading ? '…' : '刷新', 'ghost-btn', () => { void refreshBotsOverview({ phone, state, onBack }); }, view.loading);
+  refreshBtn.dataset.focusKey = 'bots:refresh';
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', null, '大肥鱼'), refreshBtn);
   const tabBar = h('div', { class: 'tiles', role: 'tablist', 'aria-label': '大肥鱼视图' }, ...BOTS_TABS.map(([id, label]) => {
     const tabBtn = actionButton(label, 'tile', () => {
       Object.assign(view, { tab: id, selectedItemUid: '', selectedGroupId: '', selectedThreadId: '', renamingKind: '', renameDraft: '' });
       rerender();
     });
+    tabBtn.dataset.focusKey = `bots:tab:${id}`;
     tabBtn.setAttribute('aria-pressed', String(view.tab === id));
     return tabBtn;
   }));
@@ -745,6 +790,9 @@ export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state:
     },
     onCancelUndo: () => { clearPendingUndoTimer(view); rerender(); },
   });
+  const savedFocus = captureBotsFocus(overlay);
   const content = h('div', { class: 'options surface-content' }, tabBar, ...bodyNodes);
   overlay.replaceChildren(...(undoToast ? [head, content, undoToast] : [head, content]));
+  content.scrollTop = savedFocus.prevScroll;
+  restoreBotsFocus(overlay, savedFocus, view.tab, backBtn);
 }
