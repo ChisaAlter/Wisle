@@ -73,6 +73,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/ws": "^8.18.2",
+    "dsh-shared": "file:vendor/dsh-shared",
     "electron": "44.11.5",
     "electron-builder": "^26.17.0",
     "esbuild": "0.28.2",
@@ -125,6 +126,7 @@
       "!node_modules/node-pty/third_party/**/*.{exe,dll}",
       "!node_modules/node-pty/prebuilds/**/*.pdb",
       "!node_modules/node-pty/prebuilds/!(${platform}-${arch}){,/**/*}",
+      "!node_modules/dsh-shared/**",
       "assets/icon.ico",
       "assets/icon.png",
       "assets/icon.svg",
@@ -304,7 +306,6 @@
     }
   },
   "dependencies": {
-    "dsh-shared": "file:vendor/dsh-shared",
     "electron-updater": "6.8.11",
     "koffi": "3.3.3",
     "ws": "8.23.0",

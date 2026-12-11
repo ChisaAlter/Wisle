@@ -263,7 +263,7 @@ describe('K6 durable parked interrupt semantics', () => {
             })
           }
           if (options.signal?.aborted) {
-            yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'aborted', retryable: false } } }
+            yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'aborted' } } }
             return
           }
           yield { type: 'text-delta', index: 0, text: myTurn === 1 ? 'child initial' : 'grandchild initial' }
