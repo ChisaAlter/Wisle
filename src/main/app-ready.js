@@ -407,6 +407,11 @@ async function runAppReady({
       enablePlugin: (/** @type {any} */ name) => enablePlugin(name, /** @type {any} */ ({ dsh, startHarness: restartWithCleanup })),
       cloudCredentials: (/** @type {any} */ payload) => resolveDesktopCloudCredentials(state, payload),
       cloudStatus: () => readDesktopCloudStatus(state),
+      terminalList: () => state.desktopResources?.pty?.listSessions?.() ?? [],
+      terminalRead: (/** @type {any} */ payload) => (
+        state.desktopResources?.pty?.readSession?.(payload?.id, payload)
+        ?? { ok: false, status: 404, error: 'terminal session not found' }
+      ),
     },
   });
   try {

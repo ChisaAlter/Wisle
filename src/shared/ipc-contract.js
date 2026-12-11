@@ -368,6 +368,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:pty-kill', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(stringArg) },
   { channel: 'shell:pty-data', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:pty-command', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-exit', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Guest preview (harness-owned per sender) --------------------------------------
