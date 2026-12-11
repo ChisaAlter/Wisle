@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const { DAY_MS, RUN_DEFAULT_ALLOWLIST, resolveStandingPathPrefixes } = require('./cloud-handoff');
-const { createCloudError, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const { MAX_STANDING_GRANT_TTL_MS, READ_ONLY_METHODS } = require('./trust-policy');
 
 const hasOwn = (/** @type {object} */ obj, /** @type {string} */ key) => Object.prototype.hasOwnProperty.call(obj, key);
@@ -676,6 +676,96 @@ function formatDesktopCloudStatus(snapshot) {
   };
 }
 
+/**
+ * Create trust mode, tamper reset, and standing-grant operations for cloud runtime.
+ * @param {{
+ *   deviceTrust: any,
+ *   tunnelPool: any,
+ *   apiClient: any,
+ *   refreshManager: { withFreshAuth: (fn: (auth: { serverOrigin: string, accessToken: string }) => Promise<any>) => Promise<any> },
+ *   getActiveSession: () => any,
+ *   getActiveSpaceId: () => string | null,
+ *   authority: () => any,
+ *   emitStateChanged: () => void,
+ *   getState: () => any,
+ *   log: (line: string) => void,
+ * }} deps
+ */
+function createCloudTrustOps(deps) {
+  const { deviceTrust, tunnelPool, apiClient, refreshManager, getActiveSession, getActiveSpaceId, authority, emitStateChanged, getState, log } = deps;
+
+  /** @param {{ mode: 'enforce' | 'observe' | 'off', reason?: string }} payload */
+  async function setTrustMode(payload) {
+    if (!isPlainObject(payload)) {
+      throw createCloudError('VALIDATION_ERROR', 'setTrustMode payload must be an object');
+    }
+    await deviceTrust.setMode(payload.mode, { reason: payload.reason || '' });
+    tunnelPool.notifyTrustStateChanged();
+    emitStateChanged();
+    return getState();
+  }
+
+  /** @param {{ reason?: string }} [payload] */
+  async function resetTrustAfterTamper(payload = {}) {
+    const reason = isPlainObject(payload) && typeof payload.reason === 'string' && payload.reason.trim()
+      ? payload.reason.trim()
+      : undefined;
+    await deviceTrust.resetAfterTamper(reason ? { reason } : {});
+    tunnelPool.notifyTrustStateChanged();
+    emitStateChanged();
+    return getState();
+  }
+
+  /** @param {Record<string, any>} payload */
+  async function grantStanding(payload) {
+    if (!isPlainObject(payload)) {
+      throw createCloudError('VALIDATION_ERROR', 'grantStanding payload must be an object');
+    }
+    const { ttlDays, input } = buildStandingGrantPayload(payload, getActiveSpaceId(), authority());
+    const { grant } = await deviceTrust.issueStandingGrant(input);
+    if (getActiveSession()) {
+      try {
+        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.createStandingGrantRemote(serverOrigin, accessToken, input.spaceId, {
+          botId: grant.botId,
+          deviceId: grant.deviceId,
+          logicalRepoKey: grant.logicalRepoKey || null,
+          allowedTier: grant.allowedTier,
+          toolAllowlist: grant.toolAllowlist,
+          pathPrefixes: grant.pathPrefixes,
+          commandPrefixes: grant.commandPrefixes,
+          ttlDays: Math.max(1, Math.round(ttlDays)),
+          localAttestation: JSON.stringify(grant.localAttestation),
+        }));
+      } catch (error) {
+        log(`remote standing-grant sync skipped: ${errorMessageOf(error)}`);
+      }
+    }
+    emitStateChanged();
+    return { grant, state: getState() };
+  }
+
+  /** @param {{ grantId: string }} payload */
+  async function revokeStanding(payload) {
+    if (!isPlainObject(payload)) {
+      throw createCloudError('VALIDATION_ERROR', 'revokeStanding payload must be an object');
+    }
+    const grantId = normalizeNonEmptyId(payload.grantId, 'grantId', 256);
+    deviceTrust.revokeStandingGrant(grantId);
+    const targetSpaceId = getActiveSpaceId();
+    if (getActiveSession() && targetSpaceId) {
+      try {
+        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.revokeStandingGrantRemote(serverOrigin, accessToken, targetSpaceId, grantId));
+      } catch (error) {
+        log(`remote standing-grant revoke skipped: ${errorMessageOf(error)}`);
+      }
+    }
+    emitStateChanged();
+    return getState();
+  }
+
+  return { setTrustMode, resetTrustAfterTamper, grantStanding, revokeStanding };
+}
+
 module.exports = {
   TUNNEL_CAPABILITIES,
   optionalFiniteTimestampMs,
@@ -693,7 +783,7 @@ module.exports = {
   captureExpectedSession,
   matchesExpectedSession,
   computeNextSpacesSync,
-  buildStandingGrantPayload,
+  createCloudTrustOps,
   createAuthAttemptController,
   resolveServerTargetOrigin,
   probeServerInfoForAuth,

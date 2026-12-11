@@ -402,3 +402,72 @@ test('loadConfigReadOnly does not poison shared canEncryptVerifiedImpl cache whe
   assert.equal(credentialStorageMode(), 'encrypted', 'normal loadConfig must still cache positive safeStorage state');
   assert.equal(availabilityChecks, 3);
 });
+
+test('decrypt-mismatch rejects unconfirmed credential save, then backs up and overwrites when explicitly confirmed', () => {
+  resetDisk();
+  const originalEnvelope = JSON.stringify({
+    version: 'safeStorage-v1',
+    payload: Buffer.from('v10-encrypted-under-legacy-key', 'utf8').toString('base64'),
+  });
+  fs.writeFileSync(credentialsPath(), originalEnvelope, 'utf8');
+  setSafeStorageForTests(fakeSafeStorage({ available: true }));
+
+  // Without explicit confirmation, saving a credential fails with CREDENTIALS_DECRYPT_MISMATCH
+  assert.throws(
+    () => saveConfig({ apiKey: 'sk-fresh-key', githubToken: 'ghp-fresh' }),
+    (err) => err && err.code === 'CREDENTIALS_DECRYPT_MISMATCH',
+  );
+  assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), originalEnvelope);
+
+  // Non-credential settings still save cleanly without touching unreadable credentials.json
+  saveConfig({ theme: 'midnight' });
+  assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), originalEnvelope);
+
+  // Explicit user confirmation backs up the unreadable encrypted file and saves new encrypted credentials
+  const saved = saveConfig(
+    { apiKey: 'sk-fresh-key', githubToken: 'ghp-fresh' },
+    { overwriteUnreadableCredentials: true },
+  );
+  assert.equal(saved.apiKey, 'sk-fresh-key');
+  assert.equal(saved.githubToken, 'ghp-fresh');
+
+  const backups = fs.readdirSync(userData).filter((name) => name.startsWith('credentials.json.unreadable-'));
+  assert.equal(backups.length, 1);
+  const backupPath = path.join(userData, backups[0]);
+  assert.equal(fs.readFileSync(backupPath, 'utf8'), originalEnvelope);
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(backupPath).mode & 0o777, 0o600);
+  }
+
+  const onDisk = fs.readFileSync(credentialsPath(), 'utf8');
+  assert.doesNotMatch(onDisk, /sk-fresh-key/);
+  assert.doesNotMatch(onDisk, /ghp-fresh/);
+  const reloaded = loadConfig();
+  assert.equal(reloaded.apiKey, 'sk-fresh-key');
+  assert.equal(reloaded.githubToken, 'ghp-fresh');
+});
+
+test('overwriteUnreadableCredentials is refused when keychain is unavailable or file is transiently unreadable', () => {
+  resetDisk();
+  setSafeStorageForTests(fakeSafeStorage({ available: true }));
+  saveConfig({ apiKey: 'sk-protected', workspace: userData });
+  const before = fs.readFileSync(credentialsPath(), 'utf8');
+
+  // Keychain unavailable: even overwriteUnreadableCredentials: true must refuse!
+  setSafeStorageForTests(fakeSafeStorage({ available: false }));
+  assert.throws(
+    () => saveConfig({ apiKey: 'sk-overwrite-attempt' }, { overwriteUnreadableCredentials: true }),
+    (err) => err && err.code === 'CREDENTIALS_KEYCHAIN_UNAVAILABLE' && /凭据暂时无法读取/.test(err.message),
+  );
+  assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), before);
+
+  // File unreadable (corrupt/locked): even overwriteUnreadableCredentials: true must refuse!
+  setSafeStorageForTests(fakeSafeStorage({ available: true }));
+  fs.writeFileSync(credentialsPath(), 'not-json', 'utf8');
+  assert.throws(
+    () => saveConfig({ apiKey: 'sk-overwrite-attempt' }, { overwriteUnreadableCredentials: true }),
+    (err) => err && err.code === 'CREDENTIALS_FILE_UNREADABLE' && /凭据暂时无法读取/.test(err.message),
+  );
+  assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), 'not-json');
+});
+
