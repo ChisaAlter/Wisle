@@ -317,7 +317,7 @@ class FakeText extends FakeNode {
   }
 }
 
-const REFLECTED_BOOLEAN = new Set(['hidden', 'disabled', 'open', 'inert', 'readonly', 'required', 'autofocus']);
+const REFLECTED_BOOLEAN = new Set(['hidden', 'disabled', 'inert', 'open', 'readonly', 'required', 'autofocus']);
 
 class FakeElement extends FakeNode {
   constructor(doc, tag, namespaceURI = null) {
@@ -475,15 +475,6 @@ class FakeElement extends FakeNode {
     else this.removeAttribute('disabled');
   }
 
-  get open() {
-    return this.hasAttribute('open');
-  }
-
-  set open(value) {
-    if (value) this.setAttribute('open', '');
-    else this.removeAttribute('open');
-  }
-
   get inert() {
     return this.hasAttribute('inert');
   }
@@ -491,6 +482,15 @@ class FakeElement extends FakeNode {
   set inert(value) {
     if (value) this.setAttribute('inert', '');
     else this.removeAttribute('inert');
+  }
+
+  get open() {
+    return this.hasAttribute('open');
+  }
+
+  set open(value) {
+    if (value) this.setAttribute('open', '');
+    else this.removeAttribute('open');
   }
 
   get title() {

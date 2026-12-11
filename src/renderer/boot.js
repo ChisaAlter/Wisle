@@ -83,6 +83,12 @@ let lastFocusBeforeDrawer = null;
 
 /** @param {boolean} inert */
 function setDrawerBackgroundInert(inert) {
+  if (!drawerEl) return;
+  const setModalInert = (/** @type {any} */ (window)).whaleFocus?.setModalInert;
+  if (typeof setModalInert === 'function') {
+    setModalInert(drawerEl, inert);
+    return;
+  }
   const scene = document.querySelector('.scene');
   if (!scene || !scene.children) return;
   for (const child of scene.children) {
