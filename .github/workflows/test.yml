@@ -214,7 +214,7 @@ jobs:
           retention-days: 30
       - name: Submit signing request (test-signing)
         if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: '25db986f-78fc-420a-84e1-a0774191d7a7'
