@@ -5970,20 +5970,18 @@
       },
       "TS7006": {
         "Parameter 'anchor' implicitly has an 'any' type.": 1,
-        "Parameter 'begin' implicitly has an 'any' type.": 4,
-        "Parameter 'block' implicitly has an 'any' type.": 1,
-        "Parameter 'body' implicitly has an 'any' type.": 1,
+        "Parameter 'begin' implicitly has an 'any' type.": 2,
         "Parameter 'contents' implicitly has an 'any' type.": 1,
         "Parameter 'enabled' implicitly has an 'any' type.": 1,
-        "Parameter 'end' implicitly has an 'any' type.": 4,
-        "Parameter 'file' implicitly has an 'any' type.": 3,
+        "Parameter 'end' implicitly has an 'any' type.": 2,
+        "Parameter 'file' implicitly has an 'any' type.": 2,
         "Parameter 'index' implicitly has an 'any' type.": 1,
         "Parameter 'installAnchor' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 4,
         "Parameter 'names' implicitly has an 'any' type.": 2,
         "Parameter 'packageName' implicitly has an 'any' type.": 2,
         "Parameter 'profileDir' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 4
+        "Parameter 'text' implicitly has an 'any' type.": 3
       }
     },
     "src/main/preview-common.js": {
