@@ -510,3 +510,41 @@ test('feedback.js reschedules placement on document scroll events', () => {
   assert.ok(Number.isFinite(movedBottom) && bottomEdgeAfterScroll <= 440 - 8, `expected scroll trigger to raise stack above scrolled button, got bottom=${movedBottom}`);
   n.close();
 });
+
+test('feedback.js exposes announce(message, options) backed by persistent polite/assertive live regions', () => {
+  const liveAnnouncerSrc = fs.readFileSync(path.join(__dirname, '../shared/live-announcer.js'), 'utf8');
+  const doc = kit.createLauncherDocument();
+  const win = {
+    innerWidth: 1000,
+    innerHeight: 700,
+    addEventListener() {},
+  };
+  const sandbox = {
+    document: doc,
+    window: win,
+    MutationObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: () => 1,
+    setTimeout,
+    clearTimeout,
+    innerWidth: 1000,
+    innerHeight: 700,
+    module: undefined,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(`${domSrc}\n${liveAnnouncerSrc}\n${feedbackSrc}`, sandbox);
+
+  assert.equal(typeof win.shellFeedback.announce, 'function');
+  const regions = doc.querySelectorAll('.whale-live-region');
+  assert.equal(regions.length, 2);
+  assert.equal(regions[0].getAttribute('role'), 'status');
+  assert.equal(regions[1].getAttribute('role'), 'alert');
+
+  assert.equal(win.shellFeedback.announce('已保存设置'), true);
+  assert.equal(regions[0].textContent, '已保存设置');
+  assert.equal(win.shellFeedback.announce('已保存设置'), false);
+
+  assert.equal(win.shellFeedback.announce('连接断开', { politeness: 'assertive' }), true);
+  assert.equal(regions[1].textContent, '连接断开');
+});
+

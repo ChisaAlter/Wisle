@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
@@ -115,6 +117,14 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/publish-android.mjs
+      - name: Attest published Android release assets
+        if: inputs.publish
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: |
+            dist/android/release/Wisle-*-android.apk
+            dist/android/release/android-release.json
+            dist/android/release/SHA512SUMS.txt
       - name: Remove runner signing key
         if: always()
         run: rm -f "$ANDROID_KEYSTORE_PATH"

@@ -159,5 +159,7 @@ scanOpen.addEventListener('click', () => {
 });
 
 el('scan-cancel').addEventListener('click', () => closeScan());
+el('permission-back').addEventListener('click', () => closeScan());
+el('permission-retry').addEventListener('click', () => { void startScan(); });
 
 scanTorch.addEventListener('click', () => toggleTorch());
