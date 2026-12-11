@@ -27,6 +27,7 @@
  * @property {any} bgDesktop — Windows background desktop manager
  * @property {any} commandManager — CLI command manager (macOS/Windows)
  * @property {boolean} updateInstalling — legacy/launcher update installer is actively running
+ * @property {boolean} startupUiReady — true once tray or launcher UI is created
  */
 
 /**
@@ -60,6 +61,7 @@ function createShellState() {
     bgDesktop: null,
     commandManager: null,
     updateInstalling: false,
+    startupUiReady: false,
   };
 }
 

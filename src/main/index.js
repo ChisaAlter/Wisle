@@ -1,4 +1,4 @@
-const { app, safeStorage } = require('electron');
+const { app, dialog, safeStorage } = require('electron');
 // Respect OS/Electron GPU power policy by default (gpu-tier.js handles low-power hints);
 // opt in to discrete GPU only when explicitly requested.
 if (process.env.DSHD_FORCE_HIGH_PERF_GPU === '1') {
@@ -20,6 +20,7 @@ const {
   showMain,
 } = require('./window');
 const { createMainFailureReporter } = require('./crash-report');
+const { createFatalStartupHandler } = require('./fatal-startup');
 const { qaFlag, qaRemoteMode: readRemoteMode } = require('./qa-gate');
 const { createProjectEnvironment } = require('./project-environment');
 const { createShellState } = require('./app-shell-state');
@@ -44,28 +45,66 @@ function qaRemoteMode() {
 }
 
 const dsh = new DshManager();
+const state = createShellState();
+const reportMainFailure = createMainFailureReporter({
+  directory: () => crashLogDir(),
+  isReady: () => app.isReady() && state.startupUiReady,
+  describeApp: () => ({
+    name: PRODUCT_NAME,
+    version: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron || '',
+    node: process.versions.node || '',
+    locale: app.isReady() ? app.getLocale() : '',
+  }),
+});
+const handleFatalStartup = createFatalStartupHandler({
+  productName: PRODUCT_NAME,
+  log: (message, level = 'error') => dsh.log(message, level),
+  report: reportMainFailure,
+  isAppReady: () => app.isReady(),
+  isDialogSuppressed: () => qaEnv('DSH_QA_SHELL') || qaEnv('DSH_SMOKE'),
+  showErrorDialog: ({ title, message, detail }) => dialog.showMessageBox({
+    type: 'error',
+    title,
+    message,
+    detail,
+    buttons: ['关闭'],
+    defaultId: 0,
+    noLink: true,
+  }),
+  releaseSingleInstanceLock: () => app.releaseSingleInstanceLock(),
+  exit: (code) => app.exit(code),
+});
 // Broken-pipe hardening must precede anything that can write to stdio or run
 // the in-process ChisaCode daemon (see docs/superpowers/plans/
 // 2026-08-28-remote-epipe-hardening.md).
-const { installStdioGuard, installUncaughtBrokenPipeGuard } = require('./stdio-guard');
+const {
+  installStdioGuard,
+  installUncaughtBrokenPipeGuard,
+  shouldSwallowUncaught,
+} = require('./stdio-guard');
 installStdioGuard({ log: (message) => dsh.log(message, 'app') });
 installUncaughtBrokenPipeGuard({
   log: (message) => dsh.log(message, 'app'),
-  // An uncaught error is never answered with a native error box: it lands in the
-  // log and in a crash report file next to the renderer ones.
-  report: createMainFailureReporter({
-    directory: () => crashLogDir(),
-    isReady: () => app.isReady(),
-    describeApp: () => ({
-      name: PRODUCT_NAME,
-      version: app.getVersion(),
-      platform: process.platform,
-      arch: process.arch,
-      electron: process.versions.electron || '',
-      node: process.versions.node || '',
-      locale: app.isReady() ? app.getLocale() : '',
-    }),
-  }),
+  // After startup UI is ready, an uncaught error is never answered with a
+  // native error box: it lands in the log and in a crash report file.
+  report: reportMainFailure,
+  isStartupPhase: () => !state.startupUiReady,
+  onFatalStartup: (err) => handleFatalStartup(err, 'uncaughtException'),
+});
+process.on('unhandledRejection', (reason) => {
+  if (shouldSwallowUncaught(reason)) {
+    dsh.log(`忽略断管写入拒绝：${reason instanceof Error ? reason.message : String(reason)}`, 'app');
+    return;
+  }
+  if (!state.startupUiReady) {
+    void handleFatalStartup(reason, 'unhandledRejection');
+    return;
+  }
+  const detail = reason instanceof Error && reason.stack ? reason.stack : String(reason);
+  dsh.log(`主进程未处理 Promise 拒绝：${detail}`, 'error');
 });
 // Product remote = full ChisaCode daemon + offer v2 (not HTTP RemoteGateway).
 const remote = new DshdRemote(/** @type {any} */ ({
@@ -114,8 +153,6 @@ async function setRemoteFromQa(patch) {
   }
   return remote && typeof remote.snapshot === 'function' ? remote.snapshot() : null;
 }
-
-const state = createShellState();
 
 function quitApp() {
   if (state.quitInProgress) return;
@@ -281,6 +318,8 @@ if (gotLock) {
         void smoke.runSmoke(getMainWindow());
       }
     }
+  }).catch((error) => {
+    void handleFatalStartup(error, 'whenReady');
   });
 
   lifecycle.registerQuitHandlers();

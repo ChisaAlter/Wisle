@@ -553,6 +553,7 @@ async function runAppReady({
       },
     } : {}),
   }));
+  state.startupUiReady = true;
 
   installApprovalMonitor(state, dsh);
   installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow });
