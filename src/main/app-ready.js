@@ -428,7 +428,12 @@ async function runAppReady({
       beforeInstall: () => commandManager.idle(),
       log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
-    installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
+    installDesktopCloudRuntime(state, dsh, {
+      taskProtection,
+      presentNativeMessageBox,
+      deepLinks,
+      isLauncherPackage,
+    });
   }
   await yieldTurn();
   const openBgDesktopPanel = installBackgroundDesktop(state, dsh, taskProtection);
