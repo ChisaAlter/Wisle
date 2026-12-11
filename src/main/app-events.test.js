@@ -128,3 +128,56 @@ test('second-instance routes allowlisted --launcher-tab handoffs to openLauncher
   assert.deepEqual(openedTabs, ['import', 'plugins']);
   assert.equal(foregroundCalls, 2);
 });
+
+test('open-url refocuses foreground for dsh://open and dsh://open/ without calling onDeepLinkUrl', () => {
+  const app = new EventEmitter();
+  const registerAppEvents = loadAppEvents({ app });
+  let foregroundCalls = 0;
+  const deepLinkUrls = [];
+
+  registerAppEvents({
+    state: {},
+    showForeground: () => { foregroundCalls += 1; },
+    log: () => {},
+    onDeepLinkUrl: (rawUrl) => { deepLinkUrls.push(rawUrl); },
+  });
+
+  for (const url of ['dsh://open', 'dsh://open/', '  DSH://OPEN/  ']) {
+    let prevented = false;
+    app.emit('open-url', { preventDefault: () => { prevented = true; } }, url);
+    assert.equal(prevented, true, `${url} must prevent default`);
+  }
+
+  assert.equal(foregroundCalls, 3);
+  assert.deepEqual(deepLinkUrls, []);
+});
+
+test('open-url ignores malformed dsh:// URLs while keeping wisle:// deep-link routing', async () => {
+  const app = new EventEmitter();
+  const registerAppEvents = loadAppEvents({ app });
+  const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => false });
+  let foregroundCalls = 0;
+
+  registerAppEvents({
+    state: {},
+    showForeground: () => { foregroundCalls += 1; },
+    log: () => {},
+    onDeepLinkUrl: (rawUrl) => deepLinks.enqueueUrl(rawUrl),
+  });
+
+  for (const badUrl of ['dsh://open/extra', 'dsh://open?token=secret', 'dsh://other', 'dsh://user:pass@open']) {
+    let prevented = false;
+    app.emit('open-url', { preventDefault: () => { prevented = true; } }, badUrl);
+    assert.equal(prevented, true);
+  }
+  assert.equal(foregroundCalls, 0, 'malformed dsh:// URLs must not raise foreground window');
+  assert.equal(deepLinks.pendingCount(), 0, 'malformed dsh:// URLs must be rejected by wisle deep-link parser');
+
+  app.emit('open-url', { preventDefault: () => {} }, 'wisle://cloud/callback?code=ok');
+  assert.equal(foregroundCalls, 0);
+  assert.equal(deepLinks.pendingCount(), 1);
+
+  const received = [];
+  await deepLinks.flush((link) => { received.push(link.rawUrl); });
+  assert.deepEqual(received, ['wisle://cloud/callback?code=ok']);
+});

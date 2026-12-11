@@ -39,6 +39,10 @@ function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecond
 
   app.on('open-url', (/** @type {any} */ event, /** @type {string} */ rawUrl) => {
     event.preventDefault();
+    if (typeof rawUrl === 'string' && /^dsh:\/\/open\/?$/i.test(rawUrl.trim())) {
+      showForeground();
+      return;
+    }
     if (typeof onDeepLinkUrl === 'function') {
       onDeepLinkUrl(rawUrl);
     }

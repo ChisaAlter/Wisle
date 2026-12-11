@@ -14,8 +14,9 @@ const { currentVersion } = require('./update');
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {{ sessionCookie: string }} deps.dsh
+ * @param {() => void} [deps.showForeground]
  */
-function createDesktopAccount({ state, dsh }) {
+function createDesktopAccount({ state, dsh, showForeground }) {
   // Desktop account integration is optional and never owns workspace entry.
   /** @type {any} */
   let welcomeBackend;
@@ -23,6 +24,8 @@ function createDesktopAccount({ state, dsh }) {
   let welcomeLocale;
   /** @type {any} */
   let openedAttempt;
+  /** @type {any} */
+  let returnedAttempt;
   /** @type {any} */
   let previousAccountStatus;
   /** @type {(() => void)|undefined} */
@@ -59,6 +62,15 @@ function createDesktopAccount({ state, dsh }) {
       if (attempt?.phase === 'waiting-browser' && attempt.authorizeUrl !== undefined && openedAttempt !== attempt.id) {
         openedAttempt = attempt.id;
         void require('./open-external').openExternalHttp(platformLoginUrl(attempt.authorizeUrl)).catch(() => undefined);
+      }
+      if (
+        attempt?.id !== undefined
+        && (attempt.phase === 'succeeded' || attempt.phase === 'failed' || attempt.phase === 'expired')
+        && openedAttempt === attempt.id
+        && returnedAttempt !== attempt.id
+      ) {
+        returnedAttempt = attempt.id;
+        showForeground?.();
       }
       previousAccountStatus = accountState.status;
     }, () => {
