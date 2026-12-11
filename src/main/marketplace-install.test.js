@@ -1457,11 +1457,19 @@ test('Developer mode permits valid local link: sideloading while rejecting trave
   const outsideFile = path.join(dshHomeDir, 'outside-secret.txt');
   fs.writeFileSync(outsideFile, 'secret');
   const escapeLink = path.join(localDir, 'escape-link');
-  fs.symlinkSync(outsideFile, escapeLink);
-  const escaped = validateLocalSideloadPath(localDir);
-  assert.equal(escaped.ok, false);
-  assert.match(escaped.error, /符号链接|escape/i);
-  fs.unlinkSync(escapeLink);
+  let symlinkCreated = false;
+  try {
+    fs.symlinkSync(outsideFile, escapeLink);
+    symlinkCreated = true;
+  } catch (err) {
+    if (process.platform !== 'win32' || err?.code !== 'EPERM') throw err;
+  }
+  if (symlinkCreated) {
+    const escaped = validateLocalSideloadPath(localDir);
+    assert.equal(escaped.ok, false);
+    assert.match(escaped.error, /符号链接|escape/i);
+    fs.unlinkSync(escapeLink);
+  }
 
   // Sideloading is blocked when Developer mode is disabled
   const blocked = await sideloadLocalPlugin(localDir, { developerMode: false });
@@ -1491,6 +1499,33 @@ test('Developer mode permits valid local link: sideloading while rejecting trave
   assert.equal(allowed.ok, true, allowed.error);
   assert.equal(allowed.isLocalDev, true);
   assert.equal(allowed.packageName, '@community/note-sync');
+});
+
+test('pluginEnv inherits cached login-shell variables and preserves desktop DSH_HOME', (t) => {
+  const { pluginEnv } = require('./marketplace-install');
+  const {
+    setCachedLoginShellEnvironment,
+    resetLoginShellEnvironmentCache,
+  } = require('../shared/login-shell-environment');
+  const { getDesktopDshHome } = require('../shared/dsh-home');
+  t.after(() => {
+    resetLoginShellEnvironmentCache();
+  });
+
+  const loginBinDir = path.join(os.tmpdir(), 'wisle-plugin-login-bin');
+  setCachedLoginShellEnvironment({
+    PATH: [loginBinDir, '/usr/bin'].join(path.delimiter),
+    HTTPS_PROXY: 'http://corp-proxy:8443',
+    npm_config_registry: 'https://registry.internal.example/',
+    DSH_HOME: '/shell/override/dsh-home',
+  });
+
+  const env = pluginEnv(null);
+  assert.equal(env.HTTPS_PROXY, 'http://corp-proxy:8443');
+  assert.equal(env.npm_config_registry, 'https://registry.internal.example/');
+  assert.ok(env.PATH.includes(loginBinDir));
+  assert.equal(env.DSH_HOME, getDesktopDshHome());
+  assert.equal(env.CI, '1');
 });
 
 test('resolveCli builds Electron runner options with runtime/bin and --expose-internals', (t) => {

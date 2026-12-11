@@ -8,7 +8,7 @@ const {
   parkRemoteSnapshot,
 } = require('./config');
 const { normalizeRemotePatch } = require('./remote-patch');
-const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings, openMarketplace } = require('./window');
+const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings } = require('./window');
 const { applyAppTheme } = require('./chrome');
 const { currentVersion } = require('./update');
 const { registerLauncherChannels, configPayload } = require('./ipc-launcher');
@@ -25,6 +25,7 @@ const { withUpdateCenter } = require('./update-center/legacy');
 const { createLauncherConfirm } = require('../launcher/launcher-confirm');
 const { gitIpcNull, guardGitIpc } = require('./git-ipc-guard');
 const { watchWorkspaceRegistrations } = require('./git-workspace-watch');
+const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
 const { IPC_ROLES } = require('../shared/ipc-roles');
@@ -386,13 +387,6 @@ function registerIpc({
     });
   });
 
-  handle('shell:refresh-marketplace', async (_event, options = {}) => {
-    return require('./marketplace-catalog').listMarketplace({
-      refresh: true,
-      locale: options?.locale,
-    });
-  });
-
   handle('shell:list-wallpaper-catalog', async (_event, query = {}) => (
     require('./wallpaper-catalog').listWallpaperCatalog(wallpaperCatalogQuery(query))
   ));
@@ -414,21 +408,6 @@ function registerIpc({
       refresh: Boolean(options?.refresh),
       token: config.githubToken,
     });
-  });
-
-  handle('shell:install-plugin', async (/** @type {any} */ event, /** @type {any} */ spec, /** @type {Record<string, any>} */ options = {}) => {
-    const config = loadConfig();
-    const result = await require('./marketplace-install').installPlugin(spec, {
-      token: config.githubToken,
-      allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
-      ...(config.developerMode === true ? { developerMode: true } : {}),
-      onProgress: (payload) => sendPluginProgress(event, payload),
-    });
-    if (result?.ok === true && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object' && result.pluginId) {
-      const { setPluginCapabilities } = require('./plugin-capabilities');
-      setPluginCapabilities(result.pluginId, options.grantedCapabilities);
-    }
-    return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
   });
 
   handle('shell:install-marketplace-plugin', async (/** @type {any} */ event, /** @type {any} */ id, /** @type {Record<string, any>} */ options = {}) => {
@@ -568,9 +547,6 @@ function registerIpc({
   handle('shell:set-plugin-capability', (/** @type {any} */ _event, /** @type {any} */ pluginId, /** @type {any} */ capability, /** @type {any} */ granted) => {
     return require('./plugin-capabilities').setPluginCapability(pluginId, capability, granted);
   });
-
-  handle('shell:open-marketplace', () => openMarketplace());
-
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
   // which would strand the titlebar progress toast in the loading state.
@@ -627,6 +603,7 @@ function registerIpc({
   // unauthorized. Push a signal when the registry changes so ui-git refreshes
   // as soon as the trust roots are live instead of waiting for window focus.
   const stopWorkspaceWatch = watchWorkspaceRegistrations(() => {
+    invalidateWorkspaceAuthorities();
     const contents = getHarnessWebContents();
     if (contents && !contents.isDestroyed()) {
       contents.send('shell:git-workspaces-changed');

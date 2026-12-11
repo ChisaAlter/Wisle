@@ -540,14 +540,20 @@ function createStarPromptController(deps = {}) {
     clearIdleTimer();
     clearAutoHideTimer();
     starAttemptId += 1;
+    let opened = false;
     try {
-      await openExternal(REPO_URL);
+      const result = await openExternal(REPO_URL);
+      opened = result !== false;
     } catch (error) {
       log(`[star-prompt] openExternal failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (disposed) return { ok: false, reason: 'disposed' };
     sessionDismissed = true;
-    persistStarPrompt({ snoozedUntil: new Date(now() + SNOOZE_DURATION_MS).toISOString() });
+    if (opened) {
+      persistStarPrompt({ dismissedForever: true });
+    } else {
+      persistStarPrompt({ snoozedUntil: new Date(now() + SNOOZE_DURATION_MS).toISOString() });
+    }
     resetToHidden({ push: true, forcePush: true });
     return { ok: true };
   }

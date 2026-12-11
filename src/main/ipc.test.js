@@ -172,11 +172,15 @@ function loadIpc(options = {}) {
     normalizeLauncherConfigPatch: (patch) => patch || {},
     credentialStorageMode: options.credentialStorageMode || (() => 'encrypted'),
   });
-  stub('./window', {
+  const windowGetters = {
     getMainWindow: options.getMainWindow || (() => null),
     getHarnessWebContents: options.getHarnessWebContents || (() => null),
     getHarnessOrigin: options.getHarnessOrigin || (() => null),
     getLauncherWindow: () => null,
+  };
+  stub('./window-registry', windowGetters);
+  stub('./window', {
+    ...windowGetters,
     hideHarnessView: options.hideHarnessView || (() => {}),
     dismissMainWindow: options.dismissMainWindow || (() => false),
     openHarnessSettings() {},
@@ -342,17 +346,23 @@ function loadIpc(options = {}) {
     openuiApi: options.openuiApi || (async () => ({ status: 200, body: {} })),
     openuiBundle: options.openuiBundle || (async () => ''),
   });
-  stub('./ipc-authorization', {
-    assertIpcSender: options.actualAuthorization ? assertIpcSender : function (event, roles) {
-      const allowed = new Set(roles);
-      if (!event?.role || !allowed.has(event.role)) {
-        const error = new Error('Unauthorized IPC sender');
-        error.code = 'ERR_DSH_IPC_SENDER';
-        throw error;
-      }
-      return event.role;
-    },
-  });
+  if (options.actualAuthorization) {
+    const authPath = require.resolve('./ipc-authorization');
+    restoreEntries.push({ filename: authPath, previous: require.cache[authPath] });
+    delete require.cache[authPath];
+  } else {
+    stub('./ipc-authorization', {
+      assertIpcSender: function (event, roles) {
+        const allowed = new Set(roles);
+        if (!event?.role || !allowed.has(event.role)) {
+          const error = new Error('Unauthorized IPC sender');
+          error.code = 'ERR_DSH_IPC_SENDER';
+          throw error;
+        }
+        return event.role;
+      },
+    });
+  }
 
   const previousIpc = require.cache[ipcPath];
   const previousProfileOps = require.cache[profileOpsPath];
@@ -844,15 +854,13 @@ test('shell:list-marketplace forwards locale and refresh without a GitHub token'
   }
 });
 
-test('shell:refresh-marketplace forwards locale without defaulting to zh', async () => {
+test('orphaned marketplace and launcher channels are not registered', () => {
   const ipc = loadIpc();
   try {
-    await ipc.invoke('shell:refresh-marketplace', harnessEvent());
-    await ipc.invoke('shell:refresh-marketplace', harnessEvent(), { locale: 'en', token: 'renderer-token' });
-    assert.deepEqual(ipc.listMarketplaceCalls, [
-      { locale: undefined, refresh: true },
-      { locale: 'en', refresh: true },
-    ]);
+    assert.equal(ipc.handlers.has('shell:refresh-marketplace'), false);
+    assert.equal(ipc.handlers.has('shell:install-plugin'), false);
+    assert.equal(ipc.handlers.has('shell:open-marketplace'), false);
+    assert.equal(ipc.handlers.has('shell:disable-plugins'), false);
   } finally {
     ipc.restore();
   }
@@ -864,7 +872,6 @@ test('marketplace catalog and plugin channels reject marketplace senders', async
     const sender = leftoverMarketplaceEvent();
     const unauthorized = (error) => error.code === 'ERR_DSH_IPC_SENDER';
     await assert.rejects(() => ipc.invoke('shell:list-marketplace', sender, {}), unauthorized);
-    await assert.rejects(() => ipc.invoke('shell:refresh-marketplace', sender), unauthorized);
     await assert.rejects(() => ipc.invoke('shell:list-installed-plugins', sender), unauthorized);
     await assert.rejects(() => ipc.invoke('shell:uninstall-plugin', sender, 'pkg'), unauthorized);
     await assert.rejects(() => ipc.invoke('shell:install-marketplace-plugin', sender, 'owner/name'), unauthorized);
@@ -1053,44 +1060,6 @@ test('shell:uninstall-plugin defers restart until shell:reload-harness is invoke
     assert.equal(result.ok, true);
     assert.equal(result.restartPending, true);
     assert.equal(ipc.startHarness(), 0);
-  } finally {
-    ipc.restore();
-  }
-});
-
-test('shell:install-plugin defers restart by default and keeps ok when explicit restart throws', async () => {
-  const ipc = loadIpc({
-    startHarness: async () => {
-      throw new Error('spawn failed');
-    },
-  });
-  try {
-    const result = await ipc.invoke('shell:install-plugin', harnessEvent(), 'github:owner/repo');
-    assert.equal(result.ok, true);
-    assert.equal(result.restartPending, true);
-    assert.equal(ipc.startHarness(), 0);
-    const immediate = await ipc.invoke('shell:install-plugin', harnessEvent(), 'github:owner/repo', { restart: true });
-    assert.equal(immediate.ok, true);
-    assert.equal(immediate.harnessStarted, false);
-    assert.equal(ipc.startHarness(), 1);
-  } finally {
-    ipc.restore();
-  }
-});
-
-test('shell:install-plugin does not spread renderer options onto the installer', async () => {
-  const ipc = loadIpc();
-  try {
-    await ipc.invoke(
-      'shell:install-plugin',
-      harnessEvent(),
-      'github:acme/demo',
-      { allowBuilds: ['demo'], runPlugin: () => {}, token: 'renderer-token' },
-    );
-    const opts = ipc.installPluginCalls[0].options;
-    assert.deepEqual(Object.keys(opts).sort(), ['allowBuilds', 'onProgress', 'token']);
-    assert.equal(opts.token, 'secret-token');
-    assert.equal(opts.runPlugin, undefined);
   } finally {
     ipc.restore();
   }
@@ -2009,25 +1978,6 @@ test('slim disable-suspects-and-start refuses unreadable runtime config without 
   }
 });
 
-test('disable-plugins batch writes once and restarts harness once', async () => {
-  const ipc = loadIpc({
-    dsh: {
-      state: 'ready',
-      logs: [],
-      snapshot: () => ({ state: 'ready' }),
-    },
-  });
-  try {
-    const result = await ipc.invoke('shell:disable-plugins', launcherEvent(), ['a-pack', 'b-pack']);
-    assert.equal(result.ok, true);
-    assert.equal(result.harnessRestarted, true);
-    assert.equal(ipc.startHarness(), 1);
-    assert.deepEqual(ipc.saveConfigCalls[0].disabledPlugins.sort(), ['a-pack', 'b-pack']);
-  } finally {
-    ipc.restore();
-  }
-});
-
 test('disable-plugin restarts harness when kernel is ready without startDesktop', async () => {
   const ipc = loadIpc({
     dsh: {
@@ -2063,10 +2013,6 @@ test('disable-plugin rejects desktop built-in dsh-im aliases without writing con
       assert.equal(result.ok, false);
       assert.equal(result.error, 'desktop-builtin');
     }
-    const batch = await ipc.invoke('shell:disable-plugins', launcherEvent(), ['user-pack', 'dsh-im']);
-    assert.equal(batch.ok, false);
-    assert.equal(batch.error, 'desktop-builtin');
-    assert.equal(batch.name, 'dsh-im');
     assert.equal(ipc.saveConfigCalls.length, 0);
     assert.equal(ipc.startHarness(), 0);
   } finally {
@@ -2086,10 +2032,6 @@ test('disable-plugin rejects the desktop built-in usage-panel without writing co
     const single = await ipc.invoke('shell:disable-plugin', launcherEvent(), 'dsh-usage-panel');
     assert.equal(single.ok, false);
     assert.equal(single.error, 'desktop-builtin');
-    const batch = await ipc.invoke('shell:disable-plugins', launcherEvent(), ['user-pack', 'dsh-usage-panel']);
-    assert.equal(batch.ok, false);
-    assert.equal(batch.error, 'desktop-builtin');
-    assert.equal(batch.name, 'dsh-usage-panel');
     assert.equal(ipc.saveConfigCalls.length, 0);
     assert.equal(ipc.startHarness(), 0);
   } finally {

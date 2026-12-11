@@ -246,3 +246,35 @@ test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar 
   const handoffSlice = src.slice(handoffStart);
   assert.match(handoffSlice, /if\s*\(!decoded\)\s*return\s+null/);
 });
+
+test('every desktop renderer HTML shell has a non-empty <title> and key shells expose <main> and <h1>', () => {
+  const htmlFiles = fs.readdirSync(path.join(ROOT, 'src', 'renderer'))
+    .filter((name) => name.endsWith('.html'))
+    .sort();
+  assert.ok(htmlFiles.length > 0, 'expected renderer HTML files');
+
+  const missingTitles = [];
+  for (const name of htmlFiles) {
+    const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
+    const titleMatch = html.match(/<title>([^<]*)<\/title>/i);
+    if (!titleMatch || titleMatch[1].trim().length === 0) {
+      missingTitles.push(name);
+    }
+  }
+  assert.deepEqual(missingTitles, [], `renderer HTML files missing non-empty <title>: ${missingTitles.join(', ')}`);
+
+  for (const name of ['launcher.html', 'boot.html', 'bg-desktop-panel.html', 'update-dialog.html']) {
+    const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
+    assert.match(html, /<main\b/i, `${name} must expose a <main> landmark`);
+    assert.match(html, /<h1\b/i, `${name} must expose an <h1> heading`);
+  }
+});
+
+test('desktop and mobile status-indicator primitives stay in sync', () => {
+  const sharedStatus = require('./status-indicator');
+  const mobileStatus = require('../../mobile/web/ui/status-indicator.js');
+  assert.deepEqual([...sharedStatus.STATUS_STATES], [...mobileStatus.STATUS_STATES]);
+  for (const state of sharedStatus.STATUS_STATES) {
+    assert.deepEqual(sharedStatus.getStatusMeta(state), mobileStatus.getStatusMeta(state));
+  }
+});

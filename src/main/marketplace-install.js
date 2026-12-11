@@ -8,6 +8,7 @@ const { harnessRoot } = require('./paths');
 const { resolveDshBinEntry } = require('../shared/dsh-install-anchor');
 const { resolvePnpmEntry, desktopCliArgs, resolvePluginNodeRunner, desktopPluginNodeEnv, withProfilePackageLock } = require('./pnpm-runtime');
 const { childSpawnEnv } = require('../shared/child-spawn-env');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 const { atomicWriteFileSync, createUniqueDir, renameWithRetrySync, safeRemove, safeRemoveSync } = require('../shared/fs-safe');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { ensureDirectoryLink } = require('./desktop-plugin-link');
@@ -20,12 +21,7 @@ const {
   isValidAllowBuild,
   normalizeAllowBuilds,
 } = require('../host/install-dsh-plugin-client');
-const {
-  GITHUB_PATH_SPEC,
-  parseGithubSpec,
-  githubIdentity,
-  isAllowedMarketplaceSpec,
-} = require('./marketplace-spec');
+const { GITHUB_PATH_SPEC, parseGithubSpec, githubIdentity, isAllowedMarketplaceSpec } = require('./marketplace-spec');
 const { prepareLocalSideload, findInvalidDesktopManifest } = require('./marketplace-sideload');
 const {
   resolveMarketplaceUpdate,
@@ -46,14 +42,14 @@ function isBuildApprovalFailure(code, allowBuilds) {
   return code !== 0 && Array.isArray(allowBuilds) && allowBuilds.length > 0;
 }
 
-function pluginEnv(nodeBin) {
+function pluginEnv(nodeBin, baseEnv = getCachedLoginShellEnvironment()) {
   const runner = typeof nodeBin === 'string'
     ? { nodeBin, envExtra: {}, isElectron: false, nodeBinDir: null }
     : (nodeBin || {});
   const extras = [];
   if (runner.nodeBin) extras.push(path.dirname(runner.nodeBin));
-  if (process.env.APPDATA) extras.push(path.join(process.env.APPDATA, 'npm'));
-  const base = childSpawnEnv(loadConfig(), { extras });
+  if (baseEnv.APPDATA) extras.push(path.join(baseEnv.APPDATA, 'npm'));
+  const base = childSpawnEnv(loadConfig(), { extras, baseEnv });
   const env = desktopPluginNodeEnv(base, {
     executable: runner.nodeBin,
     nodeBinDir: runner.nodeBinDir,
@@ -113,10 +109,11 @@ function resolveCli(options = {}) {
   };
 }
 
-function runPlugin(args, onProgress, resolveOptions = {}) {
+async function runPlugin(args, onProgress, resolveOptions = {}) {
+  await awaitLoginShellEnvironment();
   const resolved = resolveCli(resolveOptions);
   if (!resolved.ok) {
-    return Promise.resolve({ ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] });
+    return { ok: false, code: 127, log: resolved.error, needsAllowBuilds: false, allowBuilds: [] };
   }
   const env = pluginEnv(resolved);
   const cliArgs = [
@@ -727,10 +724,10 @@ async function installPlugin(spec, options = {}) {
   if (!name) return { ok: false, error: '缺少安装规格' };
   return withPluginLock(async () => {
     if (name.startsWith('link:')) {
-      const prepared = prepareLocalSideload(name, options);
-      if (!prepared.ok) return { ok: false, error: prepared.error };
-      const { added, failure } = await addAndValidate(prepared.spec, options);
-      return failure || { ...added, pluginId: prepared.packageName, packageName: prepared.packageName, isLocalDev: true, localPath: prepared.dir };
+      const p = prepareLocalSideload(name, options);
+      if (!p.ok) return { ok: false, error: p.error };
+      const { added, failure } = await addAndValidate(p.spec, options);
+      return failure || { ...added, pluginId: p.packageName, packageName: p.packageName, isLocalDev: true, localPath: p.dir };
     }
     if (!isValidGithubSpec(name)) return { ok: false, error: '仅支持 github:owner/repo[#ref] 安装规格' };
     if (isDroppedInstallSpec(name)) return { ok: false, error: '该插件已退役，不再提供安装' };
@@ -738,12 +735,11 @@ async function installPlugin(spec, options = {}) {
     return failure || added;
   }, options);
 }
-
 /** @param {string} dirPath @param {Record<string, any>} [options] */
-async function sideloadLocalPlugin(dirPath, options = {}) {
-  const prepared = prepareLocalSideload(dirPath, options);
-  return prepared.ok ? installPlugin(prepared.spec, options) : { ok: false, error: prepared.error };
-}
+const sideloadLocalPlugin = async (dirPath, options = {}) => {
+  const p = prepareLocalSideload(dirPath, options);
+  return p.ok ? installPlugin(p.spec, options) : { ok: false, error: p.error };
+};
 
 /** Launcher-import registry spec: `name@1.2.3` / `name@^1.2.3` / `name@~1.2.3`. */
 const IMPORT_REGISTRY_VERSION = /^[\^~]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -955,6 +951,7 @@ module.exports = {
   installMarketplacePlugin,
   updateMarketplacePlugin,
   updateMarketplacePlugins,
+  pluginEnv,
   runPlugin,
   resolveCli,
   registerHostQuiesceHandler,

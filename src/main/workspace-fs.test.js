@@ -568,34 +568,35 @@ test('writeFile replaces utf8 text and rejects traversal, directories, and overs
   }
 });
 
-test('readFile, readFileMedia, and writeFile pass resolved.base to avoid double authority scans', async () => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-single-scan-'));
-  let listCalls = 0;
-  setWorkspaceAuthority(createWorkspaceAuthority({
-    workspace: cwd,
-    listRegisteredWorkspaces: () => {
-      listCalls += 1;
-      return [];
-    },
-  }));
+test('readFile, readFileMedia, and writeFile invoke workspace root authorization at most once per call', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-once-'));
   try {
-    fs.writeFileSync(path.join(cwd, 'a.txt'), 'hello\n');
-    fs.writeFileSync(path.join(cwd, 'b.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    fs.writeFileSync(path.join(cwd, 'note.txt'), 'hello\n', 'utf8');
+    // Minimal 1x1 PNG header bytes
+    fs.writeFileSync(path.join(cwd, 'pixel.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    let authCalls = 0;
+    setWorkspaceAuthority(createWorkspaceAuthority({
+      workspace: cwd,
+      listRegisteredWorkspaces: () => {
+        authCalls += 1;
+        return [];
+      },
+    }));
 
-    listCalls = 0;
-    const read = await readFile(cwd, 'a.txt');
-    assert.equal(read.ok, true);
-    assert.equal(listCalls, 1, 'readFile must resolve workspace authority once, not twice');
+    authCalls = 0;
+    const readRes = await readFile(cwd, 'note.txt');
+    assert.equal(readRes.ok, true);
+    assert.equal(authCalls, 1, 'readFile should authorize workspace root at most once');
 
-    listCalls = 0;
-    const media = await readFileMedia(cwd, 'b.png');
-    assert.equal(media.ok, true);
-    assert.equal(listCalls, 1, 'readFileMedia must resolve workspace authority once, not twice');
+    authCalls = 0;
+    const mediaRes = await readFileMedia(cwd, 'pixel.png');
+    assert.equal(mediaRes.ok, true);
+    assert.equal(authCalls, 1, 'readFileMedia should authorize workspace root at most once');
 
-    listCalls = 0;
-    const written = await writeFile(cwd, 'c.txt', 'saved\n');
-    assert.equal(written.ok, true);
-    assert.equal(listCalls, 1, 'writeFile must resolve workspace authority once, not twice');
+    authCalls = 0;
+    const writeRes = await writeFile(cwd, 'note.txt', 'updated\n');
+    assert.equal(writeRes.ok, true);
+    assert.equal(authCalls, 1, 'writeFile should authorize workspace root at most once');
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
