@@ -94,6 +94,7 @@ function registerIpc({
   updateCenter = null, openUpdateCenter = () => {},
   onConfigChanged = /** @type {((next: Record<string, any>, patch?: Record<string, any>) => void) | undefined} */ (undefined),
   cloudRuntime = null,
+  presentNativeMessageBox = /** @type {((options: Record<string, any>) => Promise<{ response?: number }>) | undefined} */ (undefined),
 }) {
   // Every channel mounts through the shared wrapper: the IPC contract
   // authorizes the sender roles and normalizes the argument list before the
@@ -139,6 +140,21 @@ function registerIpc({
     // The desktop-control channel (dsh-whale tools) mutates config through
     // the same profile-ops implementation so both surfaces share the one
     // serialized align chain.
+    const confirmOverwriteUnreadableCredentials = typeof presentNativeMessageBox === 'function'
+      ? async () => {
+        const res = await presentNativeMessageBox({
+          type: 'warning',
+          title: '确认覆盖无法解密的凭据文件',
+          message: '检测到现有加密凭据与当前系统钥匙串密钥不匹配，无法读取原有凭据',
+          detail: '这通常发生在 macOS 升级到 Wisle 后拒绝了旧版钥匙串访问。继续保存将先把无法读取的 credentials.json 另存为带时间戳的加密备份，再写入您新输入的凭据。',
+          buttons: ['取消', '备份并覆盖保存'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+        });
+        return Boolean(res && res.response === 1);
+      }
+      : undefined;
     const next = await applyRendererConfigPatch(patch, {
       app,
       applyAppTheme,
@@ -147,6 +163,7 @@ function registerIpc({
       log: (line) => dsh.log(line, 'app'),
       waitForRestart: true,
       onConfigChanged,
+      confirmOverwriteUnreadableCredentials,
     });
     return next.restartCancelled ? { ...configPayload(next), restartCancelled: true } : configPayload(next);
   });

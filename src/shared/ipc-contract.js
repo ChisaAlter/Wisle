@@ -468,6 +468,12 @@ const IPC_CONTRACT = Object.freeze([
     validate: noArgs },
   { channel: 'dsh-platform:locale-changed', kind: 'event', roles: [SURFACES.PLATFORM] },
 
+  // --- Desktop locale sync (harness-owned main frame) ---------------------------------
+  { channel: 'dsh-desktop:locale-bootstrap', kind: 'invoke', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: noArgs },
+  { channel: 'dsh-desktop:locale-changed', kind: 'send', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: prependAuth(stringArg) },
+
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },
@@ -601,6 +607,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-list-devices', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-revoke-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-set-trust-mode', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-reset-trust', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-grant-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-revoke-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-credential-sync-list', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },

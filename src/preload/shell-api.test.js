@@ -462,6 +462,40 @@ test('non-harness roles do not expose __DSH_HOST_PATHS__', () => {
   assert.equal(exposures.__DSH_HOST_PATHS__, undefined);
 });
 
+test('harness preload exposes __DSH_LOCALE__ read() and onChange() on main frame only', async (t) => {
+  withMainFrame(t, true);
+  const invoked = [];
+  const sent = [];
+  const { exposures } = loadPreload(
+    ['electron', '--dshd-shell-role=harness'],
+    {
+      webUtils: { getPathForFile: () => '' },
+      ipcRenderer: {
+        ...fakeRenderer(),
+        invoke: (...args) => { invoked.push(args); return Promise.resolve({ languages: ['en-US'], preference: null }); },
+        send: (...args) => { sent.push(args); },
+      },
+    },
+  );
+  const localeBridge = exposures.__DSH_LOCALE__;
+  assert.equal(typeof localeBridge?.read, 'function');
+  assert.equal(typeof localeBridge?.onChange, 'function');
+  const boot = await localeBridge.read();
+  assert.deepEqual(boot, { languages: ['en-US'], preference: null });
+  assert.deepEqual(invoked, [['dsh-desktop:locale-bootstrap']]);
+  localeBridge.onChange('ja');
+  assert.deepEqual(sent, [['dsh-desktop:locale-changed', 'ja']]);
+
+  for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+    const other = loadPreload(['electron', `--dshd-shell-role=${role}`]);
+    assert.equal(other.exposures.__DSH_LOCALE__, undefined, `${role} must not expose __DSH_LOCALE__`);
+  }
+
+  withMainFrame(t, false);
+  const subframe = loadPreload(['electron', '--dshd-shell-role=harness']);
+  assert.equal(subframe.exposures.__DSH_LOCALE__, undefined, 'subframe must not expose __DSH_LOCALE__');
+});
+
 test('harness preload exposes upstream dshDesktop.updates/browser and dshPlatform bridges', () => {
   const { exposures } = loadPreload(
     ['electron', '--dshd-shell-role=harness'],
@@ -999,6 +1033,7 @@ test('window.shell.cloud exposes all frozen cloud API methods only on the harnes
     ['listDevices', 'shell:cloud-list-devices', [{ spaceId: 'sp1' }]],
     ['revokeDevice', 'shell:cloud-revoke-device', [{ deviceId: 'dev1' }]],
     ['setTrustMode', 'shell:cloud-set-trust-mode', [{ mode: 'observe' }]],
+    ['resetTrust', 'shell:cloud-reset-trust', [{ reason: 'macos-rebrand-key-mismatch' }]],
     ['grantStanding', 'shell:cloud-grant-standing', [{ scope: 'run', ttlDays: 7 }]],
     ['revokeStanding', 'shell:cloud-revoke-standing', [{ grantId: 'g1' }]],
     ['listSyncedCredentials', 'shell:cloud-credential-sync-list', [{ spaceId: 'sp1' }]],

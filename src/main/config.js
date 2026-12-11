@@ -404,39 +404,34 @@ function readCredentials(fresh = false, readOnly = false) {
   const file = credentialsPath();
   const canEncrypt = canEncryptCredentials(readOnly);
   const { key, hit } = readOnly ? { key: null, hit: null } : getCachedCredentials(file, canEncrypt, fresh);
-  if (hit) return { creds: hit, needsWrite: false };
+  if (hit) return { creds: hit, needsWrite: false, unreadableReason: null };
   if (!readOnly) credentialsCache = null;
   let raw;
   try {
     raw = parseJsonText(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    return /** @type {{ code?: string }} */ (error).code === 'ENOENT' ? { creds: {}, needsWrite: true } : { creds: {}, needsWrite: false, unreadable: true };
+    return /** @type {{ code?: string }} */ (error).code === 'ENOENT'
+      ? { creds: {}, needsWrite: true, unreadableReason: null }
+      : { creds: {}, needsWrite: false, unreadable: true, unreadableReason: 'file-unreadable' };
   }
   if (isEncryptedCredentialsFile(raw)) {
-    if (!canEncrypt) return { creds: {}, needsWrite: false, unreadable: true };
+    if (!canEncrypt) return { creds: {}, needsWrite: false, unreadable: true, unreadableReason: 'keychain-unavailable' };
     try {
-      const json = safeStorageImpl.decryptString(Buffer.from(raw.payload, 'base64'));
-      const parsed = JSON.parse(json);
+      const parsed = JSON.parse(safeStorageImpl.decryptString(Buffer.from(raw.payload, 'base64')));
       const creds = parsed && typeof parsed === 'object' ? parsed : {};
-      return { creds: readOnly ? creds : cacheCredentialsResult(file, key, canEncrypt, creds), needsWrite: false };
+      return { creds: readOnly ? creds : cacheCredentialsResult(file, key, canEncrypt, creds), needsWrite: false, unreadableReason: null };
     } catch {
-      return { creds: {}, needsWrite: false, unreadable: true };
+      return { creds: {}, needsWrite: false, unreadable: true, unreadableReason: 'decrypt-mismatch' };
     }
   }
   const plain = raw && typeof raw === 'object' ? raw : {};
   let needsWrite = false;
   if (canEncrypt) {
-    if (readOnly) {
-      return { creds: plain, needsWrite: true };
-    }
-    try {
-      writeCredentials(plain);
-    } catch {
-      needsWrite = true;
-    }
-    return { creds: plain, needsWrite };
+    if (readOnly) return { creds: plain, needsWrite: true, unreadableReason: null };
+    try { writeCredentials(plain); } catch { needsWrite = true; }
+    return { creds: plain, needsWrite, unreadableReason: null };
   }
-  return { creds: readOnly ? plain : cacheCredentialsResult(file, key, canEncrypt, plain), needsWrite };
+  return { creds: readOnly ? plain : cacheCredentialsResult(file, key, canEncrypt, plain), needsWrite, unreadableReason: null };
 }
 
 /**
@@ -596,7 +591,7 @@ function loadSettingsSnapshot(file, fresh, readOnly) {
 
 function readConfigLayers(fresh = false, readOnly = false) {
   const { stored, settings, configUnreadable, ledgerState } = loadSettingsSnapshot(configPath(), fresh, readOnly);
-  const { creds, needsWrite, unreadable: credentialsUnreadable = false } = readCredentials(fresh, readOnly);
+  const { creds, needsWrite, unreadable: credentialsUnreadable = false, unreadableReason: credentialsUnreadableReason = null } = readCredentials(fresh, readOnly);
   const config = {
     ...settings,
     apiKey: typeof creds.apiKey === 'string' ? creds.apiKey : stored.apiKey || '',
@@ -606,7 +601,7 @@ function readConfigLayers(fresh = false, readOnly = false) {
     remoteRelayToken: normalizeRelayHostToken(typeof creds.remoteRelayToken === 'string' ? creds.remoteRelayToken : ''),
     remoteDevices: Array.isArray(creds.remoteDevices) ? [...creds.remoteDevices] : [],
   };
-  return { config, stored, creds, credentialsNeedWrite: needsWrite, configUnreadable, credentialsUnreadable, ledgerState };
+  return { config, stored, creds, credentialsNeedWrite: needsWrite, configUnreadable, credentialsUnreadable, credentialsUnreadableReason, ledgerState };
 }
 
 function loadConfig() {
@@ -634,6 +629,32 @@ function retainUnmigratedCredentials(publicLayer, stored) {
   return publicLayer;
 }
 
+/** @param {string} file */
+function backupUnreadableCredentials(file) {
+  const stat = fs.lstatSync(file);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw Object.assign(new Error('Refusing to back up non-regular credentials file'), { code: 'CREDENTIALS_BACKUP_FAILED' });
+  }
+  atomicWriteFileSync(`${file}.unreadable-${Date.now()}`, fs.readFileSync(file), { mode: 0o600 });
+}
+
+/** @param {boolean} credentialsUnreadable @param {string | null} reason @param {Record<string, any> | undefined} next @param {Record<string, any> | undefined} options */
+function resolveCredentialOverwrite(credentialsUnreadable, reason, next, options) {
+  const credentialPatch = CREDENTIAL_KEYS.some((key) => Object.prototype.hasOwnProperty.call(next || {}, key));
+  if (!credentialsUnreadable || !credentialPatch) return false;
+  if (reason === 'decrypt-mismatch') {
+    if (options?.overwriteUnreadableCredentials === true) return true;
+    throw Object.assign(
+      new Error('现有加密凭据与当前系统钥匙串密钥不匹配，需确认备份并覆盖后才能保存新凭据'),
+      { code: 'CREDENTIALS_DECRYPT_MISMATCH', reason },
+    );
+  }
+  throw Object.assign(
+    new Error('凭据暂时无法读取（系统钥匙串不可用或文件被占用），未保存，原有凭据保持不变'),
+    { code: reason === 'keychain-unavailable' ? 'CREDENTIALS_KEYCHAIN_UNAVAILABLE' : 'CREDENTIALS_FILE_UNREADABLE', reason },
+  );
+}
+
 /** @param {Record<string, any>} merged @param {Record<string, any>} stored @param {any} ledgerState @param {any} next */
 function persistPetLedgerForSave(merged, stored, ledgerState, next) {
   const nextGrowth = merged.live2dPet.growth;
@@ -650,14 +671,11 @@ function persistPetLedgerForSave(merged, stored, ledgerState, next) {
   }
 }
 
-/** @param {Record<string, any>} [next] */
-function saveConfig(next) {
-  const { config: current, stored, creds, credentialsNeedWrite, configUnreadable, credentialsUnreadable, ledgerState } = readConfigLayers(true);
+/** @param {Record<string, any>} [next] @param {Record<string, any>} [options] */
+function saveConfig(next, options = {}) {
+  const { config: current, stored, creds, credentialsNeedWrite, configUnreadable, credentialsUnreadable, credentialsUnreadableReason, ledgerState } = readConfigLayers(true);
   if (configUnreadable) throw new Error(`设置文件暂时无法读取，未保存：${/** @type {any} */ (configUnreadable).code || /** @type {any} */ (configUnreadable).message}`);
-  const credentialPatch = CREDENTIAL_KEYS.some((key) => Object.prototype.hasOwnProperty.call(next || {}, key));
-  if (credentialsUnreadable && credentialPatch) {
-    throw new Error('凭据暂时无法读取（系统钥匙串不可用或文件被占用），未保存，原有凭据保持不变');
-  }
+  const overwriteMismatch = resolveCredentialOverwrite(credentialsUnreadable, credentialsUnreadableReason, next, options);
   const merged = normalizeLauncherSettings(
     normalizeStarPromptInConfig(
       normalizePetStateInConfig(normalizeLive2dPetStateInConfig(normalizeRemoteConfig(normalizePluginRecovery(normalizeHarnessRecovery({ ...current, ...next }))))),
@@ -674,7 +692,7 @@ function saveConfig(next) {
   persistPetLedgerForSave(merged, stored, ledgerState, next);
   const { apiKey, baseUrl, githubToken, remoteToken, remoteRelayToken, remoteDevices, ...rawSettingsLayer } = merged;
   const settingsLayer = { ...rawSettingsLayer, live2dPet: stripPetLedgerFields(merged.live2dPet) };
-  const publicLayer = credentialsUnreadable ? retainUnmigratedCredentials(settingsLayer, stored) : settingsLayer;
+  const publicLayer = (credentialsUnreadable && !overwriteMismatch) ? retainUnmigratedCredentials(settingsLayer, stored) : settingsLayer;
   if (!isDeepStrictEqual(stored, publicLayer)) {
     writeJson(configPath(), publicLayer);
     settingsCache = null;
@@ -687,7 +705,10 @@ function saveConfig(next) {
     remoteRelayToken: remoteRelayToken || '',
     remoteDevices: Array.isArray(remoteDevices) ? remoteDevices : [],
   };
-  if (!credentialsUnreadable && (credentialsNeedWrite || !isDeepStrictEqual(creds, credentials))) {
+  if (overwriteMismatch) {
+    backupUnreadableCredentials(credentialsPath());
+    writeCredentials(credentials);
+  } else if (!credentialsUnreadable && (credentialsNeedWrite || !isDeepStrictEqual(creds, credentials))) {
     writeCredentials(credentials);
   }
   configRevisionValue += 1;

@@ -1,3 +1,4 @@
+import { posix, win32 } from "node:path";
 import type pino from "pino";
 import type {
   CaptureTerminalRequest,
@@ -64,6 +65,7 @@ export interface TerminalSessionControllerOptions {
   emitBinary: (frame: Uint8Array) => void;
   hasBinaryChannel: () => boolean;
   isPathWithinRoot: (rootPath: string, candidatePath: string) => boolean;
+  getAllowedWorkspaceRoots?: () => Promise<readonly string[]> | readonly string[];
   sessionLogger: pino.Logger;
 }
 
@@ -103,6 +105,9 @@ export class TerminalSessionController {
   private readonly emitBinary: (frame: Uint8Array) => void;
   private readonly hasBinaryChannel: () => boolean;
   private readonly isPathWithinRoot: (rootPath: string, candidatePath: string) => boolean;
+  private readonly getAllowedWorkspaceRoots:
+    | (() => Promise<readonly string[]> | readonly string[])
+    | null;
   private readonly sessionLogger: pino.Logger;
 
   private readonly subscribedDirectories = new Set<string>();
@@ -118,6 +123,7 @@ export class TerminalSessionController {
     this.emitBinary = options.emitBinary;
     this.hasBinaryChannel = options.hasBinaryChannel;
     this.isPathWithinRoot = options.isPathWithinRoot;
+    this.getAllowedWorkspaceRoots = options.getAllowedWorkspaceRoots ?? null;
     this.sessionLogger = options.sessionLogger;
   }
 
@@ -418,8 +424,43 @@ export class TerminalSessionController {
         return;
       }
 
+      const cwd = typeof msg.cwd === "string" ? msg.cwd.trim() : "";
+      if (!cwd || (!posix.isAbsolute(cwd) && !win32.isAbsolute(cwd))) {
+        this.emit({
+          type: "create_terminal_response",
+          payload: {
+            terminal: null,
+            error: "Terminal cwd must be an absolute path",
+            requestId: msg.requestId,
+          },
+        });
+        return;
+      }
+
+      if (this.getAllowedWorkspaceRoots) {
+        const allowedRoots = await this.getAllowedWorkspaceRoots();
+        const isAllowed = allowedRoots.some(
+          (root) => typeof root === "string" && root.trim().length > 0 && this.isPathWithinRoot(root, cwd),
+        );
+        if (!isAllowed) {
+          this.sessionLogger.warn(
+            { cwd },
+            "Rejected create_terminal_request outside registered workspaces",
+          );
+          this.emit({
+            type: "create_terminal_response",
+            payload: {
+              terminal: null,
+              error: `Terminal cwd is outside registered workspace directories: ${cwd}`,
+              requestId: msg.requestId,
+            },
+          });
+          return;
+        }
+      }
+
       const session = await this.terminalManager.createTerminal({
-        cwd: msg.cwd,
+        cwd,
         name: msg.name,
         command: msg.command,
         args: msg.args,
