@@ -68,6 +68,8 @@ const DEFAULTS = {
   acpAgentsEnabled: false,
   // Windows RDP Child Session background desktop host — opt-in.
   backgroundDesktopEnabled: false,
+  // OSC 133 shell integration hook injection for integrated terminals — opt-outable.
+  terminalShellIntegrationEnabled: true,
   starPrompt: {
     starredAt: '',
     dismissedForever: false,

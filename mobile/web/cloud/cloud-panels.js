@@ -1,3 +1,4 @@
+import { errorNode, statusNode } from '../app/nodes.js';
 import { normalizeSafeExternalHttpUrl } from './cloud-api.js';
 import {
   appendSubscriptionControls,
@@ -115,10 +116,7 @@ export function renderExternalAuthProvidersBlock({
   wrap.className = 'cloud-oauth-block';
 
   if (loading && providers.length === 0) {
-    const note = document.createElement('p');
-    note.className = 'cloud-info';
-    note.textContent = '正在加载第三方登录方式…';
-    wrap.append(note);
+    wrap.append(statusNode('正在加载第三方登录方式…', 'cloud-info'));
   }
 
   if (providers.length > 0) {
@@ -158,10 +156,7 @@ export function renderExternalAuthProvidersBlock({
   }
 
   if (error) {
-    const errEl = document.createElement('p');
-    errEl.className = 'cloud-error';
-    errEl.textContent = error;
-    wrap.append(errEl);
+    wrap.append(errorNode(error, 'cloud-error'));
   }
 
   return wrap;
@@ -617,6 +612,7 @@ export function renderCloudServerSelector({
     urlInput.style.flex = '1';
     urlInput.type = 'url';
     urlInput.placeholder = '例如 https://wisle.example.com 或 http://127.0.0.1:8787';
+    urlInput.setAttribute('aria-label', '自建服务器地址');
     urlInput.value = serverUrl;
     urlInput.disabled = busy;
     urlInput.addEventListener('input', () => onServerUrlInput(urlInput.value));
@@ -691,6 +687,7 @@ export function renderCloudCredentialInputs({
     userInput.type = 'text';
     userInput.autocomplete = 'username';
     userInput.placeholder = '用户名或邮箱';
+    userInput.setAttribute('aria-label', '用户名或邮箱');
     userInput.value = usernameOrEmail;
     userInput.disabled = busy;
     userInput.addEventListener('input', () => onUsernameInput(userInput.value));
@@ -700,6 +697,7 @@ export function renderCloudCredentialInputs({
     passInput.type = 'password';
     passInput.autocomplete = 'current-password';
     passInput.placeholder = '密码';
+    passInput.setAttribute('aria-label', '密码');
     passInput.value = password;
     passInput.disabled = busy;
     passInput.addEventListener('input', () => onPasswordInput(passInput.value));
@@ -711,6 +709,7 @@ export function renderCloudCredentialInputs({
     tokenInput.type = 'password';
     tokenInput.autocomplete = 'off';
     tokenInput.placeholder = '粘贴 Wisle 登录凭证';
+    tokenInput.setAttribute('aria-label', 'Wisle 登录凭证');
     tokenInput.value = token;
     tokenInput.disabled = busy;
     tokenInput.addEventListener('input', () => onTokenInput(tokenInput.value));

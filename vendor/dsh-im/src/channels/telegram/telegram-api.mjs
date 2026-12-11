@@ -191,7 +191,7 @@ export class TelegramApi {
     return url;
   }
 
-  async sendMessage({ chatId, text, replyToMessageId, messageThreadId, signal }) {
+  async sendMessage({ chatId, text, replyToMessageId, messageThreadId, replyMarkup, signal }) {
     return this.#call('sendMessage', {
       chat_id: chatId,
       text,
@@ -200,6 +200,7 @@ export class TelegramApi {
         reply_parameters: { message_id: replyToMessageId, allow_sending_without_reply: true },
       } : {}),
       ...(messageThreadId ? { message_thread_id: messageThreadId } : {}),
+      ...(replyMarkup && typeof replyMarkup === 'object' ? { reply_markup: replyMarkup } : {}),
     }, { signal });
   }
 
